@@ -675,6 +675,16 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-22 | S88 slice 1 | tests | demo-gap | Should fix | Demo test can't fail for the new fields | fixed |
 | 2026-12-22 | S88 slice 1 | database | db-integrity | Should fix | Close request's finish locks in reverse order | fixed |
 | 2026-12-22 | S88 slice 1 | all | several | Later | Ten items; copy each to the Later list | later |
+| 2026-12-22 | S88 slice 1 (fixes) | engineer | missing-state | Should fix | "Google matches" with a buttons-off company unreached; wrong Google named | fixed |
+| 2026-12-22 | S88 slice 1 (fixes) | ux, accessibility | accessibility | Should fix | Focus lost when the main email is the last work, or is deleted | fixed |
+| 2026-12-22 | S88 slice 1 (fixes) | wording | wording | Should fix | "Close them" beside a kept email; "open again" for one never closed | fixed |
+| 2026-12-22 | S88 slice 1 (fixes) | architect, database | duplicated-rule | Should fix | Main email losing its hand-over left the step Completed | fixed |
+| 2026-12-22 | S88 slice 1 (fixes) | engineer, tests | db-integrity | Later | Kept email lost its keeper when the person chosen left too | fixed |
+| 2026-12-22 | S88 slice 1 (fixes) | database | db-integrity | Later | A close request’s task locks its request before the person | later |
+| 2026-12-22 | S88 slice 1 (fixes) | wording | wording | Later | Dialog and Activity show a raw code for an unconfirmed part | later |
+| 2026-12-22 | S88 slice 1 (fixes) | engineer | missing-state | Later | Account added during a support’s notice makes no removal (slice 2) | later |
+| 2026-12-22 | S88 slice 1 (fixes) | ux | missing-state | Later | Leaving card doesn’t name an account with only a number | later |
+| 2026-12-22 | S88 slice 1 (fixes) | tests | test-gap | Later | dropHandOver keeping the main result is untested | later |
 
 From the section 88 slice 1 code review (Dec 22, 2026):
 - duplicated-rule (new): a script that fails on a kind-only EMAIL hand-over test (`handedOver(…, 'EMAIL')`, `usedBy` with only `kind`, in SQL or TypeScript) outside a short allowlist (seen in: S88 slice 1, items 4 and 6; same type in S84, S85, S86).

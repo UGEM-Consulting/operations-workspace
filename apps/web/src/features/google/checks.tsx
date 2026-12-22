@@ -2,7 +2,7 @@
 import { Alert } from '@/components/ui/alert';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge, type StatusTone } from '@/components/ui/status-badge';
-import { possessive, type GoogleCheck, type GoogleLine, type GoogleOtherCheck } from './types';
+import { possessive, unreachedGoogles, type GoogleCheck, type GoogleLine, type GoogleOtherCheck } from './types';
 
 /**
  * Section 71 part 2 (GoogleCheckedSetupScreen, GoogleCheckedRemovalScreen, GoogleUnreachableScreen): what Google says under
@@ -71,10 +71,9 @@ export function googleSummary(check: GoogleCheck): string {
   if (!check.on) return 'The Google checks are off now.';
   const others = check.others ?? [];
   // Section 88: only what was read just now counts, and what wasn't is named.
-  const main = !!check.email && !check.otherDomain, missed = others.filter(other => !other.why && !other.reachable);
   const read = others.filter(other => other.reachable && other.line);
-  if (!read.length && (main || !missed.length ? !check.reachable : true)) return 'Couldn’t reach Google. Try again in a few minutes.';
-  const unread = [...new Set([...(main && !check.reachable ? ['our Google'] : []), ...missed.map(other => other.main || !other.mcName ? 'our Google' : `${possessive(other.mcName)} Google`)])];
+  const unread = unreachedGoogles(check), mainRead = check.reachable && !!check.email && !check.otherDomain;
+  if (!read.length && !mainRead && (unread.length || !check.reachable)) return 'Couldn’t reach Google. Try again in a few minutes.';
   const said = unread.length ? `Couldn’t reach ${unread.join(' or ')}: try again in a few minutes.` : '';
   const lines = [...(check.reachable ? Object.values(check.lines ?? {}) : []), ...read.map(other => other.line)].filter((line): line is GoogleLine => !!line);
   const open = lines.filter(line => line.verdict !== 'MATCHES');

@@ -82,3 +82,15 @@ DROPPED
 
 ## After the review
 Every Should fix is fixed in "Section 88 slice 1: fixes from the review". From Later, also fixed: 5 (words), 6 (address dropped), 9 (deploy order and the Active note), 10 (mayClose), the tests for the 30-an-hour limit and a handed-over main email (part of 7), and focus after Reload (part of 4). The rest stay in the log.
+
+## Pass 2: the fixes (8c128292..cce37a37)
+Seven reviewers checked their own findings; security's one item (14) was checked by tests. No Blocker, so no third pass. No separate judge this time: the session checked each finding in the code and fixed every Should fix, so none was dropped or lowered.
+
+All 17 were confirmed fixed, 2, 8 and 12 with gaps. Fixed after this pass:
+- 12: a connection with checks on and buttons off that didn't answer still gave "Google matches."; the main email at an MC's own Google was called "our Google" (engineer).
+- 8: focus was lost when the main email was the checklist's last work, when the save failed, and after Delete (ux, accessibility).
+- 2: "Close them" beside a kept email said everyone stops; "open again" for an email that never closed (wording).
+- The step stayed Completed when only the main email lost its hand-over (architect, database).
+- From Later: a kept email lost its keeper when the person chosen left too (engineer, tests); the follow-up test (tests); the keep-open line with no main email (wording); no count on an old page (ux).
+
+Later, in the log: a close request's task locks its request before the person (database); the dialog and Activity still show a raw code for a part that isn't confirmed (wording); a support already on notice who then gets an account at another company has no removal (engineer, for slice 2); the leaving card doesn't name an account with only a number (ux); dropHandOver keeping the main result has no test of its own (tests).

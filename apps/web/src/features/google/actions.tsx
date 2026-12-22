@@ -115,7 +115,8 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
   async function run(which: Kind) {
     setBusy(true); setError(null); setNote(null);
     const notes: string[] = [], held = { version };
-    const closed = which === 'close' ? offers!.close! : null;
+    // The main email closed, for the line under the other companies' emails; null when there's nothing to say.
+    let closed: string | null = which === 'close' ? `${offers!.close!.email}: ${offers!.close!.action === 'ARCHIVE' ? 'archived' : 'suspended'}.` : null;
     let saved = false;
     try {
       if (which === 'create' || which === 'restore') {
@@ -147,7 +148,7 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
         if (done.moving) notes.push(`Suspended. Google is moving the Drive files to ${done.to ?? 'the manager'}; Delete now follows in Needs you when it’s finished.`);
         if (done.skipped?.length) notes.push(`Google refused ${done.skipped.join(' and ')}: skipped.`);
         if (done.unconfirmed) notes.push('Google didn’t confirm it. Check Google again with the button at the top before trying again.');
-        else saved = await completeStep(done.emailDone, notes, held);
+        else { closed = `${offers!.delete!.email}: ${done.moving ? 'suspended' : 'deleted'}.`; saved = await completeStep(done.emailDone, notes, held); }
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
       } else {
         const done = await mutate<{ email: string; password: string; unconfirmed?: boolean; skipped?: string[]; recorded?: boolean }>(`google/actions/removal/${requestId}/new-password`, 'POST', {});
@@ -161,7 +162,7 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
       setOpen(null);
       setNote(notes.join(' ') || null);
       router.refresh();
-      if (closed) others?.onDone(saved ? `${closed.email}: ${closed.action === 'ARCHIVE' ? 'archived' : 'suspended'}.` : null, held.version);
+      if (closed) others?.onDone(saved ? closed : null, held.version);
     } catch (failure) { setError(errorMessage(failure, 'Google didn’t do it. Nothing was changed.')); await reread(); router.refresh(); }
     finally { setBusy(false); }
   }
@@ -192,7 +193,7 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
   return <span className="mt-2 flex flex-wrap items-center gap-2">
     {offers.create && <Button size="sm" variant="outline" onClick={() => { setError(null); setGivenName(offers.create!.givenName); setFamilyName(offers.create!.familyName); setOpen('create'); }}><UserPlus aria-hidden="true" className="size-4" />Create in Google</Button>}
     {offers.restore && <Button size="sm" variant="outline" onClick={() => { setError(null); setOpen('restore'); }}><RotateCcw aria-hidden="true" className="size-4" />Restore in Google</Button>}
-    {close && <Button size="sm" variant="outline" className={cn('text-foreground', others && 'max-sm:min-h-11 max-sm:w-full')} data-email-next={others && !others.main ? undefined : true} aria-label={`${archive ? 'Archive' : 'Suspend'} in Google: ${close.email}`} onClick={() => { setError(null); setAlsoGroup(true); setOpen('close'); }}>{archive ? <Archive aria-hidden="true" className="size-4" /> : <PauseCircle aria-hidden="true" className="size-4" />}{archive ? 'Archive in Google' : 'Suspend in Google'}</Button>}
+    {close && <Button size="sm" variant="outline" className={cn('text-foreground', others && 'max-sm:min-h-11 max-sm:w-full')} data-email-next={others?.main ? 'main' : undefined} aria-label={`${archive ? 'Archive' : 'Suspend'} in Google: ${close.email}`} onClick={() => { setError(null); setAlsoGroup(true); setOpen('close'); }}>{archive ? <Archive aria-hidden="true" className="size-4" /> : <PauseCircle aria-hidden="true" className="size-4" />}{archive ? 'Archive in Google' : 'Suspend in Google'}</Button>}
     {offers.reset && <Button size="sm" variant="outline" className={cn('text-foreground', others && 'max-sm:min-h-11 max-sm:w-full')} aria-label={`Sign out and set a new password: ${offers.reset.email}`} onClick={() => { setError(null); setOpen('reset'); }}><KeyRound aria-hidden="true" className="size-4" />Sign out and set a new password</Button>}
     {/* Delete is offered on a computer only (decision 7): a phone says so instead. */}
     {offers.delete && <><Button size="sm" variant="outline" className="hidden md:inline-flex" onClick={() => { setError(null); setTyped(''); setFiles(offers.delete?.moveTo ? 'MOVE' : 'DELETE'); setRestoreBy(new Date(Date.now() + 20 * 86_400_000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' })); setOpen('delete'); }}><Trash2 aria-hidden="true" className="size-4" />Delete in Google</Button>

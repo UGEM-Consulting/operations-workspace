@@ -29,16 +29,16 @@ const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(
 export function otherEmailTitle(metadata: Record<string, unknown>) {
   const company = String(metadata.company ?? 'another company'), did = String(metadata.did ?? '');
   if (metadata.by === 'GOOGLE') return googleActionTitle(metadata);
-  if (metadata.result === 'UNDONE') return `Email at ${company} open again: password not recorded as changed`;
+  if (metadata.result === 'UNDONE') return `Email at ${company} password changed undone, still to record`;
   if (did === 'PASSWORD_CHANGED') return `Email at ${company} kept, password changed`;
   if (did === 'NOTHING') return `Email at ${company}: nothing to close`;
   return `Email at ${company} ${(DID[did as OtherEmailDid] ?? 'recorded').toLowerCase()} by hand`;
 }
 
 /** What the last button did, and the checklist's version it left: any later change makes it old news. */
-export interface EmailSaid { words: string; version: number }
-/** The button of the next email still to record, else the step's Update, once the page has redrawn (the pressed one may be gone). */
-export const focusNextEmail = () => requestAnimationFrame(() => requestAnimationFrame(() => (document.querySelector<HTMLElement>('[data-email-next]') ?? document.getElementById('removal-update-GOOGLE_WORKSPACE'))?.focus()));
+export interface EmailSaid { words: string; version: number; /** The checklist on the page is older than what was done, so its count would be wrong. */ behind?: boolean }
+/** The button of the next email still to record, else the step's Update, once the page has redrawn (the pressed one may be gone). rowsOnly: after the main email's own button, which goes away a moment later. */
+export const focusNextEmail = (rowsOnly = false) => requestAnimationFrame(() => requestAnimationFrame(() => (document.querySelector<HTMLElement>(`[data-email-next${rowsOnly ? '="row"' : ''}]`) ?? document.getElementById('removal-update-GOOGLE_WORKSPACE'))?.focus()));
 /** What Google answered when the close didn't finish: a missing answer is never "didn't work". */
 function closeOutcome(failed: string, code: string | null) {
   const what = CLOSING[failed] ?? 'Closing it';
@@ -87,11 +87,11 @@ export function OtherEmails({ data, emails, google, readOnly, said, onSaid, onSa
         const done = await mutate<{ emailDone: 'ARCHIVED' | 'SUSPENDED'; skipped?: string[]; recorded?: boolean }>(`google/actions/removal/${request.id}/accounts/${item.id}/close`, 'POST', { version: request.version, action });
         const words = `${item.company}: ${DID[done.emailDone].toLowerCase()}.${done.skipped?.length ? ` Google refused ${done.skipped.join(' and ')}: skipped.` : ''}${done.recorded === false ? ' It couldn’t be saved here: use Record what I did.' : ''}`;
         const updated = await reread().catch(() => null);
-        if (updated) saved(updated, words); else { setAsking(null); onSaid({ words: `${words} Refresh to see it here.`, version: request.version }); }
+        if (updated) saved(updated, words); else { setAsking(null); onSaid({ words: `${words} Refresh to see it here.`, version: request.version, behind: true }); }
       } else {
         const sent = kind === 'record' ? outcome : kind === 'password' ? 'PASSWORD_CHANGED' : 'PASSWORD_NOT_CHANGED';
         const updated = await mutate<RemovalDetail>(`it/removals/${request.id}/accounts/${item.id}`, 'PATCH', { version: request.version, outcome: sent });
-        saved(updated, `${item.company}: ${kind === 'undo' ? 'open again.' : `${(DID[sent as OtherEmailDid]).toLowerCase()}.`}`);
+        saved(updated, `${item.company}: ${kind === 'undo' ? 'still to record again.' : `${(DID[sent as OtherEmailDid]).toLowerCase()}.`}`);
       }
     } catch (failure) {
       const code = failure instanceof ApiError ? failure.reason?.code : undefined, conflict = failure instanceof ApiError && failure.kind === 'conflict';
@@ -150,7 +150,7 @@ export function OtherEmails({ data, emails, google, readOnly, said, onSaid, onSa
   const caption = open && names.length ? `Still to record: ${sharedNames(names)}.` : null;
   const complete = !open || !left || left.count ? '' : request.handedOver?.email ? `The other companies are recorded. If you haven’t yet, change ${possessive(main ?? 'the main email')} password. Then mark the step Completed with Update.`
     : request.emailAfter === 'FORWARD' ? 'Everything is recorded. Set the forwarding rule, then mark the step Completed with Update.' : 'Everything is recorded. Mark the step Completed with Update.';
-  const now = said && request.version <= said.version ? said.words : '', count = now && open && left?.count ? `${left.count} ${left.count === 1 ? 'email' : 'emails'} left to record.` : '';
+  const now = said && request.version <= said.version ? said.words : '', count = now && !said?.behind && open && left?.count ? `${left.count} ${left.count === 1 ? 'email' : 'emails'} left to record.` : '';
   const says = readOnly ? '' : [now, count, complete].filter(Boolean).join(' ');
   return <div className="mt-3">
     <p id={heading} className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Emails at other companies · {emails.length}</p>

@@ -165,7 +165,7 @@ export function CloseAccountsDialog({ member, onClose }: { member: MemberProfile
     <form id="close-accounts" onSubmit={submit} className="space-y-4"><fieldset disabled={busy} className="min-w-0 space-y-4">
       <DescriptionList layout="rows" items={[{ label: 'Company email', value: existing.companyEmail, emptyLabel: 'Not recorded' }, { label: 'RingCentral number', value: phoneLabel(existing.ringCentralNumber), mono: true, emptyLabel: 'Not recorded' },
         { label: 'Load board sign-ins', value: signIns || null, emptyLabel: 'None recorded' }]} />
-      {asksEmail && <EmailAfterFields email={emails.main ?? ''} forwarding={!!emails.main} also={emails.main ? emails.others : []} label={emails.main ? 'Their company email' : otherEmailsLabel(emails.others)} value={emailChoice} onChange={setEmailChoice} />}
+      {asksEmail && <EmailAfterFields email={emails.main ?? ''} forwarding={!!emails.main} also={emails.main ? emails.others : []} others={emails.main ? 0 : emails.others.length} label={emails.main ? 'Their company email' : otherEmailsLabel(emails.others)} value={emailChoice} onChange={setEmailChoice} />}
       <Textarea name="note" label="Note for IT" optional maxLength={500} rows={2} hint="Never passwords." />
       <Notice message={error} error />
     </fieldset></form>

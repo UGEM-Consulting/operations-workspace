@@ -17,6 +17,7 @@ import { CompanyAccountsModule } from '../src/modules/company-accounts/company-a
 import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { GoogleModule } from '../src/modules/google/google.module';
 import { GoogleSources } from '../src/modules/google/google-sources';
+import { catchUpFollowUps } from '../src/modules/it/follow-ups';
 import { ItModule } from '../src/modules/it/it.module';
 import { LoadBoardsModule } from '../src/modules/load-boards/load-boards.module';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
@@ -273,6 +274,38 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     expect((await detail(id)).emailsLeft.count).toBe(0);
     expect((await update(id, { status: 'COMPLETED' })).status).toBe(200);
     expect((await memberPage(memberId)).removal.emailHandedOver).toBe(true);
+  });
+
+  it.each([['handed on', true], ['not handed on', false]])('keeps it for whoever still uses it when the person it was handed to leaves too: %s', async (_words, on) => {
+    const memberId = await person('Casey', { companyEmail: MAIN }), lake = await account(memberId, LAKE);
+    const jordan = await person('Jordan'), alex = await person('Alex'), beth = await person('Beth');
+    await share(jordan, memberId, MAIN); await share(beth, memberId, MAIN); await share(alex, memberId, LAKE);
+    const id = await leave(memberId, { handOverTo: jordan });
+    await leave(jordan, on ? { handOverTo: beth } : {});
+    expect(emailOf(await detail(id), lake).keepers.map((keeper: Row) => keeper.name)).toContain('Alex Hart');
+    writes.length = 0; expect((await press(id, lake)).status).toBe(409); expect(writes).toEqual([]);
+  });
+
+  it('the main email losing its hand-over opens the step again while another company’s is still handed over', async () => {
+    const memberId = await person('Casey', { companyEmail: MAIN }), lake = await account(memberId, LAKE), jordan = await person('Jordan'), alex = await person('Alex');
+    await share(jordan, memberId, MAIN); await share(alex, memberId, LAKE);
+    const id = await leave(memberId, { leftAt: addDays(usDay('latest'), 5), handOverTo: alex });
+    await db.query(`UPDATE it_removal_requests SET "removeNowAt" = now(), "removeNowReason" = 'Needed early.' WHERE id = $1`, [id]);
+    await record(id, lake, 'PASSWORD_CHANGED');
+    expect((await update(id, { status: 'COMPLETED' })).status).toBe(200);
+    // Jordan leaves before Casey's last day: the main email is one to close now.
+    await leave(jordan);
+    const body = await detail(id);
+    expect([stepOf(body), body.emailsLeft]).toEqual(['PENDING', { count: 1, main: MAIN, others: [] }]);
+  });
+
+  it('a hand-over at another company still gets the main email’s forwarding follow-up', async () => {
+    const memberId = await person('Casey', { companyEmail: MAIN }); await account(memberId, LAKE); const jordan = await person('Jordan');
+    await share(jordan, memberId, LAKE);
+    const id = await leave(memberId, { handOverTo: jordan, emailAfter: 'FORWARD' });
+    await db.query(`UPDATE it_removal_requests SET "completedAt" = now() WHERE id = $1`, [id]);
+    await catchUpFollowUps(db);
+    expect(await db.query(`SELECT kind, email FROM removal_follow_ups WHERE "removalId" = $1`, [id])).toEqual([{ kind: 'REMOVE_FORWARDING', email: MAIN }]);
   });
 
   it('keeps one that is recorded as someone’s own now; sharing that ended earlier keeps nothing', async () => {

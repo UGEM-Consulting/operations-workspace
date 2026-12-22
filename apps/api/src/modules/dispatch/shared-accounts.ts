@@ -265,9 +265,11 @@ export async function refreshRemovalSharing(em: EntityManager, memberIds: string
   const fresh = [...shared.uses, ...shared.usedBy].filter(item => !told(item.kind, item.value));
   // A hand-over that no longer applies (the person chosen stopped using it) means IT records what it did with those too.
   const kept = handedOverSteps(removal.profile), lost = earlier ? handedOverSteps({ ...removal.profile, shared: earlier }).filter(key => !kept.includes(key)) : [];
-  const steps = [...new Set([...fresh.map(item => item.kind === 'EMAIL' ? 'GOOGLE_WORKSPACE' : 'RINGCENTRAL'), ...lost])];
+  // Asked by address too: another shared email still handed over doesn't answer for the main one (section 88).
+  const mainLost = !!earlier && mainHandedOver({ ...removal.profile, shared: earlier }) && !mainHandedOver(removal.profile);
+  const steps = [...new Set([...fresh.map(item => item.kind === 'EMAIL' ? 'GOOGLE_WORKSPACE' : 'RINGCENTRAL'), ...lost, ...(mainLost ? ['GOOGLE_WORKSPACE'] : [])])];
   const own = removal.profile.companyEmail;
-  const mainEmail = !!own && (fresh.some(item => item.kind === 'EMAIL' && sharedKey('EMAIL', item.value) === sharedKey('EMAIL', own)) || (!!earlier && mainHandedOver({ ...removal.profile, shared: earlier }) && !mainHandedOver(removal.profile)));
+  const mainEmail = !!own && (fresh.some(item => item.kind === 'EMAIL' && sharedKey('EMAIL', item.value) === sharedKey('EMAIL', own)) || mainLost);
   const { reopened, added } = await reopenSteps(em, removal, steps, actorId, mainEmail);
   if (reopened || added) await em.getRepository(ItRemovalActivity).save({ requestId: removal.id, actorId, event: 'ACCOUNTS_CORRECTED', metadata: { reopened, added, shared: true } });
  }

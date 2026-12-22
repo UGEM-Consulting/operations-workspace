@@ -51,28 +51,25 @@ export async function emailKeepers(em: Query, removal: Pick<ItRemovalRequest, 'm
  const keys = [...new Set(emails.map(emailKey))], found = new Map<string, EmailKeeper[]>(keys.map(key => [key, []]));
  if (!keys.length) return found;
  const add = (email: string, keeper: EmailKeeper) => { const list = found.get(emailKey(email)); if (list && !list.some(item => item.id === keeper.id)) list.push(keeper); };
- // Sharing still open, or ended by this leaving, never by an earlier one.
+ // Sharing still open, or ended by this leaving, never by an earlier one. Whoever owns it now: a hand-over moves everyone's
+ // sharing to the person chosen, and on again if they leave too, while people here keep using the same address.
  const since = await leavingSince(em, removal.memberId);
- const shared: { email: string; id: string; name: string; handedOver: boolean }[] = await em.query(`SELECT s.value AS email, d.id, d."firstName" || ' ' || d."lastName" AS name, s."handedOverAt" IS NOT NULL AS "handedOver"
-  FROM member_shared_accounts s JOIN dispatch_members d ON d.id = s."memberId" WHERE s."ownerMemberId" = $1 AND s."memberId" <> $1 AND s.kind = 'EMAIL' AND d.status <> 'LEFT' AND lower(s.value) = ANY($2)
+ const shared: { email: string; id: string; name: string; ownerId: string; handedOver: boolean }[] = await em.query(`SELECT s.value AS email, d.id, d."firstName" || ' ' || d."lastName" AS name, s."ownerMemberId" AS "ownerId", s."handedOverAt" IS NOT NULL AS "handedOver"
+  FROM member_shared_accounts s JOIN dispatch_members d ON d.id = s."memberId" WHERE s."memberId" <> $1 AND s.kind = 'EMAIL' AND d.status <> 'LEFT' AND lower(s.value) = ANY($2)
    AND (s."endedAt" IS NULL OR (s."endedHow" = 'OWNER_LEFT' AND s."endedAt" >= $3::timestamptz)) ORDER BY s."handedOverAt" IS NULL, lower(d."firstName"), lower(d."lastName")`, [removal.memberId, keys, since]);
  for (const row of shared) {
   // Chosen when they were marked as leaving, before the last day hands it over.
   const chosen = row.id === removal.profile.shared?.handOverToId && emailHandedOver(removal.profile, row.email);
   add(row.email, { id: row.id, name: row.name, why: row.handedOver || chosen ? 'HANDED_OVER' : 'SHARED', seats: [] });
  }
- // A hand-over is chosen once and moves everything: from the last day the others' sharing belongs to the person chosen, whichever
- // address it is for. So an address handed over keeps that person, and whoever still uses it through them.
+ // The person chosen keeps every address handed over, also one only others use (their sharing is through them from the last day).
  const to = removal.profile.shared?.handOverToId ?? null;
  if (to) {
-  const moved: { email: string; id: string; name: string }[] = await em.query(`SELECT lower(s.value) AS email, d.id, d."firstName" || ' ' || d."lastName" AS name FROM member_shared_accounts s JOIN dispatch_members d ON d.id = s."memberId"
-   WHERE s."ownerMemberId" = $1 AND s."memberId" <> $2 AND s.kind = 'EMAIL' AND s."endedAt" IS NULL AND d.status <> 'LEFT' AND lower(s.value) = ANY($3) ORDER BY lower(d."firstName"), lower(d."lastName")`, [to, removal.memberId, keys]);
   const [person]: { id: string; name: string }[] = await em.query(`SELECT id, "firstName" || ' ' || "lastName" AS name FROM dispatch_members WHERE id = $1 AND status <> 'LEFT'`, [to]);
-  if (person) for (const key of keys) if (emailHandedOver(removal.profile, key) || moved.some(row => row.email === key)) {
+  if (person) for (const key of keys) if (emailHandedOver(removal.profile, key) || shared.some(row => row.ownerId === to && emailKey(row.email) === key)) {
    const same = found.get(key)!.find(item => item.id === person.id);
    if (same) same.why = 'HANDED_OVER'; else found.get(key)!.unshift({ ...person, why: 'HANDED_OVER', seats: [] });
   }
-  for (const row of moved) add(row.email, { id: row.id, name: row.name, why: 'SHARED', seats: [] });
  }
  const seats: { email: string; id: string; name: string; seats: string[] }[] = await em.query(`SELECT lower(s."signInEmail") AS email, d.id, d."firstName" || ' ' || d."lastName" AS name, array_agg(DISTINCT a.name::text) AS seats
   FROM member_load_board_seats s JOIN dispatch_members d ON d.id = s."memberId" JOIN load_board_accounts a ON a.id = s."accountId"
