@@ -458,6 +458,7 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | IT dead links (83841c1e) | accessibility | accessibility | Later | Older: at 390px the “Still open for someone who left” badge text runs outside its pill, and long emails in Needs you run under Open removal | later |
 | 2026-12-22 | IT dead links (83841c1e) | ux | design-mismatch | Later | Older: on phones the Sign-ins list shows Create sign-in twice | later |
 | 2026-12-22 | IT dead links (fixes, ae4e4cd6) | engineer, ux | missing-state | Later | Older: an account a finished removal never listed stays “Still open for someone who left”, and nobody has a step to record it closed; needs a decision | later |
+| 2026-12-22 | Security small fixes and claims bot files, staging visual check (dev bdeac42c) | staging check | flaky-check | Should fix | Not from this change: 10 links on 4 kinds of page (dispatcher, IT setup, IT removal, application) gave a server error twice in the check; asked again one at a time, 3 times each, all 30 answers were fine (0.2 to 1.4s). Likely load, not proven: the link step asks for up to 32 pages at once (8 roles, 4 each) and tries again at once. Proposed: ask again for broken links one at a time at the end, and report only those still broken; then read staging's logs for what fails under load | open |
 
 ## Proposed checks
 
