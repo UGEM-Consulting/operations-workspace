@@ -507,6 +507,35 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S87 slice 1 fixes | engineer, ux, accessibility | accessibility | Later | Focus lost when a refused dialog is closed before the refresh; pulled back from another tab | fixed |
 | 2026-12-22 | S87 slice 1 fixes | tests | test-gap | Later | Changed case no longer proved a mailbox on a finished removal stays one | fixed |
 | 2026-12-22 | S87 slice 1 fixes | architect | duplicated-rule | Later | withoutMailbox works out the next state in the web | later |
+| 2026-12-22 | S89 design | architect, database | db-integrity | Should fix | Copy tables and rc_known keyed without the account: one number or mark can't exist in two accounts | fixed |
+| 2026-12-22 | S89 design | database | deploy-overlap | Should fix | Main statements (emptyCopy, 30-day, savePerson, endMarks, counts) touch MC rows; deploy order misplaced | fixed |
+| 2026-12-22 | S89 design | database, privacy, architect | db-integrity | Should fix | Remove waits a 15-min lease; one-person reads not locked against Remove | fixed |
+| 2026-12-22 | S89 design | security | security-boundary | Should fix | Replace keeps old credentials until a pass | fixed |
+| 2026-12-22 | S89 design | security | role-scope | Should fix | Emergency routes unnamed; main switch lets them turn checks on | fixed |
+| 2026-12-22 | S89 design | privacy | privacy-scope | Should fix | Staging filter from env list, not the connection's own | fixed |
+| 2026-12-22 | S89 design | database | db-integrity | Should fix | Domain and client-ID refusals not unique in the database | fixed |
+| 2026-12-22 | S89 design | security | refusal-order | Should fix | Refusals before the code not stated | fixed |
+| 2026-12-22 | S89 design | ux | design-mismatch | Should fix | Add, row menu, Replace placement and main settings unlike Google's | fixed |
+| 2026-12-22 | S89 design | ux, wording, accessibility | missing-state | Should fix | Test dialog offers Turn on checks with checks on; failed test and landing not drawn | fixed |
+| 2026-12-22 | S89 design | ux, wording | missing-state | Should fix | No key, empty, all connected, emergency view, All and paused tabs not drawn; Not checked as a tab | fixed |
+| 2026-12-22 | S89 design | wording | wording | Should fix | Guide contradicts the built guide (who makes the app, role rights) | fixed |
+| 2026-12-22 | S89 design | wording, ux | wording | Should fix | Refused and Ready states named several ways; no RC_TOKEN_401 words | fixed |
+| 2026-12-22 | S89 design | wording, accessibility | wording | Should fix | Remove dialog on a Not tested connection lists a read; focus after Remove | fixed |
+| 2026-12-22 | S89 design | wording, security | wording | Should fix | Refusal words missing; Setup design note; "Its own account" unchecked | fixed |
+| 2026-12-22 | S89 design | accessibility | accessibility | Should fix | Read now's label lacks its visible text; no status after a read | fixed |
+| 2026-12-22 | S89 design | privacy | privacy-scope | Should fix | The MC read covers carrier staff who never work with UGEM; not stated | fixed |
+| 2026-12-22 | S89 design | architect | duplicated-rule | Should fix | rc_connections copies rc_settings' logic; reuse not stated | fixed |
+| 2026-12-22 | S89 design | architect | scope-value | Should fix | Slice 1 a week; split 1a/1b/1c | fixed |
+| 2026-12-22 | S89 design | privacy | db-integrity | Should fix | (pass 2) 30-day orphan clean-up would delete main-account rows and marks (connectionId NULL) | fixed |
+| 2026-12-22 | S89 design | accessibility | accessibility | Should fix | (pass 2) Focus after Replace and test not written | fixed |
+| 2026-12-22 | S89 design | wording | wording | Should fix | (pass 2) Refused MC says Checked by hand, main says no line; filter renamed "another company" | fixed |
+| 2026-12-22 | S89 design | architect, database | deploy-overlap | Should fix | (pass 2) Main-statement list incomplete (guards, joins, unmark); no test enforcing it | fixed |
+| 2026-12-22 | S89 design | architect | duplicated-rule | Should fix | (pass 2) Which MC owns a domain: no named shared query | fixed |
+| 2026-12-22 | S89 design | architect | scope-value | Should fix | (pass 2) Slice 2 a week; split 2a/2b | fixed |
+| 2026-12-22 | S89 design | database | db-integrity | Should fix | (pass 2) PG<15 fallback missing for rc_known; Render version unchecked | fixed |
+| 2026-12-22 | S89 design | database | deploy-overlap | Should fix | (pass 2) Slice 2b migration and its down not described; rollback past 1a after 2b | fixed |
+| 2026-12-22 | S89 design | ux | missing-state | Should fix | (pass 2) Sign-in refused at first test left as Not tested; Add enabled with no MC left; Read all now undefined | fixed |
+| 2026-12-22 | S89 design | security | refusal-order | Should fix | (pass 2) Account-already-connected listed as a pre-save refusal though only a test can know it | fixed |
 
 ## Proposed checks
 
@@ -620,6 +649,9 @@ From IT dead links (Dec 22):
 - **One rule for a last day:** a script that fails when leftAt is formatted as a day outside leftDays without leftDateKnown, with today’s uses as the baseline (S87 slice 1).
 - **Missing isn’t null:** render each changed page with its new optional fields removed, and fail when it states something the older API didn’t send (S86 design, S87 slice 1).
 
+
+- **From S89 design (proposed, not built):** a script that fails when a raw query on a table with a "connectionId" column (rc_*, google_*) has no "connectionId" in its WHERE, ON CONFLICT or INSERT columns, with an allowlist for whole-table maintenance (db-integrity; seen in S75 slice 1 ×2, S83 slice 2, S89 design). check:migrations failing when a migration drops or replaces a unique constraint that an ON CONFLICT target in dev's code names (deploy-overlap; S81, S82, S84, S86, S89 designs). The route-roles inventory failing when an EMERGENCY_EXACT pattern matches a route whose service has no emergency test (role-scope; S75 slices 1–2, S85 slices 2–3, S89 design).
+
 ## Built checks
 
 - **1. Masking corpus (built 2026-12-18, the user's word).** `apps/api/test/masking-corpus.ts` holds fictional text with every pattern the rules promise to mask (25 kinds, 34 cases: emails, phones, long numbers, codes, VINs, extensions after "ext", @usernames, group titles, Latin and Cyrillic names with Russian and Kyrgyz case endings, -ия/-ья stems, vowel endings, brackets, short and everyday-word names, the person's own names, numbers and emails, plates, a claim's parties and numbers) and 9 cases of everyday words that must reach Claude as written. `masking-corpus.spec.ts` runs it through `maskText`, `maskForCoDriver`, `maskStepText` (Co-driver step questions, taken out of co-driver.ts for this), `maskNumbered`, `maskPlates` and claims' `Marks.mask`; each function is held only to the patterns its use promises, the rest listed as not promised. Known gaps are in its KNOWN_GAPS list, a ratchet: a gap that gets fixed fails the test until its line is removed. `anthropic-boundary.spec.ts` fails when anything but updates/claude.ts imports the Anthropic SDK, when Anthropic's address or key is named outside the listed files, or when a module not on its list uses ClaudeClient. Both run in CI's API tests. First run: two gaps fixed (the spoken dative Нурие of an -ия name; a Kyrgyz plate 01KG 123ABC, found in review), four left open (rows above: May as a name (Max-style short names were fixed after), Line/Linen over-masked, a plate in four spaced groups, a Kyrgyz plate after bare номер). A new pattern found in review is added to the corpus, not to a rule.
@@ -668,3 +700,7 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-22 | S86 slice 2 | requestSeatLines as a tested function beside seatLine | test-gap |
 | 2026-12-22 | System health 2+3 | A video given up after its last try turns the job green; decide with finding 6 | missing-state |
 | 2026-12-22 | System health 2+3 | A transfer Google no longer knows: FAILED after a lasting 404 (the user decides), cancelled follow-ups not checked | missing-state |
+| 2026-12-22 | S89 design | Revoke the last RingCentral access token on Remove or Replace | security-boundary |
+| 2026-12-22 | S89 design | Phone screens for an MC's RingCentral page and Replace dialog | missing-state |
+| 2026-12-22 | S89 design | CodeInput hides "Send a new code" for authenticator codes | wording |
+| 2026-12-22 | S89 design | Demo RingCentral dates relative to today | demo-gap |
