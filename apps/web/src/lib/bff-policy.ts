@@ -71,6 +71,8 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'PATCH' && path === 'ringcentral/settings') || (method === 'POST' && path === 'ringcentral/settings/test') ||
     // Slice 2: Check now on a checklist's RingCentral step.
     (method === 'POST' && /^ringcentral\/checks\/(setup|removal|leave)\/[0-9a-f-]{36}$/.test(path)) ||
+    // Slice 3: Read RingCentral now, Mark as known and Not known any more on Compared with RingCentral.
+    (method === 'POST' && ['ringcentral/read', 'ringcentral/known', 'ringcentral/known/remove'].includes(path)) ||
     // Section 75: MC Google connections (add, test, replace the key, remove; administrators, the API checks).
     (method === 'POST' && (path === 'google/connections' || /^google\/connections\/[0-9a-f-]{36}\/(test|key|settings|remove)$/.test(path))) ||
     // Section 71 part 3: one-click actions (Create, Restore, Archive or Suspend, Sign out and set a new password).

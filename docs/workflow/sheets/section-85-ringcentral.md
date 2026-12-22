@@ -32,7 +32,7 @@ Before choosing A over 0, check how many setups and removals happen each month (
 - **Code:** a new module, `apps/api/src/modules/ringcentral` (client, read, lines, compare). Its routes sit under `ringcentral/`, never under `settings/` or `staff/`, so the emergency administrator's write exceptions never reach them.
 
 ### Reuse, not copies
-- **Who holds a number here:** the Accounts register's rule. The lines use section 35's `accountOwners()` (slice 2). Slice 3 exports AccountsRegisterService's sources as one `accountHolders()`, used by the register and the compare. Its sources are records, setups, accounts at other companies, shared and handed-over numbers, the "removed" rule and company_mailboxes.
+- **Who holds a number here:** the Accounts register's rule. The lines use section 35's `accountOwners()` (slice 2). Slice 3's compare calls AccountsRegisterService's own `register()` (built that way instead of a separate `accountHolders()`, so there is one rule and no second query). Its sources are records, setups, accounts at other companies, shared and handed-over numbers, the "removed" rule and company_mailboxes.
 - **Phone key:** every comparison and `rc_numbers.numberKey` use the existing `phoneKey`/`phoneSqlOf` from onboarding/already-here.ts. That is digits only, without a leading 1, so it matches RingCentral's E.164 numbers.
 - **Line verdict:** slice 2 moves Google's inline MATCHES / DIFFERS / INFO rule (google.service forChecklist) into one exported `stepVerdict()`, used by both Google and RingCentral.
 
@@ -68,6 +68,7 @@ Everyone else gets nothing, View only included. The compare and line routes answ
   - EXT_DIFFERS: the number's user has another extension.
   - ON_OTHER_USER: the number's user has someone else's email.
   - DISABLED_WORKING: someone working here whose user is Disabled. Not shown while their removal is due or done.
+  - NOT_RECORDED (added in slice 3's review): an Enabled user with the company email of someone working here, whose number nobody recorded. Never offered as a company line. Not while their setup's RingCentral step is open.
   - NOBODY_HERE: an Enabled user with a direct number nobody holds. Not shown once it is recorded as a company line.
   - MATCHING.
   - NOT_CHECKED: a number at an MC with no connection.
@@ -146,7 +147,7 @@ Everyone else gets nothing, View only included. The compare and line routes answ
 - **The header button** is **Check Google and RingCentral now** while both are connected, otherwise Check Google now or Check RingCentral now. Google's three toasts that name the button follow it.
 
 ### During the deploy
-API first (routes, tables and job). An older API answers 404, so the newer web hides the lines, the Settings page and the register link. An older web simply shows nothing new. No quiet time is needed.
+API first (routes, tables and job). An older API answers 404, so the newer web hides the lines, the Settings page and the register link. An older web simply shows nothing new. While both API versions run, a save after Use these that reaches the older one is refused (400) with nothing recorded; trying again works. No quiet time is needed.
 
 ### Staging
 RingCentral no longer has a free sandbox (shut down Dec 31, 2024). The user (Dec 21): staging has no connection yet, but can be tested with a test user.

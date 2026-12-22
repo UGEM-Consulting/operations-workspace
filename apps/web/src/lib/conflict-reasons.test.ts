@@ -48,6 +48,7 @@ const REVIEWED: Record<string, string> = {
   'web/src/features/google/connections.tsx': 'shows the server’s words (errorMessage) and refreshes',
   'web/src/features/google/settings.tsx': 'shows the server’s words (errorMessage) and refreshes',
   'web/src/features/it/follow-ups.tsx': 'Google calls show the server’s words; only Mark as done reads a 409 as already done, and its route sends no code',
+  'web/src/features/ringcentral/compare.tsx': 'ringcentral/known and accounts-register/mailboxes send no code; shows the server’s words (errorMessage) and refreshes',
   'web/src/features/onboarding/invitations.tsx': 'shows the server’s words (errorMessage) and reloads the rows',
 };
 

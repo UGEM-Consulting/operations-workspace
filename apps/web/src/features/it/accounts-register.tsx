@@ -24,6 +24,9 @@ type Board = AccountsRegister['boards'][number];
 const STATE: Record<string, { label: string; tone: 'success' | 'danger' | 'warning' | 'neutral' | 'info' }> = {
   IN_USE: { label: 'In use', tone: 'success' }, LEFT_OPEN: { label: 'Still open for someone who left', tone: 'danger' }, NO_OWNER: { label: 'No owner', tone: 'warning' },
   MAILBOX: { label: 'Company mailbox', tone: 'info' }, CLOSED: { label: 'Closed', tone: 'neutral' } };
+/** Section 85: a number with no person is a company line, an email a company mailbox. */
+const owned = (kind: Account['kind']) => kind === 'NUMBER' ? 'company line' : 'company mailbox';
+const stateLabel = (account: Account) => account.state === 'MAILBOX' && account.kind === 'NUMBER' ? 'Company line' : STATE[account.state]?.label;
 const SOURCE: Record<string, string> = { RECORD: 'Manager’s record', IT: 'IT setup', OTHER_COMPANY: 'At another company', HANDED_OVER: 'Handed over' };
 const show = (account: Pick<Account, 'kind' | 'value'>) => account.kind === 'NUMBER' ? phoneLabel(account.value) : account.value;
 /** What an account's seats are (section 86): Truckstop bills per seat; a DAT account has a number of seats, or none recorded yet. */
@@ -56,7 +59,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
   }
   const exportCsv = useMemo(() => () => {
     const lines = [['Kind', 'Email or number', 'State', 'Held by', 'Used by'].join(','), ...data.accounts.map(account => [account.kind === 'EMAIL' ? 'Company email' : 'RingCentral number', show(account),
-      STATE[account.state]?.label ?? account.state, account.holders.map(holder => `${holder.name}${holder.status === 'LEFT' ? ' (left)' : ''}`).join('; '), account.users.map(user => user.name).join('; ')].map(csvCell).join(',')),
+      stateLabel(account) ?? account.state, account.holders.map(holder => `${holder.name}${holder.status === 'LEFT' ? ' (left)' : ''}`).join('; '), account.users.map(user => user.name).join('; ')].map(csvCell).join(',')),
     '', ['Load board account', 'Provider', 'Company', 'Seats', 'Seats used'].join(','),
     ...data.boards.map(board => [board.name, provider(board), board.company ?? '', board.paidSeats === null ? '' : String(board.paidSeats), String(board.used)].map(csvCell).join(','))];
     const url = URL.createObjectURL(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' })), link = document.createElement('a');
@@ -68,16 +71,16 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
       <Link className="underline-offset-4 hover:underline" href={`/dispatch/dispatchers/${holder.memberId}`}>{holder.name}</Link>{holder.status === 'LEFT' && <span className="text-muted-foreground"> · left{holder.closed ? ', IT removed access' : ''}</span>}
       <span className="block text-xs text-muted-foreground">{holder.sources.map(source => SOURCE[source] ?? 'Recorded').join(', ')}</span></li>)}</ul> : <span className="text-muted-foreground">Nobody</span> },
     { key: 'users', label: 'Also used by', hideBelow: 'lg', cell: account => account.users.length ? account.users.map(user => user.name).join(', ') : <span className="text-muted-foreground">—</span> },
-    { key: 'state', label: 'State', cell: account => <span className="flex flex-col gap-1"><Badge label={STATE[account.state]?.label ?? 'Recorded'} tone={STATE[account.state]?.tone ?? 'neutral'} />{account.mailbox?.note && <span className="text-xs text-muted-foreground">{account.mailbox.note}</span>}</span> },
+    { key: 'state', label: 'State', cell: account => <span className="flex flex-col gap-1"><Badge label={stateLabel(account) ?? 'Recorded'} tone={STATE[account.state]?.tone ?? 'neutral'} />{account.mailbox?.note && <span className="text-xs text-muted-foreground">{account.mailbox.note}</span>}</span> },
     { key: 'action', label: 'Action', cell: account => account.mailbox && account.state !== 'LEFT_OPEN'
-      ? <Button size="sm" variant="ghost" disabled={pending} onClick={() => void run(`accounts-register/mailboxes/${account.mailbox!.id}/remove`, {}, 'No longer a company mailbox')}>Not a mailbox</Button>
-      : account.state === 'LEFT_OPEN' || account.state === 'NO_OWNER' ? <Button size="sm" variant="outline" onClick={() => { setMailbox(account); setNote(''); setError(''); }}>Company mailbox</Button> : null },
+      ? <Button size="sm" variant="ghost" disabled={pending} onClick={() => void run(`accounts-register/mailboxes/${account.mailbox!.id}/remove`, {}, `No longer a ${owned(account.kind)}`)}>Not a {account.kind === 'NUMBER' ? 'company line' : 'mailbox'}</Button>
+      : account.state === 'LEFT_OPEN' || account.state === 'NO_OWNER' ? <Button size="sm" variant="outline" onClick={() => { setMailbox(account); setNote(''); setError(''); }}>{account.kind === 'NUMBER' ? 'Company line' : 'Company mailbox'}</Button> : null },
   ]} /> : <p className="mt-3 text-sm text-muted-foreground">Nothing here.</p>;
   return <div className="space-y-6">
     {attention.length + overPaid.length + seatsLeft.length > 0
       ? <Alert tone="warning" title={[data.counts.leftOpen ? `${data.counts.leftOpen} still open for someone who left` : '', data.counts.noOwner ? `${data.counts.noOwner} with no owner` : '',
         overPaid.length ? `${overPaid.length} load board ${overPaid.length === 1 ? 'account uses more sign-ins than it has seats' : 'accounts use more sign-ins than they have seats'}` : '', seatsLeft.length ? `${seatsLeft.length} ${seatsLeft.length === 1 ? 'seat' : 'seats'} still open for someone who left` : ''].filter(Boolean).join(' · ')}>
-        {attention.length + seatsLeft.length > 0 && <p>Close what nobody needs from the person’s page, or record a shared desk address as a company mailbox.</p>}
+        {attention.length + seatsLeft.length > 0 && <p>Close what nobody needs from the person’s page, or record a shared desk address as a company mailbox and a shared number as a company line.</p>}
         {overPaid.length > 0 && <p>For a load board account with too few seats, end a seat nobody needs, or change the number of seats with Edit under Load boards once the company has more.</p>}</Alert>
       : <Alert tone="success" title="Nothing needs attention"><p>Every email, number and seat has someone here who holds it.</p></Alert>}
     {/* The same search box as every list's filter bar (UX review of staging, item 13); it filters every tab, so it sits above them. */}
@@ -108,9 +111,9 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
             { key: 'holders', label: 'Who', hideBelow: 'md', cell: board => data.seats.filter(seat => seat.accountId === board.id).map(seat => <span key={seat.id} className="block">{seat.name}{seat.memberStatus === 'LEFT' ? ' (left)' : ''}<span className="break-all text-xs text-muted-foreground"> · {seat.signInEmail}{seat.status === 'SUSPENDED' ? ' · suspended' : ''}</span></span>) },
           ]} /></Card>,
       }} />
-    {mailbox && <Dialog open size="sm" onClose={() => setMailbox(null)} busy={pending} protectChanges={false} title="Record as a company mailbox?"
-      description={`${show(mailbox)} belongs to no person (a shared desk address and the like). The register stops flagging it; nothing changes in Google or RingCentral.`}
-      actions={<Button disabled={pending} onClick={() => void run('accounts-register/mailboxes', { kind: mailbox.kind, value: mailbox.value, note: note.trim() || undefined }, 'Recorded as a company mailbox')}>{pending ? 'Saving…' : 'Record'}</Button>}>
+    {mailbox && <Dialog open size="sm" onClose={() => setMailbox(null)} busy={pending} protectChanges={false} title={`Record as a ${owned(mailbox.kind)}?`}
+      description={`${show(mailbox)} belongs to no person (${mailbox.kind === 'NUMBER' ? 'a front desk' : 'a shared desk address'} and the like). The register stops flagging it; nothing changes in Google or RingCentral.`}
+      actions={<Button disabled={pending} onClick={() => void run('accounts-register/mailboxes', { kind: mailbox.kind, value: mailbox.value, note: note.trim() || undefined }, `Recorded as a ${owned(mailbox.kind)}`)}>{pending ? 'Saving…' : 'Record'}</Button>}>
       <div className="space-y-3"><Input id="mailbox-note" label="What it is for" optional maxLength={200} value={note} onChange={event => setNote(event.currentTarget.value)} /><Notice message={error} error /></div>
     </Dialog>}
     {paid && <Dialog open size="sm" onClose={() => setPaid(null)} busy={pending} protectChanges={false} title={`Number of seats for ${paid.name}`}

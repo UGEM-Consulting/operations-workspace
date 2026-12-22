@@ -11,3 +11,5 @@ export function phoneLabel(value: string | null | undefined) {
   const digits = value.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
   return /^[2-9]\d{2}[2-9]\d{6}$/.test(digits) && !/^\s*\+(?!1)/.test(value) ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}` : value;
 }
+/** The digits two ways of typing one number share, as the API compares them. */
+export const phoneKeyOf = (value: string) => value.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');

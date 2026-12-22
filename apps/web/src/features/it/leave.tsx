@@ -112,7 +112,7 @@ export function ItLeave({ initial, readOnly = false, google = null, rc = null, e
      : blocked.length > 0 ? <Alert tone="warning" title={blocked.length === 1 ? '1 task is blocked' : `${blocked.length} tasks are blocked`}><ul className="space-y-1">{blocked.map(task => <li key={task.key}><span className="font-medium">{task.label}:</span> {task.notes}</li>)}</ul></Alert>
      : null}
     <GoogleCheckAlerts check={google}/>
-    <RcCheckAlerts check={rc}/>
+    <RcCheckAlerts check={rc} compare={!readOnly && !emergency}/>
     <Card>
      <CardHeader title={title} description={closed ? 'Every task is finished.' : `Finishing the last task lets ${request.managerName ?? 'the manager'} know.`} actions={<Progress className="w-44" label="Progress" value={completed} max={tasks.length}/>}/>
      <div className="mt-3 border-t border-border"><Checklist titleAs="h3" items={tasks.map(toChecklist)}/></div>

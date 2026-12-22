@@ -269,7 +269,12 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
     expect((await checks.forChecklist(itUser, 'removal', id, true)).lines.RINGCENTRAL).toMatchObject({ verdict: 'MATCHES', keptFor: 'Jordan Rcread', extension: '214' });
     people[0].numbers = []; people[1].numbers = ['+15550100177']; await checks.read();
     await db.query(`DELETE FROM existing_member_records WHERE "memberId" = $1`, [jordan]);
-    // Recorded as the company's own number, no person's: it may stay on.
+    // Recorded as the company's own number before they left: it says nothing about them, their user is still to be disabled.
+    await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = (SELECT "memberId" FROM it_removal_requests WHERE id = $1)`, [id]);
+    await db.query(`INSERT INTO company_mailboxes (kind,"valueKey","createdBy","createdAt") VALUES ('NUMBER','5550100177',$1,now() - interval '5 days')`, [admin.id]);
+    expect((await checks.forChecklist(itUser, 'removal', id)).lines.RINGCENTRAL).toMatchObject({ verdict: 'DIFFERS', expected: 'DISABLED' });
+    await db.query(`DELETE FROM company_mailboxes WHERE "valueKey" = '5550100177'`);
+    // Recorded since they left, no person's: it may stay on.
     await db.query(`INSERT INTO company_mailboxes (kind,"valueKey","createdBy") VALUES ('NUMBER','5550100177',$1)`, [admin.id]);
     expect((await checks.forChecklist(itUser, 'removal', id)).lines.RINGCENTRAL).toMatchObject({ verdict: 'INFO', state: 'ENABLED', companyLine: true });
     await db.query(`DELETE FROM company_mailboxes WHERE "valueKey" = '5550100177'`);

@@ -21,11 +21,11 @@ export interface RcRow {
 const TESTS = 10, TEST_WINDOW_SECONDS = 15 * 60;
 /** The copy of RingCentral's users is emptied after this many days without a good read. */
 export const COPY_DAYS = 30;
-/** Empties the copy (the checks went off, or the credential was removed). DELETE, never TRUNCATE: nothing waits on a read. */
+/** Empties the copy, and the marks made on it (the checks went off, the credential was removed, or 30 days without a good read). DELETE, never TRUNCATE: nothing waits on a read. */
 export async function emptyCopy(em: EntityManager) {
   // The settings row first, as every write of the copy takes it, so the two never wait on each other.
   await em.query(`SELECT 1 FROM rc_settings WHERE id = 1 FOR UPDATE`);
-  for (const table of ['rc_directory_users', 'rc_numbers']) await em.query(`DELETE FROM ${table}`);
+  for (const table of ['rc_directory_users', 'rc_numbers', 'rc_known']) await em.query(`DELETE FROM ${table}`);
   await em.query(`UPDATE rc_settings SET "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadNumbers" = NULL, "lastReadMs" = NULL, "lastFailureCode" = NULL WHERE id = 1 AND "lastReadAt" IS NOT NULL`);
 }
 const NOT_SET_UP = 'RingCentral isn’t set up: add the client ID, secret and JWT in the server’s settings first.';
@@ -49,6 +49,8 @@ export class RingCentralService {
     if (row.refusedAt) return 'REFUSED';
     return row.testPassedAt ? 'CONNECTED' : 'NOT_CONFIGURED';
   }
+  /** On staging, how many test users are read; 0 everywhere else. */
+  get onlyTestUsers() { return this.client.onlyEmails.length; }
   private async nameOf(id: string | null) {
     return id ? (await this.db.query(`SELECT "firstName" || ' ' || "lastName" AS name FROM users WHERE id = $1`, [id]))[0]?.name as string ?? null : null;
   }
@@ -58,7 +60,9 @@ export class RingCentralService {
     const row = await this.row();
     return { version: row.version, checksOn: row.checksOn, state: this.stateOf(row), configured: this.client.configured, jwtExpiresAt: this.client.jwtExpiresAt,
       // On staging: how many test users it reads (0 everywhere else: every user).
-      onlyTestUsers: this.client.onlyEmails.length,
+      onlyTestUsers: this.onlyTestUsers,
+      // How many differences are marked as known: turning the checks off clears them, so the page asks first.
+      marks: (await this.db.query(`SELECT count(*)::integer AS n FROM rc_known`))[0].n as number,
       lastTestAt: row.lastTestAt, lastTest: row.lastTest, testPassedAt: row.testPassedAt, refusedAt: row.refusedAt, refusedCode: row.refusedCode, lastFailureCode: row.lastFailureCode,
       lastReadAt: row.lastReadAt, lastGoodReadAt: row.lastGoodReadAt, lastReadUsers: row.lastReadUsers, lastReadNumbers: row.lastReadNumbers,
       // When the stored copy is emptied if no read succeeds before then.

@@ -12,7 +12,7 @@ import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups,
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
 import { googleCheck, googleCompare, googleConnection, googleConnections, googleSettings, googleStatus } from './google.ts';
-import { rcCheck, rcSettings, rcTest } from './ringcentral.ts';
+import { rcCheck, rcCompare, rcSettings, rcTest } from './ringcentral.ts';
 import { dispatchReport, insuranceReport, itReport, overviewReport, safetyReport } from './reports.ts';
 
 // Section 84: as the API, only administrators and the GM can open the dispatcher page the setup and leave steps link to.
@@ -147,6 +147,9 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['google/staff', ['SYSTEM_ADMIN'], () => ({ on: true, suspended: [] })],
   // Section 85: Settings › RingCentral, connected.
   ['ringcentral/settings', ['SYSTEM_ADMIN'], () => rcSettings()],
+  // Slice 3: Compared with RingCentral, and what the register and IT's home ask of it.
+  ['ringcentral/compare', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => rcCompare(role)],
+  ['ringcentral/status', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => ({ on: true, leftEnabled: rcCompare(role).rows.filter(row => row.kind === 'LEFT_ENABLED' && !row.known).length })],
   // Slice 2: what RingCentral says on IT's checklists.
   ['ringcentral/checks/:id/:id', IT, ({ params }) => rcCheck(params[0], params[1])],
   // Section 75: other MCs' own Google accounts.
@@ -247,6 +250,7 @@ function written(path: string, body: Record<string, unknown>, role: string) {
     const done = seats.find(item => item.id === seat[1]);
     const activity = [...removal.activity, ...(done ? [{ id: `${seat[1]}-recorded`, event: 'SEAT_RECORDED', createdAt: at(0), metadata: { seatId: done.id, provider: done.provider, account: done.account } }] : [])];
     return json({ ...removal, seats, activity, seatsLeft: seats.filter(item => item.record === 'ENDED' && !item.done).length, request: { ...removal.request, version: removal.request.version + 1 } }); }
+  if (path === 'ringcentral/read') return json({ read: true });
   const rcRecheck = match('ringcentral/checks/:id/:id', path);
   if (rcRecheck) return rcCheck(rcRecheck[0], rcRecheck[1]) ? json(rcCheck(rcRecheck[0], rcRecheck[1])) : notFound();
   const recheck = match('google/checks/:id/:id', path);
