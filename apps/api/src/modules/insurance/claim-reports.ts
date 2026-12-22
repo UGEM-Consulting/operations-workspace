@@ -612,7 +612,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
  }
  async notSameGroup(user: User, id: string, version: number) {
   requireClaims(user);
-  const [row] = await this.db.query(`UPDATE claim_chats SET "looksLikeId" = NULL, version = version + 1, "updatedAt" = now() WHERE id = $1 AND version = $2 AND "looksLikeId" IS NOT NULL RETURNING id, version`, [id, version]);
+  const [row] = await updatedRows(this.db, `UPDATE claim_chats SET "looksLikeId" = NULL, version = version + 1, "updatedAt" = now() WHERE id = $1 AND version = $2 AND "looksLikeId" IS NOT NULL RETURNING id, version`, [id, version]);
   if (!row) throw new ConflictException('This group changed since you opened it. Reload the page and try again.');
   return row;
  }
@@ -636,7 +636,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    await em.query(`UPDATE claim_reports SET "chatId" = $2, "movedFromChatId" = NULL, version = version + 1 WHERE "chatId" = $1 AND "movedFromChatId" = $2`, [id, chat.continuesFromId]);
    // The earlier record, turned off when this one continued it, is on for claims again as it was (this group copied that setting).
    await em.query(`UPDATE claim_chats o SET enabled = n.enabled, version = o.version + 1, "updatedAt" = now() FROM claim_chats n WHERE o.id = $1 AND n.id = $2`, [chat.continuesFromId, id]);
-   const [row] = await em.query(`UPDATE claim_chats SET enabled = false, purpose = NULL, "driverName" = NULL, "driverId" = NULL, "truckNumber" = NULL, "mcId" = NULL, "autoEnabled" = false,
+   const [row] = await updatedRows(em, `UPDATE claim_chats SET enabled = false, purpose = NULL, "driverName" = NULL, "driverId" = NULL, "truckNumber" = NULL, "mcId" = NULL, "autoEnabled" = false,
     "confirmedAt" = NULL, "confirmedBy" = NULL, "continuesFromId" = NULL, "continuedAt" = NULL,
     -- Section 66: the language copied from the earlier group (and whose messages it counted) goes too; this group learns its own.
     language = NULL, "languageMarks" = '', "languageUserId" = NULL, "languageUserFrom" = NULL, "languageHadText" = false, "languageAt" = NULL,

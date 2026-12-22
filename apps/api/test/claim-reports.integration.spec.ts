@@ -146,6 +146,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string>, nextUpdate = 900000, messageId = 1;
   // Section 61: a local fake of the Claude API. Each test sets the answer; every request's message text is kept to check what was sent.
   let claude: Server, claudeAnswer: object | number = { verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: 'A load got wet.', language: 'Russian' };
+  // Set to hold Claude's answers back until it resolves: what people do while Claude is still reading.
+  let claudeHold: Promise<void> | null = null;
+  const holdClaude = () => { let release!: () => void; claudeHold = new Promise(resolve => { release = resolve; }); return () => { claudeHold = null; release(); }; };
   const claudeAsked: { text: string; body: Record<string, unknown> }[] = [];
   const botToken = `12345678:${randomBytes(24).toString("base64url")}`, password = randomBytes(24).toString('base64url');
   const storage = mkdtempSync(join(tmpdir(), 'claim-reports-'));
@@ -209,9 +212,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await new Promise<void>(resolve => telegram.listen(0, '127.0.0.1', resolve));
     claude = createServer((req, res) => { let body = ''; req.on('data', chunk => { body += chunk; }); req.on('end', () => {
       const input = JSON.parse(body || '{}'); claudeAsked.push({ text: input.messages?.[0]?.content, body: input });
-      res.writeHead(typeof claudeAnswer === 'number' ? claudeAnswer : 200, { 'content-type': 'application/json' });
+      void (claudeHold ?? Promise.resolve()).then(() => { res.writeHead(typeof claudeAnswer === 'number' ? claudeAnswer : 200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(typeof claudeAnswer === 'number' ? { type: 'error', error: { type: 'api_error', message: 'fake' } }
-        : { id: 'msg_fake', type: 'message', role: 'assistant', model: input.model, content: [{ type: 'text', text: JSON.stringify(claudeAnswer) }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } }));
+        : { id: 'msg_fake', type: 'message', role: 'assistant', model: input.model, content: [{ type: 'text', text: JSON.stringify(claudeAnswer) }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } })); });
     }); });
     await new Promise<void>(resolve => claude.listen(0, '127.0.0.1', resolve));
     env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000',
@@ -411,6 +414,43 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect(await db.query(`SELECT sum(ignored)::int AS n FROM claude_usage`)).toEqual([{ n: 2 }]);
   });
 
+  it('keeps the stored files of a possible claim someone turned into a report while Claude was reading it', async () => {
+    await db.query(`UPDATE claude_settings SET "on" = true`);
+    await helperOn({ askKeyword: true, askKind: false, askFollowUp: false, showStatus: false, pinOn: false });
+    added(driverGroup);
+    claudeAnswer = { verdict: 'NOT', kind: 'NONE', sure: 'HIGH', summary: 'A notice.', language: 'English' };
+    const release = holdClaude();
+    try {
+      const keyword = post(driverGroup, { photo: photo('hold1'), caption: 'Rear bumper damage at the yard (fictional)' }, riley); await read();
+      const [report] = await db.query(`SELECT id, possible FROM claim_reports`), [shot] = await db.query(`SELECT id FROM claim_report_photos`);
+      expect(report.possible).toBe(true);
+      // The claims manager opens the photo, so a copy is stored; then the driver says it is a claim.
+      await agent.get(`/api/claim-reports/${report.id}/photos/${shot.id}`).set(headers).expect(200);
+      post(driverGroup, { text: '/claim', reply_to_message: { ...keyword, from: riley } }, sam); await read();
+      expect(await db.query(`SELECT id, possible, "aiAt" FROM claim_reports`)).toEqual([{ id: report.id, possible: false, aiAt: null }]);
+      release(); await app.get(ClaimBot).claudeIdle(); await app.get(ClaimBot).translateIdle();
+      // Claude's answer came too late to ignore it: the report stays, isn't counted as ignored, and its copy still opens without Telegram.
+      expect(await db.query(`SELECT id, status, "aiVerdict", "aiSure" FROM claim_reports`)).toEqual([{ id: report.id, status: 'WAITING', aiVerdict: 'NOT', aiSure: 'HIGH' }]);
+      await db.query(`UPDATE claim_report_photos SET "fileId" = 'gone-for-good'`);
+      filesDown = true;
+      expect((await agent.get(`/api/claim-reports/${report.id}/photos/${shot.id}`).set(headers).expect(200)).headers['content-type']).toBe('image/jpeg');
+      expect(await db.query(`SELECT sum(ignored)::int AS n FROM claude_usage`)).toEqual([{ n: 0 }]);
+    } finally { filesDown = false; release(); }
+  });
+  it('counts an ignored message in the month Claude was asked', async () => {
+    await db.query(`UPDATE claude_settings SET "on" = true`);
+    await helperOn({ askKeyword: true, askKind: false, askFollowUp: false, showStatus: false, pinOn: false });
+    added(driverGroup);
+    claudeAnswer = { verdict: 'NOT', kind: 'NONE', sure: 'HIGH', summary: 'A notice.', language: 'English' };
+    const release = holdClaude();
+    try {
+      post(driverGroup, { text: 'Reminder about damage at delivery (fictional)' }, riley); await read();
+      await db.query(`UPDATE claim_reports SET "aiAskedAt" = "aiAskedAt" - interval '40 days'`);
+      release(); await app.get(ClaimBot).claudeIdle(); await app.get(ClaimBot).translateIdle();
+      expect(await db.query(`SELECT count(*)::int AS n FROM claim_reports`)).toEqual([{ n: 0 }]);
+      expect(await db.query(`SELECT ignored FROM claude_usage WHERE month = date_trunc('month', (now() - interval '40 days') AT TIME ZONE 'America/New_York')::date`)).toEqual([{ ignored: 1 }]);
+    } finally { release(); }
+  });
   it('compares Claude’s answers and each keyword with what happened to the possible claims (section 64)', async () => {
     await db.query(`UPDATE claude_settings SET "on" = true`);
     await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false, pinOn: false });
@@ -486,7 +526,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await agent.post(`/api/claim-reports/groups/${now.id}/separate`).set(headers).send({ version: version - 1 }).expect(409);
     // Section 66: the language copied from the earlier group, and whose messages it counted, go with the separation.
     await db.query(`UPDATE claim_chats SET language = 'ky', "languageMarks" = 'kk', "languageUserId" = 501, "languageUserFrom" = 'CLAIM' WHERE id = $1`, [now.id]);
-    await agent.post(`/api/claim-reports/groups/${now.id}/separate`).set(headers).send({ version }).expect(200);
+    expect((await agent.post(`/api/claim-reports/groups/${now.id}/separate`).set(headers).send({ version }).expect(200)).body).toEqual({ id: now.id, version: version + 1 });
     expect(await db.query(`SELECT enabled, "driverName", "continuesFromId", language, "languageMarks", "languageUserId" FROM claim_chats WHERE id = $1`, [now.id]))
       .toEqual([{ enabled: false, driverName: null, continuesFromId: null, language: null, languageMarks: '', languageUserId: null }]);
     expect((await db.query(`SELECT enabled FROM claim_chats WHERE id = $1`, [earlier.id]))[0].enabled).toBe(true);
@@ -502,7 +542,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     added({ id: -1003004, type: 'supergroup', title: 'WEEKEND  chat' }); await read();
     const [other] = await db.query(`SELECT id, "looksLikeId", version FROM claim_chats WHERE "chatId" = '-1003004'`);
     expect(other.looksLikeId).not.toBeNull();
-    await agent.post(`/api/claim-reports/groups/${other.id}/not-same`).set(headers).send({ version: other.version }).expect(200);
+    await agent.post(`/api/claim-reports/groups/${other.id}/not-same`).set(headers).send({ version: other.version + 1 }).expect(409);
+    expect((await agent.post(`/api/claim-reports/groups/${other.id}/not-same`).set(headers).send({ version: other.version }).expect(200)).body).toEqual({ id: other.id, version: other.version + 1 });
     expect((await db.query(`SELECT "looksLikeId", "continuesFromId" FROM claim_chats WHERE id = $1`, [other.id]))[0]).toEqual({ looksLikeId: null, continuesFromId: null });
     // Eighth review: once another group continues the earlier one, Continue it is refused and the mark goes for good.
     const [weekend] = await db.query(`SELECT id FROM claim_chats WHERE "chatId" = '-3001'`);
@@ -891,8 +932,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect((await db.query(`SELECT answer, "addedTo" FROM claim_questions WHERE kind = 'KEYWORD'`))[0]).toEqual({ answer: 'ADD', addedTo: open.id });
     // Moved by a reply, so not counted as added by a button.
     expect((await db.query(`SELECT via FROM claim_report_messages WHERE "telegramMessageId" = $1`, [keyword.message_id]))[0].via).toBeNull();
-    // The question in the group closes as added; tapping it changes nothing.
+    // The question in the group closes as added, its buttons gone; tapping it changes nothing.
     const [question] = await db.query(`SELECT id, "botMessageId" FROM claim_questions WHERE kind = 'KEYWORD'`);
+    expect(edits).toContainEqual({ chat_id: String(driverGroup.id), message_id: Number(question.botMessageId), text: `Added to ${label}.`, buttons: [] });
     tap(`q:${question.id}:n`, Number(question.botMessageId), driverGroup, riley); await read();
     expect(Number((await db.query(`SELECT count(*) FROM claim_reports`))[0].count)).toBe(1);
   });
