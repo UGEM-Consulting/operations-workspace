@@ -1,6 +1,6 @@
 # Section 87: Accounts register, act from the row
 
-**Status:** drawn Dec 22, 2026, revised after its design review the same day, waiting for the user's approval. Nothing is built.
+**Status:** drawn Dec 22, 2026, revised after its design review the same day, approved by the user the same day with every default. Nothing is built yet.
 
 **Why:** the review of the register (docs/reviews/accounts-register-2026-12-21.md, findings 7 to 10) found that it flags accounts but gives IT nothing to do about them. The states themselves were fixed on Dec 22 (findings 1 to 6). The user asked for the design, with a "checked, it's closed" button and a warning when two people here hold the same number.
 
@@ -106,8 +106,8 @@ One row of each kind above, one IT checked, a company mailbox, and a number held
 2. **Record as closed** (1 to 2 days, with the migration): the button, Not closed, the refusals, Keeping records.
 3. **Held by 2 people** (half a day), with Open setup.
 
-### Defaults to confirm
-1. Two people who both have the number from finished IT setups: shown, but not counted, because nobody can correct it in the workspace yet. **(default, confirm)**
-2. Record as company mailbox goes away on a row whose open removal lists the account. Today it is there, and one press hides a live account from the checks. **(default, confirm)**
-3. Record as closed doesn't need a note. **(default, confirm)**
-4. IT specialists can use Record as closed, not only administrators. **(default, confirm)**
+### Defaults (approved Dec 22, 2026)
+1. Two people who both have the number from finished IT setups: shown, but not counted, because nobody can correct it in the workspace yet.
+2. Record as company mailbox goes away on a row whose open removal lists the account. Today it is there, and one press hides a live account from the checks.
+3. Record as closed doesn't need a note.
+4. IT specialists can use Record as closed, not only administrators.
