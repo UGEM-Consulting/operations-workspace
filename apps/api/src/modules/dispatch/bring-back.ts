@@ -414,9 +414,10 @@ export class BringBackService {
   const tasks = await em.getRepository(ItRemovalTask).findBy({ requestId: removal.id });
   // Not needed means IT had nothing to remove there, so nothing comes back.
   const restoreFrom = tasks.filter(task => removal.completedAt ? task.status === 'COMPLETED' : task.status !== 'NOT_NEEDED' && (task.status !== 'PENDING' || !!task.notes.trim())).map(task => task.key);
-  // A Google button that changed the account counts as started, even while its step still waits to be marked (Dec 16 staging test).
+  // A Google button that changed the account counts as started, even while its step still waits to be marked (Dec 16 staging
+  // test), and so does a main email IT recorded before the step was opened again for another company's (section 88).
   if (!removal.completedAt && !restoreFrom.includes('GOOGLE_WORKSPACE') && tasks.some(task => task.key === 'GOOGLE_WORKSPACE')
-   && await googleClosed(em, removal.id)) restoreFrom.push('GOOGLE_WORKSPACE');
+   && (removal.emailDone || await googleClosed(em, removal.id))) restoreFrom.push('GOOGLE_WORKSPACE');
   // Section 88: the step is In progress only because an email at another company was recorded, so the main one was never touched.
   const step = tasks.find(task => task.key === 'GOOGLE_WORKSPACE');
   if (!removal.completedAt && step?.status === 'IN_PROGRESS' && !step.notes.trim() && !removal.emailDone && !await googleClosed(em, removal.id)) {

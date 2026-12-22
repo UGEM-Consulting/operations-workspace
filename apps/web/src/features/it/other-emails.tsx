@@ -29,10 +29,28 @@ const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(
 export function otherEmailTitle(metadata: Record<string, unknown>) {
   const company = String(metadata.company ?? 'another company'), did = String(metadata.did ?? '');
   if (metadata.by === 'GOOGLE') return googleActionTitle(metadata);
-  if (metadata.result === 'UNDONE') return `Email at ${company}: password changed taken back`;
+  if (metadata.result === 'UNDONE') return `Email at ${company} open again: password not recorded as changed`;
   if (did === 'PASSWORD_CHANGED') return `Email at ${company} kept, password changed`;
   if (did === 'NOTHING') return `Email at ${company}: nothing to close`;
   return `Email at ${company} ${(DID[did as OtherEmailDid] ?? 'recorded').toLowerCase()} by hand`;
+}
+
+/** What the last button did, and the checklist's version it left: any later change makes it old news. */
+export interface EmailSaid { words: string; version: number }
+/** The button of the next email still to record, else the step's Update, once the page has redrawn (the pressed one may be gone). */
+export const focusNextEmail = () => requestAnimationFrame(() => requestAnimationFrame(() => (document.querySelector<HTMLElement>('[data-email-next]') ?? document.getElementById('removal-update-GOOGLE_WORKSPACE'))?.focus()));
+/** What Google answered when the close didn't finish: a missing answer is never "didn't work". */
+function closeOutcome(failed: string, code: string | null) {
+  const what = CLOSING[failed] ?? 'Closing it';
+  if (/TIMEOUT|NETWORK/.test(code ?? '')) return `${what} isn’t confirmed: Google didn’t answer.`;
+  if (/5XX|HTTP_5|BAD_ANSWER/.test(code ?? '')) return `${what} isn’t confirmed: Google had a problem.`;
+  return `${what} didn’t work: Google refused it.`;
+}
+/** What Record what I did starts on: what the row says Google shows, else the manager's choice. Not in Google starts on nothing. */
+function startOutcome(check: GoogleOtherCheck | undefined, action: EmailAction) {
+  if (check?.alias) return 'NOTHING';
+  const state = check?.reachable ? check.line?.state : undefined;
+  return state === 'ARCHIVED' || state === 'SUSPENDED' ? state : state === 'NOT_FOUND' ? '' : doneFor(action);
 }
 
 type Asking = { kind: 'close' | 'record' | 'password' | 'undo'; item: OtherEmail };
@@ -42,24 +60,21 @@ type Asking = { kind: 'close' | 'record' | 'password' | 'undo'; item: OtherEmail
  * has its own Google line, button and record. The API says who keeps an email open, what is recorded and what is left; this
  * list never decides it, and never completes the step.
  */
-export function OtherEmails({ data, emails, google, readOnly, onSaved, onReload }: {
-  data: RemovalDetail; emails: OtherEmail[]; google: GoogleCheck | null; readOnly: boolean; onSaved: (saved: RemovalDetail) => void; onReload: () => void;
+export function OtherEmails({ data, emails, google, readOnly, said, onSaid, onSaved, onReload }: {
+  data: RemovalDetail; emails: OtherEmail[]; google: GoogleCheck | null; readOnly: boolean; said: EmailSaid | null; onSaid: (said: EmailSaid) => void; onSaved: (saved: RemovalDetail) => void; onReload: () => Promise<void>;
 }) {
   const router = useRouter(), heading = useId();
-  const [asking, setAsking] = useState<Asking | null>(null), [busy, setBusy] = useState(false), [status, setStatus] = useState('');
+  const [asking, setAsking] = useState<Asking | null>(null), [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ title: string; text: string; reload: boolean } | null>(null), [outcome, setOutcome] = useState('');
   const { request } = data, first = request.profile.displayName.split(' ')[0], action: EmailAction = request.emailAction ?? 'SUSPEND', chose = data.emailAsked !== false;
   const finished = !!request.completedAt || !!request.cancelledAt, stepDone = data.tasks.find(task => task.key === 'GOOGLE_WORKSPACE')?.status === 'COMPLETED';
   const scheduled = request.scheduled && !request.cancelledAt, open = !finished && !stepDone, may = open && !readOnly && !scheduled;
   const checkOf = (item: OtherEmail) => google?.others?.find(check => check.accountId === item.id);
-  const ask = (kind: Asking['kind'], item: OtherEmail) => { setError(null); setOutcome(kind === 'record' ? item.done?.did ?? doneFor(action) : ''); setAsking({ kind, item }); };
+  const ask = (kind: Asking['kind'], item: OtherEmail) => { setError(null); setOutcome(kind === 'record' ? item.done?.did ?? startOutcome(checkOf(item), action) : ''); setAsking({ kind, item }); };
 
   function saved(updated: RemovalDetail, words: string) {
-    const left = updated.emailsLeft?.count ?? 0;
-    onSaved(updated); setAsking(null);
-    setStatus(`${words}${left ? ` ${left} ${left === 1 ? 'email' : 'emails'} left to record.` : ''}`);
-    // The row's button may be gone: focus moves to the next open email's, else to the step's Update, once the page has redrawn.
-    requestAnimationFrame(() => requestAnimationFrame(() => (document.querySelector<HTMLElement>('[data-email-next]') ?? document.getElementById('removal-update-GOOGLE_WORKSPACE'))?.focus()));
+    onSaved(updated); setAsking(null); onSaid({ words, version: updated.request.version });
+    focusNextEmail();
     router.refresh();
   }
   const reread = () => readApi<RemovalDetail>(`it/removals/${request.id}`);
@@ -72,7 +87,7 @@ export function OtherEmails({ data, emails, google, readOnly, onSaved, onReload 
         const done = await mutate<{ emailDone: 'ARCHIVED' | 'SUSPENDED'; skipped?: string[]; recorded?: boolean }>(`google/actions/removal/${request.id}/accounts/${item.id}/close`, 'POST', { version: request.version, action });
         const words = `${item.company}: ${DID[done.emailDone].toLowerCase()}.${done.skipped?.length ? ` Google refused ${done.skipped.join(' and ')}: skipped.` : ''}${done.recorded === false ? ' It couldn’t be saved here: use Record what I did.' : ''}`;
         const updated = await reread().catch(() => null);
-        if (updated) saved(updated, words); else { setAsking(null); setStatus(`${words} Refresh to see it here.`); }
+        if (updated) saved(updated, words); else { setAsking(null); onSaid({ words: `${words} Refresh to see it here.`, version: request.version }); }
       } else {
         const sent = kind === 'record' ? outcome : kind === 'password' ? 'PASSWORD_CHANGED' : 'PASSWORD_NOT_CHANGED';
         const updated = await mutate<RemovalDetail>(`it/removals/${request.id}/accounts/${item.id}`, 'PATCH', { version: request.version, outcome: sent });
@@ -108,7 +123,7 @@ export function OtherEmails({ data, emails, google, readOnly, onSaved, onReload 
     if (!open) return { badge: line, lines: ['Nothing was recorded for this email.'] };
     const own = item.ownSeats.length ? [`${possessive(first)} ${item.ownSeats.length === 1 ? 'seat' : 'seats'} on ${sharedNames(item.ownSeats)} ${item.ownSeats.length === 1 ? 'signs' : 'sign'} in with it. End ${item.ownSeats.length === 1 ? 'that seat' : 'those seats'} in Business software too.`] : [];
     if (item.keepers.length) {
-      const names = sharedNames(item.keepers.map(keeper => keeper.name.split(' ')[0])), many = item.keepers.length > 1, shared = item.mayClose && item.keepers.every(keeper => keeper.why === 'SHARED');
+      const names = sharedNames(item.keepers.map(keeper => keeper.name.split(' ')[0])), many = item.keepers.length > 1, shared = item.mayClose;
       const closed = check?.line && check.line.state !== 'ACTIVE' ? line : null;
       return { badge: <><Badge tone="warning" label="Keep open"/>{closed}</>,
         lines: [`${why} ${first} may know the password: change it and sign it out everywhere in ${whose}Admin console, then give the new one to ${names}.${shared ? ` If ${names} ${many ? 'don’t' : 'doesn’t'} need it, close it by hand and record that.` : ''}`,
@@ -118,7 +133,7 @@ export function OtherEmails({ data, emails, google, readOnly, onSaved, onReload 
     if (readOnly) return { badge: line, lines: ['Still to record.'] };
     if (scheduled) return { badge: line, lines: [...own, check && !check.why && action !== 'DELETE' ? 'The Google buttons appear on their last day.' : 'Record it from their last day.'] };
     const nobody = chose ? [] : ['Nobody was asked what to do with it, so it’s Suspend.'];
-    const partly = item.partly ? [<>{sentence(item.partly.parts.map(part => PARTS[part] ?? part.toLowerCase()).join(', ')) || 'Nothing was finished'} at <LocalTime iso={item.partly.at}/>. {CLOSING[item.partly.failed] ?? 'Closing it'} didn’t work (Google answered {item.partly.reason ?? item.partly.code?.replace('HTTP_', '') ?? 'nothing'}).</>] : [];
+    const partly = item.partly ? [<>{sentence(item.partly.parts.map(part => PARTS[part] ?? part.toLowerCase()).join(', ')) || 'Tried'} at <LocalTime iso={item.partly.at}/>. {closeOutcome(item.partly.failed, item.partly.code)}</>] : [];
     if (check?.action) return { badge: line, lines: [...partly, ...own, ...nobody], act: <>{closeButton(item, !!item.partly)}{more(item)}</> };
     const state = check?.line?.state, reachable = check?.reachable !== false;
     const reason = check?.alias ? `Don’t close that account. Remove the alias in ${whose}Admin console if nobody needs it, then record it as Nothing to close.`
@@ -126,16 +141,17 @@ export function OtherEmails({ data, emails, google, readOnly, onSaved, onReload 
       : reachable && state === 'NOT_FOUND' ? `It may be deleted already, or the address may be wrong. Check it on ${possessive(first)} page first.`
       : action === 'DELETE' ? `Delete stays by hand for other companies. Delete it in ${whose}Admin console, then record it.`
       : check?.why ? `${WHY[check.why]?.(mc) ?? ''} ${byHand}`.trim()
-      : !reachable ? 'Google didn’t answer. Use Check now to try again, or do it by hand and record it.' : byHand;
+      : !reachable ? 'Google didn’t answer. Check Google again with the button at the top, or do it by hand and record it.' : byHand;
     return { badge: line, lines: [...partly, reason, ...own, ...nobody], act: recordButton(item) };
   }
 
   const left = data.emailsLeft, main = request.profile.companyEmail;
   const names = left ? [...(left.main ? [left.main] : []), ...left.others] : [];
   const caption = open && names.length ? `Still to record: ${sharedNames(names)}.` : null;
-  const complete = !open || !left || left.count ? '' : request.handedOver?.email ? `The other companies are recorded. Change ${possessive(main ?? 'the main email')} password first, then mark the step Completed with Update.`
+  const complete = !open || !left || left.count ? '' : request.handedOver?.email ? `The other companies are recorded. If you haven’t yet, change ${possessive(main ?? 'the main email')} password. Then mark the step Completed with Update.`
     : request.emailAfter === 'FORWARD' ? 'Everything is recorded. Set the forwarding rule, then mark the step Completed with Update.' : 'Everything is recorded. Mark the step Completed with Update.';
-  const says = readOnly ? '' : [status, complete].filter(Boolean).join(' ');
+  const now = said && request.version <= said.version ? said.words : '', count = now && open && left?.count ? `${left.count} ${left.count === 1 ? 'email' : 'emails'} left to record.` : '';
+  const says = readOnly ? '' : [now, count, complete].filter(Boolean).join(' ');
   return <div className="mt-3">
     <p id={heading} className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Emails at other companies · {emails.length}</p>
     <ul aria-labelledby={heading} className="divide-y divide-border rounded-md border border-border bg-card">
@@ -163,8 +179,8 @@ export function OtherEmails({ data, emails, google, readOnly, onSaved, onReload 
       : kind === 'password' ? ['Record the password as changed?', `${item.company} · ${item.email}`, 'Record password changed']
       : ['Undo password changed?', `${item.company} · ${item.email}`, 'Undo'];
     return <Dialog open onClose={() => setAsking(null)} busy={busy} title={title} description={description} protectChanges={false} closeLabel={error?.reload ? 'Close' : 'Cancel'}
-      actions={error?.reload ? <Button onClick={() => { setAsking(null); onReload(); }}><RefreshCw aria-hidden="true" className="size-4"/>Reload</Button>
-        : <Button disabled={busy} onClick={() => void run()}>{busy ? kind === 'close' ? 'Working in Google…' : 'Saving…' : error ? 'Try again' : label}</Button>}>
+      actions={error?.reload ? <Button onClick={() => { setAsking(null); void onReload().then(() => requestAnimationFrame(() => { if (document.activeElement === document.body) focusNextEmail(); })); }}><RefreshCw aria-hidden="true" className="size-4"/>Reload</Button>
+        : <Button disabled={busy || (kind === 'record' && !outcome)} onClick={() => void run()}>{busy ? kind === 'close' ? 'Working in Google…' : 'Saving…' : error ? 'Try again' : label}</Button>}>
       <div className="space-y-3 text-sm">
         {!error?.reload && (kind === 'close' ? <ul className="list-disc space-y-1 pl-5 text-muted-foreground"><li>Signs {first} out everywhere, removes app passwords and the apps they gave access to.</li>
             <li>{action === 'ARCHIVE' ? 'Archives the account (email and files kept, an Archived User license)' : 'Suspends the account (email and files kept)'} and moves it to /Leavers.</li>

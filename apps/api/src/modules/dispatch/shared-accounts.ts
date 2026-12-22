@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, HttpException } from '@nestjs/common';
 import { EntityManager, IsNull } from 'typeorm';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
-import { ItRemovalActivity, ItRemovalRequest, ItRemovalTask, forgetDone, handedOver } from '../it/it.entity';
+import { ItRemovalActivity, ItRemovalRequest, ItRemovalTask, emailHandedOver, forgetDone, handedOver } from '../it/it.entity';
 import { DispatchEvent, MemberSharedAccount, type SharedKind } from './dispatch.entity';
 
 type Query = Pick<EntityManager, 'query'>;
@@ -221,21 +221,25 @@ async function dropHandOver(em: EntityManager, memberId: string, actorId: string
  const removal = await em.getRepository(ItRemovalRequest).findOne({ where: { memberId, cancelledAt: IsNull(), completedAt: IsNull() }, lock: { mode: 'pessimistic_write' } });
  const earlier = removal?.profile.shared;
  if (!removal || !earlier?.handOverToId) return;
- const steps = handedOverSteps(removal.profile);
+ const steps = handedOverSteps(removal.profile), main = mainHandedOver(removal.profile);
  removal.profile = { ...removal.profile, shared: { ...earlier, handOverToId: null, handOverTo: null } }; removal.version += 1; await em.save(removal);
- const reopened = await reopenSteps(em, removal, steps, actorId);
+ const reopened = await reopenSteps(em, removal, steps, actorId, main);
  if (reopened.reopened) await em.getRepository(ItRemovalActivity).save({ requestId: removal.id, actorId, event: 'ACCOUNTS_CORRECTED', metadata: { ...reopened, shared: true } });
 }
 const handedOverSteps = (profile: ItRemovalRequest['profile']) => [...(handedOver(profile, 'EMAIL') ? ['GOOGLE_WORKSPACE'] : []), ...(handedOver(profile, 'RINGCENTRAL') ? ['RINGCENTRAL'] : [])];
-/** Adds the steps a removal lacks and opens again the ones IT completed, forgetting what IT recorded for them. */
-async function reopenSteps(em: EntityManager, removal: ItRemovalRequest, steps: string[], actorId: string) {
+const mainHandedOver = (profile: ItRemovalRequest['profile']) => !!profile.companyEmail && emailHandedOver(profile, profile.companyEmail);
+/**
+ * Adds the steps a removal lacks and opens again the ones IT completed, forgetting what IT recorded for them. The main email's
+ * result is forgotten only when the change was about the main email (section 88: an email at another company has its own record).
+ */
+async function reopenSteps(em: EntityManager, removal: ItRemovalRequest, steps: string[], actorId: string, mainEmail: boolean) {
  let reopened = false, added = false;
  for (const key of steps) {
   const task = await em.getRepository(ItRemovalTask).findOneBy({ requestId: removal.id, key });
   if (!task) { await em.getRepository(ItRemovalTask).save({ requestId: removal.id, key, status: 'PENDING', notes: '' }); added = true; }
   else if (task.status === 'COMPLETED') { task.status = 'PENDING'; task.updatedBy = actorId; await em.save(task); reopened = true; }
  }
- if (forgetDone(removal, steps)) await em.save(removal);
+ if (forgetDone(removal, steps.filter(key => key !== 'GOOGLE_WORKSPACE' || mainEmail))) await em.save(removal);
  return { reopened, added };
 }
 /** What IT's removal says about shared emails and numbers: what they use of others', what others use of theirs, and the hand-over chosen. */
@@ -262,7 +266,9 @@ export async function refreshRemovalSharing(em: EntityManager, memberIds: string
   // A hand-over that no longer applies (the person chosen stopped using it) means IT records what it did with those too.
   const kept = handedOverSteps(removal.profile), lost = earlier ? handedOverSteps({ ...removal.profile, shared: earlier }).filter(key => !kept.includes(key)) : [];
   const steps = [...new Set([...fresh.map(item => item.kind === 'EMAIL' ? 'GOOGLE_WORKSPACE' : 'RINGCENTRAL'), ...lost])];
-  const { reopened, added } = await reopenSteps(em, removal, steps, actorId);
+  const own = removal.profile.companyEmail;
+  const mainEmail = !!own && (fresh.some(item => item.kind === 'EMAIL' && sharedKey('EMAIL', item.value) === sharedKey('EMAIL', own)) || (!!earlier && mainHandedOver({ ...removal.profile, shared: earlier }) && !mainHandedOver(removal.profile)));
+  const { reopened, added } = await reopenSteps(em, removal, steps, actorId, mainEmail);
   if (reopened || added) await em.getRepository(ItRemovalActivity).save({ requestId: removal.id, actorId, event: 'ACCOUNTS_CORRECTED', metadata: { reopened, added, shared: true } });
  }
 }

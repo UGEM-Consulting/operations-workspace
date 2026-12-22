@@ -657,3 +657,28 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-22 | System health 2+3 | A transfer Google no longer knows: FAILED after a lasting 404 (the user decides), cancelled follow-ups not checked | missing-state |
 | 2026-12-22 | S88 design | Long addresses don't break in dialog titles (shared Dialog) | accessibility |
 | 2026-12-22 | S88 design | Co-driver's ownValues skips bare extensions inside companyAccounts | privacy-masking |
+| 2026-12-22 | S88 slice 1 | engineer | db-integrity | Should fix | Kept email loses its keeper after a hand-over by kind | fixed |
+| 2026-12-22 | S88 slice 1 | wording | wording | Should fix | Alert and leaving dialog say a kept shared email closes | fixed |
+| 2026-12-22 | S88 slice 1 | engineer, ux | missing-state | Should fix | No removal for a support with only an other-company account | fixed |
+| 2026-12-22 | S88 slice 1 | architect, wording | duplicated-rule | Should fix | Hand-over compared by kind in three places | fixed |
+| 2026-12-22 | S88 slice 1 | ux | missing-state | Should fix | Record dialog preselects against the row | fixed |
+| 2026-12-22 | S88 slice 1 | architect, database | duplicated-rule | Should fix | Sharing change clears the main email's result | fixed |
+| 2026-12-22 | S88 slice 1 | database | db-integrity | Should fix | Undo ignores emailDone on a reopened step | fixed |
+| 2026-12-22 | S88 slice 1 | ux, accessibility | accessibility | Should fix | Main button: no focus move or status | fixed |
+| 2026-12-22 | S88 slice 1 | ux | missing-state | Should fix | Stale "left to record" line | fixed |
+| 2026-12-22 | S88 slice 1 | accessibility | accessibility | Should fix | Focus jumps to the password button | fixed |
+| 2026-12-22 | S88 slice 1 | wording | wording | Should fix | Raw Google codes; unconfirmed shown as failed | fixed |
+| 2026-12-22 | S88 slice 1 | engineer | missing-state | Should fix | "Google matches" with a company unreached | fixed |
+| 2026-12-22 | S88 slice 1 | wording | wording | Should fix | Asks for a password change already made | fixed |
+| 2026-12-22 | S88 slice 1 | security, tests | test-gap | Should fix | Role snapshot not updated | fixed |
+| 2026-12-22 | S88 slice 1 | tests | test-gap | Should fix | Keeper and ended-removal guards untested | fixed |
+| 2026-12-22 | S88 slice 1 | tests | demo-gap | Should fix | Demo test can't fail for the new fields | fixed |
+| 2026-12-22 | S88 slice 1 | database | db-integrity | Should fix | Close request's finish locks in reverse order | fixed |
+| 2026-12-22 | S88 slice 1 | all | several | Later | Ten items; copy each to the Later list | later |
+
+From the section 88 slice 1 code review (Dec 22, 2026):
+- duplicated-rule (new): a script that fails on a kind-only EMAIL hand-over test (`handedOver(…, 'EMAIL')`, `usedBy` with only `kind`, in SQL or TypeScript) outside a short allowlist (seen in: S88 slice 1, items 4 and 6; same type in S84, S85, S86).
+- demo-gap: build the proposed "Demo records keep what they send" (seen in: S81 slices 2 and 6, S86 slice 1; now S88 slice 1).
+- db-integrity: build the proposed lock-order helper, crossing a close request's finish with the record route (seen in: S84, S86, S88 design; now S88 slice 1).
+- accessibility: build the proposed "Focus after a row's button removes itself", the main email's button included (seen in: S76 slice 5, S82, S84, S85, S88 design; now S88 slice 1).
+- test-gap: none new; the built route inventory catches item 14.

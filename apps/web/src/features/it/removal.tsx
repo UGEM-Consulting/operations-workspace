@@ -9,7 +9,7 @@ import { useRouter } from 'next/navigation';
 import { WhoThisIs } from './who';
 import { RemovalFollowUps } from './follow-ups';
 import { useState } from 'react';
-import { OtherEmails, otherEmailTitle } from './other-emails';
+import { OtherEmails, focusNextEmail, otherEmailTitle, type EmailSaid } from './other-emails';
 import { NoSeats, PROVIDER_NAME, SeatDone, SeatNote, sharedNames, StepSeats } from './step-seats';
 import { RefreshCw } from 'lucide-react';
 import { PageCrumb } from '@/components/shell-context';
@@ -69,6 +69,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
  // and which it leaves for the people staying who share the sign-in; the page never decides or counts.
  const seats=data.seats??[];
  // Section 88: their emails at other companies sit in Google Workspace, each with its own record. An older API sends none.
+ const [emailSaid,setEmailSaid]=useState<EmailSaid|null>(null);
  const others=data.otherEmails??[],othersLeft=others.length?data.emailsLeft?.others??[]:[];
  const [recording,setRecording]=useState<RemovalSeat|null>(null),[recordError,setRecordError]=useState(''),[seatStatus,setSeatStatus]=useState('');
  const completed=tasks.filter(taskDone).length;
@@ -132,6 +133,8 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
  const blocked=tasks.filter(task=>task.status==='BLOCKED');
  // Shared email and number (SharedItRemovalScreen): handed over, keep and change the password; used by others staying, say so.
  const sharing=profile.shared,handOver=sharing?.handOverTo??null,sharedOf=(kind:'EMAIL'|'RINGCENTRAL')=>sharing?.usedBy.find(item=>item.kind===kind);
+ // Section 88: a shared email at another company stays open for whoever uses it; its row says so.
+ const closing=(sharing?.usedBy??[]).filter(item=>item.kind!=='EMAIL'||!others.some(other=>other.email.toLowerCase()===item.value.toLowerCase()));
  const borrowed=(kind:'EMAIL'|'RINGCENTRAL')=>sharing?.uses.find(item=>item.kind===kind&&!item.handedOver);
  // Who marked them as left stays the same when the manager's records are handed over; an older API sends only the manager.
  const recordedBy=request.recordedByName??request.managerName;
@@ -152,9 +155,9 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
  };
  const toChecklist=(task:ItTask):ChecklistItem=>({id:task.key,title:task.label,optional:task.optional,status:task.status,note:task.notes||undefined,
   description:taskText(task),
-  meta:(task.status!=='PENDING'||googleLine(google,task.key)||rcLine(rc,task.key))&&<>{task.status!=='PENDING'&&<>Updated <LocalTime iso={task.updatedAt}/></>}{googleLine(google,task.key)}{rcLine(rc,task.key)}{task.key==='GOOGLE_WORKSPACE'&&!closed&&!readOnly&&<GoogleActionButtons<RemovalDetail> check={google} kind="removal" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE').every(taskDone)} groupLastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE'&&item.key!=='DISPATCH_GROUP').every(taskDone)} others={others.length?{open:othersLeft.length>0}:null} onSaved={setData}/>}{task.key==='DISPATCH_GROUP'&&!closed&&!readOnly&&<GoogleGroupButton<RemovalDetail> check={google} kind="removal" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='DISPATCH_GROUP').every(taskDone)} onSaved={setData}/>}</>,
+  meta:(task.status!=='PENDING'||googleLine(google,task.key)||rcLine(rc,task.key))&&<>{task.status!=='PENDING'&&<>Updated <LocalTime iso={task.updatedAt}/></>}{googleLine(google,task.key)}{rcLine(rc,task.key)}{task.key==='GOOGLE_WORKSPACE'&&!closed&&!readOnly&&<GoogleActionButtons<RemovalDetail> check={google} kind="removal" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE').every(taskDone)} groupLastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE'&&item.key!=='DISPATCH_GROUP').every(taskDone)} others={others.length?{open:othersLeft.length>0,main:!!data.emailsLeft?.main,onDone:(words,version)=>{if(words)setEmailSaid({words,version});focusNextEmail();}}:null} onSaved={setData}/>}{task.key==='DISPATCH_GROUP'&&!closed&&!readOnly&&<GoogleGroupButton<RemovalDetail> check={google} kind="removal" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='DISPATCH_GROUP').every(taskDone)} onSaved={setData}/>}</>,
   actionBelow:task.key==='GOOGLE_WORKSPACE'&&others.length>0,
-  extra:task.key==='GOOGLE_WORKSPACE'&&others.length?<><OtherEmails data={data} emails={others} google={google} readOnly={readOnly} onSaved={setData} onReload={()=>void refresh()}/>{task.guide?<div className="mt-3"><TaskGuide guide={task.guide}/></div>:null}</>:task.key==='BUSINESS_SOFTWARE'&&seatList?<>{seatList}{task.guide?<div className="mt-3"><TaskGuide guide={task.guide}/></div>:null}</>:task.guide?<TaskGuide guide={task.guide}/>:undefined,
+  extra:task.key==='GOOGLE_WORKSPACE'&&others.length?<><OtherEmails data={data} emails={others} google={google} readOnly={readOnly} said={emailSaid} onSaid={setEmailSaid} onSaved={setData} onReload={refresh}/>{task.guide?<div className="mt-3"><TaskGuide guide={task.guide}/></div>:null}</>:task.key==='BUSINESS_SOFTWARE'&&seatList?<>{seatList}{task.guide?<div className="mt-3"><TaskGuide guide={task.guide}/></div>:null}</>:task.guide?<TaskGuide guide={task.guide}/>:undefined,
   action:!closed&&!readOnly&&<Button id={`removal-update-${task.key}`} variant="outline" size="sm" disabled={busy} onClick={()=>open(task)}>{scheduled?'Add note':'Update'}<span className="sr-only">: {task.label}</span></Button>});
  const ringCentral=tasks.filter(task=>task.key==='RINGCENTRAL'),before=tasks.filter(task=>['GOOGLE_WORKSPACE','DISPATCH_GROUP'].includes(task.key)),after=tasks.filter(task=>!['GOOGLE_WORKSPACE','DISPATCH_GROUP','RINGCENTRAL'].includes(task.key));
  // The forwarding target changed after IT started on the email task, so what they set up may point at the wrong person.
@@ -173,8 +176,8 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
   <div className="min-w-0 space-y-6">
    {forwardingMoved&&<Alert tone="warning" title="Email forwarding changed"><p>The manager’s records were handed over, so new email now goes to {request.forwardToName??'the new manager'}. If you’ve already set up forwarding, change it.</p></Alert>}
    {!closed&&!cancelled&&data.activity.some(event=>event.event==='ACCOUNTS_CORRECTED'&&event.metadata.reopened===true)&&<Alert tone="warning" title="A manager corrected the accounts"><p>A step you finished opened again because a company email, RingCentral number or load board sign-in changed. Check the accounts below.</p></Alert>}
-   {sharing&&!closed&&!cancelled&&sharing.usedBy.length>0&&(handOver?<Alert tone="info" title={`Handed over to ${handOver}`}><p>{profile.displayName}’s {sharing.usedBy.map(item=>item.kind==='EMAIL'?'company email':'RingCentral number').join(' and ')} stay open for {handOver}, who uses them now.{sharing.usedBy.some(item=>item.users.some(user=>user!==handOver))?` ${[...new Set(sharing.usedBy.flatMap(item=>item.users).filter(user=>user!==handOver))].join(' and ')} keep using them too.`:''}</p></Alert>
-    :<Alert tone="warning" title="Someone else still uses their email or number"><p>{[...new Set(sharing.usedBy.flatMap(item=>item.users))].join(' and ')} also {new Set(sharing.usedBy.flatMap(item=>item.users)).size===1?'uses':'use'} them and {new Set(sharing.usedBy.flatMap(item=>item.users)).size===1?'is':'are'} staying. The manager chose to close them, so they stop working for them too.</p></Alert>)}
+   {sharing&&!closed&&!cancelled&&sharing.usedBy.length>0&&(handOver||closing.length)&&(handOver?<Alert tone="info" title={`Handed over to ${handOver}`}><p>{profile.displayName}’s {sharing.usedBy.map(item=>item.kind==='EMAIL'?'company email':'RingCentral number').join(' and ')} stay open for {handOver}, who uses them now.{sharing.usedBy.some(item=>item.users.some(user=>user!==handOver))?` ${[...new Set(sharing.usedBy.flatMap(item=>item.users).filter(user=>user!==handOver))].join(' and ')} keep using them too.`:''}</p></Alert>
+    :<Alert tone="warning" title="Someone else still uses their email or number"><p>{[...new Set(closing.flatMap(item=>item.users))].join(' and ')} also {new Set(closing.flatMap(item=>item.users)).size===1?'uses':'use'} them and {new Set(closing.flatMap(item=>item.users)).size===1?'is':'are'} staying. The manager chose to close them, so they stop working for them too.</p></Alert>)}
    {sharing&&!closed&&!cancelled&&sharing.uses.some(item=>!item.handedOver)&&<Alert tone="warning" title="They used someone else’s email or number"><p>{sharing.uses.filter(item=>!item.handedOver).map(item=>`${item.owner??'Someone else'}’s ${item.kind==='EMAIL'?'company email':'RingCentral number'}`).join(' and ')}. Remove {profile.displayName}’s access and change the password; don’t close {sharing.uses.filter(item=>!item.handedOver).length>1?'them':'it'}.</p></Alert>}
    {profile.suspendedOnLeave&&!closed&&!cancelled&&<Alert tone="info" title="Suspended during leave"><p>{profile.displayName} was on leave, so some accounts may already be suspended. Check them, then remove them.</p></Alert>}
    {request.note&&!closed&&!cancelled&&<Alert tone="info" title={`Note from ${request.managerName??'the manager'}`}><p className="whitespace-pre-wrap">{request.note}</p></Alert>}

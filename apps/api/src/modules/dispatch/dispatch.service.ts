@@ -6,7 +6,7 @@ import { askForMoveAccounts } from '../company-accounts/account-requests';
 import { accountsCard as accountsCardOf } from './account-lines';
 import { askSeatChanges, memberSeatRequests, seatChangesFor } from '../load-boards/requests';
 import { phoneKey } from '../onboarding/already-here';
-import { memberCompanyAccounts } from '../company-accounts/accounts';
+import { memberCompanyAccounts, removalCompanyAccounts } from '../company-accounts/accounts';
 import { memberSeats, seatEmailsSql } from '../load-boards/seats';
 import { memberHistory } from './history';
 import { DataSource, EntityManager, IsNull, MoreThanOrEqual, QueryFailedError } from 'typeorm';
@@ -19,7 +19,7 @@ import { ApplicationActivity, Invitation } from '../onboarding/entities';
 import { sharedSignIns } from './account-details';
 import { lastDaySql, lockCatchUpLinks, lockTeam, memberPlace, onLeave, onLeaveUntilSql, onNotice, paperworkTimeEnded, supportedDispatcher, supportedTeam } from './create-member';
 import { addDays, usDay } from '../safety/screening-rules';
-import { ItRemovalActivity, ItRemovalRequest, ItRemovalTask, removalScheduled } from '../it/it.entity';
+import { ItRemovalActivity, ItRemovalRequest, ItRemovalTask, mainEmailHandedOverSql, removalScheduled } from '../it/it.entity';
 import { DriverAssignment } from '../safety/safety.entity';
 import { NotificationsService } from '../updates/notifications.service';
 import { checkEmailChoice, createRemoval, lockSetupRequests, removalTaskKeys, sameSetups, setupAccounts } from '../it/removal';
@@ -229,7 +229,7 @@ export class DispatchService {
   const [removalRow] = await this.db.query(`SELECT r.id, r."dueOn"::text AS "dueOn", ${datedDueSql('r.')}::text AS "dueDay", r."completedAt", r."emailAfter", r."emailAction", r."emailDone", r."numberOutcome", r."removeNowAt", r."removeNowReason",
     -- Handed over to someone staying (section 35): kept open for them, so nothing was archived or turned off.
     CASE WHEN r.profile->'shared'->>'handOverToId' IS NULL THEN NULL ELSE r.profile->'shared'->>'handOverTo' END AS "handedOverTo",
-    coalesce(r.profile->'shared'->>'handOverToId' IS NOT NULL AND r.profile->'shared'->'usedBy' @> '[{"kind":"EMAIL"}]', false) AS "emailHandedOver",
+    ${mainEmailHandedOverSql('r.profile')} AS "emailHandedOver",
     coalesce(r.profile->'shared'->>'handOverToId' IS NOT NULL AND r.profile->'shared'->'usedBy' @> '[{"kind":"RINGCENTRAL"}]', false) AS "numberHandedOver",
     CASE WHEN f.id IS NULL THEN NULL ELSE f."firstName" || ' ' || f."lastName" END AS "forwardTo",
     count(t.id) FILTER (WHERE t.status IN ('COMPLETED','NOT_NEEDED'))::integer AS done, count(t.id)::integer AS total,
@@ -548,7 +548,8 @@ export class DispatchService {
    const accounts = fromSetups || recorded ? { companyEmail: fromSetups?.companyEmail ?? recorded?.companyEmail ?? null, ringCentralNumber: fromSetups?.ringCentralNumber ?? recorded?.ringCentralNumber ?? null,
     ringCentralExtension: fromSetups?.ringCentralExtension ?? recorded?.ringCentralExtension ?? null, datEmail: fromSetups?.datEmail ?? recorded?.datEmail ?? null, truckstopEmail: fromSetups?.truckstopEmail ?? recorded?.truckstopEmail ?? null } : undefined;
    // Someone else's email or number they use, or theirs that others use (section 35), needs IT too, and the removal keeps the hand-over chosen now.
-   const sharing = await memberSharing(em, id), removes = !!setup || !!accounts || sharing.uses.length > 0 || sharing.usedBy.length > 0;
+   // An account at another company needs IT too, also for a support with nothing else recorded (section 88).
+   const sharing = await memberSharing(em, id), removes = !!setup || !!accounts || (await removalCompanyAccounts(em, id)).length > 0 || sharing.uses.length > 0 || sharing.usedBy.length > 0;
    // Read only once nothing below can refuse the request.
    const taskKeys = async () => removes ? removalTaskKeys(em, member.position, setups, accounts) : [];
    if (lastDay > today) {

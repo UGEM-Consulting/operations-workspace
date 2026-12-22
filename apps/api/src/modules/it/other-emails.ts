@@ -61,6 +61,19 @@ export async function emailKeepers(em: Query, removal: Pick<ItRemovalRequest, 'm
   const chosen = row.id === removal.profile.shared?.handOverToId && emailHandedOver(removal.profile, row.email);
   add(row.email, { id: row.id, name: row.name, why: row.handedOver || chosen ? 'HANDED_OVER' : 'SHARED', seats: [] });
  }
+ // A hand-over is chosen once and moves everything: from the last day the others' sharing belongs to the person chosen, whichever
+ // address it is for. So an address handed over keeps that person, and whoever still uses it through them.
+ const to = removal.profile.shared?.handOverToId ?? null;
+ if (to) {
+  const moved: { email: string; id: string; name: string }[] = await em.query(`SELECT lower(s.value) AS email, d.id, d."firstName" || ' ' || d."lastName" AS name FROM member_shared_accounts s JOIN dispatch_members d ON d.id = s."memberId"
+   WHERE s."ownerMemberId" = $1 AND s."memberId" <> $2 AND s.kind = 'EMAIL' AND s."endedAt" IS NULL AND d.status <> 'LEFT' AND lower(s.value) = ANY($3) ORDER BY lower(d."firstName"), lower(d."lastName")`, [to, removal.memberId, keys]);
+  const [person]: { id: string; name: string }[] = await em.query(`SELECT id, "firstName" || ' ' || "lastName" AS name FROM dispatch_members WHERE id = $1 AND status <> 'LEFT'`, [to]);
+  if (person) for (const key of keys) if (emailHandedOver(removal.profile, key) || moved.some(row => row.email === key)) {
+   const same = found.get(key)!.find(item => item.id === person.id);
+   if (same) same.why = 'HANDED_OVER'; else found.get(key)!.unshift({ ...person, why: 'HANDED_OVER', seats: [] });
+  }
+  for (const row of moved) add(row.email, { id: row.id, name: row.name, why: 'SHARED', seats: [] });
+ }
  const seats: { email: string; id: string; name: string; seats: string[] }[] = await em.query(`SELECT lower(s."signInEmail") AS email, d.id, d."firstName" || ' ' || d."lastName" AS name, array_agg(DISTINCT a.name::text) AS seats
   FROM member_load_board_seats s JOIN dispatch_members d ON d.id = s."memberId" JOIN load_board_accounts a ON a.id = s."accountId"
   WHERE s.status <> 'ENDED' AND d.status <> 'LEFT' AND d.id <> $1 AND lower(s."signInEmail") = ANY($2) GROUP BY 1, d.id ORDER BY 3`, [removal.memberId, keys]);
@@ -141,7 +154,7 @@ export async function saveOtherEmail(em: EntityManager, removal: ItRemovalReques
  removal.version += 1; await em.save(removal);
 }
 /** The emails at other companies closed on a removal, for Undo leaving: they don't come back by themselves. */
-export async function closedOtherEmails(em: Query, removal: ItRemovalRequest): Promise<{ company: string; email: string; did: EmailDone }[]> {
+export async function closedOtherEmails(em: Query, removal: ItRemovalRequest): Promise<{ company: string; did: EmailDone }[]> {
  const closed: readonly string[] = ['ARCHIVED', 'SUSPENDED', 'DELETED'];
- return (await otherEmails(em, removal)).filter(item => item.done && closed.includes(item.done.did)).map(item => ({ company: item.company, email: item.email, did: item.done!.did as EmailDone }));
+ return (await otherEmails(em, removal)).filter(item => item.done && closed.includes(item.done.did)).map(item => ({ company: item.company, did: item.done!.did as EmailDone }));
 }

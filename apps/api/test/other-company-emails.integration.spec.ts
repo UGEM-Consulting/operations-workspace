@@ -247,6 +247,95 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     expect((await update(id, { status: 'COMPLETED', emailDone: 'ARCHIVED' })).status).toBe(200);
   });
 
+  /** Neither the button nor a by-hand record closes it, and nothing is called or kept. */
+  const keptOpen = async (id: string, accountId: string) => {
+    writes.length = 0; const before = [await version(id), await events(id)];
+    expect((await press(id, accountId)).status).toBe(409); expect((await record(id, accountId, 'ARCHIVED')).status).toBe(409);
+    expect([writes, await version(id), await events(id)]).toEqual([[], ...before]);
+  };
+  const memberPage = async (memberId: string) => (await agents.manager.get(`/api/dispatch/members/${memberId}`).set(headers).expect(200)).body as Row;
+
+  it('one hand-over keeps every shared email open past the last day, for whoever uses each', async () => {
+    const memberId = await person('Casey', { companyEmail: MAIN }), lake = await account(memberId, LAKE), ridge = await account(memberId, RIDGE, { name: 'Ridgeline Freight' });
+    const jordan = await person('Jordan'), alex = await person('Alex');
+    await share(jordan, memberId, MAIN); await share(alex, memberId, LAKE);
+    const id = await leave(memberId, { handOverTo: jordan });
+    // Casey has left: Alex's sharing belongs to Jordan now.
+    expect(await db.query(`SELECT "ownerMemberId" FROM member_shared_accounts WHERE "memberId" = $1 AND "endedAt" IS NULL`, [alex])).toEqual([{ ownerMemberId: jordan }]);
+    const body = await detail(id);
+    expect(emailOf(body, lake)).toMatchObject({ keepers: [{ name: 'Jordan Hart', why: 'HANDED_OVER' }, { name: 'Alex Hart', why: 'SHARED' }], mayClose: false });
+    expect((await checked(id)).others.find((item: Row) => item.accountId === lake).action).toBeUndefined();
+    await keptOpen(id, lake);
+    // The main email is handed over: not one to record, and Completed needs no result for it. Only what nobody uses is closed.
+    expect(body.emailsLeft).toEqual({ count: 2, main: null, others: ['Lakeside Carriers', 'Ridgeline Freight'] });
+    expect((await update(id, { status: 'COMPLETED' })).status).toBe(400);
+    await record(id, lake, 'PASSWORD_CHANGED'); await record(id, ridge, 'ARCHIVED');
+    expect((await detail(id)).emailsLeft.count).toBe(0);
+    expect((await update(id, { status: 'COMPLETED' })).status).toBe(200);
+    expect((await memberPage(memberId)).removal.emailHandedOver).toBe(true);
+  });
+
+  it('keeps one that is recorded as someone’s own now; sharing that ended earlier keeps nothing', async () => {
+    const memberId = await person('Casey', { companyEmail: MAIN }), lake = await account(memberId, LAKE), ridge = await account(memberId, RIDGE, { name: 'Ridgeline Freight' });
+    const riley = await person('Riley'), sky = await person('Sky');
+    await share(riley, memberId, RIDGE); await db.query(`UPDATE member_shared_accounts SET "endedAt" = now() - interval '1 year', "endedHow" = 'OWNER_LEFT', "endedBy" = $2 WHERE "memberId" = $1`, [riley, users.it.id]);
+    const id = await leave(memberId);
+    await db.query(`UPDATE existing_member_records SET "companyEmail" = $2 WHERE "memberId" = $1`, [sky, LAKE]);
+    const body = await detail(id);
+    expect(emailOf(body, lake)).toMatchObject({ keepers: [{ name: 'Sky Hart', why: 'OWN' }], mayClose: false });
+    expect(emailOf(body, ridge).keepers).toEqual([]);
+    await keptOpen(id, lake);
+  });
+
+  it('someone who shares it and signs in to a load board with it needs it: not one to close by hand', async () => {
+    const memberId = await person('Casey', { companyEmail: MAIN }), lake = await account(memberId, LAKE), riley = await person('Riley');
+    await share(riley, memberId, LAKE); await seat(riley, LAKE, 'Northwind Truckstop');
+    const id = await leave(memberId);
+    expect(emailOf(await detail(id), lake)).toMatchObject({ keepers: [{ name: 'Riley Hart', why: 'SEAT' }], mayClose: false });
+    await keptOpen(id, lake);
+  });
+
+  it('refuses a finished and a cancelled removal: nothing is closed or recorded', async () => {
+    const { id, lake } = await casey();
+    for (const column of ['completedAt', 'cancelledAt']) {
+      await db.query(`UPDATE it_removal_requests SET "completedAt" = NULL, "cancelledAt" = NULL WHERE id = $1`, [id]);
+      await db.query(`UPDATE it_removal_requests SET "${column}" = now() WHERE id = $1`, [id]);
+      await keptOpen(id, lake);
+    }
+    expect(google.get(LAKE)).toMatchObject({ archived: false });
+  });
+
+  it('a hand-over at another company says nothing about the main email: its page, its result and Undo leaving', async () => {
+    const memberId = await person('Casey', { companyEmail: MAIN }); await account(memberId, LAKE); const jordan = await person('Jordan');
+    await share(jordan, memberId, LAKE);
+    const id = await leave(memberId, { handOverTo: jordan });
+    await update(id, { status: 'IN_PROGRESS', emailDone: 'ARCHIVED' });
+    expect((await memberPage(memberId)).removal).toMatchObject({ emailHandedOver: false, emailDone: 'ARCHIVED' });
+    // Jordan leaves too, so the Lakeside email is one to close again; the main one stays recorded.
+    await db.query(`UPDATE it_removal_tasks SET status = 'COMPLETED' WHERE "requestId" = $1 AND key = 'GOOGLE_WORKSPACE'`, [id]);
+    await leave(jordan);
+    const body = await detail(id);
+    expect([stepOf(body), body.request.emailDone, body.emailsLeft]).toEqual(['PENDING', 'ARCHIVED', { count: 1, main: null, others: ['Lakeside Carriers'] }]);
+    // The step waits again with no notes, and the archived main email still comes back.
+    const options = (await agents.manager.get(`/api/dispatch/members/${memberId}/bring-back`).set(headers).expect(200)).body;
+    expect(options.undo.restore).toContain('GOOGLE_WORKSPACE');
+  });
+
+  it('a support whose only account is at another company gets a removal, with the manager’s choice', async () => {
+    const memberId = await person('Casey'); await db.query(`UPDATE dispatch_members SET position = 'SUPPORT', "supportType" = 'UPDATER' WHERE id = $1`, [memberId]);
+    await db.query(`DELETE FROM member_assignments WHERE "memberId" = $1`, [memberId]);
+    const lake = await account(memberId, LAKE), body = await detail(await leave(memberId));
+    expect([body.request.emailAction, body.emailAsked, stepOf(body), body.otherEmails.map((item: Row) => item.id)]).toEqual(['ARCHIVE', true, 'PENDING', [lake]]);
+  });
+
+  it('counts with the main email’s button against the same 30 an hour', async () => {
+    const { id, lake } = await casey();
+    for (let i = 0; i < 30; i++) await agents.it.post(`/api/google/actions/removal/${id}/close`).set(headers).send({ action: 'SUSPEND' });
+    writes.length = 0;
+    expect((await press(id, lake)).status).toBe(429);
+    expect([writes, await events(id)]).toEqual([[], []]);
+  });
+
   it('never closes the account an alias belongs to, the main email’s included', async () => {
     const { id, lake } = await casey();
     google.delete(LAKE); google.delete(MAIN); inGoogle('owner@lakeside.example.test', { aliases: [LAKE] }); inGoogle('info@example.test', { aliases: [MAIN] });
@@ -375,7 +464,7 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     const { id, memberId, lake } = await casey();
     await press(id, lake);
     const options = (await agents.manager.get(`/api/dispatch/members/${memberId}/bring-back`).set(headers).expect(200)).body;
-    expect(options.undo.notBack.otherEmails).toEqual([{ company: 'Lakeside Carriers', email: LAKE, did: 'ARCHIVED' }]);
+    expect(options.undo.notBack.otherEmails).toEqual([{ company: 'Lakeside Carriers', did: 'ARCHIVED' }]);
     expect(options.undo.restore).toEqual([]);
     // Once the main email is closed too, it comes back as today, from its own record.
     await update(id, { status: 'IN_PROGRESS', emailDone: 'ARCHIVED' });

@@ -1,4 +1,5 @@
 'use client';
+import { sharedNames } from '@/features/it/step-seats';
 import { useRouter } from 'next/navigation';
 import { phoneLabel } from '@/lib/phone';
 import { useState } from 'react';
@@ -34,7 +35,7 @@ export function emailsToClose(member: Pick<MemberProfile, 'companyAccounts' | 's
   return { main: main && !kept(main) ? main : null, others: [...new Set(others)] };
 }
 /** The choice's label when only emails at other companies are left to close. */
-export const otherEmailsLabel = (others: string[]) => `Their ${others.length > 1 ? 'emails' : 'email'} at ${others.length > 1 ? `${others.slice(0, -1).join(', ')} and ${others[others.length - 1]}` : others[0]} after the last day`;
+export const otherEmailsLabel = (others: string[]) => `Their ${others.length > 1 ? 'emails' : 'email'} at ${sharedNames(others)}`;
 const legalName = (member: MemberProfile) => [member.existing?.legalFirstName, member.existing?.legalLastName].filter(Boolean).join(' ');
 
 /** For someone added as Left (LeftRecordScreen): where they came from, that nothing was sent, and what can still be done. */

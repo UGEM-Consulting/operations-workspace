@@ -101,8 +101,10 @@ export function ShareQuestion({ firstName, email, number, value, onChange }: { f
 }
 
 /** Marking an owner as leaving while others use their email or number (SharedLeavingScreen): hand them over, or close them. */
-export function HandOverChoice({ member, value, onChange }: { member: Pick<MemberProfile, 'firstName' | 'sharing'>; value: string; onChange: (value: string) => void }) {
+export function HandOverChoice({ member, value, onChange }: { member: Pick<MemberProfile, 'firstName' | 'sharing' | 'companyAccounts'>; value: string; onChange: (value: string) => void }) {
   const usedBy: SharedUsedBy[] = member.sharing?.usedBy ?? [];
+  // Section 88: an email at another company stays open while someone here uses it, whatever is chosen.
+  const kept = usedBy.filter(item => item.kind === 'EMAIL' && member.companyAccounts?.some(account => account.companyEmail?.toLowerCase() === item.value.toLowerCase())), closes = usedBy.filter(item => !kept.includes(item));
   if (!usedBy.length) return null;
   const users = [...new Map(usedBy.flatMap(item => item.users).map(user => [user.id, user])).values()];
   const kinds = (id: string) => usedBy.filter(item => item.users.some(user => user.id === id)).map(item => item.kind === 'EMAIL' ? 'the email' : 'the number');
@@ -110,5 +112,6 @@ export function HandOverChoice({ member, value, onChange }: { member: Pick<Membe
   return <Card><CardHeader title={`${member.firstName}’s ${what} ${usedBy.length > 1 ? 'are' : 'is'} also used`} description={users.map(user => `${user.name} uses ${kinds(user.id).join(' and ')}`).join('. ') + '.'} />
     <CardBody><RadioGroup name="handOverTo" label={`After ${member.firstName} leaves`} cards value={value} onChange={onChange} options={[
       ...users.map(user => ({ value: user.id, label: `Hand ${usedBy.length > 1 ? 'them' : 'it'} over to ${user.name}`, description: `${usedBy.length > 1 ? 'They become' : 'It becomes'} ${user.name}’s. IT keeps ${usedBy.length > 1 ? 'them' : 'it'} open and changes the password.${users.length > 1 ? ' The others keep using it, now ' + user.name + '’s.' : ''}` })),
-      { value: '', label: `Close ${usedBy.length > 1 ? 'them' : 'it'}`, description: `IT closes ${usedBy.length > 1 ? 'them' : 'it'} as usual. ${users.length > 1 ? 'The others stop' : `${users[0].name} stops`} using ${usedBy.length > 1 ? 'them' : 'it'}, so tell them first.` }]} /></CardBody></Card>;
+      !closes.length ? { value: '', label: `Don’t hand ${usedBy.length > 1 ? 'them' : 'it'} over`, description: `IT keeps ${usedBy.length > 1 ? 'them' : 'it'} open while someone here still uses ${usedBy.length > 1 ? 'them' : 'it'}, and changes the password.` }
+        : { value: '', label: `Close ${usedBy.length > 1 ? 'them' : 'it'}`, description: `IT closes ${usedBy.length > 1 ? 'them' : 'it'} as usual. ${users.length > 1 ? 'The others stop' : `${users[0].name} stops`} using ${usedBy.length > 1 ? 'them' : 'it'}, so tell them first.${kept.length ? ' An email at another company stays open while someone here still uses it.' : ''}` }]} /></CardBody></Card>;
 }

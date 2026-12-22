@@ -70,8 +70,8 @@ function PasswordOnce({ email, password, onClose }: { email: string; password: s
 export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOpen, groupLastOpen = true, others, onSaved }: { check: GoogleCheck | null | undefined; kind: 'setup' | 'removal'; requestId: string; version: number; lastOpen: boolean;
   /** Section 83: completing the Dispatch group step too would finish the checklist (every other step is done). */
   groupLastOpen?: boolean;
-  /** Section 88: they have emails at other companies, and whether one is still to record: then the main email's result is saved and the step stays In progress. */
-  others?: { open: boolean } | null; onSaved: (saved: T) => void }) {
+  /** Section 88: they have emails at other companies, and whether one is still to record: then the main email's result is saved and the step stays In progress. main: this one is still to record. onDone says what was done, with the checklist's version then, and moves focus on. */
+  others?: { open: boolean; main: boolean; onDone: (words: string | null, version: number) => void } | null; onSaved: (saved: T) => void }) {
   const router = useRouter();
   const offers = check?.actions;
   const [open, setOpen] = useState<Kind | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
@@ -115,6 +115,7 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
   async function run(which: Kind) {
     setBusy(true); setError(null); setNote(null);
     const notes: string[] = [], held = { version };
+    const closed = which === 'close' ? offers!.close! : null;
     let saved = false;
     try {
       if (which === 'create' || which === 'restore') {
@@ -160,6 +161,7 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
       setOpen(null);
       setNote(notes.join(' ') || null);
       router.refresh();
+      if (closed) others?.onDone(saved ? `${closed.email}: ${closed.action === 'ARCHIVE' ? 'archived' : 'suspended'}.` : null, held.version);
     } catch (failure) { setError(errorMessage(failure, 'Google didn’t do it. Nothing was changed.')); await reread(); router.refresh(); }
     finally { setBusy(false); }
   }
@@ -190,8 +192,8 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
   return <span className="mt-2 flex flex-wrap items-center gap-2">
     {offers.create && <Button size="sm" variant="outline" onClick={() => { setError(null); setGivenName(offers.create!.givenName); setFamilyName(offers.create!.familyName); setOpen('create'); }}><UserPlus aria-hidden="true" className="size-4" />Create in Google</Button>}
     {offers.restore && <Button size="sm" variant="outline" onClick={() => { setError(null); setOpen('restore'); }}><RotateCcw aria-hidden="true" className="size-4" />Restore in Google</Button>}
-    {close && <Button size="sm" variant="outline" className={cn('text-foreground', others && 'max-sm:min-h-11 max-sm:w-full')} data-email-next aria-label={`${archive ? 'Archive' : 'Suspend'} in Google: ${close.email}`} onClick={() => { setError(null); setAlsoGroup(true); setOpen('close'); }}>{archive ? <Archive aria-hidden="true" className="size-4" /> : <PauseCircle aria-hidden="true" className="size-4" />}{archive ? 'Archive in Google' : 'Suspend in Google'}</Button>}
-    {offers.reset && <Button size="sm" variant="outline" className={cn('text-foreground', others && 'max-sm:min-h-11 max-sm:w-full')} data-email-next aria-label={`Sign out and set a new password: ${offers.reset.email}`} onClick={() => { setError(null); setOpen('reset'); }}><KeyRound aria-hidden="true" className="size-4" />Sign out and set a new password</Button>}
+    {close && <Button size="sm" variant="outline" className={cn('text-foreground', others && 'max-sm:min-h-11 max-sm:w-full')} data-email-next={others && !others.main ? undefined : true} aria-label={`${archive ? 'Archive' : 'Suspend'} in Google: ${close.email}`} onClick={() => { setError(null); setAlsoGroup(true); setOpen('close'); }}>{archive ? <Archive aria-hidden="true" className="size-4" /> : <PauseCircle aria-hidden="true" className="size-4" />}{archive ? 'Archive in Google' : 'Suspend in Google'}</Button>}
+    {offers.reset && <Button size="sm" variant="outline" className={cn('text-foreground', others && 'max-sm:min-h-11 max-sm:w-full')} aria-label={`Sign out and set a new password: ${offers.reset.email}`} onClick={() => { setError(null); setOpen('reset'); }}><KeyRound aria-hidden="true" className="size-4" />Sign out and set a new password</Button>}
     {/* Delete is offered on a computer only (decision 7): a phone says so instead. */}
     {offers.delete && <><Button size="sm" variant="outline" className="hidden md:inline-flex" onClick={() => { setError(null); setTyped(''); setFiles(offers.delete?.moveTo ? 'MOVE' : 'DELETE'); setRestoreBy(new Date(Date.now() + 20 * 86_400_000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' })); setOpen('delete'); }}><Trash2 aria-hidden="true" className="size-4" />Delete in Google</Button>
       <span className="text-[13px] text-muted-foreground md:hidden">Open on a computer to delete.</span></>}
@@ -200,7 +202,7 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
     {/* The step's line is a paragraph, so dialogs go to the page's body (only after a click, never in the server's HTML). */}
     {dialog && createPortal(<Dialog open onClose={() => setOpen(null)} busy={busy} title={dialog.title} description={dialog.description}
       actions={<Button variant={'destructive' in dialog ? 'destructive' : 'default'} disabled={busy || (open === 'create' && (!givenName.trim() || !familyName.trim())) || (open === 'delete' && typed.trim().toLowerCase() !== offers.delete?.email.toLowerCase())} onClick={() => void run(open!)}>{busy ? 'Working in Google…' : dialog.action}</Button>}>
-      <div className="space-y-3">{dialog.body}{error && <Alert tone="danger" title="Google didn’t do it"><p>{error}</p></Alert>}</div>
+      <div className="space-y-3">{dialog.body}{error && <Alert tone="danger" role="alert" title="Google didn’t do it"><p>{error}</p></Alert>}</div>
     </Dialog>, document.body)}
     {password}
   </span>;

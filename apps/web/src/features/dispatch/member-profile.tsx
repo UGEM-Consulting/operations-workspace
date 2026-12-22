@@ -186,7 +186,7 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
   const recordedAccounts = existing && (!support || existing.companyEmail || existing.ringCentralNumber || existing.datEmail || existing.truckstopEmail) ? { companyEmail: existing.companyEmail, ringCentralNumber: existing.ringCentralNumber } : null;
   // With seats (section 33) the Load boards card shows the sign-ins, so the IT setup card doesn't repeat them.
   const signIns = member.loadBoardSeats ? { dat: null, truckstop: null } : { dat: accounts?.datEmail ?? existing?.datEmail ?? null, truckstop: accounts?.truckstopEmail ?? existing?.truckstopEmail ?? null }, telegram = details?.telegram ? null : existing?.telegram ?? null;
-  const removesAccess = !!accounts || !!recordedAccounts, removal = member.removal ?? null;
+  const removesAccess = !!accounts || !!recordedAccounts || !!member.companyAccounts?.some(account => account.status !== 'CLOSED'), removal = member.removal ?? null;
   // Section 88: one choice covers the main email and those at other companies.
   const closingEmails = emailsToClose(member, accounts?.companyEmail || recordedAccounts?.companyEmail, !!handOverTo);
   // The recorded extension belongs to the recorded number: never shown beside a different number IT assigned.
@@ -541,11 +541,11 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
               { label: 'RingCentral number', value: phoneLabel(accounts?.workPhone ?? recordedAccounts?.ringCentralNumber), mono: true, emptyLabel: recordedAccounts ? 'Not recorded' : 'None recorded' },
               ...(signIns.dat ? [{ label: 'DAT sign-in', value: <SignIn email={signIns.dat} others={member.sharedSignIns?.dat} /> }] : []), ...(signIns.truckstop ? [{ label: 'Truckstop sign-in', value: <SignIn email={signIns.truckstop} others={member.sharedSignIns?.truckstop} /> }] : []),
               { label: noticeDay ? 'Remove' : 'Remove by', value: noticeDay ? <>At the end of <LastDay day={lastDay} />, not before</> : 'End of their last day' }]} />
-              {(closingEmails.main || closingEmails.others.length > 0) && <EmailAfterFields email={closingEmails.main ?? ''} forwarding={!!closingEmails.main} also={closingEmails.main ? closingEmails.others : []} label={closingEmails.main ? undefined : otherEmailsLabel(closingEmails.others)} value={emailChoice} onChange={setEmailChoice} />}
+              {(closingEmails.main || closingEmails.others.length > 0) && <EmailAfterFields email={closingEmails.main ?? ''} forwarding={!!closingEmails.main} also={closingEmails.main ? closingEmails.others : []} label={closingEmails.main ? undefined : `${otherEmailsLabel(closingEmails.others)} after the last day`} value={emailChoice} onChange={setEmailChoice} />}
               {(accounts?.workPhone || recordedAccounts?.ringCentralNumber) && <p className="text-[13px] leading-5 text-muted-foreground">IT disables their RingCentral user. The number stays with it and isn’t given to anyone else.</p>}
             </CardBody></Card>}
           <HandOverChoice member={member} value={handOverTo} onChange={setHandOverTo} />
-          {handOverTo && member.sharing?.usedBy.some(item => item.kind === 'EMAIL') && <p className="text-[13px] leading-5 text-muted-foreground">Their email goes to {member.sharing.usedBy.flatMap(item => item.users).find(user => user.id === handOverTo)?.name} with the mailbox, so there’s nothing to forward.</p>}
+          {handOverTo && member.sharing?.usedBy.some(item => item.kind === 'EMAIL' && item.value.toLowerCase() === (accounts?.companyEmail || recordedAccounts?.companyEmail)?.toLowerCase()) && <p className="text-[13px] leading-5 text-muted-foreground">Their email goes to {member.sharing.usedBy.flatMap(item => item.users).find(user => user.id === handOverTo)?.name} with the mailbox, so there’s nothing to forward.</p>}
           {!noticeDay && <p className="text-[13px] leading-5 text-muted-foreground">A dispatcher with drivers, supports or updaters can’t be marked as left: reassign them first, or choose a later last day.</p>}
         </>}
         {action === 'lastDay' && <>

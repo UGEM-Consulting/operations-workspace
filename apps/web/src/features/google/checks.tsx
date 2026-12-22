@@ -70,8 +70,13 @@ export const googleChecks = (check: GoogleCheck | null | undefined): check is Go
 export function googleSummary(check: GoogleCheck): string {
   if (!check.on) return 'The Google checks are off now.';
   const others = check.others ?? [];
-  if (!check.reachable && !others.some(other => other.reachable && other.line)) return 'Couldn’t reach Google. Try again in a few minutes.';
-  const lines = [...Object.values(check.lines ?? {}), ...others.map(other => other.line)].filter((line): line is GoogleLine => !!line);
+  // Section 88: only what was read just now counts, and what wasn't is named.
+  const main = !!check.email && !check.otherDomain, missed = others.filter(other => !other.why && !other.reachable);
+  const read = others.filter(other => other.reachable && other.line);
+  if (!read.length && (main || !missed.length ? !check.reachable : true)) return 'Couldn’t reach Google. Try again in a few minutes.';
+  const unread = [...new Set([...(main && !check.reachable ? ['our Google'] : []), ...missed.map(other => other.main || !other.mcName ? 'our Google' : `${possessive(other.mcName)} Google`)])];
+  const said = unread.length ? `Couldn’t reach ${unread.join(' or ')}: try again in a few minutes.` : '';
+  const lines = [...(check.reachable ? Object.values(check.lines ?? {}) : []), ...read.map(other => other.line)].filter((line): line is GoogleLine => !!line);
   const open = lines.filter(line => line.verdict !== 'MATCHES');
-  return !lines.length ? '' : !open.length ? 'Google matches.' : `${[...new Set(open.map(line => lineWords(line)[1]))].join('. ')}.`;
+  return [!open.length ? lines.length && !said ? 'Google matches.' : '' : `${[...new Set(open.map(line => lineWords(line)[1]))].join('. ')}.`, said].filter(Boolean).join(' ');
 }
