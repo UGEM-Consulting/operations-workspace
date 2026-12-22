@@ -27,11 +27,11 @@ The first one that fits wins. The API decides, in one plain function in `health/
 | **Working** | everything else | no |
 
 - **Finished** means the run ended: it worked, failed or found nothing to do. A run that stopped because another is still going hasn't finished. That is how a hung job becomes Late.
-- **Late counts from** the latest of: last finished, when its settings last changed, and when an MC's key last passed its test. So a check turned on in the evening isn't Late at once. A job that has never finished counts from when the server started.
+- **Late counts from** the latest of: last finished, when its settings last changed, and when an MC's key or the RingCentral credential last passed its test. So a check turned on in the evening isn't Late at once. In the same way, a failure from before that change or test no longer counts as Failing: a new key that passed its test at 8 PM isn't "Google refused the key" until morning. A job that has never finished counts from when the server started.
 - **A restart doesn't clear Late.** The job stays Late until it finishes a run, with "Server restarted 10:19 AM" under it. An ordinary deploy makes nothing Late, because every job runs again well inside its time.
 - **Google and RingCentral** count only 7 AM to 7 PM Eastern, so they never become Late overnight.
-- **Paused reads are Failing with the reason,** because waiting or restarting can't help: an MC's key was refused, can't be opened on this server, or is new and hasn't been tested; or RingCentral refused the credential. Each links to its settings. The reasons are the ones the API already gives on Read now.
-- **Keeping records** deletes on Mondays only. A Monday run that failed, or didn't end within 3 hours (a restart cut it off), is Failing until a later Monday's run ends: "Didn't finish · Runs again Monday, Dec 28".
+- **Paused reads are Failing with the reason,** because waiting or restarting can't help: an MC's key was refused, can't be opened on this server, or is new and hasn't been tested; or RingCentral refused the workspace's sign-in. Each links to its settings. The reasons are the ones the API already gives on Read now.
+- **Keeping records** deletes on Mondays only. A Monday run that failed, or didn't end within 3 hours (a restart cut it off), is Failing until a later Monday's run ends: "Didn't finish · Runs again Monday, Dec 28". This is read from the newest retention_runs row, because the hourly checks after it count as finished.
 - **One record a job gave up on isn't the job failing.** A claim video given up after 10 tries is on its claim's timeline, as today, and the job goes back to Working.
 
 ### Each job
@@ -40,7 +40,7 @@ One typed list beside `JOBS`; a job can't be added without its row. The timers r
 | Job | Runs | Late after | Needs | Turned off in | Ends early because |
 |---|---|---|---|---|---|
 | Reading Telegram | 30 seconds | 15 min | bot | – | another program reads with the bot: failing, as built |
-| Staff alerts | 2 min | 15 min | bot (they go by Telegram only) | – | still going |
+| Staff alerts | 2 min | 15 min | email or bot (new hires get theirs by email); without the bot it says "Emails only: the Telegram bot isn't set up" | – | still going |
 | Applicant updates | 2 min | 15 min | email or bot | – | still going |
 | Telegram group messages, Announcements | 1 min | 15 min | bot | – | still going; no bot: not set up |
 | Last days, leave and overdue removals | 10 min | 30 min | – | – | another run has the lock: **still going** (today it is recorded as worked) |
@@ -60,10 +60,11 @@ One typed list beside `JOBS`; a job can't be added without its row. The timers r
 - **Banner, something needs a look (amber):** the state first, then the job: "Failing: Reading Google Workspace · Late: Safety reminders". From the third on: "and 2 more jobs". Undelivered messages are counted under it. With only undelivered messages it is today's banner.
 - **Banner, green:** "Everything is working", when no job needs a look and no message is undelivered. Under it: "Every job that is on and set up is running on time. 2 jobs are turned off and 1 isn't set up." A part that is 0 is left out.
 - **While the Telegram bot isn't set up,** the banner says "Telegram alerts are being skipped" instead of "No undelivered messages", because skipped alerts aren't counted.
+- **Banner, blue:** when nothing needs a look but the bot isn't set up (never was, or lost over 30 days ago), it isn't green: "Telegram isn't set up", "Telegram alerts are being skipped. Every job that is on and set up is running on time."
 - **See background jobs** is a link to that card. The card's title takes the focus and clears the top bar. The Needs you row lands there too.
 - **Background jobs** lists what needs a look first, then the rest as today, then Off and Not set up. "Last run" becomes "Last finished"; never is "Not yet". The card says "Finished means the run ended, even if it failed or had nothing to do." A time that isn't today shows its date.
-- **What these problems mean** (today "What these failures mean") sits beside the jobs, above Set up; on a phone right after them. It gains Late, No longer set up, a key that can't be opened, a key not tested, and a Monday run that didn't finish. Reading Telegram late adds: "Don't wait: Telegram keeps unread messages for about a day."
-- **On a phone** the jobs that need a look are listed, and the rest open with "Show 17 other jobs". With none: "No job needs a look" and "Show all 19 jobs". It opens and closes like Needs you's "Show more". Links there are at least 40px high.
+- **What these problems mean** (today "What these failures mean") sits beside the jobs, above Set up; in one column right after them. It gains Late, No longer set up, a key that can't be opened, a key not tested, and a Monday run that didn't finish. Reading Telegram late adds: "Don't wait: Telegram keeps unread messages for about a day."
+- **Whenever the page is one column** (phones, tablets, a zoomed laptop) the jobs that need a look are listed, and the rest open with "Show 17 other jobs". With none: "No job needs a look" and "Show all 19 jobs". It opens and closes like Needs you's "Show more". Links there are at least 40px high.
 - **On a phone the banner's link and every Needs you row's button go under the text,** 44px high. This changes all Needs you rows, not only the new one.
 
 ### Needs you (administrators)

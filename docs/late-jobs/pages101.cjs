@@ -74,8 +74,8 @@ const NEEDS = HEALTH(ALERT('warning', 'Failing: Reading Google Workspace · Late
 const G_OK = ['Reading Google Workspace', J.google[1], 'Dec 22, 9:58 AM', 'Working'], S_OK = ['Safety reminders', J.safety[1], 'Dec 22, 10:15 AM', 'Working'];
 const GREEN = HEALTH(ALERT('success', 'Everything is working', 'No undelivered messages in the last 30 days. Every job that is on and set up is running on time. 2 jobs are turned off.'), [...OK.slice(0, 6), S_OK, ...OK.slice(6, 13), G_OK, OK[13], ...QUIET]);
 const LOST = (name, every) => [name, every, 'Dec 20, 5:43 PM', 'No longer set up', [['Worked until Dec 20, 5:43 PM'], ['The Telegram bot isn’t set up any more']]];
-const LOSTPAGE = HEALTH(ALERT('warning', 'No longer set up: Reading Telegram, Staff alerts and 2 more jobs', 'Telegram alerts are being skipped. 4 messages not delivered in the last 30 days.', true),
-  [LOST(...J.telegram), LOST(...J.staff), LOST(...J.groups), LOST(...J.ann), ...OK.filter(row => ![J.telegram, J.staff, J.groups, J.ann].includes(row)), G_OK, S_OK, ...QUIET], [WORDS.setup]).replace(MESSAGES, `h(U.Card, { title: 'Messages not delivered', description: 'The last 30 days, newest first.' }, h('p', { className: 'small muted', style: { margin: 0 } }, '4 messages, listed as today.'))`).replace("{ label: 'Telegram bot', value: 'Set up' }", "{ label: 'Telegram bot', value: 'Not set up' }");
+const LOSTPAGE = HEALTH(ALERT('warning', 'No longer set up: Reading Telegram, Telegram group messages and 1 more job', 'Telegram alerts are being skipped. 4 messages not delivered in the last 30 days.', true),
+  [LOST(...J.telegram), LOST(...J.groups), LOST(...J.ann), [...J.staff, [['Emails only: the Telegram bot isn’t set up']]], ...OK.filter(row => ![J.telegram, J.staff, J.groups, J.ann].includes(row)), G_OK, S_OK, ...QUIET], [WORDS.setup]).replace(MESSAGES, `h(U.Card, { title: 'Messages not delivered', description: 'The last 30 days, newest first.' }, h('p', { className: 'small muted', style: { margin: 0 } }, '4 messages, listed as today.'))`).replace("{ label: 'Telegram bot', value: 'Set up' }", "{ label: 'Telegram bot', value: 'Not set up' }");
 
 const ONE = (title, text, rows) => `h('section', null, h('h2', null, '${esc(title)}'), h('p', { className: 'small muted', style: { margin: '0 0 var(--space-2)' } }, '${esc(text)}'), ${JOBS(rows).replace(/title: 'Background jobs', description: '[^']*', /, '')})`;
 const STATES = `h('div', { className: 'page' }, h('div', { className: 'states', style: { padding: 'var(--space-6)' } }, ${[
@@ -85,7 +85,7 @@ const STATES = `h('div', { className: 'page' }, h('div', { className: 'states', 
     ['Keeping records', J.retention[1], 'Dec 22, 9:36 AM', 'Failing', [['Didn’t finish on Monday, Dec 21'], ['Runs again Monday, Dec 28']]],
     ['Reading Google Workspace: Harbor Line', J.google[1], 'Dec 21, 6:20 PM', 'Failing', [['Its key can’t be opened on this server. Replace it in', 'Settings › Google Workspace']]],
     ['Reading Google Workspace: Lakeside Carriers', J.google[1], 'Dec 21, 6:21 PM', 'Failing', [['The new key hasn’t been tested. Test it in', 'Settings › Google Workspace']]],
-    ['Reading RingCentral', J.google[1], 'Dec 22, 8:04 AM', 'Failing', [['RingCentral refused the credential. See', 'Settings › RingCentral']]]]),
+    ['Reading RingCentral', J.google[1], 'Dec 22, 8:04 AM', 'Failing', [['RingCentral refused the workspace’s sign-in. Fix it in', 'Settings › RingCentral']]]]),
   ONE('Doesn’t need a look', 'None of these changes the banner’s color.', [J.staff, J.retention,
     ['Keeping records', J.retention[1], 'Dec 22, 9:36 AM', 'Off', [['Deleting is turned off in', 'Keeping records']]], J.rc,
     ['Reading Google Workspace', J.google[1], 'Dec 19, 4:10 PM', 'Off', [['Checks turned off in', 'Settings › Google Workspace']]],
@@ -98,7 +98,7 @@ const URG = items => `h('ul', { className: 'urg' }, ${items.map(([tone, icon, ti
 const ONEJOB = ['d', 'server-off', 'Late: Safety reminders', 'Last finished 6:40 AM · should have finished by 7:10 AM', 'Open System health'];
 const TWOJOBS = ['d', 'server-off', '2 background jobs need a look', 'Failing: Reading Google Workspace · Late: Safety reminders', 'Open System health'];
 const FAILJOB = ['d', 'server-off', 'Failing: Reading Google Workspace', 'Google refused the key · last worked Dec 21, 6:58 PM', 'Open System health'];
-const LOSTJOB = ['d', 'server-off', '4 background jobs need a look', 'No longer set up: Reading Telegram, Staff alerts and 2 more jobs', 'Open System health'];
+const LOSTJOB = ['d', 'server-off', '3 background jobs need a look', 'No longer set up: Reading Telegram, Telegram group messages and 1 more job', 'Open System health'];
 const OLDJOB = ['d', 'server-off', 'Late: Safety reminders', 'Last finished Dec 21, 6:40 AM · should have finished by Dec 21, 7:10 AM', 'Open System health'];
 const ALLJOBS = ['d', 'server-off', '18 background jobs need a look', 'Late: Reading Telegram, Staff alerts and 16 more jobs', 'Open System health'];
 const KEEPJOB = ['w', 'server-off', 'Failing: Keeping records', 'Didn’t finish on Monday · runs again Monday, Dec 28', 'Open System health'];
