@@ -65,10 +65,12 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
     const url = URL.createObjectURL(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' })), link = document.createElement('a');
     link.href = url; link.download = 'accounts-register.csv'; link.click(); URL.revokeObjectURL(url);
   }, [data]);
+  // Only those who can open the dispatcher's page get a link to it; IT specialists read the name, as on their checklists.
+  const personLink = (person: { memberId: string; name: string }) => data.canOpenMember ? <Link className="underline-offset-4 hover:underline" href={`/dispatch/dispatchers/${person.memberId}`}>{person.name}</Link> : person.name;
   const accountTable = (rows: Account[], caption: string) => rows.length ? <Table caption={caption} rows={rows} rowKey={account => `${account.kind}:${account.value}`} className="mt-3 border-t border-border" columns={[
     { key: 'value', label: 'Email or number', primary: true, cell: account => <span className="flex flex-col"><span className="break-all">{show(account)}</span><span className="text-xs text-muted-foreground">{account.kind === 'EMAIL' ? 'Company email' : 'RingCentral number'}</span></span> },
     { key: 'holders', label: 'Held by', cell: account => account.holders.length ? <ul className="space-y-1">{account.holders.map(holder => <li key={holder.memberId}>
-      <Link className="underline-offset-4 hover:underline" href={`/dispatch/dispatchers/${holder.memberId}`}>{holder.name}</Link>{holder.status === 'LEFT' && <span className="text-muted-foreground"> · left{holder.closed ? ', IT removed access' : ''}</span>}
+      {personLink(holder)}{holder.status === 'LEFT' && <span className="text-muted-foreground"> · left{holder.closed ? ', IT removed access' : ''}</span>}
       <span className="block text-xs text-muted-foreground">{holder.sources.map(source => SOURCE[source] ?? 'Recorded').join(', ')}</span></li>)}</ul> : <span className="text-muted-foreground">Nobody</span> },
     { key: 'users', label: 'Also used by', hideBelow: 'lg', cell: account => account.users.length ? account.users.map(user => user.name).join(', ') : <span className="text-muted-foreground">—</span> },
     { key: 'state', label: 'State', cell: account => <span className="flex flex-col gap-1"><Badge label={stateLabel(account) ?? 'Recorded'} tone={STATE[account.state]?.tone ?? 'neutral'} />{account.mailbox?.note && <span className="text-xs text-muted-foreground">{account.mailbox.note}</span>}</span> },
@@ -80,7 +82,10 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
     {attention.length + overPaid.length + seatsLeft.length > 0
       ? <Alert tone="warning" title={[data.counts.leftOpen ? `${data.counts.leftOpen} still open for someone who left` : '', data.counts.noOwner ? `${data.counts.noOwner} with no owner` : '',
         overPaid.length ? `${overPaid.length} load board ${overPaid.length === 1 ? 'account uses more sign-ins than it has seats' : 'accounts use more sign-ins than they have seats'}` : '', seatsLeft.length ? `${seatsLeft.length} ${seatsLeft.length === 1 ? 'seat' : 'seats'} still open for someone who left` : ''].filter(Boolean).join(' · ')}>
-        {attention.length + seatsLeft.length > 0 && <p>Close what nobody needs from the person’s page, or record a shared desk address as a company mailbox and a shared number as a company line.</p>}
+        {data.canOpenMember && attention.length + seatsLeft.length > 0 && <p>Close what nobody needs from the person’s page, or record a shared desk address as a company mailbox and a shared number as a company line.</p>}
+        {!data.canOpenMember && data.counts.leftOpen > 0 && <p>If someone left, finish their removal in IT tasks. If they have no removal, ask their manager to request one.</p>}
+        {!data.canOpenMember && attention.length > 0 && <p>Record a shared desk address as a company mailbox, and a shared number as a company line.</p>}
+        {!data.canOpenMember && seatsLeft.length > 0 && <p>If someone who left still has a seat, open the load board account and choose End seat.</p>}
         {overPaid.length > 0 && <p>For a load board account with too few seats, end a seat nobody needs, or change the number of seats with Edit under Load boards once the company has more.</p>}</Alert>
       : <Alert tone="success" title="Nothing needs attention"><p>Every email, number and seat has someone here who holds it.</p></Alert>}
     {/* The same search box as every list's filter bar (UX review of staging, item 13); it filters every tab, so it sits above them. */}
@@ -99,7 +104,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
           {accountTable(attention.filter(match), 'Needs attention')}
           {(overPaid.length > 0 || seatsLeft.length > 0) && <ul className="space-y-2 border-t border-border px-4 py-3 text-sm sm:px-5">
             {overPaid.map(board => <li key={board.id}><Link className="underline underline-offset-4" href={`/lists/load-board-accounts/${board.id}`}>{board.name}</Link> · {provider(board)}: {seatWords({ used: board.used, seats: board.paidSeats ?? 0 })}</li>)}
-            {seatsLeft.map(seat => <li key={seat.id}><Link className="underline-offset-4 hover:underline" href={`/dispatch/dispatchers/${seat.memberId}`}>{seat.name}</Link> left and still holds a seat on {data.boards.find(board => board.id === seat.accountId)?.name ?? 'a load board account'}</li>)}</ul>}</Card>,
+            {seatsLeft.map(seat => <li key={seat.id}>{personLink(seat)} left and still holds a seat on <Link className="underline underline-offset-4" href={`/lists/load-board-accounts/${seat.accountId}`}>{data.boards.find(board => board.id === seat.accountId)?.name ?? 'a load board account'}</Link></li>)}</ul>}</Card>,
         emails: <Card><CardHeader title="Company emails" description="Each with who holds it and where it is recorded." />{accountTable(data.accounts.filter(a => a.kind === 'EMAIL' && match(a)), 'Company emails')}</Card>,
         numbers: <Card><CardHeader title="RingCentral numbers" description="Each with who holds it and where it is recorded." />{accountTable(data.accounts.filter(a => a.kind === 'NUMBER' && match(a)), 'RingCentral numbers')}</Card>,
         boards: <Card><CardHeader title="Load board accounts" description="People sharing one sign-in count as one seat. A DAT account has a fixed number of seats: copy it from the invoice with Edit, and change it when the company gets more or fewer. Truckstop bills per seat, so it has no fixed number." />

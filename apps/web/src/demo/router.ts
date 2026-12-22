@@ -4,7 +4,7 @@
 // development server: every other build replaces this file with disabled.ts (next.config.ts).
 import { demoRole, identityFor } from './access.ts';
 import { dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
-import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboarding.ts';
+import { invitations, returning, reviewDetail, reviewQueue, reviewSummary, unsentInvitation } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
 import { accountRequest, coDriverAnswer, coDriverLines, coDriverReply, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson, staffCoDriverAnswer, staffCoDriverPanel, staffCoDriverSend } from './it.ts';
 import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users } from './admin.ts';
@@ -15,7 +15,7 @@ import { googleCheck, googleCompare, googleConnection, googleConnections, google
 import { rcCheck, rcCompare, rcSettings, rcTest } from './ringcentral.ts';
 import { dispatchReport, insuranceReport, itReport, overviewReport, safetyReport } from './reports.ts';
 
-// Section 84: as the API, only administrators and the GM can open the dispatcher page the setup and leave steps link to.
+// As the API, only administrators and the GM can open the dispatcher page the setup and leave steps and the Accounts register link to.
 const withMemberLinks = <T extends object>(detail: T | null, role: string) => detail && { ...detail, canOpenMember: role === 'SYSTEM_ADMIN' || role === 'GENERAL_MANAGER' };
 interface Ask { role: string; userId: string; query: URLSearchParams; params: string[]; body: Record<string, unknown> }
 type Handler = (ask: Ask) => unknown;
@@ -42,7 +42,8 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['onboarding/summary', MANAGERS, ({ role, userId }) => reviewSummary(role, userId)],
   ['onboarding/review-queue', MANAGERS, ({ query, role, userId }) => reviewQueue(query, role, userId)],
   ['onboarding/invitations', MANAGERS, ({ role, userId }) => invitations(role, userId)],
-  ['onboarding/applications/:id', MANAGERS, ({ params, role, userId }) => reviewDetail(params[0], role, userId)],
+  ['onboarding/applications/:id', MANAGERS, ({ params, role, userId }) => reviewDetail(params[0], role, userId) ?? (unsentInvitation(params[0], role, userId) ? json({ message: 'Application has not been submitted.' }, 409) : null)],
+  ['onboarding/applications/:id/returning', MANAGERS, ({ params, role, userId }) => returning(params[0], role, userId)],
   ['lists/mcs', [...MANAGERS, 'IT_SPECIALIST'], () => ({ items: MCS.map(mc => ({ id: mc.id, name: mc.name, mcNumber: mc.number, dotNumber: mc.dot, archived: false, accountsOnly: false, version: 1, usage: PEOPLE.filter(item => item.mc?.id === mc.id && item.status !== 'LEFT').length })), counts: { active: MCS.length, archived: 0 } })],
   ['lists/job-titles', [...MANAGERS, 'IT_SPECIALIST'], () => ({ items: JOB_TITLES.map(title => ({ ...title, archived: false, version: 1, usage: PEOPLE.filter(item => item.jobTitle?.id === title.id && item.status !== 'LEFT').length })), counts: { active: JOB_TITLES.length, archived: 0 } })],
   ['lists/load-board-accounts', [...MANAGERS, 'IT_SPECIALIST'], ({ role }) => loadBoardAccounts(role)],
@@ -141,7 +142,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['settings/security', ['SYSTEM_ADMIN'], () => securitySettings()],
   ['security', ['SYSTEM_ADMIN'], () => staffSecurity()],
   ['system-health', ['SYSTEM_ADMIN'], () => systemHealth()],
-  ['accounts-register', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], () => accountsRegister()],
+  ['accounts-register', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => withMemberLinks(accountsRegister(), role)],
   // Section 71 part 2: Google Workspace read-only checks.
   ['google/settings', ['SYSTEM_ADMIN'], () => googleSettings()],
   ['google/staff', ['SYSTEM_ADMIN'], () => ({ on: true, suspended: [] })],

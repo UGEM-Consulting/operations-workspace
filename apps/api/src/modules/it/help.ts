@@ -6,7 +6,7 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsDate, IsIn, IsInt, IsOptional, IsSt
 import type { Response } from 'express';
 import { DataSource, type EntityManager } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
-import { Roles } from '../auth/policy';
+import { canOpenMemberPage, Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { cleanJpeg } from '../documents/images';
 import { inspectPdf } from '../documents/certificate';
@@ -165,7 +165,7 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
     const shown = Object.fromEntries(Object.entries(ticket).filter(([key]) => !['askerTelegramId', 'privateChatId', 'chatId', 'contactTelegramId', 'flaggedByTelegramId', 'forwardedBy', 'confirmedBy'].includes(key)));
     return { ticket: { ...shown, number: ticketNumber(ticket.number), numberValue: ticket.number, privateChat: !!ticket.privateChatId, hiddenAccount: !ticket.askerTelegramId && ticket.source === 'FORWARD' }, messages, canWrite: WRITERS.includes(user.role),
       // Dispatcher pages are for dispatch managers, administrators and the GM, not IT specialists.
-      canOpenMember: user.role === Role.SYSTEM_ADMIN || user.role === Role.GENERAL_MANAGER };
+      canOpenMember: canOpenMemberPage(user) };
   }
   /** A screenshot or PDF from the conversation, fetched from Telegram each time (nothing is kept beyond its reference). */
   async file(user: User, id: string, fileId: string, res: Response) {

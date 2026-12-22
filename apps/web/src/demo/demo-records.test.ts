@@ -4,13 +4,14 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { z } from 'zod';
 import { announcementDetailSchema, announcementListSchema, announcementOptionsSchema, dispatchDriverListSchema, dispatchDriverOptionsSchema, identitySchema, invitationListSchema, loadBoardAccountsSchema,
-  existingOptionsSchema, managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
+  existingOptionsSchema, managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, returningStatusSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
   itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, systemHealthSchema, accountsRegisterSchema, itTargetsSchema, itCoverSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
 import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema, rcCheckSchema, rcCompareSchema, rcSettingsSchema, rcStatusSchema } from '../lib/api-schemas.ts';
 import { dispatchReportSchema, insuranceReportSchema, lossRunSchema, itReportSchema, overviewReportSchema, safetyReportSchema } from '../lib/api-schemas.ts';
+import { taskHref } from '../features/it/task-href.ts';
 import { demoResponse } from './router.ts';
 import { HELP_ID } from './it.ts';
 import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
@@ -33,6 +34,13 @@ describe('live demo records', () => {
       assert.equal(identity.user.role, role);
       assert.ok(identity.navigation.some(item => identity.landingPage.startsWith(item.href)), `${role} lands on a page in its menu`);
       valid(workspaceCountsSchema, await read('workspace/counts', role), `counts as ${role}`);
+    }
+  });
+  it('opens every application a notification names, for the roles it tells', async () => {
+    for (const role of ['SYSTEM_ADMIN', 'DISPATCHER_MANAGER']) {
+      const { items } = await read('notifications', role) as { items: { applicationId: string | null }[] }, named = items.filter(item => item.applicationId);
+      assert.ok(named.length, `${role} has some`);
+      for (const item of named) valid(reviewDetailSchema, await read(`onboarding/applications/${item.applicationId}`, role), `application ${item.applicationId} as ${role}`);
     }
   });
   it('opens a page only for roles whose menu has it', async () => {
@@ -77,6 +85,13 @@ describe('live demo records', () => {
     const queue = await read('onboarding/review-queue?status=ALL&pageSize=100') as { items: { id: string }[] };
     assert.ok(queue.items.length >= 5);
     for (const item of queue.items) valid(reviewDetailSchema, await read(`onboarding/applications/${item.id}`), `application ${item.id}`);
+    // Someone filling in the form: the review page is refused (409) and shows whether they can return instead.
+    const open = (await read('onboarding/invitations') as { applicationReference?: string | null; status: string }[]).filter(item => item.applicationReference && item.status !== 'COMPLETED');
+    assert.ok(open.length);
+    for (const { applicationReference } of open) {
+      assert.equal((await demoResponse('GET', `onboarding/applications/${applicationReference}`, 'SYSTEM_ADMIN')).status, 409);
+      valid(returningStatusSchema, await read(`onboarding/applications/${applicationReference}/returning`), `returning ${applicationReference}`);
+    }
     const announcements = await read('announcements') as { items: { id: string }[] };
     valid(announcementListSchema, announcements, 'announcements');
     valid(announcementOptionsSchema, await read('announcements/options'), 'announcement options');
@@ -95,9 +110,11 @@ describe('live demo records', () => {
     const units = await read('safety/units') as { items: { id: string }[] };
     valid(unitListSchema, units, 'units');
     for (const unit of units.items) valid(unitDetailSchema, await read(`safety/units/${unit.id}`), `unit ${unit.id}`);
-    const owners = await read('safety/owners') as { items: { id: string }[] };
+    const owners = await read('safety/owners') as { items: { id: string; kind: string }[] };
     valid(ownerListSchema, owners, 'truck owners');
     for (const owner of owners.items) valid(ownerDetailSchema, await read(`safety/owners/${owner.id}`), `owner ${owner.id}`);
+    // An owner-operator's row opens their driver page, so its id is the driver's.
+    for (const owner of owners.items.filter(item => item.kind === 'DRIVER')) valid(driverProfileSchema, await read(`safety/drivers/${owner.id}`), `owner-operator ${owner.id}`);
     valid(permitsYearSchema, await read('safety/units/permits'), 'permits');
     valid(existingDriverOptionsSchema, await read('safety/drivers/existing/options'), 'existing driver options');
   });
@@ -147,10 +164,14 @@ describe('live demo records', () => {
     const detail: Record<string, [string, z.ZodType]> = { SETUP: ['it/onboarding', itDetailSchema], REMOVAL: ['it/removals', itRemovalSchema], SUSPEND: ['it/leave', itLeaveSchema], RESTORE: ['it/leave', itLeaveSchema],
       CLOSE_ACCOUNT: ['it/accounts', itAccountRequestSchema], MOVE_ACCOUNTS: ['it/accounts', itAccountRequestSchema], SEAT: ['load-board-requests', seatRequestDetailSchema], HELP: ['it/help', helpTicketSchema] };
     for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST']) {
-      for (const view of ['open', 'setup', 'removal', 'scheduled', 'leave', 'accounts', 'seats', 'finished', 'all']) valid(itTasksSchema, await read(`it/tasks?view=${view}&signIns=1&leave=1&accounts=1&seats=1`, role), `IT tasks ${view} as ${role}`);
-      const all = await read('it/tasks?view=all', role) as { items: { kind: string; id: string }[] };
+      for (const view of ['open', 'setup', 'signin', 'removal', 'scheduled', 'leave', 'accounts', 'seats', 'finished', 'all']) valid(itTasksSchema, await read(`it/tasks?view=${view}&signIns=1&leave=1&accounts=1&seats=1`, role), `IT tasks ${view} as ${role}`);
+      const all = await read('it/tasks?view=all', role) as { items: { kind: string; id: string; completedAt: string | null }[] };
       assert.ok(all.items.length >= 6);
-      for (const item of all.items) { const [path, schema] = detail[item.kind]; valid(schema, await read(`${path}/${item.id}`, role), `${item.kind} ${item.id} as ${role}`); }
+      // Team lead sign-ins have no page of their own (task-href.ts): one waits and one is done, so the board shows both.
+      const signIns = all.items.filter(item => item.kind === 'SIGN_IN');
+      assert.deepEqual(signIns.map(item => !!item.completedAt).sort(), [false, true]);
+      for (const item of signIns) { const list = await read(`it/tasks${taskHref(item).slice('/it/tasks'.length)}`, role) as { items: { id: string }[] }; assert.ok(list.items.some(entry => entry.id === item.id), `the list ${taskHref(item)} shows sign-in ${item.id}`); }
+      for (const item of all.items.filter(item => item.kind !== 'SIGN_IN')) { const [path, schema] = detail[item.kind]; valid(schema, await read(`${path}/${item.id}`, role), `${item.kind} ${item.id} as ${role}`); }
       valid(loadBoardAccountsSchema, await read('lists/load-board-accounts', role), 'load board accounts');
     }
     const accounts = await read('lists/load-board-accounts') as { items: { id: string }[] };
@@ -191,6 +212,8 @@ describe('live demo records', () => {
     valid(staffSecuritySchema, await read('security'), 'security');
     valid(systemHealthSchema, await read('system-health'), 'system health');
     valid(accountsRegisterSchema, await read('accounts-register'), 'accounts register');
+    // Its names link to the dispatcher's page for administrators only, as the API answers.
+    for (const [role, opens] of [['SYSTEM_ADMIN', true], ['IT_SPECIALIST', false]] as const) assert.equal(accountsRegisterSchema.parse(await read('accounts-register', role)).canOpenMember, opens, role);
     // Section 71 part 2: Google read-only checks on every demo checklist, Compared with Google and the settings.
     valid(googleSettingsSchema, await read('google/settings'), 'Google settings');
     valid(googleStatusSchema, await read('auth/google'), 'Sign in with Google status');
