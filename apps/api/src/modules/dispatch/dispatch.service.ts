@@ -34,6 +34,7 @@ import { memberRowsSql } from './member-list';
 import { checkHandOver, memberSharing, sharingOnLeft } from './shared-accounts';
 import { BringBackService, memberReturns, WITH_LEAVING_MS } from './bring-back';
 import { queueOnboarding } from '../updates/onboarding-group';
+import { unfinishedJobRun } from '../health/job-runs';
 
 const STALE = 'Someone else changed this record. Reload and try again.';
 /**
@@ -739,7 +740,8 @@ export class DispatchService {
   try {
    await runner.connect();
    const [{ locked }] = await runner.query('SELECT pg_try_advisory_lock($1) AS locked', [LEAVING_LOCK]);
-   if (!locked) return counts;
+   // Another run is still going: System health counts this one as not finished (section 90).
+   if (!locked) { unfinishedJobRun(); return counts; }
    try {
     const due: { id: string }[] = await this.db.query(`SELECT id FROM it_removal_requests WHERE "completedAt" IS NULL AND "cancelledAt" IS NULL AND "dueAlertedAt" IS NULL AND "dueOn" <= $1::date`, [usDay('latest')]);
     for (const { id } of due) {

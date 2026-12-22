@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { HelpBot } from './help-bot';
 import { helpIntake, helpStart, helpTap, privateHelpLine, type HelpAction } from './help-intake';
-import { recordRun, trackJob } from '../health/job-runs';
+import { JOB_RULES, recordRun, trackJob } from '../health/job-runs';
 import { updatedRows } from '../../common/changed-rows';
 import { BadRequestException, BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
@@ -23,7 +23,7 @@ const LINK_TTL_MS = 30 * 60000;
 // Claim reports (section 50) come from group messages, so the bot reads its updates by itself as well as on demand. Section 53's
 // buttons must answer at once, so it keeps a waiting read open (waitLoop); with no recorded bot yet, or after failures, it
 // checks every CLAIM_POLL_MS instead.
-export const CLAIM_POLL_MS = 30000;
+export const CLAIM_POLL_MS = JOB_RULES.TELEGRAM_READ.everyMs;
 /** How long shutdown waits for the claims bot's queued messages. */
 const SHUTDOWN_BOT_MS = 10000;
 /** How long one instance keeps the waiting read (renewed every round, at most 25 seconds apart) before another may take it. */
@@ -63,7 +63,7 @@ export function passingFailure(error: unknown): boolean {
 // Outbox recovery: rows still PENDING ten minutes after their decision (or after a failed attempt), longer than an
 // unclaimed send by an older API version can take during an overlapping deploy, and SENDING claims
 // older than ten minutes (a sender that died) are claimed again, up to five attempts in total.
-export const DELIVERY_RETRY = { sweepMs: 120000, pendingAfter: '10 minutes', claimTimeout: '10 minutes', maxAttempts: 5, batch: 50 } as const;
+export const DELIVERY_RETRY = { sweepMs: JOB_RULES.STAFF_ALERTS.everyMs, pendingAfter: '10 minutes', claimTimeout: '10 minutes', maxAttempts: 5, batch: 50 } as const;
 // Failures a later attempt cannot fix: credentials, address or content, blocked bot, nothing to send to.
 const PERMANENT_FAILURES = new Set(['EAUTH', 'EENVELOPE', 'EMESSAGE', 'FORBIDDEN', 'REJECTED', 'NO_ADDRESS', 'NOT_CONNECTED', 'DISABLED']);
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -338,7 +338,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   this.lastPollFailure = shown;
   // System health (section 67 part 2): when Telegram was last read, and why it last failed (a safe code).
   const problem = failure ?? (lasting ? 'CONFLICT' : null);
-  await recordRun(this.db, 'TELEGRAM_READ', problem ? { code: problem } : undefined, refused);
+  await recordRun(this.db, 'TELEGRAM_READ', problem ? { code: problem } : undefined, refused ? 'UNFINISHED' : undefined);
   // Only the claims manager's Check now (wait) hears that group messages couldn't be saved; a connect or link check isn't about them.
   if (failure === 'NOT_SAVED' && wait) throw new ServiceUnavailableException('Some Telegram messages couldn’t be saved. They’ll be tried again in a minute.');
   if (failure === 'NOT_SAVED' || failure === 'FAILED') throw new ServiceUnavailableException('Telegram messages couldn’t be checked just now. Try again in a minute.');

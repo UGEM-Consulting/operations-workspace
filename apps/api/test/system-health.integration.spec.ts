@@ -1,0 +1,201 @@
+import { randomBytes } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
+import { validateEnvironment } from '../src/config/environment';
+import { databaseOptions } from '../src/database/options';
+// The module first: claims and claim reports import each other.
+import { InsuranceModule } from '../src/modules/insurance/insurance.module';
+import { ClaimReportsService } from '../src/modules/insurance/claim-reports';
+import { AnnouncementsModule } from '../src/modules/announcements/announcements.module';
+import { AnnouncementsService } from '../src/modules/announcements/announcements.service';
+import { AuthModule } from '../src/modules/auth/auth.module';
+import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
+import { LeavingSweeper } from '../src/modules/dispatch/leaving-sweeper';
+import { type JobName, JOB_RULES, JOBS, trackJob } from '../src/modules/health/job-runs';
+import { SystemHealthModule, SystemHealthService } from '../src/modules/health/system-health';
+import { InsuranceRemindersService } from '../src/modules/insurance/reminders';
+import { RetentionModule } from '../src/modules/retention/retention.module';
+import { RetentionService } from '../src/modules/retention/retention.service';
+import { RingCentralService } from '../src/modules/ringcentral/ringcentral.service';
+import { ReminderService } from '../src/modules/safety/reminders';
+import { SafetyModule } from '../src/modules/safety/safety.module';
+import { ScanSweeper } from '../src/modules/safety/scan-sweeper';
+import { usDay } from '../src/modules/safety/screening-rules';
+import { SignedCopyArchive } from '../src/modules/storage/signed-copies';
+import type { StorageService } from '../src/modules/storage/storage.service';
+import { TelegramGroupsService } from '../src/modules/updates/groups.service';
+import { migrationNames, undoTo } from './migrations';
+
+// Section 90, slice 1 (approved Dec 22, 2026): what System health says about every background job when it runs, when another
+// run holds its lock, when its setup is missing, when its switch is off and when its service fails. Fictional data only.
+const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
+const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+const now = new Date('2026-12-22T15:21:00Z'); // Tuesday 10:21 AM Eastern; the last Monday is Dec 21
+const ago = (ms: number) => new Date(now.getTime() - ms);
+integration('System health’s job states (disposable PostgreSQL)', () => {
+  let app: INestApplication, db: DataSource, health: SystemHealthService;
+  const ALL_SET = { STORAGE_DRIVER: 'gcs', EMAIL_DELIVERY: 'smtp', TELEGRAM_DELIVERY: 'bot', GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: 'set', GOOGLE_WORKSPACE_DOMAIN: 'example.test', GOOGLE_DRIVE_TRANSFER: true };
+  let settings: Record<string, unknown>, rcConfigured: boolean, keyOpens: boolean;
+  const lines = async (at = now) => { const service = health as unknown as { setup(): Promise<never> }; return health.jobs(await service.setup(), at); };
+  const job = async (name: JobName, at = now) => (await lines(at)).find(line => line.job === name && !line.domain)!;
+  const ran = (name: JobName, at: Date, how: 'ok' | 'failed' | 'nothing' = 'ok', code = 'NETWORK') => db.query(`INSERT INTO job_runs (job, "lastRunAt", "lastFinishedAt", "lastOkAt", "lastFailedAt", "failureCode", runs) VALUES ($1, $2::timestamptz, $2, CASE WHEN $3 = 'ok' THEN $2::timestamptz END, CASE WHEN $3 = 'failed' THEN $2::timestamptz END, CASE WHEN $3 = 'failed' THEN $4 END, 1)
+    ON CONFLICT (job) DO UPDATE SET "lastRunAt" = $2, "lastFinishedAt" = $2, "lastOkAt" = CASE WHEN $3 = 'ok' THEN $2 ELSE job_runs."lastOkAt" END, "lastFailedAt" = CASE WHEN $3 = 'failed' THEN $2 ELSE job_runs."lastFailedAt" END, "failureCode" = EXCLUDED."failureCode"`, [name, at, how, code]);
+  const allOn = async () => {
+    settings = { ...ALL_SET }; rcConfigured = true; keyOpens = true; health.startedAt = ago(10 * DAY);
+    await db.query('DELETE FROM job_runs'); await db.query('DELETE FROM retention_runs'); await db.query('DELETE FROM google_connections');
+    await db.query(`UPDATE google_settings SET "checksOn" = true, "actionsOn" = true, "updatedAt" = $1`, [ago(9 * DAY)]);
+    await db.query(`UPDATE rc_settings SET "checksOn" = true, "testPassedAt" = $1, "refusedAt" = NULL, "updatedAt" = $1`, [ago(9 * DAY)]);
+    await db.query(`UPDATE retention_settings SET deleting = true, "updatedAt" = $1`, [ago(60 * DAY)]);
+    for (const name of JOBS) await ran(name, ago(5 * MIN));
+  };
+
+  beforeAll(async () => {
+    const env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000',
+      WEB_ORIGIN: 'http://localhost:3000', SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600, MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64') });
+    if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
+    db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
+    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), AuthModule, SystemHealthModule, DispatchModule, SafetyModule, InsuranceModule, RetentionModule, AnnouncementsModule] }).compile();
+    app = module.createNestApplication(); await app.init();
+    expect(app.get(SystemHealthService)).toBeInstanceOf(SystemHealthService);
+    health = new SystemHealthService(db, { get: (name: string) => settings[name] } as never, {} as never, {} as never, {} as never, {} as never,
+      { source: () => (keyOpens ? {} : null) } as never, new RingCentralService(db, { get configured() { return rcConfigured; } } as never));
+    await db.query(`INSERT INTO retention_settings (id) VALUES (1) ON CONFLICT DO NOTHING`);
+  }, 60000);
+  beforeEach(allOn);
+  afterAll(async () => {
+    await db.query('DELETE FROM job_runs'); await db.query('DELETE FROM retention_runs'); await db.query('DELETE FROM google_connections'); await db.query(`DELETE FROM mcs WHERE "nameKey" LIKE 'health test%'`);
+    await db.query(`UPDATE google_settings SET "checksOn" = false, "actionsOn" = false, "updatedAt" = NULL`); await db.query(`UPDATE rc_settings SET "checksOn" = false, "testPassedAt" = NULL, "refusedAt" = NULL, "updatedAt" = NULL`);
+    await db.query(`UPDATE retention_settings SET deleting = false, "updatedAt" = NULL`);
+    await app?.close(); await db?.destroy();
+  });
+
+  it('says Working for every job that is on, set up and on time, and Late for every one that stopped', async () => {
+    expect((await lines()).map(line => [line.job, line.state])).toEqual(JOBS.map(name => [name, 'WORKING']));
+    for (const name of JOBS) await ran(name, ago(3 * DAY));
+    expect((await lines()).map(line => [line.job, line.state, !!line.dueAt])).toEqual(JOBS.map(name => [name, 'LATE', true]));
+  });
+  it('says Failing for every job whose service fails, and keeps saying so through runs with nothing to do', async () => {
+    for (const name of JOBS) { await ran(name, ago(3 * MIN), 'failed'); await ran(name, ago(MIN), 'nothing'); }
+    expect((await lines()).map(line => [line.job, line.state])).toEqual(JOBS.map(name => [name, 'FAILING']));
+  });
+  it('says No longer set up, then Not set up, for every job that needs something the server lost', async () => {
+    settings = {}; rcConfigured = false; settings.GOOGLE_DRIVE_TRANSFER = true;
+    const needs = JOBS.filter(name => JOB_RULES[name].needs);
+    expect(needs).toHaveLength(13);
+    for (const line of await lines()) expect([line.job, line.state]).toEqual([line.job, JOB_RULES[line.job as JobName].needs ? 'LOST_SETUP' : 'WORKING']);
+    for (const name of needs) await ran(name, ago(31 * DAY));
+    for (const line of await lines()) if (JOB_RULES[line.job as JobName].needs) expect([line.job, line.state, line.needsLook]).toEqual([line.job, 'NOT_SET_UP', false]);
+    // Email alone keeps the jobs that can send by email.
+    settings.EMAIL_DELIVERY = 'smtp'; await ran('STAFF_ALERTS', ago(MIN));
+    expect((await job('STAFF_ALERTS')).state).toBe('WORKING');
+    expect((await job('TELEGRAM_READ')).state).toBe('NOT_SET_UP');
+  });
+  it('says Off with where, for each switch', async () => {
+    for (const name of ['GOOGLE_READ', 'GOOGLE_TRANSFERS', 'RC_READ', 'RETENTION'] as const) await ran(name, ago(2 * DAY), 'failed');
+    await db.query(`UPDATE google_settings SET "checksOn" = false, "actionsOn" = false`); await db.query(`UPDATE rc_settings SET "checksOn" = false`); await db.query(`UPDATE retention_settings SET deleting = false`);
+    const off = async () => (await lines()).filter(line => line.state === 'OFF').map(line => [line.job, line.off]);
+    expect(await off()).toEqual([['RETENTION', 'RETENTION'], ['GOOGLE_READ', 'GOOGLE_CHECKS'], ['RC_READ', 'RC_CHECKS'], ['GOOGLE_TRANSFERS', 'GOOGLE_ACTIONS']]);
+    settings.GOOGLE_DRIVE_TRANSFER = false;
+    expect(await job('GOOGLE_TRANSFERS')).toMatchObject({ state: 'OFF', off: 'SERVER', needsLook: false });
+  });
+  it('says RingCentral refused the sign-in, until a new test passes', async () => {
+    await db.query(`UPDATE rc_settings SET "refusedAt" = $1`, [ago(DAY)]); await ran('RC_READ', ago(DAY), 'failed', 'RC_HTTP_401');
+    expect(await job('RC_READ')).toMatchObject({ state: 'FAILING', reason: 'RC_REFUSED' });
+    await db.query(`UPDATE rc_settings SET "refusedAt" = NULL, "testPassedAt" = $1`, [ago(10 * MIN)]);
+    expect((await job('RC_READ')).state).toBe('WORKING');
+  });
+
+  it('gives each connected MC its own line: off, why its reads are paused, failing and late', async () => {
+    const [mc] = await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Lakeside Carriers', 'health test lakeside') RETURNING id`);
+    await db.query(`INSERT INTO google_connections (domain, "mcId", "serviceAccount", "keyCiphertext", "checksOn", "testPassedAt", "updatedAt", "lastReadAt", "lastGoodReadAt") VALUES ('lakeside.example.test', $1, 'reader@example.test', 'sealed', true, $2, $2, $3, $3)`, [mc.id, ago(9 * DAY), ago(20 * MIN)]);
+    const line = async () => (await lines()).find(item => item.domain === 'lakeside.example.test')!;
+    const set = (sql: string, params: unknown[] = []) => db.query(`UPDATE google_connections SET ${sql}`, params);
+    expect(await line()).toMatchObject({ job: 'GOOGLE_READ', mcName: 'Lakeside Carriers', state: 'WORKING', connectionId: expect.any(String) });
+    // Never the key, the account or the switches themselves.
+    expect(Object.keys(await line())).not.toEqual(expect.arrayContaining(['keyCiphertext']));
+    expect(JSON.stringify(await line())).not.toMatch(/sealed|reader@/);
+    await set(`"lastReadAt" = $1, "lastGoodReadAt" = $1`, [ago(DAY)]);
+    expect((await line()).state).toBe('LATE');
+    await set(`"lastReadAt" = $1, "lastFailureCode" = 'HTTP_403'`, [ago(5 * MIN)]);
+    expect(await line()).toMatchObject({ state: 'FAILING', reason: null, failureCode: 'HTTP_403' });
+    keyOpens = false;
+    expect(await line()).toMatchObject({ state: 'FAILING', reason: 'KEY_UNREADABLE' });
+    await set(`"testPassedAt" = NULL`);
+    expect(await line()).toMatchObject({ state: 'FAILING', reason: 'KEY_NOT_TESTED' });
+    await set(`"keyRefusedAt" = now()`);
+    expect(await line()).toMatchObject({ state: 'FAILING', reason: 'KEY_REFUSED' });
+    // Off: its old failure isn't sent, so an older page doesn't call it Failing.
+    await set(`"checksOn" = false`);
+    expect(await line()).toMatchObject({ state: 'OFF', off: 'GOOGLE_CHECKS', reason: null, lastFailedAt: null, failureCode: null });
+    await set(`"removedAt" = now(), "keyCiphertext" = NULL`);
+    expect(await line()).toBeUndefined();
+  });
+
+  it('keeps a Monday run that failed or was cut off Failing until a later Monday’s run ends', async () => {
+    const run = (day: string, startedAt: Date, finishedAt: Date | null, failed = 0) => db.query(`INSERT INTO retention_runs (day, "startedAt", "finishedAt", failed) VALUES ($1, $2, $3, $4)`, [day, startedAt, finishedAt, failed]);
+    const monday = new Date('2026-12-21T05:30:00Z');
+    await run('2026-12-21', monday, null);
+    // The hourly checks go on finishing with nothing to do.
+    await ran('RETENTION', new Date('2026-12-21T07:30:00Z'), 'nothing');
+    expect((await job('RETENTION', new Date('2026-12-21T08:29:00Z'))).state).toBe('WORKING');
+    expect(await job('RETENTION', new Date('2026-12-21T08:30:00Z'))).toMatchObject({ state: 'FAILING', reason: 'DIDNT_FINISH', mondayOn: '2026-12-21', runsAgainOn: '2026-12-28' });
+    await ran('RETENTION', ago(30 * MIN), 'nothing');
+    expect(await job('RETENTION')).toMatchObject({ state: 'FAILING', reason: 'DIDNT_FINISH' });
+    await db.query('DELETE FROM retention_runs'); await db.query('DELETE FROM job_runs');
+    await ran('RETENTION', ago(30 * MIN), 'nothing');
+    await run('2026-12-21', monday, new Date(monday.getTime() + MIN), -1);
+    expect(await job('RETENTION')).toMatchObject({ state: 'FAILING', reason: null, failureCode: 'UNKNOWN_TABLE', runsAgainOn: '2026-12-28' });
+    // The next Monday's run ends well, even though a check later that day fails.
+    const next = new Date('2026-12-28T05:30:00Z');
+    await run('2026-12-28', next, new Date(next.getTime() + MIN));
+    await ran('RETENTION', new Date(next.getTime() + MIN)); await ran('RETENTION', new Date(next.getTime() + HOUR), 'failed', '57014');
+    expect((await job('RETENTION', new Date(next.getTime() + 2 * HOUR))).state).toBe('WORKING');
+  });
+
+  it('records a run stopped by another run’s lock, or without its setup, as not finished', async () => {
+    await db.query('DELETE FROM job_runs');
+    const storage = { enabled: true } as unknown as StorageService;
+    const copies = (name: string, lock: number) => new SignedCopyArchive(name, db, storage, lock, async () => [], async () => Buffer.alloc(0));
+    const reminders = app.get(ReminderService), sending = jest.spyOn(reminders as never, 'sending', 'get').mockReturnValue(true as never);
+    // Safety's run takes its lock only from 8 AM Eastern.
+    const locked: [JobName, number, () => Promise<unknown>][] = [
+      ['LEAVING', 42002036, () => app.get(LeavingSweeper).run()], ['INSURANCE_REMINDERS', 42002044, () => app.get(InsuranceRemindersService).run()],
+      ['SAFETY_REMINDERS', 42002038, () => reminders.run(now)], ['SIGNED_COPIES_APPLICANTS', 42002034, () => copies('ApplicantSignedCopies', 42002034).run()], ['SIGNED_COPIES_DRIVERS', 42002035, () => copies('DriverSignedCopies', 42002035).run()],
+      ['RETENTION', 42002042, () => app.get(RetentionService).run(usDay('latest'))]];
+    const row = async (name: JobName) => (await db.query(`SELECT "lastFinishedAt" IS NOT NULL AS finished, "lastOkAt" IS NOT NULL AS ok, "lastFailedAt" IS NOT NULL AS failed FROM job_runs WHERE job = $1`, [name]))[0];
+    const other = db.createQueryRunner(); await other.connect();
+    try {
+      for (const [name, lock, work] of locked) {
+        await other.query('SELECT pg_advisory_lock($1)', [lock]);
+        await trackJob(db, name, work);
+        expect([name, await row(name)]).toEqual([name, { finished: false, ok: false, failed: false }]);
+        await other.query('SELECT pg_advisory_unlock($1)', [lock]);
+        await trackJob(db, name, work, name === 'RETENTION' ? { skipped: result => result === null } : {});
+        expect([name, (await row(name)).finished]).toEqual([name, true]);
+      }
+    } finally { await other.release(); sending.mockRestore(); }
+    // Without the bot, email or storage (as in this test's settings), a run has nothing it can do and never counts as working.
+    await db.query('DELETE FROM job_runs');
+    const without: [JobName, () => Promise<unknown>][] = [['ANNOUNCEMENTS', () => app.get(AnnouncementsService).sweep()], ['TELEGRAM_GROUPS', () => app.get(TelegramGroupsService).send()],
+      ['SAFETY_REMINDERS', () => reminders.run(now)], ['SCAN_SWEEPER', () => app.get(ScanSweeper).sweep()], ['CLAIM_VIDEOS', () => app.get(ClaimReportsService).sweepClaimVideos()],
+      ['SIGNED_COPIES_DRIVERS', () => new SignedCopyArchive('DriverSignedCopies', db, { enabled: false } as never, 42002035, async () => [], async () => Buffer.alloc(0)).run()]];
+    for (const [name, work] of without) { await trackJob(db, name, work); expect([name, await row(name)]).toEqual([name, { finished: false, ok: false, failed: false }]); }
+  });
+
+  it('fills when each job last finished from its last run, and rolls back without losing the rest', async () => {
+    const mine = 'JobLastFinished1793930000000', names = migrationNames(db), previous = names[names.indexOf(mine) - 1];
+    await db.query('DELETE FROM job_runs');
+    await undoTo(db, previous);
+    await db.query(`INSERT INTO job_runs (job, "lastRunAt", runs) VALUES ('RETENTION', $1, 4)`, [ago(HOUR)]);
+    await db.runMigrations();
+    expect(await db.query(`SELECT job, "lastFinishedAt", "lastOkAt", runs FROM job_runs`)).toEqual([{ job: 'RETENTION', lastFinishedAt: ago(HOUR), lastOkAt: null, runs: 4 }]);
+    // Nothing is Late on release day.
+    expect((await job('RETENTION')).state).toBe('NOTHING_YET');
+    await undoTo(db, previous);
+    expect(await db.query(`SELECT job, "lastRunAt", runs FROM job_runs`)).toEqual([{ job: 'RETENTION', lastRunAt: ago(HOUR), runs: 4 }]);
+    await db.runMigrations();
+  });
+});

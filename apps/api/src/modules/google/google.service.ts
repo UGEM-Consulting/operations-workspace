@@ -2,7 +2,7 @@ import { BadRequestException, BeforeApplicationShutdown, ConflictException, Inje
 import { ConfigService } from '@nestjs/config';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf } from 'class-validator';
 import { DataSource, type EntityManager } from 'typeorm';
-import { noteJobFailure, skipJobRun, trackJob } from '../health/job-runs';
+import { JOB_RULES, noteJobFailure, readingHours, trackJob, unfinishedJobRun } from '../health/job-runs';
 import { webOrigins } from '../../config/environment';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { AccountsRegisterService } from '../it/accounts-register';
@@ -64,7 +64,7 @@ const READ_LOCK = 42002045;
 const READ_LEASE_MS = 15 * 60_000;
 /** A checklist reuses a read of that person this recent (5 minutes); the hourly read covers everyone else. */
 const PERSON_FRESH_MS = 5 * 60_000;
-const HOURLY_MS = 60 * 60_000;
+const HOURLY_MS = JOB_RULES.GOOGLE_READ.everyMs;
 /** After a failed read, the next try comes this much later (and System health shows the failure meanwhile). */
 const RETRY_MS = 15 * 60_000;
 /** Read Google now waits this long after any read. */
@@ -87,11 +87,6 @@ export interface OtherCheck {
 export const CHECK_READERS = [Role.IT_SPECIALIST, Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER];
 const emailKey = (email: string) => email.trim().toLowerCase();
 const stateOf = (user: Pick<DirectoryUser, 'suspended' | 'archived'> | null): UserState => !user ? 'NOT_FOUND' : user.archived ? 'ARCHIVED' : user.suspended ? 'SUSPENDED' : 'ACTIVE';
-/** The hours the hourly read runs, US Eastern: from 7 AM to 7 PM. */
-export function readingHours(at: Date) {
-  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(at));
-  return hour >= 7 && hour < 19;
-}
 
 /** reading: another instance has the read; gone: the MC's connection was removed or its key replaced meanwhile (nothing saved). */
 type FullRead = { read: true; users: number; members: number | null; at: Date } | { read: false; reading: true } | { read: false; gone: true };
@@ -319,7 +314,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       // The lease's time is set here, whole milliseconds, so releasing it compares exactly what was written.
       const until = new Date(Date.now() + READ_LEASE_MS);
       const [claimed] = await this.setState(this.db, source, `"readingUntil" = $1`, [until], ` AND ("readingUntil" IS NULL OR "readingUntil" < now())${source.id ? ` AND "removedAt" IS NULL` : ''}`) as [unknown[], number];
-      if (!claimed.length) { skipJobRun(); return { read: false, reading: true }; }
+      if (!claimed.length) { unfinishedJobRun(); return { read: false, reading: true }; }
       try { return await this.readAll(source); }
       finally { await this.setState(this.db, source, `"readingUntil" = NULL`, [until], ` AND "readingUntil" = $1`).catch(() => undefined); }
     })();
