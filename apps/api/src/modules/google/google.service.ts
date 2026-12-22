@@ -603,6 +603,8 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       return person ? { memberId: person.memberId, name: person.name, status: 'status' in person ? person.status : 'ACTIVE',
         removalId: work.get(person.memberId)?.removalId ?? null, setupId: work.get(person.memberId)?.setupId ?? null } : null;
     };
+    const closedElsewhere = new Map((await this.db.query(`SELECT lower(trim(c."companyEmail")) AS email, d.id AS "memberId", d."firstName" || ' ' || d."lastName" AS name, d.status::text AS status
+      FROM member_company_accounts c JOIN dispatch_members d ON d.id = c."memberId" WHERE c.status = 'CLOSED' AND c."companyEmail" IS NOT NULL`) as { email: string; memberId: string; name: string; status: string }[]).map(({ email, ...person }) => [email, person]));
     const summaries = [];
     for (const { source, settings: state } of accounts) {
       const key = source.id ?? 'main';
@@ -633,6 +635,8 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
         const open = account.state !== 'CLOSED';
         const entry = byEmail.get(email);
         const active = entry && !entry.suspended && !entry.archived;
+        // A company mailbox nobody here holds or uses is listed only while Google has it active: it may be a Google group.
+        if (account.state === 'MAILBOX' && !account.holders.length && !account.users.length && !active) continue;
         const staffHere = staffBy.get(email);
         const fingerprint = account.state;
         if (!holders.length && active && !(staffHere && staffHere.status === 'ACTIVE') && account.state !== 'MAILBOX' && (account.state === 'LEFT_OPEN' || account.state === 'CLOSED')) put('LEFT_ACTIVE', email, here, entry, fingerprint);
@@ -659,7 +663,9 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
         const formerStaff = emails.map(email => staffBy.get(email)).find(person => person && person.status !== 'ACTIVE');
         const here = emails.some(email => recorded.has(email) || staffBy.get(email)?.status === 'ACTIVE');
         if (!here && formerStaff) { if (!entry.suspended && !entry.archived) put('NOBODY_HERE', entry.primaryEmail, { userId: formerStaff.id, name: formerStaff.name, status: 'INACTIVE' }, entry, 'INACTIVE'); }
-        else if (!here) put('NOBODY_HERE', entry.primaryEmail, null, entry, 'NONE');
+        // An email closed at a company they moved from is that person's: suspended is as it should be, still active names them.
+        const moved = here ? undefined : emails.map(email => closedElsewhere.get(email)).find(Boolean);
+        if (!here && !formerStaff && !(moved && (entry.suspended || entry.archived))) put('NOBODY_HERE', entry.primaryEmail, moved ? { ...moved, removalId: null, setupId: null } : null, entry, 'NONE');
       }
       if (groupKnown) {
         // Who may be in the Dispatch group: the same rule as Missing, without waiting for IT's setup to finish.
