@@ -14,8 +14,10 @@ import { PageHeader } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { RequestBadge, requestTitle, type SeatRequest } from '@/features/load-boards/requests';
 import { PROVIDER } from '@/features/load-boards/seats';
+import { seatLine, type SeatLine, type SeatPool } from '@/features/load-boards/seat-count';
 
-export interface SeatRequestDetail { request: SeatRequest; person: { id: string; name: string; position: string; supportType: string; status: string; mc: string | null } | null; sharedWith: string[] }
+export interface SeatRequestDetail { request: SeatRequest; person: { id: string; name: string; position: string; supportType: string; status: string; mc: string | null } | null; sharedWith: string[];
+  /** Section 86: the seats of the account it ends on and the one it adds to, while it waits; an older API sends none, nor for the GM. */ pools?: { from: SeatPool | null; to: SeatPool | null } }
 const position = (person: SeatRequestDetail['person']) => !person ? '' : person.position === 'DISPATCHER' ? 'Dispatcher' : person.supportType === 'UPDATER' ? 'Updater' : 'Support';
 
 /**
@@ -40,6 +42,10 @@ export function SeatRequestView({ data, readOnly = false }: { data: SeatRequestD
     finally { setBusy(false); }
   }
   const signIn = request.signInEmail ?? request.seatSignIn;
+  // What doing it does to the seats: nothing for someone who left and can't get one.
+  const gone = person?.status === 'LEFT';
+  const lines = (!open || readOnly ? [] : [request.kind !== 'ADD' && !(gone && request.kind === 'MOVE') ? seatLine(request.seatAccount ?? '', data.pools?.from, 'END', request.seatSignIn ?? '') : null,
+    request.kind !== 'END' && !gone ? seatLine(request.account ?? '', data.pools?.to, 'ADD', signIn ?? '') : null]).filter((line): line is SeatLine => !!line);
   return <div className="space-y-6">
     <PageCrumb label={person?.name ?? 'Load board seat'} />
     <PageHeader title={person?.name ?? 'Load board seat'} badge={<RequestBadge status={request.status} />}
@@ -53,6 +59,7 @@ export function SeatRequestView({ data, readOnly = false }: { data: SeatRequestD
               ...(request.kind !== 'ADD' ? [{ label: 'Seat now', value: request.seatAccount && request.seatProvider ? `${request.seatAccount} · ${PROVIDER[request.seatProvider]}` : null, emptyLabel: 'Not found' }] : []),
               ...(request.kind !== 'END' ? [{ label: request.kind === 'MOVE' ? 'Move to' : 'Account', value: request.account }, { label: 'Provider', value: request.provider ? PROVIDER[request.provider] : null }, { label: 'MC', value: request.mc ? `${request.mc}${request.accountsOnly ? ' (accounts only)' : ''}` : null, emptyLabel: 'Not recorded' }] : []),
               { label: 'Sign-in email', value: signIn, emptyLabel: 'Not chosen yet' },
+              ...(lines.length ? [{ label: 'Seats', value: <span className="grid gap-2">{lines.map(line => <span key={line.account} className="block"><span className="block">{lines.length > 1 ? `${line.account}: ` : ''}{line.numbers}</span><span className="block text-muted-foreground">{line.text}</span></span>)}</span> }] : []),
               ...(request.note ? [{ label: 'Note', value: request.note }] : []),
               ...(request.decisionNote ? [{ label: request.status === 'CANT' ? 'Why not' : 'Note', value: request.decisionNote }] : [])]} />
             {open && readOnly ? <p className="text-[13px] text-muted-foreground">Waiting for IT.</p> : open ? <div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={() => void done()}>{busy ? 'Saving…' : verb}</Button><Button variant="outline" disabled={busy} onClick={() => { setCant(true); setError(''); }}>Can’t do it</Button></div>

@@ -36,6 +36,19 @@ export const seatsUsedSql = (a = 'a') => `(SELECT count(DISTINCT lower(u."signIn
 export const billingOf = (provider: Provider): 'FIXED' | 'PER_SEAT' => provider === 'TRUCKSTOP' ? 'PER_SEAT' : 'FIXED';
 /** An account's number of seats, null for a Truckstop account even when one was recorded before section 86 (kept, ignored). */
 export const seatCountSql = (a = 'a') => `CASE WHEN ${a}.provider = 'TRUCKSTOP' THEN NULL ELSE ${a}."paidSeats" END`;
+/**
+ * What a seat dialog needs to say what a save does to an account's seats (section 86, slice 2): its billing, its number of seats,
+ * how many are used, and the sign-ins on its open seats, one entry per seat, so two people sharing one is seen. The web words the
+ * line (features/load-boards/seat-count.ts). For IT and administrators only, who already read these sign-ins in the register.
+ */
+export interface SeatPool { billing: 'FIXED' | 'PER_SEAT'; seats: number | null; used: number; signIns: string[] }
+/** Each account's pool (every account, or those named), never the placeholders. emails keeps only those sign-ins, for one change. */
+export async function seatPools(em: Query, accountIds: string[] | null = null, emails: string[] | null = null): Promise<Map<string, SeatPool>> {
+ const rows: { id: string; provider: Provider; seats: number | null; used: number; signIns: string[] }[] = await em.query(`SELECT a.id, a.provider, ${seatCountSql()} AS seats, ${seatsUsedSql()} AS used,
+   (SELECT coalesce(json_agg(lower(o."signInEmail") ORDER BY lower(o."signInEmail")), '[]'::json) FROM member_load_board_seats o WHERE o."accountId" = a.id AND o.status <> 'ENDED' AND ($2::text[] IS NULL OR lower(o."signInEmail") = ANY($2))) AS "signIns"
+  FROM load_board_accounts a WHERE NOT a.placeholder AND ($1::uuid[] IS NULL OR a.id = ANY($1))`, [accountIds, emails?.map(email => email.toLowerCase()) ?? null]);
+ return new Map(rows.map(({ id, provider, ...row }) => [id, { billing: billingOf(provider), ...row }]));
+}
 /** The one place an account's number of seats changes: the row is locked by the caller, and Lists' history keeps it before and after. */
 export async function changeSeatCount(em: EntityManager, account: { id: string; paidSeats: number | null }, to: number | null, actorId: string): Promise<{ id: string; paidSeats: number | null; version: number }> {
  const [[saved]] = await em.query(`UPDATE load_board_accounts SET "paidSeats" = $2, version = version + 1 WHERE id = $1 RETURNING id, "paidSeats", version`, [account.id, to]);

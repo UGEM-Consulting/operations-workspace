@@ -168,6 +168,10 @@ describe('live demo records', () => {
     const free = boards.filter(board => board.paidSeats !== null).map(board => Math.sign(board.paidSeats! - board.used));
     assert.ok([-1, 0, 1].every(state => free.includes(state)), 'an account over, one full and one with free seats');
     assert.ok(boards.some(board => board.placeholder) && boards.some(board => board.billing === 'FIXED' && !board.placeholder && board.paidSeats === null));
+    // Section 86, slice 2: the pool behind each seat line is what the register counts, and never sent to a manager.
+    const pools = async (role: string) => loadBoardAccountsSchema.parse(await read('lists/load-board-accounts', role)).items.map(item => item.pool);
+    assert.deepEqual((await pools('IT_SPECIALIST')).filter(Boolean).map(pool => pool!.used), boards.filter(board => !board.placeholder).map(board => board.used));
+    assert.ok((await pools('DISPATCHER_MANAGER')).every(pool => !pool));
     valid(seatPeopleSchema, await read('load-board-seats/people'), 'seat people');
     valid(staffSecuritySchema, await read('security'), 'security');
     valid(systemHealthSchema, await read('system-health'), 'system health');

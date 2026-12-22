@@ -151,6 +151,40 @@ integration('Load board accounts and seats (disposable PostgreSQL)', () => {
     expect(of(body, other)).toMatchObject({ archived: true, used: 1 }); expect(of(body, closed)).toBeUndefined();
   });
 
+  it('sends each account’s seats to IT and administrators for the seat lines, and to nobody else (section 86, slice 2)', async () => {
+    const riley = await addOne('Riley'), sky = await addOne('Sky'), dat = await account('Northwind DAT'), other = await account('Lakeside DAT'), board = await account('Board Truckstop', 'TRUCKSTOP');
+    await seat(riley, dat, 'desk@example.test').expect(201); await seat(sky, dat, 'desk@example.test').expect(201);
+    const own = (await seat(riley, other, 'riley@example.test').expect(201)).body.id as string;
+    await seat(sky, board, 'sky@example.test').expect(201);
+    await db.query(`UPDATE load_board_accounts SET "paidSeats" = 2`);
+    // Two people on one sign-in are two entries and one seat used, as the register counts it; Truckstop's old number is ignored.
+    const { LoadBoardsService } = await import('../src/modules/load-boards/load-boards.service');
+    const listed = async (role: Role) => (await app.get(LoadBoardsService).accounts({ role })).items as Row[];
+    const boards = (await agents.it.get('/api/accounts-register').set(headers).expect(200)).body.boards as Row[];
+    for (const role of [Role.IT_SPECIALIST, Role.SYSTEM_ADMIN]) {
+      const items = await listed(role), pool = (id: string) => items.find(item => item.id === id)!.pool as Row;
+      expect(pool(dat)).toEqual({ billing: 'FIXED', seats: 2, used: 1, signIns: ['desk@example.test', 'desk@example.test'] });
+      expect(pool(board)).toEqual({ billing: 'PER_SEAT', seats: null, used: 1, signIns: ['sky@example.test'] });
+      for (const row of boards.filter(item => !item.placeholder)) expect([pool(String(row.id)).used, pool(String(row.id)).seats]).toEqual([row.used, row.paidSeats]);
+      expect(items.filter(item => item.placeholder && 'pool' in item)).toEqual([]);
+    }
+    for (const role of [Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER]) expect((await listed(role)).filter(item => 'pool' in item)).toEqual([]);
+    expect(JSON.stringify((await agents.manager.get('/api/lists/load-board-accounts').set(headers).expect(200)).body)).not.toMatch(/desk@example\.test|"pool"/);
+
+    // A request carries only the accounts it changes and its own sign-ins, while it waits.
+    const { SeatRequestsService } = await import('../src/modules/load-boards/requests');
+    const requests = app.get(SeatRequestsService), as = (role: Role, id: string) => requests.detail({ role, status: UserStatus.ACTIVE } as User, id) as Promise<Row>;
+    const [move] = await db.query(`INSERT INTO load_board_seat_requests ("memberId", kind, "seatId", "accountId", "signInEmail", source, status, "askedBy", "sentBy", "sentAt") VALUES ($1, 'MOVE', $2, $3, 'desk@example.test', 'MOVE', 'WAITING', $4, $4, now()) RETURNING id`, [riley, own, board, users.manager.id]);
+    const from = { billing: 'FIXED', seats: 2, used: 1, signIns: ['riley@example.test'] }, to = { billing: 'PER_SEAT', seats: null, used: 1, signIns: [] };
+    expect((await agents.it.get(`/api/load-board-requests/${move.id}`).set(headers).expect(200)).body.pools).toEqual({ from, to });
+    expect(await as(Role.GENERAL_MANAGER, move.id)).not.toHaveProperty('pools');
+    // An end whose seat already ended has nothing to free, and a request already done sends none.
+    await db.query(`UPDATE member_load_board_seats SET status = 'ENDED', "endedAt" = now(), "endedHow" = 'ENDED' WHERE id = $1`, [own]);
+    expect((await as(Role.IT_SPECIALIST, move.id)).pools).toEqual({ from: null, to });
+    await db.query(`UPDATE load_board_seat_requests SET status = 'CANCELLED' WHERE id = $1`, [move.id]);
+    expect(await as(Role.IT_SPECIALIST, move.id)).not.toHaveProperty('pools');
+  });
+
   it('adds seats from the list, shows who shares a sign-in, and keeps every change as history', async () => {
     const riley = await addOne('Riley'), sky = await addOne('Sky', { personalEmail: 'sky.home@example.test' });
     const youpro = await account('YouPro DAT'), northwind = await account('Northwind DAT');
@@ -213,7 +247,11 @@ integration('Load board accounts and seats (disposable PostgreSQL)', () => {
     const [removal] = await db.query(`SELECT id, profile FROM it_removal_requests WHERE "memberId" = $1`, [riley]);
     expect(removal.profile.seats).toEqual([expect.objectContaining({ account: 'YouPro DAT', signInEmail: 'ryan.sands@example.test', sharedWith: [] })]);
     let detail = (await agents.it.get(`/api/it/removals/${removal.id}`).set(headers).expect(200)).body;
-    expect(detail.seats).toEqual([expect.objectContaining({ account: 'YouPro DAT', record: 'ENDED', done: null })]);
+    // Section 86: a seat still to record carries its account's seats, only its own sign-in among them; never for the GM.
+    expect(detail.seats).toEqual([expect.objectContaining({ account: 'YouPro DAT', record: 'ENDED', done: null, pool: { billing: 'FIXED', seats: null, used: 1, signIns: ['ryan.sands@example.test'] } })]);
+    const { ItService } = await import('../src/modules/it/it.service');
+    const read = await app.get(ItService).getRemoval({ id: users.manager.id, role: Role.GENERAL_MANAGER, status: UserStatus.ACTIVE } as User, removal.id);
+    expect(read.seats).toHaveLength(1); expect(read.seats[0]).not.toHaveProperty('pool');
     expect(detail.seatsLeft).toBe(1);
     // Section 84: Business software waits for the seat, and so does the removal's finish.
     const step = (key: string, body: Row = {}) => agents.it.patch(`/api/it/removals/${removal.id}/tasks/${key}`).set(headers).send({ version: detail.request.version, status: 'COMPLETED', ...body });
@@ -227,6 +265,7 @@ integration('Load board accounts and seats (disposable PostgreSQL)', () => {
     const [open] = await seatsOf(riley);
     detail = (await agents.it.post(`/api/it/removals/${removal.id}/seats/${open.id}`).set(headers).send({ version: detail.request.version }).expect(200)).body;
     expect(detail.seats).toEqual([expect.objectContaining({ record: 'ENDED', done: { byName: 'Fictional it', at: expect.any(String) } })]);
+    expect(detail.seats[0]).not.toHaveProperty('pool');
     expect(detail.seatsLeft).toBe(0);
     expect((await seatsOf(riley)).map((row: Row) => [row.status, row.endedHow, row.endedBy])).toEqual([['ENDED', 'LEFT', users.it.id]]);
     expect(await db.query(`SELECT metadata FROM dispatch_events WHERE "memberId" = $1 AND event = 'SEAT_CHANGED'`, [riley])).toEqual([{ metadata: { action: 'END', left: true, seatId: open.id } }]);

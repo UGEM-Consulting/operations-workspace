@@ -34,6 +34,8 @@ import { GoogleActionButtons, GoogleGroupButton, googleActionTitle } from '@/fea
 import type { GoogleCheck } from '@/features/google/types';
 import { accountLabel } from '@/features/load-boards/requests';
 import { PROVIDER, type LoadBoardAccount } from '@/features/load-boards/seats';
+import { seatLine } from '@/features/load-boards/seat-count';
+import { SeatLines } from '@/features/load-boards/seat-lines';
 import { RemovalFollowUps } from './follow-ups';
 const RINGCENTRAL=['RINGCENTRAL','SMS','CALL_RECORDING'];
 const GROUPS=[{heading:'Google Workspace',keys:['GOOGLE_WORKSPACE','DISPATCH_GROUP']},{heading:'RingCentral',keys:RINGCENTRAL}];
@@ -248,12 +250,12 @@ function SetupSeatsPicker({seats,accounts,rows,onChange,defaultEmail}:{seats:Set
  return <fieldset className="grid gap-3 rounded-md border border-border p-4"><legend className="px-1 text-sm font-medium">Load board seats</legend>
   {seats.length?<ul className="grid gap-1 text-sm">{seats.map(seat=><li key={seat.id}><span className="font-medium">{seat.account}</span><span className="text-muted-foreground"> · {[PROVIDER[seat.provider],seat.mc].filter(Boolean).join(' · ')}</span><span className="block break-all text-[13px] text-muted-foreground">{seat.signInEmail}{seat.status==='SUSPENDED'?' · suspended':''}</span></li>)}</ul>
    :<p className="text-[13px] text-muted-foreground">No load board seats yet.</p>}
-  {rows.map((row,index)=><div key={index} className="grid gap-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] sm:items-end">
+  {rows.map((row,index)=>{const chosen=accounts.find(account=>account.id===row.accountId);return <div key={index}><div className="grid gap-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] sm:items-end">
    <Select label="Account" name={`seat-account-${index}`} width="full" placeholder="Choose an account" value={row.accountId} onChange={event=>set(index,{accountId:event.target.value})}
     options={accounts.map(account=>({value:account.id,label:`${accountLabel(account)}${held.has(account.id)?' (they have one)':''}`}))}/>
    <Input label="Sign-in email" name={`seat-email-${index}`} type="email" maxLength={254} width="full" autoComplete="off" value={row.signInEmail} onChange={event=>set(index,{signInEmail:event.target.value})}/>
    <Button type="button" variant="ghost" size="sm" onClick={()=>onChange(rows.filter((_,at)=>at!==index))}>Remove<span className="sr-only"> seat {index+1}</span></Button>
-  </div>)}
+  </div><SeatLines lines={[chosen?seatLine(chosen.name,chosen.pool,'ADD',row.signInEmail):null]}/></div>;})}
   <div><Button type="button" variant="outline" size="sm" disabled={!accounts.length} onClick={()=>onChange([...rows,{accountId:'',signInEmail:defaultEmail}])}>Add a seat</Button></div>
   <p className="text-[13px] leading-5 text-muted-foreground">{accounts.length?'Pick each account from the list. Saving adds the seats to their page. The email only, never a password.':'No load board accounts are listed yet. Add them in Lists › Load board accounts.'}</p>
  </fieldset>;

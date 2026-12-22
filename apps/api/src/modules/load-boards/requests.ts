@@ -9,7 +9,7 @@ import { NoSsn } from '../safety/pii';
 import { NotificationsService } from '../updates/notifications.service';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { LoadBoardAccount, LoadBoardSeat, LoadBoardSeatRequest, PROVIDER_LABELS, type SeatRequestSource } from './load-boards.entity';
-import { refreshRemovalSeats, signInUsers } from './seats';
+import { refreshRemovalSeats, seatPools, signInUsers } from './seats';
 
 const email = () => Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim().toLowerCase() : value);
 const text = () => Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value);
@@ -184,7 +184,11 @@ export class SeatRequestsService {
    FROM dispatch_members d LEFT JOIN member_assignments a ON a."memberId" = d.id AND a."endedAt" IS NULL LEFT JOIN mcs m ON m.id = a."mcId" WHERE d.id = $1`, [request.memberId]);
   const email = request.signInEmail ?? request.seatSignIn;
   const sharedWith = email ? (await signInUsers(this.db.manager, [email])).filter(other => other.memberId !== request.memberId).map(other => other.name) : [];
-  return { request, person, sharedWith };
+  // Section 86: what doing it does to each account's seats, while it waits and for those who do it (the GM only reads).
+  if (request.status !== 'WAITING' || !KEEPERS.includes(user.role)) return { request, person, sharedWith };
+  const [seat]: { accountId: string }[] = request.seatId ? await this.db.query(`SELECT "accountId" FROM member_load_board_seats WHERE id = $1 AND status <> 'ENDED'`, [request.seatId]) : [];
+  const pools = await seatPools(this.db.manager, [seat?.accountId, request.accountId].filter((value): value is string => !!value), [request.signInEmail, request.seatSignIn].filter((value): value is string => !!value));
+  return { request, person, sharedWith, pools: { from: (seat && pools.get(seat.accountId)) ?? null, to: (request.accountId && pools.get(request.accountId)) || null } };
  }
  /** A team lead's asks for the people they lead, newest first. */
  async leadAsks(user: User) {

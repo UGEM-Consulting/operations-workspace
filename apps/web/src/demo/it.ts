@@ -3,6 +3,8 @@ import type { ItDetail, ItQueue, ItRequest, ItTask, ItTasks, LeaveDetail, Remova
 import type { AccountRequestDetail } from '@/features/it/accounts';
 import type { HelpPossible, HelpSettings, HelpTicket, NeedsYou } from '@/lib/api-schemas';
 import type { SeatRequestDetail } from '@/features/it/seat-request';
+import { seatPool } from './admin.ts';
+import { LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { at, byId, day, fullName, midday, placeOf, STAFF, staffName, uid, type Person } from './world.ts';
 
 const IT = staffName('it');
@@ -59,10 +61,10 @@ const setupSeats = (setupId: string): ItDetail['seats'] => setupId !== uid(14, 6
 function removalSeats(removalId: string, done: boolean): Pick<RemovalDetail, 'seats' | 'seatsLeft'> {
   const byIt = { byName: IT, at: at(0, -1) };
   if (removalId === uid(19, 15)) return { seatsLeft: 1, seats: [
-    { id: uid(22, 11), account: 'Northwind DAT', provider: 'DAT', mc: 'Northwind Freight', placeholder: false, signInEmail: 'priya.shah@northwind.example.test', status: 'ACTIVE', sharedWith: [], record: 'ENDED', done: null },
+    { id: uid(22, 11), account: 'Northwind DAT', provider: 'DAT', mc: 'Northwind Freight', placeholder: false, signInEmail: 'priya.shah@northwind.example.test', status: 'ACTIVE', sharedWith: [], record: 'ENDED', done: null, pool: seatPool(SEAT_DAT, 'priya.shah@northwind.example.test') ?? undefined },
     { id: uid(22, 12), account: 'Northwind Truckstop', provider: 'TRUCKSTOP', mc: 'Northwind Freight', placeholder: false, signInEmail: 'loads.harbor@example.test', status: 'ACTIVE', sharedWith: ['Avery Chen'], record: 'NONE', done: null },
     { id: uid(22, 13), account: 'DAT account not recorded', provider: 'DAT', mc: null, placeholder: true, signInEmail: 'pshah.dat@example.test', status: 'ENDED', sharedWith: [], record: 'ENDED', done: byIt }] };
-  if (removalId === uid(19, 5)) return { seatsLeft: 1, seats: [{ id: uid(22, 21), account: 'Bluebird DAT', provider: 'DAT', mc: 'Bluebird Logistics', placeholder: false, signInEmail: 'marcus.bell@example.test', status: 'ACTIVE', sharedWith: [], record: 'ENDED', done: null }] };
+  if (removalId === uid(19, 5)) return { seatsLeft: 1, seats: [{ id: uid(22, 21), account: 'Bluebird DAT', provider: 'DAT', mc: 'Bluebird Logistics', placeholder: false, signInEmail: 'marcus.bell@example.test', status: 'ACTIVE', sharedWith: [], record: 'ENDED', done: null, pool: seatPool(uid(8, 3), 'marcus.bell@example.test') ?? undefined }] };
   if (removalId === uid(19, 12)) return { seatsLeft: 0, seats: [{ id: uid(22, 31), account: 'Northwind DAT', provider: 'DAT', mc: null, placeholder: null, signInEmail: 'owen.price@example.test', status: 'ENDED', sharedWith: [], record: 'ENDED', done: done ? { byName: staffName('it'), at: midday(-39) } : null }] };
   return { seatsLeft: 0, seats: [] };
 }
@@ -142,12 +144,24 @@ export function accountRequest(id: string): AccountRequestDetail | null {
 }
 
 const SEAT_ID = uid(22, 1);
-export function seatRequest(id: string): SeatRequestDetail | null {
-  if (id !== SEAT_ID) return null;
-  const item = byId(uid(5, 2))!;
-  return { sharedWith: [], person: { id: item.id, name: fullName(item), position: 'DISPATCHER', supportType: 'SUPPORT', status: 'ACTIVE', mc: 'Northwind Freight' },
-    request: { id, memberId: item.id, kind: 'ADD', source: 'LEAD', status: 'WAITING', signInEmail: item.companyEmail ?? null, note: 'Needs Truckstop for the Midwest lanes.', decisionNote: null, version: 2, createdAt: at(-2), sentAt: at(-1), doneAt: null,
-      accountId: uid(8, 2), account: 'Northwind Truckstop', provider: 'TRUCKSTOP', mc: 'Northwind Freight', accountsOnly: false, seatId: null, seatAccount: null, seatProvider: null, seatSignIn: null, askedByRole: 'TEAM_LEAD', askedBy: 'Sam Rivera', sentBy: staffName('manager'), doneBy: null } };
+/** Load board seat requests waiting for IT: section 48's Truckstop add, and one for each line of section 86. */
+const SEAT_ASKS: { id: string; person: string; kind: 'ADD' | 'MOVE' | 'END'; mc: string; to?: string; from?: string; note?: string }[] = [
+  { id: SEAT_ID, person: uid(5, 2), kind: 'ADD', mc: 'Northwind Freight', to: uid(8, 2), note: 'Needs Truckstop for the Midwest lanes.' },
+  { id: uid(22, 41), person: uid(5, 3), kind: 'ADD', mc: 'Northwind Freight', to: uid(8, 5) },
+  { id: uid(22, 42), person: uid(5, 9), kind: 'ADD', mc: 'Bluebird Logistics', to: uid(8, 3) },
+  { id: uid(22, 43), person: uid(5, 4), kind: 'MOVE', mc: 'Northwind Freight', from: uid(8, 1), to: uid(8, 3) },
+  { id: uid(22, 44), person: uid(5, 14), kind: 'END', mc: 'Cedar Line Carriers', from: uid(8, 4) },
+];
+export function seatRequest(id: string, role = 'IT_SPECIALIST'): SeatRequestDetail | null {
+  const ask = SEAT_ASKS.find(entry => entry.id === id);
+  if (!ask) return null;
+  const item = byId(ask.person)!, account = (key?: string) => LOAD_BOARD_ACCOUNTS.find(entry => entry.id === key), to = account(ask.to), from = account(ask.from), email = item.companyEmail ?? item.personalEmail;
+  return { sharedWith: [], person: { id: item.id, name: fullName(item), position: item.position, supportType: item.supportType ?? 'SUPPORT', status: 'ACTIVE', mc: ask.mc },
+    request: { id, memberId: item.id, kind: ask.kind, source: ask.note ? 'LEAD' : 'MANAGER', status: 'WAITING', signInEmail: to ? email : null, note: ask.note ?? null, decisionNote: null, version: 2, createdAt: at(-2), sentAt: at(-1), doneAt: null,
+      accountId: to?.id ?? null, account: to?.name ?? null, provider: to?.provider ?? null, mc: to?.mc ?? null, accountsOnly: false, seatId: from ? uid(22, 60) : null, seatAccount: from?.name ?? null, seatProvider: from?.provider ?? null, seatSignIn: from ? email : null,
+      askedByRole: ask.note ? 'TEAM_LEAD' : 'DISPATCHER_MANAGER', askedBy: ask.note ? 'Sam Rivera' : staffName('manager'), sentBy: staffName('manager'), doneBy: null },
+    // Section 86: never for the GM, who only reads.
+    ...(role === 'GENERAL_MANAGER' ? {} : { pools: { from: from ? seatPool(from.id, email) : null, to: to ? seatPool(to.id) : null } }) };
 }
 
 type Row = ItTasks['items'][number];
@@ -158,7 +172,7 @@ export function itTasks(query: URLSearchParams): ItTasks {
     createdAt: at(-3), waitingDays: request.completedAt ? null : 3, completedAt: request.completedAt, memberId: SETUPS.find(entry => entry.id === request.id)!.person }));
   const removals: Row[] = REMOVALS.map(entry => removalDetail(entry.id)!).map(({ request, tasks: list }) => ({ kind: 'REMOVAL', id: request.id, name: request.profile.displayName, email: request.profile.companyEmail, mc: request.profile.mcName,
     status: request.status, done: list.filter(task => task.status === 'COMPLETED' || task.status === 'NOT_NEEDED').length, total: list.length, dueOn: request.dueOn, scheduled: request.scheduled, updatedAt: at(-1), completedAt: request.completedAt, memberId: request.memberId }));
-  const leave = leaveDetail(LEAVE_ID)!, account = accountRequest(ACCOUNT_ID)!, seat = seatRequest(SEAT_ID)!;
+  const leave = leaveDetail(LEAVE_ID)!, account = accountRequest(ACCOUNT_ID)!;
   const others: Row[] = [
     { kind: 'SUSPEND', id: LEAVE_ID, name: leave.request.profile.displayName, email: leave.request.profile.companyEmail, mc: leave.request.profile.mcName, status: 'COMPLETED', done: 3, total: 3, dueOn: leave.request.dueOn, scheduled: false, updatedAt: at(-5), completedAt: at(-5), memberId: leave.request.memberId },
     { kind: 'CLOSE_ACCOUNT', id: ACCOUNT_ID, name: account.request.profile.displayName, email: null, mc: 'Cedar Line Carriers', status: 'BLOCKED', done: 1, total: 3, dueOn: null, scheduled: false, updatedAt: at(-1), completedAt: null, memberId: account.request.memberId },
@@ -181,7 +195,7 @@ export function itTasks(query: URLSearchParams): ItTasks {
     ...DONE_HELP.map(({ id, number, name, kind, words, closedHow, daysAgo }): Row => ({ kind: 'HELP', id, signIn: kind, name, email: null, mc: null, status: 'COMPLETED', done: 1, total: 1, dueOn: null, scheduled: false,
       updatedAt: at(-daysAgo), createdAt: at(-daysAgo, -2), completedAt: at(-daysAgo), team: number, assists: null, purpose: 'DEPARTMENT', outcome: 'DONE', memberId: null,
       help: { source: 'GROUP', askedHow: null, closedHow, startedAt: null, summary: words } })),
-    { kind: 'SEAT', id: SEAT_ID, signIn: 'ADD', name: seat.person!.name, email: seat.request.signInEmail, mc: 'Northwind Freight', status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(-1), outcome: 'WAITING', completedAt: null, memberId: seat.request.memberId },
+    ...SEAT_ASKS.map(ask => ({ ask, seat: seatRequest(ask.id)! })).map(({ ask, seat }): Row => ({ kind: 'SEAT', id: ask.id, signIn: ask.kind, name: seat.person!.name, email: seat.request.signInEmail ?? seat.request.seatSignIn, mc: ask.mc, status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(-1), outcome: 'WAITING', completedAt: null, memberId: seat.request.memberId })),
   ];
   // Section 67: each open task's due day; the first open one is two days overdue so the badge and tile show.
   const firstOpen = [...setups, ...removals, ...others].find(row => !row.completedAt && !row.scheduled);

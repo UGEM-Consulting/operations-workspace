@@ -1,3 +1,4 @@
+import type {SeatPool} from '@/features/load-boards/seat-count';
 import type { EmailAction, EmailDone } from './email-words';
 export const taskStatuses=['PENDING','IN_PROGRESS','BLOCKED','COMPLETED'] as const;
 export type TaskStatus=typeof taskStatuses[number];
@@ -88,5 +89,7 @@ export interface RemovalCompanyAccount {id:string;company:string;nameUsed:string
 export interface RemovalSeat {id:string;account:string;provider:'DAT'|'TRUCKSTOP';signInEmail:string;status:string;sharedWith:string[];
  /** Section 84, from the API (an older one sends none): the MC, whether it holds an older sign-in, whether IT records it
   * (ENDED) or leaves it for the people staying who share it (NONE), and who recorded it. */
- mc?:string|null;placeholder?:boolean|null;record?:'ENDED'|'NONE';done?:{byName:string|null;at:string}|null;}
+ mc?:string|null;placeholder?:boolean|null;record?:'ENDED'|'NONE';done?:{byName:string|null;at:string}|null;
+ /** Section 86: its account's seats, on a seat still open to record. */
+ pool?:SeatPool;}
 

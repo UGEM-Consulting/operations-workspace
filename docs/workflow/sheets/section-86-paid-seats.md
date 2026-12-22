@@ -35,6 +35,7 @@ Every block is one line, and none asks anything or changes how the save works.
 
 **DAT, with the number of seats recorded:**
 - **Adding when a seat is free:** "Uses 1 of the 2 free seats."
+- **Adding when one is free:** "Uses the last free seat." (worded when built)
 - **Adding when none is free:** a warning, "No free seat. In DAT, remove another user first and record that seat as ended, or change the number of seats with Edit once the company has more." The save still goes through, because the end may simply not be recorded yet. The register then shows Over by 1 until a seat is ended or the number is changed.
 - **Ending a seat:** "Frees a seat: Lakeside DAT will have 1 free."
 - **Ending on an account that is over:** "Frees a seat: Bluebird DAT will be Full." (or "…will still be Over by 1.").
@@ -46,7 +47,7 @@ Every block is one line, and none asks anything or changes how the save works.
 
 **No block:**
 - The two "account not recorded" placeholders.
-- Suspending and resuming.
+- Suspending and resuming, and changing a sign-in email.
 - Recording, on a removal, a seat that had already ended with this leaving.
 - Seats ended when a removal finishes (endSeatsOnLeaving).
 - A sign-in already in use on the account gets one line saying no seat changes.
@@ -79,7 +80,7 @@ The database column stays paidSeats.
 There is no new route, no new field on any save, and nothing new in the BFF.
 
 ### What the API adds
-- **On details:** each seat dialog's detail and the request card send `seatLine`: the account, its billing (FIXED or PER_SEAT), its seats and used numbers, and the line to show. An older web ignores it. With an older API there is none, and the new web shows no line.
+- **On details (changed when built, Dec 22, 2026):** the API sends the account's seats, `pool`: its billing (FIXED or PER_SEAT), its seats and used numbers, and the sign-ins on its open seats. One web function, seatLine, words the line everywhere. The sheet first had the API send a finished line, but an administrator chooses the account and may type any sign-in, so the line follows what is on screen. Only IT and administrators get it. A request and a removal carry only the sign-ins they change. An older web ignores it. With an older API there is none, and the new web shows no line.
 - **Changing the number:** it still changes only with Edit in the register. Edit now goes through one function, `changeSeatCount`, which writes the History row with the number before and after.
 - **Truckstop accounts with a number already recorded:** the numbers stay in the column, untouched. There is no data change, so nothing to roll back. The API ignores them:
   - paidSeats is null on Truckstop boards;
@@ -107,8 +108,8 @@ None. paidSeats and list_events exist, the CHECKs already allow LOAD_BOARD_ACCOU
 
 ### During the deploy
 - **Order:** the API first, then the web. No quiet time is needed.
-- **Older web:** it ignores `seatLine`.
-- **Older API:** it sends no `seatLine`, so the new web shows no lines.
+- **Older web:** it ignores `pool`.
+- **Older API:** it sends no `pool`, so the new web shows no lines.
 - No save body changes, so nothing is refused during the overlap.
 
 ### Live demo

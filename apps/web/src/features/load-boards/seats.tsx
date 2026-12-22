@@ -13,6 +13,8 @@ import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { errorMessage, mutate } from '@/lib/client-api';
+import { seatLine, type SeatPool } from './seat-count';
+import { SeatLines } from './seat-lines';
 import { accountLabel, DecideDialog, openRequest, RequestBadge, requestNote, RequestSeatDialog, requestTitle, SeatRequestList, type Decision, type SeatRequest } from './requests';
 
 // Load board seats (Design System section 33, Company accounts and load boards, approved 2026-11-13).
@@ -22,7 +24,8 @@ export interface Seat { id: string; accountId: string; account: string; provider
   startedAt: string; suspendedAt: string | null; endedAt: string | null; endedHow: string | null; version: number; sharedWith: { id: string; name: string }[];
   /** The account's MC (or other company), and whether that MC is kept for accounts only (section 48); an older API sends none. */
   mc?: string | null; accountsOnly?: boolean }
-export interface LoadBoardAccount { id: string; name: string; provider: Provider; placeholder: boolean; archived: boolean; mc?: string | null; companyName?: string | null; accountsOnly?: boolean }
+export interface LoadBoardAccount { id: string; name: string; provider: Provider; placeholder: boolean; archived: boolean; mc?: string | null; companyName?: string | null; accountsOnly?: boolean;
+  /** Its seats (section 86), for IT and administrators; an older API sends none. */ pool?: SeatPool }
 export type SeatAction = 'SUSPEND' | 'RESUME' | 'MOVE' | 'END' | 'EMAIL';
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 
@@ -103,6 +106,7 @@ export function AddSeatDialog({ people, memberId: fixed, accountId: fixedAccount
   const known = person?.seatEmails ?? [...new Set([...(companyEmails ?? []), ...(person?.companyEmail ? [person.companyEmail] : [])])].map(email => ({ email, label: 'Company email' }));
   const offered = known.map(item => item.email);
   const [pick, setPick] = useState(offered[0] ?? 'other'), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [accountId, setAccountId] = useState(fixedAccount ?? ''), [otherEmail, setOtherEmail] = useState(''), chosen = accounts.find(account => account.id === accountId);
   const usable = accounts.filter(account => !account.placeholder && !account.archived);
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (busy) return;
@@ -120,11 +124,12 @@ export function AddSeatDialog({ people, memberId: fixed, accountId: fixedAccount
     <form id="add-seat" onSubmit={submit} className="space-y-4"><fieldset disabled={busy} className="min-w-0 space-y-4">
       {!fixed && <Select label="Person" name="memberId" required width="full" placeholder="Choose a person" value={memberId} onChange={event => { const next = people.find(item => item.id === event.target.value); setMemberId(event.target.value); setPick(next?.seatEmails?.[0]?.email ?? next?.companyEmail ?? 'other'); }}
         options={people.map(item => ({ value: item.id, label: item.name }))} />}
-      {!fixedAccount && <Select label="Load board account" name="accountId" required width="full" placeholder="Choose an account" options={usable.map(account => ({ value: account.id, label: accountLabel(account) }))} />}
+      {!fixedAccount && <Select label="Load board account" name="accountId" required width="full" placeholder="Choose an account" value={accountId} onChange={event => setAccountId(event.target.value)} options={usable.map(account => ({ value: account.id, label: accountLabel(account) }))} />}
       <RadioGroup name="pick" label="Sign-in email" value={pick} onChange={setPick} options={choices} />
-      {pick === 'other' && <Input label="Sign-in email" name="otherEmail" type="email" required maxLength={254} width="full" autoComplete="off" />}
+      {pick === 'other' && <Input label="Sign-in email" name="otherEmail" type="email" required maxLength={254} width="full" autoComplete="off" value={otherEmail} onChange={event => setOtherEmail(event.target.value)} />}
       <Input label="Started on" name="startedOn" type="date" required defaultValue={today()} max={today()} min="1980-01-01" width="sm" />
-      <p className="text-[13px] leading-5 text-muted-foreground">The email only. Never a password, here or in notes. Sharing a sign-in is allowed and shown.</p>
+      <div><p className="text-[13px] leading-5 text-muted-foreground">The email only. Never a password, here or in notes. Sharing a sign-in is allowed and shown.</p>
+        <SeatLines lines={[chosen && memberId ? seatLine(chosen.name, chosen.pool, 'ADD', pick === 'other' ? otherEmail : pick) : null]} /></div>
       <Notice message={error} error />
     </fieldset></form>
   </Dialog>;
@@ -137,6 +142,9 @@ export function ChangeSeatDialog({ seat, action, who, accounts, companyEmails, o
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const targets = accounts.filter(account => !account.placeholder && !account.archived && account.id !== seat.accountId);
   const emails = [...new Set([seat.signInEmail, ...(companyEmails ?? [])])];
+  const [targetId, setTargetId] = useState(''), [newEmail, setNewEmail] = useState(seat.signInEmail), target = targets.find(account => account.id === targetId);
+  // Section 86: a move ends a seat on one account and adds one on another, each with its own line.
+  const lines = action === 'END' || action === 'MOVE' ? [seatLine(seat.account, accounts.find(account => account.id === seat.accountId)?.pool, 'END', seat.signInEmail), action === 'MOVE' && target ? seatLine(target.name, target.pool, 'ADD', newEmail) : null] : [];
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (busy) return;
     const form = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
@@ -151,11 +159,12 @@ export function ChangeSeatDialog({ seat, action, who, accounts, companyEmails, o
   return <Dialog open onClose={onClose} busy={busy} tone={action === 'END' ? 'danger' : undefined} title={`${TITLES[action]}: ${who}’s ${seat.account}`} description={`Sign-in ${seat.signInEmail}.`}
     actions={<Button type="submit" form="change-seat" variant={action === 'END' ? 'destructive' : 'default'} disabled={busy}>{busy ? 'Saving…' : action === 'MOVE' ? 'Move seat' : action === 'END' ? 'End seat' : action === 'SUSPEND' ? 'Suspend' : action === 'RESUME' ? 'Resume' : 'Save sign-in'}</Button>}>
     <form id="change-seat" onSubmit={submit} className="space-y-4"><fieldset disabled={busy} className="min-w-0 space-y-4">
-      {action === 'MOVE' && <Select label="New account" name="accountId" required width="full" placeholder="Choose an account" options={targets.map(account => ({ value: account.id, label: accountLabel(account) }))} />}
-      {action === 'MOVE' && <Select label="Sign-in email on the new account" name="signInEmail" width="full" defaultValue={seat.signInEmail} options={emails.map(email => ({ value: email, label: email }))} />}
+      {action === 'MOVE' && <Select label="New account" name="accountId" required width="full" placeholder="Choose an account" value={targetId} onChange={event => setTargetId(event.target.value)} options={targets.map(account => ({ value: account.id, label: accountLabel(account) }))} />}
+      {action === 'MOVE' && <Select label="Sign-in email on the new account" name="signInEmail" width="full" value={newEmail} onChange={event => setNewEmail(event.target.value)} options={emails.map(email => ({ value: email, label: email }))} />}
       {action === 'EMAIL' && <Input label="Sign-in email" name="signInEmail" type="email" required maxLength={254} defaultValue={seat.signInEmail} width="full" autoComplete="off" hint="The email only. Never a password." />}
       {dated && <Input label="From" name="on" type="date" required defaultValue={today()} max={today()} min={seat.startedAt.slice(0, 10)} width="sm" />}
-      <p className="text-[13px] leading-5 text-muted-foreground">{action === 'SUSPEND' ? 'They can’t use it for now. The seat stays theirs.' : action === 'MOVE' ? 'Ends this seat and opens one on the account you pick.' : action === 'END' ? (left ? 'They have left, so the seat ends as having left. It stays in its history.' : 'They no longer use this account. The seat stays in its history.') : action === 'RESUME' ? 'They can use it again.' : 'Everyone who shares it keeps their own seat.'}</p>
+      <div><p className="text-[13px] leading-5 text-muted-foreground">{action === 'SUSPEND' ? 'They can’t use it for now. The seat stays theirs.' : action === 'MOVE' ? 'Ends this seat and opens one on the account you pick.' : action === 'END' ? (left ? 'They have left, so the seat ends as having left. It stays in its history.' : 'They no longer use this account. The seat stays in its history.') : action === 'RESUME' ? 'They can use it again.' : 'Everyone who shares it keeps their own seat.'}</p>
+        <SeatLines lines={lines} /></div>
       <Notice message={error} error />
     </fieldset></form>
   </Dialog>;
