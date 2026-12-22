@@ -30,6 +30,10 @@ const SHUTDOWN_BOT_MS = 10000;
 const WAIT_LEASE_SECONDS = 90;
 // Serializes Telegram polling across API instances so each update is handled once.
 const POLL_LOCK = 42002031;
+// A read Telegram refuses because another is open (409) is normal for a moment. When it goes on this long, for every read or
+// for the waiting read (Telegram ends one when another starts, so a second program ends ours each time while our short reads
+// still work), something else is using the bot, and System health says so (CONFLICT).
+export const CONFLICT_AFTER_MS = 5 * 60_000;
 /** A reply to send after the poll: the chat, the text and, in a group with topics, the topic it goes to. */
 type Reply = [chatId: string, text: string, threadId?: number];
 /** The claims bot's work in a group after the poll (section 53), with the tap to answer first when it came from a button. */
@@ -81,6 +85,10 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
  /** Resolves once the claims bot's work queued so far is done (tests, and shutdown). */
  claimBotIdle() { return Promise.all([this.botWork, this.helpWork]).then(() => this.helpBot.idle()); }
  private lastPollFailure: string | null = null;
+ /** When this instance's reads began meeting only conflicts; null after one that read. */
+ private conflictSince: number | null = null;
+ /** When this instance's waiting read began being ended by another each time; null after one that completed. */
+ private waitConflictSince: number | null = null;
  /** Failed tries per Telegram update, so one that keeps failing is skipped instead of stopping the bot. */
  private readonly failedUpdates = new Map<number, { tries: number; since: number }>();
  private sweeping = false;
@@ -137,9 +145,9 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
    try {
     const [state] = await updatedRows<{ updateOffset: string; botId: string | null }>(this.db, `UPDATE telegram_poll_state SET "waiterId" = $1, "waiterUntil" = now() + interval '${WAIT_LEASE_SECONDS} seconds'
      WHERE id = 1 AND ("waiterId" IS NULL OR "waiterId" = $1 OR "waiterUntil" < now()) RETURNING "updateOffset", "botId"`, [this.waiterId]);
-    if (!state || state.botId !== this.telegram.botId) { await this.pollTelegram().catch(() => undefined); await pause(CLAIM_POLL_MS); continue; }
+    if (!state || state.botId !== this.telegram.botId) { this.waitConflictSince = null; await this.pollTelegram().catch(() => undefined); await pause(CLAIM_POLL_MS); continue; }
     const waiting = await this.telegram.waitForUpdates(Number(state.updateOffset), this.stopWaiting.signal);
-    conflicts = 0;
+    conflicts = 0; this.waitConflictSince = null;
     // A read that fails (the database down, an update that keeps failing) leaves the update waiting, so the next wait would
     // end at once: each failure in a row waits longer, as the timer did, instead of asking again every moment.
     const read = await this.pollTelegram().then(result => result ?? 'READ', () => 'FAILED' as const);
@@ -151,6 +159,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
     else if (waiting) await pause(300);
    } catch (error) {
     if (this.stopWaiting.signal.aborted) return;
+    this.waitConflictSince = error instanceof TelegramError && error.code === 'CONFLICT' ? this.waitConflictSince ?? Date.now() : null;
     // One conflict is a check reading at the same moment; more in a row are something else reading with this bot, so each waits longer.
     if (error instanceof TelegramError && error.code === 'CONFLICT' && ++conflicts < 3) { await this.pollTelegram().catch(() => undefined); await pause(1000); continue; }
     failures += 1;
@@ -219,7 +228,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   // briefly whether the lock is free; then read what's left. Everything else doesn't wait.
   if (wait) await this.lockFree();
   const runner = this.db.createQueryRunner(), replies: Reply[] = [], alerts: string[] = [], groupWork: GroupWork[] = [], helpWork: HelpAction[] = [];
-  let failure: string | null = null, notSaved = false;
+  let failure: string | null = null, notSaved = false, read = false, conflicted = false;
   try {
    await runner.connect();
    const [{ locked }] = await runner.query('SELECT pg_try_advisory_lock($1) AS locked', [POLL_LOCK]);
@@ -240,7 +249,9 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
      if (changed) this.logger.log('Telegram bot changed: reading its updates from the start');
      state = { ...state, botId: bot, updateOffset: changed ? '0' : state.updateOffset };
     }
-    updates = await this.readBatch(Number(state?.updateOffset ?? 0));
+    const batch = await this.readBatch(Number(state?.updateOffset ?? 0));
+    if (batch) read = true; else conflicted = true;
+    updates = batch ?? [];
     for (const update of updates) {
      // Each update commits with the offset past it, so a failure re-reads only unprocessed updates
      // and a connect link is never consumed by an update that is read again.
@@ -318,10 +329,16 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
    const { NotificationsService } = await import('./notifications.service');
    this.moduleRef?.get(NotificationsService, { strict: false }).dispatch(alerts);
   }
-  if (failure !== this.lastPollFailure) { if (failure) this.logger.warn(`Telegram update check failed: ${failure}`); else this.logger.log('Telegram update checks work again'); }
-  this.lastPollFailure = failure;
+  if (read) this.conflictSince = null;
+  // Nothing read and nothing else wrong: neither a good read nor, until it lasts, a failure.
+  const refused = conflicted && !read && !failure, rival = this.waitConflictSince !== null && Date.now() - this.waitConflictSince >= CONFLICT_AFTER_MS;
+  const lasting = !failure && (rival || refused && await this.conflictLasts());
+  const shown = failure ?? (lasting ? 'CONFLICT' : refused ? this.lastPollFailure : null);
+  if (shown !== this.lastPollFailure) { if (shown) this.logger.warn(`Telegram update check failed: ${shown}`); else this.logger.log('Telegram update checks work again'); }
+  this.lastPollFailure = shown;
   // System health (section 67 part 2): when Telegram was last read, and why it last failed (a safe code).
-  await recordRun(this.db, 'TELEGRAM_READ', failure ? { code: failure } : undefined);
+  const problem = failure ?? (lasting ? 'CONFLICT' : null);
+  await recordRun(this.db, 'TELEGRAM_READ', problem ? { code: problem } : undefined, refused);
   // Only the claims manager's Check now (wait) hears that group messages couldn't be saved; a connect or link check isn't about them.
   if (failure === 'NOT_SAVED' && wait) throw new ServiceUnavailableException('Some Telegram messages couldn’t be saved. They’ll be tried again in a minute.');
   if (failure === 'NOT_SAVED' || failure === 'FAILED') throw new ServiceUnavailableException('Telegram messages couldn’t be checked just now. Try again in a minute.');
@@ -329,17 +346,27 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
  }
  /**
   * One batch of updates. Telegram refuses a read while another is open (409): the waiting read (section 53) usually is, so a
-  * check that meets it tries once more and then counts as nothing new, instead of saying Telegram couldn't be reached.
+  * check that meets it tries once more and then counts as nothing new (null), instead of saying Telegram couldn't be reached.
   */
  private async readBatch(offset: number) {
   for (let attempt = 0; ; attempt++) {
    try { return await this.telegram.getUpdates(offset, POLL_BATCH); }
    catch (error) {
     if (!(error instanceof TelegramError && error.code === 'CONFLICT')) throw error;
-    if (attempt) return [];
+    if (attempt) return null;
     await new Promise(resolve => setTimeout(resolve, 500));
    }
   }
+ }
+ /**
+  * Whether conflicts are all this bot has met for CONFLICT_AFTER_MS: on this instance, and on any other (the last good read
+  * recorded), so an instance beside the one that keeps the waiting read open never reports it.
+  */
+ private async conflictLasts() {
+  this.conflictSince ??= Date.now();
+  if (Date.now() - this.conflictSince < CONFLICT_AFTER_MS) return false;
+  const [row]: { lastOkAt: Date | null }[] = await this.db.query(`SELECT "lastOkAt" FROM job_runs WHERE job = 'TELEGRAM_READ'`).catch(() => [{ lastOkAt: new Date() }]);
+  return !row?.lastOkAt || Date.now() - row.lastOkAt.getTime() >= CONFLICT_AFTER_MS;
  }
  /**
   * With no bot recorded (the first check after this version deploys, whatever token it runs with), whether the stored position

@@ -137,6 +137,7 @@ export class RetentionService implements OnApplicationBootstrap, BeforeApplicati
         const unknown = await this.unknownReferences();
         if (unknown.length) {
           // A table added since this job was written: nothing is deleted until the job knows it.
+          noteJobFailure({ code: 'UNKNOWN_TABLE' });
           this.logger.warn(`Retention stopped: ${unknown.length} unknown references`);
           await runner.query(`UPDATE retention_runs SET "finishedAt" = now(), failed = $2 WHERE id = $1`, [run.id, -1]);
           return { deleted: {}, held: 0, failed: -1 };

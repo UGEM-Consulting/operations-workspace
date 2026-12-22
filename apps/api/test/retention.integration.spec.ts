@@ -14,6 +14,7 @@ import { hashPassword } from '../src/modules/auth/password';
 import { User, Role, UserStatus } from '../src/modules/users/user.entity';
 import { RetentionModule } from '../src/modules/retention/retention.module';
 import { RetentionService } from '../src/modules/retention/retention.service';
+import { trackJob } from '../src/modules/health/job-runs';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 type Agent = ReturnType<typeof request.agent>;
@@ -107,6 +108,18 @@ integration('Keeping records (disposable PostgreSQL)', () => {
     expect(await app.get(RetentionService).run(today())).toBeNull();
     expect((await one(`SELECT count(*)::integer AS n FROM dispatcher_applications`)).n).toBe(1);
     expect((await db.query(`SELECT deleting, "changedBy" FROM retention_setting_changes`))).toEqual([{ deleting: true, changedBy: admin.id }]);
+  });
+
+  it('stops at a table it doesn’t know, deletes nothing, and shows on System health as failed', async () => {
+    const application = await oldApplication(3);
+    await deletingOn();
+    await db.query(`CREATE TABLE zz_unknown_to_retention (id uuid REFERENCES dispatcher_applications(id))`);
+    try {
+      const result = await trackJob(db, 'RETENTION', () => app.get(RetentionService).run(today()), { skipped: value => value === null });
+      expect(result).toEqual({ deleted: {}, held: 0, failed: -1 });
+      expect(await one(`SELECT "failureCode", "lastFailedAt" IS NOT NULL AND ("lastOkAt" IS NULL OR "lastFailedAt" > "lastOkAt") AS failing FROM job_runs WHERE job = 'RETENTION'`)).toEqual({ failureCode: 'UNKNOWN_TABLE', failing: true });
+      expect(await db.query(`SELECT id FROM dispatcher_applications`)).toEqual([{ id: application.applicationId }]);
+    } finally { await db.query(`DROP TABLE zz_unknown_to_retention`); }
   });
 
   it('deletes what is due for good, keeps audit history without the subject, and skips held records', async () => {

@@ -12,6 +12,7 @@ import { MfaService } from '../src/modules/auth/mfa.service';
 import { GoogleConnectionsModule, GoogleConnectionsService } from '../src/modules/google/google-connections';
 import { GoogleChecksService } from '../src/modules/google/google.service';
 import { GoogleActionsService } from '../src/modules/google/google-actions';
+import { SystemHealthService } from '../src/modules/health/system-health';
 import { GoogleSources } from '../src/modules/google/google-sources';
 import type { INestApplication } from '@nestjs/common';
 import { Role, type User } from '../src/modules/users/user.entity';
@@ -218,6 +219,14 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
       .toEqual(['jess.moreno@lakeside.example.test', 'owner@lakeside.example.test']);
     expect((await db.query(`SELECT count(*)::int AS n FROM google_directory_users WHERE "connectionId" IS NULL AND "primaryEmail" = 'kept.main@example.test'`))[0].n).toBe(1);
     expect((await connections.one(admin, id)).checks).toMatchObject({ users: 2, failureCode: null });
+    // System health shows a Dispatch group Google can't find as failing on the MC's own line, and working once it is read.
+    const health = new SystemHealthService(db, { get: () => undefined } as never, {} as never, {} as never, {} as never, {} as never);
+    const line = async () => { const job = (await health.overview()).jobs.find(item => (item as { domain?: string }).domain === 'lakeside.example.test') as unknown as { failureCode: string | null; lastOkAt: Date; lastFailedAt: Date | null };
+      return { failureCode: job.failureCode, failing: !!job.lastFailedAt && job.lastFailedAt > job.lastOkAt }; };
+    expect(await line()).toEqual({ failureCode: null, failing: false });
+    await db.query(`UPDATE google_connections SET "groupFailureCode" = 'HTTP_404' WHERE id = $1`, [id]);
+    expect(await line()).toEqual({ failureCode: 'HTTP_404', failing: true });
+    await db.query(`UPDATE google_connections SET "groupFailureCode" = NULL WHERE id = $1`, [id]);
     // Read Google now waits a minute after any read of that connection.
     expect(await checks.readNow(itUser, id)).toMatchObject({ read: false });
 
