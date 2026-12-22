@@ -536,7 +536,10 @@ export type SystemHealth = z.infer<typeof systemHealthSchema>;
 export const accountsRegisterSchema = z.looseObject({
   accounts: z.array(z.looseObject({ kind: text, value: text, state: text,
     // Section 87: why it is flagged and the open removal to go to; an older API sends neither.
-    reason: nullableText.optional().catch(undefined), removalId: nullableText.optional().catch(undefined), canRecordMailbox: z.boolean().optional().catch(undefined), mailbox: z.looseObject({ id: text, note: nullableText }).nullable(),
+    reason: nullableText.optional().catch(undefined), removalId: nullableText.optional().catch(undefined), canRecordMailbox: z.boolean().optional().catch(undefined), mailbox: z.looseObject({ id: text, note: nullableText, without: nullableText.optional().catch(undefined) }).nullable(),
+    // Slice 2: what Record as closed asks IT to check (null: not offered) and who recorded it; an older API sends neither.
+    closing: z.looseObject({ seen: text, note: z.boolean(), values: z.array(z.looseObject({ kind: text, value: text, covered: z.boolean(), here: z.array(text) })), companies: z.array(z.looseObject({ name: text, company: text })) }).nullable().optional().catch(undefined),
+    closure: z.looseObject({ id: nullableText, version: z.number().nullable(), note: nullableText, by: nullableText, on: nullableText }).nullable().optional().catch(undefined),
     holders: z.array(z.looseObject({ memberId: text, name: text, status: text, sources: z.array(text), closed: z.boolean(), leftOn: nullableText.optional().catch(undefined) })),
     users: z.array(z.looseObject({ memberId: text, name: text })) })),
   boards: z.array(z.looseObject({ id: text, provider: text, name: text, placeholder: z.boolean(), paidSeats: z.number().nullable(), billing: z.enum(['FIXED', 'PER_SEAT']).optional().catch(undefined), version: z.number(), company: nullableText, archived: z.boolean(), used: z.number() })),

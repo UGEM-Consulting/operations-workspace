@@ -1,4 +1,5 @@
 import { EntityManager } from 'typeorm';
+import { forgetUnnamedClosures } from '../it/account-closures';
 import { driverDocumentKey, driverReportKey, memberPhotoKey, ownerDocumentKey, paperScanKey, photoKey, unitFileKey, type StorageLayout } from '../storage/storage.service';
 
 /**
@@ -83,6 +84,7 @@ export async function deleteMember(em: Q, memberId: string): Promise<string[]> {
   const applications = new Set([...(member.applicationId ? [member.applicationId] : []), ...catchUps.flatMap(row => row.applicationId ? [row.applicationId] : [])]);
   for (const applicationId of applications) keys.push(...await deleteApplication(em, applicationId));
   for (const row of catchUps.filter(item => !item.applicationId)) await deleteInvitation(em, row.id);
+  await forgetUnnamedClosures(em);
   return keys;
 }
 /** A driver: their file, scans and reports, consent signatures, contracts, an owner-operator's trucks and their papers. */

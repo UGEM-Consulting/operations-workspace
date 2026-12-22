@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accountMatches, boardMatches, heldWords, offersMailbox, seatMatches, stateOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words.ts';
+import { accountMatches, boardMatches, closeWords, heldWords, offersMailbox, seatMatches, stateOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words.ts';
 
 const holder = { memberId: 'm', name: 'Casey Hart', status: 'LEFT', sources: ['IT'], closed: false, leftOn: '2026-12-19' };
 const account = (over: Partial<Account> = {}): Account => ({ kind: 'NUMBER', value: '+1 202 555 0181', state: 'LEFT_OPEN', reason: 'ON_REMOVAL', removalId: 'r', mailbox: null, holders: [holder], users: [], ...over });
@@ -11,6 +11,10 @@ test('every reason has its words, and an API that sends none shows nothing', () 
   assert.deepEqual(['ON_REMOVAL', 'NOT_ON_REMOVAL', 'MISSED_BY_REMOVAL', 'NO_REMOVAL', 'NO_OWNER', 'CLOSED_BY_REMOVAL'].map(reason => whyWords(account({ reason }))), ['On their open removal.', 'Their open removal doesn’t list it.',
     'IT’s finished removal didn’t list it.', 'No removal lists it.', 'People here use it, but it is on nobody’s record.', 'On IT’s finished removal.']);
   assert.equal(whyWords(account({ reason: undefined })), null);
+  const closure = { id: 'c', version: 1, note: 'number released', by: 'Taylor Brooks', on: '2026-12-22' };
+  assert.equal(whyWords(account({ reason: 'CHECKED', closure })), 'Checked by Taylor Brooks, Dec 22, 2026 · number released');
+  assert.deepEqual([closure, { ...closure, by: null }, { ...closure, by: null, on: null }].map(item => whyWords(account({ reason: 'CLOSED_ELSEWHERE', closure: { ...item, id: null, note: null } }))),
+    ['Recorded as closed by Taylor Brooks, Dec 22, 2026', 'Recorded as closed Dec 22, 2026', 'Recorded as closed']);
   assert.match(whyWords(account({ reason: 'USED_HERE', users: [{ memberId: 'a', name: 'Riley Stone' }] }))!, /^Riley Stone still uses it\. If it is Riley’s now, ask Riley’s manager/);
   assert.match(whyWords(account({ reason: 'USED_HERE', users: [{ memberId: 'a', name: 'Riley Stone' }, { memberId: 'b', name: 'Alex Kim' }] }))!, /^Riley Stone and Alex Kim still use it\./);
 });
@@ -19,13 +23,33 @@ test('a company mailbox is never offered while an open removal lists the account
   // An older API doesn't say: today's button stays on flagged rows.
   assert.deepEqual([offersMailbox(account()), offersMailbox(account({ state: 'IN_USE' }))], [true, false]);
 });
-test('says what Not a mailbox does to the row', () => {
-  const box = (over: Partial<Account>) => withoutMailbox(account({ state: 'MAILBOX', holders: [], ...over }));
-  assert.match(box({}).says, /^Nobody here holds or uses this number, so it leaves the register\.$/);
-  assert.equal(box({ users: [{ memberId: 'a', name: 'Riley Stone' }] }).then, 'It is under Needs attention.');
-  assert.equal(box({ holders: [holder] }).then, 'It is under Needs attention.');
-  assert.equal(box({ holders: [{ ...holder, closed: true }] }).then, 'It is under RingCentral numbers.');
-  assert.equal(box({ kind: 'EMAIL', holders: [{ ...holder, status: 'ACTIVE' }], users: [{ memberId: 'a', name: 'Riley Stone' }] }).then, 'It is under Company emails.');
+test('says what Not a mailbox does to the row, as the API tells it', () => {
+  const box = (without?: string | null, kind = 'NUMBER') => withoutMailbox(account({ kind, state: 'MAILBOX', mailbox: { id: 'm', note: null, without } }));
+  assert.match(box(null).says, /^Nobody here holds or uses this number, so it leaves the register\.$/);
+  assert.deepEqual([box('NO_OWNER'), box('LEFT_OPEN'), box('CLOSED'), box('IN_USE', 'EMAIL')].map(words => words.then), ['It is under Needs attention.', 'It is under Needs attention.', 'It is under RingCentral numbers.', 'It is under Company emails.']);
+  // An older API doesn't say: no promise about where it goes.
+  assert.equal(box().then, '');
+});
+test('Record as closed asks to check what it closes, and says what a read covers', () => {
+  type Closing = NonNullable<Account['closing']>;
+  const words = (closing: Partial<Closing>, over: Partial<Account> = {}) => closeWords(account({ reason: 'NO_REMOVAL', ...over }), { seen: 's', note: true, companies: [], values: [{ kind: 'NUMBER', value: '+1 202 555 0181', covered: true, here: [] }], ...closing }, 2026);
+  assert.deepEqual(words({}), { title: 'Record (202) 555-0181 as closed?', description: 'RingCentral number · Casey Hart, left Dec 19', unchecked: null,
+    lines: ['First check in RingCentral that the user is disabled or deleted, or that the number was released. This only changes the register, not RingCentral.', 'If it is still on, Compared with RingCentral keeps showing it.'] });
+  assert.deepEqual(words({ values: [{ kind: 'NUMBER', value: '+1 202 555 0181', covered: false, here: [] }] }).unchecked, { title: 'The workspace can’t check this account', text: 'Once closed here, nothing else will flag it.' });
+  // Only an account at another company: its email and number close together, on the person's page too.
+  const email = { kind: 'EMAIL', value: 'casey@lakeside.example.test', covered: false, here: [] as string[] }, number = { kind: 'NUMBER', value: '+1 202 555 0122', covered: false, here: [] as string[] }, companies = [{ name: 'Casey Hart', company: 'Lakeside Logistics' }];
+  const elsewhere = words({ note: false, values: [email, number], companies }, { kind: 'EMAIL', value: email.value });
+  assert.deepEqual([elsewhere.title, elsewhere.description], ['Record Casey Hart’s account at Lakeside Logistics as closed?', 'casey@lakeside.example.test · (202) 555-0122 · left Dec 19']);
+  assert.deepEqual(elsewhere.lines, ['This closes the email and the number together, here and on Casey’s page.', 'First check that the email is suspended, archived or deleted in Lakeside Logistics’ Google, and that the RingCentral user is disabled or deleted, or the number was released. Nothing changes there from here.']);
+  assert.equal(elsewhere.unchecked?.title, 'The workspace can’t check this account');
+  // One of them is someone's here now: it stays on, and IT isn't asked to close it. One covered, one not: each says so.
+  const reused = words({ note: false, values: [email, { ...number, here: ['Riley Stone'] }], companies }, { kind: 'EMAIL', value: email.value });
+  assert.ok(reused.lines.includes('Riley Stone has (202) 555-0122 now, so leave it on.') && !reused.lines.some(line => line.includes('RingCentral user')));
+  const half = words({ note: false, values: [{ ...email, covered: true }, number], companies }, { kind: 'EMAIL', value: email.value });
+  assert.ok(half.lines.includes('If the email is still on, Compared with Google keeps showing it.'));
+  assert.equal(half.unchecked?.title, 'The workspace can’t check the number');
+  // On the manager's record too: both are named.
+  assert.equal(words({ values: [email, number], companies }, { kind: 'EMAIL', value: email.value }).lines[0], 'This also closes Casey Hart’s account at Lakeside Logistics, with (202) 555-0122.');
 });
 test('says when someone left, where it is recorded and who uses it', () => {
   assert.equal(heldWords(holder, 'LEFT_OPEN', 2026), 'Left Dec 19 · IT setup');
