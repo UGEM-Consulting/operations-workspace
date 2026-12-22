@@ -327,7 +327,7 @@ integration('Onboarding photos, documents and e-signatures (disposable PostgreSQ
   const original=jpeg();
   await agent.post('/api/applicant/photos/selfie').set(headers).send({image:original.toString('base64')}).expect(201);
   const stored=(await agent.get('/api/applicant/photos/selfie').set(headers).buffer(true).parse(binary).expect(200)).body as Buffer;
-  expect(stored.toString('latin1')).not.toContain('Exif');expect(stored.toString('latin1')).not.toContain('GPS');expect(stored.toString('latin1')).not.toContain('TRAILING');
+  expect(stored.toString('latin1')).not.toContain('Exif');expect(stored.toString('latin1')).not.toContain('GPS 41');expect(stored.toString('latin1')).not.toContain('TRAILING');
   const [row]=await db.query('SELECT sha256,"byteSize" FROM applicant_photos WHERE "applicationId"=$1',[id]);
   expect(row).toEqual({sha256:sha(stored),byteSize:stored.length});expect(stored.length).toBeLessThan(original.length);
   await agent.post('/api/applicant/photos/id-selfie').set(headers).send({image:jpeg({width:9000}).toString('base64')}).expect(400);

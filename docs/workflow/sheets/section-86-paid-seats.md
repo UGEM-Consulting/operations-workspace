@@ -20,7 +20,7 @@ Screens: Design System section 86 (SeatCount*Screen). Review: docs/reviews/secti
 - People who left with a seat still open count, as the register counts them today.
 - Suspended seats count (default, confirm: we think DAT keeps a suspended user in a seat).
 
-**Shared code:** one function in load-boards/seats.ts gives the register's "used" and works out each line.
+**Shared code:** one function in load-boards/seats.ts gives the register's "used" and the open sign-ins behind each line; seatLine (web, features/load-boards/seat-count.ts) words it.
 
 **Not changed:** the dialogs' "Who else uses this sign-in" line, and section 84's seats to record. They keep signInUsers (people staying, any account), because changing it would change section 84: two leavers sharing a sign-in would each see the other and never record it.
 
@@ -35,7 +35,8 @@ Every block is one line, and none asks anything or changes how the save works.
 
 **DAT, with the number of seats recorded:**
 - **Adding when a seat is free:** "Uses 1 of the 2 free seats."
-- **Adding when none is free:** a warning, "No free seat. In DAT, remove another user first and record that seat as ended, or change the number of seats with Edit once the company has more." The save still goes through, because the end may simply not be recorded yet. The register then shows Over by 1 until a seat is ended or the number is changed.
+- **Adding when one is free:** "Uses the last free seat." (worded when built)
+- **Adding when none is free:** a warning, "No free seat. In DAT, remove another user first and record that seat as ended. If the company has more seats now, change the number with Edit in the Accounts register." (worded after the slice 2 review, which found no Edit where the line shows; an amber box on the request page too) The save still goes through, because the end may simply not be recorded yet. The register then shows Over by 1 until a seat is ended or the number is changed.
 - **Ending a seat:** "Frees a seat: Lakeside DAT will have 1 free."
 - **Ending on an account that is over:** "Frees a seat: Bluebird DAT will be Full." (or "…will still be Over by 1.").
 - **A move** is an end on the old account and an add on the new one, each shown on its own.
@@ -46,10 +47,10 @@ Every block is one line, and none asks anything or changes how the save works.
 
 **No block:**
 - The two "account not recorded" placeholders.
-- Suspending and resuming.
+- Suspending and resuming, and changing a sign-in email.
 - Recording, on a removal, a seat that had already ended with this leaving.
 - Seats ended when a removal finishes (endSeatsOnLeaving).
-- A sign-in already in use on the account gets one line saying no seat changes.
+- A sign-in already in use on the account gets one line saying the number of seats used stays the same: "{email} already has a seat on Lakeside DAT…" when adding, "Another open seat on Lakeside DAT uses {email}…" when ending (reworded after the slice 2 review; "No seat changes" read as nothing being saved).
 
 **Out-of-date lines:** a line is worked out when the page loads. If another seat changes meanwhile, the line may be out of date. The save still goes through and is never refused for it, and the page shows the fresh numbers afterwards.
 
@@ -79,7 +80,7 @@ The database column stays paidSeats.
 There is no new route, no new field on any save, and nothing new in the BFF.
 
 ### What the API adds
-- **On details:** each seat dialog's detail and the request card send `seatLine`: the account, its billing (FIXED or PER_SEAT), its seats and used numbers, and the line to show. An older web ignores it. With an older API there is none, and the new web shows no line.
+- **On details (changed when built, Dec 22, 2026):** the API sends the account's seats, `pool`: its billing (FIXED or PER_SEAT), its seats and used numbers, and the sign-ins on its open seats. One web function, seatLine, words the line everywhere. The sheet first had the API send a finished line, but an administrator chooses the account and may type any sign-in, so the line follows what is on screen. Only IT and administrators get it. A request and a removal carry only the sign-ins they change. An older web ignores it. With an older API there is none, and the new web shows no line.
 - **Changing the number:** it still changes only with Edit in the register. Edit now goes through one function, `changeSeatCount`, which writes the History row with the number before and after.
 - **Truckstop accounts with a number already recorded:** the numbers stay in the column, untouched. There is no data change, so nothing to roll back. The API ignores them:
   - paidSeats is null on Truckstop boards;
@@ -107,18 +108,14 @@ None. paidSeats and list_events exist, the CHECKs already allow LOAD_BOARD_ACCOU
 
 ### During the deploy
 - **Order:** the API first, then the web. No quiet time is needed.
-- **Older web:** it ignores `seatLine`.
-- **Older API:** it sends no `seatLine`, so the new web shows no lines.
+- **Older web:** it ignores `pool`.
+- **Older API:** it sends no `pool`, so the new web shows no lines.
 - No save body changes, so nothing is refused during the overlap.
 
 ### Live demo
-- Northwind DAT: 9 of 11 (2 free).
-- Lakeside DAT: 7 of 7 (Full).
-- Bluebird DAT: 12 of 11 (Over by 1).
-- Cedar DAT: number of seats not recorded.
-- Northwind Truckstop: billed per seat, with an old number recorded that is ignored.
-- Casey Hart's removal shows the "frees a seat" line.
-- Seat requests: an add on a full DAT account (the warning), an add with a free seat, a move between DAT accounts and an end on Truckstop.
+- As built: Northwind DAT 3 of 2 (Over by 1), Bluebird DAT 1 of 3 (2 free), Cedar DAT 1 of 1 (Full), Bluebird DAT nights not recorded, and two Truckstop accounts billed per seat.
+- Priya Shah's removal shows the "frees a seat" line.
+- Seat requests: an add on a full DAT account (the warning), with a free seat, on an account not recorded, with a sign-in already in use and on Truckstop; a move between DAT accounts; an end on Truckstop.
 - A DAT account's Number of seats card.
 
 ### Not included

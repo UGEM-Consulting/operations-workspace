@@ -410,6 +410,19 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | Register states (fixes, 7d9f0f13) | engineer | missing-state | Should fix | A closed handed-over account flagged again after its receiver returns and leaves | fixed |
 | 2026-12-22 | Register states (fixes, 7d9f0f13) | database | db-integrity | Later | An extension without a number no longer cleared at a rehire | fixed |
 | 2026-12-22 | Register states (fixes, 7d9f0f13) | engineer | missing-state | Later | Two-step hand-over: the last receiver leaving while the middle removal is open | later |
+| 2026-12-22 | S86 slice 2 | ux, wording, architect | design-mismatch | Should fix | Request card shows "No free seat" as plain grey text, ignoring warn | fixed |
+| 2026-12-22 | S86 slice 2 | wording, engineer | wording | Should fix | "Still in use… No seat changes" wrong on an add and contradictory on a removal | fixed |
+| 2026-12-22 | S86 slice 2 | wording, ux | wording | Should fix | "No free seat" says Edit but not where it is | fixed |
+| 2026-12-22 | S86 slice 2 | ux | design-mismatch | Should fix | Two scrollbars in setup's Update dialog (older cause in dialog.tsx) | fixed |
+| 2026-12-22 | S86 slice 2 | tests | test-gap | Should fix | Parity test leaves out signIns for left, suspended and mixed-case seats | fixed |
+| 2026-12-22 | S86 slice 2 | accessibility | accessibility | Should fix | A long sign-in email can't wrap in the seat line at 390px | fixed |
+| 2026-12-22 | S86 slice 2 | tests | test-gap | Later | Demo test can't notice missing pools on requests and removals | fixed |
+| 2026-12-22 | S86 slice 2 | engineer, database | missing-state | Later | Same-named DAT and Truckstop accounts share a key and label on a move | fixed |
+| 2026-12-22 | S86 slice 2 | ux | demo-gap | Later | No request opens on "not recorded" or "in use"; accounts differ from the sheet | fixed |
+| 2026-12-22 | S86 slice 2 | architect | duplicated-rule | Later | Who gets an account's seats written three ways | fixed |
+| 2026-12-22 | S86 slice 2 | architect | scope-value | Later | Sheet's Shared code sentence contradicts what was built | fixed |
+| 2026-12-22 | S86 slice 2 | tests | test-gap | Later | Request's choice of lines untested in the component | open |
+| 2026-12-22 | S86 slice 2 | tests | test-gap | Later | No test that adding to a full DAT account saves and shows Over by 1 | fixed |
 | 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Should fix | A company line recorded before its holder left hid their enabled user once the removal finished | fixed |
 | 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | duplicated-rule | Should fix | The removal line kept the old company line rule | fixed |
 | 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Should fix | A number closed on a move, its email kept, asked the manager to record it again | fixed |
@@ -505,7 +518,8 @@ From S86 slice 1 (Dec 22):
 - **Visual check, text inside its box (accessibility):** fail at 390 when text extends past its own badge or card even if the page doesn't scroll, and open each tab (S85 design, S86 slice 1).
 - **Demo records keep what they send (demo-gap, test-gap):** fail when a schema's .catch() drops a value the demo sent, and assert named optional fields by role (S81 slice 2, S81 slice 6, S86 slice 1).
 - **Fields sent only to some roles (test-gap):** a table test listing every role that can open the route and whether it gets the field; build it if it repeats (S86 slice 1).
-- The seat-count parity check from S86 design is due with slice 2.
+- The seat-count parity check from S86 design: built with slice 2 (load-boards.integration.spec.ts).
+- **Dialogs at 390px (accessibility):** extend the "text inside its box" check to open dialogs, with one 45-character email in the demo, and fail when a dialog scrolls as well as its body (S85 design, S86 slices 1 and 2).
 - **Compared pages (missing-state, 3 cases):** one table-driven test crossing register state, someone using the number, and RingCentral (none, enabled, disabled, second number), each cell naming its row kind or why there is none (S85 slice 2, slice 3, slice 3 fixes).
 - **Emergency administrator’s buttons (role-scope, 2 cases):** a web test rendering each page as the emergency administrator that fails on a button whose route the guard refuses (S85 slice 2, slice 3).
 - **To check 9:** also cancelling a dialog opened from a row’s menu, and links that remove themselves (S83 slice 2, S85 slice 3).
@@ -555,3 +569,4 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-21 | S85 design | Hourly read vs read on demand; Mark as known in A or later (left to the user) | scope-value |
 | 2026-12-22 | S86 slice 1 | Over worked out in the web and in counts.overPaid: one function with slice 2's seatLine | duplicated-rule |
 | 2026-12-22 | Register states | Retire the old values of moves finished before Dec 22 (count on production first), then drop movedAway | scope-value |
+| 2026-12-22 | S86 slice 2 | requestSeatLines as a tested function beside seatLine | test-gap |
