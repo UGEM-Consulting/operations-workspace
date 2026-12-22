@@ -5,6 +5,7 @@ import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsDate, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 import type { Response } from 'express';
 import { DataSource, type EntityManager } from 'typeorm';
+import { updatedRows } from '../../common/changed-rows';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { cleanJpeg } from '../documents/images';
@@ -338,7 +339,7 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       const ticket = await this.locked(em, id, dto.version);
       const startedAt = dto.to === 'IN_PROGRESS' ? new Date() : null;
       if (ticket.status === 'WAITING_IT') {
-        const [row] = await em.query(`UPDATE help_tickets SET "startedAt" = $2, version = version + 1, "updatedAt" = now() WHERE id = $1 RETURNING version, "startedAt"`, [id, startedAt]);
+        const [row] = await updatedRows(em, `UPDATE help_tickets SET "startedAt" = $2, version = version + 1, "updatedAt" = now() WHERE id = $1 RETURNING version, "startedAt"`, [id, startedAt]);
         return row;
       }
       const [{ urgent }] = await em.query(`SELECT urgent FROM help_tickets WHERE id = $1`, [id]);
@@ -349,7 +350,7 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
         if (!['FIXED', 'AUTO'].includes(closed.closedHow) || !closed.recent)
           throw new ConflictException('Only a request fixed or closed for no answer in the last 7 days opens again. Add a new help request instead.');
       }
-      const [row] = await em.query(`UPDATE help_tickets SET status = 'WAITING_IT', "startedAt" = $2, "dueAt" = $3, "waitingSince" = NULL, "closedAt" = NULL, "closedHow" = NULL, "closedBy" = NULL,
+      const [row] = await updatedRows(em, `UPDATE help_tickets SET status = 'WAITING_IT', "startedAt" = $2, "dueAt" = $3, "waitingSince" = NULL, "closedAt" = NULL, "closedHow" = NULL, "closedBy" = NULL,
         version = version + 1, "updatedAt" = now(), "lastActivityAt" = now() WHERE id = $1 RETURNING version, "startedAt"`, [id, startedAt, addBusinessHours(new Date(), hours)]);
       await em.query(`INSERT INTO help_messages ("ticketId", author, "userId", text) VALUES ($1, 'BOT', $2, $3)`, [id, user.id, reopened ? 'Opened again by IT.' : 'Back with IT.']);
       // The ticket's message in Telegram said closed: it says open again (its words only; nobody is messaged).

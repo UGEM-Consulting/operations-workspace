@@ -1,4 +1,5 @@
 import type { EntityManager } from 'typeorm';
+import { updatedRows } from '../../common/changed-rows';
 import { claudeState, reserveClaude } from './claude';
 import { keywordMatch, maskText } from './keywords';
 import { addMark, appLanguage, groupLanguage, textLanguage, writeIn, type Lang, type ReportLang } from './language';
@@ -325,7 +326,7 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
    AND m."telegramMessageId" = $2 AND r.possible AND r.status = 'WAITING' AND r.id <> $3 LIMIT 1 FOR UPDATE OF r`, [chat.id, message.reply_to_message!.message_id ?? 0, report.id]) : [];
   const closed: BotWork[] = [];
   if (held) {
-   const questions: { id: string }[] = await em.query(`UPDATE claim_questions SET answer = 'ADD', "answeredBy" = $2, "answeredAt" = now(), held = NULL, "addedTo" = $3 WHERE "reportId" = $1 AND kind = 'KEYWORD' AND answer IS NULL RETURNING id`,
+   const questions = await updatedRows<{ id: string }>(em, `UPDATE claim_questions SET answer = 'ADD', "answeredBy" = $2, "answeredAt" = now(), held = NULL, "addedTo" = $3 WHERE "reportId" = $1 AND kind = 'KEYWORD' AND answer IS NULL RETURNING id`,
     [held.id, senderName(message.from), report.id]);
    await mergePossible(em, held.id, report.id, null); // Moved by a reply, not a tap.
    closed.push(...questions.map(question => ({ kind: 'question' as const, questionId: question.id })));
