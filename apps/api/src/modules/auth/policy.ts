@@ -87,6 +87,8 @@ export function accessFor(user: User, grants: ViewGrant[] = []) {
 export function requirePage(user: User, key: string, grants: ViewGrant[] = []): void {
   if (!accessFor(user, grants).navigation.some(item => item.key === key)) throw new ForbiddenException();
 }
+/** Whether this role's menu has Dispatchers, so a link to a dispatcher's page opens for them (it doesn't for IT specialists). */
+export const canOpenMemberPage = (user: Pick<User, 'role'>) => navigation.some(item => item.key === 'dispatchers' && item.roles.includes(user.role));
 // Future record controllers must load assignments from PostgreSQL, never from request bodies.
 export function canAccessAssignedApplication(user: Pick<User, 'id' | 'role' | 'status'>, record: { assignedManagerId: string | null }): boolean {
   return user.status === UserStatus.ACTIVE && (everyRecord(user.role) ||

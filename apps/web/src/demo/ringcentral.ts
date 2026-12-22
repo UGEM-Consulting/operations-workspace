@@ -3,7 +3,7 @@
 import type { RcCheck, RcCompare, RcCompareRow, RcLine, RcSettings, RcTest } from '../features/ringcentral/types.ts';
 import { accountsRegister } from './admin.ts';
 import { itDetail, leaveDetail, removalDetail } from './it.ts';
-import { at, byId, fullName, midday, uid } from './world.ts';
+import { at, byId, fullName, midday, PEOPLE, uid, type Person } from './world.ts';
 
 const TEST = (): RcTest => ({ at: at(0, -0.2), passed: true, steps: [{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 58 },
   { key: 'READ_NUMBERS', ok: true, count: 54, companyCount: 6 }, { key: 'FIELDS', ok: true }, { key: 'ROLE', ok: true, extension: '990' }] });
@@ -41,22 +41,25 @@ export function rcCompare(role: string): RcCompare {
   const removal = removalDetail(uid(19, 15))!, leaver = byId(uid(5, 4))!;
   const digits = (value: string) => value.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
   const row = (kind: RcCompareRow['kind'], number: string, over: Partial<RcCompareRow> = {}): RcCompareRow => ({ kind, key: number, number, extension: null, here: null, rc: null, extensionHas: null, reason: null, companyLine: false, usedBy: [], seen: '0'.repeat(64), known: null, ...over });
-  const here = (name: string, over: Partial<NonNullable<RcCompareRow['here']>> = {}) => ({ memberId: uid(32, 10), name, status: 'ACTIVE', leftOn: null, removalId: null, setupId: null, ...over });
+  const here = (person: { id: string; name: string }, over: Partial<NonNullable<RcCompareRow['here']>> = {}) => ({ memberId: person.id, name: person.name, status: 'ACTIVE', leftOn: null, removalId: null, setupId: null, ...over });
+  // People with a page in the demo, so administrators' links open: someone who left, and those whose number isn't in the register.
+  const register = accountsRegister().accounts.filter(account => account.kind === 'NUMBER'), named = (person: Person) => ({ id: person.id, name: fullName(person) });
+  const gone = named(PEOPLE.find(person => person.status === 'LEFT')!), others = PEOPLE.filter(person => person.status === 'ACTIVE' && person.id !== leaver.id && !register.some(account => account.holders.some(holder => holder.memberId === person.id))).map(named);
   const rc = (extension: string, name: string, state: 'ENABLED' | 'DISABLED' = 'ENABLED') => ({ state, extension, name, email: `${name.toLowerCase().replace(' ', '.')}@northwind.example.test` });
   const leaverKey = digits(leaver.ringCentral ?? '2025550177');
   const rows: RcCompareRow[] = [
-    row('LEFT_ENABLED', leaverKey, { extension: '231', here: here(fullName(leaver), { memberId: leaver.id, status: 'LEFT', leftOn: midday(-3).slice(0, 10), removalId: removal.request.id }), rc: rc('231', fullName(leaver)) }),
+    row('LEFT_ENABLED', leaverKey, { extension: '231', here: here(named(leaver), { status: 'LEFT', leftOn: midday(-3).slice(0, 10), removalId: removal.request.id }), rc: rc('231', fullName(leaver)) }),
     // Finished removal, still enabled: IT disables the user in the Admin Portal.
-    row('LEFT_ENABLED', '2025550170', { extension: '236', here: here('Avery Dunn', { status: 'LEFT', leftOn: midday(-20).slice(0, 10) }), rc: rc('236', 'Avery Dunn') }),
-    row('NOT_IN_RC', '2025550163', { extension: '218', here: here('Jordan Vale'), extensionHas: '2025550136' }),
-    row('EXT_DIFFERS', '2025550128', { extension: '207', here: here('Sam Rowe'), rc: rc('270', 'Sam Rowe') }),
-    row('ON_OTHER_USER', '2025550159', { extension: '222', here: here('Riley Stone'), rc: rc('224', 'Morgan Ash') }),
-    row('DISABLED_WORKING', '2025550181', { extension: '233', here: here('Drew Lane'), rc: rc('233', 'Drew Lane', 'DISABLED') }),
-    row('NOT_RECORDED', '2025550185', { here: here('Harper Cole'), rc: rc('238', 'Harper Cole') }),
+    row('LEFT_ENABLED', '2025550170', { extension: '236', here: here(gone, { status: 'LEFT', leftOn: midday(-20).slice(0, 10) }), rc: rc('236', gone.name) }),
+    row('NOT_IN_RC', '2025550163', { extension: '218', here: here(others[0]), extensionHas: '2025550136' }),
+    row('EXT_DIFFERS', '2025550128', { extension: '207', here: here(others[1]), rc: rc('270', others[1].name) }),
+    row('ON_OTHER_USER', '2025550159', { extension: '222', here: here(others[2]), rc: rc('224', 'Morgan Ash') }),
+    row('DISABLED_WORKING', '2025550181', { extension: '233', here: here(others[3]), rc: rc('233', others[3].name, 'DISABLED') }),
+    row('NOT_RECORDED', '2025550185', { here: here(others[4]), rc: rc('238', others[4].name) }),
     row('NOBODY_HERE', '2025550190', { rc: { state: 'ENABLED', extension: '901', name: 'Front desk', email: null } }),
     row('NOBODY_HERE', '2025550191', { rc: { state: 'ENABLED', extension: '905', name: 'Conference room', email: null }, known: { note: 'The meeting room phone, kept for calls with brokers.', by: 'Morgan Ellis', at: at(-12) } }),
-    row('NOT_CHECKED', '2025550150', { here: here('Taylor Brooks'), reason: 'OTHER_COMPANY' }),
-    ...accountsRegister().accounts.filter(account => account.kind === 'NUMBER' && account.state === 'IN_USE').map((account, index) => row('MATCHING', digits(account.value), { extension: String(240 + index),
-      here: here(account.holders[0].name, { memberId: account.holders[0].memberId }), rc: rc(String(240 + index), account.holders[0].name) }))];
+    row('NOT_CHECKED', '2025550150', { here: here(others[5]), reason: 'OTHER_COMPANY' }),
+    ...register.filter(account => account.state === 'IN_USE').map((account, index) => row('MATCHING', digits(account.value), { extension: String(240 + index),
+      here: here({ id: account.holders[0].memberId, name: account.holders[0].name }), rc: rc(String(240 + index), account.holders[0].name) }))];
   return { on: true, refusedCode: null, lastReadAt: at(0, -0.1), lastGoodReadAt: at(0, -0.1), failureCode: null, users: 58, numbers: 60, onlyTestUsers: 0, canChange: true, canOpenMember: role === 'SYSTEM_ADMIN', rows };
 }

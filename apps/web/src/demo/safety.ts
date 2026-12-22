@@ -161,7 +161,7 @@ const yearEnd = () => `${day(0).slice(0, 4)}-12-31`;
 const unit = (n: number, number: string, kind: UnitKind, ownerKind: UnitRow['ownerKind'], owner: string | null, driverN: number | null, extra: Partial<UnitRow> = {}): UnitRow => {
   const driver = driverN ? DRIVERS[driverN - 1] : null;
   return { id: uid(15, n), number, kind, trailerType: kind === 'TRAILER' ? 'Dry van 53 ft' : null, year: 2018 + (n % 6), make: kind === 'TRAILER' ? 'Utility' : kind === 'PICKUP' ? 'Ram' : 'Freightliner', vin: `1FUJGLDR0${String(n).padStart(8, '0')}`,
-    plate: `EX${1000 + n}`, plateState: 'TX', version: 2, ownerKind, ownerId: ownerKind === 'OWNER' ? uid(16, 1) : ownerKind === 'DRIVER' ? uid(16, 10 + (driverN ?? 0)) : null, driverId: ownerKind === 'DRIVER' && driver ? driver.id : null, owner,
+    plate: `EX${1000 + n}`, plateState: 'TX', version: 2, ownerKind, ownerId: ownerKind === 'OWNER' ? uid(16, 1) : null, driverId: ownerKind === 'DRIVER' && driver ? driver.id : null, owner,
     registrationExpiresOn: day(120 + n * 20), inspectedOn: day(-200 + n * 10), outOfServiceAt: null, archivedAt: null, responsibleId: n % 2 ? QUINN.id : DEVON.id, responsible: n % 2 ? QUINN.name : DEVON.name,
     permits: PERMITS_FOR[kind].map(permit => ({ kind: permit, expiresOn: yearEnd() })), driverNow: driver ? fullName(driver) : null, ...extra };
 };
@@ -189,8 +189,9 @@ export const permitsYear = (): PermitsYear => ({ today: day(0), yearEnd: yearEnd
 const OWNERS: OwnerRow[] = [
   { id: uid(16, 1), name: 'Ridgeway Leasing LLC', kind: 'OWNER', signerName: 'Dale Ridgeway', email: 'office@ridgeway.example.test', phone: '+12025550171', archivedAt: null, version: 2, trucks: 4, drivers: 4 },
   { id: uid(16, 2), name: 'Lone Oak Rentals', kind: 'OWNER', signerName: 'Ana Oak', email: 'rentals@loneoak.example.test', phone: '+12025550172', archivedAt: null, version: 1, trucks: 1, drivers: 1 },
-  { id: uid(16, 12), name: 'Dana Whitfield', kind: 'DRIVER', archivedAt: null, version: 1, trucks: 1, drivers: 1 },
-  { id: uid(16, 15), name: 'Ivan Petrov', kind: 'DRIVER', archivedAt: null, version: 1, trucks: 1, drivers: 1 },
+  // An owner-operator is the driver's own record, as the API answers it.
+  { id: uid(6, 2), name: 'Dana Whitfield', kind: 'DRIVER', archivedAt: null, version: 1, trucks: 1, drivers: 1 },
+  { id: uid(6, 5), name: 'Ivan Petrov', kind: 'DRIVER', archivedAt: null, version: 1, trucks: 1, drivers: 1 },
 ];
 export const ownerList = () => ({ items: OWNERS });
 export function ownerDetail(id: string): OwnerDetail | null {

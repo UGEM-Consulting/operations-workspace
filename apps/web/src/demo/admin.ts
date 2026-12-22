@@ -124,7 +124,7 @@ export function systemHealth(): SystemHealth {
   };
 }
 /** Section 87: a row of each reason it can be flagged for, on people of the demo (the leaver is the removal due today, as in ringcentral.ts). */
-export function accountsRegister(role = 'SYSTEM_ADMIN'): AccountsRegister {
+export function accountsRegister(): AccountsRegister {
   type Row = AccountsRegister['accounts'][number];
   const REMOVAL = uid(19, 15), LEAVER = uid(5, 4), OWEN = uid(5, 12), RILEY = uid(5, 10);
   const holder = (id: string, sources: string[], over: Partial<Row['holders'][number]> = {}) => {
@@ -138,7 +138,7 @@ export function accountsRegister(role = 'SYSTEM_ADMIN'): AccountsRegister {
       ? row(value!, 'LEFT_OPEN', { reason: 'ON_REMOVAL', removalId: REMOVAL, holders: [holder(item.id, ['IT'])] }) : row(value!, 'IN_USE', { holders: [holder(item.id, ['IT'])] }))),
     row('(202) 555-0182', 'LEFT_OPEN', { reason: 'NOT_ON_REMOVAL', removalId: REMOVAL, holders: [holder(LEAVER, ['RECORD'])] }),
     row('(202) 555-0181', 'LEFT_OPEN', { reason: 'MISSED_BY_REMOVAL', holders: [holder(OWEN, ['RECORD'])] }),
-    row('former.dispatcher@northwind.example.test', 'LEFT_OPEN', { reason: 'NO_REMOVAL', holders: [{ ...holder(OWEN, ['OTHER_COMPANY']), memberId: uid(32, 1), name: 'Casey Morgan', leftOn: day(-80) }] }),
+    row('former.dispatcher@northwind.example.test', 'LEFT_OPEN', { reason: 'NO_REMOVAL', holders: [holder(OWEN, ['OTHER_COMPANY'])] }),
     row('loads.pine@cedar.example.test', 'LEFT_OPEN', { reason: 'USED_HERE', holders: [holder(OWEN, ['RECORD'])], users: using }),
     row('loads.north@northwind.example.test', 'NO_OWNER', { reason: 'NO_OWNER', users: using }),
     row('owen.price@cedar.example.test', 'CLOSED', { reason: 'CLOSED_BY_REMOVAL', holders: [holder(OWEN, ['IT'], { closed: true })] }),
@@ -150,7 +150,7 @@ export function accountsRegister(role = 'SYSTEM_ADMIN'): AccountsRegister {
   const boards = LOAD_BOARD_ACCOUNTS.map(account => ({ id: account.id, provider: account.provider, name: account.name, placeholder: !!account.placeholder, version: 1, paidSeats: LOAD_BOARD_SEATS[account.id] ?? null,
     billing: account.provider === 'TRUCKSTOP' ? 'PER_SEAT' as const : 'FIXED' as const, company: account.mc, archived: false, used: new Set(seats.filter(seat => seat.accountId === account.id).map(seat => seat.signInEmail)).size }));
   const count = (state: string) => accounts.filter(account => account.state === state).length;
-  return { accounts, boards, seats, canChange: true, canOpenMember: role === 'SYSTEM_ADMIN',
+  return { accounts, boards, seats, canChange: true,
     counts: { leftOpen: count('LEFT_OPEN'), noOwner: count('NO_OWNER'), overPaid: boards.filter(board => board.paidSeats !== null && board.used > board.paidSeats).length, seatsLeft: seats.filter(seat => seat.memberStatus === 'LEFT').length } };
 }
 export const itTargets = (): ItTargets => ({ setupDays: 3, accountDays: 3, signInDays: 1, seatDays: 2, version: 1, updatedAt: null, updatedBy: null });

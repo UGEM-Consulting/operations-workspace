@@ -1,7 +1,7 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
 import { IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { DataSource, EntityManager } from 'typeorm';
-import { Roles } from '../auth/policy';
+import { canOpenMemberPage, Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { Role, type User } from '../users/user.entity';
 import { openItWork, type OpenWork } from './open-work';
@@ -55,7 +55,7 @@ export function flagOf(account: { state: RegisterState; holders: Holder[]; users
  * What the reader may do on the register and its compare pages. The emergency administrator reads and changes nothing (the guard
  * refuses their writes). A dispatcher's page is for administrators (section 84): IT asks their manager.
  */
-export const registerAccess = (user: Pick<User, 'role' | 'emergency'>) => ({ canChange: !user.emergency, canOpenMember: user.role === Role.SYSTEM_ADMIN && !user.emergency });
+export const registerAccess = (user: Pick<User, 'role' | 'emergency'>) => ({ canChange: !user.emergency, canOpenMember: canOpenMemberPage(user) && !user.emergency });
 /** When someone was marked as left, as SQL: the day alone can't say whether a mailbox was recorded before or after it. */
 const LEFT_WHEN = `SELECT "memberId", max("createdAt") AS at FROM dispatch_events WHERE event = 'MEMBER_LEFT' GROUP BY 1`;
 /** Whether IT recorded this email or number as the company's own after this person left: one recorded earlier says nothing about them. */
