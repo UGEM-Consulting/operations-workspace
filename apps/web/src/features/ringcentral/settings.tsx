@@ -50,6 +50,7 @@ export function RcSettingsView({ settings }: { settings: RcSettings }) {
   useSettingsPart({ label: 'RingCentral', order: 10, changes: +(checksOn !== settings.checksOn), discard: () => setChecksOn(settings.checksOn),
     // Turning them off clears IT's own marks, which turning them on again doesn't bring back: asked before saving.
     confirm: !checksOn && settings.checksOn && settings.marks ? `Turning the RingCentral checks off also clears ${settings.marks} ${settings.marks === 1 ? 'difference' : 'differences'} IT marked as known on Compared with RingCentral. Turning them on again doesn’t bring ${settings.marks === 1 ? 'it' : 'them'} back.` : null,
+    confirmWords: { title: 'Turn off the RingCentral checks?', action: 'Turn off and clear' },
     save: () => mutate('ringcentral/settings', 'PATCH', { version: settings.version, checksOn }).then(() => undefined) });
   async function runTest() {
     setBusy(true); setError('');
