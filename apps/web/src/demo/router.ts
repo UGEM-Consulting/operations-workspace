@@ -6,7 +6,7 @@ import { demoRole, identityFor } from './access.ts';
 import { dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, returning, reviewDetail, reviewQueue, reviewSummary, unsentInvitation } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
-import { accountRequest, coDriverAnswer, coDriverLines, coDriverReply, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson, staffCoDriverAnswer, staffCoDriverPanel, staffCoDriverSend } from './it.ts';
+import { accountRequest, coDriverAnswer, coDriverLines, coDriverReply, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson, staffCoDriverAnswer, staffCoDriverPanel, staffCoDriverSend, withEmailsLeft } from './it.ts';
 import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users } from './admin.ts';
 import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
@@ -229,6 +229,8 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (step) {
     const detail = path.startsWith('it/onboarding/') ? itDetail(step[0]) : removalDetail(step[0]);
     if (!detail) return notFound();
+    // Section 88: what was done with the main email is kept on the answer, and what is left follows it.
+    if (path.startsWith('it/removals/') && typeof body.emailDone === 'string') { const removal = removalDetail(step[0])!; Object.assign(detail, withEmailsLeft({ ...removal, request: { ...removal.request, emailDone: body.emailDone as 'ARCHIVED' } })); }
     return json({ ...detail, request: { ...detail.request, version: (typeof body.version === 'number' ? body.version : detail.request.version) + 1 },
       tasks: detail.tasks.map(task => task.key === step[1] && typeof body.status === 'string' ? { ...task, status: body.status, updatedAt: at(0) } : task) });
   }
@@ -251,6 +253,14 @@ function written(path: string, body: Record<string, unknown>, role: string) {
     const done = seats.find(item => item.id === seat[1]);
     const activity = [...removal.activity, ...(done ? [{ id: `${seat[1]}-recorded`, event: 'SEAT_RECORDED', createdAt: at(0), metadata: { seatId: done.id, provider: done.provider, account: done.account } }] : [])];
     return json({ ...removal, seats, activity, seatsLeft: seats.filter(item => item.record === 'ENDED' && !item.done).length, request: { ...removal.request, version: removal.request.version + 1 } }); }
+  // Section 88: an email at another company recorded by hand answers the removal with that one recorded; its Google button says it was closed.
+  const other = match('it/removals/:id/accounts/:id', path);
+  if (other) { const removal = removalDetail(other[0]), item = removal?.otherEmails?.find(entry => entry.id === other[1]); if (!removal || !item) return notFound();
+    const did = body.outcome === 'PASSWORD_NOT_CHANGED' ? null : body.outcome as 'ARCHIVED';
+    return json(withEmailsLeft({ ...removal, otherEmails: removal.otherEmails!.map(entry => entry === item ? { ...entry, done: did && { did, by: 'HAND' as const, byName: 'You (demo)', at: at(0) } } : entry),
+      tasks: removal.tasks.map(task => task.key === 'GOOGLE_WORKSPACE' ? { ...task, status: 'IN_PROGRESS' as const, updatedAt: at(0) } : task),
+      activity: [...removal.activity, { id: `${item.id}-recorded`, event: 'OTHER_EMAIL_CLOSED', createdAt: at(0), metadata: { key: 'GOOGLE_WORKSPACE', accountId: item.id, company: item.company, result: did ? 'DONE' : 'UNDONE', by: 'HAND', did } }], request: { ...removal.request, version: removal.request.version + 1 } })); }
+  if (match('google/actions/removal/:id/accounts/:id/close', path)) return json({ email: 'demo', company: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'ARCHIVED'], emailDone: 'ARCHIVED', skipped: [], recorded: true });
   if (path === 'ringcentral/read') return json({ read: true });
   const rcRecheck = match('ringcentral/checks/:id/:id', path);
   if (rcRecheck) return rcCheck(rcRecheck[0], rcRecheck[1]) ? json(rcCheck(rcRecheck[0], rcRecheck[1])) : notFound();

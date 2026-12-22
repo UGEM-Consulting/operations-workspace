@@ -23,8 +23,8 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'PATCH' && /^it\/onboarding\/[0-9a-f-]{36}\/(contact|tasks\/[A-Z_]+)$/.test(path)) ||
     (method === 'POST' && (/^notifications\/[0-9a-f-]{36}\/read$/.test(path) || path === 'notifications/read-all')) ||
     // IT tasks (setups and removals together) and the removal checklist after a dispatcher left.
-    (method === 'GET' && match(`it/removals/${ID}`, path)) || (method === 'PATCH' && match(`it/removals/${ID}/tasks/[A-Z_]+`, path)) ||
-    (method === 'POST' && match(`it/removals/${ID}/follow-ups/${ID}/done`, path)) || (method === 'POST' && match(`it/removals/${ID}/seats/${ID}`, path)) ||
+    (method === 'GET' && match(`it/removals/${ID}`, path)) || (method === 'PATCH' && (match(`it/removals/${ID}/tasks/[A-Z_]+`, path) || match(`it/removals/${ID}/accounts/${ID}`, path))) ||
+    (method === 'POST' && match(`it/removals/${ID}/follow-ups/${ID}/done`, path)) || (method === 'POST' && match(`google/actions/removal/${ID}/accounts/${ID}/close`, path)) || (method === 'POST' && match(`it/removals/${ID}/seats/${ID}`, path)) ||
     // Leave: suspending accounts while someone is away, and restoring them.
     (method === 'GET' && match(`it/leave/${ID}`, path)) || (method === 'PATCH' && match(`it/leave/${ID}/tasks/[A-Z_]+`, path)) ||
     // A team lead's sign-in: create it, turn it back on or turn it off.

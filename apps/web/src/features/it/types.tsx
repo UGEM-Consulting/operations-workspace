@@ -83,7 +83,15 @@ export interface RemovalDetail {drafts?:boolean;photos?:{profile:boolean;id:bool
  /** Their load board seats (section 33): live while open, as they were once finished. An older API sends none. */
  seats?:RemovalSeat[];
  /** Section 84: how many seats IT still has to record; an older API sends none. */
- seatsLeft?:number;}
+ seatsLeft?:number;
+ /** Section 88: their emails at other companies, each with its own record; what is still to record (the main email's address and
+  * the companies' names); and whether anyone was asked what to do with them. An older API sends none. */
+ otherEmails?:OtherEmail[];emailsLeft?:{count:number;main:string|null;others:string[]};emailAsked?:boolean;}
+export type OtherEmailDid='ARCHIVED'|'SUSPENDED'|'DELETED'|'NOTHING'|'PASSWORD_CHANGED';
+/** One of a leaver's emails at another company, from the API: who here still needs it, what counts as recorded, and a close Google did only part of. */
+export interface OtherEmail {id:string;company:string;nameUsed:string|null;email:string;keepers:{id:string;name:string;why:'HANDED_OVER'|'SHARED'|'SEAT'|'OWN';seats:string[]}[];ownSeats:string[];
+ /** Only shared, not handed over: IT may close it by hand when they don't need it. */
+ mayClose:boolean;done:{did:OtherEmailDid;by:'GOOGLE'|'HAND';byName:string|null;at:string}|null;partly:{action:string|null;parts:string[];failed:string;code:string|null;reason:string|null;at:string}|null;}
 /** An account at another company, as the removal kept it (section 33). */
 export interface RemovalCompanyAccount {id:string;company:string;nameUsed:string|null;companyEmail:string|null;ringCentralNumber:string|null;ringCentralExtension:string|null;status:string;keptFor:string[];}
 export interface RemovalSeat {id:string;account:string;provider:'DAT'|'TRUCKSTOP';signInEmail:string;status:string;sharedWith:string[];

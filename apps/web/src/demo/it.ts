@@ -1,5 +1,5 @@
 // IT answers (phase 3): IT tasks (setups, removals, leave, account and seat requests) for the people in world.ts.
-import type { ItDetail, ItQueue, ItRequest, ItTask, ItTasks, LeaveDetail, RemovalDetail, RemovalFollowUp, TaskOutcome, TaskStatus } from '@/features/it/types';
+import type { ItDetail, ItQueue, ItRequest, ItTask, ItTasks, LeaveDetail, OtherEmail, RemovalCompanyAccount, RemovalDetail, RemovalFollowUp, TaskOutcome, TaskStatus } from '@/features/it/types';
 import type { AccountRequestDetail } from '@/features/it/accounts';
 import type { HelpPossible, HelpSettings, HelpTicket, NeedsYou } from '@/lib/api-schemas';
 import type { SeatRequestDetail } from '@/features/it/seat-request';
@@ -90,26 +90,45 @@ export const REMOVALS = [
   // Section 83: its Dispatch group step is open too, so it offers Remove from the Dispatch group.
   // Section 85: its RingCentral step is marked Completed while RingCentral says the user is still enabled.
   { id: uid(19, 15), person: uid(5, 4), due: 0, statuses: ['PENDING', 'PENDING', 'COMPLETED', 'PENDING', 'PENDING', 'PENDING'] as TaskOutcome[], scheduled: false, deleting: true },
+  // Section 88: a leaver with three emails at other companies (one with a Google button, one by hand, one kept for someone
+  // staying), and one whose only email is at another company.
+  { id: uid(19, 20), person: uid(5, 14), due: 0, statuses: ['PENDING', 'COMPLETED', 'PENDING', 'COMPLETED', 'COMPLETED', 'PENDING'] as TaskOutcome[], scheduled: false },
+  { id: uid(19, 21), person: uid(5, 13), due: 0, statuses: ['PENDING', 'NOT_NEEDED', 'NOT_NEEDED', 'PENDING', 'PENDING', 'PENDING'] as TaskOutcome[], scheduled: false },
 ];
+const account = (n: number, company: string, companyEmail: string, more: Partial<RemovalCompanyAccount> = {}): RemovalCompanyAccount => ({ id: uid(88, n), company, nameUsed: null, companyEmail, ringCentralNumber: null, ringCentralExtension: null, status: 'ACTIVE', keptFor: [], ...more });
+const OTHER_ACCOUNTS: Record<string, RemovalCompanyAccount[]> = {
+  [uid(19, 20)]: [account(1, 'Bluebird Logistics', 'eric.banks@bluebird.example.test', { nameUsed: 'Eric Banks' }), account(2, 'Harbor Line', 'ethan.brooks@harborline.example.test', { ringCentralNumber: '+12025550188', ringCentralExtension: '12' }), account(3, 'Ridgeline Freight', 'loads@ridgeline.example.test')],
+  [uid(19, 21)]: [account(4, 'Bluebird Logistics', 'tessa.grant@bluebird.example.test')],
+};
+function otherEmailsOf(id: string): Pick<RemovalDetail, 'otherEmails' | 'emailsLeft' | 'emailAsked'> {
+  const emails: OtherEmail[] = (OTHER_ACCOUNTS[id] ?? []).map(item => ({ id: item.id, company: item.company, nameUsed: item.nameUsed, email: item.companyEmail!, ownSeats: [], mayClose: item.id !== uid(88, 3), done: null, partly: null,
+    keepers: item.id === uid(88, 3) ? [{ id: uid(5, 2), name: 'Jordan Lee', why: 'SEAT', seats: ['Northwind Truckstop'] }] : [] }));
+  return { otherEmails: emails, emailsLeft: { count: 0, main: null, others: [] }, emailAsked: true };
+}
+/** What is still to record, as the API counts it. */
+export function withEmailsLeft(detail: RemovalDetail): RemovalDetail {
+  const others = (detail.otherEmails ?? []).filter(item => !item.done).map(item => item.company), main = detail.request.completedAt || detail.request.emailDone ? null : detail.request.profile.companyEmail;
+  return { ...detail, emailsLeft: { count: others.length + (main ? 1 : 0), main, others } };
+}
 export function removalDetail(id: string): RemovalDetail | null {
   const removal = REMOVALS.find(entry => entry.id === id);
   if (!removal) return null;
   // Section 68 part 2: the step dialogs offer the drafts (the demo answers with fixed words).
   const item = byId(removal.person)!, { mc, team } = placeOf(item), list = tasks(id, REMOVAL_TASKS, removal.statuses), done = statusOf(list) === 'COMPLETED';
   const deleting = 'deleting' in removal;
-  // Delete works only on the main company domain, so this example uses it.
-  const companyEmail = deleting ? `${item.firstName.toLowerCase()}.${item.lastName.toLowerCase()}@northwind.example.test` : item.companyEmail ?? null;
-  return { drafts: true, photos: { profile: true, id: true }, ...removalSeats(id, done),
-    request: { id, memberId: item.id, version: 3, status: removal.scheduled ? 'PENDING' : statusOf(list), scheduled: removal.scheduled, removeNowAt: null, cancelledAt: null, dueOn: day(removal.due), dueDay: day(removal.due), emailAfter: deleting ? 'SUSPEND' : 'FORWARD',
+  // Delete works only on the main company domain, and section 88's example shows the main email's button too, so both use it.
+  const companyEmail = deleting || id === uid(19, 20) ? `${item.firstName.toLowerCase()}.${item.lastName.toLowerCase()}@northwind.example.test` : item.companyEmail ?? null;
+  return withEmailsLeft({ drafts: true, photos: { profile: true, id: true }, ...removalSeats(id, done), ...otherEmailsOf(id),
+    request: { id, memberId: item.id, version: 3, status: removal.scheduled ? 'PENDING' : statusOf(list), scheduled: removal.scheduled, removeNowAt: null, cancelledAt: null, dueOn: day(removal.due), dueDay: day(removal.due), emailAfter: deleting || OTHER_ACCOUNTS[id] ? 'SUSPEND' : 'FORWARD',
       forwardToName: staffName(done ? (item.managerKey ?? 'manager') : 'manager2'), managerName: staffName(item.managerKey ?? 'manager'), recordedByName: staffName(item.managerKey ?? 'manager'), leftAt: item.left !== undefined ? midday(item.left) : null, note: null,
       numberOutcome: done ? 'KEPT' : null, completedAt: done ? midday(removal.due + 1) : null, emailAction: deleting ? 'DELETE' : 'ARCHIVE', emailDone: done ? 'ARCHIVED' : null, ringCentralOff: done ? ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'] : [],
       handedOver: { email: false, number: false },
-      profile: { displayName: fullName(item), position: item.position, companyEmail, ringCentralNumber: item.ringCentral ?? null, ringCentralExtension: item.extension ?? null, mcName: mc?.name ?? null, teamName: team?.name ?? null, setUpAt: midday(item.joined + 3), companyAccounts: [] } },
+      profile: { displayName: fullName(item), position: item.position, companyEmail, ringCentralNumber: item.ringCentral ?? null, ringCentralExtension: item.extension ?? null, mcName: mc?.name ?? null, teamName: team?.name ?? null, setUpAt: midday(item.joined + 3), companyAccounts: OTHER_ACCOUNTS[id] ?? [] } },
     tasks: list.map(task => ({ ...task, guide: checkedGuide('REMOVAL', task.key, task.key === 'GOOGLE_WORKSPACE' ? (deleting ? 'DELETE' : 'ARCHIVE') : '') })), activity: [{ id: `${id}-a1`, event: 'REMOVAL_REQUEST_CREATED', createdAt: at(-5), metadata: {} },
       // Section 84: the older DAT sign-in recorded as ended (the timeline names the account, never the sign-in).
       ...(id === uid(19, 15) ? [{ id: `${id}-a2`, event: 'SEAT_RECORDED', createdAt: at(0, -1), metadata: { seatId: uid(22, 13), provider: 'DAT', account: 'DAT account not recorded' } }] : [])],
     // Section 71 part B: a finished removal whose forwarding rule (30 days after the last day) is due.
-    followUps: done && item.companyEmail ? [{ ...forwardingFollowUp(id, item.companyEmail, staffName(item.managerKey ?? 'manager'), day('returned' in removal ? 0 : removal.due + 30)), ...('returned' in removal ? { returnedAt: at(0, -2) } : {}) }] : [] };
+    followUps: done && item.companyEmail ? [{ ...forwardingFollowUp(id, item.companyEmail, staffName(item.managerKey ?? 'manager'), day('returned' in removal ? 0 : removal.due + 30)), ...('returned' in removal ? { returnedAt: at(0, -2) } : {}) }] : [] });
 }
 // One id per removal and kind: the removal's last group with f0 and the kind in front (still a valid UUID).
 const followUpId = (id: string, kind: number) => `${id.slice(0, -12)}f0${kind}${id.slice(-9)}`;

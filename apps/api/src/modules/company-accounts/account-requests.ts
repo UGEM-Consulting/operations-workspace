@@ -183,6 +183,8 @@ export class AccountRequestsService {
  private async finish(em: EntityManager, user: User, request: ItAccountRequest) {
   request.completedAt = new Date();
   if (request.kind === 'CLOSE') {
+   // The person first, as every writer of a company account and a removal does (section 88): the history entry below needs them too.
+   await em.getRepository(DispatchMember).findOne({ where: { id: request.memberId }, lock: { mode: 'pessimistic_write' } });
    const account = await em.getRepository(CompanyAccount).findOne({ where: { id: request.accountId! }, lock: { mode: 'pessimistic_write' } });
    if (account && account.status !== 'CLOSED') {
     Object.assign(account, { status: 'CLOSED', closedAt: new Date(), closedBy: user.id, version: account.version + 1 }); await em.save(account);

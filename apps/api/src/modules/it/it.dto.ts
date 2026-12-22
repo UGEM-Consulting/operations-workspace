@@ -3,6 +3,7 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsS
 import { DAY_RANGE } from '../reports/period';
 import { INTERNATIONAL_PHONE_PATTERN } from '../onboarding/application-requirements';
 import { EMAIL_DONE, EmailDone, NUMBER_OUTCOMES, NumberOutcome, RINGCENTRAL_OFF, RingCentralOff, REQUEST_STATUSES, RequestStatus, TASK_STATUSES, TaskStatus } from './it.entity';
+import { OTHER_EMAIL_OUTCOMES, type OtherEmailOutcome } from './other-emails';
 const trim=()=>Transform(({value}:{value:unknown})=>typeof value==='string'?value.trim():value);
 export class TaskUpdateDto {
  @IsInt() @Min(0) version!:number;
@@ -55,6 +56,11 @@ export class FollowUpDoneDto {
 /** Section 84: IT recorded that it ended one load board seat; the removal's version only. */
 export class RemovalSeatDto {
  @IsInt() @Min(0) version!:number;
+}
+/** Section 88: what IT did by hand with one email at another company, or a kept one's password changed (or that taken back). */
+export class OtherEmailDto {
+ @IsInt() @Min(0) version!:number;
+ @IsIn(OTHER_EMAIL_OUTCOMES) outcome!:OtherEmailOutcome;
 }
 export class RemovalTaskDto extends TaskUpdateDto {
  @IsOptional() @IsIn(EMAIL_DONE) emailDone?:EmailDone;
