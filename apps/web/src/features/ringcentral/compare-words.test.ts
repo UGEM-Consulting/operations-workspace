@@ -20,6 +20,7 @@ test('each row says who holds the number here and what RingCentral says', () => 
   assert.match(rcHere(row({ usedBy: ['Casey Hart', 'Blake Ray'] })), /also used by Blake Ray$/);
   // Only IT can put RingCentral right; the record is the manager's.
   assert.deepEqual((['LEFT_ENABLED', 'DISABLED_WORKING', 'ON_OTHER_USER', 'EXT_DIFFERS', 'NOT_IN_RC'] as const).map(kind => rcFix(row({ kind })).portal), [true, true, false, false, false]);
+  assert.match(rcFix(row({ kind: 'NOBODY_HERE' })).text, /Admin Portal/);
   // A state a newer API adds is never shown as enabled.
   assert.match(rcSays(row({ rc: { state: 'SOMETHING' as never, extension: null, name: null, email: null } })), /^Status not clear, no extension$/);
 });

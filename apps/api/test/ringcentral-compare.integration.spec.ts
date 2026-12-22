@@ -71,7 +71,7 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     await db.query(`INSERT INTO rc_directory_users (id, extension, name, email, status, type, "readAt") VALUES ($1,$2,$3,$4,$5,'User',now())`, [id, extension, `User ${id}`, email, status]);
     for (const key of keys) await db.query(`INSERT INTO rc_numbers ("numberKey","usageType","userId","readAt") VALUES ($1,'DirectNumber',$2,now())`, [key, id]);
   };
-  const removal = async (memberId: string, over: { done?: boolean; dueIn?: number } = {}) => (await db.query(`INSERT INTO it_removal_requests ("memberId","managerId","createdBy",profile,"emailAfter","dueOn","completedAt") VALUES ($1,$2,$2,'{}','SUSPEND',current_date + $3::integer, CASE WHEN $4 THEN now() END) RETURNING id`,
+  const removal = async (memberId: string, over: { done?: boolean; dueIn?: number } = {}) => (await db.query(`INSERT INTO it_removal_requests ("memberId","managerId","createdBy",profile,"emailAfter","dueOn","completedAt","ringCentralOff") VALUES ($1,$2,$2,'{"ringCentralNumber":"(555) 010-0144"}','SUSPEND',current_date + $3::integer, CASE WHEN $4 THEN now() END, ARRAY['USER','SMS','INBOUND_RECORDING','OUTBOUND_RECORDING']) RETURNING id`,
     [memberId, admin.id, over.dueIn ?? 0, over.done ?? false]))[0].id as string;
   const setup = async (memberId: string, status = 'PENDING') => {
     const id = (await db.query(`INSERT INTO it_onboarding_requests (purpose,"memberId","managerId","requestedBy",profile,"companyEmail") VALUES ('RESTORE',$1,$2,$2,'{}','new.rccmp@example.test') RETURNING id`, [memberId, admin.id]))[0].id as string;
@@ -172,7 +172,7 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     await rcUser('107', '901', null, 'Enabled', '5550100190'); await rcUser('109', '903', 'rccmp.gm@example.test', 'Enabled', '5550100192');
     expect(await kinds()).toEqual({ 5550100190: 'NOBODY_HERE', 5550100192: 'MATCHING' });
     await db.query(`INSERT INTO company_mailboxes (kind,"valueKey","createdBy") VALUES ('NUMBER','5550100190',$1)`, [admin.id]);
-    expect(await kinds()).toEqual({ 5550100192: 'MATCHING' });
+    expect(await kinds()).toEqual({ 5550100190: 'MATCHING', 5550100192: 'MATCHING' });
   });
 
   it('a mark keeps a difference out until RingCentral or the record changes', async () => {
@@ -249,6 +249,21 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     expect(await kinds()).toEqual({ 5550100142: 'LEFT_ENABLED', 5550100185: 'LEFT_ENABLED' });
     // A leaver's number no user has: nobody can use it.
     await person('Casey', { status: 'LEFT', number: '(555) 010-0144' }); expect((await kinds())['5550100144']).toBeUndefined();
+  });
+
+  it('follows the register: a company line, one recorded before its holder left, and a number closed when they moved', async () => {
+    const line = (key: string) => db.query(`INSERT INTO company_mailboxes (kind,"valueKey","createdBy","createdAt") VALUES ('NUMBER',$1,$2,now() - interval '5 days')`, [key, admin.id]);
+    // Nobody's: listed only while RingCentral has it.
+    await line('5550100190'); expect(await kinds()).toEqual({});
+    await rcUser('107', '901', null, 'Enabled', '5550100190'); expect((await rows())[0]).toMatchObject({ kind: 'MATCHING', companyLine: true });
+    // Recorded before Casey left, it says nothing about Casey's user.
+    await line('5550100144'); await person('Casey', { status: 'LEFT', number: '(555) 010-0144' }); await rcUser('103', '216', 'casey.rccmp@example.test', 'Enabled', '5550100144');
+    expect((await kinds())['5550100144']).toBe('LEFT_ENABLED');
+    await db.query(`UPDATE company_mailboxes SET "createdAt" = now() + interval '1 minute' WHERE "valueKey" = '5550100144'`); expect((await kinds())['5550100144']).toBe('MATCHING');
+    const blake = await person('Blake', { number: null }); await rcUser('102', '215', 'blake@earlier.example.test', 'Enabled', '5550100143');
+    await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","ringCentralNumber",status,"closedAt","createdBy") VALUES ($1,'Earlier','(555) 010-0143','CLOSED',now(),$2)`, [blake, admin.id]);
+    expect((await rows()).find(row => row.key === '5550100143')).toMatchObject({ kind: 'NOBODY_HERE', here: { memberId: blake, name: 'Blake Rccmp' } });
+    await db.query(`UPDATE rc_directory_users SET status = 'Disabled' WHERE id = '102'`); expect((await kinds())['5550100143']).toBeUndefined();
   });
 
   it('a refused JWT keeps the last read on the page and refuses a new one', async () => {

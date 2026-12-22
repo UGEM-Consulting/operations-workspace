@@ -82,7 +82,9 @@ export class RingCentralCompareService implements OnModuleInit {
     const work = await openItWork(this.db);
     const leftOn = new Map((await this.db.query(`SELECT id, to_char("leftAt" AT TIME ZONE 'America/New_York', 'YYYY-MM-DD') AS day FROM dispatch_members WHERE "leftAt" IS NOT NULL`) as { id: string; day: string }[]).map(row => [row.id, row.day]));
     const staff = new Map((await this.db.query(`SELECT id, lower(email) AS email, "firstName" || ' ' || "lastName" AS name, role::text AS role FROM users WHERE status = 'ACTIVE'`) as { id: string; email: string; name: string; role: string }[]).map(person => [person.email, person]));
-    const lines = new Set((await this.db.query(`SELECT "valueKey" FROM company_mailboxes WHERE kind = 'NUMBER'`) as { valueKey: string }[]).map(row => row.valueKey));
+    // A number closed when someone moved to another company is nobody's in the register: its RingCentral user is still named here.
+    const closedElsewhere = new Map((await this.db.query(`SELECT ${phoneSqlOf('c."ringCentralNumber"')} AS key, d.id AS "memberId", d."firstName" || ' ' || d."lastName" AS name, d.status::text AS status
+      FROM member_company_accounts c JOIN dispatch_members d ON d.id = c."memberId" WHERE c.status = 'CLOSED' AND c."ringCentralNumber" IS NOT NULL ORDER BY c."closedAt", c.id`) as { key: string; memberId: string; name: string; status: string }[]).map(({ key, ...person }) => [key, person]));
     const marks = new Map((await this.db.query(`SELECT k.kind, k."valueKey", k.fingerprint, k.note, k."markedAt", u."firstName" || ' ' || u."lastName" AS by FROM rc_known k LEFT JOIN users u ON u.id = k."markedBy"`) as
       { kind: string; valueKey: string; fingerprint: string; note: string; markedAt: Date; by: string | null }[]).map(mark => [`${mark.kind}:${mark.valueKey}`, mark]));
     // The company emails recorded for each person, and who holds each: whose user a RingCentral email is.
@@ -105,7 +107,7 @@ export class RingCentralCompareService implements OnModuleInit {
       const user = userId ? userBy.get(userId) : undefined;
       return user ? { state: rcStatus(user.status), extension: user.extension, name: user.name, email: user.email } : null;
     };
-    const recorded = new Set<string>(lines), ownUser = new Set<string>();
+    const recorded = new Set<string>(), ownUser = new Set<string>();
     // Always in one order, so a mark's hash never turns on which holder the database listed first.
     for (const account of accounts.map(entry => ({ ...entry, holders: [...entry.holders].sort((a, b) => a.memberId.localeCompare(b.memberId)) }))) {
       const key = account.kind === 'NUMBER' ? phoneKey(account.value) : null;
@@ -115,13 +117,13 @@ export class RingCentralCompareService implements OnModuleInit {
       const at = person ? work.get(person.memberId) : undefined, held = numberBy.get(key), rc = says(held?.userId), userId = held?.userId ?? null;
       if (userId) for (const holder of account.holders) ownUser.add(`${holder.memberId}:${userId}`);
       const extension = person ? extensions.get(`${person.memberId}:${key}`) ?? null : null;
-      const row: Omit<RcCompareRow, 'kind' | 'known' | 'seen'> = { key, number: numberOf(key), extension, rc, extensionHas: null, reason: null, companyLine: lines.has(key), usedBy: account.users.map(user => user.name),
+      const row: Omit<RcCompareRow, 'kind' | 'known' | 'seen'> = { key, number: numberOf(key), extension, rc, extensionHas: null, reason: null, companyLine: account.state === 'MAILBOX', usedBy: account.users.map(user => user.name),
         here: person ? { memberId: person.memberId, name: person.name, status: 'status' in person ? person.status : 'ACTIVE', leftOn: leftOn.get(person.memberId) ?? null, removalId: at?.removalId ?? null, setupId: at?.setupId ?? null } : null };
       const put = (kind: RcCompareRow['kind'], over: Partial<typeof row> = {}) => add({ ...row, ...over, kind }, account.state, userId);
       const usable = rc && rc.state !== 'DISABLED';
       if (!held) {
-        // Someone who left and no user has their number: nobody can use it, as on their removal (the register still lists it).
-        if (!working.length && !row.companyLine && !account.users.length) continue;
+        // Someone who left and no user has their number: nobody can use it, as on their removal (the register still lists it). A company line nobody holds or uses may be a queue's.
+        if (!working.length && !account.users.length && (!row.companyLine || !account.holders.length)) continue;
         if (account.state === 'CLOSED' || working.some(holder => work.get(holder.memberId)?.pending.includes('RINGCENTRAL'))) continue;
         // Only the main company's account is read. A number not in it is missing only for someone known to be the main company's.
         const emails = account.holders.flatMap(holder => emailsOf.get(holder.memberId) ?? []);
@@ -155,7 +157,8 @@ export class RingCentralCompareService implements OnModuleInit {
       const person = rc.email ? staff.get(rc.email) : undefined;
       // A dispatcher's own user, by its company email, whose number was never recorded: theirs, never offered as a company line
       // (that would stop every later check of it). Left: still enabled. A setup whose step is open: IT is still doing it.
-      const theirs = rc.email ? holdersOf.get(rc.email) ?? [] : [], holder = theirs.find(entry => entry.status !== 'LEFT') ?? theirs[0];
+      const theirs = rc.email ? holdersOf.get(rc.email) ?? [] : [], moved = closedElsewhere.get(number.numberKey);
+      const holder = theirs.find(entry => entry.status !== 'LEFT') ?? theirs[0] ?? (moved?.status === 'LEFT' ? moved : undefined);
       if (!person && holder) {
         const at = work.get(holder.memberId);
         if (at?.pending.includes('RINGCENTRAL')) continue;
@@ -167,7 +170,7 @@ export class RingCentralCompareService implements OnModuleInit {
         continue;
       }
       add({ kind: person ? 'MATCHING' : 'NOBODY_HERE', key: number.numberKey, number: numberOf(number.numberKey), extension: null, rc, extensionHas: null, reason: null, companyLine: false, usedBy: [],
-        here: person ? { userId: person.id, name: person.name, status: person.role, leftOn: null, removalId: null, setupId: null } : null }, 'NONE', number.userId);
+        here: person ? { userId: person.id, name: person.name, status: person.role, leftOn: null, removalId: null, setupId: null } : moved ? { ...moved, leftOn: null, removalId: null, setupId: null } : null }, 'NONE', number.userId);
     }
     const order = [...RC_COMPARE_KINDS, 'NOT_CHECKED', 'MATCHING'] as string[];
     return rows.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.key.localeCompare(b.key));

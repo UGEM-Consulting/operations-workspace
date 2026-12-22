@@ -72,7 +72,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
       <span className="block text-xs text-muted-foreground">{holder.sources.map(source => SOURCE[source] ?? 'Recorded').join(', ')}</span></li>)}</ul> : <span className="text-muted-foreground">Nobody</span> },
     { key: 'users', label: 'Also used by', hideBelow: 'lg', cell: account => account.users.length ? account.users.map(user => user.name).join(', ') : <span className="text-muted-foreground">—</span> },
     { key: 'state', label: 'State', cell: account => <span className="flex flex-col gap-1"><Badge label={stateLabel(account) ?? 'Recorded'} tone={STATE[account.state]?.tone ?? 'neutral'} />{account.mailbox?.note && <span className="text-xs text-muted-foreground">{account.mailbox.note}</span>}</span> },
-    { key: 'action', label: 'Action', cell: account => account.mailbox
+    { key: 'action', label: 'Action', cell: account => account.mailbox && account.state !== 'LEFT_OPEN'
       ? <Button size="sm" variant="ghost" disabled={pending} onClick={() => void run(`accounts-register/mailboxes/${account.mailbox!.id}/remove`, {}, `No longer a ${owned(account.kind)}`)}>Not a {account.kind === 'NUMBER' ? 'company line' : 'mailbox'}</Button>
       : account.state === 'LEFT_OPEN' || account.state === 'NO_OWNER' ? <Button size="sm" variant="outline" onClick={() => { setMailbox(account); setNote(''); setError(''); }}>{account.kind === 'NUMBER' ? 'Company line' : 'Company mailbox'}</Button> : null },
   ]} /> : <p className="mt-3 text-sm text-muted-foreground">Nothing here.</p>;

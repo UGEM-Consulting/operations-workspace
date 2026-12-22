@@ -395,6 +395,21 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S85 slice 3 fixes (68717946) | judge | wording | Later | rcHere hid the other users of a number nobody owns | fixed |
 | 2026-12-22 | S85 slice 3 fixes (68717946) | judge | design-mismatch | Later | Number not recorded missing from the sheet | fixed |
 | 2026-12-22 | S85 slice 3 fixes (68717946) | judge | test-gap | Later | Web fromRingCentral condition untested | fixed |
+| 2026-12-22 | Register states (c0918294) | engineer, tests | missing-state | Should fix | Handed-over account shows Closed once the recipient leaves | fixed |
+| 2026-12-22 | Register states (c0918294) | database | db-integrity | Should fix | Retiring a number fails the NOT VALID email check on old dispatcher setups, so a move never finishes | fixed |
+| 2026-12-22 | Register states (c0918294) | architect | duplicated-rule | Should fix | Retiring an old account written twice (move, rehire) | fixed |
+| 2026-12-22 | Register states (c0918294) | engineer | missing-state | Should fix | Suspended old email after a move is "nobody here" on Compared with Google | fixed |
+| 2026-12-22 | Register states (c0918294) | engineer, architect, database | wording | Should fix | "Replaced when they came back" shown after a move | fixed |
+| 2026-12-22 | Register states (c0918294) | engineer | missing-state | Should fix | A mailbox recorded before they left can't be confirmed again | fixed |
+| 2026-12-22 | Register states (c0918294) | tests | test-gap | Should fix | Other setups and older moves untested; hand-over untested | fixed |
+| 2026-12-22 | Register states (c0918294) | engineer, database | db-integrity | Later | Move locks the person before their setups | fixed |
+| 2026-12-22 | Register states (c0918294) | database | db-integrity | Later | Leaving time read per row without an index | fixed |
+| 2026-12-22 | Register states (c0918294) | tests | test-gap | Later | A cancelled setup on no removal untested | fixed |
+| 2026-12-22 | Register states (c0918294) | architect | scope-value | Later | movedAway stays until older moves are retired | later |
+| 2026-12-22 | Register states (fixes, 7d9f0f13) | engineer, database | missing-state | Should fix | A rehire on a setup from before company emails kept the old number as theirs | fixed |
+| 2026-12-22 | Register states (fixes, 7d9f0f13) | engineer | missing-state | Should fix | A closed handed-over account flagged again after its receiver returns and leaves | fixed |
+| 2026-12-22 | Register states (fixes, 7d9f0f13) | database | db-integrity | Later | An extension without a number no longer cleared at a rehire | fixed |
+| 2026-12-22 | Register states (fixes, 7d9f0f13) | engineer | missing-state | Later | Two-step hand-over: the last receiver leaving while the middle removal is open | later |
 
 ## Proposed checks
 
@@ -533,3 +548,4 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-21 | S85 design | Draw the expiring-JWT reminder and Not known any more; phone button names; StatCard label vs arrow on phones (Google too) | missing-state |
 | 2026-12-21 | S85 design | Hourly read vs read on demand; Mark as known in A or later (left to the user) | scope-value |
 | 2026-12-22 | S86 slice 1 | Over worked out in the web and in counts.overPaid: one function with slice 2's seatLine | duplicated-rule |
+| 2026-12-22 | Register states | Retire the old values of moves finished before Dec 22 (count on production first), then drop movedAway | scope-value |

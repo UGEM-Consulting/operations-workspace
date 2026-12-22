@@ -47,6 +47,8 @@ export function rcFix(row: RcCompareRow): { text: string; portal: boolean } {
     case 'LEFT_ENABLED': return { text: 'Disable the user in the Admin Portal', portal: true };
     case 'DISABLED_WORKING': return { text: 'Enable the user in the Admin Portal, if they still work here', portal: true };
     case 'ON_OTHER_USER': return { text: 'Check the Admin Portal, or ask their manager to correct the record', portal: false };
+    // Named: closed here when they moved to another company, never offered as a company line.
+    case 'NOBODY_HERE': return { text: 'Closed here when they moved. Disable the user in the Admin Portal', portal: true };
     case 'NOT_RECORDED': return { text: 'Ask their manager to record the number', portal: false };
     default: return { text: 'Ask their manager to correct the record', portal: false };
   }

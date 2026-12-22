@@ -114,3 +114,28 @@ None. Findings 1 to 3 come closest: they can hide an account that is still open,
 Findings 1–6 with a test for each state. One API rule file, a small change to the move, and tests. No migration, no new screen and no new wording, so no design is needed. After it ships, some accounts now shown as Closed will be flagged; each is one to check.
 
 Second slice, designed first: findings 7–10, extensions, free seats and the new states from the judgement calls.
+
+## Findings 1–6 fixed (Dec 22, 2026)
+Built as recommended: no migration, no new screen or wording. A test covers each state (offboarding.integration "the Accounts register's states", account-requests.integration "retires the old email and number…").
+- **1 and 6:** an account is closed only when a finished removal's own list names it, accounts at other companies included.
+- **2:** a setup the leaving cancelled counts while the removal lists what IT recorded on it.
+- **3:** someone working here comes before Company mailbox. For a leaver, IT's answer stands only when it was recorded after they were marked as left, so the button on a leaver's row still works.
+- **4:** every mailbox is listed. Compared with Google doesn't call one "not in Google" when nobody holds or uses it: it may be a group.
+- **5:** a finished move retires the old values from the record and other setups. Moves finished earlier are read correctly by the register; their records aren't changed.
+
+**After it ships:** some accounts shown as Closed will be flagged as still open, because no removal ever named them. IT checks each one. There is still no way to say "checked, it's closed" except Company mailbox; a proper button belongs to the designed second slice (findings 7–10). Marks as known on Compared with Google come back once for a row whose state changed.
+
+### Code review of the fixes (c0918294)
+Engineer, architect, database and tests; no page was changed, so no page reviewers. The building session judged the findings itself against the code (no separate judge). No Blockers. All fixed:
+- An account handed to someone who later left showed Closed while still open (engineer, tests).
+- Finishing a move could fail every time for someone with a dispatcher setup from before company emails were recorded (database).
+- "Retire an old account" was written twice; moves and rehires now share retireAccounts (architect).
+- After a move, Compared with Google called a correctly suspended old email "nobody here" (engineer).
+- IT's setup page said "replaced when they came back" after a move: now "replaced later" (engineer, architect, database).
+- A mailbox recorded before someone left couldn't be confirmed again: recording it again now counts, and the row keeps its Company mailbox button (engineer).
+- Tests that couldn't fail for the other setups and older moves (tests).
+- Taken too: setups are locked before the person, as elsewhere; leaving times are read once, only when a mailbox exists.
+
+Pass 2 (7d9f0f13): every finding fixed, no Blocker. One more, fixed: on those old setups the number now retires too (an empty retired email says none was recorded), so a rehire never keeps it as theirs. And a handed-over account closed at an earlier leaving isn't flagged again when its receiver comes back and leaves once more.
+
+Later: in a two-step hand-over, the last receiver leaving while the middle one's removal is open can leave the number flagged; and moves finished before Dec 22 leave their old values on the records; once they are retired (count them first), the register's movedAway rule can go.

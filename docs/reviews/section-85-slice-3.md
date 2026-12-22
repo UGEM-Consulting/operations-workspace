@@ -26,3 +26,6 @@ Open: GET ringcentral/status runs the whole comparison, also for the register's 
 
 ## Pass 2 (judge, on 68717946)
 Every item above confirmed real and fixed. Two new Should fix items, from the fixes themselves, fixed without another pass as review.md says: a second number of a recorded user was called not recorded; a leaver's missing number someone still uses was hidden. The five Later items (holder order in the mark's hash, clicks between tiles, the "used by" words, the sheet, a tested helper for Use these) are done too.
+
+## After dev c48818f6 (each account judged on its own)
+The comparison takes the register's state: a company line recorded before its holder left no longer hides their enabled user; one nobody holds is listed only while RingCentral has it; a number closed when someone moved company is Nobody here with their name, not offered as a company line.

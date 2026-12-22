@@ -6,7 +6,7 @@ import type { User } from '../users/user.entity';
 import { JobTitle, Mc } from '../lists/lists.entity';
 import { addDays, usDay } from '../safety/screening-rules';
 import { NotificationsService } from '../updates/notifications.service';
-import { lockSetupRequests, sameSetups } from '../it/removal';
+import { lockSetupRequests, sameSetups, retireAccounts } from '../it/removal';
 import { followUpsOnReturn } from '../it/follow-ups';
 import { askToCloseAccount, mainAccounts, seatsUsing } from '../company-accounts/account-requests';
 import { CompanyAccount } from '../company-accounts/company-accounts.entity';
@@ -243,7 +243,7 @@ export class BringBackService {
     await followUpsOnReturn(em, removal.id, user.id);
    }
    // An old email or number they don't get back stops being theirs, on every earlier setup and the manager's record (kept as retired).
-   await this.retireOldAccounts(em, id, setups.map(row => row.id), { email: dto.email !== 'RESTORE', number: dto.ringCentral !== 'RESTORE' });
+   await retireAccounts(em, id, setups.map(row => row.id), { email: dto.email !== 'RESTORE', number: dto.ringCentral !== 'RESTORE' });
    const closeAsked = place ? await this.keepOldAccounts(em, user, member, place, wasPosition, close, dto.closeEmailAction, formerName) : false;
    // Named before IT's checklist is made, so IT sets them up under the new name.
    if (dto.newName) {
@@ -328,22 +328,6 @@ export class BringBackService {
   const account = await add({ companyEmail: closing.email, ringCentralNumber: closing.number?.number ?? null, ringCentralExtension: closing.number?.extension ?? null, status: 'ACTIVE' });
   await askToCloseAccount(em, user.id, member, account, { emailAfter: 'SUSPEND', emailAction: closing.email ? emailAction : undefined, note: null }, 'rehire');
   return true;
- }
- /**
-  * A rehire that doesn't restore their old company email or RingCentral number (a new one, or none): the old value moves to the
-  * retired columns of their earlier setups (locked by the caller) and of the manager's record, so nothing reads it as theirs any
-  * more: the page, a team lead sign-in, who owns an email or number, and their next removal. Nothing is deleted.
-  */
- private async retireOldAccounts(em: EntityManager, memberId: string, setupIds: string[], retire: { email: boolean; number: boolean }) {
-  if (!retire.email && !retire.number) return;
-  const sets = [...(retire.email ? [`"retiredCompanyEmail" = coalesce("companyEmail", "retiredCompanyEmail"), "companyEmail" = NULL`] : []),
-   ...(retire.number ? [`"retiredRingCentralNumber" = coalesce("assignedRingCentralPhoneNumber", "retiredRingCentralNumber"), "retiredRingCentralExtension" = coalesce("ringCentralExtension", "retiredRingCentralExtension"), "assignedRingCentralPhoneNumber" = NULL, "ringCentralExtension" = NULL`] : [])];
-  const held = [...(retire.email ? [`"companyEmail" IS NOT NULL`] : []), ...(retire.number ? [`"assignedRingCentralPhoneNumber" IS NOT NULL`] : [])].join(' OR ');
-  if (setupIds.length) await em.query(`UPDATE it_onboarding_requests SET ${sets.join(', ')}, "accountsRetiredAt" = now(), version = version + 1, "updatedAt" = now() WHERE id = ANY($1) AND (${held})`, [setupIds]);
-  const recorded = [...(retire.email ? [`"retiredCompanyEmail" = coalesce("companyEmail", "retiredCompanyEmail"), "companyEmail" = NULL`] : []),
-   ...(retire.number ? [`"retiredRingCentralNumber" = coalesce("ringCentralNumber", "retiredRingCentralNumber"), "retiredRingCentralExtension" = coalesce("ringCentralExtension", "retiredRingCentralExtension"), "ringCentralNumber" = NULL, "ringCentralExtension" = NULL`] : [])];
-  const recordHeld = [...(retire.email ? [`"companyEmail" IS NOT NULL`] : []), ...(retire.number ? [`"ringCentralNumber" IS NOT NULL`] : [])].join(' OR ');
-  await em.query(`UPDATE existing_member_records SET ${recorded.join(', ')}, "accountsRetiredAt" = now() WHERE "memberId" = $1 AND (${recordHeld})`, [memberId]);
  }
  /** Why each is or isn't possible now, read again inside the transaction (removal locked) before either changes anything. */
  private async state(em: EntityManager, member: DispatchMember, lock = false) {
