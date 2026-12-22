@@ -46,7 +46,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['lists/mcs', [...MANAGERS, 'IT_SPECIALIST'], () => ({ items: MCS.map(mc => ({ id: mc.id, name: mc.name, mcNumber: mc.number, dotNumber: mc.dot, archived: false, accountsOnly: false, version: 1, usage: PEOPLE.filter(item => item.mc?.id === mc.id && item.status !== 'LEFT').length })), counts: { active: MCS.length, archived: 0 } })],
   ['lists/job-titles', [...MANAGERS, 'IT_SPECIALIST'], () => ({ items: JOB_TITLES.map(title => ({ ...title, archived: false, version: 1, usage: PEOPLE.filter(item => item.jobTitle?.id === title.id && item.status !== 'LEFT').length })), counts: { active: JOB_TITLES.length, archived: 0 } })],
   ['lists/load-board-accounts', [...MANAGERS, 'IT_SPECIALIST'], () => loadBoardAccounts()],
-  ['lists/load-board-accounts/:id', [...MANAGERS, 'IT_SPECIALIST'], ({ params }) => loadBoardAccount(params[0])],
+  ['lists/load-board-accounts/:id', [...MANAGERS, 'IT_SPECIALIST'], ({ params, role }) => loadBoardAccount(params[0], role)],
   ['load-board-seats/people', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], () => seatPeople()],
   ['dispatch/summary', MANAGERS, () => dispatchSummary()],
   ['dispatch/teams', MANAGERS, () => teamList()],

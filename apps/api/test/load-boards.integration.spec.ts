@@ -96,6 +96,61 @@ integration('Load board accounts and seats (disposable PostgreSQL)', () => {
     expect(event.metadata).toEqual({ fields: ['companyName'] });
   });
 
+  it('counts seats used one way, keeps each change to a DAT account’s number, and ignores one on Truckstop (section 86)', async () => {
+    const dat = await account('Northwind DAT'), truckstop = await account('Northwind Truckstop', 'TRUCKSTOP'), other = await account('Lakeside DAT');
+    const member = async (firstName: string, left = false) => (await db.query(`INSERT INTO dispatch_members ("firstName","lastName",position,"joinedAt",status,"leftAt") VALUES ($1,'Fictional','SUPPORT',now() - interval '9 days',$2,$3) RETURNING id`, [firstName, left ? 'LEFT' : 'ACTIVE', left ? new Date() : null]))[0].id as string;
+    const seat = (accountId: string, memberId: string, email: string, status = 'ACTIVE') => db.query(`INSERT INTO member_load_board_seats ("memberId","accountId","signInEmail",status,"startedAt","suspendedAt","endedAt","endedHow") VALUES ($1,$2,$3,$4,now() - interval '5 days',$5,$6,$7)`,
+      [memberId, accountId, email, status, status === 'SUSPENDED' ? new Date() : null, status === 'ENDED' ? new Date() : null, status === 'ENDED' ? 'ENDED' : null]);
+    const [ana, ben, cam, dee, eli] = [await member('Ana'), await member('Ben'), await member('Cam', true), await member('Dee'), await member('Eli')];
+    // Used on the DAT account: Ana and Ben share one sign-in, someone who left with an open seat, and a suspended seat; not the ended one.
+    await seat(dat, ana, 'shared@example.test'); await seat(dat, ben, 'Shared@Example.test'); await seat(dat, cam, 'cam@example.test');
+    await seat(dat, dee, 'dee@example.test', 'SUSPENDED'); await seat(dat, eli, 'eli@example.test', 'ENDED');
+    // The same sign-in on another account is a seat there too.
+    await seat(other, ana, 'shared@example.test'); await seat(truckstop, ana, 'ana@example.test'); await seat(truckstop, ben, 'ben@example.test');
+    // Recorded on Truckstop before section 86: kept in the column, never shown or counted as over.
+    await db.query(`UPDATE load_board_accounts SET "paidSeats" = 1 WHERE id = $1`, [truckstop]);
+    const register = async () => (await agents.it.get('/api/accounts-register').set(headers).expect(200)).body;
+    const save = (accountId: string, version: number, paidSeats: unknown, status: number) => agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId, version, paidSeats }).expect(status);
+    const of = (body: { boards: Row[] }, id: string) => body.boards.find(row => row.id === id);
+    let body = await register();
+    expect(of(body, dat)).toMatchObject({ used: 3, paidSeats: null, billing: 'FIXED' }); expect(of(body, other)).toMatchObject({ used: 1 });
+    expect(of(body, truckstop)).toMatchObject({ used: 2, paidSeats: null, billing: 'PER_SEAT' });
+    expect(body.counts.overPaid).toBe(0);
+    await save(dat, 1, 2, 200); await save(dat, 2, 3, 200);
+    // The same number again changes nothing and adds no history.
+    await save(dat, 3, 3, 200);
+    expect((await register()).counts.overPaid).toBe(0);
+    await save(dat, 3, 2, 200); body = await register();
+    expect(of(body, dat)).toMatchObject({ used: 3, paidSeats: 2 }); expect(body.counts.overPaid).toBe(1);
+    // Refused in words: out of range, and any number on a Truckstop account, which keeps the old one untouched.
+    expect((await save(dat, 4, 1001, 400)).body.message).toEqual(['The number of seats must be between 0 and 1,000.']);
+    expect((await save(truckstop, 1, 5, 400)).body.message).toBe('Truckstop bills per seat: there is no number of seats to record.');
+    expect((await db.query(`SELECT "paidSeats", version FROM load_board_accounts WHERE id = $1`, [truckstop]))[0]).toEqual({ paidSeats: 1, version: 1 });
+    // A change saved before section 86 kept no numbers: listed as a change without them.
+    await db.query(`INSERT INTO list_events (list, "itemId", "actorId", event, metadata, "createdAt") VALUES ('LOAD_BOARD_ACCOUNT', $1, $2, 'UPDATED', '{"fields":["paidSeats"]}', now() - interval '3 days')`, [dat, users.it.id]);
+    const page = async (agent: 'it' | 'manager', id: string) => (await agents[agent].get(`/api/lists/load-board-accounts/${id}`).set(headers).expect(200)).body;
+    const { seatCount } = await page('it', dat);
+    expect(seatCount).toMatchObject({ seats: 2, used: 3 });
+    expect(seatCount.changes.map((change: Row) => [change.known, change.from, change.to, change.by])).toEqual([[true, 3, 2, 'Fictional it'], [true, 2, 3, 'Fictional it'], [true, null, 2, 'Fictional it'], [false, null, null, 'Fictional it']]);
+    // Clearing it is a change with numbers, never read as one saved without them.
+    await save(dat, 4, null, 200);
+    const cleared = (await page('it', dat)).seatCount;
+    expect([cleared.seats, cleared.changes[0].known, cleared.changes[0].from, cleared.changes[0].to]).toEqual([null, true, 2, null]);
+    expect((await register()).counts.overPaid).toBe(0);
+    // Administrators see it too; dispatch managers and the GM never do, nor anyone on a Truckstop account or a placeholder.
+    const { LoadBoardsService } = await import('../src/modules/load-boards/load-boards.service');
+    const as = (role: Role) => app.get(LoadBoardsService).account(dat, { role } as User);
+    expect(await as(Role.SYSTEM_ADMIN)).toHaveProperty('seatCount'); expect(await as(Role.GENERAL_MANAGER)).not.toHaveProperty('seatCount');
+    expect(await page('manager', dat)).not.toHaveProperty('seatCount');
+    expect(await page('it', truckstop)).not.toHaveProperty('seatCount');
+    const [placeholder] = await db.query(`SELECT id FROM load_board_accounts WHERE placeholder AND provider = 'DAT'`);
+    expect(await page('it', placeholder.id)).not.toHaveProperty('seatCount');
+    // An archived account stays in the register only while someone holds an open seat on it.
+    const closed = await account('Closed DAT'); await seat(closed, eli, 'eli@example.test', 'ENDED');
+    await db.query(`UPDATE load_board_accounts SET "archivedAt" = now() WHERE id = ANY($1)`, [[other, closed]]); body = await register();
+    expect(of(body, other)).toMatchObject({ archived: true, used: 1 }); expect(of(body, closed)).toBeUndefined();
+  });
+
   it('adds seats from the list, shows who shares a sign-in, and keeps every change as history', async () => {
     const riley = await addOne('Riley'), sky = await addOne('Sky', { personalEmail: 'sky.home@example.test' });
     const youpro = await account('YouPro DAT'), northwind = await account('Northwind DAT');
