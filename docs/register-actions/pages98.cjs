@@ -30,7 +30,7 @@ const ROWS = [
   ['(202) 555-0181', ['Sky Martin', 'Left Nov 30 · Manager’s record'], LEFT, 'IT’s finished removal didn’t list it.', 'Record as closed', LINE],
   ['drew.park@lakeside.example.test', ['Drew Park', 'Left Oct 4 · At another company'], LEFT, 'No removal lists it.', 'Record as closed', MAILBOX],
   ['loads.blue@example.test', ['Nobody', 'Used by Riley Stone, Jordan Vale'], OWNER, 'People here use it, but it is on nobody’s record.', 'Record as company mailbox', null],
-  ['(202) 555-0163', ['Riley Stone', 'IT setup', 'Jordan Vale', 'Manager’s record'], TWO, 'Ask Jordan Vale’s manager to correct the record: clear it, save, then add it again as shared.', null, null]];
+  ['(202) 555-0163', ['Riley Stone', 'IT setup', 'Jordan Vale', 'Manager’s record'], TWO, 'Ask Jordan Vale’s manager to remove it from Jordan’s record. If Jordan uses it too, they then add it again as shared.', null, null]];
 const kindOf = value => value.startsWith('(') ? 'RingCentral number' : 'Company email';
 const HELD = held => `h('span', { className: 'who' }, ${held.map(line => `h('span', { className: ${/^(Left |IT setup|Manager|At another|Also used|Used by|Handed)/.test(line) ? "'small muted'" : 'null'} }, ${T(line)})`).join(', ')})`;
 const TABLE = (caption, rows, kinds = true) => `h(U.Table, { caption: ${T(caption)}, columns: [{ key: 'v', label: 'Email or number' }, { key: 'h', label: 'Held by' }, { key: 's', label: 'State' }, { key: 'a', label: 'Actions', srOnly: true, align: 'right' }],
@@ -62,9 +62,9 @@ const NOTE = `h(U.Input, { label: 'Note', optional: true, width: 'full', hint: '
 const CLOSE_DLG = DLG('Record (202) 555-0181 as closed?', 'RingCentral number · Sky Martin, left Nov 30', 'Record as closed', [
   P('First check in RingCentral that the user is disabled or deleted, or that the number was released. This only changes the register, not RingCentral.'),
   P('If it is still on, Compared with RingCentral keeps showing it.'), NOTE].join(', '));
-const CLOSE_EMAIL_DLG = DLG('Record drew.park@lakeside.example.test as closed?', 'Company email at Lakeside Logistics · Drew Park, left Oct 4', 'Record as closed', [
-  P('First check in Lakeside Logistics’ Google that the account is suspended or deleted. This only changes the workspace, not Google. Drew’s own page shows it as closed too.'),
-  `h(U.Alert, { tone: 'warning', title: 'The workspace can’t check this account' }, 'Once closed here, nothing else will flag it.')`, NOTE].join(', '));
+const CLOSE_EMAIL_DLG = DLG('Record Drew Park’s account at Lakeside Logistics as closed?', 'drew.park@lakeside.example.test · (202) 555-0190 · left Oct 4', 'Record as closed', [
+  P('This closes the email and the number together, here and on Drew’s page.'), P('First check that the email is suspended or deleted in Lakeside Logistics’ Google, and that the RingCentral user is disabled or deleted, or the number was released. Nothing changes there from here.'),
+  `h(U.Alert, { tone: 'warning', title: 'The workspace can’t check this account' }, 'Once closed here, nothing else will flag it.')`].join(', '));
 const REFUSED = (text, action) => DLG('Record (202) 555-0181 as closed?', 'RingCentral number · Sky Martin, left Nov 30', action, ERR(text));
 const UNDO_DLG = DLG('(202) 555-0181 isn’t closed?', 'Checked by Taylor Brooks, Dec 22, 2026', 'Not closed', P('The register flags it again as still open for Sky Martin. The note is deleted. Nothing changes in RingCentral.'), true);
 const NOTBOX_DLG = error => DLG('Not a company mailbox?', 'dispatch.desk@example.test', 'Not a mailbox', [error ? ERR(error) : '', P('The register treats it like any other email again, and flags it if nobody here holds it. The note “Front desk, shared by the night team” is deleted. Nothing changes in Google.')].filter(Boolean).join(', '), true);
@@ -112,9 +112,11 @@ const STATES = shell(`h(U.PageHeader, { title: 'Section 87: other states and ref
     ${STATE('Someone here uses it too: no Record as closed', CARDS(['loads.lake@example.test', ['Casey Hart', 'Left Dec 1 · Manager’s record', 'Also used by Riley Stone'], LEFT, 'Riley Stone still uses it. If it is Riley’s now, ask their manager to record it.', 'Record as company mailbox', null]))},
     ${STATE('Held by 2 people, one on an open setup', CARDS(['(202) 555-0164', ['Riley Stone', 'IT setup', 'Alex Kim', 'IT setup, open'], TWO, 'Correct it on Alex Kim’s setup.', 'Open setup', null]))},
     ${STATE('Held by 2 people, both on finished setups: on its own tab, not counted in Needs attention', CARDS(['(202) 555-0165', ['Riley Stone', 'IT setup', 'Jordan Vale', 'IT setup'], TWO, 'IT set up both. It can’t be corrected here yet.', null, null]))},
+    ${STATE('Held by 2 people, one on an account at another company', CARDS(['(202) 555-0166', ['Riley Stone', 'IT setup', 'Drew Park', 'At another company'], TWO, 'Ask Drew Park’s manager to correct the account at Lakeside Logistics.', null, null]))},
+    ${STATE('An account at another company after Record as closed: opened again on their page', CARDS(['drew.park@lakeside.example.test', ['Drew Park', 'Left Oct 4 · At another company'], CLOSED, 'Recorded as closed by Taylor Brooks, Dec 22, 2026', null, null]))},
     ${STATE('A search that finds nothing on this tab', `h(U.Card, { flush: true }, h('div', { className: 'regempty' }, h('p', { className: 'small', style: { margin: 0 } }, 'Nothing matches “zzzz” here.'), h(U.Button, { size: 'sm', variant: 'outline' }, 'Clear search')))`)},
     ${STATE('For an administrator, names open the person’s page', `h(U.Card, null, h('span', { className: 'who' }, ${LINK('Riley Stone')}, h('span', { className: 'small muted' }, 'IT setup'), ${LINK('Jordan Vale')}, h('span', { className: 'small muted' }, 'Manager’s record')))`)},
-    ${STATE('The emergency administrator: the same rows, no buttons', CARDS(['casey.hart@example.test', ['Casey Hart', 'Left Dec 19 · IT setup'], LEFT, 'On their open removal.', null, null]))})`, 'States');
+    ${STATE('The emergency administrator: links stay, nothing that saves', CARDS(['casey.hart@example.test', ['Casey Hart', 'Left Dec 19 · IT setup'], LEFT, 'On their open removal.', 'Open removal', null]))})`, 'States');
 
 const SHOW = (value, counts) => `h(U.Field, { label: 'Show' }, h(U.Select, { options: [{ value: 'n', label: 'Needs attention (${counts[0]})' }, { value: 'e', label: 'Company emails (${counts[1]})' }, { value: 'r', label: 'RingCentral numbers (${counts[2]})' }, { value: 'b', label: 'Load boards (${counts[3]})' }], value: '${value}' }))`;
 const PHONEPAGE = (alert, body) => shell(`h(U.PageHeader, { title: 'Accounts register', description: 'Who holds each company email, RingCentral number and load board seat. Office staff aren’t in it.', actions: h('div', { className: 'phoneacts' }, h(U.Button, { variant: 'outline', block: true }, 'Compared with Google'), h(U.Button, { variant: 'outline', block: true }, 'Compared with RingCentral')) }),
@@ -126,7 +128,8 @@ const PHONE = PHONEPAGE(7, `${SHOW('n', [7, 42, 39, 6])},
   h('ul', { className: 'regcards', 'aria-label': 'Needs attention' },
     ${ROWS.map(CARD).join(',\n    ')},
     h('li', null, h('span', { className: 'big' }, 'Bluebird DAT · Over by 1'), h('span', { className: 'small muted' }, '12 of 11 seats used. End a seat nobody needs, or change the number of seats.'), ${ACT('Bluebird DAT', 'Open account', [['Edit number of seats', 'pen-line']])}),
-    h('li', null, h('span', { className: 'big' }, 'Casey Hart’s seat on Lakeside DAT'), h('span', { className: 'small muted' }, 'They left. On their open removal.'), ${ACT('Casey Hart’s seat on Lakeside DAT', 'Open removal', null)}))`);
+    h('li', null, h('span', { className: 'big' }, 'Casey Hart’s seat on Lakeside DAT'), h('span', { className: 'small muted' }, 'They left. On their open removal.'), ${ACT('Casey Hart’s seat on Lakeside DAT', 'Open removal', null)})),
+  h('div', { className: 'small muted' }, 'Not checked by the register:', ${UNCHECKED})`);
 const PHONE_CLOSED = PHONEPAGE(6, `${SAID},
   ${SHOW('r', [6, 42, 39, 6])},
   h('ul', { className: 'regcards', 'aria-label': 'RingCentral numbers' },
