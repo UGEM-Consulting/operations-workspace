@@ -38,7 +38,7 @@ export function otherEmailTitle(metadata: Record<string, unknown>) {
 /** What the last button did, and the checklist's version it left: any later change makes it old news. */
 export interface EmailSaid { words: string; version: number; /** The checklist on the page is older than what was done, so its count would be wrong. */ behind?: boolean }
 /** The button of the next email still to record, else the step's Update, once the page has redrawn (the pressed one may be gone). rowsOnly: after the main email's own button, which goes away a moment later. */
-export const focusNextEmail = (rowsOnly = false) => requestAnimationFrame(() => requestAnimationFrame(() => (document.querySelector<HTMLElement>(`[data-email-next${rowsOnly ? '="row"' : ''}]`) ?? document.getElementById('removal-update-GOOGLE_WORKSPACE'))?.focus()));
+export const focusNextEmail = (rowsOnly = false) => requestAnimationFrame(() => requestAnimationFrame(() => (document.querySelector<HTMLElement>(rowsOnly ? '[data-email-next]:not([data-email-next="main"])' : '[data-email-next]') ?? document.getElementById('removal-update-GOOGLE_WORKSPACE'))?.focus()));
 /** What Google answered when the close didn't finish: a missing answer is never "didn't work". */
 function closeOutcome(failed: string, code: string | null) {
   const what = CLOSING[failed] ?? 'Closing it';
