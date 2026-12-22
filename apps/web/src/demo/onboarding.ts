@@ -1,6 +1,7 @@
 // Onboarding answers: invitations, the review queue and one application's review page, from fictional applicants.
 import type { ApplicationList, ApplicationStatus, Fields, Invitation, ReviewDetail, ReviewSummary, StaffDocuments } from '@/features/onboarding/types';
-import { JOB_TITLES, MCS, PEOPLE, STAFF, TEAMS, at, byId, fullName, placeOf, uid, type StaffKey } from './world.ts';
+import type { ReturningStatus } from '@/features/onboarding/returning-words';
+import { JOB_TITLES, MCS, PEOPLE, STAFF, TEAMS, at, byId, fullName, placeOf, staffName, uid, type StaffKey } from './world.ts';
 
 interface Applicant { id: string; invitationId: string; status: ApplicationStatus; fields: Fields; email: string; submitted: number | null; manager: StaffKey; position?: 'DISPATCHER' | 'SUPPORT'; supportsMemberId?: string; memberId?: string }
 const fieldsFor = (first: string, last: string, legal: [string, string], phone: string, mc: string, lead: string, title: string, telegram: string): Fields => ({
@@ -131,4 +132,15 @@ export function invitations(role: string, userId: string): Invitation[] {
     expiresAt: at((item.submitted ?? 0) + 5), createdAt: at((item.submitted ?? 0) - 4), position: item.position ?? 'DISPATCHER', applicationReference: item.id,
     sent: { status: awaiting(item.status) ? 'WAITING' : item.status as 'CHANGES_REQUESTED' | 'APPROVED' | 'REJECTED', name: nameOf(item.fields), at: at(item.submitted ?? 0) } }));
   return [...open, ...sent];
+}
+/** An application someone started and hasn't sent: the review page shows only whether they can return (the API answers 409). */
+export const unsentInvitation = (id: string, role: string, userId: string) => invitations(role, userId).find(item => item.applicationReference === id && item.status !== 'COMPLETED');
+/** GET onboarding/applications/:id/returning (section 42), for one not sent yet or already sent. */
+export function returning(id: string, role: string, userId: string): ReturningStatus | null {
+  const unsent = unsentInvitation(id, role, userId), sent = APPLICANTS.find(item => item.id === id && managed(item, role, userId));
+  if (!unsent && !sent) return null;
+  const startedAt = unsent ? unsent.consumedAt : at((sent!.submitted ?? -1) - 2);
+  return { applicationId: id, status: sent?.status ?? 'DRAFT', email: (unsent?.email ?? sent?.email)!, startedAt, invitedBy: staffName('manager'), catchUp: false, revoked: false, accessUntil: at(12), ended: false, codes: 1, limit: 5, limited: false,
+    countResetsAt: at(1), nextCodeAt: null, canGiveTime: !sent || sent.status === 'CHANGES_REQUESTED', canReset: role === 'SYSTEM_ADMIN' && !sent, admin: role === 'SYSTEM_ADMIN', resetWhy: null, returnLink: 'http://localhost:3100/apply/resume', moreTimeDays: [7, 14, 30],
+    activity: unsent ? [{ id: `${id}-a1`, event: 'INVITATION_CREATED', createdAt: unsent.createdAt }, { id: `${id}-a2`, event: 'INVITATION_CLAIMED', createdAt: startedAt ?? unsent.createdAt }] : null };
 }

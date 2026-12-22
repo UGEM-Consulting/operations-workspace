@@ -16,6 +16,7 @@ import { Badge, StatusBadge } from '@/components/ui/status-badge';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
 import type { ItTasks } from '@/features/it/types';
 import { SignInTaskButton } from '@/features/it/sign-in-task';
+import { taskHref } from '@/features/it/task-href';
 import { ItReadOnlyNote, readsItOnly } from '@/features/it/read-only';
 import { waitingLabel } from '@/features/it/waiting';
 import { HELP_KIND as HELP_KIND_LABEL, HelpBoard, NewHelpRequest } from '@/features/it/help-actions';
@@ -42,8 +43,6 @@ const LEAVE_KINDS:readonly string[]=['SUSPEND','RESTORE'];
 const HELP_KIND:Record<string,string>={EMAIL:'Email',RINGCENTRAL:'RingCentral',LOAD_BOARD:'Load board',DEVICE:'Computer or phone',SIGN_IN:'Sign-in or password',OTHER:'Something else'};
 const HELP_STATUS:Record<string,{label:string;tone:'warning'|'info'|'success'|'neutral'}>={WAITING_IT:{label:'Waiting for IT',tone:'warning'},WAITING_THEM:{label:'Waiting for them',tone:'info'},DONE:{label:'Done',tone:'success'},CLOSED:{label:'Closed',tone:'neutral'}};
 const taskName=(kind:string,purpose?:string|null)=>kind==='HELP'?'Help request':kind==='SEAT'?'Load board seat':purpose==='RESTORE'?'Restore access':purpose==='REHIRE'?'Rehire setup':({REMOVAL:'Removal',SIGN_IN:'Sign-in',SUSPEND:'Suspend',RESTORE:'Restore',CLOSE_ACCOUNT:'Close account',MOVE_ACCOUNTS:'New accounts'} as Record<string,string>)[kind]??'Setup';
-// A load board seat request (section 48) opens its own page.
-const taskHref=(task:{kind:string;id:string})=>task.kind==='HELP'?`/it/tasks/help/${task.id}`:task.kind==='SEAT'?`/it/tasks/seats/${task.id}`:task.kind==='REMOVAL'?`/it/tasks/removals/${task.id}`:LEAVE_KINDS.includes(task.kind)?`/it/tasks/leave/${task.id}`:ACCOUNT_KINDS.includes(task.kind)?`/it/tasks/accounts/${task.id}`:`/it/tasks/${task.id}`;
 // What a team lead sign-in's dialog needs from its row.
 const signInTask=(task:ItTasks['items'][number])=>({id:task.id,signIn:(task.signIn==='TURN_ON'||task.signIn==='TURN_OFF'?task.signIn:'CREATE') as 'CREATE'|'TURN_ON'|'TURN_OFF',name:task.name??'Dispatcher',email:task.email,team:task.team??null,mc:task.mc});
 /**

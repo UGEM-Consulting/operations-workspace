@@ -30,6 +30,7 @@ import { nameBefore } from '../dispatch/corrections';
 import { handedOver, IT_CHECKLIST, isOptionalTask, ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, itStatus, itStatusSql, PortalNotification, REMOVAL_CHECKLIST, RINGCENTRAL_OFF, removalScheduled, removalTaskDone, taskDone } from './it.entity';
 import { queueOnboarding } from '../updates/onboarding-group';
 import { checkedGuides } from './guides';
+import { canOpenMemberPage } from '../auth/policy';
 import { itAdminState } from '../updates/claude';
 
 const statusSql=itStatusSql('r');
@@ -142,7 +143,7 @@ export class ItService {
  constructor(private readonly db:DataSource,private readonly alerts:NotificationsService,private readonly config:ConfigService){}
  private allowRead(user:User){if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.IT_SPECIALIST,Role.GENERAL_MANAGER].includes(user.role))throw new ForbiddenException();}
  /** Section 84: whether the step's "their page" links can open the dispatcher page (administrators and the GM; IT can't). */
- private canOpenMember(user:User){return user.role===Role.SYSTEM_ADMIN||user.role===Role.GENERAL_MANAGER;}
+ private canOpenMember(user:User){return canOpenMemberPage(user);}
  private allowIt(user:User){if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.IT_SPECIALIST].includes(user.role))throw new ForbiddenException();}
  async queue(user:User,input:ItQueueDto){
   this.allowRead(user);

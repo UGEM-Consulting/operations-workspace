@@ -5,7 +5,11 @@
 //   - throws or logs an error in the browser;
 //   - reads something the demo has no record for (the demo router logs it when DEMO_REPORT_MISSING=1);
 //   - has more than one main (primary) button in its page header or in one card;
-//   - has a visible button, link or input with no accessible name.
+//   - has a visible button, link or input with no accessible name;
+//   - is a 404, or lands on Access denied (a menu page, or any link a role's pages show it).
+// Each role is asked about one link of every kind it is shown (the same link can open for an administrator and be refused to
+// an IT specialist), and every record linked to is asked for once by some role (up to LINKS_PER_KIND of a kind on staging),
+// since one bad row among good ones is easy to miss. Asking reads the page's HTML in the role's session, without drawing it.
 // Like the style check it is a ratchet: problems already in docs/workflow/visual-baseline.json are tolerated, a new one
 // fails. Fix one, then lower the baseline with --update; never raise it to let a new problem in.
 //   node scripts/check-visual.mjs            check against the baseline (starts the demo on DEMO_PORT, default 3199)
@@ -48,10 +52,12 @@ const port = process.env.DEMO_PORT ?? '3199', base = STAGING ? accounts.STAGE_UR
 const WIDTHS = (process.env.VISUAL_WIDTHS ?? '1366,390').split(',').map(Number);
 const WORKERS = Number(process.env.VISUAL_WORKERS ?? 4);
 const LINKED_MAX = 25; // linked pages per role, so a run stays short
+const LINKS_PER_KIND = STAGING ? 30 : Infinity; // links of one kind asked for; the demo's records are few
 // Pages no link reaches (a tab that keeps its state in the URL, a view opened by a button), checked as the first role.
 // Add a page here when a slice adds one.
 const EXTRA = ['/it/guides?tab=help'];
 const COOKIE = 'workspace-demo-role';
+const NOBODY = 'ffffffff-ffff-4fff-8fff-ffffffffffff'; // a record that never exists, to test that a 404 is recognised
 const started = Date.now();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -78,7 +84,7 @@ let browser;
 rmSync(out, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); mkdirSync(out, { recursive: true });
 const server = STAGING ? null : spawn(process.execPath, [join(root, 'scripts/web-demo.cjs')], { env: { ...process.env, DEMO_PORT: port, DEMO_REPORT_MISSING: '1' }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
 const missing = new Set();
-if (server) for (const stream of [server.stdout, server.stderr]) stream.on('data', chunk => { for (const line of String(chunk).split('\n')) if (line.includes('[demo-missing] GET ')) missing.add(kind('/' + line.slice(line.indexOf('[demo-missing] GET ') + 19).trim())); });
+if (server) for (const stream of [server.stdout, server.stderr]) stream.on('data', chunk => { for (const line of String(chunk).split('\n')) if (line.includes('[demo-missing] GET ') && !line.includes(NOBODY)) missing.add(kind('/' + line.slice(line.indexOf('[demo-missing] GET ') + 19).trim())); });
 // The demo server and the browser each start child processes: end the whole tree, or a leftover holds the port and the folder.
 const killTree = child => { if (!child?.pid) return; try { if (process.platform === 'win32') execSync(`taskkill /pid ${child.pid} /T /F`, { stdio: 'ignore' }); else process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* already gone */ } } };
 const stop = code => { killTree(server); killTree(browser); process.exit(code); };
@@ -124,8 +130,9 @@ async function newTab() {
   if (STAGING && accounts.STAGE_VERCEL_BYPASS) await tab.send('Network.setExtraHTTPHeaders', { headers: { 'x-vercel-protection-bypass': accounts.STAGE_VERCEL_BYPASS } });
   return tab;
 }
+async function playRole(tab, role) { if (!STAGING && tab.role !== role) { await tab.send('Network.setCookie', { name: COOKIE, value: role, url: base }); tab.role = role; } }
 async function open(tab, role, path, width) {
-  if (!STAGING && tab.role !== role) { await tab.send('Network.setCookie', { name: COOKIE, value: role, url: base }); tab.role = role; }
+  await playRole(tab, role);
   await tab.send('Emulation.setDeviceMetricsOverride', { width, height: width < 768 ? 844 : 1000, deviceScaleFactor: 1, mobile: width < 768 });
   tab.errors = []; tab.inflight.clear(); tab.lastNet = Date.now();
   await tab.send('Page.navigate', { url: base + path });
@@ -185,6 +192,29 @@ const MEASURE = `(() => {
 
 const problems = {};
 const add = (key, detail) => { (problems[key] ??= []).push(detail); };
+// A page that isn't there, or that this person may not open. A page behind a loading state answers 200 and says so in its
+// HTML, so the status alone isn't enough. Refused is counted per role, a 404 once per kind of page.
+const REFUSED = ['/access-denied', '/view/no-access'];
+const DEAD = `${JSON.stringify(REFUSED)}.includes(location.pathname) ? 'denied' : document.querySelector('.next-error-h1')?.textContent.trim() === '404' || performance.getEntriesByType('navigation')[0]?.responseStatus === 404 ? 'missing' : null`;
+const addDead = (dead, role, path, from) => add(dead === 'denied' ? `access denied: ${kind(path)} (${role})` : `404: ${kind(path)}`, `${role}: ${path}${from ? ` linked from ${from}` : ''}`);
+const unread = []; // links that gave no answer twice, so weren't checked
+/** Asks for links in the role's session, 4 at a time, and says which are dead ('missing', 'denied'), fine (null) or unread. */
+async function probe(tab, role, paths) {
+  await playRole(tab, role);
+  return await tab.js(`(async () => {
+    const paths = ${JSON.stringify(paths)}, answers = paths.map(() => 'unread'); let next = 0;
+    const ask = async path => {
+      const r = await fetch(path, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(30000) }), html = await r.text();
+      if (${JSON.stringify(REFUSED)}.includes(new URL(r.url).pathname) || ${JSON.stringify(REFUSED)}.some(to => html.includes('NEXT_REDIRECT;replace;' + to))) return 'denied';
+      if (r.status === 404 || html.includes('NEXT_HTTP_ERROR_FALLBACK;404')) return 'missing';
+      if (r.status >= 500) throw new Error('unread');
+      return null;
+    };
+    await Promise.all([0, 1, 2, 3].map(async () => { while (next < paths.length) { const at = next++;
+      for (let tries = 0; tries < 2 && answers[at] === 'unread'; tries++) try { answers[at] = await ask(paths[at]); } catch { /* asked once more */ } } }));
+    return answers;
+  })()`) ?? paths.map(() => 'unread');
+}
 let loads = 0;
 // Runs jobs on the tabs, each tab taking the next job as soon as it is free.
 // On staging each tab is one role's signed-in account, so it takes only that role's jobs.
@@ -232,6 +262,13 @@ async function check(tab, { role, path, width }) {
   const m = await tab.js(MEASURE) ?? { overflow: 0, unnamed: [], crowded: [], links: [] };
   loads++;
   const k = kind(path); let failed = false;
+  const dead = await tab.js(DEAD);
+  if (dead) {
+    addDead(dead, role, path);
+    const shot = screenshots ? await tab.send('Page.captureScreenshot', { format: 'png' }) : {};
+    if (shot.result) writeFileSync(join(out, `${role}_${k}_${width}`.replace(/[^\w@-]+/g, '_') + '.png'), Buffer.from(shot.result.data, 'base64'));
+    return [];
+  }
   // Count sideways scroll only when it is still there a moment later: something shown for an instant (a loading
   // placeholder, the development overlay) isn't what a person sees.
   if (m.overflow > 1) { await sleep(800); const again = await tab.js(MEASURE); if (again) { m.overflow = again.overflow; m.culprit = again.culprit; } }
@@ -285,7 +322,37 @@ for (const role of roles) {
 }
 await Promise.all(roles.map(role => warm(linked[role], role)));
 const linkedJobs = roles.flatMap(role => linked[role].flatMap(path => WIDTHS.map(width => ({ role, path, width }))));
-await runAll(pool, linkedJobs, check);
+await runAll(pool, linkedJobs, async (tab, job) => { const links = await check(tab, job); if (job.width === WIDTHS[0]) found[`${job.role} ${job.path}`] = links ?? []; });
+
+// Every link each role was shown, except the pages just opened as that role. First, that a dead page is still recognised: a
+// Next.js update could change its words, and this check would then find nothing without saying so.
+for (const [wanted, path, role] of [['missing', `/it/tasks/${NOBODY}`, roles.find(role => menus[role].includes('/it/tasks'))], ['denied', '/settings', roles.find(role => !menus[role].includes('/settings'))]]) {
+  if (!role) continue;
+  const tab = STAGING ? pool.find(tab => tab.role === role) : pool[0];
+  const asked = (await probe(tab, role, [path]))[0]; await open(tab, role, path, WIDTHS[0]);
+  const drawn = await tab.js(DEAD);
+  if (asked !== wanted || drawn !== wanted) { console.error(`The check no longer recognises a ${wanted} page (${path}: asked ${asked}, opened ${drawn}). Update DEAD and probe in scripts/check-visual.mjs.`); stop(2); }
+}
+const probeJobs = [], askedPaths = new Set(), perKind = {}; let asked = 0;
+for (const role of roles) {
+  const place = href => { const u = new URL(href, base); const tab = u.searchParams.get('tab') ?? u.searchParams.get('view'); return u.pathname + (tab ? `?${u.searchParams.has('tab') ? 'tab' : 'view'}=${tab}` : ''); };
+  const opened = [...menus[role], ...linked[role]].map(place), kinds = new Set(opened.map(kind)), links = [];
+  opened.forEach(path => askedPaths.add(path));
+  for (const from of [...menus[role], ...linked[role]]) for (const href of found[`${role} ${from}`] ?? []) {
+    const path = place(href), k = kind(path);
+    if (path.startsWith('/api/') || (STAGING && /logout|sign-out|notifications/.test(path)) || (kinds.has(k) && (askedPaths.has(path) || (perKind[k] ?? 0) >= LINKS_PER_KIND))) continue;
+    askedPaths.add(path); kinds.add(k); perKind[k] = (perKind[k] ?? 0) + 1; links.push({ path, from });
+  }
+  asked += links.length;
+  for (let i = 0; i < links.length; i += 8) probeJobs.push({ role, links: links.slice(i, i + 8) });
+}
+const beforeLinks = Date.now();
+await runAll(pool, probeJobs, async (tab, { role, links }) => {
+  const answers = await probe(tab, role, links.map(link => link.path));
+  links.forEach(({ path, from }, i) => { if (answers[i] === 'unread') unread.push(`${role} ${path}`); else if (answers[i]) addDead(answers[i], role, path, from); });
+});
+console.log(`${asked} more links asked for in ${Math.round((Date.now() - beforeLinks) / 1000)}s.`);
+if (unread.length) console.log(`Not checked, no answer twice: ${unread.length} links\n  ${unread.slice(0, 10).join('\n  ')}`);
 for (const read of missing) add(`no demo record: ${read}`, 'read by a page during the run');
 for (const role of roles) console.log(`${role}: ${menus[role].length} menu pages, ${linked[role].length} linked pages`);
 
@@ -293,6 +360,8 @@ for (const role of roles) console.log(`${role}: ${menus[role].length} menu pages
 const keys = Object.keys(problems).sort();
 const took = `${loads} page loads in ${Math.round((Date.now() - started) / 1000)}s`;
 if (update) {
+  const before = new Set(existsSync(baselineFile) ? JSON.parse(readFileSync(baselineFile, 'utf8')).known : []), added = keys.filter(key => !before.has(key));
+  if (added.length) console.log(`Added to the baseline, so tolerated from now on:\n  ${added.join('\n  ')}`);
   writeFileSync(baselineFile, JSON.stringify({ note: 'Known visual problems (scripts/check-visual.mjs). Fix one, then run it with --update to lower this list; never add to it to let a new problem in.', known: keys }, null, 2) + '\n');
   console.log(`Baseline written: ${keys.length} known problems (${took}).`);
   stop(0);
