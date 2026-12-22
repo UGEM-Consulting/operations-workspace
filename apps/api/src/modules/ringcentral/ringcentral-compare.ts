@@ -3,8 +3,8 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { ConfigService } from '@nestjs/config';
 import { IsIn, IsString, Matches, MaxLength } from 'class-validator';
 import { DataSource } from 'typeorm';
-import { AccountsRegisterService } from '../it/accounts-register';
-import { openItWork } from '../it/open-work';
+import { AccountsRegisterService, registerAccess } from '../it/accounts-register';
+import { leftDays, openItWork } from '../it/open-work';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
 import { NoSsn } from '../safety/pii';
 import { Role, type User } from '../users/user.entity';
@@ -80,7 +80,7 @@ export class RingCentralCompareService implements OnModuleInit {
         JOIN dispatch_members d ON d.id = r."memberId" OR (r."memberId" IS NULL AND d."applicationId" = r."applicationId") WHERE r."cancelledAt" IS NULL
       ) o WHERE key IS NOT NULL AND extension IS NOT NULL ORDER BY rank, at`) as { memberId: string; key: string; extension: string }[]).map(row => [`${row.memberId}:${row.key}`, row.extension]));
     const work = await openItWork(this.db);
-    const leftOn = new Map((await this.db.query(`SELECT id, to_char("leftAt" AT TIME ZONE 'America/New_York', 'YYYY-MM-DD') AS day FROM dispatch_members WHERE "leftAt" IS NOT NULL`) as { id: string; day: string }[]).map(row => [row.id, row.day]));
+    const leftOn = await leftDays(this.db);
     const staff = new Map((await this.db.query(`SELECT id, lower(email) AS email, "firstName" || ' ' || "lastName" AS name, role::text AS role FROM users WHERE status = 'ACTIVE'`) as { id: string; email: string; name: string; role: string }[]).map(person => [person.email, person]));
     // A number closed when someone moved to another company is nobody's in the register: its RingCentral user is still named here.
     type Moved = { memberId: string; name: string; status: string };
@@ -199,10 +199,7 @@ export class RingCentralCompareService implements OnModuleInit {
     const row = await this.service.row(), state = this.service.stateOf(row), on = row.checksOn && state !== 'NOT_CONFIGURED';
     return { on, refusedCode: on ? row.refusedCode : null, lastReadAt: row.lastReadAt, lastGoodReadAt: row.lastGoodReadAt, failureCode: row.lastFailureCode, users: row.lastReadUsers, numbers: row.lastReadNumbers,
       onlyTestUsers: this.service.onlyTestUsers,
-      // A dispatcher's page is for administrators (section 84): IT asks their manager.
-      // The emergency administrator reads it and changes nothing (the guard refuses their writes).
-      canChange: !user.emergency,
-      canOpenMember: user.role === Role.SYSTEM_ADMIN && !user.emergency,
+      ...registerAccess(user),
       rows: on && row.lastGoodReadAt ? await this.rows() : [] };
   }
   /** For the register's link and Needs you on IT's home: whether the checks are on, and how many leavers are still enabled. */

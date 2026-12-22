@@ -528,13 +528,15 @@ export type SystemHealth = z.infer<typeof systemHealthSchema>;
 
 /** GET accounts-register (section 67 part 2): company emails, RingCentral numbers and load board seats with their holders. IT and administrators. */
 export const accountsRegisterSchema = z.looseObject({
-  accounts: z.array(z.looseObject({ kind: text, value: text, state: text, mailbox: z.looseObject({ id: text, note: nullableText }).nullable(),
-    holders: z.array(z.looseObject({ memberId: text, name: text, status: text, sources: z.array(text), closed: z.boolean() })),
+  accounts: z.array(z.looseObject({ kind: text, value: text, state: text,
+    // Section 87: why it is flagged and the open removal to go to; an older API sends neither.
+    reason: nullableText.optional().catch(undefined), removalId: nullableText.optional().catch(undefined), canRecordMailbox: z.boolean().optional().catch(undefined), mailbox: z.looseObject({ id: text, note: nullableText }).nullable(),
+    holders: z.array(z.looseObject({ memberId: text, name: text, status: text, sources: z.array(text), closed: z.boolean(), leftOn: nullableText.optional().catch(undefined) })),
     users: z.array(z.looseObject({ memberId: text, name: text })) })),
   boards: z.array(z.looseObject({ id: text, provider: text, name: text, placeholder: z.boolean(), paidSeats: z.number().nullable(), billing: z.enum(['FIXED', 'PER_SEAT']).optional().catch(undefined), version: z.number(), company: nullableText, archived: z.boolean(), used: z.number() })),
-  seats: z.array(z.looseObject({ id: text, accountId: text, signInEmail: text, status: text, memberId: text, name: text, memberStatus: text })),
+  seats: z.array(z.looseObject({ id: text, accountId: text, signInEmail: text, status: text, memberId: text, name: text, memberStatus: text, removalId: nullableText.optional().catch(undefined) })),
   counts: z.looseObject({ leftOpen: z.number(), noOwner: z.number(), overPaid: z.number(), seatsLeft: z.number() }),
-  canOpenMember: z.boolean().optional().catch(undefined) });
+  canChange: z.boolean().optional().catch(undefined), canOpenMember: z.boolean().optional().catch(undefined) });
 export type AccountsRegister = z.infer<typeof accountsRegisterSchema>;
 
 /** GET settings/it-targets and settings/it-cover (section 67 part 2). */

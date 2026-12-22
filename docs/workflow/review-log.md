@@ -444,6 +444,34 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | System health 2+3 (b1f4b590) | wording | wording | Later | HTTP_429, HTTP_401 and TOO_MANY_MEMBERS show raw | fixed |
 | 2026-12-22 | System health 2+3 (b1f4b590) | tests | test-gap | Later | Too-large video and never-read bot untested | fixed |
 | 2026-12-22 | System health 2+3 (b1f4b590) | engineer | missing-state | Later | Actions off records success | not a problem |
+| 2026-12-22 | Section 87 design | ux, wording, architect, security, database | missing-state | Should fix | Dialog promises a compare page catches a live account it doesn’t read | fixed |
+| 2026-12-22 | Section 87 design | ux, architect, database | missing-state | Should fix | Open removal that doesn’t list the account has no row | fixed |
+| 2026-12-22 | Section 87 design | ux, architect | duplicated-rule | Should fix | Second Record as closed for accounts at another company | fixed |
+| 2026-12-22 | Section 87 design | ux, wording, architect | missing-state | Should fix | Held by 2 people: advice that can’t work for IT setups | fixed |
+| 2026-12-22 | Section 87 design | architect, database, security | missing-state | Should fix | Mailbox, closure and a later removal: which wins | fixed |
+| 2026-12-22 | Section 87 design | security, database | privacy-scope | Should fix | Closures outlive the deleted person | fixed |
+| 2026-12-22 | Section 87 design | architect, database | duplicated-rule | Should fix | API should decide reason and button; slice 1 to 2 overlap | fixed |
+| 2026-12-22 | Section 87 design | ux, wording, accessibility | stale-version | Should fix | 409 leaves the failing button; reload unclear | fixed |
+| 2026-12-22 | Section 87 design | database | stale-version | Should fix | Recording again keeps the old checker and note | fixed |
+| 2026-12-22 | Section 87 design | accessibility | accessibility | Should fix | Focus and lasting status unstated | fixed |
+| 2026-12-22 | Section 87 design | ux, accessibility, wording | design-mismatch | Should fix | Phone: tabs cut, new cards, no Export, "every" claim | fixed |
+| 2026-12-22 | Section 87 design | wording | wording | Should fix | State-named buttons, "given to nobody", "Also used by" with no holder | fixed |
+| 2026-12-22 | Section 87 design | ux | missing-state | Should fix | Empty message above matching load board rows | fixed |
+| 2026-12-22 | Section 87 design | ux | missing-state | Should fix | Over by 1 can’t reach the number of seats | fixed |
+| 2026-12-22 | Section 87 design | ux | design-mismatch | Should fix | Closed screen lacks the alert | fixed |
+| 2026-12-22 | Section 87 design | ux | missing-state | Later | "Not checked" lines lead nowhere | fixed |
+| 2026-12-22 | Section 87 design | security | stale-version | Later | Closure may answer for a leaver not shown | fixed |
+| 2026-12-22 | Section 87 design | security | security-boundary | Later | New routes not named in the sheet | fixed |
+| 2026-12-22 | Section 87 design | wording, ux | wording | Later | "Undo closed" phrase and placement | fixed |
+| 2026-12-22 | Section 87 design | accessibility | accessibility | Later | Search counts not announced | fixed |
+| 2026-12-22 | Section 87 design | wording | wording | Later | Timeout message isn’t the workspace’s | fixed |
+| 2026-12-22 | Section 87 design | wording, security, architect, database | missing-state | Should fix | Pass 2: closing an account at another company closes its number too | fixed |
+| 2026-12-22 | Section 87 design | ux, wording, security, architect, database | db-integrity | Should fix | Pass 2: that record’s own note could be lost | fixed |
+| 2026-12-22 | Section 87 design | architect, database | missing-state | Should fix | Pass 2: a closed old account would make someone who moved a holder | fixed |
+| 2026-12-22 | Section 87 design | security | security-boundary | Should fix | Pass 2: "a read covers it" undefined for numbers | fixed |
+| 2026-12-22 | Section 87 design | ux, wording, architect | missing-state | Should fix | Pass 2: Held by 2 people, order of lines and other companies | fixed |
+| 2026-12-22 | Section 87 design | accessibility | accessibility | Should fix | Pass 2: focus and note after a refusal | fixed |
+| 2026-12-22 | Section 87 design | ux, accessibility | design-mismatch | Should fix | Pass 2: phone lacks the "Not checked" lines | fixed |
 | 2026-12-22 | IT dead links (83841c1e) | wording, engineer, ux | wording | Should fix | The register told IT to ask the manager to close accounts only IT closes | fixed |
 | 2026-12-22 | IT dead links (83841c1e) | visual check | demo-gap | Should fix | Demo notices named another manager’s applicants and owner-operators had ids of their own, so their links were 404s | fixed |
 | 2026-12-22 | IT dead links (83841c1e) | tests, engineer | test-gap | Should fix | A link answering 500 or nothing twice was only printed; a crash after the page began to answer counted as fine | fixed |
@@ -459,6 +487,26 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | IT dead links (83841c1e) | ux | design-mismatch | Later | Older: on phones the Sign-ins list shows Create sign-in twice | later |
 | 2026-12-22 | IT dead links (fixes, ae4e4cd6) | engineer, ux | missing-state | Later | Older: an account a finished removal never listed stays “Still open for someone who left”, and nobody has a step to record it closed; needs a decision | later |
 | 2026-12-22 | S85 slice 3, staging test | staging test | wording | Should fix | Turning the RingCentral checks off with a mark asked “Saving does this outside the workspace · Save and post”, though nothing is posted: the save bar's words were fixed for Telegram posts | fixed |
+| 2026-12-22 | S87 slice 1 | wording, ux | wording | Should fix | Not a mailbox promises a flag that may never come; saved line doesn’t say where the row is | fixed |
+| 2026-12-22 | S87 slice 1 | architect, engineer, security | duplicated-rule | Should fix | No mailbox while an open removal lists it: enforced only in the browser | fixed |
+| 2026-12-22 | S87 slice 1 | accessibility, ux, engineer | accessibility | Should fix | Focus lost when closing a refused dialog whose row changed | fixed |
+| 2026-12-22 | S87 slice 1 | tests | test-gap | Should fix | Search misses a number typed with +1 | fixed |
+| 2026-12-22 | S87 slice 1 | architect | duplicated-rule | Should fix | Last day worked out twice; RingCentral page shows a date never known | fixed |
+| 2026-12-22 | S87 slice 1 | wording | wording | Should fix | "Theirs" and "their manager" don’t say whose | fixed |
+| 2026-12-22 | S87 slice 1 | tests | test-gap | Should fix | Swapped reason sentences would pass | fixed |
+| 2026-12-22 | S87 slice 1 | database | deploy-overlap | Later | Older API: "No open removal lists it" stated without knowing | fixed |
+| 2026-12-22 | S87 slice 1 | engineer | wording | Later | Left date without a year, here and on Compared with RingCentral | fixed |
+| 2026-12-22 | S87 slice 1 | accessibility, ux | accessibility | Later | Saving seats from Not checked focuses the first row | fixed |
+| 2026-12-22 | S87 slice 1 | engineer | late-response | Later | Refresh after a save can take focus from Search | fixed |
+| 2026-12-22 | S87 slice 1 | accessibility | accessibility | Later | Clear search is 32px on a phone | fixed |
+| 2026-12-22 | S87 slice 1 | engineer | missing-state | Later | Row id drops "_", so two emails can share a key | fixed |
+| 2026-12-22 | S87 slice 1 | architect | duplicated-rule | Later | hasSeatNumber by provider, seatsOf by billing | fixed |
+| 2026-12-22 | S87 slice 1 | architect | scope-value | Later | Focus handling duplicated with the RingCentral compare page | later |
+| 2026-12-22 | S87 slice 1 | tests | test-gap | Later | leftOn accepts any date; two leavers not tested through the API | fixed |
+| 2026-12-22 | S87 slice 1 fixes | wording | wording | Should fix | New refusal unclear on the two compare pages (no account, no place) | fixed |
+| 2026-12-22 | S87 slice 1 fixes | engineer, ux, accessibility | accessibility | Later | Focus lost when a refused dialog is closed before the refresh; pulled back from another tab | fixed |
+| 2026-12-22 | S87 slice 1 fixes | tests | test-gap | Later | Changed case no longer proved a mailbox on a finished removal stays one | fixed |
+| 2026-12-22 | S87 slice 1 fixes | architect | duplicated-rule | Later | withoutMailbox works out the next state in the web | later |
 
 ## Proposed checks
 
@@ -557,6 +605,8 @@ From S86 slice 1 (Dec 22):
 From System health findings 2 and 3 (Dec 22):
 - **missing-state (S85 slice 2 twice, System health 2+3):** a table-driven API test that makes each job’s outside service fail, main company and MC, and asserts its System health line is Failing.
 - **wording (S85 slice 1, System health 2+3):** a web test that every failure code the API can record has words in WHY and FAILURE_HELP, with advice true for jobs and messages.
+- **Tables keyed by an email or number (privacy-scope):** a test that fails when such a table, with no member reference, isn’t on a list saying how Keeping records clears it (S85 slice 3, S87 design).
+- **To "Who holds a number, one fixture":** add closed answers, company mailboxes, an open removal that lists the account or not, and closed accounts at another company; assert GET’s can-be-closed equals POST’s answer (S85 slices 2 and 3, S87 design).
 
 From the claims bot files fix (Dec 22):
 - **Raw UPDATE and DELETE answers (db-integrity, 4 cases: Forget devices, claim-bot, claim-intake, Not the same):** a lint rule or script that fails when the result of a raw query starting with UPDATE, DELETE or WITH … UPDATE is used without updatedRows, changedRows or a [rows, count] destructuring.
@@ -565,6 +615,10 @@ From IT dead links (Dec 22):
 - **To check 4 (visual, accessibility: S86 slice 1, IT dead links):** at 390px, fail when a badge’s or button’s text is wider than its box, or text runs under a button; the page’s own overflow stays 0, so today’s check misses it.
 - **To check 7:** fixtures for check-visual’s `probe` (404, refused, 500, no answer, signed out, a crash after the page began to answer), each with its expected answer.
 - **Fields sent only to some roles (test-gap: S86 slice 1, IT dead links):** one table test of `canOpenMember` by role for every IT route that sends it.
+- **Focus after a refused dialog:** extend the dialog focus checks: answer 409 and 404, remove the row, press Close, and fail if the focus is on the page body (S85 slices 1 and 3, S87 design, S87 slice 1).
+- **Can-be-a-mailbox equals the save’s answer:** in "Who holds a number, one fixture", with and without an open removal (S87 slice 1).
+- **One rule for a last day:** a script that fails when leftAt is formatted as a day outside leftDays without leftDateKnown, with today’s uses as the baseline (S87 slice 1).
+- **Missing isn’t null:** render each changed page with its new optional fields removed, and fail when it states something the older API didn’t send (S86 design, S87 slice 1).
 
 ## Built checks
 

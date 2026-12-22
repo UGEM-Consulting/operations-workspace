@@ -60,7 +60,7 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
     catch (failure) {
       const words = errorMessage(failure, 'That didn’t work. Try again.');
       // The difference changed meanwhile: show the latest, and say so on the page.
-      if (asking && failure instanceof ApiError && failure.status === 409) { next.current = ''; setAsking(null); setStatus({ at: null, text: words }); router.refresh(); }
+      if (asking && failure instanceof ApiError && failure.status === 409) { next.current = ''; setAsking(null); setStatus({ at: null, text: `${phoneLabel(row.number)}: ${words}` }); router.refresh(); }
       else if (asking) setError(words); else setStatus({ at: null, text: words });
     }
     finally { setBusy(false); }

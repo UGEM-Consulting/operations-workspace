@@ -29,6 +29,7 @@ import { completeMfa, enrolForTest } from './mfa-helpers';
 import { attemptKey, lockKey } from '../src/modules/auth/attempts';
 import { newestMigration, undoTo } from './migrations';
 import { contract, expectStaleVersion } from './contracts';
+import { flagOf } from '../src/modules/it/accounts-register';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'other' | 'it';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -495,18 +496,24 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
       expect(await state('desk@example.test')).toBeUndefined();
       // Recorded before someone held it: in use while they work here, and still open once they leave.
       const lee = await dispatcher('Lee');
-      await mailbox('lee.work@example.test');
+      await mailbox('lee.work@example.test'); await mailbox('lee.other@example.test');
       expect((await register()).accounts.find(account => account.value === 'lee.work@example.test')).toMatchObject({ state: 'IN_USE', mailbox: { note: 'Desk' } });
       await leave(lee.memberId);
       expect(await state('lee.work@example.test')).toBe('LEFT_OPEN');
-      // Their number, recorded as a company line after they left: IT's answer stands.
-      expect(await state('+1 202 555 0190')).toBe('LEFT_OPEN');
-      await mailbox('+1 202 555 0190', 'NUMBER');
-      expect(await state('+1 202 555 0190')).toBe('MAILBOX');
+      // Their open removal lists these two: they are finished there, never hidden as a mailbox or line (section 87).
+      for (const [kind, value] of [['EMAIL', 'Lee.Work@example.test'], ['NUMBER', '(202) 555-0190']]) expect((await agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind, value }).expect(409)).body.message).toBe(`This ${kind === 'NUMBER' ? 'number' : 'email'} is on an open removal. Finish it in IT tasks.`);
+      expect([await state('lee.work@example.test'), await state('+1 202 555 0190')]).toEqual(['LEFT_OPEN', 'LEFT_OPEN']);
+      // An email and a number it doesn't list, the number recorded as a company line after they left: IT's answer stands.
+      await record(lee.memberId, { email: 'lee.other@example.test', number: '+1 202 555 0191' });
+      expect([await state('lee.other@example.test'), await state('+1 202 555 0191')]).toEqual(['LEFT_OPEN', 'LEFT_OPEN']);
+      await mailbox('+1 202 555 0191', 'NUMBER');
+      expect(await state('+1 202 555 0191')).toBe('MAILBOX');
       // Recorded again after they left, the email is answered too, and keeps its note.
-      await agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind: 'EMAIL', value: 'lee.work@example.test' }).expect(201);
-      expect((await register()).accounts.find(account => account.value === 'lee.work@example.test')).toMatchObject({ state: 'MAILBOX', mailbox: { note: 'Desk' } });
+      await agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind: 'EMAIL', value: 'lee.other@example.test' }).expect(201);
+      expect((await register()).accounts.find(account => account.value === 'lee.other@example.test')).toMatchObject({ state: 'MAILBOX', mailbox: { note: 'Desk' } });
       await finish(lee.memberId);
+      expect(await state('lee.other@example.test')).toBe('MAILBOX');
+      // On the removal, and a company mailbox since before they left: it stays one.
       expect(await state('lee.work@example.test')).toBe('MAILBOX');
     });
 
@@ -525,6 +532,61 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
       await db.query(`UPDATE it_removal_requests SET "cancelledAt" = now(), "reversedAt" = now() WHERE "memberId" = $1`, [ben.memberId]);
       await db.query(`INSERT INTO member_returns ("memberId", kind, "leftAt", "previousJoinedAt", "firstDay", "actorId") SELECT id, 'REHIRE', "leftAt", "joinedAt", current_date + 1, $2 FROM dispatch_members WHERE id = $1`, [ben.memberId, users.manager.id]);
       expect(await state('+1 202 555 0144')).toBe('CLOSED');
+    });
+
+    it('says why each row is flagged and which open removal to go to, for its page (section 87)', async () => {
+      type Row = Listed & { reason: string | null; removalId: string | null; canRecordMailbox: boolean; holders: { leftOn: string | null }[] };
+      const rows = async (agent = agents.it) => (await agent.get('/api/accounts-register').set(headers).expect(200)).body as { accounts: Row[]; seats: { memberId: string; removalId: string | null }[]; canChange: boolean; canOpenMember: boolean };
+      const why = async (...values: string[]) => { const { accounts } = await rows(); return values.map(value => { const row = accounts.find(account => account.value === value)!; return [row.reason, row.removalId]; }); };
+      const offered = async (...values: string[]) => { const { accounts } = await rows(); return values.map(value => accounts.find(account => account.value === value)!.canRecordMailbox); };
+      const max = await dispatcher('Max'), uma = await dispatcher('Uma'), ivy = await dispatcher('Ivy');
+      const [board] = await db.query(`INSERT INTO load_board_accounts (provider, name, "nameKey", "companyName") VALUES ('DAT', 'Reasons test', 'reasons test', 'Fictional Co') RETURNING id`);
+      await db.query(`INSERT INTO member_load_board_seats ("memberId", "accountId", "signInEmail", "startedAt", "createdBy") VALUES ($1, $2, 'max.work@example.test', now(), $3)`, [max.memberId, board.id, users.it.id]);
+      expect(await why('max.work@example.test')).toEqual([[null, null]]);
+      const lastDay = usDay('latest'); await leave(max.memberId);
+      const removal = await removalOf(max.memberId);
+      // Recorded after the removal was made: it doesn't list this one, but there is a removal to open.
+      await record(max.memberId, { email: 'max.other@example.test' });
+      expect(await why('max.work@example.test', 'max.other@example.test')).toEqual([['ON_REMOVAL', removal.id], ['NOT_ON_REMOVAL', removal.id]]);
+      expect(await offered('max.work@example.test', 'max.other@example.test')).toEqual([false, true]);
+      expect((await rows()).seats.find(seat => seat.memberId === max.memberId)?.removalId).toBe(removal.id);
+      // Someone here uses it too: the removal that lists it still comes first; on none, only the mailbox answer is left.
+      for (const [user, value] of [[uma, 'max.work@example.test'], [ivy, 'max.other@example.test']] as const) await db.query(`INSERT INTO member_shared_accounts ("memberId","ownerMemberId",kind,value,"createdBy") VALUES ($1,$2,'EMAIL',$3,$4)`, [user.memberId, max.memberId, value, users.manager.id]);
+      expect(await why('max.work@example.test', 'max.other@example.test')).toEqual([['USED_HERE', removal.id], ['USED_HERE', null]]);
+      expect(await offered('max.work@example.test', 'max.other@example.test')).toEqual([false, true]);
+      await db.query('DELETE FROM member_shared_accounts WHERE "ownerMemberId" = $1', [max.memberId]);
+      await db.query(`UPDATE member_load_board_seats SET status = 'ENDED', "endedAt" = now(), "endedHow" = 'ENDED' WHERE "memberId" = $1`, [max.memberId]);
+      await finish(max.memberId);
+      expect(await why('max.work@example.test', 'max.other@example.test')).toEqual([['CLOSED_BY_REMOVAL', null], ['MISSED_BY_REMOVAL', null]]);
+      await db.query(`UPDATE it_removal_requests SET "cancelledAt" = now(), "reversedAt" = now() WHERE "memberId" = $1`, [max.memberId]);
+      expect(await why('max.other@example.test')).toEqual([['NO_REMOVAL', null]]);
+      // The last day shows, unless it was never known.
+      const leftOn = async () => (await rows()).accounts.find(account => account.value === 'max.other@example.test')!.holders[0].leftOn;
+      expect(await leftOn()).toBe(lastDay);
+      await db.query(`UPDATE existing_member_records SET "leftDateKnown" = false WHERE "memberId" = $1`, [max.memberId]);
+      expect(await leftOn()).toBeNull();
+      // Names open for administrators only; the emergency administrator changes nothing, and the API refuses it too.
+      expect(await rows()).toMatchObject({ canChange: true, canOpenMember: false });
+      expect(await rows(agents.admin)).toMatchObject({ canChange: true, canOpenMember: true });
+      await db.query('UPDATE users SET emergency = true WHERE id = $1', [users.admin.id]);
+      try {
+        expect(await rows(agents.admin)).toMatchObject({ canChange: false, canOpenMember: false });
+        await agents.admin.post('/api/accounts-register/mailboxes').set(headers).send({ kind: 'EMAIL', value: 'max.other@example.test' }).expect(403);
+        expect(await db.query('SELECT 1 FROM company_mailboxes')).toEqual([]);
+      } finally { await db.query('UPDATE users SET emergency = false WHERE id = $1', [users.admin.id]); }
+      // Someone else who left held it too, and their open removal lists it: the row follows theirs.
+      await db.query(`UPDATE it_onboarding_requests SET "companyEmail" = 'max.other@example.test' WHERE id = $1`, [ivy.setupId]);
+      await leave(ivy.memberId);
+      expect(await why('max.other@example.test')).toEqual([['ON_REMOVAL', (await removalOf(ivy.memberId)).id]]);
+      await db.query('DELETE FROM member_load_board_seats WHERE "accountId" = $1', [board.id]); await db.query('DELETE FROM load_board_accounts WHERE id = $1', [board.id]);
+    });
+
+    it('follows the leaver whose open removal lists it when two held it', () => {
+      const work = new Map([['a', { removalId: null, removed: true }], ['b', { removalId: 'r2', removed: false }]]);
+      const holders = [{ memberId: 'a', open: true, removalId: null }, { memberId: 'b', open: true, removalId: 'r2' }];
+      expect(flagOf({ state: 'LEFT_OPEN', holders, users: [] }, work)).toEqual({ reason: 'ON_REMOVAL', removalId: 'r2' });
+      expect(flagOf({ state: 'LEFT_OPEN', holders: [holders[0], { ...holders[1], open: false }], users: [] }, work)).toEqual({ reason: 'MISSED_BY_REMOVAL', removalId: null });
+      expect(flagOf({ state: 'NO_OWNER', holders: [], users: [{}] }, work)).toEqual({ reason: 'NO_OWNER', removalId: null });
     });
 
     it('retires a number on a dispatcher setup finished before company emails were recorded, and an extension without a number', async () => {

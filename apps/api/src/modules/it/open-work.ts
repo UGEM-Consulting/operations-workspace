@@ -7,6 +7,12 @@ import type { DataSource, EntityManager } from 'typeorm';
  * support's equipment-only setup explains nothing).
  */
 export interface OpenWork { memberId: string; removalId: string | null; removing: boolean; removed: boolean; setupId: string | null; pending: string[] }
+/** Each leaver's last day (US Eastern, YYYY-MM-DD), for those whose last day is known: an unknown one is never shown as a date. */
+export async function leftDays(db: DataSource | EntityManager): Promise<Map<string, string>> {
+  const rows: { id: string; day: string }[] = await db.query(`SELECT d.id, to_char(d."leftAt" AT TIME ZONE 'America/New_York', 'YYYY-MM-DD') AS day FROM dispatch_members d
+    WHERE d.status = 'LEFT' AND NOT EXISTS(SELECT 1 FROM existing_member_records e WHERE e."memberId" = d.id AND NOT e."leftDateKnown")`);
+  return new Map(rows.map(row => [row.id, row.day]));
+}
 export async function openItWork(db: DataSource | EntityManager): Promise<Map<string, OpenWork>> {
   const setup = `(r."memberId" = d.id OR (r."memberId" IS NULL AND r."applicationId" = d."applicationId")) AND r."cancelledAt" IS NULL AND r."completedAt" IS NULL`;
   const rows: OpenWork[] = await db.query(`SELECT d.id AS "memberId",

@@ -120,6 +120,9 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     expect(await kinds()).toEqual({ 5550100142: 'MATCHING', 5550100143: 'EXT_DIFFERS', 5550100144: 'LEFT_ENABLED', 5550100145: 'DISABLED_WORKING', 5550100146: 'ON_OTHER_USER', 5550100147: 'NOT_IN_RC', 5550100149: 'NOBODY_HERE', 5550100190: 'NOBODY_HERE' });
     const found = new Map((await rows()).map(row => [row.key, row]));
     expect(found.get('5550100144')!.here).toMatchObject({ memberId: casey, name: 'Casey Rccmp', status: 'LEFT', removalId }); expect(found.get('5550100144')!.here!.leftOn).toMatch(/^\d{4}-\d\d-\d\d$/);
+    // A last day never known is never shown as a date.
+    await db.query(`UPDATE existing_member_records SET "leftDateKnown" = false WHERE "memberId" = $1`, [casey]);
+    expect((await rows()).find(row => row.key === '5550100144')!.here!.leftOn).toBeNull();
     // The recorded extension's user has another number: the likely typo is shown.
     expect(found.get('5550100147')).toMatchObject({ extension: '219', extensionHas: '5550100149', rc: null });
     expect(found.get('5550100143')).toMatchObject({ here: { memberId: blake }, rc: { extension: '299', state: 'ENABLED' } });
