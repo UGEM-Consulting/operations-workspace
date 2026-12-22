@@ -68,9 +68,10 @@ export class AccountsRegisterService {
     const setup = (column: string, kind: Kind) => part(kind, column, `FROM it_onboarding_requests r JOIN dispatch_members d ON d.id = r."memberId" OR (r."memberId" IS NULL AND d."applicationId" = r."applicationId")
       WHERE (r."cancelledAt" IS NULL OR ${listed(column, kind, false)}) AND NOT ${movedAway(column, kind)}`, 'IT', listed(column, kind, true));
     const elsewhere = (column: string, kind: Kind) => part(kind, column, `FROM member_company_accounts x JOIN dispatch_members d ON d.id = x."memberId" WHERE x.status <> 'CLOSED'`, 'OTHER_COMPANY', listed(column, kind, true));
-    // One handed over to someone who has left since is still theirs to close: the first owner's removal kept it open for them.
+    // One handed over to someone who has left since is still theirs to close: the first owner's removal kept it open for them. Only
+    // one that ended with this leaving: after a return, an earlier one was closed by the removal of that time.
     const handed = (kind: Kind) => part(kind, 's.value', `FROM member_shared_accounts s JOIN dispatch_members d ON d.id = s."memberId" WHERE s.kind = '${kind === 'EMAIL' ? 'EMAIL' : 'RINGCENTRAL'}' AND s."handedOverAt" IS NOT NULL
-      AND (s."endedAt" IS NULL OR (s."endedHow" = 'LEFT' AND d.status = 'LEFT'))`, 'HANDED_OVER', listed('s.value', kind, true));
+      AND (s."endedAt" IS NULL OR (s."endedHow" = 'LEFT' AND d.status = 'LEFT' AND NOT EXISTS(SELECT 1 FROM member_returns b WHERE b."memberId" = d.id AND b."createdAt" >= s."endedAt")))`, 'HANDED_OVER', listed('s.value', kind, true));
     const sources: Source[] = await this.db.query([
       record('e."companyEmail"', 'EMAIL'), record('e."ringCentralNumber"', 'NUMBER'), setup('r."companyEmail"', 'EMAIL'), setup('r."assignedRingCentralPhoneNumber"', 'NUMBER'),
       elsewhere('x."companyEmail"', 'EMAIL'), elsewhere('x."ringCentralNumber"', 'NUMBER'), handed('EMAIL'), handed('NUMBER'),

@@ -386,6 +386,10 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | Register states (c0918294) | database | db-integrity | Later | Leaving time read per row without an index | fixed |
 | 2026-12-22 | Register states (c0918294) | tests | test-gap | Later | A cancelled setup on no removal untested | fixed |
 | 2026-12-22 | Register states (c0918294) | architect | scope-value | Later | movedAway stays until older moves are retired | later |
+| 2026-12-22 | Register states (fixes, 7d9f0f13) | engineer, database | missing-state | Should fix | A rehire on a setup from before company emails kept the old number as theirs | fixed |
+| 2026-12-22 | Register states (fixes, 7d9f0f13) | engineer | missing-state | Should fix | A closed handed-over account flagged again after its receiver returns and leaves | fixed |
+| 2026-12-22 | Register states (fixes, 7d9f0f13) | database | db-integrity | Later | An extension without a number no longer cleared at a rehire | fixed |
+| 2026-12-22 | Register states (fixes, 7d9f0f13) | engineer | missing-state | Later | Two-step hand-over: the last receiver leaving while the middle removal is open | later |
 
 ## Proposed checks
 

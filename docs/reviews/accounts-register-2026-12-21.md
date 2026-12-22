@@ -136,4 +136,6 @@ Engineer, architect, database and tests; no page was changed, so no page reviewe
 - Tests that couldn't fail for the other setups and older moves (tests).
 - Taken too: setups are locked before the person, as elsewhere; leaving times are read once, only when a mailbox exists.
 
-Later: moves finished before Dec 22 leave their old values on the records; once they are retired (count them first), the register's movedAway rule can go.
+Pass 2 (7d9f0f13): every finding fixed, no Blocker. One more, fixed: on those old setups the number now retires too (an empty retired email says none was recorded), so a rehire never keeps it as theirs. And a handed-over account closed at an earlier leaving isn't flagged again when its receiver comes back and leaves once more.
+
+Later: in a two-step hand-over, the last receiver leaving while the middle one's removal is open can leave the number flagged; and moves finished before Dec 22 leave their old values on the records; once they are retired (count them first), the register's movedAway rule can go.

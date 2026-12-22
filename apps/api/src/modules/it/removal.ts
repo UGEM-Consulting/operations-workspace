@@ -46,19 +46,18 @@ export async function sameSetups(em: EntityManager, memberId: string, locked: Pi
  * there (true); a finished move only the values IT was asked about (a string), so a different one stays.
  */
 export async function retireAccounts(em: EntityManager, memberId: string, setupIds: string[], retire: { email?: string | boolean | null; number?: string | boolean | null }) {
- const run = async (table: 'it_onboarding_requests' | 'existing_member_records', column: string, value: string | true, retired: string, clears: string, key: (expr: string) => string, only = '') => {
-  const setups = table === 'it_onboarding_requests', match = value === true ? `"${column}" IS NOT NULL` : `${key(`"${column}"`)} = ${key('$2::text')}`;
-  await em.query(`UPDATE ${table} SET ${retired} = "${column}", "${column}" = NULL${clears}, "accountsRetiredAt" = now()${setups ? ', version = version + 1, "updatedAt" = now()' : ''}
-   WHERE ${setups ? 'id = ANY($1)' : '"memberId" = $1'} AND ${match}${only}`, [setups ? setupIds : memberId, ...(value === true ? [] : [value])]);
- };
- const email = (expr: string) => `lower(trim(${expr}))`;
- if (retire.email) for (const table of ['it_onboarding_requests', 'existing_member_records'] as const) await run(table, 'companyEmail', retire.email, '"retiredCompanyEmail"', '', email);
- if (retire.number) {
-  const clears = ', "retiredRingCentralExtension" = coalesce("ringCentralExtension", "retiredRingCentralExtension"), "ringCentralExtension" = NULL';
+ const setups = 'version = version + 1, "updatedAt" = now()', which = (table: string) => table === 'it_onboarding_requests' ? 'id = ANY($1)' : '"memberId" = $1';
+ const tables = [['it_onboarding_requests', 'assignedRingCentralPhoneNumber', setupIds], ['existing_member_records', 'ringCentralNumber', memberId]] as const;
+ for (const [table, number, target] of tables) {
+  const more = table === 'it_onboarding_requests' ? `, ${setups}` : '';
+  if (retire.email) await em.query(`UPDATE ${table} SET "retiredCompanyEmail" = "companyEmail", "companyEmail" = NULL, "accountsRetiredAt" = now()${more}
+   WHERE ${which(table)} AND ${retire.email === true ? '"companyEmail" IS NOT NULL' : 'lower(trim("companyEmail")) = lower(trim($2::text))'}`, [target, ...(retire.email === true ? [] : [retire.email])]);
   // A dispatcher setup finished before company emails were recorded has none, and its check (NOT VALID, but applied to every
-  // update) would refuse this one: its number stays there, and the register reads a moved one as the closed account's.
-  await run('it_onboarding_requests', 'assignedRingCentralPhoneNumber', retire.number, '"retiredRingCentralNumber"', clears, phoneSqlOf, ` AND (purpose <> 'DISPATCHER' OR "completedAt" IS NULL OR "companyEmail" IS NOT NULL OR "retiredCompanyEmail" IS NOT NULL)`);
-  await run('existing_member_records', 'ringCentralNumber', retire.number, '"retiredRingCentralNumber"', clears, phoneSqlOf);
+  // update) wants one, current or retired: an empty retired email says none was ever recorded. No reader shows or matches it.
+  const none = table === 'it_onboarding_requests' ? `, "retiredCompanyEmail" = CASE WHEN purpose = 'DISPATCHER' AND "completedAt" IS NOT NULL AND "companyEmail" IS NULL THEN coalesce("retiredCompanyEmail", '') ELSE "retiredCompanyEmail" END` : '';
+  if (retire.number) await em.query(`UPDATE ${table} SET "retiredRingCentralNumber" = coalesce("${number}", "retiredRingCentralNumber"), "${number}" = NULL,
+   "retiredRingCentralExtension" = coalesce("ringCentralExtension", "retiredRingCentralExtension"), "ringCentralExtension" = NULL, "accountsRetiredAt" = now()${none}${more}
+   WHERE ${which(table)} AND ${retire.number === true ? `("${number}" IS NOT NULL OR "ringCentralExtension" IS NOT NULL)` : `${phoneSqlOf(`"${number}"`)} = ${phoneSqlOf('$2::text')}`}`, [target, ...(retire.number === true ? [] : [retire.number])]);
  }
 }
 /** The same setups without a lock, plus the one a removal names (cancelled when they left), newest first. */

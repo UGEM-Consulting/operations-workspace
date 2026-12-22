@@ -518,9 +518,13 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
       expect([open.state, open.holders.filter(holder => !holder.closed).map(holder => holder.memberId)]).toEqual(['LEFT_OPEN', [ben.memberId]]);
       await finish(ben.memberId);
       expect(await state('+1 202 555 0144')).toBe('CLOSED');
+      // Ben came back (his removal reversed) and left again: what IT closed the first time isn't flagged as his again.
+      await db.query(`UPDATE it_removal_requests SET "cancelledAt" = now(), "reversedAt" = now() WHERE "memberId" = $1`, [ben.memberId]);
+      await db.query(`INSERT INTO member_returns ("memberId", kind, "leftAt", "previousJoinedAt", "firstDay", "actorId") SELECT id, 'REHIRE', "leftAt", "joinedAt", current_date + 1, $2 FROM dispatch_members WHERE id = $1`, [ben.memberId, users.manager.id]);
+      expect(await state('+1 202 555 0144')).toBe('CLOSED');
     });
 
-    it('retires a number without failing on a dispatcher setup finished before company emails were recorded', async () => {
+    it('retires a number on a dispatcher setup finished before company emails were recorded, and an extension without a number', async () => {
       const old = await dispatcher('Old');
       const check = `CHECK (purpose <> 'DISPATCHER' OR "completedAt" IS NULL OR "companyEmail" IS NOT NULL OR "retiredCompanyEmail" IS NOT NULL) NOT VALID`;
       await db.query('ALTER TABLE it_onboarding_requests DROP CONSTRAINT it_completion_company_email_check');
@@ -529,7 +533,13 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
       await record(old.memberId, { number: '(202) 555-0190' });
       await retireAccounts(db.manager, old.memberId, [old.setupId], { number: '+1 202 555 0190' });
       expect(await db.query(`SELECT "ringCentralNumber", "retiredRingCentralNumber" FROM existing_member_records WHERE "memberId" = $1`, [old.memberId])).toEqual([{ ringCentralNumber: null, retiredRingCentralNumber: '(202) 555-0190' }]);
-      expect((await db.query(`SELECT "assignedRingCentralPhoneNumber" AS number FROM it_onboarding_requests WHERE id = $1`, [old.setupId]))[0].number).toBe('+1 202 555 0190');
+      const setup = async () => (await db.query(`SELECT "assignedRingCentralPhoneNumber" AS number, "retiredRingCentralNumber" AS retired, "retiredCompanyEmail" AS email, "ringCentralExtension" AS extension, "retiredRingCentralExtension" AS "retiredExtension" FROM it_onboarding_requests WHERE id = $1`, [old.setupId]))[0];
+      expect(await setup()).toMatchObject({ number: null, retired: '+1 202 555 0190', email: '' });
+      expect(await state('+1 202 555 0190')).toBeUndefined();
+      // A rehire retires whatever is there: an extension left without its number too, keeping the number retired before.
+      await db.query(`UPDATE it_onboarding_requests SET "ringCentralExtension" = '214' WHERE id = $1`, [old.setupId]);
+      await retireAccounts(db.manager, old.memberId, [old.setupId], { email: true, number: true });
+      expect(await setup()).toMatchObject({ number: null, retired: '+1 202 555 0190', email: '', extension: null, retiredExtension: '214' });
     });
 
     it('says No owner for an email someone uses that nobody holds, and In use when someone here holds what a leaver had', async () => {
