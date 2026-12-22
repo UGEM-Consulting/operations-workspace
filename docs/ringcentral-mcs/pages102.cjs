@@ -57,7 +57,7 @@ const withDialog = (body, dialog) => { if (!/\)\s*$/.test(body)) throw new Error
   h('div', { className: 'dlgover' }, ${dialog}))`); };
 const CODE = `h(U.CodeInput, { label: 'Your authenticator code', length: 6 })`;
 
-// ── Shared pieces for section 91 ───────────────────────────────────────────────────────────────────────────────────────
+// ── Shared pieces for section 91 (revised after its design review, docs/reviews/section-91-ringcentral-changes-design.md) ──
 const PAGES = [['overview', 'Overview'], ['signin', 'Sign-in'], ['it', 'IT work'], ['help', 'Help requests'], ['claude', 'Claude'], ['google', 'Google Workspace'], ['ringcentral', 'RingCentral']];
 const SIDE = `h('div', { className: 'side' },
     h(U.Input, { 'aria-label': 'Search settings', icon: 'search', size: 'sm', placeholder: 'Search settings', value: '' }),
@@ -66,178 +66,205 @@ const LAYOUT = (title, description, content) => shell('settings', crumbs('Admin'
   h('div', { className: 'listsgrid' }, ${SIDE},
     h('div', { className: 'col' }, h('div', null, h('h2', { style: { margin: 0, font: '600 20px/28px var(--font-sans)' } }, ${T(title)}), h('p', { className: 'foot', style: { marginTop: '4px' } }, ${T(description)})), ${content}))`);
 const DANGER = (description, rows) => `h('section', { className: 'dz', 'aria-label': 'Danger zone' }, h('div', { className: 'dz__head' }, h('h2', null, 'Danger zone'), h('p', null, ${T(description)})),
-      ${rows.map(([title, text, state, button]) => `h('div', { className: 'dz__row' }, h('div', { className: 'dz__text' }, h('b', null, ${T(title)}), ' ', ${state}, h('p', null, ${T(text)})), ${BTN(button, 'destructive')})`).join(',\n      ')})`;
+      ${rows.map(([title, text, state, button, disabled]) => `h('div', { className: 'dz__row' }, h('div', { className: 'dz__text' }, h('b', null, ${T(title)}), ' ', ${state}, h('p', null, ${T(text)})), ${BTN(button, 'destructive', null, disabled ? ', disabled: true' : '')})`).join(',\n      ')})`;
 const STATUS = { C: ['success', 'Completed'], I: ['info', 'In progress'], P: ['neutral', 'Not started'] };
 const TASK = (title, text, status, says, extra, acts) => `h('li', null, h('div', { className: 'top' }, h('b', null, ${T(title)}), ${BADGE(...STATUS[status])}), h('p', null, ${T(text)})${says ? `, h('div', { className: 'rcsays' }, ${says})` : ''}${extra ? `, ${extra}` : ''},
     h('div', { className: 'acts' }, ${acts || BTN('Update')}))`;
 const HEADER = (name, badge, meta, status) => `h(U.PageHeader, { title: ${T(name)}, badge: ${badge}, meta: [${meta.map(T).join(', ')}], actions: [h(U.Button, { key: 'c', variant: 'outline', icon: 'refresh-cw' }, 'Check Google and RingCentral now'), h(U.Button, { key: 'r', variant: 'ghost' }, 'Refresh')] }),
   h('p', { className: 'rcstatus', role: 'status' }, ${T(status)})`;
-const HOW = (title, clicks, open = false) => `h(U.Disclosure, { title: 'How to do it', 'aria-label': ${T(`How to do it: ${title}`)}, defaultOpen: ${open} }, h('ol', { className: 'how' }, ${clicks.map(c => `h('li', null, ${rich(c)})`).join(', ')}))`;
-const SMS_ADD = ['In the **Admin Portal** (Super Admin): **Phone System › Phone Numbers › SMS registration** (in some plans **Settings › Messaging › SMS registration**).', 'Open the approved campaign › **Assign numbers** › tick **(555) 010-0164** › **Save**. RingCentral can take a few minutes, sometimes a day.', 'Then **Update** this step as Completed. The workspace’s next read confirms it.'];
-const SMS_REMOVE = ['In the **Admin Portal** (Super Admin): **Phone System › Phone Numbers › SMS registration**.', 'Open the campaign › **Assigned numbers** › untick **(555) 010-0177** › **Save**. The number then can’t send SMS.', 'Then **Update** this step. The workspace’s next read confirms it.'];
+// SMS how-to is IT's own checked guide for the step (section 76), not fixed text here.
+const GUIDE = (title, line) => `h(U.Disclosure, { title: ${T(`IT guide: ${title}`)}, summary: 'Checked by IT' }, h('p', { className: 'small', style: { margin: 0 } }, ${T(line)}))`;
 const ACTIVITY = (items) => `h(U.Card, { title: 'Activity' }, h(U.Timeline, { items: [${items.map(([t, b, time]) => `{ title: ${T(t)}, body: ${T(b)}, time: ${T(time)} }`).join(', ')}] }))`;
 const ACCOUNTS = (rows) => `h(U.Card, { title: 'Accounts' }, h(U.DescriptionList, { layout: 'rows', items: [${rows.map(([l, v]) => `{ label: ${T(l)}, value: ${T(v)} }`).join(', ')}] }))`;
 const RS = (title, desc, progress, items) => `h(U.Card, { title: ${T(title)}, description: ${T(desc)}, flush: true, actions: h('div', { style: { width: 176 } }, h(U.Progress, { label: 'Progress', value: ${progress[0]}, max: ${progress[1]} })) }, h('ul', { className: 'gtask' }, ${items.join(',\n        ')}))`;
+const CARD_DESC = 'Buttons change RingCentral only when you press them, and each press is listed in Activity. You still mark each step Completed with Update.';
+const OUTLINE = (label, extra = '') => `h(U.Button, { size: 'sm', variant: 'outline'${extra} }, ${T(label)})`;
 
 // ── 0. What RingCentral allows: the design page ────────────────────────────────────────────────────────────────────────
 const CAN = (what, yes, how) => `{ w: ${T(what)}, y: ${yes === true ? BADGE('success', 'From the workspace') : yes === 'read' ? BADGE('info', 'Shown, done by hand') : BADGE('neutral', 'Admin Portal only')}, h: ${T(how)} }`;
-const OPTIONS = shell('settings', crumbs('Design', 'Section 91', 'What RingCentral allows'), `h(U.PageHeader, { title: 'RingCentral changes: what the workspace can do', description: 'A design page, not one to build. Checked against RingCentral’s public API on Dec 22, 2026. Calls marked Limited are tried on the real account before their slice ships.' }),
+const OPTIONS = shell('settings', crumbs('Design', 'Section 91', 'What RingCentral allows'), `h(U.PageHeader, { title: 'RingCentral changes: what the workspace can do', description: 'A design page, not one to build. Checked against RingCentral’s public API on Dec 22, 2026. Calls marked Limited are tried on staging in slice 1, before slices 2 to 4 are chosen.' }),
   h(U.Card, { flush: true }, h(U.Table, { caption: 'What can be done from the workspace', columns: [{ key: 'w', label: 'Task' }, { key: 'y', label: 'Where' }, { key: 'h', label: 'How' }], rows: [
-    ${CAN('Choose a number by user type, state, city or area code', true, 'From the account’s own unassigned numbers (inventory). Area code is a RingCentral filter; state comes from the area code; city only if RingCentral gives a location (to verify). Assigning is a “Limited” call: tried first.')},
-    ${CAN('Buy a new number', false, 'Not in RingCentral’s public API. The picker links to the Admin Portal when nothing fits.')},
-    ${CAN('Put a number back into inventory', false, 'No API. The number stays with the disabled user (section 40).')},
-    ${CAN('Add to or remove from SMS', 'read', 'SMS follows the number’s place in the approved 10DLC campaign, changed in the Admin Portal by a Super Admin. The workspace shows whether it can text, and the step guides the clicks.')},
-    ${CAN('Record inbound and outbound calls', true, 'A user’s automatic recording, by direction. Needs the Advanced or Ultra plan; hidden on Core.')},
-    ${CAN('Account-wide recording settings, on-demand recording', false, 'Never changed by the workspace.')}] })),
-  h(U.Alert, { tone: 'warning', title: 'A second credential, with more rights' }, 'Changes use their own app and integration user, “UGEM Workspace Change”, with a role that can move numbers and set recording, and nothing else. A leak could move numbers between users or change who is recorded; it can’t create or delete users, buy numbers, read calls or change passwords. The read credential stays view-only.')`);
+    ${CAN('Choose a number by type, state, city or area code', true, 'From the account’s unassigned numbers, for someone with no number yet, filtered as RingCentral’s own picker is (Local or Toll-free, then state, city and area code from RingCentral’s own lists), with nothing to set up; city only if RingCentral gives a location (to verify). Assigning is a “Limited” call.')},
+    ${CAN('Browse RingCentral’s new numbers and buy one, or change a number someone already has', false, 'RingCentral removed the search-and-buy calls from its public API (they needed a permission granted only on request), and a number can’t be taken off a user again. The picker links to the Admin Portal.')},
+    ${CAN('Add to or remove from SMS', 'read', 'SMS follows the number’s place in the approved 10DLC campaign, changed in the Admin Portal by a Super Admin. The workspace shows whether it can text; IT’s own guide shows the clicks.')},
+    ${CAN('Record inbound and outbound calls', true, 'Automatic recording for one person, both directions, on the Advanced or Ultra plan, and only while the account tells callers they are recorded.')},
+    ${CAN('Account-wide recording settings, on-demand recording', false, 'Read to check the announcement; never changed by the workspace.')}] })),
+  h(U.Alert, { tone: 'warning', title: 'A second credential, with more rights' }, 'Changes use their own app and integration user, both named “UGEM Workspace Change”, with a role that can move numbers and set recording, and nothing else. A leak could move numbers between users or change who is recorded; it can’t create or delete users, buy numbers, read calls or change passwords. The read credential stays view-only.')`);
 
-// ── 1. Settings › RingCentral: Changes and Number rules (below the main company's checks) ─────────────────────────────
-const RULE_ROW = (type, codes, states) => `{ t: ${T(type)}, c: ${T(codes)}, s: ${T(states)}, x: ${BTN('Edit', 'ghost', null, `, 'aria-label': ${T(`Edit the rule for ${type}`)}`)} }`;
-const RULES = `h(U.Card, { title: 'Number rules', description: 'Which numbers Choose a number offers first, by user type. IT can still pick any number in the account.', flush: true },
-      h(U.Table, { caption: 'Number rules for the main company’s account', columns: [{ key: 't', label: 'User type' }, { key: 'c', label: 'Area codes, in order' }, { key: 's', label: 'States' }, { key: 'x', label: 'Actions', srOnly: true, align: 'right' }], rows: [
-        ${RULE_ROW('Dispatcher', '312, 773', 'Illinois')},
-        ${RULE_ROW('Support', 'Any', 'Any')},
-        ${RULE_ROW('Team lead', '312', 'Illinois')}] }))`;
-const SETTINGS = (dialog) => {
-  const body = LAYOUT('RingCentral', 'Main company · read-only checks on · changes on since Dec 22 by Morgan Ellis.', `h('a', { href: '#', className: 'back' }, h(U.Icon, { name: 'chevron-down' }), 'Checks and connections (above)'),
-    h(U.Card, { title: 'Changes', description: 'Buttons on IT’s checklists: Choose a number, and Turn on or off recording. They use their own credential, “UGEM Workspace Change”. SMS stays in the Admin Portal.', actions: ${BTN('Test changes', 'outline', 'refresh-cw')} },
-      h(U.DescriptionList, { layout: 'rows', items: [
-        { label: 'Credential', value: 'In the server’s settings (RINGCENTRAL_CHANGE_…) · JWT expires Mar 22, 2027' },
-        { label: 'Last test', value: 'Today 9:00 AM: can move numbers and set recording; plan Advanced' },
-        { label: 'May change', value: 'Which user a number is on (from inventory), and who is recorded, inbound and outbound' },
-        { label: 'Never', value: 'Creating or deleting users, buying or releasing numbers, SMS, account-wide recording settings, calls and recordings' }] })),
-    ${RULES},
-    ${DANGER('These change RingCentral. Turning on asks for your authenticator code.', [['Changes in RingCentral', 'Choose a number and recording buttons on IT’s setup, restore and removal checklists. Each press is recorded on the checklist.', BADGE('success', 'On'), 'Turn off…']])}`);
+// ── 1. Settings › RingCentral › Changes ───────────────────────────────────────────────────────────────────────────────
+const CHANGES_CARD = (state) => `h(U.Card, { title: 'Changes', description: 'Buttons on IT’s checklists: Choose a number, and Turn on or off recording in RingCentral. They use their own credential, “UGEM Workspace Change”. SMS stays in the Admin Portal.', actions: ${state === 'none' ? BTN('Test changes', 'outline', 'refresh-cw', ', disabled: true') : BTN('Test changes', 'outline', 'refresh-cw')} },
+      ${state === 'none'
+        ? `h('ol', { className: 'bullets small' }, h('li', null, 'A Super Admin adds a user “UGEM Workspace Change” with the role “Workspace change”: view users, edit company phone numbers, call recording. Never an administrator role.'), h('li', null, 'As yourself, in the developer console, a private server-only app “UGEM Workspace Change” with JWT auth, Read Accounts and Edit Accounts.'), h('li', null, 'Signed in as “UGEM Workspace Change”, a JWT for that app only, with an expiry date.'), h('li', null, 'Put them in the server’s settings (RINGCENTRAL_CHANGE_CLIENT_ID, _SECRET and _JWT), then run Test changes here.')), h('p', { className: 'small muted', style: { margin: 0 } }, 'The server has no change credential yet, so Test changes can’t run.')`
+        : `h(U.DescriptionList, { layout: 'rows', items: [
+        { label: 'Credential', value: 'In the server’s settings · JWT expires Mar 22, 2027' },
+        { label: 'Last test', value: '${state === 'on' ? 'Today 9:00 AM: passed with this credential · plan Advanced · callers told on inbound and outbound calls' : 'Today 9:00 AM: passed with this credential · plan Advanced · callers told on inbound and outbound calls'}' },
+        { label: 'May change', value: 'Which number a person with none gets (from the unassigned numbers), and whether a person is recorded' },
+        { label: 'Never', value: 'Creating or deleting users, buying or releasing numbers, SMS, account-wide recording settings, calls and recordings' }] })`})`;
+const SETTINGS = (state, dialog) => {
+  const on = state === 'on';
+  const body = LAYOUT('RingCentral', on ? 'Main company · read-only checks on · changes on since Dec 22 by Morgan Ellis.' : state === 'none' ? 'Main company · read-only checks on · changes not set up.' : 'Main company · read-only checks on · changes off · last test passed today 9:00 AM.', `h('p', { className: 'small muted', style: { margin: 0 } }, 'Checks and connections are above this part of the page (sections 85 and 89).'),
+    ${CHANGES_CARD(state)},
+    ${DANGER('These change RingCentral. Turning on needs a passed Test changes and your authenticator code; turning off never asks for more than a yes.', [['Changes in RingCentral', on ? 'Choose a number and the recording buttons on IT’s setup, restore and removal checklists. Each press is listed on the checklist.' : state === 'none' ? 'Set up the change credential and pass Test changes first.' : 'Off: no buttons on checklists. The checks still run.', on ? BADGE('success', 'On') : BADGE('neutral', 'Off'), on ? 'Turn off…' : 'Turn on…', state === 'none']])}`);
   return dialog ? withDialog(body, dialog) : body;
 };
-const TEST = `h(U.Dialog, { title: 'Test changes: main company', description: 'Asked RingCentral as “UGEM Workspace Change”, today 9:00 AM. Nothing was changed: each call was tried read-only.', cancelLabel: 'Close' },
+const TEST = `h(U.Dialog, { title: 'Test changes: main company', description: 'Asked RingCentral as “UGEM Workspace Change”, today 9:00 AM. Nothing was changed: the test only read RingCentral.', cancelLabel: 'Close' },
     h('ul', { className: 'rcscopes' },
       ${SCOPE('ok', 'Signed in', 'The change app’s JWT accepted · expires Mar 22, 2027')},
-      ${SCOPE('ok', 'Read the number inventory', '14 unassigned numbers · city and state given for local numbers')},
-      ${SCOPE('ok', 'May move numbers', 'Edit Company Phone Numbers on the role')},
-      ${SCOPE('ok', 'May set recording', 'Plan Advanced: automatic recording available')},
-      ${SCOPE('wa', 'The role can do more than this', 'It can also edit company info. Remove that in the Admin Portal; the buttons work either way.')}),
-    h('p', { className: 'small muted', style: { margin: 0 } }, 'Changes are on.'))`;
-const RULE_DLG = `h(U.Dialog, { title: 'Number rule: Dispatcher', description: 'Main company’s account', actions: h(U.Button, null, 'Save rule') },
+      ${SCOPE('ok', 'Not an administrator', '“UGEM Workspace Change” has the role “Workspace change”, not an administrator role')},
+      ${SCOPE('ok', 'Read the unassigned numbers', '14 unassigned · city and state given for local numbers')},
+      ${SCOPE('ok', 'The role allows moving numbers', 'Edit Company Phone Numbers is on the role. RingCentral can still refuse the first Assign if it hasn’t turned this on for the account.')},
+      ${SCOPE('ok', 'Recording is possible', 'Plan Advanced')},
+      ${SCOPE('ok', 'Callers are told', 'Inbound greeting on · outbound announcement on')},
+      ${SCOPE('wa', 'The role can do more than this', 'It can also edit company info. Remove that in the Admin Portal and test again: changes can’t be turned on until it passes.')}),
+    h('p', { className: 'small muted', style: { margin: 0 } }, 'Changes can be turned on once a test passes with nothing extra on the role.'))`;
+const TURN_ON = `h(U.Dialog, { title: 'Turn on changes in RingCentral?', description: 'Main company’s account', actions: h(U.Button, { icon: 'lock' }, 'Turn on changes') },
     h('div', { className: 'stack' },
-      h(U.Input, { label: 'Area codes, in order', value: '312, 773', hint: 'Three digits each, separated by commas. Empty means any.' }),
-      h(U.Select, { label: 'States', value: 'il', width: 'full', options: [{ value: 'any', label: 'Any' }, { value: 'il', label: 'Illinois' }, { value: 'in', label: 'Indiana' }], hint: 'From the area code; the list offers only states that have a number in inventory.' }),
-      h(U.Checkbox, { label: 'Offer toll-free numbers too', checked: false })))`;
+      h('ul', { className: 'bullets small' }, h('li', null, 'IT gets Choose a number, and Turn on and off recording in RingCentral, on setup, restore and removal checklists.'), h('li', null, 'Last test passed today 9:00 AM with this credential.')),
+      ${CODE}))`;
 
 // ── 2. The setup: Choose a number, recording, SMS ──────────────────────────────────────────────────────────────────────
-const RILEY_STEPS = (state) => [
-  TASK('Google Workspace', 'Create riley.stone@example.test and record it.', 'C', SAYS('success', 'Confirmed in Google', 'active · checked 9:12 AM')),
-  state === 'assigned'
-    ? TASK('RingCentral', 'Set up a user, number and extension, then record them.', 'I', SAYS('success', 'Assigned by the workspace', '(555) 010-0164 on ext. 118, enabled · 9:20 AM'), null, BTN('Update'))
-    : TASK('RingCentral', 'Set up a user, number and extension, then record them.', 'I', SAYS('info', 'Found in RingCentral', 'by the company email, ext. 118, enabled; no direct number yet'), null, `h(U.Button, { size: 'sm', icon: 'search' }, 'Choose a number'), ${BTN('Update')}`),
-  TASK('SMS', 'Turn on SMS for the number.', 'P', state === 'assigned' ? SAYS('neutral', 'Not in the SMS campaign', '(555) 010-0164 can’t send SMS yet · checked 9:20 AM') : null, state === 'assigned' ? HOW('add the number to the SMS campaign', SMS_ADD) : null),
-  state === 'recorded'
-    ? TASK('Call recording', 'Turn on inbound and outbound recording.', 'C', SAYS('success', 'Recording on in RingCentral', 'inbound and outbound · set by the workspace 9:24 AM'))
-    : TASK('Call recording', 'Turn on inbound and outbound recording.', 'P', null, null, `h(U.Button, { size: 'sm' }, 'Turn on recording'), ${BTN('Update')}`),
-  TASK('Approved business software', 'Load board seats and approved apps.', 'P'),
-  TASK('Equipment (optional)', 'Laptop and headset, or Not needed.', 'P')];
-const SETUP = (state, dialog) => {
-  const status = state === 'assigned' ? 'Assigned 9:20 AM: (555) 010-0164 to ext. 118.' : state === 'recorded' ? 'Recording on 9:24 AM: inbound and outbound for ext. 118.' : 'Checked 9:12 AM: RingCentral has a user for their company email, with no direct number yet.';
+const RC_STEP = (s) => s === 'found'
+  ? TASK('RingCentral', 'Set up a user, number and extension, then record them.', 'I', SAYS('info', 'Found in RingCentral', 'by the company email, ext. 118, enabled; no direct number yet'), null, `${OUTLINE('Choose a number', ", icon: 'search'")}, ${BTN('Update')}`)
+  : TASK('RingCentral', 'Set up a user, number and extension, then record them.', 'I', SAYS('success', 'Assigned in RingCentral', '(555) 010-0164 on ext. 118, enabled · 9:20 AM'));
+const SMS_STEP = (s) => TASK('SMS', 'Turn on SMS for the number.', 'P', s === 'found' ? null : SAYS('neutral', 'Not in the SMS campaign', '(555) 010-0164 · checked 9:20 AM'), s === 'found' ? null : GUIDE('Add a number to the SMS campaign', 'Admin Portal (Super Admin) › Phone System › Phone Numbers › SMS registration › the approved campaign › Assign numbers. RingCentral can take up to a day. Then Update this step.'));
+const REC_STEP = (s) => s === 'recorded'
+  ? TASK('Call recording', 'Turn on inbound and outbound recording.', 'I', SAYS('success', 'Recorded in RingCentral', 'inbound and outbound · turned on by the workspace 9:24 AM'))
+  : TASK('Call recording', 'Turn on inbound and outbound recording.', 'P', SAYS('neutral', 'Not recorded in RingCentral', 'checked 9:12 AM'), null, `${OUTLINE('Turn on recording in RingCentral')}, ${BTN('Update')}`);
+const SETUP = (s, dialog) => {
+  const status = s === 'assigned' ? 'Assigned 9:20 AM: (555) 010-0164 to ext. 118.' : s === 'recorded' ? 'Recorded 9:24 AM: inbound and outbound for ext. 118.' : 'Checked 9:12 AM: RingCentral has a user for their company email, with no direct number yet.';
+  const acts = [['Setup created', 'Approved by Avery Quinn', 'Dec 21']];
+  if (s !== 'found') acts.unshift(['Number assigned in RingCentral', '(555) 010-0164 to ext. 118, by Morgan Ellis', 'Dec 22, 9:20 AM']);
+  if (s === 'recorded') acts.unshift(['Recording turned on in RingCentral', 'Inbound and outbound, by Morgan Ellis', 'Dec 22, 9:24 AM']);
   const body = shell('it', crumbs('IT', 'IT tasks', 'Riley Stone'), `${HEADER('Riley Stone', BADGE('warning', 'Setup due Dec 23'), ['Dispatcher · Northwind Freight · Green team'], status)},
   h('div', { className: 'two' },
-    ${RS('Setup checklist', 'Buttons change RingCentral only when pressed, and each press is recorded below. A step’s status stays IT’s.', [1, 6], RILEY_STEPS(state))},
+    ${RS('Setup checklist', CARD_DESC, [1, 6], [
+      TASK('Google Workspace', 'Create riley.stone@example.test and record it.', 'C', SAYS('success', 'Confirmed in Google', 'active · checked 9:12 AM')),
+      RC_STEP(s), SMS_STEP(s), REC_STEP(s),
+      TASK('Approved business software', 'Load board seats and approved apps.', 'P'),
+      TASK('Equipment (optional)', 'Laptop and headset, or Not needed.', 'P')])},
     h('div', { className: 'stack' },
-      ${ACCOUNTS([['Company email', 'riley.stone@example.test'], ['RingCentral number', state ? '(555) 010-0164 · ext. 118' : 'Not recorded yet'], ['In RingCentral', state ? 'Enabled · SMS not yet · recording ' + (state === 'recorded' ? 'on' : 'off') : 'Ext. 118, enabled, no direct number']])},
-      ${ACTIVITY(state === 'recorded' ? [['RingCentral · recording on', 'Inbound and outbound, by Morgan Ellis', 'Dec 22, 9:24 AM'], ['RingCentral · number assigned', '(555) 010-0164 to ext. 118, by Morgan Ellis', 'Dec 22, 9:20 AM'], ['Setup created', 'Approved by Avery Quinn', 'Dec 21']] : state === 'assigned' ? [['RingCentral · number assigned', '(555) 010-0164 to ext. 118, by Morgan Ellis', 'Dec 22, 9:20 AM'], ['Setup created', 'Approved by Avery Quinn', 'Dec 21']] : [['Setup created', 'Approved by Avery Quinn', 'Dec 21']])}))`);
+      ${ACCOUNTS([['Company email', 'riley.stone@example.test'], ['RingCentral number', s === 'found' ? 'Not recorded yet' : '(555) 010-0164 · ext. 118'], ['In RingCentral', s === 'found' ? 'Ext. 118 · enabled · no direct number' : `Enabled · not in the SMS campaign · ${s === 'recorded' ? 'recorded' : 'not recorded'}`]])},
+      ${ACTIVITY(acts)}))`);
   return dialog ? withDialog(body, dialog) : body;
 };
-// The picker: user type fills the filters from Number rules; one radio list; the main button names the number and person.
+// The picker: the user type is the checklist's, shown as text; one status line with the count; Clear the filters when empty.
 const NUM = (num, area, place, checked) => `h('label', { className: 'pick${checked ? ' on' : ''}' }, h('input', { type: 'radio', name: 'num', defaultChecked: ${checked} }), h('span', { className: 'pn' }, ${T(num)}), h('span', { className: 'muted small' }, ${T(`${area} · ${place}`)}))`;
-const PICKER = (empty) => `h(U.Dialog, { title: 'Choose a number for Riley Stone', size: 'lg', description: 'From the main company’s unassigned numbers in RingCentral · read 9:19 AM', actions: h(U.Button, { disabled: ${empty} }, ${empty ? "'Assign'" : "'Assign (555) 010-0164 to Riley Stone'"}) },
-    h('div', { className: 'stack' },
-      h('div', { className: 'grid4f' },
-        h(U.Select, { label: 'User type', value: 'd', width: 'full', options: [{ value: 'd', label: 'Dispatcher' }, { value: 's', label: 'Support' }, { value: 't', label: 'Team lead' }], hint: 'Fills in the rest from Number rules.' }),
+const PICKER = (mode) => {
+  const empty = mode === 'empty', taken = mode === 'taken';
+  return `h(U.Dialog, { title: 'Choose a number for Riley Stone', size: 'lg', description: 'From the main company’s unassigned numbers in RingCentral · read 9:19 AM', actions: h(U.Button, { disabled: ${empty} }, ${empty ? "'Assign'" : taken ? "'Assign (555) 010-0165 to Riley Stone'" : "'Assign (555) 010-0164 to Riley Stone'"}) },
+    h('div', { className: 'stack' },${taken ? `
+      h('div', { role: 'alert' }, h(U.Alert, { tone: 'danger', title: 'Not assigned' }, '(555) 010-0164 was just given to someone else in RingCentral. Pick another. Nothing was changed for Riley Stone.')),` : ''}
+            h('div', { className: 'grid4f' },
+        h(U.Select, { label: 'Type', value: 'local', width: 'full', options: [{ value: 'local', label: 'Local' }, { value: 'tf', label: 'Toll-free' }] }),
         h(U.Select, { label: 'State', value: '${empty ? 'tx' : 'il'}', width: 'full', options: [{ value: 'any', label: 'Any' }, { value: 'il', label: 'Illinois' }, { value: 'tx', label: 'Texas' }] }),
-        h(U.Input, { label: 'City', value: '${empty ? 'Austin' : ''}', placeholder: 'Any' }),
-        h(U.Input, { label: 'Area code', value: '${empty ? '512' : '312, 773'}', inputMode: 'numeric' })),
+        h(U.Select, { label: 'City', value: '${empty ? 'au' : 'ch'}', width: 'full', options: [{ value: 'any', label: 'Any' }, { value: 'ch', label: 'Chicago' }, { value: 'ev', label: 'Evanston' }, { value: 'au', label: 'Austin' }] }),
+        h(U.Select, { label: 'Area code', value: '${empty ? '512' : '312'}', width: 'full', options: [{ value: 'any', label: 'Any' }, { value: '312', label: '312' }, { value: '773', label: '773' }, { value: '512', label: '512' }] })),
+      h('p', { className: 'small muted', style: { margin: 0 } }, 'Step by step, as RingCentral’s own picker: each list offers only what the one before allows.'),
+      h('p', { className: 'small', role: 'status', style: { margin: 0 } }, ${empty ? "'No unassigned number in 512 · 14 unassigned in all'" : taken ? "'1 unassigned number in 312, Chicago'" : "'2 unassigned numbers in 312, Chicago'"}),
       ${empty
-        ? `h(U.Alert, { tone: 'info', title: 'No unassigned number in 512, Austin, Texas' }, 'The account has 14 unassigned numbers, none here. Widen the filters, or buy numbers in the Admin Portal; the workspace never buys them.', h('div', { style: { display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' } }, ${BTN('Show any area code', 'outline')}, h(U.Button, { size: 'sm', variant: 'ghost', iconRight: 'external-link' }, 'Open the Admin Portal')))`
-        : `h('fieldset', { className: 'picks' }, h('legend', { className: 'small muted' }, '4 of 14 unassigned numbers match'),
-        ${NUM('(555) 010-0164', '312', 'Chicago, IL', true)},
-        ${NUM('(555) 010-0165', '312', 'Chicago, IL', false)},
-        ${NUM('(555) 010-0171', '773', 'Chicago, IL', false)},
-        ${NUM('(555) 010-0172', '773', 'Evanston, IL', false)}),
-      h('p', { className: 'small muted', style: { margin: 0 } }, 'Ext. 118 (riley.stone@example.test) gets the number as its direct number. The workspace records it on this step; the step stays In progress until you complete it. A number can’t go back to inventory from here.')`}))`;
-const RECORDING = (removal) => `h(U.Dialog, { title: ${removal ? "'Turn off recording for Casey Hart?'" : "'Turn on recording for Riley Stone'"}, description: ${removal ? "'Ext. 231 · (555) 010-0177'" : "'Ext. 118 · (555) 010-0164'"}, actions: h(U.Button, ${removal ? "{ variant: 'destructive' }, 'Turn off recording'" : "null, 'Turn on recording'"}) },
+        ? `h(U.Alert, { tone: 'info', title: 'No unassigned number in 512, Austin, Texas' }, 'The account has 14 unassigned numbers, none here. Clear the filters to see them, or buy numbers in the Admin Portal; the workspace never buys them.', h('div', { style: { display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' } }, ${OUTLINE('Clear the filters')}, h(U.Button, { size: 'sm', variant: 'ghost', iconRight: 'external-link' }, 'Open the Admin Portal')))`
+        : `h('fieldset', { className: 'picks' }, h('legend', { className: 'small muted' }, 'Unassigned numbers'),
+        ${taken ? '' : `${NUM('(555) 010-0164', '312', 'Chicago, IL', true)},`}
+        ${NUM('(555) 010-0165', '312', 'Chicago, IL', taken)},
+        ),
+      h('p', { className: 'small muted', style: { margin: 0 } }, 'States and cities are RingCentral’s own lists. The numbers are the ones the account already owns; new numbers are bought in the Admin Portal. Ext. 118 (riley.stone@example.test) gets the number as its direct number, and it is recorded on this step, which stays In progress until you complete it. The workspace can’t take the number off them again; only the Admin Portal can.')`}))`;
+};
+const NOTICE = (ok) => ok
+  ? `h(U.Alert, { tone: 'success', title: 'Callers are told' }, 'Callers hear an announcement on inbound and outbound calls · read 9:23 AM.')`
+  : `h('div', { role: 'alert' }, h(U.Alert, { tone: 'danger', title: 'Not turned on' }, 'Callers aren’t told calls are recorded: the outbound announcement and tones are off for the account. Turn on the announcement for inbound and outbound calls in the Admin Portal first. Nothing was changed.'))`;
+const RECORDING = (kind) => kind === 'off'
+  ? `h(U.Dialog, { title: 'Turn off recording in RingCentral for Casey Hart?', description: 'Ext. 231 · (555) 010-0177', actions: h(U.Button, { variant: 'destructive' }, 'Turn off recording in RingCentral') },
+    h('div', { className: 'stack' }, h('p', { className: 'small', style: { margin: 0 } }, 'Inbound and outbound calls stop being recorded. Earlier recordings stay in RingCentral; the workspace never reads them. The removal’s two recording ticks are set when RingCentral confirms.')))`
+  : `h(U.Dialog, { title: 'Turn on recording in RingCentral for Riley Stone?', description: 'Ext. 118 · (555) 010-0164', actions: h(U.Button, { disabled: ${kind === 'nonotice'} }, 'Turn on recording in RingCentral') },
     h('div', { className: 'stack' },
-      h('fieldset', { className: 'stack-sm' }, h('legend', { className: 'small' }, 'Directions'), h(U.Checkbox, { label: 'Inbound calls', checked: true }), h(U.Checkbox, { label: 'Outbound calls', checked: true })),
-      h('p', { className: 'small muted', style: { margin: 0 } }, ${removal ? "'Their calls stop being recorded. Earlier recordings stay in RingCentral; the workspace never reads them.'" : "'Automatic recording, as the company rule says. Callers hear the account’s usual announcement; the workspace never changes account-wide settings or reads recordings.'"})))`;
+      h('p', { className: 'small', style: { margin: 0 } }, 'Inbound and outbound calls are recorded automatically, as the company rule says. The staff SOP tells staff their calls are recorded.'),
+      ${NOTICE(kind !== 'nonotice')}))`;
 
 // ── 3. Removal: Turn off recording, SMS by hand ────────────────────────────────────────────────────────────────────────
-const REMOVAL = (dialog) => {
-  const body = shell('it', crumbs('IT', 'IT tasks', 'Casey Hart'), `${HEADER('Casey Hart', BADGE('danger', 'Removal due today'), ['Last day Dec 22, 2026', 'Marked as leaving by Avery Quinn'], 'Checked 9:12 AM: RingCentral says ext. 231 is enabled and recorded.')},
+const REMOVAL = (done, dialog) => {
+  const body = shell('it', crumbs('IT', 'IT tasks', 'Casey Hart'), `${HEADER('Casey Hart', BADGE('danger', 'Removal due today'), ['Last day Dec 22, 2026', 'Marked as leaving by Avery Quinn'], done ? 'Turned off 9:30 AM: recording for ext. 231, inbound and outbound.' : 'Checked 9:12 AM: RingCentral says ext. 231 is enabled and recorded.')},
   h('div', { className: 'two' },
     ${RS('Removal checklist', 'The manager chose Archive for the email.', [2, 5], [
       TASK('Google Workspace', 'Archive casey.hart@example.test.', 'C', SAYS('success', 'Archived in Google', 'checked 9:12 AM')),
-      TASK('RingCentral', 'Disable the user, with SMS and call recording (inbound and outbound) turned off. Don’t delete it: the number stays with the disabled user.', 'P',
-        `${SAYS('warning', 'Enabled in RingCentral', 'ext. 231 · recorded · in the SMS campaign · checked 9:12 AM')}`,
-        HOW('take the number out of the SMS campaign', SMS_REMOVE),
-        `h(U.Button, { size: 'sm', variant: 'outline' }, 'Turn off recording'), ${BTN('Update')}`),
+      TASK('RingCentral', 'Disable the user, with SMS and call recording (inbound and outbound) turned off. Don’t delete it: the number stays with the disabled user.', 'I',
+        done ? `${SAYS('warning', 'Enabled in RingCentral', 'ext. 231 · in the SMS campaign · checked 9:30 AM')}, h(U.Badge, { tone: 'success' }, 'Not recorded'), h('span', { className: 'muted' }, 'turned off by the workspace 9:30 AM')` : SAYS('warning', 'Enabled in RingCentral', 'ext. 231 · recorded · in the SMS campaign · checked 9:12 AM'),
+        `${GUIDE('Take a number out of the SMS campaign', 'Admin Portal (Super Admin) › Phone System › Phone Numbers › SMS registration › the campaign › Assigned numbers › untick the number. Then Update this step.')}${done ? `, h('p', { className: 'small muted', style: { margin: 0 } }, 'Ticked by the workspace: Inbound recording off, Outbound recording off. Still to tick in Update: User disabled, SMS off.')` : ''}`,
+        done ? BTN('Update') : `${OUTLINE('Turn off recording in RingCentral')}, ${BTN('Update')}`),
       TASK('Business software', 'End their seats and app access.', 'P'),
       TASK('Shared passwords', 'Change shared passwords they knew.', 'P')])},
     h('div', { className: 'stack' },
-      ${ACCOUNTS([['Company email', 'casey.hart@example.test'], ['RingCentral number', '(555) 010-0177 · ext. 231'], ['In RingCentral', 'Enabled · recorded · SMS on']])},
-      ${NOTE('Disable stays by hand', 'Disable and Enable are option B, approved separately. This section only turns recording off; SMS is taken out of the campaign in the Admin Portal, with the clicks in How to do it.')}))`);
+      ${ACCOUNTS([['Company email', 'casey.hart@example.test'], ['RingCentral number', '(555) 010-0177 · ext. 231'], ['In RingCentral', `Enabled · in the SMS campaign · ${done ? 'not recorded' : 'recorded'}`]])},
+      ${NOTE('Still by hand', 'Disable the user in the Admin Portal; the workspace only turns recording off. SMS is taken out of the campaign in the Admin Portal: see the IT guide on the step.')}))`);
   return dialog ? withDialog(body, dialog) : body;
 };
 
 // ── 4. The lines, and refusals ─────────────────────────────────────────────────────────────────────────────────────────
 const LINE = (title, says, text) => `h('div', null, h('h3', null, ${T(title)}), h('div', { className: 'rcsays' }, ${says}), h('p', { className: 'small muted', style: { margin: '6px 0 0' } }, ${T(text)}))`;
-const STATES = shell('it', crumbs('Design', 'Section 91', 'Lines'), `h(U.PageHeader, { title: 'SMS and recording: what the lines say', meta: ['A design page'] }),
+const STATES = shell('it', crumbs('Design', 'Section 91', 'Lines'), `h(U.PageHeader, { title: 'Numbers, SMS and recording: what the steps show', meta: ['A design page'] }),
   h('div', { className: 'two' },
+    h(U.Card, { title: 'RingCentral step' }, h('div', { className: 'states' },
+      ${LINE('No user for the company email yet', SAYS('neutral', 'Not in RingCentral yet', 'no user with riley.stone@example.test · checked 9:12 AM'), 'No Choose a number: the user is added in the Admin Portal first.')},
+      ${LINE('A user with no number', SAYS('info', 'Found in RingCentral', 'ext. 118, enabled; no direct number yet'), 'Choose a number shows, outline, beside Update.')},
+      ${LINE('A user who already has a number (a restore, too)', SAYS('info', 'Found in RingCentral', '(555) 010-0152 on ext. 118; not recorded here'), 'Use these (section 85), never Choose a number: changing a number stays in the Admin Portal.')},
+      ${LINE('Changes off', SAYS('info', 'Found in RingCentral', 'ext. 118, enabled; no direct number yet'), 'As section 85: no buttons.')})),
     h(U.Card, { title: 'SMS (read, never switched)' }, h('div', { className: 'states' },
-      ${LINE('In the campaign', SAYS('success', 'In the SMS campaign', '(555) 010-0164 can send SMS · checked 9:12 AM'), 'The number has RingCentral’s SMS feature and its campaign is confirmed.')},
-      ${LINE('Not in the campaign', SAYS('neutral', 'Not in the SMS campaign', 'can’t send SMS yet · checked 9:12 AM'), 'Info until IT completes the step; then a warning, as section 85’s lines are.')},
-      ${LINE('Completed, but not in the campaign', SAYS('warning', 'Not in the SMS campaign', 'marked Completed Dec 22 by Morgan Ellis · checked 9:30 AM'), 'Campaign changes can take a while: the line says so until the next read agrees.')})),
+      ${LINE('In the campaign', SAYS('success', 'In the SMS campaign', '(555) 010-0164 · checked 9:12 AM'), 'The number has RingCentral’s SMS feature and its campaign is confirmed.')},
+      ${LINE('Not in the campaign', SAYS('neutral', 'Not in the SMS campaign', '(555) 010-0164 · checked 9:12 AM'), 'With the IT guide on the step.')},
+      ${LINE('Completed, but not in the campaign', SAYS('danger', 'Completed here, not in the SMS campaign', 'RingCentral can take up to a day · checked 9:30 AM'), 'Red, as section 85’s DIFFERS lines, through stepVerdict().')})),
     h(U.Card, { title: 'Recording' }, h('div', { className: 'states' },
-      ${LINE('After a press', SAYS('success', 'Recording on in RingCentral', 'inbound and outbound · set by the workspace 9:24 AM'), 'What the workspace set, with when.')},
-      ${LINE('From the read', SAYS('success', 'Recorded in RingCentral', 'direction not shown by RingCentral · checked 9:12 AM'), 'RingCentral lists who is recorded, not which direction.')},
-      ${LINE('Not recorded', SAYS('neutral', 'Not recorded in RingCentral', 'checked 9:12 AM'), 'On a setup, with Turn on recording beside it.')},
-      ${LINE('On the Core plan', SAYS('neutral', 'Recorded by hand', 'automatic recording needs the Advanced or Ultra plan'), 'No button; the step stays by hand.')}))))`);
+      ${LINE('After a press', SAYS('success', 'Recorded in RingCentral', 'inbound and outbound · turned on by the workspace 9:24 AM'), 'What the workspace set, with when.')},
+      ${LINE('From the read', SAYS('success', 'Recorded in RingCentral', 'checked 9:12 AM'), 'No direction claimed unless RingCentral gives one (to verify).')},
+      ${LINE('Not recorded', SAYS('neutral', 'Not recorded in RingCentral', 'checked 9:12 AM'), 'On a setup, Turn on recording in RingCentral beside it.')},
+      ${LINE('Callers not told', SAYS('warning', 'Not recorded in RingCentral', 'callers aren’t told calls are recorded: outbound announcement off'), 'The button shows; pressing it is refused until the Admin Portal setting is on.')},
+      ${LINE('On the Core plan', SAYS('neutral', 'Checked by hand', 'automatic recording needs the Advanced or Ultra plan; this account is on Core'), 'No button.')})),
+    h(U.Card, { title: 'On Overview, under Needs you', flush: true }, h('ul', { className: 'need' }, h('li', null, h(U.Icon, { name: 'circle-alert', className: 'd' }), h('div', null, h('b', null, 'RingCentral refused the workspace’s change sign-in'), h('span', null, 'Choose a number and the recording buttons are hidden until an administrator runs Test changes in Settings › RingCentral. The checks still run.')), ${OUTLINE('Open RingCentral settings')}))))`);
 const REF = (when, words) => `{ w: ${T(when)}, s: ${T(words)} }`;
-const REFUSALS = shell('it', crumbs('Design', 'Section 91', 'Refusals'), `h(U.PageHeader, { title: 'RingCentral changes: what is refused, in words', meta: ['A design page: never a code. Every refusal comes before RingCentral is asked.'] }),
+const REFUSALS = shell('it', crumbs('Design', 'Section 91', 'Refusals'), `h(U.PageHeader, { title: 'RingCentral changes: what is refused, in words', meta: ['A design page: never a code. Every refusal comes before RingCentral is asked to change anything.'] }),
   h(U.Card, { flush: true }, h(U.Table, { caption: 'Refusals', columns: [{ key: 'w', label: 'When' }, { key: 's', label: 'What IT sees' }], rows: [
     ${[
-      ['Changes off, or no change credential', 'Changes in RingCentral are off. An administrator turns them on in Settings › RingCentral.'],
-      ['The number was taken meanwhile', '(555) 010-0164 was just given to someone else in RingCentral. Pick another. (The list reloads.)'],
-      ['No RingCentral user for their company email', 'Riley Stone has no RingCentral user with riley.stone@example.test. Add the user in the Admin Portal first.'],
-      ['A RingCentral administrator’s user', 'Change it by hand in the Admin Portal.'],
-      ['The number is held by someone here', '(555) 010-0164 is recorded for Jordan Vale. Check it in Compared with RingCentral.'],
-      ['Recording on the Core plan', 'Automatic recording needs the Advanced or Ultra plan.'],
-      ['RingCentral didn’t allow the call', 'RingCentral didn’t allow this change for our app. Do it by hand in the Admin Portal; Test changes says which permission is missing.'],
+      ['Changes off, or the credential untested', 'Changes in RingCentral are off. An administrator turns them on in Settings › RingCentral.'],
+      ['The number was taken meanwhile', '(555) 010-0164 was just given to someone else in RingCentral. Pick another. (An alert in the dialog; the list reloads.)'],
+      ['No user for the company email', 'Riley Stone has no RingCentral user with riley.stone@example.test. Add the user in the Admin Portal first.'],
+      ['An administrator’s user', 'Riley Stone’s RingCentral user is an administrator, so the workspace doesn’t change it. Change it by hand in the Admin Portal.'],
+      ['A number someone here holds', '(555) 010-0164 is recorded for Jordan Vale. Check it in Compared with RingCentral.'],
+      ['A user shared with someone working here', 'This RingCentral user is also Jordan Vale’s. Change it by hand in the Admin Portal.'],
+      ['Callers aren’t told', 'Callers aren’t told calls are recorded. Turn on the announcement for inbound and outbound calls in the Admin Portal first.'],
+      ['The Core plan', 'Automatic recording needs the Advanced or Ultra plan, and this account is on Core. Set it up by hand and update the step.'],
+      ['RingCentral refuses the call', 'RingCentral didn’t let the workspace make this change. Do it by hand in the Admin Portal. An administrator can see which permission is missing with Test changes in Settings › RingCentral.'],
+      ['Another press is running', 'Someone is already changing RingCentral on this checklist.'],
       ['Someone else changed the checklist', 'Someone else changed this checklist. The page has reloaded.'],
-      ['More than 30 presses in an hour (with Google’s)', 'Too many changes. Try again in a few minutes.'],
-      ['The step is Completed, or the checklist finished', 'This step is done. Reopen it to change the number.']].map(([w, s]) => REF(w, s)).join(',\n    ')}] })),
-  ${NOTE('Nothing half done', 'A refused press changes nothing in RingCentral and records nothing. If RingCentral answers but the workspace can’t record the result, the status line says what RingCentral did and the next read shows it.')}`);
+      ['The step is Completed', 'This step is Completed. To change it, set it back to In progress with Update.'],
+      ['The checklist is finished', 'This setup is finished, so it can’t be changed here. Change it in the Admin Portal and ask their manager to correct the record.'],
+      ['30 presses in an hour (with Google’s)', 'You’ve made 30 changes in Google and RingCentral in the last hour. Try again later this hour.']].map(([w, s]) => REF(w, s)).join(',\n    ')}] })),
+  ${NOTE('Nothing half done', 'A refused press changes nothing. If RingCentral answered but the workspace couldn’t record the result, the status line says what RingCentral did, Activity keeps the entry, and the next read shows it.')}`);
 
 // ── Phones ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-const PICKER_PHONE = `h('div', { className: 'phone-dlg' }, h('div', { className: 'dlgbg' }, ${PICKER(false)}))`;
+const PICKER_PHONE = `h('div', { className: 'phone-dlg' }, h('div', { className: 'dlgbg' }, ${PICKER('normal')}))`;
 const SETUP_PHONE = shell('it', crumbs('IT tasks', 'Riley Stone'), `h(U.PageHeader, { title: 'Riley Stone', badge: ${BADGE('warning', 'Setup due Dec 23')}, actions: h(U.Button, { size: 'sm', variant: 'outline', icon: 'refresh-cw' }, 'Check now') }),
   h('p', { className: 'rcstatus', role: 'status' }, 'Checked 9:12 AM: RingCentral has a user for their company email, with no direct number yet.'),
   h(U.Card, { title: 'Setup checklist', flush: true }, h('ul', { className: 'gtask' },
-    ${TASK('RingCentral', 'Set up a user, number and extension, then record them.', 'I', SAYS('info', 'Found in RingCentral', 'ext. 118, enabled; no direct number yet'), null, `h(U.Button, { block: true, icon: 'search' }, 'Choose a number'), h(U.Button, { block: true, variant: 'outline' }, 'Update')`)},
-    ${TASK('Call recording', 'Turn on inbound and outbound recording.', 'P', null, null, `h(U.Button, { block: true }, 'Turn on recording'), h(U.Button, { block: true, variant: 'outline' }, 'Update')`)}))`);
+    ${TASK('RingCentral', 'Set up a user, number and extension, then record them.', 'I', SAYS('info', 'Found in RingCentral', 'ext. 118, enabled; no direct number yet'), null, `h(U.Button, { block: true, variant: 'outline', icon: 'search' }, 'Choose a number'), h(U.Button, { block: true, variant: 'outline' }, 'Update')`)},
+    ${TASK('Call recording', 'Turn on inbound and outbound recording.', 'P', SAYS('neutral', 'Not recorded in RingCentral', 'checked 9:12 AM'), null, `h(U.Button, { block: true, variant: 'outline' }, 'Turn on recording in RingCentral'), h(U.Button, { block: true, variant: 'outline' }, 'Update')`)}))`);
 
 module.exports = [
-  page('RcActOptionsScreen', 1440, 900, 'A design page: what RingCentral’s API allows: choose a number from inventory and record calls from the workspace; buying numbers and SMS in the Admin Portal', OPTIONS),
-  setPage('RcActSettingsScreen', 1366, 1150, 'Settings › RingCentral, below the checks: Changes (its own credential, Test changes), Number rules by user type, and the switch in the Danger zone', SETTINGS(null)),
-  setPage('RcActTestScreen', 1366, 1150, 'Test changes: each change call tried read-only; the inventory, the permissions and the plan', SETTINGS(TEST)),
-  setPage('RcActRuleScreen', 1366, 1150, 'Editing a number rule: area codes in order, states, toll-free', SETTINGS(RULE_DLG)),
-  page('RcActSetupScreen', 1440, 1050, 'Setup: the RingCentral step offers Choose a number once the person’s user is found; Turn on recording on the recording step', SETUP(null)),
-  page('RcActPickerScreen', 1440, 1050, 'Choose a number: user type fills state and area codes from Number rules; four matching unassigned numbers with city and state; one main button naming the number and the person', SETUP(null, PICKER(false))),
-  page('RcActPickerEmptyScreen', 1440, 1050, 'Nothing matches: widen the filters, or buy in the Admin Portal (the workspace never buys)', SETUP(null, PICKER(true))),
-  page('RcActAssignedScreen', 1440, 1150, 'After Assign: the status line, the step’s line, the number recorded, the activity entry; SMS shows Not in the SMS campaign with its How to do it', SETUP('assigned')),
-  page('RcActRecordingScreen', 1440, 1050, 'Turn on recording: inbound and outbound ticked, as the company rule says', SETUP('assigned', RECORDING(false))),
-  page('RcActRecordedScreen', 1440, 1150, 'After Turn on recording: the line, the step completed by IT, the activity entry', SETUP('recorded')),
-  page('RcActRemovalScreen', 1440, 1050, 'Removal: Turn off recording on the RingCentral step; SMS out of the campaign by hand, with How to do it; Disable stays by hand (option B)', REMOVAL(null)),
-  page('RcActRemovalDialogScreen', 1440, 1050, 'Turn off recording asks first, both directions', REMOVAL(RECORDING(true))),
-  page('RcActLinesScreen', 1440, 1000, 'A design page: what the SMS and recording lines say, the Core plan included', STATES),
-  page('RcActRefusalsScreen', 1440, 1000, 'A design page: every refusal, in the words IT sees', REFUSALS),
-  page('RcActPickerPhoneScreen', 390, 1400, 'Phone: Choose a number full screen; filters stack, the list and one main button', PICKER_PHONE),
-  page('RcActSetupPhoneScreen', 390, 900, 'Phone: the RingCentral and recording steps with their buttons full width', SETUP_PHONE),
+  page('RcActOptionsScreen', 1440, 900, 'A design page: what RingCentral’s API allows: choose a number for someone with none and record calls from the workspace; buying, changing numbers and SMS in the Admin Portal', OPTIONS),
+  setPage('RcActSettingsScreen', 1366, 1000, 'Settings › RingCentral › Changes, on: the change credential, its last test, and the switch in the Danger zone', SETTINGS('on')),
+  setPage('RcActSettingsNoneScreen', 1366, 1000, 'Changes not set up: the four RingCentral-side steps, Test changes off, Turn on disabled', SETTINGS('none')),
+  setPage('RcActTestScreen', 1366, 1000, 'Test changes: the change credential, not an administrator, the unassigned numbers, the role, the plan, the announcement read; a role with extra rights blocks turning on', SETTINGS('off', TEST)),
+  setPage('RcActTurnOnScreen', 1366, 1000, 'Turn on changes: after a passed test with this credential, with a fresh authenticator code', SETTINGS('off', TURN_ON)),
+  page('RcActSetupScreen', 1440, 1050, 'Setup: the RingCentral step offers Choose a number (outline) for a user with no number; the recording step offers Turn on recording in RingCentral (outline)', SETUP('found')),
+  page('RcActPickerScreen', 1440, 1100, 'Choose a number, as RingCentral’s own picker: Type (Local or Toll-free), State, City and Area code, nothing set up beforehand; the count as a status line; one main button naming the number and the person', SETUP('found', PICKER('normal'))),
+  page('RcActPickerTakenScreen', 1440, 1100, 'Assign refused: the number was taken meanwhile; an alert in the dialog, the list reloaded, nothing changed', SETUP('found', PICKER('taken'))),
+  page('RcActPickerEmptyScreen', 1440, 1100, 'Nothing matches: Clear the filters, or buy in the Admin Portal (the workspace never buys)', SETUP('found', PICKER('empty'))),
+  page('RcActAssignedScreen', 1440, 1150, 'After Assign: the status line, Assigned in RingCentral, the number recorded, the Activity entry; SMS shows Not in the SMS campaign with IT’s guide', SETUP('assigned')),
+  page('RcActRecordingScreen', 1440, 1150, 'Turn on recording in RingCentral: inbound and outbound, as the rule says; the announcement read shows callers are told', SETUP('assigned', RECORDING('on'))),
+  page('RcActRecordingNoNoticeScreen', 1440, 1150, 'Refused: the account doesn’t tell callers on outbound calls; nothing changed until the Admin Portal setting is on', SETUP('assigned', RECORDING('nonotice'))),
+  page('RcActRecordedScreen', 1440, 1150, 'After Turn on recording: Recorded in RingCentral on the step, still In progress until IT completes it; the Activity entry', SETUP('recorded')),
+  page('RcActRemovalScreen', 1440, 1050, 'Removal: Turn off recording in RingCentral on the RingCentral step; SMS out of the campaign by hand with IT’s guide; Disable stays by hand', REMOVAL(false)),
+  page('RcActRemovalDialogScreen', 1440, 1050, 'Turn off recording in RingCentral asks first, both directions', REMOVAL(false, RECORDING('off'))),
+  page('RcActRemovalDoneScreen', 1440, 1100, 'After Turn off: Not recorded, and the removal’s two recording ticks set by the workspace; User disabled and SMS off still ticked by IT', REMOVAL(true)),
+  setPage('RcActLinesScreen', 1440, 1350, 'A design page: what the RingCentral, SMS and recording steps show in each state, Core and callers-not-told included, and the Needs you row', STATES),
+  page('RcActRefusalsScreen', 1440, 1100, 'A design page: every refusal, in the words IT sees', REFUSALS),
+  page('RcActPickerPhoneScreen', 390, 1500, 'Phone: Choose a number full screen; filters stack, the list and one main button', PICKER_PHONE),
+  page('RcActSetupPhoneScreen', 390, 1000, 'Phone: the RingCentral and recording steps with their outline buttons full width', SETUP_PHONE),
 ];
