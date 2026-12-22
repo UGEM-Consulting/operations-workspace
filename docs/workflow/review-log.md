@@ -437,6 +437,40 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | System health 2+3 (b1f4b590) | wording | wording | Later | HTTP_429, HTTP_401 and TOO_MANY_MEMBERS show raw | fixed |
 | 2026-12-22 | System health 2+3 (b1f4b590) | tests | test-gap | Later | Too-large video and never-read bot untested | fixed |
 | 2026-12-22 | System health 2+3 (b1f4b590) | engineer | missing-state | Later | Actions off records success | not a problem |
+| 2026-12-22 | S88 design | architect, security, database, privacy | db-integrity | Should fix | Another company’s Google result read as the main email’s; no event or account id named | fixed |
+| 2026-12-22 | S88 design | security, privacy, ux, wording | privacy-scope | Should fix | Kept mailbox says Nothing to record while the leaver may know its password | fixed |
+| 2026-12-22 | S88 design | wording, ux | wording | Should fix | Alias text can lead IT to close a staying person’s account; no true record for alias or not found | fixed |
+| 2026-12-22 | S88 design | architect, privacy, security, database | db-integrity | Should fix | Nothing voids a record when the address is corrected | fixed |
+| 2026-12-22 | S88 design | architect, security | duplicated-rule | Should fix | Who keeps an email open undefined; handedOver ignores the address | fixed |
+| 2026-12-22 | S88 design | ux, architect, wording | missing-state | Should fix | Last record completes the step over forwarding or a hand-over | fixed |
+| 2026-12-22 | S88 design | ux, architect | missing-state | Should fix | Only email elsewhere: Suspend shown as the manager’s choice | fixed |
+| 2026-12-22 | S88 design | ux | missing-state | Should fix | Main email outside the count | fixed |
+| 2026-12-22 | S88 design | architect, database | missing-state | Should fix | Undo misreads an In progress step | fixed |
+| 2026-12-22 | S88 design | architect, database | missing-state | Should fix | Closed and kept don’t match the register’s rules | fixed |
+| 2026-12-22 | S88 design | security | security-boundary | Should fix | Routes, roles and object scope not listed | fixed |
+| 2026-12-22 | S88 design | database | db-integrity | Should fix | No lock order; a stale save after Google loses the record | fixed |
+| 2026-12-22 | S88 design | database | deploy-overlap | Should fix | Finish check and older API completing not stated | fixed |
+| 2026-12-22 | S88 design | architect, security, wording | duplicated-rule | Should fix | Refusals differ from the reused ones | fixed |
+| 2026-12-22 | S88 design | ux, accessibility, wording | missing-state | Should fix | Partly done row and refused dialog not drawn | fixed |
+| 2026-12-22 | S88 design | accessibility, ux | design-mismatch | Should fix | Rows and phone layout can’t come from the built checklist | fixed |
+| 2026-12-22 | S88 design | accessibility | accessibility | Should fix | Focus, announcements and button names unstated | fixed |
+| 2026-12-22 | S88 design | architect, wording, ux | scope-value | Should fix | MC Dispatch group tick: same words as the main one, no retry | fixed (slice 2) |
+| 2026-12-22 | S88 design | ux, wording, privacy | design-mismatch | Should fix | Slice 2 screens unlike the built pages; name could reach View only | fixed |
+| 2026-12-22 | S88 design | wording | wording | Should fix | Sheet and screens word the same states differently | fixed |
+| 2026-12-22 | S88 design | architect, database | missing-state | Should fix | Several Google reads per page not specified | fixed |
+| 2026-12-22 | S88 design | database | deploy-overlap | Later | Older web shows Task updated · Undefined | fixed |
+| 2026-12-22 | S88 design | accessibility | design-mismatch | Later | Archive phone dialog not full height | fixed |
+| 2026-12-22 | S88 design | wording | wording | Later | “Their” is ambiguous in the by-hand lines | fixed |
+| 2026-12-22 | S88 design | accessibility | accessibility | Later | Long addresses don’t break in dialog titles | later |
+| 2026-12-22 | S88 design | privacy | privacy-masking | Later | ownValues skips extensions inside companyAccounts | later |
+| 2026-12-22 | S88 design fixes | ux | missing-state | Should fix | The “everything is recorded” line ignored forwarding and a handed-over main email | fixed |
+| 2026-12-22 | S88 design fixes | ux | missing-state | Should fix | “Password changed” couldn’t be taken back | fixed |
+| 2026-12-22 | S88 design fixes | architect | stale-version | Should fix | An address changed while Google works credits the result to the new address | fixed |
+| 2026-12-22 | S88 design fixes | architect | missing-state | Should fix | Comparing by address would stop a fallen-through hand-over reopening the step | fixed |
+| 2026-12-22 | S88 design fixes | architect | missing-state | Should fix | Source of “shared when marked as leaving” unusable, and no way to close one nobody needs | fixed |
+| 2026-12-22 | S88 design fixes | architect | missing-state | Should fix | A real Suspend looks the same as nobody asked; clearing the main email resets the choice | fixed |
+| 2026-12-22 | S88 design fixes | architect | missing-state | Should fix | A kept email would show as Left open in the register | fixed |
+| 2026-12-22 | S88 design fixes | architect | security-boundary | Should fix | Slice 2’s route for account requests not listed | fixed |
 
 ## Proposed checks
 
@@ -536,6 +570,13 @@ From System health findings 2 and 3 (Dec 22):
 - **missing-state (S85 slice 2 twice, System health 2+3):** a table-driven API test that makes each job’s outside service fail, main company and MC, and asserts its System health line is Failing.
 - **wording (S85 slice 1, System health 2+3):** a web test that every failure code the API can record has words in WHY and FAILURE_HELP, with advice true for jobs and messages.
 
+From the section 88 design review (Dec 22, 2026), additions to checks above, not new ones:
+- Lock-order helper: cross the removal's finish, a close request's finish and the new record route; fail on a deadlock or 500 (S84, S86, S88 design).
+- Built-strings diff: also compare the refusal texts and status codes a sheet says it reuses (S82, S84, S86, S88 design).
+- Focus after a row's button removes itself (S76 slice 5, S82, S84, S85, S88 design).
+- Activity titles: every new event needs an `activityTitle` branch (S71 B slice 3, S84, S88 design).
+- Masking corpus: a bare short extension from another company's account (S88 design).
+
 ## Built checks
 
 - **1. Masking corpus (built 2026-12-18, the user's word).** `apps/api/test/masking-corpus.ts` holds fictional text with every pattern the rules promise to mask (25 kinds, 34 cases: emails, phones, long numbers, codes, VINs, extensions after "ext", @usernames, group titles, Latin and Cyrillic names with Russian and Kyrgyz case endings, -ия/-ья stems, vowel endings, brackets, short and everyday-word names, the person's own names, numbers and emails, plates, a claim's parties and numbers) and 9 cases of everyday words that must reach Claude as written. `masking-corpus.spec.ts` runs it through `maskText`, `maskForCoDriver`, `maskStepText` (Co-driver step questions, taken out of co-driver.ts for this), `maskNumbered`, `maskPlates` and claims' `Marks.mask`; each function is held only to the patterns its use promises, the rest listed as not promised. Known gaps are in its KNOWN_GAPS list, a ratchet: a gap that gets fixed fails the test until its line is removed. `anthropic-boundary.spec.ts` fails when anything but updates/claude.ts imports the Anthropic SDK, when Anthropic's address or key is named outside the listed files, or when a module not on its list uses ClaudeClient. Both run in CI's API tests. First run: two gaps fixed (the spoken dative Нурие of an -ия name; a Kyrgyz plate 01KG 123ABC, found in review), four left open (rows above: May as a name (Max-style short names were fixed after), Line/Linen over-masked, a plate in four spaced groups, a Kyrgyz plate after bare номер). A new pattern found in review is added to the corpus, not to a rule.
@@ -584,3 +625,5 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-22 | S86 slice 2 | requestSeatLines as a tested function beside seatLine | test-gap |
 | 2026-12-22 | System health 2+3 | A video given up after its last try turns the job green; decide with finding 6 | missing-state |
 | 2026-12-22 | System health 2+3 | A transfer Google no longer knows: FAILED after a lasting 404 (the user decides), cancelled follow-ups not checked | missing-state |
+| 2026-12-22 | S88 design | Long addresses don't break in dialog titles (shared Dialog) | accessibility |
+| 2026-12-22 | S88 design | Co-driver's ownValues skips bare extensions inside companyAccounts | privacy-masking |

@@ -69,7 +69,7 @@ const HARBOR_DONE = change => MAIL({ ...HARBOR, done: 'Archived by hand · Morga
 const PW_ACT = email => BTN('Record password changed', null, `Record password changed: ${email}`);
 const RIDGE_WHY = 'Jordan Vale signs in to Northwind Truckstop with it.';
 const RIDGE_KEPT = MAIL({ ...RIDGE, says: ['warning', 'Keep open', ''], line: `${RIDGE_WHY} Casey may know the password: change it and sign it out everywhere in Ridgeline Freight’s Admin console, then give the new one to Jordan.`, act: PW_ACT(RIDGE.email) });
-const RIDGE_DONE = change => MAIL({ ...RIDGE, says: ['neutral', 'Kept open', ''], line: RIDGE_WHY, done: 'Password changed · Morgan Ellis · Dec 19, 5:15 PM', ...(change ? { act: CHANGE_ACT(RIDGE.email) } : {}) });
+const RIDGE_DONE = change => MAIL({ ...RIDGE, says: ['neutral', 'Kept open', ''], line: RIDGE_WHY, done: 'Password changed · Morgan Ellis · Dec 19, 5:15 PM', ...(change ? { act: BTN('Undo', null, `Undo password changed: ${RIDGE.email}`) } : {}) });
 
 const HEADER = (badge = BADGE('danger', 'Remove access'), done) => `h(U.PageHeader, { title: 'Casey Hart', badge: ${badge}, meta: ['Left Dec 19, 2026', ${done ? '' : `'Remove by end of Dec 19, 2026', `}'Recorded by Avery Quinn']${done ? '' : `, actions: [h(U.Button, { key: 'c', variant: 'outline' }, 'Check now'), h(U.Button, { key: 'r', variant: 'outline', icon: 'refresh-cw' }, 'Refresh')]`} })`;
 const OTHERS = s => [
@@ -158,15 +158,18 @@ const STATES = shell(crumbs('IT', 'IT tasks'), `h(U.PageHeader, { title: 'What e
     ${STATE('The company has no Google connection', lake({ line: `Lakeside Carriers’ Google isn’t connected. ${BYHAND}`, act: rec }))},
     ${STATE('Connected, but the Google buttons are off', lake({ says: ACTIVE, line: `Google buttons are off for Lakeside Carriers. ${BYHAND}`, act: rec }))},
     ${STATE('Its connection isn’t tested yet', lake({ line: `Lakeside Carriers’ Google connection isn’t tested yet. ${BYHAND}`, act: rec }))},
-    ${STATE('Google didn’t answer', lake({ says: ['neutral', 'Active in Google', 'as of 8:05 AM (couldn’t check again)'], act: ARCHIVE_ACT }))},
+    ${STATE('Google didn’t answer', lake({ says: ['neutral', 'Active in Google', 'as of 8:05 AM (couldn’t check again)'], line: 'Google didn’t answer. Use Check now to try again, or do it by hand and record it.', act: rec }))},
     ${STATE('Google did only part of it', lake({ says: ACTIVE, line: 'Signed out and app passwords removed at 5:04 PM. Archiving didn’t work (Google answered 503).', act: `${BTN('Try again', 'refresh-cw', 'Try again: archive cody.hart@lakeside.example.test')}, ${MORE('More for cody.hart@lakeside.example.test', REC)}` }))},
     ${STATE('Not in that Google', lake({ says: ['neutral', 'Not in Google', 'no such user · checked 5:02 PM'], line: 'It may be deleted already, or the address may be wrong. Check it on Casey’s page first.', act: rec }))},
     ${STATE('An alias of another account', lake({ says: ['warning', 'Alias of another account', 'checked 5:02 PM'], line: 'Don’t close that account. Remove the alias in Lakeside Carriers’ Admin console if nobody needs it, then record it as Nothing to close.', act: rec }))},
     ${STATE('The manager chose Delete', lake({ says: ACTIVE, line: 'Delete stays by hand for other companies. Delete it in Lakeside Carriers’ Admin console, then record it.', act: rec }))},
     ${STATE('Their own load board seat signs in with it', lake({ says: ACTIVE, line: 'Casey’s seat on Lakeside DAT signs in with it. End that seat in Business software too.', act: ARCHIVE_ACT }))},
     ${STATE('Handed over to someone staying', lake({ says: ['warning', 'Keep open', ''], line: 'Handed over to Jordan Vale. Casey may know the password: change it and sign it out everywhere in Lakeside Carriers’ Admin console, then give the new one to Jordan.', act: PW_ACT(LAKE.email) }))},
+    ${STATE('Shared with someone staying, not handed over', lake({ says: ['warning', 'Keep open', ''], line: 'Riley Stone shares this email. Casey may know the password: change it and sign it out everywhere in Lakeside Carriers’ Admin console, then give the new one to Riley. If Riley doesn’t need it, close it by hand and record that.', act: `${PW_ACT(LAKE.email)}, ${MORE(`More for ${LAKE.email}`, REC)}` }))},
     ${STATE('Recorded as nothing to close', lake({ done: 'Nothing to close · Morgan Ellis · Dec 19, 5:12 PM', act: CHANGE_ACT(LAKE.email) }))},
     ${STATE('Marked as left before this was built, with no main email', lake({ says: ACTIVE, line: 'Nobody was asked what to do with it, so it’s Suspend.', act: closeAct('Suspend in Google', 'pause') }))},
+    h('div', null, h('h3', null, 'Everything recorded, and the main email is forwarded'), h('p', { className: 'mailstatus' }, 'Everything is recorded. Set the forwarding rule, then mark the step Completed with Update.')),
+    h('div', null, h('h3', null, 'Everything recorded, and the main email was handed over'), h('p', { className: 'mailstatus' }, 'The other companies are recorded. Change casey.hart@example.test’s password first, then mark the step Completed with Update.')),
     ${STATE('Before their last day', lake({ says: ACTIVE, line: 'The Google buttons appear on their last day.' }))},
     ${STATE('The GM’s and the emergency administrator’s read-only view', lake({ says: ACTIVE, line: 'Still to record.' }))},
     ${STATE('Slice 2: archived, but Lakeside Carriers’ Dispatch group wasn’t changed', lake({ says: ['success', 'Confirmed in Google', 'archived in /Leavers · checked 5:06 PM'], done: 'Archived in Google · Morgan Ellis · Dec 19, 5:06 PM', line: 'Still in dispatch@lakeside.example.test: Google refused the change. Remove Casey from the group in Lakeside Carriers’ Admin console.' }))})`);
@@ -200,7 +203,8 @@ const PERSON = shell(crumbs('Dispatch', 'Dispatchers', 'Casey Hart'), `h(U.PageH
   h(U.Card, { title: 'Company accounts', description: 'Accounts at other companies they work for or worked for.' }, h('ul', { className: 'mails' },
     ${ACC('Lakeside Carriers', 'As Cody Hart', ['cody.hart@lakeside.example.test'], BADGE('neutral', 'Closed'), 'Closed Dec 19, 2026')},
     ${ACC('Harbor Line', '', ['casey.hart@harborline.example.test', '(555) 010-0188 · ext. 12'], BADGE('neutral', 'Closed'), 'Closed Dec 19, 2026')},
-    ${ACC('Ridgeline Freight', '', ['loads@ridgeline.example.test'], BADGE('warning', 'Kept for load boards'), 'Signs in to Northwind Truckstop (Jordan Vale’s seat). Close it once no seat uses it.')}))`, 'dispatchers');
+    ${ACC('Ridgeline Freight', '', ['loads@ridgeline.example.test'], BADGE('warning', 'Kept for load boards'), 'Signs in to Northwind Truckstop (Jordan Vale’s seat). Close it once no seat uses it.')},
+    ${ACC('Blue Mesa Logistics', '', ['casey.hart@bluemesa.example.test'], BADGE('success', 'Active'), 'Kept for Jordan Vale')}))`, 'dispatchers');
 const UNDO = withDialog(PERSON, `h(U.Dialog, { title: 'Undo Casey Hart’s leaving', description: 'For a mistake or a change of mind, until 30 days after the last day. Casey is Active again, as if they never left.', actions: [h(U.Button, { key: 'a' }, 'Undo leaving')] },
     h('div', { className: 'stack' },
       h(U.Textarea, { label: 'Why', value: '', rows: 2, hint: 'Staff only. Never health or other private details.' }),
@@ -225,11 +229,11 @@ module.exports = [
   page('OtherEmailsAllRecordedScreen', 1440, 1450, 'Everything recorded: the step stays In progress until IT marks it Completed with Update; a by-hand record can still be changed', ALL),
   page('OtherEmailsDoneScreen', 1440, 1400, 'Finished: each email says what was done, by whom and when', DONE),
   page('OtherEmailsNoMainScreen', 1440, 1000, 'Their only email is at another company: the same step without a main email; the manager is asked Archive, Suspend or Delete', NO_MAIN),
-  page('OtherEmailsStatesScreen', 1440, 3000, 'Every other case, one row each', STATES),
+  page('OtherEmailsStatesScreen', 1440, 3500, 'Every other case, one row each', STATES),
   page('OtherEmailsRefusalsScreen', 1440, 900, 'Refused: the new answers, and today’s that stay', REFUSALS),
   page('OtherEmailsGroupTickScreen', 1440, 1350, 'Slice 2: the confirmation also offers that company’s own Dispatch group; the checklist’s Dispatch group step is separate', withDialog(OPEN, ARCHIVE({ tick: true }))),
   page('OtherEmailsCloseRequestScreen', 1440, 800, 'Slice 2: a request to close one account gets the same line and button', REQUEST),
-  page('OtherEmailsClosedOnPageScreen', 1440, 800, 'Slice 2: finishing the removal marks those accounts Closed on their page; one a load board seat uses is Kept for load boards', PERSON),
+  page('OtherEmailsClosedOnPageScreen', 1440, 800, 'Slice 2: finishing the removal marks those accounts Closed on their page; one a load board seat uses is Kept for load boards. Blue Mesa is added here to show one kept for a person', PERSON),
   page('OtherEmailsUndoScreen', 1440, 800, 'Slice 2: Undo leaving names the accounts at other companies that don’t come back (part of the dialog)', UNDO),
   page('OtherEmailsPhoneScreen', 390, 1500, 'Phone: the rows stacked, buttons full width and 44px high, the step’s Update under its content', PHONE),
   page('OtherEmailsArchivePhoneScreen', 390, 844, 'Phone: the Archive dialog fills the screen (the built dialog keeps its buttons at the bottom)', withDialog(PHONE, ARCHIVE())),
