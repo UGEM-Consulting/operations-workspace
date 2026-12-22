@@ -32,7 +32,7 @@ The recorded and SMS states are kept with section 85's copy. Recordings, call lo
 ### Who can see and do what
 | Role | Sees | Can do |
 |---|---|---|
-| IT specialist | The buttons on setup, restore and removal checklists, while changes are on | Choose a number, Turn on recording in RingCentral, Turn off recording in RingCentral |
+| IT specialist | The buttons on setup and removal checklists, while changes are on | Choose a number, Turn on recording in RingCentral, Turn off recording in RingCentral |
 | System administrator | The same, plus Settings › RingCentral › Changes | The same, plus turning changes on (with a fresh authenticator code) and Test changes |
 | Emergency administrator | Settings and the lines | Turning changes off only. No buttons, no Test changes |
 | GM | The lines | Nothing |
@@ -44,8 +44,8 @@ Everyone else gets nothing, View only included; the routes answer 403.
 - `POST ringcentral/changes/test`;
 - `GET ringcentral/changes/numbers/:requestKind/:id`;
 - `POST …/:requestKind/:id/assign`;
-- `POST …/recording-on`;
-- `POST …/recording-off`.
+- `POST ringcentral/changes/:requestKind/:id/recording-on`;
+- `POST ringcentral/changes/:requestKind/:id/recording-off`.
 
 `PATCH ringcentral/changes` is the only path added to EMERGENCY_EXACT, matched exactly. The service refuses changesOn:true and Test changes for the emergency administrator. The BFF allowlist and route-roles.json name each path and method exactly.
 
@@ -67,7 +67,7 @@ Turning off is never refused.
 - **Option B,** if it is approved later, adds its permission to this role. It never adds a third credential.
 
 ### Choose a number (RcActPickerScreen)
-- **When it shows** (default, confirm): on a setup or restore's RingCentral step. The person's RingCentral user must be found (by company email, as Use these finds it), with **no direct number yet** and none recorded here. Changing a number someone already has stays in the Admin Portal, because the old number can't be taken off them again.
+- **When it shows** (default, confirm): on a setup's RingCentral step. Restores (coming back from leave) keep their number, so they never need it, and their recording stays by hand in these slices: leave checklists have no activity log to record a press in. The person's RingCentral user must be found (by company email, as Use these finds it), with **no direct number yet** and none recorded here. Changing a number someone already has stays in the Admin Portal, because the old number can't be taken off them again.
 - **Step by step, as RingCentral's own picker works** (the user, Dec 22: "it should give me the state selection, based on state, cities, based on cities, area codes, based on area code, available number to pick"):
   1. **Type:** Local or Toll-free.
   2. **State:** RingCentral's list.
@@ -75,7 +75,11 @@ Turning off is never refused.
   4. **Area code:** that city's codes only.
   5. **The numbers** in that area code, to pick from.
 
-  Each list waits for the one before it, and changing one clears the ones after it. Toll-free skips State and City: its area codes are 800, 888, 877 and so on. Nothing is set up in the workspace beforehand, with no area codes per user type and no rules.
+  - **Everything comes live from RingCentral:** the states, cities and area codes from RingCentral's own state and location lists, and the numbers from RingCentral's list of the account's unassigned numbers. Each list offers only the states, cities and area codes where the account has an unassigned number, so no choice leads to a dead end. The API puts the two together; the web calls only the one route.
+  - **The dialog opens** with Type set to Local and State on "Choose a state". City says "Choose a state first" and Area code "Choose a city first", and where the numbers go it says "Choose a state, city and area code to see numbers." Area code's first choice is Any.
+  - Each list waits for the one before it, and changing one clears the ones after it.
+  - **Toll-free** hides State and City and offers the toll-free area codes the account has.
+  - Nothing is set up in the workspace beforehand: no area codes per user type, no rules.
   - State comes from RingCentral's state list.
   - City comes from RingCentral's location list for that state, and gives the city's area codes and exchanges.
   - Area code offers that city's codes, or any.
@@ -84,7 +88,7 @@ Turning off is never refused.
 - **The list:** the account's unassigned numbers, read when the dialog opens and at most once a minute. The API returns each one with:
   - its area code;
   - its state and city, from RingCentral's location list by its area code and exchange (the API owns this match).
-  The dialog only filters what it was sent. A role="status" line gives the count ("4 of 14 unassigned numbers match"). It shows the first 10 matches, then Show more.
+  The dialog only filters what it was sent. A role="status" line gives the count ("2 unassigned numbers in 312, Chicago"). It shows the first 10 matches, then Show more.
 - **What the list is:** only numbers the account already owns and hasn't given anyone. New numbers are bought in the Admin Portal (see the table above).
 - **No match:** the dialog says so, with **Clear the filters** and a link to the Admin Portal for buying numbers. The workspace never buys a number.
 - **Assign (555) 010-0164 to Riley Stone** runs in three steps (as Google's actions do):
@@ -96,18 +100,18 @@ Turning off is never refused.
      - read the number again; it must still be unassigned;
      - PATCH;
      - read the user back.
-  3. **A second short transaction** writes the number and extension through the step's existing record, if the step's number is still what step 1 saw, then moves the version and clears the lease.
+  3. **A second short transaction** writes the number and extension through the step's existing record, if the step's number is still what step 1 saw. Any other change to the checklist meanwhile doesn't stop the save. It moves the version and clears the lease. The lease is cleared on every outcome except UNKNOWN, which keeps it until it runs out.
 
   An RC_ACTION entry is always written, as its own insert if the step's write fails. It holds who, when, the step, "Assign", the number, the extension and the result (DONE, FAILED or UNKNOWN), with the same field names GOOGLE_ACTION uses. Activity shows it as "Number assigned in RingCentral". If RingCentral answered but the number couldn't be saved, the status line says what RingCentral did.
 
 ### Call recording (RcActRecordingScreen)
-- **Setup and restore:** **Turn on recording in RingCentral** asks first. It always means inbound and outbound (the company rule), with no tick boxes.
+- **Setup:** **Turn on recording in RingCentral** asks first. It always means inbound and outbound (the company rule), with no tick boxes.
 - **Removal:** **Turn off recording in RingCentral**, both directions. When RingCentral confirms, the press sets INBOUND_RECORDING and OUTBOUND_RECORDING in the removal's ringCentralOff record, in step 3's transaction, so completing the step works as it does today.
 - **Callers must be told.** Before every Turn on, and in Test changes, the workspace reads (never writes) the account's recording settings: the inbound greeting, and the outbound announcement or tones. If either direction has no notice, Turn on is refused before RingCentral is asked to change anything: "Callers aren't told calls are recorded. Turn on the announcement for inbound and outbound calls in the Admin Portal first." The dialog says what the read found ("Callers hear an announcement on inbound and outbound calls · read 9:23 AM").
-- **Who is recorded** (default, confirm): everyone set up as Dispatcher, Support or Team lead on Advanced or Ultra. The staff SOP signed at onboarding should say calls are recorded; the user confirms that it does.
+- **Who is recorded** (default, confirm): everyone set up as Dispatcher, Support or Team lead on Advanced or Ultra. **Before slice 3 is built, the user confirms that the staff SOP signed at onboarding says calls are recorded.** Until then no screen claims it.
 - **The line:**
-  - After a press: "Recorded in RingCentral · inbound and outbound · turned on by the workspace 9:24 AM".
-  - From the read: "Recorded in RingCentral", or "Not recorded in RingCentral". RingCentral's list may not give the direction (to verify); without it, the line doesn't claim one.
+  - After a press: "Calls recorded in RingCentral · inbound and outbound · turned on by the workspace 9:24 AM" (or "Calls not recorded in RingCentral · … turned off by the workspace").
+  - From the read: "Calls recorded in RingCentral", or "Calls not recorded in RingCentral". "Recorded" alone keeps its workspace meaning (kept here). RingCentral's list may not give the direction (to verify); without it, the line doesn't claim one.
 - **On Core:** no button. The line says "Checked by hand · automatic recording needs the Advanced or Ultra plan; this account is on Core."
 
 ### SMS (RcActSmsScreen)
@@ -116,7 +120,7 @@ Turning off is never refused.
 - **Completed, but not in the campaign:** the line is red, as section 85's DIFFERS lines are, and its words say so: "Completed here, not in the SMS campaign · RingCentral can take up to a day · checked 9:30 AM". It goes through stepVerdict().
 
 ### Refused, and why (RcActRefusalsScreen; the words, never a code)
-Every refusal comes before any RingCentral call; the checklist version is checked again in step 3.
+Every refusal comes before any RingCentral call. Step 3 checks only that the step's number hasn't changed; any other change to the checklist doesn't stop the save.
 - **Changes off, or the credential is untested:** the buttons don't show. A direct request gets "Changes in RingCentral are off. An administrator turns them on in Settings › RingCentral."
 - **The number was taken meanwhile:** "(555) 010-0164 was just given to someone else in RingCentral. Pick another." This shows as an alert inside the dialog, and the list reloads.
 - **No user found:** "Riley Stone has no RingCentral user with riley.stone@example.test. Add the user in the Admin Portal first."
@@ -136,7 +140,8 @@ Every refusal comes before any RingCentral call; the checklist version is checke
 ### Focus and what is announced
 - **One role="status" line** under the checklist's header gives each press's result ("Assigned 9:20 AM: (555) 010-0164 to ext. 118.") or its refusal. It stays until the next action.
 - **After Assign:** focus moves to the RingCentral step's new line, then its Update. After Turn on or Turn off recording: to the recording step's line.
-- **After "taken":** focus moves to the alert inside the dialog, then the first number of the reloaded list.
+- **After "taken":** focus moves to the alert inside the dialog. The reloaded list has nothing selected, and Assign is disabled until IT picks a number.
+- **After Clear the filters:** focus moves to Type.
 - **While the list loads:** the dialog's body is aria-busy and says "Reading RingCentral…".
 
 ### Kept, and never kept
@@ -159,7 +164,7 @@ Every refusal comes before any RingCentral call; the checklist version is checke
 - **Slice 1, RingCentralChanges** (next free timestamp), adds to rc_settings only:
   - changesOn (NOT NULL DEFAULT false), changesOnAt and changesOnBy;
   - the change test's codes, plan and fingerprint, and the announcement read.
-  - It also adds to it_onboarding_requests and it_removal_requests (or the leave request): a nullable rcActionUntil.
+  - It also adds a nullable rcActionUntil to it_onboarding_requests and it_removal_requests.
   - Its rollback refuses once changesOnAt was ever set, or any RC_ACTION entry exists. The rollback test asserts the refusal.
 - **Slice 3** adds `recorded` and **slice 4** adds `smsSender` and `smsCampaign`, all nullable copy columns. Their rollbacks drop them (a copy, refilled by the next read).
 - **No rc_connections columns:** MC accounts come with section 89 and a later slice.
@@ -178,7 +183,7 @@ Staging writes to the real RingCentral account, so it fails closed:
 - A test like section 85's proves that a fake answer with a non-listed user leaves no trace.
 
 ### Live demo
-- Riley Stone's setup offers Choose a number, with numbers in two area codes.
+- Riley Stone's setup offers Choose a number, with unassigned numbers in Illinois and Texas.
 - After Assign, the RingCentral step shows "Assigned in RingCentral".
 - Recording is on after a press.
 - SMS shows Not in the SMS campaign, with the IT guide.
@@ -190,6 +195,7 @@ Staging writes to the real RingCentral account, so it fails closed:
 - Taking a number off a user, or changing a number someone already has.
 - Creating or deleting users.
 - Disable and Enable (option B).
+- Restores (coming back from leave): their number and recording stay by hand.
 - Adding to or removing from the SMS campaign (no API).
 - On-demand recording and account-wide recording settings (read only).
 - Other MCs' accounts (later, after section 89).
@@ -203,6 +209,7 @@ Staging writes to the real RingCentral account, so it fails closed:
 4. The announcement settings' fields (inbound greeting, outbound announcement or tones).
 5. That the change role can't do more than listed.
 6. The plan, from service-info.
+7. The user confirms the staff SOP says calls are recorded (before slice 3).
 
 Then the user confirms which of slices 2–4 are worth building (default, confirm).
 
@@ -212,7 +219,7 @@ Then the user confirms which of slices 2–4 are worth building (default, confir
 3. **Unassigned numbers only;** buying stays in the Admin Portal. (The alternative: ask RingCentral Developer Support for the NumberLookup permission, so the picker could show RingCentral's new numbers and buy one as the Admin Portal does. It costs a number's monthly fee each time, and needs its own approval.)
 4. **No Number rules:** nothing to set up in the workspace. The picker filters by Type (Local or Toll-free), State, City and Area code, as RingCentral's does (the user, Dec 22).
 5. **SMS is read, and guided by IT's own guide,** not switched (no API).
-6. **Everyone is recorded, inbound and outbound, on Advanced or Ultra, only while callers are told.** The SOP says calls are recorded.
+6. **Everyone is recorded, inbound and outbound, on Advanced or Ultra, only while callers are told.** The SOP saying so is to be confirmed by the user before slice 3.
 7. **Turning changes on needs a passing test and a fresh code;** off never does.
 8. **The main company's account only** for now.
 9. **Slice 1 first,** then the user picks among slices 2–4 with staging's results.
@@ -225,6 +232,6 @@ Then the user confirms which of slices 2–4 are worth building (default, confir
    - the RC_ACTION record;
    - the AGENTS.md line.
    No buttons yet.
-2. **Choose a number** (2 days): the unassigned list and the area-code table in the API, the picker, Assign in three steps with the lease, and its refusals.
+2. **Choose a number** (2 days): RingCentral's unassigned numbers labelled with RingCentral's state and location lists, the step-by-step picker, Assign in three steps with the lease, and its refusals.
 3. **Recording** (1 day): Turn on and Turn off with the announcement check, the ringCentralOff ticks, and the `recorded` copy column with its line.
 4. **SMS line** (1 day): the copy columns, the line, the DIFFERS rule and the IT guide on the step.

@@ -536,6 +536,31 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S89 design | database | deploy-overlap | Should fix | (pass 2) Slice 2b migration and its down not described; rollback past 1a after 2b | fixed |
 | 2026-12-22 | S89 design | ux | missing-state | Should fix | (pass 2) Sign-in refused at first test left as Not tested; Add enabled with no MC left; Read all now undefined | fixed |
 | 2026-12-22 | S89 design | security | refusal-order | Should fix | (pass 2) Account-already-connected listed as a pre-save refusal though only a test can know it | fixed |
+| 2026-12-22 | S91 design | privacy, wording | privacy-scope | Blocker | Turn on recording claimed callers hear an announcement without reading it; it could record without notice in all-party-consent states | fixed |
+| 2026-12-22 | S91 design | wording | wording | Blocker | The Core line "Recorded by hand" read as "calls are recorded" | fixed |
+| 2026-12-22 | S91 design | privacy | privacy-scope | Should fix | No Authorization line for the first RingCentral writes and the new reads | fixed |
+| 2026-12-22 | S91 design | privacy, database | privacy-scope | Should fix | Recorded and SMS states were kept, but Kept, the migration and Keeping records didn't list them | fixed |
+| 2026-12-22 | S91 design | privacy | privacy-scope | Should fix | The new reads weren't filtered to test users on staging | fixed |
+| 2026-12-22 | S91 design | privacy | privacy-scope | Should fix | The Turn-on dialog claimed the SOP tells staff they are recorded (unconfirmed) | fixed |
+| 2026-12-22 | S91 design | security | role-scope | Should fix | Routes unnamed; the emergency admin could turn changes on through the settings PATCH | fixed |
+| 2026-12-22 | S91 design | security | security-boundary | Should fix | The switch wasn't tied to a passing test of the credential in use (no Super Admin check, no fingerprint) | fixed |
+| 2026-12-22 | S91 design | security | security-boundary | Should fix | Staging could assign any number to any user on the real account | fixed |
+| 2026-12-22 | S91 design | security, architect, database | scope-value | Should fix | MC change credential columns on rc_connections, a section 89 table that isn't built yet | fixed |
+| 2026-12-22 | S91 design | architect, ux, wording | duplicated-rule | Should fix | NANP table and Number rules ordering in the web; type picked by IT; rule wording disagreed (moot: Number rules dropped by the user) | fixed |
+| 2026-12-22 | S91 design | architect | duplicated-rule | Should fix | The SMS how-to fold-out duplicated IT guides | fixed |
+| 2026-12-22 | S91 design | architect, database | duplicated-rule | Should fix | Turn off recording didn't set the ringCentralOff ticks that completing the step needs | fixed |
+| 2026-12-22 | S91 design | architect | scope-value | Should fix | Slice 2 was about 4 days long; picker options source not stated | fixed |
+| 2026-12-22 | S91 design | database | db-integrity | Should fix | Assign held a transaction across RingCentral calls; two presses at once; step 3 version vs number; lease cleared only on success | fixed |
+| 2026-12-22 | S91 design | database | migration-rollback | Should fix | The rollback condition missed used-then-off changes and RC_ACTION entries | fixed |
+| 2026-12-22 | S91 design | database | deploy-overlap | Should fix | Copy columns not in the migration; an older API's read would wipe them | fixed |
+| 2026-12-22 | S91 design | accessibility | accessibility | Should fix | Focus lost after Assign, recording, "taken" and Clear the filters; count, loading and empty not announced | fixed |
+| 2026-12-22 | S91 design | accessibility | accessibility | Should fix | Area code field used a numeric keypad but asked for commas; the DIFFERS SMS line told states apart by colour alone | fixed |
+| 2026-12-22 | S91 design | ux, accessibility | design-mismatch | Should fix | RcActRecordedScreen reverted earlier steps; two filled buttons on one card | fixed |
+| 2026-12-22 | S91 design | ux, wording | missing-state | Should fix | Not drawn: Lines (blank), removal after Turn off, changes off, no credential, turn-on, emergency admin, picker opening and toll-free, taken, Core, Needs you | fixed |
+| 2026-12-22 | S91 design | ux | missing-state | Should fix | "Show any area code" on an empty list kept the other filters; a number pre-selected after taken | fixed |
+| 2026-12-22 | S91 design | ux | scope-value | Should fix | Inbound/Outbound tick boxes contradicted the fixed rule | fixed |
+| 2026-12-22 | S91 design | wording | wording | Should fix | Buttons didn't name RingCentral; one state with several names; "recorded" meant both kept here and calls recorded | fixed |
+| 2026-12-22 | S91 design | wording | wording | Should fix | Test changes overclaimed; refusals without a next step; "inventory"; design notes on pages; no words for a refused change credential | fixed |
 
 ## Proposed checks
 
@@ -704,3 +729,5 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-22 | S89 design | Phone screens for an MC's RingCentral page and Replace dialog | missing-state |
 | 2026-12-22 | S89 design | CodeInput hides "Send a new code" for authenticator codes | wording |
 | 2026-12-22 | S89 design | Demo RingCentral dates relative to today | demo-gap |
+| 2026-12-22 | S91 design | A "Mark the step Completed too" box in the Assign and recording dialogs | missing-state |
+| 2026-12-22 | S91 design | Hide Turn on recording when "callers not told" is already known | missing-state |
