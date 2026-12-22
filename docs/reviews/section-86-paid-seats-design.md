@@ -69,3 +69,6 @@ The company can't buy DAT seats without first getting DAT's approval, so "Did yo
   - Truckstop's old paid numbers ignored.
 - **Slices:** two (about 1 day each).
 - **No new review pass:** the change only removes a question. There's no new rule, route or write.
+
+## Dec 22: the word "paid" dropped (the user)
+Pages say "seats": "7 of 7 seats used · Full". Screens are now SeatCount*Screen, and the section is "Seats used and free". Wording only.
