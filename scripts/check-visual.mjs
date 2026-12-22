@@ -197,8 +197,11 @@ const add = (key, detail) => { (problems[key] ??= []).push(detail); };
 const REFUSED = ['/access-denied', '/view/no-access'];
 const DEAD = `${JSON.stringify(REFUSED)}.includes(location.pathname) ? 'denied' : document.querySelector('.next-error-h1')?.textContent.trim() === '404' || performance.getEntriesByType('navigation')[0]?.responseStatus === 404 ? 'missing' : null`;
 const addDead = (dead, role, path, from) => add(dead === 'denied' ? `access denied: ${kind(path)} (${role})` : `404: ${kind(path)}`, `${role}: ${path}${from ? ` linked from ${from}` : ''}`);
-const unread = []; // links that gave no answer twice, so weren't checked
-/** Asks for links in the role's session, 4 at a time, and says which are dead ('missing', 'denied'), fine (null) or unread. */
+// A page that crashed after it began to answer says 200 too: React leaves the error's code in the HTML, a number, where Next.js's
+// own (a 404, a redirect, a part drawn only in the browser) begin with words.
+const CRASHED = '([$]RX[(]"[^"]*","|<template data-dgst="|data-next-error-digest=")[0-9]';
+const unread = []; // links that gave no answer twice on staging, so weren't checked (in the demo that is a problem)
+/** Asks for links in the role's session, 4 at a time, twice when needed: 'missing', 'denied', 'broken' (a server error), 'unread' (no answer, or signed out) or null (fine). */
 async function probe(tab, role, paths) {
   await playRole(tab, role);
   return await tab.js(`(async () => {
@@ -207,11 +210,11 @@ async function probe(tab, role, paths) {
       const r = await fetch(path, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(30000) }), html = await r.text();
       if (${JSON.stringify(REFUSED)}.includes(new URL(r.url).pathname) || ${JSON.stringify(REFUSED)}.some(to => html.includes('NEXT_REDIRECT;replace;' + to))) return 'denied';
       if (r.status === 404 || html.includes('NEXT_HTTP_ERROR_FALLBACK;404')) return 'missing';
-      if (r.status >= 500) throw new Error('unread');
-      return null;
+      if (r.status >= 500 || new RegExp(${JSON.stringify(CRASHED)}).test(html)) return 'broken';
+      return new URL(r.url).pathname.startsWith('/login') ? 'unread' : null;
     };
     await Promise.all([0, 1, 2, 3].map(async () => { while (next < paths.length) { const at = next++;
-      for (let tries = 0; tries < 2 && answers[at] === 'unread'; tries++) try { answers[at] = await ask(paths[at]); } catch { /* asked once more */ } } }));
+      for (let tries = 0; tries < 2 && ['unread', 'broken'].includes(answers[at]); tries++) try { answers[at] = await ask(paths[at]); } catch { /* asked once more */ } } }));
     return answers;
   })()`) ?? paths.map(() => 'unread');
 }
@@ -331,7 +334,8 @@ for (const [wanted, path, role] of [['missing', `/it/tasks/${NOBODY}`, roles.fin
   const tab = STAGING ? pool.find(tab => tab.role === role) : pool[0];
   const asked = (await probe(tab, role, [path]))[0]; await open(tab, role, path, WIDTHS[0]);
   const drawn = await tab.js(DEAD);
-  if (asked !== wanted || drawn !== wanted) { console.error(`The check no longer recognises a ${wanted} page (${path}: asked ${asked}, opened ${drawn}). Update DEAD and probe in scripts/check-visual.mjs.`); stop(2); }
+  if (asked !== wanted || drawn !== wanted) { for (const key of Object.keys(problems).sort()) console.log(`Found before stopping: ${key}`);
+    console.error(asked === 'unread' || asked === 'broken' ? `${path} gave ${asked === 'broken' ? 'a server error' : 'no answer'} twice, so the links can't be checked. Run it again.` : `The check no longer recognises a ${wanted} page (${path}: asked ${asked}, opened ${drawn}). Update DEAD and probe in scripts/check-visual.mjs.`); stop(2); }
 }
 const probeJobs = [], askedPaths = new Set(), perKind = {}; let asked = 0;
 for (const role of roles) {
@@ -349,7 +353,8 @@ for (const role of roles) {
 const beforeLinks = Date.now();
 await runAll(pool, probeJobs, async (tab, { role, links }) => {
   const answers = await probe(tab, role, links.map(link => link.path));
-  links.forEach(({ path, from }, i) => { if (answers[i] === 'unread') unread.push(`${role} ${path}`); else if (answers[i]) addDead(answers[i], role, path, from); });
+  links.forEach(({ path, from }, i) => { if (answers[i] === 'broken') add(`server error: ${kind(path)}`, `${role}: ${path} linked from ${from}`);
+    else if (answers[i] === 'unread') { if (STAGING) unread.push(`${role} ${path}`); else add(`no answer: ${kind(path)}`, `${role}: ${path} linked from ${from}`); } else if (answers[i]) addDead(answers[i], role, path, from); });
 });
 console.log(`${asked} more links asked for in ${Math.round((Date.now() - beforeLinks) / 1000)}s.`);
 if (unread.length) console.log(`Not checked, no answer twice: ${unread.length} links\n  ${unread.slice(0, 10).join('\n  ')}`);
@@ -371,5 +376,5 @@ const fresh = keys.filter(key => !known.has(key)), gone = [...known].filter(key 
 console.log(`\n${took}: ${keys.length} problems, ${known.size} in the baseline.`);
 for (const key of fresh) console.log(`NEW  ${key}\n       ${problems[key].slice(0, 4).join('\n       ')}`);
 if (gone.length) console.log(`\nFixed since the baseline (lower it with --update):\n  ${gone.join('\n  ')}`);
-if (fresh.length) console.log(`\nScreenshots of failing pages: ${out}`);
+if (fresh.length && screenshots) console.log(`\nScreenshots of failing pages: ${out}`);
 stop(fresh.length ? 1 : 0);

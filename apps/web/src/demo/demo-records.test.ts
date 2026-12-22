@@ -11,6 +11,7 @@ import { announcementDetailSchema, announcementListSchema, announcementOptionsSc
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
 import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema, rcCheckSchema, rcCompareSchema, rcSettingsSchema, rcStatusSchema } from '../lib/api-schemas.ts';
 import { dispatchReportSchema, insuranceReportSchema, lossRunSchema, itReportSchema, overviewReportSchema, safetyReportSchema } from '../lib/api-schemas.ts';
+import { taskHref } from '../features/it/task-href.ts';
 import { demoResponse } from './router.ts';
 import { HELP_ID } from './it.ts';
 import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
@@ -33,6 +34,13 @@ describe('live demo records', () => {
       assert.equal(identity.user.role, role);
       assert.ok(identity.navigation.some(item => identity.landingPage.startsWith(item.href)), `${role} lands on a page in its menu`);
       valid(workspaceCountsSchema, await read('workspace/counts', role), `counts as ${role}`);
+    }
+  });
+  it('opens every application a notification names, for the roles it tells', async () => {
+    for (const role of ['SYSTEM_ADMIN', 'DISPATCHER_MANAGER']) {
+      const { items } = await read('notifications', role) as { items: { applicationId: string | null }[] }, named = items.filter(item => item.applicationId);
+      assert.ok(named.length, `${role} has some`);
+      for (const item of named) valid(reviewDetailSchema, await read(`onboarding/applications/${item.applicationId}`, role), `application ${item.applicationId} as ${role}`);
     }
   });
   it('opens a page only for roles whose menu has it', async () => {
@@ -102,9 +110,11 @@ describe('live demo records', () => {
     const units = await read('safety/units') as { items: { id: string }[] };
     valid(unitListSchema, units, 'units');
     for (const unit of units.items) valid(unitDetailSchema, await read(`safety/units/${unit.id}`), `unit ${unit.id}`);
-    const owners = await read('safety/owners') as { items: { id: string }[] };
+    const owners = await read('safety/owners') as { items: { id: string; kind: string }[] };
     valid(ownerListSchema, owners, 'truck owners');
     for (const owner of owners.items) valid(ownerDetailSchema, await read(`safety/owners/${owner.id}`), `owner ${owner.id}`);
+    // An owner-operator's row opens their driver page, so its id is the driver's.
+    for (const owner of owners.items.filter(item => item.kind === 'DRIVER')) valid(driverProfileSchema, await read(`safety/drivers/${owner.id}`), `owner-operator ${owner.id}`);
     valid(permitsYearSchema, await read('safety/units/permits'), 'permits');
     valid(existingDriverOptionsSchema, await read('safety/drivers/existing/options'), 'existing driver options');
   });
@@ -155,10 +165,12 @@ describe('live demo records', () => {
       CLOSE_ACCOUNT: ['it/accounts', itAccountRequestSchema], MOVE_ACCOUNTS: ['it/accounts', itAccountRequestSchema], SEAT: ['load-board-requests', seatRequestDetailSchema], HELP: ['it/help', helpTicketSchema] };
     for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST']) {
       for (const view of ['open', 'setup', 'signin', 'removal', 'scheduled', 'leave', 'accounts', 'seats', 'finished', 'all']) valid(itTasksSchema, await read(`it/tasks?view=${view}&signIns=1&leave=1&accounts=1&seats=1`, role), `IT tasks ${view} as ${role}`);
-      const all = await read('it/tasks?view=all', role) as { items: { kind: string; id: string }[] };
+      const all = await read('it/tasks?view=all', role) as { items: { kind: string; id: string; completedAt: string | null }[] };
       assert.ok(all.items.length >= 6);
       // Team lead sign-ins have no page of their own (task-href.ts): one waits and one is done, so the board shows both.
-      assert.equal(all.items.filter(item => item.kind === 'SIGN_IN').length, 2);
+      const signIns = all.items.filter(item => item.kind === 'SIGN_IN');
+      assert.deepEqual(signIns.map(item => !!item.completedAt).sort(), [false, true]);
+      for (const item of signIns) { const list = await read(`it/tasks${taskHref(item).slice('/it/tasks'.length)}`, role) as { items: { id: string }[] }; assert.ok(list.items.some(entry => entry.id === item.id), `the list ${taskHref(item)} shows sign-in ${item.id}`); }
       for (const item of all.items.filter(item => item.kind !== 'SIGN_IN')) { const [path, schema] = detail[item.kind]; valid(schema, await read(`${path}/${item.id}`, role), `${item.kind} ${item.id} as ${role}`); }
       valid(loadBoardAccountsSchema, await read('lists/load-board-accounts', role), 'load board accounts');
     }
