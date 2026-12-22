@@ -453,6 +453,7 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | IT dead links (83841c1e) | accessibility | accessibility | Later | Older: at 390px the “Still open for someone who left” badge text runs outside its pill, and long emails in Needs you run under Open removal | later |
 | 2026-12-22 | IT dead links (83841c1e) | ux | design-mismatch | Later | Older: on phones the Sign-ins list shows Create sign-in twice | later |
 | 2026-12-22 | IT dead links (fixes, ae4e4cd6) | engineer, ux | missing-state | Later | Older: an account a finished removal never listed stays “Still open for someone who left”, and nobody has a step to record it closed; needs a decision | later |
+| 2026-12-22 | S85 slice 3, staging test | staging test | wording | Should fix | Turning the RingCentral checks off with a mark asked “Saving does this outside the workspace · Save and post”, though nothing is posted: the save bar's words were fixed for Telegram posts | fixed |
 
 ## Proposed checks
 
