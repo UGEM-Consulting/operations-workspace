@@ -212,8 +212,11 @@ describe('live demo records', () => {
     valid(staffSecuritySchema, await read('security'), 'security');
     valid(systemHealthSchema, await read('system-health'), 'system health');
     valid(accountsRegisterSchema, await read('accounts-register'), 'accounts register');
-    // Its names link to the dispatcher's page for administrators only, as the API answers.
-    for (const [role, opens] of [['SYSTEM_ADMIN', true], ['IT_SPECIALIST', false]] as const) assert.equal(accountsRegisterSchema.parse(await read('accounts-register', role)).canOpenMember, opens, role);
+    // Section 87: a row of each reason, each open removal opens, and only administrators can open people's pages.
+    const register = async (role: string) => accountsRegisterSchema.parse(await read('accounts-register', role)), { accounts: listed, seats, canOpenMember } = await register('IT_SPECIALIST');
+    for (const reason of ['ON_REMOVAL', 'NOT_ON_REMOVAL', 'MISSED_BY_REMOVAL', 'NO_REMOVAL', 'USED_HERE', 'NO_OWNER', 'CLOSED_BY_REMOVAL']) assert.ok(listed.some(account => account.reason === reason), reason);
+    for (const { removalId } of [...listed, ...seats]) if (removalId) valid(itRemovalSchema, await read(`it/removals/${removalId}`), 'the open removal');
+    assert.deepEqual([canOpenMember, (await register('SYSTEM_ADMIN')).canOpenMember], [false, true]);
     // Section 71 part 2: Google read-only checks on every demo checklist, Compared with Google and the settings.
     valid(googleSettingsSchema, await read('google/settings'), 'Google settings');
     valid(googleStatusSchema, await read('auth/google'), 'Sign in with Google status');

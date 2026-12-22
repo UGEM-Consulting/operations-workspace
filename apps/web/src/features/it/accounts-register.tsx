@@ -1,130 +1,179 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { Ellipsis, ExternalLink, PenLine, Search } from 'lucide-react';
+import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
-import { Alert, Notice } from '@/components/ui/alert';
-import { Search } from 'lucide-react';
-import { Input, inputClass } from '@/components/ui/field';
-import { cn } from '@/lib/utils';
+import { DropdownMenu, type MenuEntry } from '@/components/ui/dropdown-menu';
+import { Input, inputClass, Select } from '@/components/ui/field';
+import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { Tabs } from '@/components/ui/tabs';
-import { Badge } from '@/components/ui/status-badge';
-import { useToast } from '@/components/ui/toast';
-import { mutate } from '@/lib/client-api';
-import { phoneLabel } from '@/lib/phone';
-import type { AccountsRegister } from '@/lib/api-schemas';
-import { seatState, seatWords } from '@/features/load-boards/seat-count';
 import { csvCell } from '@/features/dispatch/existing-csv';
+import { seatState, seatWords } from '@/features/load-boards/seat-count';
+import type { AccountsRegister } from '@/lib/api-schemas';
+import { ApiError, errorMessage, mutate } from '@/lib/client-api';
+import { cn } from '@/lib/utils';
+import { accountId, accountMatches, boardMatches, flagged, hasSeatNumber, heldWords, isOver, kindWords, offersMailbox, owned, provider, seatMatches, showAccount, stateOf, tabOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words';
 
-type Account = AccountsRegister['accounts'][number];
-type Board = AccountsRegister['boards'][number];
-const STATE: Record<string, { label: string; tone: 'success' | 'danger' | 'warning' | 'neutral' | 'info' }> = {
-  IN_USE: { label: 'In use', tone: 'success' }, LEFT_OPEN: { label: 'Still open for someone who left', tone: 'danger' }, NO_OWNER: { label: 'No owner', tone: 'warning' },
-  MAILBOX: { label: 'Company mailbox', tone: 'info' }, CLOSED: { label: 'Closed', tone: 'neutral' } };
-/** Section 85: a number with no person is a company line, an email a company mailbox. */
-const owned = (kind: Account['kind']) => kind === 'NUMBER' ? 'company line' : 'company mailbox';
-const stateLabel = (account: Account) => account.state === 'MAILBOX' && account.kind === 'NUMBER' ? 'Company line' : STATE[account.state]?.label;
-const SOURCE: Record<string, string> = { RECORD: 'Manager’s record', IT: 'IT setup', OTHER_COMPANY: 'At another company', HANDED_OVER: 'Handed over' };
-const show = (account: Pick<Account, 'kind' | 'value'>) => account.kind === 'NUMBER' ? phoneLabel(account.value) : account.value;
 /** What an account's seats are (section 86): Truckstop bills per seat; a DAT account has a number of seats, or none recorded yet. */
 const seatsOf = (board: Board) => board.placeholder ? { text: `${board.used} used`, note: 'Not a real account' } : board.billing === 'PER_SEAT' ? { text: `${board.used} used`, note: 'Billed per seat' }
   : board.paidSeats === null ? { text: `${board.used} used`, note: 'Number of seats not recorded' } : { text: `${board.used} of ${board.paidSeats}`, badge: seatState({ used: board.used, seats: board.paidSeats }) };
-const provider = (board: Board) => board.provider === 'DAT' ? 'DAT' : 'Truckstop';
+const boardHref = (id: string) => `/lists/load-board-accounts/${id}`;
+const LIST = 'register-list', SEARCH = 'register-search', CHANGED = 'This changed meanwhile. Check the row again.';
+/** On a phone a row's button gets its own line (RegisterPhoneScreen). */
+const wide = 'max-sm:min-h-10 max-sm:flex-1';
+/** row: the row that asked, whose button gets the focus back. menu: it was asked from its menu, whose item is gone by then. */
+type Asking = { row: string; menu?: boolean } & ({ as: 'mailbox' | 'notMailbox'; account: Account } | { as: 'seats'; board: Board });
 
 /**
- * Section 67 part 2: the Accounts register. Flags an email or number still open for someone who left or used with no owner
- * (Company mailbox stops the flag), and load board accounts using more sign-ins than they have seats (section 86: pages say seats, never paid). The export never includes
- * load board sign-ins.
+ * Section 67 part 2 and section 87: the Accounts register. Each flagged row says why, with one button for what to do next; the API
+ * decides the reason. Load board accounts show seats, never "paid" (section 86). The export never includes load board sign-ins.
  */
+/** A row’s first button (or its last, the menu), found again by the row’s id. */
+const rowButton = (id: string, last = false) => { const all = document.getElementById(id)?.querySelectorAll<HTMLElement>('a, button'); return all?.[last ? all.length - 1 : 0]; };
+/** The first of these rows still on the page gets the focus, or the list itself. */
+const focusOne = (ids: string[]) => (ids.map(id => rowButton(id)).find(Boolean) ?? document.getElementById(LIST))?.focus();
 export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
-  const router = useRouter(), toast = useToast();
-  const [search, setSearch] = useState('');
-  const [mailbox, setMailbox] = useState<Account | null>(null), [note, setNote] = useState('');
-  const [paid, setPaid] = useState<Board | null>(null), [paidValue, setPaidValue] = useState('');
-  const [pending, setPending] = useState(false), [error, setError] = useState('');
-  const q = search.trim().toLowerCase();
-  const match = (account: Account) => !q || account.value.toLowerCase().includes(q) || account.value.replace(/\D/g, '').includes(q.replace(/\D/g, '') || '\u0000')
-    || account.holders.some(holder => holder.name.toLowerCase().includes(q)) || account.users.some(user => user.name.toLowerCase().includes(q));
-  const attention = data.accounts.filter(account => account.state === 'LEFT_OPEN' || account.state === 'NO_OWNER');
-  const overPaid = data.boards.filter(board => board.paidSeats !== null && board.used > board.paidSeats);
-  const seatsLeft = data.seats.filter(seat => seat.memberStatus === 'LEFT');
+  const router = useRouter();
+  const [tab, setTab] = useState('attention'), [search, setSearch] = useState('');
+  const [asking, setAsking] = useState<Asking | null>(null), [value, setValue] = useState('');
+  const [pending, setPending] = useState(false), [error, setError] = useState(''), [refused, setRefused] = useState(false);
+  /** What was just recorded, and where the row is now: it stays until the next save or search. */
+  const [saved, setSaved] = useState('');
+  // An older API sends neither: its buttons stay as they were, and names stay plain.
+  const canChange = data.canChange !== false, canOpenMember = data.canOpenMember === true;
+  const boardOf = (seat: Seat) => data.boards.find(board => board.id === seat.accountId);
+  const attention = data.accounts.filter(flagged), over = data.boards.filter(isOver), seatsLeft = data.seats.filter(seat => seat.memberStatus === 'LEFT');
+  const total = attention.length + over.length + seatsLeft.length, blind = unchecked(data.boards);
+  const found = { attention: attention.filter(account => accountMatches(account, search)), over: over.filter(board => boardMatches(board, data.seats, search)), seats: seatsLeft.filter(seat => seatMatches(seat, boardOf(seat), search)),
+    emails: data.accounts.filter(account => account.kind === 'EMAIL' && accountMatches(account, search)), numbers: data.accounts.filter(account => account.kind === 'NUMBER' && accountMatches(account, search)),
+    boards: data.boards.filter(board => boardMatches(board, data.seats, search)) };
+  const tabs = [{ key: 'attention', label: 'Needs attention', count: found.attention.length + found.over.length + found.seats.length }, { key: 'emails', label: 'Company emails', count: found.emails.length },
+    { key: 'numbers', label: 'RingCentral numbers', count: found.numbers.length }, { key: 'boards', label: 'Load boards', count: found.boards.length }];
+  const q = search.trim(), count = tabs.find(item => item.key === tab)?.count ?? 0;
+
+  // After a save the row's own button gets the focus, or the next row's when it left the list, or the list itself.
+  // While the save's answer is on its way the person may go on: the focus moves only when their button is gone.
+  const next = useRef<string[] | null>(null), left = useRef<string[]>([]), errorBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const ids = next.current, at = document.activeElement;
+    next.current = null;
+    if (ids && (!at || at === document.body)) focusOne(ids);
+  }, [data]);
+  // Refused: the save button is gone, so Close (the dialog's last button) gets the focus.
+  useEffect(() => { if (refused) [...errorBox.current?.closest('dialog')?.querySelectorAll('button') ?? []].pop()?.focus(); }, [refused]);
+
+  function ask(what: Asking) { setAsking(what); setValue(what.as === 'seats' && what.board.paidSeats !== null ? String(what.board.paidSeats) : ''); setError(''); setRefused(false); }
+  function close() { const { row, menu } = asking!; setAsking(null); if (refused) requestAnimationFrame(() => focusOne(left.current)); else if (menu) requestAnimationFrame(() => rowButton(row, true)?.focus()); }
   async function run(path: string, body: unknown, done: string) {
+    const { row } = asking!, rows = [...document.querySelectorAll(`#${LIST} [data-row]`)].map(element => element.id), at = rows.indexOf(row);
+    next.current = left.current = at < 0 ? [row] : [row, rows[at + 1], rows[at - 1]].filter(Boolean);
     setPending(true); setError('');
-    try { await mutate(path, 'POST', body); toast({ title: done }); setMailbox(null); setPaid(null); router.refresh(); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'Request failed'); }
-    finally { setPending(false); }
+    try { await mutate(path, 'POST', body); setAsking(null); setSaved(done); router.refresh(); }
+    catch (failure) {
+      // Someone changed it meanwhile (409), or undid it already (404): the list refreshes behind the dialog, which can only be closed.
+      const changed = failure instanceof ApiError && (failure.status === 409 || failure.status === 404);
+      // A mailbox is refused only while an open removal lists it, which the API's words say.
+      setError(changed && asking!.as !== 'mailbox' ? CHANGED : errorMessage(failure, 'That didn’t work. Try again.'));
+      if (changed) { setRefused(true); router.refresh(); }
+    } finally { setPending(false); }
   }
-  const exportCsv = useMemo(() => () => {
-    const lines = [['Kind', 'Email or number', 'State', 'Held by', 'Used by'].join(','), ...data.accounts.map(account => [account.kind === 'EMAIL' ? 'Company email' : 'RingCentral number', show(account),
-      stateLabel(account) ?? account.state, account.holders.map(holder => `${holder.name}${holder.status === 'LEFT' ? ' (left)' : ''}`).join('; '), account.users.map(user => user.name).join('; ')].map(csvCell).join(',')),
+  function exportCsv() {
+    const lines = [['Kind', 'Email or number', 'State', 'Held by', 'Used by'].join(','), ...data.accounts.map(account => [kindWords(account.kind), showAccount(account),
+      stateOf(account).label, account.holders.map(holder => `${holder.name}${holder.status === 'LEFT' ? ' (left)' : ''}`).join('; '), account.users.map(user => user.name).join('; ')].map(csvCell).join(',')),
     '', ['Load board account', 'Provider', 'Company', 'Seats', 'Seats used'].join(','),
     ...data.boards.map(board => [board.name, provider(board), board.company ?? '', board.paidSeats === null ? '' : String(board.paidSeats), String(board.used)].map(csvCell).join(','))];
     const url = URL.createObjectURL(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' })), link = document.createElement('a');
     link.href = url; link.download = 'accounts-register.csv'; link.click(); URL.revokeObjectURL(url);
-  }, [data]);
-  // Only those who can open the dispatcher's page get a link to it; IT specialists read the name, as on their checklists.
-  const personLink = (person: { memberId: string; name: string }) => data.canOpenMember ? <Link className="underline-offset-4 hover:underline" href={`/dispatch/dispatchers/${person.memberId}`}>{person.name}</Link> : person.name;
-  const accountTable = (rows: Account[], caption: string) => rows.length ? <Table caption={caption} rows={rows} rowKey={account => `${account.kind}:${account.value}`} className="mt-3 border-t border-border" columns={[
-    { key: 'value', label: 'Email or number', primary: true, cell: account => <span className="flex flex-col"><span className="break-all">{show(account)}</span><span className="text-xs text-muted-foreground">{account.kind === 'EMAIL' ? 'Company email' : 'RingCentral number'}</span></span> },
-    { key: 'holders', label: 'Held by', cell: account => account.holders.length ? <ul className="space-y-1">{account.holders.map(holder => <li key={holder.memberId}>
-      {personLink(holder)}{holder.status === 'LEFT' && <span className="text-muted-foreground"> · left{holder.closed ? ', IT removed access' : ''}</span>}
-      <span className="block text-xs text-muted-foreground">{holder.sources.map(source => SOURCE[source] ?? 'Recorded').join(', ')}</span></li>)}</ul> : <span className="text-muted-foreground">Nobody</span> },
-    { key: 'users', label: 'Also used by', hideBelow: 'lg', cell: account => account.users.length ? account.users.map(user => user.name).join(', ') : <span className="text-muted-foreground">—</span> },
-    { key: 'state', label: 'State', cell: account => <span className="flex flex-col gap-1"><Badge label={stateLabel(account) ?? 'Recorded'} tone={STATE[account.state]?.tone ?? 'neutral'} />{account.mailbox?.note && <span className="text-xs text-muted-foreground">{account.mailbox.note}</span>}</span> },
-    { key: 'action', label: 'Action', cell: account => account.mailbox && account.state !== 'LEFT_OPEN'
-      ? <Button size="sm" variant="ghost" disabled={pending} onClick={() => void run(`accounts-register/mailboxes/${account.mailbox!.id}/remove`, {}, `No longer a ${owned(account.kind)}`)}>Not a {account.kind === 'NUMBER' ? 'company line' : 'mailbox'}</Button>
-      : account.state === 'LEFT_OPEN' || account.state === 'NO_OWNER' ? <Button size="sm" variant="outline" onClick={() => { setMailbox(account); setNote(''); setError(''); }}>{account.kind === 'NUMBER' ? 'Company line' : 'Company mailbox'}</Button> : null },
-  ]} /> : <p className="mt-3 text-sm text-muted-foreground">Nothing here.</p>;
+  }
+
+  const person = (member: { memberId: string; name: string }) => canOpenMember ? <Link className="underline underline-offset-4" href={`/dispatch/dispatchers/${member.memberId}`}>{member.name}</Link> : member.name;
+  const open = (href: string, words: string, about: string) => <Button asChild size="sm" variant="outline" className={wide}><Link href={href} aria-label={`${words}: ${about}`}>{words}</Link></Button>;
+  /** One button and, when there is more, a menu; the row is found again by its id. */
+  const actions = (id: string, about: string, main: ReactNode, menu: MenuEntry[] = []) => !main && !menu.length ? null : <span id={id} data-row className="flex items-center justify-end gap-2 max-sm:w-full max-sm:justify-start">{main}
+    {menu.length > 0 && <DropdownMenu label={`More for ${about}`} triggerIcon={Ellipsis} className="shrink-0" align="end" items={menu} />}</span>;
+  const accountActions = (account: Account) => {
+    const row = accountId(account), about = showAccount(account), removal = account.removalId ? `/it/tasks/removals/${account.removalId}` : null;
+    if (offersMailbox(account)) return actions(row, about, canChange ? <Button size="sm" variant="outline" className={wide} aria-label={`Record as ${owned(account.kind)}: ${about}`} onClick={() => ask({ as: 'mailbox', account, row })}>Record as {owned(account.kind)}</Button>
+      : removal && open(removal, 'Open removal', about), canChange && removal ? [{ label: 'Open removal', icon: ExternalLink, onSelect: () => router.push(removal) }] : []);
+    if (flagged(account)) return actions(row, about, removal && open(removal, 'Open removal', about));
+    const words = account.kind === 'NUMBER' ? 'Not a company line' : 'Not a mailbox';
+    return account.mailbox && canChange ? actions(row, about, <Button size="sm" variant="ghost" className={wide} aria-label={`${words}: ${about}`} onClick={() => ask({ as: 'notMailbox', account, row })}>{words}</Button>) : null;
+  };
+  const nothing = q ? <div className="space-y-3 px-5 py-6"><p className="text-sm">Nothing matches “{q}” here.</p><Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => { setSearch(''); document.getElementById(SEARCH)?.focus(); }}>Clear search</Button></div>
+    : <p className="px-5 py-6 text-sm text-muted-foreground">Nothing here.</p>;
+  const accountTable = (rows: Account[], caption: string, kinds = false) => <Table caption={caption} rows={rows} rowKey={accountId} className="mt-3 border-t border-border" empty={nothing} columns={[
+    { key: 'value', label: 'Email or number', primary: true, cell: account => <span className="flex flex-col xl:min-w-72"><span className={account.kind === 'EMAIL' ? 'break-all' : 'whitespace-nowrap'}>{showAccount(account)}</span>{kinds && <span className="text-xs font-normal text-muted-foreground">{kindWords(account.kind)}</span>}</span> },
+    { key: 'holders', label: 'Held by', cell: account => <ul className="space-y-1">{account.holders.map(holder => <li key={holder.memberId}>{person(holder)}<span className="block text-xs text-muted-foreground">{heldWords(holder, account.state)}</span></li>)}
+      {!account.holders.length && <li className="text-muted-foreground">Nobody</li>}{account.users.length > 0 && <li className="text-xs text-muted-foreground">{usedWords(account)}</li>}</ul> },
+    { key: 'state', label: 'State', cell: account => <span className="flex flex-col items-start gap-1 max-sm:[&>span]:max-w-full max-sm:[&>span]:whitespace-normal"><Badge {...stateOf(account)} />{[whyWords(account), account.mailbox?.note].filter(Boolean).map(line => <span key={line} className="max-w-80 text-xs text-muted-foreground">{line}</span>)}</span> },
+    { key: 'action', label: 'Actions', srOnly: true, align: 'right', cell: accountActions },
+  ]} />;
+  const editSeats = (board: Board, row: string, menu = false) => ask({ as: 'seats', board, row, menu });
+  const seatRow = (key: string, title: ReactNode, why: string | null, buttons: ReactNode) => <li key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border px-4 py-3 text-sm sm:px-5"><span className="min-w-0"><span className="block">{title}</span>{why && <span className="block text-xs text-muted-foreground">{why}</span>}</span>{buttons}</li>;
+  const uncheckedList = (blind.noSeats.length > 0 || blind.unknown.length > 0) && <div className="text-sm text-muted-foreground"><p>Not checked by the register:</p><ul className="list-disc space-y-1 pl-5">
+    {blind.noSeats.length > 0 && <li>{blind.noSeats.length} DAT {blind.noSeats.length === 1 ? 'account has' : 'accounts have'} no number of seats: {blind.noSeats.map((board, index) => <span key={board.id} id={`reg-blank-${board.id}`}>{index > 0 && ', '}{canChange
+      ? <button type="button" className="cursor-pointer text-foreground underline underline-offset-4" onClick={() => editSeats(board, `reg-blank-${board.id}`)}><span className="sr-only">Number of seats for </span>{board.name}</button> : <Link className="text-foreground underline underline-offset-4" href={boardHref(board.id)}>{board.name}</Link>}</span>)}</li>}
+    {blind.unknown.map(board => <li key={board.id}>{board.used} {board.used === 1 ? 'sign-in is' : 'sign-ins are'} on <Link className="text-foreground underline underline-offset-4" href={boardHref(board.id)}>{board.name}</Link></li>)}</ul></div>;
+  const alertTitle = [data.counts.leftOpen ? `${data.counts.leftOpen} still open for someone who left` : '', data.counts.noOwner ? `${data.counts.noOwner} with no owner` : '',
+    over.length ? `${over.length} load board ${over.length === 1 ? 'account uses more sign-ins than it has seats' : 'accounts use more sign-ins than they have seats'}` : '', seatsLeft.length ? `${seatsLeft.length} ${seatsLeft.length === 1 ? 'seat' : 'seats'} still open for someone who left` : ''].filter(Boolean).join(' · ');
+
+  /** One dialog's body: what it says, its field, and an error that stays inside it. */
+  const body = (text: ReactNode, field?: ReactNode) => <div ref={errorBox} className="space-y-3"><Notice message={error} error />{!refused && text}{!refused && field}</div>;
+  const button = (words: string, onClick: () => void, variant?: 'outline', disabled = false) => refused ? undefined : <Button variant={variant} disabled={pending || disabled} onClick={onClick}>{pending ? 'Saving…' : words}</Button>;
+  const dialog = { open: true, size: 'sm' as const, onClose: close, busy: pending, protectChanges: false, closeLabel: refused ? 'Close' : 'Cancel' };
+  const seatsTyped = value.trim(), seatsValid = seatsTyped === '' || (/^\d{1,4}$/.test(seatsTyped) && Number(seatsTyped) <= 1000);
   return <div className="space-y-6">
-    {attention.length + overPaid.length + seatsLeft.length > 0
-      ? <Alert tone="warning" title={[data.counts.leftOpen ? `${data.counts.leftOpen} still open for someone who left` : '', data.counts.noOwner ? `${data.counts.noOwner} with no owner` : '',
-        overPaid.length ? `${overPaid.length} load board ${overPaid.length === 1 ? 'account uses more sign-ins than it has seats' : 'accounts use more sign-ins than they have seats'}` : '', seatsLeft.length ? `${seatsLeft.length} ${seatsLeft.length === 1 ? 'seat' : 'seats'} still open for someone who left` : ''].filter(Boolean).join(' · ')}>
-        {data.canOpenMember && attention.length + seatsLeft.length > 0 && <p>Close what nobody needs from the person’s page, or record a shared desk address as a company mailbox and a shared number as a company line.</p>}
-        {!data.canOpenMember && data.counts.leftOpen > 0 && <p>If someone left, finish their removal in IT tasks. If they have no removal, ask their manager to request one.</p>}
-        {!data.canOpenMember && attention.length > 0 && <p>Record a shared desk address as a company mailbox, and a shared number as a company line.</p>}
-        {!data.canOpenMember && seatsLeft.length > 0 && <p>If someone who left still has a seat, open the load board account and choose End seat.</p>}
-        {overPaid.length > 0 && <p>For a load board account with too few seats, end a seat nobody needs, or change the number of seats with Edit under Load boards once the company has more.</p>}</Alert>
-      : <Alert tone="success" title="Nothing needs attention"><p>Every email, number and seat has someone here who holds it.</p></Alert>}
+    {total > 0 ? <Alert tone="warning" title={<><span className="sm:hidden">{total} {total === 1 ? 'needs' : 'need'} attention</span><span className="max-sm:hidden">{alertTitle}</span></>}>Each row says why.</Alert>
+      : <Alert tone="success" title="Nothing flagged">{uncheckedList}</Alert>}
     {/* The same search box as every list's filter bar (UX review of staging, item 13); it filters every tab, so it sits above them. */}
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div role="search" className="relative w-full sm:w-80">
+      <div role="search" className="relative w-full sm:w-96">
         <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <input id="register-search" type="search" aria-label="Search email, number or name" placeholder="Search email, number or name" maxLength={100} value={search} onChange={event => setSearch(event.currentTarget.value)} className={cn(inputClass, 'mt-0 w-full pl-8 sm:text-sm')} />
+        <input id={SEARCH} type="search" aria-label="Search email, number, person or load board account" placeholder="Search email, number, person or account" maxLength={100} value={search} onChange={event => { setSearch(event.currentTarget.value); setSaved(''); next.current = null; }} className={cn(inputClass, 'mt-0 w-full pl-8 sm:text-sm')} />
       </div>
-      <Button variant="outline" onClick={exportCsv}>Export CSV</Button>
+      <Button variant="outline" className="max-sm:w-full" onClick={exportCsv}>Export CSV</Button>
     </div>
-    <Tabs label="Accounts register" items={[{ key: 'attention', label: 'Needs attention', count: attention.length + overPaid.length + seatsLeft.length },
-      { key: 'emails', label: 'Company emails', count: data.accounts.filter(a => a.kind === 'EMAIL').length }, { key: 'numbers', label: 'RingCentral numbers', count: data.accounts.filter(a => a.kind === 'NUMBER').length },
-      { key: 'boards', label: 'Load boards', count: data.boards.length }]}
-      panels={{
-        attention: <Card><CardHeader title="Needs attention" description="Still open for someone who left, used with no owner, or more sign-ins than seats." />
-          {accountTable(attention.filter(match), 'Needs attention')}
-          {(overPaid.length > 0 || seatsLeft.length > 0) && <ul className="space-y-2 border-t border-border px-4 py-3 text-sm sm:px-5">
-            {overPaid.map(board => <li key={board.id}><Link className="underline underline-offset-4" href={`/lists/load-board-accounts/${board.id}`}>{board.name}</Link> · {provider(board)}: {seatWords({ used: board.used, seats: board.paidSeats ?? 0 })}</li>)}
-            {seatsLeft.map(seat => <li key={seat.id}>{personLink(seat)} left and still holds a seat on <Link className="underline underline-offset-4" href={`/lists/load-board-accounts/${seat.accountId}`}>{data.boards.find(board => board.id === seat.accountId)?.name ?? 'a load board account'}</Link></li>)}</ul>}</Card>,
-        emails: <Card><CardHeader title="Company emails" description="Each with who holds it and where it is recorded." />{accountTable(data.accounts.filter(a => a.kind === 'EMAIL' && match(a)), 'Company emails')}</Card>,
-        numbers: <Card><CardHeader title="RingCentral numbers" description="Each with who holds it and where it is recorded." />{accountTable(data.accounts.filter(a => a.kind === 'NUMBER' && match(a)), 'RingCentral numbers')}</Card>,
+    <div role="status" className={saved ? 'text-sm font-medium' : 'sr-only'}>{saved || (q ? `${count} found under ${tabs.find(item => item.key === tab)?.label}` : '')}</div>
+    <div id={LIST} role="group" aria-label="Accounts register lists" tabIndex={-1} className="space-y-5">
+      {/* A phone picks the list here; its tabs would scroll out of sight (RegisterPhoneScreen). */}
+      <div className="sm:hidden"><Select id="register-show" label="Show" width="full" value={tab} onChange={event => setTab(event.currentTarget.value)} options={tabs.map(item => ({ value: item.key, label: `${item.label} (${item.count})` }))} /></div>
+      <Tabs label="Accounts register" value={tab} onValueChange={setTab} className="max-sm:[&_[role=tablist]]:hidden" items={tabs} panels={{
+        attention: <div className="space-y-4"><Card><CardHeader title="Needs attention" description="Still open for someone who left, used with no owner, or more sign-ins than seats." />
+          {(found.attention.length > 0 || found.over.length + found.seats.length === 0) && accountTable(found.attention, 'Needs attention', true)}
+          {found.over.length + found.seats.length > 0 && <ul aria-label="Load boards" className={found.attention.length ? undefined : 'mt-3'}>
+            {found.over.map(board => seatRow(board.id, `${board.name} · ${seatWords({ used: board.used, seats: board.paidSeats ?? 0 })}`, 'End a seat nobody needs, or change the number of seats.', actions(`reg-over-${board.id}`, board.name, open(boardHref(board.id), 'Open account', board.name),
+              canChange ? [{ label: 'Edit number of seats', icon: PenLine, onSelect: () => editSeats(board, `reg-over-${board.id}`, true) }] : [])))}
+            {found.seats.map(seat => { const name = boardOf(seat)?.name ?? 'a load board account', about = `${seat.name}’s seat on ${name}`; return seatRow(seat.id, <>{person(seat)} left and still holds a seat on {name}</>, seat.removalId ? 'On their open removal.' : seat.removalId === null ? 'No open removal lists it.' : null,
+              actions(`reg-seat-${seat.id}`, about, seat.removalId ? open(`/it/tasks/removals/${seat.removalId}`, 'Open removal', about) : open(boardHref(seat.accountId), 'Open account', about))); })}</ul>}</Card>
+          {total > 0 && uncheckedList}</div>,
+        emails: <Card><CardHeader title="Company emails" description="Each with who holds it and where it is recorded." />{accountTable(found.emails, 'Company emails')}</Card>,
+        numbers: <Card><CardHeader title="RingCentral numbers" description="Each with who holds it and where it is recorded." />{accountTable(found.numbers, 'RingCentral numbers')}</Card>,
         boards: <Card><CardHeader title="Load board accounts" description="People sharing one sign-in count as one seat. A DAT account has a fixed number of seats: copy it from the invoice with Edit, and change it when the company gets more or fewer. Truckstop bills per seat, so it has no fixed number." />
-          <Table caption="Load board accounts" rows={data.boards} rowKey={board => board.id} className="mt-3 border-t border-border" columns={[
-            { key: 'name', label: 'Account', primary: true, cell: board => <span className="flex flex-col"><Link className="underline underline-offset-4" href={`/lists/load-board-accounts/${board.id}`}>{board.name}</Link><span className="text-xs text-muted-foreground">{provider(board)}{board.company ? ` · ${board.company}` : ''}{board.archived ? ' · archived' : ''}</span></span> },
+          <Table caption="Load board accounts" rows={found.boards} rowKey={board => board.id} className="mt-3 border-t border-border" empty={nothing} columns={[
+            { key: 'name', label: 'Account', primary: true, cell: board => <span className="flex flex-col"><Link className="underline underline-offset-4" href={boardHref(board.id)}>{board.name}</Link><span className="text-xs text-muted-foreground">{provider(board)}{board.company ? ` · ${board.company}` : ''}{board.archived ? ' · archived' : ''}</span></span> },
             { key: 'used', label: 'Seats used', cell: board => { const seats = seatsOf(board); return <span className="flex flex-wrap items-center gap-x-2 gap-y-1">{seats.text}{seats.badge && <Badge label={seats.badge.label} tone={seats.badge.tone} />}{seats.note && <span className="text-muted-foreground">{seats.note}</span>}</span>; } },
-            { key: 'edit', label: 'Edit', srOnly: true, action: true, cell: board => board.placeholder || board.billing === 'PER_SEAT' ? null
-              : <Button size="sm" variant="ghost" onClick={() => { setPaid(board); setPaidValue(board.paidSeats === null ? '' : String(board.paidSeats)); setError(''); }}>Edit<span className="sr-only"> number of seats for {board.name}</span></Button> },
             { key: 'holders', label: 'Who', hideBelow: 'md', cell: board => data.seats.filter(seat => seat.accountId === board.id).map(seat => <span key={seat.id} className="block">{seat.name}{seat.memberStatus === 'LEFT' ? ' (left)' : ''}<span className="break-all text-xs text-muted-foreground"> · {seat.signInEmail}{seat.status === 'SUSPENDED' ? ' · suspended' : ''}</span></span>) },
+            { key: 'edit', label: 'Actions', srOnly: true, align: 'right', cell: board => hasSeatNumber(board) && canChange ? actions(`reg-board-${board.id}`, board.name, <Button size="sm" variant="outline" className={wide} onClick={() => editSeats(board, `reg-board-${board.id}`)}>Edit<span className="sr-only"> number of seats for {board.name}</span></Button>) : null },
           ]} /></Card>,
       }} />
-    {mailbox && <Dialog open size="sm" onClose={() => setMailbox(null)} busy={pending} protectChanges={false} title={`Record as a ${owned(mailbox.kind)}?`}
-      description={`${show(mailbox)} belongs to no person (${mailbox.kind === 'NUMBER' ? 'a front desk' : 'a shared desk address'} and the like). The register stops flagging it; nothing changes in Google or RingCentral.`}
-      actions={<Button disabled={pending} onClick={() => void run('accounts-register/mailboxes', { kind: mailbox.kind, value: mailbox.value, note: note.trim() || undefined }, `Recorded as a ${owned(mailbox.kind)}`)}>{pending ? 'Saving…' : 'Record'}</Button>}>
-      <div className="space-y-3"><Input id="mailbox-note" label="What it is for" optional maxLength={200} value={note} onChange={event => setNote(event.currentTarget.value)} /><Notice message={error} error /></div>
+    </div>
+    {asking?.as === 'mailbox' && <Dialog {...dialog} title={`Record as a ${owned(asking.account.kind)}?`}
+      description={`${showAccount(asking.account)} belongs to no person (${asking.account.kind === 'NUMBER' ? 'a front desk' : 'a shared desk address'} and the like). The register stops flagging it; nothing changes in Google or RingCentral.`}
+      actions={button('Record', () => void run('accounts-register/mailboxes', { kind: asking.account.kind, value: asking.account.value, note: value.trim() || undefined }, `${showAccount(asking.account)}: recorded as a ${owned(asking.account.kind)}. It is under ${tabOf(asking.account)}.`))}>
+      {body(null, <Input id="mailbox-note" label="What it is for" optional maxLength={200} value={value} onChange={event => setValue(event.currentTarget.value)} />)}
     </Dialog>}
-    {paid && <Dialog open size="sm" onClose={() => setPaid(null)} busy={pending} protectChanges={false} title={`Number of seats for ${paid.name}`}
-      description="How many seats the company has on this account, from the latest invoice, up to 1,000. Leave it empty if you don’t know."
-      actions={<Button disabled={pending || (paidValue.trim() !== '' && !(/^\d{1,4}$/.test(paidValue.trim()) && Number(paidValue.trim()) <= 1000))} onClick={() => void run('accounts-register/paid-seats', { accountId: paid.id, version: paid.version, paidSeats: paidValue.trim() === '' ? null : Number(paidValue.trim()) }, 'Number of seats saved')}>{pending ? 'Saving…' : 'Save'}</Button>}>
-      <div className="space-y-3"><Input id="paid-seats" label="Number of seats" inputMode="numeric" width="sm" value={paidValue} onChange={event => setPaidValue(event.currentTarget.value)} /><Notice message={error} error /></div>
+    {asking?.as === 'notMailbox' && <Dialog {...dialog} title={`Not a ${owned(asking.account.kind)}?`} description={showAccount(asking.account)}
+      actions={button(asking.account.kind === 'NUMBER' ? 'Not a company line' : 'Not a mailbox', () => void run(`accounts-register/mailboxes/${asking.account.mailbox!.id}/remove`, {}, `${showAccount(asking.account)}: no longer a ${owned(asking.account.kind)}. ${withoutMailbox(asking.account).then}`), 'outline')}>
+      {body(<p className="text-sm">{withoutMailbox(asking.account).says}{asking.account.mailbox?.note ? ` The note “${asking.account.mailbox.note}” is deleted.` : ''} Nothing changes in {asking.account.kind === 'NUMBER' ? 'RingCentral' : 'Google'}.</p>)}
+    </Dialog>}
+    {asking?.as === 'seats' && <Dialog {...dialog} title={`Number of seats for ${asking.board.name}`} description="How many seats the company has on this account, from the latest invoice, up to 1,000. Leave it empty if you don’t know."
+      actions={button('Save', () => void run('accounts-register/paid-seats', { accountId: asking.board.id, version: asking.board.version, paidSeats: seatsTyped === '' ? null : Number(seatsTyped) }, `${asking.board.name}: number of seats saved.`), undefined, !seatsValid)}>
+      {body(null, <Input id="paid-seats" label="Number of seats" inputMode="numeric" width="sm" value={value} onChange={event => setValue(event.currentTarget.value)} />)}
     </Dialog>}
   </div>;
 }
