@@ -67,10 +67,12 @@ function PasswordOnce({ email, password, onClose }: { email: string; password: s
  * (a later Update never meets a stale version). lastOpen: this is the checklist's last open step, so finishing it would
  * finish the whole checklist (notices, a new hire made active): IT does that through Update, as usual, never as a side effect.
  */
-export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOpen, groupLastOpen = true, others, onSaved }: { check: GoogleCheck | null | undefined; kind: 'setup' | 'removal'; requestId: string; version: number; lastOpen: boolean;
+export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOpen, groupLastOpen = true, others, chosenBy = 'the manager', onSaved }: { check: GoogleCheck | null | undefined; kind: 'setup' | 'removal' | 'account'; requestId: string; version: number; lastOpen: boolean;
   /** Section 83: completing the Dispatch group step too would finish the checklist (every other step is done). */
   groupLastOpen?: boolean;
   /** Section 88: they have emails at other companies, and whether one is still to record: then the main email's result is saved and the step stays In progress. main: this one is still to record. onDone says what was done, with the checklist's version then, and moves focus on. */
+  /** Section 88 slice 2, an account request's Close the email: who chose what to do with it. */
+  chosenBy?: string;
   others?: { open: boolean; main: boolean; onDone: (words: string | null, version: number) => void } | null; onSaved: (saved: T) => void }) {
   const router = useRouter();
   const offers = check?.actions;
@@ -85,7 +87,9 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
   const status = note && <span role="status" className="text-xs text-muted-foreground">{note}</span>;
   // Section 75: an MC's email acts in that MC's own Google account, and the dialogs say so.
   const mc = check?.account?.mcName ?? null, google = mc ? `${possessive(mc)} Google` : 'Google';
-  if (!offers || (!offers.waiting && !offers.create && !offers.restore && !offers.close && !offers.reset && !offers.delete)) return password || status ? <span className="mt-2 flex flex-wrap items-center gap-2">{status}{password}</span> : null;
+  if (!offers || (!offers.waiting && !offers.create && !offers.restore && !offers.close && !offers.reset && !offers.delete && !offers.refusal)) return password || status ? <span className="mt-2 flex flex-wrap items-center gap-2">{status}{password}</span> : null;
+  // Section 88 slice 2: somebody still needs it, or it changed since: no button, and why.
+  if (offers.refusal) return <span className="mt-1.5 block text-sm text-muted-foreground">{offers.refusal}{status && <> {status}</>}</span>;
   if (offers.waiting) return <span className="mt-1.5 block text-[13px] text-muted-foreground">{offers.waiting === 'LICENSES' ? `Create in Google waits for an administrator to confirm licenses in Settings › Google Workspace${mc ? ` (${possessive(mc)} connection)` : ''}.`
     : offers.waiting === 'SCHEDULED' ? 'The Google buttons appear on their last day.'
     : offers.waiting === 'DELETED' ? 'Google no longer has this account. Restore it in the Admin console (Users › Recently deleted, within 20 days of deleting), then check Google again. Creating it again would lose its email and files.'
@@ -97,15 +101,16 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
   // fails, the change in Google still stands.
   // The checklist pages keep the checklist in their own state, so a page refresh doesn't reach it: after an action that
   // didn't save the step, it is read again so Activity shows the new entry (staging, Dec 11, 2026) and the version stays current.
-  const path = kind === 'setup' ? `it/onboarding/${requestId}` : `it/removals/${requestId}`;
+  const path = kind === 'setup' ? `it/onboarding/${requestId}` : kind === 'account' ? `it/accounts/${requestId}` : `it/removals/${requestId}`;
+  const step = kind === 'account' ? 'CLOSE_EMAIL' : 'GOOGLE_WORKSPACE', word = kind === 'account' ? 'task' : 'step';
   async function reread() { try { onSaved(await readApi<T>(path)); } catch { /* the next refresh shows it */ } }
   /** True when the step was saved (onSaved already has the new checklist). */
   /** held: the checklist's version after the last save in this action (a second step completed in the same action needs the new one). */
   async function completeStep(emailDone: string | undefined, notes: string[], held: { version: number }) {
     if (others?.open) return saveOnly(emailDone, held, notes);
-    if (lastOpen) { notes.push('Done in Google. This is the checklist’s last step: mark it Completed with Update to finish.'); return false; }
-    try { const saved = await mutate(`${path}/tasks/GOOGLE_WORKSPACE`, 'PATCH', { version: held.version, status: 'COMPLETED', ...(emailDone ? { emailDone } : {}) }); held.version = (saved as { request?: { version?: number } }).request?.version ?? held.version; onSaved(saved as unknown as T); return true; }
-    catch { notes.push('Done in Google. The step couldn’t be marked Completed here: update it as usual.'); return false; }
+    if (lastOpen) { notes.push(`Done in Google. This is the checklist’s last ${word}: mark it Completed with Update to finish.`); return false; }
+    try { const saved = await mutate(`${path}/tasks/${step}`, 'PATCH', { version: held.version, status: 'COMPLETED', ...(emailDone ? { emailDone } : {}) }); held.version = (saved as { request?: { version?: number } }).request?.version ?? held.version; onSaved(saved as unknown as T); return true; }
+    catch { notes.push(`Done in Google. The ${word} couldn’t be marked Completed here: update it as usual.`); return false; }
   }
   /** Section 88: keeps what was done with the main email and leaves the step In progress. */
   async function saveOnly(emailDone: string | undefined, held: { version: number }, notes: string[]) {
@@ -128,14 +133,14 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
         setShown(done);
       } else if (which === 'close') {
         const withGroup = !!offers!.groupAlso && alsoGroup;
-        const done = await mutate<{ emailDone: string; forward?: boolean; skipped?: string[]; recorded?: boolean; group?: { done: 'REMOVED' | null; unconfirmed?: boolean; message?: string } }>(`google/actions/removal/${requestId}/close`, 'POST', { action: offers!.close!.action, ...(withGroup ? { group: true } : {}) });
+        const done = await mutate<{ emailDone: string; forward?: boolean; skipped?: string[]; recorded?: boolean; group?: { done: 'REMOVED' | null; unconfirmed?: boolean; message?: string } }>(`google/actions/${kind}/${requestId}/close`, 'POST', kind === 'account' ? { version } : { action: offers!.close!.action, ...(withGroup ? { group: true } : {}) });
         // A safety part Google refused was skipped; the account is closed anyway. IT may do it by hand if it matters.
         if (done.skipped?.length) notes.push(`Google refused ${done.skipped.join(' and ')}: skipped. Closing the account stops it signing in; do it in the Admin console if it’s needed.`);
         // Forwarding stays by hand: the step is left for IT to complete once the routing rule is set.
         if (done.forward && others) { saved = await saveOnly(done.emailDone, held, notes); notes.push('Done in Google. Now set the forwarding rule in the Admin console.'); }
-        else if (done.forward) notes.push('Done in Google. Now set the forwarding rule in the Admin console, then mark the step Completed with Update.');
+        else if (done.forward) notes.push(`Done in Google. Now set the forwarding rule in the Admin console, then mark the ${word} Completed with Update.`);
         else saved = await completeStep(done.emailDone, notes, held);
-        if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
+        if (done.recorded === false) notes.push(`It couldn’t be saved in the history: add a note to the ${word}.`);
         // Section 83: the group half. The account stays closed whatever happens here; the group step keeps its own button.
         if (done.group?.done === 'REMOVED') {
           // The group step is the last open one only when the Google Workspace step was just completed too.
@@ -174,7 +179,7 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
         <p className="text-[13px] text-muted-foreground sm:col-span-2">A license comes with the unit. The Dispatch group is its own step. The temporary password is shown once, never stored, logged or emailed.</p></div> }
     : open === 'restore' && offers.restore ? { title: `Restore the account in ${google}`, description: `${offers.restore.email} comes back to ${offers.restore.unit} with a new temporary password.`, action: 'Restore in Google',
       body: <p className="text-[13px] text-muted-foreground">Apps they gave access to, and app passwords, stay removed: they grant access again. If their Drive files were moved to their manager, move them back by hand.</p> }
-    : open === 'close' && close ? { title: `${archive ? 'Archive' : 'Suspend'} ${close.email}?`, description: `What the manager chose. This runs in ${google} now.`, action: `${archive ? 'Archive' : 'Suspend'}${offers.groupAlso && alsoGroup ? ' and remove from the group' : ' in Google'}`,
+    : open === 'close' && close ? { title: `${archive ? 'Archive' : 'Suspend'} ${close.email}?`, description: `What ${chosenBy} chose. This runs in ${google} now.`, action: `${archive ? 'Archive' : 'Suspend'}${offers.groupAlso && alsoGroup ? ' and remove from the group' : ' in Google'}`,
       body: <><ul className="list-disc space-y-1 pl-5 text-[13px] text-muted-foreground"><li>Signs them out everywhere, removes app passwords and the apps they gave access to.</li><li>{archive ? 'Archives the account (email and files kept, an Archived User license)' : 'Suspends the account (email and files kept)'} and moves it to /Leavers.</li><li>{close.forward ? 'The manager asked to forward new email: set the routing rule in the Admin console afterwards, then complete the step.' : 'No forwarding was asked for.'}</li></ul>
         {offers.groupAlso && <div className="mt-3 rounded-md border bg-muted p-3"><Checkbox id="google-close-group" label="Also remove from the Dispatch group" checked={alsoGroup} onChange={event => setAlsoGroup(event.currentTarget.checked)}
           description={`They’re a member of ${offers.groupAlso.group}. Completes the Dispatch group step too.`}/></div>}</> }

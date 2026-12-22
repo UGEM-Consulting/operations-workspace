@@ -16,6 +16,7 @@ import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import { middayIso, dayLabel } from '@/lib/navigation';
 import { EmailAfterFields } from '../it/email-choice';
 import type { EmailChoice } from '../it/email-words';
+import { possessive } from '../google/types';
 import { fullName, type BringBackOptions, type EndedSeat, type Choice, type MemberProfile, type TeamRow } from './types';
 
 /**
@@ -53,6 +54,10 @@ export function UndoWindowAlert({ member }: { member: MemberProfile }) {
   const days = Math.max(0, Math.round((Date.parse(`${easternToday()}T12:00:00Z`) - Date.parse(`${member.leftAt.slice(0, 10)}T12:00:00Z`)) / 86400_000));
   return <Alert tone="info" title={days === 0 ? 'Left today' : `Left ${plural(days, 'day')} ago`}><p>If {member.firstName} didn’t really leave, use Undo leaving in More actions until <Day day={until} />. After that, Rehire brings them back.</p></Alert>;
 }
+
+/** Section 88: an account at another company IT closed when they left. Neither Undo leaving nor Rehire opens it again. */
+const otherEmailWords = (row: NonNullable<BringBackOptions['undo']['notBack']['otherEmails']>[number]) => row.did === 'DELETED' ? `Their email at ${row.company} was deleted. Google restores a deleted account for 20 days only, by hand in ${possessive(row.company)} Admin console.${row.number ? ' Their RingCentral user there is closed too.' : ''}`
+      : row.number ? `Their email and RingCentral user at ${row.company} are closed. IT can restore them by hand and open them again on their page.` : `Their email at ${row.company} is closed. IT can restore it in ${possessive(row.company)} Admin console and open it again on their page.`;
 
 /** Back after leaving (RehiredProfileScreen): the latest rehire, and the stay before it. */
 export function lastRehire(member: MemberProfile) {
@@ -101,7 +106,7 @@ export function UndoLeavingDialog({ member, onClose }: { member: MemberProfile; 
     ...notBack.supports.map(row => `${row.name} (${row.supportType === 'UPDATER' ? 'updater' : 'support'}) ${row.status === 'LEFT' ? 'has left' : `now helps ${row.now ?? 'nobody'}`}: change their dispatcher on ${row.name.split(' ')[0]}’s page.`),
     ...notBack.ledTeams.map(team => `Team lead of ${team}: choose them again on the team page.`),
     ...(options?.endedSeats ? [] : notBack.seats ?? []).map(seat => `Their ${PROVIDERS[seat.provider] ?? seat.provider} seat on ${seat.name} ended: IT or an administrator adds it again from the Load boards card.`),
-    ...(notBack.otherEmails ?? []).map(row => `Their email at ${row.company} is ${row.did.toLowerCase()}: ${row.did === 'DELETED' ? 'Google restores a deleted account for 20 days only, by hand in that company’s Admin console.' : 'IT can restore it by hand in that company’s Admin console.'}`),
+    ...(notBack.otherEmails ?? []).map(otherEmailWords),
     ...(notBack.sharing ?? []).map(row => row.user ? `${row.user} stopped using their ${KIND_WORDS[row.kind]}: record it again if they still use it.` : `${first} stopped using ${row.owner ?? 'someone'}’s ${KIND_WORDS[row.kind]}: record it again if they still use it.`)] : [];
   // What IT is asked to do, from the steps the API restores (an older API sends none, and the earlier wording shows).
   const restoreWords = undo?.restore ? [
@@ -244,6 +249,8 @@ function RehireForm({ member, mcs, teams, jobTitles, dispatchers, onClose, optio
           <Checkbox label="Equipment" description="Laptop and headset." checked={equipment} onChange={event => setEquipment(event.target.checked)} />
           {dispatcher && <p className="text-[13px] leading-5 text-muted-foreground">IT also adds a dispatcher back to the Dispatch group.</p>}
         </CardBody></Card>
+        {!!options.undo.notBack.otherEmails?.length && <Card><CardHeader title="Doesn’t come back by itself" description={`Closed when ${first} left. IT isn’t asked to open ${options.undo.notBack.otherEmails.length === 1 ? 'it' : 'them'} again.`} />
+          <CardBody><ul className="list-disc space-y-1 pl-5 text-sm">{options.undo.notBack.otherEmails.map(row => <li key={row.company}>{otherEmailWords(row)}</li>)}</ul></CardBody></Card>}
         {options.endedSeats && <EndedSeatsPick seats={options.endedSeats} value={seatAdds} onChange={setSeatAdds} />}
         <p className="text-[13px] leading-5 text-muted-foreground">{first} isn’t messaged. Documents they signed stay on file.</p>
         <Notice message={error} error /><PendingHint pending={pending} />

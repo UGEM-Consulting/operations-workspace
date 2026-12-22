@@ -3,7 +3,7 @@
 // doesn't know answers 404, so its page shows the usual empty or older-API state. Only bundled with DEMO_MODE=1 on a
 // development server: every other build replaces this file with disabled.ts (next.config.ts).
 import { demoRole, identityFor } from './access.ts';
-import { dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
+import { bringBack, dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, returning, reviewDetail, reviewQueue, reviewSummary, unsentInvitation } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
 import { accountRequest, coDriverAnswer, coDriverLines, coDriverReply, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson, staffCoDriverAnswer, staffCoDriverPanel, staffCoDriverSend, withEmailsLeft } from './it.ts';
@@ -54,6 +54,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['dispatch/teams/:id', MANAGERS, ({ params }) => teamDetail(params[0])],
   ['dispatch/members', MANAGERS, ({ query }) => memberList(query)],
   ['dispatch/members/suggest', MANAGERS, ({ query }) => memberSuggest(query.get('q') ?? '')],
+  ['dispatch/members/:id/bring-back', MANAGERS, ({ params }) => bringBack(params[0])],
   ['dispatch/members/:id', MANAGERS, ({ params }) => memberProfile(params[0])],
   ['dispatch/paperwork', MANAGERS, () => paperwork()],
   ['dispatch/existing/options', MANAGERS, () => existingOptions()],
@@ -260,7 +261,11 @@ function written(path: string, body: Record<string, unknown>, role: string) {
     return json(withEmailsLeft({ ...removal, otherEmails: removal.otherEmails!.map(entry => entry === item ? { ...entry, done: did && { did, by: 'HAND' as const, byName: 'You (demo)', at: at(0) } } : entry),
       tasks: removal.tasks.map(task => task.key === 'GOOGLE_WORKSPACE' ? { ...task, status: 'IN_PROGRESS' as const, updatedAt: at(0) } : task),
       activity: [...removal.activity, { id: `${item.id}-recorded`, event: 'OTHER_EMAIL_CLOSED', createdAt: at(0), metadata: { key: 'GOOGLE_WORKSPACE', accountId: item.id, company: item.company, result: did ? 'DONE' : 'UNDONE', by: 'HAND', did } }], request: { ...removal.request, version: removal.request.version + 1 } })); }
-  if (match('google/actions/removal/:id/accounts/:id/close', path)) return json({ email: 'demo', company: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'ARCHIVED'], emailDone: 'ARCHIVED', skipped: [], recorded: true });
+  if (match('google/actions/removal/:id/accounts/:id/close', path)) return json({ email: 'demo', company: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'ARCHIVED'], emailDone: 'ARCHIVED', skipped: [], recorded: true, ...(body.group === true ? { group: { done: 'REMOVED', group: 'the Dispatch group (demo)', recorded: true } } : {}) });
+  // Slice 2: the same for an account request, whose task is then completed with its own route below.
+  if (match('google/actions/account/:id/close', path)) return json({ email: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'SUSPENDED'], emailDone: 'SUSPENDED', forward: false, skipped: [], recorded: true });
+  const requestTask = match('it/accounts/:id/tasks/:id', path), requested = requestTask && accountRequest(requestTask[0]);
+  if (requestTask) return requested ? json({ ...requested, request: { ...requested.request, version: requested.request.version + 1, status: 'IN_PROGRESS' }, tasks: requested.tasks.map(task => task.key === requestTask[1] ? { ...task, status: body.status, notes: body.notes ?? task.notes, updatedAt: at(0) } : task) }) : notFound();
   if (path === 'ringcentral/read') return json({ read: true });
   const rcRecheck = match('ringcentral/checks/:id/:id', path);
   if (rcRecheck) return rcCheck(rcRecheck[0], rcRecheck[1]) ? json(rcCheck(rcRecheck[0], rcRecheck[1])) : notFound();

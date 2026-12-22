@@ -1,4 +1,4 @@
-## Section 88: Closing emails at other companies (drawn Dec 22, 2026, revised after its design review, approved by the user Dec 22, 2026 with the four defaults; slice 1 being built)
+## Section 88: Closing emails at other companies (drawn Dec 22, 2026, revised after its design review, approved by the user Dec 22, 2026 with the four defaults; slice 1 on dev Dec 22, slice 2 built Dec 22)
 
 **Why:** the user, Dec 22, 2026: "I don't see archive button for another company account in IT remove step."
 

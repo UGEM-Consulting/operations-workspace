@@ -6,7 +6,7 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu } from '@/components/ui/dropdown-menu';
-import { RadioGroup } from '@/components/ui/field';
+import { Checkbox, RadioGroup } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { Badge } from '@/components/ui/status-badge';
@@ -33,6 +33,14 @@ export function otherEmailTitle(metadata: Record<string, unknown>) {
   if (did === 'PASSWORD_CHANGED') return `Email at ${company} kept, password changed`;
   if (did === 'NOTHING') return `Email at ${company}: nothing to close`;
   return `Email at ${company} ${(DID[did as OtherEmailDid] ?? 'recorded').toLowerCase()} by hand`;
+}
+
+/** An answer about the Dispatch group half of Archive or Suspend; the row keeps what still has to be done by hand. */
+function groupSaid(group: { done: 'REMOVED' | null; already?: boolean; unconfirmed?: boolean; recorded?: boolean; group?: string | null } | undefined) {
+  if (!group) return '';
+  const which = group.group ?? 'the Dispatch group';
+  const said = group.done ? group.already ? ` They were already out of ${which}.` : ` Removed from ${which}.` : group.unconfirmed ? ` Google didn’t confirm the change to ${which}: check it there.` : ` ${sentence(which)} wasn’t changed: remove them there by hand.`;
+  return `${said}${group.recorded === false ? ' The group’s change couldn’t be saved here.' : ''}`;
 }
 
 /** What the last button did, and the checklist's version it left: any later change makes it old news. */
@@ -66,11 +74,13 @@ export function OtherEmails({ data, emails, google, readOnly, said, onSaid, onSa
   const router = useRouter(), heading = useId();
   const [asking, setAsking] = useState<Asking | null>(null), [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ title: string; text: string; reload: boolean } | null>(null), [outcome, setOutcome] = useState('');
+  // Slice 2: Archive or Suspend also takes them out of that company's Dispatch group, ticked by default.
+  const [alsoGroup, setAlsoGroup] = useState(true);
   const { request } = data, first = request.profile.displayName.split(' ')[0], action: EmailAction = request.emailAction ?? 'SUSPEND', chose = data.emailAsked !== false;
   const finished = !!request.completedAt || !!request.cancelledAt, stepDone = data.tasks.find(task => task.key === 'GOOGLE_WORKSPACE')?.status === 'COMPLETED';
   const scheduled = request.scheduled && !request.cancelledAt, open = !finished && !stepDone, may = open && !readOnly && !scheduled;
   const checkOf = (item: OtherEmail) => google?.others?.find(check => check.accountId === item.id);
-  const ask = (kind: Asking['kind'], item: OtherEmail) => { setError(null); setOutcome(kind === 'record' ? item.done?.did ?? startOutcome(checkOf(item), action) : ''); setAsking({ kind, item }); };
+  const ask = (kind: Asking['kind'], item: OtherEmail) => { setError(null); setAlsoGroup(true); setOutcome(kind === 'record' ? item.done?.did ?? startOutcome(checkOf(item), action) : ''); setAsking({ kind, item }); };
 
   function saved(updated: RemovalDetail, words: string) {
     onSaved(updated); setAsking(null); onSaid({ words, version: updated.request.version });
@@ -84,8 +94,9 @@ export function OtherEmails({ data, emails, google, readOnly, said, onSaid, onSa
     setBusy(true); setError(null);
     try {
       if (kind === 'close') {
-        const done = await mutate<{ emailDone: 'ARCHIVED' | 'SUSPENDED'; skipped?: string[]; recorded?: boolean }>(`google/actions/removal/${request.id}/accounts/${item.id}/close`, 'POST', { version: request.version, action });
-        const words = `${item.company}: ${DID[done.emailDone].toLowerCase()}.${done.skipped?.length ? ` Google refused ${done.skipped.join(' and ')}: skipped.` : ''}${done.recorded === false ? ' It couldn’t be saved here: use Record what I did.' : ''}`;
+        const withGroup = !!checkOf(item)?.groupAlso && alsoGroup;
+        const done = await mutate<{ emailDone: 'ARCHIVED' | 'SUSPENDED'; skipped?: string[]; recorded?: boolean; group?: Parameters<typeof groupSaid>[0] }>(`google/actions/removal/${request.id}/accounts/${item.id}/close`, 'POST', { version: request.version, action, ...(withGroup ? { group: true } : {}) });
+        const words = `${item.company}: ${DID[done.emailDone].toLowerCase()}.${done.skipped?.length ? ` Google refused ${done.skipped.join(' and ')}: skipped.` : ''}${done.recorded === false ? ' It couldn’t be saved here: use Record what I did.' : ''}${groupSaid(done.group)}`;
         const updated = await reread().catch(() => null);
         if (updated) saved(updated, words); else { setAsking(null); onSaid({ words: `${words} Refresh to see it here.`, version: request.version, behind: true }); }
       } else {
@@ -107,6 +118,8 @@ export function OtherEmails({ data, emails, google, readOnly, said, onSaid, onSa
   const recordButton = (item: OtherEmail) => <Button variant="outline" size="sm" data-email-next aria-label={`Record what I did: ${item.email}`} onClick={() => ask('record', item)}>Record what I did</Button>;
   const more = (item: OtherEmail) => <DropdownMenu label={`More for ${item.email}`} triggerIcon={Ellipsis} align="end" className="shrink-0 max-sm:size-11" items={[{ label: 'Record what I did', icon: PenLine, onSelect: () => ask('record', item) }]}/>;
 
+  const groupLine = (left: NonNullable<OtherEmail['groupLeft']>, mc: string | null) => left.unconfirmed ? `Google didn’t confirm taking ${first} out of ${left.group}. Check the group in ${mc ? `${possessive(mc)} ` : 'the '}Admin console.`
+    : `Still in ${left.group}: Google refused the change. Remove ${first} from the group in ${mc ? `${possessive(mc)} ` : 'the '}Admin console.`;
   /** What one row says under its address, and its buttons. */
   function row(item: OtherEmail): { badge?: ReactNode; lines: ReactNode[]; act?: ReactNode } {
     const check = checkOf(item), mc = check?.main ? null : check?.mcName ?? item.company;
@@ -116,7 +129,7 @@ export function OtherEmails({ data, emails, google, readOnly, said, onSaid, onSa
     if (item.done) {
       const { did, by, byName, at } = item.done, kept = did === 'PASSWORD_CHANGED';
       return { badge: kept ? <Badge tone="neutral" label="Kept open"/> : line,
-        lines: [...(kept && why ? [why] : []), <SeatDone key="done">{DID[did]}{by === 'GOOGLE' ? ' in Google' : kept || did === 'NOTHING' ? '' : ' by hand'} · {byName ?? 'IT'} · <LocalTime iso={at}/></SeatDone>],
+        lines: [...(kept && why ? [why] : []), <SeatDone key="done">{DID[did]}{by === 'GOOGLE' ? ' in Google' : kept || did === 'NOTHING' ? '' : ' by hand'} · {byName ?? 'IT'} · <LocalTime iso={at}/></SeatDone>, ...(item.groupLeft && check?.member !== false ? [groupLine(item.groupLeft, mc)] : [])],
         act: may && by === 'HAND' ? kept ? <Button variant="outline" size="sm" aria-label={`Undo password changed: ${item.email}`} onClick={() => ask('undo', item)}>Undo</Button>
           : <Button variant="outline" size="sm" aria-label={`Change what I recorded: ${item.email}`} onClick={() => ask('record', item)}><PenLine aria-hidden="true" className="size-4"/>Change</Button> : undefined };
     }
@@ -173,8 +186,8 @@ export function OtherEmails({ data, emails, google, readOnly, said, onSaid, onSa
 
   function dialog(kind: Asking['kind'], item: OtherEmail, check?: GoogleOtherCheck) {
     const mc = check?.main ? null : check?.mcName ?? item.company, whose = mc ? `${possessive(mc)} ` : 'the ', chooser = chose ? request.recordedByName ?? request.managerName ?? 'The manager' : null;
-    const words = actionWord(action), names = sharedNames(item.keepers.map(keeper => keeper.name));
-    const [title, description, label] = kind === 'close' ? [`${words} ${item.email}?`, `${chooser ? `What ${chooser} chose. ` : ''}This runs in ${mc ? `${possessive(mc)} Google` : 'Google'} now.`, `${words} in Google`]
+    const words = actionWord(action), groupAlso = kind === 'close' ? check?.groupAlso : undefined, names = sharedNames(item.keepers.map(keeper => keeper.name));
+    const [title, description, label] = kind === 'close' ? [`${words} ${item.email}?`, `${chooser ? `What ${chooser} chose. ` : ''}This runs in ${mc ? `${possessive(mc)} Google` : 'Google'} now.`, `${words} ${groupAlso && alsoGroup ? 'and remove from the group' : 'in Google'}`]
       : kind === 'record' ? ['Record what you did with this email', `${item.company} · ${item.email}`, 'Save']
       : kind === 'password' ? ['Record the password as changed?', `${item.company} · ${item.email}`, 'Record password changed']
       : ['Undo password changed?', `${item.company} · ${item.email}`, 'Undo'];
@@ -193,6 +206,8 @@ export function OtherEmails({ data, emails, google, readOnly, said, onSaid, onSa
             <ul className="list-disc space-y-1 pl-5 text-muted-foreground"><li>Set a new password.</li><li>Sign the account out everywhere.</li><li>Give the new password to {names} privately, not in a group chat.</li></ul>
             <p className="text-muted-foreground">The email stays open. Never type the password here.</p></>
           : <p>The email shows as still to record again. Nothing changes in Google from here.</p>)}
+        {!error?.reload && groupAlso && <div className="rounded-md border bg-muted p-3"><Checkbox name="alsoGroup" label={`Also remove from ${mc ? `${possessive(mc)} ` : 'the '}Dispatch group`} checked={alsoGroup} onChange={event => setAlsoGroup(event.currentTarget.checked)}
+          description={`${first} is a member of ${groupAlso.group}. The Dispatch group step in this checklist is separate.`}/></div>}
         {error && <Alert tone="danger" role="alert" title={error.title}><p>{error.text}</p></Alert>}
         <PendingHint pending={busy}/>
       </div>

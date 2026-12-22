@@ -143,6 +143,10 @@ export function accountsRegister(): AccountsRegister {
     row('loads.pine@cedar.example.test', 'LEFT_OPEN', { reason: 'USED_HERE', holders: [holder(OWEN, ['RECORD'])], users: using }),
     row('loads.north@northwind.example.test', 'NO_OWNER', { reason: 'NO_OWNER', users: using }),
     row('owen.price@cedar.example.test', 'CLOSED', { reason: 'CLOSED_BY_REMOVAL', holders: [holder(OWEN, ['IT'], { closed: true })] }),
+    // Section 88: at other companies, closed by IT, kept open for someone here, and kept with nobody needing it now.
+    row('owen.price@ridgeline.example.test', 'CLOSED', { reason: 'CLOSED_ACCOUNT', holders: [holder(OWEN, ['OTHER_COMPANY'], { closed: true })] }),
+    row('loads@harborline.example.test', 'IN_USE', { reason: 'KEPT_FOR', holders: [holder(OWEN, ['OTHER_COMPANY'])], keptFor: using }),
+    row('nights@harborline.example.test', 'LEFT_OPEN', { reason: 'KEPT_OPEN', holders: [holder(OWEN, ['OTHER_COMPANY'])] }),
     row('dispatch.desk@northwind.example.test', 'MAILBOX', { mailbox: { id: uid(32, 2), note: 'Shared dispatch desk' }, users: using }),
     row('(202) 555-0150', 'MAILBOX', { mailbox: { id: uid(32, 3), note: 'Front desk' } }),
   ].sort((a, b) => a.kind.localeCompare(b.kind) || a.value.localeCompare(b.value));

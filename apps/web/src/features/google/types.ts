@@ -20,6 +20,8 @@ export interface GoogleOtherCheck {
   why: string | null; reachable: boolean; checkedAt: string | null; alias: boolean; orgUnitPath: string | null; line: GoogleLine | null;
   /** The button offered now. */
   action?: 'ARCHIVE' | 'SUSPEND';
+  /** Slice 2: whether they are in that company's Dispatch group, and the tick on Archive or Suspend; an older API sends neither. */
+  member?: boolean | null; groupAlso?: { group: string };
 }
 export interface GoogleOffers {
   create?: { email: string; givenName: string; familyName: string; unit: string }; restore?: { email: string; unit: string };
@@ -28,6 +30,8 @@ export interface GoogleOffers {
   delete?: { email: string; manager?: string | null; moveTo?: string | null }; waiting?: 'LICENSES' | 'SCHEDULED' | 'DELETE' | 'DELETED' | 'SHARED' | 'MOVING';
   /** Section 83: the Dispatch group step's button, and Archive or Suspend's tick to remove them too (an older API sends neither). */
   group?: { email: string; group: string; action: 'ADD' | 'REMOVE'; back?: boolean }; groupAlso?: { group: string };
+  /** Section 88 slice 2: why an account request's email isn't closed from here. */
+  refusal?: string;
 }
 export type CompareKind = 'LEFT_ACTIVE' | 'NOT_IN_GOOGLE' | 'NOBODY_HERE' | 'STAFF_SUSPENDED' | 'HELD_SUSPENDED' | 'GROUP_MISSING' | 'GROUP_EXTRA';
 export interface CompareRow {

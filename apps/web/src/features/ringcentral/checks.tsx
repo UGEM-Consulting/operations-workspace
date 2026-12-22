@@ -45,7 +45,7 @@ export function RcCheckAlerts({ check, compare = false }: { check: RcCheck | nul
  * One button checks every connected system for this person (Google and RingCentral), and one status line under the header says
  * the result, or why not. The line stays until the next check and never clears on a timer.
  */
-export function useCheckNow(google: GoogleCheck | null | undefined, rc: RcCheck | null | undefined, kind: 'setup' | 'removal' | 'leave', id: string) {
+export function useCheckNow(google: GoogleCheck | null | undefined, rc: RcCheck | null | undefined, kind: 'setup' | 'removal' | 'leave' | 'account', id: string) {
   const router = useRouter();
   const [busy, setBusy] = useState(false), [result, setResult] = useState<{ at: string | null; text: string } | null>(null);
   const statusLine = useRef<HTMLDivElement>(null);

@@ -91,7 +91,9 @@ export type OtherEmailDid='ARCHIVED'|'SUSPENDED'|'DELETED'|'NOTHING'|'PASSWORD_C
 /** One of a leaver's emails at another company, from the API: who here still needs it, what counts as recorded, and a close Google did only part of. */
 export interface OtherEmail {id:string;company:string;nameUsed:string|null;email:string;keepers:{id:string;name:string;why:'HANDED_OVER'|'SHARED'|'SEAT'|'OWN';seats:string[]}[];ownSeats:string[];
  /** Only shared, not handed over: IT may close it by hand when they don't need it. */
- mayClose:boolean;done:{did:OtherEmailDid;by:'GOOGLE'|'HAND';byName:string|null;at:string}|null;partly:{action:string|null;parts:string[];failed:string;code:string|null;reason:string|null;at:string}|null;}
+ mayClose:boolean;done:{did:OtherEmailDid;by:'GOOGLE'|'HAND';byName:string|null;at:string}|null;partly:{action:string|null;parts:string[];failed:string;code:string|null;reason:string|null;at:string}|null;
+ /** Section 88 slice 2: closed, but still in that company's Dispatch group; an older API sends none. */
+ groupLeft?:{group:string;unconfirmed:boolean;at:string}|null;}
 /** An account at another company, as the removal kept it (section 33). */
 export interface RemovalCompanyAccount {id:string;company:string;nameUsed:string|null;companyEmail:string|null;ringCentralNumber:string|null;ringCentralExtension:string|null;status:string;keptFor:string[];}
 export interface RemovalSeat {id:string;account:string;provider:'DAT'|'TRUCKSTOP';signInEmail:string;status:string;sharedWith:string[];

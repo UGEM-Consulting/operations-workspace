@@ -1,7 +1,7 @@
 // Section 71 part 2 in the live demo: what a fictional Google Workspace (northwind.example.test) says. Worked out from each
 // demo checklist's own tasks, so a step's line agrees with its status; one open setup shows a step that doesn't match Google.
 import type { GoogleCheck, GoogleCompare, GoogleConnection, GoogleConnections, GoogleLine, GoogleOtherCheck, GoogleSettings } from '../features/google/types.ts';
-import { itDetail, leaveDetail, removalDetail } from './it.ts';
+import { accountRequest, itDetail, leaveDetail, removalDetail } from './it.ts';
 import { accountsRegister } from './admin.ts';
 import { at, BLUEBIRD, CEDAR, NORTHWIND, staffName, STAFF, uid } from './world.ts';
 
@@ -12,12 +12,25 @@ const line = (status: string | undefined, state: GoogleLine['state'], expected: 
   status === undefined ? undefined : { state, expected, verdict: expected === null ? 'INFO' : state === expected ? 'MATCHES' : status === 'COMPLETED' ? 'DIFFERS' : 'INFO' };
 
 export function googleCheck(kind: string, id: string): GoogleCheck | null {
+  if (kind === 'account') return requestCheck(id);
   const check = mainCheck(kind, id), removal = kind === 'removal' ? removalDetail(id) : null;
   // Section 88: each email at another company from its own Google: Bluebird's is connected; the others aren't.
-  const others: GoogleOtherCheck[] = (removal?.otherEmails ?? []).map(item => item.email.endsWith(`@${BLUEBIRD_DOMAIN}`)
-    ? { accountId: item.id, mcName: BLUEBIRD.name, main: false, why: null, reachable: true, checkedAt: at(0, -0.1), alias: false, orgUnitPath: '/Dispatch', line: { state: 'ACTIVE', expected: null, verdict: 'INFO' }, action: 'ARCHIVE' }
+  const others: GoogleOtherCheck[] = (removal?.otherEmails ?? []).map(item => item.done?.by === 'GOOGLE'
+    // Slice 2: archived two days ago, and still in that company's Dispatch group.
+    ? { accountId: item.id, mcName: CEDAR.name, main: false, why: 'KEY_REFUSED', reachable: true, checkedAt: at(0, -0.1), alias: false, orgUnitPath: '/Leavers', line: { state: 'ARCHIVED', expected: 'ARCHIVED', verdict: 'MATCHES' }, member: true }
+    : item.email.endsWith(`@${BLUEBIRD_DOMAIN}`)
+    ? { accountId: item.id, mcName: BLUEBIRD.name, main: false, why: null, reachable: true, checkedAt: at(0, -0.1), alias: false, orgUnitPath: '/Dispatch', line: { state: 'ACTIVE', expected: null, verdict: 'INFO' }, action: 'ARCHIVE', member: true, groupAlso: { group: `dispatch@${BLUEBIRD_DOMAIN}` } }
     : { accountId: item.id, mcName: null, main: false, why: 'NOT_CONNECTED', reachable: true, checkedAt: null, alias: false, orgUnitPath: null, line: null });
   return check && others.length ? { ...check, others } : check;
+}
+/** Section 88 slice 2: the one email an account request closes, Bluebird's with its button; Cedar's Google isn't read. */
+function requestCheck(id: string): GoogleCheck | null {
+  const detail = accountRequest(id), email = detail?.request.profile.close.find(item => item.label === 'Company email')?.value ?? null;
+  if (!detail) return null;
+  const base = { on: true, domain: BLUEBIRD_DOMAIN, email, reachable: true, checkedAt: at(0, -0.1), member: null, user: null, lines: {} };
+  if (!email?.endsWith(`@${BLUEBIRD_DOMAIN}`)) return { ...base, otherDomain: true };
+  return { ...base, otherDomain: false, account: { connectionId: uid(75, 1), mcName: BLUEBIRD.name }, user: { primaryEmail: email, orgUnitPath: '/Dispatch', lastLoginDay: at(-2).slice(0, 10), state: 'ACTIVE' },
+    lines: { CLOSE_EMAIL: line(detail.tasks.find(task => task.key === 'CLOSE_EMAIL')?.status, 'ACTIVE', 'SUSPENDED') }, actions: { close: { email, action: 'SUSPEND' } } };
 }
 function mainCheck(kind: string, id: string): GoogleCheck | null {
   const base = { on: true, domain: DOMAIN, reachable: true, checkedAt: at(0, -0.1), member: null };

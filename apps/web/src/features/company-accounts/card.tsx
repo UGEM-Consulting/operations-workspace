@@ -16,13 +16,19 @@ import { useToast } from '@/components/ui/toast';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { EmailAfterFields } from '@/features/it/email-choice';
 import type { EmailChoice } from '@/features/it/email-words';
+import { possessive } from '@/features/google/types';
 
 // Accounts at other companies (Design System section 33, Company accounts and load boards, approved 2026-11-13).
 export type AccountStatus = 'ACTIVE' | 'KEPT_FOR_LOAD_BOARDS' | 'CLOSED';
 export interface CompanyAccount { id: string; mcId: string | null; mc: string | null; mcArchived: boolean; companyName: string | null; nameUsed: string | null; companyEmail: string | null;
   ringCentralNumber: string | null; ringCentralExtension: string | null; status: AccountStatus; closedAt: string | null; sourceName: string | null; version: number; keptFor: string[];
   /** Staff's note (section 36), with who wrote it and when; an older API sends none. */ note?: string | null; noteBy?: string | null; noteAt?: string | null;
-  /** What they were there (section 40), when known. */ position?: AccountPosition | null }
+  /** What they were there (section 40), when known. */ position?: AccountPosition | null;
+  /** Section 88: who here an email IT kept open is kept for, with their seats that sign in with it; an older API (and View only) sends none. */ keptBy?: { id: string; name: string; seats: string[] }[] }
+/** "Northwind Truckstop (Jordan Vale’s seat)": whose seat it is, when IT kept the email open for them. */
+const seatWords = (account: CompanyAccount) => account.keptFor.map(seat => { const whose = (account.keptBy ?? []).filter(keeper => keeper.seats.includes(seat)); return whose.length ? `${seat} (${whose.map(keeper => possessive(keeper.name)).join(' and ')} seat)` : seat; }).join(' and ');
+/** Kept for someone who shares it without a seat. */
+const keptNames = (account: CompanyAccount) => (account.keptBy ?? []).filter(keeper => !keeper.seats.length).map(keeper => keeper.name).join(' and ')
 export type AccountPosition = 'DISPATCHER' | 'SUPPORT' | 'UPDATER';
 const POSITIONS: Record<AccountPosition, string> = { DISPATCHER: 'Dispatcher', SUPPORT: 'Support', UPDATER: 'Updater' };
 // The position held there, then the name used: "Updater · as Ryan Sands" (CompanyAccountPositionCardScreen).
@@ -64,8 +70,9 @@ export function CompanyAccountsCard({ memberId, accounts, mcs, canChange, canAsk
         <span className="block text-xs leading-4 text-muted-foreground">Note{account.noteBy ? ` by ${account.noteBy}` : ''}{account.noteAt && <> · <LocalTime iso={account.noteAt} format="date" /></>}</span></p>}
       <DescriptionList layout="rows" stacked items={[...(account.companyEmail ? [{ label: 'Company email', value: account.companyEmail }] : []), ...(account.ringCentralNumber ? [{ label: 'RingCentral number', value: phoneLabel(account.ringCentralNumber), mono: true }] : []),
         ...(account.ringCentralExtension ? [{ label: 'Extension', value: account.ringCentralExtension, mono: true }] : []), ...(account.closedAt ? [{ label: 'Closed', value: <LocalTime iso={account.closedAt} format="date" /> }] : [])]} />
-      {account.status !== 'CLOSED' && account.keptFor.length > 0 && <p className="text-[13px] leading-5 text-muted-foreground">Signs in to {account.keptFor.join(' and ')}.{account.status === 'KEPT_FOR_LOAD_BOARDS' ? ' Close it once no seat uses it.' : ''}</p>}
-      {account.status === 'KEPT_FOR_LOAD_BOARDS' && !account.keptFor.length && <p className="text-[13px] leading-5 text-muted-foreground">No load board seat uses it now, so it can be closed.</p>}
+      {account.status !== 'CLOSED' && account.keptFor.length > 0 && <p className="text-[13px] leading-5 text-muted-foreground">Signs in to {seatWords(account)}.{account.status === 'KEPT_FOR_LOAD_BOARDS' ? ' Close it once no seat uses it.' : ''}</p>}
+      {account.status !== 'CLOSED' && keptNames(account) && <p className="text-sm leading-5 text-muted-foreground">Kept for {keptNames(account)}.</p>}
+      {account.status === 'KEPT_FOR_LOAD_BOARDS' && !account.keptFor.length && !keptNames(account) && <p className="text-sm leading-5 text-muted-foreground">No load board seat uses it now, so it can be closed.</p>}
     </li>)}</ul> : <p className="text-sm text-muted-foreground">None recorded.</p>}</CardBody>
     {editing && <AccountDialog memberId={memberId} account={editing === 'new' ? null : editing} mcs={mcs} onClose={() => setEditing(null)} />}
     {closing && <ClosedDialog account={closing} onClose={() => setClosing(null)} />}
