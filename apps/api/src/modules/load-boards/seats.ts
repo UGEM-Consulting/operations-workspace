@@ -37,13 +37,13 @@ export const seatsUsedSql = (a = 'a') => `(SELECT count(DISTINCT lower(u."signIn
 export const billingOf = (provider: Provider): 'FIXED' | 'PER_SEAT' => provider === 'TRUCKSTOP' ? 'PER_SEAT' : 'FIXED';
 /** An account's number of seats, null for a Truckstop account even when one was recorded before section 86 (kept, ignored). */
 export const seatCountSql = (a = 'a') => `CASE WHEN ${a}.provider = 'TRUCKSTOP' THEN NULL ELSE ${a}."paidSeats" END`;
+/** Who is sent an account's number of seats and its pool. */
+export const seesSeats = (user: { role: Role }) => user.role === Role.SYSTEM_ADMIN || user.role === Role.IT_SPECIALIST;
 /**
  * What a seat dialog needs to say what a save does to an account's seats (section 86, slice 2): its billing, its number of seats,
  * how many are used, and the sign-ins on its open seats, one entry per seat, so two people sharing one is seen. The web words the
  * line (features/load-boards/seat-count.ts). For IT and administrators only, who already read these sign-ins in the register.
  */
-/** Who is sent an account's number of seats and its pool. */
-export const seesSeats = (user: { role: Role }) => user.role === Role.SYSTEM_ADMIN || user.role === Role.IT_SPECIALIST;
 export interface SeatPool { billing: 'FIXED' | 'PER_SEAT'; seats: number | null; used: number; signIns: string[] }
 /** Each account's pool (every account, or those named), never the placeholders. emails keeps only those sign-ins, for one change. */
 export async function seatPools(em: Query, accountIds: string[] | null = null, emails: string[] | null = null): Promise<Map<string, SeatPool>> {

@@ -1,7 +1,8 @@
 import { apiRequest } from '@/lib/auth';
-import { itTasksSchema, needsYouSchema, readResponse, staffSecuritySchema, type NeedsYou, type StaffSecurity } from '@/lib/api-schemas';
+import { itTasksSchema, needsYouSchema, rcStatusSchema, readResponse, staffSecuritySchema, type NeedsYou, type StaffSecurity } from '@/lib/api-schemas';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
 import { dayLabel } from '@/lib/navigation';
+import type { RcStatus } from '@/features/ringcentral/types';
 import type { ItTasks } from '@/features/it/types';
 import type { ReviewSummary } from '@/features/onboarding/types';
 import { Panel } from './gm-home';
@@ -23,17 +24,18 @@ const ALL_KINDS = 'pageSize=1&signIns=1&leave=1&accounts=1&seats=1&help=1';
  * A part that can't load is left out, never shown as zero.
  */
 export async function AdminItHome({ userId, firstName, admin, reviews: showReviews, dispatch: showDispatch }: { userId: string; firstName: string; admin: boolean; reviews: boolean; dispatch: boolean }) {
-  const [needs, security, tasks, reviews, dispatch] = await Promise.all([
+  const [needs, security, tasks, reviews, dispatch, ringcentral] = await Promise.all([
     read<NeedsYou>('it/tasks/needs-you', needsYouSchema),
     admin ? read<StaffSecurity>('security', staffSecuritySchema) : Promise.resolve(null),
     // An older API refuses the newer kinds (400): ask again with only the original ones.
     read<ItTasks>(`it/tasks?${ALL_KINDS}`, itTasksSchema).then(answer => answer ?? read<ItTasks>('it/tasks?pageSize=1', itTasksSchema)),
     showReviews ? read<ReviewSummary>('onboarding/summary') : Promise.resolve(null),
-    showDispatch ? read<DispatchCounts>('dispatch/summary') : Promise.resolve(null)]);
+    showDispatch ? read<DispatchCounts>('dispatch/summary') : Promise.resolve(null),
+    read<RcStatus>('ringcentral/status', rcStatusSchema)]);
   const stats: Stats | null = tasks?.stats ?? null;
   const undelivered = needs?.messages ? needs.messages.reduce((total, box) => total + box.failed + box.stuck, 0) : null;
   const it = (view: string) => `/it/tasks?view=${view}`;
-  const rows = needs ? needsYouRows(needs, security) : [];
+  const rows = needs ? needsYouRows(needs, security, ringcentral?.leftEnabled) : [];
   return <div className="space-y-6">
     <PageHeader title={`Welcome back, ${firstName}`} description="Everything waiting for IT and administration, most urgent first." />
     {stats && <section aria-label="IT at a glance" className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">

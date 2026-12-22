@@ -15,6 +15,8 @@ export interface RcSettings {
   lastReadAt: string | null; lastGoodReadAt: string | null;
   /** Slice 2: the last read's counts, and when the copy is emptied without another good read; an older API sends none. */
   lastReadUsers?: number | null; lastReadNumbers?: number | null; emptiesAt?: string | null;
+  /** Slice 3: how many differences are marked as known (turning the checks off clears them). */
+  marks?: number;
   updatedAt: string | null; updatedBy: string | null;
 }
 
@@ -46,7 +48,9 @@ export interface RcLine { verdict: 'MATCHES' | 'DIFFERS' | 'INFO'; state: RcLine
   /** A number kept for someone else that is still on the leaver's own user. */
   theirs?: boolean;
   /** Who here holds a leaver's number now, so its user stays enabled. */
-  keptFor?: string }
+  keptFor?: string;
+  /** Slice 3: what Use these fills in on an open setup with no number recorded, for IT; others: that user's other numbers. */
+  fill?: { number: string; extension: string | null; others: string[] } }
 export interface RcCheck {
   on: boolean;
   /** RingCentral refused the credential just now: the checks are paused. */
@@ -58,3 +62,17 @@ export interface RcCheck {
   waiting: boolean;
   checkedAt: string | null; number: string | null; lines: { RINGCENTRAL?: RcLine };
 }
+
+/** Slice 3: Compared with RingCentral (GET ringcentral/compare), for IT and administrators. */
+export type RcCompareKind = 'LEFT_ENABLED' | 'NOT_IN_RC' | 'DISABLED_WORKING' | 'ON_OTHER_USER' | 'EXT_DIFFERS' | 'NOT_RECORDED' | 'NOBODY_HERE';
+export interface RcCompareRow {
+  kind: RcCompareKind | 'MATCHING' | 'NOT_CHECKED'; /** The number's key, digits only: what a mark is kept under. */ key: string; number: string; extension: string | null;
+  here: { memberId?: string; userId?: string; name: string; status: string; leftOn: string | null; removalId: string | null; setupId: string | null } | null;
+  rc: { state: RcLineState; extension: string | null; name: string | null; email: string | null } | null;
+  extensionHas: string | null; reason: 'OTHER_COMPANY' | 'NO_EMAIL' | null; companyLine: boolean; usedBy: string[]; seen: string; known: { note: string; by: string | null; at: string } | null;
+}
+export interface RcCompare {
+  on: boolean; refusedCode: string | null; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null; users: number | null; numbers: number | null;
+  onlyTestUsers: number; canChange: boolean; canOpenMember: boolean; rows: RcCompareRow[];
+}
+export interface RcStatus { on: boolean; leftEnabled: number }

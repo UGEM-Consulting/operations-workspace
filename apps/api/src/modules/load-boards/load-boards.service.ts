@@ -12,7 +12,6 @@ import { LoadBoardAccount, LoadBoardSeat, PROVIDER_LABELS } from './load-boards.
 import { billingOf, memberSeats, refreshRemovalSeats, seatCountChanges, seatCountSql, seatEmailsSql, seatPools, seatsUsedSql, seesSeats, signInUsers } from './seats';
 
 const midday = (date: string) => new Date(`${date}T12:00:00Z`);
-/** Who reads numbers of seats and the sign-ins behind them (section 86): IT and administrators, never managers or the GM. */
 const DUPLICATES: Record<string, string> = {
  // Names are unique within a provider: a DAT and a Truckstop account may share one.
  UQ_load_board_accounts_provider_nameKey: 'This provider already has a load board account with this name.',

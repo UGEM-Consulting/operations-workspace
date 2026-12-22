@@ -1,3 +1,7 @@
+import 'reflect-metadata';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { RcKnownDto } from '../src/modules/ringcentral/ringcentral-compare';
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -314,5 +318,14 @@ describe('The emergency administrator and RingCentral (section 85)', () => {
     expect(emergencyMay('ringcentral/settingsX')).toBe(false);
     expect(emergencyMay('ringcentral/settings/read')).toBe(false);
     expect(emergencyMay('ringcentral/read')).toBe(false);
+  });
+});
+
+describe('Mark as known: what the request may hold', () => {
+  const errors = (over: object) => validateSync(plainToInstance(RcKnownDto, { kind: 'NOBODY_HERE', key: '5550100190', note: 'Front desk', seen: 'a'.repeat(64), ...over })).map(error => error.property);
+  it('takes a plain note and refuses an SSN, a long note, another kind, a typed number and no row version', () => {
+    expect(errors({})).toEqual([]);
+    expect(errors({ note: 'SSN 123-45-6789' })).toEqual(['note']); expect(errors({ note: 'x'.repeat(501) })).toEqual(['note']);
+    expect(errors({ kind: 'MATCHING' })).toEqual(['kind']); expect(errors({ key: '(555) 010-0190' })).toEqual(['key']); expect(errors({ seen: undefined })).toEqual(['seen']);
   });
 });

@@ -27,3 +27,6 @@ Change: 459c331d (the seat lines: each seat dialog says what the save does to th
 ## Different from what was approved
 - The API sends the account's seats and the web words the line, since an administrator can type any sign-in.
 - The words in items 1 to 3, and "Uses the last free seat." when one is free.
+
+## Second pass (ded1cf8a)
+UX, wording, tests and accessibility: every Should fix is fixed, nothing new. Two misplaced comments tidied.

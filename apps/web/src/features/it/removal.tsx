@@ -175,7 +175,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
     :blocked.length>0?<Alert tone="warning" title={blocked.length===1?'1 task is blocked':`${blocked.length} tasks are blocked`}><ul className="space-y-1">{blocked.map(task=><li key={task.key}><span className="font-medium">{task.label}:</span> {task.notes}</li>)}</ul></Alert>
     :due&&<Alert tone="warning" title={dueDay<today()?'Overdue':'Due today'}><p>Their last day has come. Remove sign-in first: email, then RingCentral.</p></Alert>}
    <GoogleCheckAlerts check={google}/>
-   <RcCheckAlerts check={rc}/>
+   <RcCheckAlerts check={rc} compare={!readOnly&&!emergency}/>
    {/* Section 71 part B: above the checklist, so a phone shows it near the top. */}
    <RemovalFollowUps removalId={request.id} initial={data.followUps} readOnly={readOnly}/>
    <Card>

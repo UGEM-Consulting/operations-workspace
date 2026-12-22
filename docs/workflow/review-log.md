@@ -375,6 +375,26 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S86 slice 1 (88a5127d) | ux | design-mismatch | Later | Over line and "Accounts register" in the card aren't links | fixed |
 | 2026-12-22 | S86 slice 1 (88a5127d) | tests | test-gap | Later | Capitals, archived filter and seat words untested | fixed |
 | 2026-12-22 | S86 slice 1 (88a5127d) | ux | demo-gap | Later | Demo shows sign-in emails to a dispatch manager; the API sends null (older) | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | engineer, tests | refusal-order | Should fix | Use these saved a number held by someone else after switching to the user’s second number | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | engineer | missing-state | Should fix | A dispatcher’s own user with an unrecorded number showed as Nobody here | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | security, privacy, database, engineer | stale-version | Should fix | A mark outlived a change of the RingCentral user’s name or email | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | privacy, database | privacy-scope | Should fix | Ended marks and notes stayed stored and could come back | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | ux, wording | wording | Should fix | "Their manager corrects it" where only IT can | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | ux, accessibility, engineer | missing-state | Should fix | A tile left the Matching list open | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | security, privacy, engineer | role-scope | Should fix | Emergency administrator saw buttons that are refused | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | engineer | missing-state | Should fix | Read again after a failure said a read just happened | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | accessibility | accessibility | Should fix | Focus lost after cancelling Mark as known and after show all | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | ux | missing-state | Should fix | Mark as known dropped a typed reason without asking | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | architect | duplicated-rule | Should fix | Open IT work query copied from Google’s | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | wording | wording | Should fix | Company line terms, Needs you title, refusal naming a page IT can’t open | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | tests | test-gap | Should fix | Record changes, second number, refused JWT, hand-over and note rules untested | fixed |
+| 2026-12-22 | S85 slice 3 fixes (68717946) | judge | wording | Should fix | A second direct number asked the manager to record what one field can’t hold | fixed |
+| 2026-12-22 | S85 slice 3 fixes (68717946) | judge | missing-state | Should fix | Leaver skip hid a missing number someone here still uses | fixed |
+| 2026-12-22 | S85 slice 3 fixes (68717946) | judge | db-integrity | Later | Mark hash depended on unordered holders | fixed |
+| 2026-12-22 | S85 slice 3 fixes (68717946) | judge | missing-state | Later | Clicks between tiles, or Ctrl+click, reset the list and search | fixed |
+| 2026-12-22 | S85 slice 3 fixes (68717946) | judge | wording | Later | rcHere hid the other users of a number nobody owns | fixed |
+| 2026-12-22 | S85 slice 3 fixes (68717946) | judge | design-mismatch | Later | Number not recorded missing from the sheet | fixed |
+| 2026-12-22 | S85 slice 3 fixes (68717946) | judge | test-gap | Later | Web fromRingCentral condition untested | fixed |
 | 2026-12-22 | Register states (c0918294) | engineer, tests | missing-state | Should fix | Handed-over account shows Closed once the recipient leaves | fixed |
 | 2026-12-22 | Register states (c0918294) | database | db-integrity | Should fix | Retiring a number fails the NOT VALID email check on old dispatcher setups, so a move never finishes | fixed |
 | 2026-12-22 | Register states (c0918294) | architect | duplicated-rule | Should fix | Retiring an old account written twice (move, rehire) | fixed |
@@ -403,6 +423,12 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S86 slice 2 | architect | scope-value | Later | Sheet's Shared code sentence contradicts what was built | fixed |
 | 2026-12-22 | S86 slice 2 | tests | test-gap | Later | Request's choice of lines untested in the component | open |
 | 2026-12-22 | S86 slice 2 | tests | test-gap | Later | No test that adding to a full DAT account saves and shows Over by 1 | fixed |
+| 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Should fix | A company line recorded before its holder left hid their enabled user once the removal finished | fixed |
+| 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | duplicated-rule | Should fix | The removal line kept the old company line rule | fixed |
+| 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Should fix | A number closed on a move, its email kept, asked the manager to record it again | fixed |
+| 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Should fix | A closed number given to another user was still called the person who moved | fixed |
+| 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Should fix | Several leavers on one number: the first by id was named | fixed |
+| 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Later | A not activated user of someone who moved, then left, wasn’t listed | fixed |
 
 ## Proposed checks
 
@@ -494,6 +520,9 @@ From S86 slice 1 (Dec 22):
 - **Fields sent only to some roles (test-gap):** a table test listing every role that can open the route and whether it gets the field; build it if it repeats (S86 slice 1).
 - The seat-count parity check from S86 design: built with slice 2 (load-boards.integration.spec.ts).
 - **Dialogs at 390px (accessibility):** extend the "text inside its box" check to open dialogs, with one 45-character email in the demo, and fail when a dialog scrolls as well as its body (S85 design, S86 slices 1 and 2).
+- **Compared pages (missing-state, 3 cases):** one table-driven test crossing register state, someone using the number, and RingCentral (none, enabled, disabled, second number), each cell naming its row kind or why there is none (S85 slice 2, slice 3, slice 3 fixes).
+- **Emergency administrator’s buttons (role-scope, 2 cases):** a web test rendering each page as the emergency administrator that fails on a button whose route the guard refuses (S85 slice 2, slice 3).
+- **To check 9:** also cancelling a dialog opened from a row’s menu, and links that remove themselves (S83 slice 2, S85 slice 3).
 
 ## Built checks
 
