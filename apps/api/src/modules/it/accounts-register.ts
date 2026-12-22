@@ -6,6 +6,7 @@ import type { AuthRequest } from '../auth/session';
 import { Role } from '../users/user.entity';
 import { phoneSqlOf } from '../onboarding/already-here';
 import { NoSsn } from '../safety/pii';
+import { billingOf, changeSeatCount, seatCountSql, seatsUsedSql } from '../load-boards/seats';
 
 /** Section 67 part 2: IT and administrators only, since the register lists load board sign-ins (sometimes a personal email). */
 const IT_ROLES = [Role.IT_SPECIALIST, Role.SYSTEM_ADMIN];
@@ -17,12 +18,15 @@ export class MailboxDto {
   @IsString() @MaxLength(200) value!: string;
   @IsOptional() @IsString() @MaxLength(200) @NoSsn() note?: string;
 }
+const SEAT_RANGE = 'The number of seats must be between 0 and 1,000.';
+/** The number of seats of a DAT account (section 86); the column and route keep their first name, paidSeats. */
 export class PaidSeatsDto {
   @IsUUID() accountId!: string;
   @IsInt() @Min(1) version!: number;
-  @ValidateIf((_, value) => value !== null) @IsInt() @Min(0) @Max(1000) paidSeats!: number | null;
+  @ValidateIf((_, value) => value !== null) @IsInt({ message: SEAT_RANGE }) @Min(0, { message: SEAT_RANGE }) @Max(1000, { message: SEAT_RANGE }) paidSeats!: number | null;
 }
 
+interface Board { id: string; provider: 'DAT' | 'TRUCKSTOP'; name: string; placeholder: boolean; paidSeats: number | null; version: number; company: string | null; archived: boolean; used: number }
 interface Source { kind: Kind; key: string; value: string; memberId: string; name: string; status: string; source: string; closed: boolean }
 export type RegisterState = 'IN_USE' | 'LEFT_OPEN' | 'NO_OWNER' | 'MAILBOX' | 'CLOSED';
 /** A company mailbox's history (list_events, COMPANY_MAILBOX): who and when, and whether an email or a number; never the address. */
@@ -86,15 +90,15 @@ export class AccountsRegisterService {
         holders: holders.map(holder => ({ memberId: holder.memberId, name: holder.name, status: holder.status, sources: [...holder.sources].sort(), closed: holder.closed })),
         users: account.users };
     }).sort((a, b) => a.kind.localeCompare(b.kind) || a.value.localeCompare(b.value));
-    // Load board accounts: used is counted by sign-in, as providers bill (people sharing one sign-in count once).
-    const boards = await this.db.query(`SELECT a.id, a.provider, a.name, a.placeholder, a."paidSeats", a.version, coalesce(m.name, a."companyName") AS company, a."archivedAt" IS NOT NULL AS archived,
-      count(DISTINCT lower(s."signInEmail")) FILTER (WHERE s.status <> 'ENDED')::integer AS used
-      FROM load_board_accounts a LEFT JOIN mcs m ON m.id = a."mcId" LEFT JOIN member_load_board_seats s ON s."accountId" = a.id
-      GROUP BY a.id, m.name HAVING a."archivedAt" IS NULL OR count(s.id) FILTER (WHERE s.status <> 'ENDED') > 0 ORDER BY a.provider, lower(a.name)`);
+    // Load board accounts: used is counted by sign-in (people sharing one count once). Truckstop bills per seat, so it has no
+    // number of seats and is never over (section 86).
+    const boards = (await this.db.query(`SELECT a.id, a.provider, a.name, a.placeholder, ${seatCountSql()} AS "paidSeats", a.version, coalesce(m.name, a."companyName") AS company, a."archivedAt" IS NOT NULL AS archived,
+      ${seatsUsedSql()} AS used FROM load_board_accounts a LEFT JOIN mcs m ON m.id = a."mcId"
+      WHERE a."archivedAt" IS NULL OR EXISTS(SELECT 1 FROM member_load_board_seats s WHERE s."accountId" = a.id AND s.status <> 'ENDED') ORDER BY a.provider, lower(a.name)`) as Board[]).map(board => ({ ...board, billing: billingOf(board.provider) }));
     const seats = await this.db.query(`SELECT s.id, s."accountId", s."signInEmail", s.status, s."startedAt", d.id AS "memberId", d."firstName" || ' ' || d."lastName" AS name, d.status::text AS "memberStatus"
       FROM member_load_board_seats s JOIN dispatch_members d ON d.id = s."memberId" WHERE s.status <> 'ENDED' ORDER BY lower(d."firstName"), lower(d."lastName")`);
     const counts = { leftOpen: accounts.filter(a => a.state === 'LEFT_OPEN').length, noOwner: accounts.filter(a => a.state === 'NO_OWNER').length,
-      overPaid: boards.filter((b: { paidSeats: number | null; used: number }) => b.paidSeats !== null && b.used > b.paidSeats).length,
+      overPaid: boards.filter(b => b.paidSeats !== null && b.used > b.paidSeats).length,
       seatsLeft: seats.filter((s: { memberStatus: string }) => s.memberStatus === 'LEFT').length };
     return { accounts, boards, seats, counts };
   }
@@ -121,18 +125,16 @@ export class AccountsRegisterService {
       return { removed: true };
     });
   }
-  /** One number per load board account, typed by IT from the invoice; never prices. */
+  /** A DAT account's number of seats, typed by IT from the invoice; never prices. */
   async paidSeats(user: { id: string }, dto: PaidSeatsDto) {
     return this.db.transaction(async em => {
-      const [account] = await em.query(`SELECT id, version, placeholder, "paidSeats" FROM load_board_accounts WHERE id = $1 FOR UPDATE`, [dto.accountId]);
+      const [account] = await em.query(`SELECT id, version, provider, placeholder, "paidSeats" FROM load_board_accounts WHERE id = $1 FOR UPDATE`, [dto.accountId]);
       if (!account || account.placeholder) throw new NotFoundException();
+      if (billingOf(account.provider) === 'PER_SEAT') throw new BadRequestException('Truckstop bills per seat: there is no number of seats to record.');
       // The same version rule as editing it in Lists, so two saves at once never overwrite each other.
       if (account.version !== dto.version) throw new ConflictException('This load board account changed meanwhile. Reload and try again.');
       if (account.paidSeats === dto.paidSeats) return { id: account.id, paidSeats: account.paidSeats, version: account.version };
-      const [[saved]] = await em.query(`UPDATE load_board_accounts SET "paidSeats" = $2, version = version + 1 WHERE id = $1 RETURNING id, "paidSeats", version`, [dto.accountId, dto.paidSeats]);
-      // Lists' history: the field changed, never the number.
-      await em.query(`INSERT INTO list_events (list, "itemId", "actorId", event, metadata) VALUES ('LOAD_BOARD_ACCOUNT', $1, $2, 'UPDATED', $3)`, [dto.accountId, user.id, JSON.stringify({ fields: ['paidSeats'] })]);
-      return saved;
+      return changeSeatCount(em, account, dto.paidSeats, user.id);
     });
   }
 

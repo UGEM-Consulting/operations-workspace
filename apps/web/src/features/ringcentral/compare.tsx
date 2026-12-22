@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu } from '@/components/ui/dropdown-menu';
-import { Input, Textarea } from '@/components/ui/field';
+import { Input, Select, Textarea } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
@@ -68,19 +68,21 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
   const ask = (row: RcCompareRow, as: 'known' | 'line') => { setAsking({ row, as }); setNote(''); setError(''); };
   const action = (row: RcCompareRow) => {
     if (row.kind === 'MATCHING' || row.kind === 'NOT_CHECKED') return null;
-    const number = rcNumber(row), link = (href: string, words: string) => <Button asChild size="sm" variant="outline"><Link href={href} aria-label={`${words}: ${number}`}>{words}</Link></Button>;
+    const number = rcNumber(row), link = (href: string, words: string) => <Button asChild size="sm" variant="outline" className="max-sm:flex-1"><Link href={href} aria-label={`${words}: ${number}`}>{words}</Link></Button>;
     // Where it is put right: IT's own open checklist, else the person's page (administrators; IT asks their manager).
-    const main = row.kind === 'NOBODY_HERE' ? <Button size="sm" variant="outline" disabled={busy} aria-label={`Record as company line: ${number}`} onClick={() => ask(row, 'line')}>Record as company line</Button>
+    const main = row.kind === 'NOBODY_HERE' ? <Button size="sm" variant="outline" className="max-sm:flex-1" disabled={busy} aria-label={`Record as company line: ${number}`} onClick={() => ask(row, 'line')}>Record as company line</Button>
       : row.here?.removalId ? link(`/it/tasks/removals/${row.here.removalId}`, 'Open removal') : row.here?.setupId ? link(`/it/tasks/${row.here.setupId}`, 'Open setup')
-      : row.here?.memberId ? data.canOpenMember ? link(`/dispatch/dispatchers/${row.here.memberId}`, 'Open their page') : <span className="text-xs text-muted-foreground">Their manager corrects the record</span> : null;
-    return <span id={rowId(row)} className="flex flex-wrap items-center justify-end gap-2 max-sm:justify-start">{main}<DropdownMenu label={`More for ${number}`} triggerIcon={Ellipsis} align="end" items={[row.known
+      : row.here?.memberId ? data.canOpenMember ? link(`/dispatch/dispatchers/${row.here.memberId}`, 'Open their page') : <span className="text-xs text-muted-foreground max-sm:flex-1">Their manager corrects it</span> : null;
+    return <span id={rowId(row)} className="flex items-center justify-end gap-2 max-sm:w-full max-sm:justify-start">{main}<DropdownMenu label={`More for ${number}`} triggerIcon={Ellipsis} align="end" items={[row.known
       ? { label: 'Not known any more', icon: Undo2, onSelect: () => void run(row, 'ringcentral/known/remove', { kind: row.kind, key: row.key }, 'back in Needs a look.') }
       : { label: 'Mark as known', icon: Check, onSelect: () => ask(row, 'known') }]}/></span>;
   };
+  const tabs = [{ key: 'look', label: 'Needs a look', count: look.length }, { key: 'known', label: 'Marked as known', count: lists.known.length },
+    { key: 'matching', label: 'Matching', count: lists.matching.length }, { key: 'other', label: 'Not checked', count: lists.other.length }];
   const table = (rows: RcCompareRow[], caption: string) => <Table caption={caption} rows={rows.filter(row => rcMatches(row, search))} rowKey={rowId} className="border-t border-border"
     empty={<p className="px-5 py-6 text-sm text-muted-foreground">{search.trim() ? `Nothing matches “${search.trim()}”.` : 'Nothing here.'}</p>} columns={[
       { key: 'what', label: 'What', cell: row => <Badge label={RC_KIND[row.kind]?.[0] ?? 'Difference'} tone={RC_KIND[row.kind]?.[1] ?? 'neutral'}/> },
-      { key: 'number', label: 'Number', primary: true, cell: row => rcNumber(row) },
+      { key: 'number', label: 'Number', primary: true, cell: row => { const [number, extension] = rcNumber(row).split(' · '); return <span className="inline-flex flex-col whitespace-nowrap max-sm:flex-row max-sm:gap-1.5"><span>{number}</span>{extension && <span className="font-normal text-muted-foreground">{extension}</span>}</span>; } },
       { key: 'here', label: 'Here', cell: row => <span className="flex flex-col">{rcHere(row)}{row.known && <span className="text-xs text-muted-foreground">Known: {row.known.note}{row.known.by ? ` · ${row.known.by}` : ''}, <LocalTime iso={row.known.at} format="date"/></span>}</span> },
       { key: 'rc', label: 'RingCentral says', cell: row => <span className="[overflow-wrap:anywhere]">{rcSays(row)}</span> },
       { key: 'action', label: 'Actions', srOnly: true, align: 'right', cell: action },
@@ -102,15 +104,16 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
       : !data.lastGoodReadAt && <Alert tone="info" title="Nothing read yet">The first read starts within a few minutes, from 7 AM to 7 PM Eastern. Read RingCentral now starts it at once.</Alert>}
     {data.onlyTestUsers > 0 && <Alert tone="info" title="Staging reads only its test users">Everyone else’s number shows as Not in RingCentral or Not checked here. Production reads every user.</Alert>}
     {data.lastGoodReadAt && <>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{RC_TILES.map(item => <StatCard key={item.what} label={item.label} value={look.filter(row => (item.kinds as string[]).includes(row.kind)).length} detail={item.detail} tone={item.tone}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">{RC_TILES.map(item => <StatCard key={item.what} label={item.label} value={look.filter(row => (item.kinds as string[]).includes(row.kind)).length} detail={item.detail} tone={item.tone}
         current={item.what === tile?.what} href={`/it/accounts-register/ringcentral?what=${item.what}#${LIST}`}/>)}</div>
       <Card>
         <div id={LIST} tabIndex={-1} className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
+          {/* A phone picks the list here; its tabs would scroll out of sight (RcComparePhoneScreen). */}
+          <div className="w-full sm:hidden"><Select id="rc-show" label="Show" width="full" value={tab} onChange={event => setTab(event.currentTarget.value)} options={tabs.map(item => ({ value: item.key, label: `${item.label} (${item.count})` }))}/></div>
           <Input id="rc-search" label="Search" placeholder="Number, extension or person" width="md" value={search} onChange={event => setSearch(event.currentTarget.value)}/>
           {tile && tab === 'look' && <Button asChild size="sm" variant="outline"><Link href={`/it/accounts-register/ringcentral#${LIST}`} scroll={false}>Showing {tile.label.charAt(0).toLowerCase() + tile.label.slice(1)}: show all</Link></Button>}
         </div>
-        <Tabs label="Compared with RingCentral" value={tab} onValueChange={setTab} className="px-4 sm:px-5" items={[{ key: 'look', label: 'Needs a look', count: look.length },
-          { key: 'known', label: 'Marked as known', count: lists.known.length }, { key: 'matching', label: 'Matching', count: lists.matching.length }, { key: 'other', label: 'Not checked', count: lists.other.length }]}
+        <Tabs label="Compared with RingCentral" value={tab} onValueChange={setTab} className="px-4 sm:px-5 max-sm:[&_[role=tablist]]:hidden" items={tabs}
           panels={{ look: table(lists.look, 'Differences between the workspace and RingCentral'), known: table(lists.known, 'Differences marked as known'),
             matching: table(lists.matching, 'Numbers that match RingCentral'), other: table(lists.other, 'Numbers not checked') }}/>
       </Card>

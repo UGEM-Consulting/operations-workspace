@@ -112,7 +112,10 @@ export const loadBoardAccountsSchema = z.looseObject({
 });
 const accountSeat = z.looseObject({ id: text, memberId: text, name: text, signInEmail: nullableText, status: z.enum(['ACTIVE', 'SUSPENDED', 'ENDED']), startedAt: text, endedAt: nullableText, version: z.number(), sharedWith: z.array(z.string()) });
 /** GET /lists/load-board-accounts/:id: who uses one account now, and its earlier seats. */
-export const loadBoardAccountSchema = z.looseObject({ account: z.looseObject({ id: text, name: text, provider, placeholder: z.boolean(), archived: z.boolean() }), using: z.array(accountSeat), history: z.array(accountSeat) });
+export const loadBoardAccountSchema = z.looseObject({
+  // Section 86: a DAT account's number of seats and its changes, sent to IT and administrators only.
+  seatCount: z.looseObject({ seats: z.number().nullable(), used: z.number(), changes: z.array(z.looseObject({ id: text, at: text, by: nullableText, known: z.boolean(), from: z.number().nullable(), to: z.number().nullable() })) }).optional().catch(undefined),
+  account: z.looseObject({ id: text, name: text, provider, placeholder: z.boolean(), archived: z.boolean() }), using: z.array(accountSeat), history: z.array(accountSeat) });
 /** GET /load-board-seats/people: who IT can give a seat. */
 export const seatPeopleSchema = z.array(z.looseObject({ id: text, name: text, companyEmail: nullableText, seatEmails: z.array(z.looseObject({ email: text, label: text })).optional().catch(undefined) }));
 /** GET /lists/... when only the choices are used (id, name, archived). */
@@ -525,7 +528,7 @@ export const accountsRegisterSchema = z.looseObject({
   accounts: z.array(z.looseObject({ kind: text, value: text, state: text, mailbox: z.looseObject({ id: text, note: nullableText }).nullable(),
     holders: z.array(z.looseObject({ memberId: text, name: text, status: text, sources: z.array(text), closed: z.boolean() })),
     users: z.array(z.looseObject({ memberId: text, name: text })) })),
-  boards: z.array(z.looseObject({ id: text, provider: text, name: text, placeholder: z.boolean(), paidSeats: z.number().nullable(), version: z.number(), company: nullableText, archived: z.boolean(), used: z.number() })),
+  boards: z.array(z.looseObject({ id: text, provider: text, name: text, placeholder: z.boolean(), paidSeats: z.number().nullable(), billing: z.enum(['FIXED', 'PER_SEAT']).optional().catch(undefined), version: z.number(), company: nullableText, archived: z.boolean(), used: z.number() })),
   seats: z.array(z.looseObject({ id: text, accountId: text, signInEmail: text, status: text, memberId: text, name: text, memberStatus: text })),
   counts: z.looseObject({ leftOpen: z.number(), noOwner: z.number(), overPaid: z.number(), seatsLeft: z.number() }) });
 export type AccountsRegister = z.infer<typeof accountsRegisterSchema>;

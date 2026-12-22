@@ -343,6 +343,39 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S85 slice 2 fixes | tests | flaky-test | Should fix | Newer-read test waits on itself for 6 seconds | fixed |
 | 2026-12-22 | S85 slice 2 fixes | engineer | missing-state | Later | Half-failed save doesn't refresh the lines; kept number with a handed-over email stays amber | later |
 
+| 2026-12-21 | S86 design | architect, database | duplicated-rule | Should fix | Register's used and the frees/needs rule disagreed (leavers, capitals, account) | fixed |
+| 2026-12-21 | S86 design | architect, database, ux | stale-version | Should fix | Account version a weak signal; API decides again under the lock; one writer for paid | fixed |
+| 2026-12-21 | S86 design | ux, wording | missing-state | Should fix | Ending a seat on an Over account asked, with untrue words | moot (ending never asks) |
+| 2026-12-21 | S86 design | database | db-integrity | Should fix | No account lock or order for seat writers | fixed |
+| 2026-12-21 | S86 design | database | db-integrity | Should fix | Recording a seat already ended lowered paid twice | moot (ending never asks) |
+| 2026-12-21 | S86 design | database | deploy-overlap | Should fix | Missing vs null answer not defined | fixed |
+| 2026-12-21 | S86 design | ux | missing-state | Should fix | One-click request cards and four dialogs not drawn | fixed |
+| 2026-12-21 | S86 design | accessibility | accessibility | Should fix | No-answer state, RadioGroup error and focus after 409 | fixed |
+| 2026-12-21 | S86 design | ux, wording | design-mismatch | Should fix | History, Who, Move dialog and request card redrawn unlike the built pages | fixed |
+| 2026-12-21 | S86 design | ux | role-scope | Should fix | Paid counts on Lists reached dispatch managers and the GM | fixed |
+| 2026-12-21 | S86 design | wording | wording | Should fix | Full / None free / none free; reviewer notes as page text; 0-1000 words | fixed |
+| 2026-12-21 | S86 design | architect | scope-value | Should fix | One slice for four routes, dialogs, register, History and locks | fixed (3 slices) |
+| 2026-12-21 | S86 design (fixes) | database | duplicated-rule | Should fix | New rule would have replaced section 84's who-else rule | fixed |
+| 2026-12-21 | S86 design (fixes) | database, ux | scope-value | Should fix | 409 for a stale line on one-click saves; 409 with nowhere to show on cards | fixed |
+| 2026-12-21 | S86 design (fixes) | database | lock-order | Should fix | Written lock order didn't match done() | fixed |
+| 2026-12-21 | S86 design (fixes) | database, ux | missing-state | Should fix | Truckstop paid already recorded | fixed |
+| 2026-12-21 | S86 design (fixes) | ux, wording | design-mismatch | Should fix | History card showed a cancel that can't happen; numbers disagreed | fixed |
+| 2026-12-21 | S86 design (fixes) | wording | wording | Should fix | Move lines worded two ways; over line wrong when over by 2; reviewer note on the card | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | wording, ux | wording | Should fix | Number of seats card never says Over; a cleared number reads "Not recorded yet" with no next step | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | accessibility, ux | accessibility | Should fix | At 390px the not-recorded badge spills out of its pill (new) and Who's emails cross the card's edge (older) | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | accessibility | design-mismatch | Should fix | Account name link looks like plain text; the approved screen underlines it | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | wording | wording | Should fix | Register alert gives no step for an account over its seats (older) | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | tests | test-gap | Should fix | seatCount untested for the GM (never) and administrators (always) | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | tests | test-gap | Should fix | Clearing the number of seats never saved in a test | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | ux, engineer | demo-gap | Should fix | No Full DAT account in the demo, though the sheet lists one | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | accessibility | design-mismatch | Later | Number of seats card has no bottom padding with no changes | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | tests | test-gap | Later | demo-records.test can't notice a missing seatCount or billing | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | architect | duplicated-rule | Later | Truckstop-has-no-number in 3 places (fixed); Over in the web and the API | later (slice 2) |
+| 2026-12-22 | S86 slice 1 (88a5127d) | engineer | missing-state | Later | Archived DAT account's card points to a register it isn't in | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | ux | design-mismatch | Later | Over line and "Accounts register" in the card aren't links | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | tests | test-gap | Later | Capitals, archived filter and seat words untested | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | ux | demo-gap | Later | Demo shows sign-in emails to a dispatch manager; the API sends null (older) | fixed |
+
 ## Proposed checks
 
 Proposed, not built: each waits for the user's word. Ordered by how many findings it would have caught.
@@ -403,6 +436,12 @@ From the IT due past due fix (Dec 21):
 - **Due-day parity (duplicated-rule):** a test that runs datedDueSql in PostgreSQL and removalDueDay in TypeScript over one fixture table (normal last day, remove now, a leaving recorded late, an evening Eastern createdAt) and fails when they differ; with a check: script that fails when a removal or leave due-day comparison ("dueOn" beside createdAt or removeNowAt in GREATEST or coalesce) appears outside it/due.ts (S80 design I-5, S82 design, S84 design ×2, S81 slices 2 and 5, S83 slice 2, IT due past due ×3).
 - **To "Refusal tests name their refusal" (test-gap):** each new or changed ItService list filter needs an integration case that returns one row and leaves out a matching one, enforced by a test that lists the input.* filter keys and checks each is used in a spec (S81 slice 2, S76 slice 4, S83 slice 2, IT due past due).
 
+
+From S86 design (Dec 21):
+- **Seat-count parity (duplicated-rule):** one fixture (a leaver's open seat, mixed-case emails, a sign-in on two accounts) run through the register's used and the frees/takes rule, failing when they disagree (S84 design, S85 design, S86 design).
+- **Lock-order helper (db-integrity):** two crossing seat changes at once (move A↔B, removal record vs request done), failing on a deadlock or a doubled count (S84 design, S84 slice, S86 design).
+- **Older-body test per changed route (deploy-overlap):** post the previous version's body without the new optional field and expect the old behaviour (S81 design, S82 design, S84 design, S86 design).
+- **Built-strings diff (design-mismatch):** list the titles, labels and buttons of the dialogs a design says it extends and flag any built string the screen changed (S82 design, S84 design, S86 design).
 From the section 85 design review (Dec 21):
 - **Phone key in one place (duplicated-rule):** a CI script that fails when a phone-key normalisation (digits only with a leading 1 dropped) appears outside onboarding/already-here.ts; accounts-register.ts:13 is the baseline to remove;
 - **Tabs reachable at 390 (accessibility):** extend the visual check so every tab in a tab list is reachable without being clipped at 390px, and a badge's box never overlaps a button's;
@@ -420,6 +459,12 @@ From the section 85 slice 2 review (Dec 22):
 - **Who holds a number, one fixture (duplicated-rule):** recorded, handed over, other company, company line and left, run through register(), accountOwners() and the removal line; fails when they disagree;
 - **Focus through a busy header action (accessibility):** focus isn't on the body during and after an action that sets busy;
 - **Staging case for every RingCentral fetch (test-gap):** a unit test listing the client's methods that fetch users or numbers; fails when one has no RINGCENTRAL_ONLY_EMAILS case.
+
+From S86 slice 1 (Dec 22):
+- **Visual check, text inside its box (accessibility):** fail at 390 when text extends past its own badge or card even if the page doesn't scroll, and open each tab (S85 design, S86 slice 1).
+- **Demo records keep what they send (demo-gap, test-gap):** fail when a schema's .catch() drops a value the demo sent, and assert named optional fields by role (S81 slice 2, S81 slice 6, S86 slice 1).
+- **Fields sent only to some roles (test-gap):** a table test listing every role that can open the route and whether it gets the field; build it if it repeats (S86 slice 1).
+- The seat-count parity check from S86 design is due with slice 2.
 
 ## Built checks
 
@@ -464,3 +509,4 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-21 | IT due past due | An evening-Eastern createdAt test pinning the list's and the removal page's dueDay | test-gap |
 | 2026-12-21 | S85 design | Draw the expiring-JWT reminder and Not known any more; phone button names; StatCard label vs arrow on phones (Google too) | missing-state |
 | 2026-12-21 | S85 design | Hourly read vs read on demand; Mark as known in A or later (left to the user) | scope-value |
+| 2026-12-22 | S86 slice 1 | Over worked out in the web and in counts.overPaid: one function with slice 2's seatLine | duplicated-rule |

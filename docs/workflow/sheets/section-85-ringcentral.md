@@ -32,7 +32,7 @@ Before choosing A over 0, check how many setups and removals happen each month (
 - **Code:** a new module, `apps/api/src/modules/ringcentral` (client, read, lines, compare). Its routes sit under `ringcentral/`, never under `settings/` or `staff/`, so the emergency administrator's write exceptions never reach them.
 
 ### Reuse, not copies
-- **Who holds a number here:** the Accounts register's rule. The lines use section 35's `accountOwners()` (slice 2). Slice 3 exports AccountsRegisterService's sources as one `accountHolders()`, used by the register and the compare. Its sources are records, setups, accounts at other companies, shared and handed-over numbers, the "removed" rule and company_mailboxes.
+- **Who holds a number here:** the Accounts register's rule. The lines use section 35's `accountOwners()` (slice 2). Slice 3's compare calls AccountsRegisterService's own `register()` (built that way instead of a separate `accountHolders()`, so there is one rule and no second query). Its sources are records, setups, accounts at other companies, shared and handed-over numbers, the "removed" rule and company_mailboxes.
 - **Phone key:** every comparison and `rc_numbers.numberKey` use the existing `phoneKey`/`phoneSqlOf` from onboarding/already-here.ts. That is digits only, without a leading 1, so it matches RingCentral's E.164 numbers.
 - **Line verdict:** slice 2 moves Google's inline MATCHES / DIFFERS / INFO rule (google.service forChecklist) into one exported `stepVerdict()`, used by both Google and RingCentral.
 
