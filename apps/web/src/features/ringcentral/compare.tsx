@@ -86,7 +86,7 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
     const main = row.kind === 'NOBODY_HERE' ? data.canChange && <Button size="sm" variant="outline" className="max-sm:min-h-10 max-sm:flex-1" disabled={busy} aria-label={`Record as company line: ${number}`} onClick={() => ask(row, 'line')}>Record as company line</Button>
       : row.here?.removalId ? link(`/it/tasks/removals/${row.here.removalId}`, 'Open removal') : row.here?.setupId ? link(`/it/tasks/${row.here.setupId}`, 'Open setup')
       : member && !fix.portal ? link(member, 'Open their page') : words;
-    return <span id={rowId(row)} className="flex items-center justify-end gap-2 max-sm:w-full max-sm:justify-start">{main}{data.canChange && <DropdownMenu label={`More for ${number}`} triggerIcon={Ellipsis} align="end" items={[row.known
+    return <span id={rowId(row)} className="flex items-center justify-end gap-2 max-sm:w-full max-sm:justify-start">{main}{data.canChange && <DropdownMenu label={`More for ${number}`} triggerIcon={Ellipsis} className="shrink-0" align="end" items={[row.known
       ? { label: 'Not known any more', icon: Undo2, onSelect: () => void run(row, 'ringcentral/known/remove', { kind: row.kind, key: row.key }, 'back in Needs a look.') }
       : { label: 'Mark as known', icon: Check, onSelect: () => ask(row, 'known') },
       ...(member && fix.portal ? [{ label: 'Open their page', icon: User, onSelect: () => router.push(member) }] : [])]}/>}</span>;
