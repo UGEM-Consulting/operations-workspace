@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { generatePassword } from '../auth/password';
+import { noteJobFailure } from '../health/job-runs';
 import { handedOver, removalScheduled, type EmailAction, type RemovalProfile } from '../it/it.entity';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { usDay } from '../safety/screening-rules';
@@ -599,7 +600,7 @@ export class GoogleActionsService {
     let changed = 0;
     for (const row of rows) {
       let status: 'DONE' | 'FAILED' | 'RUNNING';
-      try { status = await this.google.driveTransferStatus(row.transferId); } catch { continue; }
+      try { status = await this.google.driveTransferStatus(row.transferId); } catch (error) { noteJobFailure(error); continue; }
       const [[updated]] = await this.db.query(`UPDATE removal_follow_ups SET "transferStatus" = $2::varchar, "transferCheckedAt" = now(), "transferDoneAt" = CASE WHEN $2::varchar = 'RUNNING' THEN NULL ELSE now() END,
         version = version + CASE WHEN $2::varchar = 'RUNNING' THEN 0 ELSE 1 END WHERE id = $1 AND "transferStatus" = 'RUNNING' RETURNING id`, [row.id, status]) as [{ id: string }[], number];
       if (updated && status !== 'RUNNING') {

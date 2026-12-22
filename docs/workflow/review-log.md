@@ -429,6 +429,14 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Should fix | A closed number given to another user was still called the person who moved | fixed |
 | 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Should fix | Several leavers on one number: the first by id was named | fixed |
 | 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Later | A not activated user of someone who moved, then left, wasn’t listed | fixed |
+| 2026-12-22 | System health 2+3 (b1f4b590) | engineer, architect, tests | missing-state | Should fix | A rival that long-polls loses to our short read, so Reading Telegram stays Working | fixed |
+| 2026-12-22 | System health 2+3 (b1f4b590) | engineer | missing-state | Should fix | An MC’s failed Dispatch group read shows as Working | fixed |
+| 2026-12-22 | System health 2+3 (b1f4b590) | wording, engineer | wording | Should fix | FAILED, HTTP_404, UNKNOWN_TABLE and CONFLICT words untrue or incomplete | fixed |
+| 2026-12-22 | System health 2+3 (b1f4b590) | engineer | missing-state | Later | A video given up after 10 tries turns the job green; decide with review finding 6 | later |
+| 2026-12-22 | System health 2+3 (b1f4b590) | architect | missing-state | Later | A transfer Google no longer knows keeps its job Failing; cancelled rows still checked | later |
+| 2026-12-22 | System health 2+3 (b1f4b590) | wording | wording | Later | HTTP_429, HTTP_401 and TOO_MANY_MEMBERS show raw | fixed |
+| 2026-12-22 | System health 2+3 (b1f4b590) | tests | test-gap | Later | Too-large video and never-read bot untested | fixed |
+| 2026-12-22 | System health 2+3 (b1f4b590) | engineer | missing-state | Later | Actions off records success | not a problem |
 
 ## Proposed checks
 
@@ -524,6 +532,10 @@ From S86 slice 1 (Dec 22):
 - **Emergency administrator’s buttons (role-scope, 2 cases):** a web test rendering each page as the emergency administrator that fails on a button whose route the guard refuses (S85 slice 2, slice 3).
 - **To check 9:** also cancelling a dialog opened from a row’s menu, and links that remove themselves (S83 slice 2, S85 slice 3).
 
+From System health findings 2 and 3 (Dec 22):
+- **missing-state (S85 slice 2 twice, System health 2+3):** a table-driven API test that makes each job’s outside service fail, main company and MC, and asserts its System health line is Failing.
+- **wording (S85 slice 1, System health 2+3):** a web test that every failure code the API can record has words in WHY and FAILURE_HELP, with advice true for jobs and messages.
+
 ## Built checks
 
 - **1. Masking corpus (built 2026-12-18, the user's word).** `apps/api/test/masking-corpus.ts` holds fictional text with every pattern the rules promise to mask (25 kinds, 34 cases: emails, phones, long numbers, codes, VINs, extensions after "ext", @usernames, group titles, Latin and Cyrillic names with Russian and Kyrgyz case endings, -ия/-ья stems, vowel endings, brackets, short and everyday-word names, the person's own names, numbers and emails, plates, a claim's parties and numbers) and 9 cases of everyday words that must reach Claude as written. `masking-corpus.spec.ts` runs it through `maskText`, `maskForCoDriver`, `maskStepText` (Co-driver step questions, taken out of co-driver.ts for this), `maskNumbered`, `maskPlates` and claims' `Marks.mask`; each function is held only to the patterns its use promises, the rest listed as not promised. Known gaps are in its KNOWN_GAPS list, a ratchet: a gap that gets fixed fails the test until its line is removed. `anthropic-boundary.spec.ts` fails when anything but updates/claude.ts imports the Anthropic SDK, when Anthropic's address or key is named outside the listed files, or when a module not on its list uses ClaudeClient. Both run in CI's API tests. First run: two gaps fixed (the spoken dative Нурие of an -ия name; a Kyrgyz plate 01KG 123ABC, found in review), four left open (rows above: May as a name (Max-style short names were fixed after), Line/Linen over-masked, a plate in four spaced groups, a Kyrgyz plate after bare номер). A new pattern found in review is added to the corpus, not to a rule.
@@ -570,3 +582,5 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-22 | S86 slice 1 | Over worked out in the web and in counts.overPaid: one function with slice 2's seatLine | duplicated-rule |
 | 2026-12-22 | Register states | Retire the old values of moves finished before Dec 22 (count on production first), then drop movedAway | scope-value |
 | 2026-12-22 | S86 slice 2 | requestSeatLines as a tested function beside seatLine | test-gap |
+| 2026-12-22 | System health 2+3 | A video given up after its last try turns the job green; decide with finding 6 | missing-state |
+| 2026-12-22 | System health 2+3 | A transfer Google no longer knows: FAILED after a lasting 404 (the user decides), cancelled follow-ups not checked | missing-state |
