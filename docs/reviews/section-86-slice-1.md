@@ -23,3 +23,6 @@ The card's bottom padding; demo-records.test.ts now checks seatCount and billing
 
 ## Dropped
 Greyed Save with no error, search skipping Load boards, and a 409 that doesn't refresh: older than this change. (Search is finding 9 of the register review.)
+
+## Pass 2 (63a79dfd)
+Wording, accessibility with UX, and tests: every Should fix is fixed, no new Blocker or Should fix. One leftover taken: the over line's link in Needs attention is always underlined. load-boards API suite 23 of 23, web 217 of 217.

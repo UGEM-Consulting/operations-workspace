@@ -95,7 +95,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
         attention: <Card><CardHeader title="Needs attention" description="Still open for someone who left, used with no owner, or more sign-ins than seats." />
           {accountTable(attention.filter(match), 'Needs attention')}
           {(overPaid.length > 0 || seatsLeft.length > 0) && <ul className="space-y-2 border-t border-border px-4 py-3 text-sm sm:px-5">
-            {overPaid.map(board => <li key={board.id}><Link className="underline-offset-4 hover:underline" href={`/lists/load-board-accounts/${board.id}`}>{board.name}</Link> · {provider(board)}: {seatWords({ used: board.used, seats: board.paidSeats ?? 0 })}</li>)}
+            {overPaid.map(board => <li key={board.id}><Link className="underline underline-offset-4" href={`/lists/load-board-accounts/${board.id}`}>{board.name}</Link> · {provider(board)}: {seatWords({ used: board.used, seats: board.paidSeats ?? 0 })}</li>)}
             {seatsLeft.map(seat => <li key={seat.id}><Link className="underline-offset-4 hover:underline" href={`/dispatch/dispatchers/${seat.memberId}`}>{seat.name}</Link> left and still holds a seat on {data.boards.find(board => board.id === seat.accountId)?.name ?? 'a load board account'}</li>)}</ul>}</Card>,
         emails: <Card><CardHeader title="Company emails" description="Each with who holds it and where it is recorded." />{accountTable(data.accounts.filter(a => a.kind === 'EMAIL' && match(a)), 'Company emails')}</Card>,
         numbers: <Card><CardHeader title="RingCentral numbers" description="Each with who holds it and where it is recorded." />{accountTable(data.accounts.filter(a => a.kind === 'NUMBER' && match(a)), 'RingCentral numbers')}</Card>,
