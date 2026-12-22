@@ -1,6 +1,6 @@
 # Section 90: System health, late and switched-off jobs
 
-**Status:** drawn and reviewed Dec 22, 2026, for approval. Nothing is built.
+**Status:** approved by the user Dec 22, 2026, with the five defaults and the list limits. Slice 1 is being built.
 
 **Why:** the review of System health (docs/reviews/system-health-2026-12-22.md, findings 1, 6 and 7) found that a job that stops still says Working, a job turned off on purpose can say Failing for good, and nobody hears about either without opening the page. The user asked for this design on Dec 22. Findings 2 and 3 (jobs recorded as working while failing) are already fixed.
 
@@ -114,7 +114,7 @@ A failing Google read, late Safety reminders, one Off, one Not set up, one Nothi
 1. **The states** (2 to 3 days, with the migration): the list, the shared rule, the page, the banner, the demo. Tests: for every job, its lock held, its setup missing, its switch off and its service failing; every state and reason has words.
 2. **Needs you** (half a day): the row, its read, the phone layout.
 
-### Defaults (confirm)
+### Defaults (confirmed Dec 22, 2026)
 1. A job is Late after 3 missed times, and never under 15 minutes.
 2. A job that lost its setup counts as a problem for 30 days, then only says Not set up.
 3. The Needs you row sits at the top, above overdue work; Keeping records alone sits below it.

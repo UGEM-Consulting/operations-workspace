@@ -1,4 +1,4 @@
-## 90. System health: late and switched-off jobs — drawn Dec 22, 2026, revised after its design review the same day, for approval
+## 90. System health: late and switched-off jobs — drawn Dec 22, 2026, revised after its design review the same day, approved Dec 22 with the defaults and the list limits
 Rules sheet: docs/workflow/sheets/section-90-late-and-off-jobs.md. Findings 1, 6 and 7 of the System health review.
 - **JobHealthNeedsLookScreen:** the banner names the jobs that need a look, which come first in the list, with what to do beside them. A job turned off is grey and says where.
 - **JobHealthWorkingScreen:** green only when every job that is on and set up runs on time.
