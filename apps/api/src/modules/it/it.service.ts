@@ -268,7 +268,7 @@ export class ItService {
    const shownName=(request.profile as {proposedDisplayName?:string|null;displayName?:string|null}).proposedDisplayName??(request.profile as {displayName?:string|null}).displayName;
    const firstName=shownName?.trim().split(' ')[0]||null;
    if(input.fromRingCentral&&assigned){const [holder]=await accountOwners(em,'RINGCENTRAL',assigned,owner?.id??null);
-    if(holder)throw new BadRequestException(`This number is already recorded for ${holder.name}. Check it in Compared with RingCentral, or on ${holder.name}’s page. Your notes are kept.`);}
+    if(holder)throw new BadRequestException(`This number is already recorded for ${holder.name}. Check it in Compared with RingCentral. If their record is wrong, ask their manager to correct it. Your notes are kept.`);}
    const confirmedPrevious:string[]=[];
    for(const [field,kind,value,before,label] of [['companyEmail','EMAIL',companyEmail,request.companyEmail,'company email'],['ringCentralNumber','RINGCENTRAL',assigned,request.assignedRingCentralPhoneNumber,'RingCentral number']] as const){
     if(!value||sharedKey(kind,value)===sharedKey(kind,before??''))continue;

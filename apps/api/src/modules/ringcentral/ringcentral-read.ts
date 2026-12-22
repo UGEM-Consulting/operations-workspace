@@ -112,13 +112,15 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
     })();
     try { return await this.reading; } finally { this.reading = null; }
   }
+  /** Set by Compared with RingCentral: runs after each good full read is saved. */
+  afterRead: () => Promise<unknown> = () => Promise.resolve();
   private async readAll(): Promise<boolean> {
     // Rows are stamped with when the listing started, so a person a checklist read after that keeps the newer read.
     const at = new Date();
     try {
       const users = await this.client.listUsers();
       const numbers = await this.client.listNumbers(users);
-      return await this.db.transaction(async em => {
+      const saved = await this.db.transaction(async em => {
         if (!await this.lockCopy(em)) return false;
         await em.query(`DELETE FROM rc_directory_users WHERE "readAt" <= $1`, [at]);
         await em.query(`DELETE FROM rc_numbers WHERE "readAt" <= $1`, [at]);
@@ -128,6 +130,8 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
           [users.length, numbers.length, Date.now() - at.getTime()]);
         return true;
       });
+      if (saved) await this.afterRead();
+      return saved;
     } catch (error) { await this.failed(error, true).catch(() => undefined); throw error; }
   }
   /** Takes the copy's lock; false when the checks were turned off meanwhile (then nothing read is saved). */
@@ -242,7 +246,7 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
   async readNow(): Promise<{ read: boolean; recent?: boolean; reading?: boolean; failureCode?: string }> {
     const row = await this.service.row();
     if (!this.isOn(row)) throw new BadRequestException('The RingCentral checks are off, or RingCentral refused the workspace’s sign-in. An administrator fixes it in Settings › RingCentral.');
-    if (row.lastReadAt && Date.now() - row.lastReadAt.getTime() < FORCE_GAP_MS) return { read: false, recent: true };
+    if (row.lastReadAt && Date.now() - row.lastReadAt.getTime() < FORCE_GAP_MS) return row.lastFailureCode ? { read: false, failureCode: row.lastFailureCode } : { read: false, recent: true };
     try { return await this.trackedRead() ? { read: true } : { read: false, reading: true }; }
     catch (error) { return { read: false, failureCode: this.codeOf(error) }; }
   }

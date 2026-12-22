@@ -83,7 +83,7 @@ export function RcUseThese({ line, onUse }: { line: RcLine | undefined; onUse: (
   if (!fill) return null;
   const what = [fill.extension && `ext. ${fill.extension}`, phoneLabel(fill.number)].filter(Boolean).join(' and ');
   return <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-    <Button size="sm" variant="outline" className="max-sm:w-full" aria-label={`Use these: ${what}`} onClick={() => onUse(fill)}>Use these</Button>
+    <Button size="sm" variant="outline" className="max-sm:min-h-10 max-sm:w-full" aria-label={`Use these: ${what}`} onClick={() => onUse(fill)}>Use these</Button>
     <span>{what}{fill.others.length ? ` (also ${fill.others.map(number => phoneLabel(number)).join(', ')})` : ''}</span>
   </span>;
 }

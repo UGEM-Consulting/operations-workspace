@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { RC_KIND, RC_TILES, rcHere, rcMatches, rcNumber, rcSays } from './compare-words.ts';
+import { RC_KIND, RC_TILES, rcFix, rcHere, rcMatches, rcNumber, rcSays } from './compare-words.ts';
 import type { RcCompareRow } from './types.ts';
 
-const row = (over: Partial<RcCompareRow> = {}): RcCompareRow => ({ kind: 'LEFT_ENABLED', key: '2025550177', number: '2025550177', extension: '231', extensionHas: null, reason: null, companyLine: false, known: null,
+const row = (over: Partial<RcCompareRow> = {}): RcCompareRow => ({ kind: 'LEFT_ENABLED', key: '2025550177', number: '2025550177', extension: '231', extensionHas: null, reason: null, companyLine: false, usedBy: [], seen: '', known: null,
   here: { memberId: 'm', name: 'Casey Hart', status: 'LEFT', leftOn: '2026-12-19', removalId: 'r', setupId: null }, rc: { state: 'ENABLED', extension: '231', name: 'Casey Hart', email: 'casey.hart@example.test' }, ...over });
 
 test('each row says who holds the number here and what RingCentral says', () => {
@@ -16,6 +16,9 @@ test('each row says who holds the number here and what RingCentral says', () => 
   assert.equal(rcHere(row({ here: null })), 'No record');
   assert.equal(rcHere(row({ companyLine: true })), 'Company line');
   assert.match(rcSays(row({ kind: 'NOT_CHECKED', rc: null, reason: 'NO_EMAIL' })), /no company email/);
+  assert.match(rcHere(row({ usedBy: ['Blake Ray'] })), /used by Blake Ray$/);
+  // Only IT can put RingCentral right; the record is the manager's.
+  assert.deepEqual((['LEFT_ENABLED', 'DISABLED_WORKING', 'ON_OTHER_USER', 'EXT_DIFFERS', 'NOT_IN_RC'] as const).map(kind => rcFix(row({ kind })).portal), [true, true, false, false, false]);
   // A state a newer API adds is never shown as enabled.
   assert.match(rcSays(row({ rc: { state: 'SOMETHING' as never, extension: null, name: null, email: null } })), /^Status not clear, no extension$/);
 });

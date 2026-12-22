@@ -146,7 +146,7 @@ Everyone else gets nothing, View only included. The compare and line routes answ
 - **The header button** is **Check Google and RingCentral now** while both are connected, otherwise Check Google now or Check RingCentral now. Google's three toasts that name the button follow it.
 
 ### During the deploy
-API first (routes, tables and job). An older API answers 404, so the newer web hides the lines, the Settings page and the register link. An older web simply shows nothing new. No quiet time is needed.
+API first (routes, tables and job). An older API answers 404, so the newer web hides the lines, the Settings page and the register link. An older web simply shows nothing new. While both API versions run, a save after Use these that reaches the older one is refused (400) with nothing recorded; trying again works. No quiet time is needed.
 
 ### Staging
 RingCentral no longer has a free sandbox (shut down Dec 31, 2024). The user (Dec 21): staging has no connection yet, but can be tested with a test user.

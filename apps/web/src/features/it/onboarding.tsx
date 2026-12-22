@@ -30,7 +30,7 @@ import { NoSeats, StepSeats } from './step-seats';
 import { GoogleCheckAlerts, googleLine } from '@/features/google/checks';
 import { RcCheckAlerts, rcLine, RcUseThese, useCheckNow } from '@/features/ringcentral/checks';
 import type { RcCheck, RcLine } from '@/features/ringcentral/types';
-import { phoneLabel } from '@/lib/phone';
+import { phoneKeyOf, phoneLabel } from '@/lib/phone';
 import { GoogleActionButtons, GoogleGroupButton, googleActionTitle } from '@/features/google/actions';
 import type { GoogleCheck } from '@/features/google/types';
 import { accountLabel } from '@/features/load-boards/requests';
@@ -119,7 +119,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
    const extrasChanged=Object.keys(extras).length>0;
    if(accountChanged||extrasChanged){
     const saved=await mutate<ItDetail>(`it/onboarding/${request.id}/contact`,'PATCH',{version,workPhoneVerified:editing.key==='RINGCENTRAL'?verified:!!request.workPhoneVerifiedAt,
-     ...(!accountChanged?{}:editing.key==='GOOGLE_WORKSPACE'?{companyEmail:account.trim()}:{assignedRingCentralPhoneNumber:account.trim()}),...extras,...(filled&&account.trim()===phoneLabel(filled.number)?{fromRingCentral:true}:{}),...(formerAsked&&formerOk?{previousOwnerConfirmed:true}:{})});
+     ...(!accountChanged?{}:editing.key==='GOOGLE_WORKSPACE'?{companyEmail:account.trim()}:{assignedRingCentralPhoneNumber:account.trim()}),...extras,...(filled&&[filled.number,...filled.others].some(number=>phoneKeyOf(number)===phoneKeyOf(account))?{fromRingCentral:true}:{}),...(formerAsked&&formerOk?{previousOwnerConfirmed:true}:{})});
     setData(saved);version=saved.request.version;
    }
    // The step first whenever its own status or notes changed, so nothing typed is lost if a part then finishes the request;
@@ -218,9 +218,9 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
    <p className="text-xs leading-5 text-muted-foreground">Checklist updates are records and send no messages. Only Create or Restore in Google changes the account, after you confirm. Don’t put passwords in notes.</p>
   </div>
  </div>
- {editing&&<Dialog open onClose={()=>setEditing(null)} title={`Update ${editing.label}`} description="Record the outcome of your manual setup work." busy={pending==='task'} actions={<Button form="it-task-editor" type="submit">{pending==='task'?'Saving…':completing?'Complete onboarding':'Save task'}</Button>}>
+ {editing&&<Dialog open onClose={()=>setEditing(null)} title={`Update ${editing.label}`} description={filled?'Filled in from RingCentral. Check the number and extension, then save: nothing is recorded until you do.':'Record the outcome of your manual setup work.'} busy={pending==='task'} actions={<Button form="it-task-editor" type="submit">{pending==='task'?'Saving…':completing?'Complete onboarding':'Save task'}</Button>}>
  <form id="it-task-editor" onSubmit={update} className="space-y-4">
- {filled&&editing.key==='RINGCENTRAL'&&!taskError&&<Alert tone="info" title="Filled in from RingCentral"><p>Check them, then save. Nothing is recorded until you do.{filled.others.length>0&&` RingCentral also has ${filled.others.map(number=>phoneLabel(number)).join(', ')} on this user: change the number if it’s that one.`}</p></Alert>}
+ {filled&&editing.key==='RINGCENTRAL'&&!taskError&&<Alert tone="info" title="Filled in from RingCentral"><p>Check the number and extension, then save. Nothing is recorded until you do.{filled.others.length>0&&` RingCentral also has ${filled.others.map(number=>phoneLabel(number)).join(', ')} on this user: change the number if it’s that one.`}</p></Alert>}
  {field&&<Input label={field.label} name="account" type={field.type} required={!allowed(taskStatus)||!!recorded(editing.key)} optional={allowed(taskStatus)&&!recorded(editing.key)} maxLength={field.max} value={account}
   onChange={event=>{setAccount(event.target.value);setFormerAsked(false);setFormerOk(false);if(!event.target.value.trim()&&!allowed(taskStatus))setTaskStatus(allowed(editing.status)?editing.status:'IN_PROGRESS');}}
   placeholder={field.placeholder} autoComplete="off" width="md" hint={field.hint??'The manager sees it on the employee details.'}/>}
@@ -238,7 +238,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
   {data.drafts&&!readOnly&&<NoteDrafts checklist="SETUP" requestId={data.request.id} stepKey={editing.key}/>}
  {completing&&<div className="space-y-3 rounded-md bg-warning-background p-4 text-sm text-warning"><p className="font-semibold">This completes onboarding.</p><p>Every task will be completed or marked not needed. The checklist becomes read-only and the manager is notified. It needs the company email and RingCentral number recorded in their tasks.</p><Checkbox name="confirmCompletion" required label="I confirm setup is complete." className="text-foreground"/></div>}
  {formerAsked&&<Checkbox name="formerOk" checked={formerOk} onChange={event=>setFormerOk(event.target.checked)} label={`IT confirmed it’s ${profile.proposedDisplayName?.trim()?`${profile.proposedDisplayName.trim().split(' ')[0]}’s`:'theirs'} now`} description="Recorded on this setup’s activity."/>}
- <Notice message={taskError} error/><PendingHint pending={pending==='task'}/>{taskError&&<p className="text-sm text-muted-foreground">If someone else updated this request, close this dialog and refresh its status before trying again.</p>}</form>
+ <Notice message={taskError} error/><PendingHint pending={pending==='task'}/>{taskError&&!taskError.includes('already recorded for')&&<p className="text-sm text-muted-foreground">If someone else updated this request, close this dialog and refresh its status before trying again.</p>}</form>
  </Dialog>}
 
  </div>;

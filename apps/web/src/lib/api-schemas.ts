@@ -633,9 +633,9 @@ export const rcCheckSchema = z.looseObject({ on: z.boolean(), refused: z.boolean
     fill: z.looseObject({ number: text, extension: nullableText, others: z.array(text) }).optional().catch(undefined) }).optional().catch(undefined) }) });
 /** Section 85, slice 3: Compared with RingCentral, and whether to offer it (the register's link, Needs you). */
 export const rcCompareSchema = z.looseObject({ on: z.boolean(), refusedCode: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText, users: z.number().nullable(), numbers: z.number().nullable(),
-  onlyTestUsers: z.number(), canOpenMember: z.boolean(), rows: z.array(z.looseObject({ kind: text, key: text, number: text, extension: nullableText,
+  onlyTestUsers: z.number(), canChange: z.boolean(), canOpenMember: z.boolean(), rows: z.array(z.looseObject({ kind: text, key: text, number: text, extension: nullableText,
     here: z.looseObject({ memberId: text.optional(), userId: text.optional(), name: text, status: text, leftOn: nullableText, removalId: nullableText, setupId: nullableText }).nullable(),
-    rc: z.looseObject({ state: text, extension: nullableText, name: nullableText, email: nullableText }).nullable(), extensionHas: nullableText, reason: nullableText, companyLine: z.boolean(),
+    rc: z.looseObject({ state: text, extension: nullableText, name: nullableText, email: nullableText }).nullable(), extensionHas: nullableText, reason: nullableText, companyLine: z.boolean(), usedBy: z.array(text), seen: text,
     known: z.looseObject({ note: text, by: nullableText, at: text }).nullable() })) });
 export const rcStatusSchema = z.looseObject({ on: z.boolean(), leftEnabled: z.number() });
 /** Section 75: one MC's Google connection (administrators). The API never sends a key or secret, only whether one is stored. */

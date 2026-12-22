@@ -24,7 +24,7 @@ export function rcDetail(check: RcCheck, line: RcLine): string {
   const ext = line.extension ? `ext. ${line.extension}` : 'no extension', where = check.number ? `${phoneLabel(check.number)} on ${ext}` : ext;
   if (line.theirs) return `${where}; give the number to ${line.keptFor}’s user`;
   if (line.byEmail) return `by the company email, ${ext}${STATUS[line.state] ? `, ${STATUS[line.state]}` : ''}; no number recorded here`;
-  if (line.companyLine && line.state !== 'NOT_FOUND') return `${where}, recorded here as the company’s own number`;
+  if (line.companyLine && line.state !== 'NOT_FOUND') return `${where}, recorded here as a company line`;
   if (line.keptFor && line.state !== 'NOT_FOUND') return `${where}, kept for ${line.keptFor}, who has the number now`;
   switch (line.state) {
     case 'NOT_FOUND': return check.number ? `no user has ${phoneLabel(check.number)}` : 'no user with their company email';

@@ -79,8 +79,8 @@ export function RcSettingsView({ settings }: { settings: RcSettings }) {
         <CardBody className="space-y-4">
           <ol className="list-decimal space-y-2 pl-5 text-sm">
             <li>In the Admin Portal, add a user “UGEM Workspace” with no number and the custom role “Workspace read”: Developer Portal Access and Third Party Apps, nothing that changes users.</li>
-            <li>As yourself, in the developer console, create a private server-only app with JWT auth and only the Read Accounts permission. The app acts with that user’s role, so the role is the real limit.</li>
-            <li>Signed in as that user, in the developer console, make a JWT, limited to this app only, with an expiry date (a JWT never expires unless you set one).</li>
+            <li>As yourself, in the developer console, create a private server-only app with JWT auth and only the Read Accounts permission. The app acts with the “UGEM Workspace” user’s role, so that role is the real limit.</li>
+            <li>Signed in as “UGEM Workspace”, in the developer console, make a JWT, limited to this app only, with an expiry date (a JWT never expires unless you set one).</li>
             <li>Put the client ID, secret and JWT in the server’s settings (RINGCENTRAL_CLIENT_ID, RINGCENTRAL_CLIENT_SECRET and RINGCENTRAL_JWT), then run Test connection here.</li>
           </ol>
           {!settings.configured && <p className="text-sm text-muted-foreground">The server has no RingCentral credential yet, so Test connection can’t run.</p>}

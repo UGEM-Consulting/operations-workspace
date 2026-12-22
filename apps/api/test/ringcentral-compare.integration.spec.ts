@@ -8,7 +8,7 @@ import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
 import { ItService } from '../src/modules/it/it.service';
 import { RingCentralClient } from '../src/modules/ringcentral/ringcentral.client';
-import { RingCentralCompareService } from '../src/modules/ringcentral/ringcentral-compare';
+import { RingCentralCompareService, type RcCompareKind } from '../src/modules/ringcentral/ringcentral-compare';
 import { RingCentralModule } from '../src/modules/ringcentral/ringcentral.module';
 import { RingCentralReadService } from '../src/modules/ringcentral/ringcentral-read';
 import { RingCentralService } from '../src/modules/ringcentral/ringcentral.service';
@@ -45,6 +45,7 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     for (const kind of ['onboarding', 'removal']) await db.query(`DELETE FROM it_${kind}_tasks WHERE "requestId" IN (SELECT id FROM it_${kind}_requests WHERE "memberId" IN (${ours}))`);
     await db.query(`DELETE FROM it_onboarding_activity WHERE "requestId" IN (SELECT id FROM it_onboarding_requests WHERE "memberId" IN (${ours}))`);
     await db.query(`DELETE FROM it_onboarding_requests WHERE "memberId" IN (${ours})`); await db.query(`DELETE FROM it_removal_requests WHERE "memberId" IN (${ours})`);
+    await db.query(`DELETE FROM member_shared_accounts WHERE "memberId" IN (${ours})`);
     await db.query(`DELETE FROM existing_member_records WHERE "memberId" IN (${ours})`); await db.query(`DELETE FROM dispatch_members WHERE "lastName" = 'Rccmp'`);
     await db.query(`DELETE FROM company_mailboxes WHERE "valueKey" LIKE '55501001%'`);
     for (const table of ['rc_directory_users', 'rc_numbers', 'rc_known']) await db.query(`DELETE FROM ${table}`);
@@ -79,13 +80,15 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
   };
   /** Only this suite's numbers: the shared test database may hold other suites' people. */
   const rows = async (user = admin) => (await compare.compare(user)).rows.filter(row => row.key.startsWith('55501001'));
+  /** Marks as the page does: with the row's own `seen`. */
+  const mark = async (user: User, kind: RcCompareKind, key: string, note: string) => compare.markKnown(user, { kind, key, note, seen: (await rows()).find(row => row.key === key)?.seen ?? '0'.repeat(64) });
   const kinds = async () => Object.fromEntries((await rows()).map(row => [row.key, row.kind]));
 
   it('is for IT and administrators only, and empty while the checks are off or nothing was read', async () => {
     for (const refused of [gm, { id: gm.id, role: Role.DISPATCHER_MANAGER } as User]) {
       await expect(compare.compare(refused)).rejects.toThrow(NotFoundException);
       await expect(compare.status(refused)).rejects.toThrow(NotFoundException);
-      await expect(compare.markKnown(refused, { kind: 'NOBODY_HERE', key: '5550100142', note: 'x' })).rejects.toThrow(NotFoundException);
+      await expect(compare.markKnown(refused, { kind: 'NOBODY_HERE', key: '5550100142', note: 'x', seen: '' })).rejects.toThrow(NotFoundException);
       await expect(compare.unmarkKnown(refused, { kind: 'NOBODY_HERE', key: '5550100142' })).rejects.toThrow(NotFoundException);
       expect(() => compare.readNow(refused)).toThrow(NotFoundException);
     }
@@ -93,6 +96,8 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     expect(await rows()).toHaveLength(1);
     // An administrator opens someone's page; IT asks their manager.
     expect((await compare.compare(admin)).canOpenMember).toBe(true); expect((await compare.compare(itUser)).canOpenMember).toBe(false);
+    // The emergency administrator reads it, with nothing to press.
+    expect(await compare.compare({ ...admin, emergency: true } as User)).toMatchObject({ canChange: false, canOpenMember: false });
     await db.query(`UPDATE rc_settings SET "lastGoodReadAt" = NULL WHERE id = 1`);
     expect(await compare.compare(admin)).toMatchObject({ on: true, rows: [] });
     await db.query(`UPDATE rc_settings SET "checksOn" = false, "lastGoodReadAt" = now() WHERE id = 1`);
@@ -109,7 +114,7 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     await rcUser('103', '216', 'casey.rccmp@example.test', 'Enabled', '5550100144');
     await rcUser('104', '217', 'drew.rccmp@example.test', 'Disabled', '5550100145');
     await rcUser('105', '218', 'someone.else@example.test', 'Enabled', '5550100146');
-    await rcUser('106', '219', 'finley.rccmp@example.test', 'Enabled', '5550100149');
+    await rcUser('106', '219', null, 'Enabled', '5550100149');
     await rcUser('107', '901', null, 'Enabled', '5550100190'); await rcUser('108', '902', null, 'Disabled', '5550100191');
     const removalId = await removal(casey);
     expect(await kinds()).toEqual({ 5550100142: 'MATCHING', 5550100143: 'EXT_DIFFERS', 5550100144: 'LEFT_ENABLED', 5550100145: 'DISABLED_WORKING', 5550100146: 'ON_OTHER_USER', 5550100147: 'NOT_IN_RC', 5550100149: 'NOBODY_HERE', 5550100190: 'NOBODY_HERE' });
@@ -119,8 +124,7 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     expect(found.get('5550100147')).toMatchObject({ extension: '219', extensionHas: '5550100149', rc: null });
     expect(found.get('5550100143')).toMatchObject({ here: { memberId: blake }, rc: { extension: '299', state: 'ENABLED' } });
     expect(found.get('5550100142')!.here!.memberId).toBe(alex);
-    // Nothing the web shows carries the mark's fingerprint.
-    expect(JSON.stringify(found.get('5550100144'))).not.toContain('fingerprint');
+    expect(await rows()).toHaveLength(8);
   });
 
   it('a leaver is still enabled after the removal is finished, but not once the user or number is someone else’s', async () => {
@@ -173,30 +177,85 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
 
   it('a mark keeps a difference out until RingCentral or the record changes', async () => {
     await rcUser('107', '901', null, 'Enabled', '5550100190');
-    await expect(compare.markKnown(itUser, { kind: 'NOBODY_HERE', key: '5550100190', note: '   ' })).rejects.toThrow('Say why');
-    await expect(compare.markKnown(itUser, { kind: 'LEFT_ENABLED', key: '5550100190', note: 'Front desk' })).rejects.toThrow('isn’t there any more');
-    await compare.markKnown(itUser, { kind: 'NOBODY_HERE', key: '5550100190', note: ' Front desk ' });
+    await expect(mark(itUser, 'NOBODY_HERE', '5550100190', '   ')).rejects.toThrow('Say why');
+    await expect(mark(itUser, 'LEFT_ENABLED', '5550100190', 'Front desk')).rejects.toThrow('changed or went away meanwhile');
+    await mark(itUser, 'NOBODY_HERE', '5550100190', ' Front desk ');
     expect((await rows())[0].known).toMatchObject({ note: 'Front desk', by: 'Fictional Staff' });
     expect((await settings.settings(admin)).marks).toBe(1);
     await db.query(`UPDATE rc_directory_users SET extension = '911' WHERE id = '107'`);
     expect((await rows())[0].known).toBeNull();
-    await compare.markKnown(admin, { kind: 'NOBODY_HERE', key: '5550100190', note: 'Moved to 911' });
+    await mark(admin, 'NOBODY_HERE', '5550100190', 'Moved to 911');
     expect((await rows())[0].known!.note).toBe('Moved to 911');
     await compare.unmarkKnown(itUser, { kind: 'NOBODY_HERE', key: '5550100190' });
     expect((await rows())[0].known).toBeNull();
     // A leaver marked as known isn't counted on IT's home.
     await person('Casey', { status: 'LEFT', number: '(555) 010-0144', extension: '216' }); await rcUser('103', '216', 'casey.rccmp@example.test', 'Enabled', '5550100144');
     const before = (await compare.status(itUser)).leftEnabled;
-    await compare.markKnown(itUser, { kind: 'LEFT_ENABLED', key: '5550100144', note: 'Kept for voicemail until Friday' });
+    await mark(itUser, 'LEFT_ENABLED', '5550100144', 'Kept for voicemail until Friday');
     expect((await compare.status(itUser)).leftEnabled).toBe(before - 1);
+  });
+
+  it('a mark also ends when whose user it is, or the record, changes, and a row changed since the page loaded isn’t marked', async () => {
+    await rcUser('107', '901', null, 'Enabled', '5550100190'); await mark(itUser, 'NOBODY_HERE', '5550100190', 'Front desk');
+    await db.query(`UPDATE rc_directory_users SET email = 'stranger@example.test' WHERE id = '107'`); expect((await rows())[0].known).toBeNull();
+    const blake = await person('Blake', { number: '(555) 010-0143', extension: '215' }); await rcUser('102', '299', 'blake.rccmp@example.test', 'Enabled', '5550100143');
+    await mark(itUser, 'EXT_DIFFERS', '5550100143', '299 is right');
+    const known = async () => (await rows()).find(row => row.key === '5550100143')!;
+    expect((await known()).known).not.toBeNull();
+    const { seen } = await known();
+    await db.query(`UPDATE existing_member_records SET "ringCentralExtension" = '217' WHERE "memberId" = $1`, [blake]);
+    expect((await known()).known).toBeNull();
+    await expect(compare.markKnown(itUser, { kind: 'EXT_DIFFERS', key: '5550100143', note: 'x', seen })).rejects.toThrow('changed or went away');
+    // What is kept names nobody.
+    expect((await db.query(`SELECT fingerprint FROM rc_known`)).every((row: { fingerprint: string }) => /^[0-9a-f]{64}$/.test(row.fingerprint))).toBe(true);
+  });
+
+  it('a good full read deletes ended marks, so an old one never hides the difference when it comes back', async () => {
+    await person('Casey', { status: 'LEFT', number: '(555) 010-0144', extension: '216' });
+    let status = 'Enabled';
+    jest.spyOn(client, 'listUsers').mockImplementation(() => Promise.resolve([{ id: '103', extension: '216', name: 'Casey', email: 'casey.rccmp@example.test', status, type: 'User' }]));
+    jest.spyOn(client, 'listNumbers').mockResolvedValue([{ numberKey: '5550100144', usageType: 'DirectNumber', userId: '103' }]);
+    const marks = async () => (await db.query(`SELECT count(*)::integer AS n FROM rc_known`))[0].n as number;
+    await reads.read(); await mark(itUser, 'LEFT_ENABLED', '5550100144', 'Voicemail until Friday');
+    await reads.read(); expect(await marks()).toBe(1); expect((await rows())[0].known).not.toBeNull();
+    status = 'Disabled'; await reads.read(); expect(await marks()).toBe(0);
+    status = 'Enabled'; await reads.read(); expect((await rows())[0]).toMatchObject({ kind: 'LEFT_ENABLED', known: null });
+  });
+
+  it('a number handed over to someone here isn’t a leaver’s; one others only use still is, and names them', async () => {
+    const casey = await person('Casey', { status: 'LEFT', number: '(555) 010-0144', extension: '216' }), blake = await person('Blake', { number: null, extension: null });
+    await rcUser('103', '216', 'casey.rccmp@example.test', 'Enabled', '5550100144');
+    await db.query(`INSERT INTO member_shared_accounts ("memberId",kind,value,"createdBy") VALUES ($1,'RINGCENTRAL','(555) 010-0144',$2)`, [blake, admin.id]);
+    expect((await rows())[0]).toMatchObject({ kind: 'LEFT_ENABLED', usedBy: ['Blake Rccmp'], here: { memberId: casey } });
+    await db.query(`UPDATE member_shared_accounts SET "handedOverAt" = now() WHERE "memberId" = $1`, [blake]);
+    // Still on the leaver's own user: IT moves the number, never disables Blake.
+    expect((await rows())[0]).toMatchObject({ kind: 'ON_OTHER_USER', here: { memberId: blake } });
+    await db.query(`UPDATE rc_directory_users SET email = 'blake.rccmp@example.test' WHERE id = '103'`); expect(await kinds()).toEqual({ 5550100144: 'MATCHING' });
+  });
+
+  it('someone’s own user whose number nobody recorded is theirs, never offered as a company line', async () => {
+    const harper = await person('Harper', { number: null, extension: null }); await rcUser('111', '238', 'harper.rccmp@example.test', 'Enabled', '5550100185');
+    expect((await rows())[0]).toMatchObject({ kind: 'NOT_RECORDED', here: { memberId: harper } });
+    const id = await setup(harper); expect(await kinds()).toEqual({});
+    await db.query(`UPDATE it_onboarding_tasks SET status = 'COMPLETED' WHERE "requestId" = $1`, [id]); expect(await kinds()).toEqual({ 5550100185: 'NOT_RECORDED' });
+    await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [harper]); expect(await kinds()).toEqual({ 5550100185: 'LEFT_ENABLED' });
+    // A leaver's number no user has: nobody can use it.
+    await person('Casey', { status: 'LEFT', number: '(555) 010-0144' }); expect((await kinds())['5550100144']).toBeUndefined();
+  });
+
+  it('a refused JWT keeps the last read on the page and refuses a new one', async () => {
+    const listed = jest.spyOn(client, 'listUsers'); await rcUser('107', '901', null, 'Enabled', '5550100190');
+    await db.query(`UPDATE rc_settings SET "refusedAt" = now(), "refusedCode" = 'RC_TOKEN_400', "lastReadAt" = now() - interval '1 hour' WHERE id = 1`);
+    expect(await compare.compare(itUser)).toMatchObject({ on: true, refusedCode: 'RC_TOKEN_400' }); expect(await rows()).toHaveLength(1);
+    await expect(compare.readNow(itUser)).rejects.toThrow('refused'); expect(listed).not.toHaveBeenCalled();
   });
 
   it('the marks go with the copy: when the checks go off, and 30 days after the last good read', async () => {
     const marks = async () => (await db.query(`SELECT count(*)::integer AS n FROM rc_known`))[0].n as number;
-    const mark = async () => { await rcUser('107', '901', null, 'Enabled', '5550100190'); await compare.markKnown(itUser, { kind: 'NOBODY_HERE', key: '5550100190', note: 'Front desk' }); };
-    await mark(); await settings.update(admin, { version: 1, checksOn: false });
+    const markLine = async () => { await rcUser('107', '901', null, 'Enabled', '5550100190'); await mark(itUser, 'NOBODY_HERE', '5550100190', 'Front desk'); };
+    await markLine(); await settings.update(admin, { version: 1, checksOn: false });
     expect(await marks()).toBe(0);
-    await db.query(`UPDATE rc_settings SET "checksOn" = true, "lastReadAt" = now(), "lastGoodReadAt" = now() WHERE id = 1`); await mark();
+    await db.query(`UPDATE rc_settings SET "checksOn" = true, "lastReadAt" = now(), "lastGoodReadAt" = now() WHERE id = 1`); await markLine();
     const night = new Date(Date.now() + 29 * 86_400_000); night.setUTCHours(8, 0, 0, 0);
     await reads.tick(night); expect(await marks()).toBe(1);
     await reads.tick(new Date(night.getTime() + 2 * 86_400_000)); expect(await marks()).toBe(0);
@@ -211,6 +270,8 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     expect(await compare.readNow(itUser)).toEqual({ read: false, reading: true });
     await db.query(`UPDATE rc_settings SET "readingUntil" = NULL WHERE id = 1`); listed.mockRejectedValue(new Error('with a fictional secret'));
     expect(await compare.readNow(itUser)).toEqual({ read: false, failureCode: 'FAILED' });
+    // Pressed again within the minute, it says the read failed, never that one just happened.
+    expect(await compare.readNow(itUser)).toEqual({ read: false, failureCode: 'FAILED' }); expect(listed).toHaveBeenCalledTimes(2);
     await db.query(`UPDATE rc_settings SET "checksOn" = false WHERE id = 1`);
     await expect(compare.readNow(itUser)).rejects.toThrow('RingCentral checks are off');
   });
@@ -227,6 +288,9 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     const save = (over: object) => it_.contact(itUser, id, { version: 0, workPhoneVerified: false, assignedRingCentralPhoneNumber: '(555) 010-0151', ringCentralExtension: '220', ...over } as never);
     await expect(save({ fromRingCentral: true })).rejects.toThrow('already recorded for Jordan Rccmp');
     expect((await db.query(`SELECT "assignedRingCentralPhoneNumber" AS n, version FROM it_onboarding_requests WHERE id = $1`, [id]))[0]).toEqual({ n: null, version: 0 });
+    await person('Riley', { number: '555 010 0152', email: 'riley.rccmp@example.test' });
+    await expect(save({ assignedRingCentralPhoneNumber: '(555) 010-0152', fromRingCentral: true })).rejects.toThrow('already recorded for Riley Rccmp');
+    await db.query(`DELETE FROM existing_member_records WHERE "companyEmail" = 'riley.rccmp@example.test'`);
     await save({ assignedRingCentralPhoneNumber: '(555) 010-0152', fromRingCentral: true });
     expect(await fill(itUser)).toBeUndefined();
   });

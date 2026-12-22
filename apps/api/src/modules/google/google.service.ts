@@ -6,6 +6,7 @@ import { skipJobRun, trackJob } from '../health/job-runs';
 import { webOrigins } from '../../config/environment';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { AccountsRegisterService } from '../it/accounts-register';
+import { openItWork } from '../it/open-work';
 import { handedOver, type RemovalProfile } from '../it/it.entity';
 import { stepVerdict, type StepVerdict } from '../it/step-verdict';
 import { NoSsn } from '../safety/pii';
@@ -564,20 +565,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       u."firstName" || ' ' || u."lastName" AS by FROM google_known k LEFT JOIN users u ON u.id = k."markedBy"`);
     // A mark belongs to the account that read it (an outside member can be in the main group and an MC's).
     const knownBy = new Map(known.map(entry => [`${entry.connectionId ?? 'main'}:${entry.kind}:${entry.valueKey}`, entry]));
-    const openWork: OpenWork[] = await this.db.query(`SELECT d.id AS "memberId",
-      (SELECT x.id FROM it_removal_requests x WHERE x."memberId" = d.id AND x."cancelledAt" IS NULL AND x."completedAt" IS NULL LIMIT 1) AS "removalId",
-      EXISTS(SELECT 1 FROM it_removal_requests x WHERE x."memberId" = d.id AND x."cancelledAt" IS NULL AND x."completedAt" IS NULL
-        AND (x."removeNowAt" IS NOT NULL OR x."dueOn" <= (now() AT TIME ZONE 'America/New_York')::date)) AS "removing",
-      EXISTS(SELECT 1 FROM it_removal_requests x WHERE x."memberId" = d.id AND x."completedAt" IS NOT NULL AND x."cancelledAt" IS NULL AND x."reversedAt" IS NULL) AS "removed",
-      (SELECT r.id FROM it_onboarding_requests r WHERE (r."memberId" = d.id OR (r."memberId" IS NULL AND r."applicationId" = d."applicationId")) AND r."cancelledAt" IS NULL AND r."completedAt" IS NULL LIMIT 1) AS "setupId",
-      -- An open setup (new hire, rehire, restore, support) explains a difference only while its own Google step isn't done:
-      -- a support's equipment-only setup explains nothing.
-      EXISTS(SELECT 1 FROM it_onboarding_requests r JOIN it_onboarding_tasks t ON t."requestId" = r.id AND t.key = 'GOOGLE_WORKSPACE' AND t.status <> 'COMPLETED'
-        WHERE (r."memberId" = d.id OR (r."memberId" IS NULL AND r."applicationId" = d."applicationId")) AND r."cancelledAt" IS NULL AND r."completedAt" IS NULL) AS "googlePending",
-      EXISTS(SELECT 1 FROM it_onboarding_requests r JOIN it_onboarding_tasks t ON t."requestId" = r.id AND t.key = 'DISPATCH_GROUP' AND t.status <> 'COMPLETED'
-        WHERE (r."memberId" = d.id OR (r."memberId" IS NULL AND r."applicationId" = d."applicationId")) AND r."cancelledAt" IS NULL AND r."completedAt" IS NULL) AS "groupPending"
-      FROM dispatch_members d`);
-    const work = new Map(openWork.map(row => [row.memberId, row]));
+    const work = await openItWork(this.db);
     const positions = new Map((await this.db.query(`SELECT id, position::text AS position FROM dispatch_members`) as { id: string; position: string }[]).map(row => [row.id, row.position]));
     // A company mailbox (a desk address nobody holds) counts as recorded here, even when no record names it.
     const mailboxes = (await this.db.query(`SELECT "valueKey" FROM company_mailboxes WHERE kind = 'EMAIL'`) as { valueKey: string }[]).map(row => row.valueKey);
@@ -588,7 +576,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     const belongs = (holder: Holder) => holder.status !== 'LEFT' && positions.get(holder.memberId) === 'DISPATCHER' && holder.sources.some(source => source !== 'OTHER_COMPANY');
     // Section 83 slice 2: never while their removal is open (someone on their last day is still ACTIVE): Add on Compared with
     // Google would put a leaver back in the group after IT took them out on the removal checklist.
-    const due = (holder: Holder) => belongs(holder) && holder.status === 'ACTIVE' && !work.get(holder.memberId)?.groupPending && !work.get(holder.memberId)?.removalId;
+    const due = (holder: Holder) => belongs(holder) && holder.status === 'ACTIVE' && !work.get(holder.memberId)?.pending.includes('DISPATCH_GROUP') && !work.get(holder.memberId)?.removalId;
     const rows: CompareRow[] = [];
     // Section 83 slice 2: In group, shouldn't be rows whose Remove stays by hand (account key and email).
     const keepByHand = new Set<string>();
@@ -637,11 +625,11 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
         const fingerprint = account.state;
         if (!holders.length && active && !(staffHere && staffHere.status === 'ACTIVE') && account.state !== 'MAILBOX' && (account.state === 'LEFT_OPEN' || account.state === 'CLOSED')) put('LEFT_ACTIVE', email, here, entry, fingerprint);
         // A new hire's email IT records before making the account isn't missing while their setup's Google step is open.
-        else if (open && !entry && !holders.some(holder => work.get(holder.memberId)?.googlePending)) put('NOT_IN_GOOGLE', email, here, entry, fingerprint);
+        else if (open && !entry && !holders.some(holder => work.get(holder.memberId)?.pending.includes('GOOGLE_WORKSPACE'))) put('NOT_IN_GOOGLE', email, here, entry, fingerprint);
         // Someone still working here whose account is suspended or archived (by mistake, or ahead of a removal not asked for):
         // never Matching. Expected: IT removing it now (due today or asked for now; a removal weeks away doesn't count), IT has
         // removed it (a last day waiting for drivers, Remove access now), or IT is restoring it (a rehire's Google step open).
-        else if (holders.length && entry && !active && !holders.some(holder => { const w = work.get(holder.memberId); return w?.removing || w?.removed || w?.googlePending; })) put('HELD_SUSPENDED', email, here, entry, fingerprint);
+        else if (holders.length && entry && !active && !holders.some(holder => { const w = work.get(holder.memberId); return w?.removing || w?.removed || w?.pending.includes('GOOGLE_WORKSPACE'); })) put('HELD_SUSPENDED', email, here, entry, fingerprint);
         else if (active && groupKnown && !inGroup(entry!) && holders.some(due)) put('GROUP_MISSING', email, here, entry, fingerprint);
         else if (entry && open) put('MATCHING', email, here, entry, fingerprint);
       }
@@ -747,7 +735,6 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
   }
 }
 
-type OpenWork = { memberId: string; removalId: string | null; removing: boolean; removed: boolean; setupId: string | null; googlePending: boolean; groupPending: boolean };
 export type Here = { memberId?: string; userId?: string; name: string; status: string; removalId?: string | null; setupId?: string | null } | null;
 /** One row of Compared with Google; account: 'main', an MC connection's id, or 'other' (a domain no connection reads). */
 export interface CompareRow { account: string; kind: CompareKind | 'MATCHING' | 'OTHER_DOMAIN'; email: string; here: Here;

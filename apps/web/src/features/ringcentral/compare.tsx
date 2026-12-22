@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { Check, Ellipsis, RefreshCw, Undo2 } from 'lucide-react';
+import { Check, Ellipsis, RefreshCw, Undo2, User } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -14,9 +14,9 @@ import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { Tabs } from '@/components/ui/tabs';
 import { StatCard } from '@/components/workspace-ui';
-import { errorMessage, mutate } from '@/lib/client-api';
+import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { phoneLabel } from '@/lib/phone';
-import { RC_KIND, RC_TILES, rcHere, rcMatches, rcNumber, rcSays } from './compare-words';
+import { RC_KIND, RC_TILES, rcFix, rcHere, rcMatches, rcNumber, rcSays } from './compare-words';
 import { rcFailureWords, type RcCompare, type RcCompareRow } from './types';
 
 const rowId = (row: Pick<RcCompareRow, 'kind' | 'key'>) => `rc-row-${row.kind}-${row.key}`;
@@ -31,6 +31,7 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
   const router = useRouter();
   const [tab, setTab] = useState('look'), [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [note, setNote] = useState('');
+  const wasTile = useRef(what);
   const [asking, setAsking] = useState<{ row: RcCompareRow; as: 'known' | 'line' } | null>(null);
   /** The page's one status line: it stays until the next action, never on a timer. */
   const [status, setStatus] = useState<{ at: string | null; text: string } | null>(null);
@@ -47,11 +48,21 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
     (target ?? document.getElementById(LIST))?.focus(); next.current = null;
   }, [data]);
 
+  // Show all removes itself: focus goes to the list it widened.
+  useEffect(() => { if (wasTile.current && !what) document.getElementById(LIST)?.focus(); wasTile.current = what; }, [what]);
+  /** Closed without saving: back to the row's own menu (the menu item that opened the dialog is gone by then). */
+  const close = (row: RcCompareRow) => { setAsking(null); requestAnimationFrame(() => [...document.getElementById(rowId(row))?.querySelectorAll('button') ?? []].pop()?.focus()); };
+
   async function run(row: RcCompareRow, path: string, body: unknown, done: string) {
     setBusy(true); setError('');
     const shown = lists[tab].filter(entry => rcMatches(entry, search)), at = shown.findIndex(entry => rowId(entry) === rowId(row)), after = shown[at + 1] ?? shown[at - 1];
     try { await mutate(path, 'POST', body); next.current = after ? rowId(after) : ''; setAsking(null); setStatus({ at: null, text: `${phoneLabel(row.number)}: ${done}` }); router.refresh(); }
-    catch (failure) { const words = errorMessage(failure, 'That didn’t work. Try again.'); if (asking) setError(words); else setStatus({ at: null, text: words }); }
+    catch (failure) {
+      const words = errorMessage(failure, 'That didn’t work. Try again.');
+      // The difference changed meanwhile: show the latest, and say so on the page.
+      if (asking && failure instanceof ApiError && failure.status === 409) { next.current = ''; setAsking(null); setStatus({ at: null, text: words }); router.refresh(); }
+      else if (asking) setError(words); else setStatus({ at: null, text: words });
+    }
     finally { setBusy(false); }
   }
   async function readNow() {
@@ -68,14 +79,17 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
   const ask = (row: RcCompareRow, as: 'known' | 'line') => { setAsking({ row, as }); setNote(''); setError(''); };
   const action = (row: RcCompareRow) => {
     if (row.kind === 'MATCHING' || row.kind === 'NOT_CHECKED') return null;
-    const number = rcNumber(row), link = (href: string, words: string) => <Button asChild size="sm" variant="outline" className="max-sm:flex-1"><Link href={href} aria-label={`${words}: ${number}`}>{words}</Link></Button>;
+    const number = rcNumber(row), link = (href: string, words: string) => <Button asChild size="sm" variant="outline" className="max-sm:min-h-10 max-sm:flex-1"><Link href={href} aria-label={`${words}: ${number}`}>{words}</Link></Button>;
     // Where it is put right: IT's own open checklist, else the person's page (administrators; IT asks their manager).
-    const main = row.kind === 'NOBODY_HERE' ? <Button size="sm" variant="outline" className="max-sm:flex-1" disabled={busy} aria-label={`Record as company line: ${number}`} onClick={() => ask(row, 'line')}>Record as company line</Button>
+    const fix = rcFix(row), member = data.canOpenMember && row.here?.memberId ? `/dispatch/dispatchers/${row.here.memberId}` : null;
+    const words = <span className="max-w-60 text-right text-xs text-muted-foreground max-sm:flex-1 max-sm:text-left">{fix.text}</span>;
+    const main = row.kind === 'NOBODY_HERE' ? data.canChange && <Button size="sm" variant="outline" className="max-sm:min-h-10 max-sm:flex-1" disabled={busy} aria-label={`Record as company line: ${number}`} onClick={() => ask(row, 'line')}>Record as company line</Button>
       : row.here?.removalId ? link(`/it/tasks/removals/${row.here.removalId}`, 'Open removal') : row.here?.setupId ? link(`/it/tasks/${row.here.setupId}`, 'Open setup')
-      : row.here?.memberId ? data.canOpenMember ? link(`/dispatch/dispatchers/${row.here.memberId}`, 'Open their page') : <span className="text-xs text-muted-foreground max-sm:flex-1">Their manager corrects it</span> : null;
-    return <span id={rowId(row)} className="flex items-center justify-end gap-2 max-sm:w-full max-sm:justify-start">{main}<DropdownMenu label={`More for ${number}`} triggerIcon={Ellipsis} align="end" items={[row.known
+      : member && !fix.portal ? link(member, 'Open their page') : words;
+    return <span id={rowId(row)} className="flex items-center justify-end gap-2 max-sm:w-full max-sm:justify-start">{main}{data.canChange && <DropdownMenu label={`More for ${number}`} triggerIcon={Ellipsis} align="end" items={[row.known
       ? { label: 'Not known any more', icon: Undo2, onSelect: () => void run(row, 'ringcentral/known/remove', { kind: row.kind, key: row.key }, 'back in Needs a look.') }
-      : { label: 'Mark as known', icon: Check, onSelect: () => ask(row, 'known') }]}/></span>;
+      : { label: 'Mark as known', icon: Check, onSelect: () => ask(row, 'known') },
+      ...(member && fix.portal ? [{ label: 'Open their page', icon: User, onSelect: () => router.push(member) }] : [])]}/>}</span>;
   };
   const tabs = [{ key: 'look', label: 'Needs a look', count: look.length }, { key: 'known', label: 'Marked as known', count: lists.known.length },
     { key: 'matching', label: 'Matching', count: lists.matching.length }, { key: 'other', label: 'Not checked', count: lists.other.length }];
@@ -97,17 +111,18 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
           Reads every hour from 7 AM to 7 PM Eastern, on Read RingCentral now, and when a checklist opens.</p>}
         <div role="status">{status && <p className="mt-1 text-sm font-medium">{status.at && <><LocalTime iso={status.at} format="time"/>: </>}{status.text}</p>}</div>
       </div>
-      {!refused && <Button variant="outline" className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60" aria-disabled={busy || undefined} onClick={() => void readNow()}><RefreshCw aria-hidden="true" className="size-4"/>{busy && !asking ? 'Reading…' : 'Read RingCentral now'}</Button>}
+      {!refused && data.canChange && <Button variant="outline" className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60" aria-disabled={busy || undefined} onClick={() => void readNow()}><RefreshCw aria-hidden="true" className="size-4"/>{busy && !asking ? 'Reading…' : 'Read RingCentral now'}</Button>}
     </div>
     {refused ? <Alert tone="danger" title={data.refusedCode === 'RC_TOKEN_401' ? 'RingCentral refused the app’s client ID or secret' : 'RingCentral refused the JWT'}>{data.lastGoodReadAt ? <>Showing the last good read, <LocalTime iso={data.lastGoodReadAt}/>. Anything that changed since isn’t here.</> : 'Nothing was read before that.'} An administrator fixes it in Settings › RingCentral.</Alert>
       : data.failureCode ? <Alert tone="warning" title="Couldn’t read RingCentral">{rcFailureWords(data.failureCode, 'read')} {data.lastGoodReadAt ? <>Showing the read from <LocalTime iso={data.lastGoodReadAt}/>.</> : ''} The workspace tries again in 15 minutes, from 7 AM to 7 PM Eastern.</Alert>
       : !data.lastGoodReadAt && <Alert tone="info" title="Nothing read yet">The first read starts within a few minutes, from 7 AM to 7 PM Eastern. Read RingCentral now starts it at once.</Alert>}
     {data.onlyTestUsers > 0 && <Alert tone="info" title="Staging reads only its test users">Everyone else’s number shows as Not in RingCentral or Not checked here. Production reads every user.</Alert>}
     {data.lastGoodReadAt && <>
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">{RC_TILES.map(item => <StatCard key={item.what} label={item.label} value={look.filter(row => (item.kinds as string[]).includes(row.kind)).length} detail={item.detail} tone={item.tone}
+      {/* A tile shows its rows of Needs a look, whichever list was open (also when it is pressed again) and whatever was searched. */}
+      <div onClick={() => { setTab('look'); setSearch(''); }} className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">{RC_TILES.map(item => <StatCard key={item.what} label={item.label} value={look.filter(row => (item.kinds as string[]).includes(row.kind)).length} detail={item.detail} tone={item.tone}
         current={item.what === tile?.what} href={`/it/accounts-register/ringcentral?what=${item.what}#${LIST}`}/>)}</div>
       <Card>
-        <div id={LIST} tabIndex={-1} className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
+        <div id={LIST} role="group" aria-label="The list’s search and filters" tabIndex={-1} className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
           {/* A phone picks the list here; its tabs would scroll out of sight (RcComparePhoneScreen). */}
           <div className="w-full sm:hidden"><Select id="rc-show" label="Show" width="full" value={tab} onChange={event => setTab(event.currentTarget.value)} options={tabs.map(item => ({ value: item.key, label: `${item.label} (${item.count})` }))}/></div>
           <Input id="rc-search" label="Search" placeholder="Number, extension or person" width="md" value={search} onChange={event => setSearch(event.currentTarget.value)}/>
@@ -119,12 +134,12 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
       </Card>
     </>}
     <div className="grid gap-4 text-sm text-muted-foreground lg:grid-cols-2">
-      <div><h2 className="mb-1 text-sm font-semibold text-foreground">Matching rules</h2><p>Numbers are compared by their digits. Who holds a number here comes from the Accounts register: setups, managers’ records, accounts at other companies, hand-overs and company lines. A record is corrected by the person’s manager on their page, or by IT on an open setup.</p></div>
-      <div><h2 className="mb-1 text-sm font-semibold text-foreground">What is read, and kept</h2><p>Each user’s name, email, extension and whether it is enabled, and the direct numbers. Never calls, messages, recordings or forwarding. Only the latest read is kept, and it is emptied when the checks are turned off.</p></div>
+      <div><h2 className="mb-1 text-sm font-semibold text-foreground">Matching rules</h2><p>Numbers are compared by their digits. Who holds a number here comes from the Accounts register: setups, managers’ records, accounts at other companies, hand-overs and company lines. A record is corrected by the person’s manager on their page, or by IT on an open setup. When RingCentral is wrong, IT changes it in the Admin Portal.</p></div>
+      <div><h2 className="mb-1 text-sm font-semibold text-foreground">What is read, and kept</h2><p>Each user’s name, email, extension and whether it is enabled, and the direct numbers. Never calls, messages, recordings or forwarding. Only the latest read is kept, and it is emptied when the checks are turned off, with the marks made here. A mark is deleted once its difference changes or goes.</p></div>
     </div>
     {asking && (asking.as === 'known'
-      ? <Dialog open size="sm" onClose={() => setAsking(null)} busy={busy} protectChanges={false} title="Mark as known?" description={`${rcNumber(asking.row)} leaves Needs a look until RingCentral or the record changes. Nothing changes in RingCentral or here.`}
-        actions={<Button disabled={busy || !note.trim()} onClick={() => void run(asking.row, 'ringcentral/known', { kind: asking.row.kind, key: asking.row.key, note: note.trim() }, 'marked as known.')}>{busy ? 'Saving…' : 'Mark as known'}</Button>}>
+      ? <Dialog open size="sm" onClose={() => close(asking.row)} busy={busy} title="Mark as known?" description={`${rcNumber(asking.row)} leaves Needs a look until RingCentral or the record changes. Nothing changes in RingCentral or here.`}
+        actions={<Button disabled={busy || !note.trim()} onClick={() => void run(asking.row, 'ringcentral/known', { kind: asking.row.kind, key: asking.row.key, seen: asking.row.seen, note: note.trim() }, 'marked as known.')}>{busy ? 'Saving…' : 'Mark as known'}</Button>}>
         <div className="space-y-3"><Textarea id="rc-known-note" label="Why" rows={3} maxLength={500} value={note} onChange={event => setNote(event.currentTarget.value)} hint="Staff text, shown to IT and administrators. Never passwords."/><Notice message={error} error/></div>
       </Dialog>
       : <Dialog open size="sm" onClose={() => setAsking(null)} busy={busy} protectChanges={false} title="Record as a company line?" description={`${phoneLabel(asking.row.number)} belongs to no person (a front desk and the like). It joins the Accounts register as a company line; nothing changes in RingCentral.`}

@@ -64,15 +64,15 @@ export interface RcCheck {
 }
 
 /** Slice 3: Compared with RingCentral (GET ringcentral/compare), for IT and administrators. */
-export type RcCompareKind = 'LEFT_ENABLED' | 'NOT_IN_RC' | 'DISABLED_WORKING' | 'ON_OTHER_USER' | 'EXT_DIFFERS' | 'NOBODY_HERE';
+export type RcCompareKind = 'LEFT_ENABLED' | 'NOT_IN_RC' | 'DISABLED_WORKING' | 'ON_OTHER_USER' | 'EXT_DIFFERS' | 'NOT_RECORDED' | 'NOBODY_HERE';
 export interface RcCompareRow {
   kind: RcCompareKind | 'MATCHING' | 'NOT_CHECKED'; /** The number's key, digits only: what a mark is kept under. */ key: string; number: string; extension: string | null;
   here: { memberId?: string; userId?: string; name: string; status: string; leftOn: string | null; removalId: string | null; setupId: string | null } | null;
   rc: { state: RcLineState; extension: string | null; name: string | null; email: string | null } | null;
-  extensionHas: string | null; reason: 'OTHER_COMPANY' | 'NO_EMAIL' | null; companyLine: boolean; known: { note: string; by: string | null; at: string } | null;
+  extensionHas: string | null; reason: 'OTHER_COMPANY' | 'NO_EMAIL' | null; companyLine: boolean; usedBy: string[]; seen: string; known: { note: string; by: string | null; at: string } | null;
 }
 export interface RcCompare {
   on: boolean; refusedCode: string | null; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null; users: number | null; numbers: number | null;
-  onlyTestUsers: number; canOpenMember: boolean; rows: RcCompareRow[];
+  onlyTestUsers: number; canChange: boolean; canOpenMember: boolean; rows: RcCompareRow[];
 }
 export interface RcStatus { on: boolean; leftEnabled: number }
