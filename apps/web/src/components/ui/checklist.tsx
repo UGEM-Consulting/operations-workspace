@@ -5,7 +5,9 @@ import { Badge, StatusBadge } from './status-badge';
 
 export interface ChecklistItem { id: string; title: string; optional?: boolean; description?: string; status: string; note?: string; meta?: ReactNode; action?: ReactNode;
   /** Block content under the step, such as its checked IT guide (section 68): it may hold a fold-out, so it isn’t inside the meta paragraph. */
-  extra?: ReactNode }
+  extra?: ReactNode;
+  /** On phones the action goes under the content, full width (a step with a list of its own, section 88). */
+  actionBelow?: boolean }
 const icons: Record<string, [typeof CircleCheck, string]> = {
   PENDING: [CircleDashed, 'text-subtle-foreground'], IN_PROGRESS: [Clock3, 'text-info'], BLOCKED: [TriangleAlert, 'text-warning'],
   COMPLETED: [CircleCheck, 'text-success'], NOT_NEEDED: [CircleMinus, 'text-muted-foreground'], RESTRICTED: [Lock, 'text-muted-foreground'],
@@ -23,7 +25,7 @@ export function Checklist({ items, heading, titleAs: Title = 'h3', className }: 
     <ul className="m-0 list-none p-0">
       {items.map(item => {
         const [Icon, tone] = icons[item.status] ?? icons.PENDING;
-        return <li key={item.id} className="flex items-start gap-3 border-t border-border px-4 py-4 first:border-t-0 sm:px-5">
+        return <li key={item.id} className={cn('flex items-start gap-3 border-t border-border px-4 py-4 first:border-t-0 sm:px-5', item.actionBelow && 'max-sm:flex-wrap')}>
           <Icon aria-hidden="true" className={cn('mt-0.5 size-5 shrink-0', tone)} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -35,7 +37,7 @@ export function Checklist({ items, heading, titleAs: Title = 'h3', className }: 
             {item.meta && <p className="mt-1.5 text-xs text-muted-foreground">{item.meta}</p>}
             {item.extra && <div className="mt-1.5">{item.extra}</div>}
           </div>
-          {item.action && <div className="shrink-0">{item.action}</div>}
+          {item.action && <div className={cn('shrink-0', item.actionBelow && 'max-sm:w-full max-sm:[&>button]:min-h-11 max-sm:[&>button]:w-full')}>{item.action}</div>}
         </li>;
       })}
     </ul>

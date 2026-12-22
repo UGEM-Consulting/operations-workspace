@@ -2,7 +2,7 @@
 import { Alert } from '@/components/ui/alert';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge, type StatusTone } from '@/components/ui/status-badge';
-import { possessive, type GoogleCheck, type GoogleLine } from './types';
+import { possessive, type GoogleCheck, type GoogleLine, type GoogleOtherCheck } from './types';
 
 /**
  * Section 71 part 2 (GoogleCheckedSetupScreen, GoogleCheckedRemovalScreen, GoogleUnreachableScreen): what Google says under
@@ -38,6 +38,19 @@ export function googleLine(check: GoogleCheck | null | undefined, key: string) {
   </span>;
 }
 
+/** Section 88: the same line for one of a leaver's emails at another company; its Google is named only when it isn't the row's company. */
+export function OtherGoogleLine({ check, company }: { check: GoogleOtherCheck | null | undefined; company: string }) {
+  if (!check?.line) return null;
+  const { line } = check, [tone, words] = check.alias ? ['warning' as const, 'Alias of another account'] : lineWords(line);
+  const whose = check.main ? 'our Google' : check.mcName && check.mcName !== company ? `${possessive(check.mcName)} Google` : null;
+  const label = !whose || check.alias ? words : words.replace(/\bGoogle\b/, whose);
+  const what = check.alias ? null : line.state === 'NOT_FOUND' ? 'no such user' : `${line.verdict === 'MATCHES' ? `${STATE[line.state].replace(' in Google', '').toLowerCase()} ` : ''}${check.orgUnitPath ? `in ${check.orgUnitPath}` : ''}`.trim();
+  return <>
+    <Badge tone={tone} label={label}/>
+    <span>{what ? `${what} · ` : ''}{check.reachable ? 'checked' : 'as of'} <LocalTime iso={check.checkedAt} format="datetime"/>{check.reachable ? '' : ' (couldn’t check again)'}</span>
+  </>;
+}
+
 /** Above the checklist: Google couldn't be reached, a step doesn't match Google, or the email is another company's. */
 export function GoogleCheckAlerts({ check }: { check: GoogleCheck | null | undefined }) {
   if (!check?.on || !check.email) return null;
@@ -52,12 +65,13 @@ export function GoogleCheckAlerts({ check }: { check: GoogleCheck | null | undef
 }
 
 /** Whether Google has something to check on this checklist. */
-export const googleChecks = (check: GoogleCheck | null | undefined): check is GoogleCheck => !!check?.on && !!check.email && !check.otherDomain;
+export const googleChecks = (check: GoogleCheck | null | undefined): check is GoogleCheck => !!check?.on && ((!!check.email && !check.otherDomain) || !!check.others?.some(other => other.line || !other.why));
 /** Google's part of the status line after Check now (features/ringcentral/checks useCheckNow, one button for both systems). */
 export function googleSummary(check: GoogleCheck): string {
   if (!check.on) return 'The Google checks are off now.';
-  if (!check.reachable) return 'Couldn’t reach Google. Try again in a few minutes.';
-  const lines = Object.values(check.lines ?? {}).filter((line): line is GoogleLine => !!line);
+  const others = check.others ?? [];
+  if (!check.reachable && !others.some(other => other.reachable && other.line)) return 'Couldn’t reach Google. Try again in a few minutes.';
+  const lines = [...Object.values(check.lines ?? {}), ...others.map(other => other.line)].filter((line): line is GoogleLine => !!line);
   const open = lines.filter(line => line.verdict !== 'MATCHES');
-  return !lines.length ? '' : !open.length ? 'Google matches.' : `${open.map(line => lineWords(line)[1]).join('. ')}.`;
+  return !lines.length ? '' : !open.length ? 'Google matches.' : `${[...new Set(open.map(line => lineWords(line)[1]))].join('. ')}.`;
 }

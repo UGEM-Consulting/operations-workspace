@@ -24,6 +24,17 @@ export const lastDayMissing = (member: MemberProfile) => member.status === 'LEFT
 /** Someone added by hand as Left: IT may be asked to close the accounts their record lists, once. */
 export const canAskItToClose = (member: MemberProfile) => member.status === 'LEFT' && !!member.existing && !member.removal
   && !!(member.existing.companyEmail || member.existing.ringCentralNumber || member.existing.datEmail || member.existing.truckstopEmail);
+/**
+ * Section 88: the emails IT closes when they leave, for the one choice that covers them: the main one and those open at other
+ * companies, without any handed over with it (compared by address).
+ */
+export function emailsToClose(member: Pick<MemberProfile, 'companyAccounts' | 'sharing'>, main: string | null | undefined, handOver = false) {
+  const kept = (email: string) => handOver && !!member.sharing?.usedBy.some(item => item.kind === 'EMAIL' && item.value.toLowerCase() === email.toLowerCase());
+  const others = (member.companyAccounts ?? []).filter(account => account.status !== 'CLOSED' && account.companyEmail && !kept(account.companyEmail)).map(account => account.mc ?? account.companyName ?? 'another company');
+  return { main: main && !kept(main) ? main : null, others: [...new Set(others)] };
+}
+/** The choice's label when only emails at other companies are left to close. */
+export const otherEmailsLabel = (others: string[]) => `Their ${others.length > 1 ? 'emails' : 'email'} at ${others.length > 1 ? `${others.slice(0, -1).join(', ')} and ${others[others.length - 1]}` : others[0]} after the last day`;
 const legalName = (member: MemberProfile) => [member.existing?.legalFirstName, member.existing?.legalLastName].filter(Boolean).join(' ');
 
 /** For someone added as Left (LeftRecordScreen): where they came from, that nothing was sent, and what can still be done. */
@@ -134,7 +145,7 @@ export function LeftDayDialog({ member, onClose }: { member: MemberProfile; onCl
 
 /** Ask IT to close their accounts (LeftAskItScreen): a removal checklist due today from what's recorded. */
 export function CloseAccountsDialog({ member, onClose }: { member: MemberProfile; onClose: () => void }) {
-  const router = useRouter(), toast = useToast(), existing = member.existing!;
+  const router = useRouter(), toast = useToast(), existing = member.existing!, emails = emailsToClose(member, existing.companyEmail), asksEmail = !!emails.main || emails.others.length > 0;
   // Section 40: Archive to start, and nothing forwarded unless they tick it, as before.
   const [emailChoice, setEmailChoice] = useState<EmailChoice>({ action: 'ARCHIVE', forward: false }), [busy, setBusy] = useState(false), [error, setError] = useState('');
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -142,7 +153,7 @@ export function CloseAccountsDialog({ member, onClose }: { member: MemberProfile
     const form = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
     setBusy(true); setError('');
     try {
-      await mutate(`dispatch/members/${member.id}/close-accounts`, 'POST', { version: member.version, emailAfter: existing.companyEmail && emailChoice.forward ? 'FORWARD' : 'SUSPEND', ...(existing.companyEmail ? { emailAction: emailChoice.action } : {}), ...(form.note?.trim() ? { note: form.note.trim() } : {}) });
+      await mutate(`dispatch/members/${member.id}/close-accounts`, 'POST', { version: member.version, emailAfter: existing.companyEmail && emailChoice.forward ? 'FORWARD' : 'SUSPEND', ...(asksEmail ? { emailAction: emailChoice.action } : {}), ...(form.note?.trim() ? { note: form.note.trim() } : {}) });
       toast({ title: 'Sent to IT', description: 'You get a notice when they finish.' }); onClose(); router.refresh();
     } catch (failure) { setError(errorMessage(failure, 'Unable to ask IT. Your entries have been kept.')); }
     finally { setBusy(false); }
@@ -153,7 +164,7 @@ export function CloseAccountsDialog({ member, onClose }: { member: MemberProfile
     <form id="close-accounts" onSubmit={submit} className="space-y-4"><fieldset disabled={busy} className="min-w-0 space-y-4">
       <DescriptionList layout="rows" items={[{ label: 'Company email', value: existing.companyEmail, emptyLabel: 'Not recorded' }, { label: 'RingCentral number', value: phoneLabel(existing.ringCentralNumber), mono: true, emptyLabel: 'Not recorded' },
         { label: 'Load board sign-ins', value: signIns || null, emptyLabel: 'None recorded' }]} />
-      {existing.companyEmail && <EmailAfterFields email={existing.companyEmail} label="Their company email" value={emailChoice} onChange={setEmailChoice} />}
+      {asksEmail && <EmailAfterFields email={emails.main ?? ''} forwarding={!!emails.main} also={emails.main ? emails.others : []} label={emails.main ? 'Their company email' : otherEmailsLabel(emails.others)} value={emailChoice} onChange={setEmailChoice} />}
       <Textarea name="note" label="Note for IT" optional maxLength={500} rows={2} hint="Never passwords." />
       <Notice message={error} error />
     </fieldset></form>

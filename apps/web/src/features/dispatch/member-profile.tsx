@@ -43,7 +43,7 @@ import { HandOverChoice, usersOf } from './shared-accounts';
 import { canCancelLeave, canPutOnLeave, Day, helperWords, LeaveAlert, LeaveCard, LeaveDialog, LeaveHistory, LeaveItCard, leaveBadge, shortDay, WorkingWithCard, type LeaveAction } from './leave';
 import { Corrected, CorrectDetailsDialog, correctionItems } from './correct-details';
 import { ChangeNameDialog, lastNameChange, NewNameQuestion, newNamePayload, newNameProblem, noNewName, type NewName } from './change-name';
-import { AddedAsLeftAlert, canAskItToClose, CloseAccountsDialog, LeftDayDialog, lastDayMissing, NamesCard, NamesDialog } from './left-and-names';
+import { AddedAsLeftAlert, canAskItToClose, emailsToClose, otherEmailsLabel, CloseAccountsDialog, LeftDayDialog, lastDayMissing, NamesCard, NamesDialog } from './left-and-names';
 import { itNotAsked, lastWorked, recordChangeItems } from './left-record';
 import { awayPeriods, lastRehire, RehireDialog, RehiredAlert, rehiredMeta, UndoLeavingDialog, UndoWindowAlert } from './bring-back';
 import { LoadBoardsCard, type LoadBoardAccount } from '@/features/load-boards/seats';
@@ -145,7 +145,7 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
         ...(moveAccounts === 'NEW' && mcId !== current?.mcId ? { accounts: 'NEW', closeKept: form.closeKept === 'on', ...(form.emailAction ? { emailAction: form.emailAction } : {}) } : {}),
         ...(mcId !== current?.mcId && seatChanges(seatChoice).length ? { seats: seatChanges(seatChoice) } : {}) });
       // The email choice goes only when IT has accounts to remove, so an older API never sees it otherwise.
-      else if (action === 'leave') await mutate(`dispatch/members/${member.id}/leave`, 'POST', { version: member.version, leftAt: form.leftAt, reason: form.reason, ...leaving, ...(removesAccess && (accounts?.companyEmail || member.existing?.companyEmail) && !(handOverTo && member.sharing?.usedBy.some(item => item.kind === 'EMAIL')) ? { emailAfter: emailChoice.forward ? 'FORWARD' : 'SUSPEND', emailAction: emailChoice.action } : {}), ...(handOverTo && member.sharing?.usedBy.length ? { handOverTo } : {}) });
+      else if (action === 'leave') await mutate(`dispatch/members/${member.id}/leave`, 'POST', { version: member.version, leftAt: form.leftAt, reason: form.reason, ...leaving, ...(removesAccess && (closingEmails.main || closingEmails.others.length) ? { emailAfter: closingEmails.main && emailChoice.forward ? 'FORWARD' : 'SUSPEND', emailAction: emailChoice.action } : {}), ...(handOverTo && member.sharing?.usedBy.length ? { handOverTo } : {}) });
       else if (action === 'lastDay') await mutate(`dispatch/members/${member.id}/last-day`, 'POST', { version: member.version, lastDay: form.lastDay, reason: form.reason });
       else if (action === 'cancel') await mutate(`dispatch/members/${member.id}/cancel-notice`, 'POST', { version: member.version, reason: form.reason });
       else if (action === 'removeNow') await mutate(`dispatch/members/${member.id}/remove-access`, 'POST', { version: member.version, reason: form.reason });
@@ -187,6 +187,8 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
   // With seats (section 33) the Load boards card shows the sign-ins, so the IT setup card doesn't repeat them.
   const signIns = member.loadBoardSeats ? { dat: null, truckstop: null } : { dat: accounts?.datEmail ?? existing?.datEmail ?? null, truckstop: accounts?.truckstopEmail ?? existing?.truckstopEmail ?? null }, telegram = details?.telegram ? null : existing?.telegram ?? null;
   const removesAccess = !!accounts || !!recordedAccounts, removal = member.removal ?? null;
+  // Section 88: one choice covers the main email and those at other companies.
+  const closingEmails = emailsToClose(member, accounts?.companyEmail || recordedAccounts?.companyEmail, !!handOverTo);
   // The recorded extension belongs to the recorded number: never shown beside a different number IT assigned.
   const digits = (value: string | null | undefined) => value?.replace(/\D/g, '') ?? '';
   const extension = accounts?.ringCentralExtension ?? (!accounts?.workPhone || digits(accounts.workPhone) === digits(existing?.ringCentralNumber) ? existing?.ringCentralExtension ?? null : null);
@@ -539,7 +541,7 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
               { label: 'RingCentral number', value: phoneLabel(accounts?.workPhone ?? recordedAccounts?.ringCentralNumber), mono: true, emptyLabel: recordedAccounts ? 'Not recorded' : 'None recorded' },
               ...(signIns.dat ? [{ label: 'DAT sign-in', value: <SignIn email={signIns.dat} others={member.sharedSignIns?.dat} /> }] : []), ...(signIns.truckstop ? [{ label: 'Truckstop sign-in', value: <SignIn email={signIns.truckstop} others={member.sharedSignIns?.truckstop} /> }] : []),
               { label: noticeDay ? 'Remove' : 'Remove by', value: noticeDay ? <>At the end of <LastDay day={lastDay} />, not before</> : 'End of their last day' }]} />
-              {(accounts?.companyEmail || recordedAccounts?.companyEmail) && !(handOverTo && member.sharing?.usedBy.some(item => item.kind === 'EMAIL')) && <EmailAfterFields email={(accounts?.companyEmail || recordedAccounts?.companyEmail)!} value={emailChoice} onChange={setEmailChoice} />}
+              {(closingEmails.main || closingEmails.others.length > 0) && <EmailAfterFields email={closingEmails.main ?? ''} forwarding={!!closingEmails.main} also={closingEmails.main ? closingEmails.others : []} label={closingEmails.main ? undefined : otherEmailsLabel(closingEmails.others)} value={emailChoice} onChange={setEmailChoice} />}
               {(accounts?.workPhone || recordedAccounts?.ringCentralNumber) && <p className="text-[13px] leading-5 text-muted-foreground">IT disables their RingCentral user. The number stays with it and isn’t given to anyone else.</p>}
             </CardBody></Card>}
           <HandOverChoice member={member} value={handOverTo} onChange={setHandOverTo} />

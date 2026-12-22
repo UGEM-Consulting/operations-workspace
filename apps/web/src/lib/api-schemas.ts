@@ -347,6 +347,12 @@ export const itRemovalSchema = z.looseObject({
   seats: z.array(z.looseObject({ id: text, account: text, provider: z.enum(['DAT', 'TRUCKSTOP']), signInEmail: text, status: text, sharedWith: z.array(text),
     record: z.enum(['ENDED', 'NONE']).optional().catch(undefined), done: z.looseObject({ byName: nullableText, at: text }).nullable().optional().catch(undefined), pool: seatPool.optional().catch(undefined) })).optional().catch(undefined),
   seatsLeft: z.number().optional().catch(undefined),
+  // Section 88: their emails at other companies, what is recorded and what is left; an older API sends none.
+  otherEmails: z.array(z.looseObject({ id: text, company: text, nameUsed: nullableText, email: text, mayClose: z.boolean().catch(false), ownSeats: z.array(text).catch([]),
+    keepers: z.array(z.looseObject({ id: text, name: text, why: z.enum(['HANDED_OVER', 'SHARED', 'SEAT', 'OWN']), seats: z.array(text).catch([]) })),
+    done: z.looseObject({ did: z.enum(['ARCHIVED', 'SUSPENDED', 'DELETED', 'NOTHING', 'PASSWORD_CHANGED']), by: z.enum(['GOOGLE', 'HAND']), byName: nullableText, at: text }).nullable(),
+    partly: z.looseObject({ parts: z.array(text), failed: z.string(), code: nullableText, reason: nullableText, at: text }).nullable().catch(null) })).optional().catch(undefined),
+  emailsLeft: z.looseObject({ count: z.number(), main: nullableText, others: z.array(text) }).optional().catch(undefined), emailAsked: z.boolean().optional().catch(undefined),
 });
 /** GET /it/onboarding/:id */
 export const itDetailSchema = z.looseObject({
@@ -594,7 +600,10 @@ export const googleCheckSchema = z.looseObject({ on: z.boolean(), domain: nullab
   // Part 3: what the Google Workspace step offers; a bad value is dropped, never failing the checklist.
   actions: z.looseObject({}).optional().catch(undefined),
   // Section 75: the Google account the email was read from.
-  account: z.looseObject({ connectionId: nullableText, mcName: nullableText }).nullable().optional().catch(undefined) });
+  account: z.looseObject({ connectionId: nullableText, mcName: nullableText }).nullable().optional().catch(undefined),
+  // Section 88: a leaver's emails at other companies.
+  others: z.array(z.looseObject({ accountId: text, mcName: nullableText, main: z.boolean().catch(false), why: nullableText.catch(null), reachable: z.boolean(), checkedAt: nullableText, alias: z.boolean().catch(false), orgUnitPath: nullableText.catch(null),
+    line: googleLineSchema.nullable().catch(null), action: z.enum(['ARCHIVE', 'SUSPEND']).optional().catch(undefined) })).optional().catch(undefined) });
 /** GET google/compare (IT and administrators). */
 export const googleCompareSchema = z.looseObject({ on: z.boolean(), domain: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText,
   users: z.number().nullable(), readMs: z.number().nullable(), hasGroup: z.boolean(), groupFailureCode: nullableText.optional(), dispatchGroup: nullableText.optional().catch(undefined),

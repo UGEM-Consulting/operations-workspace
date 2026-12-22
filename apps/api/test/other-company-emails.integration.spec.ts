@@ -29,6 +29,7 @@ import { contract, expectStaleVersion } from './contracts';
 // Google's token endpoint and Directory API, in a dedicated *_test database. Fictional people, MCs, domains and keys only.
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'manager' | 'it' | 'gm' | 'safety';
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- answers are read by path in the assertions
 type Row = Record<string, any>;
 interface FakeUser { id: string; primaryEmail: string; aliases: string[]; orgUnitPath: string; suspended: boolean; archived: boolean }
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;

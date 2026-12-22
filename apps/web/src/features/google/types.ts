@@ -9,6 +9,17 @@ export interface GoogleCheck {
   actions?: GoogleOffers;
   /** Section 75: the Google account the email was read from (an MC's, or the main company's: connectionId null); an older API sends none. */
   account?: { connectionId: string | null; mcName: string | null } | null;
+  /** Section 88: a leaver's emails at other companies, each read from its own domain's Google; an older API sends none. */
+  others?: GoogleOtherCheck[];
+}
+export interface GoogleOtherCheck {
+  accountId: string;
+  /** Whose Google its domain is: an MC's, or (main) the main company's; neither when no connection reads it. */
+  mcName: string | null; main: boolean;
+  /** Why it has no Google button (NOT_CONNECTED, OFF, KEY_REFUSED or NOT_TESTED); null when its connection can act. */
+  why: string | null; reachable: boolean; checkedAt: string | null; alias: boolean; orgUnitPath: string | null; line: GoogleLine | null;
+  /** The button offered now. */
+  action?: 'ARCHIVE' | 'SUSPEND';
 }
 export interface GoogleOffers {
   create?: { email: string; givenName: string; familyName: string; unit: string }; restore?: { email: string; unit: string };
