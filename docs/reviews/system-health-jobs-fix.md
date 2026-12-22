@@ -22,3 +22,6 @@ Dec 22, 2026. Range f091dfe2..b1f4b590 on `claude/funny-chandrasekhar-a855d5`. R
 1. Admin › System health: Reading Telegram, both signed copies jobs, Keeping claim videos and Google: moving leavers’ Drive files show Working as before.
 2. With another program reading the staging bot (a second long getUpdates loop with its token) for over 5 minutes: Reading Telegram shows Failing, “Something else is reading with this bot”, with what to do. Stop it: Working again within about a minute.
 3. Settings › Google Workspace: give a Dispatch group email that doesn’t exist, then Read Google now. Reading Google Workspace shows Failing, “Not found in Google”. Put the right one back and read again after a minute: Working. The same for a connected MC, on its own line.
+
+## Second pass (the fixes, d746edd6)
+All three fixed (engineer). One new Later, fixed at once: a waiting read that failed for another reason kept the conflict’s start time, so an outage could show CONFLICT for a moment.

@@ -159,7 +159,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
     else if (waiting) await pause(300);
    } catch (error) {
     if (this.stopWaiting.signal.aborted) return;
-    if (error instanceof TelegramError && error.code === 'CONFLICT') this.waitConflictSince ??= Date.now();
+    this.waitConflictSince = error instanceof TelegramError && error.code === 'CONFLICT' ? this.waitConflictSince ?? Date.now() : null;
     // One conflict is a check reading at the same moment; more in a row are something else reading with this bot, so each waits longer.
     if (error instanceof TelegramError && error.code === 'CONFLICT' && ++conflicts < 3) { await this.pollTelegram().catch(() => undefined); await pause(1000); continue; }
     failures += 1;
