@@ -30,8 +30,9 @@ const SHUTDOWN_BOT_MS = 10000;
 const WAIT_LEASE_SECONDS = 90;
 // Serializes Telegram polling across API instances so each update is handled once.
 const POLL_LOCK = 42002031;
-// A read Telegram refuses because another is open (409) is normal for a moment. With no read at all for this long, something
-// else is using the bot, and System health says so (CONFLICT).
+// A read Telegram refuses because another is open (409) is normal for a moment. When it goes on this long, for every read or
+// for the waiting read (Telegram ends one when another starts, so a second program ends ours each time while our short reads
+// still work), something else is using the bot, and System health says so (CONFLICT).
 export const CONFLICT_AFTER_MS = 5 * 60_000;
 /** A reply to send after the poll: the chat, the text and, in a group with topics, the topic it goes to. */
 type Reply = [chatId: string, text: string, threadId?: number];
@@ -86,6 +87,8 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
  private lastPollFailure: string | null = null;
  /** When this instance's reads began meeting only conflicts; null after one that read. */
  private conflictSince: number | null = null;
+ /** When this instance's waiting read began being ended by another each time; null after one that completed. */
+ private waitConflictSince: number | null = null;
  /** Failed tries per Telegram update, so one that keeps failing is skipped instead of stopping the bot. */
  private readonly failedUpdates = new Map<number, { tries: number; since: number }>();
  private sweeping = false;
@@ -142,9 +145,9 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
    try {
     const [state] = await updatedRows<{ updateOffset: string; botId: string | null }>(this.db, `UPDATE telegram_poll_state SET "waiterId" = $1, "waiterUntil" = now() + interval '${WAIT_LEASE_SECONDS} seconds'
      WHERE id = 1 AND ("waiterId" IS NULL OR "waiterId" = $1 OR "waiterUntil" < now()) RETURNING "updateOffset", "botId"`, [this.waiterId]);
-    if (!state || state.botId !== this.telegram.botId) { await this.pollTelegram().catch(() => undefined); await pause(CLAIM_POLL_MS); continue; }
+    if (!state || state.botId !== this.telegram.botId) { this.waitConflictSince = null; await this.pollTelegram().catch(() => undefined); await pause(CLAIM_POLL_MS); continue; }
     const waiting = await this.telegram.waitForUpdates(Number(state.updateOffset), this.stopWaiting.signal);
-    conflicts = 0;
+    conflicts = 0; this.waitConflictSince = null;
     // A read that fails (the database down, an update that keeps failing) leaves the update waiting, so the next wait would
     // end at once: each failure in a row waits longer, as the timer did, instead of asking again every moment.
     const read = await this.pollTelegram().then(result => result ?? 'READ', () => 'FAILED' as const);
@@ -156,6 +159,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
     else if (waiting) await pause(300);
    } catch (error) {
     if (this.stopWaiting.signal.aborted) return;
+    if (error instanceof TelegramError && error.code === 'CONFLICT') this.waitConflictSince ??= Date.now();
     // One conflict is a check reading at the same moment; more in a row are something else reading with this bot, so each waits longer.
     if (error instanceof TelegramError && error.code === 'CONFLICT' && ++conflicts < 3) { await this.pollTelegram().catch(() => undefined); await pause(1000); continue; }
     failures += 1;
@@ -327,7 +331,8 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   }
   if (read) this.conflictSince = null;
   // Nothing read and nothing else wrong: neither a good read nor, until it lasts, a failure.
-  const refused = conflicted && !read && !failure, lasting = refused && await this.conflictLasts();
+  const refused = conflicted && !read && !failure, rival = this.waitConflictSince !== null && Date.now() - this.waitConflictSince >= CONFLICT_AFTER_MS;
+  const lasting = !failure && (rival || refused && await this.conflictLasts());
   const shown = failure ?? (lasting ? 'CONFLICT' : refused ? this.lastPollFailure : null);
   if (shown !== this.lastPollFailure) { if (shown) this.logger.warn(`Telegram update check failed: ${shown}`); else this.logger.log('Telegram update checks work again'); }
   this.lastPollFailure = shown;

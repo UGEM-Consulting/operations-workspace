@@ -156,6 +156,10 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   const reactions: number[] = [], pins: number[] = [], deleted: number[] = [], pinRefused = new Set<string>(), deletedPins = new Set<number>(), sendRefused = new Set<string>(), sendLimited = new Set<string>();
   // How many of the next reads Telegram refuses because another read is open (409).
   let conflicts = 0;
+  // Another program keeps its own read open: it ends every waiting read of ours, while short reads work.
+  let rival = false;
+  // Telegram not answering a file (a passing failure of the service, not of the file).
+  let filesDown = false;
   let botMessage = 70000;
   const tap = (data: string, messageId: number, chat: { id: number; type: string } = driverGroup, from: object = sam) => updates.push({ update_id: nextUpdate++, callback_query: { id: `tap-${nextUpdate}`, data, from, message: { message_id: messageId, chat } } });
   const bot = { id: 999, is_bot: true, username: 'ugem_claims_bot', first_name: 'UGEM Workspace' };
@@ -184,6 +188,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
       if (req.url?.startsWith(`/file/bot${botToken}/`)) { const pdf = req.url.includes('doc-') || req.url.includes('vid-junk'), video = !pdf && req.url.includes('vid-'); res.writeHead(200, { 'content-type': video ? 'video/mp4' : pdf ? 'application/pdf' : 'image/jpeg' }); return res.end(video ? videoBytes : pdf ? pdfBytes : photoBytes); }
       if (req.url?.split('/')[1] !== `bot${botToken}`) return reply(401, { ok: false });
       const input = JSON.parse(body || '{}'), method = req.url?.split('/').pop();
+      if (method === 'getFile' && filesDown) return reply(502, { ok: false });
+      if (method === 'getUpdates' && rival && input.timeout > 0) return reply(409, { ok: false, description: 'Conflict: terminated by other getUpdates request' });
       if (method === 'getUpdates' && conflicts > 0) { conflicts -= 1; return reply(409, { ok: false, description: 'Conflict: terminated by other getUpdates request' }); }
       if (method === 'sendMessage' && sendLimited.has(String(input.chat_id))) return reply(429, { ok: false, description: 'Too Many Requests: retry after 1', parameters: { retry_after: 1 } });
       if (method === 'sendMessage' && sendRefused.has(String(input.chat_id))) return reply(403, { ok: false, description: 'Forbidden: bot is not a member of the supergroup chat' });
@@ -237,7 +243,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await db.query(`UPDATE claim_settings SET "languageWords" = '{}'::jsonb`);
     await db.query(`TRUNCATE claude_usage, claim_keyword_merges`);
     claudeAsked.length = 0; claudeAnswer = { verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: 'A load got wet.', language: 'Russian' };
-    updates.length = 0; sent.length = 0; edits.length = 0; taps.length = 0; reactions.length = 0; pins.length = 0; deleted.length = 0; pinRefused.clear(); deletedPins.clear(); sendRefused.clear(); sendLimited.clear(); conflicts = 0;
+    updates.length = 0; sent.length = 0; edits.length = 0; taps.length = 0; reactions.length = 0; pins.length = 0; deleted.length = 0; pinRefused.clear(); deletedPins.clear(); sendRefused.clear(); sendLimited.clear(); conflicts = 0; rival = false; filesDown = false;
     manager = await db.getRepository(User).save({ firstName: 'Dana', lastName: 'Claims', email: 'dana.claims@example.test', role: Role.INSURANCE_CLAIMS_MANAGER, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
     const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, manager.id);
     agent = request.agent(app.getHttpServer());
@@ -1071,10 +1077,39 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect(await job()).toMatchObject({ failureCode: 'CONFLICT', lastFailedAt: expect.any(Date) });
     // The first read that goes through clears it.
     await read();
+    // (A bot never read since it was set up says so too.)
     const after = await job();
     expect(after.lastOkAt.getTime()).toBeGreaterThan(after.lastFailedAt.getTime());
     expect(service.conflictSince).toBeNull();
+    await db.query(`DELETE FROM job_runs WHERE job = 'TELEGRAM_READ'`);
+    service.conflictSince = Date.now() - CONFLICT_AFTER_MS;
+    conflicts = 2; await read();
+    expect(await job()).toMatchObject({ failureCode: 'CONFLICT', lastOkAt: null });
+    await read();
   });
+
+  it('says something else is reading when it keeps ending the waiting read, though short reads work', async () => {
+    const service = app.get(UpdatesService, { strict: false }) as unknown as { waitLoop: () => Promise<void>; waitConflictSince: number | null; stopWaiting: AbortController };
+    const job = async () => (await db.query(`SELECT "failureCode", ("lastFailedAt" IS NOT NULL AND ("lastOkAt" IS NULL OR "lastFailedAt" > "lastOkAt")) AS failing FROM job_runs WHERE job = 'TELEGRAM_READ'`))[0];
+    const until = async (failing: boolean) => { for (let i = 0; i < 200; i++) { if ((await job())?.failing === failing) return; await new Promise(resolve => setTimeout(resolve, 50)); } throw new Error(`Never ${failing ? 'failing' : 'working'}`); };
+    await read(); await db.query(`DELETE FROM job_runs WHERE job = 'TELEGRAM_READ'`);
+    const stop = service.stopWaiting;
+    service.stopWaiting = new AbortController();
+    rival = true;
+    const loop = service.waitLoop();
+    try {
+      await until(false); // Ended once or twice: normal.
+      expect(service.waitConflictSince).not.toBeNull();
+      service.waitConflictSince = Date.now() - CONFLICT_AFTER_MS;
+      await until(true);
+      expect((await job()).failureCode).toBe('CONFLICT');
+      rival = false;
+      await until(false);
+      expect(service.waitConflictSince).toBeNull();
+    // Nothing of the loop's is left when the next test clears the tables.
+    } finally { rival = false; service.stopWaiting.abort(); await loop; service.stopWaiting = stop;
+      await app.get(UpdatesService, { strict: false }).claimBotIdle(); await db.query(`UPDATE telegram_poll_state SET "waiterId" = NULL, "waiterUntil" = NULL`); }
+  }, 30000);
 
   it('tries a read once more when the waiting read is open, and otherwise counts it as nothing new', async () => {
     added(driverGroup);
@@ -1371,15 +1406,16 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect((await db.query(`SELECT count(*)::int AS n FROM claim_files WHERE "claimId" = $1`, [claim.id]))[0].n).toBe(1);
   });
 
-  it('shows a video that can’t be fetched as the job failing, once, and never a file that isn’t a video', async () => {
+  it('shows a video that can’t be fetched as the job failing, once, and never one whose file is the problem', async () => {
     await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
     added(driverGroup);
-    post(driverGroup, { caption: '/claim gone (fictional)', video: video('h1', { file_id: 'vid-gone' }) }); await read();
+    post(driverGroup, { caption: '/claim no answer (fictional)', video: video('h1') }); await read();
+    filesDown = true;
     const jobs = app.get(ClaimReportsService, { strict: false });
     const job = async () => (await db.query(`SELECT runs, ("lastFailedAt" IS NOT NULL AND ("lastOkAt" IS NULL OR "lastFailedAt" > "lastOkAt")) AS failing FROM job_runs WHERE job = 'CLAIM_VIDEOS'`))[0];
     const recorded = async (runs: number) => { for (let i = 0; i < 100; i++) { const row = await job(); if (row && Number(row.runs) >= runs) return row; await new Promise(resolve => setTimeout(resolve, 50)); } throw new Error('The run was never recorded'); };
     const [report] = await db.query(`SELECT id FROM claim_reports`);
-    await agent.post('/api/claims').set(headers).send({ reportId: report.id, kind: 'CARGO', description: 'Gone (fictional)' }).expect(201);
+    await agent.post('/api/claims').set(headers).send({ reportId: report.id, kind: 'CARGO', description: 'No answer (fictional)' }).expect(201);
     await jobs.sweepClaimVideos(); await new Promise(resolve => setTimeout(resolve, 200)); // the run the claim started is recorded
     await db.query(`DELETE FROM job_runs WHERE job = 'CLAIM_VIDEOS'`);
     // A second start while a run is under way joins it, and doesn't record its own success over the failure.
@@ -1392,11 +1428,19 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await db.query(`UPDATE claim_report_photos SET "fetchingAt" = now()`);
     await trackJob(db, 'CLAIM_VIDEOS', () => jobs.sweepClaimVideos());
     expect((await job()).failing).toBe(true);
-    // A file that isn't a video is the file's problem, not the job's.
-    await db.query(`UPDATE claim_report_photos SET "fetchingAt" = NULL, "fileId" = 'vid-junk'`);
+    // Its last try fails too, and the video is given up.
+    await db.query(`UPDATE claim_report_photos SET "fetchingAt" = NULL, "fetchTries" = 9`);
     await trackJob(db, 'CLAIM_VIDEOS', () => jobs.sweepClaimVideos());
-    expect((await db.query(`SELECT "notKept" FROM claim_report_photos`))[0].notKept).toBe('FAILED');
-    expect((await job()).failing).toBe(false);
+    expect((await db.query(`SELECT "fetchTries" FROM claim_report_photos`))[0].fetchTries).toBe(10);
+    expect((await job()).failing).toBe(true);
+    // A file that isn't a video or is too large is the file's problem, not the job's.
+    filesDown = false;
+    for (const fileId of ['vid-junk', 'vid-toobig']) {
+      await db.query(`UPDATE claim_report_photos SET "fileId" = $1, "notKept" = NULL, "fetchTries" = 0`, [fileId]);
+      await db.query(`UPDATE job_runs SET "lastFailedAt" = now() WHERE job = 'CLAIM_VIDEOS'`);
+      await trackJob(db, 'CLAIM_VIDEOS', () => jobs.sweepClaimVideos());
+      expect({ fileId, failing: (await job()).failing }).toEqual({ fileId, failing: false });
+    }
   });
 
   it('gives up at once on a file that isn’t a video', async () => {

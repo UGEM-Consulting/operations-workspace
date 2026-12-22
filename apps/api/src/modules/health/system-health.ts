@@ -61,9 +61,11 @@ export class SystemHealthService {
       messages, counts,
       jobs: [...JOBS.map(job => ({ lastRunAt: null, lastOkAt: null, lastFailedAt: null, failureCode: null, ...byJob.get(job), job })),
         // Section 75: one Reading Google Workspace line per MC connection with its checks on, from its own read state.
-        ...await this.db.query(`SELECT 'GOOGLE_READ' AS job, c.domain, m.name AS "mcName", c."lastReadAt" AS "lastRunAt", c."lastGoodReadAt" AS "lastOkAt",
-          CASE WHEN c."lastFailureCode" IS NOT NULL THEN c."lastReadAt" END AS "lastFailedAt", c."lastFailureCode" AS "failureCode"
-          FROM google_connections c JOIN mcs m ON m.id = c."mcId" WHERE c."removedAt" IS NULL AND c."checksOn" ORDER BY m.name`) as { job: string }[]],
+        // A Dispatch group that couldn't be read is a failure too, as for the main company; the users' read saved at the same
+        // moment, so it is put a millisecond earlier for the failure to be the newer.
+        ...await this.db.query(`SELECT 'GOOGLE_READ' AS job, c.domain, m.name AS "mcName", c."lastReadAt" AS "lastRunAt", c."lastGoodReadAt" - CASE WHEN f.code IS NULL THEN interval '0' ELSE interval '1 millisecond' END AS "lastOkAt",
+          CASE WHEN f.code IS NOT NULL THEN c."lastReadAt" END AS "lastFailedAt", f.code AS "failureCode"
+          FROM google_connections c CROSS JOIN LATERAL (SELECT coalesce(c."lastFailureCode", CASE WHEN c."dispatchGroup" IS NOT NULL THEN c."groupFailureCode" END) AS code) f JOIN mcs m ON m.id = c."mcId" WHERE c."removedAt" IS NULL AND c."checksOn" ORDER BY m.name`) as { job: string }[]],
       setup: {
         storage: this.config.get<string>('STORAGE_DRIVER') ?? 'none',
         email: this.config.get<string>('EMAIL_DELIVERY') === 'smtp',

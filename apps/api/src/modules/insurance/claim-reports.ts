@@ -473,8 +473,9 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
     // Being fetched right now: this run says nothing about it, so an earlier failure stays shown on System health.
     if (error instanceof VideoBusy) { skipJobRun(); continue; }
     const permanent = error instanceof NotAVideo;
-    // Not the job's failure: the file itself can't be kept, or its report was deleted or decided meanwhile.
-    if (!permanent && !(error instanceof VideoTooLarge || error instanceof NotFoundException || error instanceof ConflictException)) noteJobFailure(error);
+    // Not the job's failure: a file too large or not a video, or its report was deleted or decided meanwhile. One Telegram
+    // refuses is, while it's tried again: a refused token or a file gone for a moment answers the same.
+    if (!(error instanceof VideoTooLarge || error instanceof NotAVideo || error instanceof NotFoundException || error instanceof ConflictException)) noteJobFailure(error);
     const tooLarge = error instanceof VideoTooLarge, tries = tooLarge || permanent ? VIDEO_TRIES : row.fetchTries + 1;
     const reason = tooLarge ? 'TOO_LARGE' : permanent ? 'NOT_VIDEO' : error && typeof error === 'object' && FROM_TELEGRAM.has(error) ? 'TELEGRAM' : 'STORAGE';
     // Given up: no more runs (fetchTries), and one Telegram never sent is FAILED on the report too. A video kept on the report
