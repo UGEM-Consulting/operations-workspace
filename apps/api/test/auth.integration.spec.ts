@@ -229,6 +229,12 @@ integration('Identity integration (isolated PostgreSQL database only)', () => {
     await admin.patch(`/api/users/${id}`).set(headers).send({ generatePassword: false }).expect(400);
     await admin.patch(`/api/users/${id}`).set(headers).send({ generatePassword: true, password: randomBytes(24).toString('hex') }).expect(400);
     await admin.patch(`/api/users/${accounts.get(Role.SYSTEM_ADMIN)!.id}`).set(headers).send({ generatePassword: true }).expect(400);
+    // Nor a typed one: your own password changes only in Account security, with the current one. Nothing changed: still signed in, no event.
+    const own = accounts.get(Role.SYSTEM_ADMIN)!.id, sets = `SELECT 1 FROM staff_security_events WHERE "userId" = $1 AND type = 'USER_PASSWORD_SET'`;
+    const before = (await db.query(sets, [own])).length;
+    expect((await admin.patch(`/api/users/${own}`).set(headers).send({ password: randomBytes(24).toString('hex') }).expect(400)).body.message).toBe('Change your own password in Account security');
+    await admin.get('/api/auth/me').set(headers).expect(200);
+    expect(await db.query(sets, [own])).toHaveLength(before);
     const manager = request.agent(app.getHttpServer()); await login(manager, Role.DISPATCHER_MANAGER);
     await manager.patch(`/api/users/${id}`).set(headers).send({ generatePassword: true }).expect(403);
     await manager.post('/api/users').set(headers).send({ firstName: 'Fictional', lastName: 'Refused', email: 'refused@example.test', role: Role.IT_SPECIALIST }).expect(403);

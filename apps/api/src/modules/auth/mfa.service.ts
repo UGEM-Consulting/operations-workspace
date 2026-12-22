@@ -6,6 +6,7 @@ import { NotificationsService } from '../updates/notifications.service';
 import { toString as qrSvg } from 'qrcode';
 import { DataSource, EntityManager } from 'typeorm';
 import { EnvironmentError } from '../../config/environment';
+import { updatedRows } from '../../common/changed-rows';
 import { Role, User, UserStatus, publicUser } from '../users/user.entity';
 import { attemptKey, clearAttempts, countAttempt, countSliding, lockKey, readAttempts } from './attempts';
 import { EmailService } from '../email/email.service';
@@ -385,7 +386,7 @@ export class MfaService {
    * account. The count of lockouts in the series stays, so the next lock still lasts an hour: unlocking never weakens it.
    */
   async adminUnlock(actor: User, id: string) {
-    if (actor.id === id) throw new BadRequestException('You can’t unlock your own account. Use a recovery code.');
+    if (actor.id === id) throw new BadRequestException('You can’t unlock your own account. Wait until the lock ends, or ask another administrator.');
     const keys = codeKeys(id);
     await this.db.transaction(async manager => {
       await manager.query('SELECT pg_advisory_xact_lock(42002026)');
@@ -406,7 +407,7 @@ export class MfaService {
       const currentActor = await manager.getRepository(User).findOneBy({ id: actor.id });
       if (!currentActor || currentActor.role !== Role.SYSTEM_ADMIN || currentActor.status !== UserStatus.ACTIVE) throw new BadRequestException('Administrator access changed');
       await this.lockUser(manager, id);
-      const rows: unknown[] = await manager.query('DELETE FROM staff_trusted_devices WHERE "userId" = $1 RETURNING id', [id]);
+      const rows = await updatedRows(manager, 'DELETE FROM staff_trusted_devices WHERE "userId" = $1 RETURNING id', [id]);
       if (rows.length) await this.audit(manager, id, actor.id, SecurityEventType.TRUSTED_DEVICE_FORGOTTEN, { all: true, count: rows.length });
       return rows.length;
     });

@@ -12,6 +12,8 @@ Review only, on `origin/dev` c123fc92. No product code changed. The bar is docs/
 
 Paths: MFA = `apps/api/src/modules/auth/mfa.service.ts`; PAGE = `apps/web/src/features/users/staff-security.tsx`; USERS = `apps/api/src/modules/users/users.service.ts`; AUTH = `apps/api/src/modules/auth/auth.service.ts`.
 
+**Fixed on this branch (Dec 22):** findings 5, 9, 10 and the words in 1. The rest of 1 (a new password in the same step) and everything else is open.
+
 ## Answers
 1. **Is it true?** Mostly. Two-step state, "Required", code lockouts, expired locks and device counts are right. Last sign-in can move without a sign-in, and some history rows name the wrong account or nobody.
 2. **Is it complete?** No. Every recorded kind of event has words, but wrong passwords, password lockouts and ordinary sign-ins aren't recorded, and the details that matter are dropped.

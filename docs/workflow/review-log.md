@@ -429,6 +429,9 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Should fix | A closed number given to another user was still called the person who moved | fixed |
 | 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Should fix | Several leavers on one number: the first by id was named | fixed |
 | 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Later | A not activated user of someone who moved, then left, wasn’t listed | fixed |
+| 2026-12-22 | Security page small fixes | engineer | test-gap | Should fix | documents suite still changed an administrator’s own password through Staff accounts | fixed |
+| 2026-12-22 | Security page small fixes | engineer | db-integrity | Blocker | On dev, not this slice: claim-bot.ts reads a raw DELETE … RETURNING, so a report kept as real loses its stored files | open, own session proposed |
+| 2026-12-22 | Security page small fixes | engineer | db-integrity | Should fix | On dev, not this slice: claim-intake.ts reads a raw UPDATE … RETURNING, so an answered question keeps its buttons | open, own session proposed |
 
 ## Proposed checks
 
