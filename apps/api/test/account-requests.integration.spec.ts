@@ -168,6 +168,30 @@ integration('IT requests about company accounts (disposable PostgreSQL)', () => 
     expect((await db.query(`SELECT count(*)::integer AS n FROM it_account_requests WHERE "memberId" = $1 AND kind = 'CLOSE'`, [lee]))[0].n).toBe(0);
   });
 
+  it('retires the old email and number everywhere they were kept when a move finishes, and never a different one', async () => {
+    // Added by hand, then set up by IT: the manager's record and the setup both hold their accounts; an older setup holds another number.
+    const pat = await addOne('Pat', { companyEmail: 'pat@example.test', ringCentralNumber: '(469) 555-0170' });
+    const setup = (email: string | null, number: string, days: number) => db.query(`INSERT INTO it_onboarding_requests ("memberId",purpose,"managerId","requestedBy",profile,"companyEmail","assignedRingCentralPhoneNumber","completedAt","createdAt") VALUES ($1,'SUPPORT',$2,$2,'{}',$3,$4,now(),now()-make_interval(days => $5)) RETURNING id`, [pat, users.manager.id, email, number, days]);
+    await setup(null, '+1 469 555 0171', 9); await setup('Pat@example.test', '+1 469 555 0170', 2);
+    const register = async () => new Map<string, string>((await agents.it.get('/api/accounts-register').set(headers).expect(200)).body.accounts.map((account: Row) => [String(account.value).toLowerCase(), account.state]));
+    const { version } = await profile(pat);
+    await agents.manager.post(`/api/dispatch/members/${pat}/move`).set(headers).send({ version, mcId: northwind, teamId: red, startedAt: usDay('latest'), reason: 'Northwind needs help.', accounts: 'NEW', emailAction: 'ARCHIVE' }).expect(201);
+    const [move] = await db.query(`SELECT id FROM it_account_requests WHERE "memberId" = $1`, [pat]);
+    await finish(move.id, { companyEmail: 'pat.n@example.test', ringCentralNumber: '+1 469 555 0172' });
+    let listed = await register();
+    expect([...listed.keys()].sort()).toEqual(['+1 469 555 0171', '+1 469 555 0172', 'pat.n@example.test']);
+    // Kept as retired on the record, never deleted.
+    const [kept] = await db.query(`SELECT "companyEmail", "retiredCompanyEmail", "ringCentralNumber", "retiredRingCentralNumber", "accountsRetiredAt" IS NOT NULL AS dated FROM existing_member_records WHERE "memberId" = $1`, [pat]);
+    expect(kept).toEqual({ companyEmail: null, retiredCompanyEmail: 'pat@example.test', ringCentralNumber: null, retiredRingCentralNumber: '(469) 555-0170', dated: true });
+    // A move finished before this fix left them on the record: the register reads them as the closed account's.
+    await db.query(`UPDATE existing_member_records SET "companyEmail" = 'pat@example.test', "ringCentralNumber" = '4695550170' WHERE "memberId" = $1`, [pat]);
+    listed = await register();
+    expect([listed.has('pat@example.test'), listed.has('4695550170'), listed.get('pat.n@example.test')]).toEqual([false, false, 'IN_USE']);
+    // Given back as their main email later, it's theirs again although the closed account still names it.
+    await db.query(`UPDATE it_onboarding_requests SET "companyEmail" = 'pat@example.test' WHERE "memberId" = $1 AND "companyEmail" = 'pat.n@example.test'`, [pat]);
+    expect((await register()).get('pat@example.test')).toBe('IN_USE');
+  });
+
   it('refuses a rollback while account requests exist', async () => {
     const riley = await addOne('Riley');
     const { id } = (await agents.it.post('/api/company-accounts').set(headers).send({ memberId: riley, companyName: 'YouPro', companyEmail: 'ryan@example.test' }).expect(201)).body;

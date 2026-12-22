@@ -114,3 +114,13 @@ None. Findings 1 to 3 come closest: they can hide an account that is still open,
 Findings 1–6 with a test for each state. One API rule file, a small change to the move, and tests. No migration, no new screen and no new wording, so no design is needed. After it ships, some accounts now shown as Closed will be flagged; each is one to check.
 
 Second slice, designed first: findings 7–10, extensions, free seats and the new states from the judgement calls.
+
+## Findings 1–6 fixed (Dec 22, 2026)
+Built as recommended: no migration, no new screen or wording. A test covers each state (offboarding.integration "the Accounts register's states", account-requests.integration "retires the old email and number…").
+- **1 and 6:** an account is closed only when a finished removal's own list names it, accounts at other companies included.
+- **2:** a setup the leaving cancelled counts while the removal lists what IT recorded on it.
+- **3:** someone working here comes before Company mailbox. For a leaver, IT's answer stands only when it was recorded after they were marked as left, so the button on a leaver's row still works.
+- **4:** every mailbox is listed. Compared with Google doesn't call one "not in Google" when nobody holds or uses it: it may be a group.
+- **5:** a finished move retires the old values from the record and other setups. Moves finished earlier are read correctly by the register; their records aren't changed.
+
+**After it ships:** some accounts shown as Closed will be flagged as still open, because no removal ever named them. IT checks each one. There is still no way to say "checked, it's closed" except Company mailbox; a proper button belongs to the designed second slice (findings 7–10).

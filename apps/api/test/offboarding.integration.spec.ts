@@ -437,6 +437,79 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     await db.query(`UPDATE dispatch_members SET status = 'ACTIVE', "leftAt" = NULL WHERE id = $1`, [gone.memberId]);
   });
 
+  describe('the Accounts register’s states (docs/reviews/accounts-register-2026-12-21.md)', () => {
+    type Listed = { value: string; state: string; mailbox: { note: string | null } | null; holders: { memberId: string; status: string; sources: string[]; closed: boolean }[]; users: unknown[] };
+    const register = async () => (await agents.it.get('/api/accounts-register').set(headers).expect(200)).body as { accounts: Listed[]; counts: { leftOpen: number; noOwner: number } };
+    const state = async (value: string) => (await register()).accounts.find(account => account.value === value)?.state;
+    const mailbox = (value: string, kind = 'EMAIL') => agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind, value, note: 'Desk' }).expect(201);
+    const record = (memberId: string, values: { email?: string; number?: string }) => db.query(`INSERT INTO existing_member_records ("memberId","companyEmail","ringCentralNumber","addedBy") VALUES ($1,$2,$3,$4)`, [memberId, values.email ?? null, values.number ?? null, users.manager.id]);
+    const finish = async (memberId: string) => {
+      const removal = await removalOf(memberId);
+      await db.query(`UPDATE it_removal_tasks SET status = 'COMPLETED' WHERE "requestId" = $1 AND key <> 'EQUIPMENT'`, [removal.id]);
+      await db.query(`UPDATE it_removal_requests SET "emailDone" = 'ARCHIVED', "ringCentralOff" = '{USER,SMS,INBOUND_RECORDING,OUTBOUND_RECORDING}' WHERE id = $1`, [removal.id]);
+      expect((await agents.it.patch(`/api/it/removals/${removal.id}/tasks/EQUIPMENT`).set(headers).send({ version: removal.version, status: 'NOT_NEEDED' }).expect(200)).body.request.completedAt).not.toBeNull();
+    };
+    beforeEach(() => db.query('DELETE FROM company_mailboxes'));
+    afterAll(() => db.query('DELETE FROM company_mailboxes'));
+
+    it('closes only what the finished removal listed, accounts at other companies included', async () => {
+      const taylor = await dispatcher('Taylor');
+      // Their manager's record holds a different email, and an earlier setup an older number: neither is on the removal.
+      await record(taylor.memberId, { email: 'taylor.other@example.test' });
+      await db.query(`INSERT INTO it_onboarding_requests ("memberId",purpose,"managerId","requestedBy",profile,"assignedRingCentralPhoneNumber","completedAt","createdAt") VALUES ($1,'SUPPORT',$2,$2,'{}','+1 202 555 0181',now()-interval '40 days',now()-interval '41 days')`, [taylor.memberId, users.manager.id]);
+      await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail","ringCentralNumber",status,"createdBy") VALUES ($1,'Lakeside','taylor@lakeside.example.test','+1 202 555 0122','ACTIVE',$2)`, [taylor.memberId, users.admin.id]);
+      expect(await state('taylor.work@example.test')).toBe('IN_USE');
+      await leave(taylor.memberId);
+      const all = ['taylor.work@example.test', '+1 202 555 0190', 'taylor@lakeside.example.test', '+1 202 555 0122', 'taylor.other@example.test', '+1 202 555 0181'];
+      expect(await Promise.all(all.map(state))).toEqual(all.map(() => 'LEFT_OPEN'));
+      await finish(taylor.memberId);
+      expect(await Promise.all(all.map(state))).toEqual(['CLOSED', 'CLOSED', 'CLOSED', 'CLOSED', 'LEFT_OPEN', 'LEFT_OPEN']);
+      expect((await register()).counts.leftOpen).toBe(2);
+      // Undone, the finished removal closes nothing any more.
+      await db.query(`UPDATE it_removal_requests SET "cancelledAt" = now(), "reversedAt" = now() WHERE "memberId" = $1`, [taylor.memberId]);
+      expect(await state('taylor.work@example.test')).toBe('LEFT_OPEN');
+    });
+
+    it('keeps what IT recorded for someone who leaves before their setup finishes, until the removal is done', async () => {
+      const casey = await dispatcher('Casey', { setupDone: false });
+      await db.query(`UPDATE it_onboarding_requests SET "companyEmail" = 'casey.new@example.test', "assignedRingCentralPhoneNumber" = '(202) 555-0111' WHERE id = $1`, [casey.setupId]);
+      await leave(casey.memberId);
+      expect([await state('casey.new@example.test'), await state('(202) 555-0111')]).toEqual(['LEFT_OPEN', 'LEFT_OPEN']);
+      await finish(casey.memberId);
+      expect([await state('casey.new@example.test'), await state('(202) 555-0111')]).toEqual(['CLOSED', 'CLOSED']);
+    });
+
+    it('puts people before a company mailbox, except a leaver’s account IT answered after they left, and lists every mailbox', async () => {
+      // No record names it: listed all the same, so it can be removed.
+      const { body: box } = await mailbox('desk@example.test'); await mailbox('+1 202 555 0100', 'NUMBER');
+      expect((await register()).accounts.filter(account => account.state === 'MAILBOX').map(account => [account.value, account.holders.length, account.mailbox?.note]).sort()).toEqual([['2025550100', 0, 'Desk'], ['desk@example.test', 0, 'Desk']]);
+      await agents.it.post(`/api/accounts-register/mailboxes/${box.id}/remove`).set(headers).send({}).expect(200);
+      expect(await state('desk@example.test')).toBeUndefined();
+      // Recorded before someone held it: in use while they work here, and still open once they leave.
+      const lee = await dispatcher('Lee');
+      await mailbox('lee.work@example.test');
+      expect((await register()).accounts.find(account => account.value === 'lee.work@example.test')).toMatchObject({ state: 'IN_USE', mailbox: { note: 'Desk' } });
+      await leave(lee.memberId);
+      expect(await state('lee.work@example.test')).toBe('LEFT_OPEN');
+      // Their number, recorded as a company line after they left: IT's answer stands.
+      expect(await state('+1 202 555 0190')).toBe('LEFT_OPEN');
+      await mailbox('+1 202 555 0190', 'NUMBER');
+      expect(await state('+1 202 555 0190')).toBe('MAILBOX');
+      await finish(lee.memberId);
+      expect(await state('lee.work@example.test')).toBe('MAILBOX');
+    });
+
+    it('says No owner for an email someone uses that nobody holds, and In use when someone here holds what a leaver had', async () => {
+      const ana = await dispatcher('Ana'), ben = await dispatcher('Ben');
+      await db.query(`INSERT INTO member_shared_accounts ("memberId","ownerMemberId",kind,value,"createdBy") VALUES ($1,$2,'EMAIL','nobody@example.test',$3)`, [ben.memberId, ana.memberId, users.manager.id]);
+      expect(await state('nobody@example.test')).toBe('NO_OWNER');
+      // Both hold the same number (the setup helper's): the one still here decides the state, and the leaver stays listed.
+      await leave(ana.memberId);
+      const number = (await register()).accounts.find(account => account.value === '+1 202 555 0190')!;
+      expect([number.state, number.holders.map(holder => [holder.status, holder.closed]).sort()]).toEqual(['IN_USE', [['ACTIVE', false], ['LEFT', false]]]);
+    });
+  });
+
   it('lets an administrator unlock someone locked out by wrong codes, keeping the lock count, never their own (section 67)', async () => {
     const lock = (id: string) => lockKey(db, attemptKey('mfa-lock', id), 900);
     await lock(users.manager.id); await lock(users.admin.id);

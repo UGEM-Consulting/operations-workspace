@@ -317,9 +317,11 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     await checks.readNow(itUser);
     row = (await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test');
     expect(row?.known).toBeNull();
-    // A company mailbox counts as recorded, so it isn't "nobody here" any more.
-    await db.query(`INSERT INTO company_mailboxes (kind, "valueKey", "createdBy") VALUES ('EMAIL', 'old.temp.google@example.test', $1)`, [itUser.id]);
-    expect((await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test')).toBeUndefined();
+    // A company mailbox counts as recorded, so it isn't "nobody here" any more: it matches. One Google doesn't have may be a group: not listed.
+    await db.query(`INSERT INTO company_mailboxes (kind, "valueKey", "createdBy") VALUES ('EMAIL', 'old.temp.google@example.test', $1), ('EMAIL', 'group.google@example.test', $1)`, [itUser.id]);
+    const listed = (await checks.compare(itUser)).rows;
+    expect(listed.find(entry => entry.email === 'old.temp.google@example.test')?.kind).toBe('MATCHING');
+    expect(listed.find(entry => entry.email === 'group.google@example.test')).toBeUndefined();
     await expect(checks.markKnown(itUser, { kind: 'NOBODY_HERE', email: 'old.temp.google@example.test', note: 'x' })).rejects.toThrow('isn’t there any more');
   });
 

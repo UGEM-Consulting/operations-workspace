@@ -627,6 +627,8 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
         const email = emailKey(account.value);
         recorded.add(email);
         if (!inThis(email)) continue;
+        // A company mailbox nobody here holds or uses may be a Google group or another service's address: never "not in Google".
+        if (account.state === 'MAILBOX' && !account.holders.length && !account.users.length && !byEmail.has(email)) continue;
         const holders = account.holders.filter(holder => holder.status !== 'LEFT'), left = account.holders.filter(holder => holder.status === 'LEFT');
         if (holders.length) workingHere.add(email);
         const here = hereOf(holders, left, account.users);
