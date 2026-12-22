@@ -23,7 +23,7 @@ export function rcHere(row: RcCompareRow): string {
   const others = row.usedBy.filter(user => user !== row.here?.name), used = others.length ? `${others.length < row.usedBy.length ? 'also ' : ''}used by ${others.join(', ')}` : '';
   if (!row.here) return upper(used) || 'No record';
   const { name, status, leftOn, removalId, setupId, userId } = row.here;
-  return [name, userId ? 'staff sign-in' : status === 'LEFT' && leftOn ? `left ${dayLabel(leftOn, false)}` : STATUS[status] ?? 'Recorded', removalId ? 'removal open' : setupId ? 'setup open' : '', used].filter(Boolean).join(' · ');
+  return [name, userId ? 'staff sign-in' : status === 'LEFT' && leftOn ? `left ${dayLabel(leftOn, !leftOn.startsWith(String(new Date().getFullYear())))}` : STATUS[status] ?? 'Recorded', removalId ? 'removal open' : setupId ? 'setup open' : '', used].filter(Boolean).join(' · ');
 }
 /** What RingCentral says about the number, or why it wasn't checked. */
 export function rcSays(row: RcCompareRow): string {

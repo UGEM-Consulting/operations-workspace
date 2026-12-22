@@ -530,7 +530,7 @@ export type SystemHealth = z.infer<typeof systemHealthSchema>;
 export const accountsRegisterSchema = z.looseObject({
   accounts: z.array(z.looseObject({ kind: text, value: text, state: text,
     // Section 87: why it is flagged and the open removal to go to; an older API sends neither.
-    reason: nullableText.optional().catch(undefined), removalId: nullableText.optional().catch(undefined), mailbox: z.looseObject({ id: text, note: nullableText }).nullable(),
+    reason: nullableText.optional().catch(undefined), removalId: nullableText.optional().catch(undefined), canRecordMailbox: z.boolean().optional().catch(undefined), mailbox: z.looseObject({ id: text, note: nullableText }).nullable(),
     holders: z.array(z.looseObject({ memberId: text, name: text, status: text, sources: z.array(text), closed: z.boolean(), leftOn: nullableText.optional().catch(undefined) })),
     users: z.array(z.looseObject({ memberId: text, name: text })) })),
   boards: z.array(z.looseObject({ id: text, provider: text, name: text, placeholder: z.boolean(), paidSeats: z.number().nullable(), billing: z.enum(['FIXED', 'PER_SEAT']).optional().catch(undefined), version: z.number(), company: nullableText, archived: z.boolean(), used: z.number() })),

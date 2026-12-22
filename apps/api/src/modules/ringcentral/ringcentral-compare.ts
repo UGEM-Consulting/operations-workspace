@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { IsIn, IsString, Matches, MaxLength } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { AccountsRegisterService, registerAccess } from '../it/accounts-register';
-import { openItWork } from '../it/open-work';
+import { leftDays, openItWork } from '../it/open-work';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
 import { NoSsn } from '../safety/pii';
 import { Role, type User } from '../users/user.entity';
@@ -80,7 +80,7 @@ export class RingCentralCompareService implements OnModuleInit {
         JOIN dispatch_members d ON d.id = r."memberId" OR (r."memberId" IS NULL AND d."applicationId" = r."applicationId") WHERE r."cancelledAt" IS NULL
       ) o WHERE key IS NOT NULL AND extension IS NOT NULL ORDER BY rank, at`) as { memberId: string; key: string; extension: string }[]).map(row => [`${row.memberId}:${row.key}`, row.extension]));
     const work = await openItWork(this.db);
-    const leftOn = new Map((await this.db.query(`SELECT id, to_char("leftAt" AT TIME ZONE 'America/New_York', 'YYYY-MM-DD') AS day FROM dispatch_members WHERE "leftAt" IS NOT NULL`) as { id: string; day: string }[]).map(row => [row.id, row.day]));
+    const leftOn = await leftDays(this.db);
     const staff = new Map((await this.db.query(`SELECT id, lower(email) AS email, "firstName" || ' ' || "lastName" AS name, role::text AS role FROM users WHERE status = 'ACTIVE'`) as { id: string; email: string; name: string; role: string }[]).map(person => [person.email, person]));
     // A number closed when someone moved to another company is nobody's in the register: its RingCentral user is still named here.
     type Moved = { memberId: string; name: string; status: string };

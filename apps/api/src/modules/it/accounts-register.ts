@@ -4,7 +4,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { canOpenMemberPage, Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { Role, type User } from '../users/user.entity';
-import { openItWork, type OpenWork } from './open-work';
+import { leftDays, openItWork, type OpenWork } from './open-work';
 import { phoneSqlOf } from '../onboarding/already-here';
 import { NoSsn } from '../safety/pii';
 import { billingOf, changeSeatCount, seatCountSql, seatsUsedSql } from '../load-boards/seats';
@@ -40,12 +40,14 @@ export type RegisterReason = 'ON_REMOVAL' | 'NOT_ON_REMOVAL' | 'MISSED_BY_REMOVA
 interface Flag { reason: RegisterReason | null; removalId: string | null }
 /** open: a leaver's account nobody has closed or answered for. */
 interface Holder { memberId: string; removalId: string | null; open: boolean }
+/** The open removal that lists this account, for someone who left. While there is one, it can't be recorded as a company mailbox: that would hide an account still on. */
+const listingRemoval = (account: { holders: Holder[] }) => account.holders.find(holder => holder.open && holder.removalId)?.removalId ?? null;
 /** When two people who left held it, the row follows the one whose open removal lists it. */
 export function flagOf(account: { state: RegisterState; holders: Holder[]; users: unknown[] }, work: Map<string, Pick<OpenWork, 'removalId' | 'removed'>>): Flag {
   if (account.state === 'NO_OWNER') return { reason: 'NO_OWNER', removalId: null };
   if (account.state === 'CLOSED') return { reason: 'CLOSED_BY_REMOVAL', removalId: null };
   if (account.state !== 'LEFT_OPEN') return { reason: null, removalId: null };
-  const open = account.holders.filter(holder => holder.open), listed = open.find(holder => holder.removalId)?.removalId ?? null;
+  const open = account.holders.filter(holder => holder.open), listed = listingRemoval(account);
   if (account.users.length) return { reason: 'USED_HERE', removalId: listed };
   if (listed) return { reason: 'ON_REMOVAL', removalId: listed };
   const theirs = open.map(holder => work.get(holder.memberId)), removalId = theirs.find(entry => entry?.removalId)?.removalId ?? null;
@@ -164,11 +166,9 @@ export class AccountsRegisterService {
   }
   /** The register as its page shows it (section 87): why each row is flagged, the open removal to go to, and what the reader may do. */
   async list(user: User) {
-    const [{ accounts, seats, ...rest }, work, days] = await Promise.all([this.register(), openItWork(this.db),
-      this.db.query(`SELECT id, to_char("leftAt" AT TIME ZONE 'America/New_York', 'YYYY-MM-DD') AS day FROM dispatch_members d WHERE status = 'LEFT' AND NOT EXISTS(SELECT 1 FROM existing_member_records e WHERE e."memberId" = d.id AND NOT e."leftDateKnown")`) as Promise<{ id: string; day: string }[]>]);
-    const leftOn = new Map(days.map(row => [row.id, row.day]));
+    const [{ accounts, seats, ...rest }, work, leftOn] = await Promise.all([this.register(), openItWork(this.db), leftDays(this.db)]);
     return { ...rest, ...registerAccess(user),
-      accounts: accounts.map(account => ({ ...account, ...flagOf(account, work), holders: account.holders.map(holder => ({ memberId: holder.memberId, name: holder.name, status: holder.status, sources: holder.sources, closed: holder.closed, leftOn: leftOn.get(holder.memberId) ?? null })) })),
+      accounts: accounts.map(account => ({ ...account, ...flagOf(account, work), canRecordMailbox: (account.state === 'LEFT_OPEN' || account.state === 'NO_OWNER') && !listingRemoval(account), holders: account.holders.map(holder => ({ memberId: holder.memberId, name: holder.name, status: holder.status, sources: holder.sources, closed: holder.closed, leftOn: leftOn.get(holder.memberId) ?? null })) })),
       // An open removal shows their seats as they are now, so it lists every seat still open.
       seats: seats.map(seat => ({ ...seat, removalId: seat.memberStatus === 'LEFT' ? work.get(seat.memberId)?.removalId ?? null : null })) };
   }
@@ -177,6 +177,9 @@ export class AccountsRegisterService {
     const valueKey = keyOf(dto.kind, dto.value);
     if (!valueKey || (dto.kind === 'EMAIL' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valueKey)) || (dto.kind === 'NUMBER' && !/^\d{7,15}$/.test(valueKey)))
       throw new BadRequestException(dto.kind === 'EMAIL' ? 'Enter a company email.' : 'Enter a RingCentral number.');
+    // Decided by the rule that offers the button: an open removal that lists it comes first.
+    const listed = (await this.register()).accounts.find(account => account.kind === dto.kind && keyOf(account.kind, account.value) === valueKey);
+    if (listed && listingRemoval(listed)) throw new ConflictException('This is on an open removal. Finish it there.');
     return this.db.transaction(async em => {
       // One statement whatever happens meanwhile (a second save, or another administrator removing it): recorded already, it keeps
       // what was recorded and takes a new note when one is given, and the page simply shows it saved. Its date moves on: this is

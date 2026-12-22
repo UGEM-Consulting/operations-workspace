@@ -17,7 +17,7 @@ import { seatState, seatWords } from '@/features/load-boards/seat-count';
 import type { AccountsRegister } from '@/lib/api-schemas';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { cn } from '@/lib/utils';
-import { accountId, accountMatches, boardMatches, flagged, hasSeatNumber, heldWords, isOver, kindWords, offersMailbox, owned, provider, seatMatches, showAccount, stateOf, unchecked, usedWords, whyWords, type Account, type Board, type Seat } from './register-words';
+import { accountId, accountMatches, boardMatches, flagged, hasSeatNumber, heldWords, isOver, kindWords, offersMailbox, owned, provider, seatMatches, showAccount, stateOf, tabOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words';
 
 /** What an account's seats are (section 86): Truckstop bills per seat; a DAT account has a number of seats, or none recorded yet. */
 const seatsOf = (board: Board) => board.placeholder ? { text: `${board.used} used`, note: 'Not a real account' } : board.billing === 'PER_SEAT' ? { text: `${board.used} used`, note: 'Billed per seat' }
@@ -33,6 +33,10 @@ type Asking = { row: string; menu?: boolean } & ({ as: 'mailbox' | 'notMailbox';
  * Section 67 part 2 and section 87: the Accounts register. Each flagged row says why, with one button for what to do next; the API
  * decides the reason. Load board accounts show seats, never "paid" (section 86). The export never includes load board sign-ins.
  */
+/** A row’s first button (or its last, the menu), found again by the row’s id. */
+const rowButton = (id: string, last = false) => { const all = document.getElementById(id)?.querySelectorAll<HTMLElement>('a, button'); return all?.[last ? all.length - 1 : 0]; };
+/** The first of these rows still on the page gets the focus, or the list itself. */
+const focusOne = (ids: string[]) => (ids.map(id => rowButton(id)).find(Boolean) ?? document.getElementById(LIST))?.focus();
 export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
   const router = useRouter();
   const [tab, setTab] = useState('attention'), [search, setSearch] = useState('');
@@ -53,26 +57,28 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
   const q = search.trim(), count = tabs.find(item => item.key === tab)?.count ?? 0;
 
   // After a save the row's own button gets the focus, or the next row's when it left the list, or the list itself.
-  const next = useRef<string[] | null>(null), errorBox = useRef<HTMLDivElement>(null);
-  const rowButton = (id: string, last = false) => { const all = document.getElementById(id)?.querySelectorAll<HTMLElement>('a, button'); return all?.[last ? all.length - 1 : 0]; };
+  // While the save's answer is on its way the person may go on: the focus moves only from the list, or from a button that is gone.
+  const next = useRef<string[] | null>(null), left = useRef<string[]>([]), errorBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!next.current) return;
-    const target = next.current.map(id => rowButton(id)).find(Boolean) ?? document.getElementById(LIST);
-    target?.focus(); next.current = null;
+    const ids = next.current, at = document.activeElement;
+    next.current = null;
+    if (ids && (!at || at === document.body || document.getElementById(LIST)?.contains(at))) focusOne(ids);
   }, [data]);
   // Refused: the save button is gone, so Close (the dialog's last button) gets the focus.
   useEffect(() => { if (refused) [...errorBox.current?.closest('dialog')?.querySelectorAll('button') ?? []].pop()?.focus(); }, [refused]);
 
   function ask(what: Asking) { setAsking(what); setValue(what.as === 'seats' && what.board.paidSeats !== null ? String(what.board.paidSeats) : ''); setError(''); setRefused(false); }
-  function close() { const { row, menu } = asking!; setAsking(null); if (menu) requestAnimationFrame(() => rowButton(row, true)?.focus()); }
+  function close() { const { row, menu } = asking!; setAsking(null); if (refused) requestAnimationFrame(() => focusOne(left.current)); else if (menu) requestAnimationFrame(() => rowButton(row, true)?.focus()); }
   async function run(path: string, body: unknown, done: string) {
     const { row } = asking!, rows = [...document.querySelectorAll(`#${LIST} [data-row]`)].map(element => element.id), at = rows.indexOf(row);
+    left.current = at < 0 ? [row] : [row, rows[at + 1], rows[at - 1]].filter(Boolean);
     setPending(true); setError('');
-    try { await mutate(path, 'POST', body); next.current = [row, rows[at + 1], rows[at - 1]].filter(Boolean); setAsking(null); setSaved(done); router.refresh(); }
+    try { await mutate(path, 'POST', body); next.current = left.current; setAsking(null); setSaved(done); router.refresh(); }
     catch (failure) {
       // Someone changed it meanwhile (409), or undid it already (404): the list refreshes behind the dialog, which can only be closed.
       const changed = failure instanceof ApiError && (failure.status === 409 || failure.status === 404);
-      setError(changed ? CHANGED : errorMessage(failure, 'That didn’t work. Try again.'));
+      // A mailbox is refused only while an open removal lists it, which the API's words say.
+      setError(changed && asking!.as !== 'mailbox' ? CHANGED : errorMessage(failure, 'That didn’t work. Try again.'));
       if (changed) { setRefused(true); router.refresh(); }
     } finally { setPending(false); }
   }
@@ -98,7 +104,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
     const words = account.kind === 'NUMBER' ? 'Not a company line' : 'Not a mailbox';
     return account.mailbox && canChange ? actions(row, about, <Button size="sm" variant="ghost" className={wide} aria-label={`${words}: ${about}`} onClick={() => ask({ as: 'notMailbox', account, row })}>{words}</Button>) : null;
   };
-  const nothing = q ? <div className="space-y-3 px-5 py-6"><p className="text-sm">Nothing matches “{q}” here.</p><Button size="sm" variant="outline" onClick={() => { setSearch(''); document.getElementById(SEARCH)?.focus(); }}>Clear search</Button></div>
+  const nothing = q ? <div className="space-y-3 px-5 py-6"><p className="text-sm">Nothing matches “{q}” here.</p><Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => { setSearch(''); document.getElementById(SEARCH)?.focus(); }}>Clear search</Button></div>
     : <p className="px-5 py-6 text-sm text-muted-foreground">Nothing here.</p>;
   const accountTable = (rows: Account[], caption: string, kinds = false) => <Table caption={caption} rows={rows} rowKey={accountId} className="mt-3 border-t border-border" empty={nothing} columns={[
     { key: 'value', label: 'Email or number', primary: true, cell: account => <span className="flex flex-col xl:min-w-72"><span className={account.kind === 'EMAIL' ? 'break-all' : 'whitespace-nowrap'}>{showAccount(account)}</span>{kinds && <span className="text-xs font-normal text-muted-foreground">{kindWords(account.kind)}</span>}</span> },
@@ -108,10 +114,10 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
     { key: 'action', label: 'Actions', srOnly: true, align: 'right', cell: accountActions },
   ]} />;
   const editSeats = (board: Board, row: string, menu = false) => ask({ as: 'seats', board, row, menu });
-  const seatRow = (key: string, title: ReactNode, why: string, buttons: ReactNode) => <li key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border px-4 py-3 text-sm sm:px-5"><span className="min-w-0"><span className="block">{title}</span><span className="block text-xs text-muted-foreground">{why}</span></span>{buttons}</li>;
+  const seatRow = (key: string, title: ReactNode, why: string | null, buttons: ReactNode) => <li key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border px-4 py-3 text-sm sm:px-5"><span className="min-w-0"><span className="block">{title}</span>{why && <span className="block text-xs text-muted-foreground">{why}</span>}</span>{buttons}</li>;
   const uncheckedList = (blind.noSeats.length > 0 || blind.unknown.length > 0) && <div className="text-sm text-muted-foreground"><p>Not checked by the register:</p><ul className="list-disc space-y-1 pl-5">
-    {blind.noSeats.length > 0 && <li>{blind.noSeats.length} DAT {blind.noSeats.length === 1 ? 'account has' : 'accounts have'} no number of seats: {blind.noSeats.map((board, index) => <span key={board.id}>{index > 0 && ', '}{canChange
-      ? <button type="button" className="cursor-pointer text-foreground underline underline-offset-4" onClick={() => editSeats(board, '')}><span className="sr-only">Number of seats for </span>{board.name}</button> : <Link className="text-foreground underline underline-offset-4" href={boardHref(board.id)}>{board.name}</Link>}</span>)}</li>}
+    {blind.noSeats.length > 0 && <li>{blind.noSeats.length} DAT {blind.noSeats.length === 1 ? 'account has' : 'accounts have'} no number of seats: {blind.noSeats.map((board, index) => <span key={board.id} id={`reg-blank-${board.id}`}>{index > 0 && ', '}{canChange
+      ? <button type="button" className="cursor-pointer text-foreground underline underline-offset-4" onClick={() => editSeats(board, `reg-blank-${board.id}`)}><span className="sr-only">Number of seats for </span>{board.name}</button> : <Link className="text-foreground underline underline-offset-4" href={boardHref(board.id)}>{board.name}</Link>}</span>)}</li>}
     {blind.unknown.map(board => <li key={board.id}>{board.used} {board.used === 1 ? 'sign-in is' : 'sign-ins are'} on <Link className="text-foreground underline underline-offset-4" href={boardHref(board.id)}>{board.name}</Link></li>)}</ul></div>;
   const alertTitle = [data.counts.leftOpen ? `${data.counts.leftOpen} still open for someone who left` : '', data.counts.noOwner ? `${data.counts.noOwner} with no owner` : '',
     over.length ? `${over.length} load board ${over.length === 1 ? 'account uses more sign-ins than it has seats' : 'accounts use more sign-ins than they have seats'}` : '', seatsLeft.length ? `${seatsLeft.length} ${seatsLeft.length === 1 ? 'seat' : 'seats'} still open for someone who left` : ''].filter(Boolean).join(' · ');
@@ -121,7 +127,6 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
   const button = (words: string, onClick: () => void, variant?: 'outline', disabled = false) => refused ? undefined : <Button variant={variant} disabled={pending || disabled} onClick={onClick}>{pending ? 'Saving…' : words}</Button>;
   const dialog = { open: true, size: 'sm' as const, onClose: close, busy: pending, protectChanges: false, closeLabel: refused ? 'Close' : 'Cancel' };
   const seatsTyped = value.trim(), seatsValid = seatsTyped === '' || (/^\d{1,4}$/.test(seatsTyped) && Number(seatsTyped) <= 1000);
-  const under = (account: Account) => account.kind === 'EMAIL' ? 'Company emails' : 'RingCentral numbers';
   return <div className="space-y-6">
     {total > 0 ? <Alert tone="warning" title={<><span className="sm:hidden">{total} {total === 1 ? 'needs' : 'need'} attention</span><span className="max-sm:hidden">{alertTitle}</span></>}>Each row says why.</Alert>
       : <Alert tone="success" title="Nothing flagged">{uncheckedList}</Alert>}
@@ -129,7 +134,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div role="search" className="relative w-full sm:w-96">
         <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <input id={SEARCH} type="search" aria-label="Search email, number, person or load board account" placeholder="Search email, number, person or account" maxLength={100} value={search} onChange={event => { setSearch(event.currentTarget.value); setSaved(''); }} className={cn(inputClass, 'mt-0 w-full pl-8 sm:text-sm')} />
+        <input id={SEARCH} type="search" aria-label="Search email, number, person or load board account" placeholder="Search email, number, person or account" maxLength={100} value={search} onChange={event => { setSearch(event.currentTarget.value); setSaved(''); next.current = null; }} className={cn(inputClass, 'mt-0 w-full pl-8 sm:text-sm')} />
       </div>
       <Button variant="outline" className="max-sm:w-full" onClick={exportCsv}>Export CSV</Button>
     </div>
@@ -143,7 +148,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
           {found.over.length + found.seats.length > 0 && <ul aria-label="Load boards" className={found.attention.length ? undefined : 'mt-3'}>
             {found.over.map(board => seatRow(board.id, `${board.name} · ${seatWords({ used: board.used, seats: board.paidSeats ?? 0 })}`, 'End a seat nobody needs, or change the number of seats.', actions(`reg-over-${board.id}`, board.name, open(boardHref(board.id), 'Open account', board.name),
               canChange ? [{ label: 'Edit number of seats', icon: PenLine, onSelect: () => editSeats(board, `reg-over-${board.id}`, true) }] : [])))}
-            {found.seats.map(seat => { const name = boardOf(seat)?.name ?? 'a load board account', about = `${seat.name}’s seat on ${name}`; return seatRow(seat.id, <>{person(seat)} left and still holds a seat on {name}</>, seat.removalId ? 'On their open removal.' : 'No open removal lists it.',
+            {found.seats.map(seat => { const name = boardOf(seat)?.name ?? 'a load board account', about = `${seat.name}’s seat on ${name}`; return seatRow(seat.id, <>{person(seat)} left and still holds a seat on {name}</>, seat.removalId ? 'On their open removal.' : seat.removalId === null ? 'No open removal lists it.' : null,
               actions(`reg-seat-${seat.id}`, about, seat.removalId ? open(`/it/tasks/removals/${seat.removalId}`, 'Open removal', about) : open(boardHref(seat.accountId), 'Open account', about))); })}</ul>}</Card>
           {total > 0 && uncheckedList}</div>,
         emails: <Card><CardHeader title="Company emails" description="Each with who holds it and where it is recorded." />{accountTable(found.emails, 'Company emails')}</Card>,
@@ -159,12 +164,12 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
     </div>
     {asking?.as === 'mailbox' && <Dialog {...dialog} title={`Record as a ${owned(asking.account.kind)}?`}
       description={`${showAccount(asking.account)} belongs to no person (${asking.account.kind === 'NUMBER' ? 'a front desk' : 'a shared desk address'} and the like). The register stops flagging it; nothing changes in Google or RingCentral.`}
-      actions={button('Record', () => void run('accounts-register/mailboxes', { kind: asking.account.kind, value: asking.account.value, note: value.trim() || undefined }, `${showAccount(asking.account)}: recorded as a ${owned(asking.account.kind)}. It is under ${under(asking.account)}.`))}>
+      actions={button('Record', () => void run('accounts-register/mailboxes', { kind: asking.account.kind, value: asking.account.value, note: value.trim() || undefined }, `${showAccount(asking.account)}: recorded as a ${owned(asking.account.kind)}. It is under ${tabOf(asking.account)}.`))}>
       {body(null, <Input id="mailbox-note" label="What it is for" optional maxLength={200} value={value} onChange={event => setValue(event.currentTarget.value)} />)}
     </Dialog>}
     {asking?.as === 'notMailbox' && <Dialog {...dialog} title={`Not a ${owned(asking.account.kind)}?`} description={showAccount(asking.account)}
-      actions={button(asking.account.kind === 'NUMBER' ? 'Not a company line' : 'Not a mailbox', () => void run(`accounts-register/mailboxes/${asking.account.mailbox!.id}/remove`, {}, `${showAccount(asking.account)}: no longer a ${owned(asking.account.kind)}.`), 'outline')}>
-      {body(<p className="text-sm">The register treats it like any other {asking.account.kind === 'NUMBER' ? 'number' : 'email'} again, and flags it if nobody here holds it.{asking.account.mailbox?.note ? ` The note “${asking.account.mailbox.note}” is deleted.` : ''} Nothing changes in {asking.account.kind === 'NUMBER' ? 'RingCentral' : 'Google'}.</p>)}
+      actions={button(asking.account.kind === 'NUMBER' ? 'Not a company line' : 'Not a mailbox', () => void run(`accounts-register/mailboxes/${asking.account.mailbox!.id}/remove`, {}, `${showAccount(asking.account)}: no longer a ${owned(asking.account.kind)}. ${withoutMailbox(asking.account).then}`), 'outline')}>
+      {body(<p className="text-sm">{withoutMailbox(asking.account).says}{asking.account.mailbox?.note ? ` The note “${asking.account.mailbox.note}” is deleted.` : ''} Nothing changes in {asking.account.kind === 'NUMBER' ? 'RingCentral' : 'Google'}.</p>)}
     </Dialog>}
     {asking?.as === 'seats' && <Dialog {...dialog} title={`Number of seats for ${asking.board.name}`} description="How many seats the company has on this account, from the latest invoice, up to 1,000. Leave it empty if you don’t know."
       actions={button('Save', () => void run('accounts-register/paid-seats', { accountId: asking.board.id, version: asking.board.version, paidSeats: seatsTyped === '' ? null : Number(seatsTyped) }, `${asking.board.name}: number of seats saved.`), undefined, !seatsValid)}>

@@ -131,7 +131,8 @@ export function accountsRegister(): AccountsRegister {
     const item = PEOPLE.find(entry => entry.id === id)!;
     return { memberId: id, name: fullName(item), status: id === LEAVER ? 'LEFT' : item.status, sources, closed: false, leftOn: id === LEAVER ? day(-3) : item.left ? day(item.left) : null, ...over };
   };
-  const row = (value: string, state: string, over: Partial<Row> = {}): Row => ({ kind: value.includes('@') ? 'EMAIL' : 'NUMBER', value, state, reason: null, removalId: null, mailbox: null, holders: [], users: [], ...over });
+  const row = (value: string, state: string, over: Partial<Row> = {}): Row => ({ kind: value.includes('@') ? 'EMAIL' : 'NUMBER', value, state, reason: null, removalId: null, mailbox: null, holders: [], users: [], ...over,
+    canRecordMailbox: (state === 'LEFT_OPEN' || state === 'NO_OWNER') && !(over.removalId && over.reason !== 'NOT_ON_REMOVAL') });
   const using = [{ memberId: RILEY, name: fullName(PEOPLE.find(item => item.id === RILEY)!) }];
   const accounts = [
     ...PEOPLE.filter(item => item.companyEmail && item.status !== 'LEFT').slice(0, 5).flatMap(item => [item.companyEmail!, item.ringCentral].filter(value => !!value).map(value => item.id === LEAVER

@@ -481,6 +481,22 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | IT dead links (83841c1e) | accessibility | accessibility | Later | Older: at 390px the “Still open for someone who left” badge text runs outside its pill, and long emails in Needs you run under Open removal | later |
 | 2026-12-22 | IT dead links (83841c1e) | ux | design-mismatch | Later | Older: on phones the Sign-ins list shows Create sign-in twice | later |
 | 2026-12-22 | IT dead links (fixes, ae4e4cd6) | engineer, ux | missing-state | Later | Older: an account a finished removal never listed stays “Still open for someone who left”, and nobody has a step to record it closed; needs a decision | later |
+| 2026-12-22 | S87 slice 1 | wording, ux | wording | Should fix | Not a mailbox promises a flag that may never come; saved line doesn’t say where the row is | fixed |
+| 2026-12-22 | S87 slice 1 | architect, engineer, security | duplicated-rule | Should fix | No mailbox while an open removal lists it: enforced only in the browser | fixed |
+| 2026-12-22 | S87 slice 1 | accessibility, ux, engineer | accessibility | Should fix | Focus lost when closing a refused dialog whose row changed | fixed |
+| 2026-12-22 | S87 slice 1 | tests | test-gap | Should fix | Search misses a number typed with +1 | fixed |
+| 2026-12-22 | S87 slice 1 | architect | duplicated-rule | Should fix | Last day worked out twice; RingCentral page shows a date never known | fixed |
+| 2026-12-22 | S87 slice 1 | wording | wording | Should fix | "Theirs" and "their manager" don’t say whose | fixed |
+| 2026-12-22 | S87 slice 1 | tests | test-gap | Should fix | Swapped reason sentences would pass | fixed |
+| 2026-12-22 | S87 slice 1 | database | deploy-overlap | Later | Older API: "No open removal lists it" stated without knowing | fixed |
+| 2026-12-22 | S87 slice 1 | engineer | wording | Later | Left date without a year, here and on Compared with RingCentral | fixed |
+| 2026-12-22 | S87 slice 1 | accessibility, ux | accessibility | Later | Saving seats from Not checked focuses the first row | fixed |
+| 2026-12-22 | S87 slice 1 | engineer | late-response | Later | Refresh after a save can take focus from Search | fixed |
+| 2026-12-22 | S87 slice 1 | accessibility | accessibility | Later | Clear search is 32px on a phone | fixed |
+| 2026-12-22 | S87 slice 1 | engineer | missing-state | Later | Row id drops "_", so two emails can share a key | fixed |
+| 2026-12-22 | S87 slice 1 | architect | duplicated-rule | Later | hasSeatNumber by provider, seatsOf by billing | fixed |
+| 2026-12-22 | S87 slice 1 | architect | scope-value | Later | Focus handling duplicated with the RingCentral compare page | later |
+| 2026-12-22 | S87 slice 1 | tests | test-gap | Later | leftOn accepts any date; two leavers not tested through the API | fixed |
 
 ## Proposed checks
 
@@ -586,6 +602,10 @@ From IT dead links (Dec 22):
 - **To check 4 (visual, accessibility: S86 slice 1, IT dead links):** at 390px, fail when a badge’s or button’s text is wider than its box, or text runs under a button; the page’s own overflow stays 0, so today’s check misses it.
 - **To check 7:** fixtures for check-visual’s `probe` (404, refused, 500, no answer, signed out, a crash after the page began to answer), each with its expected answer.
 - **Fields sent only to some roles (test-gap: S86 slice 1, IT dead links):** one table test of `canOpenMember` by role for every IT route that sends it.
+- **Focus after a refused dialog:** extend the dialog focus checks: answer 409 and 404, remove the row, press Close, and fail if the focus is on the page body (S85 slices 1 and 3, S87 design, S87 slice 1).
+- **Can-be-a-mailbox equals the save’s answer:** in "Who holds a number, one fixture", with and without an open removal (S87 slice 1).
+- **One rule for a last day:** a script that fails when leftAt is formatted as a day outside leftDays without leftDateKnown, with today’s uses as the baseline (S87 slice 1).
+- **Missing isn’t null:** render each changed page with its new optional fields removed, and fail when it states something the older API didn’t send (S86 design, S87 slice 1).
 
 ## Built checks
 
