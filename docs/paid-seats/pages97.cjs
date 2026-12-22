@@ -1,6 +1,6 @@
 // Section 86 (drawn Dec 21, 2026, revised after its design review and the user’s word the same day, for approval; rules sheet
 // docs/workflow/sheets/section-86-paid-seats.md): Paid seats follow the seats. DAT is a fixed pool of paid seats: ending a seat
-// frees one and adding uses one, and only adding with none free asks whether IT bought one. Truckstop bills per seat through a
+// frees one and adding uses one, and adding with none free only warns. Truckstop bills per seat through a
 // request each time: a reminder only. Built pages keep their words; only the paid block is added. Fictional people only.
 const p95 = require('./pages95.cjs');
 const find = (list, name) => { const p = list.find(x => x.name === name); if (!p) throw new Error('No screen ' + name); return p; };
@@ -33,11 +33,11 @@ const PAIDQ = q => { const id = `pq-${++qid}`; return `h('div', { className: 'pa
         { value: 'yes', label: '${esc(q.yes[0])}', description: '${esc(q.yes[1])}' },
         { value: 'no', label: '${esc(q.no[0])}', description: '${esc(q.no[1])}' }] })${q.error ? `,
       h('p', { className: 'uo-error', id: '${id}-error' }, h(U.Icon, { name: 'circle-alert', size: 'sm' }), '${esc(q.error)}')` : ''}` : `h('p', { className: 'paidq__line' }, ${q.line})`})`; };
-// DAT is a fixed pool of seats (the user, Dec 21): ending a seat frees one, adding uses one; only adding with none free asks.
+// DAT is a fixed pool of seats (the user, Dec 21): ending a seat frees one, adding uses one; adding with none free only warns.
 const FREES_LINE = (account, used, paid) => PAIDQ({ account, nums: NUMS(used, paid), line: T(`Frees a seat: ${account} will have ${paid - used + 1} free.`) });
-const FREE_LINE = (account, used, paid) => PAIDQ({ account, nums: NUMS(used, paid), line: T(`Uses 1 of the ${paid - used} free seats. Nothing to buy.`) });
+const FREE_LINE = (account, used, paid) => PAIDQ({ account, nums: NUMS(used, paid), line: T(`Uses 1 of the ${paid - used} free seats.`) });
 const OVER_LINE = (account, used, paid) => PAIDQ({ account, nums: NUMS(used, paid), line: T(used - 1 > paid ? `Frees a seat: ${account} will still be Over by ${used - 1 - paid}.` : `Frees a seat: ${account} will be Full.`) });
-const BUY_Q = (account, used, paid) => PAIDQ({ account, nums: NUMS(used, paid), warn: true, line: T('No free seat. In DAT, remove another user first and record that seat as ended, or change paid seats with Edit once the company has more.') });
+const FULL_WARN = (account, used, paid) => PAIDQ({ account, nums: NUMS(used, paid), warn: true, line: T('No free seat. In DAT, remove another user first and record that seat as ended, or change paid seats with Edit once the company has more.') });
 // Truckstop bills per user, through a request to Truckstop each time (the user, Dec 21): no paid number, a reminder only.
 const TS = (account, used, add) => PAIDQ({ account, nums: `${used} used · billed per seat`, line: T(add ? `Truckstop bills per seat: ask Truckstop to add this user.` : `Truckstop bills per seat: ask Truckstop to remove this user.`) });
 
@@ -49,7 +49,7 @@ const ROW = (name, meta, used, paid, people, kind) => `{ a: h('span', { classNam
 const REGISTER = shell('register', crumbs('IT', 'Accounts register'), `h(U.PageHeader, { title: 'Accounts register', description: 'Every company email, RingCentral number and load board seat, with who holds it. Read live from what is recorded.', actions: h(U.Button, { variant: 'outline' }, 'Compared with Google') }),
   h(U.Alert, { tone: 'warning', title: '1 load board account uses more sign-ins than paid' }, 'Close what nobody needs from the person’s page, or record a shared desk address as a company mailbox.'),
   h(U.Tabs, { value: 'b', label: 'Accounts register', items: [{ key: 'n', label: 'Needs attention', count: 1 }, { key: 'e', label: 'Company emails', count: 41 }, { key: 'r', label: 'RingCentral numbers', count: 38 }, { key: 'b', label: 'Load boards', count: 6 }] }),
-  h(U.Card, { title: 'Load board accounts', description: 'Used is counted by sign-in: people sharing one sign-in count once. DAT accounts have a fixed number of paid seats, from the invoice; change it with Edit when you buy or cancel seats. Truckstop bills per seat. Never prices.', flush: true },
+  h(U.Card, { title: 'Load board accounts', description: 'Used is counted by sign-in: people sharing one sign-in count once. DAT accounts have a fixed number of paid seats, from the invoice; change it with Edit when the company’s number changes. Truckstop bills per seat. Never prices.', flush: true },
     h(U.Table, { caption: 'Load board accounts', columns: [{ key: 'a', label: 'Account' }, { key: 'u', label: 'Used of paid' }, { key: 'x', label: 'Paid seats', srOnly: true }, { key: 'w', label: 'Who', hideBelow: 'md' }],
       rows: [
         ${ROW('Bluebird DAT', 'DAT · Bluebird Logistics', 12, 11, [['Quinn Foster', 'quinn.foster@example.test'], ['…and 11 more', '']])},
@@ -101,7 +101,7 @@ const REQ_END_TS = REQUEST({ person: 'Pat Lowe', meta: 'Support · Northwind Fre
   items: [['Seat now', 'Northwind Truckstop · Truckstop'], ['Sign-in email', 'pat.lowe@example.test'], ['Paid seats', TSROW(false)]] });
 const REQ_MOVE = REQUEST({ person: 'Riley Stone', meta: 'Dispatcher · Lakeside Logistics', card: 'Move this seat', verb: 'Seat moved',
   items: [['Seat now', 'Lakeside DAT · DAT'], ['Move to', 'Northwind DAT'], ['Provider', 'DAT'], ['MC', 'Northwind Freight'], ['Sign-in email', 'riley.stone@example.test'],
-    ['Paid seats', `h('span', { className: 'who' }, h('span', null, 'Frees a seat: Lakeside DAT will have 1 free.'), h('span', null, 'Uses 1 of the 2 free seats on Northwind DAT. Nothing to buy.'))`]] });
+    ['Paid seats', `h('span', { className: 'who' }, h('span', null, 'Frees a seat: Lakeside DAT will have 1 free.'), h('span', null, 'Uses 1 of the 2 free seats on Northwind DAT.'))`]] });
 
 // ── Slice 3: the administrator's Add, Move and End seat, and setup's Update ─────────────────────────────────────────────────
 const MOVE_DLG = `h(U.Dialog, { title: 'Move to another account: Riley Stone’s Lakeside DAT', description: 'Sign-in riley.stone@example.test.', actions: [h(U.Button, { key: 'a' }, 'Move seat')] },
@@ -122,7 +122,7 @@ const ADD_SEAT_DLG = `h(U.Dialog, { title: 'Add a load board seat', description:
       h(U.RadioGroup, { label: 'Sign-in email', value: 'c', options: [{ value: 'c', label: 'riley.stone@example.test', description: 'Company email' }, { value: 'o', label: 'Another email' }] }),
       h('p', { className: 'small muted', style: { margin: 0 } }, 'The email only. Never a password, here or in notes. Sharing a sign-in is allowed and shown.'),
       h(U.Input, { label: 'Started on', type: 'date', value: '2026-12-21', width: 'sm' }),
-      ${BUY_Q('Lakeside DAT', 7, 7, 'Riley Stone')}))`;
+      ${FULL_WARN('Lakeside DAT', 7, 7, 'Riley Stone')}))`;
 const SETUP_DLG = `h(U.Dialog, { title: 'Approved business software', description: 'Alex Kim · setup', actions: [h(U.Button, { key: 'a' }, 'Save')] },
     h('div', { className: 'stack' },
       h(U.Select, { label: 'Status', value: 'i', width: 'full', options: [{ value: 'i', label: 'In progress' }] }),
@@ -130,7 +130,7 @@ const SETUP_DLG = `h(U.Dialog, { title: 'Approved business software', descriptio
         h('div', { className: 'stack' },
           h(U.Select, { label: 'Account', value: 'lk', width: 'full', options: [{ value: 'lk', label: 'Lakeside DAT · DAT · Lakeside Logistics' }] }),
           h(U.Input, { label: 'Sign-in email', value: 'alex.kim@example.test', width: 'full' }),
-          ${BUY_Q('Lakeside DAT', 7, 7, 'Alex Kim')},
+          ${FULL_WARN('Lakeside DAT', 7, 7, 'Alex Kim')},
           h(U.Select, { label: 'Account', value: 'nt', width: 'full', options: [{ value: 'nt', label: 'Northwind Truckstop · Truckstop · Northwind Freight' }] }),
           h(U.Input, { label: 'Sign-in email', value: 'alex.kim@example.test', width: 'full' }),
           ${TS('Northwind Truckstop', 11, true)})),
@@ -141,7 +141,7 @@ const STATE = (title, body) => `h('div', null, h('h3', null, '${esc(title)}'), $
 const NOTHING = text => `h('p', { className: 'small muted', style: { margin: 0 } }, '${esc(text)}')`;
 const STATES = shell('it', crumbs('IT'), `h(U.PageHeader, { title: 'Paid seats: what each save shows', meta: ['Section 86 states'] }),
   h('div', { className: 'states' },
-    ${STATE('DAT, adding when none is free: a warning, nothing asked; the register shows Over until a seat is ended or paid changed', BUY_Q('Lakeside DAT', 7, 7))},
+    ${STATE('DAT, adding when none is free: a warning, nothing asked; the register shows Over until a seat is ended or paid changed', FULL_WARN('Lakeside DAT', 7, 7))},
     ${STATE('DAT, adding when a seat is free: one line', FREE_LINE('Northwind DAT', 9, 11))},
     ${STATE('DAT, ending a seat: one line, the seat goes back to the pool', FREES_LINE('Lakeside DAT', 7, 7))},
     ${STATE('DAT, ending a seat on an account that is over: one line', OVER_LINE('Bluebird DAT', 12, 11))},

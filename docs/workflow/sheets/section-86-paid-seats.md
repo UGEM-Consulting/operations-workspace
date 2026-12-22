@@ -34,7 +34,7 @@ Screens: Design System section 86 (PaidSeats*Screen). Review: docs/reviews/secti
 Every block is one line, and none asks anything or changes how the save works.
 
 **DAT, with paid seats recorded:**
-- **Adding when a seat is free:** "Uses 1 of the 2 free seats. Nothing to buy."
+- **Adding when a seat is free:** "Uses 1 of the 2 free seats."
 - **Adding when none is free:** a warning, "No free seat. In DAT, remove another user first and record that seat as ended, or change paid seats with Edit once the company has more." The save still goes through, because the end may simply not be recorded yet. The register then shows Over by 1 until a seat is ended or paid is changed.
 - **Ending a seat:** "Frees a seat: Lakeside DAT will have 1 free."
 - **Ending on an account that is over:** "Frees a seat: Bluebird DAT will be Full." (or "…will still be Over by 1.").
