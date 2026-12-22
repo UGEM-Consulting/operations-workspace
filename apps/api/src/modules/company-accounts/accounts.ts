@@ -53,7 +53,8 @@ export async function refreshRemovalAccounts(em: EntityManager, memberId: string
   if (!task) { await em.getRepository(ItRemovalTask).save({ requestId: removal.id, key, status: 'PENDING', notes: '' }); added = true; }
   else if (task.status === 'COMPLETED') { task.status = 'PENDING'; task.updatedBy = actorId; await em.save(task); reopened = true; }
  }
- // What IT recorded was for the accounts it knew of: it records again for the new one (section 40).
- if (forgetDone(removal, steps)) await em.save(removal);
+ // What IT turned off was for the numbers it knew of: it records again for the new one (section 40). Each email at another
+ // company has its own record (section 88), so the main email's stands.
+ if (forgetDone(removal, steps.filter(key => key !== 'GOOGLE_WORKSPACE'))) await em.save(removal);
  await em.getRepository(ItRemovalActivity).save({ requestId: removal.id, actorId, event: 'ACCOUNTS_CORRECTED', metadata: { reopened, added, companyAccounts: true } });
 }

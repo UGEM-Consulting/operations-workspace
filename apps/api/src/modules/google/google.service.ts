@@ -7,12 +7,14 @@ import { webOrigins } from '../../config/environment';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { AccountsRegisterService } from '../it/accounts-register';
 import { openItWork } from '../it/open-work';
-import { handedOver, type RemovalProfile } from '../it/it.entity';
+import { emailHandedOver, ItRemovalRequest, removalScheduled, type RemovalProfile } from '../it/it.entity';
+import { OTHER_EMAIL_EVENT, otherEmails } from '../it/other-emails';
 import { stepVerdict, type StepVerdict } from '../it/step-verdict';
 import { NoSsn } from '../safety/pii';
+import { usDay } from '../safety/screening-rules';
 import { Role, type User } from '../users/user.entity';
 import { GoogleClient, GoogleError, type DirectoryUser } from './google.client';
-import { GoogleActionsService } from './google-actions';
+import { GoogleActionsService, type ByHandWhy } from './google-actions';
 import { GoogleSources, KEY_REFUSED, type GoogleSource } from './google-sources';
 
 export class GoogleSettingsDto {
@@ -71,6 +73,17 @@ const TICK_MS = 5 * 60_000;
 /** A checklist waits at most this long for Google; past it, the last read shows "as of" its time. */
 const PERSON_BUDGET_MS = 6_000;
 const READERS = [Role.IT_SPECIALIST, Role.SYSTEM_ADMIN];
+/** Section 88: Google's line for one of a leaver's emails at another company. */
+export interface OtherCheck {
+  accountId: string;
+  /** Whose Google its domain is: an MC's, or (main) the main company's. */
+  mcName: string | null; main: boolean;
+  /** Why it has no Google button; null when its connection can act. */
+  why: ByHandWhy | null;
+  reachable: boolean; checkedAt: Date | null; alias: boolean; orgUnitPath: string | null; line: StepLine | null;
+  /** The button offered now. */
+  action?: 'ARCHIVE' | 'SUSPEND';
+}
 export const CHECK_READERS = [Role.IT_SPECIALIST, Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER];
 const emailKey = (email: string) => email.trim().toLowerCase();
 const stateOf = (user: Pick<DirectoryUser, 'suspended' | 'archived'> | null): UserState => !user ? 'NOT_FOUND' : user.archived ? 'ARCHIVED' : user.suspended ? 'SUSPENDED' : 'ACTIVE';
@@ -450,6 +463,46 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
    */
   async forChecklist(user: User, kind: string, id: string, force = false) {
     if (!CHECK_READERS.includes(user.role) || (kind !== 'setup' && kind !== 'removal' && kind !== 'leave')) throw new NotFoundException();
+    // Check Google now: 60 fresh reads per person in 15 minutes is plenty for one person working through checklists. One press
+    // is one, however many emails the checklist has.
+    if (force) await onboardingLimit(this.db, `google-check:${user.id}`, 60, 900);
+    // Section 88: side by side, so one slow company never holds back another's line or button.
+    const [main, others] = await Promise.all([this.mainCheck(user, kind, id, force), kind === 'removal' ? this.otherChecks(user, id, force) : []]);
+    return { ...main, ...(others.length ? { others } : {}) };
+  }
+
+  /**
+   * Section 88: what Google says about each of a leaver's emails at other companies, through the Google account of its own
+   * domain, and whether its button is offered now. Each fails alone.
+   */
+  private async otherChecks(user: User, id: string, force: boolean): Promise<OtherCheck[]> {
+    const removal = await this.db.getRepository(ItRemovalRequest).findOneBy({ id });
+    if (!removal) return [];
+    const emails = await otherEmails(this.db, removal);
+    if (!emails.length) return [];
+    const settings = await this.settingsRow(), mainOn = settings.checksOn && this.google.connected;
+    const [step] = await this.db.query(`SELECT status FROM it_removal_tasks WHERE "requestId" = $1 AND key = 'GOOGLE_WORKSPACE'`, [id]) as { status: string }[];
+    const open = !removal.completedAt && !removal.cancelledAt && !removal.reversedAt, may = open && !!step && step.status !== 'COMPLETED' && !removalScheduled(removal, usDay('latest')) && this.actions.mayAct(user);
+    // Done by hand, or a button Google didn't confirm: a read from before it is never shown as current.
+    const acted: { id: string; at: Date }[] = await this.db.query(`SELECT metadata->>'accountId' AS id, max("createdAt") AS at FROM it_removal_activity WHERE "requestId" = $1 AND event = '${OTHER_EMAIL_EVENT}' AND (metadata->>'by' = 'HAND' OR metadata->>'result' <> 'DONE') GROUP BY 1`, [id]);
+    return Promise.all(emails.map(async (item): Promise<OtherCheck> => {
+      const base = { accountId: item.id, mcName: null, main: false, why: null, reachable: false, checkedAt: null, alias: false, orgUnitPath: null, line: null };
+      try {
+        const [{ mcName, why }, source] = await Promise.all([this.actions.closable(item.email), this.sources.forDomain(this.domainOf(item.email), mainOn)]);
+        const at = { ...base, mcName, why, main: !!this.google.domain && this.domainOf(item.email) === this.google.domain };
+        if (!source) return { ...at, reachable: true };
+        const read = await this.person(item.email, force, acted.find(row => row.id === item.id)?.at ?? null, source);
+        if (!read.reachable && !read.user) return at;
+        const state = stateOf(read.user), alias = !!read.user && read.user.primaryEmail.toLowerCase() !== item.email.toLowerCase();
+        const did = item.done?.did, expected: UserState | null = did === 'ARCHIVED' ? 'ARCHIVED' : did === 'SUSPENDED' ? 'SUSPENDED' : did === 'DELETED' ? 'NOT_FOUND' : did === 'PASSWORD_CHANGED' || item.keepers.length ? 'ACTIVE' : null;
+        const line = { state, expected, verdict: stepVerdict({ actual: state, expected, status: item.done ? 'COMPLETED' : 'IN_PROGRESS', open }) };
+        const offered = may && !why && read.reachable && state === 'ACTIVE' && !alias && !item.done && !item.keepers.length && removal.emailAction !== 'DELETE';
+        return { ...at, reachable: read.reachable, checkedAt: read.checkedAt, alias, orgUnitPath: read.user?.orgUnitPath ?? null, line, ...(offered ? { action: removal.emailAction as 'ARCHIVE' | 'SUSPEND' } : {}) };
+      } catch (error) { this.logger.warn(`Google check of another company's email failed: ${error instanceof GoogleError ? error.code : 'FAILED'}`); return base; }
+    }));
+  }
+
+  private async mainCheck(user: User, kind: 'setup' | 'removal' | 'leave', id: string, force: boolean) {
     const settings = await this.settingsRow();
     const loaded = await this.checklist(kind, id);
     if (!loaded) throw new NotFoundException();
@@ -461,8 +514,6 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       account: source ? { connectionId: source.id, mcName: source.mcName } : null };
     if (!base.on || !loaded.email) return { ...base, otherDomain: false, reachable: true, checkedAt: null, user: null, member: null, lines: {} };
     if (!source) return { ...base, otherDomain: true, reachable: true, checkedAt: null, user: null, member: null, lines: {} };
-    // Check Google now: 60 fresh reads per person in 15 minutes is plenty for one person working through checklists.
-    if (force) await onboardingLimit(this.db, `google-check:${user.id}`, 60, 900);
     // After a one-click action on this checklist that wasn't confirmed (failed, done in part, unknown), Google is read again
     // (once), so the line and the buttons follow. A confirmed one wrote its result into the saved reading itself
     // (GoogleActionsService.remember), since reading Google straight after a Create can miss the new account.
@@ -508,7 +559,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       if (!removal) return null;
       const profile = removal.profile as RemovalProfile;
       // An email handed over to someone staying is kept open for them (sections 35 and 40).
-      const kept = handedOver(profile, 'EMAIL');
+      const kept = !!profile.companyEmail && emailHandedOver(profile, profile.companyEmail);
       const chosen = (removal.emailDone ?? removal.emailAction) as string;
       const expect: UserState = kept ? 'ACTIVE' : chosen.startsWith('ARCHIVE') ? 'ARCHIVED' : chosen.startsWith('DELETE') ? 'NOT_FOUND' : 'SUSPENDED';
       return { email: profile.companyEmail ?? null, tasks: await tasks('it_removal_tasks'), open: removal.open, expect, group: kept ? null : 'NOT_MEMBER' };

@@ -1,5 +1,5 @@
 import type { EntityManager } from 'typeorm';
-import { handedOver, type RemovalProfile } from '../it/it.entity';
+import { emailHandedOver, handedOver, type RemovalProfile } from '../it/it.entity';
 import { usDay } from '../safety/screening-rules';
 import { groupLine, queueGroupOnly, type OnboardingKind } from './groups';
 
@@ -54,7 +54,7 @@ function setupWords(row: MemberRow) {
 function removalWords(removal: NonNullable<MemberRow['removal']>) {
  const { profile } = removal, words: string[] = [];
  if (profile.companyEmail) {
-  if (handedOver(profile, 'EMAIL')) words.push(`Google Workspace email kept for ${profile.shared?.handOverTo ?? 'someone staying'}`);
+  if (emailHandedOver(profile, profile.companyEmail)) words.push(`Google Workspace email kept for ${profile.shared?.handOverTo ?? 'someone staying'}`);
   // What IT recorded; a removal finished without a record (an older page during a deploy) says only that the step is done.
   else words.push(removal.emailDone === 'ARCHIVED' ? 'Google Workspace email archived' : removal.emailDone === 'DELETED' ? 'Google Workspace email deleted' : removal.emailDone === 'SUSPENDED' ? 'Google Workspace email suspended' : 'Google Workspace email step done');
  }

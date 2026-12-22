@@ -163,6 +163,7 @@ export async function createRemoval(em: EntityManager, alerts: NotificationsServ
  await em.query(`UPDATE it_account_requests SET "cancelledAt" = now(), version = version + 1, "updatedAt" = now() WHERE "memberId" = $1 AND "completedAt" IS NULL AND "cancelledAt" IS NULL`, [input.memberId]);
  // Forwarding needs a mailbox: without a company email there is nothing to forward.
  const forward = input.emailAfter === 'FORWARD' && !!companyEmail;
+ const anyEmail = !!companyEmail || companyAccounts.some(account => account.companyEmail);
  const removal = await em.getRepository(ItRemovalRequest).save({
   memberId: input.memberId, setupRequestId: setup?.id ?? null, managerId: input.actorId, createdBy: input.actorId,
   profile: { displayName: setup?.profile.proposedDisplayName ?? input.name, position: input.position, companyEmail, ringCentralNumber, noSetupRecord: !setup,
@@ -170,9 +171,10 @@ export async function createRemoval(em: EntityManager, alerts: NotificationsServ
    seats, companyAccounts, ...(shared.uses.length || shared.usedBy.length ? { shared } : {}), mcName: input.mcName, teamName: input.teamName, setUpAt: setup?.completedAt?.toISOString() ?? null, ...(input.suspendedOnLeave ? { suspendedOnLeave: true } : {}) },
   emailAfter: forward ? 'FORWARD' : 'SUSPEND', forwardTo: forward ? input.actorId : null,
   // What happens to the email after the last day (section 40); an older page sends nothing, which suspends as before.
-  emailAction: companyEmail ? input.emailAction ?? 'SUSPEND' : 'SUSPEND', emailDone: null, ringCentralOff: [],
+  // Section 88: the one choice covers their emails at other companies too, also with no main email.
+  emailAction: anyEmail ? input.emailAction ?? 'SUSPEND' : 'SUSPEND', emailDone: null, ringCentralOff: [],
   dueOn: input.dueOn, numberOutcome: null, version: 0, completedAt: null, dueAlertedAt: input.scheduled ? null : new Date() });
  await em.getRepository(ItRemovalTask).save(REMOVAL_CHECKLIST.filter(task => !taskKeys || taskKeys.includes(task.key)).map(task => ({ requestId: removal.id, key: task.key, status: 'PENDING' as const, notes: '' })));
- await em.getRepository(ItRemovalActivity).save({ requestId: removal.id, actorId: input.actorId, event: 'REMOVAL_REQUEST_CREATED', metadata: { setupCancelled: !!setup && !setup.completedAt, noSetupRecord: !setup } });
+ await em.getRepository(ItRemovalActivity).save({ requestId: removal.id, actorId: input.actorId, event: 'REMOVAL_REQUEST_CREATED', metadata: { setupCancelled: !!setup && !setup.completedAt, noSetupRecord: !setup, emailAsked: anyEmail && !!input.emailAction } });
  return input.scheduled ? alerts.queueItRemoval(em, removal, 'IT_REMOVAL_SCHEDULED') : alerts.queueItRemoval(em, removal, 'IT_REMOVAL_WAITING');
 }
