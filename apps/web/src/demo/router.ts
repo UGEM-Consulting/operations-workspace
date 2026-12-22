@@ -45,7 +45,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['onboarding/applications/:id', MANAGERS, ({ params, role, userId }) => reviewDetail(params[0], role, userId)],
   ['lists/mcs', [...MANAGERS, 'IT_SPECIALIST'], () => ({ items: MCS.map(mc => ({ id: mc.id, name: mc.name, mcNumber: mc.number, dotNumber: mc.dot, archived: false, accountsOnly: false, version: 1, usage: PEOPLE.filter(item => item.mc?.id === mc.id && item.status !== 'LEFT').length })), counts: { active: MCS.length, archived: 0 } })],
   ['lists/job-titles', [...MANAGERS, 'IT_SPECIALIST'], () => ({ items: JOB_TITLES.map(title => ({ ...title, archived: false, version: 1, usage: PEOPLE.filter(item => item.jobTitle?.id === title.id && item.status !== 'LEFT').length })), counts: { active: JOB_TITLES.length, archived: 0 } })],
-  ['lists/load-board-accounts', [...MANAGERS, 'IT_SPECIALIST'], () => loadBoardAccounts()],
+  ['lists/load-board-accounts', [...MANAGERS, 'IT_SPECIALIST'], ({ role }) => loadBoardAccounts(role)],
   ['lists/load-board-accounts/:id', [...MANAGERS, 'IT_SPECIALIST'], ({ params, role }) => loadBoardAccount(params[0], role)],
   ['load-board-seats/people', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], () => seatPeople()],
   ['dispatch/summary', MANAGERS, () => dispatchSummary()],
@@ -101,7 +101,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['it/removals/:id', IT, ({ params }) => removalDetail(params[0])],
   ['it/leave/:id', IT, ({ params, role }) => withMemberLinks(leaveDetail(params[0]), role)],
   ['it/accounts/:id', IT, ({ params }) => accountRequest(params[0])],
-  ['load-board-requests/:id', [...IT, 'DISPATCHER_MANAGER'], ({ params }) => seatRequest(params[0])],
+  ['load-board-requests/:id', [...IT, 'DISPATCHER_MANAGER'], ({ params, role }) => seatRequest(params[0], role)],
   // Insurance (phase 4): the claims manager, the GM and administrators.
   // Reports (section 62): each role's tabs, fictional counts that follow the period asked for.
   ['reports/overview', ['SYSTEM_ADMIN', 'GENERAL_MANAGER'], ({ query }) => overviewReport(query)],

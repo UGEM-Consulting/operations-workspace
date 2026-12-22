@@ -3,7 +3,7 @@ import { targetSql } from './targets';
 import { sharedSignIns } from '../dispatch/account-details';
 import { ItAccountRequest } from '../company-accounts/account-requests.entity';
 import { photoPresence } from '../documents/member-photos';
-import { endSeatAsLeft, endSeatsOnLeaving, memberSeats, RECORD_SEATS_FIRST, recordedSeats, removalSeat, removalSeats, removalSeatViews, resumeLeaveSeats, seatsLeftToRecord, seatToRecord, syncRecordedSeats } from '../load-boards/seats';
+import { endSeatAsLeft, endSeatsOnLeaving, memberSeats, RECORD_SEATS_FIRST, recordedSeats, removalSeat, removalSeats, removalSeatViews, resumeLeaveSeats, seatPools, seatsLeftToRecord, seesSeats, seatToRecord, syncRecordedSeats } from '../load-boards/seats';
 import { LoadBoardSeat, PROVIDER_LABELS } from '../load-boards/load-boards.entity';
 import { addSetupSeats } from '../load-boards/requests';
 import { companyEmailSql } from '../dispatch/lead-sign-in';
@@ -397,7 +397,7 @@ export class ItService {
  }
 
  // ── Removal: the reverse of setup, opened when a dispatcher who had IT setup is marked as left ──
- private async removalDetail(em:EntityManager,removal:ItRemovalRequest){
+ private async removalDetail(em:EntityManager,removal:ItRemovalRequest,records=true){
   const tasks=await em.getRepository(ItRemovalTask).findBy({requestId:removal.id});
   const activity=await em.getRepository(ItRemovalActivity).find({where:{requestId:removal.id},order:{createdAt:'ASC'}});
   const [names]=await em.query(`SELECT (SELECT "firstName" || ' ' || "lastName" FROM users WHERE id = $1) AS manager, (SELECT "firstName" || ' ' || "lastName" FROM users WHERE id = $2) AS "forwardTo",
@@ -407,7 +407,10 @@ export class ItService {
   // Their load board seats: live while IT works on it (who shares each sign-in now), as they were once it's finished. Section 84:
   // each says whether IT records it (record: ENDED) or leaves it for the people staying who share it (NONE), and who recorded it.
   const recorded=await recordedSeats(em,removal.id);
-  const listed=removal.completedAt?(removal.profile.seats??[]).map(seat=>({...seat,mc:null as string|null,placeholder:null as boolean|null})):(await removalSeatViews(em,removal.memberId)).map(view=>({...removalSeat(view),mc:view.mc,placeholder:view.placeholder}));
+  // Section 86: a seat still open to record carries its account's seats, for whoever records it (records is false for the GM).
+  const views=removal.completedAt?[]:await removalSeatViews(em,removal.memberId),ending=records?views.filter(view=>view.status!=='ENDED'&&seatToRecord(view)):[];
+  const pools=ending.length?await seatPools(em,ending.map(view=>view.accountId),ending.map(view=>view.signInEmail)):null;
+  const listed=removal.completedAt?(removal.profile.seats??[]).map(seat=>({...seat,mc:null as string|null,placeholder:null as boolean|null})):views.map(view=>{const pool=ending.includes(view)?pools?.get(view.accountId):undefined;return {...removalSeat(view),mc:view.mc,placeholder:view.placeholder,...(pool?{pool}:{})};});
   const seats=listed.map(seat=>{const done=recorded.get(seat.id);return {...seat,record:seatToRecord({sharedWith:seat.sharedWith}) ? 'ENDED' as const : 'NONE' as const,done:done?{byName:done.by,at:done.at}:null};});
   const seatsLeft=removal.completedAt?0:seats.filter(seat=>seat.record==='ENDED'&&!seat.done).length;
   // Who this is (HandPhotosItScreen): which photos IT can open, through member-photos.
@@ -427,7 +430,7 @@ export class ItService {
  }
  async getRemoval(user:User,id:string){
   this.allowRead(user);const removal=await this.db.getRepository(ItRemovalRequest).findOneBy({id});if(!removal)throw new NotFoundException();
-  return this.removalDetail(this.db.manager,removal);
+  return this.removalDetail(this.db.manager,removal,seesSeats(user));
  }
  async removalTask(user:User,id:string,key:string,input:RemovalTaskDto){
   this.allowIt(user);await onboardingLimit(this.db,'it-task:'+user.id,120,60);

@@ -100,14 +100,17 @@ export const managedListSchema = z.looseObject({
 });
 /** GET /lists/load-board-accounts: the company's DAT and Truckstop accounts (section 33). */
 const provider = z.enum(['DAT', 'TRUCKSTOP']);
+// Section 86: an account's seats, for the line a seat dialog shows; none from an older API, and a bad one only hides the line.
+const seatPool = z.looseObject({ billing: z.enum(['FIXED', 'PER_SEAT']), seats: z.number().nullable(), used: z.number(), signIns: z.array(z.string()) });
 // Section 48: a seat request as staff pages read it, a team lead's asks (never a sign-in), and the accounts a lead may ask for.
 const seatRequest = z.looseObject({ id: text, memberId: text, kind: z.enum(['ADD', 'MOVE', 'END']), source: text, status: text, version: z.number(), createdAt: text,
   signInEmail: nullableText, note: nullableText, decisionNote: nullableText, account: nullableText, provider: nullableText, mc: nullableText, accountsOnly: z.boolean().catch(false), askedBy: text });
-export const seatRequestDetailSchema = z.looseObject({ request: seatRequest, person: z.looseObject({ id: text, name: text, status: text }).nullable(), sharedWith: z.array(z.string()) });
+export const seatRequestDetailSchema = z.looseObject({ request: seatRequest, person: z.looseObject({ id: text, name: text, status: text }).nullable(), sharedWith: z.array(z.string()),
+  pools: z.looseObject({ from: seatPool.nullable(), to: seatPool.nullable() }).optional().catch(undefined) });
 export const leadSeatAsksSchema = z.array(seatRequest);
 export const leadSeatAccountsSchema = z.array(z.looseObject({ id: text, name: text, provider, mc: nullableText, accountsOnly: z.boolean().catch(false) }));
 export const loadBoardAccountsSchema = z.looseObject({
-  items: z.array(z.looseObject({ id: text, name: text, provider, placeholder: z.boolean(), archived: z.boolean(), version: z.number(), people: z.number(), mcId: nullableText, mc: nullableText, companyName: nullableText })),
+  items: z.array(z.looseObject({ id: text, name: text, provider, placeholder: z.boolean(), archived: z.boolean(), version: z.number(), people: z.number(), mcId: nullableText, mc: nullableText, companyName: nullableText, pool: seatPool.optional().catch(undefined) })),
   counts: z.looseObject({ active: z.number(), archived: z.number() }), mcs: z.array(z.looseObject({ id: text, name: text, archived: z.boolean() })),
 });
 const accountSeat = z.looseObject({ id: text, memberId: text, name: text, signInEmail: nullableText, status: z.enum(['ACTIVE', 'SUSPENDED', 'ENDED']), startedAt: text, endedAt: nullableText, version: z.number(), sharedWith: z.array(z.string()) });
@@ -342,7 +345,7 @@ export const itRemovalSchema = z.looseObject({
   drafts: z.boolean().optional().catch(undefined),
   // Section 84: the seats in Business software, what IT records and how many are left; an older API sends no record or count.
   seats: z.array(z.looseObject({ id: text, account: text, provider: z.enum(['DAT', 'TRUCKSTOP']), signInEmail: text, status: text, sharedWith: z.array(text),
-    record: z.enum(['ENDED', 'NONE']).optional().catch(undefined), done: z.looseObject({ byName: nullableText, at: text }).nullable().optional().catch(undefined) })).optional().catch(undefined),
+    record: z.enum(['ENDED', 'NONE']).optional().catch(undefined), done: z.looseObject({ byName: nullableText, at: text }).nullable().optional().catch(undefined), pool: seatPool.optional().catch(undefined) })).optional().catch(undefined),
   seatsLeft: z.number().optional().catch(undefined),
 });
 /** GET /it/onboarding/:id */
