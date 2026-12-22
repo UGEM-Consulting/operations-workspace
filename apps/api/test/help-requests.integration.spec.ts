@@ -500,7 +500,7 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     const board = async () => (await agents.it.get('/api/it/tasks?view=board&help=1&pageSize=200').set(headers).expect(200)).body.items as { team: string; column: string }[];
     expect(await board()).toEqual(expect.arrayContaining([expect.objectContaining({ team: 'H-0001', column: 'TODO' }), expect.objectContaining({ team: 'H-0002', column: 'DONE' })]));
     let version = (await ticket()).version;
-    await agents.it.post(`/api/it/help/${added.id}/move`).set(headers).send({ version, to: 'IN_PROGRESS' }).expect(200);
+    expect((await agents.it.post(`/api/it/help/${added.id}/move`).set(headers).send({ version, to: 'IN_PROGRESS' }).expect(200)).body).toEqual({ version: version + 1, startedAt: expect.any(String) });
     expect((await board()).find(card => card.team === 'H-0001')?.column).toBe('IN_PROGRESS');
     expect((await ticket()).firstAnswerAt).toBeNull();
     version = (await ticket()).version;
@@ -508,7 +508,8 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     await agents.it.post(`/api/it/help/${added.id}/reply`).set(headers).send({ version, text: 'Asked them to send a screenshot', mode: 'WAIT' }).expect(200);
     expect((await board()).find(card => card.team === 'H-0001')?.column).toBe('WAITING');
     // Back to To do from Waiting: it's with IT again (they answered by phone).
-    await agents.it.post(`/api/it/help/${added.id}/move`).set(headers).send({ version: (await ticket()).version, to: 'TODO' }).expect(200);
+    version = (await ticket()).version;
+    expect((await agents.it.post(`/api/it/help/${added.id}/move`).set(headers).send({ version, to: 'TODO' }).expect(200)).body).toEqual({ version: version + 1, startedAt: null });
     expect((await board()).find(card => card.team === 'H-0001')?.column).toBe('TODO');
     // A finished card older than 7 days leaves the board.
     await db.query(`UPDATE help_tickets SET "closedAt" = now() - interval '8 days' WHERE number = 2`);
