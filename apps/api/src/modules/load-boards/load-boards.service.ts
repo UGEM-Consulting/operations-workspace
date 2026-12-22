@@ -9,7 +9,7 @@ import { usDay } from '../safety/screening-rules';
 import type { User } from '../users/user.entity';
 import { AddSeatDto, ChangeSeatDto, CreateAccountDto, UpdateAccountDto } from './load-boards.dto';
 import { LoadBoardAccount, LoadBoardSeat, PROVIDER_LABELS } from './load-boards.entity';
-import { memberSeats, refreshRemovalSeats, seatCountChanges, seatCountSql, seatEmailsSql, seatsUsedSql, signInUsers } from './seats';
+import { billingOf, memberSeats, refreshRemovalSeats, seatCountChanges, seatCountSql, seatEmailsSql, seatsUsedSql, signInUsers } from './seats';
 
 const midday = (date: string) => new Date(`${date}T12:00:00Z`);
 const DUPLICATES: Record<string, string> = {
@@ -52,7 +52,7 @@ export class LoadBoardsService {
   const seats = await Promise.all(rows.map(async row => ({ ...row, signInEmail: seesSignIns ? row.signInEmail : null, ...(row.status === 'ENDED' ? { mcName: null, teamName: null } : await memberPlace(this.db.manager, row.memberId)),
    sharedWith: row.status === 'ENDED' ? [] : users.filter(other => other.email === row.signInEmail && other.memberId !== row.memberId).map(other => other.name) })));
   // Section 86: a DAT account's number of seats and its changes, for IT and administrators only.
-  const seatCount = (user.role === 'SYSTEM_ADMIN' || user.role === 'IT_SPECIALIST') && account.provider === 'DAT' && !account.placeholder
+  const seatCount = (user.role === 'SYSTEM_ADMIN' || user.role === 'IT_SPECIALIST') && billingOf(account.provider) === 'FIXED' && !account.placeholder
    ? { seats: account.seatCount as number | null, used: account.used as number, changes: await seatCountChanges(this.db.manager, id) } : null;
   return { ...(seatCount ? { seatCount } : {}), account: { id: account.id, provider: account.provider, name: account.name, mcId: account.mcId, mc: account.mc, companyName: account.companyName, placeholder: account.placeholder, archived: !!account.archivedAt, version: account.version },
    using: seats.filter(seat => seat.status !== 'ENDED'), history: seats.filter(seat => seat.status === 'ENDED') };

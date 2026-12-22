@@ -16,6 +16,7 @@ import { useToast } from '@/components/ui/toast';
 import { mutate } from '@/lib/client-api';
 import { phoneLabel } from '@/lib/phone';
 import type { AccountsRegister } from '@/lib/api-schemas';
+import { seatState, seatWords } from '@/features/load-boards/seat-count';
 import { csvCell } from '@/features/dispatch/existing-csv';
 
 type Account = AccountsRegister['accounts'][number];
@@ -26,13 +27,8 @@ const STATE: Record<string, { label: string; tone: 'success' | 'danger' | 'warni
 const SOURCE: Record<string, string> = { RECORD: 'Manager’s record', IT: 'IT setup', OTHER_COMPANY: 'At another company', HANDED_OVER: 'Handed over' };
 const show = (account: Pick<Account, 'kind' | 'value'>) => account.kind === 'NUMBER' ? phoneLabel(account.value) : account.value;
 /** What an account's seats are (section 86): Truckstop bills per seat; a DAT account has a number of seats, or none recorded yet. */
-const seatsOf = (board: Board): { text: string; badge: { label: string; tone: 'success' | 'danger' | 'neutral' | 'info' } | null } => {
-  if (board.placeholder) return { text: `${board.used} used · Not a real account`, badge: null };
-  if (board.billing === 'PER_SEAT') return { text: `${board.used} used`, badge: { label: 'Billed per seat', tone: 'neutral' } };
-  if (board.paidSeats === null) return { text: `${board.used} used`, badge: { label: 'Number of seats not recorded', tone: 'neutral' } };
-  const free = board.paidSeats - board.used;
-  return { text: `${board.used} of ${board.paidSeats}`, badge: free < 0 ? { label: `Over by ${-free}`, tone: 'danger' } : free === 0 ? { label: 'Full', tone: 'neutral' } : { label: `${free} free`, tone: 'info' } };
-};
+const seatsOf = (board: Board) => board.placeholder ? { text: `${board.used} used`, note: 'Not a real account' } : board.billing === 'PER_SEAT' ? { text: `${board.used} used`, note: 'Billed per seat' }
+  : board.paidSeats === null ? { text: `${board.used} used`, note: 'Number of seats not recorded' } : { text: `${board.used} of ${board.paidSeats}`, badge: seatState({ used: board.used, seats: board.paidSeats }) };
 const provider = (board: Board) => board.provider === 'DAT' ? 'DAT' : 'Truckstop';
 
 /**
@@ -81,7 +77,8 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
     {attention.length + overPaid.length + seatsLeft.length > 0
       ? <Alert tone="warning" title={[data.counts.leftOpen ? `${data.counts.leftOpen} still open for someone who left` : '', data.counts.noOwner ? `${data.counts.noOwner} with no owner` : '',
         overPaid.length ? `${overPaid.length} load board ${overPaid.length === 1 ? 'account uses more sign-ins than it has seats' : 'accounts use more sign-ins than they have seats'}` : '', seatsLeft.length ? `${seatsLeft.length} ${seatsLeft.length === 1 ? 'seat' : 'seats'} still open for someone who left` : ''].filter(Boolean).join(' · ')}>
-        <p>Close what nobody needs from the person’s page, or record a shared desk address as a company mailbox.</p></Alert>
+        {attention.length + seatsLeft.length > 0 && <p>Close what nobody needs from the person’s page, or record a shared desk address as a company mailbox.</p>}
+        {overPaid.length > 0 && <p>For a load board account with too few seats, end a seat nobody needs, or change the number of seats with Edit under Load boards once the company has more.</p>}</Alert>
       : <Alert tone="success" title="Nothing needs attention"><p>Every email, number and seat has someone here who holds it.</p></Alert>}
     {/* The same search box as every list's filter bar (UX review of staging, item 13); it filters every tab, so it sits above them. */}
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -98,17 +95,17 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
         attention: <Card><CardHeader title="Needs attention" description="Still open for someone who left, used with no owner, or more sign-ins than seats." />
           {accountTable(attention.filter(match), 'Needs attention')}
           {(overPaid.length > 0 || seatsLeft.length > 0) && <ul className="space-y-2 border-t border-border px-4 py-3 text-sm sm:px-5">
-            {overPaid.map(board => <li key={board.id}>{board.name} · {provider(board)}: {board.used} of {board.paidSeats} seats used</li>)}
+            {overPaid.map(board => <li key={board.id}><Link className="underline-offset-4 hover:underline" href={`/lists/load-board-accounts/${board.id}`}>{board.name}</Link> · {provider(board)}: {seatWords({ used: board.used, seats: board.paidSeats ?? 0 })}</li>)}
             {seatsLeft.map(seat => <li key={seat.id}><Link className="underline-offset-4 hover:underline" href={`/dispatch/dispatchers/${seat.memberId}`}>{seat.name}</Link> left and still holds a seat on {data.boards.find(board => board.id === seat.accountId)?.name ?? 'a load board account'}</li>)}</ul>}</Card>,
         emails: <Card><CardHeader title="Company emails" description="Each with who holds it and where it is recorded." />{accountTable(data.accounts.filter(a => a.kind === 'EMAIL' && match(a)), 'Company emails')}</Card>,
         numbers: <Card><CardHeader title="RingCentral numbers" description="Each with who holds it and where it is recorded." />{accountTable(data.accounts.filter(a => a.kind === 'NUMBER' && match(a)), 'RingCentral numbers')}</Card>,
-        boards: <Card><CardHeader title="Load board accounts" description="Used is counted by sign-in: people sharing one sign-in count once. DAT accounts have a fixed number of seats, from the invoice; change it with Edit when the company’s number changes. Truckstop bills per seat. Never prices." />
+        boards: <Card><CardHeader title="Load board accounts" description="People sharing one sign-in count as one seat. A DAT account has a fixed number of seats: copy it from the invoice with Edit, and change it when the company gets more or fewer. Truckstop bills per seat, so it has no fixed number." />
           <Table caption="Load board accounts" rows={data.boards} rowKey={board => board.id} className="mt-3 border-t border-border" columns={[
-            { key: 'name', label: 'Account', primary: true, cell: board => <span className="flex flex-col"><Link className="underline-offset-4 hover:underline" href={`/lists/load-board-accounts/${board.id}`}>{board.name}</Link><span className="text-xs text-muted-foreground">{provider(board)}{board.company ? ` · ${board.company}` : ''}{board.archived ? ' · archived' : ''}</span></span> },
-            { key: 'used', label: 'Seats used', cell: board => { const seats = seatsOf(board); return <span className="flex flex-wrap items-center gap-2">{board.placeholder ? <span className="text-muted-foreground">{seats.text}</span> : seats.text}{seats.badge && <Badge label={seats.badge.label} tone={seats.badge.tone} />}</span>; } },
+            { key: 'name', label: 'Account', primary: true, cell: board => <span className="flex flex-col"><Link className="underline underline-offset-4" href={`/lists/load-board-accounts/${board.id}`}>{board.name}</Link><span className="text-xs text-muted-foreground">{provider(board)}{board.company ? ` · ${board.company}` : ''}{board.archived ? ' · archived' : ''}</span></span> },
+            { key: 'used', label: 'Seats used', cell: board => { const seats = seatsOf(board); return <span className="flex flex-wrap items-center gap-x-2 gap-y-1">{seats.text}{seats.badge && <Badge label={seats.badge.label} tone={seats.badge.tone} />}{seats.note && <span className="text-muted-foreground">{seats.note}</span>}</span>; } },
             { key: 'edit', label: 'Edit', srOnly: true, action: true, cell: board => board.placeholder || board.billing === 'PER_SEAT' ? null
               : <Button size="sm" variant="ghost" onClick={() => { setPaid(board); setPaidValue(board.paidSeats === null ? '' : String(board.paidSeats)); setError(''); }}>Edit<span className="sr-only"> number of seats for {board.name}</span></Button> },
-            { key: 'holders', label: 'Who', hideBelow: 'md', cell: board => data.seats.filter(seat => seat.accountId === board.id).map(seat => <span key={seat.id} className="block">{seat.name}{seat.memberStatus === 'LEFT' ? ' (left)' : ''}<span className="text-xs text-muted-foreground"> · {seat.signInEmail}{seat.status === 'SUSPENDED' ? ' · suspended' : ''}</span></span>) },
+            { key: 'holders', label: 'Who', hideBelow: 'md', cell: board => data.seats.filter(seat => seat.accountId === board.id).map(seat => <span key={seat.id} className="block">{seat.name}{seat.memberStatus === 'LEFT' ? ' (left)' : ''}<span className="break-all text-xs text-muted-foreground"> · {seat.signInEmail}{seat.status === 'SUSPENDED' ? ' · suspended' : ''}</span></span>) },
           ]} /></Card>,
       }} />
     {mailbox && <Dialog open size="sm" onClose={() => setMailbox(null)} busy={pending} protectChanges={false} title="Record as a company mailbox?"

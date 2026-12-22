@@ -361,6 +361,20 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-21 | S86 design (fixes) | database, ux | missing-state | Should fix | Truckstop paid already recorded | fixed |
 | 2026-12-21 | S86 design (fixes) | ux, wording | design-mismatch | Should fix | History card showed a cancel that can't happen; numbers disagreed | fixed |
 | 2026-12-21 | S86 design (fixes) | wording | wording | Should fix | Move lines worded two ways; over line wrong when over by 2; reviewer note on the card | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | wording, ux | wording | Should fix | Number of seats card never says Over; a cleared number reads "Not recorded yet" with no next step | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | accessibility, ux | accessibility | Should fix | At 390px the not-recorded badge spills out of its pill (new) and Who's emails cross the card's edge (older) | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | accessibility | design-mismatch | Should fix | Account name link looks like plain text; the approved screen underlines it | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | wording | wording | Should fix | Register alert gives no step for an account over its seats (older) | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | tests | test-gap | Should fix | seatCount untested for the GM (never) and administrators (always) | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | tests | test-gap | Should fix | Clearing the number of seats never saved in a test | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | ux, engineer | demo-gap | Should fix | No Full DAT account in the demo, though the sheet lists one | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | accessibility | design-mismatch | Later | Number of seats card has no bottom padding with no changes | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | tests | test-gap | Later | demo-records.test can't notice a missing seatCount or billing | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | architect | duplicated-rule | Later | Truckstop-has-no-number in 3 places (fixed); Over in the web and the API | later (slice 2) |
+| 2026-12-22 | S86 slice 1 (88a5127d) | engineer | missing-state | Later | Archived DAT account's card points to a register it isn't in | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | ux | design-mismatch | Later | Over line and "Accounts register" in the card aren't links | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | tests | test-gap | Later | Capitals, archived filter and seat words untested | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | ux | demo-gap | Later | Demo shows sign-in emails to a dispatch manager; the API sends null (older) | fixed |
 
 ## Proposed checks
 
@@ -446,6 +460,12 @@ From the section 85 slice 2 review (Dec 22):
 - **Focus through a busy header action (accessibility):** focus isn't on the body during and after an action that sets busy;
 - **Staging case for every RingCentral fetch (test-gap):** a unit test listing the client's methods that fetch users or numbers; fails when one has no RINGCENTRAL_ONLY_EMAILS case.
 
+From S86 slice 1 (Dec 22):
+- **Visual check, text inside its box (accessibility):** fail at 390 when text extends past its own badge or card even if the page doesn't scroll, and open each tab (S85 design, S86 slice 1).
+- **Demo records keep what they send (demo-gap, test-gap):** fail when a schema's .catch() drops a value the demo sent, and assert named optional fields by role (S81 slice 2, S81 slice 6, S86 slice 1).
+- **Fields sent only to some roles (test-gap):** a table test listing every role that can open the route and whether it gets the field; build it if it repeats (S86 slice 1).
+- The seat-count parity check from S86 design is due with slice 2.
+
 ## Built checks
 
 - **1. Masking corpus (built 2026-12-18, the user's word).** `apps/api/test/masking-corpus.ts` holds fictional text with every pattern the rules promise to mask (25 kinds, 34 cases: emails, phones, long numbers, codes, VINs, extensions after "ext", @usernames, group titles, Latin and Cyrillic names with Russian and Kyrgyz case endings, -ия/-ья stems, vowel endings, brackets, short and everyday-word names, the person's own names, numbers and emails, plates, a claim's parties and numbers) and 9 cases of everyday words that must reach Claude as written. `masking-corpus.spec.ts` runs it through `maskText`, `maskForCoDriver`, `maskStepText` (Co-driver step questions, taken out of co-driver.ts for this), `maskNumbered`, `maskPlates` and claims' `Marks.mask`; each function is held only to the patterns its use promises, the rest listed as not promised. Known gaps are in its KNOWN_GAPS list, a ratchet: a gap that gets fixed fails the test until its line is removed. `anthropic-boundary.spec.ts` fails when anything but updates/claude.ts imports the Anthropic SDK, when Anthropic's address or key is named outside the listed files, or when a module not on its list uses ClaudeClient. Both run in CI's API tests. First run: two gaps fixed (the spoken dative Нурие of an -ия name; a Kyrgyz plate 01KG 123ABC, found in review), four left open (rows above: May as a name (Max-style short names were fixed after), Line/Linen over-masked, a plate in four spaced groups, a Kyrgyz plate after bare номер). A new pattern found in review is added to the corpus, not to a rule.
@@ -489,3 +509,4 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-21 | IT due past due | An evening-Eastern createdAt test pinning the list's and the removal page's dueDay | test-gap |
 | 2026-12-21 | S85 design | Draw the expiring-JWT reminder and Not known any more; phone button names; StatCard label vs arrow on phones (Google too) | missing-state |
 | 2026-12-21 | S85 design | Hourly read vs read on demand; Mark as known in A or later (left to the user) | scope-value |
+| 2026-12-22 | S86 slice 1 | Over worked out in the web and in counts.overPaid: one function with slice 2's seatLine | duplicated-rule |

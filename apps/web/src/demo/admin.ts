@@ -9,25 +9,29 @@ import type { AccountsRegister, ItCover, ItTargets, StaffSecurity, SystemHealth 
 import { LOAD_BOARD_ACCOUNTS, LOAD_BOARD_SEATS } from './dispatch.ts';
 import { MCS, PEOPLE, STAFF, TEAMS, at, day, fullName, midday, placeOf, staffName, uid } from './world.ts';
 
+/** Who uses an account: people at its MC with that provider, on the MC's first account of it only. */
+const holdersOf = (account: typeof LOAD_BOARD_ACCOUNTS[number]) => LOAD_BOARD_ACCOUNTS.find(entry => entry.mc === account.mc && entry.provider === account.provider) !== account || !account.mc ? []
+  : PEOPLE.filter(item => item.status !== 'LEFT' && (item.loadBoards ?? []).includes(account.provider === 'DAT' ? 'DAT' : 'Truckstop') && placeOf(item).mc?.name === account.mc);
 /** GET lists/load-board-accounts */
 export const loadBoardAccounts = (): AccountList => ({
-  items: LOAD_BOARD_ACCOUNTS.map(account => ({ id: account.id, name: account.name, provider: account.provider, placeholder: false, archived: false, version: 1, mcId: MCS.find(mc => mc.name === account.mc)?.id ?? null, mc: account.mc,
-    mcArchived: false, companyName: null, people: PEOPLE.filter(item => item.status !== 'LEFT' && (item.loadBoards ?? []).includes(account.provider === 'DAT' ? 'DAT' : 'Truckstop') && placeOf(item).mc?.name === account.mc).length })),
+  items: LOAD_BOARD_ACCOUNTS.map(account => ({ id: account.id, name: account.name, provider: account.provider, placeholder: !!account.placeholder, archived: false, version: 1, mcId: MCS.find(mc => mc.name === account.mc)?.id ?? null, mc: account.mc,
+    mcArchived: false, companyName: null, people: holdersOf(account).length })),
   counts: { active: LOAD_BOARD_ACCOUNTS.length, archived: 0 }, mcs: MCS.map(mc => ({ id: mc.id, name: mc.name, archived: false })),
 });
 /** GET lists/load-board-accounts/:id: who holds a seat on it now. */
 export function loadBoardAccount(id: string, role = 'SYSTEM_ADMIN'): AccountPage | null {
   const account = LOAD_BOARD_ACCOUNTS.find(entry => entry.id === id);
   if (!account) return null;
-  const word = account.provider === 'DAT' ? 'DAT' : 'Truckstop';
-  const using = PEOPLE.filter(item => item.status !== 'LEFT' && (item.loadBoards ?? []).includes(word) && placeOf(item).mc?.name === account.mc).map((item, index) => ({ id: `${item.id}-seat${index}`, memberId: item.id, name: fullName(item),
-    position: item.position, supportType: item.supportType ?? 'SUPPORT', memberStatus: item.status, signInEmail: item.companyEmail ?? item.personalEmail, status: 'ACTIVE' as const, startedAt: midday(item.joined + 5), suspendedAt: null, endedAt: null, endedHow: null,
+  // Managers never see sign-ins here, as the API sends them.
+  const seesSignIns = ['SYSTEM_ADMIN', 'IT_SPECIALIST'].includes(role);
+  const using = holdersOf(account).map((item, index) => ({ id: `${item.id}-seat${index}`, memberId: item.id, name: fullName(item),
+    position: item.position, supportType: item.supportType ?? 'SUPPORT', memberStatus: item.status, signInEmail: seesSignIns ? item.companyEmail ?? item.personalEmail : null, status: 'ACTIVE' as const, startedAt: midday(item.joined + 5), suspendedAt: null, endedAt: null, endedHow: null,
     version: 1, mcName: account.mc, teamName: placeOf(item).team?.name ?? null, sharedWith: [] }));
   // Section 86: DAT only, for IT and administrators.
   const seats = LOAD_BOARD_SEATS[account.id] ?? null, by = staffName('it');
-  const seatCount = account.provider === 'DAT' && ['SYSTEM_ADMIN', 'IT_SPECIALIST'].includes(role) ? { seats, used: new Set(using.map(seat => seat.signInEmail)).size,
+  const seatCount = account.provider === 'DAT' && !account.placeholder && seesSignIns ? { seats, used: new Set(using.map(seat => seat.signInEmail)).size,
     changes: seats === null ? [] : [{ id: uid(34, 1), at: at(-12), by, known: true, from: seats - 1, to: seats }, { id: uid(34, 2), at: at(-80), by, known: true, from: null, to: seats - 1 }] } : undefined;
-  return { ...(seatCount ? { seatCount } : {}), account: { id: account.id, provider: account.provider, name: account.name, mc: account.mc, companyName: null, placeholder: false, archived: false, version: 1 }, using, history: [] };
+  return { ...(seatCount ? { seatCount } : {}), account: { id: account.id, provider: account.provider, name: account.name, mc: account.mc, companyName: null, placeholder: !!account.placeholder, archived: false, version: 1 }, using, history: [] };
 }
 export const seatPeople = (): SeatPerson[] => PEOPLE.filter(item => item.status !== 'LEFT').map(item => ({ id: item.id, name: fullName(item), companyEmail: item.companyEmail ?? null,
   seatEmails: item.companyEmail ? [{ email: item.companyEmail, label: 'Company email' }] : [] }));
@@ -120,7 +124,7 @@ export function accountsRegister(): AccountsRegister {
     { kind: 'EMAIL', value: 'dispatch.desk@northwind.example.test', state: 'MAILBOX', mailbox: { id: uid(32, 2), note: 'Shared dispatch desk' }, holders: [], users: [{ memberId: PEOPLE[1].id, name: fullName(PEOPLE[1]) }] },
   ];
   const seats = LOAD_BOARD_ACCOUNTS.flatMap(account => loadBoardAccount(account.id)!.using.map(seat => ({ id: seat.id, accountId: account.id, signInEmail: seat.signInEmail!, status: seat.status, memberId: seat.memberId, name: seat.name, memberStatus: seat.memberStatus })));
-  const boards = LOAD_BOARD_ACCOUNTS.map(account => ({ id: account.id, provider: account.provider, name: account.name, placeholder: false, version: 1, paidSeats: LOAD_BOARD_SEATS[account.id] ?? null,
+  const boards = LOAD_BOARD_ACCOUNTS.map(account => ({ id: account.id, provider: account.provider, name: account.name, placeholder: !!account.placeholder, version: 1, paidSeats: LOAD_BOARD_SEATS[account.id] ?? null,
     billing: account.provider === 'TRUCKSTOP' ? 'PER_SEAT' as const : 'FIXED' as const, company: account.mc, archived: false, used: new Set(seats.filter(seat => seat.accountId === account.id).map(seat => seat.signInEmail)).size }));
   return { accounts, boards, seats, counts: { leftOpen: 1, noOwner: 0, overPaid: boards.filter(board => board.paidSeats !== null && board.used > board.paidSeats).length, seatsLeft: 0 } };
 }

@@ -103,7 +103,7 @@ integration('Load board accounts and seats (disposable PostgreSQL)', () => {
       [memberId, accountId, email, status, status === 'SUSPENDED' ? new Date() : null, status === 'ENDED' ? new Date() : null, status === 'ENDED' ? 'ENDED' : null]);
     const [ana, ben, cam, dee, eli] = [await member('Ana'), await member('Ben'), await member('Cam', true), await member('Dee'), await member('Eli')];
     // Used on the DAT account: Ana and Ben share one sign-in, someone who left with an open seat, and a suspended seat; not the ended one.
-    await seat(dat, ana, 'shared@example.test'); await seat(dat, ben, 'shared@example.test'); await seat(dat, cam, 'cam@example.test');
+    await seat(dat, ana, 'shared@example.test'); await seat(dat, ben, 'Shared@Example.test'); await seat(dat, cam, 'cam@example.test');
     await seat(dat, dee, 'dee@example.test', 'SUSPENDED'); await seat(dat, eli, 'eli@example.test', 'ENDED');
     // The same sign-in on another account is a seat there too.
     await seat(other, ana, 'shared@example.test'); await seat(truckstop, ana, 'ana@example.test'); await seat(truckstop, ben, 'ben@example.test');
@@ -132,11 +132,23 @@ integration('Load board accounts and seats (disposable PostgreSQL)', () => {
     const { seatCount } = await page('it', dat);
     expect(seatCount).toMatchObject({ seats: 2, used: 3 });
     expect(seatCount.changes.map((change: Row) => [change.known, change.from, change.to, change.by])).toEqual([[true, 3, 2, 'Fictional it'], [true, 2, 3, 'Fictional it'], [true, null, 2, 'Fictional it'], [false, null, null, 'Fictional it']]);
-    // Never for a dispatch manager, a Truckstop account or a placeholder.
+    // Clearing it is a change with numbers, never read as one saved without them.
+    await save(dat, 4, null, 200);
+    const cleared = (await page('it', dat)).seatCount;
+    expect([cleared.seats, cleared.changes[0].known, cleared.changes[0].from, cleared.changes[0].to]).toEqual([null, true, 2, null]);
+    expect((await register()).counts.overPaid).toBe(0);
+    // Administrators see it too; dispatch managers and the GM never do, nor anyone on a Truckstop account or a placeholder.
+    const { LoadBoardsService } = await import('../src/modules/load-boards/load-boards.service');
+    const as = (role: Role) => app.get(LoadBoardsService).account(dat, { role } as User);
+    expect(await as(Role.SYSTEM_ADMIN)).toHaveProperty('seatCount'); expect(await as(Role.GENERAL_MANAGER)).not.toHaveProperty('seatCount');
     expect(await page('manager', dat)).not.toHaveProperty('seatCount');
     expect(await page('it', truckstop)).not.toHaveProperty('seatCount');
     const [placeholder] = await db.query(`SELECT id FROM load_board_accounts WHERE placeholder AND provider = 'DAT'`);
     expect(await page('it', placeholder.id)).not.toHaveProperty('seatCount');
+    // An archived account stays in the register only while someone holds an open seat on it.
+    const closed = await account('Closed DAT'); await seat(closed, eli, 'eli@example.test', 'ENDED');
+    await db.query(`UPDATE load_board_accounts SET "archivedAt" = now() WHERE id = ANY($1)`, [[other, closed]]); body = await register();
+    expect(of(body, other)).toMatchObject({ archived: true, used: 1 }); expect(of(body, closed)).toBeUndefined();
   });
 
   it('adds seats from the list, shows who shares a sign-in, and keeps every change as history', async () => {

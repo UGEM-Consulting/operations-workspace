@@ -18,6 +18,7 @@ import { Tabs } from '@/components/ui/tabs';
 import { useToast } from '@/components/ui/toast';
 import { PageHeader } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
+import { seatChangeWords, seatWords, type SeatCountChange } from './seat-count';
 import { AddSeatDialog, ChangeSeatDialog, PROVIDER, SeatBadge, SeatDates, seatMenu, seatNote, type LoadBoardAccount, type Provider, type SeatAction, type SeatPerson } from './seats';
 
 // Admin › Lists › Load board accounts (LoadBoardAccountsListScreen, LoadBoardAccountScreen; section 33, approved 2026-11-13).
@@ -85,16 +86,16 @@ function AccountDialog({ account, mcs, onClose }: { account: AccountRow | null; 
 
 export interface AccountSeat { id: string; memberId: string; name: string; position: string; supportType: string; memberStatus: string; signInEmail: string | null; status: 'ACTIVE' | 'SUSPENDED' | 'ENDED';
   startedAt: string; suspendedAt: string | null; endedAt: string | null; endedHow: string | null; version: number; mcName: string | null; teamName: string | null; sharedWith: string[] }
-/** A change to a DAT account's number of seats; known is false for one saved before section 86, which kept no numbers. */
-export interface SeatCountChange { id: string; at: string; by: string | null; known: boolean; from: number | null; to: number | null }
 export interface AccountPage { seatCount?: { seats: number | null; used: number; changes: SeatCountChange[] }; account: { id: string; provider: Provider; name: string; mc: string | null; companyName: string | null; placeholder: boolean; archived: boolean; version: number }; using: AccountSeat[]; history: AccountSeat[] }
-const seatChange = (change: SeatCountChange) => !change.known ? 'Number of seats changed' : change.to === null ? 'Number of seats cleared' : change.from === null ? `Seats set to ${change.to}` : `Seats ${change.from} → ${change.to}`;
 /** Section 86 (SeatCountHistoryScreen): a DAT account's number of seats and each change, for IT and administrators. */
-function SeatCountCard({ seatCount }: { seatCount: NonNullable<AccountPage['seatCount']> }) {
-  return <Card><CardHeader title="Number of seats" description={`${seatCount.seats === null ? 'Not recorded yet' : `Now ${seatCount.seats}, ${seatCount.used} used`}. ${seatCount.changes.length ? 'Each change, newest first.' : 'Record it with Edit in the Accounts register.'}`} />
-    {seatCount.changes.length > 0 && <CardBody><ul className="divide-y divide-border">{seatCount.changes.map(change => <li key={change.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 text-sm first:pt-0 last:pb-0">
-      <span><span className="block font-medium">{seatChange(change)}</span><span className="block text-[13px] text-muted-foreground">{change.by ? `${change.by} · ` : ''}edited in the Accounts register</span></span>
-      <span className="text-[13px] text-muted-foreground"><LocalTime iso={change.at} /></span></li>)}</ul></CardBody>}</Card>;
+function SeatCountCard({ seatCount, archived }: { seatCount: NonNullable<AccountPage['seatCount']>; archived: boolean }) {
+  const { seats, used, changes } = seatCount;
+  return <Card><CardHeader title="Number of seats" className={changes.length ? undefined : 'pb-4'} description={<>{seats === null ? 'Not recorded.' : `${seatWords({ used, seats })}.`}
+    {/* An archived account isn't in the register, so there is no Edit to send them to. */}
+    {seats === null && !archived && <> Record it with Edit in the <Link className="text-foreground underline underline-offset-4" href="/it/accounts-register">Accounts register</Link>, under Load boards.</>}{changes.length > 0 && ' Each change, newest first.'}</>} />
+    {changes.length > 0 && <CardBody><ul className="divide-y divide-border">{changes.map(change => <li key={change.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 text-sm first:pt-0 last:pb-0">
+      <span><span className="block font-medium">{seatChangeWords(change)}</span><span className="block text-xs text-muted-foreground">{change.by ? `${change.by} · ` : ''}edited in the Accounts register</span></span>
+      <span className="text-xs text-muted-foreground"><LocalTime iso={change.at} /></span></li>)}</ul></CardBody>}</Card>;
 }
 /** One account (LoadBoardAccountScreen): who has it now, with their sign-in and since when; ended and moved seats are under History. */
 export function LoadBoardAccountView({ data, accounts, people, canChange, linkPeople }: { data: AccountPage; accounts: LoadBoardAccount[]; people: SeatPerson[]; canChange: boolean; linkPeople: boolean }) {
@@ -123,7 +124,7 @@ export function LoadBoardAccountView({ data, accounts, people, canChange, linkPe
           empty={<EmptyState compact title="No earlier seats" description="Seats that end, or move to another account, show here." />} />,
       }} />
     </Card>
-    {data.seatCount && <SeatCountCard seatCount={data.seatCount} />}
+    {data.seatCount && <SeatCountCard seatCount={data.seatCount} archived={account.archived} />}
     {adding && <AddSeatDialog people={people} accountId={account.id} accounts={accounts} onClose={() => setAdding(false)} />}
     {changing && changing.seat.signInEmail && <ChangeSeatDialog seat={{ ...changing.seat, signInEmail: changing.seat.signInEmail, account: account.name, accountId: account.id, provider: account.provider }} action={changing.action} left={changing.seat.memberStatus === 'LEFT'} who={changing.seat.name}
       accounts={accounts} companyEmails={people.filter(item => item.id === changing.seat.memberId).flatMap(item => item.companyEmail ?? [])} onClose={() => setChanging(null)} />}

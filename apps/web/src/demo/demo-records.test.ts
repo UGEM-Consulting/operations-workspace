@@ -155,6 +155,19 @@ describe('live demo records', () => {
     }
     const accounts = await read('lists/load-board-accounts') as { items: { id: string }[] };
     for (const account of accounts.items) valid(loadBoardAccountSchema, await read(`lists/load-board-accounts/${account.id}`), `account ${account.id}`);
+    // Section 86: read as the page reads them, since a missing or malformed optional field would only be dropped. A DAT account's
+    // number of seats is for IT and administrators; Truckstop bills per seat; every state has an account.
+    const boards = accountsRegisterSchema.parse(await read('accounts-register')).boards;
+    for (const board of boards) {
+      const page = async (role: string) => loadBoardAccountSchema.parse(await read(`lists/load-board-accounts/${board.id}`, role)).seatCount;
+      assert.equal(board.billing, board.provider === 'TRUCKSTOP' ? 'PER_SEAT' : 'FIXED');
+      if (board.billing === 'PER_SEAT') assert.equal(board.paidSeats, null);
+      for (const role of ['IT_SPECIALIST', 'SYSTEM_ADMIN']) assert.deepEqual((await page(role)) && { seats: (await page(role))!.seats, used: (await page(role))!.used }, board.provider === 'DAT' && !board.placeholder ? { seats: board.paidSeats, used: board.used } : undefined);
+      for (const role of ['DISPATCHER_MANAGER', 'GENERAL_MANAGER']) assert.equal(await page(role), undefined);
+    }
+    const free = boards.filter(board => board.paidSeats !== null).map(board => Math.sign(board.paidSeats! - board.used));
+    assert.ok([-1, 0, 1].every(state => free.includes(state)), 'an account over, one full and one with free seats');
+    assert.ok(boards.some(board => board.placeholder) && boards.some(board => board.billing === 'FIXED' && !board.placeholder && board.paidSeats === null));
     valid(seatPeopleSchema, await read('load-board-seats/people'), 'seat people');
     valid(staffSecuritySchema, await read('security'), 'security');
     valid(systemHealthSchema, await read('system-health'), 'system health');
