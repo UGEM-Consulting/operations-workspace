@@ -9,15 +9,13 @@ import { waysInSchema, type WaysIn } from '@/lib/api-schemas';
 import { ApiError, errorMessage, mutate, readApi } from '@/lib/client-api';
 import { AdministratorCodeField, CodesUsedUp, useAdministratorCode } from './administrator-code';
 import type { ReadyPassword } from './password-ready-dialog';
-import { Refusal, unanswered } from './refusal';
+import { codeNeeded, Refusal, unanswered } from './refusal';
 import { backInWords, doneLine, keepOf, mayGetBackIn, resetDoneLine, resetFor, type Secured } from './secure-words';
 
 export interface SecurePerson { id: string; firstName: string; lastName: string; email: string; method: string | null; devices: number; /** Two-step verification is required for them. */ required: boolean; role: string }
 /** told: whether an administrator gets the Telegram message (section 92 slice 4); undefined from an older API, which asks no code. */
 interface Told { told: boolean | undefined }
 const isAdministrator = (person: SecurePerson) => person.role === 'SYSTEM_ADMIN';
-/** The page was read before they became an administrator: only a reload shows the code field. */
-const reloadFirst = (error: unknown) => error instanceof ApiError && error.reason?.code === 'CODE_NEEDED';
 const full = (person: SecurePerson) => `${person.firstName} ${person.lastName}`;
 const CHANGE: Record<string, string> = { GOOGLE_LINKED: 'Google account linked', TELEGRAM_CONNECTED: 'Telegram connected', MFA_ENROLLED: 'Two-step verification set up',
   MFA_AUTHENTICATOR_REPLACED: 'New authenticator', MFA_RECOVERY_CODE_USED: 'Recovery code used', MFA_RECOVERY_CODES_REGENERATED: 'New recovery codes' };
@@ -59,7 +57,7 @@ export function SecureAccountDialog({ person, told, onClose, onSecured, onReload
       setLostOnce(value => value || unanswered(failure)); setAgain(value => value || unanswered(failure) || !!justMade(failure)); setPending(false);
     }
   }
-  const made = justMade(error), reload = reloadFirst(error);
+  const made = justMade(error), reload = codeNeeded(error);
   const off = error instanceof ApiError && error.reason?.code === 'ACCOUNT_OFF' ? error.reason : ways && ways.status !== 'ACTIVE' ? { title: 'This account is off, so nobody can sign in to it' } : null;
   // The page behind may be out of date once an answer was lost or someone else made a password: closing reads it again, so the history says whether it worked.
   const close = again ? onReload : onClose;
@@ -113,7 +111,7 @@ export function SignOutDialog({ person, told, google, onClose, onDone, onSecure,
     try { onDone((await mutate<{ devices: number }>(`users/${person.id}/sign-out`, 'POST', { confirmed: true, ...code.body })).devices); }
     catch (failure) { if (!code.refused(failure)) setError(failure); setLost(value => value || unanswered(failure)); setPending(false); }
   }
-  const off = error instanceof ApiError && error.reason?.code === 'ACCOUNT_OFF' ? error.reason : null, reload = reloadFirst(error);
+  const off = error instanceof ApiError && error.reason?.code === 'ACCOUNT_OFF' ? error.reason : null, reload = codeNeeded(error);
   const why = backInWords({ method: person.method, google });
   return <Dialog open size="sm" onClose={lost ? onReload : onClose} busy={pending} protectChanges={false} focusTitle={code.asked} title={`Sign ${full(person)} out everywhere?`} description="Use this for a lost or stolen computer." closeLabel={code.usedUp ? 'Close' : undefined}
     actions={code.usedUp ? undefined : off || reload ? <Button type="button" onClick={onReload}>Reload</Button> : <Button type="button" disabled={pending} onClick={() => void signOut()}>{pending ? 'Signing out…' : 'Sign out everywhere'}</Button>}>
@@ -185,7 +183,7 @@ export function ResetTwoStepDialog({ person, told, onClose, onReset, onReload }:
 /** Section 71: signing in with Google stops until they link it again; section 92 asks for your code first on an administrator. */
 export function UnlinkGoogleDialog({ person, told, onClose, onDone, onReload }: Told & { person: SecurePerson; onClose: () => void; onDone: () => void; onReload: () => void }) {
   const [pending, setPending] = useState(false), [error, setError] = useState<unknown>(null), [lost, setLost] = useState(false);
-  const code = useAdministratorCode(isAdministrator(person), told), reload = unanswered(error) || reloadFirst(error) || error instanceof ApiError && error.reason?.code === 'NOT_LINKED';
+  const code = useAdministratorCode(isAdministrator(person), told), reload = unanswered(error) || codeNeeded(error) || error instanceof ApiError && error.reason?.code === 'NOT_LINKED';
   async function unlink() {
     if (pending || !code.ready()) return;
     setPending(true);

@@ -41,11 +41,11 @@ export function useAdministratorCode(administrator: boolean, told: boolean | und
 export type AdministratorCode = ReturnType<typeof useAdministratorCode>;
 
 /** Last in the dialog: who is told, then the code. */
-export function AdministratorCodeField({ code, leaves = false, yours = false, onEnter }: { code: AdministratorCode; /** The change takes their Telegram or administrator access away, so they won't get the message themselves. */ leaves?: boolean; /** Your own account. */ yours?: boolean; /** Enter in the field, where the dialog isn't a form. */ onEnter?: () => void }) {
+export function AdministratorCodeField({ code, leaves = false, joins = false, yours = false, onEnter }: { code: AdministratorCode; /** The change takes their Telegram or administrator access away, so they won't get the message themselves. */ leaves?: boolean; /** The change makes them someone who gets the message, if they connected Telegram. */ joins?: boolean; /** Your own account. */ yours?: boolean; /** Enter in the field, where the dialog isn't a form. */ onEnter?: () => void }) {
   if (!code.asked) return null;
   const field = <Input id={CODE_ID} label="Your authenticator code" hint={yours ? 'From your authenticator app. A recovery code doesn’t work here.' : 'From your own app, not theirs. A recovery code doesn’t work here.'} error={code.error || undefined} value={code.value} onChange={event => code.change(event.currentTarget.value)}
         inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="123456" width="full" className={codeInput} />;
-  return <><p>{!code.told ? 'Nobody gets a message about this.' : leaves ? 'Other administrators who connected Telegram get a message, if there are any.' : 'Administrators who connected Telegram get a message.'}</p>
+  return <><p>{!code.told ? joins ? 'No other administrator gets a message about this.' : 'Nobody gets a message about this.' : leaves ? 'Other administrators who connected Telegram get a message, if there are any.' : 'Administrators who connected Telegram get a message.'}</p>
     <div className="space-y-2">
       {onEnter ? <form noValidate onSubmit={event => { event.preventDefault(); onEnter(); }}>{field}</form> : field}
       {/* A new tab: the editor behind the dialog would stop a link that leaves, and ask where nobody can answer. */}

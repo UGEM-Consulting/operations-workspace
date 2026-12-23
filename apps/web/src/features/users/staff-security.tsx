@@ -94,7 +94,7 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
       <p>{missing.map(name).join(', ')}. Their next sign-in asks them to set it up.</p></Alert>}
     {updating && <Alert tone="info" title="The workspace is being updated"><p>Secure account, Unlock and the other actions come back in a few minutes. Reload the page then.</p></Alert>}
     {told === false && <Alert tone="warning" title="Nobody is told when an administrator is added or changed" actions={emergency ? undefined : <Button asChild size="sm" variant="outline" className="max-sm:min-h-10"><Link href="/account/security">Open Account security</Link></Button>}>
-      <p>{emergency ? 'This emergency account never gets the message. Ask another administrator to connect Telegram in Account security.' : 'Connect Telegram in Account security to get the message.'}</p></Alert>}
+      <p>{emergency ? 'This emergency account never gets the message. Ask another administrator to connect Telegram in Account security.' : 'To get the message, connect Telegram in Account security. If Telegram is off for this workspace, nobody can get it.'}</p></Alert>}
     <Card>
       <CardHeader title="People" headingRef={people} description="Each person’s two-step verification, Google link and last sign-in. Never codes or passwords." />
       <Table caption="Staff security" rows={data.people} rowKey={person => person.id} className="mt-3 border-t border-border" columns={[

@@ -22,7 +22,7 @@ import type { StaffUser } from '@/lib/auth';
 import { PageHeader } from '@/components/workspace-ui';
 import { AdministratorCodeField, CodesUsedUp, useAdministratorCode } from './administrator-code';
 import { administratorChange, type AdministratorChange } from './administrator-words';
-import { Refusal, unanswered } from './refusal';
+import { codeNeeded, Refusal, unanswered } from './refusal';
 import { Box, JustMade, justMade } from './secure-dialogs';
 import { PasswordReadyDialog, type ReadyPassword } from './password-ready-dialog';
 import { ViewAccessFields } from './view-access';
@@ -213,8 +213,6 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
   </div>;
 }
 
-const codeNeeded = (error: unknown): error is ApiError => error instanceof ApiError && error.reason?.code === 'CODE_NEEDED';
-
 /** Section 92, SecureMakeAdminScreen and SecureEditAdminScreen: what changes on an administrator's account, then your own code. */
 function AdministratorChangeDialog({ change, told, yours, send, onClose, onRefused, onReload }: { change: AdministratorChange; told: boolean | undefined; yours: boolean; send: (code: { code?: string }) => Promise<void>; onClose: () => void; onRefused: (error: unknown) => void; onReload: () => void }) {
   const [pending, setPending] = useState(false), [lost, setLost] = useState<unknown>(null), code = useAdministratorCode(true, told);
@@ -231,7 +229,7 @@ function AdministratorChangeDialog({ change, told, yours, send, onClose, onRefus
     <form id="administrator-change" onSubmit={save} noValidate className="space-y-4 text-sm">
       {code.usedUp ? <CodesUsedUp code={code} nothing={change.refused} />
         : lost ? <Refusal error={lost} title="We don’t know if it worked">The connection was lost. Reload to see whether it was saved.</Refusal>
-          : <><Box title="What changes">{change.lines.map(line => <li key={line} className="break-words">{line}</li>)}</Box><AdministratorCodeField code={code} leaves={change.leaves} yours={yours} /></>}
+          : <><Box title="What changes">{change.lines.map(line => <li key={line} className="break-words">{line}</li>)}</Box><AdministratorCodeField code={code} leaves={change.leaves} joins={change.joins} yours={yours} /></>}
     </form>
   </Dialog>;
 }

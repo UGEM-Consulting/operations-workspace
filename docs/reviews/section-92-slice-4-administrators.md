@@ -21,9 +21,12 @@ SHOULD FIX (all fixed)
 
 LATER
 - Fixed with the above: tests for the emergency administrator with its own code, Telegram off, and no group message (tests); a comment where the API decides when a code is needed (architect); ADMIN_CHANGED in docs/areas/telegram.md (architect); the hint on your own account (wording).
-- Left: useAdministratorCode's decisions have no test of their own (tests); administratorsTold becomes required once slice 4 is on main (architect); MfaService finds NotificationsService through ModuleRef in two places (architect).
+- Left: useAdministratorCode's decisions have no test of their own (tests); once slice 4 is on main, administratorsTold becomes required and Security's "being updated" line, readOnly in locks.tsx and the two .catch fallbacks in api-schemas.ts go (architect); MfaService finds NotificationsService through ModuleRef in two places (architect).
 
 DROPPED: more words after a lost answer when adding (the editor's Password box covers it); a short code announced by Enter (the shared field's behaviour everywhere); light mode (no new colours).
+
+## Fix check (Dec 23, 2026, commit e7b60979)
+Engineer, architect, database, privacy, UX, accessibility and wording: every finding fixed, nothing broken, so no judge pass and no third pass. New Later items, fixed: the Telegram-off advice on Security (wording, UX), "Nobody gets a message" when the new administrator does (engineer, wording), one shared CODE_NEEDED check (architect). Left: in Reset two-step, Enter without the tick does nothing and doesn't say why (UX).
 
 ## Not drawn
 Making an existing person an administrator, changing your own email, the open-records line, the lost answer in Staff accounts and the "being updated" line follow the approved screens' patterns; see "Added while building slice 4" in the sheet.

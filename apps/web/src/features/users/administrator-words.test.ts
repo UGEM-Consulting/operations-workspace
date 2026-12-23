@@ -14,12 +14,12 @@ describe('the dialog before an administrator changes', () => {
   });
   it('says who is added', () => {
     assert.deepEqual(change({ firstName: 'Drew', lastName: 'Palmer ', email: 'Drew.Palmer@example.test' }, null), { title: 'Add Drew Palmer as an administrator?', description: 'Administrators can change every account and setting.',
-      lines: ['New account: drew.palmer@example.test', 'Role: System administrator'], action: 'Add administrator', busy: 'Adding…', leaves: false, refused: 'Drew Palmer wasn’t added.' });
+      lines: ['New account: drew.palmer@example.test', 'Role: System administrator'], action: 'Add administrator', busy: 'Adding…', leaves: false, joins: false, refused: 'Drew Palmer wasn’t added.' });
   });
   it('lists every change, with who takes over their open records', () => {
     assert.deepEqual(change({ role: 'DISPATCHER_MANAGER', email: 's.reed@example.test', status: 'INACTIVE', handOver: 'Casey Nguyen' }), { title: 'Change Sam Reed’s administrator account?', description: 'Sam is signed out everywhere.',
       lines: ['Role: from System administrator to Dispatch manager', 'Status: from Active to Inactive', 'Email: from sam.reed@example.test to s.reed@example.test', 'Open records go to Casey Nguyen'],
-      action: 'Save changes', busy: 'Saving…', leaves: true, refused: 'Nothing was changed for Sam Reed.' });
+      action: 'Save changes', busy: 'Saving…', leaves: true, joins: false, refused: 'Nothing was changed for Sam Reed.' });
   });
   it('lists what else the same button saves', () => {
     assert.deepEqual(change({ role: 'TEAM_LEAD', firstName: 'Samuel', record: 'Riley Stone', views: 'Safety, Company documents' })!.lines,
@@ -29,6 +29,7 @@ describe('the dialog before an administrator changes', () => {
     const leaves = (next: Partial<AccountNext>, now = sam) => change(next, now)!.leaves;
     assert.deepEqual([leaves({ role: 'DISPATCHER_MANAGER' }), leaves({ status: 'INACTIVE' }), leaves({ emergency: true }), leaves({ email: 's.reed@example.test' }), leaves({}, { ...sam, role: 'DISPATCHER_MANAGER' }), leaves({ status: 'INACTIVE' }, { ...sam, emergency: true })],
       [true, true, true, false, false, false]);
+    assert.deepEqual([change({}, { ...sam, role: 'DISPATCHER_MANAGER' })!.joins, change({ emergency: false }, { ...sam, emergency: true })!.joins, change({ email: 's.reed@example.test' })!.joins], [true, true, false]);
   });
   it('says who becomes one, and your own email', () => {
     assert.deepEqual([change({}, { ...sam, role: 'DISPATCHER_MANAGER' })!].map(({ title, description, action }) => [title, description, action]),
