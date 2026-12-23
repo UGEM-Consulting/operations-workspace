@@ -11,7 +11,7 @@ import { NoSsn } from '../safety/pii';
 import { closeCompanyAccount } from '../company-accounts/accounts';
 import { CompanyAccount } from '../company-accounts/company-accounts.entity';
 import { DispatchMember } from '../dispatch/dispatch.entity';
-import { CHANGED, checkCloseable, closedCompanyRecords, closingOf, keyOf, lockAnswer, onlyElsewhere, openCompanyRecords, readCoverage, recordsOf, removeClosure, saveClosure, type AccountKind } from './account-closures';
+import { CHANGED, checkCloseable, closedCompanyRecords, closingOf, keyOf, lockAnswer, mainKeySql, onlyElsewhere, openCompanyRecords, readCoverage, recordsOf, removeClosure, saveClosure, type AccountKind } from './account-closures';
 import { billingOf, changeSeatCount, seatCountSql, seatsUsedSql } from '../load-boards/seats';
 
 /** Section 67 part 2: IT and administrators only, since the register lists load board sign-ins (sometimes a personal email). */
@@ -108,10 +108,9 @@ export class AccountsRegisterService {
     // Moves made before Dec 22, 2026 left the closed email and number on the manager's record and earlier setups. One that is on
     // their closed account at another company and isn't their main one now (IT's newest setup, else the record) is that account's.
     const movedAway = (column: string, kind: Kind) => {
-      const [setup, recorded] = kind === 'EMAIL' ? ['companyEmail', 'companyEmail'] : ['assignedRingCentralPhoneNumber', 'ringCentralNumber'];
+      const recorded = kind === 'EMAIL' ? 'companyEmail' : 'ringCentralNumber';
       return `(EXISTS(SELECT 1 FROM member_company_accounts c WHERE c."memberId" = d.id AND c.status = 'CLOSED' AND ${key(`c."${recorded}"`, kind)} = ${key(column, kind)})
-        AND ${key(column, kind)} IS DISTINCT FROM coalesce((SELECT ${key(`z."${setup}"`, kind)} FROM it_onboarding_requests z WHERE z."cancelledAt" IS NULL AND z."${setup}" IS NOT NULL AND (z."memberId" = d.id OR z."applicationId" = d."applicationId")
-          ORDER BY z."createdAt" DESC LIMIT 1), (SELECT ${key(`m."${recorded}"`, kind)} FROM existing_member_records m WHERE m."memberId" = d.id)))`;
+        AND ${key(column, kind)} IS DISTINCT FROM ${mainKeySql(kind)})`;
     };
     const record = (column: string, kind: Kind) => part(kind, column, `FROM existing_member_records e JOIN dispatch_members d ON d.id = e."memberId" WHERE NOT ${movedAway(column, kind)}`, 'RECORD');
     // A setup their leaving cancelled still counts while a removal lists what IT recorded on it.
@@ -257,7 +256,7 @@ export class AccountsRegisterService {
       const [boxes] = await em.query(`DELETE FROM company_mailboxes WHERE kind = $1 AND "valueKey" = $2 RETURNING id`, [dto.kind, key]) as [{ id: string }[], number];
       if (boxes[0]) await mailboxEvent(em, boxes[0].id, user.id, 'REMOVED', dto.kind);
       // Held only at another company: that record is the answer, and there is no note (its own is never touched).
-      if (!onlyElsewhere(account)) await saveClosure(em, user.id, dto.kind, key, dto.note?.trim() || null);
+      if (!onlyElsewhere(account, now)) await saveClosure(em, user.id, dto.kind, key, dto.note?.trim() || null);
       return { closed: true };
     });
   }

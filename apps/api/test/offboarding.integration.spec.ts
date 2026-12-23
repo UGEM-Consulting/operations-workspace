@@ -721,8 +721,11 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
       const values = async () => (await row(email))!.closing!.values.map(({ seats, closes }) => ({ seats, closes }));
       expect(await values()).toEqual([{ seats: ['Lakeside DAT'], closes: true }, { seats: [], closes: true }]);
       await db.query(`UPDATE member_load_board_seats SET status = 'ENDED', "endedAt" = now(), "endedHow" = 'ENDED' WHERE id = $1`, [seat.id]);
-      // On the manager's record too, the number's own row stays flagged.
+      // On the manager's record too: an older number of Drew's closes with the account; Drew's main number (on IT's setup) stays flagged.
       await db.query('UPDATE existing_member_records SET "ringCentralNumber" = $2 WHERE "memberId" = $1', [drew.memberId, '(202) 555-0122']);
+      await db.query(`UPDATE it_onboarding_requests SET "assignedRingCentralPhoneNumber" = '+1 202 555 0144' WHERE id = $1`, [drew.setupId]);
+      expect(await values()).toEqual([{ seats: [], closes: true }, { seats: [], closes: true }]);
+      await db.query(`UPDATE it_onboarding_requests SET "assignedRingCentralPhoneNumber" = '+1 202 555 0122' WHERE id = $1`, [drew.setupId]);
       expect(await values()).toEqual([{ seats: [], closes: true }, { seats: [], closes: false }]);
       const { seen } = (await row(email))!.closing!;
       const answers = await Promise.all([1, 2].map(() => agents.it.post('/api/accounts-register/closures').set(headers).send({ kind: 'EMAIL', value: email, seen })));
@@ -771,8 +774,11 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
       expect((await row('(202) 555-0123'))!.state).toBe('IN_USE');
       await db.query(`UPDATE member_company_accounts SET status = 'ACTIVE', "closedAt" = NULL, "closedBy" = NULL WHERE id = $1`, [id]);
       expect((await row(email))!.state).toBe('LEFT_OPEN');
-      // On the manager's record too: both are answered in one save, and only their page opens the other company's again.
+      // On the manager's record too, while IT's setup names another main email: the older one closes with the account, with no note of its own.
       await db.query('UPDATE existing_member_records SET "companyEmail" = $2 WHERE "memberId" = $1', [drew.memberId, email]);
+      expect((await row(email))!.closing!.note).toBe(false);
+      // Their main email: both are answered in one save, and only their page opens the other company's again.
+      await db.query('UPDATE it_onboarding_requests SET "companyEmail" = $2 WHERE id = $1', [drew.setupId, email]);
       expect((await row(email))!.closing!.note).toBe(true);
       await close(email, (await row(email))!.closing!.seen, 'checked both');
       expect([(await row(email))!.state, (await db.query('SELECT status FROM member_company_accounts WHERE id = $1', [id]))[0].status, (await db.query('SELECT note FROM account_closures'))[0].note]).toEqual(['CLOSED', 'CLOSED', 'checked both']);

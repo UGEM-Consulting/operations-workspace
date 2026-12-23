@@ -30,5 +30,6 @@ Left: the page works out who the answer covers (the API could send it); the Keep
 Engineer, architect, tests, UX and wording: every Should fix is fixed, nothing new above Later.
 - Later (fixed): when the second value stays flagged on another record, the dialog no longer lists it as closing, nor says that nothing else will flag it.
 - Later (left): no test that the main company counts only while its key is set, nor that Keeping records keeps an answer named only by an IT setup, another company's account or a shared one.
+- Found by the tests while fixing: the dialog said an account's second value stays open when it was only an older one on the manager's record or a setup, though the register then showed it Closed. The register and the dialog now share one rule for someone's main email and number (mainKeySql).
 
 Section 88's second slice (claude/elegant-haslett-422ea7) was built at the same time and touches the same files. Whichever reaches dev second merges the other in: one Closed row, one closing function (closeCompanyAccount).
