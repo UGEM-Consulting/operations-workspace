@@ -825,6 +825,29 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S92 slice 3 | ux | design-mismatch | Should fix | Unlock says the lock ends by itself above "nothing to unlock" | fixed |
 | 2026-12-23 | S92 slice 3 | architect | missing-state | Should fix | Write my plan offered with only a password lock | fixed |
 | 2026-12-23 | S92 slice 3 | all | several | Later | Eleven items, five fixed; the rest in docs/reviews/section-92-slice-3-see-the-locks.md | later |
+| 2026-12-23 | S89 slice 1b | security, privacy, database, tests, architect, engineer | security-boundary | Should fix | Main account’s id unknown: an app in the main account passed as the MC’s own | fixed |
+| 2026-12-23 | S89 slice 1b | ux, engineer, accessibility | missing-state | Should fix | Pasted credentials lost after Back with no Discard question | fixed |
+| 2026-12-23 | S89 slice 1b | ux, wording | missing-state | Should fix | A failed test that isn’t a refusal left no trace on the MC’s page | fixed |
+| 2026-12-23 | S89 slice 1b | wording | wording | Should fix | Another account didn’t say to remove and add again | fixed |
+| 2026-12-23 | S89 slice 1b | accessibility, ux | accessibility | Should fix | Focus lost after Test, Cancel from a row’s menu and a second removal | fixed |
+| 2026-12-23 | S89 slice 1b | accessibility | accessibility | Should fix | Duplicate id main: Settings below went to the top | fixed |
+| 2026-12-23 | S89 slice 1b | accessibility | accessibility | Should fix | Remove dialog opened past what it deletes (no focusTitle) | fixed |
+| 2026-12-23 | S89 slice 1b | wording | wording | Should fix | Guide step contradicted the words for RC_401 and RC_403 | fixed |
+| 2026-12-23 | S89 slice 1b | tests | test-gap | Should fix | Same-account race, Add DTO refusals and emergency paths untested | fixed |
+| 2026-12-23 | S89 slice 1b | ux, engineer, accessibility | missing-state | Later | Saved but the test couldn’t run: nothing said so | fixed |
+| 2026-12-23 | S89 slice 1b | security, privacy, database | security-boundary | Later | The main test didn’t notice an MC already on its account | fixed |
+| 2026-12-23 | S89 slice 1b | security, database | security-boundary | Later | Stored main account id is stale if the server’s credentials move to another account | later |
+| 2026-12-23 | S89 slice 1b | ux, wording | wording | Later | “JWT expires” after the date had passed | fixed |
+| 2026-12-23 | S89 slice 1b | engineer, wording | stale-version | Later | Test or Remove on a removed connection said Not Found | fixed |
+| 2026-12-23 | S89 slice 1b | wording | wording | Later | Test result, guide and Remove wordings | fixed |
+| 2026-12-23 | S89 slice 1b | privacy, wording | privacy-scope | Later | Remove kept fields its dialog didn’t name | fixed |
+| 2026-12-23 | S89 slice 1b | wording | db-integrity | Later | Two adds at once didn’t name the field | fixed |
+| 2026-12-23 | S89 slice 1b | accessibility | accessibility | Later | Row buttons small on phones; no Testing… from a row’s menu | fixed |
+| 2026-12-23 | S89 slice 1b | tests | test-gap | Later | Removed event, refused removals and log leak check | fixed |
+| 2026-12-23 | S89 slice 1b | architect, wording | duplicated-rule | Later | State and refusal rules, checkCode, credential patterns, possessive() | later |
+| 2026-12-23 | S89 slice 1b (fixes) | judge | db-integrity | Later | releaseMain turns an MC’s checks off without emptying its copy and marks; needed from slice 2a | later |
+| 2026-12-23 | S89 slice 1b (fixes) | judge | accessibility | Later | Focus after a test that couldn’t run on the MC’s page | fixed |
+| 2026-12-23 | S89 slice 1b | accessibility | accessibility | Later | Google’s settings page has the same duplicate id main | later |
 
 ## Proposed checks
 
@@ -994,6 +1017,7 @@ From the section 87 slice 3 review (Dec 23):
 - missing-state: one table test over the words of every lock state (kind, ended, codes ended first, own account, alert or card), failing when "Nobody got in" shows while a lock after wrong codes is on the page (seen in: S92 design, S92 slice 3).
 - missing-state: a test listing every Needs you row key as sent to the plan or never sent; a new key fails until it is listed, and canPlan reads the same list (seen in: S90 slice 2, S92 slice 3).
 - accessibility: To check 9: fail also when focus lands on an element with no text or name after a control goes (seen in: S92 design, S92 slice 1, S92 slice 3).
+- **From S89 slice 1b (proposed, not built):** the in-page link script also fails on an id a page shares with the shell (S88 slice 1, S90 slice 1, now here); a danger Dialog with an input and no `focusTitle` (S92 design and slices 1–2, now here); focus after a dialog cancelled from a row’s menu and after a busy button (S83 slice 2, S85 slices 2–3, S92, now here); and a table of test step by code checking that the words and the guide’s step agree (S85 slice 1, S90 slice 2, now here).
 
 ## Built checks
 
