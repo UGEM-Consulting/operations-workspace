@@ -13,7 +13,7 @@ Range 8aa9b175..b9e3a294. Sheet: docs/workflow/sheets/section-87-register-action
 4. IT wasn't told that a close at another company can't be taken back from the register. The dialog says only an administrator can, on the person's page.
 5. Not closed and Not a company line had no border. They are outlined, as on the approved screen.
 6. Numbers, the same person coming back and leaving, and an open removal that doesn't list the account had no test.
-7. "A read covers it" was looser than Google's own rule for the main company. Both use one condition (READING_CONNECTION), the main company counts only while its key is set, and both are tested.
+7. "A read covers it" was looser than Google's own rule for the main company. Both use one condition (READING_CONNECTION), and the main company counts only while its key is set. Good reads and a refused key are tested; a main company with no key is not.
 
 ### Later
 Fixed too: Open removal in the refused dialog when someone also uses the account, and its width on a phone; the check and warnings are read with the Note; whose RingCentral to check; keyOf uses phoneKey; the two area docs; two people closing at once is tested.
@@ -25,3 +25,10 @@ Left: the page works out who the answer covers (the API could send it); the Keep
 - Someone added by hand as already left is covered by an older answer: the approved company mailbox rule.
 - A second close of the same account elsewhere answers 409: it is closed already and has no note to replace.
 - A note is dropped on Cancel; an open close request stays open: as elsewhere today.
+
+## Pass 2 (fixes, 88f26699)
+Engineer, architect, tests, UX and wording: every Should fix is fixed, nothing new above Later.
+- Later (fixed): when the second value stays flagged on another record, the dialog no longer lists it as closing, nor says that nothing else will flag it.
+- Later (left): no test that the main company counts only while its key is set, nor that Keeping records keeps an answer named only by an IT setup, another company's account or a shared one.
+
+Section 88's second slice (claude/elegant-haslett-422ea7) was built at the same time and touches the same files. Whichever reaches dev second merges the other in: one Closed row, one closing function (closeCompanyAccount).

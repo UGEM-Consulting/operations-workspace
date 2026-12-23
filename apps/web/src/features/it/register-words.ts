@@ -78,10 +78,10 @@ export function closeWords(account: Account, closing: NonNullable<Account['closi
   // "the email", or the address itself when there is more than one.
   const named = (value: (typeof values)[number]) => values.filter(item => item.kind === value.kind).length > 1 ? showAccount(value) : value.kind === 'NUMBER' ? 'the number' : 'the email';
   const compared = (kind: string) => `Compared with ${kind === 'NUMBER' ? 'RingCentral' : 'Google'}`;
-  const lines: string[] = [];
+  const lines: string[] = [], others = values.slice(1).filter(value => value.closes);
   // Not "together" when someone here has one of them now, or another record still holds it: that row stays as it is.
   if (one) lines.push(both ? values.every(value => value.closes) ? `This closes the email and the number together, here and on ${whose(first(one.name))} page.` : `This closes ${whose(first(one.name))} record of the email and the number, here and on ${whose(first(one.name))} page.` : `This closes it here and on ${whose(first(one.name))} page.`);
-  else if (companies.length) lines.push(`This also closes ${list(companies.map(item => `${whose(item.name)} account at ${item.company}`))}${both ? `, with ${list(values.slice(1).map(showAccount))}` : ''}.`);
+  else if (companies.length) lines.push(`This also closes ${list(companies.map(item => `${whose(item.name)} account at ${item.company}`))}${others.length ? `, with ${list(others.map(showAccount))}` : ''}.`);
   if (companies.length) lines.push(`Only an administrator can open it again, on ${one ? `${whose(first(one.name))} page` : 'the person’s page'}.`);
   if (check.length === 1 && !one) lines.push(check[0].kind === 'NUMBER' ? `First check in RingCentral that the user is disabled or deleted, or that the number was released. This only changes the ${companies.length ? 'workspace' : 'register'}, not RingCentral.`
     : `First check in Google that the account is suspended, archived or deleted. This only changes the ${companies.length ? 'workspace' : 'register'}, not Google.`);
@@ -89,7 +89,7 @@ export function closeWords(account: Account, closing: NonNullable<Account['closi
     : `that ${named(value)} is suspended, archived or deleted in ${one ? `${whose(one.company)} Google` : 'Google'}`).join(', and ')}. This only changes the workspace, not ${[['EMAIL', 'Google'], ['NUMBER', 'RingCentral']].filter(([kind]) => check.some(value => value.kind === kind)).map(([, name]) => name).join(' or ')}.`);
   for (const value of values.filter(item => item.here.length)) lines.push(`${list(value.here)} ${value.here.length > 1 ? 'hold or use' : 'holds or uses'} ${showAccount(value)} now, so leave it on in ${value.kind === 'NUMBER' ? 'RingCentral' : 'Google'}.`);
   for (const value of check.filter(item => item.covered)) lines.push(`If ${check.length > 1 ? named(value) : 'it'} is still on, ${compared(value.kind)} keeps showing it.`);
-  const blind = check.filter(item => !item.covered);
+  const blind = check.filter(item => !item.covered && item.closes);
   return { title: one ? `Record ${whose(one.name)} account at ${one.company} as closed?` : `Record ${showAccount(account)} as closed?`,
     description: one ? [...values.map(showAccount), ...people.slice(0, 1).map(holder => leftWords(holder, year))].join(' · ') : `${kindWords(account.kind)} · ${people.map(holder => `${holder.name}, ${leftWords(holder, year)}`).join('; ')}`,
     lines, signsIn: check.filter(value => value.seats.length).map(value => `${both ? showAccount(value) : 'It'} still signs in to ${list(value.seats)}. Move or end that seat first if someone still needs it.`),

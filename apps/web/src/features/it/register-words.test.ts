@@ -58,6 +58,9 @@ test('Record as closed asks to check what it closes, and says what a read covers
   assert.equal(half.unchecked?.title, 'The workspace can’t check the number');
   // On the manager's record too: both are named.
   assert.equal(words({ values: [email, number], companies }, { kind: 'EMAIL', value: email.value }).lines[0], 'This also closes Casey Hart’s account at Lakeside Logistics, with (202) 555-0122.');
+  // The number stays flagged on another record: it isn't said to close, nor that nothing else will flag it.
+  const kept = words({ values: [email, { ...number, closes: false }], companies }, { kind: 'EMAIL', value: email.value });
+  assert.deepEqual([kept.lines[0], kept.unchecked?.title], ['This also closes Casey Hart’s account at Lakeside Logistics.', 'The workspace can’t check the email']);
 });
 test('says when someone left, where it is recorded and who uses it', () => {
   assert.equal(heldWords(holder, 'LEFT_OPEN', 2026), 'Left Dec 19 · IT setup');

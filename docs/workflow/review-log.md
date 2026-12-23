@@ -761,6 +761,8 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-22 | S87 slice 2 | privacy, architect | scope-value | Later | Two area docs miss closures and closeCompanyAccount | fixed |
 | 2026-12-22 | S87 slice 2 | tests | test-gap | Later | Two closes at once (fixed), evening day, and without CLOSED or null untested | later |
 | 2026-12-22 | S87 slice 2 | engineer | missing-state | Later | A company mailbox recorded earlier hides an account an open removal lists later | later |
+| 2026-12-23 | S87 slice 2 fixes | wording, engineer | wording | Later | Dialog says a value closes, or that nothing else flags it, when another record still holds it | fixed |
+| 2026-12-23 | S87 slice 2 fixes | tests | test-gap | Later | Main company with no key, and answers named by a setup or shared account, untested | later |
 
 From the section 88 slice 1 code review (Dec 22, 2026):
 - duplicated-rule (new): a script that fails on a kind-only EMAIL hand-over test (`handedOver(…, 'EMAIL')`, `usedBy` with only `kind`, in SQL or TypeScript) outside a short allowlist (seen in: S88 slice 1, items 4 and 6; same type in S84, S85, S86).
