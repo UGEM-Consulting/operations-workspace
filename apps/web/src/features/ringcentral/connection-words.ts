@@ -7,14 +7,13 @@ export const possessive = (name: string) => /s$/i.test(name) ? `${name}’` : `$
 /** What refused the credentials: the client ID or secret (RC_TOKEN_401), credentials this server can't open, or the JWT. */
 export const refusedWhat = (code: string | null | undefined) => code === 'RC_TOKEN_401' ? 'the client ID or secret' : 'the JWT';
 export function refusedTitle(connection: Pick<RcConnection, 'refusedCode' | 'mc'>) {
-  return connection.refusedCode === 'KEY_UNREADABLE' ? `${possessive(connection.mc.name)} stored credentials can’t be opened` : `RingCentral refused ${possessive(connection.mc.name)} ${refusedWhat(connection.refusedCode).replace('the ', '')}`;
+  return connection.refusedCode === 'KEY_UNREADABLE' ? `${possessive(connection.mc.name)} RingCentral credentials can’t be opened` : `RingCentral refused ${possessive(connection.mc.name)} ${refusedWhat(connection.refusedCode).replace('the ', '')}`;
 }
-/** What to do about it. Until Replace credentials (slice 1c), new ones go in by removing the connection and adding it again. */
+/** What to do about it: Replace credentials is the page's main button then. */
 export function refusedFix(connection: Pick<RcConnection, 'refusedCode' | 'mc'>) {
-  const again = 'Then remove this connection and add it again with the new credentials.';
-  return connection.refusedCode === 'KEY_UNREADABLE' ? 'They were stored with another RINGCENTRAL_KEYS_ENCRYPTION_KEY. Remove this connection and add it again.'
-    : connection.refusedCode === 'RC_TOKEN_401' ? `Check both against the app in ${possessive(connection.mc.name)} developer console (step 4 of the guide). ${again}`
-      : `It may be for another app, copied wrong, expired or revoked: make a new JWT (step 5 of the guide). ${again}`;
+  return connection.refusedCode === 'KEY_UNREADABLE' ? 'They were stored with another RINGCENTRAL_KEYS_ENCRYPTION_KEY. Replace them: the Client ID, the secret and the JWT.'
+    : connection.refusedCode === 'RC_TOKEN_401' ? `Check both against the app in ${possessive(connection.mc.name)} developer console (step 4 of the guide), then replace the credentials.`
+      : `It may be for another app, copied wrong, expired or revoked: make a new JWT (step 5 of the guide), then replace the credentials.`;
 }
 /** Where an MC's words differ from the main company's (its credentials aren't in the server's settings); the rest are rcFailureWords'. */
 const FAILED: Record<string, string> = {
@@ -30,6 +29,9 @@ const n = (count: number | undefined, one: string) => `${count ?? 0} ${one}${cou
 
 /** The JWT's date, once it is over too: nothing reads an MC's account by itself yet, so its state can't say so. */
 export const jwtOver = (expiresAt: string | null, now = Date.now()) => !!expiresAt && Date.parse(expiresAt) <= now;
+/** From 14 days before the JWT's date, and after it: the list, the MC's page and the Overview all warn by this. A refusal already says more. */
+export const jwtEnding = (connection: Pick<RcConnection, 'jwtExpiresAt' | 'state'>, now = Date.now()): 'SOON' | 'OVER' | null => !connection.jwtExpiresAt || connection.state === 'REFUSED' || connection.state === 'REMOVED' ? null
+  : jwtOver(connection.jwtExpiresAt, now) ? 'OVER' : Date.parse(connection.jwtExpiresAt) - now < 14 * 86_400_000 ? 'SOON' : null;
 /** What the last test left to say on the page when its dialog is closed: what failed, or the role's warning. A refusal has its own words. */
 export function lastTestStep(connection: Pick<RcConnection, 'lastTest' | 'state'>): { step: RcTestStep; failed: boolean } | null {
   if (connection.state === 'REFUSED' || !connection.lastTest) return null;
@@ -45,8 +47,8 @@ export function mcStepWords(step: RcTestStep, connection: Pick<RcConnection, 'mc
       : { title: 'Couldn’t check the integration user’s role', line: `Check in ${mc} Admin Portal that it has only the role “Workspace read”; the connection works either way.`, step: null };
   const [passed, failed] = TITLES[step.key] ?? ['Another check passed', 'Another check failed'];
   if (!step.ok) {
-    const line = step.code === 'MAIN_ACCOUNT' ? `These credentials are for the main company’s account. Make the app in ${mc} own account, then remove this connection and add it again with the new credentials.`
-      : step.code === 'OTHER_MC' ? `These credentials are for ${step.mcName ? possessive(step.mcName) : 'another MC’s'} account. Make the app in ${mc} own account, then remove this connection and add it again with the new credentials.` : failureWords(step.code);
+    const line = step.code === 'MAIN_ACCOUNT' ? `These credentials are for the main company’s account. Make the app in ${mc} own account, then replace the credentials with the new app’s.`
+      : step.code === 'OTHER_MC' ? `These credentials are for ${step.mcName ? possessive(step.mcName) : 'another MC’s'} account. Make the app in ${mc} own account, then replace the credentials with the new app’s.` : failureWords(step.code);
     return { title: step.key === 'ACCOUNT' && !['MAIN_ACCOUNT', 'OTHER_MC'].includes(step.code ?? '') ? 'Couldn’t check whose account it is' : failed, line, step: guideStepFor(step.key, step.code) };
   }
   const line = step.key === 'SIGN_IN' ? `JWT accepted for ${mc} own app.` : step.key === 'ACCOUNT' ? step.code === 'MAIN_NOT_SET_UP' ? 'Not another MC’s account.' : 'Not the main company’s account, nor another MC’s.'
@@ -56,13 +58,14 @@ export function mcStepWords(step: RcTestStep, connection: Pick<RcConnection, 'mc
   return { title: step.key === 'ACCOUNT' ? `${mc} own account` : passed, line, step: null };
 }
 
-/** The dialog's field a refused Add is about (the API's reason), or null: the message is shown on its own. */
+/** The dialog's field a refused Add or Replace is about (the API's reason), or null: the message is shown on its own. */
 export type RcField = 'MC' | 'CLIENT_ID' | 'CLIENT_SECRET' | 'JWT' | 'EMAILS' | 'CODE';
 export const RC_FIELDS: RcField[] = ['MC', 'CLIENT_ID', 'CLIENT_SECRET', 'JWT', 'EMAILS', 'CODE'];
-/** What the form can say before asking the API (the same words): the first problem, or null. */
-export function credentialProblem(form: { clientId: string; secret: string; jwt: string; emails: string; code: string }, needsTestUsers: boolean): { field: RcField; text: string } | null {
+/** What the form can say before asking the API (the same words): the first problem, or null. keepsSecretOf: on Replace, the Client ID whose stored secret an empty field keeps. */
+export function credentialProblem(form: { clientId: string; secret: string; jwt: string; emails: string; code: string }, needsTestUsers: boolean, keepsSecretOf?: string): { field: RcField; text: string } | null {
   if (!/^[A-Za-z0-9._-]{10,200}$/.test(form.clientId.trim())) return { field: 'CLIENT_ID', text: 'Enter the Client ID from the app’s Credentials tab, with no spaces.' };
-  if (!/^[A-Za-z0-9._~+/=-]{10,200}$/.test(form.secret.trim())) return { field: 'CLIENT_SECRET', text: 'Enter the Client secret from the app’s Credentials tab, with no spaces.' };
+  if (keepsSecretOf !== undefined && !form.secret.trim()) { if (form.clientId.trim() !== keepsSecretOf) return { field: 'CLIENT_SECRET', text: 'A new Client ID has its own secret. Enter it too.' }; }
+  else if (!/^[A-Za-z0-9._~+/=-]{10,200}$/.test(form.secret.trim())) return { field: 'CLIENT_SECRET', text: 'Enter the Client secret from the app’s Credentials tab, with no spaces.' };
   if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(form.jwt.trim())) return { field: 'JWT', text: 'That isn’t a JWT. Copy it again from the developer console.' };
   if (needsTestUsers && !emailsOf(form.emails).length) return { field: 'EMAILS', text: 'List the test users’ emails first: staging reads only them.' };
   if (!/^[\s0-9A-Za-z-]{6,20}$/.test(form.code.trim())) return { field: 'CODE', text: 'Enter the code from your authenticator app.' };

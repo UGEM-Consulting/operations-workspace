@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { AddRcConnectionDto } from '../src/modules/ringcentral/ringcentral-connections';
+import { AddRcConnectionDto, ReplaceRcCredentialsDto } from '../src/modules/ringcentral/ringcentral-connections';
 import { RcKnownDto } from '../src/modules/ringcentral/ringcentral-compare';
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -325,7 +325,7 @@ describe('The emergency administrator and RingCentral (section 85)', () => {
     expect(emergencyMay('ringcentral/settings/read')).toBe(false);
     expect(emergencyMay('ringcentral/read')).toBe(false);
     // MCs' own accounts (section 89): none of them.
-    for (const path of ['', '/6f1d2c3b-0000-4000-8000-000000000089/test', '/6f1d2c3b-0000-4000-8000-000000000089/remove']) expect(emergencyMay(`ringcentral/connections${path}`)).toBe(false);
+    for (const path of ['', '/6f1d2c3b-0000-4000-8000-000000000089/test', '/6f1d2c3b-0000-4000-8000-000000000089/remove', '/6f1d2c3b-0000-4000-8000-000000000089/credentials']) expect(emergencyMay(`ringcentral/connections${path}`)).toBe(false);
   });
 });
 
@@ -348,5 +348,17 @@ describe('Mark as known: what the request may hold', () => {
     expect(errors({})).toEqual([]);
     expect(errors({ note: 'SSN 123-45-6789' })).toEqual(['note']); expect(errors({ note: 'x'.repeat(501) })).toEqual(['note']);
     expect(errors({ kind: 'MATCHING' })).toEqual(['kind']); expect(errors({ key: '(555) 010-0190' })).toEqual(['key']); expect(errors({ seen: undefined })).toEqual(['seen']);
+  });
+});
+
+describe('Replace an MC’s RingCentral credentials: what the request may hold (section 89, slice 1c)', () => {
+  const errors = (over: object) => validateSync(plainToInstance(ReplaceRcCredentialsDto, { version: 1, clientId: 'lakeside-client-1', jwt: 'a.b.c', code: '123456', ...over })).flatMap(error => Object.values(error.constraints ?? {}));
+  it('needs the version, Client ID, JWT and code as Add does; only the secret may be left out', () => {
+    expect(errors({})).toEqual([]); expect(errors({ clientSecret: 'fictional-secret-5678' })).toEqual([]);
+    expect(errors({ clientSecret: 'has space here' })).toEqual(['Enter the Client secret from the app’s Credentials tab, with no spaces.']);
+    expect(errors({ clientSecret: '' })).toHaveLength(1);
+    expect(errors({ clientId: 'no' })).toEqual(['Enter the Client ID from the app’s Credentials tab, with no spaces.']);
+    expect(errors({ code: '1' })).toEqual(['Enter the code from your authenticator app.']);
+    for (const over of [{ version: undefined }, { version: 0 }, { jwt: undefined }, { jwt: 'x'.repeat(20_001) }]) expect(errors(over).length).toBeGreaterThan(0);
   });
 });

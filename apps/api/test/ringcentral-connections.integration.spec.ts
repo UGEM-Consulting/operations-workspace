@@ -10,12 +10,12 @@ import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
 import { MfaService } from '../src/modules/auth/mfa.service';
 import { RingCentralClient } from '../src/modules/ringcentral/ringcentral.client';
-import { RingCentralConnectionsModule, RingCentralConnectionsService, type AddRcConnectionDto } from '../src/modules/ringcentral/ringcentral-connections';
+import { RingCentralConnectionsModule, RingCentralConnectionsService, type AddRcConnectionDto, type ReplaceRcCredentialsDto } from '../src/modules/ringcentral/ringcentral-connections';
 import { RingCentralService } from '../src/modules/ringcentral/ringcentral.service';
 import { Role, type User } from '../src/modules/users/user.entity';
 import { latestApplied, migrationNames, newestMigration, undoTo } from './migrations';
 
-// Section 89, slice 1b (docs/workflow/sheets/section-89-ringcentral-mcs.md): MCs' own RingCentral accounts, against a localhost
+// Section 89, slices 1b and 1c (docs/workflow/sheets/section-89-ringcentral-mcs.md): MCs' own RingCentral accounts, against a localhost
 // fake holding one account per app. Fictional people, example.test emails and 555-01xx numbers only.
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -100,7 +100,7 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
   it('is for everyday administrators only', async () => {
     const { id } = await add();
     for (const user of [itUser, { ...admin, emergency: true } as User, { id: itUser.id, role: Role.GENERAL_MANAGER } as User]) {
-      for (const call of [() => connections.list(user), () => connections.one(user, id), () => connections.add(user, dto({ mcId: ridgeline })), () => connections.test(user, id), () => connections.remove(user, id, { version: 1, name: 'Lakeside Ringtest' })])
+      for (const call of [() => connections.list(user), () => connections.one(user, id), () => connections.add(user, dto({ mcId: ridgeline })), () => connections.test(user, id), () => connections.remove(user, id, { version: 1, name: 'Lakeside Ringtest' }), () => connections.replaceCredentials(user, id, { version: 1, clientId: LAKE, jwt: jwtFor(LAKE), code: '123456' })])
         await expect(call()).rejects.toMatchObject({ status: 404 });
     }
     expect(await kept()).toBe(1); expect(asked).toHaveLength(0);
@@ -256,6 +256,89 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
     expect((await connections.list(admin)).connections.map(one => one.id)).toEqual([other.id]);
     // The same MC, app and account again: starts at Not tested.
     const again = await add(); expect(again.state).toBe('NOT_TESTED'); expect((await connections.test(admin, again.id)).passed).toBe(true);
+  });
+
+  describe('Replace credentials (slice 1c)', () => {
+    const NEW_JWT = jwtFor(LAKE, { exp: EXP / 1000 + 86_400, n: 2 });
+    const replace = (id: string, over: Partial<ReplaceRcCredentialsDto> = {}, service = connections) => service.replaceCredentials(admin, id, { version: 1, clientId: LAKE, jwt: NEW_JWT, code: '123456', ...over });
+    const stored = async (id: string) => (await db.query(`SELECT * FROM rc_connections WHERE id = $1`, [id]))[0];
+    /** Refused with these words about this field, the row untouched, no event, and no code spent (unless it is the code itself). */
+    const refusesReplace = async (id: string, over: Partial<ReplaceRcCredentialsDto>, status: number, reason: string | undefined, words: string, service = connections) => {
+      const before = await stored(id); codes.length = 0;
+      const error = await replace(id, over, service).catch((failure: unknown) => failure) as { status: number; response: { reason?: string; message: string } };
+      expect(error).toMatchObject({ status }); expect(error.response.message).toContain(words); expect(error.response.reason).toBe(reason);
+      expect(await stored(id)).toEqual(before); expect(codes).toHaveLength(reason === 'CODE' ? 1 : 0);
+      expect(await db.query(`SELECT 1 FROM staff_security_events WHERE type = 'RC_CREDENTIALS_REPLACED' AND metadata->>'connectionId' = $1`, [id])).toHaveLength(0);
+    };
+
+    it('overwrites the JWT, keeps the stored secret, forgets what the old ones found and starts again at Not tested', async () => {
+      const { id } = await add();
+      tokenStatus = 400; await connections.test(admin, id); tokenStatus = 200;
+      await db.query(`UPDATE rc_connections SET "checksOn" = true, "accountId" = '2002', "testPassedAt" = now(), "lastFailureCode" = 'RC_TOKEN_400' WHERE id = $1`, [id]);
+      const before = await stored(id), saved = await replace(id);
+      expect(saved).toMatchObject({ state: 'NOT_TESTED', version: 2, clientId: LAKE, jwtExpiresAt: new Date(EXP + 86_400_000), lastTest: null, lastTestAt: null, refusedAt: null, refusedCode: null, credentialsAddedBy: 'Fictional Staff', checksOn: true });
+      const after = await stored(id);
+      expect(after).toMatchObject({ secretCiphertext: before.secretCiphertext, accountId: null, testPassedAt: null, lastFailureCode: null });
+      expect(after.jwtCiphertext).not.toBe(before.jwtCiphertext); expect(after.credentialsAddedAt.getTime()).toBeGreaterThan(before.credentialsAddedAt.getTime());
+      const [event] = await db.query(`SELECT metadata, "actorId" FROM staff_security_events WHERE type = 'RC_CREDENTIALS_REPLACED' AND metadata->>'connectionId' = $1`, [id]);
+      expect(event).toEqual({ actorId: admin.id, metadata: { connectionId: id, mcId: lakeside, clientId: LAKE } });
+      for (const shown of [saved, after, logged]) for (const secret of [SECRET, NEW_JWT]) expect(JSON.stringify(shown)).not.toContain(secret);
+      expect((await connections.test(admin, id)).passed).toBe(true); expect((await connections.one(admin, id)).state).toBe('CONNECTED');
+    });
+
+    it('takes a new app with its own secret, and the old Client ID is free for another MC', async () => {
+      const { id } = await add();
+      apps['lakeside-client-2'] = apps[LAKE]; delete apps[LAKE];
+      const before = await stored(id);
+      expect(await replace(id, { clientId: 'lakeside-client-2', clientSecret: 'another-secret-9012' })).toMatchObject({ clientId: 'lakeside-client-2' });
+      expect((await stored(id)).secretCiphertext).not.toBe(before.secretCiphertext);
+      expect((await connections.test(admin, id)).passed).toBe(true);
+      expect((await add({ mcId: ridgeline })).clientId).toBe(LAKE);
+    });
+
+    it('refuses in the sheet’s words, before the code is spent', async () => {
+      const { id } = await add(); await add({ mcId: ridgeline, clientId: RIDGE, jwt: jwtFor(RIDGE) });
+      await refusesReplace(id, { jwt: 'not a jwt' }, 400, 'JWT', 'That isn’t a JWT.');
+      await refusesReplace(id, { jwt: jwtFor(LAKE, {}) }, 400, 'JWT', 'This JWT never expires.');
+      for (const clientId of [MAIN, RIDGE]) await refusesReplace(id, { clientId, clientSecret: SECRET }, 409, 'CLIENT_ID', 'already used by another connection. Make a new app in Lakeside Ringtest’s own');
+      await refusesReplace(id, { clientId: 'lakeside-client-2' }, 400, 'CLIENT_SECRET', 'A new Client ID has its own secret.');
+      await refusesReplace(id, { version: 2 }, 409, undefined, 'Someone else changed this connection.');
+      await refusesReplace(id, { code: '000000' }, 403, 'CODE', 'That code didn’t work.');
+      // Without the key nothing can be encrypted.
+      const values: Record<string, string> = { RINGCENTRAL_API_BASE: base }, config = { get: (key: string) => values[key] } as unknown as ConfigService, client = new RingCentralClient(config);
+      await refusesReplace(id, {}, 503, undefined, 'Add RINGCENTRAL_KEYS_ENCRYPTION_KEY', new RingCentralConnectionsService(db, client, new RingCentralService(db, client), mfa as unknown as MfaService, config));
+      // A secret stored with another key can't be kept.
+      const secret = (await stored(id)).secretCiphertext;
+      await db.query(`UPDATE rc_connections SET "secretCiphertext" = "jwtCiphertext" WHERE id = $1`, [id]);
+      await refusesReplace(id, {}, 400, 'CLIENT_SECRET', 'The stored secret can’t be opened any more.');
+      expect(await replace(id, { clientSecret: SECRET })).toMatchObject({ version: 2 }); expect((await stored(id)).secretCiphertext).not.toBe(secret);
+      expect((await connections.test(admin, id)).passed).toBe(true);
+      await connections.remove(admin, id, { version: 2, name: 'Lakeside Ringtest' }); codes.length = 0;
+      await expect(replace(id, { version: 3 })).rejects.toMatchObject({ status: 409, response: { reason: 'REMOVED' } });
+      await expect(replace('6f1d2c3b-0000-4000-8000-000000000089')).rejects.toMatchObject({ status: 404 });
+      expect(codes).toHaveLength(0); expect(await stored(id)).toMatchObject({ jwtCiphertext: null, secretCiphertext: null });
+    });
+
+    it('two replacements at once: one is kept, the other a 409', async () => {
+      const { id } = await add(), results = await Promise.allSettled([replace(id), replace(id, { clientSecret: 'another-secret-9012' })]);
+      expect(results.map(result => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect((results.find(result => result.status === 'rejected') as PromiseRejectedResult).reason).toMatchObject({ status: 409 });
+      expect((await stored(id)).version).toBe(2);
+    });
+
+    it('two MCs given the same new Client ID at once: one is kept, the other a 409 about the Client ID', async () => {
+      const { id } = await add(), other = await add({ mcId: ridgeline, clientId: RIDGE, jwt: jwtFor(RIDGE) });
+      const results = await Promise.allSettled([id, other.id].map(one => replace(one, { clientId: 'shared-client-1', clientSecret: SECRET })));
+      expect((results.find(result => result.status === 'rejected') as PromiseRejectedResult).reason).toMatchObject({ status: 409, response: { reason: 'CLIENT_ID' } });
+      expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    });
+
+    it('a test started with the old credentials keeps nothing once they are replaced', async () => {
+      const { id } = await add(); await main.test(admin);
+      whileAsked = async () => { whileAsked = null; await replace(id); };
+      await expect(connections.test(admin, id)).rejects.toMatchObject({ status: 409 });
+      expect(await stored(id)).toMatchObject({ lastTest: null, testPassedAt: null, accountId: null, refusedAt: null });
+    });
   });
 
   it('a connection removed while RingCentral answers keeps nothing of the test', async () => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { settingsStatus, type SettingsInputs } from './status.ts';
 import type { GoogleConnectionState } from '../google/types.ts';
-import type { RcSettings } from '../ringcentral/types.ts';
+import type { RcConnection, RcSettings } from '../ringcentral/types.ts';
 
 const NOW = Date.parse('2026-12-16T12:00:00Z');
 const connection = (id: string, name: string, state: GoogleConnectionState, signIn: boolean, replaceBy: string | null = '2027-03-14T00:00:00Z') => ({
@@ -57,6 +57,34 @@ describe('Settings status (section 78)', () => {
     assert.ok(settingsStatus(off, NOW).needs.some(need => need.key === 'claude-connect'));
     const allOff = inputs({ claude: { ...inputs().claude!, connected: false, on: false }, help: { ...inputs().help!, settings: { ...inputs().help!.settings, claudeSorts: false } } });
     assert.ok(!settingsStatus(allOff, NOW).needs.some(need => need.key === 'claude-connect'));
+  });
+
+  describe('MCs’ own RingCentral accounts (section 89)', () => {
+    const mc = (id: string, name: string, over: Partial<RcConnection> = {}): RcConnection => ({ id, mc: { id, name, mcNumber: null, accountsOnly: false }, version: 1, state: 'CONNECTED', clientId: 'x', jwtExpiresAt: '2027-06-01T00:00:00Z', credentialsAddedAt: '2026-12-01T00:00:00Z', credentialsAddedBy: null,
+      onlyTestUsers: 0, checksOn: false, lastTestAt: null, lastTest: null, testPassedAt: null, refusedAt: null, refusedCode: null, createdAt: '2026-12-01T00:00:00Z', ...over });
+    const main = (over: Partial<RcSettings> = {}) => ({ state: 'NOT_CONFIGURED', configured: false, checksOn: false, jwtExpiresAt: null, refusedAt: null, ...over }) as RcSettings;
+    const status = (connections: RcConnection[], ringcentral = main()) => settingsStatus(inputs({ ringcentral, rcConnections: { encryptionReady: true, needsTestUsers: false, connections, mcs: [] } }), NOW);
+    const labels = (result: ReturnType<typeof status>) => result.areas.ringcentral?.states.map(state => state.label);
+    const rcNeeds = (result: ReturnType<typeof status>) => result.needs.filter(need => need.page === 'ringcentral');
+
+    it('counts the accounts that work and those that need new credentials, the main one only while it is set up', () => {
+      const connections = [mc('a', 'Bluebird'), mc('b', 'Cedar', { state: 'REFUSED', refusedCode: 'RC_TOKEN_400' }), mc('c', 'Ridgeline', { state: 'NOT_TESTED' })];
+      assert.deepEqual(labels(status(connections)), ['1 connected', '1 needs new credentials']);
+      assert.deepEqual(labels(status(connections, main({ state: 'CONNECTED', configured: true, checksOn: true }))), ['2 connected', '1 needs new credentials', 'Checks on']);
+      assert.deepEqual(labels(status([])), ['Not connected']); assert.deepEqual(labels(status([], main({ state: 'CONNECTED', configured: true }))), ['Connected', 'Checks off']);
+    });
+    it('puts each refusal and each JWT near its date under Needs you, by name, with a button that says whose', () => {
+      const result = status([mc('a', 'Bluebird', { jwtExpiresAt: '2026-12-26T12:00:00Z' }), mc('b', 'Cedar Line Carriers', { state: 'REFUSED', refusedCode: 'RC_TOKEN_400', refusedAt: '2026-12-15T12:00:00Z', jwtExpiresAt: '2026-12-15T12:00:00Z' }),
+        mc('c', 'Lakeside', { state: 'REFUSED', refusedCode: 'RC_TOKEN_401' }), mc('d', 'Ridgeline', { state: 'NOT_TESTED', jwtExpiresAt: '2026-12-01T12:00:00Z' })]);
+      assert.deepEqual(rcNeeds(result).map(need => [need.tone, need.title, need.actionLabel ?? need.action, need.href]), [
+        ['danger', 'RingCentral refused Cedar Line Carriers’ JWT', 'Replace credentials for Cedar Line Carriers', '/settings/ringcentral/b?replace=1'],
+        ['danger', 'RingCentral refused Lakeside’s client ID or secret', 'Replace credentials for Lakeside', '/settings/ringcentral/c?replace=1'],
+        ['danger', 'Ridgeline’s RingCentral JWT expired Dec 1, 2026', 'Open Ridgeline’s connection', '/settings/ringcentral/d'],
+        ['warning', 'Bluebird’s RingCentral JWT expires Dec 26, 2026', 'Open Bluebird’s connection', '/settings/ringcentral/a']]);
+      assert.equal(result.marks.ringcentral, 'danger');
+      // The button's full name starts with the words it shows.
+      for (const need of rcNeeds(result)) assert.ok((need.actionLabel ?? need.action).startsWith(need.action));
+    });
   });
 
   it('describes RingCentral’s connection, and puts a refused or expiring JWT under Needs you (section 85)', () => {
