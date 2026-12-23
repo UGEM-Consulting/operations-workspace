@@ -273,8 +273,8 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
       // The number stays on for whoever it was handed over to (section 40), or for someone working here who holds it now.
       const [holder] = target.number ? await accountOwners(this.db, 'RINGCENTRAL', target.number, row.memberId) : [];
       const kept = handedOver(profile, 'RINGCENTRAL') || !!holder;
-      // A number IT recorded as the company's own, no person's, may well stay on: said, never judged. One recorded before they left doesn't count.
-      const companyLine = !kept && !!target.numberKey && await mailboxAnswers(this.db, 'NUMBER', target.numberKey, row.memberId);
+      // A number IT recorded as the company's own, no person's, may well stay on: said, never judged. One recorded before they left doesn't count, nor while this removal is open: IT finishes the number here first, as the register says.
+      const companyLine = !row.open && !kept && !!target.numberKey && await mailboxAnswers(this.db, 'NUMBER', target.numberKey, row.memberId);
       return { ...target, companyLine, ...await step('it_removal_tasks'), open: row.open, expected: companyLine ? null : kept ? 'ENABLED' : 'DISABLED', keptFor: kept ? holder?.name ?? profile.shared?.handOverTo ?? null : null };
     }
     const [row] = await this.db.query(`SELECT kind, profile, "completedAt" IS NULL AND "cancelledAt" IS NULL AS open FROM it_leave_requests WHERE id = $1`, [id]);

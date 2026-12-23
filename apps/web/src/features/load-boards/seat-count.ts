@@ -33,6 +33,12 @@ export function seatLine(account: string, pool: SeatPool | null | undefined, cha
   const after = used - 1, { label } = seatState({ used: after, seats });
   return line(`Frees a seat: ${account} will ${after > seats ? 'still be' : after === seats ? 'be' : 'have'} ${label}.`);
 }
+/** What doing a seat request does to the seats: the seat it ends, then the one it adds. Someone who left can't get one, so only ending theirs counts. */
+export function requestSeatLines({ kind, account, seatAccount, signInEmail, seatSignIn }: { kind: string; account: string | null; seatAccount: string | null; signInEmail: string | null; seatSignIn: string | null },
+  pools: { from?: SeatPool | null; to?: SeatPool | null } | null | undefined, left: boolean): SeatLine[] {
+  const ends = kind !== 'ADD' && !(left && kind === 'MOVE'), adds = kind !== 'END' && !left;
+  return [ends ? seatLine(seatAccount ?? '', pools?.from, 'END', seatSignIn ?? '') : null, adds ? seatLine(account ?? '', pools?.to, 'ADD', signInEmail ?? seatSignIn ?? '') : null].filter(line => line !== null);
+}
 /** A change to the number; known is false for one saved before section 86, which kept no numbers. */
 export interface SeatCountChange { id: string; at: string; by: string | null; known: boolean; from: number | null; to: number | null }
 export const seatChangeWords = (change: Pick<SeatCountChange, 'known' | 'from' | 'to'>) => !change.known ? 'Number of seats changed'

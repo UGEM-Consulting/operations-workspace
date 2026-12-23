@@ -1,0 +1,73 @@
+import { guideStepFor } from './connect-guide-steps.ts';
+import { rcFailureWords, type RcConnection, type RcTestStep } from './types.ts';
+
+/** Section 89: an MC's RingCentral connection in words, apart from the page so it can be tested. Never a code on the page. */
+export const possessive = (name: string) => /s$/i.test(name) ? `${name}’` : `${name}’s`;
+
+/** What refused the credentials: the client ID or secret (RC_TOKEN_401), credentials this server can't open, or the JWT. */
+export const refusedWhat = (code: string | null | undefined) => code === 'RC_TOKEN_401' ? 'the client ID or secret' : 'the JWT';
+export function refusedTitle(connection: Pick<RcConnection, 'refusedCode' | 'mc'>) {
+  return connection.refusedCode === 'KEY_UNREADABLE' ? `${possessive(connection.mc.name)} stored credentials can’t be opened` : `RingCentral refused ${possessive(connection.mc.name)} ${refusedWhat(connection.refusedCode).replace('the ', '')}`;
+}
+/** What to do about it. Until Replace credentials (slice 1c), new ones go in by removing the connection and adding it again. */
+export function refusedFix(connection: Pick<RcConnection, 'refusedCode' | 'mc'>) {
+  const again = 'Then remove this connection and add it again with the new credentials.';
+  return connection.refusedCode === 'KEY_UNREADABLE' ? 'They were stored with another RINGCENTRAL_KEYS_ENCRYPTION_KEY. Remove this connection and add it again.'
+    : connection.refusedCode === 'RC_TOKEN_401' ? `Check both against the app in ${possessive(connection.mc.name)} developer console (step 4 of the guide). ${again}`
+      : `It may be for another app, copied wrong, expired or revoked: make a new JWT (step 5 of the guide). ${again}`;
+}
+/** Where an MC's words differ from the main company's (its credentials aren't in the server's settings); the rest are rcFailureWords'. */
+const FAILED: Record<string, string> = {
+  RC_TOKEN_400: 'RingCentral refused the JWT. It may be for another app, copied wrong, expired or revoked.', RC_TOKEN_401: 'RingCentral refused the client ID or secret. Check both against the app’s Credentials tab.',
+  RC_404: 'RingCentral couldn’t find the account’s users.', FILTER_IGNORED: 'RingCentral sent more than the listed test users, so staging stopped reading. Tell the workspace’s developer.',
+  MAIN_UNKNOWN: 'The main company’s RingCentral didn’t answer, so the two accounts couldn’t be compared. Run the main company’s Test connection first.',
+  KEY_UNREADABLE: 'The stored credentials can’t be opened with this server’s RINGCENTRAL_KEYS_ENCRYPTION_KEY.', NOT_LISTED: 'No test user is listed for this connection, so staging asked RingCentral nothing.',
+};
+const failureWords = (code: string | null | undefined) => FAILED[code ?? ''] ?? rcFailureWords(code) ?? 'The test failed. Try again in a few minutes.';
+const TITLES: Record<string, [passed: string, failed: string]> = { SIGN_IN: ['Signed in to RingCentral', 'Couldn’t sign in to RingCentral'], ACCOUNT: ['', 'Another account'], READ_USERS: ['Read users', 'Couldn’t read users'],
+  READ_NUMBERS: ['Read direct numbers', 'Couldn’t read direct numbers'], FIELDS: ['Only the fields we keep', 'A step failed'] };
+const n = (count: number | undefined, one: string) => `${count ?? 0} ${one}${count === 1 ? '' : 's'}`;
+
+/** The JWT's date, once it is over too: nothing reads an MC's account by itself yet, so its state can't say so. */
+export const jwtOver = (expiresAt: string | null, now = Date.now()) => !!expiresAt && Date.parse(expiresAt) <= now;
+/** What the last test left to say on the page when its dialog is closed: what failed, or the role's warning. A refusal has its own words. */
+export function lastTestStep(connection: Pick<RcConnection, 'lastTest' | 'state'>): { step: RcTestStep; failed: boolean } | null {
+  if (connection.state === 'REFUSED' || !connection.lastTest) return null;
+  const failed = connection.lastTest.steps.find(step => !step.ok && !step.warning), warned = connection.lastTest.steps.find(step => step.warning && step.code === 'MORE_THAN_READ');
+  return failed ? { step: failed, failed: true } : warned ? { step: warned, failed: false } : null;
+}
+
+/** One line of an MC's Test connection: its title, the words under it, and the guide's step that fixes it. */
+export function mcStepWords(step: RcTestStep, connection: Pick<RcConnection, 'mc' | 'onlyTestUsers'>): { title: string; line: string; step: string | null } {
+  const mc = possessive(connection.mc.name);
+  if (step.key === 'ROLE') return step.ok ? { title: 'The integration user can only read', line: 'Its role showed no permission to change users.', step: null }
+    : step.code === 'MORE_THAN_READ' ? { title: 'The integration user can do more than read', line: `Its role can also change users. Remove that from Workspace read in ${mc} Admin Portal; the connection works either way.`, step: guideStepFor('ROLE') }
+      : { title: 'Couldn’t check the integration user’s role', line: `Check in ${mc} Admin Portal that it has only the role “Workspace read”; the connection works either way.`, step: null };
+  const [passed, failed] = TITLES[step.key] ?? ['Another check passed', 'Another check failed'];
+  if (!step.ok) {
+    const line = step.code === 'MAIN_ACCOUNT' ? `These credentials are for the main company’s account. Make the app in ${mc} own account, then remove this connection and add it again with the new credentials.`
+      : step.code === 'OTHER_MC' ? `These credentials are for ${step.mcName ? possessive(step.mcName) : 'another MC’s'} account. Make the app in ${mc} own account, then remove this connection and add it again with the new credentials.` : failureWords(step.code);
+    return { title: step.key === 'ACCOUNT' && !['MAIN_ACCOUNT', 'OTHER_MC'].includes(step.code ?? '') ? 'Couldn’t check whose account it is' : failed, line, step: guideStepFor(step.key, step.code) };
+  }
+  const line = step.key === 'SIGN_IN' ? `JWT accepted for ${mc} own app.` : step.key === 'ACCOUNT' ? step.code === 'MAIN_NOT_SET_UP' ? 'Not another MC’s account.' : 'Not the main company’s account, nor another MC’s.'
+    : step.key === 'READ_USERS' ? connection.onlyTestUsers ? `${step.count ?? 0} of the ${n(connection.onlyTestUsers, 'test user')} listed for staging.` : `${n(step.count, 'user')} (call queues and other kinds are skipped).`
+      : step.key === 'READ_NUMBERS' ? `${n(step.count, 'number')} on users${connection.onlyTestUsers ? '' : ` · ${n(step.companyCount, 'company number')}`}.`
+        : step.key === 'FIELDS' ? 'Contact details RingCentral sends are dropped; calls, messages and recordings are never asked for.' : '';
+  return { title: step.key === 'ACCOUNT' ? `${mc} own account` : passed, line, step: null };
+}
+
+/** The dialog's field a refused Add is about (the API's reason), or null: the message is shown on its own. */
+export type RcField = 'MC' | 'CLIENT_ID' | 'CLIENT_SECRET' | 'JWT' | 'EMAILS' | 'CODE';
+export const RC_FIELDS: RcField[] = ['MC', 'CLIENT_ID', 'CLIENT_SECRET', 'JWT', 'EMAILS', 'CODE'];
+/** What the form can say before asking the API (the same words): the first problem, or null. */
+export function credentialProblem(form: { clientId: string; secret: string; jwt: string; emails: string; code: string }, needsTestUsers: boolean): { field: RcField; text: string } | null {
+  if (!/^[A-Za-z0-9._-]{10,200}$/.test(form.clientId.trim())) return { field: 'CLIENT_ID', text: 'Enter the Client ID from the app’s Credentials tab, with no spaces.' };
+  if (!/^[A-Za-z0-9._~+/=-]{10,200}$/.test(form.secret.trim())) return { field: 'CLIENT_SECRET', text: 'Enter the Client secret from the app’s Credentials tab, with no spaces.' };
+  if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(form.jwt.trim())) return { field: 'JWT', text: 'That isn’t a JWT. Copy it again from the developer console.' };
+  if (needsTestUsers && !emailsOf(form.emails).length) return { field: 'EMAILS', text: 'List the test users’ emails first: staging reads only them.' };
+  if (!/^[\s0-9A-Za-z-]{6,20}$/.test(form.code.trim())) return { field: 'CODE', text: 'Enter the code from your authenticator app.' };
+  return null;
+}
+export const emailsOf = (text: string) => text.split(/[\s,;]+/).filter(Boolean);
+/** Whether the page shows a main company account: its credentials are in the server's settings, or its checks are still on (the switch that empties its copy must stay reachable). */
+export const showsMain = (settings: { configured: boolean; checksOn: boolean }) => settings.configured || settings.checksOn;

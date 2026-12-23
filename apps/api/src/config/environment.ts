@@ -26,6 +26,8 @@ export interface Environment {
   RINGCENTRAL_CLIENT_ID?: string; RINGCENTRAL_CLIENT_SECRET?: string; RINGCENTRAL_JWT?: string; RINGCENTRAL_API_BASE: string;
   /** The test users' emails (comma-separated), the only users read: required on staging with the credentials, refused in production. */
   RINGCENTRAL_ONLY_EMAILS?: string;
+  /** Section 89: encrypts other MCs' RingCentral secrets and JWTs in the database; without it, adding an MC's account is refused. */
+  RINGCENTRAL_KEYS_ENCRYPTION_KEY?: string;
 }
 /** Decodes the base64 service-account key; null when it is not a usable service-account JSON. Never logs it. */
 export function serviceAccountCredentials(encoded: string): ServiceAccountKey | null {
@@ -133,6 +135,8 @@ const schema = Joi.object({
   RINGCENTRAL_JWT: Joi.string().pattern(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/).max(8000).empty(''),
   RINGCENTRAL_API_BASE: Joi.string().uri({ scheme: ['http', 'https'] }).default(RINGCENTRAL_API),
   RINGCENTRAL_ONLY_EMAILS: Joi.string().max(2000).empty(''),
+  // 32 random bytes, base64. Encrypts MC connections' RingCentral secrets and JWTs (section 89); without it, adding one is refused.
+  RINGCENTRAL_KEYS_ENCRYPTION_KEY: Joi.string().base64().empty(''),
   DEPLOYMENT_PURPOSE: Joi.string().valid('local', 'staging', 'production'),
   SESSION_SECRET: Joi.string().min(32).required(),
   BFF_SHARED_SECRET: Joi.string().min(32).required(),
@@ -193,6 +197,8 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
   if (env.NODE_ENV === 'production' && !env.PHONE_HASH_KEY) throw new EnvironmentError('PHONE_HASH_KEY is required: 32 random bytes encoded as base64');
   if (env.PHONE_HASH_KEY && Buffer.from(env.PHONE_HASH_KEY, 'base64').length !== 32) throw new EnvironmentError('PHONE_HASH_KEY must be 32 random bytes encoded as base64');
   if (env.PHONE_HASH_KEY && sameKey(env.PHONE_HASH_KEY, [env.SESSION_SECRET, env.BFF_SHARED_SECRET, env.MFA_ENCRYPTION_KEY, env.PII_ENCRYPTION_KEY, env.GOOGLE_KEYS_ENCRYPTION_KEY])) throw new EnvironmentError('PHONE_HASH_KEY must differ from every other key and secret');
+  if (env.RINGCENTRAL_KEYS_ENCRYPTION_KEY && Buffer.from(env.RINGCENTRAL_KEYS_ENCRYPTION_KEY, 'base64').length !== 32) throw new EnvironmentError('RINGCENTRAL_KEYS_ENCRYPTION_KEY must be 32 random bytes encoded as base64');
+  if (env.RINGCENTRAL_KEYS_ENCRYPTION_KEY && sameKey(env.RINGCENTRAL_KEYS_ENCRYPTION_KEY, [env.SESSION_SECRET, env.BFF_SHARED_SECRET, env.MFA_ENCRYPTION_KEY, env.PII_ENCRYPTION_KEY, env.GOOGLE_KEYS_ENCRYPTION_KEY, env.PHONE_HASH_KEY])) throw new EnvironmentError('RINGCENTRAL_KEYS_ENCRYPTION_KEY must differ from every other key and secret');
   if (env.STORAGE_DRIVER === 'local' && !env.STORAGE_LOCAL_DIR) throw new EnvironmentError('STORAGE_DRIVER=local requires STORAGE_LOCAL_DIR');
   if (env.TELEGRAM_DELIVERY === 'bot') {
     if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_BOT_USERNAME) throw new EnvironmentError('TELEGRAM_DELIVERY=bot requires TELEGRAM_BOT_TOKEN and TELEGRAM_BOT_USERNAME');

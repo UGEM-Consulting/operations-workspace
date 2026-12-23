@@ -668,6 +668,14 @@ export const rcSettingsSchema = z.looseObject({ version: z.number(), checksOn: z
   // Slice 2: the last read's counts, and when the copy is emptied without another good read (an older API sends none).
   lastReadUsers: z.number().nullable().optional().catch(undefined), lastReadNumbers: z.number().nullable().optional().catch(undefined), emptiesAt: nullableText.optional().catch(undefined), marks: z.number().optional().catch(undefined),
   updatedAt: nullableText, updatedBy: nullableText });
+/** Section 89: GET ringcentral/connections (an older API, and the emergency administrator, get 404). */
+export const rcConnectionSchema = z.looseObject({ id: text, mc: z.looseObject({ id: text, name: text, mcNumber: nullableText, accountsOnly: z.boolean() }), version: z.number(),
+  state: z.enum(['NOT_TESTED', 'CONNECTED', 'REFUSED', 'REMOVED']).catch('NOT_TESTED'), clientId: text, jwtExpiresAt: nullableText, credentialsAddedAt: text, credentialsAddedBy: nullableText, onlyTestUsers: z.number().catch(0), checksOn: z.boolean(),
+  lastTestAt: nullableText, lastTest: z.looseObject({ at: text, passed: z.boolean(), steps: z.array(z.looseObject({ key: text, ok: z.boolean(), count: z.number().optional(), companyCount: z.number().optional(),
+    extension: nullableText.optional(), code: text.optional(), warning: z.boolean().optional(), mcName: text.optional() })) }).nullable().catch(null),
+  testPassedAt: nullableText, refusedAt: nullableText, refusedCode: nullableText, createdAt: text });
+export const rcConnectionsSchema = z.looseObject({ encryptionReady: z.boolean(), needsTestUsers: z.boolean().catch(false), connections: z.array(rcConnectionSchema),
+  mcs: z.array(z.looseObject({ id: text, name: text, mcNumber: nullableText, accountsOnly: z.boolean() })) });
 /** Section 85, slice 2: what RingCentral says on a checklist (GET ringcentral/checks/:kind/:id). An unknown verdict or state drops the line. */
 export const rcCheckSchema = z.looseObject({ on: z.boolean(), refused: z.boolean().catch(false), byHand: z.boolean().catch(false), reachable: z.boolean(), waiting: z.boolean().catch(false), checkedAt: nullableText, number: nullableText,
   lines: z.looseObject({ RINGCENTRAL: z.looseObject({ verdict: z.enum(['MATCHES', 'DIFFERS', 'INFO']), state: z.enum(['ENABLED', 'DISABLED', 'NOT_ACTIVATED', 'OTHER_EXTENSION', 'NOT_FOUND', 'UNKNOWN']),

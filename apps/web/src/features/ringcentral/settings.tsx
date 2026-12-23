@@ -40,7 +40,7 @@ function stepWords(step: RcTestStep, settings: RcSettings): { title: string; lin
  * Test connection), connected (the Read-only checks switch, part of the page's form), and RingCentral refusing the JWT (the
  * checks paused). The credential lives only in the API's secret settings and is never shown. Nothing here changes RingCentral.
  */
-export function RcSettingsView({ settings }: { settings: RcSettings }) {
+export function RcSettingsView({ settings, withConnections = false }: { settings: RcSettings; /** The page lists MCs' own accounts above (section 89). */ withConnections?: boolean }) {
   const router = useRouter();
   const [checksOn, setChecksOn] = useState(settings.checksOn);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -116,7 +116,7 @@ export function RcSettingsView({ settings }: { settings: RcSettings }) {
       ]}/></div>
     </Disclosure>}
 
-    {connected && <Alert tone="info" title="Only the main company’s account">A number at an MC with its own RingCentral account shows as Checked by hand on IT’s checklists.</Alert>}
+    {connected && !withConnections && <Alert tone="info" title="Only the main company’s account">A number at an MC with its own RingCentral account shows as Checked by hand on IT’s checklists.</Alert>}
     <p className="text-sm text-muted-foreground">Each change is recorded under Security. Nothing here changes RingCentral.</p>
 
     {test && <Dialog open size="sm" onClose={() => { setTest(null); testButton.current?.focus(); }} protectChanges={false} title="Test connection"

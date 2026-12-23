@@ -179,8 +179,8 @@ export class AccountsRegisterService {
       const mailbox = box && closed && closed.createdAt > box.createdAt ? null : box, closure = mailbox ? null : closed;
       // Someone working here comes first. An answer (a company mailbox, or checked as closed) counts for a leaver's open account only
       // when IT recorded it after they left: one recorded earlier says nothing about someone who held it since. An open removal that
-      // lists the account comes before a closed answer, also when it began to list it later. An account at another company is closed on its own record, so opening that again on the person's page shows here too.
-      const answered = (holder: { memberId: string; leftAt: Date | null; openThere: boolean; removalId: string | null }) => mailbox ? !leftSince(holder, mailbox.createdAt) : !!closure && !holder.removalId && !holder.openThere && !leftSince(holder, closure.createdAt);
+      // lists the account comes before either answer, also when it began to list it later: IT finishes it there. An account at another company is closed on its own record, so opening that again on the person's page shows here too.
+      const answered = (holder: { memberId: string; leftAt: Date | null; openThere: boolean; removalId: string | null }) => !holder.removalId && (mailbox ? !leftSince(holder, mailbox.createdAt) : !!closure && !holder.openThere && !leftSince(holder, closure.createdAt));
       const unanswered = leftOpen.filter(holder => !answered(holder));
       // Kept open on purpose for someone here who still needs it: in use, never flagged (section 88).
       const state: RegisterState = owners.length ? 'IN_USE' : unanswered.length ? 'LEFT_OPEN'

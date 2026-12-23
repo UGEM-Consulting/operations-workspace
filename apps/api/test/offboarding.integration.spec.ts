@@ -30,6 +30,7 @@ import { attemptKey, lockKey } from '../src/modules/auth/attempts';
 import { latestApplied, migrationNames, newestMigration, undoTo } from './migrations';
 import { contract, expectStaleVersion } from './contracts';
 import { flagOf } from '../src/modules/it/accounts-register';
+import { forgetUnnamedClosures, readCoverage } from '../src/modules/it/account-closures';
 import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'other' | 'it';
@@ -818,6 +819,54 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
       // A correction puts it on the open removal: IT finishes it there, whatever was recorded before.
       await db.query(`UPDATE it_removal_requests SET profile = profile || jsonb_build_object('companyEmail', $2::text) WHERE "memberId" = $1`, [max.memberId, old]);
       expect(await row(old)).toMatchObject({ state: 'LEFT_OPEN', reason: 'ON_REMOVAL', closing: null, closure: null });
+      // The same for one recorded as a company mailbox after they left; once IT finishes the removal, the answer stands again.
+      await reset(); await db.query(`UPDATE it_removal_requests SET profile = profile || jsonb_build_object('companyEmail', $2::text) WHERE "memberId" = $1`, [max.memberId, listed]);
+      await agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind: 'EMAIL', value: old }).expect(201);
+      expect((await row(old))!.state).toBe('MAILBOX');
+      await db.query(`UPDATE it_removal_requests SET profile = profile || jsonb_build_object('companyEmail', $2::text) WHERE "memberId" = $1`, [max.memberId, old]);
+      expect(await row(old)).toMatchObject({ state: 'LEFT_OPEN', reason: 'ON_REMOVAL', canRecordMailbox: false, mailbox: { without: 'LEFT_OPEN' } });
+      await db.query(`UPDATE it_removal_requests SET "completedAt" = now(), "emailDone" = 'ARCHIVED', "ringCentralOff" = '{USER,SMS,INBOUND_RECORDING,OUTBOUND_RECORDING}' WHERE "memberId" = $1`, [max.memberId]);
+      expect(await row(old)).toMatchObject({ state: 'MAILBOX', mailbox: { without: 'CLOSED' } });
+      // A mailbox no record names leaves the register with its answer.
+      await agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind: 'EMAIL', value: 'desk@example.test' }).expect(201);
+      expect((await row('desk@example.test'))!.mailbox!.without).toBeNull();
+    });
+
+    it('shows the New York day an answer was recorded, also in the evening', async () => {
+      const max = await gone('Max'); await close(max.email, (await row(max.email))!.closing!.seen);
+      await db.query(`UPDATE account_closures SET "checkedAt" = (date_trunc('day', now() AT TIME ZONE 'America/New_York') + interval '1 day 22 hours') AT TIME ZONE 'America/New_York'`);
+      const [{ day, utc }] = await db.query(`SELECT to_char((now() AT TIME ZONE 'America/New_York') + interval '1 day', 'YYYY-MM-DD') AS day, to_char("checkedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS utc FROM account_closures`);
+      expect(utc > day).toBe(true); expect((await row(max.email))!.closure!.on).toBe(day);
+    });
+
+    it('keeps an answer while any record still names the value: the manager’s, a setup, another company’s account or a shared one', async () => {
+      const max = await dispatcher('Max'), uma = await dispatcher('Uma'), named = ['record', 'setup', 'company', 'shared'].map(name => `${name}@example.test`);
+      await record(max.memberId, 'Record@example.test'); await company(max.memberId, named[2], null);
+      await db.query('UPDATE it_onboarding_requests SET "companyEmail" = $2 WHERE id = $1', [max.setupId, named[1]]);
+      await db.query(`INSERT INTO member_shared_accounts ("memberId","ownerMemberId",kind,value,"createdBy") VALUES ($1,$2,'EMAIL',$3,$4)`, [uma.memberId, max.memberId, named[3], users.manager.id]);
+      for (const value of [...named, 'nobody@example.test']) await db.query(`INSERT INTO account_closures (kind, "valueKey", "checkedBy") VALUES ('EMAIL', $1, $2)`, [value, users.it.id]);
+      await forgetUnnamedClosures(db);
+      expect((await db.query('SELECT "valueKey" AS value FROM account_closures ORDER BY 1')).map((entry: { value: string }) => entry.value)).toEqual([...named].sort());
+    });
+
+    it('counts the main company’s domain as read only while its key is set', async () => {
+      const [before] = await db.query('SELECT "checksOn", "lastGoodReadAt" FROM google_settings WHERE id = 1');
+      await db.query('UPDATE google_settings SET "checksOn" = true, "lastGoodReadAt" = now() WHERE id = 1');
+      try { expect([[...(await readCoverage(db, 'Example.test')).domains], [...(await readCoverage(db, null)).domains]]).toEqual([['example.test'], []]); }
+      finally { await db.query('UPDATE google_settings SET "checksOn" = $1, "lastGoodReadAt" = $2 WHERE id = 1', [before.checksOn, before.lastGoodReadAt]); }
+    });
+
+    it('refuses every button of the page for the emergency administrator, and changes nothing', async () => {
+      const max = await gone('Max'), { seen } = (await row(max.email))!.closing!;
+      await close(max.email, seen); await db.query(`INSERT INTO company_mailboxes (kind, "valueKey", "createdBy") VALUES ('EMAIL', 'desk@example.test', $1)`, [users.it.id]);
+      const { id, version } = (await row(max.email))!.closure!, box = (await row('desk@example.test'))!.mailbox!;
+      await db.query('UPDATE users SET emergency = true WHERE id = $1', [users.admin.id]);
+      try {
+        for (const [path, body] of [['closures', { kind: 'EMAIL', value: max.email, seen }], [`closures/${id}/remove`, { version }], ['mailboxes', { kind: 'EMAIL', value: max.email }], [`mailboxes/${box.id}/remove`, {}], ['paid-seats', { accountId: id, version: 1, paidSeats: 3 }]] as const)
+          expect([path, (await agents.admin.post(`/api/accounts-register/${path}`).set(headers).send(body)).status]).toEqual([path, 403]);
+        expect((await agents.admin.get('/api/accounts-register').set(headers).expect(200)).body.canChange).toBe(false);
+      } finally { await db.query('UPDATE users SET emergency = false WHERE id = $1', [users.admin.id]); }
+      expect([(await row(max.email))!.closure, (await row('desk@example.test'))!.state]).toMatchObject([{ id, version }, 'MAILBOX']);
     });
 
     it('names the load board accounts an email still signs in to, and closes only once when two people press together', async () => {

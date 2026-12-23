@@ -3,7 +3,7 @@
  * one is set, when the JWT expires, and how the last test went (counts and safe codes).
  */
 export type RcState = 'NOT_CONFIGURED' | 'CONNECTED' | 'REFUSED';
-export interface RcTestStep { key: string; ok: boolean; count?: number; companyCount?: number; extension?: string | null; code?: string; warning?: boolean }
+export interface RcTestStep { key: string; ok: boolean; count?: number; companyCount?: number; extension?: string | null; code?: string; warning?: boolean; /** Another account: the MC it belongs to (section 89). */ mcName?: string }
 export interface RcTest { at: string; passed: boolean; steps: RcTestStep[] }
 export interface RcSettings {
   version: number; checksOn: boolean;
@@ -21,6 +21,18 @@ export interface RcSettings {
   marks?: number;
   updatedAt: string | null; updatedBy: string | null;
 }
+
+/** Section 89: one MC's own RingCentral account (GET ringcentral/connections). Never the secret or the JWT. */
+export interface RcConnection {
+  id: string; mc: { id: string; name: string; mcNumber: string | null; accountsOnly: boolean }; version: number; state: 'NOT_TESTED' | 'CONNECTED' | 'REFUSED' | 'REMOVED';
+  clientId: string; jwtExpiresAt: string | null; credentialsAddedAt: string; credentialsAddedBy: string | null;
+  /** Staging: how many test users it reads; 0 everywhere else. */
+  onlyTestUsers: number; checksOn: boolean;
+  lastTestAt: string | null; lastTest: RcTest | null; testPassedAt: string | null;
+  /** Which refusal: RC_TOKEN_400 (the JWT), RC_TOKEN_401 (the client ID or secret) or KEY_UNREADABLE (stored with another key). */
+  refusedAt: string | null; refusedCode: string | null; createdAt: string;
+}
+export interface RcConnections { encryptionReady: boolean; /** Staging: adding one needs its test users. */ needsTestUsers: boolean; connections: RcConnection[]; mcs: { id: string; name: string; mcNumber: string | null; accountsOnly: boolean }[] }
 
 /** RingCentral's safe codes in words (never the code itself on a page, as the rules sheet asks). */
 const WORDS: Record<string, string> = {
