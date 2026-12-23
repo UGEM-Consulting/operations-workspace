@@ -2,6 +2,10 @@
 export interface Secured { devices: number; google: boolean; telegram: boolean; twoStep: boolean; signature: boolean }
 
 export const devicesForgotten = (count: number) => count ? `${count} trusted device${count === 1 ? '' : 's'} forgotten` : null;
+/** The Done line after Reset two-step verification (slice 2). twoStep is false when an earlier try, whose answer was lost, had reset it. */
+export function resetDoneLine(done: Pick<Secured, 'devices' | 'twoStep' | 'signature'>) {
+  return `Done: ${['new password', 'signed out everywhere', devicesForgotten(done.devices), done.twoStep && 'two-step verification reset', done.signature && 'saved signature deleted'].filter(Boolean).join(', ')}.`;
+}
 /** The password screen's Done line: only what was really done, including something connected after the dialog opened. */
 export function doneLine(done: Secured) {
   return `Done: ${['signed out everywhere', devicesForgotten(done.devices), done.google && 'Google unlinked', done.telegram && 'Telegram disconnected',

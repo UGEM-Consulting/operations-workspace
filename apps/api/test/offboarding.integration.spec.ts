@@ -148,7 +148,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     await leave(lee.memberId);
     expect((await db.getRepository(User).findOneByOrFail({ id: lead.id })).status).toBe(UserStatus.INACTIVE);
     await agent.get('/api/auth/me').set(headers).expect(401);
-    expect((await db.query(`SELECT type, metadata FROM staff_security_events WHERE "userId" = $1`, [lead.id]))).toEqual([{ type: 'USER_STATUS_CHANGED', metadata: { fields: ['status'], sessionsRevoked: true, reason: 'member-left' } }]);
+    expect((await db.query(`SELECT type, metadata FROM staff_security_events WHERE "userId" = $1`, [lead.id]))).toEqual([{ type: 'USER_STATUS_CHANGED', metadata: { fields: ['status'], status: 'INACTIVE', sessionsRevoked: true, reason: 'member-left' } }]);
   });
 
   it('works through the removal: what IT did with the email and what it turned off in RingCentral, then a portal notice for the manager', async () => {

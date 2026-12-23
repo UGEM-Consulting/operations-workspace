@@ -1,6 +1,6 @@
 ## Section 92: Stolen accounts, lost laptops and new administrators
 
-**Status:** approved by the user Dec 23, 2026, with all five defaults. Built in the slices below; slice 1 built Dec 23, 2026, on dev and passed the user's staging test the same day.
+**Status:** approved by the user Dec 23, 2026, with all five defaults. Built in the slices below; slice 1 built Dec 23, 2026, on dev and passed the user's staging test the same day; slice 2 built Dec 23, 2026, not merged.
 
 **Why:** the review of Admin › Security (docs/reviews/security-page-2026-12-22.md, findings 1, 2, 3, 4 and 11) found that the page can't stop someone who is in another person's account, doesn't show password guessing, and tells nobody about a new administrator. The user asked for this design on Dec 22.
 
@@ -157,7 +157,7 @@ One person locked after wrong codes, one with 20 and one with 12 wrong passwords
 1. **Stop a thief** (2–3 days): Secure account, Sign out everywhere, the one function for passwords with the marker, the line in Reset password, the shorter table with its menu in view at 1366px, the shared component changes, Settings' search words. A test gives an account every way in, secures it, and fails if any survives, two-step changed after the dialog opened included.
 2. **A lost phone** (1–2 days): Reset two-step with its new password, the history's details.
 3. **See the locks** (2 days): wrong passwords on the page and the home page, Unlock for both, one alert each.
-4. **Administrators** (2–3 days): your code first, the Telegram message, the roles in the history. Until it ships, Secure account works on administrators without a code, as Reset two-step does today.
+4. **Administrators** (2–3 days): your code first, the Telegram message. (The roles in the history came with slice 2.) Until it ships, Secure account works on administrators without a code, as Reset two-step does today.
 
 ### Defaults (all five confirmed Dec 23, 2026)
 1. **Reset two-step always makes a new password.** The other option is a tick to leave it out, which keeps the risk the review found.

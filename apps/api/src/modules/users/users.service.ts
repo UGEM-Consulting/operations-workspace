@@ -61,7 +61,7 @@ export class UsersService {
         await syncSignIns(manager, [link.after], actor.id, false);
         const viewed = await saveGrants(manager, user.id, actor.id, grants);
         const provided = [...Object.entries(fields).filter(([, value]) => value !== undefined).map(([key]) => key), ...(link.changed ? ['memberId'] : []), ...(viewed ? ['viewAccess'] : [])];
-        await this.audit(manager, user.id, actor.id, SecurityEventType.USER_CREATED, { fields: [...provided, 'password'] });
+        await this.audit(manager, user.id, actor.id, SecurityEventType.USER_CREATED, { fields: [...provided, 'password'], role: user.role });
         if (viewed) await this.audit(manager, user.id, actor.id, SecurityEventType.USER_VIEW_ACCESS_CHANGED, viewed);
         return { ...publicUser(user), viewAccess: grants, ...(generatedPassword ? { generatedPassword } : {}) };
       });
@@ -125,6 +125,7 @@ export class UsersService {
         const handedOver = wasResponsible && losesAccess ? await this.handOverFor(manager, id, dto.handOverTo, actor) : 0;
         // The editor submits every field; only real differences count as changes.
         const changed: string[] = EDITABLE.filter(key => dto[key] !== undefined && dto[key] !== user[key]);
+        const roleBefore = user.role;
         for (const key of changed) Object.assign(user, { [key]: dto[key as Editable] });
         const link = await this.linkMember(manager, user, dto.memberId);
         if (link.changed) changed.push('memberId');
@@ -178,7 +179,10 @@ export class UsersService {
         // Administrators must use an authenticator app; a new administrator with email codes sets one up at the next sign-in.
         if (changed.includes('role') && user.role === Role.SYSTEM_ADMIN) await removeEmailEnrolment(manager, id, actor.id);
         for (const event of events) {
-          await this.audit(manager, id, actor.id, event.type, { fields: event.fields.filter(field => changed.includes(field)), sessionsRevoked });
+          await this.audit(manager, id, actor.id, event.type, { fields: event.fields.filter(field => changed.includes(field)), sessionsRevoked,
+            // Section 92: which roles, and on or off. Never another value.
+            ...(event.type === SecurityEventType.USER_ROLE_CHANGED && changed.includes('role') ? { from: roleBefore, to: user.role } : {}),
+            ...(event.type === SecurityEventType.USER_STATUS_CHANGED ? { status: user.status } : {}) });
         }
         return { ...publicUser(user), viewAccess: grants, sessionsRevoked, handedOver, ...(generatedPassword ? { generatedPassword } : {}) };
       });

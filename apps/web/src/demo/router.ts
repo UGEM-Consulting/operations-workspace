@@ -268,11 +268,12 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   const requestTask = match('it/accounts/:id/tasks/:id', path), requested = requestTask && accountRequest(requestTask[0]);
   if (requestTask) return requested ? json({ ...requested, request: { ...requested.request, version: requested.request.version + 1, status: 'IN_PROGRESS' }, tasks: requested.tasks.map(task => task.key === requestTask[1] ? { ...task, status: body.status, notes: body.notes ?? task.notes, updatedAt: at(0) } : task) }) : notFound();
   if (path === 'ringcentral/read') return json({ read: true });
-  // Section 92: Secure account and Sign out everywhere answer as the API would, with a made-up password; nothing changes.
-  const secured = match('users/:id/secure', path) ?? match('users/:id/sign-out', path);
+  // Section 92: Secure account, Sign out everywhere and Reset two-step answer as the API would, with a made-up password; nothing changes.
+  const secured = match('users/:id/secure', path) ?? match('users/:id/sign-out', path) ?? match('users/:id/mfa/reset', path);
   if (secured) { const person = staffSecurity().people.find(item => item.id === secured[0]), ways = waysIn(secured[0]), keep = (body.keep ?? {}) as Record<string, string>;
     if (!person || !ways) return notFound();
     if (path.endsWith('/sign-out')) return json({ devices: person.devices });
+    if (path.endsWith('/mfa/reset')) return json({ mfaEnabled: false, generatedPassword: 'DEMO-NOTA-REAL-PASS', email: person.email, done: { devices: person.devices, twoStep: true, signature: ways.signature } });
     return json({ generatedPassword: 'DEMO-NOTA-REAL-PASS', email: person.email, done: { devices: person.devices, google: !!ways.google && !keep.google, telegram: !!ways.telegram && !keep.telegram, twoStep: !!ways.twoStep && !keep.twoStep, signature: ways.signature } }); }
   const rcRecheck = match('ringcentral/checks/:id/:id', path);
   if (rcRecheck) return rcCheck(rcRecheck[0], rcRecheck[1]) ? json(rcCheck(rcRecheck[0], rcRecheck[1])) : notFound();

@@ -502,9 +502,12 @@ export const overviewReportSchema = z.looseObject({ period: reportPeriod, starti
 /** GET /security (section 67, administrators): people with their second step, devices and last sign-in; the security history. */
 /** secureAccounts: Secure account and Sign out everywhere (section 92); an older API sends none, and the page keeps Forget devices. */
 export const staffSecuritySchema = z.looseObject({ policy: text, secureAccounts: z.boolean().optional().catch(undefined),
+  // Section 92 slice 2: Reset two-step makes a new password; an older API sends none, and its reset makes none.
+  resetMakesPassword: z.boolean().optional().catch(undefined),
   people: z.array(z.looseObject({ id: text, firstName: text, lastName: text, email: text, role: text, status: text, emergency: z.boolean().catch(false), lastLoginAt: nullableText,
     method: nullableText, devices: z.number(), required: z.boolean(), lockedUntil: nullableText })),
-  events: z.array(z.looseObject({ id: text, type: text, createdAt: text, account: nullableText, actor: nullableText })) });
+  events: z.array(z.looseObject({ id: text, type: text, createdAt: text, account: nullableText, actor: nullableText,
+    metadata: z.record(z.string(), z.unknown()).optional().catch(undefined) })) });
 export type StaffSecurity = z.infer<typeof staffSecuritySchema>;
 /** GET users/:id/ways-in (section 92): what is connected to someone's account, each with when it last changed, and this week's changes. */
 export const waysInSchema = z.looseObject({ status: text, google: nullableText, telegram: nullableText, twoStep: nullableText, twoStepRecent: z.boolean(), signature: z.boolean(), changes: z.array(z.looseObject({ type: text, at: text })) });
