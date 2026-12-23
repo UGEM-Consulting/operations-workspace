@@ -63,12 +63,15 @@ function useConnectionActions(connection: RcConnection, back: () => HTMLElement 
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [result, setResult] = useState<RcTest | null>(openTest ? connection.lastTest : null), [removing, setRemoving] = useState(false);
   const refocus = () => { setTimeout(() => back()?.focus(), 0); };
+  // After a test that couldn't run: once the button is enabled again, since a disabled one can't take focus.
+  const failed = useRef(false);
+  useEffect(() => { if (busy || !failed.current) return; failed.current = false; back()?.focus(); });
   async function test() {
     setBusy(true); setError('');
     try { setResult(await mutate<RcTest>(`ringcentral/connections/${connection.id}/test`, 'POST')); router.refresh(); }
     catch (failure) {
       if (wasRemoved(failure)) { router.push(`${HOME}?removed=${connection.id}`); return; }
-      setError(errorMessage(failure, 'Couldn’t test the connection. Try again.')); refocus();
+      setError(errorMessage(failure, 'Couldn’t test the connection. Try again.')); failed.current = true;
       if (failure instanceof ApiError && failure.kind === 'conflict') router.refresh();
     }
     finally { setBusy(false); }

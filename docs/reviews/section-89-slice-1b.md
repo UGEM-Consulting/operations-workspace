@@ -24,6 +24,9 @@
 
 **Dropped by the judge:** "your code wasn't used" (not promised), Remove only in the Danger zone, 403 instead of 404 for other roles (as Google's; the sheet's sentence is corrected).
 
+## Judge (pass 2, on the fix commit)
+All 9 fixed, nothing broken, no third pass. Focus after a test that couldn't run was made certain afterwards. **For slice 2a:** when the main account's test sends an MC back to Not tested, its copy and marks must be emptied too, and a read under way must not write.
+
 ## Staging test list
 First: RINGCENTRAL_KEYS_ENCRYPTION_KEY set on staging's API (its own value), and one MC's RingCentral with a private app, a JWT with an expiry date and a test user with a made-up name.
 1. Before the key is set: Settings › RingCentral lists the main company, says which key is missing, and Add is disabled. The main company's checks still work.

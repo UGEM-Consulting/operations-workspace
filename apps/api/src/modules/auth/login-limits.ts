@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import type { DataSource, EntityManager } from 'typeorm';
 import { attemptKey, clearAttempts, readAttempts } from './attempts';
+import { SecurityEventType } from './mfa.entity';
 
 export const WINDOW_SECONDS = 900;
 // Atomic PostgreSQL counters shared by all API instances; keys are SHA-256 digests, so no email or IP address is stored.
@@ -29,6 +30,22 @@ export const loginEmailKey = (email: string) => attemptKey('login-email', email.
 export async function loginKeys(db: DataSource, email: string, ip: string) {
   const marker = await readAttempts(db, markerKey(email));
   return { ip: attemptKey('login-ip', ip), email: loginEmailKey(email), emailAndIp: attemptKey('login-email-ip', `${email}\n${ip}${marker ? `\n${marker}` : ''}`) };
+}
+/** Wrong passwords worth showing an administrator: from here one address may refuse the account (the emailAndIp limit). */
+export const MANY_WRONG_PASSWORDS = LOGIN_LIMITS.emailAndIp.limit;
+export interface WrongPasswords { count: number; since: Date; until: Date; locked: boolean }
+/** Many wrong passwords for these emails now, by email in small letters. locked: every password is refused until the count ends. */
+export async function wrongPasswords(db: DataSource | EntityManager, emails: string[]): Promise<Map<string, WrongPasswords>> {
+  const { limit, seconds } = LOGIN_LIMITS.emailFailures, byKey = new Map(emails.map(email => [loginEmailKey(email), email.toLowerCase()]));
+  const rows: { key: string; attempts: number; expiresAt: Date }[] = await db.query('SELECT key, attempts, "expiresAt" FROM login_attempts WHERE key = ANY($1::text[]) AND attempts >= $2 AND "expiresAt" > now()',
+    [[...byKey.keys()], MANY_WRONG_PASSWORDS]);
+  // Tries at the same moment can count past the limit; the lock is the same.
+  return new Map(rows.map(row => [byKey.get(row.key)!, { count: Math.min(row.attempts, limit), since: new Date(row.expiresAt.getTime() - seconds * 1000), until: row.expiresAt, locked: row.attempts >= limit }]));
+}
+/** The security history's row for them, at most once a day for an account, so an outsider can't push other rows off the page. */
+export async function recordWrongPasswords(db: DataSource, userId: string) {
+  await db.query(`INSERT INTO staff_security_events ("userId", type) SELECT $1::uuid, $2::varchar WHERE NOT EXISTS
+    (SELECT 1 FROM staff_security_events WHERE "userId" = $1::uuid AND type = $2::varchar AND "createdAt" > now() - interval '1 day')`, [userId, SecurityEventType.MANY_WRONG_PASSWORDS]);
 }
 /** Ends an account's password limits, from every address. The limit on an address itself (100 tries) stays. */
 export async function endPasswordLimits(manager: EntityManager, email: string) {

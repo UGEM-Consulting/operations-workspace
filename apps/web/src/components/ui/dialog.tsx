@@ -11,7 +11,7 @@ const sizes = { sm: 'sm:max-w-[440px]', md: 'sm:max-w-[560px]', lg: 'sm:max-w-[7
 
 /** Native modal semantics, focus restoration and one consistent discard guard. A tone makes it an alert dialog with an icon. */
 export function Dialog({ open, onClose, title, description, size = 'md', tone, busy = false, protectChanges = true, changed = false, closeLabel = 'Cancel', focusTitle = false, actions, children }: {
-  open: boolean; onClose: () => void; title: string; description?: string; size?: keyof typeof sizes; tone?: 'danger' | 'warning';
+  open: boolean; onClose: () => void; title: string; description?: ReactNode; size?: keyof typeof sizes; tone?: 'danger' | 'warning';
   busy?: boolean; protectChanges?: boolean; /** Holds changes made before it opened (an earlier step of the same form), so closing asks from the start. */ changed?: boolean; closeLabel?: string; /** Opens with focus on the title, not the first field, when what the dialog says must be heard first. */ focusTitle?: boolean; actions?: ReactNode; children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);

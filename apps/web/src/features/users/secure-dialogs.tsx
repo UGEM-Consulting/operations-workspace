@@ -14,10 +14,10 @@ export interface SecurePerson { id: string; firstName: string; lastName: string;
 const full = (person: SecurePerson) => `${person.firstName} ${person.lastName}`;
 const CHANGE: Record<string, string> = { GOOGLE_LINKED: 'Google account linked', TELEGRAM_CONNECTED: 'Telegram connected', MFA_ENROLLED: 'Two-step verification set up',
   MFA_AUTHENTICATOR_REPLACED: 'New authenticator', MFA_RECOVERY_CODE_USED: 'Recovery code used', MFA_RECOVERY_CODES_REGENERATED: 'New recovery codes' };
-const unanswered = (error: unknown) => error instanceof ApiError && (error.kind === 'network' || error.kind === 'unavailable');
+export const unanswered = (error: unknown) => error instanceof ApiError && (error.kind === 'network' || error.kind === 'unavailable');
 
 /** A refusal inside a dialog: read out, and focused, so the next key press isn't lost on a button that went away. */
-export function Refusal({ error, tone = 'danger', title, children }: { error: unknown; tone?: 'danger' | 'warning'; title?: ReactNode; children: ReactNode }) {
+export function Refusal({ error, tone = 'danger', title, children }: { error: unknown; tone?: 'danger' | 'warning' | 'info'; title?: ReactNode; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.focus(); }, [error]);
   return <div ref={ref} tabIndex={-1} className="outline-none"><Alert tone={tone} role="alert" title={title}><p>{children}</p></Alert></div>;

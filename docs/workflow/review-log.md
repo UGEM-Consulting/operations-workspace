@@ -819,6 +819,12 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S88 slice 2 | staging test | wording | Should fix | Undo leaving says nothing was removed under a line naming a closed account | fixed |
 | 2026-12-23 | S33 company accounts | staging test | missing-state | Should fix | Open again refused for a previous owner names a tick that isn't there | fixed |
 | 2026-12-23 | S88 slice 2 | staging test | design-mismatch | Should fix | On wide screens a recorded email's done line sits at the right, away from its text | fixed |
+| 2026-12-23 | S92 slice 3 | engineer, ux, wording, privacy | missing-state | Should fix | Wrong-codes warning becomes "Nobody got in" when the code lock ends first | fixed |
+| 2026-12-23 | S92 slice 3 | engineer | missing-state | Should fix | "Can sign in with Google" shown when Google sign-in is off or the email differs | fixed |
+| 2026-12-23 | S92 slice 3 | accessibility | accessibility | Should fix | Focus lands on an empty box when a password lock ends in the card | fixed |
+| 2026-12-23 | S92 slice 3 | ux | design-mismatch | Should fix | Unlock says the lock ends by itself above "nothing to unlock" | fixed |
+| 2026-12-23 | S92 slice 3 | architect | missing-state | Should fix | Write my plan offered with only a password lock | fixed |
+| 2026-12-23 | S92 slice 3 | all | several | Later | Eleven items, five fixed; the rest in docs/reviews/section-92-slice-3-see-the-locks.md | later |
 | 2026-12-23 | S89 slice 1b | security, privacy, database, tests, architect, engineer | security-boundary | Should fix | Main account’s id unknown: an app in the main account passed as the MC’s own | fixed |
 | 2026-12-23 | S89 slice 1b | ux, engineer, accessibility | missing-state | Should fix | Pasted credentials lost after Back with no Discard question | fixed |
 | 2026-12-23 | S89 slice 1b | ux, wording | missing-state | Should fix | A failed test that isn’t a refusal left no trace on the MC’s page | fixed |
@@ -839,6 +845,8 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S89 slice 1b | accessibility | accessibility | Later | Row buttons small on phones; no Testing… from a row’s menu | fixed |
 | 2026-12-23 | S89 slice 1b | tests | test-gap | Later | Removed event, refused removals and log leak check | fixed |
 | 2026-12-23 | S89 slice 1b | architect, wording | duplicated-rule | Later | State and refusal rules, checkCode, credential patterns, possessive() | later |
+| 2026-12-23 | S89 slice 1b (fixes) | judge | db-integrity | Later | releaseMain turns an MC’s checks off without emptying its copy and marks; needed from slice 2a | later |
+| 2026-12-23 | S89 slice 1b (fixes) | judge | accessibility | Later | Focus after a test that couldn’t run on the MC’s page | fixed |
 | 2026-12-23 | S89 slice 1b | accessibility | accessibility | Later | Google’s settings page has the same duplicate id main | later |
 
 ## Proposed checks
@@ -1006,6 +1014,9 @@ From the section 87 slice 3 review (Dec 23):
 - accessibility: fail when a `tone="danger"` Dialog has an input but no `focusTitle`, with a short allowlist (seen in: S92 design, S92 slice 1, S92 slice 2).
 
 - **From S89 design (proposed, not built):** a script that fails when a raw query on a table with a "connectionId" column (rc_*, google_*) has no "connectionId" in its WHERE, ON CONFLICT or INSERT columns, with an allowlist for whole-table maintenance (db-integrity; seen in S89 slice 1a (12 of 12 statements needed their own test), S75 slice 1 ×2, S83 slice 2, S89 design). check:migrations failing when a migration drops or replaces a unique constraint that an ON CONFLICT target in dev's code names (deploy-overlap; S81, S82, S84, S86, S89 designs). The route-roles inventory failing when an EMERGENCY_EXACT pattern matches a route whose service has no emergency test (role-scope; S75 slices 1–2, S85 slices 2–3, S89 design).
+- missing-state: one table test over the words of every lock state (kind, ended, codes ended first, own account, alert or card), failing when "Nobody got in" shows while a lock after wrong codes is on the page (seen in: S92 design, S92 slice 3).
+- missing-state: a test listing every Needs you row key as sent to the plan or never sent; a new key fails until it is listed, and canPlan reads the same list (seen in: S90 slice 2, S92 slice 3).
+- accessibility: To check 9: fail also when focus lands on an element with no text or name after a control goes (seen in: S92 design, S92 slice 1, S92 slice 3).
 - **From S89 slice 1b (proposed, not built):** the in-page link script also fails on an id a page shares with the shell (S88 slice 1, S90 slice 1, now here); a danger Dialog with an input and no `focusTitle` (S92 design and slices 1–2, now here); focus after a dialog cancelled from a row’s menu and after a busy button (S83 slice 2, S85 slices 2–3, S92, now here); and a table of test step by code checking that the words and the guide’s step agree (S85 slice 1, S90 slice 2, now here).
 
 ## Built checks

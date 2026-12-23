@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { BadRequestException, HttpException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, HttpException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { User, UserStatus } from '../users/user.entity';
 import { clientContext } from '../documents/client-context';
@@ -8,10 +8,11 @@ import { AuthRequest } from './session';
 import { ChangePasswordDto, LoginDto } from './auth.dto';
 import { attemptKey, clearAttempts, countAttempt, countAttempts, readAttempts } from './attempts';
 import { passwordChangeKey } from './admin-password';
-import { LOGIN_LIMITS, WINDOW_SECONDS, loginKeys } from './login-limits';
+import { LOGIN_LIMITS, MANY_WRONG_PASSWORDS, WINDOW_SECONDS, loginKeys, recordWrongPasswords } from './login-limits';
 import { MfaService } from './mfa.service';
 import { SecurityEventType, StaffSecurityEvent } from './mfa.entity';
 import { revokeUserSessions } from './revoke';
+import { trustFailureCode } from './trusted-devices';
 
 const PASSWORD_CHANGE_LIMIT = 5;
 const tooMany = () => new HttpException('Too many login attempts. Try again later.', 429);
@@ -33,7 +34,10 @@ export class AuthService {
     const user = await this.db.getRepository(User).createQueryBuilder('user').addSelect(['user.passwordHash', 'user.authVersion']).where('lower(user.email) = :email', { email: input.email }).getOne();
     const matches = await verifyPassword(user?.passwordHash ?? await this.dummyHash, input.password);
     if (!user || !user.passwordHash || !matches || user.status !== UserStatus.ACTIVE) {
-      await countAttempt(this.db, keys.email, LOGIN_LIMITS.emailFailures.seconds);
+      const failures = await countAttempt(this.db, keys.email, LOGIN_LIMITS.emailFailures.seconds);
+      // After the answer, so it takes as long for an email nobody has. The counter is atomic: one request reaches the number.
+      if (failures === MANY_WRONG_PASSWORDS && user?.status === UserStatus.ACTIVE) setImmediate(() => void recordWrongPasswords(this.db, user.id)
+        .catch((error: unknown) => Logger.error(`Recording wrong passwords failed: ${trustFailureCode(error)}`, 'Auth')));
       throw new UnauthorizedException('Invalid email or password');
     }
     await clearAttempts(this.db, [keys.email, keys.emailAndIp]);

@@ -21,6 +21,8 @@ export class MfaReplacementConfirmDto extends MfaCodeDto {
 
 /** Section 67: an administrator confirms they checked with the person before unlocking or forgetting their devices. */
 export class ConfirmedDto { @Equals(true) confirmed!: true; }
+/** Unlock (section 92 slice 3). codes: whether the page showed a lock after wrong codes; an older page shows no other kind and sends nothing. */
+export class UnlockDto extends ConfirmedDto { @IsOptional() @IsBoolean() codes?: boolean; }
 /** Section 92 slice 2. confirmed: the page can show the new password; an older page sends nothing and the reset makes none. */
 export class ResetTwoStepDto {
   @IsOptional() @Equals(true) confirmed?: true;
