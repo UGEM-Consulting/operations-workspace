@@ -31,6 +31,7 @@ import { DocumentAmericanName1792990000000 } from '../src/database/migrations/17
 import { checkedFields, fieldText, fillFields, type DocumentField } from '../src/modules/documents/fields';
 import { Role, User, UserStatus } from '../src/modules/users/user.entity';
 import { newestMigration, undoTo } from './migrations';
+import { clearTables } from './clear-tables';
 const integration=process.env.TEST_DATABASE_URL?describe:describe.skip;
 // Fictional test files: a real PDF, structurally valid JPEG photos (with fictional EXIF to strip) and PNG signatures.
 async function pdf(pages=2){const doc=await PDFDocument.create();for(let i=0;i<pages;i++)doc.addPage([612,792]).drawText(`Fictional test document page ${i+1}`,{x:72,y:700});return Buffer.from(await doc.save());}
@@ -78,7 +79,7 @@ integration('Onboarding photos, documents and e-signatures (disposable PostgreSQ
  beforeAll(async()=>{
   if(!new URL(env.DATABASE_URL).pathname.endsWith('_test'))throw new Error('Dedicated _test database required');
   db=await new DataSource(databaseOptions(env)).initialize();await db.runMigrations();
-  await db.query('TRUNCATE company_documents,users,staff_sessions,applicant_sessions,login_attempts CASCADE');
+  await clearTables(db, 'TRUNCATE company_documents,users,staff_sessions,applicant_sessions,login_attempts CASCADE');
   const hash=await hashPassword(password);
   for(const [index,role] of [Role.DISPATCHER_MANAGER,Role.DISPATCHER_MANAGER,Role.SYSTEM_ADMIN,Role.IT_SPECIALIST].entries())await db.getRepository(User).save({firstName:'Fictional',lastName:'Staff',email:`staff${index}@example.test`,role,status:UserStatus.ACTIVE,passwordHash:hash});
   const module=await Test.createTestingModule({imports:[ConfigModule.forRoot({isGlobal:true,ignoreEnvFile:true,load:[()=>env]}),TypeOrmModule.forRoot(databaseOptions(env)),AuthModule,OnboardingModule,ItModule,DocumentsModule]}).compile();
@@ -88,9 +89,9 @@ integration('Onboarding photos, documents and e-signatures (disposable PostgreSQ
   const adminUser=await db.getRepository(User).findOneByOrFail({email:'staff2@example.test'});const adminSecret=await enrolForTest(db,env.MFA_ENCRYPTION_KEY!,adminUser.id);
   const agents=[];for(let i=0;i<4;i++){const agent=request.agent(app.getHttpServer());const signedIn=await agent.post('/api/auth/login').set(headers).send({email:`staff${i}@example.test`,password}).expect(200);if(signedIn.body.mfa)expect((await completeMfa(agent,headers,db,adminUser.id,adminSecret)).status).toBe(200);agents.push(agent);}[manager,other,admin,itAgent]=agents;
  },30000);
- beforeEach(async()=>{await db.query('TRUNCATE company_documents,invitations,applicant_sessions,login_attempts CASCADE');});
+ beforeEach(async()=>{await clearTables(db, 'TRUNCATE company_documents,invitations,applicant_sessions,login_attempts CASCADE');});
  afterAll(async()=>{
-  if(db?.isInitialized){await db.query('TRUNCATE company_documents,invitations CASCADE');await db.destroy();}
+  if(db?.isInitialized){await clearTables(db, 'TRUNCATE company_documents,invitations CASCADE');await db.destroy();}
   if(closeSessions)await closeSessions();if(app)await app.close();rmSync(storage,{recursive:true,force:true});
  });
  it('lets managers and administrators publish immutable, versioned PDFs and refuses IT and invalid files',async()=>{
@@ -252,7 +253,7 @@ integration('Onboarding photos, documents and e-signatures (disposable PostgreSQ
   await db.undoLastMigration(); // ClaimHelper, with nothing here
   await db.undoLastMigration(); // TelegramPollBot, with nothing here
   await db.undoLastMigration(); // InsuranceFollowUps, with none here
-  await db.query('TRUNCATE claim_chats CASCADE'); await db.undoLastMigration(); // ClaimReports, with no claim groups here
+  await clearTables(db, 'TRUNCATE claim_chats CASCADE'); await db.undoLastMigration(); // ClaimReports, with no claim groups here
   await db.undoLastMigration(); // InsuranceClaims, with no claims or documents here
   await db.undoLastMigration(); // GeneralManager, with no GM here
   await db.undoLastMigration(); // LoadBoardsConnected, with none here
@@ -317,7 +318,7 @@ integration('Onboarding photos, documents and e-signatures (disposable PostgreSQ
   expect(await latestMigration()).toBe('StorageFolders1792920000000');
   await expect(db.undoLastMigration()).rejects.toThrow('Cannot discard files stored in the per-person folders');
   await db.query(`TRUNCATE signed_copies; ALTER TABLE company_documents DISABLE TRIGGER company_documents_append_only; UPDATE company_documents SET "storageLayout" = 1; ALTER TABLE company_documents ENABLE TRIGGER company_documents_append_only`);
-  for(let name=await latestMigration();name!=='OnboardingDocuments1792710000000';name=await latestMigration()){if(cleanup[name])await db.query(cleanup[name]);await db.undoLastMigration();}
+  for(let name=await latestMigration();name!=='OnboardingDocuments1792710000000';name=await latestMigration()){if(cleanup[name])await clearTables(db, cleanup[name]);await db.undoLastMigration();}
   await expect(db.undoLastMigration()).rejects.toThrow('Cannot discard company documents');
   await db.runMigrations();
  });

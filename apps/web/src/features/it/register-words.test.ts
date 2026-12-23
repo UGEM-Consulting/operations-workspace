@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accountMatches, boardMatches, closedWords, closeWords, heldWords, offersMailbox, seatMatches, stateOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words.ts';
+import { accountMatches, boardMatches, closedWords, closeWords, flagged, heldWords, offersMailbox, seatMatches, stateOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words.ts';
 
 const holder = { memberId: 'm', name: 'Casey Hart', status: 'LEFT', sources: ['IT'], closed: false, leftOn: '2026-12-19' };
 const account = (over: Partial<Account> = {}): Account => ({ kind: 'NUMBER', value: '+1 202 555 0181', state: 'LEFT_OPEN', reason: 'ON_REMOVAL', removalId: 'r', mailbox: null, holders: [holder], users: [], ...over });
@@ -11,12 +11,35 @@ test('every reason has its words, and an API that sends none shows nothing', () 
   assert.deepEqual(['ON_REMOVAL', 'NOT_ON_REMOVAL', 'MISSED_BY_REMOVAL', 'NO_REMOVAL', 'NO_OWNER', 'CLOSED_BY_REMOVAL'].map(reason => whyWords(account({ reason }))), ['On their open removal.', 'Their open removal doesn’t list it.',
     'IT’s finished removal didn’t list it.', 'No removal lists it.', 'People here use it, but it is on nobody’s record.', 'On IT’s finished removal.']);
   assert.equal(whyWords(account({ reason: undefined })), null);
+  // Section 88: an email at another company IT kept open for someone here.
+  assert.deepEqual([whyWords(account({ reason: 'KEPT_OPEN' })), whyWords(account({ reason: 'KEPT_FOR' })), whyWords(account({ reason: 'KEPT_FOR', keptFor: [{ memberId: 'a', name: 'Jordan Vale' }, { memberId: 'b', name: 'Alex Kim' }] }))],
+    ['IT kept it open, but nobody here needs it now.', 'IT kept it open for someone here.', 'Kept for Jordan Vale and Alex Kim.']);
+  assert.equal(offersMailbox(account({ state: 'IN_USE', reason: 'KEPT_FOR', canRecordMailbox: false })), false);
   const closure = { id: 'c', version: 1, note: 'number released', by: 'Taylor Brooks', on: '2026-12-22' };
   assert.equal(whyWords(account({ reason: 'CHECKED', closure })), 'Checked by Taylor Brooks, Dec 22, 2026 · number released');
   assert.deepEqual([closure, { ...closure, by: null }, { ...closure, by: null, on: null }].map(item => whyWords(account({ reason: 'CLOSED_ELSEWHERE', closure: { ...item, id: null, note: null } }))),
     ['Recorded as closed by Taylor Brooks, Dec 22, 2026', 'Recorded as closed Dec 22, 2026', 'Recorded as closed']);
   assert.match(whyWords(account({ reason: 'USED_HERE', users: [{ memberId: 'a', name: 'Riley Stone' }] }))!, /^Riley Stone still uses it\. If it is Riley’s now, ask Riley’s manager/);
   assert.match(whyWords(account({ reason: 'USED_HERE', users: [{ memberId: 'a', name: 'Riley Stone' }, { memberId: 'b', name: 'Alex Kim' }] }))!, /^Riley Stone and Alex Kim still use it\./);
+});
+test('two people here with the same number: who corrects it, and whether it needs attention', () => {
+  const riley = { memberId: 'a', name: 'Riley Stone', company: null, setupId: null }, chris = { memberId: 'b', name: 'Chris Banks', company: null, setupId: null };
+  const held = (over: Partial<NonNullable<Account['heldBy']>>) => account({ state: 'IN_USE', reason: null, heldBy: { count: 2, fix: 'RECORD', counted: true, people: [chris], ...over } });
+  assert.deepEqual([held({}), held({ fix: 'SETUP', people: [{ ...chris, setupId: 's' }] }), held({ fix: 'OTHER_COMPANY', people: [{ ...riley, company: 'Lakeside Logistics' }] }), held({ fix: 'IT' }), held({ fix: 'IT', count: 3 })].map(whyWords), [
+    'Ask Chris Banks’ manager to remove it from Chris’ record. If Chris uses it too, they then add it again as shared.', 'Correct it on Chris Banks’ setup.', 'Ask Riley Stone’s manager to correct the account at Lakeside Logistics.',
+    'IT set up both. It can’t be corrected here yet.', 'IT set up all of them. It can’t be corrected here yet.']);
+  // On both managers' records nobody can tell whose it is: neither is named as the wrong one.
+  assert.equal(whyWords(held({ people: [riley, chris] })), 'Ask the managers of Riley Stone and Chris Banks whose it is. If it isn’t their person’s, they remove it from the record. If that person uses it too, they then add it again as shared.');
+  assert.equal(whyWords(held({ fix: 'SETUP', people: [riley, chris] })), 'It is on the open setups of Riley Stone and Chris Banks. Correct the wrong one.');
+  assert.equal(whyWords(held({ fix: 'OTHER_COMPANY', people: [{ ...riley, company: 'Lakeside' }, { ...chris, company: 'Cedar' }] })), 'Ask Riley Stone’s manager to correct the account at Lakeside, or Chris Banks’ manager the one at Cedar.');
+  assert.deepEqual(stateOf(held({ count: 3 })), { label: 'Held by 3 people', tone: 'warning' });
+  // Shown and not counted when nobody can correct it; an older API sends nothing, and a newer place has no words yet.
+  assert.deepEqual([held({}), held({ counted: false }), account({ state: 'IN_USE' })].map(flagged), [true, false, false]);
+  assert.equal(whyWords(held({ fix: 'NEW_PLACE' })), null);
+  // Never offered as a company mailbox, also by an older API's rule: people here hold it.
+  assert.equal(offersMailbox(held({})), false);
+  const setup = held({ fix: 'SETUP', people: [{ ...riley, memberId: 'm' }] });
+  assert.deepEqual([heldWords({ ...holder, status: 'ACTIVE' }, setup), heldWords({ ...holder, status: 'ACTIVE', memberId: 'x' }, setup)], ['IT setup, open', 'IT setup']);
 });
 test('a company mailbox is never offered while an open removal lists the account', () => {
   assert.deepEqual([false, true].map(canRecordMailbox => offersMailbox(account({ canRecordMailbox }))), [false, true]);
@@ -63,10 +86,10 @@ test('Record as closed asks to check what it closes, and says what a read covers
   assert.deepEqual([kept.lines[0], kept.unchecked?.title], ['This also closes Casey Hart’s account at Lakeside Logistics.', 'The workspace can’t check the email']);
 });
 test('says when someone left, where it is recorded and who uses it', () => {
-  assert.equal(heldWords(holder, 'LEFT_OPEN', 2026), 'Left Dec 19 · IT setup');
-  assert.equal(heldWords(holder, 'LEFT_OPEN', 2028), 'Left Dec 19, 2026 · IT setup');
-  assert.equal(heldWords({ ...holder, leftOn: null }, 'LEFT_OPEN'), 'Left · IT setup');
-  assert.equal(heldWords({ ...holder, closed: true }, 'IN_USE', 2026), 'Left Dec 19, IT removed access · IT setup');
+  assert.equal(heldWords(holder, { state: 'LEFT_OPEN' }, 2026), 'Left Dec 19 · IT setup');
+  assert.equal(heldWords(holder, { state: 'LEFT_OPEN' }, 2028), 'Left Dec 19, 2026 · IT setup');
+  assert.equal(heldWords({ ...holder, leftOn: null }, { state: 'LEFT_OPEN' }), 'Left · IT setup');
+  assert.equal(heldWords({ ...holder, closed: true }, { state: 'IN_USE' }, 2026), 'Left Dec 19, IT removed access · IT setup');
   assert.equal(usedWords(account({ holders: [], users: [{ memberId: 'a', name: 'Riley Stone' }] })), 'Used by Riley Stone');
   assert.equal(usedWords(account({ users: [{ memberId: 'a', name: 'Riley Stone' }] })), 'Also used by Riley Stone');
   assert.equal(stateOf(account({ state: 'MAILBOX' })).label, 'Company line');

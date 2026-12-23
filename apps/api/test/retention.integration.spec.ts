@@ -17,6 +17,7 @@ import { RetentionService } from '../src/modules/retention/retention.service';
 import { trackJob } from '../src/modules/health/job-runs';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 integration('Keeping records (disposable PostgreSQL)', () => {
@@ -71,7 +72,7 @@ integration('Keeping records (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, invitations, drivers, dispatch_members, mcs, retention_runs, retention_holds, retention_setting_changes, dispatch_events, driver_events, application_activity CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, invitations, drivers, dispatch_members, mcs, retention_runs, retention_holds, retention_setting_changes, dispatch_events, driver_events, application_activity CASCADE');
     await db.query(`UPDATE retention_settings SET deleting = false, "updatedBy" = NULL, "updatedAt" = NULL`);
     const passwordHash = await hashPassword(password);
     admin = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'Admin', email: 'retention.admin@example.test', role: Role.SYSTEM_ADMIN, status: UserStatus.ACTIVE, passwordHash });
@@ -82,7 +83,7 @@ integration('Keeping records (disposable PostgreSQL)', () => {
     expect((await completeMfa(agent, headers, db, admin.id, secret)).status).toBe(200);
     await managerAgent.post('/api/auth/login').set(headers).send({ email: manager.email, password }).expect(200);
   });
-  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE users, invitations, drivers, dispatch_members, mcs CASCADE'); await db.destroy(); } });
+  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE users, invitations, drivers, dispatch_members, mcs CASCADE'); await db.destroy(); } });
 
   it('lists each kind with how many are past their period, and what is due within 14 days', async () => {
     await oldApplication(3); await oldApplication(1, 'Robin');

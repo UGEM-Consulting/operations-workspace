@@ -8,7 +8,8 @@ import { onboardingLimit } from '../onboarding/rate-limit';
 import { AccountsRegisterService } from '../it/accounts-register';
 import { openItWork } from '../it/open-work';
 import { emailHandedOver, ItRemovalRequest, removalScheduled, type RemovalProfile } from '../it/it.entity';
-import { OTHER_EMAIL_EVENT, otherEmails } from '../it/other-emails';
+import { ItAccountRequest } from '../company-accounts/account-requests.entity';
+import { OTHER_EMAIL_EVENT, OTHER_GROUP_EVENT, otherEmails } from '../it/other-emails';
 import { stepVerdict, type StepVerdict } from '../it/step-verdict';
 import { NoSsn } from '../safety/pii';
 import { usDay } from '../safety/screening-rules';
@@ -81,8 +82,12 @@ export interface OtherCheck {
   /** Why it has no Google button; null when its connection can act. */
   why: ByHandWhy | null;
   reachable: boolean; checkedAt: Date | null; alias: boolean; orgUnitPath: string | null; line: StepLine | null;
+  /** Whether they are in that company's Dispatch group (null: not known). */
+  member?: boolean | null;
   /** The button offered now. */
   action?: 'ARCHIVE' | 'SUSPEND';
+  /** Slice 2: the Dispatch group that button's tick also takes them out of. */
+  groupAlso?: { group: string };
 }
 export const CHECK_READERS = [Role.IT_SPECIALIST, Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER];
 const emailKey = (email: string) => email.trim().toLowerCase();
@@ -454,11 +459,11 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
   }
 
   /**
-   * What Google says under each Google step of one checklist (setup, removal or leave): the account's state against what the
+   * What Google says under each Google step of one checklist (setup, removal, leave or, since section 88, an account request): the account's state against what the
    * step asks for, and Dispatch group membership. DIFFERS only when IT marked the step Completed and Google says otherwise.
    */
   async forChecklist(user: User, kind: string, id: string, force = false) {
-    if (!CHECK_READERS.includes(user.role) || (kind !== 'setup' && kind !== 'removal' && kind !== 'leave')) throw new NotFoundException();
+    if (!CHECK_READERS.includes(user.role) || (kind !== 'setup' && kind !== 'removal' && kind !== 'leave' && kind !== 'account')) throw new NotFoundException();
     // Check Google now: 60 fresh reads per person in 15 minutes is plenty for one person working through checklists. One press
     // is one, however many emails the checklist has.
     if (force) await onboardingLimit(this.db, `google-check:${user.id}`, 60, 900);
@@ -480,7 +485,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     const [step] = await this.db.query(`SELECT status FROM it_removal_tasks WHERE "requestId" = $1 AND key = 'GOOGLE_WORKSPACE'`, [id]) as { status: string }[];
     const open = !removal.completedAt && !removal.cancelledAt && !removal.reversedAt, may = open && !!step && step.status !== 'COMPLETED' && !removalScheduled(removal, usDay('latest')) && this.actions.mayAct(user);
     // Done by hand, or a button Google didn't confirm: a read from before it is never shown as current.
-    const acted: { id: string; at: Date }[] = await this.db.query(`SELECT metadata->>'accountId' AS id, max("createdAt") AS at FROM it_removal_activity WHERE "requestId" = $1 AND event = '${OTHER_EMAIL_EVENT}' AND (metadata->>'by' = 'HAND' OR metadata->>'result' <> 'DONE') GROUP BY 1`, [id]);
+    const acted: { id: string; at: Date }[] = await this.db.query(`SELECT metadata->>'accountId' AS id, max("createdAt") AS at FROM it_removal_activity WHERE "requestId" = $1 AND ((event = '${OTHER_EMAIL_EVENT}' AND (metadata->>'by' = 'HAND' OR metadata->>'result' <> 'DONE')) OR (event = '${OTHER_GROUP_EVENT}' AND metadata->>'result' <> 'DONE')) GROUP BY 1`, [id]);
     return Promise.all(emails.map(async (item): Promise<OtherCheck> => {
       const base = { accountId: item.id, mcName: null, main: false, why: null, reachable: false, checkedAt: null, alias: false, orgUnitPath: null, line: null };
       try {
@@ -493,12 +498,14 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
         const did = item.done?.did, expected: UserState | null = did === 'ARCHIVED' ? 'ARCHIVED' : did === 'SUSPENDED' ? 'SUSPENDED' : did === 'DELETED' ? 'NOT_FOUND' : did === 'PASSWORD_CHANGED' || item.keepers.length ? 'ACTIVE' : null;
         const line = { state, expected, verdict: stepVerdict({ actual: state, expected, status: item.done ? 'COMPLETED' : 'IN_PROGRESS', open }) };
         const offered = may && !why && read.reachable && state === 'ACTIVE' && !alias && !item.done && !item.keepers.length && removal.emailAction !== 'DELETE';
-        return { ...at, reachable: read.reachable, checkedAt: read.checkedAt, alias, orgUnitPath: read.user?.orgUnitPath ?? null, line, ...(offered ? { action: removal.emailAction as 'ARCHIVE' | 'SUSPEND' } : {}) };
+        const target = offered && read.member ? await this.actions.groupTarget(item.email) : null;
+        return { ...at, reachable: read.reachable, checkedAt: read.checkedAt, alias, orgUnitPath: read.user?.orgUnitPath ?? null, line, member: read.member,
+          ...(offered ? { action: removal.emailAction as 'ARCHIVE' | 'SUSPEND' } : {}), ...(target ? { groupAlso: { group: target.group } } : {}) };
       } catch (error) { this.logger.warn(`Google check of another company's email failed: ${error instanceof GoogleError ? error.code : 'FAILED'}`); return base; }
     }));
   }
 
-  private async mainCheck(user: User, kind: 'setup' | 'removal' | 'leave', id: string, force: boolean) {
+  private async mainCheck(user: User, kind: 'setup' | 'removal' | 'leave' | 'account', id: string, force: boolean) {
     const settings = await this.settingsRow();
     const loaded = await this.checklist(kind, id);
     if (!loaded) throw new NotFoundException();
@@ -513,11 +520,11 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     // After a one-click action on this checklist that wasn't confirmed (failed, done in part, unknown), Google is read again
     // (once), so the line and the buttons follow. A confirmed one wrote its result into the saved reading itself
     // (GoogleActionsService.remember), since reading Google straight after a Create can miss the new account.
-    const [acted] = kind === 'leave' ? [] : await this.db.query(`SELECT max("createdAt") AS at FROM ${kind === 'setup' ? 'it_onboarding_activity' : 'it_removal_activity'} WHERE "requestId" = $1 AND event = 'GOOGLE_ACTION' AND metadata->>'result' IS DISTINCT FROM 'DONE'`, [id]) as { at: Date | null }[];
+    const table = { setup: 'it_onboarding', removal: 'it_removal', leave: 'it_leave', account: 'it_account' }[kind];
+    const [acted] = kind === 'leave' ? [] : await this.db.query(`SELECT max("createdAt") AS at FROM ${table}_activity WHERE "requestId" = $1 AND event = 'GOOGLE_ACTION' AND metadata->>'result' IS DISTINCT FROM 'DONE'`, [id]) as { at: Date | null }[];
     // A step IT just completed by hand was usually changed in Google moments before: a read from before that would show a false
     // red. A confirmed one-click action already wrote its result into the saved reading, so completing its step keeps it.
-    const table = kind === 'setup' ? 'it_onboarding' : kind === 'removal' ? 'it_removal' : 'it_leave';
-    const [step] = await this.db.query(`SELECT max("updatedAt") AS at FROM ${table}_tasks WHERE "requestId" = $1 AND key IN ('GOOGLE_WORKSPACE', 'DISPATCH_GROUP') AND status = 'COMPLETED'`, [id]) as { at: Date | null }[];
+    const [step] = await this.db.query(`SELECT max("updatedAt") AS at FROM ${table}_tasks WHERE "requestId" = $1 AND key IN ('GOOGLE_WORKSPACE', 'DISPATCH_GROUP', 'CLOSE_EMAIL') AND status = 'COMPLETED'`, [id]) as { at: Date | null }[];
     const [done] = kind === 'leave' ? [] : await this.db.query(`SELECT max("createdAt") AS at FROM ${table}_activity WHERE "requestId" = $1 AND event = 'GOOGLE_ACTION' AND metadata->>'result' = 'DONE'`, [id]) as { at: Date | null }[];
     const byHand = step?.at && !(done?.at && step.at.getTime() - done.at.getTime() < PERSON_FRESH_MS) ? step.at : null;
     const since = [acted?.at ? new Date(acted.at) : null, byHand].filter((at): at is Date => !!at).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
@@ -533,7 +540,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       // setup from months ago for someone who has since left, a removal a rehire reversed).
       lines[key] = { state: actual, expected, verdict: stepVerdict({ actual, expected, status: status(key), open: loaded.open }) };
     };
-    line('GOOGLE_WORKSPACE', state, loaded.expect);
+    line(kind === 'account' ? 'CLOSE_EMAIL' : 'GOOGLE_WORKSPACE', state, loaded.expect);
     if (read.member !== null && read.user && loaded.group !== undefined) line('DISPATCH_GROUP', read.member ? 'MEMBER' : 'NOT_MEMBER', loaded.group);
     const shown = read.user ? { primaryEmail: read.user.primaryEmail, orgUnitPath: read.user.orgUnitPath, lastLoginDay: signInDay(read.user.lastLoginDay), state } : null;
     // Part 3: what the Google Workspace step offers now, only from a read that reached Google (never from an old one). Section
@@ -543,7 +550,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
   }
 
   /** A checklist's company email, task statuses and what its Google steps ask for. */
-  private async checklist(kind: 'setup' | 'removal' | 'leave', id: string): Promise<{ email: string | null; tasks: Map<string, string>; open: boolean; expect: UserState | null; group?: 'MEMBER' | 'NOT_MEMBER' | null } | null> {
+  private async checklist(kind: 'setup' | 'removal' | 'leave' | 'account', id: string): Promise<{ email: string | null; tasks: Map<string, string>; open: boolean; expect: UserState | null; group?: 'MEMBER' | 'NOT_MEMBER' | null } | null> {
     const tasks = async (table: string) => new Map<string, string>((await this.db.query(`SELECT key, status FROM ${table} WHERE "requestId" = $1`, [id]) as { key: string; status: string }[]).map(task => [task.key, task.status]));
     if (kind === 'setup') {
       const [request] = await this.db.query(`SELECT "companyEmail", "completedAt" IS NULL AND "cancelledAt" IS NULL AS open FROM it_onboarding_requests WHERE id = $1`, [id]);
@@ -559,6 +566,13 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       const chosen = (removal.emailDone ?? removal.emailAction) as string;
       const expect: UserState = kept ? 'ACTIVE' : chosen.startsWith('ARCHIVE') ? 'ARCHIVED' : chosen.startsWith('DELETE') ? 'NOT_FOUND' : 'SUSPENDED';
       return { email: profile.companyEmail ?? null, tasks: await tasks('it_removal_tasks'), open: removal.open, expect, group: kept ? null : 'NOT_MEMBER' };
+    }
+    if (kind === 'account') {
+      const request = await this.db.getRepository(ItAccountRequest).findOneBy({ id });
+      if (!request) return null;
+      const chosen = request.emailDone ?? request.emailAction;
+      return { email: request.profile.close.find(item => item.label === 'Company email')?.value ?? null, tasks: await tasks('it_account_tasks'), open: !request.completedAt && !request.cancelledAt,
+        expect: chosen.startsWith('ARCHIVE') ? 'ARCHIVED' : chosen.startsWith('DELETE') ? 'NOT_FOUND' : 'SUSPENDED' };
     }
     const [leave] = await this.db.query(`SELECT kind, profile, "completedAt" IS NULL AND "cancelledAt" IS NULL AS open FROM it_leave_requests WHERE id = $1`, [id]);
     if (!leave) return null;
@@ -659,9 +673,12 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
         : { state: 'NOT_FOUND' as const, orgUnitPath: null, lastLoginDay: null, member: null, twoStepOn: null, lastLoginAt: null };
       const put = (kind: CompareRow['kind'], email: string, here: Here, entry: Stored | undefined, hereState: string) => add(key, kind, email, here, googleOf(entry), hereState);
       const recorded = new Set<string>(mailboxes);
+      // A leaver's closed address (section 88) that Google has as an alias of another account is that account's now, not theirs.
+      const othersNow = (account: (typeof recordedAccounts)[number], entry: Stored | undefined) => !!entry && entry.primaryEmail !== emailKey(account.value) && account.holders.length > 0 && account.holders.every(holder => holder.closedAccount);
       const workingHere = new Set<string>();
       for (const account of recordedAccounts.filter(entry => entry.kind === 'EMAIL')) {
         const email = emailKey(account.value);
+        if (othersNow(account, byEmail.get(email))) continue;
         recorded.add(email);
         if (!inThis(email)) continue;
         const holders = account.holders.filter(holder => holder.status !== 'LEFT'), left = account.holders.filter(holder => holder.status === 'LEFT');
@@ -712,7 +729,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
           const staffHere = emails.map(value => staffBy.get(value)).find(Boolean);
           // Section 83 slice 2: the dispatch record that holds the email is named first (a support, someone who left), so Remove
           // says who it is and goes in their History; a staff sign-in next; else nobody here.
-          const record = recordedAccounts.find(account => account.kind === 'EMAIL' && emails.includes(emailKey(account.value)));
+          const record = recordedAccounts.find(account => account.kind === 'EMAIL' && emails.includes(emailKey(account.value)) && !othersNow(account, entry));
           const holders = record?.holders.filter(holder => holder.status !== 'LEFT') ?? [], left = record?.holders.filter(holder => holder.status === 'LEFT') ?? [];
           // A dispatcher working here whose account is recorded at another company (that MC's own group may want them): by hand.
           if (holders.some(holder => holder.status !== 'LEFT' && positions.get(holder.memberId) === 'DISPATCHER')) keepByHand.add(`${key}:${entry?.primaryEmail ?? email}`);

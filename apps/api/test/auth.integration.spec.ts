@@ -17,6 +17,7 @@ import { seedDemo } from '../src/database/seed';
 import { attemptKey } from '../src/modules/auth/attempts';
 import { StaffPasswordChange1792760000000 } from '../src/database/migrations/1792760000000-StaffPasswordChange';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { clearTables } from './clear-tables';
 
 @Controller('unclassified')
 class UnclassifiedController { @Get() get() { return {}; } }
@@ -48,7 +49,7 @@ integration('Identity integration (isolated PostgreSQL database only)', () => {
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('TEST_DATABASE_URL must name a dedicated database ending in _test');
     db = await new DataSource(databaseOptions(env)).initialize();
     await db.runMigrations();
-    await db.query('TRUNCATE staff_sessions, login_attempts, users CASCADE');
+    await clearTables(db, 'TRUNCATE staff_sessions, login_attempts, users CASCADE');
     const encoded = await hashPassword(password);
     for (const role of Object.values(Role)) {
       const user = await db.getRepository(User).save(db.getRepository(User).create({ firstName: 'Fictional', lastName: 'Tester', email: `${role.toLowerCase()}@example.test`, role, status: UserStatus.ACTIVE, passwordHash: encoded }));

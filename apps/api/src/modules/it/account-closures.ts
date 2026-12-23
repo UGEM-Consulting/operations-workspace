@@ -3,6 +3,7 @@ import { ConflictException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { READING_CONNECTION } from '../google/google-sources';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
+import { keptAccounts } from './other-emails';
 
 /**
  * Section 87, slice 2: Record as closed on the Accounts register. IT checked an account of someone who left in Google or RingCentral
@@ -15,23 +16,27 @@ export type AccountKind = 'EMAIL' | 'NUMBER';
 export const keyOf = (kind: AccountKind, value: string) => kind === 'EMAIL' ? value.trim().toLowerCase() : phoneKey(value) ?? '';
 export const CHANGED = 'This changed meanwhile. Check the row again.';
 
+/** keyOf as SQL, and the columns each kind is recorded in: IT's setups, and the manager's records and accounts at other companies. */
+export const keySqlOf = (kind: AccountKind, column: string) => kind === 'EMAIL' ? `lower(trim(${column}))` : phoneSqlOf(column);
+export const COLUMNS = { EMAIL: { setup: 'companyEmail', recorded: 'companyEmail' }, NUMBER: { setup: 'assignedRingCentralPhoneNumber', recorded: 'ringCentralNumber' } } as const;
 /**
  * The key of someone's (d) main email or number: IT's newest setup, else the manager's record. Another one still on those records
  * that is also on their closed account at another company is that account's, so it closes with it (the register's movedAway).
  */
 export function mainKeySql(kind: AccountKind) {
-  const [setup, recorded] = kind === 'EMAIL' ? ['companyEmail', 'companyEmail'] : ['assignedRingCentralPhoneNumber', 'ringCentralNumber'], key = (column: string) => kind === 'EMAIL' ? `lower(trim(${column}))` : phoneSqlOf(column);
+  const { setup, recorded } = COLUMNS[kind], key = (column: string) => keySqlOf(kind, column);
   return `coalesce((SELECT ${key(`z."${setup}"`)} FROM it_onboarding_requests z WHERE z."cancelledAt" IS NULL AND z."${setup}" IS NOT NULL AND (z."memberId" = d.id OR z."applicationId" = d."applicationId")
     ORDER BY z."createdAt" DESC LIMIT 1), (SELECT ${key(`m."${recorded}"`)} FROM existing_member_records m WHERE m."memberId" = d.id))`;
 }
-/** An open account at another company of someone who left; main: the keys of their main email and number. */
-export interface CompanyRecord { id: string; memberId: string; company: string; email: string | null; number: string | null; mainEmail: string | null; mainNumber: string | null }
+/** An open account at another company of someone who left; main: the keys of their main email and number; keptFor: who IT kept its email open for (section 88). */
+export interface CompanyRecord { id: string; memberId: string; company: string; email: string | null; number: string | null; mainEmail: string | null; mainNumber: string | null; keptFor: string[] }
 interface Person { memberId: string; name: string; status: string; closed: boolean; sources: string[]; removalId: string | null; open: boolean }
 interface Account { kind: AccountKind; value: string; state: string; holders: Person[]; users: { memberId: string; name: string }[] }
 
 export async function openCompanyRecords(em: Query): Promise<CompanyRecord[]> {
-  return em.query(`SELECT c.id, c."memberId", coalesce(m.name, c."companyName", 'another company') AS company, c."companyEmail" AS email, c."ringCentralNumber" AS number, ${mainKeySql('EMAIL')} AS "mainEmail", ${mainKeySql('NUMBER')} AS "mainNumber"
-    FROM member_company_accounts c JOIN dispatch_members d ON d.id = c."memberId" LEFT JOIN mcs m ON m.id = c."mcId" WHERE c.status <> 'CLOSED' AND d.status = 'LEFT' ORDER BY c."createdAt", c.id`);
+  const kept = await keptAccounts(em);
+  return (await em.query(`SELECT c.id, c."memberId", coalesce(m.name, c."companyName", 'another company') AS company, c."companyEmail" AS email, c."ringCentralNumber" AS number, ${mainKeySql('EMAIL')} AS "mainEmail", ${mainKeySql('NUMBER')} AS "mainNumber"
+    FROM member_company_accounts c JOIN dispatch_members d ON d.id = c."memberId" LEFT JOIN mcs m ON m.id = c."mcId" WHERE c.status <> 'CLOSED' AND d.status = 'LEFT' ORDER BY c."createdAt", c.id`) as Omit<CompanyRecord, 'keptFor'>[]).map(record => ({ ...record, keptFor: (kept.get(record.id) ?? []).map(keeper => keeper.name) }));
 }
 /** Whether a read covers an account, so a compare page keeps showing one that is still on: its Google domain is read, or the number is in RingCentral's latest read.
  * mainDomain: null unless the main company's key is set too. A stored key that no longer opens isn't seen here; its page says so. */
@@ -69,7 +74,7 @@ export function onlyElsewhere(account: Account, records: CompanyRecord[]) {
 
 const list = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
 /** Why it can't be recorded as closed now, in the words of the 409; null when it can. The one rule for the button and the save. */
-export function closeRefusal(account: Account | undefined): string | null {
+export function closeRefusal(account: Account | undefined, records: CompanyRecord[]): string | null {
   if (!account) return CHANGED;
   const here = account.holders.filter(holder => holder.status !== 'LEFT').map(holder => holder.name);
   if (here.length) return `${list(here)} ${here.length > 1 ? 'hold' : 'holds'} this now, so it can’t be recorded as closed.`;
@@ -77,10 +82,13 @@ export function closeRefusal(account: Account | undefined): string | null {
   if (listed) return `This is on ${listed.name}’s open removal. Finish it there.`;
   const users = account.users.map(user => user.name);
   if (users.length) return `${list(users)} ${users.length > 1 ? 'use' : 'uses'} this now, so it can’t be recorded as closed.`;
+  // Closing the row closes the whole account at another company, so also not from its number's row.
+  const kept = recordsOf(account, records).find(record => record.keptFor.length);
+  if (kept) return `IT kept ${kept.email} open for ${list(kept.keptFor)}, so this can’t be recorded as closed.`;
   return leavers(account).length ? null : CHANGED;
 }
 export function checkCloseable(account: Account | undefined, records: CompanyRecord[], seen: string): Account {
-  const refusal = closeRefusal(account);
+  const refusal = closeRefusal(account, records);
   if (refusal || !account) throw new ConflictException(refusal ?? CHANGED);
   if (seenOf(account, records) !== seen) throw new ConflictException(CHANGED);
   return account;
@@ -93,7 +101,7 @@ export interface ClosingValue { kind: AccountKind; value: string; covered: boole
 export interface Closing { seen: string; note: boolean; values: ClosingValue[]; companies: { name: string; company: string }[] }
 /** What the row's Record as closed dialog needs; null when the row doesn't offer it. */
 export function closingOf(account: Account, accounts: Map<string, Account>, records: CompanyRecord[], coverage: Coverage, seats: Map<string, string[]>): Closing | null {
-  if (account.state !== 'LEFT_OPEN' || closeRefusal(account)) return null;
+  if (account.state !== 'LEFT_OPEN' || closeRefusal(account, records)) return null;
   // The row itself is known by its key: the register passes a copy of the account, not the one in the map.
   const values = new Map<string, ClosingValue>(), mine = recordsOf(account, records), own = `${account.kind}:${keyOf(account.kind, account.value)}`;
   const add = (kind: AccountKind, value: string | null) => {
@@ -101,7 +109,7 @@ export function closingOf(account: Account, accounts: Map<string, Account>, reco
     if (!key || values.has(id)) return;
     const row = accounts.get(id);
     values.set(id, { kind, value: value!, covered: covers(coverage, kind, key), seats: kind === 'EMAIL' ? seats.get(key) ?? [] : [],
-      closes: id === own || (row?.state === 'LEFT_OPEN' && !closeRefusal(row) && onlyElsewhere(row, records) && recordsOf(row, records).every(record => mine.includes(record))),
+      closes: id === own || (row?.state === 'LEFT_OPEN' && !closeRefusal(row, records) && onlyElsewhere(row, records) && recordsOf(row, records).every(record => mine.includes(record))),
       here: [...new Set([...row?.holders.filter(holder => holder.status !== 'LEFT') ?? [], ...row?.users ?? []].map(person => person.name))] });
   };
   add(account.kind, account.value);
@@ -138,7 +146,7 @@ export async function removeClosure(em: Query, actorId: string, which: { id: str
 /** Keeping records deleted someone: an answer no remaining record names goes too, since it holds their email or number. */
 export async function forgetUnnamedClosures(em: Query) {
   const named = (kind: AccountKind) => {
-    const key = (column: string) => kind === 'EMAIL' ? `lower(trim(${column}))` : phoneSqlOf(column), [recorded, setup, shared] = kind === 'EMAIL' ? ['companyEmail', 'companyEmail', 'EMAIL'] : ['ringCentralNumber', 'assignedRingCentralPhoneNumber', 'RINGCENTRAL'];
+    const key = (column: string) => keySqlOf(kind, column), { setup, recorded } = COLUMNS[kind], shared = kind === 'EMAIL' ? 'EMAIL' : 'RINGCENTRAL';
     return [`SELECT ${key(`"${recorded}"`)} AS key FROM existing_member_records`, `SELECT ${key(`"${setup}"`)} FROM it_onboarding_requests`, `SELECT ${key(`"${recorded}"`)} FROM member_company_accounts`, `SELECT ${key('value')} FROM member_shared_accounts WHERE kind = '${shared}'`].join(' UNION ALL ');
   };
   for (const kind of ['EMAIL', 'NUMBER'] as const) await em.query(`DELETE FROM account_closures c WHERE c.kind = '${kind}' AND NOT EXISTS(SELECT 1 FROM (${named(kind)}) n WHERE n.key = c."valueKey")`);

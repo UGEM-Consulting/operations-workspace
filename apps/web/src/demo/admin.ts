@@ -149,12 +149,15 @@ export function accountsRegister(): AccountsRegister {
     const item = PEOPLE.find(entry => entry.id === id)!;
     return { memberId: id, name: fullName(item), status: id === LEAVER ? 'LEFT' : item.status, sources, closed: false, leftOn: id === LEAVER ? day(-3) : item.left ? day(item.left) : null, ...over };
   };
-  const row = (value: string, state: string, over: Partial<Row> = {}): Row => ({ kind: value.includes('@') ? 'EMAIL' : 'NUMBER', value, state, reason: null, removalId: null, mailbox: null, closing: null, closure: null, holders: [], users: [], ...over,
+  const row = (value: string, state: string, over: Partial<Row> = {}): Row => ({ kind: value.includes('@') ? 'EMAIL' : 'NUMBER', value, state, reason: null, removalId: null, mailbox: null, heldBy: null, closing: null, closure: null, holders: [], users: [], ...over,
     canRecordMailbox: (state === 'LEFT_OPEN' || state === 'NO_OWNER') && !(over.removalId && over.reason !== 'NOT_ON_REMOVAL') });
   const using = [{ memberId: RILEY, name: fullName(PEOPLE.find(item => item.id === RILEY)!) }];
   // Section 87, slice 2: what Record as closed asks IT to check; a read covers RingCentral here and Northwind's emails.
   const closing = (values: [value: string, covered: boolean, seats?: string[]][], companies: { name: string; company: string }[] = []) => ({ seen: '0'.repeat(64), note: !companies.length, companies, values: values.map(([value, covered, seats = []]) => ({ kind: value.includes('@') ? 'EMAIL' : 'NUMBER', value, covered, here: [], seats, closes: true })) });
   const owen = fullName(PEOPLE.find(item => item.id === OWEN)!), IT = 'Taylor Brooks';
+  const JORDAN = uid(5, 2), AVERY = uid(5, 3), NINA = uid(5, 6), DIEGO = uid(5, 7);
+  const held = (value: string, fix: string, holders: Row['holders'], who: string, { setupId = null, company = null }: { setupId?: string | null; company?: string | null } = {}) => row(value, 'IN_USE', { holders,
+    heldBy: { count: 2, fix, counted: fix !== 'IT', people: holders.filter(item => fix === 'IT' || item.memberId === who).map(item => ({ memberId: item.memberId, name: item.name, company, setupId })) } });
   const accounts = [
     ...PEOPLE.filter(item => item.companyEmail && item.status !== 'LEFT').slice(0, 5).flatMap(item => [item.companyEmail!, item.ringCentral].filter(value => !!value).map(value => item.id === LEAVER
       ? row(value!, 'LEFT_OPEN', { reason: 'ON_REMOVAL', removalId: REMOVAL, holders: [holder(item.id, ['IT'])] }) : row(value!, 'IN_USE', { holders: [holder(item.id, ['IT'])] }))),
@@ -164,10 +167,18 @@ export function accountsRegister(): AccountsRegister {
     row('loads.pine@cedar.example.test', 'LEFT_OPEN', { reason: 'USED_HERE', holders: [holder(OWEN, ['RECORD'])], users: using }),
     row('loads.north@northwind.example.test', 'NO_OWNER', { reason: 'NO_OWNER', users: using }),
     row('owen.price@cedar.example.test', 'CLOSED', { reason: 'CLOSED_BY_REMOVAL', holders: [holder(OWEN, ['IT'], { closed: true })] }),
+    // Section 88: at other companies, kept open for someone here, and kept with nobody needing it now.
+    row('loads@harborline.example.test', 'IN_USE', { reason: 'KEPT_FOR', holders: [holder(OWEN, ['OTHER_COMPANY'])], keptFor: using }),
+    row('nights@harborline.example.test', 'LEFT_OPEN', { reason: 'KEPT_OPEN', holders: [holder(OWEN, ['OTHER_COMPANY'])], closing: closing([['nights@harborline.example.test', false]], [{ name: owen, company: 'Harbor Line' }]) }),
     row('(202) 555-0183', 'CLOSED', { reason: 'CHECKED', holders: [holder(OWEN, ['RECORD'])], closure: { id: uid(32, 4), version: 1, note: 'number released', by: IT, on: day(0) } }),
     row('owen.price@bluebird.example.test', 'CLOSED', { reason: 'CLOSED_ELSEWHERE', holders: [holder(OWEN, ['OTHER_COMPANY'], { closed: true })], closure: { id: null, version: null, note: null, by: IT, on: day(-1) } }),
     row('dispatch.desk@northwind.example.test', 'MAILBOX', { mailbox: { id: uid(32, 2), note: 'Shared dispatch desk', without: 'NO_OWNER' }, users: using }),
     row('(202) 555-0150', 'MAILBOX', { mailbox: { id: uid(32, 3), note: 'Front desk', without: null } }),
+    // Slice 3: a number two people here both have: on an open setup, on a manager's record, at another company, and on finished setups (not counted).
+    held('(202) 555-0163', 'RECORD', [holder(AVERY, ['IT']), holder(JORDAN, ['RECORD'])], JORDAN),
+    held('(202) 555-0164', 'SETUP', [holder(AVERY, ['IT']), holder(NINA, ['IT'])], NINA, { setupId: uid(14, 6) }),
+    held('(202) 555-0165', 'IT', [holder(AVERY, ['IT']), holder(JORDAN, ['IT'])], JORDAN),
+    held('(202) 555-0166', 'OTHER_COMPANY', [holder(AVERY, ['IT']), holder(DIEGO, ['OTHER_COMPANY'])], DIEGO, { company: 'Bluebird Logistics' }),
   ].sort((a, b) => a.kind.localeCompare(b.kind) || a.value.localeCompare(b.value));
   const seats = LOAD_BOARD_ACCOUNTS.flatMap(account => loadBoardAccount(account.id)!.using.map(seat => ({ id: `${account.id}-${seat.id}`, accountId: account.id, signInEmail: seat.signInEmail!, status: seat.status, memberId: seat.memberId, name: seat.name,
     memberStatus: seat.memberId === LEAVER ? 'LEFT' : seat.memberStatus, removalId: seat.memberId === LEAVER ? REMOVAL : null })));

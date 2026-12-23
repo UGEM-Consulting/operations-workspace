@@ -17,6 +17,7 @@ import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { activateMember, createMemberForApproval, createSupportForApproval } from '../src/modules/dispatch/create-member';
 import { DispatcherApplication } from '../src/modules/onboarding/entities';
 import { newestMigration, undoTo } from './migrations';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 integration('Teams and dispatch members (disposable PostgreSQL)', () => {
@@ -48,7 +49,7 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, invitations, list_events, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, member_support_links CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, invitations, list_events, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, member_support_links CASCADE');
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['manager', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'Staff', email: `dispatch.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
@@ -56,7 +57,7 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
       await agents[key].post('/api/auth/login').set(headers).send({ email: users[key].email, password }).expect(200);
     }
   });
-  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE invitations, mcs, job_titles, dispatch_events CASCADE'); await db.destroy(); } });
+  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE invitations, mcs, job_titles, dispatch_events CASCADE'); await db.destroy(); } });
 
   it('turns approved applications into members, teams per MC and team lead, and finds the lead by name', async () => {
     await undoTo(db, 'EmergencyAdministrator1793570000000'); // every newer migration, with nothing recorded
@@ -72,7 +73,7 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
     await db.undoLastMigration(); // ClaimHelper, with nothing here
     await db.undoLastMigration(); // TelegramPollBot, with nothing here
     await db.undoLastMigration(); // InsuranceFollowUps, with none here
-    await db.query('TRUNCATE claim_chats CASCADE'); await db.undoLastMigration(); // ClaimReports, with no claim groups here
+    await clearTables(db, 'TRUNCATE claim_chats CASCADE'); await db.undoLastMigration(); // ClaimReports, with no claim groups here
     await db.undoLastMigration(); // InsuranceClaims, with no claims or documents here
     await db.undoLastMigration(); // GeneralManager, with no GM here
     await db.undoLastMigration(); // LoadBoardsConnected, with none here
@@ -131,7 +132,7 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
     await db.undoLastMigration(); // DocumentFields, with none placed here
     await db.undoLastMigration(); // ExistingDispatchers, with none added here
     await db.query(`DELETE FROM portal_notifications WHERE "removalId" IS NOT NULL; DELETE FROM notification_deliveries WHERE kind LIKE 'IT_REMOVAL%'; DELETE FROM member_notices; DELETE FROM it_removal_activity; DELETE FROM it_removal_tasks; DELETE FROM it_removal_requests; DELETE FROM application_manager_changes; UPDATE it_onboarding_requests SET "cancelledAt" = NULL WHERE "cancelledAt" IS NOT NULL; UPDATE dispatch_members SET "leftReason" = NULL WHERE "leftReason" IS NOT NULL`); await db.undoLastMigration();
-    await db.query('TRUNCATE dispatch_events, member_contacts, member_support_links'); await db.query('TRUNCATE drivers CASCADE'); await db.query('TRUNCATE drivers CASCADE'); await db.undoLastMigration(); await db.undoLastMigration(); await db.query('TRUNCATE signed_copies, applicant_photos, company_documents, driver_documents, driver_reports, driver_consent_documents CASCADE'); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.query(`TRUNCATE drivers CASCADE; TRUNCATE driver_sessions, driver_challenges`); await db.undoLastMigration(); await db.query(`TRUNCATE drivers CASCADE; TRUNCATE driver_sessions, driver_challenges`); await db.undoLastMigration(); await db.query(`TRUNCATE drivers CASCADE; DELETE FROM users WHERE role::text LIKE 'SAFETY_%'`); await db.undoLastMigration(); await db.query(`UPDATE dispatch_members SET "accountUserId" = NULL; TRUNCATE promotion_requests; DELETE FROM dispatch_events WHERE event LIKE 'PROMOTION_%'; DELETE FROM users WHERE role::text = 'TEAM_LEAD'`); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); expect(await latest()).toBe('ManagedLists1792810000000');
+    await db.query('TRUNCATE dispatch_events, member_contacts, member_support_links'); await clearTables(db, 'TRUNCATE drivers CASCADE'); await clearTables(db, 'TRUNCATE drivers CASCADE'); await db.undoLastMigration(); await db.undoLastMigration(); await clearTables(db, 'TRUNCATE signed_copies, applicant_photos, company_documents, driver_documents, driver_reports, driver_consent_documents CASCADE'); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await clearTables(db, `TRUNCATE drivers CASCADE; TRUNCATE driver_sessions, driver_challenges`); await db.undoLastMigration(); await clearTables(db, `TRUNCATE drivers CASCADE; TRUNCATE driver_sessions, driver_challenges`); await db.undoLastMigration(); await clearTables(db, `TRUNCATE drivers CASCADE; DELETE FROM users WHERE role::text LIKE 'SAFETY_%'`); await db.undoLastMigration(); await db.query(`UPDATE dispatch_members SET "accountUserId" = NULL; TRUNCATE promotion_requests; DELETE FROM dispatch_events WHERE event LIKE 'PROMOTION_%'; DELETE FROM users WHERE role::text = 'TEAM_LEAD'`); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); expect(await latest()).toBe('ManagedLists1792810000000');
     try { await backfilled(); } finally { await db.runMigrations(); }
   });
   async function backfilled() {
@@ -416,7 +417,7 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
     await db.undoLastMigration(); // ClaimHelper, with nothing here
     await db.undoLastMigration(); // TelegramPollBot, with nothing here
     await db.undoLastMigration(); // InsuranceFollowUps, with none here
-    await db.query('TRUNCATE claim_chats CASCADE'); await db.undoLastMigration(); // ClaimReports, with no claim groups here
+    await clearTables(db, 'TRUNCATE claim_chats CASCADE'); await db.undoLastMigration(); // ClaimReports, with no claim groups here
     await db.undoLastMigration(); // InsuranceClaims, with no claims or documents here
     await db.undoLastMigration(); // GeneralManager, with no GM here
     await db.undoLastMigration(); // LoadBoardsConnected, with none here
@@ -474,7 +475,7 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
     await db.undoLastMigration(); // MissingDetails, with none here
     await db.undoLastMigration(); // DocumentFields, with none placed here
     await db.undoLastMigration(); // ExistingDispatchers, with none added here
-    await db.query(`DELETE FROM portal_notifications WHERE "removalId" IS NOT NULL; DELETE FROM notification_deliveries WHERE kind LIKE 'IT_REMOVAL%'; DELETE FROM member_notices; DELETE FROM it_removal_activity; DELETE FROM it_removal_tasks; DELETE FROM it_removal_requests; DELETE FROM application_manager_changes; UPDATE it_onboarding_requests SET "cancelledAt" = NULL WHERE "cancelledAt" IS NOT NULL; UPDATE dispatch_members SET "leftReason" = NULL WHERE "leftReason" IS NOT NULL`); await db.undoLastMigration(); await db.query('TRUNCATE drivers CASCADE'); await db.undoLastMigration(); await db.undoLastMigration(); await db.query('TRUNCATE signed_copies, applicant_photos, company_documents, driver_documents, driver_reports, driver_consent_documents CASCADE'); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); // StorageFolders, DriverConsents and DriverScreening, with no file data here
+    await db.query(`DELETE FROM portal_notifications WHERE "removalId" IS NOT NULL; DELETE FROM notification_deliveries WHERE kind LIKE 'IT_REMOVAL%'; DELETE FROM member_notices; DELETE FROM it_removal_activity; DELETE FROM it_removal_tasks; DELETE FROM it_removal_requests; DELETE FROM application_manager_changes; UPDATE it_onboarding_requests SET "cancelledAt" = NULL WHERE "cancelledAt" IS NOT NULL; UPDATE dispatch_members SET "leftReason" = NULL WHERE "leftReason" IS NOT NULL`); await db.undoLastMigration(); await clearTables(db, 'TRUNCATE drivers CASCADE'); await db.undoLastMigration(); await db.undoLastMigration(); await clearTables(db, 'TRUNCATE signed_copies, applicant_photos, company_documents, driver_documents, driver_reports, driver_consent_documents CASCADE'); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); // StorageFolders, DriverConsents and DriverScreening, with no file data here
     expect(await latest()).toBe('ClearInactiveTeamLeads1792890000000');
     await db.undoLastMigration();
     expect(await db.query('SELECT "leadMemberId", version FROM teams WHERE id = $1', [red.id])).toEqual([{ leadMemberId: avery.id, version: 2 }]);
@@ -502,7 +503,7 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
     await db.undoLastMigration(); // ClaimHelper, with nothing here
     await db.undoLastMigration(); // TelegramPollBot, with nothing here
     await db.undoLastMigration(); // InsuranceFollowUps, with none here
-    await db.query('TRUNCATE claim_chats CASCADE'); await db.undoLastMigration(); // ClaimReports, with no claim groups here
+    await clearTables(db, 'TRUNCATE claim_chats CASCADE'); await db.undoLastMigration(); // ClaimReports, with no claim groups here
     await db.undoLastMigration(); // InsuranceClaims, with no claims or documents here
     await db.undoLastMigration(); // GeneralManager, with no GM here
     await db.undoLastMigration(); // LoadBoardsConnected, with none here
@@ -560,7 +561,7 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
     await db.undoLastMigration(); // MissingDetails, with none here
     await db.undoLastMigration(); // DocumentFields, with none placed here
     await db.undoLastMigration(); // ExistingDispatchers, with none added here
-    await db.query(`DELETE FROM portal_notifications WHERE "removalId" IS NOT NULL; DELETE FROM notification_deliveries WHERE kind LIKE 'IT_REMOVAL%'; DELETE FROM member_notices; DELETE FROM it_removal_activity; DELETE FROM it_removal_tasks; DELETE FROM it_removal_requests; DELETE FROM application_manager_changes; UPDATE it_onboarding_requests SET "cancelledAt" = NULL WHERE "cancelledAt" IS NOT NULL; UPDATE dispatch_members SET "leftReason" = NULL WHERE "leftReason" IS NOT NULL`); await db.undoLastMigration(); await db.query('TRUNCATE drivers CASCADE'); await db.undoLastMigration(); await db.undoLastMigration(); await db.query('TRUNCATE signed_copies, applicant_photos, company_documents, driver_documents, driver_reports, driver_consent_documents CASCADE'); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration();
+    await db.query(`DELETE FROM portal_notifications WHERE "removalId" IS NOT NULL; DELETE FROM notification_deliveries WHERE kind LIKE 'IT_REMOVAL%'; DELETE FROM member_notices; DELETE FROM it_removal_activity; DELETE FROM it_removal_tasks; DELETE FROM it_removal_requests; DELETE FROM application_manager_changes; UPDATE it_onboarding_requests SET "cancelledAt" = NULL WHERE "cancelledAt" IS NOT NULL; UPDATE dispatch_members SET "leftReason" = NULL WHERE "leftReason" IS NOT NULL`); await db.undoLastMigration(); await clearTables(db, 'TRUNCATE drivers CASCADE'); await db.undoLastMigration(); await db.undoLastMigration(); await clearTables(db, 'TRUNCATE signed_copies, applicant_photos, company_documents, driver_documents, driver_reports, driver_consent_documents CASCADE'); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration();
     await expect(db.undoLastMigration()).rejects.toThrow('Cannot discard dispatch team changes');
     expect(await latest()).toBe('DispatchTeams1792820000000');
     await db.runMigrations();

@@ -15,6 +15,7 @@ import { User, Role, UserStatus } from '../src/modules/users/user.entity';
 import { OnboardingModule } from '../src/modules/onboarding/onboarding.module';
 import { ApplicationActivity, Invitation } from '../src/modules/onboarding/entities';
 import { EmailService } from '../src/modules/email/email.service';
+import { clearTables } from './clear-tables';
 const integration=process.env.TEST_DATABASE_URL?describe:describe.skip;
 integration('Applicant email delivery (disposable PostgreSQL)',()=>{
  let app:INestApplication,db:DataSource,closeSessions:()=>Promise<void>,manager:ReturnType<typeof request.agent>;
@@ -32,14 +33,14 @@ integration('Applicant email delivery (disposable PostgreSQL)',()=>{
  async function invite(body:Record<string,unknown>={}){const result=await manager.post('/api/onboarding/invitations').set(headers).send(body).expect(201);return {id:result.body.id as string,url:result.body.url as string,token:result.body.url.split('#').pop() as string};}
  beforeAll(async()=>{
   if(!new URL(env.DATABASE_URL).pathname.endsWith('_test'))throw new Error('Dedicated _test database required');
-  db=await new DataSource(databaseOptions(env)).initialize();await db.runMigrations();await db.query('TRUNCATE users,staff_sessions,applicant_sessions,login_attempts CASCADE');
+  db=await new DataSource(databaseOptions(env)).initialize();await db.runMigrations();await clearTables(db, 'TRUNCATE users,staff_sessions,applicant_sessions,login_attempts CASCADE');
   await db.getRepository(User).save({firstName:'Fictional',lastName:'Manager',email:'mail.manager@example.test',role:Role.DISPATCHER_MANAGER,status:UserStatus.ACTIVE,passwordHash:await hashPassword(password)});
   const module=await Test.createTestingModule({imports:[ConfigModule.forRoot({isGlobal:true,ignoreEnvFile:true,load:[()=>env]}),TypeOrmModule.forRoot(databaseOptions(env)),AuthModule,OnboardingModule]})
    .overrideProvider(EmailService).useValue(email).compile();
   app=module.createNestApplication();closeSessions=installSessions(app,env);configureApp(app,env.CORS_ORIGINS);await app.init();
   manager=request.agent(app.getHttpServer());await manager.post('/api/auth/login').set(headers).send({email:'mail.manager@example.test',password}).expect(200);
  },30000);
- beforeEach(async()=>{await settle();sent.length=0;accept=true;await db.query('TRUNCATE invitations,applicant_sessions,login_attempts CASCADE');});
+ beforeEach(async()=>{await settle();sent.length=0;accept=true;await clearTables(db, 'TRUNCATE invitations,applicant_sessions,login_attempts CASCADE');});
  afterAll(async()=>{await settle();if(closeSessions)await closeSessions();if(app)await app.close();if(db?.isInitialized)await db.destroy();});
  it('puts the invitation token in the URL fragment so it never reaches server logs',async()=>{
   const inv=await invite();

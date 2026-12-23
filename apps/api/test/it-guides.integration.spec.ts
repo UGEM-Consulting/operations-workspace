@@ -21,6 +21,7 @@ import { EmailService } from '../src/modules/email/email.service';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { latestApplied, undoTo } from './migrations';
 import { contract, count, expectOneOfTwoWins, expectRefusalSpendsNothing, expectStaleVersion } from './contracts';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'it' | 'gm' | 'manager';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -64,7 +65,7 @@ integration('IT guides and the Co-driver settings (disposable PostgreSQL)', () =
   }, 30000);
   beforeEach(async () => {
     claudeAsked.length = 0; claudeAnswer = { text: '1. Admin console › Users › the user › More options › Archive user.\n2. Back here: mark Completed.' };
-    await db.query('TRUNCATE users, staff_sessions, login_attempts CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts CASCADE');
     await reset();
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['it', Role.IT_SPECIALIST], ['gm', Role.GENERAL_MANAGER], ['manager', Role.DISPATCHER_MANAGER]] as const) {
@@ -78,7 +79,7 @@ integration('IT guides and the Co-driver settings (disposable PostgreSQL)', () =
   afterAll(async () => {
     if (closeSessions) await closeSessions(); if (app) await app.close();
     // Leaves nothing behind that would stop the migration's rollback in other suites.
-    if (db?.isInitialized) { await reset(); await db.query('TRUNCATE users, staff_sessions, login_attempts CASCADE'); /* Any month's usage row stops the Claude migration's rollback in later suites (retire-demo-database). */ await db.query('DELETE FROM claude_usage'); await db.destroy(); }
+    if (db?.isInitialized) { await reset(); await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts CASCADE'); /* Any month's usage row stops the Claude migration's rollback in later suites (retire-demo-database). */ await db.query('DELETE FROM claude_usage'); await db.destroy(); }
     await new Promise<void>(resolve => claude.close(() => resolve()));
   });
 
