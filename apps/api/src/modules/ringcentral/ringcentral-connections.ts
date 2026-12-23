@@ -1,0 +1,236 @@
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Post, Req, ServiceUnavailableException,
+  UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { ArrayMaxSize, IsArray, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min } from 'class-validator';
+import { DataSource, type EntityManager } from 'typeorm';
+import { AuthModule } from '../auth/auth.module';
+import { SecretBox } from '../auth/mfa-crypto';
+import { MfaService } from '../auth/mfa.service';
+import { Roles } from '../auth/policy';
+import type { AuthRequest } from '../auth/session';
+import { possessive } from '../google/google-sources';
+import { Role, type User } from '../users/user.entity';
+import { jwtExpiry, RingCentralClient, type RcCredential } from './ringcentral.client';
+import { RingCentralModule } from './ringcentral.module';
+import { countTest, RingCentralService, runTest, type RcTestStep } from './ringcentral.service';
+
+/**
+ * Section 89, slice 1b (option D, approved Dec 23, 2026; docs/workflow/sheets/section-89-ringcentral-mcs.md): one read-only
+ * connection per MC's own RingCentral account. Administrators add one with the client ID, secret and JWT of a private app made
+ * in that MC's account, test it and remove it. The secret and JWT are stored encrypted (RINGCENTRAL_KEYS_ENCRYPTION_KEY) and
+ * never shown, logged or sent back. The checks stay off in this slice: nothing reads an MC's account but Test connection.
+ */
+const JWT_MAX_BYTES = 4 * 1024, MAX_TEST_USERS = 20;
+const EMAIL = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
+
+export class AddRcConnectionDto {
+  @IsUUID(undefined, { message: 'Choose the MC.' }) mcId!: string;
+  @IsString() @Matches(/^[A-Za-z0-9._-]{10,200}$/, { message: 'Enter the Client ID from the app’s Credentials tab, with no spaces.' }) clientId!: string;
+  @IsString() @Matches(/^[A-Za-z0-9._~+/=-]{10,200}$/, { message: 'Enter the Client secret from the app’s Credentials tab, with no spaces.' }) clientSecret!: string;
+  /** Checked here, encrypted and never sent back. */
+  @IsString() @MaxLength(20_000, { message: 'That’s too long for a JWT. Copy it again from the developer console.' }) jwt!: string;
+  /** Staging: the test users' emails, the only users ever read there. */
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_TEST_USERS, { message: `List at most ${MAX_TEST_USERS} test users.` }) @IsString({ each: true }) @MaxLength(254, { each: true }) onlyEmails?: string[];
+  /** The administrator's authenticator code (or a recovery code). */
+  @IsString() @Matches(/^[\s0-9A-Za-z-]{6,20}$/, { message: 'Enter the code from your authenticator app.' }) code!: string;
+}
+export class RemoveRcConnectionDto {
+  @IsInt() @Min(1) version!: number;
+  /** The MC's name typed again, as the dialog asks. */
+  @IsString() @MaxLength(200) name!: string;
+}
+
+interface Row {
+  id: string; mcId: string; mcName: string; mcNumber: string | null; accountsOnly: boolean; clientId: string; secretCiphertext: string | null; jwtCiphertext: string | null; jwtExpiresAt: Date | null; accountId: string | null;
+  credentialsAddedAt: Date; credentialsAddedBy: string | null; onlyEmails: string[]; checksOn: boolean; lastTestAt: Date | null; lastTest: unknown; testPassedAt: Date | null; refusedAt: Date | null; refusedCode: string | null;
+  createdAt: Date; removedAt: Date | null; version: number;
+}
+/** A refusal that names the field it is about, so the dialog shows it there (the web reads `reason`). */
+type Field = 'MC' | 'CLIENT_ID' | 'JWT' | 'EMAILS' | 'CODE';
+const about = (field: Field, message: string) => ({ message, reason: field });
+const unique = (error: unknown) => (error as { driverError?: { code?: string; constraint?: string } })?.driverError;
+
+@Injectable()
+export class RingCentralConnectionsService {
+  private readonly box: SecretBox | null;
+  constructor(private readonly db: DataSource, private readonly client: RingCentralClient, private readonly main: RingCentralService, private readonly mfa: MfaService, private readonly config: ConfigService) {
+    const key = config.get<string>('RINGCENTRAL_KEYS_ENCRYPTION_KEY');
+    this.box = key ? new SecretBox(key) : null;
+  }
+  /** Associated data: a ciphertext opens only as its own field, in its own connection, for its own MC. */
+  static aad(id: string, mcId: string, field: 'secret' | 'jwt') { return `rc-connection:${field}:${id}:${mcId}`; }
+
+  /** Everyday administrators only; 404 for everyone else, the emergency administrator included, as Google's connections. */
+  private admin(user: User) { if (user.role !== Role.SYSTEM_ADMIN || user.emergency) throw new NotFoundException(); }
+  private async rows(where: string, params: unknown[] = [], em: EntityManager | DataSource = this.db, lock = false): Promise<Row[]> {
+    return em.query(`SELECT c.*, m.name AS "mcName", m."mcNumber", m."accountsOnly" FROM rc_connections c JOIN mcs m ON m.id = c."mcId" WHERE ${where} ORDER BY m.name${lock ? ' FOR UPDATE OF c' : ''}`, params);
+  }
+  private async nameOf(id: string | null) {
+    return id ? (await this.db.query(`SELECT "firstName" || ' ' || "lastName" AS name FROM users WHERE id = $1`, [id]))[0]?.name as string ?? null : null;
+  }
+  /** What the pages may show: the client ID, never the secret, the JWT or a ciphertext. */
+  private async view(row: Row) {
+    return { id: row.id, mc: { id: row.mcId, name: row.mcName, mcNumber: row.mcNumber, accountsOnly: row.accountsOnly }, version: row.version,
+      state: row.removedAt ? 'REMOVED' : row.refusedAt ? 'REFUSED' : row.testPassedAt ? 'CONNECTED' : 'NOT_TESTED',
+      clientId: row.clientId, jwtExpiresAt: row.jwtExpiresAt, credentialsAddedAt: row.credentialsAddedAt, credentialsAddedBy: await this.nameOf(row.credentialsAddedBy),
+      onlyTestUsers: row.onlyEmails.length, checksOn: row.checksOn, lastTestAt: row.lastTestAt, lastTest: row.lastTest, testPassedAt: row.testPassedAt, refusedAt: row.refusedAt, refusedCode: row.refusedCode, createdAt: row.createdAt };
+  }
+
+  /** Settings › RingCentral: every MC's connection that isn't removed, and the MCs that can get one. */
+  async list(user: User) {
+    this.admin(user);
+    const live = await this.rows(`c."removedAt" IS NULL`);
+    const mcs: { id: string; name: string; mcNumber: string | null; accountsOnly: boolean }[] = await this.db.query(`SELECT id, name, "mcNumber", "accountsOnly" FROM mcs m
+      WHERE "archivedAt" IS NULL AND NOT EXISTS (SELECT 1 FROM rc_connections c WHERE c."mcId" = m.id AND c."removedAt" IS NULL) ORDER BY name`);
+    return { encryptionReady: !!this.box, needsTestUsers: this.staging, connections: await Promise.all(live.map(row => this.view(row))), mcs };
+  }
+  async one(user: User, id: string) {
+    this.admin(user);
+    const [row] = await this.rows(`c.id = $1`, [id]);
+    if (!row) throw new NotFoundException();
+    return this.view(row);
+  }
+
+  private get staging() { return this.config.get<string>('DEPLOYMENT_PURPOSE') === 'staging'; }
+  private requireBox() {
+    if (!this.box) throw new ServiceUnavailableException('Add RINGCENTRAL_KEYS_ENCRYPTION_KEY in the API’s settings first: an MC’s secret and JWT are stored encrypted with it.');
+    return this.box;
+  }
+  /** A pasted JWT: three parts, an expiry date (RingCentral's JWTs have none unless one is set), at most 4 KB. */
+  private readJwt(value: string) {
+    const jwt = value.trim();
+    if (Buffer.byteLength(jwt, 'utf8') > JWT_MAX_BYTES) throw new BadRequestException(about('JWT', 'That’s too long for a JWT. Copy it again from the developer console.'));
+    const readable = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(jwt) && (() => { try { return typeof JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString('utf8')) === 'object'; } catch { return false; } })();
+    if (!readable) throw new BadRequestException(about('JWT', 'That isn’t a JWT. Copy it again from the developer console.'));
+    const expiresAt = jwtExpiry(jwt);
+    if (!expiresAt) throw new BadRequestException(about('JWT', 'This JWT never expires. Make one with an expiry date.'));
+    return { jwt, expiresAt };
+  }
+  /** Staging reads only its test users, so they are required there; production reads everyone and takes none. */
+  private readEmails(given: string[] | undefined) {
+    const emails = [...new Set((given ?? []).map(email => email.trim().toLowerCase()).filter(Boolean))];
+    if (this.config.get<string>('DEPLOYMENT_PURPOSE') === 'production' && emails.length) throw new BadRequestException(about('EMAILS', 'Test users are for staging only. Leave the field empty.'));
+    if (this.staging && !emails.length) throw new BadRequestException(about('EMAILS', 'List the test users’ emails first: staging reads only them.'));
+    if (emails.some(email => !EMAIL.test(email))) throw new BadRequestException(about('EMAILS', 'Enter each test user’s email, separated by commas.'));
+    return emails;
+  }
+  /** What refuses an add before anything is kept: run before the code, so a refusal doesn't spend it, and again under the MC's lock. */
+  private async refuseAdd(em: EntityManager | DataSource, dto: AddRcConnectionDto, lock: boolean) {
+    const [mc] = await em.query(`SELECT name, "archivedAt" FROM mcs WHERE id = $1${lock ? ' FOR NO KEY UPDATE' : ''}`, [dto.mcId]) as { name: string; archivedAt: Date | null }[];
+    if (!mc || mc.archivedAt) throw new BadRequestException(about('MC', 'Choose an MC from the list: that one is archived or no longer exists.'));
+    if ((await em.query(`SELECT 1 FROM rc_connections WHERE "mcId" = $1 AND "removedAt" IS NULL`, [dto.mcId])).length) throw new ConflictException(about('MC', `${mc.name} already has a RingCentral connection.`));
+    if (dto.clientId === this.client.clientId || (await em.query(`SELECT 1 FROM rc_connections WHERE "clientId" = $1 AND "removedAt" IS NULL`, [dto.clientId])).length) {
+      throw new ConflictException(about('CLIENT_ID', `That Client ID is already used by another connection. Make a new app in ${possessive(mc.name)} own RingCentral account (steps 4–5).`));
+    }
+  }
+  /** The administrator's current code. MfaService answers a wrong one with 401, which the web reads as an ended session: here it is a 403 with words. */
+  private async checkCode(user: User, code: string) {
+    try { await this.mfa.checkManageCode(user, code); }
+    catch (error) { if (error instanceof UnauthorizedException) throw new ForbiddenException(about('CODE', 'That code didn’t work. Enter the current code from your authenticator app.')); throw error; }
+  }
+  /** Ids only, never a credential. */
+  private event(em: EntityManager, user: User, type: string, row: { id: string; mcId: string }) {
+    return em.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $1, $2, $3)`, [user.id, type, JSON.stringify({ connectionId: row.id, mcId: row.mcId })]);
+  }
+
+  async add(user: User, dto: AddRcConnectionDto) {
+    this.admin(user);
+    const box = this.requireBox();
+    // Every refusal first, then the code: a mistyped JWT or a taken MC doesn't spend it.
+    const { jwt, expiresAt } = this.readJwt(dto.jwt), emails = this.readEmails(dto.onlyEmails);
+    await this.refuseAdd(this.db, dto, false);
+    await this.checkCode(user, dto.code);
+    return this.db.transaction(async em => {
+      await this.refuseAdd(em, dto, true);
+      const [{ id }] = await em.query(`SELECT gen_random_uuid() AS id`) as { id: string }[];
+      await em.query(`INSERT INTO rc_connections (id, "mcId", "clientId", "secretCiphertext", "jwtCiphertext", "jwtExpiresAt", "onlyEmails", "credentialsAddedBy", "createdBy", "updatedBy") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $8)`,
+        [id, dto.mcId, dto.clientId, box.seal(dto.clientSecret, RingCentralConnectionsService.aad(id, dto.mcId, 'secret')), box.seal(jwt, RingCentralConnectionsService.aad(id, dto.mcId, 'jwt')), expiresAt, JSON.stringify(emails), user.id]);
+      await this.event(em, user, 'RC_CONNECTION_ADDED', { id, mcId: dto.mcId });
+      const [row] = await this.rows(`c.id = $1`, [id], em);
+      return this.view(row);
+    }).catch((error: unknown) => {
+      // Two administrators adding the same app to different MCs at the same moment: the unique index decides.
+      if (unique(error)?.code === '23505') throw new ConflictException('That MC or Client ID was just connected by someone else. Reload to see it.');
+      throw error;
+    });
+  }
+
+  /** The stored credential, opened; null when it doesn't open (another RINGCENTRAL_KEYS_ENCRYPTION_KEY). */
+  private open(row: Row): RcCredential | null {
+    if (!this.box || !row.secretCiphertext || !row.jwtCiphertext) return null;
+    try {
+      return { clientId: row.clientId, clientSecret: this.box.open(row.secretCiphertext, RingCentralConnectionsService.aad(row.id, row.mcId, 'secret')), jwt: this.box.open(row.jwtCiphertext, RingCentralConnectionsService.aad(row.id, row.mcId, 'jwt')) };
+    } catch { return null; }
+  }
+  /** Whether the account the app is in is this MC's own: not the main company's, nor one already connected. */
+  private async accountStep(row: Row, accountId: string): Promise<RcTestStep> {
+    // The main account's id comes from its own test; one that passed before slice 1b is asked for once here.
+    const main = await this.main.mainAccountId();
+    if (main === accountId) return { key: 'ACCOUNT', ok: false, code: 'MAIN_ACCOUNT' };
+    const [other] = await this.rows(`c."accountId" = $1 AND c.id <> $2 AND c."removedAt" IS NULL`, [accountId, row.id]);
+    return other ? { key: 'ACCOUNT', ok: false, code: 'OTHER_MC', mcName: other.mcName } : { key: 'ACCOUNT', ok: true };
+  }
+
+  /**
+   * Test connection: the main account's steps, with the MC's own app, and first whether the account is this MC's own. A pass
+   * makes it Connected; RingCentral refusing the credentials makes it refused; anything else leaves the state.
+   */
+  async test(user: User, id: string) {
+    this.admin(user);
+    this.requireBox();
+    const [row] = await this.rows(`c.id = $1`, [id]);
+    if (!row || row.removedAt) throw new NotFoundException();
+    await countTest(this.db, user);
+    const credential = this.open(row);
+    let accountId: string | null = null;
+    // Credentials that no longer open are ones to enter again, never sent anywhere.
+    const { result, passed, failure, refused } = credential
+      ? await (async client => runTest(client, async () => { accountId = await client.accountId(); return this.accountStep(row, accountId); }))(this.client.forConnection(credential, row.onlyEmails))
+      : { result: { at: new Date().toISOString(), passed: false, steps: [{ key: 'SIGN_IN', ok: false, code: 'KEY_UNREADABLE' }] as RcTestStep[] }, passed: false, failure: 'KEY_UNREADABLE', refused: true };
+    const wrongAccount = failure === 'MAIN_ACCOUNT' || failure === 'OTHER_MC';
+    const [, updated] = await this.db.query(`UPDATE rc_connections SET "lastTestAt" = now(), "lastTest" = $2,
+      "testPassedAt" = CASE WHEN $3 THEN now() WHEN $7 THEN NULL ELSE "testPassedAt" END,
+      "refusedAt" = CASE WHEN $3 THEN NULL WHEN $4 THEN coalesce("refusedAt", now()) ELSE "refusedAt" END,
+      "refusedCode" = CASE WHEN $3 THEN NULL WHEN $4 THEN $5 ELSE "refusedCode" END,
+      "accountId" = CASE WHEN $7 THEN NULL ELSE coalesce($6, "accountId") END WHERE id = $1 AND "removedAt" IS NULL AND "jwtCiphertext" = $8`,
+    [id, JSON.stringify(result), passed, refused, failure, accountId, wrongAccount, row.jwtCiphertext]).catch((error: unknown) => {
+      // Another MC's test found the same account at the same moment.
+      if (unique(error)?.code === '23505') return [[], 0];
+      throw error;
+    }) as [unknown, number];
+    if (!updated) throw new ConflictException('This connection changed while it was being tested. Reload and test again.');
+    return result;
+  }
+
+  /** Remove: the secret, the JWT, the test users, the MC's readings and its marks go now; the row stays as history. */
+  async remove(user: User, id: string, dto: RemoveRcConnectionDto) {
+    this.admin(user);
+    return this.db.transaction(async em => {
+      const [row] = await this.rows(`c.id = $1`, [id], em, true);
+      if (!row || row.removedAt) throw new NotFoundException();
+      if (row.version !== dto.version) throw new ConflictException('Someone else changed this connection. Reload to see it.');
+      if (dto.name.trim().toLowerCase() !== row.mcName.trim().toLowerCase()) throw new BadRequestException('Type the MC’s name exactly to remove its connection.');
+      for (const table of ['rc_directory_users', 'rc_numbers', 'rc_known']) await em.query(`DELETE FROM ${table} WHERE "connectionId" = $1`, [id]);
+      await em.query(`UPDATE rc_connections SET "removedAt" = now(), "removedBy" = $2, "secretCiphertext" = NULL, "jwtCiphertext" = NULL, "onlyEmails" = '[]', "checksOn" = false, "readingUntil" = NULL,
+        "lastTest" = NULL, "lastFailureCode" = NULL, "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadNumbers" = NULL, "lastReadMs" = NULL,
+        version = version + 1, "updatedAt" = now(), "updatedBy" = $2 WHERE id = $1`, [id, user.id]);
+      await this.event(em, user, 'RC_CONNECTION_REMOVED', row);
+      return { removed: true };
+    });
+  }
+}
+
+/** Never under settings/: the emergency administrator's write exceptions (auth.guard) don't reach these, and the service answers it 404. */
+@Controller('ringcentral/connections')
+export class RingCentralConnectionsController {
+  constructor(private readonly connections: RingCentralConnectionsService) {}
+  @Roles(Role.SYSTEM_ADMIN) @Get() list(@Req() req: AuthRequest) { return this.connections.list(req.currentUser); }
+  @Roles(Role.SYSTEM_ADMIN) @Post() @HttpCode(201) add(@Req() req: AuthRequest, @Body() dto: AddRcConnectionDto) { return this.connections.add(req.currentUser, dto); }
+  @Roles(Role.SYSTEM_ADMIN) @Get(':id') one(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.connections.one(req.currentUser, id); }
+  @Roles(Role.SYSTEM_ADMIN) @Post(':id/test') @HttpCode(200) test(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.connections.test(req.currentUser, id); }
+  @Roles(Role.SYSTEM_ADMIN) @Post(':id/remove') @HttpCode(200)
+  remove(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RemoveRcConnectionDto) { return this.connections.remove(req.currentUser, id, dto); }
+}
+
+@Module({ imports: [RingCentralModule, AuthModule], controllers: [RingCentralConnectionsController], providers: [RingCentralConnectionsService] })
+export class RingCentralConnectionsModule {}

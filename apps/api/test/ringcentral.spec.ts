@@ -46,6 +46,11 @@ describe('RingCentral settings (section 85)', () => {
     expect(validateEnvironment(staging).RINGCENTRAL_ONLY_EMAILS).toBeUndefined();
     expect(() => validateEnvironment({ ...hosted, ...credential, RINGCENTRAL_ONLY_EMAILS: 'workspace.test@example.test' })).toThrow('staging and local testing only');
     expect(() => validateEnvironment({ ...base, RINGCENTRAL_ONLY_EMAILS: 'not an email' })).toThrow('comma-separated list');
+    // Section 89: MCs' secrets and JWTs have their own encryption key, compared as bytes with every other one.
+    const key = randomBytes(32), RINGCENTRAL_KEYS_ENCRYPTION_KEY = key.toString('base64');
+    expect(validateEnvironment({ ...base, RINGCENTRAL_KEYS_ENCRYPTION_KEY }).RINGCENTRAL_KEYS_ENCRYPTION_KEY).toBe(RINGCENTRAL_KEYS_ENCRYPTION_KEY);
+    expect(() => validateEnvironment({ ...base, RINGCENTRAL_KEYS_ENCRYPTION_KEY: randomBytes(16).toString('base64') })).toThrow('RINGCENTRAL_KEYS_ENCRYPTION_KEY must be 32 random bytes');
+    for (const other of ['MFA_ENCRYPTION_KEY', 'PII_ENCRYPTION_KEY', 'GOOGLE_KEYS_ENCRYPTION_KEY', 'PHONE_HASH_KEY']) expect(() => validateEnvironment({ ...base, RINGCENTRAL_KEYS_ENCRYPTION_KEY, [other]: RINGCENTRAL_KEYS_ENCRYPTION_KEY })).toThrow('must differ from every other key');
   });
 });
 
