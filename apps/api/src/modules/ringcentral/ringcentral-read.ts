@@ -11,7 +11,7 @@ import { phoneKey } from '../onboarding/already-here';
 import { countAttempt } from '../onboarding/rate-limit';
 import { Role, type User } from '../users/user.entity';
 import { RcError, REFUSED_CODES, RingCentralClient, type RcNumber, type RcUser } from './ringcentral.client';
-import { COPY_DAYS, emptyCopy, RingCentralService, type RcRow } from './ringcentral.service';
+import { COPY_DAYS, emptyCopy, MAIN_ACCOUNT, RingCentralService, type RcRow } from './ringcentral.service';
 
 /** The advisory lock every write of the copy runs under (Google's read has its own, 42002045). */
 const READ_LOCK = 42002085;
@@ -93,7 +93,7 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
     const row = await this.service.row();
     // 30 days without a good read: everything goes, IT's marks too.
     if (row.lastGoodReadAt && now.getTime() - row.lastGoodReadAt.getTime() > COPY_DAYS * 86_400_000) { await this.db.transaction(em => emptyCopy(em)); return; }
-    for (const table of ['rc_directory_users', 'rc_numbers']) await this.db.query(`DELETE FROM ${table} WHERE "readAt" < $1::timestamptz - make_interval(days => $2)`, [now, COPY_DAYS]);
+    for (const table of ['rc_directory_users', 'rc_numbers']) await this.db.query(`DELETE FROM ${table} WHERE ${MAIN_ACCOUNT} AND "readAt" < $1::timestamptz - make_interval(days => $2)`, [now, COPY_DAYS]);
     if (!readingHours(now) || !this.isOn(row) || this.reading) return;
     if (now.getTime() - (row.lastReadAt?.getTime() ?? 0) < (row.lastFailureCode ? RETRY_MS : HOURLY_MS)) return;
     await this.trackedRead().catch(error => this.logger.warn(`RingCentral read failed: ${this.codeOf(error)}`));
@@ -123,8 +123,8 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
       const numbers = await this.client.listNumbers(users);
       const saved = await this.db.transaction(async em => {
         if (!await this.lockCopy(em)) return false;
-        await em.query(`DELETE FROM rc_directory_users WHERE "readAt" <= $1`, [at]);
-        await em.query(`DELETE FROM rc_numbers WHERE "readAt" <= $1`, [at]);
+        await em.query(`DELETE FROM rc_directory_users WHERE ${MAIN_ACCOUNT} AND "readAt" <= $1`, [at]);
+        await em.query(`DELETE FROM rc_numbers WHERE ${MAIN_ACCOUNT} AND "readAt" <= $1`, [at]);
         await this.saveUsers(em, users, at);
         await this.saveNumbers(em, numbers, at);
         await em.query(`UPDATE rc_settings SET "lastReadAt" = now(), "lastGoodReadAt" = now(), "lastFailureCode" = NULL, "lastReadUsers" = $1, "lastReadNumbers" = $2, "lastReadMs" = $3 WHERE id = 1`,
@@ -149,7 +149,7 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
   private saveNumbers(em: EntityManager, numbers: RcNumber[], at: Date) {
     return em.query(`INSERT INTO rc_numbers ("numberKey", "usageType", "userId", "readAt") SELECT x."numberKey", x."usageType", x."userId", $2::timestamptz
       FROM jsonb_to_recordset($1::jsonb) AS x("numberKey" text, "usageType" text, "userId" text)
-      WHERE NOT EXISTS (SELECT 1 FROM rc_directory_users u WHERE u.id = x."userId" AND u."readAt" > $2) ON CONFLICT DO NOTHING`, [JSON.stringify(numbers), at]);
+      WHERE NOT EXISTS (SELECT 1 FROM rc_directory_users u WHERE u.${MAIN_ACCOUNT} AND u.id = x."userId" AND u."readAt" > $2) ON CONFLICT DO NOTHING`, [JSON.stringify(numbers), at]);
   }
   /** Keeps the safe code. A refused credential pauses the checks until a test passes; the last read stays meanwhile. */
   private async failed(error: unknown, fullRead: boolean) {
@@ -161,8 +161,8 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
   /** The stored user for a target: the recorded number's, or (with no number recorded) the one with the company email. */
   private async stored(target: Target): Promise<Found> {
     const [user] = await this.db.query(target.numberKey
-      ? `SELECT u.id, u.extension, u.status, u.email, u."readAt" FROM rc_numbers n JOIN rc_directory_users u ON u.id = n."userId" WHERE n."numberKey" = $1`
-      : `SELECT id, extension, status, email, "readAt" FROM rc_directory_users WHERE email = $1 ORDER BY status = 'Enabled' DESC, id LIMIT 1`, [target.numberKey ?? target.email]);
+      ? `SELECT u.id, u.extension, u.status, u.email, u."readAt" FROM rc_numbers n JOIN rc_directory_users u ON u.${MAIN_ACCOUNT} AND u.id = n."userId" WHERE n.${MAIN_ACCOUNT} AND n."numberKey" = $1`
+      : `SELECT id, extension, status, email, "readAt" FROM rc_directory_users WHERE ${MAIN_ACCOUNT} AND email = $1 ORDER BY status = 'Enabled' DESC, id LIMIT 1`, [target.numberKey ?? target.email]);
     return user ? { user: { id: user.id, extension: user.extension, status: user.status, email: user.email }, readAt: user.readAt } : { user: null, readAt: null };
   }
   /**
@@ -210,9 +210,9 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
       if (!await this.lockCopy(em)) return;
       const ids = [...new Set([storedId, live?.user.id].filter((id): id is string => !!id))];
       // A full read that started later already has newer rows for them: those stay.
-      if (ids.length && (await em.query(`SELECT 1 FROM rc_directory_users WHERE id = ANY($1::varchar[]) AND "readAt" > $2`, [ids, at])).length) return;
-      await em.query(`DELETE FROM rc_directory_users WHERE id = ANY($1::varchar[])`, [ids]);
-      await em.query(`DELETE FROM rc_numbers WHERE "userId" = ANY($1::varchar[]) OR "numberKey" = ANY($2::varchar[])`, [ids, live?.numbers.map(number => number.numberKey) ?? []]);
+      if (ids.length && (await em.query(`SELECT 1 FROM rc_directory_users WHERE ${MAIN_ACCOUNT} AND id = ANY($1::varchar[]) AND "readAt" > $2`, [ids, at])).length) return;
+      await em.query(`DELETE FROM rc_directory_users WHERE ${MAIN_ACCOUNT} AND id = ANY($1::varchar[])`, [ids]);
+      await em.query(`DELETE FROM rc_numbers WHERE ${MAIN_ACCOUNT} AND ("userId" = ANY($1::varchar[]) OR "numberKey" = ANY($2::varchar[]))`, [ids, live?.numbers.map(number => number.numberKey) ?? []]);
       if (live) { await this.saveUsers(em, [live.user], at); await this.saveNumbers(em, live.numbers, at); }
     });
   }
@@ -240,7 +240,7 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
   /** Use these (option C): an open setup with no number recorded, whose company email has a RingCentral user that is on. */
   private async fill(user: User, checklist: Checklist, found: Found): Promise<RcFill | undefined> {
     if (checklist.kind !== 'setup' || !checklist.open || checklist.numberKey || !found.user || !['ENABLED', 'NOT_ACTIVATED'].includes(rcStatus(found.user.status)) || user.role === Role.GENERAL_MANAGER || user.emergency) return undefined;
-    const keys = (await this.db.query(`SELECT "numberKey" FROM rc_numbers WHERE "userId" = $1 AND "usageType" = 'DirectNumber' ORDER BY "numberKey"`, [found.user.id]) as { numberKey: string }[]).map(row => numberOf(row.numberKey));
+    const keys = (await this.db.query(`SELECT "numberKey" FROM rc_numbers WHERE ${MAIN_ACCOUNT} AND "userId" = $1 AND "usageType" = 'DirectNumber' ORDER BY "numberKey"`, [found.user.id]) as { numberKey: string }[]).map(row => numberOf(row.numberKey));
     return keys.length ? { number: keys[0], extension: found.user.extension, others: keys.slice(1) } : undefined;
   }
   /** Read RingCentral now (Compared with RingCentral): a full read, unless one ran within the last minute; why, when it couldn't. */

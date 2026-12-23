@@ -322,6 +322,8 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (match('claims/:id/videos/uploads/:id/alive', path)) return json({ alive: true });
   const separated = match('claim-reports/groups/:id/separate', path) ?? match('claim-reports/groups/:id/continue', path) ?? match('claim-reports/groups/:id/not-same', path);
   if (separated) return json({ id: separated[0], version: typeof body.version === 'number' ? body.version + 1 : 1 });
+  // Owen's closed account had an owner before him: opening it again asks for IT's confirmation, as the API does.
+  if (path === `company-accounts/${uid(88, 20)}` && body.status === 'ACTIVE' && !body.previousOwnerConfirmed) return json({ message: 'This company email was Mia Torres’s. Check with IT, then tick “IT confirmed it’s Owen’s now” to save it.', reason: 'PREVIOUS_OWNER' }, 409);
   const version = typeof body.version === 'number' ? body.version + 1 : 1;
   return json({ ...body, id: typeof body.id === 'string' ? body.id : uid(99, Date.now() % 1e8), version, demo: true, createdAt: at(0), updatedAt: at(0) }, 201);
 }

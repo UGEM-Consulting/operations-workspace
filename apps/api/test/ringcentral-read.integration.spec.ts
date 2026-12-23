@@ -361,6 +361,67 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
     expect(await checks.forChecklist(itUser, 'setup', id)).toMatchObject({ on: false, lines: {} });
   });
 
+  describe('an MC’s rows in the same tables (section 89, slice 1a)', () => {
+    const MC = '6f1d2c3b-0000-4000-8000-000000000089';
+    /** The MC's account holds the same user id and number as the main one's Alex, disabled, with another number of its own. */
+    const mcRows = async (readAt: string) => {
+      await db.query(`INSERT INTO rc_directory_users (id, extension, name, email, status, type, "readAt", "connectionId") VALUES ('101','900','Mc User','alex.kim@example.test','Disabled','User',${readAt},$1)`, [MC]);
+      await db.query(`INSERT INTO rc_numbers ("numberKey","usageType","userId","readAt","connectionId") VALUES ('5550100142','DirectNumber','101',${readAt},$1), ('5550100100','DirectNumber','101',${readAt},$1)`, [MC]);
+      await db.query(`INSERT INTO rc_known (kind,"valueKey",fingerprint,note,"markedBy","connectionId") VALUES ('NOBODY_HERE','5550100100','x','Fictional',$1,$2)`, [admin.id, MC]);
+    };
+    const held = async () => Promise.all(['rc_directory_users', 'rc_numbers', 'rc_known'].map(async table => (await db.query(`SELECT count(*)::integer AS n FROM ${table} WHERE "connectionId" = $1`, [MC]))[0].n as number));
+    afterEach(async () => { await db.query(`DELETE FROM rc_known`); });
+
+    it('a full read, one person’s read and Use these keep to the main company’s rows', async () => {
+      // Newer than any read here, so a guard that saw them would keep the main company's rows out.
+      await mcRows(`now() + interval '1 hour'`);
+      expect(await checks.read()).toBe(true);
+      expect(await db.query(`SELECT id, status FROM rc_directory_users WHERE "connectionId" IS NULL ORDER BY id`)).toEqual([{ id: '101', status: 'Enabled' }, { id: '102', status: 'Enabled' }]);
+      expect(await db.query(`SELECT "numberKey" FROM rc_numbers WHERE "connectionId" IS NULL ORDER BY "numberKey"`)).toEqual([{ numberKey: '5550100142' }, { numberKey: '5550100177' }]);
+      const id = await setup();
+      expect((await checks.forChecklist(itUser, 'setup', id)).lines.RINGCENTRAL).toMatchObject({ state: 'ENABLED', extension: '214' });
+      // Check now saves the one person read again, though the MC's row for the same id is newer.
+      people[0].status = 'Disabled';
+      expect((await checks.forChecklist(itUser, 'setup', id, true)).lines.RINGCENTRAL).toMatchObject({ state: 'DISABLED', extension: '214' });
+      people[0].status = 'Enabled'; await checks.read();
+      expect((await db.query(`SELECT count(*)::integer AS n FROM rc_numbers WHERE "connectionId" IS NULL AND "userId" = '101'`))[0].n).toBe(1);
+      // By email, with the main company's number only.
+      const open = await setup({ name: 'Blake', number: null, extension: null, status: 'PENDING' });
+      const byEmail = { byEmail: true, state: 'ENABLED', fill: { number: '5550100142', extension: '214', others: [] } };
+      expect((await checks.forChecklist(itUser, 'setup', open)).lines.RINGCENTRAL).toMatchObject(byEmail);
+      // Also when the MC's user with that email would be listed first.
+      await db.query(`UPDATE rc_directory_users SET id = '001', status = 'Enabled' WHERE "connectionId" IS NOT NULL`); await db.query(`UPDATE rc_numbers SET "userId" = '001' WHERE "connectionId" IS NOT NULL`);
+      expect((await checks.forChecklist(itUser, 'setup', open)).lines.RINGCENTRAL).toMatchObject(byEmail);
+      expect(await held()).toEqual([1, 2, 1]);
+    });
+
+    it('a number only the MC’s account has is not in the main company’s RingCentral', async () => {
+      await mcRows('now()');
+      const id = await setup({ number: '(555) 010-0100' });
+      expect((await checks.forChecklist(itUser, 'setup', id)).lines.RINGCENTRAL).toMatchObject({ state: 'NOT_FOUND', verdict: 'DIFFERS' });
+      // The full read that asked replaced the main company's older rows only.
+      expect((await settings.row()).lastGoodReadAt).not.toBeNull();
+      expect(await held()).toEqual([1, 2, 1]);
+    });
+
+    it('the 30-day clean-up and turning the checks off leave them', async () => {
+      await checks.read();
+      await mcRows(`now() - interval '60 days'`);
+      await db.query(`UPDATE rc_directory_users SET "readAt" = now() - interval '60 days' WHERE id = '102' AND "connectionId" IS NULL`);
+      await checks.tick();
+      expect(await db.query(`SELECT id FROM rc_directory_users WHERE "connectionId" IS NULL`)).toEqual([{ id: '101' }]);
+      expect(await held()).toEqual([1, 2, 1]);
+      // The page's count of marks, and the switch that clears them, are the main company's.
+      const { version, marks } = await settings.settings(admin);
+      expect(marks).toBe(0);
+      await settings.update(admin, { version, checksOn: false });
+      expect((await db.query(`SELECT count(*)::integer AS n FROM rc_directory_users WHERE "connectionId" IS NULL`))[0].n).toBe(0);
+      expect(await held()).toEqual([1, 2, 1]);
+      await checks.tick();
+      expect(await held()).toEqual([1, 2, 1]);
+    });
+  });
+
   // Last of the checks: the client holds every call back for a minute after a 429.
   it('keeps and shows the last read when RingCentral asks to wait', async () => {
     const id = await setup();
