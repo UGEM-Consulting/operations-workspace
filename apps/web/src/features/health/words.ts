@@ -58,6 +58,9 @@ export const WHY: Record<string, string> = { MAX_ATTEMPTS: 'Gave up after 5 trie
   EAUTH: 'Email sign-in refused', EENVELOPE: 'Email address refused', EMESSAGE: 'Email refused', UNCONFIRMED: 'May have landed; not sure', NOT_FOUND: 'Chat not found',
   HTTP_403: 'Not allowed by Google', TOKEN_HTTP_400: 'Google refused the key', BAD_KEY: 'The key can’t sign in', BAD_ANSWER: 'An unexpected answer', HTTP_5XX: 'The service had an error',
   CONFLICT: 'Something else is reading with this bot', UNKNOWN_TABLE: 'Stopped: a new kind of record it doesn’t know', HTTP_401: 'Google refused the sign-in', HTTP_404: 'Not found in Google', HTTP_429: 'Google asked us to slow down', TOO_MANY_MEMBERS: 'More group members than one read covers', FAILED: 'Something went wrong',
+  TOO_MANY_USERS: 'More Google users than one read covers', RC_401: 'RingCentral refused the sign-in', RC_TOKEN_400: 'RingCentral refused the sign-in', RC_TOKEN_401: 'RingCentral refused the sign-in',
+  RC_403: 'Not allowed by RingCentral', RC_TOKEN_403: 'Not allowed by RingCentral', RC_404: 'Not found in RingCentral', RC_429: 'RingCentral asked us to slow down', RC_TOKEN_429: 'RingCentral asked us to slow down',
+  RC_5XX: 'RingCentral had an error', RC_TOKEN_5XX: 'RingCentral had an error', TOO_MANY_PAGES: 'More RingCentral users than one read covers', FILTER_IGNORED: 'RingCentral sent more than the listed test users',
   NO_ADDRESS: 'No address to send to', NOT_RECIPIENT: 'No longer someone this goes to', NO_LONGER_DUE: 'No longer needed' };
 /**
  * Section 68 part 4 (FailureWordsScreen), built as section 76 slice 5: for each failure code, what it means and what to do, written

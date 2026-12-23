@@ -848,6 +848,16 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-23 | S87 slice 2 fixes | wording, engineer | wording | Later | Dialog says a value closes, or that nothing else flags it, when another record still holds it | fixed |
 | 2026-12-23 | S87 slice 2 fixes | tests | test-gap | Later | Main company with no key, and answers named by a setup or shared account, untested | later |
 | 2026-12-23 | S87 slice 2 staging | staging test | test-gap | Should fix | Can't-check warning missing on an account no other company holds: the row compared with its own copy | fixed |
+| 2026-12-23 | S90 slice 2 | ux, architect | missing-state | Should fix | Jobs row gone when IT tasks’ read fails | fixed |
+| 2026-12-23 | S90 slice 2 | engineer | missing-state | Should fix | An MC failing only on its Dispatch group never reaches Needs you | fixed |
+| 2026-12-23 | S90 slice 2 | wording | wording | Should fix | RingCentral and database codes shown as code on the home page | fixed |
+| 2026-12-23 | S90 slice 2 | tests | test-gap | Should fix | “Never a code” check passes for a lower-cased code | fixed |
+| 2026-12-23 | S90 slice 2 | tests | test-gap | Should fix | Row order, card text and plan filter untested | fixed |
+| 2026-12-23 | S90 slice 2 | engineer | missing-state | Later | A deploy hides a failing job that never worked | fixed |
+| 2026-12-23 | S90 slice 2 | wording | wording | Later | Card says “a background job” for several | fixed |
+| 2026-12-23 | S90 slice 2 | tests | test-gap | Later | Keeping records never goes through forNeedsYou in a test | fixed |
+| 2026-12-23 | S90 slice 2 | tests | test-gap | Later | Emergency administrator’s exception untested over HTTP | fixed |
+| 2026-12-23 | S90 slice 2 | tests | demo-gap | Later | Demo test passes with an empty jobs list | fixed |
 
 From the section 88 slice 1 code review (Dec 22, 2026):
 - duplicated-rule (new): a script that fails on a kind-only EMAIL hand-over test (`handedOver(…, 'EMAIL')`, `usedBy` with only `kind`, in SQL or TypeScript) outside a short allowlist (seen in: S88 slice 1, items 4 and 6; same type in S84, S85, S86).
@@ -870,3 +880,8 @@ From the section 92 slice 1 review (Dec 23):
 - test-gap: one table over `JOBS`, each with its “still going” case (lock, lease, 409 or in-process guard), seeded with an earlier good run and failing when a job has no case; build it with “each job’s outside service fails” (seen in: System health 2+3; now S90 slice 1).
 - accessibility: a script that fails when an in-page `href="#…"` points to an id on an element that can’t take focus (seen in: S88 slice 1 and its fixes; now S90 slice 1).
 - wording: snapshot every whole `stateLines` sentence per job and state (seen in: S85 slice 1, System health 2+3; now S90 slice 1).
+
+From S90 slice 2 (Dec 23):
+- wording (third case, worth building): every failure code the API can record, RingCentral’s and Google’s included, has words in `WHY` and `FAILURE_HELP` (S85 slice 1, System health 2+3, S90 slice 2).
+- missing-state: “each job’s outside service fails” also asserts the job reaches Needs you after its Late time, for the main company and an MC, with the Dispatch group failing alone as its own case (S85 slice 2 twice, System health 2+3, S90 slice 2).
+- demo-gap: “Demo records keep what they send” fails when a list the demo is meant to fill is empty (S81 slices 2 and 6, S86 slice 1, S88 slice 1, S90 slice 2).

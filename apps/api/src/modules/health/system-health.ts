@@ -138,12 +138,14 @@ export class SystemHealthService {
   }
   /**
    * Section 75: one Reading Google Workspace line per MC connection, from its own read state; since section 90 also while its
-   * checks are off. A Dispatch group that couldn't be read is a failure too, as for the main company; the users' read saved at
-   * the same moment, so it is put a millisecond earlier for the failure to be the newer.
+   * checks are off. A Dispatch group that couldn't be read is a failure too, as for the main company. The users' read still
+   * saves then, every hour, so the last good run is when the group was last read: its members are replaced only by a good read
+   * of it. A millisecond keeps the failure the newer.
    */
   private connections(): Promise<McRow[]> {
     return this.db.query(`SELECT c.id, c.domain, m.name AS "mcName", c."checksOn", c."keyCiphertext", c."keyRefusedAt", c."testPassedAt", greatest(c."updatedAt", c."testPassedAt") AS "changedAt",
-      c."lastReadAt" AS "lastRunAt", c."lastGoodReadAt" - CASE WHEN f.code IS NULL THEN interval '0' ELSE interval '1 millisecond' END AS "lastOkAt",
+      c."lastReadAt" AS "lastRunAt", CASE WHEN f.code IS NOT NULL AND c."lastFailureCode" IS NULL
+        THEN (SELECT max(least(g."readAt", c."lastReadAt" - interval '1 millisecond')) FROM google_group_members g WHERE g."connectionId" = c.id) ELSE c."lastGoodReadAt" END AS "lastOkAt",
       CASE WHEN f.code IS NOT NULL THEN c."lastReadAt" END AS "lastFailedAt", f.code AS "failureCode"
       FROM google_connections c CROSS JOIN LATERAL (SELECT coalesce(c."lastFailureCode", CASE WHEN c."dispatchGroup" IS NOT NULL THEN c."groupFailureCode" END) AS code) f JOIN mcs m ON m.id = c."mcId" WHERE c."removedAt" IS NULL ORDER BY m.name`);
   }

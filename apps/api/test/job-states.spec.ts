@@ -63,6 +63,8 @@ describe('a background job’s state (section 90)', () => {
     // Counted again from a settings change or a passed test, and from the server's start when it never worked.
     expect([home({ ...failing, lastOkAt: ago(DAY), changedAt: ago(5 * MIN) }), home({ ...failing, lastOkAt: ago(DAY), changedAt: ago(30 * MIN) })]).toEqual([false, true]);
     expect([home({ ...failing, lastOkAt: null }, ago(5 * MIN)), home({ ...failing, lastOkAt: null }, ago(30 * MIN))]).toEqual([false, true]);
+    // It never worked since its settings changed: a restart doesn't start the wait again.
+    expect(home({ ...failing, lastOkAt: null, changedAt: ago(DAY) }, ago(MIN))).toBe(true);
     // Google's hours are 7 AM to 7 PM: failing at 6:58 PM isn't on the home page at night.
     const night = { rule: JOB_RULES.GOOGLE_READ, lastOkAt: new Date('2026-12-21T22:58:00Z'), lastFailedAt: new Date('2026-12-21T23:58:00Z'), lastFinishedAt: null };
     expect(['2026-12-22T04:00:00Z', '2026-12-22T13:57:00Z', '2026-12-22T13:58:00Z'].map(at => home(night, started, new Date(at)))).toEqual([false, false, true]);

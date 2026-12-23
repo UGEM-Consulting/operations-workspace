@@ -76,12 +76,33 @@ export function needsYouJobs(jobs: Job[]): { urgent: boolean; title: string; det
   if (!jobs.length) return null;
   if (jobs.length > 1) return { urgent: true, title: `${jobs.length} background jobs need a look`, detail: [{ text: jobsTitle(jobs) }] };
   const [job] = jobs, state = stateOf(job), last = finishedAt(job);
-  const worked: Line = job.lastOkAt ? { text: 'last worked', iso: job.lastOkAt } : { text: 'hasn’t worked yet' };
-  const why = job.reason ? JOB_HELP[job.reason]?.title ?? whyWords(job.reason === 'KEY_REFUSED' ? 'TOKEN_HTTP_400' : job.reason) : whyWords(job.failureCode);
+  const worked: Line[] = job.lastOkAt ? [{ text: 'last worked', iso: job.lastOkAt }] : [];
+  // Words only on the home page: a code nobody wrote words for (a database error's number) is on System health as recorded.
+  const why = (job.reason ? JOB_HELP[job.reason]?.title : undefined) ?? WHY[job.reason === 'KEY_REFUSED' ? 'TOKEN_HTTP_400' : job.failureCode ?? ''] ?? 'Something went wrong';
   const detail: Line[] = state === 'LATE' ? [last ? { text: 'Last finished', iso: last } : { text: 'Hasn’t finished a run yet' }, ...(job.dueAt ? [{ text: 'should have finished by', iso: job.dueAt }] : [])]
-    : state === 'LOST_SETUP' ? [{ text: `${MISSING[job.job] ?? 'What it needs isn’t'} set up any more` }, worked]
-      : [{ text: job.reason === 'DIDNT_FINISH' && job.mondayOn ? `Didn’t finish on ${day(job.mondayOn)}` : why }, job.runsAgainOn ? { text: `runs again ${day(job.runsAgainOn)}` } : worked];
+    : state === 'LOST_SETUP' ? [{ text: `${MISSING[job.job] ?? 'What it needs isn’t'} set up any more` }, ...worked]
+      : [{ text: job.reason === 'DIDNT_FINISH' && job.mondayOn ? `Didn’t finish on ${day(job.mondayOn)}` : why }, ...(job.runsAgainOn ? [{ text: `runs again ${day(job.runsAgainOn)}` }] : worked)];
   return { urgent: job.job !== 'RETENTION', title: jobsTitle(jobs), detail };
+}
+
+/** The row's key in Needs you. */
+export const JOBS_ROW = 'jobs';
+type Keyed = { key: string };
+/**
+ * Where the row for jobs goes: first, because a stopped job can be why the rest looks empty; when it isn't urgent, after the
+ * work (the first workRows rows) and before the messages.
+ */
+export const placeJobsRow = <T extends Keyed>(rows: T[], row: T | null, urgent: boolean, workRows: number): T[] =>
+  !row ? rows : urgent ? [row, ...rows] : [...rows.slice(0, workRows), row, ...rows.slice(workRows)];
+/** The morning plan never gets that row, so with nothing else in Needs you there is nothing to plan. */
+export const rowsToPlan = <T extends Keyed>(rows: T[]) => rows.filter(row => row.key !== JOBS_ROW);
+/** The Needs you card's text, in the order its rows come. jobs: how many the row counts; loaded: whether IT's own list could be read. */
+export function needsYouText(rows: Keyed[], jobs = 1, loaded = true) {
+  const one = jobs === 1, first = rows[0]?.key === JOBS_ROW;
+  if (!loaded) return `${one ? 'A background job needs' : 'Background jobs need'} a look. The rest of this list couldn’t be loaded.`;
+  if (!rows.length) return 'Nothing overdue, due today or blocked.';
+  if (first && rows.length === 1) return `Nothing overdue, due today or blocked, but ${one ? 'a background job needs' : 'background jobs need'} a look.`;
+  return first ? 'Background jobs first, then overdue, due today, blocked, messages that didn’t go and security.' : 'Overdue first, then due today, blocked, messages that didn’t go and security.';
 }
 
 export interface Banner { tone: 'success' | 'info' | 'warning'; title: string; text: string; jobs: boolean }

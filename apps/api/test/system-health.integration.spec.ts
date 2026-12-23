@@ -165,6 +165,29 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
     expect(await home()).toEqual([line]);
     expect(JSON.stringify(await health.forNeedsYou())).not.toMatch(/sealed|reader@|connectionId|needsYou/);
     expect(JSON.stringify((await health.overview()).jobs)).not.toMatch(/needsYou/);
+    // Only its Dispatch group fails, while the users' read saves every hour: once the group hasn't been read for its Late time.
+    keyOpens = true;
+    await db.query(`UPDATE google_connections SET "dispatchGroup" = 'dispatch@harbor.example.test', "groupFailureCode" = 'HTTP_403', "lastReadAt" = $1, "lastGoodReadAt" = $1`, [before(MIN)]);
+    const group = (at: Date) => db.query(`INSERT INTO google_group_members (email, "readAt", "connectionId") SELECT 'riley@harbor.example.test', $1, id FROM google_connections ON CONFLICT (email, coalesce("connectionId", '00000000-0000-0000-0000-000000000000')) DO UPDATE SET "readAt" = $1`, [at]);
+    const harbor = async () => (await health.overview()).jobs.find(item => item.mcName);
+    await group(before(HOUR));
+    expect(await home()).toEqual([]);
+    expect(await harbor()).toMatchObject({ state: 'FAILING', failureCode: 'HTTP_403', lastOkAt: before(HOUR) });
+    await group(before(2 * DAY));
+    expect(await home()).toEqual([line]);
+    // One person's membership checked since the failed read isn't a good read of the group.
+    await group(real);
+    expect(await harbor()).toMatchObject({ state: 'FAILING', lastOkAt: before(MIN + 1) });
+    await db.query('DELETE FROM google_group_members');
+    expect(await harbor()).toMatchObject({ state: 'FAILING', lastOkAt: null });
+  });
+
+  it('sends a Monday run that was cut off to Needs you, with its days (slice 2)', async () => {
+    const real = new Date(), before = (ms: number) => new Date(real.getTime() - ms);
+    for (const name of JOBS) await ran(name, before(1000));
+    await db.query(`UPDATE job_runs SET "lastOkAt" = $1 WHERE job = 'RETENTION'`, [before(7 * DAY)]);
+    await db.query(`INSERT INTO retention_runs (day, "startedAt", "finishedAt", failed) VALUES ('2026-12-21', $1, NULL, 0)`, [before(4 * HOUR)]);
+    expect((await health.forNeedsYou()).jobs).toEqual([expect.objectContaining({ job: 'RETENTION', state: 'FAILING', reason: 'DIDNT_FINISH', mondayOn: '2026-12-21', runsAgainOn: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) })]);
   });
 
   it('keeps a Monday run that failed or was cut off Failing until a later Monday’s run ends', async () => {

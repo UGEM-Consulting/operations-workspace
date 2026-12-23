@@ -6,7 +6,8 @@ import type { RcStatus } from '@/features/ringcentral/types';
 import type { ItTasks } from '@/features/it/types';
 import type { ReviewSummary } from '@/features/onboarding/types';
 import { Panel } from './gm-home';
-import { JOBS_ROW, NeedsYouCard, needsYouRows } from './needs-you';
+import { rowsToPlan } from '@/features/health/job-view';
+import { NeedsYouCard, needsYouRows } from './needs-you';
 import { MorningPlan } from './morning-plan';
 
 async function read<T>(path: string, schema?: Parameters<typeof readResponse>[2]): Promise<T | null> {
@@ -36,7 +37,7 @@ export async function AdminItHome({ userId, firstName, admin, reviews: showRevie
   const stats: Stats | null = tasks?.stats ?? null;
   const undelivered = needs?.messages ? needs.messages.reduce((total, box) => total + box.failed + box.stuck, 0) : null;
   const it = (view: string) => `/it/tasks?view=${view}`;
-  const rows = needs ? needsYouRows(needs, security, ringcentral?.leftEnabled, jobs?.jobs) : [];
+  const rows = needsYouRows(needs, security, ringcentral?.leftEnabled, jobs?.jobs);
   return <div className="space-y-6">
     <PageHeader title={`Welcome back, ${firstName}`} description="Everything waiting for IT and administration, most urgent first." />
     {stats && <section aria-label="IT at a glance" className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
@@ -49,10 +50,11 @@ export async function AdminItHome({ userId, firstName, admin, reviews: showRevie
         : <StatCard label="Scheduled removals" value={stats.scheduled} tone="info" detail={stats.nextScheduled ? <>Next {dayLabel(stats.nextScheduled, false)}</> : 'None coming up'} href={it('scheduled')} />}
     </section>}
     <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-      {needs ? <div className="grid gap-6">
+      {/* Background jobs have their own read (section 90), so their row shows even when IT's list can't be read. */}
+      {needs || rows.length ? <div className="grid gap-6">
         {/* Section 68 part 1: the morning plan, while an administrator has it on, above the list it orders. It never gets the background jobs' row (section 90). */}
-        {needs.planOn && <MorningPlan userId={userId} admin={admin} rows={rows.filter(row => row.key !== JOBS_ROW).map(row => ({ key: row.key, title: row.title, href: row.href }))} />}
-        <NeedsYouCard rows={rows} />
+        {needs?.planOn && <MorningPlan userId={userId} admin={admin} rows={rowsToPlan(rows).map(row => ({ key: row.key, title: row.title, href: row.href }))} />}
+        <NeedsYouCard rows={rows} jobs={jobs?.jobs.length} loaded={!!needs} />
       </div> : <div className="max-xl:hidden" />}
       <div className="grid gap-4">
         {reviews && <Panel title="Onboarding" href="/onboarding/applications" link="Open applications" rows={[
