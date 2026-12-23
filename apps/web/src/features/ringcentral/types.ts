@@ -6,7 +6,9 @@ export type RcState = 'NOT_CONFIGURED' | 'CONNECTED' | 'REFUSED';
 export interface RcTestStep { key: string; ok: boolean; count?: number; companyCount?: number; extension?: string | null; code?: string; warning?: boolean }
 export interface RcTest { at: string; passed: boolean; steps: RcTestStep[] }
 export interface RcSettings {
-  version: number; checksOn: boolean; state: RcState; configured: boolean; jwtExpiresAt: string | null;
+  version: number; checksOn: boolean;
+  /** Section 89: false for the emergency administrator, who may only turn the checks off. An older API sends none. */
+  canTurnOn?: boolean; state: RcState; configured: boolean; jwtExpiresAt: string | null;
   /** Staging: how many test users it reads (RINGCENTRAL_ONLY_EMAILS); 0 everywhere else. */
   onlyTestUsers: number;
   lastTestAt: string | null; lastTest: RcTest | null; testPassedAt: string | null; refusedAt: string | null;

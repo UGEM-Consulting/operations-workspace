@@ -719,6 +719,103 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S87 slice 3 | wording | wording | Later | Card says "two people", badge and alert "2" or "2 or more" | fixed |
 | 2026-12-23 | S87 slice 3 | architect | duplicated-rule | Later | Kind-to-columns mapping copied from mainKeySql | fixed |
 | 2026-12-23 | S87 slice 3 | architect | scope-value | Later | counts.heldByTwo sent, read by no page | fixed |
+| 2026-12-22 | S89 design | architect, database | db-integrity | Should fix | Copy tables and rc_known keyed without the account: one number or mark can't exist in two accounts | fixed |
+| 2026-12-22 | S89 design | database | deploy-overlap | Should fix | Main statements (emptyCopy, 30-day, savePerson, endMarks, counts) touch MC rows; deploy order misplaced | fixed |
+| 2026-12-22 | S89 design | database, privacy, architect | db-integrity | Should fix | Remove waits a 15-min lease; one-person reads not locked against Remove | fixed |
+| 2026-12-22 | S89 design | security | security-boundary | Should fix | Replace keeps old credentials until a pass | fixed |
+| 2026-12-22 | S89 design | security | role-scope | Should fix | Emergency routes unnamed; main switch lets them turn checks on | fixed |
+| 2026-12-22 | S89 design | privacy | privacy-scope | Should fix | Staging filter from env list, not the connection's own | fixed |
+| 2026-12-22 | S89 design | database | db-integrity | Should fix | Domain and client-ID refusals not unique in the database | fixed |
+| 2026-12-22 | S89 design | security | refusal-order | Should fix | Refusals before the code not stated | fixed |
+| 2026-12-22 | S89 design | ux | design-mismatch | Should fix | Add, row menu, Replace placement and main settings unlike Google's | fixed |
+| 2026-12-22 | S89 design | ux, wording, accessibility | missing-state | Should fix | Test dialog offers Turn on checks with checks on; failed test and landing not drawn | fixed |
+| 2026-12-22 | S89 design | ux, wording | missing-state | Should fix | No key, empty, all connected, emergency view, All and paused tabs not drawn; Not checked as a tab | fixed |
+| 2026-12-22 | S89 design | wording | wording | Should fix | Guide contradicts the built guide (who makes the app, role rights) | fixed |
+| 2026-12-22 | S89 design | wording, ux | wording | Should fix | Refused and Ready states named several ways; no RC_TOKEN_401 words | fixed |
+| 2026-12-22 | S89 design | wording, accessibility | wording | Should fix | Remove dialog on a Not tested connection lists a read; focus after Remove | fixed |
+| 2026-12-22 | S89 design | wording, security | wording | Should fix | Refusal words missing; Setup design note; "Its own account" unchecked | fixed |
+| 2026-12-22 | S89 design | accessibility | accessibility | Should fix | Read now's label lacks its visible text; no status after a read | fixed |
+| 2026-12-22 | S89 design | privacy | privacy-scope | Should fix | The MC read covers carrier staff who never work with UGEM; not stated | fixed |
+| 2026-12-22 | S89 design | architect | duplicated-rule | Should fix | rc_connections copies rc_settings' logic; reuse not stated | fixed |
+| 2026-12-22 | S89 design | architect | scope-value | Should fix | Slice 1 a week; split 1a/1b/1c | fixed |
+| 2026-12-22 | S89 design | privacy | db-integrity | Should fix | (pass 2) 30-day orphan clean-up would delete main-account rows and marks (connectionId NULL) | fixed |
+| 2026-12-22 | S89 design | accessibility | accessibility | Should fix | (pass 2) Focus after Replace and test not written | fixed |
+| 2026-12-22 | S89 design | wording | wording | Should fix | (pass 2) Refused MC says Checked by hand, main says no line; filter renamed "another company" | fixed |
+| 2026-12-22 | S89 design | architect, database | deploy-overlap | Should fix | (pass 2) Main-statement list incomplete (guards, joins, unmark); no test enforcing it | fixed |
+| 2026-12-22 | S89 design | architect | duplicated-rule | Should fix | (pass 2) Which MC owns a domain: no named shared query | fixed |
+| 2026-12-22 | S89 design | architect | scope-value | Should fix | (pass 2) Slice 2 a week; split 2a/2b | fixed |
+| 2026-12-22 | S89 design | database | db-integrity | Should fix | (pass 2) PG<15 fallback missing for rc_known; Render version unchecked | fixed |
+| 2026-12-22 | S89 design | database | deploy-overlap | Should fix | (pass 2) Slice 2b migration and its down not described; rollback past 1a after 2b | fixed |
+| 2026-12-22 | S89 design | ux | missing-state | Should fix | (pass 2) Sign-in refused at first test left as Not tested; Add enabled with no MC left; Read all now undefined | fixed |
+| 2026-12-22 | S89 design | security | refusal-order | Should fix | (pass 2) Account-already-connected listed as a pre-save refusal though only a test can know it | fixed |
+| 2026-12-22 | S91 design | privacy, wording | privacy-scope | Blocker | Turn on recording claimed callers hear an announcement without reading it; it could record without notice in all-party-consent states | fixed |
+| 2026-12-22 | S91 design | wording | wording | Blocker | The Core line "Recorded by hand" read as "calls are recorded" | fixed |
+| 2026-12-22 | S91 design | privacy | privacy-scope | Should fix | No Authorization line for the first RingCentral writes and the new reads | fixed |
+| 2026-12-22 | S91 design | privacy, database | privacy-scope | Should fix | Recorded and SMS states were kept, but Kept, the migration and Keeping records didn't list them | fixed |
+| 2026-12-22 | S91 design | privacy | privacy-scope | Should fix | The new reads weren't filtered to test users on staging | fixed |
+| 2026-12-22 | S91 design | privacy | privacy-scope | Should fix | The Turn-on dialog claimed the SOP tells staff they are recorded (unconfirmed) | fixed |
+| 2026-12-22 | S91 design | security | role-scope | Should fix | Routes unnamed; the emergency admin could turn changes on through the settings PATCH | fixed |
+| 2026-12-22 | S91 design | security | security-boundary | Should fix | The switch wasn't tied to a passing test of the credential in use (no Super Admin check, no fingerprint) | fixed |
+| 2026-12-22 | S91 design | security | security-boundary | Should fix | Staging could assign any number to any user on the real account | fixed |
+| 2026-12-22 | S91 design | security, architect, database | scope-value | Should fix | MC change credential columns on rc_connections, a section 89 table that isn't built yet | fixed |
+| 2026-12-22 | S91 design | architect, ux, wording | duplicated-rule | Should fix | NANP table and Number rules ordering in the web; type picked by IT; rule wording disagreed (moot: Number rules dropped by the user) | fixed |
+| 2026-12-22 | S91 design | architect | duplicated-rule | Should fix | The SMS how-to fold-out duplicated IT guides | fixed |
+| 2026-12-22 | S91 design | architect, database | duplicated-rule | Should fix | Turn off recording didn't set the ringCentralOff ticks that completing the step needs | fixed |
+| 2026-12-22 | S91 design | architect | scope-value | Should fix | Slice 2 was about 4 days long; picker options source not stated | fixed |
+| 2026-12-22 | S91 design | database | db-integrity | Should fix | Assign held a transaction across RingCentral calls; two presses at once; step 3 version vs number; lease cleared only on success | fixed |
+| 2026-12-22 | S91 design | database | migration-rollback | Should fix | The rollback condition missed used-then-off changes and RC_ACTION entries | fixed |
+| 2026-12-22 | S91 design | database | deploy-overlap | Should fix | Copy columns not in the migration; an older API's read would wipe them | fixed |
+| 2026-12-22 | S91 design | accessibility | accessibility | Should fix | Focus lost after Assign, recording, "taken" and Clear the filters; count, loading and empty not announced | fixed |
+| 2026-12-22 | S91 design | accessibility | accessibility | Should fix | Area code field used a numeric keypad but asked for commas; the DIFFERS SMS line told states apart by colour alone | fixed |
+| 2026-12-22 | S91 design | ux, accessibility | design-mismatch | Should fix | RcActRecordedScreen reverted earlier steps; two filled buttons on one card | fixed |
+| 2026-12-22 | S91 design | ux, wording | missing-state | Should fix | Not drawn: Lines (blank), removal after Turn off, changes off, no credential, turn-on, emergency admin, picker opening and toll-free, taken, Core, Needs you | fixed |
+| 2026-12-22 | S91 design | ux | missing-state | Should fix | "Show any area code" on an empty list kept the other filters; a number pre-selected after taken | fixed |
+| 2026-12-22 | S91 design | ux | scope-value | Should fix | Inbound/Outbound tick boxes contradicted the fixed rule | fixed |
+| 2026-12-22 | S91 design | wording | wording | Should fix | Buttons didn't name RingCentral; one state with several names; "recorded" meant both kept here and calls recorded | fixed |
+| 2026-12-22 | S91 design | wording | wording | Should fix | Test changes overclaimed; refusals without a next step; "inventory"; design notes on pages; no words for a refused change credential | fixed |
+| 2026-12-23 | S89+91 merge | security | role-scope | Should fix | Emergency admin could GET an MC's numbers through the ringcentral/changes routes; the refusal pattern missed the numbers GET | fixed |
+| 2026-12-23 | S89+91 merge | security | security-boundary | Should fix | No per-MC staging test numbers enforced (testNumbers column added) | fixed |
+| 2026-12-23 | S89+91 merge | security | security-boundary | Should fix | Same app allowed in the read and change slots; read role with write rights only warned | fixed |
+| 2026-12-23 | S89+91 merge | security | role-scope | Should fix | Change-credential remove, routes and events unspecified | fixed |
+| 2026-12-23 | S89+91 merge | database | migration-rollback | Should fix | Slice 4 migration vs 1b order, and rollback rules conflicted | fixed |
+| 2026-12-23 | S89+91 merge | database | db-integrity | Should fix | Older API's Remove leaves change ciphertexts; 30-day clean-up now nulls them | fixed |
+| 2026-12-23 | S89+91 merge | database | stale-version | Should fix | Assign step 2 used the credential without reloading the connection row | fixed |
+| 2026-12-23 | S89+91 merge | ux | design-mismatch | Should fix | Main settings drawn two ways; read-side "never changes RingCentral" said of both apps; emergency screen against the sheet | fixed |
+| 2026-12-23 | S89+91 merge | ux | missing-state | Should fix | MC with no change credential, its add dialog and refusal not drawn; Needs you naming an MC not drawn | fixed |
+| 2026-12-23 | S89+91 merge | ux | wording | Should fix | "Credentials" ambiguous; Needs you and refusals didn't name the account; main checks switch didn't say it turns changes off | fixed |
+| 2026-12-23 | S89+91 merge | ux | accessibility | Should fix | MC picker button overflowed at 390px | fixed |
+| 2026-12-23 | S89 new numbers | security | security-boundary | Should fix | Buy accepted any number id from the client; bind it to the sets the API offered | fixed |
+| 2026-12-23 | S89 new numbers | security | limit-accounting | Should fix | 5-a-day count checked and raised in separate transactions; pending buy under the account lock | fixed |
+| 2026-12-23 | S89 new numbers | security | limit-accounting | Should fix | After UNKNOWN a second buy was possible; Choose a number off until checked | fixed |
+| 2026-12-23 | S89 new numbers | ux | missing-state | Should fix | Fresh set picked the first number for IT | fixed |
+| 2026-12-23 | S89 new numbers | ux | missing-state | Should fix | No screen for RingCentral didn't answer a buy | fixed |
+| 2026-12-23 | S89 new numbers | ux | design-mismatch | Should fix | Refusals screen kept a refusal the sheet removed | fixed |
+| 2026-12-23 | S89 new numbers | wording | wording | Should fix | Count claimed 20 numbers for 312 when 15 were 708 | fixed |
+| 2026-12-23 | S89 new numbers | wording | wording | Should fix | One action had three names (Assigned, Bought and assigned, New number bought) | fixed |
+| 2026-12-23 | S89 new numbers | wording | wording | Should fix | Old Assign and "moving numbers" words left | fixed |
+| 2026-12-23 | S89 new numbers | judge (security-3 fix) | security-boundary | Should fix | Checked in the Admin Portal press missing from the route list, allowlist and emergency refusals | fixed |
+| 2026-12-23 | S89 new numbers | judge (security-4 fix) | missing-state | Should fix | MC staging testNumbers rule still refused every new number; limited to recording | fixed |
+| 2026-12-23 | S89 new numbers | judge (security-2 fix) | db-integrity | Should fix | Pending buy had no table, migration, rollback or retention line | fixed |
+| 2026-12-23 | S89 add users | security | role-scope | Blocker | Add/Remove Users also deletes users; sheet said the credential can't | fixed |
+| 2026-12-23 | S89 add users | security | role-scope | Should fix | add-user and recording routes missing from routes, BFF and emergency refusals | fixed |
+| 2026-12-23 | S89 add users | security | role-scope | Should fix | Add body undefined; email from the checklist at the account's domain | fixed |
+| 2026-12-23 | S89 add users | security | refusal-order | Should fix | UNKNOWN add could create a second user | fixed |
+| 2026-12-23 | S89 add users | security | limit-accounting | Should fix | No daily cap on adds | fixed |
+| 2026-12-23 | S89 add users | ux | missing-state | Should fix | Recording button before a RingCentral user exists; no way back to the other direction | fixed |
+| 2026-12-23 | S89 add users | ux | design-mismatch | Should fix | Setup switches without current state; removal button grey; old scope words | fixed |
+| 2026-12-23 | S89 add users | ux | layout | Should fix | Alignment fix broke phone compare card header; tiles one per row | fixed |
+| 2026-12-23 | S89 add users | wording | copy-consistency | Should fix | Old Admin Portal add advice, direction-less recording words, refusals missing from sheet | fixed |
+| 2026-12-23 | S89 alignment | ux | layout | Should fix | Doubled dialog backdrop, misaligned side-by-side fields, Needs you rows, says-lines, phone padding (14 causes) | fixed |
+| 2026-12-23 | S89 read only | ux | design-mismatch | Should fix | Credential fields out of line when refused; phone tile arrow over its label; compare counts and read times didn't add up | fixed |
+| 2026-12-23 | S89 read only | ux | wording | Should fix | "Send a new code" under an authenticator code; a decided point still marked to confirm | fixed |
+| 2026-12-23 | S89 read only | ux | missing-state | Should fix | Main company's settings not drawn under the phone list | fixed |
+| 2026-12-23 | S89 slice 1a | tests | test-gap | Should fix | 4 account-limit tests passed without the limit (full read deletes, lookup by email, Check now early return, compare marks) | fixed |
+| 2026-12-23 | S89 slice 1a | ux | missing-state | Should fix | Emergency administrator told only after saving that turning the checks off is one-way | fixed |
+| 2026-12-23 | S89 slice 1a | engineer | db-integrity | Later | Two first marks at the same instant: 23505 on the constraint kept for an older API | fixed |
+| 2026-12-23 | S89 slice 1a | architect | duplicated-rule | Later | readCoverage wrote the account limit by hand | fixed |
+| 2026-12-23 | S89 slice 1a | tests | demo-gap | Later | Demo settings without canTurnOn | fixed |
+| 2026-12-23 | S89 slice 1a | ux | wording | Later | Disabled switch didn't say who can turn the checks on | fixed |
+| 2026-12-23 | S89 slice 1a | judge (ux-1 fix) | wording | Later | "turn them on again" could read as the marks | fixed |
 | 2026-12-23 | S88 slice 2 | staging test | wording | Should fix | Undo leaving says nothing was removed under a line naming a closed account | fixed |
 | 2026-12-23 | S33 company accounts | staging test | missing-state | Should fix | Open again refused for a previous owner names a tick that isn't there | fixed |
 | 2026-12-23 | S88 slice 2 | staging test | design-mismatch | Should fix | On wide screens a recorded email's done line sits at the right, away from its text | fixed |
@@ -887,6 +984,8 @@ From the section 87 slice 3 review (Dec 23):
 - deploy-overlap: one API test listing every capability flag GET security and Staff accounts send, failing when one the web reads is missing (seen in: S86 design, S87 slice 1, S92 design, S92 slice 2).
 - accessibility: fail when a `tone="danger"` Dialog has an input but no `focusTitle`, with a short allowlist (seen in: S92 design, S92 slice 1, S92 slice 2).
 
+- **From S89 design (proposed, not built):** a script that fails when a raw query on a table with a "connectionId" column (rc_*, google_*) has no "connectionId" in its WHERE, ON CONFLICT or INSERT columns, with an allowlist for whole-table maintenance (db-integrity; seen in S89 slice 1a (12 of 12 statements needed their own test), S75 slice 1 ×2, S83 slice 2, S89 design). check:migrations failing when a migration drops or replaces a unique constraint that an ON CONFLICT target in dev's code names (deploy-overlap; S81, S82, S84, S86, S89 designs). The route-roles inventory failing when an EMERGENCY_EXACT pattern matches a route whose service has no emergency test (role-scope; S75 slices 1–2, S85 slices 2–3, S89 design).
+
 ## Built checks
 
 - **1. Masking corpus (built 2026-12-18, the user's word).** `apps/api/test/masking-corpus.ts` holds fictional text with every pattern the rules promise to mask (25 kinds, 34 cases: emails, phones, long numbers, codes, VINs, extensions after "ext", @usernames, group titles, Latin and Cyrillic names with Russian and Kyrgyz case endings, -ия/-ья stems, vowel endings, brackets, short and everyday-word names, the person's own names, numbers and emails, plates, a claim's parties and numbers) and 9 cases of everyday words that must reach Claude as written. `masking-corpus.spec.ts` runs it through `maskText`, `maskForCoDriver`, `maskStepText` (Co-driver step questions, taken out of co-driver.ts for this), `maskNumbered`, `maskPlates` and claims' `Marks.mask`; each function is held only to the patterns its use promises, the rest listed as not promised. Known gaps are in its KNOWN_GAPS list, a ratchet: a gap that gets fixed fails the test until its line is removed. `anthropic-boundary.spec.ts` fails when anything but updates/claude.ts imports the Anthropic SDK, when Anthropic's address or key is named outside the listed files, or when a module not on its list uses ClaudeClient. Both run in CI's API tests. First run: two gaps fixed (the spoken dative Нурие of an -ия name; a Kyrgyz plate 01KG 123ABC, found in review), four left open (rows above: May as a name (Max-style short names were fixed after), Line/Linen over-masked, a plate in four spaced groups, a Kyrgyz plate after bare номер). A new pattern found in review is added to the corpus, not to a rule.
@@ -951,3 +1050,11 @@ From S90 slice 2 (Dec 23):
 - wording (third case, worth building): every failure code the API can record, RingCentral’s and Google’s included, has words in `WHY` and `FAILURE_HELP` (S85 slice 1, System health 2+3, S90 slice 2).
 - missing-state: “each job’s outside service fails” also asserts the job reaches Needs you after its Late time, for the main company and an MC, with the Dispatch group failing alone as its own case (S85 slice 2 twice, System health 2+3, S90 slice 2).
 - demo-gap: “Demo records keep what they send” fails when a list the demo is meant to fill is empty (S81 slices 2 and 6, S86 slice 1, S88 slice 1, S90 slice 2).
+| 2026-12-22 | S89 design | Revoke the last RingCentral access token on Remove or Replace | security-boundary |
+| 2026-12-22 | S89 design | Phone screens for an MC's RingCentral page and Replace dialog | missing-state |
+| 2026-12-22 | S89 design | CodeInput hides "Send a new code" for authenticator codes | wording |
+| 2026-12-22 | S89 design | Demo RingCentral dates relative to today | demo-gap |
+| 2026-12-22 | S91 design | A "Mark the step Completed too" box in the Assign and recording dialogs | missing-state |
+| 2026-12-22 | S91 design | Hide Turn on recording when "callers not told" is already known | missing-state |
+| 2026-12-23 | S89 new numbers | Phone: keep the dialog buttons fixed at the bottom with Show 100 | layout |
+| 2026-12-23 | S89 add users | Phone compare tile label touches its arrow | layout |
