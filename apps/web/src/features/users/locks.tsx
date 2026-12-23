@@ -83,8 +83,8 @@ function LocksCard(props: Props) {
     <CardHeader title={`${people.length} people have locks or many wrong passwords`} description="After wrong codes, someone may be in the account: check with the person now. After wrong passwords nobody got in: unlock if the tries were theirs, or leave the lock." />
     <Table caption="Locks" rows={people} rowKey={person => person.id} className="mt-3 border-t border-border" columns={[
       { key: 'person', label: 'Person', primary: true, cell: person => <Person name={full(person)} secondary={person.id === currentUserId ? 'You' : person.email} /> },
-      { key: 'what', label: 'What happened', cell: person => { const { tone, label, detail } = whatHappened(lockOf(person, now)!, !!google?.[person.id]); return <span className="grid justify-items-start gap-0.5"><Badge label={label} tone={tone} /><span className="text-xs text-muted-foreground">{detail}</span></span>; } },
-      { key: 'actions', label: 'Actions', cell: person => { const lock = lockOf(person, now)!; return <div data-lock tabIndex={-1} className="flex flex-wrap gap-2 outline-none">{person.id === currentUserId ? lock.kind === 'codes' && securityLink : <LockActions {...props} person={person} lock={lock} />}</div>; } },
+      { key: 'what', label: 'What happened', cell: person => { const { tone, label, detail } = whatHappened(lockOf(person, now)!, !!google?.[person.id]); return <span className="grid grid-cols-1 justify-items-start gap-0.5 max-sm:[&>span]:whitespace-normal"><Badge label={label} tone={tone} /><span className="text-xs text-muted-foreground">{detail}</span></span>; } },
+      { key: 'actions', label: 'Actions', cell: person => { const lock = lockOf(person, now)!; return <div data-lock tabIndex={-1} className="flex flex-wrap gap-2 outline-none">{person.id === currentUserId ? lock.kind === 'codes' ? securityLink : <span className="text-xs text-muted-foreground">{lock.ended ? 'Nothing to do' : 'Another administrator can unlock you'}</span> : <LockActions {...props} person={person} lock={lock} />}</div>; } },
     ]} />
   </Card>;
 }
