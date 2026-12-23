@@ -37,7 +37,8 @@ export async function seatsUsing(em: Pick<EntityManager, 'query'>, email: string
 }
 /**
  * Section 88: the one email a request asks IT to close, and why a Google button may not close it (null when it may): a seat still
- * signs in with it, someone else here uses it, or the record has another email now. IT can still do it by hand.
+ * signs in with it, someone here uses it (they keep it elsewhere on their own record too), or the record has another email now.
+ * IT can still do it by hand.
  */
 export async function emailToClose(em: EntityManager, request: ItAccountRequest): Promise<{ email: string | null; status: string | null; refusal: string | null }> {
  const email = request.profile.close.find(item => item.label === 'Company email')?.value ?? null;
@@ -45,10 +46,13 @@ export async function emailToClose(em: EntityManager, request: ItAccountRequest)
  if (!email || !status || request.completedAt || request.cancelledAt) return { email, status, refusal: null };
  const using = await seatsUsing(em, email);
  if (using.length) return { email, status, refusal: `It still signs in to ${using.join(' and ')}. Move or end that seat first.` };
- const now = request.accountId ? (await em.getRepository(CompanyAccount).findOneBy({ id: request.accountId }))?.companyEmail : (await mainAccounts(em, request.memberId)).companyEmail;
+ const main = (await mainAccounts(em, request.memberId)).companyEmail, accounts = await em.getRepository(CompanyAccount).findBy({ memberId: request.memberId });
+ const now = request.accountId ? accounts.find(account => account.id === request.accountId)?.companyEmail : main;
  if (now?.toLowerCase() !== email.toLowerCase()) return { email, status, refusal: 'Their recorded email changed after this was asked for. Check which one to close, then do it by hand.' };
+ const theirs = [request.accountId ? main : request.newCompanyEmail, ...accounts.filter(account => account.status !== 'CLOSED' && account.id !== request.accountId).map(account => account.companyEmail)];
+ if (theirs.some(value => value?.toLowerCase() === email.toLowerCase())) return { email, status, refusal: 'They still have this email on another account of theirs. Check with the manager before closing it by hand.' };
  const keepers = (await emailKeepers(em, { memberId: request.memberId, profile: {} as never }, [email])).get(email.toLowerCase()) ?? [];
- return { email, status, refusal: keepers.length ? `${keepers.map(keeper => keeper.name).join(' and ')} still ${keepers.length > 1 ? 'use' : 'uses'} this email. Ask them first, then close it by hand.` : null };
+ return { email, status, refusal: keepers.length ? `${keepers.map(keeper => keeper.name).join(' and ')} still ${keepers.length > 1 ? 'use' : 'uses'} this email. Ask them first. If they don’t need it, close it by hand and record it with Update. If they do, set this task to Blocked and tell the manager.` : null };
 }
 
 /**

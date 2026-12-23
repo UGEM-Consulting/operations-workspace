@@ -113,7 +113,7 @@ A refusal that says Reload replaces the dialog's button with **Reload**. Google'
 
 ### Undo leaving and coming back
 - Undo reads the main email's own record. A step that is In progress only because of another company's email no longer asks IT to restore the main one, and the Undo dialog names the other companies' emails already closed. (Slice 1.)
-- Nothing at another company comes back by itself. "Doesn't come back by itself" in Undo leaving and Rehire names the closed accounts. IT restores one in that MC's Admin console and opens it again on their page. (Slice 2.)
+- Nothing at another company comes back by itself. "Doesn't come back by itself" in Undo leaving and Rehire names the closed accounts. IT restores one in that MC's Admin console, then an administrator opens it again on their page (corrected in slice 2's review: IT specialists have no Dispatchers page). (Slice 2.)
 
 ### Around it (slice 2)
 - **When the removal finishes,** the accounts whose email was recorded as closed become Closed on their page. One kept for a load board seat becomes Kept for load boards, which exists today. One kept for another reason stays Active, with "Kept for Jordan Vale" for those who may see why. Undo leaving does the same for what was already closed. If the account's RingCentral number is still on (or the email is kept and the number is off), the two are split, as Change MC does today. **Nothing to close** changes nothing on their page: the address there needs correcting.
@@ -129,7 +129,7 @@ RingCentral at other companies (the RingCentral step), Delete, forwarding, Resto
 - **Never:** a person's address in the activity, a password, or anything new read from Google. Claude is sent nothing new.
 
 ### Messages and alerts
-None.
+None of its own. A removal opened late, for a support on notice whose first account is added or opened again, sends IT's usual removal alert.
 
 ### Migration and rollback
 None. Activity entries have no fixed list of kinds.

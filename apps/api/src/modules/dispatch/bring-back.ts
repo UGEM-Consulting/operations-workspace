@@ -11,7 +11,7 @@ import { followUpsOnReturn } from '../it/follow-ups';
 import { askToCloseAccount, mainAccounts, seatsUsing } from '../company-accounts/account-requests';
 import { CompanyAccount } from '../company-accounts/company-accounts.entity';
 import { createReturnSetup } from '../it/support-setup';
-import { closedOtherEmails, lockCompanyAccounts, OTHER_EMAIL_EVENT, settleOtherAccounts } from '../it/other-emails';
+import { closedElsewhere, lockCompanyAccounts, OTHER_EMAIL_EVENT, settleOtherAccounts } from '../it/other-emails';
 import { EmailDone, emailHandedOver, handedOver, ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, RemovalProfile } from '../it/it.entity';
 import { DispatchEvent, DispatchEventType, DispatchMember, ExistingMemberRecord, MemberAssignment, MemberSupportLink, Team } from './dispatch.entity';
 import { lockCatchUpLinks, lockTeam, onLeave, onNotice, supportedDispatcher, supportedTeam } from './create-member';
@@ -484,9 +484,9 @@ export class BringBackService {
     FROM member_shared_accounts s LEFT JOIN dispatch_members u ON u.id = s."memberId" LEFT JOIN dispatch_members o ON o.id = s."ownerMemberId"
     WHERE ((s."ownerMemberId" = $1 AND s."endedHow" = 'OWNER_LEFT') OR (s."memberId" = $1 AND s."endedHow" = 'LEFT')) AND s."endedAt" >= $2 ORDER BY s.kind`, [member.id, since]),
   ]);
-  // Their accounts at other companies IT closed (section 88): IT restores one by hand and opens it again on their page.
-  const otherEmails = removal ? await closedOtherEmails(em, removal) : [];
-  return { drivers, supports, ledTeams: teams.map((row: { name: string }) => row.name), seats, sharing, otherEmails };
+  // Their accounts at other companies IT closed (section 88): IT restores one by hand, then an administrator opens it again on their page.
+  const elsewhere = removal ? await closedElsewhere(em, removal) : { otherEmails: [], otherNumbers: [] };
+  return { drivers, supports, ledTeams: teams.map((row: { name: string }) => row.name), seats, sharing, ...elsewhere };
  }
 
  /** Their last MC and team, when it ended with the leaving. */

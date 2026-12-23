@@ -677,9 +677,12 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
         : { state: 'NOT_FOUND' as const, orgUnitPath: null, lastLoginDay: null, member: null, twoStepOn: null, lastLoginAt: null };
       const put = (kind: CompareRow['kind'], email: string, here: Here, entry: Stored | undefined, hereState: string) => add(key, kind, email, here, googleOf(entry), hereState);
       const recorded = new Set<string>(mailboxes);
+      // A leaver's closed address (section 88) that Google has as an alias of another account is that account's now, not theirs.
+      const othersNow = (account: (typeof recordedAccounts)[number], entry: Stored | undefined) => !!entry && entry.primaryEmail !== emailKey(account.value) && account.holders.length > 0 && account.holders.every(holder => holder.closedAccount);
       const workingHere = new Set<string>();
       for (const account of recordedAccounts.filter(entry => entry.kind === 'EMAIL')) {
         const email = emailKey(account.value);
+        if (othersNow(account, byEmail.get(email))) continue;
         recorded.add(email);
         if (!inThis(email)) continue;
         const holders = account.holders.filter(holder => holder.status !== 'LEFT'), left = account.holders.filter(holder => holder.status === 'LEFT');
@@ -730,7 +733,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
           const staffHere = emails.map(value => staffBy.get(value)).find(Boolean);
           // Section 83 slice 2: the dispatch record that holds the email is named first (a support, someone who left), so Remove
           // says who it is and goes in their History; a staff sign-in next; else nobody here.
-          const record = recordedAccounts.find(account => account.kind === 'EMAIL' && emails.includes(emailKey(account.value)));
+          const record = recordedAccounts.find(account => account.kind === 'EMAIL' && emails.includes(emailKey(account.value)) && !othersNow(account, entry));
           const holders = record?.holders.filter(holder => holder.status !== 'LEFT') ?? [], left = record?.holders.filter(holder => holder.status === 'LEFT') ?? [];
           // A dispatcher working here whose account is recorded at another company (that MC's own group may want them): by hand.
           if (holders.some(holder => holder.status !== 'LEFT' && positions.get(holder.memberId) === 'DISPATCHER')) keepByHand.add(`${key}:${entry?.primaryEmail ?? email}`);

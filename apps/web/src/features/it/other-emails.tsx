@@ -12,7 +12,7 @@ import { PendingHint } from '@/components/ui/pending-hint';
 import { Badge } from '@/components/ui/status-badge';
 import { googleActionTitle } from '@/features/google/actions';
 import { OtherGoogleLine } from '@/features/google/checks';
-import { possessive, type GoogleCheck, type GoogleOtherCheck } from '@/features/google/types';
+import { byHandWhy, possessive, type GoogleCheck, type GoogleOtherCheck } from '@/features/google/types';
 import { ApiError, errorMessage, mutate, readApi } from '@/lib/client-api';
 import { actionWord, doneFor, type EmailAction } from './email-words';
 import { SeatDone, sharedNames } from './step-seats';
@@ -39,7 +39,7 @@ export function otherEmailTitle(metadata: Record<string, unknown>) {
 function groupSaid(group: { done: 'REMOVED' | null; already?: boolean; unconfirmed?: boolean; recorded?: boolean; group?: string | null } | undefined) {
   if (!group) return '';
   const which = group.group ?? 'the Dispatch group';
-  const said = group.done ? group.already ? ` They were already out of ${which}.` : ` Removed from ${which}.` : group.unconfirmed ? ` Google didn’t confirm the change to ${which}: check it there.` : ` ${sentence(which)} wasn’t changed: remove them there by hand.`;
+  const said = group.done ? group.already ? ` They were already out of ${which}.` : ` Removed from ${which}.` : group.unconfirmed ? ` Google didn’t confirm the change to ${which}: check it there.` : ` They weren’t removed from ${which}: remove them there by hand.`;
   return `${said}${group.recorded === false ? ' The group’s change couldn’t be saved here.' : ''}`;
 }
 
@@ -119,7 +119,7 @@ export function OtherEmails({ data, emails, google, readOnly, said, onSaid, onSa
   const more = (item: OtherEmail) => <DropdownMenu label={`More for ${item.email}`} triggerIcon={Ellipsis} align="end" className="shrink-0 max-sm:size-11" items={[{ label: 'Record what I did', icon: PenLine, onSelect: () => ask('record', item) }]}/>;
 
   const groupLine = (left: NonNullable<OtherEmail['groupLeft']>, mc: string | null) => left.unconfirmed ? `Google didn’t confirm taking ${first} out of ${left.group}. Check the group in ${mc ? `${possessive(mc)} ` : 'the '}Admin console.`
-    : `Still in ${left.group}: Google refused the change. Remove ${first} from the group in ${mc ? `${possessive(mc)} ` : 'the '}Admin console.`;
+    : `Still in ${left.group}: the workspace couldn’t remove ${first}. Remove them from the group in ${mc ? `${possessive(mc)} ` : 'the '}Admin console.`;
   /** What one row says under its address, and its buttons. */
   function row(item: OtherEmail): { badge?: ReactNode; lines: ReactNode[]; act?: ReactNode } {
     const check = checkOf(item), mc = check?.main ? null : check?.mcName ?? item.company;
@@ -153,7 +153,7 @@ export function OtherEmails({ data, emails, google, readOnly, said, onSaid, onSa
       : reachable && (state === 'ARCHIVED' || state === 'SUSPENDED') ? `Already ${DID[state].toLowerCase()}. Record it as ${DID[state]} to finish.`
       : reachable && state === 'NOT_FOUND' ? `It may be deleted already, or the address may be wrong. Check it on ${possessive(first)} page first.`
       : action === 'DELETE' ? `Delete stays by hand for other companies. Delete it in ${whose}Admin console, then record it.`
-      : check?.why ? `${WHY[check.why]?.(mc) ?? ''} ${byHand}`.trim()
+      : check?.why ? `${byHandWhy(check.why, mc)} ${byHand}`.trim()
       : !reachable ? 'Google didn’t answer. Check Google again with the button at the top, or do it by hand and record it.' : byHand;
     return { badge: line, lines: [...partly, reason, ...own, ...nobody], act: recordButton(item) };
   }
@@ -214,12 +214,6 @@ export function OtherEmails({ data, emails, google, readOnly, said, onSaid, onSa
     </Dialog>;
   }
 }
-const WHY: Record<string, (mc: string | null) => string> = {
-  NOT_CONNECTED: mc => mc ? `${possessive(mc)} Google isn’t connected.` : 'Google isn’t connected.',
-  OFF: mc => mc ? `Google buttons are off for ${mc}.` : 'The Google buttons are off.',
-  KEY_REFUSED: mc => `${mc ? `${possessive(mc)} ` : 'The '}Google connection needs a new key.`,
-  NOT_TESTED: mc => `${mc ? `${possessive(mc)} ` : 'The '}Google connection isn’t tested yet.`,
-};
 /** Who here still needs it, and why. */
 function keeperWords(item: OtherEmail) {
   return item.keepers.map(({ name, why, seats }) => why === 'HANDED_OVER' ? `Handed over to ${name}.` : why === 'SEAT' ? `${name} signs in to ${sharedNames(seats)} with it.` : why === 'OWN' ? `It’s recorded as ${possessive(name)} email.` : `${name} shares this email.`).join(' ');

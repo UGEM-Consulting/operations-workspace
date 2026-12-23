@@ -329,6 +329,15 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail",status,"closedAt","createdBy") VALUES ($1,'Earlier','Old.Temp.Google@example.test','CLOSED',now(),$2)`, [samId, itUser.id]);
     try {
       expect((await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test')).toMatchObject({ kind: 'NOBODY_HERE', here: { memberId: samId, name: 'Sam Google' } });
+      // Once they have left (section 88) their own account still active is theirs; an address that is another account's alias now isn't.
+      const [was] = await db.query(`SELECT status, "leftAt" FROM dispatch_members WHERE id = $1`, [samId]);
+      await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [samId]);
+      expect((await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test')).toMatchObject({ kind: 'LEFT_ACTIVE', here: { memberId: samId } });
+      await db.query(`UPDATE google_directory_users SET "primaryEmail" = 'successor.google@example.test', aliases = '{old.temp.google@example.test}' WHERE "primaryEmail" = 'old.temp.google@example.test'`);
+      const now = (await checks.compare(itUser)).rows;
+      expect([now.find(entry => entry.email === 'old.temp.google@example.test'), now.find(entry => entry.email === 'successor.google@example.test')?.kind]).toEqual([undefined, 'NOBODY_HERE']);
+      await db.query(`UPDATE google_directory_users SET "primaryEmail" = 'old.temp.google@example.test', aliases = '{}' WHERE "primaryEmail" = 'successor.google@example.test'`);
+      await db.query(`UPDATE dispatch_members SET status = $2, "leftAt" = $3 WHERE id = $1`, [samId, was.status, was.leftAt]);
       await db.query(`UPDATE google_directory_users SET suspended = true WHERE "primaryEmail" = 'old.temp.google@example.test'`);
       expect((await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test')).toBeUndefined();
     } finally { await db.query(`UPDATE google_directory_users SET suspended = false WHERE "primaryEmail" = 'old.temp.google@example.test'`); await db.query('DELETE FROM member_company_accounts WHERE "memberId" = $1', [samId]); }

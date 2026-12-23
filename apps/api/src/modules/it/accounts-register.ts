@@ -128,7 +128,7 @@ export class AccountsRegisterService {
     const mailboxes: { id: string; kind: Kind; valueKey: string; note: string | null; createdAt: Date }[] = await this.db.query(`SELECT id, kind, "valueKey", note, "createdAt" FROM company_mailboxes`);
     const leftWhen = new Map(mailboxes.length ? (await this.db.query(LEFT_WHEN) as { memberId: string; at: Date }[]).map(entry => [entry.memberId, entry.at]) : []);
     const leftSince = (holder: { memberId: string; leftAt: Date | null }, recorded: Date) => (leftWhen.get(holder.memberId) ?? holder.leftAt ?? recorded) > recorded;
-    const rows = new Map<string, { kind: Kind; key: string; value: string; holders: Map<string, { memberId: string; name: string; status: string; leftAt: Date | null; sources: Set<string>; closed: boolean; removalId: string | null; kept: boolean; needed: boolean }>;
+    const rows = new Map<string, { kind: Kind; key: string; value: string; holders: Map<string, { memberId: string; name: string; status: string; leftAt: Date | null; sources: Set<string>; closed: boolean; closedAccount: boolean; removalId: string | null; kept: boolean; needed: boolean }>;
       users: { memberId: string; name: string }[]; keptFor: EmailKeeper[]; closedAccount: boolean }>();
     const row = (kind: Kind, key: string, value: string) => {
       const id = `${kind}:${key}`;
@@ -140,8 +140,8 @@ export class AccountsRegisterService {
       // An email IT kept open on purpose isn't closed by the removal that lists it.
       const keepers = source.kind === 'EMAIL' && source.accountId ? kept.get(source.accountId) : undefined;
       if (keepers) { source.closed = false; account.keptFor.push(...keepers.filter(keeper => !account.keptFor.some(item => item.id === keeper.id))); }
-      const holder = holders.get(source.memberId) ?? { memberId: source.memberId, name: source.name, status: source.status, leftAt: source.leftAt, sources: new Set<string>(), closed: true, removalId: null, kept: false, needed: false };
-      holder.sources.add(source.source === 'CLOSED_THERE' ? 'OTHER_COMPANY' : source.source); holder.closed &&= source.closed; holder.removalId ??= source.removalId;
+      const holder = holders.get(source.memberId) ?? { memberId: source.memberId, name: source.name, status: source.status, leftAt: source.leftAt, sources: new Set<string>(), closed: true, closedAccount: true, removalId: null, kept: false, needed: false };
+      holder.sources.add(source.source === 'CLOSED_THERE' ? 'OTHER_COMPANY' : source.source); holder.closed &&= source.closed; holder.closedAccount &&= source.source === 'CLOSED_THERE'; holder.removalId ??= source.removalId;
       if (keepers) { holder.kept = true; holder.needed = keepers.length > 0; }
       holders.set(source.memberId, holder);
     };
@@ -169,7 +169,9 @@ export class AccountsRegisterService {
       return { kind: account.kind, value: account.value, state, keptFor: owners.length ? [] : account.keptFor.map(({ id, name }) => ({ memberId: id, name })), closedAccount: account.closedAccount, mailbox: mailbox ? { id: mailbox.id, note: mailbox.note,
         // Recorded after everyone who held it left, closed or not (mailboxAnswers' rule).
         answers: !holders.some(holder => holder.status === 'LEFT' && leftSince(holder, mailbox.createdAt)) } : null,
-        holders: holders.map(holder => ({ memberId: holder.memberId, name: holder.name, status: holder.status, sources: [...holder.sources].sort(), closed: holder.closed, removalId: holder.removalId, open: unanswered.includes(holder), kept: holder.kept })),
+        holders: holders.map(holder => ({ memberId: holder.memberId, name: holder.name, status: holder.status, sources: [...holder.sources].sort(), closed: holder.closed,
+          // Theirs only by a closed account at another company: the value may be someone else's by now (the two compares ask Google and RingCentral).
+          closedAccount: holder.closedAccount, removalId: holder.removalId, open: unanswered.includes(holder), kept: holder.kept })),
         users: account.users };
     }).sort((a, b) => a.kind.localeCompare(b.kind) || a.value.localeCompare(b.value));
     // Load board accounts: used is counted by sign-in (people sharing one count once). Truckstop bills per seat, so it has no

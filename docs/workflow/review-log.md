@@ -543,6 +543,48 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S87 slice 1 fixes | engineer, ux, accessibility | accessibility | Later | Focus lost when a refused dialog is closed before the refresh; pulled back from another tab | fixed |
 | 2026-12-22 | S87 slice 1 fixes | tests | test-gap | Later | Changed case no longer proved a mailbox on a finished removal stays one | fixed |
 | 2026-12-22 | S87 slice 1 fixes | architect | duplicated-rule | Later | withoutMailbox works out the next state in the web | later |
+| 2026-12-22 | S88 slice 1 | engineer | db-integrity | Should fix | Kept email loses its keeper after a hand-over by kind | fixed |
+| 2026-12-22 | S88 slice 1 | wording | wording | Should fix | Alert and leaving dialog say a kept shared email closes | fixed |
+| 2026-12-22 | S88 slice 1 | engineer, ux | missing-state | Should fix | No removal for a support with only an other-company account | fixed |
+| 2026-12-22 | S88 slice 1 | architect, wording | duplicated-rule | Should fix | Hand-over compared by kind in three places | fixed |
+| 2026-12-22 | S88 slice 1 | ux | missing-state | Should fix | Record dialog preselects against the row | fixed |
+| 2026-12-22 | S88 slice 1 | architect, database | duplicated-rule | Should fix | Sharing change clears the main email's result | fixed |
+| 2026-12-22 | S88 slice 1 | database | db-integrity | Should fix | Undo ignores emailDone on a reopened step | fixed |
+| 2026-12-22 | S88 slice 1 | ux, accessibility | accessibility | Should fix | Main button: no focus move or status | fixed |
+| 2026-12-22 | S88 slice 1 | ux | missing-state | Should fix | Stale "left to record" line | fixed |
+| 2026-12-22 | S88 slice 1 | accessibility | accessibility | Should fix | Focus jumps to the password button | fixed |
+| 2026-12-22 | S88 slice 1 | wording | wording | Should fix | Raw Google codes; unconfirmed shown as failed | fixed |
+| 2026-12-22 | S88 slice 1 | engineer | missing-state | Should fix | "Google matches" with a company unreached | fixed |
+| 2026-12-22 | S88 slice 1 | wording | wording | Should fix | Asks for a password change already made | fixed |
+| 2026-12-22 | S88 slice 1 | security, tests | test-gap | Should fix | Role snapshot not updated | fixed |
+| 2026-12-22 | S88 slice 1 | tests | test-gap | Should fix | Keeper and ended-removal guards untested | fixed |
+| 2026-12-22 | S88 slice 1 | tests | demo-gap | Should fix | Demo test can't fail for the new fields | fixed |
+| 2026-12-22 | S88 slice 1 | database | db-integrity | Should fix | Close request's finish locks in reverse order | fixed |
+| 2026-12-22 | S88 slice 1 | all | several | Later | Ten items; copy each to the Later list | later |
+| 2026-12-22 | S88 slice 1 (fixes) | engineer | missing-state | Should fix | "Google matches" with a buttons-off company unreached; wrong Google named | fixed |
+| 2026-12-22 | S88 slice 1 (fixes) | ux, accessibility | accessibility | Should fix | Focus lost when the main email is the last work, or is deleted | fixed |
+| 2026-12-22 | S88 slice 1 (fixes) | wording | wording | Should fix | "Close them" beside a kept email; "open again" for one never closed | fixed |
+| 2026-12-22 | S88 slice 1 (fixes) | architect, database | duplicated-rule | Should fix | Main email losing its hand-over left the step Completed | fixed |
+| 2026-12-22 | S88 slice 1 (fixes) | engineer, tests | db-integrity | Later | Kept email lost its keeper when the person chosen left too | fixed |
+| 2026-12-22 | S88 slice 1 (fixes) | database | db-integrity | Later | A close request’s task locks its request before the person | later |
+| 2026-12-22 | S88 slice 1 (fixes) | wording | wording | Later | Dialog and Activity show a raw code for an unconfirmed part | later |
+| 2026-12-22 | S88 slice 1 (fixes) | engineer | missing-state | Later | Account added during a support’s notice makes no removal (slice 2) | fixed |
+| 2026-12-22 | S88 slice 1 (fixes) | ux | missing-state | Later | Leaving card doesn’t name an account with only a number | later |
+| 2026-12-22 | S88 slice 1 (fixes) | tests | test-gap | Later | dropHandOver keeping the main result is untested | later |
+| 2026-12-23 | S88 slice 2 | engineer | missing-state | Should fix | Compares blame a leaver's closed account for another's live user | fixed |
+| 2026-12-23 | S88 slice 2 | security | missing-state | Should fix | Request button can close an email the person still uses | fixed |
+| 2026-12-23 | S88 slice 2 | engineer, ux | missing-state | Should fix | Request's Google line and button stale after Update or Refresh | fixed |
+| 2026-12-23 | S88 slice 2 | engineer, architect, database | missing-state | Should fix | Reopened account during a notice opens no removal | fixed |
+| 2026-12-23 | S88 slice 2 | engineer | missing-state | Should fix | Undo leaves a turned-off number Active | fixed |
+| 2026-12-23 | S88 slice 2 | privacy | audit-accuracy | Should fix | closedBy names who finished or undid, not who closed | fixed |
+| 2026-12-23 | S88 slice 2 | ux, wording | missing-state | Should fix | No button, no reason, and a note naming a button | fixed |
+| 2026-12-23 | S88 slice 2 | wording, ux | wording | Should fix | Undo and Rehire send IT to a page IT can't open | fixed |
+| 2026-12-23 | S88 slice 2 | wording | wording | Should fix | "Google refused" when Google wasn't asked | fixed |
+| 2026-12-23 | S88 slice 2 | accessibility | accessibility | Should fix | Focus and status lost after a request's close | fixed |
+| 2026-12-23 | S88 slice 2 | accessibility | accessibility | Should fix | Dialog and error vanish after a 409 | fixed |
+| 2026-12-23 | S88 slice 2 | engineer | role-scope | Should fix | Emergency administrator offered Check Google now | fixed |
+| 2026-12-23 | S88 slice 2 | tests | test-gap | Should fix | Move, retry, Undo split and group refusal untested | fixed |
+| 2026-12-23 | S88 slice 2 | all | several | Later | Twelve items; copy each to the Later list | later |
 
 ## Proposed checks
 
@@ -604,7 +646,6 @@ From the IT due past due fix (Dec 21):
 - **Due-day parity (duplicated-rule):** a test that runs datedDueSql in PostgreSQL and removalDueDay in TypeScript over one fixture table (normal last day, remove now, a leaving recorded late, an evening Eastern createdAt) and fails when they differ; with a check: script that fails when a removal or leave due-day comparison ("dueOn" beside createdAt or removeNowAt in GREATEST or coalesce) appears outside it/due.ts (S80 design I-5, S82 design, S84 design ×2, S81 slices 2 and 5, S83 slice 2, IT due past due ×3).
 - **To "Refusal tests name their refusal" (test-gap):** each new or changed ItService list filter needs an integration case that returns one row and leaves out a matching one, enforced by a test that lists the input.* filter keys and checks each is used in a spec (S81 slice 2, S76 slice 4, S83 slice 2, IT due past due).
 
-
 From S86 design (Dec 21):
 - **Seat-count parity (duplicated-rule):** one fixture (a leaver's open seat, mixed-case emails, a sign-in on two accounts) run through the register's used and the frees/takes rule, failing when they disagree (S84 design, S85 design, S86 design).
 - **Lock-order helper (db-integrity):** two crossing seat changes at once (move A↔B, removal record vs request done), failing on a deadlock or a doubled count (S84 design, S84 slice, S86 design).
@@ -663,6 +704,19 @@ From IT dead links (Dec 22):
 - **One rule for a last day:** a script that fails when leftAt is formatted as a day outside leftDays without leftDateKnown, with today’s uses as the baseline (S87 slice 1).
 - **Missing isn’t null:** render each changed page with its new optional fields removed, and fail when it states something the older API didn’t send (S86 design, S87 slice 1).
 
+From the section 88 slice 1 code review (Dec 22, 2026):
+- duplicated-rule (new): a script that fails on a kind-only EMAIL hand-over test (`handedOver(…, 'EMAIL')`, `usedBy` with only `kind`, in SQL or TypeScript) outside a short allowlist (seen in: S88 slice 1, items 4 and 6; same type in S84, S85, S86).
+- demo-gap: build the proposed "Demo records keep what they send" (seen in: S81 slices 2 and 6, S86 slice 1; now S88 slice 1).
+- db-integrity: build the proposed lock-order helper, crossing a close request's finish with the record route (seen in: S84, S86, S88 design; now S88 slice 1).
+- accessibility: build the proposed "Focus after a row's button removes itself", the main email's button included (seen in: S76 slice 5, S82, S84, S85, S88 design; now S88 slice 1).
+- test-gap: none new; the built route inventory catches item 14.
+
+From the section 88 slice 2 code review (Dec 23, 2026):
+- missing-state: build "Compared pages", adding closed accounts of a leaver whose number or address is now someone else's (seen in: S85 slices 2 and 3; now S88 slice 2).
+- role-scope: build "Emergency administrator's buttons"; this is its third case (seen in: S85 slices 2 and 3; now S88 slice 2).
+- missing-state (new): a web test that each checklist page with a `google` or `rc` prop calls `router.refresh()` after a save and on Refresh (seen in: S88 slice 2; build it if it repeats).
+- accessibility: build "Focus after a row's button removes itself" and "Focus after a refused dialog", with the account request page (seen in: S76 slice 5, S82, S84, S85, S87, S88 slice 1; now S88 slice 2).
+
 ## Built checks
 
 - **1. Masking corpus (built 2026-12-18, the user's word).** `apps/api/test/masking-corpus.ts` holds fictional text with every pattern the rules promise to mask (25 kinds, 34 cases: emails, phones, long numbers, codes, VINs, extensions after "ext", @usernames, group titles, Latin and Cyrillic names with Russian and Kyrgyz case endings, -ия/-ья stems, vowel endings, brackets, short and everyday-word names, the person's own names, numbers and emails, plates, a claim's parties and numbers) and 9 cases of everyday words that must reach Claude as written. `masking-corpus.spec.ts` runs it through `maskText`, `maskForCoDriver`, `maskStepText` (Co-driver step questions, taken out of co-driver.ts for this), `maskNumbered`, `maskPlates` and claims' `Marks.mask`; each function is held only to the patterns its use promises, the rest listed as not promised. Known gaps are in its KNOWN_GAPS list, a ratchet: a gap that gets fixed fails the test until its line is removed. `anthropic-boundary.spec.ts` fails when anything but updates/claude.ts imports the Anthropic SDK, when Anthropic's address or key is named outside the listed files, or when a module not on its list uses ClaudeClient. Both run in CI's API tests. First run: two gaps fixed (the spoken dative Нурие of an -ия name; a Kyrgyz plate 01KG 123ABC, found in review), four left open (rows above: May as a name (Max-style short names were fixed after), Line/Linen over-masked, a plate in four spaced groups, a Kyrgyz plate after bare номер). A new pattern found in review is added to the corpus, not to a rule.
@@ -713,38 +767,10 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-22 | System health 2+3 | A transfer Google no longer knows: FAILED after a lasting 404 (the user decides), cancelled follow-ups not checked | missing-state |
 | 2026-12-22 | S88 design | Long addresses don't break in dialog titles (shared Dialog) | accessibility |
 | 2026-12-22 | S88 design | Co-driver's ownValues skips bare extensions inside companyAccounts | privacy-masking |
-| 2026-12-22 | S88 slice 1 | engineer | db-integrity | Should fix | Kept email loses its keeper after a hand-over by kind | fixed |
-| 2026-12-22 | S88 slice 1 | wording | wording | Should fix | Alert and leaving dialog say a kept shared email closes | fixed |
-| 2026-12-22 | S88 slice 1 | engineer, ux | missing-state | Should fix | No removal for a support with only an other-company account | fixed |
-| 2026-12-22 | S88 slice 1 | architect, wording | duplicated-rule | Should fix | Hand-over compared by kind in three places | fixed |
-| 2026-12-22 | S88 slice 1 | ux | missing-state | Should fix | Record dialog preselects against the row | fixed |
-| 2026-12-22 | S88 slice 1 | architect, database | duplicated-rule | Should fix | Sharing change clears the main email's result | fixed |
-| 2026-12-22 | S88 slice 1 | database | db-integrity | Should fix | Undo ignores emailDone on a reopened step | fixed |
-| 2026-12-22 | S88 slice 1 | ux, accessibility | accessibility | Should fix | Main button: no focus move or status | fixed |
-| 2026-12-22 | S88 slice 1 | ux | missing-state | Should fix | Stale "left to record" line | fixed |
-| 2026-12-22 | S88 slice 1 | accessibility | accessibility | Should fix | Focus jumps to the password button | fixed |
-| 2026-12-22 | S88 slice 1 | wording | wording | Should fix | Raw Google codes; unconfirmed shown as failed | fixed |
-| 2026-12-22 | S88 slice 1 | engineer | missing-state | Should fix | "Google matches" with a company unreached | fixed |
-| 2026-12-22 | S88 slice 1 | wording | wording | Should fix | Asks for a password change already made | fixed |
-| 2026-12-22 | S88 slice 1 | security, tests | test-gap | Should fix | Role snapshot not updated | fixed |
-| 2026-12-22 | S88 slice 1 | tests | test-gap | Should fix | Keeper and ended-removal guards untested | fixed |
-| 2026-12-22 | S88 slice 1 | tests | demo-gap | Should fix | Demo test can't fail for the new fields | fixed |
-| 2026-12-22 | S88 slice 1 | database | db-integrity | Should fix | Close request's finish locks in reverse order | fixed |
-| 2026-12-22 | S88 slice 1 | all | several | Later | Ten items; copy each to the Later list | later |
-| 2026-12-22 | S88 slice 1 (fixes) | engineer | missing-state | Should fix | "Google matches" with a buttons-off company unreached; wrong Google named | fixed |
-| 2026-12-22 | S88 slice 1 (fixes) | ux, accessibility | accessibility | Should fix | Focus lost when the main email is the last work, or is deleted | fixed |
-| 2026-12-22 | S88 slice 1 (fixes) | wording | wording | Should fix | "Close them" beside a kept email; "open again" for one never closed | fixed |
-| 2026-12-22 | S88 slice 1 (fixes) | architect, database | duplicated-rule | Should fix | Main email losing its hand-over left the step Completed | fixed |
-| 2026-12-22 | S88 slice 1 (fixes) | engineer, tests | db-integrity | Later | Kept email lost its keeper when the person chosen left too | fixed |
-| 2026-12-22 | S88 slice 1 (fixes) | database | db-integrity | Later | A close request’s task locks its request before the person | later |
-| 2026-12-22 | S88 slice 1 (fixes) | wording | wording | Later | Dialog and Activity show a raw code for an unconfirmed part | later |
-| 2026-12-22 | S88 slice 1 (fixes) | engineer | missing-state | Later | Account added during a support’s notice makes no removal (slice 2) | later |
-| 2026-12-22 | S88 slice 1 (fixes) | ux | missing-state | Later | Leaving card doesn’t name an account with only a number | later |
-| 2026-12-22 | S88 slice 1 (fixes) | tests | test-gap | Later | dropHandOver keeping the main result is untested | later |
-
-From the section 88 slice 1 code review (Dec 22, 2026):
-- duplicated-rule (new): a script that fails on a kind-only EMAIL hand-over test (`handedOver(…, 'EMAIL')`, `usedBy` with only `kind`, in SQL or TypeScript) outside a short allowlist (seen in: S88 slice 1, items 4 and 6; same type in S84, S85, S86).
-- demo-gap: build the proposed "Demo records keep what they send" (seen in: S81 slices 2 and 6, S86 slice 1; now S88 slice 1).
-- db-integrity: build the proposed lock-order helper, crossing a close request's finish with the record route (seen in: S84, S86, S88 design; now S88 slice 1).
-- accessibility: build the proposed "Focus after a row's button removes itself", the main email's button included (seen in: S76 slice 5, S82, S84, S85, S88 design; now S88 slice 1).
-- test-gap: none new; the built route inventory catches item 14.
+| 2026-12-23 | S88 slice 2 | View only never gets keptBy; alerts from the file import; the hourly limit on the request route; old finished removals in the register: untested | test-gap |
+| 2026-12-23 | S88 slice 2 | “Kept for” from sharing without a hand-over never ends while that person works here | missing-state |
+| 2026-12-23 | S88 slice 2 | KEPT_OPEN on the register gives no next step (section 87’s Record as closed) | missing-state |
+| 2026-12-23 | S88 slice 2 | keptAccounts repeats the “record counts” rule in SQL, and runs once per kept email | duplicated-rule |
+| 2026-12-23 | S88 slice 2 | removalOnNotice and correctRemoval are two copies; closing and splitting an account is written in three modules | duplicated-rule |
+| 2026-12-23 | S88 slice 2 | A late removal names whoever recorded the notice, even if deactivated | role-scope |
+| 2026-12-23 | S88 slice 2 | If the group test lapses between page load and press, the row says nothing after a reload | missing-state |

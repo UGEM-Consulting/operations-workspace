@@ -85,6 +85,8 @@ export interface GoogleOffers {
    */
   /** Section 88: why Close the email on an account request has no button now, as the page shows it. */
   refusal?: string;
+  /** The same, for the page's own words: its connection can't act now, or Google already has it closed (IT records it). */
+  why?: ByHandWhy; closedAlready?: 'ARCHIVED' | 'SUSPENDED';
   waiting?: 'LICENSES' | 'SCHEDULED' | 'DELETE' | 'DELETED' | 'SHARED' | 'MOVING';
   /**
    * Section 83: what the Dispatch group step offers (the main company's group, or a connected MC's): Add on a dispatcher's setup or restore
@@ -240,20 +242,25 @@ export class GoogleActionsService {
 
   /** What the Google Workspace step offers, from the checklist and what Google says now (the checks' read). */
   async offers(user: User, kind: 'setup' | 'removal' | 'leave' | 'account', id: string, state: State | null, member: boolean | null = null): Promise<GoogleOffers | null> {
-    if (!this.mayAct(user) || kind === 'leave' || state === null || !await this.anyOn()) return null;
+    if (!this.mayAct(user) || kind === 'leave' || state === null) return null;
     if (kind === 'account') return this.requestOffers(id, state);
+    if (!await this.anyOn()) return null;
     const workspace = await this.workspaceOffers(kind, id, state);
     const group = await this.groupOffers(kind, id, state, member);
     return { ...workspace, ...group };
   }
-  /** Section 88 slice 2: what Close the email offers on an account request, as a removal's main email does. */
+  /** Section 88 slice 2: what Close the email offers on an account request, or why it has no button (as a removal's other emails say). */
   private async requestOffers(id: string, state: State): Promise<GoogleOffers> {
     const request = await this.db.getRepository(ItAccountRequest).findOneBy({ id });
-    if (!request || request.completedAt || request.cancelledAt || state !== 'ACTIVE') return {};
+    if (!request || request.completedAt || request.cancelledAt) return {};
     const { email, status, refusal } = await emailToClose(this.db.manager, request);
-    if (!email || !status || status === 'COMPLETED' || !isAccount(await this.account(email))) return {};
+    if (!email || !status || status === 'COMPLETED') return {};
+    if (isClosed(state)) return { closedAlready: state as 'ARCHIVED' | 'SUSPENDED' };
+    if (state !== 'ACTIVE') return {};
     if (refusal) return { refusal };
-    return request.emailAction === 'DELETE' ? { waiting: 'DELETE' } : { close: { email, action: request.emailAction, forward: request.emailAfter === 'FORWARD' } };
+    if (request.emailAction === 'DELETE') return { waiting: 'DELETE' };
+    const { why } = await this.closable(email);
+    return why ? { why } : { close: { email, action: request.emailAction, forward: request.emailAfter === 'FORWARD' } };
   }
   /**
    * Section 83: the Dispatch group step's offers, through the email's own company (the main company's, or since slice 2 a
@@ -500,7 +507,7 @@ export class GoogleActionsService {
     const request = await this.db.getRepository(ItAccountRequest).findOneBy({ id });
     if (!request) throw new NotFoundException();
     const { email, status, refusal } = await emailToClose(this.db.manager, request);
-    if (request.completedAt || request.cancelledAt || !email || !status || status === 'COMPLETED') throw new ConflictException('This request has no open Close the email task.');
+    if (request.completedAt || request.cancelledAt || !email || !status || status === 'COMPLETED') throw new ConflictException('Close the email is already done, or this request is closed. Reload to see it.');
     if (request.version !== dto.version) throw new ConflictException({ message: 'This request changed. Reload before saving.', reason: 'RELOAD' });
     if (refusal) throw new ConflictException(refusal);
     if (request.emailAction === 'DELETE') throw new ConflictException({ message: 'Delete it by hand in the Admin console. Nothing was deleted.', reason: 'BY_HAND' });
@@ -546,7 +553,7 @@ export class GoogleActionsService {
     const record = async ({ result, code, reason, already, requestId }: Record<string, string | boolean | null>, account: Pick<Account, 'domain' | 'mcName'> | null) => {
       try {
         await this.db.query(`INSERT INTO it_removal_activity ("requestId", "actorId", event, metadata, "createdAt") VALUES ($1, $2, '${OTHER_GROUP_EVENT}', $3, clock_timestamp())`, [id, user.id,
-          JSON.stringify({ accountId: row.id, company: row.company, group: target?.group ?? null, result, code, reason, already, requestId, ...(account ? { domain: account.domain, mc: account.mcName ?? undefined } : {}) })]);
+          JSON.stringify({ key: 'GOOGLE_WORKSPACE', accountId: row.id, company: row.company, group: target?.group ?? null, result, code, reason, already, requestId, ...(account ? { domain: account.domain, mc: account.mcName ?? undefined } : {}) })]);
         return kept = true;
       } catch (error) { this.logger.error(`Recording a Google action failed: ${(error as { code?: string })?.code ?? 'FAILED'}`); return kept = false; }
     };

@@ -46,7 +46,8 @@ export class CompanyAccountsService {
 
  async update(user: User, id: string, dto: UpdateCompanyAccountDto) {
   this.check(dto);
-  return this.write(async em => {
+  let alerts: string[] = [];
+  const result = await this.write(async em => {
    const found = await em.getRepository(CompanyAccount).findOneBy({ id });
    if (!found) throw new NotFoundException('This account no longer exists.');
    // The member first, then the account: the order adding one takes them in.
@@ -82,9 +83,12 @@ export class CompanyAccountsService {
    account.version += 1; await em.save(account);
    member.version += 1; await em.save(member);
    await em.getRepository(DispatchEvent).save({ memberId: member.id, teamId: null, event: 'COMPANY_ACCOUNT_CHANGED', actorId: user.id, metadata: { accountId: account.id, fields, ...(status ? { status } : {}), ...(confirmed.length ? { previousOwnerConfirmed: confirmed } : {}) } });
-   await refreshRemovalAccounts(em, member.id, user.id);
+   // Also one opened again for someone on notice who had nothing to remove (section 88).
+   alerts = await refreshRemovalAccounts(em, member.id, user.id, this.alerts);
    return { id, version: account.version };
   });
+  this.alerts.dispatch(alerts);
+  return result;
  }
 
  private check(dto: { companyEmail?: string; ringCentralNumber?: string }) {
