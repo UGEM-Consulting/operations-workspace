@@ -54,6 +54,14 @@ export function dueAt(from: Date, rule: JobRule): Date {
   return new Date(at);
 }
 
+/**
+ * Whether a job reaches the administrators' Needs you: Late or No longer set up at once, Failing once it hasn't worked for its
+ * own Late time (from its last good run, or its last settings change or passed test), so one bad read doesn't flash there.
+ */
+export function needsYou(state: JobState, facts: JobFacts, startedAt: Date, now = new Date()): boolean {
+  return state === 'FAILING' ? now >= dueAt(latest(facts.lastOkAt ?? startedAt, facts.changedAt)!, facts.rule) : NEEDS_LOOK.includes(state);
+}
+
 /** The one rule for a job's state (rules sheet section 90, States). startedAt: when this server started. */
 export function jobState(facts: JobFacts, startedAt: Date, now = new Date()): JobVerdict {
   const { lastOkAt, lastFailedAt, changedAt = null } = facts;

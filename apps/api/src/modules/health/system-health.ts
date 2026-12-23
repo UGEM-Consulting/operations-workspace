@@ -6,7 +6,7 @@ import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { Role, type User } from '../users/user.entity';
 import { type JobName, type JobNeed, JOB_RULES, JOBS } from './job-runs';
-import { type JobFacts, jobState } from './job-states';
+import { type JobFacts, jobState, needsYou } from './job-states';
 import { GoogleModule } from '../google/google.module';
 import { GoogleSources } from '../google/google-sources';
 import { nextMonday } from '../retention/retention.service';
@@ -74,11 +74,18 @@ export class SystemHealthService {
     return {
       messages, counts,
       // An MC's connection page is closed to the emergency administrator, so their lines carry no link to it.
-      jobs: (await this.jobs(setup)).map(({ connectionId, ...job }) => (connectionId && !user?.emergency ? { ...job, connectionId } : job)),
+      jobs: (await this.jobs(setup)).map(job => ({ ...job, needsYou: undefined, ...(user?.emergency ? { connectionId: undefined } : {}) })),
       setup,
       database: { version: String(version).split(' ')[0], migration: migration?.name ?? null },
       claude: claude ? { on: claude.on, asked: claude.asked, monthlyLimit: claude.monthlyLimit } : null,
     };
+  }
+  /**
+   * Section 90 slice 2: the jobs in the administrators' Needs you. An MC whose key Google refused has its own row there, Replace
+   * the Google key, so its job is left out; the emergency administrator doesn't get that row and keeps this one.
+   */
+  async forNeedsYou(user?: User) {
+    return { jobs: (await this.jobs(await this.setup())).filter(job => job.needsYou && (user?.emergency || job.reason !== 'KEY_REFUSED')).map(job => ({ ...job, needsYou: undefined, connectionId: undefined })) };
   }
   private async setup() {
     return {
@@ -112,8 +119,9 @@ export class SystemHealthService {
     };
     const line = (row: JobLine, facts: Partial<JobFacts>) => {
       const rule = JOB_RULES[row.job as JobName];
-      const { state, needsLook, lastFinishedAt, off, reason, dueAt, restartedAt } = jobState({ ...row, rule, missing: !!rule.needs && missing[rule.needs], ...facts }, this.startedAt, now);
-      return { ...row, state, needsLook, lastFinishedAt, off, reason, dueAt, restartedAt };
+      const all: JobFacts = { ...row, rule, missing: !!rule.needs && missing[rule.needs], ...facts };
+      const { state, needsLook, lastFinishedAt, off, reason, dueAt, restartedAt } = jobState(all, this.startedAt, now);
+      return { ...row, state, needsLook, needsYou: needsYou(state, all, this.startedAt, now), lastFinishedAt, off, reason, dueAt, restartedAt };
     };
     const monday = await this.mondayRun(byJob.get('RETENTION'), retention?.updatedAt ?? null, now);
     return [...JOBS.map(job => {
@@ -187,6 +195,7 @@ export class SystemHealthService {
 export class SystemHealthController {
   constructor(private readonly health: SystemHealthService) {}
   @Roles(Role.SYSTEM_ADMIN) @Get() overview(@Req() req: AuthRequest) { return this.health.overview(req.currentUser); }
+  @Roles(Role.SYSTEM_ADMIN) @Get('needs-you') needsYou(@Req() req: AuthRequest) { return this.health.forNeedsYou(req.currentUser); }
   @Roles(Role.SYSTEM_ADMIN) @Post('retry') @HttpCode(200) retry(@Req() req: AuthRequest, @Body() dto: RetryDto) {
     if (!req.currentUser) throw new BadRequestException();
     return this.health.retry(req.currentUser, dto);

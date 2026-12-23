@@ -68,6 +68,22 @@ export function jobsTitle(jobs: Job[]) {
   return rest.length ? `${names} and ${plural(rest.length, 'more job', 'more jobs')}` : names;
 }
 
+/**
+ * Section 90 slice 2: the one row for all jobs in the administrators' Needs you. One job says what happened to it; several are
+ * counted, then named as the banner does. Keeping records alone waits for Monday, so it isn't urgent.
+ */
+export function needsYouJobs(jobs: Job[]): { urgent: boolean; title: string; detail: Line[] } | null {
+  if (!jobs.length) return null;
+  if (jobs.length > 1) return { urgent: true, title: `${jobs.length} background jobs need a look`, detail: [{ text: jobsTitle(jobs) }] };
+  const [job] = jobs, state = stateOf(job), last = finishedAt(job);
+  const worked: Line = job.lastOkAt ? { text: 'last worked', iso: job.lastOkAt } : { text: 'hasn’t worked yet' };
+  const why = job.reason ? JOB_HELP[job.reason]?.title ?? whyWords(job.reason === 'KEY_REFUSED' ? 'TOKEN_HTTP_400' : job.reason) : whyWords(job.failureCode);
+  const detail: Line[] = state === 'LATE' ? [last ? { text: 'Last finished', iso: last } : { text: 'Hasn’t finished a run yet' }, ...(job.dueAt ? [{ text: 'should have finished by', iso: job.dueAt }] : [])]
+    : state === 'LOST_SETUP' ? [{ text: `${MISSING[job.job] ?? 'What it needs isn’t'} set up any more` }, worked]
+      : [{ text: job.reason === 'DIDNT_FINISH' && job.mondayOn ? `Didn’t finish on ${day(job.mondayOn)}` : why }, job.runsAgainOn ? { text: `runs again ${day(job.runsAgainOn)}` } : worked];
+  return { urgent: job.job !== 'RETENTION', title: jobsTitle(jobs), detail };
+}
+
 export interface Banner { tone: 'success' | 'info' | 'warning'; title: string; text: string; jobs: boolean }
 export function banner(data: Pick<SystemHealth, 'jobs' | 'counts' | 'setup'>): Banner {
   const { failed, stuck } = data.counts, undelivered = failed + stuck, known = data.jobs.some(job => job.state);

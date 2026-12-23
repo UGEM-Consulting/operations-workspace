@@ -143,6 +143,30 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
     expect(await line()).toBeUndefined();
   });
 
+  it('gives administrators’ Needs you only the jobs that stopped, and leaves out an MC whose key Google refused unless nobody else says so (slice 2)', async () => {
+    const real = new Date(), before = (ms: number) => new Date(real.getTime() - ms);
+    const home = async (emergency = false) => (await health.forNeedsYou({ emergency } as never)).jobs.map(line => [line.job, line.mcName ?? null, line.state]);
+    // This read is as of now, so every job last ran a moment ago.
+    for (const name of JOBS) await ran(name, before(1000));
+    expect(await home()).toEqual([]);
+    await ran('LEAVING', before(DAY));
+    await ran('HELP_REQUESTS', before(1000), 'failed');
+    expect(await home()).toEqual([['LEAVING', null, 'LATE']]); // Help requests worked a moment ago.
+    await db.query(`UPDATE job_runs SET "lastOkAt" = $1 WHERE job = 'HELP_REQUESTS'`, [before(31 * MIN)]);
+    settings.STORAGE_DRIVER = 'none';
+    expect(await home()).toEqual([['LEAVING', null, 'LATE'], ['SIGNED_COPIES_APPLICANTS', null, 'LOST_SETUP'], ['SIGNED_COPIES_DRIVERS', null, 'LOST_SETUP'], ['SCAN_SWEEPER', null, 'LOST_SETUP'], ['CLAIM_VIDEOS', null, 'LOST_SETUP'], ['HELP_REQUESTS', null, 'FAILING']]);
+    await allOn(); for (const name of JOBS) await ran(name, before(1000));
+    const [mc] = await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Harbor Carriers', 'health test harbor') RETURNING id`);
+    await db.query(`INSERT INTO google_connections (domain, "mcId", "serviceAccount", "keyCiphertext", "checksOn", "testPassedAt", "updatedAt", "lastReadAt", "lastGoodReadAt", "keyRefusedAt") VALUES ('harbor.example.test', $1, 'reader@example.test', 'sealed', true, $2, $2, $3, $3, $3)`, [mc.id, before(9 * DAY), before(3 * DAY)]);
+    const line = ['GOOGLE_READ', 'Harbor Carriers', 'FAILING'];
+    expect([await home(), await home(true)]).toEqual([[], [line]]);
+    // A key this server can't open has no row of its own, so everyone keeps this one. No link and no key in it.
+    await db.query('UPDATE google_connections SET "keyRefusedAt" = NULL'); keyOpens = false;
+    expect(await home()).toEqual([line]);
+    expect(JSON.stringify(await health.forNeedsYou())).not.toMatch(/sealed|reader@|connectionId|needsYou/);
+    expect(JSON.stringify((await health.overview()).jobs)).not.toMatch(/needsYou/);
+  });
+
   it('keeps a Monday run that failed or was cut off Failing until a later Monday’s run ends', async () => {
     const run = (day: string, startedAt: Date, finishedAt: Date | null, failed = 0) => db.query(`INSERT INTO retention_runs (day, "startedAt", "finishedAt", failed) VALUES ($1, $2, $3, $4)`, [day, startedAt, finishedAt, failed]);
     const monday = new Date('2026-12-21T05:30:00Z');
