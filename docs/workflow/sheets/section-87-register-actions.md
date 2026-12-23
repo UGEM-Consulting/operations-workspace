@@ -44,7 +44,7 @@ One button a row, and a ⋯ menu for the rest. "Record as company mailbox" is "R
   - The row then shows Closed, "Recorded as closed by Taylor Brooks, Dec 22, 2026". It has no Not closed: the record is opened again on the person's page, where today's checks are.
   - A closed record at another company is listed only for someone who left, and only when nobody here holds or uses the value. It never makes someone who changed company a holder.
   - If the value is on another record too, both are answered in one save.
-  - Section 88 (drawn the same day) closes the same record when a removal finishes. The first of the two built adds the Closed row and the other uses it.
+  - Section 88 (drawn the same day) closes the same record when a removal finishes. The first of the two built adds the Closed row and the other uses it. **Section 88 slice 2 (merged second, Dec 23, 2026)** uses the Closed row (CLOSED_ELSEWHERE) and closeCompanyAccount, and adds KEPT_FOR and KEPT_OPEN. Record as closed is refused for KEPT_FOR (IT kept it open on purpose, and it isn't flagged), also from that account's number; KEPT_OPEN is flagged and offers it.
 - **It answers for the people the dialog named, up to now.** It stops counting when one of them comes back, or when someone marked as left later held it: the rule a company mailbox already follows, in one shared function.
 - **One answer per account.** Recording it as closed removes a company mailbox answer, and the other way round, in the same save. An open removal that lists the account always comes first.
 - **Not closed** takes it back: it asks first, then the row is flagged again.

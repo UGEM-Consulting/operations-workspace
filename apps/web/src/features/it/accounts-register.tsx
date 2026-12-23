@@ -83,7 +83,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
   }
   function exportCsv() {
     const lines = [['Kind', 'Email or number', 'State', 'Held by', 'Used by'].join(','), ...data.accounts.map(account => [kindWords(account.kind), showAccount(account),
-      stateOf(account).label, account.holders.map(holder => `${holder.name}${holder.status === 'LEFT' ? ' (left)' : ''}`).join('; '), account.users.map(user => user.name).join('; ')].map(csvCell).join(',')),
+      stateOf(account).label, account.holders.map(holder => `${holder.name}${holder.status === 'LEFT' ? ' (left)' : ''}`).join('; '), [...account.users, ...(account.keptFor ?? []).filter(keeper => !account.users.some(user => user.memberId === keeper.memberId))].map(user => user.name).join('; ')].map(csvCell).join(',')),
     '', ['Load board account', 'Provider', 'Company', 'Seats', 'Seats used'].join(','),
     ...data.boards.map(board => [board.name, provider(board), board.company ?? '', board.paidSeats === null ? '' : String(board.paidSeats), String(board.used)].map(csvCell).join(','))];
     const url = URL.createObjectURL(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' })), link = document.createElement('a');

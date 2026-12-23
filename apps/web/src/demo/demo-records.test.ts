@@ -215,7 +215,7 @@ describe('live demo records', () => {
     valid(accountsRegisterSchema, await read('accounts-register'), 'accounts register');
     // Section 87: a row of each reason, each open removal opens, and only administrators can open people's pages.
     const register = async (role: string) => accountsRegisterSchema.parse(await read('accounts-register', role)), { accounts: listed, seats, canOpenMember } = await register('IT_SPECIALIST');
-    for (const reason of ['ON_REMOVAL', 'NOT_ON_REMOVAL', 'MISSED_BY_REMOVAL', 'NO_REMOVAL', 'USED_HERE', 'NO_OWNER', 'CLOSED_BY_REMOVAL', 'CHECKED', 'CLOSED_ELSEWHERE']) assert.ok(listed.some(account => account.reason === reason), reason);
+    for (const reason of ['ON_REMOVAL', 'NOT_ON_REMOVAL', 'MISSED_BY_REMOVAL', 'NO_REMOVAL', 'USED_HERE', 'NO_OWNER', 'CLOSED_BY_REMOVAL', 'CHECKED', 'CLOSED_ELSEWHERE', 'KEPT_FOR', 'KEPT_OPEN']) assert.ok(listed.some(account => account.reason === reason), reason);
     for (const { removalId } of [...listed, ...seats]) if (removalId) valid(itRemovalSchema, await read(`it/removals/${removalId}`), 'the open removal');
     // Record as closed is offered on a leaver's open account that no open removal lists and nobody here uses, as the API does.
     for (const account of listed) assert.equal(!!account.closing, account.state === 'LEFT_OPEN' && !account.users.length && account.reason !== 'ON_REMOVAL', account.value);
@@ -228,16 +228,19 @@ describe('live demo records', () => {
     const queue = await read('it/tasks?view=all&signIns=1&leave=1&accounts=1&seats=1') as { items: { kind: string; id: string }[] };
     for (const item of queue.items) {
       const kind = item.kind === 'SETUP' ? 'setup' : item.kind === 'REMOVAL' ? 'removal' : item.kind === 'SUSPEND' || item.kind === 'RESTORE' ? 'leave' : null;
+      if (item.kind === 'CLOSE_ACCOUNT') { valid(itAccountRequestSchema, await read(`it/accounts/${item.id}`), `account request ${item.id}`); valid(googleCheckSchema, await read(`google/checks/account/${item.id}`), `Google check account ${item.id}`); }
       if (kind) valid(googleCheckSchema, await read(`google/checks/${kind}/${item.id}`), `Google check ${kind} ${item.id}`);
       if (kind) valid(rcCheckSchema, await read(`ringcentral/checks/${kind}/${item.id}`), `RingCentral check ${kind} ${item.id}`);
     }
     // Section 88, read as the page reads them: a malformed row would only be dropped. Three emails at other companies (one with
-    // its button, one by hand, one kept for a seat), and someone whose only email is at another company.
-    for (const [id, companies, buttons, left] of [['00000000-0000-4000-8000-001900000020', 3, 1, 4], ['00000000-0000-4000-8000-001900000021', 1, 1, 1]] as const) {
+    // its button, one by hand, one kept for a seat), and someone whose emails are all at other companies.
+    for (const [id, companies, buttons, left] of [['00000000-0000-4000-8000-001900000020', 3, 1, 4], ['00000000-0000-4000-8000-001900000021', 2, 1, 1]] as const) {
       const removal = itRemovalSchema.parse(await read(`it/removals/${id}`)), check = googleCheckSchema.parse(await read(`google/checks/removal/${id}`));
       assert.deepEqual([removal.otherEmails?.length, removal.emailsLeft?.count, removal.emailAsked], [companies, left, true], id);
       assert.deepEqual(check.others?.map(other => other.accountId), removal.otherEmails?.map(item => item.id));
-      assert.equal(check.others?.filter(other => other.action === 'ARCHIVE').length, buttons);
+      assert.equal(check.others?.filter(other => other.action === 'ARCHIVE' && other.groupAlso?.group && other.member).length, buttons);
+      // Slice 2: closed in Google, and still in that company's Dispatch group.
+      assert.equal(removal.otherEmails?.filter(item => item.done && item.groupLeft).length, companies === 2 ? 1 : 0);
       assert.deepEqual(removal.otherEmails?.flatMap(item => item.keepers.map(keeper => keeper.why)), companies === 3 ? ['SEAT'] : []);
     }
     assert.equal((await demoResponse('GET', 'google/settings', 'IT_SPECIALIST')).status, 403);

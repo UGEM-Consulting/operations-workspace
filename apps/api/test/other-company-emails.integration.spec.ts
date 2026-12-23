@@ -45,6 +45,8 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
   // The fake Google: its users, every change asked for, and what the next change does (fails, or runs something first).
   const google = new Map<string, FakeUser>(), writes: string[] = [];
   let failUpdate: number | null = null, duringUpdate: (() => Promise<void>) | null = null, failReads: string | null = null, lakeside = '';
+  // Lakeside's Dispatch group in the fake: who is in it, and whether it refuses the workspace.
+  const group = new Set<string>(); let groupRefuses = false, groupRole = 'MEMBER';
   const inGoogle = (email: string, over: Partial<FakeUser> = {}) => google.set(email, { id: `g-${email}`, primaryEmail: email, aliases: [], orgUnitPath: '/Dispatch', suspended: false, archived: false, ...over });
 
   beforeAll(async () => {
@@ -54,6 +56,13 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
       req.on('data', chunk => { body += chunk; });
       req.on('end', () => void (async () => {
         if (url.pathname === '/token') return send(200, { access_token: 'fake-token', expires_in: 3600 });
+        const asked = decodeURIComponent(url.pathname.match(/\/groups\/dispatch%40lakeside\.example\.test\/(?:hasMember|members)\/(.+)$/i)?.[1] ?? '').toLowerCase();
+        if (asked) return url.pathname.includes('hasMember') ? send(200, { isMember: group.has(asked) }) : group.has(asked) ? send(200, { email: asked, type: 'USER' }) : send(404, {});
+        if (url.pathname === '/v1/groups:lookup') return send(200, { name: 'groups/lk' });
+        if (url.pathname === '/v1/groups/lk/memberships:lookup') { const id = url.searchParams.get('memberKey.id') ?? ''; return group.has(id) ? send(200, { name: `groups/lk/memberships/${Buffer.from(id).toString('hex')}` }) : send(404, {}); }
+        const membership = url.pathname.match(/^\/v1\/groups\/lk\/memberships\/([0-9a-f]+)$/);
+        if (membership && req.method === 'GET') return send(200, { name: url.pathname.slice(4), roles: [{ name: groupRole }] });
+        if (membership) { writes.push('DELETE membership'); if (groupRefuses) return send(400, {}); group.delete(Buffer.from(membership[1], 'hex').toString()); return send(200, { done: true, response: {} }); }
         const email = decodeURIComponent(url.pathname.match(/\/users\/([^/]+)/)?.[1] ?? '').toLowerCase();
         const found = [...google.values()].find(user => user.primaryEmail === email || user.aliases.includes(email) || user.id === email);
         if (req.method !== 'GET') writes.push(`${req.method} ${url.pathname.split('/').at(-1) === 'signOut' ? 'signOut ' : ''}${email}`);
@@ -81,7 +90,7 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
   const clear = () => clearTables(db, `TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests, list_events, google_connections CASCADE;
     DELETE FROM google_directory_users; DELETE FROM google_missed; DELETE FROM load_board_accounts WHERE NOT placeholder; UPDATE google_settings SET "checksOn" = false, "actionsOn" = false WHERE id = 1`);
   beforeEach(async () => {
-    await clear(); google.clear(); writes.length = 0; failUpdate = null; duringUpdate = null; failReads = null;
+    await clear(); google.clear(); group.clear(); groupRefuses = false; groupRole = 'MEMBER'; writes.length = 0; failUpdate = null; duringUpdate = null; failReads = null;
     await db.query(`UPDATE google_settings SET "checksOn" = true, "actionsOn" = true WHERE id = 1`);
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['manager', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST], ['gm', Role.GENERAL_MANAGER], ['safety', Role.SAFETY_MANAGER]] as const) {
@@ -498,7 +507,7 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     const { id, memberId, lake } = await casey();
     await press(id, lake);
     const options = (await agents.manager.get(`/api/dispatch/members/${memberId}/bring-back`).set(headers).expect(200)).body;
-    expect(options.undo.notBack.otherEmails).toEqual([{ company: 'Lakeside Carriers', did: 'ARCHIVED' }]);
+    expect(options.undo.notBack.otherEmails).toEqual([{ company: 'Lakeside Carriers', did: 'ARCHIVED', number: false }]);
     expect(options.undo.restore).toEqual([]);
     // Once the main email is closed too, it comes back as today, from its own record.
     await update(id, { status: 'IN_PROGRESS', emailDone: 'ARCHIVED' });
@@ -513,5 +522,285 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     await db.query(`UPDATE it_removal_requests SET "removeNowAt" = NULL, "removeNowReason" = NULL WHERE id = $1`, [id]);
     const [{ version: at }] = await db.query(`SELECT version FROM dispatch_members WHERE id = $1`, [memberId]);
     expect((await agents.manager.post(`/api/dispatch/members/${memberId}/cancel-notice`).set(headers).send({ version: at, reason: 'They decided to stay with us.' })).body.message).toBe('IT has started removing their access, so this notice can’t be cancelled. Talk to IT.');
+  });
+
+  // ── Slice 2 ──
+  const page = async (memberId: string) => (await agents.manager.get(`/api/dispatch/members/${memberId}`).set(headers).expect(200)).body as Row;
+  const states = async (memberId: string) => (await db.query(`SELECT "companyEmail" AS email, "ringCentralNumber" AS number, status FROM member_company_accounts WHERE "memberId" = $1 ORDER BY 1 NULLS LAST, 2`, [memberId]) as Row[]).map(row => [row.email, row.number, row.status]);
+  const registered = async (value: string) => (await agents.it.get('/api/accounts-register').set(headers).expect(200)).body.accounts.find((row: Row) => row.value === value) as Row | undefined;
+  /** Completes what is left of a removal: every step by hand in the database but the last, which the API finishes. */
+  const finish = async (id: string) => {
+    await db.query(`UPDATE it_removal_requests SET "emailDone" = 'ARCHIVED', "ringCentralOff" = '{USER,SMS,INBOUND_RECORDING,OUTBOUND_RECORDING}' WHERE id = $1`, [id]);
+    await db.query(`UPDATE it_removal_tasks SET status = 'COMPLETED' WHERE "requestId" = $1 AND key <> 'EQUIPMENT'`, [id]);
+    const last = await agents.it.patch(`/api/it/removals/${id}/tasks/EQUIPMENT`).set(headers).send({ version: await version(id), status: 'NOT_NEEDED' });
+    expect([last.status, last.body.request?.completedAt !== null]).toEqual([200, true]);
+  };
+  const undo = async (memberId: string) => {
+    const [{ version: at }] = await db.query(`SELECT version FROM dispatch_members WHERE id = $1`, [memberId]);
+    return agents.manager.post(`/api/dispatch/members/${memberId}/undo-leaving`).set(headers).send({ version: at, reason: 'Marked as left by mistake.' });
+  };
+
+  it('finishing the removal closes, keeps or leaves each account as recorded, with a number in another state on its own row', async () => {
+    const memberId = await person('Casey', { companyEmail: MAIN }), jordan = await person('Jordan'), blake = await person('Blake');
+    const lake = await account(memberId, LAKE, { mcId: lakeside }, '+15555550101'), harbor = await account(memberId, HARBOR, { name: 'Harbor Line' }), ridge = await account(memberId, RIDGE, { name: 'Ridgeline Haulage' }, '+15555550102'),
+      mesa = await account(memberId, 'desk@mesa.example.test', { name: 'Blue Mesa' }), wrong = await account(memberId, 'typo@wrong.example.test', { name: 'Wrong Freight' }, '+15555550103');
+    await db.query(`UPDATE member_company_accounts SET "createdAt" = now() - interval '30 days'`);
+    await seat(jordan, RIDGE, 'Northwind Truckstop'); await share(blake, memberId, 'desk@mesa.example.test');
+    const id = await leave(memberId);
+    expect((await press(id, lake)).status).toBe(200);
+    for (const [accountId, outcome] of [[harbor, 'SUSPENDED'], [ridge, 'PASSWORD_CHANGED'], [mesa, 'PASSWORD_CHANGED'], [wrong, 'NOTHING']] as const) expect((await record(id, accountId, outcome)).status).toBe(200);
+    expect((await states(memberId)).every(row => row[2] === 'ACTIVE')).toBe(true);
+    await finish(id);
+    expect(await states(memberId)).toEqual([[HARBOR, null, 'CLOSED'], [LAKE, '+15555550101', 'CLOSED'], ['desk@mesa.example.test', null, 'ACTIVE'], [RIDGE, null, 'KEPT_FOR_LOAD_BOARDS'], ['typo@wrong.example.test', '+15555550103', 'ACTIVE'], [null, '+15555550102', 'CLOSED']]);
+    const body = await page(memberId), named = Object.fromEntries(body.companyAccounts.filter((row: Row) => row.companyEmail).map((row: Row) => [row.companyEmail, row.keptBy.map((keeper: Row) => [keeper.name, keeper.seats])]));
+    expect(named).toEqual({ [LAKE]: [], [HARBOR]: [], [RIDGE]: [['Jordan Hart', ['Northwind Truckstop']]], 'desk@mesa.example.test': [['Blake Hart', []]], 'typo@wrong.example.test': [] });
+    // Their History says what closed and when, once each, and never as an address IT changed.
+    const history = body.timeline.entries.map((entry: Row) => JSON.stringify(entry)).filter((text: string) => /Lakeside Carriers closed|Harbor Line closed/.test(text));
+    expect(history).toHaveLength(2);
+
+    // The register: closed ones are Closed, the kept ones are in use for whoever needs them, and only then left open.
+    expect(await registered(LAKE)).toMatchObject({ state: 'CLOSED', reason: 'CLOSED_ELSEWHERE', closure: { id: null, by: 'Fictional it' }, holders: [{ memberId, status: 'LEFT' }] });
+    expect(await registered(HARBOR)).toMatchObject({ state: 'CLOSED', reason: 'CLOSED_ELSEWHERE' });
+    expect(await registered('desk@mesa.example.test')).toMatchObject({ state: 'IN_USE', reason: 'KEPT_FOR', keptFor: [{ memberId: blake, name: 'Blake Hart' }] });
+    expect(await registered(RIDGE)).toMatchObject({ state: 'IN_USE', reason: 'KEPT_FOR', keptFor: [{ memberId: jordan, name: 'Jordan Hart' }] });
+    // Record as closed (section 87) never closes one kept for someone; once nobody needs it, it does.
+    const recordClosed = (seen: string) => agents.it.post('/api/accounts-register/closures').set(headers).send({ kind: 'EMAIL', value: 'desk@mesa.example.test', seen });
+    expect((await registered('desk@mesa.example.test'))!.closing).toBeNull();
+    expect((await recordClosed('0'.repeat(64)).expect(409)).body.message).toBe('IT kept desk@mesa.example.test open for Blake Hart, so this can’t be recorded as closed.');
+    await db.query(`UPDATE member_shared_accounts SET "endedAt" = now(), "endedHow" = 'STOPPED' WHERE "memberId" = $1`, [blake]);
+    const keptOpen = await registered('desk@mesa.example.test');
+    expect(keptOpen).toMatchObject({ state: 'LEFT_OPEN', reason: 'KEPT_OPEN', keptFor: [] });
+    await recordClosed(keptOpen!.closing.seen).expect(200);
+    expect(await registered('desk@mesa.example.test')).toMatchObject({ state: 'CLOSED', reason: 'CLOSED_ELSEWHERE' });
+    expect((await page(memberId)).companyAccounts.find((row: Row) => row.companyEmail === 'desk@mesa.example.test').keptBy).toEqual([]);
+    // Someone here has the address now: it is theirs, and the closed account says nothing.
+    await account(jordan, LAKE);
+    expect(await registered(LAKE)).toMatchObject({ state: 'IN_USE', reason: null, holders: [{ memberId: jordan }] });
+  });
+
+  it('a number handed over when the email closes keeps its own open row; someone who changed company never holds a closed one', async () => {
+    const memberId = await person('Casey', { companyEmail: MAIN }), lake = await account(memberId, LAKE, { mcId: lakeside }, '+15555550101'), jordan = await person('Jordan');
+    await db.query(`INSERT INTO member_shared_accounts ("memberId", "ownerMemberId", kind, value, "createdBy") VALUES ($1, $2, 'RINGCENTRAL', '(555) 555-0101', $3)`, [jordan, memberId, users.it.id]);
+    const id = await leave(memberId, { handOverTo: jordan });
+    expect((await press(id, lake)).status).toBe(200);
+    await finish(id);
+    expect(await states(memberId)).toEqual([[LAKE, null, 'CLOSED'], [null, '+15555550101', 'ACTIVE']]);
+    const riley = await person('Riley'), old = await account(riley, 'riley.old@ridgeline.example.test', { name: 'Ridgeline Haulage' });
+    await db.query(`UPDATE member_company_accounts SET status = 'CLOSED', "closedAt" = now() WHERE id = $1`, [old]);
+    expect(await registered('riley.old@ridgeline.example.test')).toBeUndefined();
+  });
+
+  it('Undo leaving closes what IT already closed, says so, and never closes again one opened since', async () => {
+    const { id, memberId, lake, harbor } = await casey();
+    await press(id, lake);
+    expect((await undo(memberId)).body.message).toBeUndefined();
+    expect(await states(memberId)).toEqual([[HARBOR, null, 'ACTIVE'], [LAKE, null, 'CLOSED']]);
+    // IT closed it, so their History names IT, not the manager who undid the leaving.
+    expect(await db.query(`SELECT "closedBy" FROM member_company_accounts WHERE id = $1`, [lake])).toEqual([{ closedBy: users.it.id }]);
+    // Back, leaving again: a finished removal closed it then, IT opened it again on the page, and Undo leaves that alone.
+    const again = await leave(memberId);
+    expect((await detail(again)).otherEmails.map((item: Row) => item.id)).toEqual([harbor]);
+    await record(again, harbor, 'ARCHIVED'); await finish(again);
+    expect((await states(memberId)).map(row => row[2])).toEqual(['CLOSED', 'CLOSED']);
+    const [{ version: at }] = await db.query(`SELECT version FROM member_company_accounts WHERE id = $1`, [harbor]);
+    await agents.it.patch(`/api/company-accounts/${harbor}`).set(headers).send({ version: at, status: 'ACTIVE' }).expect(200);
+    const options = (await agents.manager.get(`/api/dispatch/members/${memberId}/bring-back`).set(headers).expect(200)).body;
+    expect(options.undo.notBack.otherEmails).toEqual([{ company: 'Harbor Line', did: 'ARCHIVED', number: false }]);
+    expect((await undo(memberId)).body.message).toBeUndefined();
+    expect(await states(memberId)).toEqual([[HARBOR, null, 'ACTIVE'], [LAKE, null, 'CLOSED']]);
+  });
+
+  it('takes them out of that company’s Dispatch group with the close when ticked, and says when Google refuses', async () => {
+    await db.query(`UPDATE google_connections SET "dispatchGroup" = 'dispatch@lakeside.example.test', "groupManagePassedAt" = now(), "groupReadAt" = now()`);
+    group.add(LAKE); group.add('cody.new@lakeside.example.test');
+    const { id, lake, memberId } = await casey();
+    expect((await checked(id)).others[0]).toMatchObject({ action: 'ARCHIVE', member: true, groupAlso: { group: 'dispatch@lakeside.example.test' } });
+    expect((await checked(id, agents.gm)).others[0].groupAlso).toBeUndefined();
+    const step = (body: Row) => body.tasks.find((task: Row) => task.key === 'DISPATCH_GROUP')?.status;
+    const before = step(await detail(id));
+    const done = await press(id, lake, { group: true });
+    expect([done.status, done.body.emailDone, done.body.group]).toEqual([200, 'ARCHIVED', { done: 'REMOVED', already: false, unconfirmed: false, group: 'dispatch@lakeside.example.test', recorded: true }]);
+    expect([...group]).toEqual(['cody.new@lakeside.example.test']);
+    const after = await detail(id);
+    expect([step(after), emailOf(after, lake).groupLeft]).toEqual([before, null]);
+    // Not the main email's record: Undo leaving still finds nothing to restore for it.
+    expect((await agents.manager.get(`/api/dispatch/members/${memberId}/bring-back`).set(headers).expect(200)).body.undo.restore).toEqual([]);
+    const [{ metadata: entry }] = await db.query(`SELECT metadata FROM it_removal_activity WHERE "requestId" = $1 AND event = 'OTHER_EMAIL_GROUP'`, [id]);
+    expect([entry.result, entry.key, JSON.stringify(entry).includes(LAKE)]).toEqual(['DONE', 'GOOGLE_WORKSPACE', false]);
+
+    // Refused: the email stays closed and recorded, and its row says which group they may still be in.
+    const other = await person('Morgan'), at = await account(other, 'cody.new@lakeside.example.test'), second = await leave(other);
+    groupRefuses = true;
+    const refused = await press(second, at, { group: true });
+    expect([refused.status, refused.body.emailDone, refused.body.recorded, refused.body.group.done]).toEqual([200, 'ARCHIVED', true, null]);
+    expect(emailOf(await detail(second), at)).toMatchObject({ done: { did: 'ARCHIVED' }, groupLeft: { group: 'dispatch@lakeside.example.test', unconfirmed: false } });
+    expect((await checked(second)).others[0].member).toBe(true);
+    // Without the tick the group is never touched.
+    writes.length = 0; groupRefuses = false; inGoogle('kai@lakeside.example.test'); group.add('kai@lakeside.example.test');
+    const kai = await person('Kai'), theirs = await account(kai, 'kai@lakeside.example.test');
+    expect((await press(await leave(kai), theirs)).body.group).toBeUndefined();
+    expect([group.has('kai@lakeside.example.test'), writes.includes('DELETE membership')]).toEqual([true, false]);
+    // They manage the group: refused before Google is asked to change it, and the row still says so.
+    writes.length = 0; groupRole = 'MANAGER'; inGoogle('lee@lakeside.example.test'); group.add('lee@lakeside.example.test');
+    const lee = await person('Lee'), managed = await account(lee, 'lee@lakeside.example.test'), third = await leave(lee);
+    expect((await press(third, managed, { group: true })).body).toMatchObject({ emailDone: 'ARCHIVED', group: { done: null, recorded: true } });
+    expect([emailOf(await detail(third), managed).groupLeft?.group, writes.includes('DELETE membership')]).toEqual(['dispatch@lakeside.example.test', false]);
+  });
+
+  it('a request to close one account gets the same line and button, for its own email only', async () => {
+    const riley = await person('Riley', { companyEmail: 'riley.hart@example.test' }), lake = await account(riley, LAKE), jordan = await person('Jordan');
+    const { id } = (await agents.manager.post(`/api/company-accounts/${lake}/close`).set(headers).send({ version: 1, emailAfter: 'SUSPEND', emailAction: 'SUSPEND' }).expect(201)).body;
+    const look = async (agent = agents.it) => (await agent.get(`/api/google/checks/account/${id}`).set(headers).expect(200)).body as Row;
+    const close = (body: Row = {}, agent = agents.it) => agent.post(`/api/google/actions/account/${id}/close`).set(headers).send({ version: 0, ...body });
+    expect(await look()).toMatchObject({ email: LAKE, account: { mcName: 'Lakeside Carriers' }, lines: { CLOSE_EMAIL: { state: 'ACTIVE', expected: 'SUSPENDED' } }, actions: { close: { email: LAKE, action: 'SUSPEND', forward: false } } });
+    expect((await look(agents.gm)).actions).toBeUndefined();
+    for (const agent of [agents.manager, agents.gm, agents.safety]) expect((await close({}, agent)).status).toBe(403);
+    expect((await close({ email: MAIN })).status).toBe(400);
+    expect((await close({ version: 7 })).body.reason).toBe('RELOAD');
+    // An open seat, also one of their own, or someone else who uses it: refused before Google is called.
+    const theirs = await seat(riley, LAKE, 'Northwind Truckstop');
+    expect([(await close()).body.message, (await look()).actions]).toEqual(['It still signs in to Northwind Truckstop. Move or end that seat first.', { refusal: 'It still signs in to Northwind Truckstop. Move or end that seat first.' }]);
+    await db.query(`UPDATE member_load_board_seats SET status = 'ENDED', "endedAt" = now(), "endedHow" = 'ENDED' WHERE id = $1`, [theirs]);
+    await share(jordan, riley, LAKE);
+    expect((await close()).body.message).toBe('Jordan Hart still uses this email. Ask them first. If they don’t need it, close it by hand and record it with Update. If they do, set this task to Blocked and tell the manager.');
+    await db.query(`DELETE FROM member_shared_accounts`);
+    expect(writes).toEqual([]);
+    const done = await close();
+    expect([done.status, done.body]).toEqual([200, { email: LAKE, done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'SUSPENDED'], emailDone: 'SUSPENDED', forward: false, skipped: [], recorded: true }]);
+    expect([google.get(LAKE)!.suspended, google.get(MAIN)!.suspended]).toEqual([true, false]);
+    // The page completes the tasks as usual, and the account closes.
+    for (const [index, body] of [{ key: 'CLOSE_EMAIL', emailDone: 'SUSPENDED' }, { key: 'SHARED_PASSWORDS' }].entries()) await agents.it.patch(`/api/it/accounts/${id}/tasks/${body.key}`).set(headers).send({ version: index, status: 'COMPLETED', ...(body.emailDone ? { emailDone: body.emailDone } : {}) }).expect(200);
+    expect(await states(riley)).toEqual([[LAKE, null, 'CLOSED']]);
+    expect((await close({ version: 2 })).body.message).toBe('Close the email is already done, or this request is closed. Reload to see it.');
+    await agents.it.post(`/api/google/actions/account/${randomUUID()}/close`).set(headers).send({ version: 0 }).expect(404);
+  });
+
+  /** Their main email at a connected MC's own domain (the form takes only example.test in tests). */
+  const mainEmail = (memberId: string, email: string) => db.query(`UPDATE existing_member_records SET "companyEmail" = $2 WHERE "memberId" = $1`, [memberId, email]);
+
+  it('Undo leaving keeps a number that is still on, and closes one IT turned off even beside an email it kept', async () => {
+    const memberId = await person('Casey', { companyEmail: MAIN }), jordan = await person('Jordan');
+    const lake = await account(memberId, LAKE, { mcId: lakeside }, '+15555550101'), harbor = await account(memberId, HARBOR, { name: 'Harbor Line' }, '+15555550102');
+    await db.query(`UPDATE member_company_accounts SET "createdAt" = now() - interval '30 days'`); await share(jordan, memberId, HARBOR);
+    const id = await leave(memberId);
+    await press(id, lake); expect((await undo(memberId)).status).toBeLessThan(300);
+    expect(await states(memberId)).toEqual([[HARBOR, '+15555550102', 'ACTIVE'], [LAKE, null, 'CLOSED'], [null, '+15555550101', 'ACTIVE']]);
+    // Leaving again: RingCentral is done, the Harbor Line email is kept for Jordan.
+    await db.query(`DELETE FROM member_shared_accounts`); await share(jordan, memberId, HARBOR);
+    const again = await leave(memberId);
+    expect((await record(again, harbor, 'PASSWORD_CHANGED')).status).toBe(200);
+    await db.query(`UPDATE it_removal_tasks SET status = 'COMPLETED' WHERE "requestId" = $1 AND key = 'RINGCENTRAL'`, [again]);
+    const options = (await agents.manager.get(`/api/dispatch/members/${memberId}/bring-back`).set(headers).expect(200)).body;
+    expect([options.undo.notBack.otherEmails, options.undo.notBack.otherNumbers]).toEqual([[], ['Harbor Line']]);
+    // Had it been closed, the number is named with it.
+    await db.query(`UPDATE it_removal_activity SET metadata = metadata || '{"did":"ARCHIVED"}' WHERE "requestId" = $1 AND event = 'OTHER_EMAIL_CLOSED'`, [again]);
+    expect((await agents.manager.get(`/api/dispatch/members/${memberId}/bring-back`).set(headers).expect(200)).body.undo.notBack.otherEmails).toEqual([{ company: 'Harbor Line', did: 'ARCHIVED', number: true }]);
+    await db.query(`UPDATE it_removal_activity SET metadata = metadata || '{"did":"PASSWORD_CHANGED"}' WHERE "requestId" = $1 AND event = 'OTHER_EMAIL_CLOSED'`, [again]);
+    expect((await undo(memberId)).status).toBeLessThan(300);
+    expect((await states(memberId)).filter(row => row[0] === HARBOR || row[1] === '+15555550102')).toEqual([[HARBOR, null, 'ACTIVE'], [null, '+15555550102', 'CLOSED']]);
+  });
+
+  it('a request never closes an email the person still has on another account', async () => {
+    const riley = await person('Riley', { companyEmail: MAIN }), lake = await account(riley, LAKE); await mainEmail(riley, LAKE);
+    const { id } = (await agents.manager.post(`/api/company-accounts/${lake}/close`).set(headers).send({ version: 1, emailAfter: 'SUSPEND', emailAction: 'SUSPEND' }).expect(201)).body;
+    const refused = await agents.it.post(`/api/google/actions/account/${id}/close`).set(headers).send({ version: 0 });
+    expect([refused.status, refused.body.message]).toEqual([409, 'They still have this email on another account of theirs. Check with the manager before closing it by hand.']);
+    expect((await agents.it.get(`/api/google/checks/account/${id}`).set(headers).expect(200)).body.actions).toEqual({ refusal: refused.body.message });
+    // Their open move recorded it as the new main email.
+    await mainEmail(riley, MAIN); await db.query(`INSERT INTO it_account_requests ("memberId", kind, profile, "managerId", "newCompanyEmail") VALUES ($1, 'MOVE', $2, $3, $4)`, [riley, { displayName: 'Riley Hart', fromMc: null, toMc: null, close: [], keep: [], create: [] }, users.manager.id, LAKE]);
+    expect((await agents.it.post(`/api/google/actions/account/${id}/close`).set(headers).send({ version: 0 })).body.message).toBe(refused.body.message);
+    // Suspended already and Delete asked: who still needs it comes first.
+    await db.query(`UPDATE it_account_requests SET "emailAction" = 'DELETE' WHERE id = $1`, [id]); google.get(LAKE)!.suspended = true;
+    expect((await agents.it.post(`/api/google/checks/account/${id}`).set(headers).send({}).expect(200)).body.actions).toEqual({ refusal: refused.body.message });
+    expect(writes).toEqual([]);
+  });
+
+  /** A move to Lakeside with new accounts: IT closes the old main email. */
+  const moved = async (name: string, companyEmail: string) => {
+    const memberId = await person(name, { companyEmail: MAIN }); await mainEmail(memberId, companyEmail);
+    const [team] = await db.query(`INSERT INTO teams (name,"nameKey","mcId") VALUES ('Blue team','blue team',$1) RETURNING id`, [lakeside]), [{ version: at }] = await db.query(`SELECT version FROM dispatch_members WHERE id = $1`, [memberId]);
+    await agents.manager.post(`/api/dispatch/members/${memberId}/move`).set(headers).send({ version: at, mcId: lakeside, teamId: team.id, startedAt: usDay('latest'), reason: 'Lakeside needs help.', accounts: 'NEW', emailAction: 'ARCHIVE' }).expect(201);
+    return { memberId, id: (await db.query(`SELECT id FROM it_account_requests WHERE "memberId" = $1`, [memberId]))[0].id as string };
+  };
+  const requestVersion = async (id: string) => (await db.query(`SELECT version FROM it_account_requests WHERE id = $1`, [id]))[0].version as number;
+  const closeOld = async (id: string) => agents.it.post(`/api/google/actions/account/${id}/close`).set(headers).send({ version: await requestVersion(id) });
+
+  it('a move’s old email: closed once, a failed part tried again alone, never the address recorded as the new one', async () => {
+    const { id } = await moved('Casey', LAKE);
+    const offered = async () => (await agents.it.get(`/api/google/checks/account/${id}`).set(headers).expect(200)).body.actions as Row;
+    expect(await offered()).toEqual({ close: { email: LAKE, action: 'ARCHIVE', forward: false } });
+    // The old address recorded as the new one too: they keep it.
+    await db.query(`UPDATE it_account_requests SET "newCompanyEmail" = $2 WHERE id = $1`, [id, LAKE]);
+    expect((await closeOld(id)).body.message).toMatch(/^They still have this email/);
+    await db.query(`UPDATE it_account_requests SET "newCompanyEmail" = 'cody.new@lakeside.example.test' WHERE id = $1`, [id]);
+    expect(writes).toEqual([]);
+    failUpdate = 403; expect((await closeOld(id)).status).toBe(409);
+    failUpdate = null; writes.length = 0;
+    expect((await closeOld(id)).body).toMatchObject({ email: LAKE, emailDone: 'ARCHIVED', recorded: true });
+    expect(writes).toEqual([`PUT ${LAKE}`]);
+    expect([google.get(LAKE)!.archived, google.get('cody.new@lakeside.example.test')!.archived]).toEqual([true, false]);
+    // Already archived: the page says to record it, with no button.
+    expect(await offered()).toEqual({ closedAlready: { state: 'ARCHIVED', forward: false } });
+    await db.query(`UPDATE it_account_requests SET "emailAfter" = 'FORWARD' WHERE id = $1`, [id]);
+    expect(await offered()).toEqual({ closedAlready: { state: 'ARCHIVED', forward: true } });
+    google.get(LAKE)!.archived = false; await agents.it.post(`/api/google/checks/account/${id}`).set(headers).send({}).expect(200);
+    expect((await offered()).close).toMatchObject({ forward: true }); expect((await closeOld(id)).body.forward).toBe(true);
+  });
+  it('a request says why there is no button, and leaves an alias, Delete and a changed main email alone', async () => {
+    const { id, memberId } = await moved('Casey', LAKE);
+    const offered = async () => (await agents.it.get(`/api/google/checks/account/${id}`).set(headers).expect(200)).body.actions as Row;
+    await db.query(`UPDATE google_connections SET "actionsOn" = false`);
+    expect(await offered()).toEqual({ why: 'OFF' }); expect((await closeOld(id)).body.reason).toBe('BY_HAND');
+    await db.query(`UPDATE google_connections SET "actionsOn" = true`);
+    await db.query(`UPDATE it_account_requests SET "emailAction" = 'DELETE' WHERE id = $1`, [id]);
+    expect(await offered()).toEqual({ waiting: 'DELETE' }); expect((await closeOld(id)).body.reason).toBe('BY_HAND');
+    // Suspended isn't deleted: still to delete.
+    google.get(LAKE)!.suspended = true; await agents.it.post(`/api/google/checks/account/${id}`).set(headers).send({}).expect(200);
+    expect(await offered()).toEqual({ waiting: 'DELETE' }); google.get(LAKE)!.suspended = false;
+    await db.query(`UPDATE it_account_requests SET "emailAction" = 'ARCHIVE' WHERE id = $1`, [id]);
+    google.delete(LAKE); inGoogle('desk@lakeside.example.test', { aliases: [LAKE] });
+    expect((await closeOld(id)).body.reason).toBe('ALIAS');
+    google.clear(); inGoogle(LAKE);
+    await mainEmail(memberId, MAIN);
+    expect((await closeOld(id)).body.message).toMatch(/^Their recorded email changed/);
+    expect(writes).toEqual([]);
+  });
+
+  it('a request whose recorded email changed since is left to do by hand', async () => {
+    const riley = await person('Riley'), lake = await account(riley, LAKE);
+    const { id } = (await agents.manager.post(`/api/company-accounts/${lake}/close`).set(headers).send({ version: 1, emailAfter: 'SUSPEND', emailAction: 'ARCHIVE' }).expect(201)).body;
+    await changeAddress(lake, 'cody.new@example.test');
+    expect((await agents.it.post(`/api/google/actions/account/${id}/close`).set(headers).send({ version: 0 })).body.message).toBe('Their recorded email changed after this was asked for. Check which one to close, then do it by hand.');
+    expect(writes).toEqual([]);
+  });
+
+  it('a closed account opened again for a support on notice opens their removal, and IT is told', async () => {
+    const memberId = await person('Sky'), lake = await account(memberId, 'sky.lake@example.test');
+    await db.query(`UPDATE dispatch_members SET position = 'SUPPORT', "supportType" = 'SUPPORT' WHERE id = $1`, [memberId]);
+    await db.query(`UPDATE member_company_accounts SET status = 'CLOSED', "closedAt" = now() WHERE id = $1`, [lake]);
+    const [{ version: at }] = await db.query(`SELECT version FROM dispatch_members WHERE id = $1`, [memberId]);
+    await agents.manager.post(`/api/dispatch/members/${memberId}/leave`).set(headers).send({ version: at, leftAt: addDays(usDay('latest'), 5), reason: 'Resigned for a job outside logistics.' }).expect(201);
+    const removals = () => db.query(`SELECT id FROM it_removal_requests WHERE "memberId" = $1`, [memberId]), told = async () => (await db.query(`SELECT count(*)::integer AS n FROM notification_deliveries`))[0].n as number;
+    expect(await removals()).toEqual([]);
+    const before = await told();
+    await agents.it.patch(`/api/company-accounts/${lake}`).set(headers).send({ version: 1, status: 'ACTIVE' }).expect(200);
+    expect(await removals()).toHaveLength(1); expect(await told()).toBeGreaterThan(before);
+  });
+
+  it('a support on notice with nothing recorded gets a removal with their first account', async () => {
+    const memberId = await person('Sky'), lastDay = addDays(usDay('latest'), 5);
+    await db.query(`UPDATE dispatch_members SET position = 'SUPPORT', "supportType" = 'SUPPORT' WHERE id = $1`, [memberId]);
+    const [{ version: at }] = await db.query(`SELECT version FROM dispatch_members WHERE id = $1`, [memberId]);
+    await agents.manager.post(`/api/dispatch/members/${memberId}/leave`).set(headers).send({ version: at, leftAt: lastDay, reason: 'Resigned for a job outside logistics.' }).expect(201);
+    const removals = () => db.query(`SELECT id, "dueOn"::text AS "dueOn", "managerId" FROM it_removal_requests WHERE "memberId" = $1`, [memberId]);
+    expect(await removals()).toEqual([]);
+    await agents.it.post('/api/company-accounts').set(headers).send({ memberId, mcId: lakeside, companyEmail: 'sky.lake@example.test' }).expect(201);
+    const [removal, ...more] = await removals();
+    expect([more, removal]).toEqual([[], expect.objectContaining({ dueOn: lastDay, managerId: users.manager.id })]);
+    expect((await detail(removal.id)).otherEmails).toMatchObject([{ email: 'sky.lake@example.test' }]);
+    // A second account joins that removal; someone here with no notice gets none.
+    await agents.it.post('/api/company-accounts').set(headers).send({ memberId, companyName: 'Harbor Line', companyEmail: 'sky.harbor@example.test' }).expect(201);
+    expect(await removals()).toHaveLength(1);
+    expect((await detail(removal.id)).otherEmails).toHaveLength(2);
   });
 });

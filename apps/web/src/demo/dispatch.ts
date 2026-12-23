@@ -1,5 +1,5 @@
 // Dispatch answers built from the fictional world, typed with the web's own types so a new required field fails typecheck.
-import type { MemberList, MemberOptions, MemberProfile, MemberRow, PaperworkList, TeamDetail, TeamList } from '@/features/dispatch/types';
+import type { BringBackOptions, MemberList, MemberOptions, MemberProfile, MemberRow, PaperworkList, TeamDetail, TeamList } from '@/features/dispatch/types';
 import type { HistoryEntry, MemberTimeline } from '@/features/dispatch/history';
 import type { PromotionRow } from '@/features/dispatch/promotions';
 import type { DispatchDriverOptions, DispatchDriverRow } from '@/features/dispatch/drivers';
@@ -122,6 +122,17 @@ function timeline(item: Person): MemberTimeline {
 }
 
 /** GET dispatch/members/:id */
+/** GET dispatch/members/:id/bring-back: Owen left too long ago to undo, and can be rehired (section 88 names what IT closed). */
+export function bringBack(id: string): BringBackOptions | null {
+  const item = byId(id);
+  if (!item || item.status !== 'LEFT') return null;
+  const { mc, team } = placeOf(item);
+  return { endedSeats: [], removal: { open: false, completedAt: midday((item.left ?? 0) + 1) },
+    undo: { allowed: false, why: 'They left more than 30 days ago. Use Rehire instead.', until: day((item.left ?? 0) + 30), status: 'ACTIVE', restore: [],
+      comesBack: { place: null, jobTitle: null, helps: null }, notBack: { drivers: [], supports: [], ledTeams: [], seats: [], sharing: [], otherEmails: [{ company: 'Ridgeline Freight', did: 'ARCHIVED', number: false }] } },
+    rehire: { allowed: true, why: null, earliest: day(0), latest: day(90), previous: { position: 'DISPATCHER', mcId: mc?.id ?? null, teamId: team?.id ?? null, jobTitleId: item.jobTitle?.id ?? null, supportsMemberId: null, supportsTeamId: null } },
+    email: { value: item.companyEmail!, was: 'ARCHIVED', deletedOn: null, restorableUntil: null, restorable: true, why: null }, ringCentral: { number: item.ringCentral!, extension: null, restorable: true, why: null } };
+}
 export function memberProfile(id: string): MemberProfile | null {
   const item = byId(id);
   if (!item) return null;
@@ -160,7 +171,12 @@ export function memberProfile(id: string): MemberProfile | null {
     }),
     seatEmails: item.companyEmail ? [{ email: item.companyEmail, label: 'Company email' }] : [],
     // Section 88: an email at another company, beside their own (Sam) or their only one (Tessa): marking them as left asks what to do with it.
-    companyAccounts: item.id === uid(5, 1) || item.id === uid(5, 13) ? [{ id: uid(88, 9), mcId: BLUEBIRD.id, mc: BLUEBIRD.name, mcArchived: false, companyName: null, nameUsed: null, companyEmail: item.id === uid(5, 1) ? 'sam.rivera@bluebird.example.test' : 'tessa.grant@bluebird.example.test', ringCentralNumber: null, ringCentralExtension: null, status: 'ACTIVE' as const, closedAt: null, sourceName: null, version: 1, keptFor: [] }] : [], seatRequests: [],
+    companyAccounts: item.id === uid(5, 1) || item.id === uid(5, 13) ? [{ id: uid(88, 9), mcId: BLUEBIRD.id, mc: BLUEBIRD.name, mcArchived: false, companyName: null, nameUsed: null, companyEmail: item.id === uid(5, 1) ? 'sam.rivera@bluebird.example.test' : 'tessa.grant@bluebird.example.test', ringCentralNumber: null, ringCentralExtension: null, status: 'ACTIVE' as const, closedAt: null, sourceName: null, version: 1, keptFor: [] }]
+      // Slice 2: what IT's finished removal left on someone's page: one closed, one kept for a seat, one kept for someone.
+      : item.id === uid(5, 12) ? ([['Ridgeline Freight', 'owen.price@ridgeline.example.test', 'CLOSED'], ['Harbor Line', 'loads@harborline.example.test', 'KEPT_FOR_LOAD_BOARDS'], ['Blue Mesa', 'desk@bluemesa.example.test', 'ACTIVE']] as const).map(([companyName, companyEmail, status], index) => ({
+        id: uid(88, 20 + index), mcId: null, mc: null, mcArchived: false, companyName, nameUsed: null, companyEmail, ringCentralNumber: null, ringCentralExtension: null, status, closedAt: status === 'CLOSED' ? midday((item.left ?? 0) + 1) : null, sourceName: null, version: 2,
+        keptFor: index === 1 ? ['Northwind Truckstop'] : [], keptBy: index ? [{ id: uid(5, 2), name: fullName(byId(uid(5, 2))!), seats: index === 1 ? ['Northwind Truckstop'] : [] }] : [] })) : [],
+    accountRequests: item.id === uid(5, 1) ? [{ id: uid(21, 2), kind: 'CLOSE' as const, accountId: uid(88, 9), toMc: null, createdAt: at(-1) }] : [], seatRequests: [],
     sharing: { uses: [], usedBy: [] },
     existing: item.addedByHand ? { sourceName: 'bluebird-team.csv', companyEmail: item.companyEmail ?? null, ringCentralNumber: item.ringCentral ?? null, ringCentralExtension: item.extension ?? null, personalEmail: item.personalEmail, personalPhone: item.personalPhone,
       createdAt: midday(item.joined), acceptedAt: null, addedBy: staffName('manager'), startDateKnown: item.startKnown !== false, periodDateKnown: item.startKnown !== false,
