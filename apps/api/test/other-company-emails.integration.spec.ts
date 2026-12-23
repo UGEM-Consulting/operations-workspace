@@ -558,12 +558,19 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     expect(history).toHaveLength(2);
 
     // The register: closed ones are Closed, the kept ones are in use for whoever needs them, and only then left open.
-    expect(await registered(LAKE)).toMatchObject({ state: 'CLOSED', reason: 'CLOSED_ACCOUNT', keptFor: [], holders: [{ memberId, status: 'LEFT' }] });
-    expect(await registered(HARBOR)).toMatchObject({ state: 'CLOSED', reason: 'CLOSED_ACCOUNT' });
+    expect(await registered(LAKE)).toMatchObject({ state: 'CLOSED', reason: 'CLOSED_ELSEWHERE', closure: { id: null, by: 'Fictional it' }, holders: [{ memberId, status: 'LEFT' }] });
+    expect(await registered(HARBOR)).toMatchObject({ state: 'CLOSED', reason: 'CLOSED_ELSEWHERE' });
     expect(await registered('desk@mesa.example.test')).toMatchObject({ state: 'IN_USE', reason: 'KEPT_FOR', keptFor: [{ memberId: blake, name: 'Blake Hart' }] });
     expect(await registered(RIDGE)).toMatchObject({ state: 'IN_USE', reason: 'KEPT_FOR', keptFor: [{ memberId: jordan, name: 'Jordan Hart' }] });
+    // Record as closed (section 87) never closes one kept for someone; once nobody needs it, it does.
+    const recordClosed = (seen: string) => agents.it.post('/api/accounts-register/closures').set(headers).send({ kind: 'EMAIL', value: 'desk@mesa.example.test', seen });
+    expect((await registered('desk@mesa.example.test'))!.closing).toBeNull();
+    expect((await recordClosed('0'.repeat(64)).expect(409)).body.message).toBe('IT kept desk@mesa.example.test open for Blake Hart, so this can’t be recorded as closed.');
     await db.query(`UPDATE member_shared_accounts SET "endedAt" = now(), "endedHow" = 'STOPPED' WHERE "memberId" = $1`, [blake]);
-    expect(await registered('desk@mesa.example.test')).toMatchObject({ state: 'LEFT_OPEN', reason: 'KEPT_OPEN', keptFor: [] });
+    const keptOpen = await registered('desk@mesa.example.test');
+    expect(keptOpen).toMatchObject({ state: 'LEFT_OPEN', reason: 'KEPT_OPEN', keptFor: [] });
+    await recordClosed(keptOpen!.closing.seen).expect(200);
+    expect(await registered('desk@mesa.example.test')).toMatchObject({ state: 'CLOSED', reason: 'CLOSED_ELSEWHERE' });
     expect((await page(memberId)).companyAccounts.find((row: Row) => row.companyEmail === 'desk@mesa.example.test').keptBy).toEqual([]);
     // Someone here has the address now: it is theirs, and the closed account says nothing.
     await account(jordan, LAKE);
@@ -701,6 +708,9 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     // Their open move recorded it as the new main email.
     await mainEmail(riley, MAIN); await db.query(`INSERT INTO it_account_requests ("memberId", kind, profile, "managerId", "newCompanyEmail") VALUES ($1, 'MOVE', $2, $3, $4)`, [riley, { displayName: 'Riley Hart', fromMc: null, toMc: null, close: [], keep: [], create: [] }, users.manager.id, LAKE]);
     expect((await agents.it.post(`/api/google/actions/account/${id}/close`).set(headers).send({ version: 0 })).body.message).toBe(refused.body.message);
+    // Suspended already and Delete asked: who still needs it comes first.
+    await db.query(`UPDATE it_account_requests SET "emailAction" = 'DELETE' WHERE id = $1`, [id]); google.get(LAKE)!.suspended = true;
+    expect((await agents.it.post(`/api/google/checks/account/${id}`).set(headers).send({}).expect(200)).body.actions).toEqual({ refusal: refused.body.message });
     expect(writes).toEqual([]);
   });
 

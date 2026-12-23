@@ -76,3 +76,5 @@ DROPPED
 ## Fix check (Dec 23, 2026)
 
 Engineer, security (with privacy's finding), tests, UX, accessibility and wording checked d9ccedc8: every kept finding is fixed. One new Should fix: a request said "Already suspended. Record it with Update to finish." when Delete was chosen or a forwarding rule was still to set. Fixed in the next commit, with three small Later items (an open move's new email, older finished removals, two missing assertions). Focus after a request that closes behind an open dialog stays on the Later list.
+
+The judge's verdict on 1537096d: ready to merge, no Blocker and no Should fix; its one Later item (say who still needs a suspended email when Delete was asked) is fixed too. Then dev was merged in (section 87 slice 2): Record as closed refuses an account whose email IT kept open for someone.

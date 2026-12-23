@@ -14,6 +14,7 @@ Designed in section 34 (RetentionScheduleScreen, RetentionDueScreen, RetentionHo
 - **Claim holds** (section 56): a driver linked to a claim on litigation hold is held by that claim (heldByClaim), apart from person holds; only the claim ends it.
 - **Holds:** a reason (staff text) and an end date up to 2 years, extendable, ended by hand or by running out. Only records some rule will delete can be held (people search, GET retention/people?q=, forwarded by the BFF).
 - **Pages:** /retention (schedule, Past it counts, the switch with a confirmation, Next), /retention/due (what is due within 14 days, Hold and End hold) and /retention/deleted (each run's counts per kind and files, never names). Deploy the API first (new routes and tables).
+- **Accounts recorded as closed (section 87):** an answer on the Accounts register (account_closures: an email or number, with a note) goes with the last record that names it, in the same transaction as the person (forgetUnnamedClosures in it/account-closures.ts). It has no foreign key, so a new place that records an email or number must be added there by hand.
 - **RingCentral (section 85):** the copy of its users and numbers holds only the latest read. It is emptied when the checks go off or the credential is removed, and after 30 days without a good read (docs/areas/ringcentral.md). The differences IT marked as known (number, note, who and when) go with it, and each one once its difference ends; no period or hold applies.
 
 ## Reports and metrics

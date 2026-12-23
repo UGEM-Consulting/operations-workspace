@@ -1,6 +1,7 @@
 import { EntityManager } from 'typeorm';
 import { accountOwners } from '../dispatch/shared-accounts';
 import { DispatchEvent, DispatchMember } from '../dispatch/dispatch.entity';
+import { closeCompanyAccount } from '../company-accounts/accounts';
 import { CompanyAccount } from '../company-accounts/company-accounts.entity';
 import { leavingSince } from '../load-boards/seats';
 import { phoneKey } from '../onboarding/already-here';
@@ -207,8 +208,10 @@ export async function settleOtherAccounts(em: EntityManager, removal: ItRemovalR
    Object.assign(account, { ringCentralNumber: null, ringCentralExtension: null });
   }
   // Closed on the day IT did it and by who did it, not the day the removal finished or the leaving was undone.
-  Object.assign(account, { status, version: account.version + 1, ...(closed ? { closedAt: row.done!.at, closedBy: row.done!.byId ?? actorId } : {}) }); await accounts.save(account);
-  await em.getRepository(DispatchEvent).save({ memberId: removal.memberId, teamId: null, event: 'COMPANY_ACCOUNT_CHANGED', actorId, metadata: { accountId: account.id, fields: split ? ['ringCentralNumber'] : [], status, byIt: true } });
+  const fields = split ? ['ringCentralNumber'] : [];
+  if (closed) { await closeCompanyAccount(em, actorId, account, { at: new Date(row.done!.at), by: row.done!.byId ?? actorId, fields }); continue; }
+  Object.assign(account, { status, version: account.version + 1 }); await accounts.save(account);
+  await em.getRepository(DispatchEvent).save({ memberId: removal.memberId, teamId: null, event: 'COMPANY_ACCOUNT_CHANGED', actorId, metadata: { accountId: account.id, fields, status, byIt: true } });
  }
 }
 /**

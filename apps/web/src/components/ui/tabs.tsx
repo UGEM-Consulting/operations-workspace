@@ -5,6 +5,7 @@ import * as RadixTabs from '@radix-ui/react-tabs';
 import { ChevronDown } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
+import { Select } from './field';
 
 /** shortLabel replaces the label below 640px, so every tab fits on a phone (section 58: Files for "Photos and documents"). */
 export interface TabItem { key: string; label: string; shortLabel?: string; count?: number; href?: string }
@@ -36,6 +37,11 @@ export function Tabs({ items, value, defaultValue, onValueChange, label, panels,
     </RadixTabs.List>
     {items.map(item => <RadixTabs.Content key={item.key} value={item.key} forceMount={keepMounted || undefined} className="mt-5 rounded-xs data-[state=inactive]:hidden focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">{panels[item.key]}</RadixTabs.Content>)}
   </RadixTabs.Root>;
+}
+
+/** The same choice as a Show list on a phone, where counted tabs don't fit; the tabs themselves hide below 640px. */
+export function TabsSelect({ id, items, value, onValueChange }: { id: string; items: TabItem[]; value: string; onValueChange: (value: string) => void }) {
+  return <div className="w-full sm:hidden"><Select id={id} label="Show" width="full" value={value} onChange={event => onValueChange(event.currentTarget.value)} options={items.map(item => ({ value: item.key, label: item.count === undefined ? item.label : `${item.label} (${item.count})` }))} /></div>;
 }
 
 /** Views kept in the URL: underline tabs for record sections, `segmented` for queue filters (replaces a status select).

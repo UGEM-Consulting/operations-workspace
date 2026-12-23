@@ -257,7 +257,7 @@ export class GoogleActionsService {
     if (!email || !status || status === 'COMPLETED') return {};
     // Delete first: a suspended account the manager wants deleted is still to delete.
     if (state === 'NOT_FOUND') return {};
-    if (state === 'ACTIVE' && refusal) return { refusal };
+    if (refusal && (state === 'ACTIVE' || request.emailAction === 'DELETE')) return { refusal };
     if (request.emailAction === 'DELETE') return { waiting: 'DELETE' };
     if (state !== 'ACTIVE') return isClosed(state) ? { closedAlready: { state: state as 'ARCHIVED' | 'SUSPENDED', forward: request.emailAfter === 'FORWARD' } } : {};
     const { why } = await this.closable(email);

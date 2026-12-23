@@ -9,7 +9,7 @@ import { emailKeepers, lockCompanyAccounts } from '../it/other-emails';
 import { phoneKey } from '../onboarding/already-here';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { Role, UserStatus, type User } from '../users/user.entity';
-import { checkEmailFree, refreshRemovalAccounts } from './accounts';
+import { checkEmailFree, closeCompanyAccount, refreshRemovalAccounts } from './accounts';
 import { ACCOUNT_TASKS, ItAccountActivity, ItAccountRequest, ItAccountTask, type AccountRequestProfile, type AccountTaskKey } from './account-requests.entity';
 import { CompanyAccount } from './company-accounts.entity';
 import { nameBefore } from '../dispatch/corrections';
@@ -211,11 +211,9 @@ export class AccountRequestsService {
  private async finish(em: EntityManager, user: User, request: ItAccountRequest) {
   request.completedAt = new Date();
   if (request.kind === 'CLOSE') {
+   // task() holds the person's and their accounts' locks.
    const account = await em.getRepository(CompanyAccount).findOneBy({ id: request.accountId! });
-   if (account && account.status !== 'CLOSED') {
-    Object.assign(account, { status: 'CLOSED', closedAt: new Date(), closedBy: user.id, version: account.version + 1 }); await em.save(account);
-    await em.getRepository(DispatchEvent).save({ memberId: request.memberId, teamId: null, event: 'COMPANY_ACCOUNT_CHANGED', actorId: user.id, metadata: { accountId: request.accountId, fields: [], status: 'CLOSED', byIt: true } });
-   }
+   if (account && account.status !== 'CLOSED') await closeCompanyAccount(em, user.id, account);
   } else await this.moveAccounts(em, user, request);
   await refreshRemovalAccounts(em, request.memberId, user.id);
   await em.getRepository(PortalNotification).save({ recipientId: request.managerId, requestId: null, removalId: null, leaveRequestId: null, accountRequestId: request.id, kind: 'IT_ACCOUNT_COMPLETED' });
