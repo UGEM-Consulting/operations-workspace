@@ -1,0 +1,15 @@
+import { notFound } from 'next/navigation';
+import { requirePage } from '@/lib/auth';
+import { PageCrumb } from '@/components/shell-context';
+import { RcConnectionView } from '@/features/ringcentral/connections';
+import { loadRcConnection } from '@/features/ringcentral/load-connection';
+export const metadata = { title: 'RingCentral' };
+
+/** One MC's RingCentral connection (section 89, RcMcConnectionScreen). Administrators only; others and an older API get 404. */
+export default async function RcConnectionPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tested?: string }> }) {
+  await requirePage('settings');
+  const connection = await loadRcConnection((await params).id);
+  if (!connection || connection.state === 'REMOVED') notFound();
+  // Not keyed: a refresh after a test brings the new state in, and its open result stays. ?tested=1 (Save and test) opens the result.
+  return <><PageCrumb label={connection.mc.name}/><RcConnectionView connection={connection} openTest={(await searchParams).tested === '1'}/></>;
+}

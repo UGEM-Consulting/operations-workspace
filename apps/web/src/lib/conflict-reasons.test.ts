@@ -38,6 +38,8 @@ const REASON_CODES: Record<string, string[]> = {
   'api/src/modules/it/co-driver-staff.ts': ['OFF'],
   'api/src/modules/it/it.service.ts': ['RELOAD'],
   'api/src/modules/onboarding/onboarding.service.ts': ['ALREADY_HERE', 'ALREADY_HERE_EXPECTED', 'PHONE_ON_FILE', 'SUBMIT_LOCKED'],
+  // Section 89: the field of Add an MC's RingCentral account the refusal is about; features/ringcentral/connections.tsx shows it there.
+  'api/src/modules/ringcentral/ringcentral-connections.ts': ['CLIENT_ID', 'MC'],
 };
 
 /** Web files reviewed (Dec 18): their 409 handling is right for a refusal too, or their 409 comes from a route that sends no code. */
@@ -53,7 +55,7 @@ const REVIEWED: Record<string, string> = {
   'web/src/features/google/settings.tsx': 'shows the server’s words (errorMessage) and refreshes',
   'web/src/features/it/accounts-register.tsx': 'accounts-register’s 409s and 404 carry no code: each means it changed meanwhile (or, for a mailbox and Record as closed, shows the server’s words); takes the save button away and refreshes',
   'web/src/features/it/follow-ups.tsx': 'Google calls show the server’s words; only Mark as done reads a 409 as already done, and its route sends no code',
-  'web/src/features/ringcentral/compare.tsx': 'ringcentral/known and accounts-register/mailboxes send no code; shows the server’s words (errorMessage) and refreshes',
+  'web/src/features/ringcentral/compare.tsx': 'ringcentral/known and accounts-register/mailboxes send no code (only ringcentral/connections does); shows the server’s words (errorMessage) and refreshes',
   'web/src/features/onboarding/invitations.tsx': 'shows the server’s words (errorMessage) and reloads the rows',
 };
 

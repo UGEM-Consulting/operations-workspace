@@ -118,9 +118,9 @@ export class RingCentralConnectionsService {
   private async refuseAdd(em: EntityManager | DataSource, dto: AddRcConnectionDto, lock: boolean) {
     const [mc] = await em.query(`SELECT name, "archivedAt" FROM mcs WHERE id = $1${lock ? ' FOR NO KEY UPDATE' : ''}`, [dto.mcId]) as { name: string; archivedAt: Date | null }[];
     if (!mc || mc.archivedAt) throw new BadRequestException(about('MC', 'Choose an MC from the list: that one is archived or no longer exists.'));
-    if ((await em.query(`SELECT 1 FROM rc_connections WHERE "mcId" = $1 AND "removedAt" IS NULL`, [dto.mcId])).length) throw new ConflictException(about('MC', `${mc.name} already has a RingCentral connection.`));
+    if ((await em.query(`SELECT 1 FROM rc_connections WHERE "mcId" = $1 AND "removedAt" IS NULL`, [dto.mcId])).length) throw new ConflictException({ message: `${mc.name} already has a RingCentral connection.`, reason: 'MC' });
     if (dto.clientId === this.client.clientId || (await em.query(`SELECT 1 FROM rc_connections WHERE "clientId" = $1 AND "removedAt" IS NULL`, [dto.clientId])).length) {
-      throw new ConflictException(about('CLIENT_ID', `That Client ID is already used by another connection. Make a new app in ${possessive(mc.name)} own RingCentral account (steps 4–5).`));
+      throw new ConflictException({ message: `That Client ID is already used by another connection. Make a new app in ${possessive(mc.name)} own RingCentral account (steps 4–5).`, reason: 'CLIENT_ID' });
     }
   }
   /** The administrator's current code. MfaService answers a wrong one with 401, which the web reads as an ended session: here it is a 403 with words. */

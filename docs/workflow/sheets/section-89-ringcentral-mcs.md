@@ -1,6 +1,6 @@
 # Rules sheet: Section 89, RingCentral for other MCs' accounts, read only (section 85, option D)
 
-**Status: approved by the user Dec 23, 2026, with every default below.** Slice 1a is built. Drawn Dec 22, 2026; revised after its design review the same day (docs/reviews/section-89-ringcentral-mcs-design.md). The screens: Design System section 89, group "RingCentral for MCs", the RcMc… screens. This is section 85's option D. Everything in section 85's sheet (docs/workflow/sheets/section-85-ringcentral.md) stays as it is, for the main company and for each MC, unless this sheet says otherwise. Option B (Disable and Enable) is still separate and isn't covered here.
+**Status: approved by the user Dec 23, 2026, with every default below.** Slices 1a and 1b are built. Drawn Dec 22, 2026; revised after its design review the same day (docs/reviews/section-89-ringcentral-mcs-design.md). The screens: Design System section 89, group "RingCentral for MCs", the RcMc… screens. This is section 85's option D. Everything in section 85's sheet (docs/workflow/sheets/section-85-ringcentral.md) stays as it is, for the main company and for each MC, unless this sheet says otherwise. Option B (Disable and Enable) is still separate and isn't covered here.
 
 **Read only, for the main company and every MC (the user, Dec 23, 2026: "keep read only for MCs and main, archive other parts").** The main company's checks are section 85's, already built, and stay as they are. This sheet adds the same checks for each MC. For a day this section also held buttons that change RingCentral (section 91: adding users, buying numbers, recording). They are archived, not approved and not to be built: docs/workflow/sheets/archive/section-91-ringcentral-changes.md, which says why.
 
@@ -157,7 +157,8 @@ The functions that run the main account take a connection, with null meaning the
   - Rollback refuses once any row has a connectionId, since the old keys couldn't hold them.
 - **Slice 2b, RingCentralMarksPerAccount,** drops UQ_rc_known. Its down refuses, with a clear reason, while rc_known holds any row with a connectionId, then adds UQ_rc_known back. Both rollback tests (1a and 2b) assert the refusal, not only undoTo.
 - **Slice 1b, RingCentralMcConnections,** adds `rc_connections`:
-  - id, mcId, label, clientId, accountId, the encrypted secret and JWT with their IVs, and jwtExpiresAt;
+  - (As built, Dec 23: no label, since each MC has one connection and its MC's name is the label. Adding can't refuse "the main company's own MC", which the workspace doesn't record as such; the test's account check refuses its credentials instead.)
+  - id, mcId, clientId, accountId, the encrypted secret and JWT with their IVs, and jwtExpiresAt;
   - checksOn, version, readingUntil, the test, refusal and read fields of rc_settings, and onlyEmails (staging);
   - who and when added, replaced and removed.
   - rc_settings gains the main account's accountId, kept by its test.

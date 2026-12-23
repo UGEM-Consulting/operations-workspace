@@ -71,6 +71,8 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && /^google\/checks\/(setup|removal|leave|account)\/[0-9a-f-]{36}$/.test(path)) ||
     // Section 85 slice 1: Settings › RingCentral's switch and Test connection (administrators, the API checks).
     (method === 'PATCH' && path === 'ringcentral/settings') || (method === 'POST' && path === 'ringcentral/settings/test') ||
+    // Section 89: MCs' own RingCentral accounts (add, test, remove; administrators, the API checks).
+    (method === 'POST' && (path === 'ringcentral/connections' || /^ringcentral\/connections\/[0-9a-f-]{36}\/(test|remove)$/.test(path))) ||
     // Slice 2: Check now on a checklist's RingCentral step.
     (method === 'POST' && /^ringcentral\/checks\/(setup|removal|leave)\/[0-9a-f-]{36}$/.test(path)) ||
     // Slice 3: Read RingCentral now, Mark as known and Not known any more on Compared with RingCentral.
