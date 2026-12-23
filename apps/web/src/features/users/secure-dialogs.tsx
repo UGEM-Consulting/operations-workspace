@@ -82,11 +82,11 @@ export function SecureAccountDialog({ person, onClose, onSecured, onReload }: { 
       </>}
       {shown && (ways.google || ways.telegram || ways.twoStep) && <fieldset className="space-y-3 rounded-md border p-4"><legend className="float-left mb-3 w-full font-semibold">Also</legend>
         {ways.google && <Checkbox className="clear-both" label="Unlink Google" checked={remove.google} onChange={event => setRemove({ ...remove, google: event.currentTarget.checked })}
-          description={<>Linked <LocalTime iso={ways.google} format="date" />. Google signs in without the workspace password. They can link it again.</>} />}
+          description={<>Linked <LocalTime iso={ways.google} format="monthDay" />. Google signs in without the workspace password. They can link it again.</>} />}
         {ways.telegram && <Checkbox className="clear-both" label="Disconnect Telegram" checked={remove.telegram} onChange={event => setRemove({ ...remove, telegram: event.currentTarget.checked })}
-          description={<>Connected <LocalTime iso={ways.telegram} format="date" />. Whoever connected it gets the workspace’s alerts. They can connect it again.</>} />}
+          description={<>Connected <LocalTime iso={ways.telegram} format="monthDay" />. Whoever connected it gets the workspace’s alerts. They can connect it again.</>} />}
         {ways.twoStep && <Checkbox className="clear-both" label="Reset two-step verification" checked={remove.twoStep} onChange={event => setRemove({ ...remove, twoStep: event.currentTarget.checked })}
-          description={changedThisWeek(ways.twoStep) ? <>Changed <LocalTime iso={ways.twoStep} format="date" />. Someone else may have set it up, or have the recovery codes.</>
+          description={changedThisWeek(ways.twoStep) ? <>Changed <LocalTime iso={ways.twoStep} format="monthDay" />. Someone else may have set it up, or have the recovery codes.</>
             : `Tick this if ${who} lost their phone, or someone may have their recovery codes.`} />}
       </fieldset>}
       {first && <p>This doesn’t change {who}’s Google password. Secure the account now. Then reset their Google password before you give them the new one.</p>}

@@ -1,6 +1,6 @@
 ## Section 92: Stolen accounts, lost laptops and new administrators
 
-**Status:** approved by the user Dec 23, 2026, with all five defaults. Built in the slices below.
+**Status:** approved by the user Dec 23, 2026, with all five defaults. Built in the slices below; slice 1 built Dec 23, 2026.
 
 **Why:** the review of Admin › Security (docs/reviews/security-page-2026-12-22.md, findings 1, 2, 3, 4 and 11) found that the page can't stop someone who is in another person's account, doesn't show password guessing, and tells nobody about a new administrator. The user asked for this design on Dec 22.
 

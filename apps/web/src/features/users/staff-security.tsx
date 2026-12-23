@@ -44,20 +44,21 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
   const [action, setAction] = useState<{ kind: Kind; person: Person } | null>(null);
   const [checked, setChecked] = useState(false), [pending, setPending] = useState(false), [error, setError] = useState('');
   const [ready, setReady] = useState<ReadyPassword | null>(null);
-  const alerts = useRef<HTMLDivElement>(null), people = useRef<HTMLHeadingElement>(null), acted = useRef(false);
-  // An action can remove the alert its button was on: once the page has reloaded, focus goes to the next alert's button or, with
-  // none left, to the People heading. From a row's menu it is back on the menu button by itself.
+  const alerts = useRef<HTMLDivElement>(null), people = useRef<HTMLHeadingElement>(null), acted = useRef(false), row = useRef<string | null>(null);
+  // Once the page has reloaded after an action, focus that was lost goes back to the row's menu button it was started from. From an
+  // alert, which may be gone, it goes to the next alert's button or, with none left, to the People heading.
   useEffect(() => {
     if (!acted.current) return;
     acted.current = false;
     if (document.activeElement && document.activeElement !== document.body) return;
-    (alerts.current?.querySelector<HTMLElement>('button') ?? people.current)?.focus();
+    ((row.current && document.getElementById(`security-row-${row.current}`)?.querySelector<HTMLElement>('button')) || alerts.current?.querySelector<HTMLElement>('button') || people.current)?.focus();
   }, [data]);
   const reload = () => { acted.current = true; setAction(null); setReady(null); router.refresh(); };
   const canSecure = data.secureAccounts === true;
   const locked = data.people.filter(person => person.lockedUntil);
   const missing = data.people.filter(person => person.required && !person.method && person.status === 'ACTIVE');
-  const open = (kind: Kind, person: Person) => { setAction({ kind, person }); setChecked(false); setError(''); };
+  // from: the row whose menu opened it, or null from an alert.
+  const open = (kind: Kind, person: Person, from: string | null = person.id) => { row.current = from; setAction({ kind, person }); setChecked(false); setError(''); };
   // Each menu item shows only when it applies; never on your own row (use Account security).
   const menu = (person: Person): MenuEntry[] => {
     if (person.id === currentUserId) return [];
@@ -90,8 +91,8 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
       ? <Alert key={person.id} tone="danger" title="Your account is locked out after wrong codes" actions={<Button asChild size="sm" variant="outline"><Link href="/account/security">Open Account security</Link></Button>}>
         <p>Someone typed 6 wrong codes. They had your password or Google, or a browser where you were signed in. If it wasn’t you, open Account security now: change your password, and unlink Google if it is linked. You can’t unlock yourself: wait until {ends}, or ask another administrator.</p></Alert>
       : <Alert key={person.id} tone="danger" title={`${name(person)} is locked out after wrong codes`} actions={<>
-        {canSecure && <Button size="sm" variant="outline" onClick={() => open('secure', person)}>Secure account<span className="sr-only">: {name(person)}</span></Button>}
-        <Button size="sm" variant="outline" onClick={() => open('unlock', person)}>Unlock<span className="sr-only">: {name(person)}</span></Button></>}>
+        {canSecure && <Button size="sm" variant="outline" onClick={() => open('secure', person, null)}>Secure account<span className="sr-only">: {name(person)}</span></Button>}
+        <Button size="sm" variant="outline" onClick={() => open('unlock', person, null)}>Unlock<span className="sr-only">: {name(person)}</span></Button></>}>
         <p>Someone typed 6 wrong codes. They had already signed in with {person.firstName}’s password or Google, or were at a browser where {person.firstName} was signed in. {canSecure
           ? `If it was ${person.firstName}, unlock. If it wasn’t, secure the account now.` : 'Unlock only after checking with them that the tries were theirs.'} The lock ends at {ends}.</p></Alert>; })}</div>}
     {missing.length > 0 && <Alert tone="warning" title={`${missing.length} ${missing.length === 1 ? 'person is' : 'people are'} required to use two-step verification and haven’t set it up`}>
@@ -103,11 +104,11 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
         { key: 'role', label: 'Role', hideBelow: 'md', cell: person => <span className="flex flex-wrap items-center gap-2">{roleLabel(person.role)}{person.id === currentUserId && <span className="text-xs text-muted-foreground">You</span>}{person.lockedUntil && <Badge label="Locked out" tone="danger" />}{person.emergency && <Badge label="Emergency account" tone="warning" />}{person.status !== 'ACTIVE' && <Badge label="Off" tone="neutral" />}</span> },
         { key: 'mfa', label: 'Two-step', cell: person => <span className="grid justify-items-start gap-0.5">{person.method ? <Badge label={person.method === 'EMAIL' ? 'Email codes' : 'Authenticator'} tone="success" /> : <Badge label={person.required ? 'Required, not set up' : 'Off'} tone={person.required ? 'danger' : 'neutral'} />}
           {person.devices > 0 && <span className="text-xs text-muted-foreground">{person.devices} trusted device{person.devices === 1 ? '' : 's'}</span>}</span> },
-        ...(google ? [{ key: 'google', label: 'Google', hideBelow: 'md' as const, cell: (person: Person) => google[person.id] ? <Badge label={google[person.id].emailDiffers ? 'Linked · email differs' : 'Linked'} tone="success" /> : <span className="text-muted-foreground">Not linked</span> }] : []),
-        { key: 'last', label: 'Last sign-in', nowrap: true, muted: true, cell: person => person.lastLoginAt ? <LocalTime iso={person.lastLoginAt} format="date" /> : 'Never' },
-        { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: person => { if (person.id === currentUserId) return <Link href="/account/security" className="text-sm underline underline-offset-4">Account security</Link>;
+        ...(google ? [{ key: 'google', label: 'Google', hideBelow: 'md' as const, cell: (person: Person) => google[person.id] ? <span className="grid justify-items-start gap-0.5"><Badge label="Linked" tone="success" />{google[person.id].emailDiffers && <span className="text-xs text-muted-foreground">Email differs</span>}</span> : <span className="text-muted-foreground">Not linked</span> }] : []),
+        { key: 'last', label: 'Last sign-in', nowrap: true, muted: true, cell: person => person.lastLoginAt ? <LocalTime iso={person.lastLoginAt} format="monthDay" /> : 'Never' },
+        { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: person => { if (person.id === currentUserId) return <Link href="/account/security" className="whitespace-nowrap text-sm underline underline-offset-4">Account security</Link>;
           const items = menu(person);
-          return items.length ? <DropdownMenu label={`Actions for ${name(person)}`} triggerIcon={Ellipsis} triggerVariant="ghost" align="end" items={items} /> : null; } },
+          return items.length ? <span id={`security-row-${person.id}`}><DropdownMenu label={`Actions for ${name(person)}`} triggerIcon={Ellipsis} triggerVariant="ghost" align="end" items={items} /></span> : null; } },
       ]} />
     </Card>
     <Card>
@@ -120,7 +121,7 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
       ]} />
     </Card>
     {action?.kind === 'secure' && <SecureAccountDialog person={action.person} onClose={() => setAction(null)} onReload={reload} onSecured={password => { setAction(null); setReady(password); }} />}
-    {action?.kind === 'signout' && <SignOutDialog person={action.person} google={google ? !!google[action.person.id] : null} onClose={() => setAction(null)} onReload={reload} onSecure={() => open('secure', action.person)}
+    {action?.kind === 'signout' && <SignOutDialog person={action.person} google={google ? !!google[action.person.id] : null} onClose={() => setAction(null)} onReload={reload} onSecure={() => open('secure', action.person, row.current)}
       onDone={devices => { toast({ title: `${name(action.person)} is signed out everywhere`, description: `${devices ? `${devicesForgotten(devices)}. ` : ''}They sign in again with the same password.` }); reload(); }} />}
     {ready && <PasswordReadyDialog ready={ready} onClose={reload} />}
     {action && (action.kind === 'reset' || action.kind === 'unlink') && <Dialog open size="sm" tone="danger" onClose={() => setAction(null)} busy={pending} protectChanges={false}
