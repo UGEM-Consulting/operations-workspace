@@ -207,7 +207,7 @@ integration('Changing an administrator (section 92 slice 4, isolated PostgreSQL 
     const { body } = await change(wrong).expect(429);
     expect(body).toMatchObject({ reason: 'CODES_USED_UP', title: 'Too many incorrect codes', message: 'Try again later. Nothing was changed.' });
     const wait = Date.parse(body.since) - Date.now();
-    expect(wait).toBeGreaterThan(14 * 60_000); expect(wait).toBeLessThanOrEqual(15 * 60_000);
+    expect(wait).toBeGreaterThan(14 * 60_000); expect(wait).toBeLessThan(15 * 60_000 + 5000); // the database has its own clock
     expect((await change(await code()).expect(429)).body.since).toBe(body.since);
     expect(await stored('sam')).toEqual(before);
     expect(await db.query('SELECT "userId", type FROM staff_security_events')).toEqual([{ userId: users.admin.id, type: 'MFA_LOCKED_OUT' }]);
@@ -237,7 +237,7 @@ integration('Changing an administrator (section 92 slice 4, isolated PostgreSQL 
     const name = 'AdministratorChanged1793960000000', names = migrationNames(db), previous = names[names.indexOf(name) - 1];
     await db.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status) VALUES ('ADMIN_CHANGED', $1, $1, 'TELEGRAM', 'SENT')`, [users.admin.id]);
     await undoTo(db, name); await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
-    await db.query('DELETE FROM notification_deliveries');
+    // undoTo clears what a suite left; undoing it alone, as above, never does.
     await undoTo(db, previous); expect(await latestApplied(db)).toBe(previous);
     await db.runMigrations(); expect(await latestApplied(db)).toBe(newestMigration(db));
   });
