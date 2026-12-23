@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import type { z } from 'zod';
 import { announcementDetailSchema, announcementListSchema, announcementOptionsSchema, dispatchDriverListSchema, dispatchDriverOptionsSchema, identitySchema, invitationListSchema, loadBoardAccountsSchema,
   existingOptionsSchema, managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, returningStatusSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
-  itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, systemHealthSchema, accountsRegisterSchema, itTargetsSchema, itCoverSchema,
+  itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, waysInSchema, systemHealthSchema, accountsRegisterSchema, itTargetsSchema, itCoverSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
@@ -210,6 +210,7 @@ describe('live demo records', () => {
     assert.ok(toRecord > 0);
     valid(seatPeopleSchema, await read('load-board-seats/people'), 'seat people');
     valid(staffSecuritySchema, await read('security'), 'security');
+    for (const person of staffSecuritySchema.parse(await read('security')).people) valid(waysInSchema, await read(`users/${person.id}/ways-in`), 'what is connected to an account');
     valid(systemHealthSchema, await read('system-health'), 'system health');
     valid(accountsRegisterSchema, await read('accounts-register'), 'accounts register');
     // Section 87: a row of each reason, each open removal opens, and only administrators can open people's pages.

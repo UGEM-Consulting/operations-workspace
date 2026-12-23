@@ -34,7 +34,7 @@ export function DropdownMenu({ label, triggerLabel, triggerIcon: Icon, triggerVa
           // Items with a checked state are menuitemcheckbox, so the current choice is announced, not only drawn.
           const Item = item.checked === undefined ? Menu.Item : Menu.CheckboxItem;
           return <Item key={index} disabled={item.disabled} onSelect={item.onSelect} {...(item.checked === undefined ? {} : { checked: item.checked })}
-            className={cn('flex h-8 cursor-pointer select-none items-center gap-2 rounded-sm px-2 text-sm outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[highlighted]:bg-accent', item.danger && 'text-danger')}>
+            className={cn('flex h-8 max-sm:h-10 cursor-pointer select-none items-center gap-2 rounded-sm px-2 text-sm outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[highlighted]:bg-accent', item.danger && 'text-danger')}>
             {ItemIcon && <ItemIcon aria-hidden="true" className={cn('size-4', item.danger ? 'text-danger' : 'text-muted-foreground')} />}
             <span className="flex-1">{item.label}</span>
             {item.checked && <Check aria-hidden="true" className="size-4 text-primary" />}

@@ -6,7 +6,7 @@ import type { SeatPerson } from '@/features/load-boards/seats';
 import type { SeatPool } from '@/features/load-boards/seat-count';
 import type { TelegramData } from '@/features/telegram/groups';
 import type { DueList, RetentionOverview, RetentionRun } from '@/features/retention/retention';
-import type { AccountsRegister, ItCover, ItTargets, StaffSecurity, SystemHealth } from '@/lib/api-schemas';
+import type { AccountsRegister, ItCover, ItTargets, StaffSecurity, SystemHealth, WaysIn } from '@/lib/api-schemas';
 import { LOAD_BOARD_ACCOUNTS, LOAD_BOARD_SEATS } from './dispatch.ts';
 import { MCS, PEOPLE, STAFF, TEAMS, at, day, fullName, midday, placeOf, staffName, uid } from './world.ts';
 
@@ -73,7 +73,7 @@ export function users(): (StaffUser & { memberId: string | null; mustChangePassw
     { id: uid(3, 11), firstName: 'Lee', lastName: 'Carter', email: 'lee.carter@example.test', role: 'VIEWER' },
   ];
   return [...Object.values(STAFF), ...extra].map(user => ({ ...user, status: user.id === uid(3, 11) ? 'INACTIVE' : 'ACTIVE', mfaEnabled: true, mfaMethod: user.role === 'SYSTEM_ADMIN' ? 'TOTP' as const : 'EMAIL' as const,
-    memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, emergency: false, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [],
+    memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, emergency: false, secureAccounts: true, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [],
     // Section 71 part 1: two people linked Google (one's email changed in Google since).
     google: user.role === 'SYSTEM_ADMIN' || user.role === 'IT_SPECIALIST' ? { emailDiffers: user.role === 'IT_SPECIALIST', lastSignInAt: at(0, -2) } : null }));
 }
@@ -99,10 +99,21 @@ export function staffSecurity(): StaffSecurity {
     lastLoginAt: index === 1 ? null : at(-(index % 4)), method: user.mfaEnabled ? user.mfaMethod ?? null : null, devices: user.mfaMethod === 'EMAIL' ? 1 : 0, required: user.role === 'SYSTEM_ADMIN',
     lockedUntil: index === 2 ? new Date(Date.now() + 40 * 60_000).toISOString() : null }));
   const named = (n: number) => `${people[n].firstName} ${people[n].lastName}`;
-  return { policy: 'ADMINS', people, events: [
+  return { policy: 'ADMINS', secureAccounts: true, people, events: [
+    { id: uid(30, 5), type: 'ACCOUNT_SECURED', createdAt: at(0, -3), account: named(4), actor: named(0) },
+    { id: uid(30, 4), type: 'SIGNED_OUT_EVERYWHERE', createdAt: at(0, -5), account: named(3), actor: named(0) },
     { id: uid(30, 1), type: 'MFA_LOCKED_OUT', createdAt: at(0, -1), account: named(2), actor: null },
     { id: uid(30, 2), type: 'TRUSTED_DEVICE_USED', createdAt: at(-1), account: named(3), actor: named(3) },
     { id: uid(30, 3), type: 'USER_PASSWORD_SET', createdAt: at(-2), account: named(4), actor: named(0) }] };
+}
+
+/** GET users/:id/ways-in (section 92): what is connected to a fictional account. Google and Telegram were connected this week, as a thief would. */
+export function waysIn(id: string): WaysIn | null {
+  const person = staffSecurity().people.find(item => item.id === id);
+  if (!person) return null;
+  const google = users().find(user => user.id === id)?.google ? at(-3) : null, telegram = at(-3, 1);
+  return { status: person.status, google, telegram, twoStep: person.method ? at(-60) : null, signature: person.role === 'DISPATCHER_MANAGER',
+    changes: [{ type: 'TELEGRAM_CONNECTED', at: telegram }, ...(google ? [{ type: 'GOOGLE_LINKED', at: google }] : [])] };
 }
 
 // Section 67 part 2: System health, the Accounts register and the IT settings, from the fictional world.
