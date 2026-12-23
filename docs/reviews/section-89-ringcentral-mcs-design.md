@@ -7,7 +7,7 @@
 - Pass 2: the seven reviewers each checked their own findings.
 - Screens rendered at 1920, 1366 and 390px through the DevTools protocol, after fonts loaded. The first headless capture had blank text on some shots, so it was redone.
 
-**Verdict:** no Blockers. Pass 1 had 19 Should fix items. All are fixed in the rules sheet (docs/workflow/sheets/section-89-ringcentral-mcs.md) and the screens (Design System section 89, gen/pages100.cjs; the first draft is kept as pages100.before-review.cjs, copied to docs/ringcentral-mcs/). Pass 2 confirmed every pass-1 fix and raised 12 smaller Should fix items, which were also fixed (listed below). No third pass, since there was no Blocker.
+**Verdict:** no Blockers. Pass 1 had 19 Should fix items. All are fixed in the rules sheet (docs/workflow/sheets/section-89-ringcentral-mcs-and-changes.md (Part 1)) and the screens (Design System section 89, gen/pages100.cjs; the first draft is kept as pages100.before-review.cjs, copied to docs/ringcentral-mcs/). Pass 2 confirmed every pass-1 fix and raised 12 smaller Should fix items, which were also fixed (listed below). No third pass, since there was no Blocker.
 
 **Judgement calls left for the user:** the sheet takes the judge's recommendation in each case, marked (default, confirm). The user can accept them all at once.
 - **A. A number in two accounts.** Recommended: key every copy table and mark per account, and show "In two accounts". The alternative is one account per number, with the newer read taking it; that would flip every hour while both accounts hold the number.

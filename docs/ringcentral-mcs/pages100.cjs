@@ -76,7 +76,7 @@ const CHOICE = shell('settings', crumbs('Design', 'Section 89', 'How each MC con
       ['Whose rights', 'Whoever approved it. If that is a Super Admin, the token can do whatever the app’s permissions allow.'],
       ['What we build', 'A second way to connect: a sign-in redirect, a callback, token storage and renewal.'],
       ['When it breaks', 'The token lapses or the approval is withdrawn: somebody signs in again.']])}),
-  h(U.Alert, { tone: 'info', title: 'Either way' }, 'Each MC is its own connection, read only, with the same checks, kept fields and never-read list as the main account. Disable and Enable (option B) is still a separate approval.')`);
+  h(U.Alert, { tone: 'info', title: 'Either way' }, 'Each MC is its own connection, with the same checks, kept fields and never-read list as the main account, and, with its own change credential, the same changes (Choose a number, recording). Disable and Enable (option B) is still a separate approval.')`);
 
 // ── 1. Settings › RingCentral: the connections, then the main account's settings below (Google's layout) ─────────────────
 // Revised after the design review (docs/reviews/section-89-ringcentral-mcs-design.md): Add in the page's title, each row one
@@ -109,7 +109,7 @@ const LIST_BODY = (table, extra = '') => `${extra}h(U.Card, { title: 'Connection
     ${MAIN_SETTINGS},
     h(U.Disclosure, { title: 'Why one app per MC, and where credentials live' }, h('p', { className: 'small muted' }, 'A RingCentral private app works only with the account it was made in, so each MC makes its own, used by its own view-only integration user. A leaked credential then reaches one MC’s account, read only. The main account’s credentials stay in the server’s settings; an MC’s secret and JWT are pasted here once, stored encrypted and never shown again.'))`;
 const TABLE = (rows) => `h(U.Table, { caption: 'RingCentral connections', columns: [{ key: 'c', label: 'Account' }, { key: 's', label: 'State' }, { key: 'x', label: 'Actions', srOnly: true, align: 'right' }], rows: [${rows.join(',\n          ')}] })`;
-const LIST_DESC = 'One connection per RingCentral account: the main company’s and each MC’s own. Read only: nothing here changes RingCentral.';
+const LIST_DESC = 'One connection per RingCentral account: the main company’s and each MC’s own. Checks only read; changes happen only when IT presses a button on a checklist (Changes, on each connection).';
 const LIST = LAYOUT(['RingCentral'], 'RingCentral', LIST_DESC, LIST_BODY(TABLE(ROWS_CONN)), true, ADD_BTN(false));
 // After Remove: back on the list, focus on its heading, one status line.
 const LIST_REMOVED = LAYOUT(['RingCentral'], 'RingCentral', LIST_DESC, LIST_BODY(TABLE(ROWS_CONN.filter(row => !row.includes('Bluebird'))), `h('p', { className: 'rcstatus', role: 'status' }, 'Bluebird Logistics’ connection was removed. Delete its app and JWT in Bluebird’s developer console too.'),
@@ -193,15 +193,17 @@ const TECH = (mc, refused) => `h(U.Disclosure, { title: 'Technical details', sum
       { label: 'Keeps', value: 'Each user’s name, email, extension and status, and their direct numbers. The rest is dropped before saving' },
       { label: 'Never reads', value: 'Calls, recordings, voicemail, SMS, contacts, presence, devices, emergency addresses, forwarding' },
       { label: 'Changes in RingCentral', value: 'Nothing' }] }))`;
-const MC_ACTIONS = (refused) => `h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, ${refused ? `h(U.Button, { icon: 'key-round' }, 'Replace credentials'), h(U.Button, { variant: 'outline', icon: 'refresh-cw' }, 'Test connection')` : `h(U.Button, { variant: 'outline', icon: 'refresh-cw' }, 'Test connection')`}, ${refused ? 'null' : "h(U.DropdownMenu, { triggerIcon: 'ellipsis', label: 'More', align: 'end', items: [{ label: 'Replace credentials', icon: 'key-round' }] })"})`;
+const MC_ACTIONS = (refused) => `h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, ${refused ? `h(U.Button, { icon: 'key-round' }, 'Replace credentials'), h(U.Button, { variant: 'outline', icon: 'refresh-cw' }, 'Test connection')` : `h(U.Button, { variant: 'outline', icon: 'refresh-cw' }, 'Test connection')`}, ${refused ? 'null' : "h(U.DropdownMenu, { triggerIcon: 'ellipsis', label: 'More', align: 'end', items: [{ label: 'Replace credentials', icon: 'key-round' }, { label: 'Add or replace the change credential', icon: 'key-round' }, { label: 'Remove the change credential', icon: 'trash-2' }] })"})`;
 const MC_PAGE = (dialog, statusLine) => {
   const body = LAYOUT(['RingCentral', 'Bluebird Logistics'], 'Bluebird Logistics · MC 700202', 'Connected · last test Dec 22, 9:00 AM, everything passed · last read 9:12 AM, 23 users.', `h('a', { href: '#', className: 'back' }, h(U.Icon, { name: 'chevron-left' }), 'RingCentral'),
     h(U.Card, { title: 'Checks', description: 'Reads Bluebird’s RingCentral every hour from 7 AM to 7 PM Eastern and when a checklist opens.', actions: ${BTN('Read Bluebird now', 'outline', 'refresh-cw')} },
       h('div', { className: 'switches' }, ${SW('Read-only checks', 'Shows what Bluebird’s RingCentral says on IT’s checklists and in Compared with RingCentral. Turning it off empties Bluebird’s stored copy and the marks made on it; it asks first.', true)}),
       h('p', { className: 'rcstatus', role: 'status', style: { marginTop: '12px' } }, ${T(statusLine || '')})),
     ${TECH('Bluebird')},
-    ${DANGER('Removing deletes the credentials and Bluebird’s stored read. It asks first.', [
-      ['Remove this connection', 'Bluebird’s numbers go back to checked by hand. Its stored read and marks are deleted; who added and removed it stays.', 'Remove connection…']])}`, false, MC_ACTIONS(false));
+    h(U.Card, { title: 'Changes', description: 'Choose a number and recording buttons on IT’s checklists for Bluebird’s people. They use Bluebird’s own change credential, “UGEM Workspace Change”, made in Bluebird’s account.', actions: ${BTN('Test changes', 'outline', 'refresh-cw')} }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Change credential', value: 'Stored encrypted · added Dec 22 by Morgan Ellis · JWT expires Mar 22, 2027' }, { label: 'Last test', value: 'Today 9:05 AM: passed · plan Advanced · callers told on inbound and outbound calls' }] })),
+    ${DANGER('Changes, and removing, each ask first. Turning changes on needs a passed Test changes and your authenticator code.', [
+      ['Changes in RingCentral', 'On: Choose a number and the recording buttons for Bluebird’s people. Turning off never asks for a code.', 'Turn off…'],
+      ['Remove this connection', 'Bluebird’s numbers go back to checked by hand. Its stored read, marks and both credentials are deleted; who added and removed it stays.', 'Remove connection…']])}`, false, MC_ACTIONS(false));
   return dialog ? withDialog(body, dialog) : body;
 };
 const TEST_OK = `h(U.Dialog, { title: 'Test connection: Bluebird Logistics', description: 'Asked Bluebird’s RingCentral as its integration user, today 9:00 AM. Nothing was changed.', cancelLabel: 'Close' },
@@ -353,7 +355,7 @@ const REFUSALS = shell('settings', crumbs('Design', 'Section 89', 'Refusals'), `
 
 // ── Phones ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const PCARD = (name, sub, state, text, button, primary) => `h(U.Card, { title: ${T(name)}, actions: ${state} }, h('div', { className: 'stack-sm' }, h('p', { className: 'small muted', style: { margin: 0 } }, ${T(sub)})${text ? `, h('p', { className: 'small', style: { margin: 0 } }, ${T(text)})` : ''}, h('div', { style: { display: 'flex', gap: '8px' } }, h(U.Button, { block: true, ${primary ? '' : "variant: 'outline', "}'aria-label': ${T(`${button}: ${name}`)} }, ${T(button)})${name === 'Main company' ? '' : `, ${MORE(name, [['Open', 'arrow-right'], ['Remove connection', 'trash-2', true]])}`})))`;
-const LIST_PHONE = shell('settings', crumbs('Settings', 'RingCentral'), `h(U.PageHeader, { title: 'RingCentral', description: 'One connection per account. Read only.' }),
+const LIST_PHONE = shell('settings', crumbs('Settings', 'RingCentral'), `h(U.PageHeader, { title: 'RingCentral', description: 'One connection per account.' }),
   h(U.Button, { block: true, icon: 'plus' }, 'Add an MC’s RingCentral account'),
   h('div', { className: 'pcards' },
     ${PCARD('Main company', 'From the server’s settings', BADGE('success', 'Connected'), 'Checks on · read 9:12 AM', 'Settings below')},

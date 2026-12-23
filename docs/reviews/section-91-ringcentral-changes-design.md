@@ -10,7 +10,7 @@
 - **Screens:** rendered at 1920, 1366 and 390px through the DevTools protocol, with fonts loaded.
 - **What RingCentral's API allows:** checked twice against RingCentral's public API spec and guides. The second check covered searching and buying new numbers.
 
-**Verdict:** both Blockers are fixed, as are every Should fix from pass 1 (25 after the judge) and from pass 2 (11). There was no third pass, since no Blocker was left. Sheet: docs/workflow/sheets/section-91-ringcentral-changes.md. Screens: Design System section 91, gen/pages102.cjs (copied to docs/ringcentral-mcs/; the first draft is pages102.before-review.cjs).
+**Verdict:** both Blockers are fixed, as are every Should fix from pass 1 (25 after the judge) and from pass 2 (11). There was no third pass, since no Blocker was left. Sheet: docs/workflow/sheets/section-89-ringcentral-mcs-and-changes.md (Part 2). Screens: Design System section 91, gen/pages102.cjs (copied to docs/ringcentral-mcs/; the first draft is pages102.before-review.cjs).
 
 **The user's words during the review (Dec 22), and what they changed:**
 - **"RingCentral shows what numbers available based on selection of state, city and area code" and "it should give me the state selection, based on state, cities, based on cities, area codes, based on area code, available number to pick":**

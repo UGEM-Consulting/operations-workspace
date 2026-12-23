@@ -253,6 +253,8 @@ const SETUP_PHONE = shell('it', crumbs('IT tasks', 'Riley Stone'), `h(U.PageHead
     ${TASK('RingCentral', 'Set up a user, number and extension, then record them.', 'I', SAYS('info', 'Found in RingCentral', 'ext. 118, enabled; no direct number yet'), null, `h(U.Button, { block: true, variant: 'outline', icon: 'search' }, 'Choose a number'), h(U.Button, { block: true, variant: 'outline' }, 'Update')`)},
     ${TASK('Call recording', 'Turn on inbound and outbound recording.', 'P', SAYS('neutral', 'Calls not recorded in RingCentral', 'checked 9:12 AM'), null, `h(U.Button, { block: true, variant: 'outline' }, 'Turn on recording in RingCentral'), h(U.Button, { block: true, variant: 'outline' }, 'Update')`)}))`);
 
+// An MC person: Bluebird's own unassigned numbers, by Part 1's expected rule (merged sections 89 and 91).
+const MC_PICK = SETUP('found', PICKER('normal')).split('Northwind Freight').join('Bluebird Logistics').split('riley.stone@example.test').join('riley.stone@bluebird.example.test').split('the main company’s unassigned numbers').join('Bluebird’s unassigned numbers').split('Assign (555) 010-0164 to Riley Stone').join('Assign (555) 010-0164 to Riley Stone in Bluebird’s RingCentral');
 module.exports = [
   page('RcActOptionsScreen', 1440, 900, 'A design page: what RingCentral’s API allows: choose a number for someone with none and record calls from the workspace; buying, changing numbers and SMS in the Admin Portal', OPTIONS),
   setPage('RcActSettingsScreen', 1366, 1000, 'Settings › RingCentral › Changes, on: the change credential, its last test, and the switch in the Danger zone', SETTINGS('on')),
@@ -264,6 +266,7 @@ module.exports = [
   page('RcActPickerStartScreen', 1440, 1100, 'Choose a number as it opens: Type Local, Choose a state; City and Area code wait for the choice before them; numbers show once an area code is chosen', SETUP('found', PICKER('start'))),
   page('RcActPickerScreen', 1440, 1100, 'Choose a number, step by step as RingCentral’s own picker, all read live from RingCentral: Type, State, City, Area code, then the account’s unassigned numbers there; one main button naming the number and the person', SETUP('found', PICKER('normal'))),
   page('RcActPickerTakenScreen', 1440, 1100, 'Assign refused: the number was taken meanwhile; an alert in the dialog, the list reloaded with nothing selected and Assign off until IT picks, nothing changed', SETUP('found', PICKER('taken'))),
+  page('RcActPickerMcScreen', 1440, 1100, 'An MC person (Bluebird): Choose a number lists Bluebird’s own unassigned numbers, read from Bluebird’s RingCentral with its change credential', MC_PICK),
   page('RcActPickerTollFreeScreen', 1440, 1100, 'Toll-free: State and City hidden; the toll-free area codes the account has', SETUP('found', PICKER('toll'))),
   page('RcActPickerEmptyScreen', 1440, 1100, 'Nothing matches: Clear the filters, or buy in the Admin Portal (the workspace never buys)', SETUP('found', PICKER('empty'))),
   page('RcActAssignedScreen', 1440, 1150, 'After Assign: the status line, Assigned in RingCentral, the number recorded, the Activity entry; SMS shows Not in the SMS campaign with IT’s guide', SETUP('assigned')),
