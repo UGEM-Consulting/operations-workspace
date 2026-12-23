@@ -364,7 +364,7 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
     let before = await kept();
     expect((await reset().expect(409)).body.reason).toBe('PASSWORD_JUST_MADE');
     expect(await kept()).toEqual(before);
-    // Once they replaced it, a page left open can't take their own password or a new setup away, going on or not.
+    // Once they replaced it, Reset again can't take their own password or a new setup away; nor can a first try with nothing to reset.
     await db.query(`UPDATE users SET "mustChangePassword" = false WHERE id = $1`, [id()]);
     expect((await reset({ confirmed: true, again: true }).expect(409)).body).toMatchObject({ reason: 'PASSWORD_REPLACED', title: 'Riley has already chosen their own password' });
     expect(await kept()).toEqual(before);
