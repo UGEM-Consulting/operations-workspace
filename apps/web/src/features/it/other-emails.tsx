@@ -129,7 +129,7 @@ export function OtherEmails({ data, emails, google, readOnly, said, onSaid, onSa
     if (item.done) {
       const { did, by, byName, at } = item.done, kept = did === 'PASSWORD_CHANGED';
       return { badge: kept ? <Badge tone="neutral" label="Kept open"/> : line,
-        lines: [...(kept && why ? [why] : []), <SeatDone key="done">{DID[did]}{by === 'GOOGLE' ? ' in Google' : kept || did === 'NOTHING' ? '' : ' by hand'} · {byName ?? 'IT'} · <LocalTime iso={at}/></SeatDone>, ...(item.groupLeft && check?.member !== false ? [groupLine(item.groupLeft, mc)] : [])],
+        lines: [...(kept && why ? [why] : []), <SeatDone key="done" start>{DID[did]}{by === 'GOOGLE' ? ' in Google' : kept || did === 'NOTHING' ? '' : ' by hand'} · {byName ?? 'IT'} · <LocalTime iso={at}/></SeatDone>, ...(item.groupLeft && check?.member !== false ? [groupLine(item.groupLeft, mc)] : [])],
         act: may && by === 'HAND' ? kept ? <Button variant="outline" size="sm" aria-label={`Undo password changed: ${item.email}`} onClick={() => ask('undo', item)}>Undo</Button>
           : <Button variant="outline" size="sm" aria-label={`Change what I recorded: ${item.email}`} onClick={() => ask('record', item)}><PenLine aria-hidden="true" className="size-4"/>Change</Button> : undefined };
     }

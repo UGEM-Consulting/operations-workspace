@@ -719,6 +719,9 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S87 slice 3 | wording | wording | Later | Card says "two people", badge and alert "2" or "2 or more" | fixed |
 | 2026-12-23 | S87 slice 3 | architect | duplicated-rule | Later | Kind-to-columns mapping copied from mainKeySql | fixed |
 | 2026-12-23 | S87 slice 3 | architect | scope-value | Later | counts.heldByTwo sent, read by no page | fixed |
+| 2026-12-23 | S88 slice 2 | staging test | wording | Should fix | Undo leaving says nothing was removed under a line naming a closed account | fixed |
+| 2026-12-23 | S33 company accounts | staging test | missing-state | Should fix | Open again refused for a previous owner names a tick that isn't there | fixed |
+| 2026-12-23 | S88 slice 2 | staging test | design-mismatch | Should fix | On wide screens a recorded email's done line sits at the right, away from its text | fixed |
 
 ## Proposed checks
 

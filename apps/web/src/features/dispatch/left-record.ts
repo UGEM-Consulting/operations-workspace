@@ -11,6 +11,17 @@ export const itNotAsked = (accountsRecorded: boolean) => accountsRecorded
   ? 'IT hasn’t been asked to close anything. Ask only if their accounts might still be open.'
   : 'No accounts were recorded, so there’s nothing for IT to close.';
 
+/**
+ * Undo leaving: what IT does when no step needs restoring. Accounts IT closed at other companies (section 88) are listed
+ * above this and stay closed, so it never says nothing was removed while one is.
+ */
+export function nothingToRestore(removalOpen: boolean, closedElsewhere: number): { title: string; text: string } {
+  const elsewhere = closedElsewhere === 1 ? 'an account at another company' : 'accounts at other companies', it = closedElsewhere === 1 ? 'it' : 'them';
+  if (removalOpen) return { title: 'IT stops removing their access', text: closedElsewhere ? `So far IT closed only ${elsewhere}, named above. IT gets no restore checklist for ${it}.`
+    : 'IT hadn’t removed anything yet, so there is nothing to restore.' };
+  return closedElsewhere ? { title: 'IT gets no restore checklist', text: `Only ${elsewhere} ${closedElsewhere === 1 ? 'stays' : 'stay'} closed, named above.` } : { title: 'Nothing for IT to restore', text: 'Nothing IT did needs restoring.' };
+}
+
 /** A change to the record itself, as the profile sends it (recordChanges): field names and flags, never the values. */
 export interface RecordChange { id: string; event: string; createdAt: string; by: string | null; metadata: { fields?: string[]; from?: string; source?: string; otherNames?: number; reasonChanged?: boolean; forward?: boolean; note?: boolean } }
 const FIELD_WORDS: Record<string, string> = { companyEmail: 'company email', ringCentralNumber: 'RingCentral number', ringCentralExtension: 'extension', personalEmail: 'personal email', personalPhone: 'personal phone',
