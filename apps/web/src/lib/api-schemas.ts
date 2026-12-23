@@ -547,6 +547,8 @@ export const accountsRegisterSchema = z.looseObject({
     // Slice 2: what Record as closed asks IT to check (null: not offered) and who recorded it; an older API sends neither.
     closing: z.looseObject({ seen: text, note: z.boolean(), values: z.array(z.looseObject({ kind: text, value: text, covered: z.boolean(), here: z.array(text), seats: z.array(text), closes: z.boolean() })), companies: z.array(z.looseObject({ name: text, company: text })) }).nullable().optional().catch(undefined),
     closure: z.looseObject({ id: nullableText, version: z.number().nullable(), note: nullableText, by: nullableText, on: nullableText }).nullable().optional().catch(undefined),
+    // Slice 3: two people here who both have it on their own records; counted: in Needs attention. An older API sends none.
+    heldBy: z.looseObject({ count: z.number(), fix: text, counted: z.boolean(), people: z.array(z.looseObject({ memberId: text, name: text, company: nullableText, setupId: nullableText })) }).nullable().optional().catch(undefined),
     holders: z.array(z.looseObject({ memberId: text, name: text, status: text, sources: z.array(text), closed: z.boolean(), leftOn: nullableText.optional().catch(undefined) })),
     users: z.array(z.looseObject({ memberId: text, name: text })),
     // Section 88: who an email at another company is kept open for; an older API sends none.

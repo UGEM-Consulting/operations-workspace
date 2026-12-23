@@ -18,7 +18,7 @@ import { seatState, seatWords } from '@/features/load-boards/seat-count';
 import type { AccountsRegister } from '@/lib/api-schemas';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { cn } from '@/lib/utils';
-import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagged, hasSeatNumber, heldWords, isOver, kindWords, leavers, offersMailbox, owned, provider, seatMatches, showAccount, stateOf, tabOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words';
+import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagged, hasSeatNumber, heldWords, isOver, kindWords, leavers, nobodyHere, offersMailbox, owned, provider, seatMatches, showAccount, stateOf, tabOf, unchecked, usedWords, whyWords, whose, withoutMailbox, type Account, type Board, type Seat } from './register-words';
 
 /** What an account's seats are (section 86): Truckstop bills per seat; a DAT account has a number of seats, or none recorded yet. */
 const seatsOf = (board: Board) => board.placeholder ? { text: `${board.used} used`, note: 'Not a real account' } : board.billing === 'PER_SEAT' ? { text: `${board.used} used`, note: 'Billed per seat' }
@@ -44,7 +44,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
   // An older API sends neither: its buttons stay as they were, and names stay plain.
   const canChange = data.canChange !== false, canOpenMember = data.canOpenMember === true;
   const boardOf = (seat: Seat) => data.boards.find(board => board.id === seat.accountId);
-  const attention = data.accounts.filter(flagged), over = data.boards.filter(isOver), seatsLeft = data.seats.filter(seat => seat.memberStatus === 'LEFT');
+  const attention = data.accounts.filter(flagged), held = attention.filter(account => account.heldBy), over = data.boards.filter(isOver), seatsLeft = data.seats.filter(seat => seat.memberStatus === 'LEFT');
   const total = attention.length + over.length + seatsLeft.length, blind = unchecked(data.boards);
   const found = { attention: attention.filter(account => accountMatches(account, search)), over: over.filter(board => boardMatches(board, data.seats, search)), seats: seatsLeft.filter(seat => seatMatches(seat, boardOf(seat), search)),
     emails: data.accounts.filter(account => account.kind === 'EMAIL' && accountMatches(account, search)), numbers: data.accounts.filter(account => account.kind === 'NUMBER' && accountMatches(account, search)),
@@ -102,16 +102,19 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
       [...(removal ? [{ label: 'Open removal', icon: ExternalLink, onSelect: () => router.push(removal) }] : []), ...(offersMailbox(account) ? [{ label: `Record as ${owned(account.kind)}`, icon: account.kind === 'NUMBER' ? Phone : Mail, onSelect: () => toMailbox(true) }] : [])]);
     if (offersMailbox(account)) return actions(row, about, canChange ? <Button size="sm" variant="outline" className={wide} aria-label={`Record as ${owned(account.kind)}: ${about}`} onClick={() => toMailbox(false)}>Record as {owned(account.kind)}</Button>
       : removal && open(removal, 'Open removal', about), canChange && removal ? [{ label: 'Open removal', icon: ExternalLink, onSelect: () => router.push(removal) }] : []);
-    if (flagged(account)) return actions(row, about, removal && open(removal, 'Open removal', about));
+    if (nobodyHere(account)) return actions(row, about, removal && open(removal, 'Open removal', about));
     if (account.closure?.id && canChange) return actions(row, about, <Button size="sm" variant="outline" className={wide} aria-label={`Not closed: ${about}`} onClick={() => ask({ as: 'notClosed', account, row })}>Not closed</Button>);
     const words = account.kind === 'NUMBER' ? 'Not a company line' : 'Not a mailbox';
+    // Two people here have it: an open setup first, since that is where IT corrects it (the others in the menu). A mailbox answer isn't what to do next.
+    const [setup, ...more] = account.heldBy?.people.filter(item => item.setupId) ?? [], setupHref = (item: { setupId: string | null }) => `/it/tasks/${item.setupId}`;
+    if (account.heldBy) return actions(row, about, setup && open(setupHref(setup), 'Open setup', `${setup.name}, ${about}`), [...more.map(item => ({ label: `Open ${whose(item.name)} setup`, icon: ExternalLink, onSelect: () => router.push(setupHref(item)) })), ...(account.mailbox && canChange ? [{ label: words, icon: account.kind === 'NUMBER' ? Phone : Mail, onSelect: () => ask({ as: 'notMailbox', account, row, menu: true }) }] : [])]);
     return account.mailbox && canChange ? actions(row, about, <Button size="sm" variant="outline" className={wide} aria-label={`${words}: ${about}`} onClick={() => ask({ as: 'notMailbox', account, row })}>{words}</Button>) : null;
   };
   const nothing = q ? <div className="space-y-3 px-5 py-6"><p className="text-sm">Nothing matches “{q}” here.</p><Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => { setSearch(''); document.getElementById(SEARCH)?.focus(); }}>Clear search</Button></div>
     : <p className="px-5 py-6 text-sm text-muted-foreground">Nothing here.</p>;
   const accountTable = (rows: Account[], caption: string, kinds = false) => <Table caption={caption} rows={rows} rowKey={accountId} className="mt-3 border-t border-border" empty={nothing} columns={[
     { key: 'value', label: 'Email or number', primary: true, cell: account => <span className="flex flex-col xl:min-w-72"><span className={account.kind === 'EMAIL' ? 'break-all' : 'whitespace-nowrap'}>{showAccount(account)}</span>{kinds && <span className="text-xs font-normal text-muted-foreground">{kindWords(account.kind)}</span>}</span> },
-    { key: 'holders', label: 'Held by', cell: account => <ul className="space-y-1">{account.holders.map(holder => <li key={holder.memberId}>{person(holder)}<span className="block text-xs text-muted-foreground">{heldWords(holder, account.state)}</span></li>)}
+    { key: 'holders', label: 'Held by', cell: account => <ul className="space-y-1">{account.holders.map(holder => <li key={holder.memberId}>{person(holder)}<span className="block text-xs text-muted-foreground">{heldWords(holder, account)}</span></li>)}
       {!account.holders.length && <li className="text-muted-foreground">Nobody</li>}{account.users.length > 0 && <li className="text-xs text-muted-foreground">{usedWords(account)}</li>}</ul> },
     { key: 'state', label: 'State', cell: account => <span className="flex flex-col items-start gap-1 max-sm:[&>span]:max-w-full max-sm:[&>span]:whitespace-normal"><Badge {...stateOf(account)} />{[whyWords(account), account.mailbox?.note].filter(Boolean).map(line => <span key={line} className="max-w-80 text-xs text-muted-foreground">{line}</span>)}</span> },
     { key: 'action', label: 'Actions', srOnly: true, align: 'right', cell: accountActions },
@@ -122,7 +125,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
     {blind.noSeats.length > 0 && <li>{blind.noSeats.length} DAT {blind.noSeats.length === 1 ? 'account has' : 'accounts have'} no number of seats: {blind.noSeats.map((board, index) => <span key={board.id} id={`reg-blank-${board.id}`}>{index > 0 && ', '}{canChange
       ? <button type="button" className="cursor-pointer text-foreground underline underline-offset-4" onClick={() => editSeats(board, `reg-blank-${board.id}`)}><span className="sr-only">Number of seats for </span>{board.name}</button> : <Link className="text-foreground underline underline-offset-4" href={boardHref(board.id)}>{board.name}</Link>}</span>)}</li>}
     {blind.unknown.map(board => <li key={board.id}>{board.used} {board.used === 1 ? 'sign-in is' : 'sign-ins are'} on <Link className="text-foreground underline underline-offset-4" href={boardHref(board.id)}>{board.name}</Link></li>)}</ul></div>;
-  const alertTitle = [data.counts.leftOpen ? `${data.counts.leftOpen} still open for someone who left` : '', data.counts.noOwner ? `${data.counts.noOwner} with no owner` : '',
+  const alertTitle = [data.counts.leftOpen ? `${data.counts.leftOpen} still open for someone who left` : '', data.counts.noOwner ? `${data.counts.noOwner} with no owner` : '', held.length ? `${held.length} held by ${held.some(account => account.heldBy!.count > 2) ? '2 or more' : '2'} people` : '',
     over.length ? `${over.length} load board ${over.length === 1 ? 'account uses more sign-ins than it has seats' : 'accounts use more sign-ins than they have seats'}` : '', seatsLeft.length ? `${seatsLeft.length} ${seatsLeft.length === 1 ? 'seat' : 'seats'} still open for someone who left` : ''].filter(Boolean).join(' · ');
 
   /** One dialog's body: what it says, its field, and an error that stays inside it. */
@@ -147,7 +150,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
       {/* A phone picks the list here; its tabs would scroll out of sight (RegisterPhoneScreen). */}
       <TabsSelect id="register-show" value={tab} onValueChange={setTab} items={tabs} />
       <Tabs label="Accounts register" value={tab} onValueChange={setTab} className="max-sm:[&_[role=tablist]]:hidden" items={tabs} panels={{
-        attention: <div className="space-y-4"><Card><CardHeader title="Needs attention" description="Still open for someone who left, used with no owner, or more sign-ins than seats." />
+        attention: <div className="space-y-4"><Card><CardHeader title="Needs attention" description="Still open for someone who left, used with no owner, held by 2 or more people, or more sign-ins than seats." />
           {(found.attention.length > 0 || found.over.length + found.seats.length === 0) && accountTable(found.attention, 'Needs attention', true)}
           {found.over.length + found.seats.length > 0 && <ul aria-label="Load boards" className={found.attention.length ? undefined : 'mt-3'}>
             {found.over.map(board => seatRow(board.id, `${board.name} · ${seatWords({ used: board.used, seats: board.paidSeats ?? 0 })}`, 'End a seat nobody needs, or change the number of seats.', actions(`reg-over-${board.id}`, board.name, open(boardHref(board.id), 'Open account', board.name),
