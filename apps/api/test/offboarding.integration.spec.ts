@@ -25,7 +25,7 @@ import { SystemHealthModule } from '../src/modules/health/system-health';
 import { recordRun } from '../src/modules/health/job-runs';
 import { ReviewService } from '../src/modules/onboarding/review.service';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
-import { completeMfa, enrolForTest } from './mfa-helpers';
+import { completeMfa, enrolForTest, ownCode } from './mfa-helpers';
 import { attemptKey, lockKey } from '../src/modules/auth/attempts';
 import { latestApplied, migrationNames, newestMigration, undoTo } from './migrations';
 import { contract, expectStaleVersion } from './contracts';
@@ -36,7 +36,7 @@ type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'other' | 'it';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL)', () => {
-  let app: INestApplication, db: DataSource, closeSessions: () => Promise<void>;
+  let app: INestApplication, db: DataSource, closeSessions: () => Promise<void>, adminSecret = '';
   let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string>;
   const password = randomBytes(24).toString('base64url');
   const users: Record<Key, User> = {} as never, agents: Record<Key, Agent> = {} as never;
@@ -100,7 +100,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
       if (key === 'it') await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId", "linkedAt") VALUES ($1, '7001', now())`, [users[key].id]);
       agents[key] = request.agent(app.getHttpServer());
       // Administrators always use two-step verification: enrolled first, then the code after the password.
-      const secret = key === 'admin' ? await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users[key].id) : null;
+      const secret = key === 'admin' ? adminSecret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users[key].id) : null;
       const signedIn = await agents[key].post('/api/auth/login').set(headers).send({ email: users[key].email, password });
       expect([key, signedIn.status, signedIn.body.message ?? null]).toEqual([key, 200, null]);
       if (secret) expect((await completeMfa(agents[key], headers, db, users[key].id, secret)).status).toBe(200);
@@ -329,7 +329,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     // Only another administrator marks it, never your own account, and only an active administrator.
     await agents.admin.patch(`/api/users/${users.admin.id}`).set(headers).send({ emergency: true }).expect(400);
     await agents.admin.patch(`/api/users/${users.manager.id}`).set(headers).send({ emergency: true }).expect(400);
-    expect((await agents.admin.patch(`/api/users/${spare.id}`).set(headers).send({ emergency: true }).expect(200)).body).toMatchObject({ emergency: true });
+    expect((await agents.admin.patch(`/api/users/${spare.id}`).set(headers).send({ emergency: true, code: await ownCode(db, users.admin.id, adminSecret) }).expect(200)).body).toMatchObject({ emergency: true });
     expect(await db.query(`SELECT type, metadata FROM staff_security_events WHERE "userId" = $1 AND type = 'USER_EMERGENCY_CHANGED'`, [spare.id])).toEqual([{ type: 'USER_EMERGENCY_CHANGED', metadata: { fields: ['emergency'], emergency: true } }]);
     // Never made responsible for an application.
     const casey = await dispatcher('Casey', { status: 'SUBMITTED' });
@@ -365,7 +365,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     // Nor turn off or demote the last everyday administrator: the emergency account doesn't count as one.
     expect((await agent.patch(`/api/users/${users.admin.id}`).set(headers).send({ status: 'INACTIVE' }).expect(400)).body.message).toMatch(/everyday administrator/);
     // Unmarked when it stops being an administrator.
-    await agents.admin.patch(`/api/users/${spare.id}`).set(headers).send({ role: Role.DISPATCHER_MANAGER }).expect(200);
+    await agents.admin.patch(`/api/users/${spare.id}`).set(headers).send({ role: Role.DISPATCHER_MANAGER, code: await ownCode(db, users.admin.id, adminSecret) }).expect(200);
     expect((await db.getRepository(User).findOneByOrFail({ id: spare.id })).emergency).toBe(false);
     await db.query('DELETE FROM notification_deliveries'); await db.query(`DELETE FROM staff_security_events WHERE type IN ('USER_EMERGENCY_CHANGED','EMERGENCY_SIGN_IN')`);
   });
@@ -997,9 +997,9 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     const security = (await agents.admin.get('/api/security').set(headers).expect(200)).body;
     expect(security.people.find((person: { id: string }) => person.id === users.manager.id)).toMatchObject({ lockedUntil: expect.any(String) });
     await agents.admin.post(`/api/users/${users.manager.id}/mfa/unlock`).set(headers).send({}).expect(400);
-    await agents.admin.post(`/api/users/${users.admin.id}/mfa/unlock`).set(headers).send({ confirmed: true }).expect(400);
-    await agents.admin.post(`/api/users/${users.manager.id}/mfa/unlock`).set(headers).send({ confirmed: true }).expect(200);
-    await agents.admin.post(`/api/users/${users.manager.id}/mfa/unlock`).set(headers).send({ confirmed: true }).expect(409);
+    await agents.admin.post(`/api/users/${users.admin.id}/mfa/unlock`).set(headers).send({ confirmed: true, codes: true }).expect(400);
+    await agents.admin.post(`/api/users/${users.manager.id}/mfa/unlock`).set(headers).send({ confirmed: true, codes: true }).expect(200);
+    await agents.admin.post(`/api/users/${users.manager.id}/mfa/unlock`).set(headers).send({ confirmed: true, codes: true }).expect(409);
     expect(await db.query(`SELECT type, "actorId" FROM staff_security_events WHERE "userId" = $1 AND type = 'MFA_UNLOCKED'`, [users.manager.id])).toEqual([{ type: 'MFA_UNLOCKED', actorId: users.admin.id }]);
     await agents.manager.get('/api/security').set(headers).expect(403);
     // A View only account must use two-step verification too, as the sign-in check decides.

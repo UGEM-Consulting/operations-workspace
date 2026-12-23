@@ -902,6 +902,17 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S93 slice 2 | accessibility | accessibility | Later | Try again buttons don't name their message (slice 3) | later |
 | 2026-12-23 | S93 slice 2 | tests | demo-gap | Later | A wrong demo value for waiting or recent is dropped silently | fixed |
 | 2026-12-23 | S93 slice 2 | engineer | wording | Later | Pass 2: a message refused while its account was off, on again now, still says "Account turned off" (slice 3) | later |
+| 2026-12-23 | S92 slice 4 | engineer, architect, database, tests | deploy-overlap | Should fix | Security fails on production's older API; Unlock's raw refusal; sheet says any order | fixed |
+| 2026-12-23 | S92 slice 4 | ux, wording, accessibility, engineer | missing-state | Should fix | Reset password: lost answer and CODE_NEEDED have no way out | fixed |
+| 2026-12-23 | S92 slice 4 | ux, accessibility | missing-state | Should fix | Account security link stopped by the editor behind the dialog | fixed |
+| 2026-12-23 | S92 slice 4 | privacy, engineer, wording, ux | wording | Should fix | Telegram message promised when nobody gets it; wrong advice to the emergency account | fixed |
+| 2026-12-23 | S92 slice 4 | wording, engineer | wording | Should fix | Unlink Google answers "Not Found" after a lost answer | fixed |
+| 2026-12-23 | S92 slice 4 | wording | wording | Should fix | "What changes" leaves out name, view access and dispatcher record | fixed |
+| 2026-12-23 | S92 slice 4 | accessibility | accessibility | Should fix | Code dialogs open past their warnings | fixed |
+| 2026-12-23 | S92 slice 4 | ux, accessibility | accessibility | Should fix | Enter does nothing in five code dialogs | fixed |
+| 2026-12-23 | S92 slice 4 | accessibility | accessibility | Should fix | Wrong code only selects the field, may not focus it | fixed |
+| 2026-12-23 | S92 slice 4 | ux | design-mismatch | Should fix | Code box unlike the approved one | fixed |
+| 2026-12-23 | S92 slice 4 | tests, architect | several | Later | Hook decisions untested; administratorsTold optional until slice 4 is on main (with the being-updated line, readOnly and two .catch fallbacks); Enter without Reset two-step's tick says nothing; NotificationsService through ModuleRef twice | later |
 
 ## Proposed checks
 
@@ -1155,3 +1166,8 @@ From S90 slice 2 (Dec 23):
 | 2026-12-22 | S91 design | Hide Turn on recording when "callers not told" is already known | missing-state |
 | 2026-12-23 | S89 new numbers | Phone: keep the dialog buttons fixed at the bottom with Show 100 | layout |
 | 2026-12-23 | S89 add users | Phone compare tile label touches its arrow | layout |
+
+From S92 slice 4 (Dec 23):
+- **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
+- **accessibility:** a Dialog with an input and no `focusTitle` fails, whatever its tone (S92 design, slices 1, 2 and 4, S89 slice 1b).
+- **missing-state:** a table test over every dialog that makes a password or changes sign-in: a lost answer says "We don’t know if it worked", and each reload refusal offers Reload (S92 design, S92 slice 4).

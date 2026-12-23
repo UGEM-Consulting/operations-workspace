@@ -94,6 +94,20 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     const admins: { id: string }[] = await em.query(`SELECT u.id FROM users u WHERE ${EMERGENCY_ALERT_RECIPIENTS_SQL} AND u.id <> $1`, [userId]);
     return this.insert(em, await this.staffRows(em, 'EMERGENCY_SIGN_IN', admins.map(admin => admin.id), userId));
   }
+  /**
+   * Section 92 slice 4: an administrator account was added or changed. Every active everyday administrator, whoever did it and whoever it
+   * is about included: an open browser is the risk, and there may be only one. People only, never a group.
+   */
+  async queueAdministratorChanged(em: EntityManager, userId: string) {
+    const admins: { id: string }[] = await em.query(`SELECT u.id FROM users u WHERE ${EMERGENCY_ALERT_RECIPIENTS_SQL}`);
+    return this.insert(em, await this.staffRows(em, 'ADMIN_CHANGED', admins.map(admin => admin.id), userId));
+  }
+  /** Whether that message would reach anyone now. */
+  async administratorsTold(): Promise<boolean> {
+    if (!this.telegram.enabled) return false;
+    const [{ told }]: { told: boolean }[] = await this.db.query(`SELECT EXISTS(SELECT 1 FROM users u JOIN staff_telegram_links l ON l."userId" = u.id WHERE ${EMERGENCY_ALERT_RECIPIENTS_SQL}) AS told`);
+    return told;
+  }
   private async itPeopleIds(em: EntityManager) { return (await itPeople(em)).map(person => person.id); }
   /** A team lead's ask: the person's responsible manager when they came through onboarding, else every active dispatch manager. */
   async queueSeatAsked(em: EntityManager, request: { id: string }, managerIds: string[]) {
@@ -142,7 +156,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     return { kind, applicationId: recipient.applicationId ?? null, recipientId: recipient.recipientId ?? null, referenceId, channel, status: skipped ? 'SKIPPED' : 'PENDING', failureCode: skipped };
   }
   /** People, the department's group or both, as Admin › Telegram says (section 34). Returns the person rows to send now. */
-  private async routed(em: EntityManager, kind: Exclude<StaffAlertKind, 'CLAIM_REPORT' | 'INSURANCE_EXPIRING' | 'EMERGENCY_SIGN_IN' | 'CLAIM_DUE' | 'INCIDENT_ASKED' | 'IT_HELP_PASSWORD'>, userIds: string[], referenceId: string) {
+  private async routed(em: EntityManager, kind: Exclude<StaffAlertKind, 'CLAIM_REPORT' | 'INSURANCE_EXPIRING' | 'EMERGENCY_SIGN_IN' | 'ADMIN_CHANGED' | 'CLAIM_DUE' | 'INCIDENT_ASKED' | 'IT_HELP_PASSWORD'>, userIds: string[], referenceId: string) {
     const targets = await alertTargets(em, kind);
     if (targets.groupId) await queueGroupAlert(em, targets.groupId, kind, referenceId);
     return targets.people ? this.insert(em, await this.staffRows(em, kind, userIds, referenceId)) : [];
@@ -210,7 +224,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
       FROM insurance_reminders r WHERE r.id = $1`, [delivery.referenceId]) : [];
     // IT's alerts only while they're still IT people (an IT specialist, or an administrator while there is none), and the GM's
     // escalation only while they're a GM: someone may have been added as IT, or changed role, since it was queued.
-    const recipientRule = IT_KINDS.has(delivery.kind) ? IT_ALERT_RECIPIENTS_SQL : delivery.kind === 'IT_OVERDUE_TO_GM' ? GM_ESCALATION_SQL : delivery.kind === 'EMERGENCY_SIGN_IN' ? EMERGENCY_ALERT_RECIPIENTS_SQL : null;
+    const recipientRule = IT_KINDS.has(delivery.kind) ? IT_ALERT_RECIPIENTS_SQL : delivery.kind === 'IT_OVERDUE_TO_GM' ? GM_ESCALATION_SQL : delivery.kind === 'EMERGENCY_SIGN_IN' || delivery.kind === 'ADMIN_CHANGED' ? EMERGENCY_ALERT_RECIPIENTS_SQL : null;
     if (recipientRule) {
       const [{ recipient }]: { recipient: boolean }[] = await this.db.query(`SELECT EXISTS(SELECT 1 FROM users u WHERE u.id = $1 AND ${recipientRule}) AS recipient`, [user.id]);
       if (!recipient) return 'NOT_RECIPIENT';
@@ -254,7 +268,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     }
     if (delivery.kind === 'IT_HELP_WAITING' || delivery.kind === 'IT_HELP_URGENT') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/it/tasks/help/${delivery.referenceId}`));
     if (delivery.kind === 'IT_ACCOUNT_WAITING') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/it/tasks/accounts/${delivery.referenceId}`));
-    if (delivery.kind === 'EMERGENCY_SIGN_IN') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/staff-security`));
+    if (delivery.kind === 'EMERGENCY_SIGN_IN' || delivery.kind === 'ADMIN_CHANGED') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/staff-security`));
     if (delivery.kind === 'IT_SIGN_IN_WAITING') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/it/tasks?view=signin`));
     return telegram(link.chatId, staffAlertMessage(delivery.kind as Exclude<StaffAlertKind, 'IT_REMOVAL_OVERDUE' | 'IT_OVERDUE_TO_GM'>, `${this.origin()}${path}`));
   }
@@ -267,7 +281,7 @@ export function alertsFor(role: Role, claimsRecipient: boolean, itRecipient = ro
   const responsible = !emergency && (role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER);
   return [...(responsible ? ['REVIEW_WAITING'] : []),
     ...(itRecipient ? ['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_HELP_POSSIBLE', 'IT_HELP_PASSWORD'] : []),
-    ...(role === Role.GENERAL_MANAGER ? ['IT_OVERDUE_TO_GM'] : []), ...(role === Role.SYSTEM_ADMIN && !emergency ? ['EMERGENCY_SIGN_IN'] : []), ...(responsible ? ['LB_SEAT_ASKED'] : []),
+    ...(role === Role.GENERAL_MANAGER ? ['IT_OVERDUE_TO_GM'] : []), ...(role === Role.SYSTEM_ADMIN && !emergency ? ['EMERGENCY_SIGN_IN', 'ADMIN_CHANGED'] : []), ...(responsible ? ['LB_SEAT_ASKED'] : []),
     // Claims alerts: the claims manager's, and the GM's while there is no claims manager (CLAIMS_ALERT_RECIPIENTS_SQL, read by the caller).
     ...(claimsRecipient ? ['CLAIM_REPORT', 'INSURANCE_EXPIRING', 'CLAIM_DUE'] : []),
     // Section 56: Safety's accident alerts (the driver's Safety Manager, else the Safety Director and the GM).
