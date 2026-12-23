@@ -144,7 +144,7 @@ export class SystemHealthService {
    */
   private connections(): Promise<McRow[]> {
     return this.db.query(`SELECT c.id, c.domain, m.name AS "mcName", c."checksOn", c."keyCiphertext", c."keyRefusedAt", c."testPassedAt", greatest(c."updatedAt", c."testPassedAt") AS "changedAt",
-      c."lastReadAt" AS "lastRunAt", CASE WHEN f.code IS NOT NULL AND c."lastFailureCode" IS NULL
+      c."lastReadAt" AS "lastRunAt", CASE WHEN c."dispatchGroup" IS NOT NULL AND c."groupFailureCode" IS NOT NULL
         THEN (SELECT max(least(g."readAt", c."lastReadAt" - interval '1 millisecond')) FROM google_group_members g WHERE g."connectionId" = c.id) ELSE c."lastGoodReadAt" END AS "lastOkAt",
       CASE WHEN f.code IS NOT NULL THEN c."lastReadAt" END AS "lastFailedAt", f.code AS "failureCode"
       FROM google_connections c CROSS JOIN LATERAL (SELECT coalesce(c."lastFailureCode", CASE WHEN c."dispatchGroup" IS NOT NULL THEN c."groupFailureCode" END) AS code) f JOIN mcs m ON m.id = c."mcId" WHERE c."removedAt" IS NULL ORDER BY m.name`);

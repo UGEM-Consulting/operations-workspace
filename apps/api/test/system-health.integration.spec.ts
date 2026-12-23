@@ -175,6 +175,10 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
     expect(await harbor()).toMatchObject({ state: 'FAILING', failureCode: 'HTTP_403', lastOkAt: before(HOUR) });
     await group(before(2 * DAY));
     expect(await home()).toEqual([line]);
+    // The whole read failing once as well doesn't hide it: the group still hasn't been read.
+    await db.query(`UPDATE google_connections SET "lastFailureCode" = 'TIMEOUT'`);
+    expect(await home()).toEqual([line]);
+    await db.query('UPDATE google_connections SET "lastFailureCode" = NULL');
     // One person's membership checked since the failed read isn't a good read of the group.
     await group(real);
     expect(await harbor()).toMatchObject({ state: 'FAILING', lastOkAt: before(MIN + 1) });
