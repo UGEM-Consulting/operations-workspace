@@ -27,7 +27,7 @@ import { ReviewService } from '../src/modules/onboarding/review.service';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { attemptKey, lockKey } from '../src/modules/auth/attempts';
-import { newestMigration, undoTo } from './migrations';
+import { latestApplied, migrationNames, newestMigration, undoTo } from './migrations';
 import { contract, expectStaleVersion } from './contracts';
 import { flagOf } from '../src/modules/it/accounts-register';
 type Agent = ReturnType<typeof request.agent>;
@@ -618,6 +618,212 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
       await leave(ana.memberId);
       const number = (await register()).accounts.find(account => account.value === '+1 202 555 0190')!;
       expect([number.state, number.holders.map(holder => [holder.status, holder.closed]).sort()]).toEqual(['IN_USE', [['ACTIVE', false], ['LEFT', false]]]);
+    });
+  });
+
+  describe('Record as closed on the Accounts register (section 87, slice 2)', () => {
+    interface Closing { seen: string; note: boolean; values: { kind: string; value: string; covered: boolean; here: string[]; seats: string[]; closes: boolean }[]; companies: { name: string; company: string }[] }
+    interface Row { kind: string; value: string; state: string; reason: string | null; closing: Closing | null; closure: { id: string | null; version: number | null; note: string | null; by: string | null; on: string | null } | null; mailbox: { id: string; without: string | null } | null; holders: { memberId: string; sources: string[] }[] }
+    const row = async (value: string) => ((await agents.it.get('/api/accounts-register').set(headers).expect(200)).body.accounts as Row[]).find(account => account.value === value);
+    const record = (memberId: string, email: string) => db.query(`INSERT INTO existing_member_records ("memberId","companyEmail","addedBy") VALUES ($1,$2,$3)`, [memberId, email, users.manager.id]);
+    const company = async (memberId: string, email: string | null, number: string | null) => (await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail","ringCentralNumber",status,note,"createdBy") VALUES ($1,'Lakeside',$2,$3,'ACTIVE','Ask Lakeside first.',$4) RETURNING id`, [memberId, email, number, users.admin.id]))[0].id as string;
+    const close = (value: string, seen: string, note?: string, status = 200, kind = 'EMAIL') => agents.it.post('/api/accounts-register/closures').set(headers).send({ kind, value, seen, note }).expect(status);
+    const cancelRemoval = (memberId: string) => db.query(`UPDATE it_removal_requests SET "cancelledAt" = now() WHERE "memberId" = $1`, [memberId]);
+    const history = () => db.query(`SELECT event, metadata FROM list_events WHERE list = 'ACCOUNT_CLOSED' ORDER BY "createdAt", id`);
+    /** Someone who left, with an email on the manager's record that no removal lists. */
+    const gone = async (name: string, email = `${name.toLowerCase()}.old@example.test`) => { const person = await dispatcher(name); await leave(person.memberId); await cancelRemoval(person.memberId); await record(person.memberId, email); return { ...person, email }; };
+    const reset = async () => { for (const table of ['account_closures', 'company_mailboxes', `list_events WHERE list IN ('ACCOUNT_CLOSED','COMPANY_MAILBOX')`]) await db.query(`DELETE FROM ${table}`); };
+    beforeEach(reset); afterAll(reset);
+
+    it('records it with who, when and a note, replaces it when checked again, and takes it back', async () => {
+      const max = await gone('Max'), { seen } = (await row(max.email))!.closing!;
+      expect((await row(max.email))!.closing).toMatchObject({ note: true, companies: [], values: [{ kind: 'EMAIL', value: max.email, covered: false, here: [] }] });
+      await close('Max.Old@example.test ', seen, 'suspended in Google');
+      const first = (await row(max.email))!;
+      expect(first).toMatchObject({ state: 'CLOSED', reason: 'CHECKED', closing: null, closure: { version: 1, note: 'suspended in Google', by: 'Fictional it' } });
+      expect(first.closure!.on).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      // Another window still shows the row as open: saved again, and an empty note clears the first.
+      await close(max.email, seen);
+      const second = (await row(max.email))!.closure!;
+      expect(second).toMatchObject({ id: first.closure!.id, version: 2, note: null });
+      const back = (version: number, status: number) => agents.it.post(`/api/accounts-register/closures/${second.id}/remove`).set(headers).send({ version }).expect(status);
+      expect((await back(1, 409)).body.message).toBe('This changed meanwhile. Check the row again.');
+      expect((await row(max.email))!.state).toBe('CLOSED');
+      await back(2, 200); await back(2, 409);
+      expect(await row(max.email)).toMatchObject({ state: 'LEFT_OPEN', closure: null });
+      // The history says whether it was an email or a number, and nothing else.
+      expect(await history()).toEqual(['CREATED', 'UPDATED', 'REMOVED'].map(event => ({ event, metadata: { kind: 'EMAIL' } })));
+    });
+
+    it('refuses what someone here holds or uses, what an open removal lists, and anything the dialog didn’t name', async () => {
+      const max = await gone('Max'), uma = await dispatcher('Uma'), ivy = await dispatcher('Ivy'), { seen } = (await row(max.email))!.closing!;
+      const refused = async (value = max.email) => (await close(value, seen, undefined, 409)).body.message;
+      const [use] = await db.query(`INSERT INTO member_shared_accounts ("memberId","ownerMemberId",kind,value,"createdBy") VALUES ($1,$2,'EMAIL',$3,$4) RETURNING id`, [uma.memberId, max.memberId, max.email, users.manager.id]);
+      expect((await row(max.email))!.closing).toBeNull();
+      expect(await refused()).toBe('Uma Fictional uses this now, so it can’t be recorded as closed.');
+      await db.query('DELETE FROM member_shared_accounts WHERE id = $1', [use.id]);
+      await record(uma.memberId, max.email);
+      expect(await refused()).toBe('Uma Fictional holds this now, so it can’t be recorded as closed.');
+      await db.query('DELETE FROM existing_member_records WHERE "memberId" = $1', [uma.memberId]);
+      // Someone else who left held it too, and the dialog named only Max.
+      await db.query(`UPDATE it_onboarding_requests SET "companyEmail" = $2 WHERE id = $1`, [ivy.setupId, max.email]); await leave(ivy.memberId);
+      expect(await refused()).toBe('This is on Ivy Fictional’s open removal. Finish it there.');
+      await cancelRemoval(ivy.memberId);
+      expect(await refused()).toBe('This changed meanwhile. Check the row again.');
+      expect(await refused('nobody@example.test')).toBe('This changed meanwhile. Check the row again.');
+      expect([await db.query('SELECT 1 FROM account_closures'), await history()]).toEqual([[], []]);
+      // A note like an SSN, a hash the page didn't send, and people who may not do this.
+      await close(max.email, seen, '123-45-6789', 400); await close(max.email, 'x', undefined, 400);
+      await agents.manager.post('/api/accounts-register/closures').set(headers).send({ kind: 'EMAIL', value: max.email, seen }).expect(403);
+      await db.query('UPDATE users SET emergency = true WHERE id = $1', [users.admin.id]);
+      try { await agents.admin.post('/api/accounts-register/closures').set(headers).send({ kind: 'EMAIL', value: max.email, seen }).expect(403); }
+      finally { await db.query('UPDATE users SET emergency = false WHERE id = $1', [users.admin.id]); }
+    });
+
+    it('stops counting when someone who left later held it, and never hides one a person here holds', async () => {
+      const max = await gone('Max'), uma = await dispatcher('Uma');
+      await close(max.email, (await row(max.email))!.closing!.seen);
+      await record(uma.memberId, max.email);
+      expect((await row(max.email))!.state).toBe('IN_USE');
+      await leave(uma.memberId); await cancelRemoval(uma.memberId);
+      expect(await row(max.email)).toMatchObject({ state: 'LEFT_OPEN', closure: null });
+    });
+
+    it('records a number however it is typed, and flags it again when the same person comes back and leaves', async () => {
+      const max = await gone('Max'), typed = '+1 202 555 0177';
+      await db.query('UPDATE existing_member_records SET "ringCentralNumber" = $2 WHERE "memberId" = $1', [max.memberId, typed]);
+      await close('(202) 555-0177', (await row(typed))!.closing!.seen, undefined, 200, 'NUMBER');
+      expect([await row(typed), await row(max.email)]).toMatchObject([{ state: 'CLOSED', reason: 'CHECKED' }, { state: 'LEFT_OPEN' }]);
+      expect(await history()).toEqual([{ event: 'CREATED', metadata: { kind: 'NUMBER' } }]);
+      await db.query(`UPDATE dispatch_members SET status = 'ACTIVE', "leftAt" = NULL WHERE id = $1`, [max.memberId]);
+      expect((await row(typed))!.state).toBe('IN_USE');
+      await db.query(`UPDATE it_removal_requests SET "cancelledAt" = coalesce("cancelledAt", now()) WHERE "memberId" = $1`, [max.memberId]);
+      await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [max.memberId]);
+      await db.query(`INSERT INTO dispatch_events ("memberId",event,"actorId",metadata) VALUES ($1,'MEMBER_LEFT',$2,'{}')`, [max.memberId, users.manager.id]);
+      expect(await row(typed)).toMatchObject({ state: 'LEFT_OPEN', closure: null });
+    });
+
+    it('is offered beside an open removal that doesn’t list the account, never on one that does, also when the removal lists it later', async () => {
+      const max = await dispatcher('Max'), listed = 'max.listed@example.test', old = 'max.old@example.test';
+      await db.query('UPDATE it_onboarding_requests SET "companyEmail" = $2 WHERE id = $1', [max.setupId, listed]);
+      await leave(max.memberId); await record(max.memberId, old);
+      const other = await row(old), theirs = await row(listed);
+      expect([other!.reason, theirs!.reason, theirs!.closing]).toEqual(['NOT_ON_REMOVAL', 'ON_REMOVAL', null]);
+      expect((await close(listed, other!.closing!.seen, undefined, 409)).body.message).toBe('This is on Max Fictional’s open removal. Finish it there.');
+      await close(old, other!.closing!.seen);
+      expect((await row(old))!.state).toBe('CLOSED');
+      // A correction puts it on the open removal: IT finishes it there, whatever was recorded before.
+      await db.query(`UPDATE it_removal_requests SET profile = profile || jsonb_build_object('companyEmail', $2::text) WHERE "memberId" = $1`, [max.memberId, old]);
+      expect(await row(old)).toMatchObject({ state: 'LEFT_OPEN', reason: 'ON_REMOVAL', closing: null, closure: null });
+    });
+
+    it('names the load board accounts an email still signs in to, and closes only once when two people press together', async () => {
+      const drew = await gone('Drew'), uma = await dispatcher('Uma'), email = 'drew@lakeside.example.test', id = await company(drew.memberId, email, '+1 202 555 0122');
+      const [board] = await db.query(`INSERT INTO load_board_accounts (provider, name, "nameKey") VALUES ('DAT','Lakeside DAT','lakeside dat closing') RETURNING id`);
+      const [seat] = await db.query(`INSERT INTO member_load_board_seats ("memberId","accountId","signInEmail",status,"startedAt") VALUES ($1,$2,$3,'ACTIVE',now()) RETURNING id`, [uma.memberId, board.id, email]);
+      const values = async () => (await row(email))!.closing!.values.map(({ seats, closes }) => ({ seats, closes }));
+      expect(await values()).toEqual([{ seats: ['Lakeside DAT'], closes: true }, { seats: [], closes: true }]);
+      await db.query(`UPDATE member_load_board_seats SET status = 'ENDED', "endedAt" = now(), "endedHow" = 'ENDED' WHERE id = $1`, [seat.id]);
+      // On the manager's record too: an older number of Drew's closes with the account; Drew's main number (on IT's setup) stays flagged.
+      await db.query('UPDATE existing_member_records SET "ringCentralNumber" = $2 WHERE "memberId" = $1', [drew.memberId, '(202) 555-0122']);
+      await db.query(`UPDATE it_onboarding_requests SET "assignedRingCentralPhoneNumber" = '+1 202 555 0144' WHERE id = $1`, [drew.setupId]);
+      expect(await values()).toEqual([{ seats: [], closes: true }, { seats: [], closes: true }]);
+      await db.query(`UPDATE it_onboarding_requests SET "assignedRingCentralPhoneNumber" = '+1 202 555 0122' WHERE id = $1`, [drew.setupId]);
+      expect(await values()).toEqual([{ seats: [], closes: true }, { seats: [], closes: false }]);
+      const { seen } = (await row(email))!.closing!;
+      const answers = await Promise.all([1, 2].map(() => agents.it.post('/api/accounts-register/closures').set(headers).send({ kind: 'EMAIL', value: email, seen })));
+      expect(answers.map(answer => answer.status).sort()).toEqual([200, 409]);
+      expect((await db.query('SELECT status, version FROM member_company_accounts WHERE id = $1', [id]))[0]).toEqual({ status: 'CLOSED', version: 2 });
+      expect((await db.query(`SELECT 1 FROM dispatch_events WHERE "memberId" = $1 AND event = 'COMPANY_ACCOUNT_CHANGED'`, [drew.memberId])).length).toBe(1);
+      const register = (await agents.it.get('/api/accounts-register').set(headers).expect(200)).body.accounts as Row[];
+      expect(register.find(account => account.kind === 'NUMBER' && account.value.endsWith('0122'))!.state).toBe('LEFT_OPEN');
+    });
+
+    it('keeps one answer: closed replaces a company mailbox, and a company mailbox replaces closed', async () => {
+      const max = await gone('Max'), { seen } = (await row(max.email))!.closing!;
+      const box = () => agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind: 'EMAIL', value: max.email }).expect(201);
+      await close(max.email, seen); await box();
+      expect(await row(max.email)).toMatchObject({ state: 'MAILBOX', closure: null, mailbox: { without: 'LEFT_OPEN' } });
+      expect(await db.query('SELECT 1 FROM account_closures')).toEqual([]);
+      await close(max.email, seen);
+      expect(await row(max.email)).toMatchObject({ state: 'CLOSED', mailbox: null });
+      expect(await db.query('SELECT 1 FROM company_mailboxes')).toEqual([]);
+      // An API from before this release leaves both behind: the newer answer counts.
+      await db.query(`INSERT INTO company_mailboxes (kind, "valueKey", "createdBy", "createdAt") VALUES ('EMAIL', $1, $2, now() + interval '1 minute')`, [max.email, users.it.id]);
+      expect((await row(max.email))!.state).toBe('MAILBOX');
+      await db.query(`UPDATE company_mailboxes SET "createdAt" = now() - interval '1 hour'`);
+      expect((await row(max.email))!.state).toBe('CLOSED');
+      // Two at once: one answer is left, whichever came last.
+      await reset(); await Promise.all([close(max.email, seen), box()]);
+      expect((await db.query('SELECT 1 FROM account_closures UNION ALL SELECT 1 FROM company_mailboxes')).length).toBe(1);
+    });
+
+    it('closes the person’s own record at another company, email and number together, and follows it when it is opened again', async () => {
+      const drew = await gone('Drew'), riley = await dispatcher('Riley'), email = 'drew@lakeside.example.test', id = await company(drew.memberId, email, '+1 202 555 0122');
+      const stale = (await row(email))!.closing!;
+      expect(stale).toMatchObject({ note: false, companies: [{ name: 'Drew Fictional', company: 'Lakeside' }], values: [{ value: email, here: [] }, { kind: 'NUMBER', value: '+1 202 555 0122', here: [] }] });
+      // The record changed after the dialog opened: it holds something the dialog didn't name. The number is someone's here now.
+      await db.query(`UPDATE member_company_accounts SET "ringCentralNumber" = '+1 202 555 0123' WHERE id = $1`, [id]);
+      await db.query(`UPDATE it_onboarding_requests SET "assignedRingCentralPhoneNumber" = '(202) 555-0123' WHERE id = $1`, [riley.setupId]);
+      expect((await close(email, stale.seen, undefined, 409)).body.message).toBe('This changed meanwhile. Check the row again.');
+      const { seen, values } = (await row(email))!.closing!;
+      expect(values[1]).toMatchObject({ value: '+1 202 555 0123', here: ['Riley Fictional'] });
+      await close(email, seen);
+      expect((await db.query('SELECT status, "closedBy", note, version FROM member_company_accounts WHERE id = $1', [id]))[0]).toEqual({ status: 'CLOSED', closedBy: users.it.id, note: 'Ask Lakeside first.', version: 2 });
+      expect((await db.query(`SELECT metadata FROM dispatch_events WHERE "memberId" = $1 AND event = 'COMPANY_ACCOUNT_CHANGED'`, [drew.memberId]))).toEqual([{ metadata: { accountId: id, fields: [], status: 'CLOSED', byIt: true } }]);
+      // That record is the only answer: nothing to take back here, and Riley's number stays Riley's.
+      expect(await db.query('SELECT 1 FROM account_closures')).toEqual([]);
+      expect(await row(email)).toMatchObject({ state: 'CLOSED', reason: 'CLOSED_ELSEWHERE', closing: null, closure: { id: null, by: 'Fictional it' }, holders: [{ memberId: drew.memberId, sources: ['OTHER_COMPANY'] }] });
+      expect((await row('(202) 555-0123'))!.state).toBe('IN_USE');
+      await db.query(`UPDATE member_company_accounts SET status = 'ACTIVE', "closedAt" = NULL, "closedBy" = NULL WHERE id = $1`, [id]);
+      expect((await row(email))!.state).toBe('LEFT_OPEN');
+      // On the manager's record too, while IT's setup names another main email: the older one closes with the account, with no note of its own.
+      await db.query('UPDATE existing_member_records SET "companyEmail" = $2 WHERE "memberId" = $1', [drew.memberId, email]);
+      expect((await row(email))!.closing!.note).toBe(false);
+      // Their main email: both are answered in one save, and only their page opens the other company's again.
+      await db.query('UPDATE it_onboarding_requests SET "companyEmail" = $2 WHERE id = $1', [drew.setupId, email]);
+      expect((await row(email))!.closing!.note).toBe(true);
+      await close(email, (await row(email))!.closing!.seen, 'checked both');
+      expect([(await row(email))!.state, (await db.query('SELECT status FROM member_company_accounts WHERE id = $1', [id]))[0].status, (await db.query('SELECT note FROM account_closures'))[0].note]).toEqual(['CLOSED', 'CLOSED', 'checked both']);
+      await db.query(`UPDATE member_company_accounts SET status = 'ACTIVE', "closedAt" = NULL, "closedBy" = NULL WHERE id = $1`, [id]);
+      expect((await row(email))!.state).toBe('LEFT_OPEN');
+    });
+
+    it('lists a closed account at another company only for someone who left', async () => {
+      const ana = await dispatcher('Ana'), id = await company(ana.memberId, 'ana@lakeside.example.test', null);
+      await db.query(`UPDATE member_company_accounts SET status = 'CLOSED', "closedAt" = now() WHERE id = $1`, [id]);
+      expect(await row('ana@lakeside.example.test')).toBeUndefined();
+      await leave(ana.memberId);
+      expect(await row('ana@lakeside.example.test')).toMatchObject({ state: 'CLOSED', reason: 'CLOSED_ELSEWHERE', closure: { id: null, by: null } });
+    });
+
+    it('says whether a read covers the account: the domain’s checks are on with a good read, or the number is in the last one', async () => {
+      const max = await gone('Max'); await db.query(`UPDATE existing_member_records SET "ringCentralNumber" = '+1 202 555 0177' WHERE "memberId" = $1`, [max.memberId]);
+      const covered = async () => [(await row(max.email))!.closing!.values[0].covered, (await row('+1 202 555 0177'))!.closing!.values[0].covered];
+      const [mc] = await db.query(`SELECT id FROM mcs LIMIT 1`);
+      expect(await covered()).toEqual([false, false]);
+      const [connection] = await db.query(`INSERT INTO google_connections (domain,"mcId","serviceAccount","keyCiphertext","checksOn","testPassedAt") VALUES ('example.test',$1,'reader@example.test','fictional',true,now()) RETURNING id`, [mc.id]);
+      await db.query(`INSERT INTO rc_numbers ("numberKey","usageType","readAt") VALUES ('2025550177','DirectNumber',now())`);
+      try {
+        // Checks on with nothing read yet, and RingCentral's checks off with a number left in the copy: neither is covered.
+        expect(await covered()).toEqual([false, false]);
+        await db.query('UPDATE google_connections SET "lastGoodReadAt" = now() WHERE id = $1', [connection.id]); await db.query('UPDATE rc_settings SET "checksOn" = true');
+        expect(await covered()).toEqual([true, true]);
+        await db.query('UPDATE google_connections SET "keyRefusedAt" = now() WHERE id = $1', [connection.id]);
+        expect(await covered()).toEqual([false, true]);
+      } finally { await db.query('DELETE FROM google_connections'); await db.query('DELETE FROM rc_numbers'); await db.query('UPDATE rc_settings SET "checksOn" = false'); }
+    });
+
+    it('refuses to roll back while an account is recorded as closed, or its history is kept, then rolls back and forward again', async () => {
+      const names = migrationNames(db), name = 'AccountClosures1793920000000', previous = names[names.indexOf(name) - 1];
+      const max = await gone('Max'); await close(max.email, (await row(max.email))!.closing!.seen);
+      await undoTo(db, name);
+      await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+      await db.query('DELETE FROM account_closures');
+      await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+      await db.query(`DELETE FROM list_events WHERE list = 'ACCOUNT_CLOSED'`);
+      await undoTo(db, previous); expect(await latestApplied(db)).toBe(previous);
+      await db.runMigrations(); expect(await latestApplied(db)).toBe(newestMigration(db));
     });
   });
 

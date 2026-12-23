@@ -8,11 +8,12 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu } from '@/components/ui/dropdown-menu';
-import { Input, Select, Textarea } from '@/components/ui/field';
+import { Input, Textarea } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
-import { Tabs } from '@/components/ui/tabs';
+import { Tabs, TabsSelect } from '@/components/ui/tabs';
+import { focusRow, rowButton } from '@/components/row-focus';
 import { StatCard } from '@/components/workspace-ui';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { phoneLabel } from '@/lib/phone';
@@ -44,14 +45,13 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
   const next = useRef<string | null>(null);
   useEffect(() => {
     if (next.current === null) return;
-    const target = next.current ? document.getElementById(next.current)?.querySelector<HTMLElement>('a, button') : null;
-    (target ?? document.getElementById(LIST))?.focus(); next.current = null;
+    focusRow([next.current], LIST); next.current = null;
   }, [data]);
 
   // Show all removes itself: focus goes to the list it widened.
   useEffect(() => { if (wasTile.current && !what) document.getElementById(LIST)?.focus(); wasTile.current = what; }, [what]);
   /** Closed without saving: back to the row's own menu (the menu item that opened the dialog is gone by then). */
-  const close = (row: RcCompareRow) => { setAsking(null); requestAnimationFrame(() => [...document.getElementById(rowId(row))?.querySelectorAll('button') ?? []].pop()?.focus()); };
+  const close = (row: RcCompareRow) => { setAsking(null); requestAnimationFrame(() => rowButton(rowId(row), true)?.focus()); };
 
   async function run(row: RcCompareRow, path: string, body: unknown, done: string) {
     setBusy(true); setError('');
@@ -124,7 +124,7 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
       <Card>
         <div id={LIST} role="group" aria-label="The list’s search and filters" tabIndex={-1} className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
           {/* A phone picks the list here; its tabs would scroll out of sight (RcComparePhoneScreen). */}
-          <div className="w-full sm:hidden"><Select id="rc-show" label="Show" width="full" value={tab} onChange={event => setTab(event.currentTarget.value)} options={tabs.map(item => ({ value: item.key, label: `${item.label} (${item.count})` }))}/></div>
+          <TabsSelect id="rc-show" value={tab} onValueChange={setTab} items={tabs}/>
           <Input id="rc-search" label="Search" placeholder="Number, extension or person" width="md" value={search} onChange={event => setSearch(event.currentTarget.value)}/>
           {tile && tab === 'look' && <Button asChild size="sm" variant="outline"><Link href={`/it/accounts-register/ringcentral#${LIST}`} scroll={false}>Showing {tile.label.charAt(0).toLowerCase() + tile.label.slice(1)}: show all</Link></Button>}
         </div>

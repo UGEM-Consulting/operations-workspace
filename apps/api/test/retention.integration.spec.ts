@@ -129,8 +129,17 @@ integration('Keeping records (disposable PostgreSQL)', () => {
     await agent.post('/api/retention/holds').set(headers).send({ subjectKind: 'MEMBER', subjectId: kept, until: addDays(today(), 60), reason: 'Unemployment claim in progress.' }).expect(201);
     await agent.post('/api/retention/holds').set(headers).send({ subjectKind: 'MEMBER', subjectId: kept, until: addDays(today(), 60), reason: 'Again.' }).expect(409);
     await agent.post('/api/retention/holds').set(headers).send({ subjectKind: 'MEMBER', subjectId: kept, until: addDays(today(), 800), reason: 'Too long.' }).expect(400);
+    // Accounts IT recorded as closed (section 87): one only the deleted person held, and one another record still names.
+    for (const [id, email] of [[member, 'lee.gone@example.test'], [kept, 'sam.kept@example.test']]) {
+      const number = id === member ? '+1 202 555 0191' : '+1 202 555 0192';
+      await db.query(`INSERT INTO existing_member_records ("memberId","companyEmail","ringCentralNumber","addedBy") VALUES ($1,$2,$3,$4)`, [id, email, number, manager.id]);
+      await db.query(`INSERT INTO account_closures (kind,"valueKey","checkedBy") VALUES ('NUMBER',$1,$2)`, [number.replace('+1', '').replace(/\D/g, ''), manager.id]);
+      await db.query(`INSERT INTO account_closures (kind,"valueKey","checkedBy") VALUES ('EMAIL',$1,$2)`, [email, manager.id]);
+    }
     await deletingOn();
     const result = await app.get(RetentionService).run(today());
+    expect(await db.query('SELECT "valueKey" FROM account_closures ORDER BY kind')).toEqual([{ valueKey: 'sam.kept@example.test' }, { valueKey: '2025550192' }]);
+    await db.query('DELETE FROM account_closures');
     expect(result).toEqual({ deleted: { APPLICATIONS: { records: 1, files: 1 }, DRIVER_APPLICATIONS: { records: 1, files: 0 }, MEMBERS: { records: 1, files: 0 } }, held: 1, failed: 0 });
     expect(await db.query(`SELECT id FROM dispatcher_applications`)).toEqual([{ id: recent.applicationId }]);
     expect(await db.query(`SELECT id FROM invitations WHERE id = $1`, [application.invitationId])).toEqual([]);
