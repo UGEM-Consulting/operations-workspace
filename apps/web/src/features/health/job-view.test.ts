@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { banner, canPlan, finishedAt, type Job, jobEvery, JOBS_ROW, jobsTitle, needsYouJobs, needsYouText, placeJobsRow, problems, rowsToPlan, sortJobs, splitJobs, splitMessages, stateLines, stateOf, stateWords, undeliveredRows } from './job-view.ts';
+import { banner, canPlan, finishedAt, isTurnedOff, type Job, jobEvery, JOBS_ROW, jobsTitle, needsYouJobs, needsYouText, notRetried, placeJobsRow, problems, rowsToPlan, sortJobs, splitJobs, splitMessages, stateLines, stateOf, stateWords, undeliveredRows, undeliveredTotal, whyFailed } from './job-view.ts';
 import { FAILURE_HELP, JOB, JOB_HELP, MISSING, REASON, SAME_PROBLEM, STATE, WHY } from './words.ts';
 
 // Section 90 slice 1: the words, order and limits of System health's jobs.
@@ -154,6 +154,10 @@ describe('System health’s jobs (section 90)', () => {
     assert.equal(says([late('STAFF_ALERTS')], { failed: 3, stuck: 1, waiting: 4 })[2], '3 not delivered in the last 7 days, 1 stuck sending, 4 waiting over an hour.');
     assert.equal(says([late('STAFF_ALERTS')], {})[2], 'No undelivered messages in the last 7 days.');
     assert.deepEqual(says([job('LEAVING')], {}, false).slice(0, 2), ['info', 'Telegram isn’t set up']);
+    // Telegram missing never hides what waits, and only turned-off accounts add nothing to a late job.
+    assert.deepEqual(says([job('LEAVING')], { waiting: 4 }, false).slice(0, 2), ['warning', '4 waiting over an hour']);
+    assert.deepEqual(says([late('STAFF_ALERTS')], { waiting: 4 }, false), ['warning', 'Late: Staff alerts', 'Telegram alerts are being skipped. 4 waiting over an hour.']);
+    assert.deepEqual(says([late('STAFF_ALERTS')], { turnedOff: 2 }), ['warning', 'Late: Staff alerts', 'No undelivered messages in the last 7 days, except to accounts that are turned off.']);
   });
   it('lists stuck messages, then what waits, then the failed ones, and 130 waiting never hide a failed one', () => {
     const message = (id: number, status = 'FAILED') => ({ id: String(id), status }) as never, wait = (count: number, channel = 'TELEGRAM') => ({ count, channel }) as never;
@@ -169,6 +173,20 @@ describe('System health’s jobs (section 90)', () => {
     const help = (channels: string[], setup: { telegram: boolean; email: boolean }) => problems({ jobs: [late('STAFF_ALERTS')], messages: [{ failureCode: 'FORBIDDEN', status: 'FAILED' } as never], waiting: channels.map(channel => wait(1, channel)), setup }).map(item => item.key);
     assert.deepEqual(help(['TELEGRAM', 'EMAIL', 'EMAIL'], both), ['LATE', 'WAITING', 'FORBIDDEN']);
     assert.deepEqual(help(['TELEGRAM', 'EMAIL'], { telegram: false, email: false }), ['LATE', 'NO_BOT', 'NO_EMAIL', 'FORBIDDEN']);
+  });
+  it('goes by whether the account is off now, and an older API’s failure code', () => {
+    const message = (over: object) => ({ outbox: 'STAFF', status: 'FAILED', failureCode: 'FORBIDDEN', retriedAt: null, ...over });
+    const says = (over: object) => { const item = message(over); return [isTurnedOff(item), whyFailed(item), notRetried(item)]; }, OLD = 'Too old, or no longer applies';
+    assert.deepEqual(says({ turnedOff: true }), [true, 'INACTIVE', 'Not offered']);
+    assert.deepEqual(says({ turnedOff: false, failureCode: 'INACTIVE' }), [false, 'INACTIVE', OLD]);
+    assert.deepEqual([says({}), says({ failureCode: 'INACTIVE' })], [[false, 'FORBIDDEN', OLD], [true, 'INACTIVE', 'Not offered']]);
+    assert.deepEqual([notRetried(message({ status: 'SENDING' })), notRetried(message({ retriedAt: T })), notRetried(message({ outbox: 'GROUPS' }))], [null, 'Tried again already', 'Not offered']);
+    assert.deepEqual(problems({ jobs: [], messages: [message({ turnedOff: true })] as never[], setup: both }).map(item => item.key), ['INACTIVE']);
+  });
+  it('counts what waits in the home page’s number, whichever row says it', () => {
+    const boxes = [{ failed: 2, stuck: 1 }, { failed: 0, stuck: 0 }];
+    assert.deepEqual(undeliveredTotal(boxes, [{ waiting: 4, inJobs: true }, { waiting: 1, inJobs: false }] as never), { waiting: 5, total: 8 });
+    assert.deepEqual(undeliveredTotal(boxes), { waiting: 0, total: 3 });
   });
   it('gives Needs you one row for each outbox, without what waits for a job that has its own row', () => {
     const box = (outbox: string, failed = 0, stuck = 0) => ({ outbox, failed, stuck }), wait = (outbox: string, inJobs = false) => ({ outbox, waiting: 4, inJobs });

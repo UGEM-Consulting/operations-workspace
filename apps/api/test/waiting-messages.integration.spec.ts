@@ -109,6 +109,33 @@ integration('Messages that wait, on System health (disposable PostgreSQL)', () =
     try { expect(await canRetry()).toBe(true); await expect(health.retry({ id: ids.it }, { outbox: 'STAFF', id: off })).resolves.toEqual({ retried: true }); }
     finally { await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [ids.off]); }
   });
+  it('goes by whether the account is off now, not by why the message failed', async () => {
+    // The row's own words, the count and Try again always agree.
+    const says = async (id: string) => { const { messages, counts } = await health.overview(), row = messages.find((item: { id: string }) => item.id === id); return { turnedOff: row.turnedOff, canRetry: row.canRetry, counted: counts.recent.failed }; };
+    for (const code of ['FORBIDDEN', 'MAX_ATTEMPTS', 'INACTIVE']) for (const to of ['it', 'off']) {
+      await db.query('DELETE FROM notification_deliveries');
+      const on = to === 'it';
+      expect([code, to, await says(await put('STAFF', { status: 'FAILED', made: DAY, code, to }))]).toEqual([code, to, { turnedOff: !on, canRetry: on, counted: on ? 1 : 0 }]);
+    }
+    await db.query('DELETE FROM notification_deliveries');
+    // Refused before anything is spent.
+    const gone = await put('STAFF', { status: 'FAILED', made: DAY, code: 'FORBIDDEN', to: 'off' });
+    await expect(health.retry({ id: ids.it }, { outbox: 'STAFF', id: gone })).rejects.toMatchObject({ status: 409 });
+    expect(await db.query('SELECT status, "retriedAt" FROM notification_deliveries')).toEqual([{ status: 'FAILED', retriedAt: null }]);
+    // An applicant's setup update is in the staff outbox and has no account: it still counts.
+    await db.query('DELETE FROM notification_deliveries');
+    const [setup] = await db.query(`INSERT INTO notification_deliveries (kind, "applicationId", "referenceId", channel, status, "failureCode", attempts) VALUES ('SETUP_COMPLETE', $1, $1, 'EMAIL', 'FAILED', 'MAX_ATTEMPTS', 5) RETURNING id`, [ids.application]);
+    expect(await says(setup.id)).toEqual({ turnedOff: false, canRetry: true, counted: 1 });
+    await db.query('DELETE FROM notification_deliveries');
+    // A Safety reminder can't be tried again: one refused for its person, or for someone who is off now, isn't counted.
+    const refused = await put('SAFETY', { status: 'FAILED', made: DAY, code: 'INACTIVE' });
+    expect(await says(refused)).toEqual({ turnedOff: true, canRetry: false, counted: 0 });
+    const blocked = await put('SAFETY', { status: 'FAILED', made: DAY, code: 'FORBIDDEN' });
+    expect(await says(blocked)).toEqual({ turnedOff: false, canRetry: false, counted: 1 });
+    await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [ids.it]);
+    try { expect(await says(blocked)).toEqual({ turnedOff: true, canRetry: false, counted: 0 }); }
+    finally { await db.query(`UPDATE users SET status = 'ACTIVE' WHERE id = $1`, [ids.it]); }
+  });
   it.each(OUTBOXES)('says in Needs you whether the job that sends %s is already there', async outbox => {
     await put(outbox);
     expect(await atHome()).toEqual({ jobs: [], waiting: [{ outbox, waiting: 1, inJobs: false }] });

@@ -545,7 +545,9 @@ export type NeedsYouJobs = z.infer<typeof needsYouJobsSchema>;
 /** GET system-health (section 67 part 2): undelivered messages, background jobs and what is set up. Administrators only. */
 export const systemHealthSchema = z.looseObject({
   messages: z.array(z.looseObject({ outbox: text, id: text, kind: text, to: text, channel: text, status: text, failureCode: nullableText, attempts: z.number(),
-    createdAt: text, claimedAt: nullableText, retriedAt: nullableText, canRetry: z.boolean() })),
+    createdAt: text, claimedAt: nullableText, retriedAt: nullableText, canRetry: z.boolean(),
+    // Section 93: it is for an account that is turned off now. An older API sends none, and the failure code says it.
+    turnedOff: z.boolean().optional().catch(undefined) })),
   // Section 93: one line for each kind of message waiting over an hour, and the last 7 days' counts. An older API sends neither.
   waiting: z.array(z.looseObject({ outbox: text, kind: text, to: text, channel: text, count: z.number(), since: text })).optional().catch(undefined),
   counts: z.looseObject({ failed: z.number(), stuck: z.number(), recent: z.looseObject({ failed: z.number(), turnedOff: z.number(), stuck: z.number(), waiting: z.number() }).optional().catch(undefined) }),

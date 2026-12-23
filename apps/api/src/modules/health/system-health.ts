@@ -9,7 +9,7 @@ import type { AuthRequest } from '../auth/session';
 import { Role, type User, UserStatus } from '../users/user.entity';
 import { type JobName, type JobNeed, JOB_RULES, JOBS } from './job-runs';
 import { type JobFacts, jobState, needsYou } from './job-states';
-import { OUTBOX_JOB, outboxCounts, STUCK, waitingSql } from './outboxes';
+import { OUTBOX_JOB, outboxCounts, STUCK, TURNED_OFF, waitingSql } from './outboxes';
 import { GoogleModule } from '../google/google.module';
 import { GoogleSources } from '../google/google-sources';
 import { nextMonday } from '../retention/retention.service';
@@ -32,24 +32,23 @@ export class RetryDto {
 }
 const RETRY_DAYS = 7;
 const SHOWN_DAYS = 30;
-// Whether a failed row may go back once: within RETRY_DAYS, never tried again before; a staff alert that failed because the
-// account was turned off, only once it is on again; an applicant update only while the application is still in the state the
+// Whether a failed row may go back once: within RETRY_DAYS, never tried again before; a staff alert only
+// while the account it is for is on; an applicant update only while the application is still in the state the
 // decision put it in.
-const STAFF_RETRY = `(d.status = 'FAILED' AND d."retriedAt" IS NULL AND d."createdAt" > now() - interval '${RETRY_DAYS} days'
- AND (d."failureCode" IS DISTINCT FROM 'INACTIVE' OR EXISTS (SELECT 1 FROM users x WHERE x.id = d."recipientId" AND x.status = 'ACTIVE')))`;
+const STAFF_RETRY = `(d.status = 'FAILED' AND d."retriedAt" IS NULL AND d."createdAt" > now() - interval '${RETRY_DAYS} days' AND NOT ${TURNED_OFF.STAFF})`;
 const APPLICANT_RETRY = `(d.status = 'FAILED' AND d."retriedAt" IS NULL AND d."createdAt" > now() - interval '${RETRY_DAYS} days' AND a.status = r."newStatus")`;
 // Each outbox's rows: what (kind), to whom (a role, an applicant, a group's purpose, a team; never an
 // address or a name) and why (the safe failure code). Message text isn't kept anywhere.
 const ROWS = `
- SELECT 'STAFF' AS outbox, d.id, d.kind, coalesce(u.role::text, 'APPLICANT') AS "to", d.channel, d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", d."retriedAt", ${STAFF_RETRY} AS "canRetry"
+ SELECT 'STAFF' AS outbox, d.id, d.kind, coalesce(u.role::text, 'APPLICANT') AS "to", d.channel, d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", d."retriedAt", ${STAFF_RETRY} AS "canRetry", ${TURNED_OFF.STAFF} AS "turnedOff"
   FROM notification_deliveries d LEFT JOIN users u ON u.id = d."recipientId"
- UNION ALL SELECT 'APPLICANT', d.id, r."newStatus"::text, 'APPLICANT', d.channel, d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", d."retriedAt", ${APPLICANT_RETRY}
+ UNION ALL SELECT 'APPLICANT', d.id, r."newStatus"::text, 'APPLICANT', d.channel, d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", d."retriedAt", ${APPLICANT_RETRY}, ${TURNED_OFF.APPLICANT}
   FROM applicant_update_deliveries d JOIN application_reviews r ON r.id = d."reviewId" JOIN dispatcher_applications a ON a.id = d."applicationId"
- UNION ALL SELECT 'GROUPS', d.id, d.kind, 'GROUP_' || g.purpose, 'TELEGRAM', d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", NULL, false
+ UNION ALL SELECT 'GROUPS', d.id, d.kind, 'GROUP_' || g.purpose, 'TELEGRAM', d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", NULL, false, ${TURNED_OFF.GROUPS}
   FROM telegram_group_deliveries d JOIN telegram_groups g ON g.id = d."groupId"
  UNION ALL SELECT 'SAFETY', d.id, CASE WHEN d."reminderId" IS NULL THEN 'STAFF_BATCH' ELSE 'DRIVER_REMINDER' END, CASE WHEN d."reminderId" IS NULL THEN 'SAFETY_STAFF' ELSE 'DRIVER' END,
-  d.channel, d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", NULL, false FROM safety_reminder_deliveries d
- UNION ALL SELECT 'ANNOUNCEMENTS', d.id, 'ANNOUNCEMENT', 'TEAM_GROUP', 'TELEGRAM', d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", NULL, false
+  d.channel, d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", NULL, false, ${TURNED_OFF.SAFETY} FROM safety_reminder_deliveries d
+ UNION ALL SELECT 'ANNOUNCEMENTS', d.id, 'ANNOUNCEMENT', 'TEAM_GROUP', 'TELEGRAM', d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", NULL, false, ${TURNED_OFF.ANNOUNCEMENTS}
   FROM team_announcement_deliveries d`;
 const LISTED = `((status = 'FAILED' AND "createdAt" > now() - interval '${SHOWN_DAYS} days') OR ${STUCK})`;
 /** Section 93: messages waiting over an hour, one line for each kind, who it is for and channel. since: when the oldest was made. */

@@ -121,6 +121,11 @@ export const placeJobsRow = <T extends Keyed>(rows: T[], row: T | null, urgent: 
   !row ? rows : urgent ? [row, ...rows] : [...rows.slice(0, workRows), row, ...rows.slice(workRows)];
 /** The key of a row that only has waiting messages (section 93). */
 const WAITING_ROW = 'waiting-';
+/** The home page's number: what didn't go, and what waits whichever row says it. */
+export const undeliveredTotal = (boxes: { failed: number; stuck: number }[], waits: { waiting: number }[] = []) => {
+  const waiting = waits.reduce((total, box) => total + box.waiting, 0);
+  return { waiting, total: boxes.reduce((total, box) => total + box.failed + box.stuck, waiting) };
+};
 /**
  * Needs you's rows for messages that didn't go, one for each outbox. What waits is left out while the job that sends it is in
  * the jobs' row: one cause, one row.
@@ -163,6 +168,12 @@ export function banner(data: Pick<SystemHealth, 'jobs' | 'counts' | 'setup'>): B
 }
 
 /** Each problem on the page once, with what to do: the jobs' first, in the order they are listed, then what waits, then the messages'. */
+/** Why a message failed. For an account that is turned off now, that says it all: nothing else can be done about it. */
+export const whyFailed = (message: Pick<Message, 'failureCode' | 'turnedOff'>) => (message.turnedOff ? 'INACTIVE' : message.failureCode);
+export const isTurnedOff = (message: Pick<Message, 'failureCode' | 'turnedOff'>) => message.turnedOff ?? message.failureCode === 'INACTIVE';
+/** What stands where Try again would be, for a message that can't be tried again; nothing for one being sent. */
+export const notRetried = (message: Pick<Message, 'outbox' | 'status' | 'failureCode' | 'turnedOff' | 'retriedAt'>) => message.retriedAt ? 'Tried again already' : !['STAFF', 'APPLICANT'].includes(message.outbox) ? 'Not offered'
+  : message.status !== 'FAILED' ? null : isTurnedOff(message) ? 'Not offered' : 'Too old, or no longer applies';
 export function problems(data: Pick<SystemHealth, 'jobs' | 'messages' | 'waiting'> & { setup: Pick<SystemHealth['setup'], 'telegram' | 'email'> }) {
   const keys = sortJobs(data.jobs.filter(needsLook)).flatMap(job => {
     const state = stateOf(job);
@@ -170,7 +181,7 @@ export function problems(data: Pick<SystemHealth, 'jobs' | 'messages' | 'waiting
   });
   // Reading Telegram late says what the plain Late says, and more.
   const ofJobs = new Set<string | null>(keys.map(key => sameProblem(key === 'LATE' && keys.includes('LATE_TELEGRAM') ? 'LATE_TELEGRAM' : key)));
-  const ofMessages = new Set(data.messages.filter(row => row.status !== 'SENDING').map(row => row.failureCode && sameProblem(row.failureCode)));
+  const ofMessages = new Set(data.messages.filter(row => row.status !== 'SENDING').map(whyFailed).map(code => code && sameProblem(code)));
   const waits = [...new Set((data.waiting ?? []).map(line => waitsForSetup(line, data.setup) || 'WAITING' as const))].map(key => ({ key, ...WAITING_HELP[key] }));
   const words = (list: Iterable<string | null | undefined>) => [...list].flatMap(key => {
     if (!key) return [];

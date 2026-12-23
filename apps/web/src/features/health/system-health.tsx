@@ -14,7 +14,7 @@ import { ShowMore } from '@/components/ui/show-more';
 import { useToast } from '@/components/ui/toast';
 import { mutate } from '@/lib/client-api';
 import type { SystemHealth } from '@/lib/api-schemas';
-import { banner, finishedAt, type Job, jobEvery, jobName, type Line, type Message, type MessageLine, problems, PROBLEMS_SHOWN, splitJobs, splitMessages, stateLines, stateOf, stateWords, waitsForSetup } from './job-view';
+import { banner, finishedAt, isTurnedOff, type Job, jobEvery, jobName, type Line, type Message, type MessageLine, notRetried, problems, PROBLEMS_SHOWN, splitJobs, splitMessages, stateLines, stateOf, stateWords, waitsForSetup, whyFailed } from './job-view';
 import { KIND, OUTBOX, TO, TO_MANY, WAITING_HELP, WHY } from './words';
 
 const word = (map: Record<string, string>, key: string | null) => (key ? map[key] ?? key.replace(/_/g, ' ').toLowerCase() : '—');
@@ -79,25 +79,26 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
   const toWhom = ({ message, waiting }: MessageLine) => (message ? TO[message.to] : (waiting.count > 1 && TO_MANY[waiting.to]) || TO[waiting.to]) ?? 'Recorded recipient';
   // One message, or (section 93) one line for each kind that waits over an hour: nobody can act on a single one of those.
   const lineKey = ({ message, waiting }: MessageLine) => message ? `${message.outbox}-${message.id}` : `${waiting.outbox}-${waiting.kind}-${waiting.to}-${waiting.channel}`;
-  const lineBadge = ({ message, waiting }: MessageLine) => waiting ? <Badge label={`${waiting.count} waiting`} tone="warning" /> : message.status === 'SENDING' ? <Badge label="Stuck sending" tone="warning" /> : <Badge label="Not delivered" tone={message.failureCode === 'INACTIVE' ? 'neutral' : 'danger'} />;
-  const why = ({ message }: MessageLine) => message && message.status !== 'SENDING' ? <span className="text-xs text-muted-foreground">{word(WHY, message.failureCode)}</span> : null;
+  const lineBadge = ({ message, waiting }: MessageLine) => waiting ? <Badge label={`${waiting.count} waiting`} tone="warning" /> : message.status === 'SENDING' ? <Badge label="Stuck sending" tone="warning" /> : <Badge label="Not delivered" tone={isTurnedOff(message) ? 'neutral' : 'danger'} />;
+  const why = ({ message }: MessageLine) => message && message.status !== 'SENDING' ? <span className="text-xs text-muted-foreground">{word(WHY, whyFailed(message))}</span> : null;
   const from = (line: MessageLine) => { const { outbox, channel } = line.message ?? line.waiting; return `${OUTBOX[outbox] ?? outbox} · ${channel === 'EMAIL' ? 'Email' : 'Telegram'}`; };
-  const action = ({ message, waiting }: MessageLine) => message?.canRetry ? <Button size="sm" variant="outline" className="max-sm:h-11" onClick={() => { setRetry(message); setError(''); }}>Try again</Button>
-    : <span className="text-xs text-muted-foreground">{waiting ? waitsFor(waiting) : message.retriedAt ? 'Tried again already' : message.outbox === 'STAFF' || message.outbox === 'APPLICANT'
-      ? message.status !== 'FAILED' ? '—' : message.failureCode === 'INACTIVE' ? 'Not offered' : 'Too old, or no longer applies' : 'Not offered'}</span>;
+  // On a phone there is no column title over it, so the line names what isn't offered.
+  const action = ({ message, waiting }: MessageLine, phone = false) => message?.canRetry ? <Button size="sm" variant="outline" className="max-sm:h-11" onClick={() => { setRetry(message); setError(''); }}>Try again</Button>
+    : phone && message ? notRetried(message) && <span className="text-xs text-muted-foreground">Try again: {notRetried(message)!.replace(/^./, first => first.toLowerCase())}</span>
+    : <span className="text-xs text-muted-foreground">{waiting ? waitsFor(waiting) : notRetried(message) ?? '—'}</span>;
   const messageRows = (rows: MessageLine[], caption: string) => <><Table caption={caption} rows={rows} rowKey={lineKey} className={`${FIXED} max-sm:hidden`} columns={[
     { key: 'when', label: 'When', muted: true, cell: ({ message, waiting }) => message ? <LocalTime iso={message.createdAt} format="dayTime" /> : <>Since <LocalTime iso={waiting.since} format="dayTime" /></> },
     { key: 'what', label: 'What', primary: true, cell: line => <span className="flex flex-col"><span>{word(KIND, (line.message ?? line.waiting).kind)}</span><span className="text-xs text-muted-foreground">{from(line)}<span className="md:hidden"> · To: {toWhom(line)}</span></span></span> },
     { key: 'to', label: 'To', hideBelow: 'md', cell: toWhom },
     { key: 'why', label: 'Why', cell: line => <span className="flex flex-col items-start">{lineBadge(line)}{why(line)}</span> },
-    { key: 'action', label: 'Try again', cell: action },
+    { key: 'action', label: 'Try again', cell: line => action(line) },
   ]} />
     <ul aria-label={caption} className="divide-y divide-border border-t border-border sm:hidden">{rows.map(line => <li key={lineKey(line)} className="flex flex-col items-start gap-1 px-4 py-3">
       <span className="flex w-full items-start justify-between gap-3 text-sm font-medium"><span className="min-w-0">{word(KIND, (line.message ?? line.waiting).kind)}</span><span className="shrink-0">{lineBadge(line)}</span></span>
       {why(line)}
       <span className="text-xs text-muted-foreground">To: {toWhom(line)} · {line.waiting && 'since '}<span className="whitespace-nowrap"><LocalTime iso={line.message?.createdAt ?? line.waiting?.since ?? null} format="dayTime" /></span></span>
       <span className="text-xs text-muted-foreground">{from(line)}</span>
-      {action(line)}
+      {action(line, true)}
     </li>)}</ul></>;
   return <div className="space-y-6">
     <Alert tone={top.tone} title={top.title}><p>{top.text}</p>
