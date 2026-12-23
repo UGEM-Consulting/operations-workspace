@@ -39,6 +39,7 @@ Same build and start commands as production (`render.yaml`):
 | `PII_ENCRYPTION_KEY` | New value (once driver applications are deployed); never the production key |
 | `PHONE_HASH_KEY` | New value (section 82 slice 2); never the production key. Set it before the API with slice 2 deploys: the API doesn't start without it. |
 | `GOOGLE_KEYS_ENCRYPTION_KEY` | New value (section 75, MC Google connections); never the production key. A key copied from production then can't be opened on staging. |
+| `RINGCENTRAL_KEYS_ENCRYPTION_KEY` | New value (section 89, MCs' RingCentral accounts); never the production key. Without it an MC's account can't be added. |
 | `TELEGRAM_*` | Once applicant Telegram updates are deployed: a **separate test bot** (for example *UGEM Hiring Staging*). Staging and production must not share one bot, because each reads the bot's pending messages and would take the other's. |
 
 Generate a random secret locally with:

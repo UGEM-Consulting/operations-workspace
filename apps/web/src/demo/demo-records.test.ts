@@ -9,7 +9,7 @@ import { announcementDetailSchema, announcementListSchema, announcementOptionsSc
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
-import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema, rcCheckSchema, rcCompareSchema, rcSettingsSchema, rcStatusSchema } from '../lib/api-schemas.ts';
+import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema, rcCheckSchema, rcCompareSchema, rcConnectionSchema, rcConnectionsSchema, rcSettingsSchema, rcStatusSchema } from '../lib/api-schemas.ts';
 import { dispatchReportSchema, insuranceReportSchema, lossRunSchema, itReportSchema, overviewReportSchema, safetyReportSchema } from '../lib/api-schemas.ts';
 import { taskHref } from '../features/it/task-href.ts';
 import { demoResponse } from './router.ts';
@@ -252,6 +252,11 @@ describe('live demo records', () => {
     // Section 85: Settings › RingCentral, administrators only.
     valid(rcSettingsSchema, await read('ringcentral/settings'), 'RingCentral settings');
     assert.equal((await demoResponse('GET', 'ringcentral/settings', 'IT_SPECIALIST')).status, 403);
+    // Section 89: MCs' own accounts, for administrators.
+    const mcAccounts = await read('ringcentral/connections') as { connections: { id: string }[] };
+    valid(rcConnectionsSchema, mcAccounts, 'RingCentral connections');
+    for (const one of mcAccounts.connections) valid(rcConnectionSchema, await read(`ringcentral/connections/${one.id}`), `RingCentral connection ${one.id}`);
+    assert.equal((await demoResponse('GET', 'ringcentral/connections', 'IT_SPECIALIST')).status, 403);
     // Slice 3: a row of every kind, and the count IT's home shows.
     const compared = await read('ringcentral/compare') as { rows: { kind: string }[] };
     valid(rcCompareSchema, compared, 'Compared with RingCentral'); valid(rcStatusSchema, await read('ringcentral/status'), 'RingCentral status');
