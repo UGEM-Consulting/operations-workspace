@@ -11,7 +11,7 @@ const today = row => row.map((cell, i) => i === 2 ? cell.replace('Dec 22', 'Dec 
 // Sending email, in each state
 const EVERY = 'Checked every 10 minutes';
 const EMAIL = ['Sending email', EVERY, 'Dec 23, 2:14 PM', 'Working'];
-const EMAILBAD = ['Sending email', EVERY, 'Dec 23, 2:14 PM', 'Failing', [['Email sign-in refused'], ['Last worked Dec 23, 1:04 PM']]];
+const EMAILBAD = ['Sending email', 'Checked every hour while the sign-in is refused', 'Dec 23, 2:14 PM', 'Failing', [['Email sign-in refused'], ['Last worked Dec 23, 1:04 PM']]];
 const REST = [...OK, S_OK, G_OK].map(today), QUIETS = QUIET.map((row, i) => i ? row : today(row));
 const STAFFLATE = ['Staff alerts', J.staff[1], 'Dec 23, 12:46 PM', 'Late', [['Should have finished by 1:01 PM']]];
 
@@ -99,7 +99,7 @@ const STATES = `h('div', { className: 'page' }, h('div', { className: 'states', 
   SECTION('Sending email', 'One line in Background jobs. One mistyped address never changes it.', BARE(K.ROWSCARD([EMAIL, EMAILBAD,
     ['Sending email', EVERY, 'Dec 23, 2:14 PM', 'Failing', [['Couldn’t reach the service'], ['Last worked Dec 23, 1:04 PM']]],
     ['Sending email', EVERY, 'Dec 23, 2:14 PM', 'Failing', [['The email server refused the message'], ['Last worked Dec 23, 9:31 AM']]],
-    ['Sending email', EVERY, 'Dec 23, 2:14 PM', 'Failing', [['Staff sign-in codes have no sender'], ['Last worked Dec 22, 6:04 PM']]],
+    ['Sending email', EVERY, 'Dec 23, 2:14 PM', 'Failing', [['Staff sign-in codes have no sender']]],
     ['Sending email', EVERY, 'Dec 23, 1:14 PM', 'Late', [['Should have finished by 1:44 PM']]],
     ['Sending email', EVERY, 'Dec 22, 6:04 PM', 'No longer set up', [['Worked until Dec 22, 6:04 PM'], ['Email isn’t set up any more']]],
     ['Sending email', EVERY, 'Not yet', 'Not set up', [['Email isn’t set up']]]]))),
@@ -119,7 +119,7 @@ const DIALOG = (title, first, why, box) => `h('section', null, h('h2', null, '${
   h(U.Alert, { tone: '${box[0]}', title: '${esc(box[1])}' }, '${esc(box[2])}')` : ''})))`;
 const RETRY = `h('div', { className: 'page' }, h('div', { className: 'states', style: { padding: 'var(--space-6)' } }, ${[
   DIALOG('Email is still failing', 'Email is still failing, so it would fail again. ', 'Email sign-in refused', ['warning', 'Fix this first', `${W.signin[2].split('. Until')[0]}.`]),
-  DIALOG('The email server refused the message', '', W.refused[0], ['info', 'If you’ve fixed it, try again', 'An email that goes clears Failing. If you haven’t, look at the sending account in Google Admin first.']),
+  DIALOG('The email server refused the message', 'If you’ve fixed it, try again: an email that goes clears Failing. ', W.refused[0], ['info', 'Not fixed yet?', 'Look at the sending account in Google Admin first. A daily limit ends by itself within 24 hours.']),
   DIALOG('Email works again', '', 'Email sign-in refused')].join(', ')}))`;
 
 // Needs you --------------------------------------------------------------------------------------------------------------------

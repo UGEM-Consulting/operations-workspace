@@ -711,6 +711,37 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S87 slice 3 | wording | wording | Later | Card says "two people", badge and alert "2" or "2 or more" | fixed |
 | 2026-12-23 | S87 slice 3 | architect | duplicated-rule | Later | Kind-to-columns mapping copied from mainKeySql | fixed |
 | 2026-12-23 | S87 slice 3 | architect | scope-value | Later | counts.heldByTwo sent, read by no page | fixed |
+| 2026-12-23 | S93 design | database, architect, wording | db-integrity | Should fix | EENVELOPE can’t tell a bad address from a server refusal | fixed |
+| 2026-12-23 | S93 design | database, architect | db-integrity | Should fix | A passing check clears a refused message in the one job_runs row | fixed |
+| 2026-12-23 | S93 design | ux, database, architect, wording | missing-state | Should fix | Telegram off now not drawn; group messages wait with advice that can’t work | fixed |
+| 2026-12-23 | S93 design | ux | scope-value | Should fix | Waiting rows hide failures that can be retried | fixed |
+| 2026-12-23 | S93 design | database, architect | db-integrity | Should fix | One alert’s copies not defined | fixed |
+| 2026-12-23 | S93 design | database, ux | db-integrity | Should fix | Batched and bell alerts listed as reaching nobody | fixed |
+| 2026-12-23 | S93 design | database, ux, wording, architect | missing-state | Should fix | Skip codes, email off and applicants not covered | fixed |
+| 2026-12-23 | S93 design | database, architect | db-integrity | Should fix | Safety reminders’ retries show as Waiting | fixed |
+| 2026-12-23 | S93 design | ux, wording | missing-state | Should fix | Stuck messages missing from the banner | fixed |
+| 2026-12-23 | S93 design | ux, wording | missing-state | Should fix | Banner contradicts a turned-off account’s row | fixed |
+| 2026-12-23 | S93 design | ux | missing-state | Should fix | Try again advises against the retry that clears Failing | fixed |
+| 2026-12-23 | S93 design | accessibility | accessibility | Should fix | Focus lost after Try again | fixed |
+| 2026-12-23 | S93 design | accessibility | accessibility | Should fix | Phone rows lose the Try again label | fixed |
+| 2026-12-23 | S93 design | wording | missing-state | Should fix | Green while staff sign-in codes have no sender | fixed |
+| 2026-12-23 | S93 design | architect | duplicated-rule | Should fix | Undelivered counted in two SQL copies | fixed |
+| 2026-12-23 | S93 design | architect | privacy-scope | Should fix | Waiting counts and the morning plan not settled | fixed |
+| 2026-12-23 | S93 design | wording | wording | Should fix | “Reached nobody” beside “No undelivered messages” | fixed |
+| 2026-12-23 | S93 design | wording | wording | Should fix | Wrong advice for Gave up after 5 tries | fixed |
+| 2026-12-23 | S93 design | wording | wording | Should fix | Try again’s toast still says it went | fixed |
+| 2026-12-23 | S93 design | architect, database | missing-state | Should fix | Pass 2: staff codes with no sender never reach Needs you | fixed |
+| 2026-12-23 | S93 design | ux, wording | missing-state | Should fix | Pass 2: Try again says other email would fail while only the staff sender is missing | fixed |
+| 2026-12-23 | S93 design | wording | wording | Should fix | Pass 2: “Checked every 10 minutes” while checked hourly | fixed |
+| 2026-12-23 | S93 design | architect | missing-state | Should fix | Pass 2: hourly check could turn the line Late after an accepted email | fixed |
+| 2026-12-23 | S93 design | database | deploy-overlap | Later | New counts need new fields | fixed |
+| 2026-12-23 | S93 design | accessibility | accessibility | Later | Dialog’s warning not in its description | fixed |
+| 2026-12-23 | S93 design | accessibility | accessibility | Later | See these alerts: focus not stated | fixed |
+| 2026-12-23 | S93 design | ux | scope-value | Later | Two Needs you rows for one cause | fixed |
+| 2026-12-23 | S93 design | ux | scope-value | Later | Blue banner may never clear | fixed |
+| 2026-12-23 | S93 design | architect | scope-value | Later | One slice holds two features | fixed |
+| 2026-12-23 | S93 design | architect | scope-value | Later | Reached nobody as a banner only | left to the user |
+| 2026-12-23 | S93 design | architect | missing-state | Later | Limits of repeated refused sign-ins not stated | fixed |
 
 ## Proposed checks
 
@@ -871,6 +902,11 @@ From the section 87 slice 3 review (Dec 23):
 - missing-state and test-gap: extend the proposed "Who holds a number, one fixture" with a holder whose removal is open, finished and reversed, and two holders in each place (open setup, record, other company), checking heldBy for each (seen in: S85 slices 2 and 3, S87 design, S87 slices 1 and 2; now S87 slice 3).
 - wording: extend the proposed "Built-strings diff" to list any sentence in register-words.ts, plural ones included, that the sheet doesn't have (seen in: S82, S84, S86, S88 design; now S87 slice 3).
 - duplicated-rule (new): a script that fails when assignedRingCentralPhoneNumber and ringCentralNumber are picked by kind outside COLUMNS in account-closures.ts and a short allowlist (seen in: S87 slice 2; now S87 slice 3).
+
+From the section 93 design review (Dec 23):
+- accessibility: build the already proposed “Focus after a row’s button removes itself”, with Try again (S76 slice 5, S82, S84, S85, S87, S88, S93 design).
+- missing-state/wording: extend “every failure code has words” to skip codes, each marked counts or doesn’t (S85 slice 1, System health 2+3, S90 slice 2, S93 design).
+- missing-state: a table test of the System health banner over job state × not delivered, stuck, waiting and reached nobody: no empty title, and never “No undelivered” above a red row (S90 design, S93 design).
 
 ## Built checks
 

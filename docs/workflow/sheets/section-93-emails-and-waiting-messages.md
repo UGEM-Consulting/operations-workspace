@@ -16,15 +16,16 @@ A new job checks every 10 minutes that the email server accepts the workspace's 
 | Sign-in refused, or no connection after the usual 3 tries (check or email) | **Failing**, with the reason, until a check passes or an email is accepted |
 | The server signs in but refuses the message or the sending address | **Failing**, "The email server refused the message", until an email is accepted, or 24 hours after the last refusal. A passing check doesn't clear it |
 | The server refuses one person's address | nothing: a mistyped address isn't email failing. A refused applicant update still shows under Messages not delivered |
-| Staff sign-in codes have no sender, and an active person uses email codes | **Failing**, "Staff sign-in codes have no sender". With nobody using them, only Set up says so |
+| Staff sign-in codes have no sender, and an active person uses email codes | **Failing**, "Staff sign-in codes have no sender", with no "Last worked", for as long as it is so. With nobody using them, only Set up says so |
 | A code not sent because of a sending limit of ours | nothing, as today |
 | No check has finished for 30 minutes | **Late** |
 | Email isn't set up | **Not set up**, or **No longer set up** if it worked in the last 30 days |
 
 - **Which refusal it was** comes from the email command that failed, not only from the mailer's code: the recipient's address (RCPT TO, or an address the mailer itself rejects) is that person's; the sender (MAIL FROM), the content (DATA) and EMESSAGE are the server refusing us, a new safe code. The codes that are never tried again are one shared list, used by email itself and by the three outboxes.
 - **One row in job_runs.** While the stored code is the server's refusal and is under 24 hours old, a passing check records only that it finished, decided inside the one upsert. A later sign-in failure replaces the refusal; the next refused email shows it again.
-- **After a refused sign-in it checks once an hour**, not every 10 minutes, so a wrong password isn't tried 144 times a day; it is Late only after 2 hours then. A restart checks at once, and the advice asks for one. We don't know whether Google would slow the account for this.
-- It follows section 90's rules in everything else, so the banner, Needs you (after 30 minutes without working) and the lists need nothing of their own.
+- **After a refused sign-in it checks once an hour**, not every 10 minutes, so a wrong password isn't tried 144 times a day: each run skips the check while the last result is a refused sign-in under an hour old. The line says "Checked every hour while the sign-in is refused" then. An accepted email goes back to every 10 minutes. A restart checks at once, and the advice asks for one. We don't know whether Google would slow the account for this.
+- **Staff codes with no sender** is worked out from the setting and from whether an active person uses email codes, not from a run, because other emails keep succeeding. It reaches Needs you at once: only a restart changes it.
+- Everything else follows section 90's rules: the banner, Needs you (after 30 minutes without working) and the lists.
 
 ### Messages that wait
 - A message counts as **Waiting** when nothing has happened to it for **over an hour**: since its last try, or since it was put back or made. So a message still being tried again (up to 80 minutes for Safety reminders) doesn't show.
@@ -67,10 +68,10 @@ A new job checks every 10 minutes that the email server accepts the workspace's 
 - **One count for each outbox** (not delivered in 7 days, stuck, waiting) is worked out in one place in the API's health module, for this page and for the home page, so they can't disagree.
 
 ### Try again
-- The button stays Try again. The dialog's first words say if it would fail again, so a screen reader hears them; the steps are in the box. Three versions:
-  - **Email or Telegram is still failing:** "Email is still failing, so it would fail again." and what to fix first.
+- The button stays Try again. The dialog's first words say if it would fail again or how to find out, so a screen reader hears them; the steps are in the box. Three versions:
+  - **Email or Telegram is still failing** (sign-in refused, no connection, not set up): "Email is still failing, so it would fail again." and what to fix first.
   - **The email server refused the message:** "If you've fixed it, try again: an email that goes clears Failing."
-  - **It works again:** only why it failed.
+  - **It works again:** only why it failed. This is also the one while only the staff codes have no sender: other email still goes.
 - When it is pressed the page says **"Put back to send"**: "It goes within a few minutes. If it fails again, it shows here." Not "Sent again".
 - The line then goes away, so the focus goes to the title of Messages not delivered; after Cancel, to the button.
 - An applicant update is checked again when it goes: if the application has moved on, it is dropped as no longer needed.
@@ -114,13 +115,13 @@ Sending email working, one waiting line, and two lines under Alerts that reached
 - Bot replies and the four loops with no line (the review's Later list).
 
 ### Slices
-1. **Sending email** (2 days): the check, recording every email, telling the refusals apart, the line, its words, Set up. Tests: each row of the table; each email command; a refusal, then a passing check; the 24 hours; one bad address changes nothing.
+1. **Sending email** (2 days): the check, recording every email, telling the refusals apart, the line, its words, Set up. Tests: each row of the table; each email command; a refusal, then a passing check; the 24 hours; a refused sign-in, then an accepted email; checks pass but the staff sender is missing, and it reaches Needs you; one bad address changes nothing.
 2. **Waiting, 7 days and Needs you** (1 to 2 days): the shared count, waiting lines, the banner, turned-off accounts. Tests: each outbox; a Safety reminder on its fourth try; 130 waiting don't hide a failed one; the banner over every mix.
 3. **Words and Try again** (1 day): separate advice, every code in words, the dialog, the focus, the check at sending.
 4. **Alerts that reached nobody** (2 days): the card, the blue banner, the demo. Tests: two alerts about one record, one lost and one sent; a bell notice; each skip reason. Last, so it can still be left out.
 
 ### Defaults (confirm)
-1. Email is checked every 10 minutes, and reaches Needs you after 30 minutes without working.
+1. Email is checked every 10 minutes, and reaches Needs you after 30 minutes without working. After a refused sign-in it is checked every hour.
 2. A message counts as waiting an hour after its last try, and waiting ones show as one line for each kind.
 3. Alerts that reached nobody get their own card. Only a missing Telegram or email setting turns the banner blue, and they stay out of Needs you.
 4. An alert that reached only someone's bell counts as reached.
