@@ -35,3 +35,10 @@ Every finding was real and is fixed; no Blocker or Should fix left. Two wording 
 3. A checklist's RingCentral step still shows its line, and Check now works.
 4. As the emergency administrator, Settings › RingCentral with the checks on: the switch says only an everyday administrator can turn them on again. Turn them off and save: the switch is disabled with the reason.
 5. As an everyday administrator, turn the checks on again and wait for a read (or press Read RingCentral now): the numbers come back. Marks don't.
+
+## Staging test (Dec 23, 2026, dev 0c9ce203)
+Passed, except the emergency administrator's switch: staging has no emergency administrator, so step 4 was not tried there (tests and the demo cover it).
+- The checks stayed on through the deploy, and reads work (1 test user, 2 numbers).
+- A difference made on a fictional setup (ext. 144 for 143) showed on the checklist and the compare page, was marked as known, stayed marked through a new read, and came back with Not known any more. The extension was put back.
+- Check now works on a setup, and the setup's and a removal's lines are right.
+- Turning the checks off emptied the copy; once on again, a read brought the numbers back. Two administrators saving in the same minute: the second got the 409, as designed.

@@ -2,10 +2,10 @@ import 'server-only';
 import { cache } from 'react';
 import { notFound } from 'next/navigation';
 import { apiRequest, getIdentity } from '@/lib/auth';
-import { claudeSettingsSchema, googleConnectionsSchema, googleSettingsSchema, helpSettingsSchema, itCoverSchema, itTargetsSchema, rcSettingsSchema, readResponse, type HelpSettings, type ItCover, type ItTargets } from '@/lib/api-schemas';
+import { claudeSettingsSchema, googleConnectionsSchema, googleSettingsSchema, helpSettingsSchema, itCoverSchema, itTargetsSchema, rcConnectionsSchema, rcSettingsSchema, readResponse, type HelpSettings, type ItCover, type ItTargets } from '@/lib/api-schemas';
 import type { ClaudeSettings } from '@/features/insurance/types';
 import type { GoogleConnections, GoogleSettings } from '@/features/google/types';
-import type { RcSettings } from '@/features/ringcentral/types';
+import type { RcConnections, RcSettings } from '@/features/ringcentral/types';
 import { settingsStatus, type SettingsInputs } from './status';
 
 /**
@@ -23,8 +23,10 @@ const SETTINGS = {
   connections: { path: 'google/connections', label: 'Google connections', schema: googleConnectionsSchema },
   // Section 85: RingCentral (an older API answers 404, and the page is left out of the list).
   ringcentral: { path: 'ringcentral/settings', label: 'RingCentral settings', schema: rcSettingsSchema },
+  // Section 89: MCs' own RingCentral accounts (an older API, and the emergency administrator, get 404: the page then shows the main one only).
+  rcConnections: { path: 'ringcentral/connections', label: 'RingCentral connections', schema: rcConnectionsSchema },
 } as const;
-interface Shapes { security: { mfaRequiredFor: string }; targets: ItTargets; cover: ItCover; help: HelpSettings; claude: ClaudeSettings; google: GoogleSettings; connections: GoogleConnections; ringcentral: RcSettings }
+interface Shapes { security: { mfaRequiredFor: string }; targets: ItTargets; cover: ItCover; help: HelpSettings; claude: ClaudeSettings; google: GoogleSettings; connections: GoogleConnections; ringcentral: RcSettings; rcConnections: RcConnections }
 type Key = keyof Shapes;
 
 export const readSetting = cache(async <K extends Key>(key: K): Promise<Read<Shapes[K]>> => {

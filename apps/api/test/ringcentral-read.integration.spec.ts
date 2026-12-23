@@ -278,12 +278,13 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
     await db.query(`INSERT INTO company_mailboxes (kind,"valueKey","createdBy","createdAt") VALUES ('NUMBER','5550100177',$1,now() - interval '5 days')`, [admin.id]);
     expect((await checks.forChecklist(itUser, 'removal', id)).lines.RINGCENTRAL).toMatchObject({ verdict: 'DIFFERS', expected: 'DISABLED' });
     await db.query(`DELETE FROM company_mailboxes WHERE "valueKey" = '5550100177'`);
-    // Recorded since they left, no person's: it may stay on.
+    // Recorded since they left: the open removal that lists the number still comes first, as on the Accounts register.
     await db.query(`INSERT INTO company_mailboxes (kind,"valueKey","createdBy") VALUES ('NUMBER','5550100177',$1)`, [admin.id]);
+    expect((await checks.forChecklist(itUser, 'removal', id)).lines.RINGCENTRAL).toMatchObject({ verdict: 'DIFFERS', state: 'ENABLED', expected: 'DISABLED' });
+    // A finished removal is history, and the company line stands again.
+    await db.query(`UPDATE it_removal_requests SET "completedAt" = now(), "numberOutcome" = 'KEPT' WHERE id = $1`, [id]);
     expect((await checks.forChecklist(itUser, 'removal', id)).lines.RINGCENTRAL).toMatchObject({ verdict: 'INFO', state: 'ENABLED', companyLine: true });
     await db.query(`DELETE FROM company_mailboxes WHERE "valueKey" = '5550100177'`);
-    // A finished removal is history.
-    await db.query(`UPDATE it_removal_requests SET "completedAt" = now(), "numberOutcome" = 'KEPT' WHERE id = $1`, [id]);
     expect((await checks.forChecklist(itUser, 'removal', id)).lines.RINGCENTRAL).toMatchObject({ verdict: 'INFO', state: 'ENABLED' });
   });
 

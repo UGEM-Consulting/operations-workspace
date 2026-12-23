@@ -12,7 +12,7 @@ import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups,
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
 import { googleCheck, googleCompare, googleConnection, googleConnections, googleSettings, googleStatus } from './google.ts';
-import { rcCheck, rcCompare, rcSettings, rcTest } from './ringcentral.ts';
+import { rcCheck, rcCompare, rcConnection, rcConnections, rcSettings, rcTest } from './ringcentral.ts';
 import { dispatchReport, insuranceReport, itReport, overviewReport, safetyReport } from './reports.ts';
 
 // As the API, only administrators and the GM can open the dispatcher page the setup and leave steps and the Accounts register link to.
@@ -151,6 +151,8 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['google/staff', ['SYSTEM_ADMIN'], () => ({ on: true, suspended: [] })],
   // Section 85: Settings › RingCentral, connected.
   ['ringcentral/settings', ['SYSTEM_ADMIN'], () => rcSettings()],
+  ['ringcentral/connections', ['SYSTEM_ADMIN'], () => rcConnections()],
+  ['ringcentral/connections/:id', ['SYSTEM_ADMIN'], ({ params }) => rcConnection(params[0])],
   // Slice 3: Compared with RingCentral, and what the register and IT's home ask of it.
   ['ringcentral/compare', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => rcCompare(role)],
   ['ringcentral/status', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => ({ on: true, leftEnabled: rcCompare(role).rows.filter(row => row.kind === 'LEFT_ENABLED' && !row.known).length })],
@@ -212,6 +214,11 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (path === 'claim-reports/keywords/try') return json(tryKeywords(body));
   if (path === 'google/settings/test') return json(googleSettings().lastTest);
   if (path === 'ringcentral/settings/test') return json(rcTest());
+  // Section 89: adding an MC's account opens the demo's connected one; a test answers as the stored one; nothing is kept.
+  if (path === 'ringcentral/connections') return json(rcConnections().connections[0], 201);
+  const rcMc = match('ringcentral/connections/:id/:id', path);
+  if (rcMc?.[1] === 'test') { const one = rcConnection(rcMc[0]); return one ? json({ ...(one.lastTest ?? rcConnections().connections[0].lastTest), at: at(0) }) : notFound(); }
+  if (rcMc?.[1] === 'remove') return json({ removed: true });
   if (path === 'google/read') return json({ read: true, users: 64, members: 23, at: at(0) });
   // Section 75: adding a connection opens the demo's connected one; a test answers as the stored one; nothing is kept.
   if (path === 'google/connections') return json(googleConnections().connections[0], 201);
