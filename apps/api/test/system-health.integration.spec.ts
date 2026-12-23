@@ -15,7 +15,7 @@ import { AuthModule } from '../src/modules/auth/auth.module';
 import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { LeavingSweeper } from '../src/modules/dispatch/leaving-sweeper';
 import { GoogleSources } from '../src/modules/google/google-sources';
-import { type JobName, JOB_RULES, JOBS, trackJob } from '../src/modules/health/job-runs';
+import { type JobName, JOB_RULES, JOBS, recordRun, trackJob } from '../src/modules/health/job-runs';
 import { SystemHealthModule, SystemHealthService } from '../src/modules/health/system-health';
 import { InsuranceRemindersService } from '../src/modules/insurance/reminders';
 import { RetentionModule } from '../src/modules/retention/retention.module';
@@ -160,13 +160,12 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
     // Records it couldn't delete: the job's own code, still so after the hourly checks.
     await db.query('DELETE FROM retention_runs'); await db.query('DELETE FROM job_runs');
     await run('2026-12-21', monday, new Date(monday.getTime() + MIN), 3);
-    await ran('RETENTION', new Date(monday.getTime() + MIN), 'failed', '23503');
+    await ran('RETENTION', new Date(monday.getTime() + MIN), 'failed', '23503'); await recordRun(db, 'RETENTION', undefined, 'NOTHING');
     expect(await job('RETENTION')).toMatchObject({ state: 'FAILING', failureCode: '23503', mondayOn: '2026-12-21', runsAgainOn: '2026-12-28' });
     // Stopped by an error, so it never ended: the error, not that it was cut off.
     await db.query('DELETE FROM retention_runs'); await db.query('DELETE FROM job_runs');
     await run('2026-12-21', monday, null);
-    await ran('RETENTION', new Date(monday.getTime() + MIN), 'failed', '57014'); await ran('RETENTION', ago(30 * MIN), 'nothing');
-    await db.query(`UPDATE job_runs SET "failureCode" = '57014' WHERE job = 'RETENTION'`);
+    await ran('RETENTION', new Date(monday.getTime() + MIN), 'failed', '57014'); await recordRun(db, 'RETENTION', undefined, 'NOTHING');
     expect(await job('RETENTION')).toMatchObject({ state: 'FAILING', reason: null, failureCode: '57014', mondayOn: '2026-12-21', runsAgainOn: '2026-12-28' });
     // The next Monday's run ends well, even though a check later that day fails.
     const next = new Date('2026-12-28T05:30:00Z');

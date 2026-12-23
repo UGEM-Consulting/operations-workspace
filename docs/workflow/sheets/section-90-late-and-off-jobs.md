@@ -1,6 +1,6 @@
 # Section 90: System health, late and switched-off jobs
 
-**Status:** approved by the user Dec 22, 2026, with the five defaults and the list limits. Slice 1 is being built.
+**Status:** approved by the user Dec 22, 2026, with the five defaults and the list limits. Slice 1 is built and reviewed (docs/reviews/section-90-slice-1-job-states.md); slice 2 (Needs you) is next.
 
 **Why:** the review of System health (docs/reviews/system-health-2026-12-22.md, findings 1, 6 and 7) found that a job that stops still says Working, a job turned off on purpose can say Failing for good, and nobody hears about either without opening the page. The user asked for this design on Dec 22. Findings 2 and 3 (jobs recorded as working while failing) are already fixed.
 
