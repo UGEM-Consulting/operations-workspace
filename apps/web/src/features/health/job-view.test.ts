@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { banner, canPlan, finishedAt, type Job, JOBS_ROW, jobsTitle, needsYouJobs, needsYouText, placeJobsRow, problems, rowsToPlan, sortJobs, splitJobs, stateLines, stateOf, stateWords } from './job-view.ts';
-import { JOB, JOB_HELP, MISSING, REASON, STATE } from './words.ts';
+import { banner, canPlan, finishedAt, type Job, jobEvery, JOBS_ROW, jobsTitle, needsYouJobs, needsYouText, placeJobsRow, problems, rowsToPlan, sortJobs, splitJobs, stateLines, stateOf, stateWords } from './job-view.ts';
+import { FAILURE_HELP, JOB, JOB_HELP, MISSING, REASON, SAME_PROBLEM, STATE, WHY } from './words.ts';
 
 // Section 90 slice 1: the words, order and limits of System health's jobs.
 const T = '2026-12-22T15:00:00.000Z', EARLIER = '2026-12-22T11:00:00.000Z';
@@ -18,15 +18,15 @@ const listed = (source: string, name: string) => [...new RegExp(`export const ${
 describe('System health’s jobs (section 90)', () => {
   it('has words for every job, state and reason the API can send', () => {
     const states = api('job-states.ts'), jobs = listed(api('job-runs.ts'), 'JOBS'), reasons = listed(states, 'JOB_REASONS');
-    assert.equal(jobs.length, 18);
+    assert.equal(jobs.length, 19);
     for (const name of jobs) assert.ok(JOB[name], `name of ${name}`);
     for (const state of listed(states, 'JOB_STATES')) assert.ok(STATE[state], `words for ${state}`);
-    assert.equal(reasons.length, 5);
+    assert.equal(reasons.length, 6);
     for (const reason of reasons) assert.ok(reason === 'KEY_REFUSED' ? REASON[reason] : JOB_HELP[reason], `help for ${reason}`);
     for (const off of listed(states, 'OFF_IN')) assert.ok(stateLines(job('GOOGLE_READ', { state: 'OFF', off }), both)[0]?.text, `where ${off} is`);
     // Every job that needs a setting says which one it is missing.
     const needing = [...api('job-runs.ts').matchAll(/^\s*([A-Z_]+): \{[^}]*needs: '/gm)].map(match => match[1]);
-    assert.equal(needing.length, 13);
+    assert.equal(needing.length, 14);
     for (const name of needing) assert.ok(MISSING[name], `what ${name} needs`);
   });
   it('shows a state it doesn’t know in grey, as recorded', () => {
@@ -89,13 +89,34 @@ describe('System health’s jobs (section 90)', () => {
     // Every reason the API can send has its own words, and a code without words is never shown as a code.
     const why = (over: Partial<Job>) => row(failing('RC_READ', over))[2];
     assert.deepEqual(Object.fromEntries(listed(api('job-states.ts'), 'JOB_REASONS').map(reason => [reason, why({ reason, failureCode: null })])), { KEY_REFUSED: 'Google refused the key', KEY_UNREADABLE: 'The key can’t be opened',
-      KEY_NOT_TESTED: 'The new key hasn’t been tested', RC_REFUSED: 'RingCentral refused the sign-in', DIDNT_FINISH: 'Didn’t finish on Monday' });
+      KEY_NOT_TESTED: 'The new key hasn’t been tested', RC_REFUSED: 'RingCentral refused the sign-in', DIDNT_FINISH: 'Didn’t finish on Monday', NO_STAFF_SENDER: 'Staff sign-in codes have no sender' });
     assert.deepEqual(['RC_403', 'RC_TOKEN_5XX', '57014', null].map(failureCode => why({ failureCode })), ['Not allowed by RingCentral', 'RingCentral had an error', 'Something went wrong', 'Something went wrong']);
     // Keeping records alone waits for Monday; with another job the row is urgent.
     const keeping = failing('RETENTION', { reason: 'DIDNT_FINISH', failureCode: null, mondayOn: '2026-12-21', runsAgainOn: '2026-12-28' });
     assert.deepEqual(row(keeping), [false, 'Failing: Keeping records', 'Didn’t finish on Monday, Dec 21', 'runs again Monday, Dec 28']);
     assert.equal(needsYouJobs([keeping, late('LEAVING')])!.urgent, true);
     assert.equal(needsYouJobs([late('RETENTION')])!.urgent, false);
+  });
+  it('says what stopped email, how often it is checked, and what to do (section 93)', () => {
+    const email = (over: Partial<Job> = {}) => failing('SENDING_EMAIL', over), HOURLY = 'Checked every hour while the sign-in is refused';
+    // Every code the API can record for an email, read from its own list, has words and advice.
+    const source = readFileSync(new URL('../../../../api/src/modules/email/failures.ts', import.meta.url), 'utf8');
+    const safe = [.../SAFE_FAILURE_CODES = new Set\(\[([^\]]*)\]/.exec(source)![1].matchAll(/'([A-Z_]+)'/g)].map(match => match[1]);
+    assert.equal(safe.length, 7);
+    for (const code of [...safe, 'EENVELOPE', 'EMAIL_REFUSED', 'EMESSAGE', 'SEND_FAILED']) {
+      assert.ok(source.includes(code), code);
+      assert.ok(WHY[code], `words for ${code}`); assert.ok(FAILURE_HELP[SAME_PROBLEM[code] ?? code], `advice for ${code}`);
+    }
+    assert.deepEqual([job('SENDING_EMAIL', { failureCode: 'EAUTH' }), email({ failureCode: 'EAUTH' }), email({ failureCode: 'EMAIL_REFUSED' }), email({ failureCode: 'EAUTH', reason: 'NO_STAFF_SENDER' }), failing('LEAVING', { failureCode: 'EAUTH' })].map(jobEvery),
+      ['Checked every 10 minutes', HOURLY, 'Checked every 10 minutes', 'Checked every 10 minutes', JOB.LEAVING.every]);
+    assert.deepEqual(['EAUTH', 'EMAIL_REFUSED', 'ETIMEDOUT'].map(failureCode => stateLines(email({ failureCode }), both)[0].text), ['Email sign-in refused', 'The email server refused the message', 'Couldn’t reach the service']);
+    // Staff codes with no sender: a setting, not a run, so nothing about when it last worked, here or in Needs you.
+    const sender = email({ reason: 'NO_STAFF_SENDER', failureCode: null });
+    assert.deepEqual([stateLines(sender, both), needsYouJobs([sender])!.detail], [[{ text: 'Staff sign-in codes have no sender' }], [{ text: 'Staff sign-in codes have no sender' }]]);
+    assert.deepEqual(stateLines(job('SENDING_EMAIL', { state: 'NOT_SET_UP' }), both), [{ text: 'Email isn’t set up' }]);
+    // One problem under two names is explained once.
+    const messages = ['EMESSAGE', 'ECONNECTION'].map(failureCode => ({ failureCode, status: 'FAILED' })) as never[];
+    assert.deepEqual(problems({ jobs: [email({ failureCode: 'EMAIL_REFUSED' }), failing('LEAVING')], messages }).map(item => [item.key, item.title]), [['EMAIL_REFUSED', 'The email server refused the message'], ['NETWORK', 'Couldn’t reach the service']]);
   });
   it('counts several jobs in Needs you’s row, then names two', () => {
     const text = (jobs: Job[]) => { const { title, detail } = needsYouJobs(jobs)!; return [title, detail.map(line => line.text).join()]; };

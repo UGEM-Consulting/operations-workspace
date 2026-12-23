@@ -719,6 +719,37 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S87 slice 3 | wording | wording | Later | Card says "two people", badge and alert "2" or "2 or more" | fixed |
 | 2026-12-23 | S87 slice 3 | architect | duplicated-rule | Later | Kind-to-columns mapping copied from mainKeySql | fixed |
 | 2026-12-23 | S87 slice 3 | architect | scope-value | Later | counts.heldByTwo sent, read by no page | fixed |
+| 2026-12-23 | S93 design | database, architect, wording | db-integrity | Should fix | EENVELOPE can’t tell a bad address from a server refusal | fixed |
+| 2026-12-23 | S93 design | database, architect | db-integrity | Should fix | A passing check clears a refused message in the one job_runs row | fixed |
+| 2026-12-23 | S93 design | ux, database, architect, wording | missing-state | Should fix | Telegram off now not drawn; group messages wait with advice that can’t work | fixed |
+| 2026-12-23 | S93 design | ux | scope-value | Should fix | Waiting rows hide failures that can be retried | fixed |
+| 2026-12-23 | S93 design | database, architect | db-integrity | Should fix | One alert’s copies not defined | fixed |
+| 2026-12-23 | S93 design | database, ux | db-integrity | Should fix | Batched and bell alerts listed as reaching nobody | fixed |
+| 2026-12-23 | S93 design | database, ux, wording, architect | missing-state | Should fix | Skip codes, email off and applicants not covered | fixed |
+| 2026-12-23 | S93 design | database, architect | db-integrity | Should fix | Safety reminders’ retries show as Waiting | fixed |
+| 2026-12-23 | S93 design | ux, wording | missing-state | Should fix | Stuck messages missing from the banner | fixed |
+| 2026-12-23 | S93 design | ux, wording | missing-state | Should fix | Banner contradicts a turned-off account’s row | fixed |
+| 2026-12-23 | S93 design | ux | missing-state | Should fix | Try again advises against the retry that clears Failing | fixed |
+| 2026-12-23 | S93 design | accessibility | accessibility | Should fix | Focus lost after Try again | fixed |
+| 2026-12-23 | S93 design | accessibility | accessibility | Should fix | Phone rows lose the Try again label | fixed |
+| 2026-12-23 | S93 design | wording | missing-state | Should fix | Green while staff sign-in codes have no sender | fixed |
+| 2026-12-23 | S93 design | architect | duplicated-rule | Should fix | Undelivered counted in two SQL copies | fixed |
+| 2026-12-23 | S93 design | architect | privacy-scope | Should fix | Waiting counts and the morning plan not settled | fixed |
+| 2026-12-23 | S93 design | wording | wording | Should fix | “Reached nobody” beside “No undelivered messages” | fixed |
+| 2026-12-23 | S93 design | wording | wording | Should fix | Wrong advice for Gave up after 5 tries | fixed |
+| 2026-12-23 | S93 design | wording | wording | Should fix | Try again’s toast still says it went | fixed |
+| 2026-12-23 | S93 design | architect, database | missing-state | Should fix | Pass 2: staff codes with no sender never reach Needs you | fixed |
+| 2026-12-23 | S93 design | ux, wording | missing-state | Should fix | Pass 2: Try again says other email would fail while only the staff sender is missing | fixed |
+| 2026-12-23 | S93 design | wording | wording | Should fix | Pass 2: “Checked every 10 minutes” while checked hourly | fixed |
+| 2026-12-23 | S93 design | architect | missing-state | Should fix | Pass 2: hourly check could turn the line Late after an accepted email | fixed |
+| 2026-12-23 | S93 design | database | deploy-overlap | Later | New counts need new fields | fixed |
+| 2026-12-23 | S93 design | accessibility | accessibility | Later | Dialog’s warning not in its description | fixed |
+| 2026-12-23 | S93 design | accessibility | accessibility | Later | See these alerts: focus not stated | fixed |
+| 2026-12-23 | S93 design | ux | scope-value | Later | Two Needs you rows for one cause | fixed |
+| 2026-12-23 | S93 design | ux | scope-value | Later | Blue banner may never clear | fixed |
+| 2026-12-23 | S93 design | architect | scope-value | Later | One slice holds two features | fixed |
+| 2026-12-23 | S93 design | architect | scope-value | Later | Reached nobody as a banner only | left to the user |
+| 2026-12-23 | S93 design | architect | missing-state | Later | Limits of repeated refused sign-ins not stated | fixed |
 | 2026-12-22 | S89 design | architect, database | db-integrity | Should fix | Copy tables and rc_known keyed without the account: one number or mark can't exist in two accounts | fixed |
 | 2026-12-22 | S89 design | database | deploy-overlap | Should fix | Main statements (emptyCopy, 30-day, savePerson, endMarks, counts) touch MC rows; deploy order misplaced | fixed |
 | 2026-12-22 | S89 design | database, privacy, architect | db-integrity | Should fix | Remove waits a 15-min lease; one-person reads not locked against Remove | fixed |
@@ -825,6 +856,16 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S92 slice 3 | ux | design-mismatch | Should fix | Unlock says the lock ends by itself above "nothing to unlock" | fixed |
 | 2026-12-23 | S92 slice 3 | architect | missing-state | Should fix | Write my plan offered with only a password lock | fixed |
 | 2026-12-23 | S92 slice 3 | all | several | Later | Eleven items, five fixed; the rest in docs/reviews/section-92-slice-3-see-the-locks.md | later |
+| 2026-12-23 | S93 slice 1 | wording | wording | Should fix | EAUTH advice for a problem now also shows for old messages while Sending email says Working | fixed |
+| 2026-12-23 | S93 slice 1 | engineer, database | deploy-overlap | Should fix | The hourly wait reads the shared row, so the old server's refused sign-in stops the new one's checks for 55 minutes | fixed |
+| 2026-12-23 | S93 slice 1 | tests | test-gap | Should fix | The "never a code or the server's answer" test sends no code, reads no logs and matches 535 in timestamps | fixed |
+| 2026-12-23 | S93 slice 1 | engineer | missing-state | Later | A temporary 4xx answer from the email server counts as a refusal | later |
+| 2026-12-23 | S93 slice 1 | tests | test-gap | Later | No outbox test uses EMAIL_REFUSED | fixed for applicant updates; staff alerts and Safety reminders later |
+| 2026-12-23 | S93 slice 1 | architect | duplicated-rule | Later | "Administrators can't use email codes" repeated in System health's SQL | fixed |
+| 2026-12-23 | S93 slice 1 | ux | wording | Later | EMAIL_REFUSED advice points to Try again when no message may offer it (slice 3) | later |
+| 2026-12-23 | S93 slice 1 | tests | test-gap | Later | The timer's checkAgain, and codes counting as a run, untested | later |
+| 2026-12-23 | S93 slice 1 | tests | test-gap | Later | Nodemailer's code and command pairs written by hand | later |
+| 2026-12-23 | S93 slice 1 | architect | scope-value | Later | NEVER_RETRY holds Telegram codes in the email module (slice 3) | later |
 | 2026-12-23 | S87 leftovers | engineer, architect | duplicated-rule | Should fix | The removal checklist's RingCentral line still put a company line before the open removal | fixed |
 | 2026-12-23 | S87 leftovers | tests, engineer | test-gap | Later | No compare test for a company line whose number is on an open removal | fixed |
 | 2026-12-23 | S89 slice 1b | security, privacy, database, tests, architect, engineer | security-boundary | Should fix | Main account’s id unknown: an app in the main account passed as the MC’s own | fixed |
@@ -1020,6 +1061,16 @@ From the section 87 slice 3 review (Dec 23):
 - missing-state: a test listing every Needs you row key as sent to the plan or never sent; a new key fails until it is listed, and canPlan reads the same list (seen in: S90 slice 2, S92 slice 3).
 - accessibility: To check 9: fail also when focus lands on an element with no text or name after a control goes (seen in: S92 design, S92 slice 1, S92 slice 3).
 - **From S89 slice 1b (proposed, not built):** the in-page link script also fails on an id a page shares with the shell (S88 slice 1, S90 slice 1, now here); a danger Dialog with an input and no `focusTitle` (S92 design and slices 1–2, now here); focus after a dialog cancelled from a row’s menu and after a busy button (S83 slice 2, S85 slices 2–3, S92, now here); and a table of test step by code checking that the words and the guide’s step agree (S85 slice 1, S90 slice 2, now here).
+
+From the section 93 design review (Dec 23):
+- accessibility: build the already proposed “Focus after a row’s button removes itself”, with Try again (S76 slice 5, S82, S84, S85, S87, S88, S93 design).
+- missing-state/wording: extend “every failure code has words” to skip codes, each marked counts or doesn’t (S85 slice 1, System health 2+3, S90 slice 2, S93 design).
+- missing-state: a table test of the System health banner over job state × not delivered, stuck, waiting and reached nobody: no empty title, and never “No undelivered” above a red row (S90 design, S93 design).
+
+From the section 93 slice 1 code review (Dec 23)
+- wording: extend "every failure code has words": render each code once from a failing job and once from an old message while every job is Working, and compare with a reviewed snapshot (S85 slice 1, System health 2+3, S90 slice 2, S93 design, S93 slice 1).
+- test-gap: extend the proposed expectNoPersonalData helper to captured logger calls, matching whole fixture values and failing when a value was never used in the test (S93 slice 1).
+- test-gap: one table test running every NEVER_RETRY email code through each of the three outboxes, expecting one attempt and FAILED (S93 slice 1).
 
 ## Built checks
 

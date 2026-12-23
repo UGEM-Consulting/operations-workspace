@@ -544,7 +544,7 @@ export const systemHealthSchema = z.looseObject({
     createdAt: text, claimedAt: nullableText, retriedAt: nullableText, canRetry: z.boolean() })),
   counts: z.looseObject({ failed: z.number(), stuck: z.number() }),
   jobs: z.array(healthJobSchema),
-  setup: z.looseObject({ storage: text, email: z.boolean(), telegram: z.boolean(), claude: z.boolean(), google: z.boolean().optional().catch(undefined), googleChecks: z.boolean().optional().catch(undefined) }),
+  setup: z.looseObject({ storage: text, email: z.boolean(), emailStaffCodes: z.boolean().optional().catch(undefined), telegram: z.boolean(), claude: z.boolean(), google: z.boolean().optional().catch(undefined), googleChecks: z.boolean().optional().catch(undefined) }),
   database: z.looseObject({ version: text, migration: nullableText }),
   claude: z.looseObject({ on: z.boolean(), asked: z.number(), monthlyLimit: z.number() }).nullable() });
 export type SystemHealth = z.infer<typeof systemHealthSchema>;

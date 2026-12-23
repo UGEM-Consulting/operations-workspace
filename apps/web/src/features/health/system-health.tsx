@@ -14,8 +14,8 @@ import { ShowMore } from '@/components/ui/show-more';
 import { useToast } from '@/components/ui/toast';
 import { mutate } from '@/lib/client-api';
 import type { SystemHealth } from '@/lib/api-schemas';
-import { banner, finishedAt, type Job, jobName, type Line, MESSAGES_SHOWN, problems, PROBLEMS_SHOWN, splitJobs, stateLines, stateOf, stateWords } from './job-view';
-import { JOB, KIND, OUTBOX, TO, WHY } from './words';
+import { banner, finishedAt, type Job, jobEvery, jobName, type Line, MESSAGES_SHOWN, problems, PROBLEMS_SHOWN, splitJobs, stateLines, stateOf, stateWords } from './job-view';
+import { KIND, OUTBOX, TO, WHY } from './words';
 
 type Message = SystemHealth['messages'][number];
 const word = (map: Record<string, string>, key: string | null) => (key ? map[key] ?? key.replace(/_/g, ' ').toLowerCase() : '—');
@@ -31,7 +31,7 @@ function JobRows({ jobs, setup, caption }: { jobs: Job[]; setup: SystemHealth['s
   const key = (job: Job) => `${job.job}:${job.domain ?? ''}`, state = (job: Job) => { const { label, tone } = stateWords(stateOf(job)); return <Badge label={label} tone={tone} />; };
   return <>
     <Table caption={caption} rows={jobs} rowKey={key} className={`${FIXED} max-sm:hidden [&_th:first-child]:w-2/5 [&_th:last-child]:w-1/3`} columns={[
-      { key: 'job', label: 'Job', primary: true, cell: job => <span className="flex flex-col"><span>{jobName(job)}</span><span className="text-xs text-muted-foreground">{JOB[job.job]?.every}</span></span> },
+      { key: 'job', label: 'Job', primary: true, cell: job => <span className="flex flex-col"><span>{jobName(job)}</span><span className="text-xs text-muted-foreground">{jobEvery(job)}</span></span> },
       { key: 'last', label: 'Last finished', muted: true, cell: job => finishedAt(job) ? <LocalTime iso={finishedAt(job)} format="dayTime" /> : 'Not yet' },
       { key: 'state', label: 'State', cell: job => <span className="flex flex-col items-start gap-0.5">{state(job)}{stateLines(job, setup).map(line => <StateLine key={line.text} line={line} />)}</span> },
     ]} />
@@ -39,7 +39,7 @@ function JobRows({ jobs, setup, caption }: { jobs: Job[]; setup: SystemHealth['s
       <span className="flex items-start justify-between gap-3 text-sm font-medium"><span className="min-w-0">{jobName(job)}</span><span className="shrink-0">{state(job)}</span></span>
       {stateLines(job, setup).map(line => <StateLine key={line.text} line={line} />)}
       <span className="text-xs text-muted-foreground">{finishedAt(job) ? <>Last finished <LocalTime iso={finishedAt(job)} format="dayTime" /></> : 'Hasn’t finished a run yet'}</span>
-      <span className="text-xs text-muted-foreground">{JOB[job.job]?.every}</span>
+      <span className="text-xs text-muted-foreground">{jobEvery(job)}</span>
     </li>)}</ul>
   </>;
 }
@@ -108,7 +108,7 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
         <CardHeader title="Set up" description="Shown only here, to administrators; the public health check shows none of it." />
         <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 border-t border-border px-4 pb-4 pt-3 text-sm [overflow-wrap:anywhere] sm:px-5 sm:pb-5">
           <dt className="text-muted-foreground">File storage</dt><dd>{data.setup.storage === 'gcs' ? 'Google Cloud Storage' : data.setup.storage === 'local' ? 'This computer (development)' : 'Not set up'}</dd>
-          <dt className="text-muted-foreground">Email</dt><dd>{data.setup.email ? 'Set up' : 'Not set up'}</dd>
+          <dt className="text-muted-foreground">Email</dt><dd>{!data.setup.email ? 'Not set up' : data.setup.emailStaffCodes === false ? 'Set up, but not for staff sign-in codes' : 'Set up'}</dd>
           <dt className="text-muted-foreground">Telegram bot</dt><dd>{data.setup.telegram ? 'Set up' : 'Not set up'}</dd>
           <dt className="text-muted-foreground">Claude</dt><dd>{!data.setup.claude ? 'Not connected' : data.claude?.on ? `On · ${data.claude.asked} of ${data.claude.monthlyLimit} this month` : 'Connected, off'}</dd>
           {data.setup.google !== undefined && <><dt className="text-muted-foreground">Google Workspace</dt><dd>{!data.setup.google ? 'Not connected' : data.setup.googleChecks ? 'Read-only checks on' : 'Connected, checks off'}</dd></>}

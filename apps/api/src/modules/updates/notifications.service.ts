@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
 import { webOrigins } from '../../config/environment';
 import { EmailService } from '../email/email.service';
+import { NEVER_RETRY } from '../email/failures';
 import { DispatcherApplication, Invitation } from '../onboarding/entities';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { CLAIMS_ALERT_RECIPIENTS_SQL, EMERGENCY_ALERT_RECIPIENTS_SQL, GM_ESCALATION_SQL, IT_ALERT_RECIPIENTS_SQL, Role, SAFETY_LEADERS, User, UserStatus } from '../users/user.entity';
@@ -20,7 +21,6 @@ import { ApplicantUpdateSettings, NotificationDelivery, type NotificationKind, S
 import { DELIVERY_RETRY, UpdatesService } from './updates.service';
 
 const LINK_TTL_MS = 30 * 60000;
-const PERMANENT_FAILURES = new Set(['EAUTH', 'EENVELOPE', 'EMESSAGE', 'FORBIDDEN', 'REJECTED', 'NO_ADDRESS', 'NOT_CONNECTED', 'DISABLED', 'INACTIVE', 'NO_LONGER_DUE', 'NOT_RECIPIENT']);
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 type Claimed = Pick<NotificationDelivery, 'id' | 'kind' | 'applicationId' | 'recipientId' | 'referenceId' | 'channel' | 'status' | 'attempts'>;
 type Row = Pick<NotificationDelivery, 'kind' | 'applicationId' | 'recipientId' | 'referenceId' | 'channel' | 'status' | 'failureCode'>;
@@ -191,7 +191,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
       // Nothing went wrong when the alert no longer applies, or they no longer get this kind: recorded as skipped, not failed.
       const skipped = result === 'NO_LONGER_DUE' || result === 'NOT_RECIPIENT';
       if (result !== true && !skipped) this.logger.warn(`${delivery.kind} ${delivery.channel} notification failed: ${result}`);
-      const final = result === true || PERMANENT_FAILURES.has(result) || delivery.attempts >= DELIVERY_RETRY.maxAttempts;
+      const final = result === true || NEVER_RETRY.has(result) || delivery.attempts >= DELIVERY_RETRY.maxAttempts;
       // Only this claim may finish the row.
       await this.db.getRepository(NotificationDelivery).update({ id: delivery.id, status: 'SENDING', attempts: delivery.attempts },
         result === true ? { status: 'SENT', sentAt: new Date(), failureCode: null } : { status: skipped ? 'SKIPPED' : final ? 'FAILED' : 'PENDING', failureCode: result.slice(0, 32) });
