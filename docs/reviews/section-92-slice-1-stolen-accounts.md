@@ -33,3 +33,29 @@ Security, privacy, engineer, tests, accessibility and UX (with wording). All ten
 - [test-gap] The `disable` check failed for a used code, not the old sign-in; the 7-day tick was untested (tests).
 - Laters fixed: a cut-off request waiting for them goes back to IT; the role half of the administrator check, an off account's lock, and a test wait that could hang are covered; the morning plan leaves out locks of accounts that are off.
 - Left: requests in a chat that was disconnected or replaced before Secure account keep that chat (privacy); a mention being sorted at that very second queues one message that fails harmlessly.
+
+## Testing Section 92, slice 1 (Secure account, Sign out everywhere) on staging
+
+**Before you start:** use a fictional test person, the staging Dispatch manager account, signed in on a second browser. Connect their Telegram to the staging bot if you can. You sign in as the administrator.
+
+| # | Sign in as | Do | You should see | Where |
+|---|---|---|---|---|
+| 1 | Administrator | Admin › Security, the Dispatch manager's menu | Secure account… and Sign out everywhere…; no Forget devices | Computer |
+| 2 | Administrator | Sign out everywhere, confirm | The second browser is signed out at its next click. The same password still signs in | Computer |
+| 3 | Dispatch manager | In Telegram, send /it with a problem to the staging bot, and pick a kind. IT answers from the ticket | The answer arrives | Phone |
+| 4 | Administrator | Secure account, leave Disconnect Telegram ticked, confirm | A new password, shown once. Closing without copying asks first | Computer |
+| 5 | Dispatch manager | Sign in with the old password, then the new one | The old is refused; the new one asks for your own password next | Computer |
+| 6 | IT specialist | Open the ticket from step 3 | A note that their Telegram was disconnected; only Save note, no Send | Computer |
+| 7 | Dispatch manager | In Telegram, reply to IT's old answer | The bot stays quiet and nothing is added to the ticket | Phone |
+| 8 | Administrator | Staff accounts, Edit the Dispatch manager, Reset password | One line with a link to Secure account in Security | Computer |
+| 9 | Administrator | Open Security and Secure account | Everything fits, nothing scrolls sideways | Phone |
+
+**Edge cases from the rules sheet**
+- [ ] Your own row in Security → only the Account security link
+- [ ] A person whose account is off → no Secure account
+- [ ] Type a wrong password 10 times for the Dispatch manager, then Secure account → the new password works at once at the same computer
+- [ ] Security history → "Account secured" with what was closed, never a password
+
+**Not on staging:** two administrators making a password at the same moment, and a request already under way when the account is secured. Both are covered by tests.
+
+**Send back:** the step number and what you saw, one line each.
