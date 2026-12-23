@@ -26,6 +26,9 @@ export const possessive = (name: string) => /s$/i.test(name) ? `${name}’` : `$
 export const KEY_REFUSED = /^(TOKEN_HTTP_(400|401|403)|BAD_KEY)$/;
 export interface ConnectionKeyRow { id: string; domain: string; mcName?: string | null; keyCiphertext: string | null }
 
+/** A connection (c) whose checks may read Google: the one condition, also for the Accounts register's "a read covers it". */
+export const READING_CONNECTION = `c."removedAt" IS NULL AND c."checksOn" AND c."keyRefusedAt" IS NULL AND c."testPassedAt" IS NOT NULL AND c."keyCiphertext" IS NOT NULL`;
+
 @Injectable()
 export class GoogleSources {
   readonly box: SecretBox | null;
@@ -72,7 +75,7 @@ export class GoogleSources {
    */
   async checking(): Promise<GoogleSource[]> {
     const rows: ConnectionKeyRow[] = await this.db.query(`SELECT c.id, c.domain, m.name AS "mcName", c."keyCiphertext" FROM google_connections c JOIN mcs m ON m.id = c."mcId"
-      WHERE c."removedAt" IS NULL AND c."checksOn" AND c."keyRefusedAt" IS NULL AND c."testPassedAt" IS NOT NULL AND c."keyCiphertext" IS NOT NULL ORDER BY m.name`);
+      WHERE ${READING_CONNECTION} ORDER BY m.name`);
     // A connection removed, or no longer checking, has its opened key dropped here too (on every instance, at its next read).
     for (const id of this.clients.keys()) if (!rows.some(row => row.id === id)) this.clients.delete(id);
     return rows.map(row => this.source(row)).filter((source): source is GoogleSource => source !== null);
@@ -84,7 +87,7 @@ export class GoogleSources {
     if (main && domain === main.domain) return mainOn ? main : null;
     if (!domain) return null;
     const [row] = await this.db.query(`SELECT c.id, c.domain, m.name AS "mcName", c."keyCiphertext" FROM google_connections c JOIN mcs m ON m.id = c."mcId"
-      WHERE c.domain = $1 AND c."removedAt" IS NULL AND c."checksOn" AND c."keyRefusedAt" IS NULL AND c."testPassedAt" IS NOT NULL AND c."keyCiphertext" IS NOT NULL`, [domain]) as ConnectionKeyRow[];
+      WHERE c.domain = $1 AND ${READING_CONNECTION}`, [domain]) as ConnectionKeyRow[];
     return row ? this.source(row) : null;
   }
 }

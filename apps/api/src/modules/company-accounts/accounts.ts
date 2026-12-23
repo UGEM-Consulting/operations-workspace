@@ -2,7 +2,8 @@ import { ConflictException } from '@nestjs/common';
 import { EntityManager, IsNull } from 'typeorm';
 import { ItRemovalActivity, ItRemovalRequest, ItRemovalTask, forgetDone, type RemovalCompanyAccount } from '../it/it.entity';
 import { alreadyHere } from '../onboarding/already-here';
-import type { AccountPosition, AccountStatus } from './company-accounts.entity';
+import { DispatchEvent } from '../dispatch/dispatch.entity';
+import { CompanyAccount, type AccountPosition, type AccountStatus } from './company-accounts.entity';
 
 type Query = Pick<EntityManager, 'query'>;
 /** An account at another company as people read it, with the load board seats its email signs in to. */
@@ -21,6 +22,14 @@ export async function memberCompanyAccounts(em: Query, memberId: string): Promis
    coalesce((SELECT array_agg(DISTINCT a.name) FROM member_load_board_seats s JOIN load_board_accounts a ON a.id = s."accountId"
      WHERE s.status <> 'ENDED' AND c."companyEmail" IS NOT NULL AND s."signInEmail" = lower(c."companyEmail")), '{}') AS "keptFor"
   FROM member_company_accounts c LEFT JOIN mcs m ON m.id = c."mcId" WHERE c."memberId" = $1 ORDER BY (c.status = 'CLOSED'), c."createdAt"`, [memberId]);
+}
+/**
+ * IT closed an account at another company (a finished close request, or Record as closed on the Accounts register): the record
+ * becomes Closed as of now, with who, and stays as history. The caller holds the person's and the account's locks.
+ */
+export async function closeCompanyAccount(em: EntityManager, actorId: string, account: CompanyAccount) {
+ Object.assign(account, { status: 'CLOSED', closedAt: new Date(), closedBy: actorId, version: account.version + 1 }); await em.save(account);
+ await em.getRepository(DispatchEvent).save({ memberId: account.memberId, teamId: null, event: 'COMPANY_ACCOUNT_CHANGED', actorId, metadata: { accountId: account.id, fields: [], status: 'CLOSED', byIt: true } });
 }
 /** What IT's removal keeps of each account that isn't closed. */
 export async function removalCompanyAccounts(em: Query, memberId: string): Promise<RemovalCompanyAccount[]> {

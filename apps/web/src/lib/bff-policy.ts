@@ -59,7 +59,7 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && match(`users/${ID}/mfa/reset`, path)) ||
     // Section 67: the Security page's Unlock and Forget devices.
     (method === 'POST' && (match(`users/${ID}/mfa/unlock`, path) || match(`users/${ID}/devices/forget-all`, path))) ||
-    (method === 'POST' && ['system-health/retry', 'accounts-register/mailboxes', 'accounts-register/paid-seats'].includes(path)) ||
+    (method === 'POST' && ['system-health/retry', 'accounts-register/mailboxes', 'accounts-register/closures', 'accounts-register/paid-seats'].includes(path)) ||
     // IT help requests from Telegram (section 69).
     (method === 'GET' && match(`it/help/${ID}`, path)) || (method === 'POST' && (match(`it/help/${ID}/(reply|close|kind|urgent|link|move|person)`, path) || match(`it/help`, path) || match(`settings/help/groups/${ID}`, path))) ||
     // Section 74: possible requests from group messages, and Try a message.
@@ -81,7 +81,7 @@ export function allowedEndpoint(method: string, path: string): boolean {
     // administrator's unlink in Staff accounts. Google's code arrives on /login/google and is sent here as JSON.
     (method === 'POST' && ['auth/google/start', 'auth/google/callback', 'auth/google/link', 'auth/google/unlink'].includes(path)) ||
     (method === 'POST' && match(`users/${ID}/google/unlink`, path)) ||
-    (method === 'POST' && match(`accounts-register/mailboxes/${ID}/remove`, path)) ||
+    (method === 'POST' && match(`accounts-register/(mailboxes|closures)/${ID}/remove`, path)) ||
     (method === 'PATCH' && /^users\/[0-9a-f-]{36}$/.test(path)) ||
     // The approver's own saved countersigning signature.
     // Own Telegram connection for workspace alerts.

@@ -5,7 +5,7 @@ export type ListKind = typeof LISTS[number];
 export const LIST_EVENTS = ['CREATED', 'UPDATED', 'ARCHIVED', 'RESTORED', 'REMOVED'] as const;
 export type ListEventType = typeof LIST_EVENTS[number];
 /** Load board accounts (section 33) and company mailboxes (section 67; REMOVED is theirs only) keep their events here too. */
-export type ListEventList = ListKind | 'LOAD_BOARD_ACCOUNT' | 'COMPANY_MAILBOX';
+export type ListEventList = ListKind | 'LOAD_BOARD_ACCOUNT' | 'COMPANY_MAILBOX' | 'ACCOUNT_CLOSED';
 
 /** Names compare ignoring case and repeated spaces, so "Northwind  freight" and "Northwind Freight" are one entry. */
 export function listName(value: string) { return value.trim().replace(/\s+/g, ' '); }

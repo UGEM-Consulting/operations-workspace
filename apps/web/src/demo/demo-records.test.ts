@@ -214,8 +214,10 @@ describe('live demo records', () => {
     valid(accountsRegisterSchema, await read('accounts-register'), 'accounts register');
     // Section 87: a row of each reason, each open removal opens, and only administrators can open people's pages.
     const register = async (role: string) => accountsRegisterSchema.parse(await read('accounts-register', role)), { accounts: listed, seats, canOpenMember } = await register('IT_SPECIALIST');
-    for (const reason of ['ON_REMOVAL', 'NOT_ON_REMOVAL', 'MISSED_BY_REMOVAL', 'NO_REMOVAL', 'USED_HERE', 'NO_OWNER', 'CLOSED_BY_REMOVAL']) assert.ok(listed.some(account => account.reason === reason), reason);
+    for (const reason of ['ON_REMOVAL', 'NOT_ON_REMOVAL', 'MISSED_BY_REMOVAL', 'NO_REMOVAL', 'USED_HERE', 'NO_OWNER', 'CLOSED_BY_REMOVAL', 'CHECKED', 'CLOSED_ELSEWHERE']) assert.ok(listed.some(account => account.reason === reason), reason);
     for (const { removalId } of [...listed, ...seats]) if (removalId) valid(itRemovalSchema, await read(`it/removals/${removalId}`), 'the open removal');
+    // Record as closed is offered on a leaver's open account that no open removal lists and nobody here uses, as the API does.
+    for (const account of listed) assert.equal(!!account.closing, account.state === 'LEFT_OPEN' && !account.users.length && account.reason !== 'ON_REMOVAL', account.value);
     assert.deepEqual([canOpenMember, (await register('SYSTEM_ADMIN')).canOpenMember], [false, true]);
     // Section 71 part 2: Google read-only checks on every demo checklist, Compared with Google and the settings.
     valid(googleSettingsSchema, await read('google/settings'), 'Google settings');
