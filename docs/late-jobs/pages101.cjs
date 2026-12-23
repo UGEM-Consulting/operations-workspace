@@ -146,3 +146,5 @@ module.exports = [
   page('JobHealthPhoneListScreen', 390, 3000, 'On a phone with the other jobs open: settings links on their own line', PHONEOPEN),
   page('JobHealthHomePhoneScreen', 390, 1100, 'The home on a phone: the row at the top of Needs you', PHONEHOME),
 ];
+// Shared with section 93 (pages104.cjs), which draws the same page.
+module.exports.kit = { STYLE, PRE, esc, shell, crumbs, BADGE, LINE, J, OK, QUIET, JOBS, ROWSCARD, MORE, SETUP, FAIL, WORDS, HEAD, HEALTH, MESSAGES, URG, REST, CARD, PHONEPAGE, PJOBS, G_OK, S_OK };
