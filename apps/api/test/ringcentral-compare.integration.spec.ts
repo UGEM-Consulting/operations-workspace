@@ -347,6 +347,51 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     expect(await fill(itUser)).toBeUndefined();
   });
 
+  it('compares with the main company’s rows only, and marks only its differences (section 89, slice 1a)', async () => {
+    const MC = '6f1d2c3b-0000-4000-8000-000000000089';
+    await person('Alex');
+    await rcUser('101', '214', 'alex.rccmp@example.test', 'Enabled', '5550100142'); await rcUser('107', '901', null, 'Enabled', '5550100190');
+    await db.query(`INSERT INTO rc_directory_users (id, extension, name, email, status, type, "readAt", "connectionId") VALUES ('101','999','Mc User',NULL,'Disabled','User',now(),$1), ('201','300','Mc Desk',NULL,'Enabled','User',now(),$1)`, [MC]);
+    await db.query(`INSERT INTO rc_numbers ("numberKey","usageType","userId","readAt","connectionId") VALUES ('5550100142','DirectNumber','101',now(),$1), ('5550100180','DirectNumber','201',now(),$1)`, [MC]);
+    await db.query(`INSERT INTO rc_known (kind,"valueKey",fingerprint,note,"markedBy","connectionId") VALUES ('NOBODY_HERE','5550100180','x','Fictional desk',$1,$2)`, [admin.id, MC]);
+    expect(await kinds()).toEqual({ 5550100142: 'MATCHING', 5550100190: 'NOBODY_HERE' });
+    // Marked twice: the second replaces the first.
+    await mark(itUser, 'NOBODY_HERE', '5550100190', 'Front desk'); await mark(itUser, 'NOBODY_HERE', '5550100190', 'Front desk, checked');
+    expect((await rows()).find(row => row.key === '5550100190')!.known).toMatchObject({ note: 'Front desk, checked' });
+    // The clean-up after a read and Not known any more leave the MC's mark.
+    await (compare as unknown as { endMarks(): Promise<void> }).endMarks();
+    await compare.unmarkKnown(itUser, { kind: 'NOBODY_HERE', key: '5550100180' });
+    expect(await db.query(`SELECT "valueKey", "connectionId" FROM rc_known ORDER BY "valueKey"`)).toEqual([{ valueKey: '5550100180', connectionId: MC }, { valueKey: '5550100190', connectionId: null }]);
+  });
+
+  it('keeps one row per number, user and mark in each account, the main company’s too', async () => {
+    await rcUser('101', '214', null, 'Enabled', '5550100142');
+    await expect(rcUser('101', '215', null)).rejects.toThrow('UQ_rc_directory_users_account');
+    await expect(db.query(`INSERT INTO rc_numbers ("numberKey","usageType","readAt") VALUES ('5550100142','DirectNumber',now())`)).rejects.toThrow('UQ_rc_numbers_account');
+    // As an older API writes during the deploy: no conflict target, and the mark's old one.
+    await db.query(`INSERT INTO rc_numbers ("numberKey","usageType","readAt") VALUES ('5550100142','DirectNumber',now()) ON CONFLICT DO NOTHING`);
+    for (const note of ['One', 'Two']) await db.query(`INSERT INTO rc_known (kind,"valueKey",fingerprint,note,"markedBy") VALUES ('NOBODY_HERE','5550100190','x',$1,$2) ON CONFLICT (kind, "valueKey") DO UPDATE SET note = $1`, [note, admin.id]);
+    expect(await db.query(`SELECT note FROM rc_known`)).toEqual([{ note: 'Two' }]);
+  });
+
+  it('refuses to roll the accounts back while an MC has a row in any table, then rolls back and forward again', async () => {
+    const MC = '6f1d2c3b-0000-4000-8000-000000000089', names = migrationNames(db), name = 'RingCentralPerAccount1793940000000';
+    await undoTo(db, name);
+    await rcUser('101', '214', null, 'Enabled', '5550100142');
+    for (const insert of [`INSERT INTO rc_directory_users (id, status, type, "readAt", "connectionId") VALUES ('101','Enabled','User',now(),'${MC}')`, `INSERT INTO rc_numbers ("numberKey","usageType","readAt","connectionId") VALUES ('5550100142','DirectNumber',now(),'${MC}')`,
+      `INSERT INTO rc_known (kind,"valueKey",fingerprint,note,"markedBy","connectionId") VALUES ('NOBODY_HERE','5550100190','x','Fictional','${admin.id}','${MC}')`]) {
+      await db.query(insert);
+      await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+      for (const table of ['rc_directory_users', 'rc_numbers', 'rc_known']) await db.query(`DELETE FROM ${table} WHERE "connectionId" IS NOT NULL`);
+    }
+    const previous = names[names.indexOf(name) - 1];
+    await undoTo(db, previous); expect(await latestApplied(db)).toBe(previous);
+    // The old keys hold again, over the rows that were there.
+    await expect(rcUser('101', '215', null)).rejects.toThrow('rc_directory_users_pkey');
+    await db.runMigrations(); expect(await latestApplied(db)).toBe(newestMigration(db));
+    expect((await db.query(`SELECT count(*)::integer AS n FROM rc_numbers`))[0].n).toBe(1);
+  });
+
   it('refuses to roll back while a difference is marked, then rolls back and forward again', async () => {
     const names = migrationNames(db), previous = names[names.indexOf('RingCentralKnown1793910000000') - 1];
     await db.query(`INSERT INTO rc_known (kind,"valueKey",fingerprint,note,"markedBy") VALUES ('NOBODY_HERE','5550100190','x','Front desk',$1)`, [admin.id]);

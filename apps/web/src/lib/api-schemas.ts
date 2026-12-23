@@ -653,7 +653,7 @@ export const googleSettingsSchema = z.looseObject({ version: z.number(), checksO
   // Section 71 part 1: Sign in with Google (an older API sends none).
   signIn: z.looseObject({ on: z.boolean(), configured: z.boolean(), redirectUris: z.array(text), linked: z.number() }).optional().catch(undefined) });
 /** Section 85: Settings › RingCentral (administrators). Never a credential; the last test is counts and safe codes. */
-export const rcSettingsSchema = z.looseObject({ version: z.number(), checksOn: z.boolean(), state: z.enum(['NOT_CONFIGURED', 'CONNECTED', 'REFUSED']).catch('NOT_CONFIGURED'),
+export const rcSettingsSchema = z.looseObject({ version: z.number(), checksOn: z.boolean(), canTurnOn: z.boolean().optional().catch(undefined), state: z.enum(['NOT_CONFIGURED', 'CONNECTED', 'REFUSED']).catch('NOT_CONFIGURED'),
   configured: z.boolean(), jwtExpiresAt: nullableText.catch(null), onlyTestUsers: z.number().catch(0),
   lastTestAt: nullableText, lastTest: z.looseObject({ at: text, passed: z.boolean(), steps: z.array(z.looseObject({ key: text, ok: z.boolean(), count: z.number().optional(), companyCount: z.number().optional(),
     extension: nullableText.optional(), code: text.optional(), warning: z.boolean().optional() })) }).nullable().catch(null),

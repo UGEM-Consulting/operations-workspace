@@ -9,7 +9,7 @@ import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
 import { NoSsn } from '../safety/pii';
 import { Role, type User } from '../users/user.entity';
 import { numberOf, otherCompany, rcStatus, RingCentralReadService, type RcLineState } from './ringcentral-read';
-import { RingCentralService } from './ringcentral.service';
+import { MAIN_ACCOUNT, RingCentralService } from './ringcentral.service';
 
 export const RC_COMPARE_KINDS = ['LEFT_ENABLED', 'NOT_IN_RC', 'DISABLED_WORKING', 'ON_OTHER_USER', 'EXT_DIFFERS', 'NOT_RECORDED', 'NOBODY_HERE'] as const;
 export type RcCompareKind = (typeof RC_COMPARE_KINDS)[number];
@@ -59,7 +59,7 @@ export class RingCentralCompareService implements OnModuleInit {
   }
   /** Deletes the marks whose difference changed or went away, so an old one never hides it when it comes back and no note stays unseen. */
   private async endMarks() {
-    const marks: { id: string; kind: string; valueKey: string; fingerprint: string }[] = await this.db.query(`SELECT id, kind, "valueKey", fingerprint FROM rc_known`);
+    const marks: { id: string; kind: string; valueKey: string; fingerprint: string }[] = await this.db.query(`SELECT id, kind, "valueKey", fingerprint FROM rc_known WHERE ${MAIN_ACCOUNT}`);
     if (!marks.length) return;
     const now = new Set((await this.rows()).map(row => `${row.kind}:${row.key}:${row.seen}`));
     // With its fingerprint: one marked again meanwhile stays.
@@ -68,8 +68,8 @@ export class RingCentralCompareService implements OnModuleInit {
 
   private async rows(): Promise<RcCompareRow[]> {
     const { accounts } = await this.register.register();
-    const users: { id: string; extension: string | null; name: string | null; email: string | null; status: string }[] = await this.db.query(`SELECT id, extension, name, email, status FROM rc_directory_users`);
-    const numbers: { numberKey: string; usageType: string; userId: string | null }[] = await this.db.query(`SELECT "numberKey", "usageType", "userId" FROM rc_numbers ORDER BY "numberKey"`);
+    const users: { id: string; extension: string | null; name: string | null; email: string | null; status: string }[] = await this.db.query(`SELECT id, extension, name, email, status FROM rc_directory_users WHERE ${MAIN_ACCOUNT}`);
+    const numbers: { numberKey: string; usageType: string; userId: string | null }[] = await this.db.query(`SELECT "numberKey", "usageType", "userId" FROM rc_numbers WHERE ${MAIN_ACCOUNT} ORDER BY "numberKey"`);
     const userBy = new Map(users.map(user => [user.id, user])), numberBy = new Map(numbers.map(number => [number.numberKey, number]));
     const byExtension = new Map(users.filter(user => user.extension).map(user => [user.extension!, user]));
     // The extension recorded with each person's number (a setup's wins over the manager's record, being IT's own).
@@ -91,7 +91,7 @@ export class RingCentralCompareService implements OnModuleInit {
       if (email) pastEmails.set(moved.memberId, [...pastEmails.get(moved.memberId) ?? [], email]);
     }
     const emailIsOf = (memberId: string, email: string) => !!emailsOf.get(memberId)?.includes(email) || !!pastEmails.get(memberId)?.includes(email);
-    const marks = new Map((await this.db.query(`SELECT k.kind, k."valueKey", k.fingerprint, k.note, k."markedAt", u."firstName" || ' ' || u."lastName" AS by FROM rc_known k LEFT JOIN users u ON u.id = k."markedBy"`) as
+    const marks = new Map((await this.db.query(`SELECT k.kind, k."valueKey", k.fingerprint, k.note, k."markedAt", u."firstName" || ' ' || u."lastName" AS by FROM rc_known k LEFT JOIN users u ON u.id = k."markedBy" WHERE k.${MAIN_ACCOUNT}`) as
       { kind: string; valueKey: string; fingerprint: string; note: string; markedAt: Date; by: string | null }[]).map(mark => [`${mark.kind}:${mark.valueKey}`, mark]));
     // The company emails recorded for each person, and who holds each: whose user a RingCentral email is.
     const emailsOf = new Map<string, string[]>(), holdersOf = new Map<string, { memberId: string; name: string; status: string }[]>();
@@ -221,12 +221,12 @@ export class RingCentralCompareService implements OnModuleInit {
     const row = on ? (await this.rows()).find(entry => entry.kind === dto.kind && entry.key === dto.key && entry.seen === dto.seen) : undefined;
     if (!row) throw new ConflictException('This difference changed or went away meanwhile, so nothing was marked. The list shows the latest.');
     await this.db.query(`INSERT INTO rc_known (kind, "valueKey", fingerprint, note, "markedBy") VALUES ($1, $2, $3, $4, $5)
-      ON CONFLICT (kind, "valueKey") DO UPDATE SET fingerprint = $3, note = $4, "markedBy" = $5, "markedAt" = now()`, [dto.kind, dto.key, row.seen, note, user.id]);
+      ON CONFLICT (kind, "valueKey", "connectionId") DO UPDATE SET fingerprint = $3, note = $4, "markedBy" = $5, "markedAt" = now()`, [dto.kind, dto.key, row.seen, note, user.id]);
     return { marked: true };
   }
   async unmarkKnown(user: User, dto: RcUnknownDto) {
     if (!READERS.includes(user.role)) throw new NotFoundException();
-    await this.db.query(`DELETE FROM rc_known WHERE kind = $1 AND "valueKey" = $2`, [dto.kind, dto.key]);
+    await this.db.query(`DELETE FROM rc_known WHERE ${MAIN_ACCOUNT} AND kind = $1 AND "valueKey" = $2`, [dto.kind, dto.key]);
     return { marked: false };
   }
   /** Read RingCentral now: a full read, unless one ran within the last minute. */

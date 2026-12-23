@@ -1,6 +1,6 @@
 # Rules sheet: Section 89, RingCentral for other MCs' accounts, read only (section 85, option D)
 
-**Status: approved by the user Dec 23, 2026, with every default below.** Not built yet; slice 1a is next. Drawn Dec 22, 2026; revised after its design review the same day (docs/reviews/section-89-ringcentral-mcs-design.md). The screens: Design System section 89, group "RingCentral for MCs", the RcMc… screens. This is section 85's option D. Everything in section 85's sheet (docs/workflow/sheets/section-85-ringcentral.md) stays as it is, for the main company and for each MC, unless this sheet says otherwise. Option B (Disable and Enable) is still separate and isn't covered here.
+**Status: approved by the user Dec 23, 2026, with every default below.** Slice 1a is built. Drawn Dec 22, 2026; revised after its design review the same day (docs/reviews/section-89-ringcentral-mcs-design.md). The screens: Design System section 89, group "RingCentral for MCs", the RcMc… screens. This is section 85's option D. Everything in section 85's sheet (docs/workflow/sheets/section-85-ringcentral.md) stays as it is, for the main company and for each MC, unless this sheet says otherwise. Option B (Disable and Enable) is still separate and isn't covered here.
 
 **Read only, for the main company and every MC (the user, Dec 23, 2026: "keep read only for MCs and main, archive other parts").** The main company's checks are section 85's, already built, and stay as they are. This sheet adds the same checks for each MC. For a day this section also held buttons that change RingCentral (section 91: adding users, buying numbers, recording). They are archived, not approved and not to be built: docs/workflow/sheets/archive/section-91-ringcentral-changes.md, which says why.
 
@@ -125,7 +125,8 @@ Every refusal below is checked before the authenticator code, and again under th
   - leftEnabled;
   - saveNumbers' newer-row guard, savePerson's early return, and fill()'s numbers for Use these (matched by user id);
   - stored()'s join of numbers to users (the connection on both sides);
-  - markKnown's conflict target and unmarkKnown's delete.
+  - markKnown's conflict target and unmarkKnown's delete;
+  - readCoverage in account-closures.ts (section 88: whether a read covers a closed account's number).
 
   Each connection's mark clean-up ends only that connection's marks.
 - **Never:** the secret, the JWT or an access token in plain text anywhere. That means no logs, events, error messages, API answers, the page after saving, staging or the demo. Section 85's never-read list applies to every account: calls, recordings, voicemail, SMS, contacts, presence, devices, emergency addresses, forwarding and billing.
@@ -148,7 +149,7 @@ The functions that run the main account take a connection, with null meaning the
 
 ### Migration and rollback
 - **Slice 1a, RingCentralPerAccount** (next free timestamp above dev's newest), keys the copy tables per account. The copies are refilled by the next read.
-  - rc_numbers drops its primary key on numberKey, and rc_directory_users drops its primary key on id. Each gets UNIQUE ("connectionId", key) NULLS NOT DISTINCT. Before 1a the user checks Render's PostgreSQL version (Render's dashboard; no tool connects to production). If it is older than 15, every one of these uniques, rc_known's included, is a unique index on (coalesce("connectionId", the zero uuid), …), and markKnown's conflict target names that expression.
+  - rc_numbers drops its primary key on numberKey, and rc_directory_users drops its primary key on id. Each gets UNIQUE ("connectionId", key) NULLS NOT DISTINCT. Render's PostgreSQL is 16.16 (the user, Dec 23), so NULLS NOT DISTINCT is used. If it had been older than 15, every one of these uniques, rc_known's included, would have been a unique index on (coalesce("connectionId", the zero uuid), …), and markKnown's conflict target names that expression.
   - rc_known gets a second unique, (kind, "valueKey", "connectionId") NULLS NOT DISTINCT, beside UQ_rc_known. The new API uses it as its conflict target.
   - The old constraint is dropped in slice 2b's migration, once no running API names it. Until then a second account's mark on the same number waits for slice 2: slice 1 connects no MC reads.
   - An index on connectionId (WHERE NOT NULL) on each table.

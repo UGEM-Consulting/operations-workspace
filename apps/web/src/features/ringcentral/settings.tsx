@@ -46,7 +46,7 @@ export function RcSettingsView({ settings }: { settings: RcSettings }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [test, setTest] = useState<RcTest | null>(null);
   const testButton = useRef<HTMLButtonElement>(null);
-  const connected = settings.state === 'CONNECTED';
+  const connected = settings.state === 'CONNECTED', offOnly = settings.canTurnOn === false;
   useSettingsPart({ label: 'RingCentral', order: 10, changes: +(checksOn !== settings.checksOn), discard: () => setChecksOn(settings.checksOn),
     // Turning them off clears IT's own marks, which turning them on again doesn't bring back: asked before saving.
     confirm: !checksOn && settings.checksOn && settings.marks ? `Turning the RingCentral checks off also clears ${settings.marks} ${settings.marks === 1 ? 'difference' : 'differences'} IT marked as known on Compared with RingCentral. Turning them on again doesn’t bring ${settings.marks === 1 ? 'it' : 'them'} back.` : null,
@@ -64,9 +64,9 @@ export function RcSettingsView({ settings }: { settings: RcSettings }) {
   // The last test's role warning stays on the page, so it is seen before the checks go on even after the dialog closes.
   const roleWarning = settings.lastTest?.steps.find(step => step.key === 'ROLE' && step.warning) ?? null;
   const checksSwitch = <Switch id="rc-checks" label={<>Read-only checks<UnsavedMark show={checksOn !== settings.checksOn}/></>}
-    description={settings.state === 'REFUSED' ? 'Paused while RingCentral refuses the connection.' : checksOn && !connected ? 'On, but RingCentral isn’t connected. Nothing is read.'
+    description={offOnly && !settings.checksOn ? 'Off. The emergency account can only turn the checks off.' : settings.state === 'REFUSED' ? 'Paused while RingCentral refuses the connection.' : checksOn && !connected ? 'On, but RingCentral isn’t connected. Nothing is read.'
       : connected ? 'Shows what RingCentral says on IT’s checklists and in Compared with RingCentral. Turning it off empties the stored copy of RingCentral’s users, and the marks made on it.' : 'Turns on after Test connection passes.'}
-    checked={checksOn} disabled={!checksOn && !connected} onCheckedChange={setChecksOn}/>;
+    checked={checksOn} disabled={!checksOn && (!connected || (offOnly && !settings.checksOn))} onCheckedChange={setChecksOn}/>;
 
   return <div className="space-y-6">
     {settings.state === 'REFUSED' && settings.emptiesAt && <p className="text-sm text-muted-foreground">The stored copy of RingCentral’s users is emptied on <LocalTime iso={settings.emptiesAt} format="date"/> if no read works before then.</p>}

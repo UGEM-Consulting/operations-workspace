@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { BadRequestException, ConflictException, HttpException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, NotFoundException } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -162,6 +162,16 @@ integration('RingCentral settings (disposable PostgreSQL)', () => {
     expect(lost.reason).toBeInstanceOf(ConflictException);
     expect(await rc.settings(admin)).toMatchObject({ version: version + 1, checksOn: true });
     await rc.update(admin, { version: version + 1, checksOn: false });
+  });
+
+  it('lets the emergency administrator turn the checks off, never on (section 89, slice 1a)', async () => {
+    const emergency = { ...admin, emergency: true } as User, { version } = await rc.settings(admin);
+    expect(await rc.settings(emergency)).toMatchObject({ canTurnOn: false, checksOn: false, state: 'CONNECTED' });
+    expect((await rc.settings(admin)).canTurnOn).toBe(true);
+    await expectRefusalKeeps(() => rc.update(emergency, { version, checksOn: true }), ForbiddenException, 'The emergency account can only turn the checks off.', version);
+    await rc.update(admin, { version, checksOn: true });
+    expect(await rc.update(emergency, { version: version + 1, checksOn: false })).toEqual({ version: version + 2 });
+    expect((await rc.settings(admin)).checksOn).toBe(false);
   });
 
   it('allows 10 tests per person per 15 minutes', async () => {

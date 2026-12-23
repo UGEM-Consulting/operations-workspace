@@ -916,6 +916,9 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
         expect(await covered()).toEqual([true, true]);
         await db.query('UPDATE google_connections SET "keyRefusedAt" = now() WHERE id = $1', [connection.id]);
         expect(await covered()).toEqual([false, true]);
+        // A number in an MC's RingCentral account (section 89) isn't in the main company's read.
+        await db.query(`UPDATE rc_numbers SET "connectionId" = gen_random_uuid()`);
+        expect(await covered()).toEqual([false, false]);
       } finally { await db.query('DELETE FROM google_connections'); await db.query('DELETE FROM rc_numbers'); await db.query('UPDATE rc_settings SET "checksOn" = false'); }
     });
 

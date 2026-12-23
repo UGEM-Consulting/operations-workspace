@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { IsBoolean, IsInt, Min } from 'class-validator';
 import { DataSource, type EntityManager } from 'typeorm';
 import { countAttempt } from '../onboarding/rate-limit';
@@ -19,13 +19,18 @@ export interface RcRow {
 }
 /** Test connection: at most 10 per person per 15 minutes (each asks RingCentral for a token, and its Auth group allows 5 a minute). */
 const TESTS = 10, TEST_WINDOW_SECONDS = 15 * 60;
+/**
+ * The main company's rows of the copy and the marks (section 89: every account's rows sit in the same tables, an MC's with its
+ * connectionId). Every statement here on rc_directory_users, rc_numbers and rc_known keeps to it, joins and guards included.
+ */
+export const MAIN_ACCOUNT = '"connectionId" IS NULL';
 /** The copy of RingCentral's users is emptied after this many days without a good read. */
 export const COPY_DAYS = 30;
-/** Empties the copy, and the marks made on it (the checks went off, the credential was removed, or 30 days without a good read). DELETE, never TRUNCATE: nothing waits on a read. */
+/** Empties the main company's copy, and the marks made on it (the checks went off, the credential was removed, or 30 days without a good read). DELETE, never TRUNCATE: nothing waits on a read. */
 export async function emptyCopy(em: EntityManager) {
   // The settings row first, as every write of the copy takes it, so the two never wait on each other.
   await em.query(`SELECT 1 FROM rc_settings WHERE id = 1 FOR UPDATE`);
-  for (const table of ['rc_directory_users', 'rc_numbers', 'rc_known']) await em.query(`DELETE FROM ${table}`);
+  for (const table of ['rc_directory_users', 'rc_numbers', 'rc_known']) await em.query(`DELETE FROM ${table} WHERE ${MAIN_ACCOUNT}`);
   await em.query(`UPDATE rc_settings SET "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadNumbers" = NULL, "lastReadMs" = NULL, "lastFailureCode" = NULL WHERE id = 1 AND "lastReadAt" IS NOT NULL`);
 }
 const NOT_SET_UP = 'RingCentral isn’t set up: add the client ID, secret and JWT in the server’s settings first.';
@@ -58,24 +63,28 @@ export class RingCentralService {
   async settings(user: User) {
     if (user.role !== Role.SYSTEM_ADMIN) throw new NotFoundException();
     const row = await this.row();
-    return { version: row.version, checksOn: row.checksOn, state: this.stateOf(row), configured: this.client.configured, jwtExpiresAt: this.client.jwtExpiresAt,
+    return { version: row.version, checksOn: row.checksOn, canTurnOn: !user.emergency, state: this.stateOf(row), configured: this.client.configured, jwtExpiresAt: this.client.jwtExpiresAt,
       // On staging: how many test users it reads (0 everywhere else: every user).
       onlyTestUsers: this.onlyTestUsers,
       // How many differences are marked as known: turning the checks off clears them, so the page asks first.
-      marks: (await this.db.query(`SELECT count(*)::integer AS n FROM rc_known`))[0].n as number,
+      marks: (await this.db.query(`SELECT count(*)::integer AS n FROM rc_known WHERE ${MAIN_ACCOUNT}`))[0].n as number,
       lastTestAt: row.lastTestAt, lastTest: row.lastTest, testPassedAt: row.testPassedAt, refusedAt: row.refusedAt, refusedCode: row.refusedCode, lastFailureCode: row.lastFailureCode,
       lastReadAt: row.lastReadAt, lastGoodReadAt: row.lastGoodReadAt, lastReadUsers: row.lastReadUsers, lastReadNumbers: row.lastReadNumbers,
       // When the stored copy is emptied if no read succeeds before then.
       emptiesAt: row.lastGoodReadAt ? new Date(row.lastGoodReadAt.getTime() + COPY_DAYS * 86_400_000) : null, updatedAt: row.updatedAt, updatedBy: await this.nameOf(row.updatedBy) };
   }
 
-  /** The switch: turning it on needs a connection (a passing test, the JWT not refused); turning it off never is refused. */
+  /**
+   * The switch: turning it on needs a connection (a passing test, the JWT not refused) and an everyday administrator; turning it
+   * off never is refused, for the emergency administrator too.
+   */
   async update(user: User, dto: RcSettingsDto) {
     if (user.role !== Role.SYSTEM_ADMIN) throw new NotFoundException();
     return this.db.transaction(async em => {
       const [row]: RcRow[] = await em.query(`SELECT version, "checksOn", "testPassedAt", "refusedAt" FROM rc_settings WHERE id = 1 FOR UPDATE`);
       if (row.version !== dto.version) throw new ConflictException('These settings were changed by someone else. Reload to see them.');
       if (row.checksOn === dto.checksOn) return { version: row.version };
+      if (dto.checksOn && user.emergency) throw new ForbiddenException('The emergency account can only turn the checks off.');
       if (dto.checksOn && this.stateOf(row) !== 'CONNECTED') throw new BadRequestException('Connect RingCentral first: run Test connection.');
       if (!dto.checksOn) await emptyCopy(em);
       const [[saved]] = await em.query(`UPDATE rc_settings SET "checksOn" = $1, version = version + 1, "updatedBy" = $2, "updatedAt" = now() WHERE id = 1 RETURNING version`, [dto.checksOn, user.id]);

@@ -44,7 +44,7 @@ export interface Coverage { domains: Set<string>; numbers: Set<string> }
 export async function readCoverage(em: Query, mainDomain: string | null): Promise<Coverage> {
   const domains: { domain: string | null }[] = await em.query(`SELECT $1::text AS domain FROM google_settings WHERE id = 1 AND "checksOn" AND "lastGoodReadAt" IS NOT NULL
     UNION SELECT c.domain FROM google_connections c WHERE ${READING_CONNECTION} AND c."lastGoodReadAt" IS NOT NULL`, [mainDomain]);
-  const numbers: { key: string }[] = await em.query(`SELECT "numberKey" AS key FROM rc_numbers WHERE "usageType" = 'DirectNumber' AND EXISTS(SELECT 1 FROM rc_settings WHERE id = 1 AND "checksOn")`);
+  const numbers: { key: string }[] = await em.query(`SELECT "numberKey" AS key FROM rc_numbers WHERE "connectionId" IS NULL AND "usageType" = 'DirectNumber' AND EXISTS(SELECT 1 FROM rc_settings WHERE id = 1 AND "checksOn")`);
   return { domains: new Set(domains.flatMap(row => row.domain ? [row.domain.toLowerCase()] : [])), numbers: new Set(numbers.map(row => row.key)) };
 }
 const covers = (coverage: Coverage, kind: AccountKind, key: string) => kind === 'EMAIL' ? coverage.domains.has(key.slice(key.lastIndexOf('@') + 1)) : coverage.numbers.has(key);
