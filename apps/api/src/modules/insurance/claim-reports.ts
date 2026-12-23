@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { noteJobFailure, skipJobRun, trackJob } from '../health/job-runs';
+import { JOB_RULES, noteJobFailure, skipJobRun, trackJob, unfinishedJobRun } from '../health/job-runs';
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, OnApplicationBootstrap, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
@@ -433,7 +433,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
  private readonly fetching = new Set<Promise<unknown>>();
  private videoTimer: NodeJS.Timeout | null = null;
  private async claimVideos() {
-  if (!this.storage.enabled) return;
+  if (!this.storage.enabled) { unfinishedJobRun(); return; }
   const rows: { id: string; reportId: string; claimId: string; number: number; decidedBy: string | null; durationSeconds: number | null; fetchTries: number }[] = await this.db.query(`SELECT p.id, p."reportId", r."claimId", r.number, r."decidedBy", p."durationSeconds", p."fetchTries"
    FROM claim_report_photos p JOIN claim_reports r ON r.id = p."reportId" WHERE p."contentType" LIKE 'video/%' AND p."notKept" IS NULL AND p."claimFileId" IS NULL
    AND p."fetchTries" < ${VIDEO_TRIES} AND r."claimId" IS NOT NULL AND r.status IN ('CLAIMED','ADDED') ORDER BY p."createdAt" LIMIT 10`);
@@ -491,7 +491,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
  }
  onApplicationBootstrap() {
   if (process.env.NODE_ENV === 'test' || !this.storage.enabled) return;
-  const start = setTimeout(() => { this.kickClaimVideos(); this.videoTimer = setInterval(() => this.kickClaimVideos(), 60_000); this.videoTimer.unref(); }, 60_000);
+  const start = setTimeout(() => { this.kickClaimVideos(); this.videoTimer = setInterval(() => this.kickClaimVideos(), JOB_RULES.CLAIM_VIDEOS.everyMs); this.videoTimer.unref(); }, 60_000);
   start.unref();
  }
  async beforeApplicationShutdown() {

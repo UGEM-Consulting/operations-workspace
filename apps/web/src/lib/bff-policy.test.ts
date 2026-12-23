@@ -425,6 +425,13 @@ describe('IT guides and the Co-driver settings through the BFF (section 76 slice
   });
 });
 
+describe('Record as closed through the BFF (section 87, slice 2)', () => {
+  it('allows recording and taking back by id, and nothing beside them', () => {
+    for (const path of ['accounts-register/closures', `accounts-register/closures/${ID}/remove`, `accounts-register/mailboxes/${ID}/remove`]) assert.equal(allowedEndpoint('POST', path), true, path);
+    for (const [method, path] of [['GET', 'accounts-register/closures'], ['DELETE', `accounts-register/closures/${ID}`], ['POST', 'accounts-register/closures/1/remove'], ['POST', `accounts-register/closures/${ID}`], ['POST', `accounts-register/other/${ID}/remove`]]) assert.equal(allowedEndpoint(method, path), false, path);
+  });
+});
+
 describe('RingCentral through the BFF (section 85)', () => {
   it('allows the switch, Test connection and Check now on a checklist, and nothing beside them', () => {
     for (const kind of ['setup', 'removal', 'leave']) assert.equal(allowedEndpoint('POST', `ringcentral/checks/${kind}/${ID}`), true, kind);

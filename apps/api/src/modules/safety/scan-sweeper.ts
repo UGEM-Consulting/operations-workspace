@@ -1,5 +1,5 @@
 import { BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { noteJobFailure, skipJobRun, trackJob } from '../health/job-runs';
+import { JOB_RULES, noteJobFailure, trackJob, unfinishedJobRun } from '../health/job-runs';
 import { DataSource } from 'typeorm';
 import { StorageService } from '../storage/storage.service';
 
@@ -8,7 +8,7 @@ import { StorageService } from '../storage/storage.service';
  * is never mistaken for a leftover.
  */
 export const LEFTOVER_SCAN_AGE_MS = 24 * 3600_000;
-const SWEEP_MS = 6 * 3600_000, BATCH = 500;
+const SWEEP_MS = JOB_RULES.SCAN_SWEEPER.everyMs, BATCH = 500;
 const U = '[0-9a-f-]{36}', S = '[a-z]+(?:-[a-z]+)*';
 // A replaced scan nobody verified goes, unless it was the current scan when the driver sent their application (a
 // renewal replaced it later): that one is kept like a verified one (sentWithApplication).
@@ -87,7 +87,7 @@ export class ScanSweeper implements OnApplicationBootstrap, BeforeApplicationShu
 
  /** Returns how many leftover files it removed. `now` lets tests age the files instead of waiting. */
  async sweep(now = Date.now()): Promise<number> {
-  if (this.sweeping || !this.storage.enabled) { skipJobRun(); return 0; }
+  if (this.sweeping || !this.storage.enabled) { unfinishedJobRun(); return 0; }
   this.sweeping = true;
   let removed = 0;
   try {

@@ -51,7 +51,7 @@ const REVIEWED: Record<string, string> = {
   'web/src/features/settings/help-settings.tsx': 'settings/help: its 409 (changed meanwhile) carries no code; shows the server’s words and refreshes',
   'web/src/features/google/connections.tsx': 'shows the server’s words (errorMessage) and refreshes',
   'web/src/features/google/settings.tsx': 'shows the server’s words (errorMessage) and refreshes',
-  'web/src/features/it/accounts-register.tsx': 'accounts-register’s 409s and 404 carry no code: each means it changed meanwhile (or, for a mailbox, shows the server’s words); takes the save button away and refreshes',
+  'web/src/features/it/accounts-register.tsx': 'accounts-register’s 409s and 404 carry no code: each means it changed meanwhile (or, for a mailbox and Record as closed, shows the server’s words); takes the save button away and refreshes',
   'web/src/features/it/follow-ups.tsx': 'Google calls show the server’s words; only Mark as done reads a 409 as already done, and its route sends no code',
   'web/src/features/ringcentral/compare.tsx': 'ringcentral/known and accounts-register/mailboxes send no code; shows the server’s words (errorMessage) and refreshes',
   'web/src/features/onboarding/invitations.tsx': 'shows the server’s words (errorMessage) and reloads the rows',

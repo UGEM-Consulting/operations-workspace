@@ -9,6 +9,7 @@ import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
 import { GoogleModule } from '../src/modules/google/google.module';
 import { GoogleChecksService } from '../src/modules/google/google.service';
+import { AccountsRegisterService } from '../src/modules/it/accounts-register';
 import { Role, type User } from '../src/modules/users/user.entity';
 import { latestApplied, newestMigration, undoTo } from './migrations';
 
@@ -17,7 +18,7 @@ import { latestApplied, newestMigration, undoTo } from './migrations';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 interface FakeUser { id: string; primaryEmail: string; aliases?: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginTime: string; isEnrolledIn2Sv?: boolean }
 integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
-  let db: DataSource, server: Server, checks: GoogleChecksService, close: () => Promise<void>;
+  let db: DataSource, server: Server, checks: GoogleChecksService, register: AccountsRegisterService, close: () => Promise<void>;
   const asked: string[] = [];
   let failing = false, tokenBroken = false, rejectOnce = false, tokens = 0;
   /** In the Dispatch group through a group inside it, not directly. */
@@ -90,7 +91,7 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
     const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), GoogleModule] }).compile();
     const app = module.createNestApplication(); await app.init();
-    checks = app.get(GoogleChecksService);
+    checks = app.get(GoogleChecksService); register = app.get(AccountsRegisterService);
     close = async () => { await app.close(); };
     await db.query(`TRUNCATE google_known, google_group_members, google_directory_users, google_missed, company_mailboxes`);
     await db.query(`UPDATE google_settings SET "checksOn" = false, "dispatchGroup" = NULL, version = 1, "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastFailureCode" = NULL WHERE id = 1`);
@@ -180,9 +181,13 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
   });
 
   it('reads every user page by page, naming only the fields it uses, and the Dispatch group', async () => {
+    // Record as closed (section 87) promises that Compared with Google keeps showing a leaver's account only once there is a good read.
+    const covered = async () => (await register.list({ ...itUser, role: Role.IT_SPECIALIST } as User)).accounts.find(account => account.value === 'casey.google@example.test')!.closing!.values[0].covered;
+    expect(await covered()).toBe(false);
     asked.length = 0;
     const read = await checks.readNow(itUser);
     expect(read).toMatchObject({ read: true, users: 9, members: 2 });
+    expect(await covered()).toBe(true);
     const lists = asked.filter(line => line.startsWith('GET /admin/directory/v1/users?'));
     expect(lists).toHaveLength(2);
     // Only the company domain: other domains in the same Google account are other companies.
@@ -463,8 +468,12 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
   it('lets one API instance read at a time', async () => {
     await db.query(`UPDATE google_settings SET "readingUntil" = now() + interval '1 minute', "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
     asked.length = 0;
+    const finished = async () => (await db.query(`SELECT "lastFinishedAt" FROM job_runs WHERE job = 'GOOGLE_READ'`))[0]?.lastFinishedAt, before = await finished();
+    expect(before).toBeInstanceOf(Date);
     expect(await checks.readNow(itUser)).toEqual({ read: false, reading: true });
     expect(asked).toHaveLength(0);
+    // Section 90: another instance's read isn't this job finishing, so a lease nobody releases turns it Late.
+    expect(await finished()).toEqual(before);
     await db.query(`UPDATE google_settings SET "readingUntil" = NULL WHERE id = 1`);
   });
 
