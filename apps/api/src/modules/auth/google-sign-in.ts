@@ -4,7 +4,9 @@ import { DataSource, type EntityManager } from 'typeorm';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { clientContext } from '../documents/client-context';
 import { attemptKey, clearAttempts, countAttempt, readAttempts } from './attempts';
-import { assertSameSignIn, lockAdministration, type SignedIn } from './administration';
+import { assertSameSignIn, type SignedIn } from './administration';
+import { AdministratorChanges } from './administrator-changes';
+import { AdministratorCodeDto } from './mfa.dto';
 import { GoogleOidc, GoogleSignInError, type GoogleIdentity, type OidcClient } from './google-oidc';
 import { MfaService } from './mfa.service';
 import { MfaMethod, SecurityEventType, StaffSecurityEvent } from './mfa.entity';
@@ -60,7 +62,7 @@ const REFUSED: Record<string, string> = {
 @Injectable()
 export class GoogleSignInService {
   private readonly logger = new Logger('GoogleSignIn');
-  constructor(private readonly db: DataSource, private readonly oidc: GoogleOidc, private readonly mfa: MfaService) {}
+  constructor(private readonly db: DataSource, private readonly oidc: GoogleOidc, private readonly mfa: MfaService, private readonly changes: AdministratorChanges) {}
 
   /**
    * Whether the login page offers the button: some company's sign-in is on. Section 75: with more than one on, the button
@@ -273,13 +275,13 @@ export class GoogleSignInService {
   }
 
   /** Staff accounts › Unlink Google (administrators): their sessions end; they sign in with their password. */
-  async unlinkFor(actor: User, id: string) {
+  async unlinkFor(actor: User, id: string, code?: string) {
     if (actor.id === id) throw new BadRequestException('Use Account security to unlink your own Google account.');
-    await this.db.transaction(async manager => {
-      await lockAdministration(manager, actor);
-      if (!await this.removeLink(manager, id, actor.id)) throw new NotFoundException();
+    return this.changes.run(actor, code, async manager => {
+      const user = await this.removeLink(manager, id, actor.id);
+      if (!user) throw new NotFoundException();
+      return { result: { linked: false }, administrator: user.role === Role.SYSTEM_ADMIN ? id : null };
     });
-    return { linked: false };
   }
 
   private async removeLink(manager: EntityManager, id: string, actorId: string, own?: SignedIn) {
@@ -323,5 +325,5 @@ export class GoogleSignInController {
   @Roles(...STAFF) @Post('auth/google/unlink') @HttpCode(200)
   unlink(@Req() req: AuthRequest) { return this.google.unlinkOwn(req); }
   @Roles(Role.SYSTEM_ADMIN) @Post('users/:id/google/unlink') @HttpCode(200)
-  unlinkFor(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.google.unlinkFor(req.currentUser, id); }
+  unlinkFor(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AdministratorCodeDto) { return this.google.unlinkFor(req.currentUser, id, dto.code); }
 }

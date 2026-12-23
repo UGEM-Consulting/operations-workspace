@@ -59,8 +59,8 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && match(`users/${ID}/mfa/reset`, path)) ||
     // Section 92: Secure account (what is connected, then the action) and Sign out everywhere.
     (method === 'GET' && match(`users/${ID}/ways-in`, path)) || (method === 'POST' && match(`users/${ID}/(secure|sign-out)`, path)) ||
-    // Section 67: the Security page's Unlock and Forget devices.
-    (method === 'POST' && (match(`users/${ID}/mfa/unlock`, path) || match(`users/${ID}/devices/forget-all`, path))) ||
+    // Section 67: the Security page's Unlock.
+    (method === 'POST' && match(`users/${ID}/mfa/unlock`, path)) ||
     (method === 'POST' && ['system-health/retry', 'accounts-register/mailboxes', 'accounts-register/closures', 'accounts-register/paid-seats'].includes(path)) ||
     // IT help requests from Telegram (section 69).
     (method === 'GET' && match(`it/help/${ID}`, path)) || (method === 'POST' && (match(`it/help/${ID}/(reply|close|kind|urgent|link|move|person)`, path) || match(`it/help`, path) || match(`settings/help/groups/${ID}`, path))) ||

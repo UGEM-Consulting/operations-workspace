@@ -276,6 +276,9 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   const requestTask = match('it/accounts/:id/tasks/:id', path), requested = requestTask && accountRequest(requestTask[0]);
   if (requestTask) return requested ? json({ ...requested, request: { ...requested.request, version: requested.request.version + 1, status: 'IN_PROGRESS' }, tasks: requested.tasks.map(task => task.key === requestTask[1] ? { ...task, status: body.status, notes: body.notes ?? task.notes, updatedAt: at(0) } : task) }) : notFound();
   if (path === 'ringcentral/read') return json({ read: true });
+  // Section 92 slice 4: the demo takes any 6 digits but 000000, so the refusal can be shown too.
+  if (path.startsWith('users') && body.code === '000000') return json({ message: 'That code didn’t work. Wait for the next one in your app, then enter it.', reason: 'CODE_WRONG' }, 400);
+  if (path === 'users' || (match('users/:id', path) && body.generatePassword === true)) return json({ generatedPassword: 'DEMO-NOTA-REAL-PASS' });
   // Section 92: Secure account, Sign out everywhere and Reset two-step answer as the API would, with a made-up password; nothing changes.
   const secured = match('users/:id/secure', path) ?? match('users/:id/sign-out', path) ?? match('users/:id/mfa/reset', path);
   if (secured) { const person = staffSecurity().people.find(item => item.id === secured[0]), ways = waysIn(secured[0]), keep = (body.keep ?? {}) as Record<string, string>;

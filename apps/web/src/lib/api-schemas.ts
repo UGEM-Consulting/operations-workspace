@@ -51,7 +51,7 @@ export const mfaStatusSchema = z.looseObject({ enabled: z.boolean(), required: z
 export const staffTelegramSchema = z.looseObject({ available: z.boolean(), connected: z.boolean(), username: nullableText, alerts: z.array(z.string()).transform(list => list.filter((kind): kind is StaffAlert => (STAFF_ALERTS as readonly string[]).includes(kind))) });
 /** Staff alert kinds this page can describe; an unknown kind from a newer API is left out. */
 // IT_LEAVE, IT_ACCOUNT_WAITING, IT_SIGN_IN_WAITING, IT_REMOVAL_OVERDUE and IT_OVERDUE_TO_GM: IT people (an IT specialist, else an administrator) and the GM's escalation, 2026-12-09.
-export const STAFF_ALERTS = ['REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_HELP_POSSIBLE', 'IT_HELP_PASSWORD', 'IT_OVERDUE_TO_GM', 'EMERGENCY_SIGN_IN', 'LB_SEAT_ASKED', 'CLAIM_REPORT', 'INSURANCE_EXPIRING', 'CLAIM_DUE', 'ACCIDENT_REPORTED', 'INCIDENT_ASKED', 'SAFETY_REMINDER', 'SAFETY_WEEKLY'] as const;
+export const STAFF_ALERTS = ['REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_HELP_POSSIBLE', 'IT_HELP_PASSWORD', 'IT_OVERDUE_TO_GM', 'EMERGENCY_SIGN_IN', 'ADMIN_CHANGED', 'LB_SEAT_ASKED', 'CLAIM_REPORT', 'INSURANCE_EXPIRING', 'CLAIM_DUE', 'ACCIDENT_REPORTED', 'INCIDENT_ASKED', 'SAFETY_REMINDER', 'SAFETY_WEEKLY'] as const;
 export type StaffAlert = typeof STAFF_ALERTS[number];
 
 /** GET /onboarding/applications/:id/returning (section 42) */
@@ -500,16 +500,14 @@ export const overviewReportSchema = z.looseObject({ period: reportPeriod, starti
   it: z.looseObject({ finished: reportPair }), insurance: z.looseObject({ open: reportPair, totals: z.looseObject({ paid: z.number() }) }) });
 
 /** GET /security (section 67, administrators): people with their second step, devices and last sign-in; the security history. */
-/** secureAccounts: Secure account and Sign out everywhere (section 92); an older API sends none, and the page keeps Forget devices. */
-export const staffSecuritySchema = z.looseObject({ policy: text, secureAccounts: z.boolean().optional().catch(undefined),
-  // Section 92 slice 2: Reset two-step makes a new password; an older API sends none, and its reset makes none.
-  resetMakesPassword: z.boolean().optional().catch(undefined),
+/** administratorsTold: whether any administrator gets the Telegram message about a changed one (section 92 slice 4); an older API sends none and asks no code. */
+export const staffSecuritySchema = z.looseObject({ policy: text, administratorsTold: z.boolean().optional().catch(undefined),
   people: z.array(z.looseObject({ id: text, firstName: text, lastName: text, email: text, role: text, status: text, emergency: z.boolean().catch(false), lastLoginAt: nullableText,
     method: nullableText, devices: z.number(), required: z.boolean(), lockedUntil: nullableText,
-    // Section 92 slice 3: 10 or more wrong passwords in 15 minutes; an older API sends none.
-    passwords: z.looseObject({ count: z.number(), since: text, until: text, locked: z.boolean() }).nullable().optional().catch(undefined),
+    // Section 92 slice 3: 10 or more wrong passwords in 15 minutes.
+    passwords: z.looseObject({ count: z.number(), since: text, until: text, locked: z.boolean() }).nullable(),
     // Whether Sign in with Google works for them now: linked, the same email, and on for their domain.
-    canUseGoogle: z.boolean().optional().catch(undefined) })),
+    canUseGoogle: z.boolean() })),
   events: z.array(z.looseObject({ id: text, type: text, createdAt: text, account: nullableText, actor: nullableText,
     metadata: z.record(z.string(), z.unknown()).optional().catch(undefined) })) });
 export type StaffSecurity = z.infer<typeof staffSecuritySchema>;

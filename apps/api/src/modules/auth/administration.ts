@@ -1,4 +1,4 @@
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { Role, User, UserStatus } from '../users/user.entity';
 
@@ -11,6 +11,11 @@ export function assertSameSignIn(current: { authVersion: number } | null | undef
 export async function holdOwnSignIn(manager: EntityManager, user: SignedIn) {
   const [current] = await manager.query('SELECT "authVersion" FROM users WHERE id = $1 FOR SHARE', [user.id]) as { authVersion: number }[];
   assertSameSignIn(current, user);
+}
+
+/** Nobody can sign in to an account that is off, so there is nothing to secure, reset or unlock (section 92). */
+export function refuseIfOff(user: Pick<User, 'status'>) {
+  if (user.status !== UserStatus.ACTIVE) throw new ConflictException({ reason: 'ACCOUNT_OFF', title: 'This account is off, so nobody can sign in to it', message: 'Reload to see it as it is now.' });
 }
 
 /**

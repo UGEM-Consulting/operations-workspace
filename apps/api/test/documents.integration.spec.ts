@@ -21,7 +21,7 @@ import { DocumentsModule } from '../src/modules/documents/documents.module';
 import { ApplicantSignedCopies } from '../src/modules/documents/signed-copies';
 import { ItModule } from '../src/modules/it/it.module';
 import { OnboardingModule } from '../src/modules/onboarding/onboarding.module';
-import {completeMfa,enrolForTest} from './mfa-helpers';
+import {completeMfa,enrolForTest,totpCode} from './mfa-helpers';
 import { jpeg, pdfText, png, pngChunk, pngHeader, PNG_SIGNATURE } from './documents.fixtures';
 import { SignatureMethod1792750000000 } from '../src/database/migrations/1792750000000-SignatureMethod';
 import { SavedStaffSignatures1792780000000 } from '../src/database/migrations/1792780000000-SavedStaffSignatures';
@@ -463,13 +463,14 @@ integration('Onboarding photos, documents and e-signatures (disposable PostgreSQ
   // An administrator resetting two-step verification clears it too (the target is signed out by the password change above, so the row is set up directly).
   await db.query(`INSERT INTO staff_saved_signatures ("userId","typedName","signatureImage","signatureMethod") VALUES ($1,'Fictional Other Manager',$2,'DRAWN')`,[target.id,png(600,180)]);
   await enrolForTest(db,env.MFA_ENCRYPTION_KEY!,target.id);
-  await admin.post(`/api/users/${target.id}/mfa/reset`).set(headers).send({}).expect(200);
+  await admin.post(`/api/users/${target.id}/mfa/reset`).set(headers).send({confirmed:true}).expect(200);
   expect((await db.query('SELECT 1 FROM staff_saved_signatures WHERE "userId"=$1',[target.id])).length).toBe(0);
-  expect((await db.query(`SELECT metadata FROM staff_security_events WHERE "userId"=$1 AND type='STAFF_SIGNATURE_CLEARED' ORDER BY "createdAt"`,[target.id])).map((row:{metadata:unknown})=>row.metadata)).toEqual([{reason:'account-change'},{reason:'mfa-reset'}]);
+  expect((await db.query(`SELECT metadata FROM staff_security_events WHERE "userId"=$1 AND type='STAFF_SIGNATURE_CLEARED' ORDER BY "createdAt"`,[target.id])).map((row:{metadata:unknown})=>row.metadata)).toEqual([{reason:'account-change'}]);
+  expect((await db.query(`SELECT metadata FROM staff_security_events WHERE "userId"=$1 AND type='MFA_RESET_BY_ADMIN'`,[target.id]))[0].metadata).toMatchObject({signature:true});
   // An administrator editing their own account keeps their own saved signature, also when the change signs them out (a new email).
   const self=await db.getRepository(User).findOneByOrFail({email:'staff2@example.test'});
   await db.query(`INSERT INTO staff_saved_signatures ("userId","typedName","signatureImage","signatureMethod") VALUES ($1,'Fictional Admin',$2,'DRAWN')`,[self.id,png(600,180)]);
-  expect((await admin.patch(`/api/users/${self.id}`).set(headers).send({email:'staff2.renamed@example.test'}).expect(200)).body.sessionsRevoked).toBe(true);
+  expect((await admin.patch(`/api/users/${self.id}`).set(headers).send({email:'staff2.renamed@example.test',code:totpCode(await enrolForTest(db,env.MFA_ENCRYPTION_KEY!,self.id))}).expect(200)).body.sessionsRevoked).toBe(true);
   expect((await db.query('SELECT 1 FROM staff_saved_signatures WHERE "userId"=$1',[self.id])).length).toBe(1);
   await db.query('UPDATE users SET email=$2 WHERE id=$1',[self.id,self.email]);
  });

@@ -71,9 +71,11 @@ export function users(): (StaffUser & { memberId: string | null; mustChangePassw
     { id: uid(3, 9), firstName: 'Devon', lastName: 'Park', email: 'devon.park@example.test', role: 'SAFETY_STAFF' },
     { id: uid(3, 10), firstName: 'Jesse', lastName: 'Ward', email: 'jesse.ward@example.test', role: 'SAFETY_LEAD' },
     { id: uid(3, 11), firstName: 'Lee', lastName: 'Carter', email: 'lee.carter@example.test', role: 'VIEWER' },
+    // A second administrator (section 92 slice 4): changing them asks for your code.
+    { id: uid(3, 13), firstName: 'Sam', lastName: 'Reed', email: 'sam.reed@example.test', role: 'SYSTEM_ADMIN' },
   ];
   return [...Object.values(STAFF), ...extra].map(user => ({ ...user, status: user.id === uid(3, 11) ? 'INACTIVE' : 'ACTIVE', mfaEnabled: true, mfaMethod: user.role === 'SYSTEM_ADMIN' ? 'TOTP' as const : 'EMAIL' as const,
-    memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, emergency: false, secureAccounts: true, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [],
+    memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, emergency: false, administratorsTold: true, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [],
     // Section 71 part 1: three people linked Google (one's email changed in Google since).
     google: ['SYSTEM_ADMIN', 'IT_SPECIALIST', 'SAFETY_LEAD'].includes(user.role) ? { emailDiffers: user.role === 'SAFETY_LEAD', lastSignInAt: at(0, -2) } : null }));
 }
@@ -101,7 +103,7 @@ export function staffSecurity(): StaffSecurity {
     lockedUntil: index === 2 ? minutes(40) : null,
     passwords: index === 3 ? { count: 20, since: minutes(-6), until: minutes(9), locked: true } : index === 4 ? { count: 12, since: minutes(-3), until: minutes(12), locked: false } : null, canUseGoogle: !!user.google && !user.google.emailDiffers }));
   const named = (n: number) => `${people[n].firstName} ${people[n].lastName}`;
-  return { policy: 'ADMINS', secureAccounts: true, resetMakesPassword: true, people, events: [
+  return { policy: 'ADMINS', administratorsTold: true, people, events: [
     { id: uid(30, 10), type: 'MANY_WRONG_PASSWORDS', createdAt: minutes(-2), account: named(4), actor: null },
     { id: uid(30, 11), type: 'MANY_WRONG_PASSWORDS', createdAt: minutes(-5), account: named(3), actor: null },
     { id: uid(30, 1), type: 'MFA_LOCKED_OUT', createdAt: minutes(-20), account: named(2), actor: null },

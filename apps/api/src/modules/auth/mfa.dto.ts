@@ -1,3 +1,4 @@
+import { applyDecorators } from '@nestjs/common';
 import { IsBoolean, IsEnum, IsOptional, IsString, Matches, MaxLength, Equals } from 'class-validator';
 import { MfaMethod, MfaPolicy } from './mfa.entity';
 export class MfaCodeDto {
@@ -19,13 +20,19 @@ export class MfaReplacementConfirmDto extends MfaCodeDto {
   @IsString() @Matches(/^[0-9a-f]{32}$/) replacementId!: string;
 }
 
-/** Section 67: an administrator confirms they checked with the person before unlocking or forgetting their devices. */
+/** Section 92 slice 4: the administrator's own authenticator code, needed when the account is an administrator's. Never a recovery code. */
+export const AdministratorCode = () => applyDecorators(IsOptional(), IsString(), Matches(/^\s*[0-9]{6}\s*$/, { message: 'Enter the 6-digit code from your own authenticator app.' }));
+/** Unlinking someone's Google account. */
+export class AdministratorCodeDto { @AdministratorCode() code?: string; }
+/** Section 67: an administrator confirms they checked with the person before unlocking. */
 export class ConfirmedDto { @Equals(true) confirmed!: true; }
-/** Unlock (section 92 slice 3). codes: whether the page showed a lock after wrong codes; an older page shows no other kind and sends nothing. */
-export class UnlockDto extends ConfirmedDto { @IsOptional() @IsBoolean() codes?: boolean; }
-/** Section 92 slice 2. confirmed: the page can show the new password; an older page sends nothing and the reset makes none. */
+export class SignOutEverywhereDto extends ConfirmedDto { @AdministratorCode() code?: string; }
+/** Unlock (section 92 slice 3). codes: whether the page showed a lock after wrong codes. */
+export class UnlockDto extends ConfirmedDto { @IsBoolean() codes!: boolean; }
+/** Section 92 slice 2. confirmed: the page can show the new password; one open since before it could not, and sends nothing. */
 export class ResetTwoStepDto {
-  @IsOptional() @Equals(true) confirmed?: true;
+  @Equals(true, { message: 'Reload the page: a reset now makes a new password too.' }) confirmed!: true;
+  @AdministratorCode() code?: string;
   // Go on although someone else just made a password.
   @IsOptional() @Equals(true) again?: true;
 }

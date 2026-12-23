@@ -25,8 +25,9 @@ const REASON_CODES: Record<string, string[]> = {
   // Section 92: read by features/users/secure-dialogs.tsx (all three) and Staff accounts' Reset password (PASSWORD_JUST_MADE).
   'api/src/modules/auth/admin-password.ts': ['PASSWORD_JUST_MADE'],
   // Section 92 slice 3, Unlock: read by features/users/locks.tsx.
-  'api/src/modules/auth/mfa.service.ts': ['ACCOUNT_OFF', 'CODES_LOCKED', 'NOTHING_LOCKED'],
-  'api/src/modules/auth/secure-account.ts': ['ACCOUNT_OFF', 'NO_TWO_STEP', 'PASSWORD_REPLACED'],
+  'api/src/modules/auth/administration.ts': ['ACCOUNT_OFF'],
+  'api/src/modules/auth/mfa.service.ts': ['CODES_LOCKED', 'NOTHING_LOCKED'],
+  'api/src/modules/auth/secure-account.ts': ['NO_TWO_STEP', 'PASSWORD_REPLACED'],
   'api/src/modules/dispatch/shared-accounts.ts': ['PREVIOUS_OWNER'],
   // (computed): Google's own refusal code, passed on. GROUP_*, HTTP_409, NOT_ACTIVE, NOT_DISPATCHER and OTHER_DOMAIN: the Dispatch
   // group route (section 83), read only by GoogleGroupButton in features/google/actions.tsx, which shows the server's words for any

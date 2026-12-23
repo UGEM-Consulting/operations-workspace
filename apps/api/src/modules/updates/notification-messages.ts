@@ -44,6 +44,8 @@ const STAFF_ALERTS = {
   IT_HELP_PASSWORD: 'A group message looked like a password. The bot didn’t keep it.',
   // Section 67 (decided Dec 9, 2026): to every other active administrator, each time the emergency account signs in.
   EMERGENCY_SIGN_IN: 'The emergency administrator account just signed in to UGEM Workspace. If you didn’t expect that, check Security now.',
+  // Section 92 slice 4: to every active everyday administrator, whoever did it and whoever it is about included; names no one.
+  ADMIN_CHANGED: 'An administrator account in UGEM Workspace was just added or changed. If you didn’t expect that, check Security now.',
   // Section 56: to Safety (the driver's Safety Manager, else the Safety Director and the GM, or Safety's group); they name no one.
   ACCIDENT_REPORTED: 'An accident was reported from a truck’s Telegram group or a claim. Record it as an incident in UGEM Workspace if it is one.',
   INCIDENT_ASKED: 'Insurance asks Safety to record an accident for a driver in UGEM Workspace.',

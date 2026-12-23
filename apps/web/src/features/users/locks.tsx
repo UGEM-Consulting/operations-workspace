@@ -13,7 +13,7 @@ import { Table } from '@/components/ui/table';
 import type { StaffSecurity } from '@/lib/api-schemas';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { lockOf, type Lock } from './lock-words';
-import { Refusal, unanswered } from './secure-dialogs';
+import { Refusal, unanswered } from './refusal';
 
 type StaffPerson = StaffSecurity['people'][number];
 const full = (person: StaffPerson) => `${person.firstName} ${person.lastName}`;
@@ -21,7 +21,7 @@ const Time = ({ iso }: { iso: string }) => <LocalTime iso={iso} format="time" />
 // Past this many people the alerts become one card with a row each.
 const ALERTS = 3;
 
-interface Props { people: StaffPerson[]; now: number; currentUserId: string; canSecure: boolean; onSecure: (person: StaffPerson) => void; onUnlock: (person: StaffPerson, lock: Lock) => void }
+interface Props { people: StaffPerson[]; now: number; currentUserId: string; onSecure: (person: StaffPerson) => void; onUnlock: (person: StaffPerson, lock: Lock) => void }
 
 /** Section 92 slice 3 (SecureAttentionScreen, SecureManyLocksScreen): one alert for each person who is locked out or has many wrong passwords. */
 export function Locks(props: Props) {
@@ -34,23 +34,22 @@ export function Locks(props: Props) {
 type One = Props & { person: StaffPerson; lock: Lock };
 const securityLink = <Button asChild size="sm" variant="outline" className="max-sm:min-h-10"><Link href="/account/security">Open Account security</Link></Button>;
 /** Secure account after wrong codes, also once they have ended; Unlock while there is something to unlock. */
-function LockActions({ person, lock, canSecure, onSecure, onUnlock }: One) {
-  return <>{canSecure && person.lockedUntil && <Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => onSecure(person)}>Secure account<span className="sr-only">: {full(person)}</span></Button>}
+function LockActions({ person, lock, onSecure, onUnlock }: One) {
+  return <>{person.lockedUntil && <Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => onSecure(person)}>Secure account<span className="sr-only">: {full(person)}</span></Button>}
     {!lock.ended && <Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => onUnlock(person, lock)}>Unlock<span className="sr-only">: {full(person)}</span></Button>}</>;
 }
 
 function LockAlert(props: One) {
-  const { person, lock, currentUserId, canSecure } = props, who = person.firstName;
+  const { person, lock, currentUserId } = props, who = person.firstName;
   if (person.id === currentUserId) return <OwnAlert lock={lock} />;
-  const actions = canSecure && person.lockedUntil || !lock.ended ? <LockActions {...props} /> : undefined;
+  const actions = person.lockedUntil || !lock.ended ? <LockActions {...props} /> : undefined;
   if (lock.ended) return <Alert tone="info" title={lock.kind === 'many' ? `The wrong passwords for ${full(person)} no longer count` : `${full(person)}’s lock has ended`} actions={actions}>
-    <p>{lock.kind === 'codes' ? `Someone typed 6 wrong codes. If it wasn’t ${who}, ${canSecure ? 'secure the account now' : 'reset their password now'}.` : `Nobody got in. ${who} can sign in again.`}</p></Alert>;
+    <p>{lock.kind === 'codes' ? `Someone typed 6 wrong codes. If it wasn’t ${who}, secure the account now.` : `Nobody got in. ${who} can sign in again.`}</p></Alert>;
   const ends = <Time iso={lock.until} />;
   // Their lock after wrong codes ended first: it stays the serious part, so it comes first and nothing says nobody got in.
   const codesToo = `Someone also typed 6 wrong codes, so they may be in the account. If it wasn’t ${who}, secure the account now. If it was ${who}, unlock.`;
   if (lock.kind === 'codes') return <Alert tone="danger" title={`${full(person)} is locked out after wrong codes`} actions={actions}>
-    <p>Someone typed 6 wrong codes. They had already signed in with {who}’s password or Google, or were at a browser where {who} was signed in. {canSecure
-      ? `If it was ${who}, unlock. If it wasn’t, secure the account now.` : 'Unlock only after checking with them that the tries were theirs.'}{lock.passwords ? ` There were also ${lock.passwords.count} wrong passwords.` : ''} The lock ends at {ends}.</p></Alert>;
+    <p>Someone typed 6 wrong codes. They had already signed in with {who}’s password or Google, or were at a browser where {who} was signed in. If it was {who}, unlock. If it wasn’t, secure the account now.{lock.passwords ? ` There were also ${lock.passwords.count} wrong passwords.` : ''} The lock ends at {ends}.</p></Alert>;
   if (lock.kind === 'passwords') return <Alert tone="danger" title={`${full(person)} is locked out after ${lock.passwords!.count} wrong passwords`} actions={actions}>
     <p>{lock.codesToo ? <>{codesToo} The lock ends at {ends}.</> : <>Nobody got in. If it was {who}, unlock. If it wasn’t, leave the lock: it ends at {ends}{person.canUseGoogle ? `, and ${who} can sign in with Google meanwhile` : ''}.</>}</p></Alert>;
   return <Alert tone="warning" title={<>{lock.passwords!.count} wrong passwords for {full(person)} since <Time iso={lock.passwords!.since} /></>} actions={actions}>
@@ -82,14 +81,14 @@ function whatHappened(lock: Lock, google: boolean): { tone: 'danger' | 'warning'
 /** The row's Actions when there is no button, so the cell never stands empty (the focus can be on it when a lock ends). */
 const noButton = (lock: Lock, yours: boolean) => lock.ended ? 'Nothing to do' : !yours ? null : lock.kind === 'many' ? 'Another administrator can clear them' : 'Another administrator can unlock you';
 function LocksCard(props: Props) {
-  const { people, now, currentUserId, canSecure } = props;
+  const { people, now, currentUserId } = props;
   return <Card>
     <CardHeader title={`${people.length} people have locks or many wrong passwords`} description="After wrong codes, someone may be in the account: check with the person now. After wrong passwords nobody got in: unlock if the tries were theirs, or leave the lock." />
     <Table caption="Locks" rows={people} rowKey={person => person.id} className="mt-3 border-t border-border" columns={[
       { key: 'person', label: 'Person', primary: true, cell: person => <Person name={full(person)} secondary={person.id === currentUserId ? 'You' : person.email} /> },
-      { key: 'what', label: 'What happened', cell: person => { const { tone, label, detail } = whatHappened(lockOf(person, now)!, !!person.canUseGoogle); return <span className="grid grid-cols-1 justify-items-start gap-0.5 max-sm:[&>span]:whitespace-normal"><Badge label={label} tone={tone} /><span className="text-xs text-muted-foreground">{detail}</span></span>; } },
+      { key: 'what', label: 'What happened', cell: person => { const { tone, label, detail } = whatHappened(lockOf(person, now)!, person.canUseGoogle); return <span className="grid grid-cols-1 justify-items-start gap-0.5 max-sm:[&>span]:whitespace-normal"><Badge label={label} tone={tone} /><span className="text-xs text-muted-foreground">{detail}</span></span>; } },
       { key: 'actions', label: 'Actions', cell: person => {
-        const lock = lockOf(person, now)!, yours = person.id === currentUserId, link = yours && (lock.kind === 'codes' || lock.codesToo), buttons = !yours && (!lock.ended || canSecure && person.lockedUntil);
+        const lock = lockOf(person, now)!, yours = person.id === currentUserId, link = yours && (lock.kind === 'codes' || lock.codesToo), buttons = !yours && (!lock.ended || person.lockedUntil);
         return <div data-lock tabIndex={-1} className="flex flex-wrap gap-2 outline-none">{link ? securityLink : buttons ? <LockActions {...props} person={person} lock={lock} /> : <span className="text-xs text-muted-foreground">{noButton(lock, yours)}</span>}</div>; } },
     ]} />
   </Card>;
@@ -108,8 +107,8 @@ export function UnlockDialog({ person, lock, onClose, onDone, onReload }: { pers
   async function unlock() {
     if (pending) return;
     setPending(true);
-    // Only an API that knows wrong passwords takes codes: whether this page showed a lock after wrong codes.
-    try { await mutate(`users/${person.id}/mfa/unlock`, 'POST', { confirmed: true, ...(person.passwords !== undefined ? { codes } : {}) }); onDone(); }
+    // codes: whether this page showed a lock after wrong codes.
+    try { await mutate(`users/${person.id}/mfa/unlock`, 'POST', { confirmed: true, codes }); onDone(); }
     catch (failure) { setError(failure); setLost(value => value || unanswered(failure)); setPending(false); }
   }
   const stale = error instanceof ApiError && ['ACCOUNT_OFF', 'NOTHING_LOCKED', 'CODES_LOCKED'].includes(error.reason?.code ?? '') ? error : null;

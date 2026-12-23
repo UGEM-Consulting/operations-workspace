@@ -1,6 +1,6 @@
 ## Section 92: Stolen accounts, lost laptops and new administrators
 
-**Status:** approved by the user Dec 23, 2026, with all five defaults. Built in the slices below; slice 1 built Dec 23, 2026, on dev and passed the user's staging test the same day; slice 2 built Dec 23, 2026, on dev (b70204b0), passed the user's staging test the same day; slice 3 built Dec 23, 2026, on dev (b5cd2223), staging test pending.
+**Status:** approved by the user Dec 23, 2026, with all five defaults. Built in the slices below; slice 1 built Dec 23, 2026, on dev and passed the user's staging test the same day; slice 2 built Dec 23, 2026, on dev (b70204b0), passed the user's staging test the same day; slice 3 built Dec 23, 2026, on dev (b5cd2223), its staging test run by Claude the same day (all but the 20 wrong passwords from two connections); slice 4 built Dec 23, 2026, not merged.
 
 **Why:** the review of Admin › Security (docs/reviews/security-page-2026-12-22.md, findings 1, 2, 3, 4 and 11) found that the page can't stop someone who is in another person's account, doesn't show password guessing, and tells nobody about a new administrator. The user asked for this design on Dec 22.
 
@@ -135,6 +135,8 @@ When no administrator has Telegram connected, Security says so: "Nobody is told 
 
 ### Migration and rollback
 One additive migration, in slice 4: the new alert kind ADMIN_CHANGED. Its rollback refuses while such an alert exists. Security events have no fixed list of kinds, and the marker uses the table sign-in limits already have.
+
+**Added while building slice 4, not drawn:** making an existing account an administrator asks "Make Riley Stone an administrator?" with the button Make administrator; your own email asks "Change your own administrator account?" and says you are signed out everywhere; the emergency mark alone signs nobody out, so nothing says so; open records that move are named among the changes; a refusal about what was typed (an email in use) closes the small dialog and shows in the editor; after a lost answer the code field is emptied, and in Staff accounts the dialog offers Reload; someone who became an administrator after the page was read is refused with Reload.
 
 ### During the deploy
 The web and the API deploy from one merge, in any order, so each says what it can do: the Security and Staff accounts answers carry one flag per slice.
