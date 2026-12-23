@@ -62,6 +62,8 @@ For a lost or stolen computer. It ends every session, forgets every device and c
 ### Reset two-step verification
 As today, and it always makes a new password, shown once. The screen has Secure account's layout with its own words: titled "Riley Stone's two-step verification is reset", no Google step, and Done lists only what was done. It keeps its one tick, "I checked with Casey by phone or in person", which starts empty with the button off.
 
+Added while building slice 2, not drawn: someone on emailed codes reads "For someone who can't get into the email they get codes on, and lost their recovery codes", as the sign-in page puts it; "Reading their account…" shows until the button can turn on; and Reset again is refused with "Riley has already chosen their own password. Nothing was changed." once the password it warned about is replaced. The history says "Team lead's dispatcher record changed" where the role didn't.
+
 ### Any password an administrator makes
 One API function serves Secure account, Reset two-step and Staff accounts' Reset password. It ends the password limits (below), and refuses when another administrator made one in the last 10 minutes that the person hasn't replaced yet.
 
@@ -138,7 +140,7 @@ The web and the API deploy from one merge, in any order, so each says what it ca
 - **Older web, new API:** Forget devices keeps working until slice 4, which removes it. A reset from the older web, which can't show a password, works as today and makes none, until slice 4 refuses it with "Reload the page". Changing an administrator without a code answers 400 "Reload the page: your authenticator code is needed." New history rows show as "Recorded".
 - **Older web, new API, Reset password:** when another administrator made a password in the last 10 minutes, an older page shows the refusal but has no Reset again. Reloading brings the new page.
 - **Older API and Unlock:** it ignores the marker, so someone may stay refused at their desk until the 15 minutes end.
-- **Slice 4** also removes the secureAccounts flag and the web's branches for an API without it.
+- **Slice 4** also removes the secureAccounts flag and the web's branches for an API without it, and slice 2's: resetMakesPassword (API, schema, demo, page), onNoPassword, the older reset dialog in staff-security.tsx, reset-words.ts with its test, and MfaService.adminReset with the optional confirmed.
 - **Slice 4:** an older API could pick up the new alert and send a blank message, as with every new kind. Deploy it at a quiet time.
 
 ### Live demo

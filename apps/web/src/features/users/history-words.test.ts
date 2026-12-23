@@ -16,7 +16,9 @@ test('says what was done, and only that', () => {
 test('a row from before the details were kept claims nothing', () => {
   assert.deepEqual(words('MFA_RESET_BY_ADMIN', {}), { what: 'Two-step verification reset', detail: null });
   assert.match(words('MFA_RESET_BY_ADMIN', { reason: 'administrator-role', method: 'EMAIL' }).detail!, /authenticator app/);
-  assert.deepEqual(words('USER_ROLE_CHANGED', { fields: ['memberId'] }), { what: 'Role changed', detail: null });
+  assert.deepEqual(words('USER_ROLE_CHANGED', { fields: ['role'] }), { what: 'Role changed', detail: null });
+  assert.equal(words('USER_ROLE_CHANGED', { fields: ['role', 'memberId'], from: 'A', to: 'B' }).what, 'Role changed');
+  assert.equal(words('USER_ROLE_CHANGED', { fields: ['memberId'] }).what, 'Team lead’s dispatcher record changed');
   assert.deepEqual(words('USER_STATUS_CHANGED', { fields: ['status'] }), { what: 'Turned on or off', detail: null });
   assert.deepEqual(words('USER_CREATED'), { what: 'Account created', detail: null });
   assert.deepEqual(words('SOMETHING_NEW', { password: 'x' }), { what: 'Recorded', detail: null });

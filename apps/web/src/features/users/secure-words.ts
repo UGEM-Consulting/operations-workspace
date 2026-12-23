@@ -2,6 +2,10 @@
 export interface Secured { devices: number; google: boolean; telegram: boolean; twoStep: boolean; signature: boolean }
 
 export const devicesForgotten = (count: number) => count ? `${count} trusted device${count === 1 ? '' : 's'} forgotten` : null;
+/** Who Reset two-step verification is for: codes come by email or on a phone, as the sign-in page says it. long: not once a try was refused. */
+export const resetFor = (method: string | null, long: boolean) => method === 'EMAIL'
+  ? `For someone who can’t get into the email they get codes on${long ? ', and lost their recovery codes' : ''}.`
+  : `For someone who lost the phone they get codes on${long ? ', and their recovery codes' : ''}.`;
 /** The Done line after Reset two-step verification (slice 2). twoStep is false when an earlier try, whose answer was lost, had reset it. */
 export function resetDoneLine(done: Pick<Secured, 'devices' | 'twoStep' | 'signature'>) {
   return `Done: ${['new password', 'signed out everywhere', devicesForgotten(done.devices), done.twoStep && 'two-step verification reset', done.signature && 'saved signature deleted'].filter(Boolean).join(', ')}.`;

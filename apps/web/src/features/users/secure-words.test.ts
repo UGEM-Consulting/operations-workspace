@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { backInWords, doneLine, keepOf, mayGetBackIn, resetDoneLine } from './secure-words.ts';
+import { backInWords, doneLine, keepOf, mayGetBackIn, resetDoneLine, resetFor } from './secure-words.ts';
 
 test('the Done line names only what was done', () => {
   assert.equal(doneLine({ devices: 2, google: true, telegram: true, twoStep: false, signature: true }), 'Done: signed out everywhere, 2 trusted devices forgotten, Google unlinked, Telegram disconnected, saved signature deleted.');
@@ -10,6 +10,10 @@ test('the Done line names only what was done', () => {
 test('the Done line after a reset leaves out what an earlier try had already done', () => {
   assert.equal(resetDoneLine({ devices: 2, twoStep: true, signature: true }), 'Done: new password, signed out everywhere, 2 trusted devices forgotten, two-step verification reset, saved signature deleted.');
   assert.equal(resetDoneLine({ devices: 0, twoStep: false, signature: false }), 'Done: new password, signed out everywhere.');
+});
+test('says a phone or an email, by how they get codes', () => {
+  assert.match(resetFor('TOTP', true), /lost the phone they get codes on, and their recovery codes\.$/);
+  assert.match(resetFor('EMAIL', false), /can’t get into the email they get codes on\.$/);
 });
 test('the sign-out warning gives the reason that applies', () => {
   assert.match(backInWords({ method: null, google: false }).title, /saved their password/);

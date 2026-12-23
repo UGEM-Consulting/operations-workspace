@@ -366,7 +366,7 @@ export class MfaService {
   /**
    * Section 67: who uses which second step, who is locked out now, trusted devices, last sign-in and the security history.
    * Never secrets, codes, IPs or device labels; events show their kind, the account, who did it and their metadata (field
-   * names and flags only, as recorded).
+   * names, flags, counts, and since section 92 the roles and on or off, as recorded).
    */
   async securityOverview() {
     const { mfaRequiredFor } = await this.policy();

@@ -299,7 +299,8 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
     const wrong = 'not-the-password-here', ip = '198.51.100.20', other = 'nobody.here@example.test';
     const makes: (() => Promise<string>)[] = [
       async () => (await secure({ keep: {} }).expect(200)).body.generatedPassword as string,
-      async () => (await agents.admin.patch(`/api/users/${users.riley.id}`).set(headers).send({ generatePassword: true }).expect(200)).body.generatedPassword as string];
+      async () => (await agents.admin.patch(`/api/users/${users.riley.id}`).set(headers).send({ generatePassword: true }).expect(200)).body.generatedPassword as string,
+      async () => { await WAYS_IN.staff_mfa(); return (await reset().expect(200)).body.generatedPassword as string; }];
     for (const make of makes) {
       await db.query('DELETE FROM login_attempts');
       for (let i = 0; i < 10; i++) await login(agent(), wrong, ip).expect(401);
@@ -335,7 +336,7 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
     expect((await login(agent(), body.generatedPassword).expect(200)).body.stage).toBe('password');
   }, 20000);
 
-  it('makes another password when the first answer was lost, but only right after a reset', async () => {
+  it('makes another password when the first answer was lost, but never over a password they chose', async () => {
     // Nothing to reset: they turned it off themselves meanwhile.
     expect((await reset().expect(409)).body).toMatchObject({ reason: 'NO_TWO_STEP' });
     expect(await db.query('SELECT "passwordHash" FROM users WHERE id = $1', [id()])).toEqual([{ passwordHash }]);
@@ -343,15 +344,31 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
     const lost = (await reset().expect(200)).body.generatedPassword;
     const { body } = await reset().expect(200);
     expect(body.done).toEqual({ devices: 0, twoStep: false, signature: false });
+    // However long it took to press the button again.
+    await db.query(`UPDATE staff_security_events SET "createdAt" = now() - interval '1 hour' WHERE "userId" = $1`, [id()]);
     await login(agent(), lost).expect(401);
     await login(agent(), body.generatedPassword).expect(200);
+    const latest = (await reset().expect(200)).body.generatedPassword;
+    await login(agent(), latest).expect(200);
     // Another administrator is told whose password it is, and may go on.
     expect((await reset(undefined, 'admin2').expect(409)).body).toMatchObject({ reason: 'PASSWORD_JUST_MADE', title: 'Morgan Example made a new password' });
     await reset({ confirmed: true, again: true }, 'admin2').expect(200);
     expect((await secure({ keep: {} }).expect(409)).body).toMatchObject({ reason: 'PASSWORD_JUST_MADE', title: 'Sam Example made a new password' });
-    // Once they replaced it, a page left open can't take their own password away.
+    // Refused before anything goes: their two-step, devices and signature, and the password Sam just made.
+    for (const table of KEPT_IF_REFUSED) await WAYS_IN[table]();
+    const kept = async () => ({ left: await left(), hash: await db.query('SELECT "passwordHash" FROM users WHERE id = $1', [id()]), resets: await db.query(`SELECT 1 FROM staff_security_events WHERE "userId" = $1 AND type = 'MFA_RESET_BY_ADMIN'`, [id()]) });
+    let before = await kept();
+    expect((await reset().expect(409)).body.reason).toBe('PASSWORD_JUST_MADE');
+    expect(await kept()).toEqual(before);
+    // Once they replaced it, a page left open can't take their own password or a new setup away, going on or not.
     await db.query(`UPDATE users SET "mustChangePassword" = false WHERE id = $1`, [id()]);
+    expect((await reset({ confirmed: true, again: true }).expect(409)).body).toMatchObject({ reason: 'PASSWORD_REPLACED', title: 'Riley has already chosen their own password' });
+    expect(await kept()).toEqual(before);
+    await db.query('DELETE FROM staff_mfa WHERE "userId" = $1', [id()]);
+    before = await kept();
+    expect((await reset({ confirmed: true, again: true }).expect(409)).body.reason).toBe('PASSWORD_REPLACED');
     expect((await reset(undefined, 'admin2').expect(409)).body.reason).toBe('NO_TWO_STEP');
+    expect(await kept()).toEqual(before);
   }, 30000);
 
   it('refuses a reset of your own or of an account that is off, and makes no password for a page that can’t show one', async () => {
@@ -379,6 +396,10 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
     const kept: { type: string; metadata: Record<string, unknown> }[] = await db.query('SELECT type, metadata FROM staff_security_events WHERE "userId" = $1 ORDER BY "createdAt"', [made]);
     const of = (type: string) => kept.filter(event => event.type === type).map(({ metadata }) => Object.fromEntries(Object.entries(metadata).filter(([key]) => key !== 'fields' && key !== 'sessionsRevoked')));
     expect([of('USER_CREATED'), of('USER_ROLE_CHANGED'), of('USER_STATUS_CHANGED'), of('USER_NAME_CHANGED')]).toEqual([[{ role: 'IT_SPECIALIST' }], [{ from: 'IT_SPECIALIST', to: 'DISPATCHER_MANAGER' }], [{ status: 'INACTIVE' }, { status: 'ACTIVE' }], [{}]]);
+    // The page depends on both of these, and drops them quietly when they are missing.
+    const page = (await agents.admin.get('/api/security').set(headers).expect(200)).body;
+    expect(page).toMatchObject({ secureAccounts: true, resetMakesPassword: true });
+    expect(page.events.find((event: { type: string; account: string }) => event.type === 'USER_ROLE_CHANGED' && event.account === 'Kasey Example').metadata).toMatchObject({ from: 'IT_SPECIALIST', to: 'DISPATCHER_MANAGER' });
     await db.query('DELETE FROM users WHERE id = $1', [made]);
   }, 20000);
 

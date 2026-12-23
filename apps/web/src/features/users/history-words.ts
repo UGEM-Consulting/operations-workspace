@@ -23,6 +23,8 @@ export function eventWords(type: string, details: Details | undefined, roleLabel
   if (type === 'MFA_RESET_BY_ADMIN') return { what, detail: kept.password === true ? listed(['new password, signed out everywhere', devices(kept), kept.signature === true && 'saved signature deleted'])
     : kept.method === 'EMAIL' ? 'Emailed codes stopped: administrators use an authenticator app' : null };
   if (type === 'USER_CREATED') return { what, detail: role(kept.role) };
+  // The same event when only a team lead's dispatcher record changed: their role didn't.
+  if (type === 'USER_ROLE_CHANGED' && Array.isArray(kept.fields) && kept.fields.includes('memberId') && !kept.fields.includes('role')) return { what: 'Team lead’s dispatcher record changed', detail: null };
   if (type === 'USER_ROLE_CHANGED') return { what, detail: role(kept.from) && role(kept.to) ? `From ${role(kept.from)} to ${role(kept.to)}` : null };
   if (type === 'USER_STATUS_CHANGED' && (kept.status === 'ACTIVE' || kept.status === 'INACTIVE')) return { what: kept.status === 'ACTIVE' ? 'Account turned on' : 'Account turned off', detail: null };
   return { what, detail: null };

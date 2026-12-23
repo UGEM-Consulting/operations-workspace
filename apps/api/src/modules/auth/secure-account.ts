@@ -4,7 +4,7 @@ import { updatedRows } from '../../common/changed-rows';
 import { StaffSavedSignature } from '../documents/documents.entity';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { lockAdministration } from './administration';
-import { JUST_MADE, giveNewPassword } from './admin-password';
+import { giveNewPassword } from './admin-password';
 import { clearAttempts } from './attempts';
 import { ConfirmedDto } from './mfa.dto';
 import { MfaMethod, SecurityEventType, StaffSecurityEvent } from './mfa.entity';
@@ -90,9 +90,11 @@ export class SecureAccountService {
     return this.db.transaction(async manager => {
       await lockAdministration(manager, actor);
       const { user } = await this.lockPerson(manager, id, false);
-      // Its answer was lost: the reset is done, and only a new password can be shown, so it may be asked for again meanwhile.
-      const repeated = again || user.mustChangePassword && !!(await manager.query(`SELECT 1 FROM staff_security_events WHERE "userId" = $1 AND type = $2 AND metadata->>'password' = 'true'
-        AND "createdAt" > now() - $3::interval LIMIT 1`, [id, SecurityEventType.MFA_RESET_BY_ADMIN, JUST_MADE]) as unknown[]).length;
+      // "Go on" was about an administrator's password: the one they chose since, and a new two-step setup, are theirs.
+      if (again && !user.mustChangePassword) throw new ConflictException({ reason: 'PASSWORD_REPLACED', title: `${user.firstName} has already chosen their own password`, message: 'Nothing was changed. Reload to see it as it is now.' });
+      // Its answer was lost: the reset is done, and only a new password can be shown, so it may be asked for again until theirs replaces it.
+      const repeated = again || user.mustChangePassword && !!(await manager.query(`SELECT 1 FROM staff_security_events WHERE "userId" = $1 AND type = $2 AND metadata->>'password' = 'true' LIMIT 1`,
+        [id, SecurityEventType.MFA_RESET_BY_ADMIN]) as unknown[]).length;
       await giveNewPassword(manager, user, actor.id, passwordHash, again);
       const twoStep = !!(await this.read(manager, id)).twoStep;
       if (!twoStep && !repeated) throw new ConflictException({ reason: 'NO_TWO_STEP', title: `${user.firstName} has no two-step verification any more`, message: 'Nothing was changed. Reload to see it as it is now.' });

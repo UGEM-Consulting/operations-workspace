@@ -5,8 +5,8 @@ import { attemptKey, clearAttempts } from './attempts';
 import { endPasswordLimits } from './login-limits';
 import { SecurityEventType } from './mfa.entity';
 
-/** How long a password an administrator made counts as just made. */
-export const JUST_MADE = '10 minutes';
+// How long a password an administrator made counts as just made.
+const JUST_MADE = '10 minutes';
 export const passwordChangeKey = (userId: string) => attemptKey('password-change', userId);
 
 /**

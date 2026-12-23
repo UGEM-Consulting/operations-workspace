@@ -87,7 +87,7 @@ integration('Team lead sign-ins and team pages (disposable PostgreSQL)', () => {
     expect(account).toMatchObject({ role: Role.TEAM_LEAD, status: UserStatus.ACTIVE, mustChangePassword: true, firstName: 'Jordan' });
     expect((await db.query(`SELECT "accountUserId" FROM dispatch_members WHERE id = $1`, [jordan]))[0].accountUserId).toBe(account.id);
     const events = await db.query(`SELECT type, metadata FROM staff_security_events WHERE "userId" = $1`, [account.id]);
-    expect(events).toEqual([{ type: 'USER_CREATED', metadata: expect.objectContaining({ reason: 'team-lead-sign-in' }) }]);
+    expect(events).toEqual([{ type: 'USER_CREATED', metadata: expect.objectContaining({ role: 'TEAM_LEAD', reason: 'team-lead-sign-in' }) }]);
     expect(JSON.stringify(events)).not.toContain('jordan.work');
     expect(await open()).toEqual([]);
     await complete(request.id).expect(409);

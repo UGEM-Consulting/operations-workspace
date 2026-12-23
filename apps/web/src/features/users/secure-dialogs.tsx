@@ -8,7 +8,7 @@ import { LocalTime } from '@/components/ui/local-time';
 import { waysInSchema, type WaysIn } from '@/lib/api-schemas';
 import { ApiError, errorMessage, mutate, readApi } from '@/lib/client-api';
 import type { ReadyPassword } from './password-ready-dialog';
-import { backInWords, doneLine, keepOf, mayGetBackIn, resetDoneLine, type Secured } from './secure-words';
+import { backInWords, doneLine, keepOf, mayGetBackIn, resetDoneLine, resetFor, type Secured } from './secure-words';
 
 export interface SecurePerson { id: string; firstName: string; lastName: string; email: string; method: string | null; devices: number; /** Two-step verification is required for them. */ required: boolean }
 const full = (person: SecurePerson) => `${person.firstName} ${person.lastName}`;
@@ -144,10 +144,10 @@ export function ResetTwoStepDialog({ person, onClose, onReset, onNoPassword, onR
       onReset({ kind: 'twoStep', name: full(person), firstName: person.firstName, email: result.email ?? person.email, password: result.generatedPassword, done: resetDoneLine(result.done) });
     } catch (failure) { setError(failure); setAgain(value => value || unanswered(failure) || !!justMade(failure)); setPending(false); }
   }
-  const stale = error instanceof ApiError && (error.reason?.code === 'ACCOUNT_OFF' || error.reason?.code === 'NO_TWO_STEP') ? error : null;
+  const stale = error instanceof ApiError && ['ACCOUNT_OFF', 'NO_TWO_STEP', 'PASSWORD_REPLACED'].includes(error.reason?.code ?? '') ? error : null;
   const who = person.firstName, lost = unanswered(error), made = justMade(error), first = !stale && !lost && !made;
-  return <Dialog open tone="danger" onClose={again ? onReload : onClose} busy={pending} protectChanges={false} title={`Reset ${full(person)}’s two-step verification?`}
-    description={`For someone who lost the phone they get codes on${first ? ', and their recovery codes' : ''}.`}
+  return <Dialog open tone="danger" onClose={again ? onReload : onClose} busy={pending} protectChanges={false} focusTitle title={`Reset ${full(person)}’s two-step verification?`}
+    description={resetFor(person.method, first)}
     actions={stale ? <Button type="button" onClick={onReload}>Reload</Button>
       : <Button type="button" variant="destructive" disabled={!checked || signature === null || pending} onClick={() => void reset()}>{pending ? 'Resetting…' : again ? 'Reset again' : 'Reset two-step verification'}</Button>}>
     <div className="space-y-4 text-sm">
@@ -162,6 +162,8 @@ export function ResetTwoStepDialog({ person, onClose, onReset, onNoPassword, onR
           <li>{person.required ? `${who} sets it up again when they sign in.` : `It’s optional for ${who}, so they sign in without a code until they turn it on again.`}</li>
           {signature === true ? <li>Their saved signature is deleted. They can save it again.</li> : signature === 'unknown' && <li>Their saved signature, if they have one, is deleted. They can save it again.</li>}
         </Box>
+        {/* In the signature line's place, and why the button is off meanwhile. */}
+        <p role="status" className={signature === null ? 'text-muted-foreground' : 'sr-only'}>{signature === null ? 'Reading their account…' : signature === false ? 'Their account is read.' : signature === true ? 'Their saved signature is deleted too.' : 'Their saved signature, if they have one, is deleted too.'}</p>
         <Checkbox label={`I checked with ${who} by phone or in person`} checked={checked} onChange={event => setChecked(event.currentTarget.checked)} /></>}
     </div>
   </Dialog>;
