@@ -4,6 +4,7 @@ import { DataSource, type EntityManager } from 'typeorm';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { clientContext } from '../documents/client-context';
 import { attemptKey, clearAttempts, countAttempt, readAttempts } from './attempts';
+import { lockAdministration } from './administration';
 import { GoogleOidc, GoogleSignInError, type GoogleIdentity, type OidcClient } from './google-oidc';
 import { MfaService } from './mfa.service';
 import { MfaMethod, SecurityEventType, StaffSecurityEvent } from './mfa.entity';
@@ -274,10 +275,7 @@ export class GoogleSignInService {
   async unlinkFor(actor: User, id: string) {
     if (actor.id === id) throw new BadRequestException('Use Account security to unlink your own Google account.');
     await this.db.transaction(async manager => {
-      // User administration's lock, and the actor checked again under it, as a two-step reset is.
-      await manager.query('SELECT pg_advisory_xact_lock(42002026)');
-      const current = await manager.getRepository(User).findOneBy({ id: actor.id });
-      if (!current || current.role !== Role.SYSTEM_ADMIN || current.status !== UserStatus.ACTIVE) throw new BadRequestException('Administrator access changed');
+      await lockAdministration(manager, actor);
       if (!await this.removeLink(manager, id, actor.id)) throw new NotFoundException();
     });
     return { linked: false };

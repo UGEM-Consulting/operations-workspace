@@ -7,6 +7,8 @@ import { hashPassword, verifyPassword } from './password';
 import { AuthRequest } from './session';
 import { ChangePasswordDto, LoginDto } from './auth.dto';
 import { attemptKey, clearAttempts, countAttempt, countAttempts, readAttempts } from './attempts';
+import { passwordChangeKey } from './admin-password';
+import { loginKeys } from './login-limits';
 import { MfaService } from './mfa.service';
 import { SecurityEventType, StaffSecurityEvent } from './mfa.entity';
 import { revokeUserSessions } from './revoke';
@@ -34,7 +36,7 @@ export class AuthService {
   constructor(private readonly db: DataSource, private readonly mfa: MfaService) {}
   async login(input: LoginDto, req: AuthRequest) {
     const ip = clientContext(req).ipAddress ?? 'unknown';
-    const keys = { ip: attemptKey('login-ip', ip), emailAndIp: attemptKey('login-email-ip', `${input.email}\n${ip}`), email: attemptKey('login-email', input.email) };
+    const keys = await loginKeys(this.db, input.email, ip);
     await this.db.query(`DELETE FROM login_attempts WHERE key IN (SELECT key FROM login_attempts WHERE "expiresAt" <= now() LIMIT 100)`);
     // Service, address and account-from-address counters in one round trip; any one over its limit refuses.
     const limited = [{ key: attemptKey('login-service', 'all'), ...LOGIN_LIMITS.service }, { key: keys.ip, ...LOGIN_LIMITS.ip }, { key: keys.emailAndIp, ...LOGIN_LIMITS.emailAndIp }];
@@ -63,7 +65,7 @@ export class AuthService {
   async changePassword(input: ChangePasswordDto, req: AuthRequest) {
     const forced = Boolean(req.session.mfaPending);
     const actor = forced ? this.mfa.pendingUser(req, 'password') : this.mfa.fullSessionUser(req);
-    const limitKey = attemptKey('password-change', actor.id);
+    const limitKey = passwordChangeKey(actor.id);
     if (await countAttempt(this.db, limitKey, WINDOW_SECONDS) > PASSWORD_CHANGE_LIMIT) throw new HttpException('Too many password change attempts. Try again later.', 429);
     const stored = await this.db.getRepository(User).createQueryBuilder('user').addSelect('user.passwordHash').where('user.id = :id', { id: actor.id }).getOne();
     if (!stored?.passwordHash || !await verifyPassword(stored.passwordHash, input.currentPassword)) throw new BadRequestException('Your current password is incorrect');

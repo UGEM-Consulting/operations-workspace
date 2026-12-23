@@ -113,7 +113,9 @@
     "POST /api/users/:id/devices/forget-all",
     "POST /api/users/:id/google/unlink",
     "POST /api/users/:id/mfa/reset",
-    "POST /api/users/:id/mfa/unlock"
+    "POST /api/users/:id/mfa/unlock",
+    "POST /api/users/:id/secure",
+    "POST /api/users/:id/sign-out"
   ],
   "DISPATCHER_MANAGER": [
     "GET /api/access/:page",
@@ -1468,6 +1470,7 @@
     "GET /api/telegram/groups",
     "GET /api/users",
     "GET /api/users/:id/open-records",
+    "GET /api/users/:id/ways-in",
     "GET /api/view/dispatch/drivers",
     "GET /api/view/dispatch/members",
     "GET /api/view/dispatch/members/:id",
@@ -1780,7 +1783,9 @@
     "POST /api/users/:id/devices/forget-all",
     "POST /api/users/:id/google/unlink",
     "POST /api/users/:id/mfa/reset",
-    "POST /api/users/:id/mfa/unlock"
+    "POST /api/users/:id/mfa/unlock",
+    "POST /api/users/:id/secure",
+    "POST /api/users/:id/sign-out"
   ],
   "TEAM_LEAD": [
     "GET /api/access/:page",

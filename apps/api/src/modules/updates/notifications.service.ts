@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { trackJob } from '../health/job-runs';
-import { BadRequestException, BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { BadRequestException, BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
 import { webOrigins } from '../../config/environment';
@@ -119,7 +119,12 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     if (!this.telegram.enabled) throw new BadRequestException('Telegram alerts are not available yet.');
     await onboardingLimit(this.db, 'staff-telegram-link:' + user.id, 10, 3600);
     const token = randomBytes(32).toString('base64url');
-    await this.db.getRepository(StaffTelegramLinkToken).save({ userId: user.id, tokenHash: hash(token), expiresAt: new Date(Date.now() + LINK_TTL_MS), consumedAt: null });
+    // Under their row, still signed in as this request was: no link is made while an administrator signs them out (section 92).
+    await this.db.transaction(async em => {
+      const [current] = await em.query('SELECT "authVersion" FROM users WHERE id = $1 FOR SHARE', [user.id]) as { authVersion: number }[];
+      if (current?.authVersion !== user.authVersion) throw new UnauthorizedException('Your sign-in expired. Sign in again.');
+      await em.getRepository(StaffTelegramLinkToken).save({ userId: user.id, tokenHash: hash(token), expiresAt: new Date(Date.now() + LINK_TTL_MS), consumedAt: null });
+    });
     return { url: `https://t.me/${this.telegram.botUsername}?start=${token}`, expiresAt: new Date(Date.now() + LINK_TTL_MS) };
   }
   async telegramCheck(user: User) {
