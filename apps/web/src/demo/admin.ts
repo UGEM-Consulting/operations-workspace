@@ -74,8 +74,8 @@ export function users(): (StaffUser & { memberId: string | null; mustChangePassw
   ];
   return [...Object.values(STAFF), ...extra].map(user => ({ ...user, status: user.id === uid(3, 11) ? 'INACTIVE' : 'ACTIVE', mfaEnabled: true, mfaMethod: user.role === 'SYSTEM_ADMIN' ? 'TOTP' as const : 'EMAIL' as const,
     memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, emergency: false, secureAccounts: true, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [],
-    // Section 71 part 1: two people linked Google (one's email changed in Google since).
-    google: user.role === 'SYSTEM_ADMIN' || user.role === 'IT_SPECIALIST' ? { emailDiffers: user.role === 'IT_SPECIALIST', lastSignInAt: at(0, -2) } : null }));
+    // Section 71 part 1: three people linked Google (one's email changed in Google since).
+    google: ['SYSTEM_ADMIN', 'IT_SPECIALIST', 'SAFETY_LEAD'].includes(user.role) ? { emailDiffers: user.role === 'SAFETY_LEAD', lastSignInAt: at(0, -2) } : null }));
 }
 export const securitySettings = () => ({ mfaRequiredFor: 'ADMINS' });
 
@@ -93,18 +93,27 @@ export const retentionDue = (): DueList => ({ total: 3, page: 1, pageSize: 20, d
 ] });
 export const retentionRuns = (): { items: RetentionRun[] } => ({ items: [] });
 
-/** GET security (section 67): fictional people with their second step, one locked out, and a short history. */
+/** GET security (section 67): fictional people with their second step, one locked out after wrong codes, one after 20 wrong passwords, one with 12 (section 92), and a short history. */
 export function staffSecurity(): StaffSecurity {
+  const minutes = (from: number) => new Date(Date.now() + from * 60_000).toISOString();
   const people = users().map((user, index) => ({ id: user.id, firstName: user.firstName, lastName: user.lastName, email: user.email, role: user.role, status: user.status, emergency: false,
     lastLoginAt: index === 1 ? null : at(-(index % 4)), method: user.mfaEnabled ? user.mfaMethod ?? null : null, devices: user.mfaMethod === 'EMAIL' ? 1 : 0, required: user.role === 'SYSTEM_ADMIN',
-    lockedUntil: index === 2 ? new Date(Date.now() + 40 * 60_000).toISOString() : null }));
+    lockedUntil: index === 2 ? minutes(40) : null,
+    passwords: index === 3 ? { count: 20, since: minutes(-6), until: minutes(9), locked: true } : index === 4 ? { count: 12, since: minutes(-3), until: minutes(12), locked: false } : null, canUseGoogle: !!user.google && !user.google.emailDiffers }));
   const named = (n: number) => `${people[n].firstName} ${people[n].lastName}`;
-  return { policy: 'ADMINS', secureAccounts: true, people, events: [
-    { id: uid(30, 5), type: 'ACCOUNT_SECURED', createdAt: at(0, -3), account: named(4), actor: named(0) },
-    { id: uid(30, 4), type: 'SIGNED_OUT_EVERYWHERE', createdAt: at(0, -5), account: named(3), actor: named(0) },
-    { id: uid(30, 1), type: 'MFA_LOCKED_OUT', createdAt: at(0, -1), account: named(2), actor: null },
+  return { policy: 'ADMINS', secureAccounts: true, resetMakesPassword: true, people, events: [
+    { id: uid(30, 10), type: 'MANY_WRONG_PASSWORDS', createdAt: minutes(-2), account: named(4), actor: null },
+    { id: uid(30, 11), type: 'MANY_WRONG_PASSWORDS', createdAt: minutes(-5), account: named(3), actor: null },
+    { id: uid(30, 1), type: 'MFA_LOCKED_OUT', createdAt: minutes(-20), account: named(2), actor: null },
+    { id: uid(30, 5), type: 'ACCOUNT_SECURED', createdAt: at(0, -3), account: named(4), actor: named(0), metadata: { devices: 1, google: true, telegram: true, twoStep: false, signature: false } },
+    { id: uid(30, 4), type: 'SIGNED_OUT_EVERYWHERE', createdAt: at(0, -5), account: named(3), actor: named(0), metadata: { devices: 2 } },
+    { id: uid(30, 12), type: 'MFA_UNLOCKED', createdAt: at(0, -6), account: named(3), actor: named(0), metadata: { codes: false, passwords: true } },
     { id: uid(30, 2), type: 'TRUSTED_DEVICE_USED', createdAt: at(-1), account: named(3), actor: named(3) },
-    { id: uid(30, 3), type: 'USER_PASSWORD_SET', createdAt: at(-2), account: named(4), actor: named(0) }] };
+    { id: uid(30, 3), type: 'USER_PASSWORD_SET', createdAt: at(-2), account: named(4), actor: named(0) },
+    { id: uid(30, 6), type: 'MFA_RESET_BY_ADMIN', createdAt: at(-2, -1), account: named(3), actor: named(0), metadata: { password: true, devices: 1, twoStep: true, signature: true } },
+    { id: uid(30, 7), type: 'USER_ROLE_CHANGED', createdAt: at(-3), account: named(4), actor: named(0), metadata: { from: 'TEAM_LEAD', to: 'DISPATCHER_MANAGER' } },
+    { id: uid(30, 8), type: 'USER_STATUS_CHANGED', createdAt: at(-3, -1), account: named(5), actor: named(0), metadata: { status: 'INACTIVE' } },
+    { id: uid(30, 9), type: 'USER_CREATED', createdAt: at(-4), account: named(3), actor: named(0), metadata: { role: 'IT_SPECIALIST' } }] };
 }
 
 /** GET users/:id/ways-in (section 92): what is connected to a fictional account. Google and Telegram were connected this week, as a thief would. */

@@ -8,16 +8,16 @@ import { LocalTime } from '@/components/ui/local-time';
 import { waysInSchema, type WaysIn } from '@/lib/api-schemas';
 import { ApiError, errorMessage, mutate, readApi } from '@/lib/client-api';
 import type { ReadyPassword } from './password-ready-dialog';
-import { backInWords, doneLine, keepOf, mayGetBackIn, type Secured } from './secure-words';
+import { backInWords, doneLine, keepOf, mayGetBackIn, resetDoneLine, resetFor, type Secured } from './secure-words';
 
 export interface SecurePerson { id: string; firstName: string; lastName: string; email: string; method: string | null; devices: number; /** Two-step verification is required for them. */ required: boolean }
 const full = (person: SecurePerson) => `${person.firstName} ${person.lastName}`;
 const CHANGE: Record<string, string> = { GOOGLE_LINKED: 'Google account linked', TELEGRAM_CONNECTED: 'Telegram connected', MFA_ENROLLED: 'Two-step verification set up',
   MFA_AUTHENTICATOR_REPLACED: 'New authenticator', MFA_RECOVERY_CODE_USED: 'Recovery code used', MFA_RECOVERY_CODES_REGENERATED: 'New recovery codes' };
-const unanswered = (error: unknown) => error instanceof ApiError && (error.kind === 'network' || error.kind === 'unavailable');
+export const unanswered = (error: unknown) => error instanceof ApiError && (error.kind === 'network' || error.kind === 'unavailable');
 
 /** A refusal inside a dialog: read out, and focused, so the next key press isn't lost on a button that went away. */
-export function Refusal({ error, tone = 'danger', title, children }: { error: unknown; tone?: 'danger' | 'warning'; title?: ReactNode; children: ReactNode }) {
+export function Refusal({ error, tone = 'danger', title, children }: { error: unknown; tone?: 'danger' | 'warning' | 'info'; title?: ReactNode; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.focus(); }, [error]);
   return <div ref={ref} tabIndex={-1} className="outline-none"><Alert tone={tone} role="alert" title={title}><p>{children}</p></Alert></div>;
@@ -118,6 +118,53 @@ export function SignOutDialog({ person, google, onClose, onDone, onSecure, onRel
         {mayGetBackIn({ method: person.method, google }) && <Alert tone="warning" title={why.title} actions={<Button type="button" size="sm" variant="outline" onClick={onSecure}>Secure account instead</Button>}>
           <p>{why.text}</p></Alert>}
         {person.method && <p className="text-muted-foreground">Lost the phone they get codes on? Use Reset two-step verification.</p>}</>}
+    </div>
+  </Dialog>;
+}
+
+/**
+ * Section 92, SecureResetTwoStepScreen: for someone who lost the phone they get codes on. It always makes a new password, or the old one alone
+ * would let in whoever knows it. onNoPassword: an older API answered, which makes none.
+ */
+export function ResetTwoStepDialog({ person, onClose, onReset, onNoPassword, onReload }: { person: SecurePerson; onClose: () => void; onReset: (ready: ReadyPassword) => void; onNoPassword: () => void; onReload: () => void }) {
+  // Read for the saved signature only, so when it can't be read the reset goes on and the line says "if".
+  const [signature, setSignature] = useState<boolean | 'unknown' | null>(null);
+  const [checked, setChecked] = useState(false), [pending, setPending] = useState(false), [error, setError] = useState<unknown>(null), [again, setAgain] = useState(false);
+  useEffect(() => {
+    let current = true;
+    readApi<unknown>(`users/${person.id}/ways-in`).then(answer => { if (current) setSignature(waysInSchema.parse(answer).signature); }).catch(() => { if (current) setSignature('unknown'); });
+    return () => { current = false; };
+  }, [person.id]);
+  async function reset() {
+    if (pending) return;
+    setPending(true);
+    try {
+      const result = await mutate<{ generatedPassword?: string; email?: string; done?: Secured }>(`users/${person.id}/mfa/reset`, 'POST', { confirmed: true, ...(justMade(error) ? { again: true } : {}) });
+      if (!result.generatedPassword || !result.done) return onNoPassword();
+      onReset({ kind: 'twoStep', name: full(person), firstName: person.firstName, email: result.email ?? person.email, password: result.generatedPassword, done: resetDoneLine(result.done) });
+    } catch (failure) { setError(failure); setAgain(value => value || unanswered(failure) || !!justMade(failure)); setPending(false); }
+  }
+  const stale = error instanceof ApiError && ['ACCOUNT_OFF', 'NO_TWO_STEP', 'PASSWORD_REPLACED'].includes(error.reason?.code ?? '') ? error : null;
+  const who = person.firstName, lost = unanswered(error), made = justMade(error), first = !stale && !lost && !made;
+  return <Dialog open tone="danger" onClose={again ? onReload : onClose} busy={pending} protectChanges={false} focusTitle title={`Reset ${full(person)}’s two-step verification?`}
+    description={resetFor(person.method, first)}
+    actions={stale ? <Button type="button" onClick={onReload}>Reload</Button>
+      : <Button type="button" variant="destructive" disabled={!checked || signature === null || pending} onClick={() => void reset()}>{pending ? 'Resetting…' : again ? 'Reset again' : 'Reset two-step verification'}</Button>}>
+    <div className="space-y-4 text-sm">
+      {stale ? <Refusal error={stale} title={stale.reason?.title}>{stale.message}</Refusal>
+        : lost ? <Refusal error={error} title="We don’t know if it worked">The connection was lost. The password may already be changed, and it can’t be shown again. Reset again to get one that works.</Refusal>
+          : made ? <JustMade error={error as ApiError} />
+            : error ? <Refusal error={error}>{errorMessage(error)}</Refusal> : null}
+      {first && <>
+        <Box title="What happens">
+          <li>A new password is made. You see it once, and give it to {who} by phone or in person.</li>
+          <li>{who} is signed out everywhere, and trusted devices are forgotten.</li>
+          <li>{person.required ? `${who} sets it up again when they sign in.` : `It’s optional for ${who}, so they sign in without a code until they turn it on again.`}</li>
+          {signature === true ? <li>Their saved signature is deleted. They can save it again.</li> : signature === 'unknown' && <li>Their saved signature, if they have one, is deleted. They can save it again.</li>}
+        </Box>
+        {/* In the signature line's place, and why the button is off meanwhile. */}
+        <p role="status" className={signature === null ? 'text-muted-foreground' : 'sr-only'}>{signature === null ? 'Reading their account…' : signature === false ? 'Their account is read.' : signature === true ? 'Resetting will also delete their saved signature.' : 'Resetting will also delete their saved signature, if they have one.'}</p>
+        <Checkbox label={`I checked with ${who} by phone or in person`} checked={checked} onChange={event => setChecked(event.currentTarget.checked)} /></>}
     </div>
   </Dialog>;
 }

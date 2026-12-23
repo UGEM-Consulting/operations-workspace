@@ -8,7 +8,7 @@ import { giveNewPassword } from './admin-password';
 import { clearAttempts } from './attempts';
 import { ConfirmedDto } from './mfa.dto';
 import { MfaMethod, SecurityEventType, StaffSecurityEvent } from './mfa.entity';
-import { codeKeys, enrolKey } from './mfa.service';
+import { codeKeys, enrolKey, removeTwoStep } from './mfa.service';
 import { googleLinkKey } from './google-sign-in';
 import { cutOffHelpChat, lockHelpChat } from '../updates/help-disconnect';
 import { generatePassword, hashPassword } from './password';
@@ -22,6 +22,8 @@ const TWO_STEP_CHANGES = [SecurityEventType.MFA_ENROLLED, SecurityEventType.MFA_
 const SHOWN_CHANGES = [...TWO_STEP_CHANGES, SecurityEventType.GOOGLE_LINKED, SecurityEventType.MFA_RECOVERY_CODE_USED];
 // Changes this recent are listed, and a two-step one starts Reset two-step ticked: a thief may have made it.
 const SHOWN_DAYS = 7;
+// Every limit someone in the account can use up, for the person who gets it back.
+const personLimits = (id: string) => [...Object.values(codeKeys(id)), enrolKey(id), googleLinkKey(id)];
 interface WaysIn { google: Date | null; telegram: Date | null; twoStep: Date | null; method: MfaMethod | null }
 
 /** Section 92: an administrator closes every way into someone else's account, or signs them out everywhere. */
@@ -66,17 +68,42 @@ export class SecureAccountService {
         if (chatId) await cutOffHelpChat(manager, id, chatId);
       }
       // A setup never finished goes in any case, and so does a new authenticator waiting for its first code.
-      if (!ways.twoStep || done.twoStep) {
-        await manager.query('DELETE FROM staff_mfa_recovery_codes WHERE "userId" = $1', [id]);
-        await manager.query('DELETE FROM staff_mfa WHERE "userId" = $1', [id]);
-      } else await manager.query('UPDATE staff_mfa SET "pendingSecretCiphertext" = NULL, "pendingCreatedAt" = NULL WHERE "userId" = $1', [id]);
+      if (!ways.twoStep || done.twoStep) await removeTwoStep(manager, id);
+      else await manager.query('UPDATE staff_mfa SET "pendingSecretCiphertext" = NULL, "pendingCreatedAt" = NULL WHERE "userId" = $1', [id]);
       await manager.query('DELETE FROM staff_mfa_email_codes WHERE "userId" = $1', [id]);
       done.signature = !!(await manager.getRepository(StaffSavedSignature).delete({ userId: id })).affected;
       await revokeUserSessions(manager, user);
-      await clearAttempts(manager, [...Object.values(codeKeys(id)), enrolKey(id), googleLinkKey(id)]);
+      await clearAttempts(manager, personLimits(id));
       // One row says all of it: which ways in were closed, never a value.
       await manager.insert(StaffSecurityEvent, { userId: id, actorId: actor.id, type: SecurityEventType.ACCOUNT_SECURED, metadata: done });
       return { generatedPassword, email: user.email, done };
+    });
+  }
+
+  /**
+   * For someone who lost the phone they get codes on: removes two-step verification and always makes a new password (returned
+   * once), or the old one alone would let in whoever knows it. Google and Telegram stay.
+   */
+  async resetTwoStep(actor: User, id: string, again: boolean) {
+    this.someoneElse(actor, id);
+    const generatedPassword = generatePassword(), passwordHash = await hashPassword(generatedPassword);
+    return this.db.transaction(async manager => {
+      await lockAdministration(manager, actor);
+      const { user } = await this.lockPerson(manager, id, false);
+      // "Go on" was about an administrator's password: the one they chose since, and a new two-step setup, are theirs.
+      if (again && !user.mustChangePassword) throw new ConflictException({ reason: 'PASSWORD_REPLACED', title: `${user.firstName} has already chosen their own password`, message: 'Nothing was changed. Reload to see it as it is now.' });
+      // Its answer was lost: the reset is done, and only a new password can be shown, so it may be asked for again until theirs replaces it.
+      const repeated = again || user.mustChangePassword && !!(await manager.query(`SELECT 1 FROM staff_security_events WHERE "userId" = $1 AND type = $2 AND metadata->>'password' = 'true' LIMIT 1`,
+        [id, SecurityEventType.MFA_RESET_BY_ADMIN]) as unknown[]).length;
+      await giveNewPassword(manager, user, actor.id, passwordHash, again);
+      const twoStep = !!(await this.read(manager, id)).twoStep;
+      if (!twoStep && !repeated) throw new ConflictException({ reason: 'NO_TWO_STEP', title: `${user.firstName} has no two-step verification any more`, message: 'Nothing was changed. Reload to see it as it is now.' });
+      await removeTwoStep(manager, id);
+      const done = { devices: await this.devices(manager, user), twoStep, signature: !!(await manager.getRepository(StaffSavedSignature).delete({ userId: id })).affected };
+      await revokeUserSessions(manager, user);
+      await clearAttempts(manager, personLimits(id));
+      await manager.insert(StaffSecurityEvent, { userId: id, actorId: actor.id, type: SecurityEventType.MFA_RESET_BY_ADMIN, metadata: { password: true, ...done } });
+      return { mfaEnabled: false, generatedPassword, email: user.email, done };
     });
   }
 

@@ -282,9 +282,10 @@ integration('Identity integration (isolated PostgreSQL database only)', () => {
     expect((await request(app.getHttpServer()).post('/api/auth/login').set(headers).send({ email: 'forced@example.test', password: chosen }).expect(200)).body.user.id).toBe(created.body.id);
     const audit = await events(created.body.id);
     expect(audit.map(({ type, actorId }) => [type, actorId])).toEqual([['USER_CREATED', accounts.get(Role.SYSTEM_ADMIN)!.id], ['PASSWORD_CHANGED', created.body.id]]);
-    expect(audit[0].metadata).toEqual({ fields: ['firstName', 'lastName', 'email', 'role', 'password'] });
+    // The role is kept (section 92); no other value is.
+    expect(audit[0].metadata).toEqual({ fields: ['firstName', 'lastName', 'email', 'role', 'password'], role: 'IT_SPECIALIST' });
     expect(audit[1].metadata).toEqual({ forced: true });
-    expect(JSON.stringify(audit)).not.toMatch(new RegExp(`${initial}|${chosen}|forced@|Fictional|IT_SPECIALIST`));
+    expect(JSON.stringify(audit)).not.toMatch(new RegExp(`${initial}|${chosen}|forced@|Fictional`));
   }, 30000);
   it('continues a forced password change with the authenticator step', async () => {
     const id = accounts.get(Role.SYSTEM_ADMIN)!.id;

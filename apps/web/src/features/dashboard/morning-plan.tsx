@@ -10,6 +10,7 @@ import { CoDriverIcon } from '@/components/ui/co-driver-icon';
 import { Disclosure } from '@/components/ui/disclosure';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge } from '@/components/ui/status-badge';
+import { canPlan } from '@/features/health/job-view';
 import { errorMessage, mutate } from '@/lib/client-api';
 
 export interface PlanRow { key: string; title: string; href: string }
@@ -57,8 +58,7 @@ function PlanCard({ rows, userId, admin }: { rows: PlanRow[]; userId: string; ad
   const byKey = new Map(rows.map(row => [row.key, row]));
   const planned = plan?.plan.flatMap(item => { const row = byKey.get(item.key); return row ? [{ ...row, reason: item.reason }] : []; }) ?? [];
   const inPlan = new Set(planned.map(row => row.key)), rest = plan ? rows.filter(row => !inPlan.has(row.key)) : [];
-  // Two-step verification is never sent (who must use it is worked out on the page), so it alone gives nothing to plan.
-  const plannable = rows.some(row => row.key !== 'mfa');
+  const plannable = canPlan(rows);
   return <Card>
     <CardHeader title="Your plan for today" description={plan ? undefined : 'Claude orders Needs you for one person doing IT, with a short reason for each. Names stay here: Claude gets Person 1, Person 2…'}
       actions={plan ? <Badge tone="info" label="Drafted by Claude · check before using" /> : undefined} />

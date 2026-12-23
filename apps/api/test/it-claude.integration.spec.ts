@@ -14,6 +14,7 @@ import { AuthModule } from '../src/modules/auth/auth.module';
 import { installSessions } from '../src/modules/auth/session';
 import { hashPassword } from '../src/modules/auth/password';
 import { codeKeys } from '../src/modules/auth/mfa.service';
+import { loginEmailKey } from '../src/modules/auth/login-limits';
 import { User, Role, UserStatus } from '../src/modules/users/user.entity';
 import { ItModule } from '../src/modules/it/it.module';
 import { InsuranceModule } from '../src/modules/insurance/insurance.module';
@@ -125,6 +126,8 @@ integration('Morning plan and drafts (disposable PostgreSQL)', () => {
   it('plans Needs you with people as Person 1, 2…, puts the names back, and shows nothing for an answer out of shape', async () => {
     await db.query(`UPDATE claude_settings SET "planOn" = true`);
     await lockOut();
+    // A lock after 20 wrong passwords is never sent (section 92).
+    await db.query(`INSERT INTO login_attempts (key, attempts, "expiresAt") VALUES ($1, 20, now() + interval '9 minutes')`, [loginEmailKey(users.admin.email)]);
     // Claude orders every row it was sent, last first; a lockout's reason names its Person N, as Claude would.
     const rowsOf = (content: string) => content.split('\n').filter(line => /^\d+\. /.test(line));
     claudeAnswer = content => ({ order: rowsOf(content).map((line, i) => ({ row: i + 1, reason: /Person \d+/.exec(line) ? `${/Person \d+/.exec(line)![0]} can’t work: call them, then unlock.` : 'Later.' })).reverse() });
@@ -133,6 +136,8 @@ integration('Morning plan and drafts (disposable PostgreSQL)', () => {
     expect(sent).toBe(answer.sent);
     expect(sent).toMatch(/^Today is .+ US Eastern\. Order these rows for one person doing IT:\n/);
     expect(rowsOf(sent).filter(line => /^\d+\. Locked out after wrong codes · Person \d+ · lock ends \d{1,2}:\d{2}\s[AP]M$/.test(line))).toHaveLength(2);
+    expect(sent).not.toMatch(/wrong passwords/i);
+    expect(sent.match(/Locked out/g)).toHaveLength(2);
     for (const secret of ['Zebulon', 'Vance', 'Odalys', 'Lindqvist', 'example.test']) expect(sent).not.toContain(secret);
     // The page's own keys, in Claude's order (here every row, last first), with the names put back here.
     expect(answer.plan).toHaveLength(rowsOf(sent).length);

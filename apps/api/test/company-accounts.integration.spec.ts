@@ -197,6 +197,12 @@ integration('Company accounts at other MCs (disposable PostgreSQL)', () => {
     expect((await profile(morgan)).timeline.entries.find((entry: { title: string; body: string | null }) => entry.title === 'Account at Lakeside Carriers added: RingCentral number' && !!entry.body)).toMatchObject({ body: expect.stringMatching(/that was someone else’s is theirs now/) });
     // One entry per account: the confirmation isn't a second one.
     expect((await profile(morgan)).timeline.entries.filter((entry: { title: string }) => entry.title.startsWith('Account at Lakeside Carriers recorded'))).toEqual([]);
+    // Opened again after closing, it asks the same (section 88's staging test).
+    const change = (body: Row) => agents.it.patch(`/api/company-accounts/${added.id}`).set(headers).send(body);
+    const { version } = (await change({ version: added.version, status: 'CLOSED', closedOn: usDay('latest') }).expect(200)).body;
+    expect((await change({ version, status: 'ACTIVE' }).expect(409)).body).toMatchObject({ reason: 'PREVIOUS_OWNER' });
+    await change({ version, status: 'ACTIVE', previousOwnerConfirmed: true }).expect(200);
+    expect(await db.query(`SELECT metadata FROM dispatch_events WHERE "memberId" = $1 AND event = 'COMPANY_ACCOUNT_CHANGED' AND metadata->>'status' = 'ACTIVE'`, [morgan])).toEqual([{ metadata: expect.objectContaining({ accountId: added.id, previousOwnerConfirmed: ['ringCentralNumber'] }) }]);
   });
 
   it('refuses a rollback while accounts at other companies are recorded', async () => {

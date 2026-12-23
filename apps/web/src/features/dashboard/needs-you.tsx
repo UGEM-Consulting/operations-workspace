@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { AlertTriangle, CalendarClock, KeyRound, Lock, Mail, Pause, PhoneOff, Send, ServerOff, Trash2 } from 'lucide-react';
 import { followUpTitle } from '@/features/it/follow-up-words';
 import { taskHref } from '@/features/it/task-href';
+import { lockRows } from '@/features/users/lock-words';
 import { JOBS_ROW, type Line, needsYouJobs, needsYouText, placeJobsRow } from '@/features/health/job-view';
 import type { NeedsYou as NeedsYouData, NeedsYouJobs, StaffSecurity } from '@/lib/api-schemas';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -29,7 +30,8 @@ export function needsYouRows(data: NeedsYouData | null, security: StaffSecurity 
   if (data.possible?.count) rows.push({ key: 'possible', tone: data.possible.overdue ? 'danger' : 'warning', icon: data.possible.overdue ? AlertTriangle : CalendarClock,
     title: `${data.possible.count} possible ${data.possible.count === 1 ? 'request' : 'requests'} from group messages to decide${data.possible.overdue ? `, ${data.possible.overdue} urgent overdue` : data.possible.urgent ? `, ${data.possible.urgent} urgent` : ''}`,
     detail: 'Create a request, add it to their open one, or mark it not IT’s', href: '/it/tasks?view=help', action: 'Open' });
-  for (const person of security?.people.filter(person => person.lockedUntil) ?? []) rows.push({ key: `lock-${person.id}`, tone: 'danger', icon: Lock, title: `Locked out after wrong codes: ${person.firstName} ${person.lastName}`, detail: 'Unlock after checking with them', href: '/staff-security', action: 'Open Security' });
+  // Section 92 slice 3: after wrong codes first, then after 20 wrong passwords.
+  for (const row of lockRows(security?.people ?? [])) rows.push({ ...row, tone: 'danger', icon: Lock, href: '/staff-security', action: 'Open Security' });
   // Section 85: leavers whose RingCentral user is still enabled (Compared with RingCentral, that list).
   if (leftInRingCentral) rows.push({ key: 'rc-left', tone: 'danger', icon: PhoneOff, title: `${leftInRingCentral} ${leftInRingCentral === 1 ? 'number' : 'numbers'} still enabled in RingCentral for people who left`, detail: 'They may still be able to call and text. Disable the user in the Admin Portal.', href: '/it/accounts-register/ringcentral?what=left', action: 'Open' });
   // Section 71 part B: follow-ups after removals, from their day (someone back first).

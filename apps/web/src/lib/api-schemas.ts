@@ -502,9 +502,16 @@ export const overviewReportSchema = z.looseObject({ period: reportPeriod, starti
 /** GET /security (section 67, administrators): people with their second step, devices and last sign-in; the security history. */
 /** secureAccounts: Secure account and Sign out everywhere (section 92); an older API sends none, and the page keeps Forget devices. */
 export const staffSecuritySchema = z.looseObject({ policy: text, secureAccounts: z.boolean().optional().catch(undefined),
+  // Section 92 slice 2: Reset two-step makes a new password; an older API sends none, and its reset makes none.
+  resetMakesPassword: z.boolean().optional().catch(undefined),
   people: z.array(z.looseObject({ id: text, firstName: text, lastName: text, email: text, role: text, status: text, emergency: z.boolean().catch(false), lastLoginAt: nullableText,
-    method: nullableText, devices: z.number(), required: z.boolean(), lockedUntil: nullableText })),
-  events: z.array(z.looseObject({ id: text, type: text, createdAt: text, account: nullableText, actor: nullableText })) });
+    method: nullableText, devices: z.number(), required: z.boolean(), lockedUntil: nullableText,
+    // Section 92 slice 3: 10 or more wrong passwords in 15 minutes; an older API sends none.
+    passwords: z.looseObject({ count: z.number(), since: text, until: text, locked: z.boolean() }).nullable().optional().catch(undefined),
+    // Whether Sign in with Google works for them now: linked, the same email, and on for their domain.
+    canUseGoogle: z.boolean().optional().catch(undefined) })),
+  events: z.array(z.looseObject({ id: text, type: text, createdAt: text, account: nullableText, actor: nullableText,
+    metadata: z.record(z.string(), z.unknown()).optional().catch(undefined) })) });
 export type StaffSecurity = z.infer<typeof staffSecuritySchema>;
 /** GET users/:id/ways-in (section 92): what is connected to someone's account, each with when it last changed, and this week's changes. */
 export const waysInSchema = z.looseObject({ status: text, google: nullableText, telegram: nullableText, twoStep: nullableText, twoStepRecent: z.boolean(), signature: z.boolean(), changes: z.array(z.looseObject({ type: text, at: text })) });
@@ -653,7 +660,7 @@ export const googleSettingsSchema = z.looseObject({ version: z.number(), checksO
   // Section 71 part 1: Sign in with Google (an older API sends none).
   signIn: z.looseObject({ on: z.boolean(), configured: z.boolean(), redirectUris: z.array(text), linked: z.number() }).optional().catch(undefined) });
 /** Section 85: Settings › RingCentral (administrators). Never a credential; the last test is counts and safe codes. */
-export const rcSettingsSchema = z.looseObject({ version: z.number(), checksOn: z.boolean(), state: z.enum(['NOT_CONFIGURED', 'CONNECTED', 'REFUSED']).catch('NOT_CONFIGURED'),
+export const rcSettingsSchema = z.looseObject({ version: z.number(), checksOn: z.boolean(), canTurnOn: z.boolean().optional().catch(undefined), state: z.enum(['NOT_CONFIGURED', 'CONNECTED', 'REFUSED']).catch('NOT_CONFIGURED'),
   configured: z.boolean(), jwtExpiresAt: nullableText.catch(null), onlyTestUsers: z.number().catch(0),
   lastTestAt: nullableText, lastTest: z.looseObject({ at: text, passed: z.boolean(), steps: z.array(z.looseObject({ key: text, ok: z.boolean(), count: z.number().optional(), companyCount: z.number().optional(),
     extension: nullableText.optional(), code: text.optional(), warning: z.boolean().optional() })) }).nullable().catch(null),

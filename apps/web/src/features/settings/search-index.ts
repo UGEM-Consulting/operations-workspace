@@ -44,7 +44,7 @@ export const SEARCH_INDEX: SearchEntry[] = [
   // Settings that live on other Admin pages.
   { label: 'Telegram groups and where each alert goes', words: 'alerts notifications routes link group bot', where: 'Admin › Telegram', href: '/telegram', nav: 'telegram' },
   { label: 'Delete records past their period', words: 'retention keeping records holds deleting', where: 'Admin › Keeping records', href: '/retention', nav: 'retention' },
-  { label: 'Secure an account, sign out everywhere, lockouts, reset two-step, unlink Google', words: 'security people stolen hacked lost laptop computer phone trusted forget devices 2fa mfa unlock', where: 'Admin › Security', href: '/staff-security', nav: 'staffsecurity' },
+  { label: 'Secure an account, sign out everywhere, lockouts, reset two-step, unlink Google', words: 'security people stolen hacked lost laptop computer phone trusted forget devices 2fa mfa unlock locked wrong password codes', where: 'Admin › Security', href: '/staff-security', nav: 'staffsecurity' },
   { label: 'Emergency administrator', words: 'backup admin staff accounts', where: 'Admin › Staff accounts', href: '/staff-accounts', nav: 'users' },
   { label: 'Messages not delivered and background jobs', words: 'system health outbox failures', where: 'Admin › System health', href: '/system-health', nav: 'systemhealth' },
   { label: 'Claims keywords and drivers’ groups', words: 'claims keywords telegram groups languages', where: 'Insurance › From Telegram › Groups and keywords', href: '/insurance/claims/reports/groups', nav: 'claimreports' },
