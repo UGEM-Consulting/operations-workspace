@@ -12,6 +12,7 @@ Section 85's sheet (read-only checks for the main company) stays as it is, unles
 **Why:**
 - **Dec 21:** the user (IT Manager, a RingCentral Super Admin) said every MC has its own RingCentral account.
 - **Dec 22:** they asked to "choose number based on type of user, state, city, area code. Also, add/remove to sms, enable outbound/inbound call recordings", in RingCentral's own order: state, then cities, then area codes, then the numbers. Nothing is to be set up in the workspace.
+- **Dec 23:** they showed RingCentral's own Add Users and Select Number windows, and said "no need for number inventory": Choose a number offers RingCentral's **new numbers** only, as Select Number › New Numbers does (a state, then an area code with its city, then the numbers). 708 numbers show under 312 because few 312 numbers are free. They also showed a private JWT app, so decision 1 is settled: a private app per account.
 
 ### How the two parts fit (the conflicts, and how they are settled)
 | Topic | Section 89 said | Section 91 said | Now |
@@ -20,10 +21,10 @@ Section 85's sheet (read-only checks for the main company) stays as it is, unles
 | The change credential at an MC | — | No rc_connections columns | Each MC connection holds an **optional change credential** (client ID, secret, JWT). It is added, replaced and removed under Part 1's rules: refusals first, a fresh code, encrypted with RINGCENTRAL_KEYS_ENCRYPTION_KEY with the field in the associated data, and cleared on Remove. It has its own Test changes, fingerprint and switch. |
 | Settings | A list of connections, the main company's settings below it, and each MC's own page | A Changes card on the main settings | **Each connection's settings (main below the list, each MC on its own page) have the same two parts:** Checks (Part 1) and Changes (Part 2). The Danger zone holds the Changes switch and, for an MC, Remove. |
 | The emergency administrator | Sees nothing of MC connections (404). The main read switch becomes off-only | May turn the main account's changes off | Main account: may turn its checks and its changes off, nothing else. MC connections: nothing (404), changes included. |
-| Which account a number goes in | Found by the read; expected by the account at another company, then the MC's Google domain, then the main domain | The main account's unassigned numbers | **Choose a number lists the unassigned numbers of the account the person belongs in** (Part 1's expected rule), and the dialog names it ("Bluebird's unassigned numbers"). With no expected account, there is no picker. |
-| Plan, announcement, test users | Test users per connection on staging | Plan and announcement read for the main account; RINGCENTRAL_TEST_NUMBERS | **Per account.** Each connection's Test changes reads its own plan and announcement settings. On staging each connection has its own test users and test numbers; the main account's come from the server's settings. |
+| Which account a number goes in | Found by the read; expected by the account at another company, then the MC's Google domain, then the main domain | The main account's numbers | **Choose a number buys a new number in the account the person belongs in** (Part 1's expected rule), and the dialog names it ("Choose a new number for Riley Stone in Bluebird's RingCentral"). With no expected account, there is no picker. |
+| Plan, announcement, test users | Test users per connection on staging | Plan and announcement read for the main account; RINGCENTRAL_TEST_NUMBERS | **Per account.** Each connection's Test changes reads its own plan and announcement settings. On staging each connection has its own test users and test numbers (for recording only); the main account's come from the server's settings. Test buys, for every account, come under one RINGCENTRAL_TEST_BUYS count. |
 | Copy tables | Keyed per account (slice 1a) | New copy columns recorded, smsSender, smsCampaign | The new columns sit in the per-account tables. Each connection's read fills only its own rows. |
-| Activity and lines | "in Bluebird's RingCentral" | "in RingCentral" | Lines and Activity name the account when it isn't the main one ("Number assigned in Bluebird's RingCentral"). |
+| Activity and lines | "in Bluebird's RingCentral" | "in RingCentral" | Lines and Activity name the account when it isn't the main one ("New number bought and assigned in Bluebird's RingCentral"). |
 | Slices | 1a, 1b, 1c, 2a, 2b | 1–4, main only | One order, below. The changes come after the MC slices; an MC's change credential comes in the first changes slice. |
 
 ### Rules for both parts (settled in the merge review, docs/reviews/section-89-91-merge-design.md)
@@ -41,10 +42,10 @@ Section 85's sheet (read-only checks for the main company) stays as it is, unles
 
   Removing the change credential runs in one transaction: it deletes both ciphertexts, sets changes off, clears the fingerprint, and forgets the cached token.
 - **Events:** RC_CHANGE_CREDENTIAL_ADDED, RC_CHANGE_CREDENTIAL_REPLACED and RC_CHANGE_CREDENTIAL_REMOVED (client ID or ids only), and RC_CHANGES_TURNED_ON and RC_CHANGES_TURNED_OFF (ids only).
-- **The emergency administrator:** the service refuses each checklist change route for them: `GET ringcentral/changes/numbers/:requestKind/:id`, and `POST ringcentral/changes/:requestKind/:id/assign`, `…/recording-on` and `…/recording-off`. The test walks route-roles.json, not a pattern. It answers 404 when the account is an MC's and 403 otherwise. A test covers it.
+- **The emergency administrator:** the service refuses each checklist change route for them: `GET ringcentral/changes/numbers/:requestKind/:id`, and `POST ringcentral/changes/:requestKind/:id/assign`, `…/buy-checked`, `…/recording-on` and `…/recording-off`. The test walks route-roles.json, not a pattern. It answers 404 when the account is an MC's and 403 otherwise. A test covers it.
 - **Test changes** shares Test connection's limit: 10 per person per 15 minutes, per account.
-- **Before each RingCentral write** in Assign's step 2 and in a recording press, the API loads the connection row again (removedAt, changes on, version, fingerprint). It stops with "Changes in RingCentral are off" if anything changed since step 1. The lock order is the checklist, then the connection.
-- **Staging per MC:** rc_connections gets a `testNumbers` list in slice 4's migration. It is required on staging before an MC's changes can be turned on, refused in production ("Test numbers are for staging only"), and cleared on Remove. Before any MC change call, the service refuses a number not in that connection's own list; an empty list allows nothing.
+- **Before each RingCentral write** in Buy and assign's step 2 and in a recording press, the API loads the connection row again (removedAt, changes on, version, fingerprint). It stops with "Changes in RingCentral are off" if anything changed since step 1. The lock order is the checklist, then the connection.
+- **Staging per MC:** rc_connections gets a `testNumbers` list in slice 4's migration. It is required on staging before an MC's changes can be turned on, refused in production ("Test numbers are for staging only"), and cleared on Remove. Before a recording press at an MC, the service refuses a number not in that connection's own list; an empty list allows nothing. A buy at an MC isn't checked against the list (a new number is never in it): it comes under the single RINGCENTRAL_TEST_BUYS count for all of staging.
 - **Old rows:** the 30-day clean-up also nulls any change ciphertext and fingerprint on rows where removedAt is set. That covers a Remove done by an API older than slice 4. A test seeds such a row.
 - **Words that name the account:**
   - Needs you: "RingCentral refused Lakeside's change sign-in. Choose a number and the recording buttons for Lakeside's people are hidden until an administrator runs Test changes on Lakeside's page in Settings › RingCentral."
@@ -54,19 +55,19 @@ Section 85's sheet (read-only checks for the main company) stays as it is, unles
 
 ### Authorization (the AGENTS.md lines added on approval)
 - **Reading:** reading each connected MC's RingCentral account is authorized, with the same read-only checks as the main company. That means the same calls, kept fields and never-read list, and it covers every user in that account. Each MC's read secret and JWT are stored encrypted in the database. That is a second exception to "secrets only in host settings", next to Google's.
-- **Changing:** changing the main company's and each connected MC's RingCentral account from IT's checklists is authorized. It works through a second private app and integration user per account, "UGEM Workspace Change", with a role that can only view users, move numbers and set recording. Each MC's change secret and JWT are stored encrypted as above. It makes two changes:
-  - giving a checklist's person a number from their account's unassigned numbers;
+- **Changing:** changing the main company's and each connected MC's RingCentral account from IT's checklists is authorized. It works through a second private app and integration user per account, "UGEM Workspace Change", with a role that can only view users, buy and give out numbers and set recording. Each MC's change secret and JWT are stored encrypted as above. It makes two changes:
+  - buying a new number in their account for a checklist's person who has none, and giving it to them (at most 5 a day per account);
   - turning automatic recording, inbound and outbound, on or off for that person.
 
   It also reads:
-  - the unassigned numbers;
+  - RingCentral's new numbers for a chosen area code;
   - RingCentral's state and location lists;
   - each kept number's SMS state;
   - who is recorded;
   - the account's recording announcement settings;
   - the plan.
 
-  Recordings, call logs, SMS content, account-wide settings and buying or releasing numbers are never touched.
+  Recordings, call logs, SMS content, account-wide settings and releasing numbers are never touched; Number Inventory isn't used.
 - **(default, confirm)** This covers any of our MCs, each connected by an administrator.
 
 ## Part 1: each MC's own RingCentral account (was section 89)
@@ -81,7 +82,7 @@ Section 85's sheet (read-only checks for the main company) stays as it is, unles
 | **What we build** | The same client as the main account, with credentials from the database | A second way to connect: a sign-in redirect, a callback route, token storage and renewal |
 | **When it breaks** | The JWT reaches its expiry date or is revoked. Overview says so 14 days before | The token lapses or the approval is withdrawn. Somebody signs in again |
 
-**(default, confirm) A private app in each MC's account.** It is the pattern already built and tested on the main account. It needs no RingCentral review, keeps the view-only role as the real limit, and a leaked credential reaches one MC.
+**Decided Dec 23 (the user showed a private JWT app): a private app in each MC's account.** It is the pattern already built and tested on the main account. It needs no RingCentral review, keeps the view-only role as the real limit, and a leaked credential reaches one MC.
 
 ### Who can see and do what
 | Role | Sees | Can do |
@@ -257,11 +258,11 @@ The functions that run the main account take a connection, with null meaning the
 ### What RingCentral's API allows (checked Dec 22, 2026; RingCentral's public API spec and guides)
 | Task | By API? | How |
 |---|---|---|
-| **List the account's unassigned numbers** | Yes | `GET /restapi/v2/accounts/~/phone-numbers?usageType=Inventory` (Heavy group, 10 a minute). It returns no city or state; area code is a filter. The v1 number record has a location ("City, State") for US local numbers. Whether it answers for unassigned numbers is unconfirmed. |
-| **Give a user a number from those** | Yes, "Limited" | `PATCH /restapi/v2/accounts/~/phone-numbers/{id}` with `usageType: DirectNumber` and the user's id. It needs the app permission Edit Accounts and the role permission Edit Company Phone Numbers. RingCentral has had to switch it on for some accounts. |
+| **Number Inventory** (the account's unassigned numbers) | Not used | The user wants new numbers only (Dec 23). |
+| **Give the bought number to the user** | Yes, "Limited" | As part of the order, or `PATCH /restapi/v2/accounts/~/phone-numbers/{id}` with `usageType: DirectNumber` and the user's id. It needs the app permission Edit Accounts and the role permission Edit Company Phone Numbers. |
 | **Put a number back among the unassigned** | No | Only by deleting the phone line or the user. This workspace never does either (section 40 keeps numbers with the disabled user). |
-| **Browse RingCentral's new numbers and buy one** (as the Admin Portal does) | No | The search and order calls (`number-pool/lookup`, `reserve`, provisioning) were removed from RingCentral's published API. They needed a restricted permission, NumberLookup, which RingCentral granted only on a written use case. Bought in the Admin Portal. The only public way to get a new number is a new line with a number RingCentral picks in an area code (`devices/bulk-add`), and it can't be chosen. |
-| **States, and the cities with their area codes** | Yes | `GET /restapi/v1.0/dictionary/state` and `GET /restapi/v1.0/dictionary/location?stateId=…` (city, area code and exchange), Light group. This is the same list RingCentral's own picker uses. |
+| **Browse RingCentral's new numbers and buy one** (as Select Number › New Numbers does) | Only with RingCentral's permission | The search and order calls (`number-pool/lookup`, `number-pool/reserve`, then the order) need the restricted permission **NumberLookup**, which RingCentral grants on a written use case. They are no longer in RingCentral's published API reference, so the exact calls come from RingCentral when it grants the permission. **If RingCentral says no, Choose a number can't be built** and buying stays in the Admin Portal; slices 6 and 7 don't depend on it. The price is RingCentral's usual one for a number, as in the Admin Portal (to verify whether a user's included number is free). |
+| **States, and the area codes with their cities** | Yes | `GET /restapi/v1.0/dictionary/state` and `GET /restapi/v1.0/dictionary/location?stateId=…` (city and area code), Light group: the same list Select Number shows as "312 - Chicago". |
 | **Turn SMS on or off** | No | SMS comes from the number being in the account's approved 10DLC (TCR) campaign. Numbers are added to or removed from it in the Admin Portal, by a Super Admin. The API can **read** whether a number can send SMS. |
 | **Record a user's calls, inbound and outbound** | Yes, "Limited" | `POST /restapi/v1.0/account/~/call-recording/bulk-assign`. It needs the **Advanced or Ultra plan**, not Core. The account's own settings, read with `GET …/call-recording`, say whether callers hear an announcement or tones. |
 
@@ -279,13 +280,14 @@ Everyone else gets nothing, View only included; the routes answer 403.
 - `PATCH ringcentral/changes` (the switch);
 - `POST ringcentral/changes/test`;
 - `GET ringcentral/changes/numbers/:requestKind/:id`;
-- `POST …/:requestKind/:id/assign`;
+- `POST …/:requestKind/:id/assign` (Buy and assign);
+- `POST ringcentral/changes/:requestKind/:id/buy-checked` (Checked in the Admin Portal, after an UNKNOWN buy);
 - `POST ringcentral/changes/:requestKind/:id/recording-on`;
 - `POST ringcentral/changes/:requestKind/:id/recording-off`.
 
 `PATCH ringcentral/changes` is the only path added to EMERGENCY_EXACT, matched exactly. The service refuses changesOn:true and Test changes for the emergency administrator. The BFF allowlist and route-roles.json name each path and method exactly.
 
-Every press carries only the checklist's id and version, plus the number's id for Assign. The API works out the RingCentral user from the checklist.
+Every press carries only the checklist's id and version, plus the number's id for Buy and assign. The API works out the RingCentral user from the checklist. **The number's id must be one the API offered:** each set the dialog is sent is kept on the server, in memory only, for 15 minutes, keyed by the checklist, its kind and the account. Buy and assign accepts only an id from that checklist's own sets, and refuses anything else before RingCentral is asked ("Pick a number from the list."). The sets hold no one's details. Lookups take a state id and a 3-digit area code, checked by the DTO and sent with URLSearchParams, and are limited to 60 an hour per person.
 
 **Turning changes on** needs all of these:
 - the last Test changes passed with the credential in use now. The workspace keeps a fingerprint of the tested credential, and a different one counts as untested: the buttons hide until it is tested;
@@ -295,8 +297,8 @@ Every press carries only the checklist's id and version, plus the number's id fo
 Turning off is never refused.
 
 ### The second credential (default, confirm)
-- **What it is:** a separate private app and integration user, both named **"UGEM Workspace Change"**. The role, "Workspace change", can view users, edit company phone numbers and set call recording. Nothing else, and never an administrator role.
-- **Risk:** a leaked credential could move the account's numbers between users and change who is recorded. It can't create or delete users, buy numbers, read calls or change passwords.
+- **What it is:** a separate private app and integration user, both named **"UGEM Workspace Change"**. The role, "Workspace change", can view users, edit company phone numbers and set call recording, and the app has NumberLookup from RingCentral to buy numbers. Nothing else, and never an administrator role.
+- **Risk:** a leaked credential could buy numbers on the account's bill, give numbers out and change who is recorded. The workspace buys at most **5 numbers a day per account** (default, confirm), counted in the database before RingCentral is asked; a leaked credential used outside the workspace isn't held by that count, so a buy shows in RingCentral's own audit trail. It can't create or delete users, release numbers, read calls or change passwords.
 - **Why separate:** the read credential stays view-only, and the checks keep working when changes are off.
 - **Where it lives:**
   - The main account: RINGCENTRAL_CHANGE_CLIENT_ID, RINGCENTRAL_CHANGE_CLIENT_SECRET and RINGCENTRAL_CHANGE_JWT, in the server's settings only, all three or none.
@@ -305,43 +307,34 @@ Turning off is never refused.
 - **Option B,** if it is approved later, adds its permission to this role. It never adds a third credential.
 
 ### Choose a number (RcActPickerScreen)
-- **Which account:** the one the person's number belongs in, by Part 1's expected rule (their account at another company, then the MC's Google domain, then the main domain), with that account's changes on. The dialog names it ("Bluebird's unassigned numbers"). With no expected account, there is no picker.
+- **Which account:** the one the person's number belongs in, by Part 1's expected rule (their account at another company, then the MC's Google domain, then the main domain), with that account's changes on. The dialog names it ("Choose a new number for Riley Stone in Bluebird's RingCentral"). With no expected account, there is no picker.
 - **When it shows** (default, confirm): on a setup's RingCentral step. Restores (coming back from leave) keep their number, so they never need it, and their recording stays by hand in these slices: leave checklists have no activity log to record a press in. The person's RingCentral user must be found (by company email, as Use these finds it), with **no direct number yet** and none recorded here. Changing a number someone already has stays in the Admin Portal, because the old number can't be taken off them again.
-- **Step by step, as RingCentral's own picker works** (the user, Dec 22: "it should give me the state selection, based on state, cities, based on cities, area codes, based on area code, available number to pick"):
-  1. **Type:** Local or Toll-free.
-  2. **State:** RingCentral's list.
-  3. **City:** that state's cities only.
-  4. **Area code:** that city's codes only.
-  5. **The numbers** in that area code, to pick from.
+- **As RingCentral's Select Number › New Numbers** (the user, Dec 22: "it should give me the state selection … available number to pick"; Dec 23: "no need for number inventory"):
+  1. **State:** RingCentral's state list. The dialog opens on "Choose a state"; Area code says "Choose a state first", and where the numbers go it says "Choose a state and an area code to see RingCentral's new numbers."
+  2. **Area code:** that state's area codes, each with its city, as RingCentral shows them ("312 - Chicago", "630 - Aurora"). It is searchable by city or code (a combobox, as for long lists elsewhere). Changing the state clears it.
+  3. **The numbers:** a set of 20 of RingCentral's new numbers for that area code, as radio buttons, with **nothing picked in any fresh set**, so Buy and assign stays disabled until IT picks a number (then it names it), with **Show 20 / 60 / 100** and **Change set** (another set from RingCentral), as Select Number has. Nothing is selected until IT picks.
 
-  - **Everything comes live from RingCentral:** the states, cities and area codes from RingCentral's own state and location lists, and the numbers from RingCentral's list of the account's unassigned numbers. Each list offers only the states, cities and area codes where the account has an unassigned number, so no choice leads to a dead end. The API puts the two together; the web calls only the one route.
-  - **The dialog opens** with Type set to Local and State on "Choose a state". City says "Choose a state first" and Area code "Choose a city first", and where the numbers go it says "Choose a state, city and area code to see numbers." Area code's first choice is Any.
-  - Each list waits for the one before it, and changing one clears the ones after it.
-  - **Toll-free** hides State and City and offers the toll-free area codes the account has.
-  - Nothing is set up in the workspace beforehand: no area codes per user type, no rules.
-  - State comes from RingCentral's state list.
-  - City comes from RingCentral's location list for that state, and gives the city's area codes and exchanges.
-  - Area code offers that city's codes, or any.
-  - A number matches a city by its area code and exchange (its first six digits), so City works even when RingCentral gives unassigned numbers no location.
-  - The lists are read once a day and kept in memory only.
-- **The list:** the account's unassigned numbers, read when the dialog opens and at most once a minute. The API returns each one with:
-  - its area code;
-  - its state and city, from RingCentral's location list by its area code and exchange (the API owns this match).
-  The dialog only filters what it was sent. A role="status" line gives the count ("2 unassigned numbers in 312, Chicago"). It shows the first 10 matches, then Show more.
-- **What the list is:** only numbers the account already owns and hasn't given anyone. New numbers are bought in the Admin Portal (see the table above).
-- **No match:** the dialog says so, with **Clear the filters** and a link to the Admin Portal for buying numbers. The workspace never buys a number.
-- **Assign (555) 010-0164 to Riley Stone** runs in three steps (as Google's actions do):
+  - **Everything comes live from RingCentral:** the states and area codes from its state and location lists (read once a day, kept in memory only), and each set of numbers when asked (never stored, never logged).
+  - **Nearby area codes:** when few numbers are free in the chosen area code, RingCentral fills the set with nearby ones (708 numbers under 312). Each number shows its area code, and a line says: "Few 312 numbers are free, so RingCentral also offers numbers from nearby area codes, such as 708." The line shows only when the set has other area codes.
+  - Nothing is set up in the workspace beforehand: no area codes per user type, no rules, no list of our own.
+- **The count** is a role="status" line that never claims more than is true: "20 new numbers in 312 - Chicago", or, when the set mixes area codes, "20 new numbers: 5 in 312 - Chicago, 15 in a nearby area code (708)".
+- **Today's buys:** the text above the button says "1 of 5 bought today in this account". At 5, Choose a number is off on the step with the reason.
+- **No new numbers in an area code:** "No new numbers for 512 - Austin right now. RingCentral has none free in this area code. Pick another area code, or try again later."
+- **What buying means:** the dialog says, above its button, "Buying adds the number to the main company's RingCentral account, and it may add to the bill, as buying it in the Admin Portal does." (For an MC, that MC's account.) The workspace can't take the number off the person or release it; only the Admin Portal can.
+- **Buy and assign (555) 010-0142 to Riley Stone** runs in three steps (as Google's actions do):
   1. **A short transaction:**
      - locks the checklist and checks its version;
      - runs every refusal;
      - takes a per-checklist lease (rcActionUntil, 2 minutes). A second press meanwhile gets "Someone is already changing RingCentral on this checklist."
   2. **The RingCentral calls, with no transaction open:**
-     - read the number again; it must still be unassigned;
-     - PATCH;
+     - reserve the number (refused if RingCentral says it's taken: nothing bought);
+     - order it as the user's direct number (or order, then PATCH, as RingCentral's calls require);
      - read the user back.
+     **The day's count** (the workspace's day, as due dates use) is held in step 1: under a lock on the account's row (rc_settings or rc_connections), a pending buy is written that counts at once, so two checklists can't both pass at 4. Step 3 makes it DONE or UNKNOWN; it is dropped only on a definite "nothing bought" (a refused reserve). A pending buy older than the lease, from an API that died mid-call, is turned into UNKNOWN by the hourly sweep, which writes the UNKNOWN RC_ACTION entry; that checklist's Choose a number is then off and its step says "RingCentral didn't answer", as below.
   3. **A second short transaction** writes the number and extension through the step's existing record, if the step's number is still what step 1 saw. Any other change to the checklist meanwhile doesn't stop the save. It moves the version and clears the lease. The lease is cleared on every outcome except UNKNOWN, which keeps it until it runs out.
 
-  An RC_ACTION entry is always written, as its own insert if the step's write fails. It holds who, when, the step, "Assign", the number, the extension and the result (DONE, FAILED or UNKNOWN), with the same field names GOOGLE_ACTION uses. Activity shows it as "Number assigned in RingCentral". If RingCentral answered but the number couldn't be saved, the status line says what RingCentral did.
+  An RC_ACTION entry is always written, as its own insert if the step's write fails. It holds who, when, the step, "Buy and assign", the number, the extension and the result (DONE, FAILED or UNKNOWN), with the same field names GOOGLE_ACTION uses. Activity shows it as "New number bought and assigned in RingCentral" (with the account's name for an MC). 
+- **RingCentral didn't answer (UNKNOWN; RcActBuyUnknownScreen):** the status line says "RingCentral didn't answer 9:20 AM. Check in the Admin Portal whether (555) 010-0142 was bought for ext. 118 before trying again." The step's line says "RingCentral didn't answer · a buy of (555) 010-0142 for ext. 118". **Choose a number is off on that checklist** (not only for the lease) until the next read shows the user's direct number, or IT presses **Checked in the Admin Portal** (outline, beside Update), which writes an RC_ACTION entry saying who checked. Every press also reads the user back first and refuses if they now have a direct number. If RingCentral answered but the number couldn't be saved, the status line says what RingCentral did.
 
 ### Call recording (RcActRecordingScreen)
 - **Setup:** **Turn on recording in RingCentral** asks first. It always means inbound and outbound (the company rule), with no tick boxes.
@@ -361,11 +354,12 @@ Turning off is never refused.
 ### Refused, and why (RcActRefusalsScreen; the words, never a code)
 Every refusal comes before any RingCentral call. Step 3 checks only that the step's number hasn't changed; any other change to the checklist doesn't stop the save.
 - **Changes off, or the credential is untested:** the buttons don't show. A direct request gets "Changes in RingCentral are off. An administrator turns them on in Settings › RingCentral."
-- **The number was taken meanwhile:** "(555) 010-0164 was just given to someone else in RingCentral. Pick another." This shows as an alert inside the dialog, and the list reloads.
+- **The number was taken meanwhile:** "(555) 010-0142 was just taken by someone else in RingCentral. Pick another. Nothing was bought, and nothing changed for Riley Stone." This shows as an alert inside the dialog, and the set is read again.
+- **5 bought today:** "The workspace has bought 5 numbers in the main company's RingCentral today. Buy more in the Admin Portal, or try again tomorrow." (The account's name for an MC.)
+- **RingCentral doesn't allow buying** (no NumberLookup): Choose a number is hidden, and Test changes says so. A direct request gets "RingCentral doesn't let the workspace buy numbers for this account. Buy the number in the Admin Portal."
 - **No user found:** "Riley Stone has no RingCentral user with riley.stone@example.test. Add the user in the Admin Portal first."
 - **The user already has a direct number:** no picker; changing it stays in the Admin Portal.
 - **An administrator's user:** "Riley Stone's RingCentral user is an administrator, so the workspace doesn't change it. Change it by hand in the Admin Portal."
-- **A number someone here holds:** "(555) 010-0164 is recorded for Jordan Vale. Check it in Compared with RingCentral."
 - **A user shared with someone working here** (the same company email or number, see "Shared email and number"): "This RingCentral user is also Jordan Vale's. Change it by hand in the Admin Portal."
 - **No notice for callers:** "Callers aren't told calls are recorded. Turn on the announcement for inbound and outbound calls in the Admin Portal first."
 - **Core:** "Automatic recording needs the Advanced or Ultra plan, and this account is on Core. Set it up by hand and update the step."
@@ -377,10 +371,11 @@ Every refusal comes before any RingCentral call. Step 3 checks only that the ste
 - **Too many:** "You've made 30 changes in Google and RingCentral in the last hour. Try again later this hour." The count is shared with Google's (onboardingLimit).
 
 ### Focus and what is announced
-- **One role="status" line** under the checklist's header gives each press's result ("Assigned 9:20 AM: (555) 010-0164 to ext. 118.") or its refusal. It stays until the next action.
-- **After Assign:** focus moves to the RingCentral step's new line, then its Update. After Turn on or Turn off recording: to the recording step's line.
-- **After "taken":** focus moves to the alert inside the dialog. The reloaded list has nothing selected, and Assign is disabled until IT picks a number.
-- **After Clear the filters:** focus moves to Type.
+- **One role="status" line** under the checklist's header gives each press's result ("Bought and assigned 9:20 AM: (555) 010-0142 to ext. 118.") or its refusal. It stays until the next action.
+- **After Buy and assign:** focus moves to the RingCentral step's new line, then its Update. After Turn on or Turn off recording: to the recording step's line.
+- **After "taken":** focus moves to the alert inside the dialog. The set read again has nothing picked, and Buy and assign is disabled until IT picks a number.
+- **After no new numbers:** focus stays on Area code.
+- **After Change set or Show 60 / 100:** the count line announces the new set; focus stays on the button.
 - **While the list loads:** the dialog's body is aria-busy and says "Reading RingCentral…".
 
 ### Kept, and never kept
@@ -390,9 +385,10 @@ Every refusal comes before any RingCentral call. Step 3 checks only that the ste
   - the change test's safe codes, the plan, the announcement read, and the fingerprint of the tested credential;
   - in section 85's copy, by the same named pick: a nullable `recorded` on rc_directory_users (slice 6), and nullable `smsSender` and `smsCampaign` on rc_numbers (slice 7).
   - The copy's new columns follow section 85's rules: latest read only, kept only for users and numbers the read already keeps, and emptied with the copy (checks off, credential removed, 30 days without a good read). NULL means not read yet, and the line then says nothing.
-  - One line is added to docs/areas/admin.md › Keeping records.
-- **The unassigned-number list** is never stored.
-- **Never:** calls, recordings, SMS content, emergency addresses, passwords, account-wide recording settings (read only) or buying numbers. Logs never hold a credential, a name, a number or RingCentral's response.
+  - **rc_number_buys** (slice 5): one row per buy: account (connectionId, null for the main company), the workspace day, state (PENDING, DONE, UNKNOWN or CHECKED), the checklist's kind and id, the number, createdAt. It is the day's count and the UNKNOWN block. Rows are kept 90 days, then deleted by the nightly job.
+  - One line is added to docs/areas/admin.md › Keeping records (RC_ACTION entries as today; rc_number_buys 90 days).
+- **The sets of new numbers** are never stored or logged; only the bought one is kept, on the step.
+- **Never:** calls, recordings, SMS content, emergency addresses, passwords, account-wide recording settings (read only), Number Inventory or releasing numbers. Logs never hold a credential, a name, a number or RingCentral's response.
 - **Claude:** nothing new is sent.
 
 ### Messages and alerts
@@ -405,6 +401,7 @@ Every refusal comes before any RingCentral call. Step 3 checks only that the ste
   - the change test's codes, plan and fingerprint, and the announcement read.
   - It also adds a nullable rcActionUntil to it_onboarding_requests and it_removal_requests.
   - Its rollback refuses once changesOnAt was ever set, or any RC_ACTION entry exists. The rollback test asserts the refusal.
+- **Slice 5, RingCentralNumberBuys** (next free timestamp) creates rc_number_buys, with an index on (connectionId, day) and a unique index on the checklist for state PENDING or UNKNOWN, so a checklist can't have two open buys. Its rollback refuses once any row exists. The rollback test asserts the refusal.
 - **Slice 6** adds `recorded` and **slice 7** adds `smsSender` and `smsCampaign`, all nullable copy columns. Their rollbacks drop them (a copy, refilled by the next read).
 - **rc_connections** (Part 1, slice 1b) gains the switch, test codes, fingerprint, encrypted change secret and JWT, and testNumbers, in the same slice 4 migration, numbered above 1b's. Its rollback refuses once any connection's changes were turned on or an MC change credential is stored.
 
@@ -417,22 +414,24 @@ Every refusal comes before any RingCentral call. Step 3 checks only that the ste
 ### Staging
 - **Per account:** the main account's test users and numbers come from the server's settings (RINGCENTRAL_ONLY_EMAILS, RINGCENTRAL_TEST_NUMBERS). Each MC connection on staging holds its own test users and test numbers, and both are required before its changes can be turned on.
 Staging writes to the real RingCentral account, so it fails closed:
-- validateEnvironment refuses RINGCENTRAL_CHANGE_* on staging unless both RINGCENTRAL_ONLY_EMAILS and RINGCENTRAL_TEST_NUMBERS are set. It refuses RINGCENTRAL_TEST_NUMBERS in production.
-- Before any RingCentral call, the service refuses an Assign whose number isn't in RINGCENTRAL_TEST_NUMBERS, and any change whose user's email isn't in RINGCENTRAL_ONLY_EMAILS. An empty list allows nothing.
-- Every new read keeps only listed test users and their numbers, dropped in the pick before anything is stored, counted or logged. The unassigned list is cut to RINGCENTRAL_TEST_NUMBERS. A read that can't be filtered isn't run on staging.
+- validateEnvironment refuses RINGCENTRAL_CHANGE_* on staging unless RINGCENTRAL_ONLY_EMAILS is set. It refuses RINGCENTRAL_TEST_BUYS in production. (RINGCENTRAL_TEST_NUMBERS stays for the recording checks on the test users' existing numbers.)
+- **Buying on staging is real:** a real number on the real bill. (default, confirm) Staging may buy only while RINGCENTRAL_TEST_BUYS allows it (one count per day across every staging account, default 0, refused before reserve; a test proves 0 refuses before any RingCentral call), for a listed test user; the user approves each test buy and releases the number in the Admin Portal afterwards.
+- Before any RingCentral call, the service refuses any change whose user's email isn't in RINGCENTRAL_ONLY_EMAILS. An empty list allows nothing.
+- Every new read keeps only listed test users and their numbers, dropped in the pick before anything is stored, counted or logged. A set of new numbers holds no one's details, so it isn't cut. A read that can't be filtered isn't run on staging.
 - A test like section 85's proves that a fake answer with a non-listed user leaves no trace.
 
 ### Live demo
-- An MC example: Riley Stone at Bluebird gets Bluebird's unassigned numbers, and the step says "Assigned in Bluebird's RingCentral".
-- Riley Stone's setup offers Choose a number, with unassigned numbers in Illinois and Texas.
-- After Assign, the RingCentral step shows "Assigned in RingCentral".
+- An MC example: Riley Stone at Bluebird gets a new number bought in Bluebird's RingCentral, and the step says "Bought and assigned in Bluebird's RingCentral".
+- Riley Stone's setup offers Choose a number, with fictional new numbers (555-01xx) in Illinois and Texas, 312 and 708 mixed.
+- After Buy and assign, the RingCentral step shows "Bought and assigned in RingCentral".
 - Recording is on after a press.
 - SMS shows Not in the SMS campaign, with the IT guide.
 - Casey Hart's removal offers Turn off recording.
 - Settings shows Changes on.
 
 ### Not included
-- Buying, porting or releasing numbers.
+- Number Inventory (the account's unassigned numbers), porting or releasing numbers.
+- Adding RingCentral users or choosing their license type (RingEX, Video Pro+, Video Pro).
 - Taking a number off a user, or changing a number someone already has.
 - Creating or deleting users.
 - Disable and Enable (option B).
@@ -443,19 +442,20 @@ Staging writes to the real RingCentral account, so it fails closed:
 - Reading or playing recordings.
 
 ### To verify in slice 4, on staging with each account's test user
-1. That PATCH assigns an unassigned number on our account, or that RingCentral support has to switch it on.
-2. That the state and location lists answer for our account, and that numbers match their city by area code and exchange.
-3. Bulk-assign's real permissions, and whether the recorded list gives a direction.
-4. The announcement settings' fields (inbound greeting, outbound announcement or tones).
-5. That the change role can't do more than listed.
-6. The plan, from service-info.
-7. The user confirms the staff SOP says calls are recorded, and whether team leads are recorded (before slice 6).
+1. **Before slice 5:** the user asks RingCentral for NumberLookup for each change app, and RingCentral gives the search and order calls. Without it, slice 5 isn't built.
+2. That buying gives the user the number as its direct number, and whether it costs more than the user's included number.
+3. That the state and location lists answer for our account, as "area code - city".
+4. Bulk-assign's real permissions, and whether the recorded list gives a direction.
+5. The announcement settings' fields (inbound greeting, outbound announcement or tones).
+6. That the change role can't do more than listed.
+7. The plan, from service-info.
+8. The user confirms the staff SOP says calls are recorded, and whether team leads are recorded (before slice 6).
 
 Then the user confirms which of slices 5–7 are worth building (default, confirm).
 
 
 ## Decisions (default, confirm), for both parts
-1. **A private app per account,** read and change alike, not one public app (Part 1's table).
+1. **A private app per account,** read and change alike, not one public app. Decided Dec 23.
 2. **A number in two accounts:** every copy table and mark is keyed per account, and the number shows "In two accounts".
 3. **The emergency administrator:** on the main account, only turning checks and changes off. Nothing of MC connections.
 4. **No email domains on a connection:** the expected account comes from the account at another company, then the MC's Google domain, then the main domain.
@@ -463,8 +463,8 @@ Then the user confirms which of slices 5–7 are worth building (default, confir
 6. **Any of our MCs,** one connection each, connected by an administrator.
 7. **Adding and replacing credentials work on a phone too.**
 8. **A separate change credential per account** ("UGEM Workspace Change"), never a wider role on the read one.
-9. **Choose a number only for someone with no number yet,** from their own account's unassigned numbers. It goes step by step, as RingCentral's own picker, with nothing set up in the workspace. Changing a number stays in the Admin Portal.
-10. **Unassigned numbers only;** buying stays in the Admin Portal. (The alternative: ask RingCentral for the NumberLookup permission, which costs a number's monthly fee each time and needs its own approval.)
+9. **Choose a number only for someone with no number yet,** buying a new number in their own account, as Select Number › New Numbers does, with nothing set up in the workspace. Changing a number stays in the Admin Portal.
+10. **New numbers only, no Number Inventory** (the user, Dec 23). It needs RingCentral's NumberLookup permission, which the user asks RingCentral for before slice 5. At most 5 buys a day per account, and on staging only approved test buys.
 11. **SMS is read and guided** by IT's own guide, never switched (no API).
 12. **Everyone is recorded, inbound and outbound,** on Advanced or Ultra, only while that account tells callers. The user confirms the SOP says so before recording is built, and whether team leads are included.
 13. **Turning changes on needs a passed test of that credential and a fresh code;** off never does.
@@ -484,7 +484,7 @@ Then the user confirms which of slices 5–7 are worth building (default, confir
    - the RC_ACTION record;
    - the AGENTS.md line.
    No buttons yet.
-5. **Choose a number** (2 days): per account, step by step from RingCentral, Assign in three steps with the lease.
+5. **Choose a number** (2 days, only once RingCentral has granted NumberLookup): per account, State, Area code and the set of new numbers from RingCentral, Buy and assign in three steps with the lease and the day's count.
 6. **Recording** (1 day): per account, with its announcement check and the `recorded` copy column.
 7. **SMS line** (1 day): the copy columns, the line, the DIFFERS rule and the IT guide.
 

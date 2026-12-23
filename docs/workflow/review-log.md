@@ -572,6 +572,18 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S89+91 merge | ux | missing-state | Should fix | MC with no change credential, its add dialog and refusal not drawn; Needs you naming an MC not drawn | fixed |
 | 2026-12-23 | S89+91 merge | ux | wording | Should fix | "Credentials" ambiguous; Needs you and refusals didn't name the account; main checks switch didn't say it turns changes off | fixed |
 | 2026-12-23 | S89+91 merge | ux | accessibility | Should fix | MC picker button overflowed at 390px | fixed |
+| 2026-12-23 | S89 new numbers | security | security-boundary | Should fix | Buy accepted any number id from the client; bind it to the sets the API offered | fixed |
+| 2026-12-23 | S89 new numbers | security | limit-accounting | Should fix | 5-a-day count checked and raised in separate transactions; pending buy under the account lock | fixed |
+| 2026-12-23 | S89 new numbers | security | limit-accounting | Should fix | After UNKNOWN a second buy was possible; Choose a number off until checked | fixed |
+| 2026-12-23 | S89 new numbers | ux | missing-state | Should fix | Fresh set picked the first number for IT | fixed |
+| 2026-12-23 | S89 new numbers | ux | missing-state | Should fix | No screen for RingCentral didn't answer a buy | fixed |
+| 2026-12-23 | S89 new numbers | ux | design-mismatch | Should fix | Refusals screen kept a refusal the sheet removed | fixed |
+| 2026-12-23 | S89 new numbers | wording | wording | Should fix | Count claimed 20 numbers for 312 when 15 were 708 | fixed |
+| 2026-12-23 | S89 new numbers | wording | wording | Should fix | One action had three names (Assigned, Bought and assigned, New number bought) | fixed |
+| 2026-12-23 | S89 new numbers | wording | wording | Should fix | Old Assign and "moving numbers" words left | fixed |
+| 2026-12-23 | S89 new numbers | judge (security-3 fix) | security-boundary | Should fix | Checked in the Admin Portal press missing from the route list, allowlist and emergency refusals | fixed |
+| 2026-12-23 | S89 new numbers | judge (security-4 fix) | missing-state | Should fix | MC staging testNumbers rule still refused every new number; limited to recording | fixed |
+| 2026-12-23 | S89 new numbers | judge (security-2 fix) | db-integrity | Should fix | Pending buy had no table, migration, rollback or retention line | fixed |
 
 ## Proposed checks
 
@@ -742,3 +754,4 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-22 | S89 design | Demo RingCentral dates relative to today | demo-gap |
 | 2026-12-22 | S91 design | A "Mark the step Completed too" box in the Assign and recording dialogs | missing-state |
 | 2026-12-22 | S91 design | Hide Turn on recording when "callers not told" is already known | missing-state |
+| 2026-12-23 | S89 new numbers | Phone: keep the dialog buttons fixed at the bottom with Show 100 | layout |
