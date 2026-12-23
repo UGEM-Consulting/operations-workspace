@@ -22,6 +22,7 @@ import { issueDemoCode } from '../src/database/demo-verification';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { contract, count, expectRefusalKeeps, expectRefusalSpendsNothing } from './contracts';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'it';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -80,7 +81,7 @@ integration('Leave, corrections and the already-here check (disposable PostgreSQ
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests, member_leaves CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests, member_leaves CASCADE');
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['manager', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: key, email: `leave.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
@@ -93,7 +94,7 @@ integration('Leave, corrections and the already-here check (disposable PostgreSQ
       if (secret) expect((await completeMfa(agents[key], headers, db, users[key].id, secret)).status).toBe(200);
     }
   });
-  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE invitations, mcs, dispatch_events, it_removal_requests, member_leaves, users CASCADE'); await db.destroy(); } });
+  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE invitations, mcs, dispatch_events, it_removal_requests, member_leaves, users CASCADE'); await db.destroy(); } });
 
   describe('already here (section 37)', () => {
     it('refuses approval when the email belongs to someone working here, and shows the match', async () => {
@@ -505,7 +506,7 @@ integration('Leave, corrections and the already-here check (disposable PostgreSQ
     }
     const withDriver = async (driverId: string) => (await db.query(`SELECT "memberId" FROM driver_assignments WHERE "driverId" = $1 AND "endedAt" IS NULL`, [driverId]))[0]?.memberId;
     const options = async (memberId: string) => (await agents.manager.get(`/api/dispatch/members/${memberId}/cover-options`).set(headers).expect(200)).body;
-    beforeEach(async () => { await db.query('TRUNCATE drivers CASCADE'); });
+    beforeEach(async () => { await clearTables(db, 'TRUNCATE drivers CASCADE'); });
 
     it('covers their drivers from the first day away and brings them back, except one reassigned for good', async () => {
       const riley = await dispatcher('Riley'), casey = await dispatcher('Casey'), jordan = await dispatcher('Jordan');

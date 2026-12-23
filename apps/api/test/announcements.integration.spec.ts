@@ -18,6 +18,7 @@ import { AnnouncementsModule } from '../src/modules/announcements/announcements.
 import { AnnouncementsService } from '../src/modules/announcements/announcements.service';
 import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'lead' | 'it';
 type Row = Record<string, unknown>;
@@ -58,7 +59,7 @@ integration('Announcements to team groups (disposable PostgreSQL)', () => {
   }, 30000);
   beforeEach(async () => {
     messages.length = 0; deleted.length = 0; blocked.clear(); down.clear();
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, mcs, teams, dispatch_members, telegram_groups, team_announcements, team_announcement_deliveries CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, mcs, teams, dispatch_members, telegram_groups, team_announcements, team_announcement_deliveries CASCADE');
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['manager', Role.DISPATCHER_MANAGER], ['lead', Role.TEAM_LEAD], ['it', Role.IT_SPECIALIST]] as const)
       users[key] = await db.getRepository(User).save({ firstName: key === 'lead' ? 'Jordan' : 'Avery', lastName: key === 'lead' ? 'Avery' : key, email: `announce.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
@@ -75,7 +76,7 @@ integration('Announcements to team groups (disposable PostgreSQL)', () => {
       if (secret) expect((await completeMfa(agents[key], headers, db, users[key].id, secret)).status).toBe(200);
     }
   });
-  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE team_announcements, telegram_groups, teams, mcs, dispatch_members, users CASCADE'); await db.destroy(); } telegram?.close(); });
+  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE team_announcements, telegram_groups, teams, mcs, dispatch_members, users CASCADE'); await db.destroy(); } telegram?.close(); });
 
   it('sends a manager’s announcement to each chosen team’s group, headed by who wrote it, and records each delivery', async () => {
     const options = (await agents.manager.get('/api/announcements/options').set(headers).expect(200)).body;

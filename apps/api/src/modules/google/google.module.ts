@@ -7,7 +7,7 @@ import type { AuthRequest } from '../auth/session';
 import { ItModule } from '../it/it.module';
 import { Role } from '../users/user.entity';
 import { GoogleClient } from './google.client';
-import { GoogleActionsService, GoogleCloseDto, GoogleCloseOtherDto, GoogleCreateDto, GoogleDeleteDto, GoogleDeleteNowDto, GoogleGroupDto } from './google-actions';
+import { GoogleActionsService, GoogleCloseDto, GoogleCloseOtherDto, GoogleCloseRequestDto, GoogleCreateDto, GoogleDeleteDto, GoogleDeleteNowDto, GoogleGroupDto } from './google-actions';
 import { CompareGroupDto, GoogleChecksService, GoogleSettingsDto, KnownDto, ReadNowDto, UnknownDto } from './google.service';
 import { GoogleSources } from './google-sources';
 
@@ -50,6 +50,9 @@ export class GoogleController {
   // Section 88: Archive or Suspend one of the leaver's emails at another company, by its account's id.
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/removal/:id/accounts/:accountId/close') @HttpCode(200)
   closeOther(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('accountId', ParseUUIDPipe) accountId: string, @Body() dto: GoogleCloseOtherDto) { return this.actions.closeOther(req.currentUser, id, accountId, dto); }
+  // Section 88 slice 2: Close the email on an account request (Close one account, or a move).
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/account/:id/close') @HttpCode(200)
+  closeRequest(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: GoogleCloseRequestDto) { return this.actions.closeRequest(req.currentUser, id, dto); }
   // Section 71 part B, slice 2: Delete in Google, with the email typed.
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/removal/:id/delete') @HttpCode(200)
   remove(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: GoogleDeleteDto) { return this.actions.remove(req.currentUser, id, dto); }

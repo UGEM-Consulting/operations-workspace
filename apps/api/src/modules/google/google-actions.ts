@@ -5,10 +5,12 @@ import { DataSource } from 'typeorm';
 import { generatePassword } from '../auth/password';
 import { noteJobFailure } from '../health/job-runs';
 import { emailHandedOver, ItRemovalRequest, removalScheduled, type EmailAction, type RemovalProfile } from '../it/it.entity';
+import { emailToClose } from '../company-accounts/account-requests';
+import { ItAccountRequest } from '../company-accounts/account-requests.entity';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { usDay } from '../safety/screening-rules';
 import { removalFollowUps } from '../it/follow-ups';
-import { addressChanges, keptMessage, lockOtherEmail, otherEmails, saveOtherEmail, type OtherEmail } from '../it/other-emails';
+import { addressChanges, keptMessage, lockOtherEmail, OTHER_GROUP_EVENT, otherEmails, saveOtherEmail, type OtherEmail } from '../it/other-emails';
 import { Role, type User } from '../users/user.entity';
 import { GoogleClient, GoogleError, type DirectoryClient, type DirectoryUser, type GroupMembership } from './google.client';
 import { GoogleSources, possessive } from './google-sources';
@@ -43,6 +45,12 @@ export class GoogleCloseDto {
 export class GoogleCloseOtherDto {
   @IsInt() @Min(0) version!: number;
   @IsIn(['ARCHIVE', 'SUSPEND']) action!: 'ARCHIVE' | 'SUSPEND';
+  /** Slice 2: also remove them from that company's Dispatch group, once the account is closed (an older page sends none: no). */
+  @IsOptional() @IsBoolean() group?: boolean;
+}
+/** Section 88 slice 2: Close the email on an account request, against the version the page showed. */
+export class GoogleCloseRequestDto {
+  @IsInt() @Min(0) version!: number;
 }
 /** Section 83: Add to (a setup or restore) or Remove from (a removal) the Dispatch group. */
 export class GoogleGroupDto {
@@ -75,6 +83,10 @@ export interface GoogleOffers {
    * which would take the address from the deleted account and its mail and files), SHARED (Delete chosen for an email
    * others here still use: deleted by hand once they don't).
    */
+  /** Section 88: why Close the email on an account request has no button now, as the page shows it. */
+  refusal?: string;
+  /** The same, for the page's own words: its connection can't act now, or Google already has it closed (IT records it). */
+  why?: ByHandWhy; closedAlready?: { state: 'ARCHIVED' | 'SUSPENDED'; forward: boolean };
   waiting?: 'LICENSES' | 'SCHEDULED' | 'DELETE' | 'DELETED' | 'SHARED' | 'MOVING';
   /**
    * Section 83: what the Dispatch group step offers (the main company's group, or a connected MC's): Add on a dispatcher's setup or restore
@@ -229,11 +241,27 @@ export class GoogleActionsService {
   mayAct(user: User) { return ACTORS.includes(user.role) && !user.emergency; }
 
   /** What the Google Workspace step offers, from the checklist and what Google says now (the checks' read). */
-  async offers(user: User, kind: 'setup' | 'removal' | 'leave', id: string, state: State | null, member: boolean | null = null): Promise<GoogleOffers | null> {
-    if (!this.mayAct(user) || kind === 'leave' || state === null || !await this.anyOn()) return null;
+  async offers(user: User, kind: 'setup' | 'removal' | 'leave' | 'account', id: string, state: State | null, member: boolean | null = null): Promise<GoogleOffers | null> {
+    if (!this.mayAct(user) || kind === 'leave' || state === null) return null;
+    if (kind === 'account') return this.requestOffers(id, state);
+    if (!await this.anyOn()) return null;
     const workspace = await this.workspaceOffers(kind, id, state);
     const group = await this.groupOffers(kind, id, state, member);
     return { ...workspace, ...group };
+  }
+  /** Section 88 slice 2: what Close the email offers on an account request, or why it has no button (as a removal's other emails say). */
+  private async requestOffers(id: string, state: State): Promise<GoogleOffers> {
+    const request = await this.db.getRepository(ItAccountRequest).findOneBy({ id });
+    if (!request || request.completedAt || request.cancelledAt) return {};
+    const { email, status, refusal } = await emailToClose(this.db.manager, request);
+    if (!email || !status || status === 'COMPLETED') return {};
+    // Delete first: a suspended account the manager wants deleted is still to delete.
+    if (state === 'NOT_FOUND') return {};
+    if (refusal && (state === 'ACTIVE' || request.emailAction === 'DELETE')) return { refusal };
+    if (request.emailAction === 'DELETE') return { waiting: 'DELETE' };
+    if (state !== 'ACTIVE') return isClosed(state) ? { closedAlready: { state: state as 'ARCHIVED' | 'SUSPENDED', forward: request.emailAfter === 'FORWARD' } } : {};
+    const { why } = await this.closable(email);
+    return why ? { why } : { close: { email, action: request.emailAction, forward: request.emailAfter === 'FORWARD' } };
   }
   /**
    * Section 83: the Dispatch group step's offers, through the email's own company (the main company's, or since slice 2 a
@@ -264,7 +292,7 @@ export class GoogleActionsService {
    * The Dispatch group an email's buttons change and the account they go through: its company's (main or a connected MC's)
    * while that account's actions run, a group is set and the Manager test passed; else null (by hand).
    */
-  private async groupTarget(email: string): Promise<GroupTarget | null> {
+  async groupTarget(email: string): Promise<GroupTarget | null> {
     const account = await this.account(email);
     if (!isAccount(account)) return null;
     const [row] = await (account.id
@@ -367,7 +395,7 @@ export class GoogleActionsService {
     return (await em.query(`SELECT 1 FROM google_connections WHERE id = $1 AND "removedAt" IS NULL AND "keyCiphertext" = $2 FOR UPDATE`, [account.id, account.cipher])).length > 0;
   }
   /** Writes the history entry; false when it couldn't be saved (the page then says so, since Google was changed). */
-  private async record(table: 'it_onboarding_activity' | 'it_removal_activity', requestId: string, actorId: string, metadata: Record<string, string | string[] | boolean | null>, account?: Pick<Account, 'domain' | 'mcName'>) {
+  private async record(table: 'it_onboarding_activity' | 'it_removal_activity' | 'it_account_activity', requestId: string, actorId: string, metadata: Record<string, string | string[] | boolean | null>, account?: Pick<Account, 'domain' | 'mcName'>) {
     // Section 75: History names the Google account's domain (and the MC's, for an MC connection).
     if (account) metadata = { ...metadata, domain: account.domain, ...(account.mcName ? { mc: account.mcName } : {}) };
     try { await this.db.query(`INSERT INTO ${table} ("requestId", "actorId", event, metadata) VALUES ($1, $2, 'GOOGLE_ACTION', $3)`, [requestId, actorId, JSON.stringify(metadata)]); return true; }
@@ -457,18 +485,36 @@ export class GoogleActionsService {
     const account = await this.use(email, 'Close this account by hand.');
     if (this.kept(removal.profile)) throw new ConflictException('This email is handed over to someone staying: it isn’t closed. Use Sign out and set a new password.');
     if (removal.emailAction !== dto.action) throw new ConflictException(`The manager chose ${removal.emailAction.toLowerCase()} for this email.`);
-    // What an earlier try of this action finished, from its history entry (never repeated).
-    const [earlier] = await this.db.query(`SELECT metadata FROM it_removal_activity WHERE "requestId" = $1 AND event = 'GOOGLE_ACTION' AND metadata->>'action' = $2 ORDER BY "createdAt" DESC LIMIT 1`, [id, dto.action]) as { metadata: { result?: string; done?: string[] } }[];
-    const before = earlier?.metadata.result === 'PARTLY' ? earlier.metadata.done ?? [] : [];
-    const { done, skipped, emailDone, recorded } = await this.closeInGoogle(email, dto.action, account, before, close => {
-      const { result, done, skipped, requestIds } = close;
-      return this.record('it_removal_activity', id, user.id, { action: dto.action, step: 'GOOGLE_WORKSPACE', result, ...(result === 'DONE' ? { skippedWhy: close.skippedWhy } : { code: close.code, reason: close.reason, failed: close.failed }), done, skipped, requestIds }, account);
-    });
+    const { done, skipped, emailDone, recorded } = await this.closeAndRecord('it_removal_activity', 'GOOGLE_WORKSPACE', user, id, email, dto.action, account);
     // Section 83: the dialog's tick. Only after the account is closed; if Google refuses the group change, the account stays
     // closed and the answer says why, for the Dispatch group step's own button (Try again).
-    const group = dto.group && removal.groupStep !== null && removal.groupStep !== 'COMPLETED' ? await this.alsoRemove(user, id, email) : null;
+    const group = dto.group && removal.groupStep !== null && removal.groupStep !== 'COMPLETED' ? await this.alsoRemove(email, (metadata, at) => this.record('it_removal_activity', id, user.id, metadata, at)) : null;
     // Forwarding stays by hand: the page leaves the step for IT to complete once the routing rule is set.
     return { email, done, emailDone, forward: removal.emailAfter === 'FORWARD', skipped, recorded, ...(group ? { group } : {}) };
+  }
+
+  /** Closes a checklist's one main email, skipping what an earlier try finished (its history entry says), and writes the entry. */
+  private async closeAndRecord(table: 'it_removal_activity' | 'it_account_activity', step: string, user: User, id: string, email: string, action: 'ARCHIVE' | 'SUSPEND', account: Account) {
+    const [earlier] = await this.db.query(`SELECT metadata FROM ${table} WHERE "requestId" = $1 AND event = 'GOOGLE_ACTION' AND metadata->>'action' = $2 ORDER BY "createdAt" DESC LIMIT 1`, [id, action]) as { metadata: { result?: string; done?: string[] } }[];
+    return this.closeInGoogle(email, action, account, earlier?.metadata.result === 'PARTLY' ? earlier.metadata.done ?? [] : [], ({ result, done, skipped, requestIds, ...close }) =>
+      this.record(table, id, user.id, { action, step, result, ...(result === 'DONE' ? { skippedWhy: close.skippedWhy } : { code: close.code, reason: close.reason, failed: close.failed }), done, skipped, requestIds }, account));
+  }
+  /**
+   * Section 88 slice 2: Archive or Suspend the one email of an account request (Close one account, or a move's old email), as
+   * was chosen when it was asked for. Everything is read here from the request; the page then completes Close the email as usual.
+   */
+  async closeRequest(user: User, id: string, dto: GoogleCloseRequestDto) {
+    await this.allowed(user);
+    const request = await this.db.getRepository(ItAccountRequest).findOneBy({ id });
+    if (!request) throw new NotFoundException();
+    const { email, status, refusal } = await emailToClose(this.db.manager, request);
+    if (request.completedAt || request.cancelledAt || !email || !status || status === 'COMPLETED') throw new ConflictException('Close the email is already done, or this request is closed. Reload to see it.');
+    if (request.version !== dto.version) throw new ConflictException({ message: 'This request changed. Reload before saving.', reason: 'RELOAD' });
+    if (refusal) throw new ConflictException(refusal);
+    if (request.emailAction === 'DELETE') throw new ConflictException({ message: 'Delete it by hand in the Admin console. Nothing was deleted.', reason: 'BY_HAND' });
+    const account = await this.use(email, 'Close this account by hand.');
+    const { done, skipped, emailDone, recorded } = await this.closeAndRecord('it_account_activity', 'CLOSE_EMAIL', user, id, email, request.emailAction, account);
+    return { email, done, emailDone, forward: request.emailAfter === 'FORWARD', skipped, recorded };
   }
 
   /**
@@ -494,7 +540,28 @@ export class GoogleActionsService {
     const account = await this.use(row.email, 'Close this account by hand.');
     const { done, skipped, emailDone, recorded } = await this.closeInGoogle(row.email, dto.action, account, row.partly?.action === dto.action ? row.partly.parts : [],
       close => this.recordOther(user, id, row, changes, dto.action, close, account));
-    return { email: row.email, company: row.company, done, emailDone, skipped, recorded };
+    const group = dto.group ? await this.otherGroup(user, id, row) : null;
+    return { email: row.email, company: row.company, done, emailDone, skipped, recorded, ...(group ? { group } : {}) };
+  }
+  /**
+   * Slice 2: the tick on that Archive or Suspend: out of that company's Dispatch group too, once the email is closed. Never
+   * throws: a refusal leaves the email closed and is kept, so its row says they are still in the group. The checklist's own
+   * Dispatch group step is about the main email and stays as it is.
+   */
+  private async otherGroup(user: User, id: string, row: OtherEmail) {
+    const target = await this.groupTarget(row.email).catch(() => null);
+    let kept: boolean | null = null;
+    const record = async ({ result, code, reason, already, requestId }: Record<string, string | boolean | null>, account: Pick<Account, 'domain' | 'mcName'> | null) => {
+      try {
+        await this.db.query(`INSERT INTO it_removal_activity ("requestId", "actorId", event, metadata, "createdAt") VALUES ($1, $2, '${OTHER_GROUP_EVENT}', $3, clock_timestamp())`, [id, user.id,
+          JSON.stringify({ key: 'GOOGLE_WORKSPACE', accountId: row.id, company: row.company, group: target?.group ?? null, result, code, reason, already, requestId, ...(account ? { domain: account.domain, mc: account.mcName ?? undefined } : {}) })]);
+        return kept = true;
+      } catch (error) { this.logger.error(`Recording a Google action failed: ${(error as { code?: string })?.code ?? 'FAILED'}`); return kept = false; }
+    };
+    const said = await this.alsoRemove(row.email, record, target ?? undefined);
+    // Refused before anything was tried (they manage the group, or are in it through another one): kept the same way.
+    if (!said.done && kept === null) await record({ result: 'FAILED', code: said.reason ?? 'FAILED' }, target?.account ?? null);
+    return { ...said, group: target?.group ?? null, recorded: kept !== false };
   }
   /** Saves what a button did to an email at another company; false when it couldn't be saved (the page says so, since Google was changed). */
   private async recordOther(user: User, id: string, row: OtherEmail, changes: number, action: 'ARCHIVE' | 'SUSPEND', close: CloseResult, account: Account) {
@@ -916,15 +983,14 @@ export class GoogleActionsService {
     return done({ already, unconfirmed, requestId });
   }
   /** Archive or Suspend's tick: removes them from the Dispatch group and says how it went, never throwing (the account is closed already). */
-  private async alsoRemove(user: User, id: string, email: string): Promise<{ done: 'REMOVED' | null; already?: boolean; unconfirmed?: boolean; message?: string }> {
+  private async alsoRemove(email: string, record: (metadata: Record<string, string | boolean | null>, account: Pick<Account, 'domain' | 'mcName'>) => Promise<boolean>, target?: GroupTarget): Promise<{ done: 'REMOVED' | null; already?: boolean; unconfirmed?: boolean; message?: string; reason?: string }> {
     try {
-      const record = (metadata: Record<string, string | boolean | null>, account: Pick<Account, 'domain' | 'mcName'>) => this.record('it_removal_activity', id, user.id, metadata, account);
-      const result = await this.changeGroup(email, 'REMOVE', (error, account) => record({ action: 'GROUP_REMOVE', step: 'DISPATCH_GROUP', result: 'FAILED', code: codeOf(error), reason: reasonOf(error) }, account));
+      const result = await this.changeGroup(email, 'REMOVE', (error, account) => record({ action: 'GROUP_REMOVE', step: 'DISPATCH_GROUP', result: 'FAILED', code: codeOf(error), reason: reasonOf(error) }, account), target);
       const { done, already, unconfirmed } = await this.groupResult(email, 'REMOVE', result, record);
       return { done: done === 'REMOVED' ? done : null, already, unconfirmed };
     } catch (error) {
-      const message = (error as { response?: { message?: unknown } }).response?.message;
-      return { done: null, message: typeof message === 'string' ? message : 'Google didn’t remove them from the Dispatch group.' };
+      const { message, reason } = (error as { response?: { message?: unknown; reason?: unknown } }).response ?? {};
+      return { done: null, message: typeof message === 'string' ? message : 'Google didn’t remove them from the Dispatch group.', ...(typeof reason === 'string' ? { reason } : {}) };
     }
   }
   /**

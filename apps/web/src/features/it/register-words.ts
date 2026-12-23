@@ -45,6 +45,8 @@ export function whyWords(account: Account): string | null {
         : `${names(account.users)} still use it. If it belongs to one of them now, ask that person’s manager to record it.`;
     }
     case 'NO_OWNER': return 'People here use it, but it is on nobody’s record.';
+    case 'KEPT_FOR': return account.keptFor?.length ? `Kept for ${names(account.keptFor)}.` : 'IT kept it open for someone here.';
+    case 'KEPT_OPEN': return 'IT kept it open, but nobody here needs it now.';
     case 'CLOSED_BY_REMOVAL': return 'On IT’s finished removal.';
     case 'CHECKED': return [recordedBy('Checked', account.closure), account.closure?.note].filter(Boolean).join(' · ');
     case 'CLOSED_ELSEWHERE': return recordedBy('Recorded as closed', account.closure);

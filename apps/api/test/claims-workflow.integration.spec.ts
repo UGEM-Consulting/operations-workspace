@@ -28,6 +28,7 @@ import { completeMfa, enrolForTest } from './mfa-helpers';
 import { contract, expectStaleVersion } from './contracts';
 import { jpeg } from './documents.fixtures';
 import { undoTo } from './migrations';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'manager' | 'gm' | 'director' | 'staff';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -83,7 +84,7 @@ integration('Claims workflow (disposable PostgreSQL)', () => {
   app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
  }, 30000);
  beforeEach(async () => {
-  await db.query('TRUNCATE users, staff_sessions, login_attempts, staff_mfa, mcs, claims, insurance_policies, drivers, insurance_reminders, notification_deliveries, portal_notifications, telegram_group_deliveries CASCADE');
+  await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, staff_mfa, mcs, claims, insurance_policies, drivers, insurance_reminders, notification_deliveries, portal_notifications, telegram_group_deliveries CASCADE');
   const passwordHash = await hashPassword(password);
   for (const key of Object.keys(ROLES) as Key[]) {
    users[key] = await db.getRepository(User).save({ firstName: key[0].toUpperCase() + key.slice(1), lastName: 'Example', email: `cw.${key}@example.test`, role: ROLES[key], status: UserStatus.ACTIVE, passwordHash });
@@ -93,7 +94,7 @@ integration('Claims workflow (disposable PostgreSQL)', () => {
  });
  afterAll(async () => {
   if (closeSessions) await closeSessions(); if (app) await app.close();
-  if (db?.isInitialized) { await db.query('TRUNCATE mcs, claims, insurance_policies, drivers, insurance_reminders, notification_deliveries, portal_notifications, users CASCADE'); await db.destroy(); }
+  if (db?.isInitialized) { await clearTables(db, 'TRUNCATE mcs, claims, insurance_policies, drivers, insurance_reminders, notification_deliveries, portal_notifications, users CASCADE'); await db.destroy(); }
   rmSync(storage, { recursive: true, force: true });
  });
 
@@ -309,7 +310,7 @@ integration('Claims workflow (disposable PostgreSQL)', () => {
   detail = (await agents.manager.get(`/api/claims/${letter.id}`).set(headers).expect(200)).body;
   expect(detail.correspondence[0]).toMatchObject({ fileId: null, fileName: null });
   // A rollback refuses while a value is recorded alone, here only a dispute note.
-  await db.query(`TRUNCATE claims, insurance_reminders, notification_deliveries, portal_notifications, telegram_group_deliveries CASCADE`);
+  await clearTables(db, `TRUNCATE claims, insurance_reminders, notification_deliveries, portal_notifications, telegram_group_deliveries CASCADE`);
   const quiet = await newClaim({ kind: 'CARGO' });
   await db.query(`UPDATE claims SET "disputeNote" = 'Fictional note' WHERE id = $1`, [quiet.id]);
   await undoTo(db, 'ClaimsWorkflow1793660000000'); // every newer migration, with nothing recorded

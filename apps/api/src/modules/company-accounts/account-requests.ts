@@ -5,6 +5,7 @@ import { DataSource, EntityManager, IsNull } from 'typeorm';
 import { DispatchEvent, DispatchMember, ExistingMemberRecord } from '../dispatch/dispatch.entity';
 import { ItOnboardingActivity, ItOnboardingRequest, PortalNotification, itStatus, type EmailAction, type EmailDone } from '../it/it.entity';
 import { checkEmailChoice, FORWARDING_NOT_DELETED, lockSetupRequests, memberSetups, retireAccounts, setupAccounts } from '../it/removal';
+import { emailKeepers, lockCompanyAccounts } from '../it/other-emails';
 import { phoneKey } from '../onboarding/already-here';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { Role, UserStatus, type User } from '../users/user.entity';
@@ -33,6 +34,27 @@ export async function mainAccounts(em: EntityManager, memberId: string, loaded?:
 export async function seatsUsing(em: Pick<EntityManager, 'query'>, email: string | null): Promise<string[]> {
  if (!email) return [];
  return (await em.query(`SELECT DISTINCT a.name FROM member_load_board_seats s JOIN load_board_accounts a ON a.id = s."accountId" WHERE s.status <> 'ENDED' AND s."signInEmail" = lower($1) ORDER BY a.name`, [email])).map((row: { name: string }) => row.name);
+}
+/**
+ * Section 88: the one email a request asks IT to close, and why a Google button may not close it (null when it may): a seat still
+ * signs in with it, someone here uses it (they keep it elsewhere on their own record too), or the record has another email now.
+ * IT can still do it by hand.
+ */
+export async function emailToClose(em: EntityManager, request: ItAccountRequest): Promise<{ email: string | null; status: string | null; refusal: string | null }> {
+ const email = request.profile.close.find(item => item.label === 'Company email')?.value ?? null;
+ const status = (await em.getRepository(ItAccountTask).findOneBy({ requestId: request.id, key: 'CLOSE_EMAIL' }))?.status ?? null;
+ if (!email || !status || request.completedAt || request.cancelledAt) return { email, status, refusal: null };
+ const using = await seatsUsing(em, email);
+ if (using.length) return { email, status, refusal: `It still signs in to ${using.join(' and ')}. Move or end that seat first.` };
+ const main = (await mainAccounts(em, request.memberId)).companyEmail, accounts = await em.getRepository(CompanyAccount).findBy({ memberId: request.memberId });
+ const now = request.accountId ? accounts.find(account => account.id === request.accountId)?.companyEmail : main;
+ if (now?.toLowerCase() !== email.toLowerCase()) return { email, status, refusal: 'Their recorded email changed after this was asked for. Check which one to close, then do it by hand.' };
+ // A move still open may have recorded it as their new main email.
+ const move = request.accountId ? await em.getRepository(ItAccountRequest).findOneBy({ memberId: request.memberId, kind: 'MOVE', completedAt: IsNull(), cancelledAt: IsNull() }) : request;
+ const theirs = [request.accountId ? main : null, move?.newCompanyEmail, ...accounts.filter(account => account.status !== 'CLOSED' && account.id !== request.accountId).map(account => account.companyEmail)];
+ if (theirs.some(value => value?.toLowerCase() === email.toLowerCase())) return { email, status, refusal: 'They still have this email on another account of theirs. Check with the manager before closing it by hand.' };
+ const keepers = (await emailKeepers(em, { memberId: request.memberId, profile: {} as never }, [email])).get(email.toLowerCase()) ?? [];
+ return { email, status, refusal: keepers.length ? `${keepers.map(keeper => keeper.name).join(' and ')} still ${keepers.length > 1 ? 'use' : 'uses'} this email. Ask them first. If they don’t need it, close it by hand and record it with Update. If they do, set this task to Blocked and tell the manager.` : null };
 }
 
 /**
@@ -147,6 +169,12 @@ export class AccountRequestsService {
   if (dto.status === 'NOT_NEEDED') throw new BadRequestException('Each of these tasks is needed.');
   if (dto.emailDone && key !== 'CLOSE_EMAIL') throw new BadRequestException('Only closing the email records what was done with it.');
   return this.db.transaction(async em => {
+   // The order every writer takes (section 88): their setups for a move, the person, their company accounts, then the request.
+   const found = await em.getRepository(ItAccountRequest).findOneBy({ id });
+   if (!found) throw new NotFoundException();
+   if (found.kind === 'MOVE') await lockSetupRequests(em, found.memberId);
+   await em.getRepository(DispatchMember).findOne({ where: { id: found.memberId }, lock: { mode: 'pessimistic_write' } });
+   await lockCompanyAccounts(em, found.memberId);
    const request = await this.locked(em, id, dto.version);
    const task = await em.getRepository(ItAccountTask).findOneBy({ requestId: id, key: key as AccountTaskKey });
    if (!task) throw new NotFoundException();
@@ -183,9 +211,8 @@ export class AccountRequestsService {
  private async finish(em: EntityManager, user: User, request: ItAccountRequest) {
   request.completedAt = new Date();
   if (request.kind === 'CLOSE') {
-   // The person first, as every writer of a company account and a removal does (section 88): the history entry below needs them too.
-   await em.getRepository(DispatchMember).findOne({ where: { id: request.memberId }, lock: { mode: 'pessimistic_write' } });
-   const account = await em.getRepository(CompanyAccount).findOne({ where: { id: request.accountId! }, lock: { mode: 'pessimistic_write' } });
+   // task() holds the person's and their accounts' locks.
+   const account = await em.getRepository(CompanyAccount).findOneBy({ id: request.accountId! });
    if (account && account.status !== 'CLOSED') await closeCompanyAccount(em, user.id, account);
   } else await this.moveAccounts(em, user, request);
   await refreshRemovalAccounts(em, request.memberId, user.id);
@@ -193,7 +220,7 @@ export class AccountRequestsService {
   await em.getRepository(ItAccountActivity).save({ requestId: request.id, actorId: user.id, event: 'IT_ACCOUNT_COMPLETED', metadata: {} });
  }
  private async moveAccounts(em: EntityManager, user: User, request: ItAccountRequest) {
-  // Their setups before the person: the order leaving, a promotion and IT's setups take them in.
+  // Locked by task() already, before the person.
   const setups = await lockSetupRequests(em, request.memberId);
   const member = await em.getRepository(DispatchMember).findOne({ where: { id: request.memberId }, lock: { mode: 'pessimistic_write' } });
   if (!member) return;

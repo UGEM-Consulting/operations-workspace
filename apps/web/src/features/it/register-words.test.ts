@@ -11,6 +11,10 @@ test('every reason has its words, and an API that sends none shows nothing', () 
   assert.deepEqual(['ON_REMOVAL', 'NOT_ON_REMOVAL', 'MISSED_BY_REMOVAL', 'NO_REMOVAL', 'NO_OWNER', 'CLOSED_BY_REMOVAL'].map(reason => whyWords(account({ reason }))), ['On their open removal.', 'Their open removal doesn’t list it.',
     'IT’s finished removal didn’t list it.', 'No removal lists it.', 'People here use it, but it is on nobody’s record.', 'On IT’s finished removal.']);
   assert.equal(whyWords(account({ reason: undefined })), null);
+  // Section 88: an email at another company IT kept open for someone here.
+  assert.deepEqual([whyWords(account({ reason: 'KEPT_OPEN' })), whyWords(account({ reason: 'KEPT_FOR' })), whyWords(account({ reason: 'KEPT_FOR', keptFor: [{ memberId: 'a', name: 'Jordan Vale' }, { memberId: 'b', name: 'Alex Kim' }] }))],
+    ['IT kept it open, but nobody here needs it now.', 'IT kept it open for someone here.', 'Kept for Jordan Vale and Alex Kim.']);
+  assert.equal(offersMailbox(account({ state: 'IN_USE', reason: 'KEPT_FOR', canRecordMailbox: false })), false);
   const closure = { id: 'c', version: 1, note: 'number released', by: 'Taylor Brooks', on: '2026-12-22' };
   assert.equal(whyWords(account({ reason: 'CHECKED', closure })), 'Checked by Taylor Brooks, Dec 22, 2026 · number released');
   assert.deepEqual([closure, { ...closure, by: null }, { ...closure, by: null, on: null }].map(item => whyWords(account({ reason: 'CLOSED_ELSEWHERE', closure: { ...item, id: null, note: null } }))),

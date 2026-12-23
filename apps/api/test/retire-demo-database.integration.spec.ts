@@ -4,6 +4,7 @@ import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
 import { retireDemoDatabase } from '../src/database/retire-demo-database';
 import { newestMigration, undoTo } from './migrations';
+import { clearTables } from './clear-tables';
 const integration=process.env.TEST_DATABASE_URL?describe:describe.skip;
 integration('Retiring a converted demo database (disposable PostgreSQL)',()=>{
  let db:DataSource;
@@ -29,7 +30,7 @@ integration('Retiring a converted demo database (disposable PostgreSQL)',()=>{
  if(await latest()==='ClaimHelper1793480000000')await db.undoLastMigration();
  if(await latest()==='TelegramPollBot1793470000000')await db.undoLastMigration();
  if(await latest()==='InsuranceFollowUps1793460000000')await db.undoLastMigration();
- if(await latest()==='ClaimReports1793450000000'){await db.query('TRUNCATE claim_chats CASCADE');await db.undoLastMigration();}
+ if(await latest()==='ClaimReports1793450000000'){await clearTables(db, 'TRUNCATE claim_chats CASCADE');await db.undoLastMigration();}
  if(await latest()==='InsuranceClaims1793440000000')await db.undoLastMigration();
  if(await latest()==='GeneralManager1793430000000')await db.undoLastMigration();
  if(await latest()==='LoadBoardsConnected1793420000000')await db.undoLastMigration();
@@ -82,15 +83,15 @@ integration('Retiring a converted demo database (disposable PostgreSQL)',()=>{
   if(await latest()==='DocumentFields1792970000000')await db.undoLastMigration();
   if(await latest()==='ExistingDispatchers1792960000000')await db.undoLastMigration();
   if(await latest()==='DispatcherOffboarding1792950000000'){await db.query(`DELETE FROM portal_notifications WHERE "removalId" IS NOT NULL; DELETE FROM notification_deliveries WHERE kind LIKE 'IT_REMOVAL%'; DELETE FROM member_notices; DELETE FROM it_removal_activity; DELETE FROM it_removal_tasks; DELETE FROM it_removal_requests; DELETE FROM application_manager_changes; UPDATE it_onboarding_requests SET "cancelledAt" = NULL WHERE "cancelledAt" IS NOT NULL; UPDATE dispatch_members SET "leftReason" = NULL WHERE "leftReason" IS NOT NULL`);await db.undoLastMigration();}
-  if(await latest()==='DriverHistory1792940000000'){await db.query('TRUNCATE drivers CASCADE');await db.undoLastMigration();}
-  if(await latest()==='DriverClearance1792930000000'){await db.query('TRUNCATE drivers CASCADE');await db.undoLastMigration();}
-  if(await latest()==='StorageFolders1792920000000'){await db.query('TRUNCATE signed_copies, applicant_photos, company_documents, driver_documents, driver_reports, driver_consent_documents CASCADE');await db.undoLastMigration();}
-  if(await latest()==='DriverConsents1792910000000'){await db.query('TRUNCATE driver_consent_documents CASCADE');await db.undoLastMigration();}
-  if(await latest()==='DriverScreening1792900000000'){await db.query('TRUNCATE drivers CASCADE');await db.undoLastMigration();}
+  if(await latest()==='DriverHistory1792940000000'){await clearTables(db, 'TRUNCATE drivers CASCADE');await db.undoLastMigration();}
+  if(await latest()==='DriverClearance1792930000000'){await clearTables(db, 'TRUNCATE drivers CASCADE');await db.undoLastMigration();}
+  if(await latest()==='StorageFolders1792920000000'){await clearTables(db, 'TRUNCATE signed_copies, applicant_photos, company_documents, driver_documents, driver_reports, driver_consent_documents CASCADE');await db.undoLastMigration();}
+  if(await latest()==='DriverConsents1792910000000'){await clearTables(db, 'TRUNCATE driver_consent_documents CASCADE');await db.undoLastMigration();}
+  if(await latest()==='DriverScreening1792900000000'){await clearTables(db, 'TRUNCATE drivers CASCADE');await db.undoLastMigration();}
   if(await latest()==='ClearInactiveTeamLeads1792890000000')await db.undoLastMigration();
-  if(await latest()==='DriverDocuments1792880000000'){await db.query(`TRUNCATE drivers CASCADE; TRUNCATE driver_sessions, driver_challenges`);await db.undoLastMigration();}
-  if(await latest()==='DriverApplications1792870000000'){await db.query(`TRUNCATE drivers CASCADE; TRUNCATE driver_sessions, driver_challenges`);await db.undoLastMigration();}
-  if(await latest()==='SafetyDrivers1792860000000'){await db.query(`TRUNCATE drivers CASCADE; DELETE FROM users WHERE role::text LIKE 'SAFETY_%'`);await db.undoLastMigration();}
+  if(await latest()==='DriverDocuments1792880000000'){await clearTables(db, `TRUNCATE drivers CASCADE; TRUNCATE driver_sessions, driver_challenges`);await db.undoLastMigration();}
+  if(await latest()==='DriverApplications1792870000000'){await clearTables(db, `TRUNCATE drivers CASCADE; TRUNCATE driver_sessions, driver_challenges`);await db.undoLastMigration();}
+  if(await latest()==='SafetyDrivers1792860000000'){await clearTables(db, `TRUNCATE drivers CASCADE; DELETE FROM users WHERE role::text LIKE 'SAFETY_%'`);await db.undoLastMigration();}
   if(await latest()==='TeamLeads1792850000000'){await db.query(`UPDATE dispatch_members SET "accountUserId" = NULL; TRUNCATE promotion_requests; DELETE FROM dispatch_events WHERE event LIKE 'PROMOTION_%'; DELETE FROM users WHERE role::text = 'TEAM_LEAD'`);await db.undoLastMigration();}
   if(await latest()==='SupportMembers1792840000000'){await db.query(`TRUNCATE member_support_links; UPDATE invitations SET position = 'DISPATCHER', "supportsMemberId" = NULL WHERE position = 'SUPPORT'; DELETE FROM dispatch_events WHERE event = 'SUPPORT_REASSIGNED'`);await db.undoLastMigration();}
   if(await latest()==='DispatcherContacts1792830000000'){await db.query('TRUNCATE member_contacts');await db.undoLastMigration();}
@@ -105,10 +106,10 @@ integration('Retiring a converted demo database (disposable PostgreSQL)',()=>{
   if(await latest()==='OptionalEquipmentTask1792740000000'){await db.query(`DELETE FROM it_onboarding_tasks WHERE key='EQUIPMENT'`);await db.undoLastMigration();}
   if(await latest()==='ApplicantUpdates1792730000000'){await db.query('TRUNCATE applicant_update_deliveries,applicant_update_settings,telegram_link_tokens');await db.undoLastMigration();}
   if(await latest()==='StaffMfa1792720000000'){await db.query('TRUNCATE staff_mfa,staff_mfa_recovery_codes,staff_security_events');await db.undoLastMigration();}
-  if(await latest()==='OnboardingDocuments1792710000000'){await db.query('TRUNCATE company_documents,applicant_photos CASCADE');await db.undoLastMigration();}
-  if(await latest()==='CompanyEmail1792700000000'){await db.query('TRUNCATE it_onboarding_requests CASCADE');await db.undoLastMigration();}
+  if(await latest()==='OnboardingDocuments1792710000000'){await clearTables(db, 'TRUNCATE company_documents,applicant_photos CASCADE');await db.undoLastMigration();}
+  if(await latest()==='CompanyEmail1792700000000'){await clearTables(db, 'TRUNCATE it_onboarding_requests CASCADE');await db.undoLastMigration();}
   if(await latest()==='RetireDemoDeployment1792690000000')await db.undoLastMigration();
-  await db.query('TRUNCATE users,staff_sessions,applicant_sessions,login_attempts,demo_mailbox,deployment_activity CASCADE');
+  await clearTables(db, 'TRUNCATE users,staff_sessions,applicant_sessions,login_attempts,demo_mailbox,deployment_activity CASCADE');
   await db.query(`UPDATE deployment_identity SET purpose='production',mode='isolated',"operatorAdminId"=NULL`);
   const [operator]=await db.query(`INSERT INTO users ("firstName","lastName",email,role,status) VALUES ('Real','Owner','owner@company.example','SYSTEM_ADMIN','ACTIVE') RETURNING id,"authVersion"`);
   const [manager]=await db.query(`INSERT INTO users ("firstName","lastName",email,role,status) VALUES ('Fictional','Manager','manager.demo@example.test','DISPATCHER_MANAGER','ACTIVE') RETURNING id`);
@@ -125,8 +126,8 @@ integration('Retiring a converted demo database (disposable PostgreSQL)',()=>{
  },30000);
  afterAll(async()=>{
   // Leave the shared test database fully migrated and empty for other suites.
-  if(await db.query(`SELECT 1 FROM pg_tables WHERE tablename='deployment_identity'`).then(rows=>rows.length))await db.query(`TRUNCATE users,staff_sessions,applicant_sessions,login_attempts CASCADE; UPDATE deployment_identity SET purpose='production',mode='isolated',"operatorAdminId"=NULL`);
-  await db.runMigrations();await db.query('TRUNCATE users,staff_sessions,applicant_sessions,login_attempts CASCADE');await db.destroy();
+  if(await db.query(`SELECT 1 FROM pg_tables WHERE tablename='deployment_identity'`).then(rows=>rows.length))await clearTables(db, `TRUNCATE users,staff_sessions,applicant_sessions,login_attempts CASCADE; UPDATE deployment_identity SET purpose='production',mode='isolated',"operatorAdminId"=NULL`);
+  await db.runMigrations();await clearTables(db, 'TRUNCATE users,staff_sessions,applicant_sessions,login_attempts CASCADE');await db.destroy();
  });
  it('blocks deployment migrations until the demo marking is removed',async()=>{
   await convertedStarter();

@@ -20,6 +20,7 @@ import { EmailService } from '../src/modules/email/email.service';
 import { TelegramGroupsService } from '../src/modules/updates/groups.service';
 import { alertTargets, queueGroupOnly } from '../src/modules/updates/groups';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'it';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -74,7 +75,7 @@ integration('Telegram groups (disposable PostgreSQL)', () => {
   }, 30000);
   beforeEach(async () => {
     await settle(); messages.length = 0; blocked.clear();
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, teams, telegram_groups, telegram_group_link_codes, telegram_alert_routes, telegram_group_deliveries, notification_deliveries CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, teams, telegram_groups, telegram_group_link_codes, telegram_alert_routes, telegram_group_deliveries, notification_deliveries CASCADE');
     await db.query(`UPDATE telegram_poll_state SET "updateOffset" = $1`, [nextUpdate]);
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['manager', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST]] as const) {
@@ -85,7 +86,7 @@ integration('Telegram groups (disposable PostgreSQL)', () => {
       if (secret) expect((await completeMfa(agents[key], headers, db, users[key].id, secret)).status).toBe(200);
     }
   });
-  afterAll(async () => { await settle(); if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE invitations, telegram_groups, telegram_alert_routes, users CASCADE'); await db.destroy(); } telegram?.close(); });
+  afterAll(async () => { await settle(); if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE invitations, telegram_groups, telegram_alert_routes, users CASCADE'); await db.destroy(); } telegram?.close(); });
 
   it('links a group with a one-time code typed in that group, and only there', async () => {
     const code = (await agents.admin.post('/api/telegram/groups/codes').set(headers).send({ purpose: 'IT' }).expect(201)).body;

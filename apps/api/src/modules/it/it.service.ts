@@ -19,7 +19,7 @@ import { photoFor } from '../documents/requirements';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { ItContactDto, ItQueueDto, ItTasksDto, OtherEmailDto, RemovalTaskDto, SetupSeatsDto, TaskUpdateDto } from './it.dto';
 import { FORWARDING_NOT_DELETED } from './removal';
-import { addressChanges, emailsLeft, keptMessage, lockOtherEmail, mayCloseShared, otherEmails, RECORD_EMAILS_FIRST, saveOtherEmail } from './other-emails';
+import { addressChanges, emailsLeft, keptMessage, lockCompanyAccounts, lockOtherEmail, mayCloseShared, otherEmails, RECORD_EMAILS_FIRST, saveOtherEmail, settleOtherAccounts } from './other-emails';
 import { dueFollowUpCount, dueFollowUps, markFollowUpDone, openFollowUps, removalFollowUps, returnFollowUps } from './follow-ups';
 import { accountOwners, formerOwners, previousOwnerConflict, sharedKey } from '../dispatch/shared-accounts';
 import { checkEmailFree } from '../company-accounts/accounts';
@@ -448,6 +448,8 @@ export class ItService {
    // The person first, then the removal (section 84): the order every seat writer takes, so finishing a removal can't cross a seat change.
    const found=await em.getRepository(ItRemovalRequest).findOneBy({id});if(!found)throw new NotFoundException();
    await em.getRepository(DispatchMember).findOne({where:{id:found.memberId},lock:{mode:'pessimistic_write'}});
+   // Their accounts at other companies next (section 88): finishing the removal closes or keeps them.
+   await lockCompanyAccounts(em,found.memberId);
    const removal=await em.getRepository(ItRemovalRequest).findOne({where:{id},lock:{mode:'pessimistic_write'}});if(!removal)throw new NotFoundException();
    if(removal.completedAt)throw new ConflictException('This removal is finished and cannot be changed.');
    if(removal.cancelledAt)throw new ConflictException('This removal was cancelled: the dispatcher is staying.');
@@ -481,6 +483,8 @@ export class ItService {
    const tasks=await em.getRepository(ItRemovalTask).findBy({requestId:id});
    if(tasks.length>0&&tasks.every(removalTaskDone)){
     if(seatsLeft)throw new BadRequestException(RECORD_SEATS_FIRST);
+    // Section 88: their accounts at other companies become Closed or Kept, read while the removal is still open.
+    await settleOtherAccounts(em,removal,user.id);
     removal.completedAt=new Date();
     // Their access is gone: their load board seats end, kept as history, and the removal keeps the list as it is now.
     await endSeatsOnLeaving(em,removal.memberId,user.id);

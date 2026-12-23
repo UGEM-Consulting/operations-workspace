@@ -4,6 +4,7 @@ import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import { DispatchEvent, DispatchMember } from '../dispatch/dispatch.entity';
 import { checkPreviousOwners } from '../dispatch/shared-accounts';
 import { usDay } from '../safety/screening-rules';
+import { NotificationsService } from '../updates/notifications.service';
 import type { User } from '../users/user.entity';
 import { checkEmailFree, memberCompanyAccounts, refreshRemovalAccounts } from './accounts';
 import { AddCompanyAccountDto, UpdateCompanyAccountDto } from './company-accounts.dto';
@@ -19,14 +20,15 @@ const FIELDS = ['position', 'nameUsed', 'companyEmail', 'ringCentralNumber', 'ri
  */
 @Injectable()
 export class CompanyAccountsService {
- constructor(private readonly db: DataSource, private readonly config: ConfigService) {}
+ constructor(private readonly db: DataSource, private readonly config: ConfigService, private readonly alerts: NotificationsService) {}
  private get fictionalOnly() { return !(this.config.get('NODE_ENV') === 'production' || this.config.get('DEPLOYMENT_PURPOSE') === 'production'); }
 
  accounts(memberId: string) { return memberCompanyAccounts(this.db.manager, memberId); }
 
  async add(user: User, dto: AddCompanyAccountDto) {
   this.check(dto);
-  return this.write(async em => {
+  let alerts: string[] = [];
+  const result = await this.write(async em => {
    const member = await em.getRepository(DispatchMember).findOne({ where: { id: dto.memberId }, lock: { mode: 'pessimistic_write' } });
    if (!member) throw new NotFoundException('This dispatcher record no longer exists.');
    // An open account's email or number that was someone's who left needs IT's confirmation (section 44); a closed one is history.
@@ -35,14 +37,17 @@ export class CompanyAccountsService {
     ringCentralNumber: dto.ringCentralNumber || null, ringCentralExtension: dto.ringCentralExtension || null, status: dto.status ?? 'ACTIVE', closedOn: dto.closedOn ?? null, sourceName: null, note: dto.note || null });
    if (confirmed.length) await em.getRepository(DispatchEvent).save({ memberId: member.id, teamId: null, event: 'EXISTING_UPDATED', actorId: user.id, metadata: { fields: confirmed, from: 'form', previousOwnerConfirmed: confirmed, accountId: account.id } });
    member.version += 1; await em.save(member);
-   await refreshRemovalAccounts(em, member.id, user.id);
+   alerts = await refreshRemovalAccounts(em, member.id, user.id, this.alerts);
    return { id: account.id, version: account.version };
   });
+  this.alerts.dispatch(alerts);
+  return result;
  }
 
  async update(user: User, id: string, dto: UpdateCompanyAccountDto) {
   this.check(dto);
-  return this.write(async em => {
+  let alerts: string[] = [];
+  const result = await this.write(async em => {
    const found = await em.getRepository(CompanyAccount).findOneBy({ id });
    if (!found) throw new NotFoundException('This account no longer exists.');
    // The member first, then the account: the order adding one takes them in.
@@ -78,9 +83,12 @@ export class CompanyAccountsService {
    account.version += 1; await em.save(account);
    member.version += 1; await em.save(member);
    await em.getRepository(DispatchEvent).save({ memberId: member.id, teamId: null, event: 'COMPANY_ACCOUNT_CHANGED', actorId: user.id, metadata: { accountId: account.id, fields, ...(status ? { status } : {}), ...(confirmed.length ? { previousOwnerConfirmed: confirmed } : {}) } });
-   await refreshRemovalAccounts(em, member.id, user.id);
+   // Also one opened again for someone on notice who had nothing to remove (section 88).
+   alerts = await refreshRemovalAccounts(em, member.id, user.id, this.alerts);
    return { id, version: account.version };
   });
+  this.alerts.dispatch(alerts);
+  return result;
  }
 
  private check(dto: { companyEmail?: string; ringCentralNumber?: string }) {

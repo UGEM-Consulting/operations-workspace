@@ -18,6 +18,7 @@ import { enrolForTest, totpCode } from './mfa-helpers';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deviceCookieName } from '../src/modules/auth/trusted-devices';
+import { clearTables } from './clear-tables';
 
 type Agent = ReturnType<typeof request.agent>;
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -49,7 +50,7 @@ integration('Staff two-step verification (isolated PostgreSQL database only)', (
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('TEST_DATABASE_URL must name a dedicated database ending in _test');
     db = await new DataSource(databaseOptions(env)).initialize();
     await db.runMigrations();
-    await db.query('TRUNCATE staff_sessions, login_attempts, users CASCADE');
+    await clearTables(db, 'TRUNCATE staff_sessions, login_attempts, users CASCADE');
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['admin2', Role.SYSTEM_ADMIN], ['manager', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'Staff', email: `mfa.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });

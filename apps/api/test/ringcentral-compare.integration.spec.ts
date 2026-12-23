@@ -274,6 +274,10 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     // Given to another user since: not Blake's, so it can be recorded as a company line.
     await db.query(`UPDATE rc_directory_users SET email = 'frontdesk@example.test' WHERE id = '102'`);
     expect((await rows()).find(row => row.key === '5550100143')).toMatchObject({ kind: 'NOBODY_HERE', here: null });
+    // Also once Blake has left: the closed account says nothing about somebody else's user.
+    await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [blake]);
+    expect((await rows()).find(row => row.key === '5550100143')).toMatchObject({ kind: 'NOBODY_HERE', here: null });
+    await db.query(`UPDATE dispatch_members SET status = 'ACTIVE', "leftAt" = NULL WHERE id = $1`, [blake]);
     // Blake left too: a user not activated yet can still be used, and no removal lists the number.
     await db.query(`UPDATE rc_directory_users SET email = 'blake.earlier@example.test', status = 'NotActivated' WHERE id = '102'`); expect((await kinds())['5550100143']).toBeUndefined();
     await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [blake]);
