@@ -1,5 +1,5 @@
 import { BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { skipJobRun, trackJob } from '../health/job-runs';
+import { JOB_RULES, trackJob, unfinishedJobRun } from '../health/job-runs';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
 import { usDay } from '../safety/screening-rules';
@@ -34,7 +34,7 @@ export async function queueClaimReminder(em: Pick<EntityManager, 'query'>, teleg
  return ids;
 }
 
-const REMINDER_LOCK = 42002044, CHECK_MS = 60 * 60_000;
+const REMINDER_LOCK = 42002044, CHECK_MS = JOB_RULES.INSURANCE_REMINDERS.everyMs;
 /** The step a COI or policy has reached: 30 days before, 7 days before, or the day (also when it has already passed). */
 /** Something that expired longer ago than this is never reminded (the first run would otherwise send one alert per old record); the sidebar still counts it. */
 export const PAST_DAYS = 7;
@@ -65,7 +65,7 @@ export class InsuranceRemindersService implements OnApplicationBootstrap, Before
   const ids: string[] = [];
   const added = await this.db.transaction(async em => {
    const [{ locked }] = await em.query(`SELECT pg_try_advisory_xact_lock($1) AS locked`, [REMINDER_LOCK]);
-   if (!locked) { skipJobRun(); return 0; }
+   if (!locked) { unfinishedJobRun(); return 0; }
    const today = usDay('latest');
    const due: { kind: 'COI' | 'POLICY'; recordId: string; expiresOn: string; daysLeft: number }[] = await em.query(`
     SELECT 'COI' AS kind, d."mcId" AS "recordId", to_char(d."expiresOn", 'YYYY-MM-DD') AS "expiresOn", (d."expiresOn" - $1::date) AS "daysLeft"

@@ -543,6 +543,37 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S87 slice 1 fixes | engineer, ux, accessibility | accessibility | Later | Focus lost when a refused dialog is closed before the refresh; pulled back from another tab | fixed |
 | 2026-12-22 | S87 slice 1 fixes | tests | test-gap | Later | Changed case no longer proved a mailbox on a finished removal stays one | fixed |
 | 2026-12-22 | S87 slice 1 fixes | architect | duplicated-rule | Later | withoutMailbox works out the next state in the web | fixed |
+| 2026-12-22 | S90 design | architect, database, ux, wording | missing-state | Should fix | No per-job table: needs, switch, still going or nothing to do | fixed |
+| 2026-12-22 | S90 design | architect, ux, database | missing-state | Should fix | Paused Google and RingCentral reads shown Late, with advice that can’t work | fixed |
+| 2026-12-22 | S90 design | database, architect, ux, wording | missing-state | Should fix | A cut-off Monday run shows as fine | fixed |
+| 2026-12-22 | S90 design | architect, database, ux, accessibility | scope-value | Should fix | Waiting clears Late at every restart (state removed) | fixed |
+| 2026-12-22 | S90 design | database, architect | missing-state | Should fix | A check turned on, or a new key that passed, is Late or Failing at once | fixed |
+| 2026-12-22 | S90 design | ux, database, architect | missing-state | Should fix | The 90-day key reminder hides a failing MC read | fixed |
+| 2026-12-22 | S90 design | wording | wording | Should fix | “Nothing is lost” untrue for Telegram | fixed |
+| 2026-12-22 | S90 design | wording | wording | Should fix | Green banner while Telegram isn’t set up | fixed |
+| 2026-12-22 | S90 design | wording | wording | Should fix | State-first names; “No longer set up” | fixed |
+| 2026-12-22 | S90 design | ux | missing-state | Should fix | Needs you row has no limit | fixed |
+| 2026-12-22 | S90 design | wording, accessibility | wording | Should fix | Times from another day without a date | fixed |
+| 2026-12-22 | S90 design | accessibility, ux | accessibility | Should fix | Jump skips the advice, no focus target; one column at 640–1279px too | fixed |
+| 2026-12-22 | S90 design | accessibility, ux | missing-state | Should fix | Phone: all-working and opened list not drawn | fixed |
+| 2026-12-22 | S90 design | accessibility, ux | accessibility | Should fix | Phone buttons differ from the built parts | fixed |
+| 2026-12-22 | S90 design | database | missing-state | Should fix | Pass 2: Staff alerts also emails, so it doesn’t need the bot | fixed |
+| 2026-12-22 | S90 slice 1 | wording, tests | wording | Should fix | “Neither email nor the Telegram bot isn’t set up” | fixed |
+| 2026-12-22 | S90 slice 1 | engineer, wording | missing-state | Should fix | A Monday run that threw shows as Didn’t finish after 3 hours | fixed |
+| 2026-12-22 | S90 slice 1 | accessibility | accessibility | Should fix | See background jobs loses focus to the page | fixed |
+| 2026-12-22 | S90 slice 1 | engineer | role-scope | Should fix | MC line links the emergency administrator to a 404 | fixed |
+| 2026-12-22 | S90 slice 1 | tests | test-gap | Should fix | Unfinished run keeping the last finish untested | fixed |
+| 2026-12-22 | S90 slice 1 | tests | test-gap | Should fix | Lease, 409 and still-going runs don’t check lastFinishedAt | fixed |
+| 2026-12-22 | S90 slice 1 | tests | test-gap | Should fix | MC’s new key clearing an old failure untested | fixed |
+| 2026-12-22 | S90 slice 1 | architect | duplicated-rule | Later | Why an MC’s reads are paused, worked out in several places | fixed (notChecked’s SQL stays) |
+| 2026-12-22 | S90 slice 1 | architect | duplicated-rule | Later | Applicant updates’ timer reads STAFF_ALERTS.everyMs | fixed |
+| 2026-12-22 | S90 slice 1 | architect | duplicated-rule | Later | MISSING repeats JOB_RULES.needs | later |
+| 2026-12-22 | S90 slice 1 | engineer | missing-state | Later | An unrelated settings save hides a failure until the next read | later |
+| 2026-12-22 | S90 slice 1 | ux | demo-gap | Later | No demo job line with a link | fixed |
+| 2026-12-22 | S90 slice 1 | tests | test-gap | Later | Monday failed > 0 and stuck-first order untested | fixed |
+| 2026-12-22 | S90 slice 1 | wording | wording | Later | Unnamed encryption key; “Actions” for One-click actions | fixed |
+| 2026-12-22 | S90 slice 1 | accessibility | accessibility | Later | Try again 32px high on phones | fixed |
+| 2026-12-22 | S90 slice 1 | tests | test-gap | Later | Pass 2: emergency administrator’s line not tested over HTTP | later |
 
 ## Proposed checks
 
@@ -559,6 +590,7 @@ Additions from the panel's first two runs (Dec 18):
 - **To check 5:** built with it (see Built checks), except the previous release's label maps: the 409 test reads today's web only.
 - **6. Built 2026-12-18, see Built checks.** ~~Label maps agree (wording, demo-gap: now 3 cases).~~
 - **7. Each check script has fixtures (test-gap).** Every `scripts/check-*.mjs` ships a node:test suite with one failing fixture per rule, run in CI's quick job, so a rule whose pattern can't fire is seen (the "broken regexes in tests" findings; checks 5 and 6 review, items 1 and 2). check-migrations has one; check-styles and check-visual don't.
+- **S90 design (Dec 22), with slice 1:** a table test over every entry in `JOBS` (its lock held, setup missing, switch off, service failing; a job without a row fails); every state and reason the API can send has words and advice; each job’s timer, late time and “every” words agree (missing-state, wording, duplicated-rule).
 
 From S81 slice 5 (Dec 18):
 - **To check 2:** each 4xx refusal of a Claude route asserts no co_driver_uses row, no claude_usage change, no pace bump and no Claude call (S75 slice 1, S76 slice 3, S82 design, S81 slice 5).
@@ -770,3 +802,7 @@ From the section 88 slice 1 code review (Dec 22, 2026):
 - db-integrity: build the proposed lock-order helper, crossing a close request's finish with the record route (seen in: S84, S86, S88 design; now S88 slice 1).
 - accessibility: build the proposed "Focus after a row's button removes itself", the main email's button included (seen in: S76 slice 5, S82, S84, S85, S88 design; now S88 slice 1).
 - test-gap: none new; the built route inventory catches item 14.
+- role-scope: extend the proposed “Emergency administrator’s buttons” test to links: every link on a page they can open must not be a 404 or refused (seen in: S85 slices 2 and 3; now S90 slice 1).
+- test-gap: one table over `JOBS`, each with its “still going” case (lock, lease, 409 or in-process guard), seeded with an earlier good run and failing when a job has no case; build it with “each job’s outside service fails” (seen in: System health 2+3; now S90 slice 1).
+- accessibility: a script that fails when an in-page `href="#…"` points to an id on an element that can’t take focus (seen in: S88 slice 1 and its fixes; now S90 slice 1).
+- wording: snapshot every whole `stateLines` sentence per job and state (seen in: S85 slice 1, System health 2+3; now S90 slice 1).

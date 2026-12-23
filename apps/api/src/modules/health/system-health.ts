@@ -4,8 +4,15 @@ import { IsIn, IsUUID } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
-import { Role } from '../users/user.entity';
-import { JOBS } from './job-runs';
+import { Role, type User } from '../users/user.entity';
+import { type JobName, type JobNeed, JOB_RULES, JOBS } from './job-runs';
+import { type JobFacts, jobState } from './job-states';
+import { GoogleModule } from '../google/google.module';
+import { GoogleSources } from '../google/google-sources';
+import { nextMonday } from '../retention/retention.service';
+import { RingCentralModule } from '../ringcentral/ringcentral.module';
+import { RingCentralService } from '../ringcentral/ringcentral.service';
+import { addDays, usDay } from '../safety/screening-rules';
 import { EmailModule } from '../email/email.module';
 import { EmailService } from '../email/email.service';
 import { UpdatesModule } from '../updates/updates.module';
@@ -40,17 +47,24 @@ const ROWS = `
  UNION ALL SELECT 'ANNOUNCEMENTS', d.id, 'ANNOUNCEMENT', 'TEAM_GROUP', 'TELEGRAM', d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", NULL, false
   FROM team_announcement_deliveries d`;
 
+interface RunRow { job: string; lastRunAt: Date | null; lastFinishedAt: Date | null; lastOkAt: Date | null; lastFailedAt: Date | null; failureCode: string | null }
+/** One line on System health: a job, or (Reading Google Workspace) one MC's own connection. */
+interface JobLine extends RunRow { domain?: string; mcName?: string; connectionId?: string }
+interface McRow extends Omit<JobLine, 'job' | 'lastFinishedAt'> { id: string; domain: string; mcName: string; checksOn: boolean; keyCiphertext: string | null; keyRefusedAt: Date | null; testPassedAt: Date | null; changedAt: Date | null }
+/** A Monday deletion that hasn't ended this long after it started was cut off (a restart). */
+const MONDAY_RUN_MS = 3 * 3600_000;
+
 @Injectable()
 export class SystemHealthService {
+  /** When this server started: a job that never finished a run counts from here (section 90). */
+  startedAt = new Date(Date.now() - process.uptime() * 1000);
   constructor(private readonly db: DataSource, private readonly config: ConfigService, private readonly email: EmailService, private readonly telegram: TelegramClient,
-    private readonly notifications: NotificationsService, private readonly updates: UpdatesService) {}
+    private readonly notifications: NotificationsService, private readonly updates: UpdatesService, private readonly sources: GoogleSources, private readonly ringCentral: RingCentralService) {}
   /** Admin › System health: undelivered messages, the background jobs, Telegram reading and what is set up. */
-  async overview() {
+  async overview(user?: User) {
     const messages = await this.db.query(`SELECT * FROM (${ROWS}) x WHERE (x.status = 'FAILED' AND x."createdAt" > now() - interval '${SHOWN_DAYS} days')
-      OR (x.status = 'SENDING' AND x."claimedAt" < now() - interval '10 minutes') ORDER BY x."createdAt" DESC LIMIT 100`);
-    const runs: { job: string; lastRunAt: Date; lastOkAt: Date | null; lastFailedAt: Date | null; failureCode: string | null }[] =
-      await this.db.query(`SELECT job, "lastRunAt", "lastOkAt", "lastFailedAt", "failureCode" FROM job_runs`);
-    const byJob = new Map(runs.map(run => [run.job, run]));
+      OR (x.status = 'SENDING' AND x."claimedAt" < now() - interval '10 minutes') ORDER BY x.status = 'SENDING' DESC, x."createdAt" DESC LIMIT 100`);
+    const setup = await this.setup();
     const [migration] = await this.db.query(`SELECT name, timestamp FROM migrations ORDER BY id DESC LIMIT 1`);
     const [{ version }] = await this.db.query(`SELECT current_setting('server_version') AS version`);
     const [claude] = await this.db.query(`SELECT s."on", s."monthlyLimit", coalesce(c.asked, 0)::integer AS asked FROM claude_settings s
@@ -59,25 +73,89 @@ export class SystemHealthService {
       FROM (SELECT * FROM (${ROWS}) x WHERE (x.status = 'FAILED' AND x."createdAt" > now() - interval '${SHOWN_DAYS} days') OR (x.status = 'SENDING' AND x."claimedAt" < now() - interval '10 minutes')) y`);
     return {
       messages, counts,
-      jobs: [...JOBS.map(job => ({ lastRunAt: null, lastOkAt: null, lastFailedAt: null, failureCode: null, ...byJob.get(job), job })),
-        // Section 75: one Reading Google Workspace line per MC connection with its checks on, from its own read state.
-        // A Dispatch group that couldn't be read is a failure too, as for the main company; the users' read saved at the same
-        // moment, so it is put a millisecond earlier for the failure to be the newer.
-        ...await this.db.query(`SELECT 'GOOGLE_READ' AS job, c.domain, m.name AS "mcName", c."lastReadAt" AS "lastRunAt", c."lastGoodReadAt" - CASE WHEN f.code IS NULL THEN interval '0' ELSE interval '1 millisecond' END AS "lastOkAt",
-          CASE WHEN f.code IS NOT NULL THEN c."lastReadAt" END AS "lastFailedAt", f.code AS "failureCode"
-          FROM google_connections c CROSS JOIN LATERAL (SELECT coalesce(c."lastFailureCode", CASE WHEN c."dispatchGroup" IS NOT NULL THEN c."groupFailureCode" END) AS code) f JOIN mcs m ON m.id = c."mcId" WHERE c."removedAt" IS NULL AND c."checksOn" ORDER BY m.name`) as { job: string }[]],
-      setup: {
-        storage: this.config.get<string>('STORAGE_DRIVER') ?? 'none',
-        email: this.config.get<string>('EMAIL_DELIVERY') === 'smtp',
-        telegram: this.config.get<string>('TELEGRAM_DELIVERY') === 'bot',
-        claude: !!this.config.get<string>('ANTHROPIC_API_KEY'),
-        // Section 71: Google is connected (key and domain set) and whether the read-only checks are on.
-        google: !!this.config.get<string>('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64') && !!this.config.get<string>('GOOGLE_WORKSPACE_DOMAIN'),
-        googleChecks: !!(await this.db.query(`SELECT "checksOn" FROM google_settings WHERE id = 1`).catch(() => []))[0]?.checksOn,
-      },
+      // An MC's connection page is closed to the emergency administrator, so their lines carry no link to it.
+      jobs: (await this.jobs(setup)).map(({ connectionId, ...job }) => (connectionId && !user?.emergency ? { ...job, connectionId } : job)),
+      setup,
       database: { version: String(version).split(' ')[0], migration: migration?.name ?? null },
       claude: claude ? { on: claude.on, asked: claude.asked, monthlyLimit: claude.monthlyLimit } : null,
     };
+  }
+  private async setup() {
+    return {
+      storage: this.config.get<string>('STORAGE_DRIVER') ?? 'none',
+      email: this.config.get<string>('EMAIL_DELIVERY') === 'smtp',
+      telegram: this.config.get<string>('TELEGRAM_DELIVERY') === 'bot',
+      claude: !!this.config.get<string>('ANTHROPIC_API_KEY'),
+      // Section 71: Google is connected (key and domain set) and whether the read-only checks are on.
+      google: !!this.config.get<string>('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64') && !!this.config.get<string>('GOOGLE_WORKSPACE_DOMAIN'),
+      googleChecks: !!(await this.db.query(`SELECT "checksOn" FROM google_settings WHERE id = 1`).catch(() => []))[0]?.checksOn,
+    };
+  }
+
+  /**
+   * Section 90: every background job with its state (jobState decides, from the facts gathered here). What a job needs, where
+   * it is turned off and why its reads are paused come from the same settings the jobs themselves read.
+   */
+  async jobs(setup: Awaited<ReturnType<SystemHealthService['setup']>>, now = new Date()) {
+    const runs: RunRow[] = await this.db.query(`SELECT job, "lastRunAt", "lastFinishedAt", "lastOkAt", "lastFailedAt", "failureCode" FROM job_runs`);
+    const byJob = new Map(runs.map(run => [run.job, run]));
+    const [google]: { checksOn: boolean; actionsOn: boolean; updatedAt: Date | null }[] = await this.db.query(`SELECT "checksOn", "actionsOn", "updatedAt" FROM google_settings WHERE id = 1`);
+    const rc = await this.ringCentral.row(), rcState = this.ringCentral.stateOf(rc);
+    const [retention]: { deleting: boolean; updatedAt: Date | null }[] = await this.db.query(`SELECT deleting, "updatedAt" FROM retention_settings WHERE id = 1`);
+    const missing: Record<JobNeed, boolean> = { BOT: !setup.telegram, EMAIL_OR_BOT: !setup.email && !setup.telegram, STORAGE: setup.storage === 'none', GOOGLE_KEY: !setup.google, RC_CREDENTIAL: rcState === 'NOT_CONFIGURED' };
+    const later = (a: Date | null, b: Date | null) => (a && b ? (a > b ? a : b) : a ?? b);
+    const special: Partial<Record<JobName, Partial<JobFacts>>> = {
+      GOOGLE_READ: { off: google?.checksOn ? null : 'GOOGLE_CHECKS', changedAt: google?.updatedAt },
+      GOOGLE_TRANSFERS: { off: this.config.get<boolean>('GOOGLE_DRIVE_TRANSFER') !== true ? 'SERVER' : google?.actionsOn ? null : 'GOOGLE_ACTIONS', changedAt: google?.updatedAt },
+      RC_READ: { off: rc?.checksOn ? null : 'RC_CHECKS', reason: rcState === 'REFUSED' ? 'RC_REFUSED' : null, changedAt: later(rc?.updatedAt ?? null, rc?.testPassedAt ?? null) },
+      RETENTION: { off: retention?.deleting ? null : 'RETENTION', changedAt: retention?.updatedAt },
+    };
+    const line = (row: JobLine, facts: Partial<JobFacts>) => {
+      const rule = JOB_RULES[row.job as JobName];
+      const { state, needsLook, lastFinishedAt, off, reason, dueAt, restartedAt } = jobState({ ...row, rule, missing: !!rule.needs && missing[rule.needs], ...facts }, this.startedAt, now);
+      return { ...row, state, needsLook, lastFinishedAt, off, reason, dueAt, restartedAt };
+    };
+    const monday = await this.mondayRun(byJob.get('RETENTION'), retention?.updatedAt ?? null, now);
+    return [...JOBS.map(job => {
+      const row: JobLine = { lastRunAt: null, lastFinishedAt: null, lastOkAt: null, lastFailedAt: null, failureCode: null, ...byJob.get(job), job };
+      if (job !== 'RETENTION') return line(row, special[job] ?? {});
+      const shown = line({ ...row, ...monday.row }, { ...special.RETENTION, reason: monday.reason });
+      return shown.state === 'FAILING' ? { ...shown, mondayOn: monday.on, runsAgainOn: monday.next } : shown;
+    }), ...(await this.connections()).map(({ id, checksOn, keyCiphertext, keyRefusedAt, testPassedAt, changedAt, ...row }) => {
+      const reason = checksOn ? this.sources.pausedReason({ id, domain: row.domain, keyCiphertext, keyRefusedAt, testPassedAt }) : null;
+      // Off: its old failure isn't sent, so a page from before section 90 doesn't call it Failing.
+      return line({ ...row, connectionId: id, job: 'GOOGLE_READ', lastFinishedAt: row.lastRunAt, ...(checksOn ? {} : { lastFailedAt: null, failureCode: null }) },
+        { off: checksOn ? null : 'GOOGLE_CHECKS', missing: false, reason, changedAt });
+    })];
+  }
+  /**
+   * Section 75: one Reading Google Workspace line per MC connection, from its own read state; since section 90 also while its
+   * checks are off. A Dispatch group that couldn't be read is a failure too, as for the main company; the users' read saved at
+   * the same moment, so it is put a millisecond earlier for the failure to be the newer.
+   */
+  private connections(): Promise<McRow[]> {
+    return this.db.query(`SELECT c.id, c.domain, m.name AS "mcName", c."checksOn", c."keyCiphertext", c."keyRefusedAt", c."testPassedAt", greatest(c."updatedAt", c."testPassedAt") AS "changedAt",
+      c."lastReadAt" AS "lastRunAt", c."lastGoodReadAt" - CASE WHEN f.code IS NULL THEN interval '0' ELSE interval '1 millisecond' END AS "lastOkAt",
+      CASE WHEN f.code IS NOT NULL THEN c."lastReadAt" END AS "lastFailedAt", f.code AS "failureCode"
+      FROM google_connections c CROSS JOIN LATERAL (SELECT coalesce(c."lastFailureCode", CASE WHEN c."dispatchGroup" IS NOT NULL THEN c."groupFailureCode" END) AS code) f JOIN mcs m ON m.id = c."mcId" WHERE c."removedAt" IS NULL ORDER BY m.name`);
+  }
+  /**
+   * Keeping records deletes on Mondays only, and the hourly checks after a run count as finished, so its newest run says whether
+   * it worked: one that failed, stopped on an error, or didn't end within 3 hours, is Failing until a later Monday's run ends.
+   */
+  private async mondayRun(job: RunRow | undefined, changedAt: Date | null, now: Date) {
+    const [run]: { day: string; startedAt: Date; finishedAt: Date | null; failed: number }[] = await this.db.query(`SELECT day::text AS day, "startedAt", "finishedAt", failed FROM retention_runs ORDER BY day DESC LIMIT 1`);
+    const today = usDay('latest', now), counts = !!run && (!changedAt || run.startedAt > changedAt);
+    // A run stopped by an error has no end either, but its job recorded why: that is what to say, not that it was cut off.
+    const threw = counts && !run.finishedAt && !!job?.lastFailedAt && job.lastFailedAt >= run.startedAt && usDay('latest', job.lastFailedAt) === run.day;
+    const cutOff = counts && !run.finishedAt && !threw && now.getTime() - run.startedAt.getTime() >= MONDAY_RUN_MS;
+    const failed = counts && !!run.finishedAt && run.failed !== 0;
+    // That Monday's run ended well: an hourly check that failed later the same day says nothing about the deleting.
+    const well = !!run?.finishedAt && run.failed === 0 && !!job?.lastFailedAt && usDay('latest', job.lastFailedAt) <= run.day;
+    const row: Partial<RunRow> = failed ? { lastFailedAt: run.finishedAt, failureCode: run.failed < 0 ? 'UNKNOWN_TABLE' : job?.failureCode ?? 'FAILED' }
+      : well ? { lastFailedAt: null, failureCode: null } : {};
+    const monday = nextMonday(today);
+    return { row, reason: cutOff ? 'DIDNT_FINISH' as const : null, on: cutOff || threw || failed ? run.day : null, next: run?.day === monday ? nextMonday(addDays(monday, 1)) : monday };
   }
   /**
    * Puts one failed message back in its outbox and asks its sender to send it now, as the other queues do: its normal tries
@@ -108,12 +186,12 @@ export class SystemHealthService {
 @Controller('system-health')
 export class SystemHealthController {
   constructor(private readonly health: SystemHealthService) {}
-  @Roles(Role.SYSTEM_ADMIN) @Get() overview() { return this.health.overview(); }
+  @Roles(Role.SYSTEM_ADMIN) @Get() overview(@Req() req: AuthRequest) { return this.health.overview(req.currentUser); }
   @Roles(Role.SYSTEM_ADMIN) @Post('retry') @HttpCode(200) retry(@Req() req: AuthRequest, @Body() dto: RetryDto) {
     if (!req.currentUser) throw new BadRequestException();
     return this.health.retry(req.currentUser, dto);
   }
 }
 
-@Module({ imports: [EmailModule, UpdatesModule], controllers: [SystemHealthController], providers: [SystemHealthService] })
+@Module({ imports: [EmailModule, UpdatesModule, GoogleModule, RingCentralModule], controllers: [SystemHealthController], providers: [SystemHealthService] })
 export class SystemHealthModule {}

@@ -1,5 +1,5 @@
 import { overdueRemovals } from './overdue';
-import { noteJobFailure, skipJobRun, trackJob } from '../health/job-runs';
+import { JOB_RULES, noteJobFailure, trackJob, unfinishedJobRun } from '../health/job-runs';
 import { randomInt } from 'node:crypto';
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -15,7 +15,7 @@ import { DELIVERY_RETRY, UpdatesService } from './updates.service';
 const CODE_TTL_MS = 10 * 60000;
 // Alerts that arrive within this long are sent to a group together.
 const COMBINE_AFTER = '45 seconds';
-const SEND_EVERY_MS = 60000;
+const SEND_EVERY_MS = JOB_RULES.TELEGRAM_GROUPS.everyMs;
 type Claimed = { id: string; groupId: string; kind: GroupAlertKind; attempts: number; status: string; referenceId: string | null };
 
 @Injectable()
@@ -95,7 +95,7 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
    * group. Same rules as the other outboxes: claimed atomically, at most five attempts, no text stored.
    */
   async send() {
-    if (this.sending || !this.telegram.enabled) { skipJobRun(); return; }
+    if (this.sending || !this.telegram.enabled) { unfinishedJobRun(); return; }
     this.sending = true;
     try {
       const [rows]: [Claimed[], number] = await this.db.query(`WITH due AS (SELECT id FROM telegram_group_deliveries

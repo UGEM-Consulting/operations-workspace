@@ -107,7 +107,10 @@ export function staffSecurity(): StaffSecurity {
 
 // Section 67 part 2: System health, the Accounts register and the IT settings, from the fictional world.
 export function systemHealth(): SystemHealth {
-  const jobs = ['TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING', 'SAFETY_REMINDERS', 'INSURANCE_REMINDERS', 'RETENTION', 'SIGNED_COPIES_APPLICANTS', 'SIGNED_COPIES_DRIVERS', 'SCAN_SWEEPER', 'CLAIM_VIDEOS'];
+  // Section 90: a failing Google read, late Safety reminders, two jobs off (one links to Keeping records, off in the demo), one not set up and one with nothing to do yet.
+  type Job = SystemHealth['jobs'][number];
+  const job = (name: string, over: Partial<Job> = {}): Job => { const last = at(0, -0.05); return { job: name, lastRunAt: last, lastOkAt: last, lastFailedAt: null, failureCode: null, state: 'WORKING', needsLook: false, lastFinishedAt: last, off: null, reason: null, dueAt: null, restartedAt: null, ...over }; };
+  const never = { lastRunAt: null, lastOkAt: null, lastFinishedAt: null };
   return {
     messages: [
       { outbox: 'STAFF', id: uid(31, 1), kind: 'IT_SETUP_WAITING', to: 'IT_SPECIALIST', channel: 'TELEGRAM', status: 'FAILED', failureCode: 'FORBIDDEN', attempts: 1, createdAt: at(-1, -3), claimedAt: at(-1, -3), retriedAt: null, canRetry: true },
@@ -115,9 +118,13 @@ export function systemHealth(): SystemHealth {
       { outbox: 'GROUPS', id: uid(31, 3), kind: 'IT_REMOVAL_DUE', to: 'GROUP_IT', channel: 'TELEGRAM', status: 'FAILED', failureCode: 'FORBIDDEN', attempts: 1, createdAt: at(-9), claimedAt: at(-9), retriedAt: null, canRetry: false },
     ],
     counts: { failed: 3, stuck: 0 },
-    jobs: [...jobs.map((job, index) => ({ job, lastRunAt: at(0, -(index % 3)), lastOkAt: job === 'TELEGRAM_GROUPS' ? at(-1) : at(0, -(index % 3)), lastFailedAt: job === 'TELEGRAM_GROUPS' ? at(0) : null, failureCode: job === 'TELEGRAM_GROUPS' ? 'NETWORK' : null })),
+    jobs: [...['TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING'].map(name => job(name)),
+      job('SAFETY_REMINDERS', { state: 'LATE', needsLook: true, lastOkAt: at(0, -4), lastFinishedAt: at(0, -4), dueAt: at(0, -3.5) }), job('INSURANCE_REMINDERS'),
+      job('RETENTION', { state: 'OFF', off: 'RETENTION', lastOkAt: null }), job('SIGNED_COPIES_DRIVERS', { state: 'NOTHING_YET', lastOkAt: null }), ...['SIGNED_COPIES_APPLICANTS', 'SCAN_SWEEPER', 'CLAIM_VIDEOS', 'HELP_REQUESTS'].map(name => job(name)),
+      job('GOOGLE_READ', { state: 'FAILING', needsLook: true, lastOkAt: at(-1), lastFailedAt: at(0, -0.1), lastFinishedAt: at(0, -0.1), failureCode: 'TOKEN_HTTP_400' }),
+      job('RC_READ', { ...never, state: 'NOT_SET_UP' }), job('REMOVAL_FOLLOW_UPS'), job('GOOGLE_TRANSFERS', { ...never, state: 'OFF', off: 'SERVER' }),
       // Section 75: Bluebird's own read (its checks are on).
-      { job: 'GOOGLE_READ', domain: 'bluebird.example.test', mcName: 'Bluebird Logistics', lastRunAt: at(0, -0.3), lastOkAt: at(0, -0.3), lastFailedAt: null, failureCode: null }],
+      job('GOOGLE_READ', { domain: 'bluebird.example.test', mcName: 'Bluebird Logistics', connectionId: uid(75, 1) })],
     setup: { storage: 'gcs', email: true, telegram: true, claude: true, google: true, googleChecks: true },
     database: { version: '17.2', migration: 'AdminItPart21793580000000' },
     claude: { on: true, asked: 214, monthlyLimit: 2000 },

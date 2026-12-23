@@ -1,5 +1,5 @@
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
-import { noteJobFailure, trackJob } from '../health/job-runs';
+import { JOB_RULES, noteJobFailure, trackJob, unfinishedJobRun } from '../health/job-runs';
 import { DataSource } from 'typeorm';
 import { addDays, usDay } from '../safety/screening-rules';
 import { StorageService } from '../storage/storage.service';
@@ -9,7 +9,7 @@ import { CANDIDATES_SQL, HOLD_MAX_DAYS, NOTICE_DAYS, RETENTION_KINDS, type Reten
 
 // One API instance runs the weekly deletion at a time.
 const RUN_LOCK = 42002042;
-const CHECK_EVERY_MS = 60 * 60000, FIRST_AFTER_MS = 5 * 60000;
+const CHECK_EVERY_MS = JOB_RULES.RETENTION.everyMs, FIRST_AFTER_MS = 5 * 60000;
 const PAGE_SIZE = 25;
 /** A person hold, or a claim on litigation hold that names the driver (section 56). */
 const isHeld = (item: { holdId: string | null; heldByClaim?: string | null }) => !!item.holdId || !!item.heldByClaim;
@@ -130,7 +130,7 @@ export class RetentionService implements OnApplicationBootstrap, BeforeApplicati
     await runner.connect();
     try {
       const [{ locked }] = await runner.query('SELECT pg_try_advisory_lock($1) AS locked', [RUN_LOCK]);
-      if (!locked) return null;
+      if (!locked) { unfinishedJobRun(); return null; }
       try {
         const [run] = await runner.query(`INSERT INTO retention_runs (day) VALUES ($1) ON CONFLICT (day) DO NOTHING RETURNING id`, [today]);
         if (!run) return null;
@@ -179,7 +179,7 @@ export class RetentionService implements OnApplicationBootstrap, BeforeApplicati
   }
 }
 /** The next Monday from a day, that day included. */
-function nextMonday(day: string) {
+export function nextMonday(day: string) {
   const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
   return addDays(day, (8 - weekday) % 7);
 }

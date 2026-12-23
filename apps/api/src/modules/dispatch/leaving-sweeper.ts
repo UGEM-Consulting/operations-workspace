@@ -1,11 +1,11 @@
 import { DataSource } from 'typeorm';
 import { BeforeApplicationShutdown, Injectable, OnApplicationBootstrap } from '@nestjs/common';
-import { trackJob } from '../health/job-runs';
+import { JOB_RULES, trackJob } from '../health/job-runs';
 import { DispatchService } from './dispatch.service';
 import { LeaveService } from './leave.service';
 import { BringBackService } from './bring-back';
 
-const EVERY_MS = 10 * 60_000, FIRST_AFTER_MS = 60_000;
+const EVERY_MS = JOB_RULES.LEAVING.everyMs, FIRST_AFTER_MS = 60_000;
 
 /**
  * Notice periods: on a timer, alerts IT when a scheduled removal falls due, and marks dispatchers as left once their last
