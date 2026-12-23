@@ -340,6 +340,10 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
     // Nothing to reset: they turned it off themselves meanwhile.
     expect((await reset().expect(409)).body).toMatchObject({ reason: 'NO_TWO_STEP' });
     expect(await db.query('SELECT "passwordHash" FROM users WHERE id = $1', [id()])).toEqual([{ passwordHash }]);
+    // The same over a password made another way: only a reset can be asked for again.
+    const other = (await agents.admin.patch(`/api/users/${id()}`).set(headers).send({ generatePassword: true }).expect(200)).body.generatedPassword;
+    expect((await reset().expect(409)).body.reason).toBe('NO_TWO_STEP');
+    await login(agent(), other).expect(200);
     await WAYS_IN.staff_mfa();
     const lost = (await reset().expect(200)).body.generatedPassword;
     const { body } = await reset().expect(200);

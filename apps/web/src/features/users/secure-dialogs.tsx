@@ -163,7 +163,7 @@ export function ResetTwoStepDialog({ person, onClose, onReset, onNoPassword, onR
           {signature === true ? <li>Their saved signature is deleted. They can save it again.</li> : signature === 'unknown' && <li>Their saved signature, if they have one, is deleted. They can save it again.</li>}
         </Box>
         {/* In the signature line's place, and why the button is off meanwhile. */}
-        <p role="status" className={signature === null ? 'text-muted-foreground' : 'sr-only'}>{signature === null ? 'Reading their account…' : signature === false ? 'Their account is read.' : signature === true ? 'Their saved signature is deleted too.' : 'Their saved signature, if they have one, is deleted too.'}</p>
+        <p role="status" className={signature === null ? 'text-muted-foreground' : 'sr-only'}>{signature === null ? 'Reading their account…' : signature === false ? 'Their account is read.' : signature === true ? 'Resetting will also delete their saved signature.' : 'Resetting will also delete their saved signature, if they have one.'}</p>
         <Checkbox label={`I checked with ${who} by phone or in person`} checked={checked} onChange={event => setChecked(event.currentTarget.checked)} /></>}
     </div>
   </Dialog>;
