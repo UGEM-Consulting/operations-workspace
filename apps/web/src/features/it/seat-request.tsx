@@ -14,7 +14,7 @@ import { PageHeader } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { RequestBadge, requestTitle, type SeatRequest } from '@/features/load-boards/requests';
 import { PROVIDER } from '@/features/load-boards/seats';
-import { seatLine, type SeatLine, type SeatPool } from '@/features/load-boards/seat-count';
+import { requestSeatLines, type SeatPool } from '@/features/load-boards/seat-count';
 
 export interface SeatRequestDetail { request: SeatRequest; person: { id: string; name: string; position: string; supportType: string; status: string; mc: string | null } | null; sharedWith: string[];
   /** Section 86: the seats of the account it ends on and the one it adds to, while it waits; an older API sends none, nor for the GM. */ pools?: { from: SeatPool | null; to: SeatPool | null } }
@@ -42,10 +42,7 @@ export function SeatRequestView({ data, readOnly = false }: { data: SeatRequestD
     finally { setBusy(false); }
   }
   const signIn = request.signInEmail ?? request.seatSignIn;
-  // What doing it does to the seats: nothing for someone who left and can't get one.
-  const gone = person?.status === 'LEFT';
-  const lines = (!open || readOnly ? [] : [request.kind !== 'ADD' && !(gone && request.kind === 'MOVE') ? seatLine(request.seatAccount ?? '', data.pools?.from, 'END', request.seatSignIn ?? '') : null,
-    request.kind !== 'END' && !gone ? seatLine(request.account ?? '', data.pools?.to, 'ADD', signIn ?? '') : null]).filter((line): line is SeatLine => !!line);
+  const lines = !open || readOnly ? [] : requestSeatLines(request, data.pools, person?.status === 'LEFT');
   return <div className="space-y-6">
     <PageCrumb label={person?.name ?? 'Load board seat'} />
     <PageHeader title={person?.name ?? 'Load board seat'} badge={<RequestBadge status={request.status} />}
