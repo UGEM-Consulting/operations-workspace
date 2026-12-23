@@ -21,6 +21,7 @@ import { Invitation, DispatcherApplication, ApplicationActivity } from '../src/m
 import { issueDemoCode } from '../src/database/demo-verification';
 import {completeMfa,enrolForTest} from './mfa-helpers';
 import { digest } from '../src/modules/onboarding/onboarding.service';
+import { clearTables } from './clear-tables';
 const integration=process.env.TEST_DATABASE_URL?describe:describe.skip;
 integration('Dispatcher invitation workflow (disposable PostgreSQL)',()=>{
  let app:INestApplication,db:DataSource,closeSessions:()=>Promise<void>;
@@ -35,7 +36,7 @@ integration('Dispatcher invitation workflow (disposable PostgreSQL)',()=>{
  async function verify(agent:Agent,token:string,email=payload.email){const begin=await agent.post('/api/applicant/begin').set(headers).send({email,token}).expect(201);const code=await issueDemoCode(db,begin.body.challengeId,'test');const response=await agent.post('/api/applicant/verify').set(headers).send({challengeId:begin.body.challengeId,code}).expect(201);return {id:response.body.applicationId as string,challengeId:begin.body.challengeId as string,code};}
  beforeAll(async()=>{
   if(!new URL(env.DATABASE_URL).pathname.endsWith('_test'))throw new Error('Dedicated _test database required');
-  db=await new DataSource(databaseOptions(env)).initialize();await db.runMigrations();await db.query('TRUNCATE users,staff_sessions,applicant_sessions,login_attempts CASCADE');
+  db=await new DataSource(databaseOptions(env)).initialize();await db.runMigrations();await clearTables(db, 'TRUNCATE users,staff_sessions,applicant_sessions,login_attempts CASCADE');
   const hash=await hashPassword(password);
   for(const [index,role] of [Role.DISPATCHER_MANAGER,Role.DISPATCHER_MANAGER,Role.SYSTEM_ADMIN,Role.IT_SPECIALIST].entries())await db.getRepository(User).save({firstName:'Fictional',lastName:'Staff',email:`staff${index}@example.test`,role,status:UserStatus.ACTIVE,passwordHash:hash});
   const module=await Test.createTestingModule({imports:[ConfigModule.forRoot({isGlobal:true,ignoreEnvFile:true,load:[()=>env]}),TypeOrmModule.forRoot(databaseOptions(env)),AuthModule,OnboardingModule,ItModule,WorkspaceModule]}).compile();
@@ -43,7 +44,7 @@ integration('Dispatcher invitation workflow (disposable PostgreSQL)',()=>{
   const adminUser=await db.getRepository(User).findOneByOrFail({email:'staff2@example.test'});const adminSecret=await enrolForTest(db,env.MFA_ENCRYPTION_KEY!,adminUser.id);
   const agents=[];for(let i=0;i<4;i++){const agent=request.agent(app.getHttpServer());const signedIn=await agent.post('/api/auth/login').set(headers).send({email:`staff${i}@example.test`,password}).expect(200);if(signedIn.body.mfa)expect((await completeMfa(agent,headers,db,adminUser.id,adminSecret)).status).toBe(200);agents.push(agent);}[manager,other,admin,itAgent]=agents;
  },30000);
- beforeEach(async()=>{await db.query('TRUNCATE invitations,applicant_sessions,login_attempts CASCADE');});
+ beforeEach(async()=>{await clearTables(db, 'TRUNCATE invitations,applicant_sessions,login_attempts CASCADE');});
  afterAll(async()=>{if(closeSessions)await closeSessions();if(app)await app.close();if(db?.isInitialized)await db.destroy();});
  it('allows managers/admins and denies IT, unauthenticated users, and CSRF',async()=>{
   await admin.post('/api/onboarding/invitations').set(headers).send(payload).expect(201);
@@ -563,7 +564,7 @@ integration('Dispatcher invitation workflow (disposable PostgreSQL)',()=>{
   expect((await itAgent.get('/api/it/onboarding').set(headers)).body.total).toBe(1);
  });
  it('offers the managed list choices while deciding and places the approved dispatcher in the picked team',async()=>{
-  await db.query('TRUNCATE mcs,job_titles,list_events,dispatch_events CASCADE');
+  await clearTables(db, 'TRUNCATE mcs,job_titles,list_events,dispatch_events CASCADE');
   const [mc]=await db.query(`INSERT INTO mcs (name,"nameKey") VALUES ('Fictional Approved MC','fictional approved mc') RETURNING id`);
   const [title]=await db.query(`INSERT INTO job_titles (name,"nameKey") VALUES ('Dispatcher','dispatcher') RETURNING id`);
   const [team]=await db.query(`INSERT INTO teams (name,"nameKey","mcId") VALUES ('Blue team','blue team',$1) RETURNING id`,[mc.id]);
@@ -577,7 +578,7 @@ integration('Dispatcher invitation workflow (disposable PostgreSQL)',()=>{
    .toEqual([{mcId:mc.id,teamId:team.id,jobTitleId:title.id}]);
  });
  it('invites a support for a dispatcher, skips employment and IT setup, and approves them linked to the confirmed dispatcher',async()=>{
-  await db.query('TRUNCATE dispatch_members,member_support_links CASCADE');
+  await clearTables(db, 'TRUNCATE dispatch_members,member_support_links CASCADE');
   const [lead]=await db.query(`INSERT INTO dispatch_members ("firstName","lastName",position,status,"joinedAt") VALUES ('Lead','Dispatcher','DISPATCHER','ACTIVE',now()) RETURNING id`);
   const [other]=await db.query(`INSERT INTO dispatch_members ("firstName","lastName",position,status,"joinedAt") VALUES ('Other','Dispatcher','DISPATCHER','ONBOARDING',now()) RETURNING id`);
   const invite=(body:Record<string,unknown>)=>manager.post('/api/onboarding/invitations').set(headers).send({expirationDays:7,telegramRequired:false,...body});
@@ -607,7 +608,7 @@ integration('Dispatcher invitation workflow (disposable PostgreSQL)',()=>{
  });
  it('lets a linked team lead ask for a support in their team to become a dispatcher, and approval starts their IT setup',async()=>{
   await db.query(`UPDATE dispatch_members SET "accountUserId"=NULL`);await db.query(`DELETE FROM users WHERE role::text='TEAM_LEAD'`);
-  await db.query('TRUNCATE dispatch_members,member_support_links,promotion_requests,mcs,teams,job_titles CASCADE');
+  await clearTables(db, 'TRUNCATE dispatch_members,member_support_links,promotion_requests,mcs,teams,job_titles CASCADE');
   const [mc]=await db.query(`INSERT INTO mcs (name,"nameKey") VALUES ('Northwind Freight','northwind freight') RETURNING id`);
   const [title]=await db.query(`INSERT INTO job_titles (name,"nameKey") VALUES ('Dispatcher','dispatcher') RETURNING id`);
   const member=async(first:string)=>(await db.query(`INSERT INTO dispatch_members ("firstName","lastName",position,status,"joinedAt") VALUES ($1,'Dispatcher','DISPATCHER','ACTIVE',now()-interval '30 days') RETURNING id`,[first]))[0].id as string;
@@ -690,7 +691,7 @@ integration('Dispatcher invitation workflow (disposable PostgreSQL)',()=>{
   await db.query(`UPDATE dispatch_members SET "accountUserId"=NULL`);await db.query(`DELETE FROM users WHERE role::text='TEAM_LEAD'`);
  });
  it('lets a manager promote a support from their page, shows the decision on Invitations, and counts Dispatch (section 44)',async()=>{
-  await db.query('TRUNCATE dispatch_members,member_support_links,promotion_requests,mcs,teams,job_titles CASCADE');
+  await clearTables(db, 'TRUNCATE dispatch_members,member_support_links,promotion_requests,mcs,teams,job_titles CASCADE');
   const [mc]=await db.query(`INSERT INTO mcs (name,"nameKey") VALUES ('Northwind Freight','northwind freight') RETURNING id`);
   const [title]=await db.query(`INSERT INTO job_titles (name,"nameKey") VALUES ('Dispatcher','dispatcher') RETURNING id`);
   const [jordan]=await db.query(`INSERT INTO dispatch_members ("firstName","lastName",position,status,"joinedAt") VALUES ('Jordan','Hale','DISPATCHER','ACTIVE',now()-interval '30 days') RETURNING id`);
@@ -789,7 +790,7 @@ integration('Dispatcher invitation workflow (disposable PostgreSQL)',()=>{
  // The newest migration file, whatever later work adds; later migrations are stepped back generically first.
  const newestMigration=()=>db.migrations.map(migration=>migration.name??migration.constructor.name).sort((a,b)=>Number(a.slice(-13))-Number(b.slice(-13))).at(-1);
  // The notifications migration refuses rollback while delivery history exists; clear this disposable database's rows first.
- const undoTo=async(name:string)=>{while(await latestMigration()!==name){if(await latestMigration()==='DispatcherOffboarding1792950000000')await db.query(`DELETE FROM portal_notifications WHERE "removalId" IS NOT NULL; DELETE FROM notification_deliveries WHERE kind LIKE 'IT_REMOVAL%'; DELETE FROM member_notices; DELETE FROM it_removal_activity; DELETE FROM it_removal_tasks; DELETE FROM it_removal_requests; DELETE FROM application_manager_changes; UPDATE it_onboarding_requests SET "cancelledAt" = NULL WHERE "cancelledAt" IS NOT NULL; UPDATE dispatch_members SET "leftReason" = NULL WHERE "leftReason" IS NOT NULL`);if(await latestMigration()==='DriverHistory1792940000000')await db.query('TRUNCATE drivers CASCADE');if(await latestMigration()==='DriverClearance1792930000000')await db.query('TRUNCATE drivers CASCADE');if(await latestMigration()==='StorageFolders1792920000000')await db.query('TRUNCATE signed_copies, applicant_photos, company_documents, driver_documents, driver_reports, driver_consent_documents CASCADE');if(await latestMigration()==='DriverDocuments1792880000000')await db.query(`TRUNCATE drivers CASCADE; TRUNCATE driver_sessions, driver_challenges`);if(await latestMigration()==='DriverApplications1792870000000')await db.query(`TRUNCATE drivers CASCADE; TRUNCATE driver_sessions, driver_challenges`);if(await latestMigration()==='SafetyDrivers1792860000000')await db.query(`TRUNCATE drivers CASCADE; DELETE FROM users WHERE role::text LIKE 'SAFETY_%'`);if(await latestMigration()==='TeamLeads1792850000000')await db.query(`UPDATE dispatch_members SET "accountUserId" = NULL; TRUNCATE promotion_requests; DELETE FROM dispatch_events WHERE event LIKE 'PROMOTION_%'; DELETE FROM users WHERE role::text = 'TEAM_LEAD'`);if(await latestMigration()==='SupportMembers1792840000000')await db.query(`TRUNCATE member_support_links; UPDATE invitations SET position = 'DISPATCHER', "supportsMemberId" = NULL WHERE position = 'SUPPORT'; DELETE FROM dispatch_events WHERE event = 'SUPPORT_REASSIGNED'`);if(await latestMigration()==='DispatcherContacts1792830000000')await db.query('TRUNCATE member_contacts');if(await latestMigration()==='DispatchTeams1792820000000')await db.query('TRUNCATE dispatch_events');if(await latestMigration()==='ManagedLists1792810000000')await db.query('TRUNCATE list_events');if(await latestMigration()==='Notifications1792800000000')await db.query('TRUNCATE notification_deliveries,staff_telegram_links,staff_telegram_link_tokens');await db.undoLastMigration();}};
+ const undoTo=async(name:string)=>{while(await latestMigration()!==name){if(await latestMigration()==='DispatcherOffboarding1792950000000')await db.query(`DELETE FROM portal_notifications WHERE "removalId" IS NOT NULL; DELETE FROM notification_deliveries WHERE kind LIKE 'IT_REMOVAL%'; DELETE FROM member_notices; DELETE FROM it_removal_activity; DELETE FROM it_removal_tasks; DELETE FROM it_removal_requests; DELETE FROM application_manager_changes; UPDATE it_onboarding_requests SET "cancelledAt" = NULL WHERE "cancelledAt" IS NOT NULL; UPDATE dispatch_members SET "leftReason" = NULL WHERE "leftReason" IS NOT NULL`);if(await latestMigration()==='DriverHistory1792940000000')await clearTables(db, 'TRUNCATE drivers CASCADE');if(await latestMigration()==='DriverClearance1792930000000')await clearTables(db, 'TRUNCATE drivers CASCADE');if(await latestMigration()==='StorageFolders1792920000000')await clearTables(db, 'TRUNCATE signed_copies, applicant_photos, company_documents, driver_documents, driver_reports, driver_consent_documents CASCADE');if(await latestMigration()==='DriverDocuments1792880000000')await clearTables(db, `TRUNCATE drivers CASCADE; TRUNCATE driver_sessions, driver_challenges`);if(await latestMigration()==='DriverApplications1792870000000')await clearTables(db, `TRUNCATE drivers CASCADE; TRUNCATE driver_sessions, driver_challenges`);if(await latestMigration()==='SafetyDrivers1792860000000')await clearTables(db, `TRUNCATE drivers CASCADE; DELETE FROM users WHERE role::text LIKE 'SAFETY_%'`);if(await latestMigration()==='TeamLeads1792850000000')await db.query(`UPDATE dispatch_members SET "accountUserId" = NULL; TRUNCATE promotion_requests; DELETE FROM dispatch_events WHERE event LIKE 'PROMOTION_%'; DELETE FROM users WHERE role::text = 'TEAM_LEAD'`);if(await latestMigration()==='SupportMembers1792840000000')await db.query(`TRUNCATE member_support_links; UPDATE invitations SET position = 'DISPATCHER', "supportsMemberId" = NULL WHERE position = 'SUPPORT'; DELETE FROM dispatch_events WHERE event = 'SUPPORT_REASSIGNED'`);if(await latestMigration()==='DispatcherContacts1792830000000')await db.query('TRUNCATE member_contacts');if(await latestMigration()==='DispatchTeams1792820000000')await db.query('TRUNCATE dispatch_events');if(await latestMigration()==='ManagedLists1792810000000')await db.query('TRUNCATE list_events');if(await latestMigration()==='Notifications1792800000000')await db.query('TRUNCATE notification_deliveries,staff_telegram_links,staff_telegram_link_tokens');await db.undoLastMigration();}};
  // The staff MFA migration is newer and refuses rollback while enrolments exist; clear this disposable database's test enrolments first.
  // Steps back past the later optional-equipment, applicant-updates and staff MFA migrations.
  const undoStaffMfa=async()=>{await undoTo('OptionalEquipmentTask1792740000000');await db.query(`DELETE FROM it_onboarding_tasks WHERE key='EQUIPMENT'`);await db.undoLastMigration();await db.query('TRUNCATE applicant_update_deliveries,applicant_update_settings,telegram_link_tokens');await db.undoLastMigration();await db.query('TRUNCATE staff_mfa,staff_mfa_recovery_codes,staff_security_events');await db.undoLastMigration();expect(await latestMigration()).toBe('OnboardingDocuments1792710000000');};

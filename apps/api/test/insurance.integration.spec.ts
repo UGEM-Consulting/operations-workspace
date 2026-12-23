@@ -23,6 +23,7 @@ import { usDay } from '../src/modules/safety/screening-rules';
 import { readDate, readMoney, splitBroker, splitDriver } from '../src/modules/insurance/claims-import';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { jpeg } from './documents.fixtures';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'manager' | 'gm' | 'dispatch' | 'viewer';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -89,7 +90,7 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, staff_mfa, mcs, claims, insurance_policies, mc_documents, mc_document_events, drivers, insurance_reminders, notification_deliveries CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, staff_mfa, mcs, claims, insurance_policies, mc_documents, mc_document_events, drivers, insurance_reminders, notification_deliveries CASCADE');
     const passwordHash = await hashPassword(password);
     for (const key of Object.keys(ROLES) as Key[]) {
       users[key] = await db.getRepository(User).save({ firstName: key[0].toUpperCase() + key.slice(1), lastName: 'Example', email: `ins.${key}@example.test`, role: ROLES[key], status: UserStatus.ACTIVE, passwordHash });
@@ -101,7 +102,7 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
   });
   afterAll(async () => {
     if (closeSessions) await closeSessions(); if (app) await app.close();
-    if (db?.isInitialized) { await db.query('TRUNCATE mcs, claims, insurance_policies, mc_documents, mc_document_events, insurance_reminders, notification_deliveries, users CASCADE'); await db.destroy(); }
+    if (db?.isInitialized) { await clearTables(db, 'TRUNCATE mcs, claims, insurance_policies, mc_documents, mc_document_events, insurance_reminders, notification_deliveries, users CASCADE'); await db.destroy(); }
     rmSync(storage, { recursive: true, force: true });
   });
 

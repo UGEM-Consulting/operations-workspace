@@ -19,6 +19,7 @@ import { LeavingSweeper } from '../src/modules/dispatch/leaving-sweeper';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
 import { catchUpFollowUps } from '../src/modules/it/follow-ups';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'other' | 'it';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -79,7 +80,7 @@ integration('Bringing back someone who left (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests CASCADE');
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['manager', Role.DISPATCHER_MANAGER], ['other', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: key, email: `back.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
@@ -93,7 +94,7 @@ integration('Bringing back someone who left (disposable PostgreSQL)', () => {
       if (secret) expect((await completeMfa(agents[key], headers, db, users[key].id, secret)).status).toBe(200);
     }
   });
-  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE invitations, mcs, dispatch_events, it_removal_requests, users CASCADE'); await db.destroy(); } });
+  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE invitations, mcs, dispatch_events, it_removal_requests, users CASCADE'); await db.destroy(); } });
 
   /** IT finishes the removal as section 40 records it: the email archived (or deleted) and the RingCentral user turned off. */
   const finishRemoval = async (memberId: string, emailDone = 'ARCHIVED', doneDaysAgo = 1) => {

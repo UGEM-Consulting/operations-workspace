@@ -19,6 +19,7 @@ import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { LoadBoardsModule } from '../src/modules/load-boards/load-boards.module';
 import { ListsModule } from '../src/modules/lists/lists.module';
 import { onboardingMessage, onboardingUpdates, type OnboardingUpdate } from '../src/modules/updates/onboarding-group';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'manager' | 'it' | 'lead';
 type Row = Record<string, unknown>;
@@ -47,7 +48,7 @@ integration('Load boards connected (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests, list_events, telegram_groups, telegram_group_deliveries CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests, list_events, telegram_groups, telegram_group_deliveries CASCADE');
     await db.query('DELETE FROM load_board_accounts WHERE NOT placeholder');
     await db.query(`INSERT INTO load_board_accounts (provider, name, "nameKey", placeholder) VALUES ('DAT', 'DAT account not recorded', 'dat account not recorded', true), ('TRUCKSTOP', 'Truckstop account not recorded', 'truckstop account not recorded', true) ON CONFLICT DO NOTHING`);
     const passwordHash = await hashPassword(password);
@@ -59,7 +60,7 @@ integration('Load boards connected (disposable PostgreSQL)', () => {
     await db.query(`INSERT INTO teams (name,"nameKey","mcId") VALUES ('Red team','red team',$1)`, [northwind]);
     await db.query(`INSERT INTO job_titles (name,"nameKey") VALUES ('Dispatcher','dispatcher')`);
   });
-  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE invitations, mcs, dispatch_events, it_removal_requests, users, list_events, telegram_groups CASCADE'); await db.query('DELETE FROM load_board_accounts WHERE NOT placeholder'); await db.destroy(); } });
+  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE invitations, mcs, dispatch_events, it_removal_requests, users, list_events, telegram_groups CASCADE'); await db.query('DELETE FROM load_board_accounts WHERE NOT placeholder'); await db.destroy(); } });
 
   it('lets a dispatch manager ask IT for a seat, shows each seat’s MC, and adds it when IT says so', async () => {
     const riley = await addOne('Riley'), dat = await account('Northwind DAT', northwind);

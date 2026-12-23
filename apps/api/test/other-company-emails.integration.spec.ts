@@ -25,6 +25,7 @@ import { Role, User, UserStatus } from '../src/modules/users/user.entity';
 import { WorkspaceModule } from '../src/modules/workspace/workspace.module';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { contract, expectStaleVersion } from './contracts';
+import { clearTables } from './clear-tables';
 
 // Section 88 (approved Dec 22, 2026): closing a leaver's emails at other companies on IT's removal, against a local fake of
 // Google's token endpoint and Directory API, in a dedicated *_test database. Fictional people, MCs, domains and keys only.
@@ -77,7 +78,7 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), AuthModule, ItModule, WorkspaceModule, DispatchModule, LoadBoardsModule, CompanyAccountsModule, GoogleModule] }).compile();
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.listen(0, '127.0.0.1');
   }, 60_000);
-  const clear = () => db.query(`TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests, list_events, google_connections CASCADE;
+  const clear = () => clearTables(db, `TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests, list_events, google_connections CASCADE;
     DELETE FROM google_directory_users; DELETE FROM google_missed; DELETE FROM load_board_accounts WHERE NOT placeholder; UPDATE google_settings SET "checksOn" = false, "actionsOn" = false WHERE id = 1`);
   beforeEach(async () => {
     await clear(); google.clear(); writes.length = 0; failUpdate = null; duringUpdate = null; failReads = null;

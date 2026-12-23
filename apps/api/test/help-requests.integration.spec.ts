@@ -22,6 +22,7 @@ import { EmailService } from '../src/modules/email/email.service';
 import { UpdatesService } from '../src/modules/updates/updates.service';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { contract, expectStaleVersion } from './contracts';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'it';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -75,7 +76,7 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
   }, 30000);
   beforeEach(async () => {
     sent.length = 0; cannotDelete.clear();
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, mcs, teams, telegram_groups, telegram_group_deliveries, notification_deliveries, help_tickets, staff_telegram_links, help_pending_comments, help_possible, help_possible_outcomes, help_password_seen, help_group_notices CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, mcs, teams, telegram_groups, telegram_group_deliveries, notification_deliveries, help_tickets, staff_telegram_links, help_pending_comments, help_possible, help_possible_outcomes, help_password_seen, help_group_notices CASCADE');
     await db.query(`UPDATE help_settings SET "keywordsOn" = false, "problemWords" = '{}', "keywordLimit" = 300`);
     await db.query(`UPDATE claude_usage SET "helpKeywords" = 0`);
     await db.query(`UPDATE telegram_poll_state SET "updateOffset" = $1`, [nextUpdate]);
@@ -98,7 +99,7 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
   });
   afterAll(async () => { await Promise.all(tasks); if (closeSessions) await closeSessions(); if (app) await app.close();
     // Leaves nothing behind that would stop the migration's rollback in other suites.
-    if (db?.isInitialized) { await db.query('TRUNCATE help_tickets, help_private_links, help_pending_comments, help_possible, help_possible_outcomes, help_password_seen, help_group_notices, telegram_groups, telegram_group_deliveries, notification_deliveries, users CASCADE');
+    if (db?.isInitialized) { await clearTables(db, 'TRUNCATE help_tickets, help_private_links, help_pending_comments, help_possible, help_possible_outcomes, help_password_seen, help_group_notices, telegram_groups, telegram_group_deliveries, notification_deliveries, users CASCADE');
       await db.query(`UPDATE help_settings SET "keywordsOn" = false, "problemWords" = '{}', "keywordLimit" = 300`); await db.query(`UPDATE claude_usage SET "helpKeywords" = 0`);
       await db.query(`UPDATE help_settings SET "answerHours" = 4, "privateOn" = true, "perHour" = 5, "mentionsOn" = true, "claudeSorts" = true, version = 1, "updatedBy" = NULL, "updatedAt" = NULL`); await db.destroy(); } await new Promise<void>(resolve => telegram.close(() => resolve())); });
 
