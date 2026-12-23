@@ -26,6 +26,32 @@ Section 85's sheet (read-only checks for the main company) stays as it is, unles
 | Activity and lines | "in Bluebird's RingCentral" | "in RingCentral" | Lines and Activity name the account when it isn't the main one ("Number assigned in Bluebird's RingCentral"). |
 | Slices | 1a, 1b, 1c, 2a, 2b | 1–4, main only | One order, below. The changes come after the MC slices; an MC's change credential comes in the first changes slice. |
 
+### Rules for both parts (settled in the merge review, docs/reviews/section-89-91-merge-design.md)
+- **Settings is one page.** It shows the connections list, then the main company's part, then each MC's own page. The main company's part reads: "Main company", Checks, Technical details, Changes, then the Danger zone (Changes in RingCentral). An MC's page has the same parts, plus Remove. Read-side text only speaks for the read app ("The read app never changes RingCentral").
+- **Changes are off** whenever the account's checks are off, its read credential is refused or untested, or the connection is removed. Turning checks off says so in its confirmation ("…and turns its changes off"). This holds for every account, the main company included, and for the emergency administrator turning the main checks off.
+- **The two credentials are always named apart:** the "read credential" and the "change credential", never just "credentials".
+  - An MC's read credential: Replace read credentials (title More).
+  - An MC's change credential: Add, Replace change credential and Remove change credential, all on the Changes card's own More menu.
+- **One app per slot.** A change client ID that equals any live read or change client ID (its own connection's included) is refused: "That Client ID is already used. The change credential needs its own app, made by UGEM Workspace Change." It is unique among live connections (409 on 23505). A read test now **fails**, not warns, when the read role can edit phone numbers or set recording.
+- **MC change routes, one per action:**
+  - `PATCH ringcentral/connections/:id/changes` (the switch);
+  - `POST …/changes/test`;
+  - `PUT …/changes/credential` (add or replace, with a fresh code);
+  - `DELETE …/changes/credential` (no code).
+
+  Removing the change credential runs in one transaction: it deletes both ciphertexts, sets changes off, clears the fingerprint, and forgets the cached token.
+- **Events:** RC_CHANGE_CREDENTIAL_ADDED, RC_CHANGE_CREDENTIAL_REPLACED and RC_CHANGE_CREDENTIAL_REMOVED (client ID or ids only), and RC_CHANGES_TURNED_ON and RC_CHANGES_TURNED_OFF (ids only).
+- **The emergency administrator:** the service refuses every `ringcentral/changes/:requestKind/:id/*` route for them, the numbers GET included. It answers 404 when the account is an MC's and 403 otherwise. A test covers it.
+- **Test changes** shares Test connection's limit: 10 per person per 15 minutes, per account.
+- **Before each RingCentral write** in Assign's step 2 and in a recording press, the API loads the connection row again (removedAt, changes on, version, fingerprint). It stops with "Changes in RingCentral are off" if anything changed since step 1. The lock order is the checklist, then the connection.
+- **Staging per MC:** rc_connections gets a `testNumbers` list in slice 4's migration. It is required on staging before an MC's changes can be turned on, refused in production ("Test numbers are for staging only"), and cleared on Remove. Before any MC change call, the service refuses a number not in that connection's own list; an empty list allows nothing.
+- **Old rows:** the 30-day clean-up also nulls any change ciphertext and fingerprint on rows where removedAt is set. That covers a Remove done by an API older than slice 4. A test seeds such a row.
+- **Words that name the account:**
+  - Needs you: "RingCentral refused Lakeside's change sign-in. Choose a number and the recording buttons for Lakeside's people are hidden until an administrator runs Test changes on Lakeside's page in Settings › RingCentral."
+  - Refusals point to that account's page.
+- **One build order, no alternative:** 1a, 1b, 1c, 2a, 2b, then 4–7. Slice 4's migration alters rc_connections, which 1b created. Its rc_connections fields are the switch, the test codes, the fingerprint, the change ciphertexts and testNumbers; there is no lease, since the lease is per checklist.
+- **One rollback rule:** once any account's changes were ever on, the API is never rolled back below slice 2b's code. Turn every account's checks and changes off first. Slice 4's migration stays; its rollback refuses.
+
 ### Authorization (the AGENTS.md lines added on approval)
 - **Reading:** reading each connected MC's RingCentral account is authorized, with the same read-only checks as the main company. That means the same calls, kept fields and never-read list, and it covers every user in that account. Each MC's read secret and JWT are stored encrypted in the database. That is a second exception to "secrets only in host settings", next to Google's.
 - **Changing:** changing the main company's and each connected MC's RingCentral account from IT's checklists is authorized. It works through a second private app and integration user per account, "UGEM Workspace Change", with a role that can only view users, move numbers and set recording. Each MC's change secret and JWT are stored encrypted as above. It makes two changes:
@@ -200,7 +226,7 @@ The functions that run the main account take a connection, with null meaning the
 - Slice 1a goes alone, API first. It changes nothing visible. After it, every main-account statement keeps to connectionId IS NULL.
 - With slice 1b, an older web shows only the main account's settings, and an older API answers 404 for the connection routes. Adding a connection writes no copy rows, so it is safe during the deploy.
 - **MC checks are turned on only once slice 2a is live on every instance.** No MC mark can exist before 2b, which drops UQ_rc_known.
-- **Turn every MC's checks off before rolling the API back past slice 1a.** An older API's main read would delete MC rows and marks. After 2b, undo 2b's migration first (it refuses while MC marks exist, which turning the checks off empties); otherwise a pre-1a API's Mark as known has no constraint to match and fails.
+- **Turn every MC's checks off before rolling the API back past slice 1a.** An older API's main read would delete MC rows and marks. After 2b, undo 2b's migration first (it refuses while MC marks exist, which turning the checks off empties); otherwise a pre-1a API's Mark as known has no constraint to match and fails. (Before slice 4 ships. Once any account's changes were ever on, the one rollback rule in Rules for both parts applies instead.)
 - An older web shows an MC's rows in Compared with RingCentral without the account picker, and their lines without the MC's name. No quiet time is needed.
 
 ### Staging
@@ -380,13 +406,13 @@ Every refusal comes before any RingCentral call. Step 3 checks only that the ste
   - It also adds a nullable rcActionUntil to it_onboarding_requests and it_removal_requests.
   - Its rollback refuses once changesOnAt was ever set, or any RC_ACTION entry exists. The rollback test asserts the refusal.
 - **Slice 6** adds `recorded` and **slice 7** adds `smsSender` and `smsCampaign`, all nullable copy columns. Their rollbacks drop them (a copy, refilled by the next read).
-- **rc_connections** (Part 1, slice 1b) gains the same switch, test and lease fields, and the encrypted change secret and JWT, in the same slice 4 migration, numbered above 1b's. Its rollback refuses once any connection's changes were turned on or an MC change credential is stored.
+- **rc_connections** (Part 1, slice 1b) gains the switch, test codes, fingerprint, encrypted change secret and JWT, and testNumbers, in the same slice 4 migration, numbered above 1b's. Its rollback refuses once any connection's changes were turned on or an MC change credential is stored.
 
 ### During the deploy
 - The API goes first. An older API answers 404 for `ringcentral/changes`, so the web hides the buttons and the Changes card. An older web shows no buttons.
 - Changes are turned on only once both are live.
 - An older API's hourly read writes the copy without the new columns, so they go back to NULL and the lines say nothing until the next read by the newer API.
-- **To roll the API back,** turn changes off first. The migration stays: its rollback refuses once changes were used.
+- **To roll the API back,** follow the one rollback rule in Rules for both parts: turn every account's checks and changes off first, and never go below slice 2b's code. The migration stays: its rollback refuses once changes were used.
 
 ### Staging
 - **Per account:** the main account's test users and numbers come from the server's settings (RINGCENTRAL_ONLY_EMAILS, RINGCENTRAL_TEST_NUMBERS). Each MC connection on staging holds its own test users and test numbers, and both are required before its changes can be turned on.
@@ -442,7 +468,7 @@ Then the user confirms which of slices 5–7 are worth building (default, confir
 11. **SMS is read and guided** by IT's own guide, never switched (no API).
 12. **Everyone is recorded, inbound and outbound,** on Advanced or Ultra, only while that account tells callers. The user confirms the SOP says so before recording is built, and whether team leads are included.
 13. **Turning changes on needs a passed test of that credential and a fresh code;** off never does.
-14. **Build in the order below,** and pick among slices 5–7 after slice 4's staging results.
+14. **Build in the order below** (MC parts first, then changes), and pick among slices 5–7 after slice 4's staging results.
 
 ## Slices (one order for both parts)
 1a. **Per-account keys** (1 day), Part 1's slice 1a. The emergency administrator's main switches (checks and, later, changes) are off-only.
@@ -462,4 +488,4 @@ Then the user confirms which of slices 5–7 are worth building (default, confir
 6. **Recording** (1 day): per account, with its announcement check and the `recorded` copy column.
 7. **SMS line** (1 day): the copy columns, the line, the DIFFERS rule and the IT guide.
 
-Slice 3 is left unused on purpose, so the slice numbers in both reviews still match. Slices 4–7 can also go before 1b–2b for the main account alone, if the user wants the changes first. In that case an MC's change credential waits for 1b.
+Slice 3 is left unused on purpose, so the slice numbers in both reviews still match. The order is fixed (see Rules for both parts).

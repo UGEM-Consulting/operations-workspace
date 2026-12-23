@@ -102,9 +102,8 @@ const CHANGES_CARD = (state) => `h(U.Card, { title: 'Changes', description: 'But
         { label: 'Never', value: 'Creating or deleting users, buying or releasing numbers, SMS, account-wide recording settings, calls and recordings' }] })`})`;
 const SETTINGS = (state, dialog) => {
   const on = state === 'on';
-  const body = LAYOUT('RingCentral', on ? 'Main company · read-only checks on · changes on since Dec 22 by Morgan Ellis.' : state === 'none' ? 'Main company · read-only checks on · changes not set up.' : 'Main company · read-only checks on · changes off · last test passed today 9:00 AM.', `h('p', { className: 'small muted', style: { margin: 0 } }, 'Checks and connections are above this part of the page (sections 85 and 89).'),
-    ${CHANGES_CARD(state)},
-    ${DANGER('These change RingCentral. Turning on needs a passed Test changes and your authenticator code; turning off never asks for more than a yes.', [['Changes in RingCentral', on ? 'Choose a number and the recording buttons on IT’s setup, restore and removal checklists. Each press is listed on the checklist.' : state === 'none' ? 'Set up the change credential and pass Test changes first.' : 'Off: no buttons on checklists. The checks still run.', on ? BADGE('success', 'On') : BADGE('neutral', 'Off'), on ? 'Turn off…' : 'Turn on…', state === 'none']])}`);
+  const body = LAYOUT('Main company: Changes', on ? 'Main company · read-only checks on · changes on since Dec 22 by Morgan Ellis.' : state === 'none' ? 'Main company · read-only checks on · changes not set up.' : 'Main company · read-only checks on · changes off · last test passed today 9:00 AM.', `${CHANGES_CARD(state)},
+    ${DANGER('These change RingCentral. Turning on needs a passed Test changes and your authenticator code; turning off never asks for more than a yes.', [['Changes in RingCentral', on ? 'Choose a number and the recording buttons on IT’s setup and removal checklists. Each press is listed on the checklist.' : state === 'none' ? 'Set up the change credential and pass Test changes first.' : 'Off: no buttons on checklists. The checks still run.', on ? BADGE('success', 'On') : BADGE('neutral', 'Off'), on ? 'Turn off…' : 'Turn on…', state === 'none']])}`);
   return dialog ? withDialog(body, dialog) : body;
 };
 const EMERGENCY = LAYOUT('RingCentral', 'Main company · changes on · signed in as the emergency administrator.', `h(U.Alert, { tone: 'info', title: 'Emergency administrator' }, 'You can turn changes off, nothing else: no Test changes, and no buttons on checklists. The checks still run.'),
@@ -122,7 +121,7 @@ const TEST = `h(U.Dialog, { title: 'Test changes: main company', description: 'A
     h('p', { className: 'small muted', style: { margin: 0 } }, 'Changes can be turned on once a test passes with nothing extra on the role.'))`;
 const TURN_ON = `h(U.Dialog, { title: 'Turn on changes in RingCentral?', description: 'Main company’s account', actions: h(U.Button, { icon: 'lock' }, 'Turn on changes') },
     h('div', { className: 'stack' },
-      h('ul', { className: 'bullets small' }, h('li', null, 'IT gets Choose a number, and Turn on and off recording in RingCentral, on setup, restore and removal checklists.'), h('li', null, 'Last test passed today 9:00 AM with this credential.')),
+      h('ul', { className: 'bullets small' }, h('li', null, 'IT gets Choose a number, and Turn on and off recording in RingCentral, on setup and removal checklists.'), h('li', null, 'Last test passed today 9:00 AM with this credential.')),
       ${CODE}))`;
 
 // ── 2. The setup: Choose a number, recording, SMS ──────────────────────────────────────────────────────────────────────
@@ -254,7 +253,7 @@ const SETUP_PHONE = shell('it', crumbs('IT tasks', 'Riley Stone'), `h(U.PageHead
     ${TASK('Call recording', 'Turn on inbound and outbound recording.', 'P', SAYS('neutral', 'Calls not recorded in RingCentral', 'checked 9:12 AM'), null, `h(U.Button, { block: true, variant: 'outline' }, 'Turn on recording in RingCentral'), h(U.Button, { block: true, variant: 'outline' }, 'Update')`)}))`);
 
 // An MC person: Bluebird's own unassigned numbers, by Part 1's expected rule (merged sections 89 and 91).
-const MC_PICK = SETUP('found', PICKER('normal')).split('Northwind Freight').join('Bluebird Logistics').split('riley.stone@example.test').join('riley.stone@bluebird.example.test').split('the main company’s unassigned numbers').join('Bluebird’s unassigned numbers').split('Assign (555) 010-0164 to Riley Stone').join('Assign (555) 010-0164 to Riley Stone in Bluebird’s RingCentral');
+const MC_PICK = SETUP('found', PICKER('normal')).split('Northwind Freight').join('Bluebird Logistics').split('riley.stone@example.test').join('riley.stone@bluebird.example.test').split('the main company’s unassigned numbers').join('Bluebird’s unassigned numbers').split('Choose a number for Riley Stone').join('Choose a number for Riley Stone from Bluebird’s RingCentral');
 module.exports = [
   page('RcActOptionsScreen', 1440, 900, 'A design page: what RingCentral’s API allows: choose a number for someone with none and record calls from the workspace; buying, changing numbers and SMS in the Admin Portal', OPTIONS),
   setPage('RcActSettingsScreen', 1366, 1000, 'Settings › RingCentral › Changes, on: the change credential, its last test, and the switch in the Danger zone', SETTINGS('on')),
