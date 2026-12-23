@@ -527,16 +527,21 @@ export const needsYouSchema = z.looseObject({
   planOn: z.boolean().optional().catch(undefined) });
 export type NeedsYou = z.infer<typeof needsYouSchema>;
 
+/** One background job on System health and in Needs you. */
+// Section 75: an MC connection's read has its domain and MC name.
+const healthJobSchema = z.looseObject({ job: text, lastRunAt: nullableText, lastOkAt: nullableText, lastFailedAt: nullableText, failureCode: nullableText, domain: text.optional(), mcName: text.optional(),
+  // Section 90: the API's own verdict and what the line under it says; an older API sends none of these.
+  state: text.optional().catch(undefined), needsLook: z.boolean().optional().catch(undefined), lastFinishedAt: nullableText.optional().catch(undefined), off: nullableText.optional().catch(undefined), reason: nullableText.optional().catch(undefined),
+  dueAt: nullableText.optional().catch(undefined), restartedAt: nullableText.optional().catch(undefined), mondayOn: nullableText.optional().catch(undefined), runsAgainOn: nullableText.optional().catch(undefined), connectionId: text.optional().catch(undefined) });
+/** GET system-health/needs-you (section 90 slice 2): the jobs for the administrators' Needs you; an older API answers 404. */
+export const needsYouJobsSchema = z.looseObject({ jobs: z.array(healthJobSchema) });
+export type NeedsYouJobs = z.infer<typeof needsYouJobsSchema>;
 /** GET system-health (section 67 part 2): undelivered messages, background jobs and what is set up. Administrators only. */
 export const systemHealthSchema = z.looseObject({
   messages: z.array(z.looseObject({ outbox: text, id: text, kind: text, to: text, channel: text, status: text, failureCode: nullableText, attempts: z.number(),
     createdAt: text, claimedAt: nullableText, retriedAt: nullableText, canRetry: z.boolean() })),
   counts: z.looseObject({ failed: z.number(), stuck: z.number() }),
-  // Section 75: an MC connection's read has its domain and MC name.
-  jobs: z.array(z.looseObject({ job: text, lastRunAt: nullableText, lastOkAt: nullableText, lastFailedAt: nullableText, failureCode: nullableText, domain: text.optional(), mcName: text.optional(),
-    // Section 90: the API's own verdict and what the line under it says; an older API sends none of these.
-    state: text.optional().catch(undefined), needsLook: z.boolean().optional().catch(undefined), lastFinishedAt: nullableText.optional().catch(undefined), off: nullableText.optional().catch(undefined), reason: nullableText.optional().catch(undefined),
-    dueAt: nullableText.optional().catch(undefined), restartedAt: nullableText.optional().catch(undefined), mondayOn: nullableText.optional().catch(undefined), runsAgainOn: nullableText.optional().catch(undefined), connectionId: text.optional().catch(undefined) })),
+  jobs: z.array(healthJobSchema),
   setup: z.looseObject({ storage: text, email: z.boolean(), telegram: z.boolean(), claude: z.boolean(), google: z.boolean().optional().catch(undefined), googleChecks: z.boolean().optional().catch(undefined) }),
   database: z.looseObject({ version: text, migration: nullableText }),
   claude: z.looseObject({ on: z.boolean(), asked: z.number(), monthlyLimit: z.number() }).nullable() });

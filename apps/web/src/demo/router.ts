@@ -144,6 +144,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['security', ['SYSTEM_ADMIN'], () => staffSecurity()],
   ['users/:id/ways-in', ['SYSTEM_ADMIN'], ({ params }) => waysIn(params[0])],
   ['system-health', ['SYSTEM_ADMIN'], () => systemHealth()],
+  ['system-health/needs-you', ['SYSTEM_ADMIN'], () => ({ jobs: systemHealth().jobs.filter(job => job.needsLook) })],
   ['accounts-register', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => withMemberLinks(accountsRegister(), role)],
   // Section 71 part 2: Google Workspace read-only checks.
   ['google/settings', ['SYSTEM_ADMIN'], () => googleSettings()],

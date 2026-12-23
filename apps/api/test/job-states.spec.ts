@@ -1,5 +1,5 @@
 import { JOB_RULES, JOBS, lateAfter, readingHours } from '../src/modules/health/job-runs';
-import { dueAt, type JobFacts, jobState } from '../src/modules/health/job-states';
+import { dueAt, JOB_STATES, type JobFacts, jobState, needsYou } from '../src/modules/health/job-states';
 
 // Section 90 (rules sheet, States and Each job): the one rule for what System health says about a background job.
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -53,6 +53,21 @@ describe('a background job’s state (section 90)', () => {
     // A failure from before the change no longer counts; one after it does.
     expect(state({ lastOkAt: ago(2 * HOUR), lastFailedAt: ago(20 * MIN), changedAt }).state).toBe('WORKING');
     expect(state({ lastOkAt: ago(2 * HOUR), lastFailedAt: ago(5 * MIN), changedAt }).state).toBe('FAILING');
+  });
+  it('reaches Needs you Late or No longer set up at once, and Failing once it hasn’t worked for its Late time', () => {
+    const home = (over: Partial<JobFacts>, since = started, at = now) => needsYou(state(over, since, at).state, facts(over), since, at);
+    expect(JOB_STATES.filter(name => needsYou(name, facts(), started, now))).toEqual(['LOST_SETUP', 'LATE']);
+    // Safety reminders are Late after 30 minutes: one bad run doesn't flash, exactly 30 minutes without a good one shows.
+    const failing = { lastOkAt: ago(30 * MIN), lastFailedAt: ago(MIN), lastFinishedAt: ago(MIN) };
+    expect([home(failing, started, new Date(now.getTime() - 1)), home(failing)]).toEqual([false, true]);
+    // Counted again from a settings change or a passed test, and from the server's start when it never worked.
+    expect([home({ ...failing, lastOkAt: ago(DAY), changedAt: ago(5 * MIN) }), home({ ...failing, lastOkAt: ago(DAY), changedAt: ago(30 * MIN) })]).toEqual([false, true]);
+    expect([home({ ...failing, lastOkAt: null }, ago(5 * MIN)), home({ ...failing, lastOkAt: null }, ago(30 * MIN))]).toEqual([false, true]);
+    // It never worked since its settings changed: a restart doesn't start the wait again.
+    expect(home({ ...failing, lastOkAt: null, changedAt: ago(DAY) }, ago(MIN))).toBe(true);
+    // Google's hours are 7 AM to 7 PM: failing at 6:58 PM isn't on the home page at night.
+    const night = { rule: JOB_RULES.GOOGLE_READ, lastOkAt: new Date('2026-12-21T22:58:00Z'), lastFailedAt: new Date('2026-12-21T23:58:00Z'), lastFinishedAt: null };
+    expect(['2026-12-22T04:00:00Z', '2026-12-22T13:57:00Z', '2026-12-22T13:58:00Z'].map(at => home(night, started, new Date(at)))).toEqual([false, false, true]);
   });
   it('says Off before anything else, then the missing setup, then a known reason, then a failure, then Late', () => {
     const bad: Partial<JobFacts> = { off: 'SERVER', missing: true, reason: 'KEY_REFUSED', lastOkAt: ago(2 * DAY), lastFailedAt: ago(DAY), lastFinishedAt: ago(DAY) };
