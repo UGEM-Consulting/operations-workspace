@@ -84,7 +84,7 @@ A new job checks every 10 minutes that the email server accepts the workspace's 
 - **Not connected** says Account security, the page's real name, here and in today's advice; and that only some alerts can go to a group.
 - Every reason a message or a job can record has words, skipped ones included, and a test fails for one that hasn't. A code nobody knows says "Something went wrong" with the code after it.
 
-- **Email sign-in refused** (changed in slice 1's review): the advice first says that if Sending email says Working it is already fixed, because an old message can still show it.
+- **Email sign-in refused** (changed in slice 1's review): the advice first says that it is already fixed if Sending email doesn't say the same, because an old message can still show it.
 
 ### Refused, and why
 Nothing new.

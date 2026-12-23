@@ -22,3 +22,6 @@
 - Two senders on one line: as the sheet says. If only the staff sender is refused, the next accepted applicant email shows Working.
 - Two writers at once: decided inside one upsert.
 - No staff sender shown before Late: as the sheet says.
+
+## Pass 2 (fad1746b..02a4f432)
+The engineer checked the fixes: all three Should fix and Later 5 and 6 are fixed, and nothing broke. One new Later, fixed: the advice for an old refused sign-in named any Failing, so it could still point at a working password when email fails for another reason.
