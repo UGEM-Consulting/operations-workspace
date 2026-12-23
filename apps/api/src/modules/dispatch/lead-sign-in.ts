@@ -92,5 +92,5 @@ export async function lockAccount(em: EntityManager, userId: string | null) {
 export async function turnOffAccount(em: EntityManager, account: User, actorId: string, reason: string) {
  account.status = UserStatus.INACTIVE; await em.getRepository(User).update(account.id, { status: UserStatus.INACTIVE });
  await revokeUserSessions(em, account);
- await em.insert(StaffSecurityEvent, { userId: account.id, actorId, type: SecurityEventType.USER_STATUS_CHANGED, metadata: { fields: ['status'], sessionsRevoked: true, reason } });
+ await em.insert(StaffSecurityEvent, { userId: account.id, actorId, type: SecurityEventType.USER_STATUS_CHANGED, metadata: { fields: ['status'], status: UserStatus.INACTIVE, sessionsRevoked: true, reason } });
 }

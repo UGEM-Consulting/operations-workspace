@@ -50,6 +50,12 @@ export const mfaRequired = (role: Role, policy: MfaPolicy) => role === Role.SYST
 /** Administrators keep an authenticator app: their account can change everyone else's. */
 export const emailCodesAllowed = (role: Role) => role !== Role.SYSTEM_ADMIN;
 type CodeKind = 'totp' | 'email' | 'recovery';
+/** Everything their two-step verification is made of, a setup never finished included. True when it was there. */
+export async function removeTwoStep(manager: EntityManager, userId: string) {
+  await manager.delete(StaffRecoveryCode, { userId });
+  await manager.query('DELETE FROM staff_mfa_email_codes WHERE "userId" = $1', [userId]);
+  return !!(await manager.delete(StaffMfa, { userId })).affected;
+}
 /**
  * Removes an email-code enrolment when the user becomes an administrator; they set up an authenticator at the next
  * sign-in. Also run at sign-in (no actor) for an administrator an older API or a manual role change left on email codes.
@@ -57,8 +63,7 @@ type CodeKind = 'totp' | 'email' | 'recovery';
 export async function removeEmailEnrolment(manager: EntityManager, userId: string, actorId: string | null, reason = 'administrator-role') {
   const removed = await manager.delete(StaffMfa, { userId, method: MfaMethod.EMAIL });
   if (!removed.affected) return false;
-  await manager.delete(StaffRecoveryCode, { userId });
-  await manager.query('DELETE FROM staff_mfa_email_codes WHERE "userId" = $1', [userId]);
+  await removeTwoStep(manager, userId);
   await manager.insert(StaffSecurityEvent, { userId, actorId, type: SecurityEventType.MFA_RESET_BY_ADMIN, metadata: { reason, method: MfaMethod.EMAIL } });
   return true;
 }
@@ -341,7 +346,7 @@ export class MfaService {
     return this.establish(req, updated, 'not-required');
   }
 
-  /** For a user who lost their authenticator and recovery codes. Administrators never see secrets. */
+  /** The reset an older page asks for, which can't show a password: none is made (SecureAccountService.resetTwoStep makes one). */
   async adminReset(actor: User, id: string) {
     if (actor.id === id) throw new BadRequestException('Use Account security to change your own two-step verification');
     await this.db.transaction(async manager => {
@@ -361,7 +366,7 @@ export class MfaService {
   /**
    * Section 67: who uses which second step, who is locked out now, trusted devices, last sign-in and the security history.
    * Never secrets, codes, IPs or device labels; events show their kind, the account, who did it and their metadata (field
-   * names and flags only, as recorded).
+   * names, flags, counts, and since section 92 the roles and on or off, as recorded).
    */
   async securityOverview() {
     const { mfaRequiredFor } = await this.policy();
@@ -376,8 +381,9 @@ export class MfaService {
     // Required as the sign-in check decides (state()): the role and policy, View only, or a grant to another department.
     const required = (person: typeof people[number]) => mfaRequired(person.role, mfaRequiredFor) || person.role === Role.VIEWER
       || person.departments.some(department => !(ownDepartments(person.role) as string[]).includes(department));
-    // secureAccounts: this API has Secure account and Sign out everywhere (section 92 slice 1).
-    return { policy: mfaRequiredFor, secureAccounts: true, events, people: people.map(person => {
+    // secureAccounts: this API has Secure account and Sign out everywhere (section 92 slice 1); resetMakesPassword: Reset two-step
+    // makes a new password too (slice 2).
+    return { policy: mfaRequiredFor, secureAccounts: true, resetMakesPassword: true, events, people: people.map(person => {
       const { departments, ...shown } = person;
       return { ...shown, required: person.status === UserStatus.ACTIVE && required({ ...person, departments }),
         // Nobody can sign in to an account that is off, so its lock needs nothing (section 92).
@@ -602,9 +608,7 @@ export class MfaService {
   }
 
   private async removeEnrolment(manager: EntityManager, user: User) {
-    await manager.delete(StaffRecoveryCode, { userId: user.id });
-    await manager.query('DELETE FROM staff_mfa_email_codes WHERE "userId" = $1', [user.id]);
-    await manager.delete(StaffMfa, { userId: user.id });
+    await removeTwoStep(manager, user.id);
     await revokeUserSessions(manager, user);
   }
 

@@ -17,18 +17,12 @@ import { useToast } from '@/components/ui/toast';
 import { mutate } from '@/lib/client-api';
 import type { StaffSecurity } from '@/lib/api-schemas';
 import { PasswordReadyDialog, type ReadyPassword } from './password-ready-dialog';
+import { eventWords } from './history-words';
 import { resetWords } from './reset-words';
-import { SecureAccountDialog, SignOutDialog } from './secure-dialogs';
+import { ResetTwoStepDialog, SecureAccountDialog, SignOutDialog } from './secure-dialogs';
 import { devicesForgotten } from './secure-words';
 
 type Person = StaffSecurity['people'][number];
-// What happened, in words; an event kind this page doesn't know shows as recorded.
-const EVENT: Record<string, string> = { MFA_ENROLLED: 'Two-step verification set up', MFA_DISABLED: 'Two-step verification turned off', MFA_RESET_BY_ADMIN: 'Two-step verification reset',
-  MFA_RECOVERY_CODE_USED: 'Recovery code used', MFA_RECOVERY_CODES_REGENERATED: 'New recovery codes', MFA_LOCKED_OUT: 'Locked out after wrong codes', MFA_UNLOCKED: 'Unlocked by an administrator', EMERGENCY_SIGN_IN: 'Emergency administrator signed in',
-  MFA_POLICY_CHANGED: 'Two-step requirement changed', MFA_AUTHENTICATOR_REPLACED: 'New authenticator', USER_CREATED: 'Account created', USER_ROLE_CHANGED: 'Role changed', USER_STATUS_CHANGED: 'Turned on or off',
-  USER_EMAIL_CHANGED: 'Email changed', USER_NAME_CHANGED: 'Name changed', USER_PASSWORD_SET: 'Password set by an administrator', PASSWORD_CHANGED: 'Password changed', USER_EMERGENCY_CHANGED: 'Emergency account changed',
-  USER_VIEW_ACCESS_CHANGED: 'View-only access changed', GOOGLE_LINKED: 'Google account linked', GOOGLE_UNLINKED: 'Google account unlinked', GOOGLE_SIGN_IN_REFUSED: 'Google sign-in refused', TRUSTED_DEVICE_ADDED: 'Device trusted', TRUSTED_DEVICE_USED: 'Signed in on a trusted device', TRUSTED_DEVICE_FORGOTTEN: 'Trusted devices forgotten', GOOGLE_SETTINGS_CHANGED: 'Google Workspace settings changed', RC_SETTINGS_CHANGED: 'RingCentral settings changed', GOOGLE_CONNECTION_ADDED: 'MC Google account connected', GOOGLE_CONNECTION_KEY_REPLACED: 'MC Google key replaced', GOOGLE_CONNECTION_CHANGED: 'MC Google settings changed', GOOGLE_CONNECTION_REMOVED: 'MC Google account removed',
-  ACCOUNT_SECURED: 'Account secured', SIGNED_OUT_EVERYWHERE: 'Signed out everywhere', STAFF_SIGNATURE_SAVED: 'Signature saved', STAFF_SIGNATURE_DELETED: 'Signature deleted', STAFF_SIGNATURE_CLEARED: 'Signature cleared', GOOGLE_GROUP_CHANGED: 'Dispatch group Add or Remove pressed (Compared with Google)' };
 const name = (person: Person) => `${person.firstName} ${person.lastName}`;
 
 /**
@@ -57,6 +51,8 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
   // Cancelled from a row's menu: the item that opened it is gone, so focus goes back to the row's button.
   const cancel = () => { setAction(null); if (row.current) { const id = row.current; requestAnimationFrame(() => document.getElementById(`security-row-${id}`)?.querySelector<HTMLElement>('button')?.focus()); } };
   const canSecure = data.secureAccounts === true;
+  // Section 92 slice 2: this API makes a new password with a reset; an older one gets the earlier dialog.
+  const resetMakesPassword = data.resetMakesPassword === true;
   const locked = data.people.filter(person => person.lockedUntil);
   const missing = data.people.filter(person => person.required && !person.method && person.status === 'ACTIVE');
   // from: the row whose menu opened it, or null from an alert.
@@ -117,7 +113,7 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
       <CardHeader title="Security history" description="The latest 100 events: what happened, to which account and who did it." />
       <Table caption="Security history" rows={data.events} rowKey={event => event.id} className="mt-3 border-t border-border" columns={[
         { key: 'when', label: 'When', nowrap: true, muted: true, cell: event => <LocalTime iso={event.createdAt} format="datetime" /> },
-        { key: 'what', label: 'What', primary: true, cell: event => EVENT[event.type] ?? 'Recorded' },
+        { key: 'what', label: 'What', primary: true, cell: event => { const { what, detail } = eventWords(event.type, event.metadata, roleLabel); return <span className="grid gap-0.5">{what}{detail && <span className="max-w-md text-xs font-normal text-muted-foreground">{detail}</span>}</span>; } },
         { key: 'account', label: 'Account', cell: event => event.account ?? '—' },
         { key: 'by', label: 'By', hideBelow: 'md', muted: true, cell: event => event.actor ?? '—' },
       ]} />
@@ -125,8 +121,10 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
     {action?.kind === 'secure' && <SecureAccountDialog person={action.person} onClose={cancel} onReload={reload} onSecured={password => { setAction(null); setReady(password); }} />}
     {action?.kind === 'signout' && <SignOutDialog person={action.person} google={google ? !!google[action.person.id] : null} onClose={cancel} onReload={reload} onSecure={() => open('secure', action.person, row.current)}
       onDone={devices => { toast({ title: `${name(action.person)} is signed out everywhere`, description: `${devices ? `${devicesForgotten(devices)}. ` : ''}They sign in again with the same password.` }); reload(); }} />}
+    {action?.kind === 'reset' && resetMakesPassword && <ResetTwoStepDialog person={action.person} onClose={cancel} onReload={reload} onReset={password => { setAction(null); setReady(password); }}
+      onNoPassword={() => { toast({ title: 'Two-step verification reset', description: resetWords(action.person, name(action.person)).toast }); reload(); }} />}
     {ready && <PasswordReadyDialog ready={ready} onClose={reload} />}
-    {action && (action.kind === 'reset' || action.kind === 'unlink') && <Dialog open size="sm" tone="danger" onClose={cancel} busy={pending} protectChanges={false}
+    {action && (action.kind === 'reset' && !resetMakesPassword || action.kind === 'unlink') && <Dialog open size="sm" tone="danger" onClose={cancel} busy={pending} protectChanges={false}
       title={action.kind === 'reset' ? 'Reset two-step verification?' : 'Unlink Google?'}
       description={action.kind === 'reset' ? resetWords(action.person, name(action.person)).dialog : `${name(action.person)} will be signed out everywhere and sign in with their password until they link Google again.`}
       actions={<Button variant="destructive" disabled={pending} onClick={() => void confirm()}>{pending ? (action.kind === 'reset' ? 'Resetting…' : 'Unlinking…') : action.kind === 'reset' ? 'Reset two-step verification' : 'Unlink Google'}</Button>}>
