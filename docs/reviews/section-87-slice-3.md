@@ -19,3 +19,6 @@ Two open setups are both named, and the second one's setup opens from the menu; 
 ### Decided while building
 - An older email or number that IT's newer setup replaced isn't held (the main one counts, as slice 2 decided), so a reused number raises no false warning.
 - A number on both IT's finished setup and the manager's record is IT's: the manager can't take it off there.
+
+## Pass 2 (fixes, 4af95235)
+Engineer, tests and wording: every item they raised is fixed, and nothing new was found.
