@@ -370,7 +370,7 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S86 slice 1 (88a5127d) | ux, engineer | demo-gap | Should fix | No Full DAT account in the demo, though the sheet lists one | fixed |
 | 2026-12-22 | S86 slice 1 (88a5127d) | accessibility | design-mismatch | Later | Number of seats card has no bottom padding with no changes | fixed |
 | 2026-12-22 | S86 slice 1 (88a5127d) | tests | test-gap | Later | demo-records.test can't notice a missing seatCount or billing | fixed |
-| 2026-12-22 | S86 slice 1 (88a5127d) | architect | duplicated-rule | Later | Truckstop-has-no-number in 3 places (fixed); Over in the web and the API | later (slice 2) |
+| 2026-12-22 | S86 slice 1 (88a5127d) | architect | duplicated-rule | Later | Truckstop-has-no-number in 3 places (fixed); Over in the web and the API | left as is (Dec 23): one comparison (used over seats) on each side, over the same numbers |
 | 2026-12-22 | S86 slice 1 (88a5127d) | engineer | missing-state | Later | Archived DAT account's card points to a register it isn't in | fixed |
 | 2026-12-22 | S86 slice 1 (88a5127d) | ux | design-mismatch | Later | Over line and "Accounts register" in the card aren't links | fixed |
 | 2026-12-22 | S86 slice 1 (88a5127d) | tests | test-gap | Later | Capitals, archived filter and seat words untested | fixed |
