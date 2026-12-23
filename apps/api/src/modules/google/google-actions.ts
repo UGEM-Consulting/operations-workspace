@@ -86,7 +86,7 @@ export interface GoogleOffers {
   /** Section 88: why Close the email on an account request has no button now, as the page shows it. */
   refusal?: string;
   /** The same, for the page's own words: its connection can't act now, or Google already has it closed (IT records it). */
-  why?: ByHandWhy; closedAlready?: 'ARCHIVED' | 'SUSPENDED';
+  why?: ByHandWhy; closedAlready?: { state: 'ARCHIVED' | 'SUSPENDED'; forward: boolean };
   waiting?: 'LICENSES' | 'SCHEDULED' | 'DELETE' | 'DELETED' | 'SHARED' | 'MOVING';
   /**
    * Section 83: what the Dispatch group step offers (the main company's group, or a connected MC's): Add on a dispatcher's setup or restore
@@ -255,10 +255,11 @@ export class GoogleActionsService {
     if (!request || request.completedAt || request.cancelledAt) return {};
     const { email, status, refusal } = await emailToClose(this.db.manager, request);
     if (!email || !status || status === 'COMPLETED') return {};
-    if (isClosed(state)) return { closedAlready: state as 'ARCHIVED' | 'SUSPENDED' };
-    if (state !== 'ACTIVE') return {};
-    if (refusal) return { refusal };
+    // Delete first: a suspended account the manager wants deleted is still to delete.
+    if (state === 'NOT_FOUND') return {};
+    if (state === 'ACTIVE' && refusal) return { refusal };
     if (request.emailAction === 'DELETE') return { waiting: 'DELETE' };
+    if (state !== 'ACTIVE') return isClosed(state) ? { closedAlready: { state: state as 'ARCHIVED' | 'SUSPENDED', forward: request.emailAfter === 'FORWARD' } } : {};
     const { why } = await this.closable(email);
     return why ? { why } : { close: { email, action: request.emailAction, forward: request.emailAfter === 'FORWARD' } };
   }

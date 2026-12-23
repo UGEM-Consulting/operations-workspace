@@ -180,7 +180,8 @@ export async function closedElsewhere(em: Query, removal: ItRemovalRequest): Pro
  if (!rows.length) return { otherEmails: [], otherNumbers: [] };
  const off = await numbersOff(em, removal), numberOff = (id: string) => off(removal.profile.companyAccounts?.find(account => account.id === id)?.ringCentralNumber ?? null);
  return { otherEmails: rows.filter(item => isClosing(item.done?.did)).map(item => ({ company: item.company, did: item.done!.did as EmailDone, number: numberOff(item.id) })),
-  otherNumbers: rows.filter(item => !isClosing(item.done?.did) && item.done?.did !== 'NOTHING' && numberOff(item.id)).map(item => item.company) };
+  // A removal finished before each email had its own record says nothing about them: no guess here either.
+  otherNumbers: rows.filter(item => (item.done || !removal.completedAt) && !isClosing(item.done?.did) && item.done?.did !== 'NOTHING' && numberOff(item.id)).map(item => item.company) };
 }
 /**
  * Slice 2: their page follows what the removal recorded, when it finishes (still open here) and when leaving is undone

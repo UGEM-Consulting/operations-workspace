@@ -72,3 +72,7 @@ DROPPED
 - database unsure 2 (no `requestId` index): small table, no measured problem.
 - tests unsure 2 (lock order): consistent in the code; the proposed lock-order helper covers it.
 - wording unsure (raw codes in Activity): already in the Later list from slice 1.
+
+## Fix check (Dec 23, 2026)
+
+Engineer, security (with privacy's finding), tests, UX, accessibility and wording checked d9ccedc8: every kept finding is fixed. One new Should fix: a request said "Already suspended. Record it with Update to finish." when Delete was chosen or a forwarding rule was still to set. Fixed in the next commit, with three small Later items (an open move's new email, older finished removals, two missing assertions). Focus after a request that closes behind an open dialog stays on the Later list.

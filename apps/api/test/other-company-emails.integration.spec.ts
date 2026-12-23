@@ -684,6 +684,10 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     await db.query(`UPDATE it_removal_tasks SET status = 'COMPLETED' WHERE "requestId" = $1 AND key = 'RINGCENTRAL'`, [again]);
     const options = (await agents.manager.get(`/api/dispatch/members/${memberId}/bring-back`).set(headers).expect(200)).body;
     expect([options.undo.notBack.otherEmails, options.undo.notBack.otherNumbers]).toEqual([[], ['Harbor Line']]);
+    // Had it been closed, the number is named with it.
+    await db.query(`UPDATE it_removal_activity SET metadata = metadata || '{"did":"ARCHIVED"}' WHERE "requestId" = $1 AND event = 'OTHER_EMAIL_CLOSED'`, [again]);
+    expect((await agents.manager.get(`/api/dispatch/members/${memberId}/bring-back`).set(headers).expect(200)).body.undo.notBack.otherEmails).toEqual([{ company: 'Harbor Line', did: 'ARCHIVED', number: true }]);
+    await db.query(`UPDATE it_removal_activity SET metadata = metadata || '{"did":"PASSWORD_CHANGED"}' WHERE "requestId" = $1 AND event = 'OTHER_EMAIL_CLOSED'`, [again]);
     expect((await undo(memberId)).status).toBeLessThan(300);
     expect((await states(memberId)).filter(row => row[0] === HARBOR || row[1] === '+15555550102')).toEqual([[HARBOR, null, 'ACTIVE'], [null, '+15555550102', 'CLOSED']]);
   });
@@ -694,6 +698,9 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     const refused = await agents.it.post(`/api/google/actions/account/${id}/close`).set(headers).send({ version: 0 });
     expect([refused.status, refused.body.message]).toEqual([409, 'They still have this email on another account of theirs. Check with the manager before closing it by hand.']);
     expect((await agents.it.get(`/api/google/checks/account/${id}`).set(headers).expect(200)).body.actions).toEqual({ refusal: refused.body.message });
+    // Their open move recorded it as the new main email.
+    await mainEmail(riley, MAIN); await db.query(`INSERT INTO it_account_requests ("memberId", kind, profile, "managerId", "newCompanyEmail") VALUES ($1, 'MOVE', $2, $3, $4)`, [riley, { displayName: 'Riley Hart', fromMc: null, toMc: null, close: [], keep: [], create: [] }, users.manager.id, LAKE]);
+    expect((await agents.it.post(`/api/google/actions/account/${id}/close`).set(headers).send({ version: 0 })).body.message).toBe(refused.body.message);
     expect(writes).toEqual([]);
   });
 
@@ -722,7 +729,11 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     expect(writes).toEqual([`PUT ${LAKE}`]);
     expect([google.get(LAKE)!.archived, google.get('cody.new@lakeside.example.test')!.archived]).toEqual([true, false]);
     // Already archived: the page says to record it, with no button.
-    expect(await offered()).toEqual({ closedAlready: 'ARCHIVED' });
+    expect(await offered()).toEqual({ closedAlready: { state: 'ARCHIVED', forward: false } });
+    await db.query(`UPDATE it_account_requests SET "emailAfter" = 'FORWARD' WHERE id = $1`, [id]);
+    expect(await offered()).toEqual({ closedAlready: { state: 'ARCHIVED', forward: true } });
+    google.get(LAKE)!.archived = false; await agents.it.post(`/api/google/checks/account/${id}`).set(headers).send({}).expect(200);
+    expect((await offered()).close).toMatchObject({ forward: true }); expect((await closeOld(id)).body.forward).toBe(true);
   });
   it('a request says why there is no button, and leaves an alias, Delete and a changed main email alone', async () => {
     const { id, memberId } = await moved('Casey', LAKE);
@@ -732,6 +743,9 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     await db.query(`UPDATE google_connections SET "actionsOn" = true`);
     await db.query(`UPDATE it_account_requests SET "emailAction" = 'DELETE' WHERE id = $1`, [id]);
     expect(await offered()).toEqual({ waiting: 'DELETE' }); expect((await closeOld(id)).body.reason).toBe('BY_HAND');
+    // Suspended isn't deleted: still to delete.
+    google.get(LAKE)!.suspended = true; await agents.it.post(`/api/google/checks/account/${id}`).set(headers).send({}).expect(200);
+    expect(await offered()).toEqual({ waiting: 'DELETE' }); google.get(LAKE)!.suspended = false;
     await db.query(`UPDATE it_account_requests SET "emailAction" = 'ARCHIVE' WHERE id = $1`, [id]);
     google.delete(LAKE); inGoogle('desk@lakeside.example.test', { aliases: [LAKE] });
     expect((await closeOld(id)).body.reason).toBe('ALIAS');

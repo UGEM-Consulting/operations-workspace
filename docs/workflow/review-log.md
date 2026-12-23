@@ -585,6 +585,11 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S88 slice 2 | engineer | role-scope | Should fix | Emergency administrator offered Check Google now | fixed |
 | 2026-12-23 | S88 slice 2 | tests | test-gap | Should fix | Move, retry, Undo split and group refusal untested | fixed |
 | 2026-12-23 | S88 slice 2 | all | several | Later | Twelve items; copy each to the Later list | later |
+| 2026-12-23 | S88 slice 2 (fixes) | engineer, ux | missing-state | Should fix | “Already suspended, record it” shown for Delete and for forwarding not set | fixed |
+| 2026-12-23 | S88 slice 2 (fixes) | security | security-boundary | Later | Close request could close the new email of the same person’s open move | fixed |
+| 2026-12-23 | S88 slice 2 (fixes) | engineer | missing-state | Later | Older finished removals listed as “only the number was turned off” | fixed |
+| 2026-12-23 | S88 slice 2 (fixes) | tests | test-gap | Later | Number closed with its email, and a request’s forwarding, untested | fixed |
+| 2026-12-23 | S88 slice 2 (fixes) | accessibility | accessibility | Later | Focus lost if the whole request finishes or is cancelled behind an open dialog | later |
 
 ## Proposed checks
 
@@ -774,3 +779,4 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-23 | S88 slice 2 | removalOnNotice and correctRemoval are two copies; closing and splitting an account is written in three modules | duplicated-rule |
 | 2026-12-23 | S88 slice 2 | A late removal names whoever recorded the notice, even if deactivated | role-scope |
 | 2026-12-23 | S88 slice 2 | If the group test lapses between page load and press, the row says nothing after a reload | missing-state |
+| 2026-12-23 | S88 slice 2 | Focus lost if the whole request finishes or is cancelled behind an open Google dialog | accessibility |

@@ -33,7 +33,7 @@ export interface GoogleOffers {
   /** Section 88 slice 2: why an account request's email isn't closed from here. */
   refusal?: string;
   /** The same, when its connection can't act now (as a removal's other emails say) or Google already has it closed. */
-  why?: string; closedAlready?: 'ARCHIVED' | 'SUSPENDED';
+  why?: string; closedAlready?: { state: 'ARCHIVED' | 'SUSPENDED'; forward: boolean };
 }
 export type CompareKind = 'LEFT_ACTIVE' | 'NOT_IN_GOOGLE' | 'NOBODY_HERE' | 'STAFF_SUSPENDED' | 'HELD_SUSPENDED' | 'GROUP_MISSING' | 'GROUP_EXTRA';
 export interface CompareRow {

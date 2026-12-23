@@ -49,7 +49,9 @@ export async function emailToClose(em: EntityManager, request: ItAccountRequest)
  const main = (await mainAccounts(em, request.memberId)).companyEmail, accounts = await em.getRepository(CompanyAccount).findBy({ memberId: request.memberId });
  const now = request.accountId ? accounts.find(account => account.id === request.accountId)?.companyEmail : main;
  if (now?.toLowerCase() !== email.toLowerCase()) return { email, status, refusal: 'Their recorded email changed after this was asked for. Check which one to close, then do it by hand.' };
- const theirs = [request.accountId ? main : request.newCompanyEmail, ...accounts.filter(account => account.status !== 'CLOSED' && account.id !== request.accountId).map(account => account.companyEmail)];
+ // A move still open may have recorded it as their new main email.
+ const move = request.accountId ? await em.getRepository(ItAccountRequest).findOneBy({ memberId: request.memberId, kind: 'MOVE', completedAt: IsNull(), cancelledAt: IsNull() }) : request;
+ const theirs = [request.accountId ? main : null, move?.newCompanyEmail, ...accounts.filter(account => account.status !== 'CLOSED' && account.id !== request.accountId).map(account => account.companyEmail)];
  if (theirs.some(value => value?.toLowerCase() === email.toLowerCase())) return { email, status, refusal: 'They still have this email on another account of theirs. Check with the manager before closing it by hand.' };
  const keepers = (await emailKeepers(em, { memberId: request.memberId, profile: {} as never }, [email])).get(email.toLowerCase()) ?? [];
  return { email, status, refusal: keepers.length ? `${keepers.map(keeper => keeper.name).join(' and ')} still ${keepers.length > 1 ? 'use' : 'uses'} this email. Ask them first. If they don’t need it, close it by hand and record it with Update. If they do, set this task to Blocked and tell the manager.` : null };
