@@ -48,9 +48,9 @@ export function StepSeats({seats,memberHref,moveHint=false,endedNote,sharedNote,
 export function NoSeats({children}:{children:ReactNode}){
  return <div className="mt-3 rounded-md border border-border px-4 py-3"><p className="text-sm font-semibold">No load board seats recorded</p><p className="text-xs leading-5 text-muted-foreground">{children}</p></div>;
 }
-/** What was done with a seat, or what it needs, on the right of its row. */
-export function SeatDone({children}:{children:ReactNode}){
- return <span className="flex items-start gap-1 text-xs text-muted-foreground 2xl:justify-end"><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success"/><span>{children}</span></span>;
+/** What was done with a seat, on the right of its row; start keeps it under the text beside it, on the left. */
+export function SeatDone({children,start=false}:{children:ReactNode;start?:boolean}){
+ return <span className={`flex items-start gap-1 text-xs text-muted-foreground${start?'':' 2xl:justify-end'}`}><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success"/><span>{children}</span></span>;
 }
 export function SeatNote({children}:{children:ReactNode}){
  return <span className="block text-xs text-muted-foreground">{children}</span>;

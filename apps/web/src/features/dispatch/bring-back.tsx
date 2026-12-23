@@ -17,6 +17,7 @@ import { middayIso, dayLabel } from '@/lib/navigation';
 import { EmailAfterFields } from '../it/email-choice';
 import type { EmailChoice } from '../it/email-words';
 import { possessive } from '../google/types';
+import { nothingToRestore } from './left-record';
 import { fullName, type BringBackOptions, type EndedSeat, type Choice, type MemberProfile, type TeamRow } from './types';
 
 /**
@@ -115,6 +116,7 @@ export function UndoLeavingDialog({ member, onClose }: { member: MemberProfile; 
     undo.restore.includes('RINGCENTRAL') ? (options?.ringCentral?.restorable ? 'enable the RingCentral user with SMS and call recording' : 'set up a new RingCentral number') : null,
     undo.restore.includes('DISPATCH_GROUP') ? 'add back the Dispatch group' : null, undo.restore.includes('BUSINESS_SOFTWARE') ? 'add back business software' : null,
     undo.restore.includes('EQUIPMENT') ? 'give back their equipment' : null].filter((item): item is string => !!item) : null;
+  const nothing = nothingToRestore(!!removal?.open, (notBack?.otherEmails?.length ?? 0) + (notBack?.otherNumbers?.length ?? 0));
   // IT setup the leaving cancelled carries on, so they're Onboarding until IT finishes it.
   const onboarding = undo?.status === 'ONBOARDING';
   return <Dialog open onClose={onClose} size="lg" title={`Undo ${name}’s leaving`} busy={pending}
@@ -134,9 +136,9 @@ export function UndoLeavingDialog({ member, onClose }: { member: MemberProfile; 
         {email?.was === 'DELETED' && email.deletedOn && (email.restorable
           ? <Alert tone="warning" title={<>Their company email was deleted on <Day day={email.deletedOn} /></>}><p>IT can restore it until <Day day={email.restorableUntil!} />. After that IT creates a new email instead.</p></Alert>
           : <Alert tone="warning" title="Their company email can’t be restored"><p>{email.why} IT creates a new one on the restore checklist.</p></Alert>)}
-        {removal && (removal.open ? <Alert tone="info" title="IT stops removing their access"><p>{restoreWords ? (restoreWords.length ? `IT had already started, so undoing asks IT to ${listWords(restoreWords)}.` : 'IT hadn’t removed anything yet, so there is nothing to restore.') : 'Anything IT had already done goes on a restore checklist for IT.'}</p></Alert>
-          : <Alert tone="info" title={restoreWords && !restoreWords.length ? 'Nothing for IT to restore' : 'IT gets a restore checklist'}><p>IT finished removing {first}’s access{removal.completedAt ? <> on <LocalTime iso={removal.completedAt} format="date" /></> : null}.{' '}
-            {restoreWords ? (restoreWords.length ? `Undoing asks IT to ${listWords(restoreWords)}.` : 'Nothing IT did needs restoring.')
+        {removal && (removal.open ? <Alert tone="info" title="IT stops removing their access"><p>{restoreWords ? (restoreWords.length ? `IT had already started, so undoing asks IT to ${listWords(restoreWords)}.` : nothing.text) : 'Anything IT had already done goes on a restore checklist for IT.'}</p></Alert>
+          : <Alert tone="info" title={restoreWords && !restoreWords.length ? nothing.title : 'IT gets a restore checklist'}><p>IT finished removing {first}’s access{removal.completedAt ? <> on <LocalTime iso={removal.completedAt} format="date" /></> : null}.{' '}
+            {restoreWords ? (restoreWords.length ? `Undoing asks IT to ${listWords(restoreWords)}.` : nothing.text)
               : `Undoing asks IT to ${[email && email.restorable ? `restore the ${email.was ? EMAIL_WAS[email.was].toLowerCase() : ''} email`.replace('  ', ' ') : null, options.ringCentral ? 'enable the RingCentral user with SMS and call recording' : null, 'add back the Dispatch group and business software'].filter(Boolean).join(', ')}.`}</p></Alert>)}
         <p className="text-[13px] leading-5 text-muted-foreground">{first} isn’t messaged. History keeps the leaving and shows it was undone.</p>
         <Notice message={error} error /><PendingHint pending={pending} />

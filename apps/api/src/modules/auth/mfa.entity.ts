@@ -30,7 +30,8 @@ export enum SecurityEventType {
   MFA_ENROLLED = 'MFA_ENROLLED', MFA_DISABLED = 'MFA_DISABLED', MFA_RESET_BY_ADMIN = 'MFA_RESET_BY_ADMIN',
   MFA_RECOVERY_CODE_USED = 'MFA_RECOVERY_CODE_USED', MFA_RECOVERY_CODES_REGENERATED = 'MFA_RECOVERY_CODES_REGENERATED',
   MFA_LOCKED_OUT = 'MFA_LOCKED_OUT', MFA_POLICY_CHANGED = 'MFA_POLICY_CHANGED', MFA_AUTHENTICATOR_REPLACED = 'MFA_AUTHENTICATOR_REPLACED',
-  // Account administration (actor = administrator) and self-service password changes. Field names only, never values.
+  // Account administration (actor = administrator) and self-service password changes. Field names only, never values, but for the
+  // roles (created as, from and to) and on or off (section 92).
   USER_CREATED = 'USER_CREATED', USER_ROLE_CHANGED = 'USER_ROLE_CHANGED', USER_STATUS_CHANGED = 'USER_STATUS_CHANGED',
   USER_EMAIL_CHANGED = 'USER_EMAIL_CHANGED', USER_NAME_CHANGED = 'USER_NAME_CHANGED', USER_PASSWORD_SET = 'USER_PASSWORD_SET',
   PASSWORD_CHANGED = 'PASSWORD_CHANGED',

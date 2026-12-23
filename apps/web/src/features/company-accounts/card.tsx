@@ -8,7 +8,7 @@ import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { DescriptionList } from '@/components/ui/description-list';
 import { DropdownMenu, type MenuEntry } from '@/components/ui/dropdown-menu';
-import { Notice } from '@/components/ui/alert';
+import { Alert, Notice } from '@/components/ui/alert';
 import { Checkbox, Input, RadioGroup, Select, Textarea } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge } from '@/components/ui/status-badge';
@@ -42,16 +42,21 @@ export const companyOf = (account: Pick<CompanyAccount, 'mc' | 'mcArchived' | 'c
  * besides their main accounts. An email kept open for a load board says which seat keeps it. Administrators add and change
  * them here (CompanyAccountsAdminScreen); everyone else reads.
  */
-export function CompanyAccountsCard({ memberId, accounts, mcs, canChange, canAsk = false, closingIds = [] }: { memberId: string; accounts: CompanyAccount[]; mcs: { id: string; name: string; archived?: boolean }[]; canChange: boolean;
+export function CompanyAccountsCard({ memberId, firstName, accounts, mcs, canChange, canAsk = false, closingIds = [] }: { memberId: string; firstName: string; accounts: CompanyAccount[]; mcs: { id: string; name: string; archived?: boolean }[]; canChange: boolean;
   /** Dispatch managers and administrators ask IT to close one; closingIds are the accounts IT is closing now. */ canAsk?: boolean; closingIds?: string[] }) {
   const [editing, setEditing] = useState<CompanyAccount | 'new' | null>(null), [closing, setClosing] = useState<CompanyAccount | null>(null), [asking, setAsking] = useState<CompanyAccount | null>(null);
+  const [opening, setOpening] = useState<{ account: CompanyAccount; why: string } | null>(null);
   const router = useRouter(), toast = useToast(), [busy, setBusy] = useState(false);
   if (!accounts.length && !canChange) return null;
   const askable = (account: CompanyAccount) => canAsk && account.status !== 'CLOSED' && !closingIds.includes(account.id);
   async function setStatus(account: CompanyAccount, status: AccountStatus) {
     if (busy) return; setBusy(true);
     try { await mutate(`company-accounts/${account.id}`, 'PATCH', { version: account.version, status }); toast({ title: 'Account updated' }); router.refresh(); }
-    catch (failure) { toast({ tone: 'danger', title: 'Not changed', description: errorMessage(failure, 'Reload the page and try again.') }); }
+    catch (failure) {
+      // Someone who left had its email or number before (section 44): opening it again asks for IT's confirmation, as adding one does.
+      if (failure instanceof ApiError && failure.reason?.code === 'PREVIOUS_OWNER') setOpening({ account, why: failure.message });
+      else toast({ tone: 'danger', title: 'Not changed', description: errorMessage(failure, 'Reload the page and try again.') });
+    }
     finally { setBusy(false); }
   }
   const menu = (account: CompanyAccount): MenuEntry[] => [{ label: 'Edit', icon: Pencil, onSelect: () => setEditing(account) },
@@ -74,13 +79,17 @@ export function CompanyAccountsCard({ memberId, accounts, mcs, canChange, canAsk
       {account.status !== 'CLOSED' && keptNames(account) && <p className="text-sm leading-5 text-muted-foreground">Kept for {keptNames(account)}.</p>}
       {account.status === 'KEPT_FOR_LOAD_BOARDS' && !account.keptFor.length && !keptNames(account) && <p className="text-sm leading-5 text-muted-foreground">No load board seat uses it now, so it can be closed.</p>}
     </li>)}</ul> : <p className="text-sm text-muted-foreground">None recorded.</p>}</CardBody>
-    {editing && <AccountDialog memberId={memberId} account={editing === 'new' ? null : editing} mcs={mcs} onClose={() => setEditing(null)} />}
+    {editing && <AccountDialog memberId={memberId} firstName={firstName} account={editing === 'new' ? null : editing} mcs={mcs} onClose={() => setEditing(null)} />}
     {closing && <ClosedDialog account={closing} onClose={() => setClosing(null)} />}
+    {opening && <OpenAgainDialog account={opening.account} why={opening.why} firstName={firstName} onClose={() => setOpening(null)} />}
     {asking && <AskToCloseDialog account={asking} onClose={() => setAsking(null)} />}
   </Card>;
 }
 
-function AccountDialog({ memberId, account, mcs, onClose }: { memberId: string; account: CompanyAccount | null; mcs: { id: string; name: string; archived?: boolean }[]; onClose: () => void }) {
+/** The tick, worded as the API's refusal names it. */
+const confirmedLabel = (firstName: string) => `IT confirmed it’s ${firstName}’s now`;
+
+function AccountDialog({ memberId, firstName, account, mcs, onClose }: { memberId: string; firstName: string; account: CompanyAccount | null; mcs: { id: string; name: string; archived?: boolean }[]; onClose: () => void }) {
   const router = useRouter(), toast = useToast();
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [company, setCompany] = useState(account?.mcId ?? (account?.companyName ? 'OTHER' : ''));
   const [state, setState] = useState<'ACTIVE' | 'CLOSED'>('ACTIVE'), [position, setPosition] = useState<string>(account?.position ?? '');
@@ -128,7 +137,7 @@ function AccountDialog({ memberId, account, mcs, onClose }: { memberId: string; 
       {!account && <RadioGroup name="state" label="Is it still open?" value={state} onChange={value => setState(value as 'ACTIVE' | 'CLOSED')} options={[{ value: 'ACTIVE', label: 'Yes, it’s open' }, { value: 'CLOSED', label: 'No, it’s closed', description: 'Recorded for history.' }]} />}
       {!account && state === 'CLOSED' && <Input label="Closed on" name="closedOn" type="date" required max={today()} min="1980-01-01" width="sm" />}
       <Textarea label="Note" name="note" optional rows={3} maxLength={500} defaultValue={account?.note ?? ''} hint="What staff should know about this account. Never passwords. Up to 500 characters." />
-      {formerAsked && <Checkbox name="formerOk" checked={formerOk} onChange={event => setFormerOk(event.target.checked)} label="IT confirmed it’s theirs now" description="Recorded on their history." />}
+      {formerAsked && <Checkbox name="formerOk" checked={formerOk} onChange={event => setFormerOk(event.target.checked)} label={confirmedLabel(firstName)} description="Recorded on their history." />}
       <Notice message={error} error />
     </fieldset></form>
   </Dialog>;
@@ -153,6 +162,26 @@ function AskToCloseDialog({ account, onClose }: { account: CompanyAccount; onClo
       <DescriptionList layout="rows" items={[...(account.companyEmail ? [{ label: 'Company email', value: account.companyEmail }] : []), ...(account.ringCentralNumber ? [{ label: 'RingCentral number', value: phoneLabel(account.ringCentralNumber), mono: true }] : []), { label: 'Load board seats using it', value: 'None active' }]} />
       {account.companyEmail && <EmailAfterFields email={account.companyEmail} label="The email" value={emailChoice} onChange={setEmailChoice} />}
       <Textarea label="Note for IT" name="note" optional rows={2} maxLength={500} hint="Never passwords." />
+      <Notice message={error} error />
+    </fieldset></form>
+  </Dialog>;
+}
+/** Open again, when the account's email or number was someone's who left: IT confirms it first. */
+function OpenAgainDialog({ account, why, firstName, onClose }: { account: CompanyAccount; why: string; firstName: string; onClose: () => void }) {
+  const router = useRouter(), toast = useToast();
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [confirmed, setConfirmed] = useState(false);
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (busy) return;
+    setBusy(true); setError('');
+    try { await mutate(`company-accounts/${account.id}`, 'PATCH', { version: account.version, status: 'ACTIVE', previousOwnerConfirmed: true }); toast({ title: 'Account opened again' }); onClose(); router.refresh(); }
+    catch (failure) { setError(errorMessage(failure, 'Unable to save. Reload the page and try again.')); }
+    finally { setBusy(false); }
+  }
+  return <Dialog open onClose={onClose} busy={busy} title={`Open the account at ${companyOf(account)} again`} description="This changes the record only, not the account itself."
+    actions={<Button type="submit" form="account-open-again" disabled={busy || !confirmed}>{busy ? 'Saving…' : 'Open again'}</Button>}>
+    <form id="account-open-again" onSubmit={submit} className="space-y-4"><fieldset disabled={busy} className="min-w-0 space-y-4">
+      <Alert tone="warning" title="It had another owner"><p>{why}</p></Alert>
+      <Checkbox name="formerOk" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} label={confirmedLabel(firstName)} description="Recorded on their history." />
       <Notice message={error} error />
     </fieldset></form>
   </Dialog>;

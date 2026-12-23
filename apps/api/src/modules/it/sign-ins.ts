@@ -71,7 +71,7 @@ export class SignInsService {
      const repo = em.getRepository(User);
      account = await repo.save(repo.create({ firstName: member.firstName, lastName: member.lastName, email, role: Role.TEAM_LEAD, status: UserStatus.ACTIVE, passwordHash: passwordHash!, mustChangePassword: true }));
      await em.query(`UPDATE dispatch_members SET "accountUserId" = $1 WHERE id = $2`, [account.id, member.id]);
-     await this.audit(em, account.id, user.id, SecurityEventType.USER_CREATED, { fields: ['firstName', 'lastName', 'email', 'role', 'memberId', 'password'], reason: 'team-lead-sign-in' });
+     await this.audit(em, account.id, user.id, SecurityEventType.USER_CREATED, { fields: ['firstName', 'lastName', 'email', 'role', 'memberId', 'password'], role: Role.TEAM_LEAD, reason: 'team-lead-sign-in' });
     } else {
      account = await lockAccount(em, member.accountUserId);
      if (!account) throw new ConflictException('Their account no longer exists. Reload IT tasks.');
@@ -85,7 +85,7 @@ export class SignInsService {
       await em.getRepository(User).update(account.id, { status: UserStatus.ACTIVE });
       await giveNewPassword(em, account, user.id, passwordHash!, true);
       await revokeUserSessions(em, account);
-      await this.audit(em, account.id, user.id, SecurityEventType.USER_STATUS_CHANGED, { fields: ['status'], sessionsRevoked: true, reason: 'team-lead-again' });
+      await this.audit(em, account.id, user.id, SecurityEventType.USER_STATUS_CHANGED, { fields: ['status'], status: UserStatus.ACTIVE, sessionsRevoked: true, reason: 'team-lead-again' });
       await this.audit(em, account.id, user.id, SecurityEventType.USER_PASSWORD_SET, { fields: ['password'], sessionsRevoked: true, reason: 'team-lead-again' });
      } else await turnOffAccount(em, account, user.id, 'no-longer-team-lead');
     }

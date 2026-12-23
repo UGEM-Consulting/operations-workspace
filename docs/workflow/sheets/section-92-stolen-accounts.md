@@ -1,6 +1,6 @@
 ## Section 92: Stolen accounts, lost laptops and new administrators
 
-**Status:** approved by the user Dec 23, 2026, with all five defaults. Built in the slices below; slice 1 built Dec 23, 2026.
+**Status:** approved by the user Dec 23, 2026, with all five defaults. Built in the slices below; slice 1 built Dec 23, 2026, on dev and passed the user's staging test the same day; slice 2 built Dec 23, 2026, not merged.
 
 **Why:** the review of Admin › Security (docs/reviews/security-page-2026-12-22.md, findings 1, 2, 3, 4 and 11) found that the page can't stop someone who is in another person's account, doesn't show password guessing, and tells nobody about a new administrator. The user asked for this design on Dec 22.
 
@@ -61,6 +61,8 @@ For a lost or stolen computer. It ends every session, forgets every device and c
 
 ### Reset two-step verification
 As today, and it always makes a new password, shown once. The screen has Secure account's layout with its own words: titled "Riley Stone's two-step verification is reset", no Google step, and Done lists only what was done. It keeps its one tick, "I checked with Casey by phone or in person", which starts empty with the button off.
+
+Added while building slice 2, not drawn: someone on emailed codes reads "For someone who can't get into the email they get codes on, and lost their recovery codes", as the sign-in page puts it; "Reading their account…" shows until the button can turn on; and Reset again is refused with "Riley has already chosen their own password. Nothing was changed." once the password it warned about is replaced. The history says "Team lead's dispatcher record changed" where the role didn't.
 
 ### Any password an administrator makes
 One API function serves Secure account, Reset two-step and Staff accounts' Reset password. It ends the password limits (below), and refuses when another administrator made one in the last 10 minutes that the person hasn't replaced yet.
@@ -138,7 +140,7 @@ The web and the API deploy from one merge, in any order, so each says what it ca
 - **Older web, new API:** Forget devices keeps working until slice 4, which removes it. A reset from the older web, which can't show a password, works as today and makes none, until slice 4 refuses it with "Reload the page". Changing an administrator without a code answers 400 "Reload the page: your authenticator code is needed." New history rows show as "Recorded".
 - **Older web, new API, Reset password:** when another administrator made a password in the last 10 minutes, an older page shows the refusal but has no Reset again. Reloading brings the new page.
 - **Older API and Unlock:** it ignores the marker, so someone may stay refused at their desk until the 15 minutes end.
-- **Slice 4** also removes the secureAccounts flag and the web's branches for an API without it.
+- **Slice 4** also removes the secureAccounts flag and the web's branches for an API without it, and slice 2's: resetMakesPassword (API, schema, demo, page), onNoPassword, the older reset dialog in staff-security.tsx, reset-words.ts with its test, and MfaService.adminReset with the optional confirmed.
 - **Slice 4:** an older API could pick up the new alert and send a blank message, as with every new kind. Deploy it at a quiet time.
 
 ### Live demo
@@ -157,7 +159,7 @@ One person locked after wrong codes, one with 20 and one with 12 wrong passwords
 1. **Stop a thief** (2–3 days): Secure account, Sign out everywhere, the one function for passwords with the marker, the line in Reset password, the shorter table with its menu in view at 1366px, the shared component changes, Settings' search words. A test gives an account every way in, secures it, and fails if any survives, two-step changed after the dialog opened included.
 2. **A lost phone** (1–2 days): Reset two-step with its new password, the history's details.
 3. **See the locks** (2 days): wrong passwords on the page and the home page, Unlock for both, one alert each.
-4. **Administrators** (2–3 days): your code first, the Telegram message, the roles in the history. Until it ships, Secure account works on administrators without a code, as Reset two-step does today.
+4. **Administrators** (2–3 days): your code first, the Telegram message. (The roles in the history came with slice 2.) Until it ships, Secure account works on administrators without a code, as Reset two-step does today.
 
 ### Defaults (all five confirmed Dec 23, 2026)
 1. **Reset two-step always makes a new password.** The other option is a tick to leave it out, which keeps the risk the review found.

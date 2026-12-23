@@ -612,6 +612,14 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S92 slice 1 (fixes) | ux | wording | Should fix | Help request page untrue once cut off | fixed |
 | 2026-12-23 | S92 slice 1 (fixes) | tests | test-gap | Should fix | Old sign-in check passes for a used code; 7-day tick untested | fixed |
 | 2026-12-23 | S92 slice 1 (fixes) | privacy | privacy-scope | Later | Requests in a chat disconnected before Secure account keep it | later |
+| 2026-12-23 | S92 slice 2 | engineer, architect, security, tests | stale-version | Should fix | Reset again replaces a password the person chose themselves | fixed |
+| 2026-12-23 | S92 slice 2 | ux, accessibility | accessibility | Should fix | Reset button off with no reason while the account is read | fixed |
+| 2026-12-23 | S92 slice 2 | accessibility | accessibility | Should fix | Reset dialog opens on the tick, past What happens | fixed |
+| 2026-12-23 | S92 slice 2 | wording | wording | Should fix | Reset says lost phone to someone on email codes | fixed |
+| 2026-12-23 | S92 slice 2 | tests | test-gap | Should fix | resetMakesPassword and event details untested in GET security | fixed |
+| 2026-12-23 | S92 slice 2 | tests | test-gap | Should fix | Reset refusals don’t check that nothing changed | fixed |
+| 2026-12-23 | S92 slice 2 | wording | wording | Should fix | History says Role changed for a dispatcher record change | fixed |
+| 2026-12-23 | S92 slice 2 | all | several | Later | Ten items, five fixed; the rest in docs/reviews/section-92-slice-2-lost-phone.md | later |
 | 2026-12-23 | S87 slice 2 staging | staging test | test-gap | Should fix | Can't-check warning missing on an account no other company holds: the row compared with its own copy | fixed |
 | 2026-12-22 | S88 slice 1 | engineer | db-integrity | Should fix | Kept email loses its keeper after a hand-over by kind | fixed |
 | 2026-12-22 | S88 slice 1 | wording | wording | Should fix | Alert and leaving dialog say a kept shared email closes | fixed |
@@ -808,6 +816,9 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S89 slice 1a | tests | demo-gap | Later | Demo settings without canTurnOn | fixed |
 | 2026-12-23 | S89 slice 1a | ux | wording | Later | Disabled switch didn't say who can turn the checks on | fixed |
 | 2026-12-23 | S89 slice 1a | judge (ux-1 fix) | wording | Later | "turn them on again" could read as the marks | fixed |
+| 2026-12-23 | S88 slice 2 | staging test | wording | Should fix | Undo leaving says nothing was removed under a line naming a closed account | fixed |
+| 2026-12-23 | S33 company accounts | staging test | missing-state | Should fix | Open again refused for a previous owner names a tick that isn't there | fixed |
+| 2026-12-23 | S88 slice 2 | staging test | design-mismatch | Should fix | On wide screens a recorded email's done line sits at the right, away from its text | fixed |
 
 ## Proposed checks
 
@@ -968,6 +979,10 @@ From the section 87 slice 3 review (Dec 23):
 - missing-state and test-gap: extend the proposed "Who holds a number, one fixture" with a holder whose removal is open, finished and reversed, and two holders in each place (open setup, record, other company), checking heldBy for each (seen in: S85 slices 2 and 3, S87 design, S87 slices 1 and 2; now S87 slice 3).
 - wording: extend the proposed "Built-strings diff" to list any sentence in register-words.ts, plural ones included, that the sheet doesn't have (seen in: S82, S84, S86, S88 design; now S87 slice 3).
 - duplicated-rule (new): a script that fails when assignedRingCentralPhoneNumber and ringCentralNumber are picked by kind outside COLUMNS in account-closures.ts and a short allowlist (seen in: S87 slice 2; now S87 slice 3).
+- stale-version: a table test over every route that takes `again`, sending it after the person replaced the password; each route states its answer, and Reset must refuse with nothing changed (seen in: S92 design, S92 slice 2).
+- test-gap: use `expectRefusalSpendsNothing` for every 409 of the section 92 routes, comparing the password hash, what is left and the event count (seen in: S92 slice 1, S92 slice 2).
+- deploy-overlap: one API test listing every capability flag GET security and Staff accounts send, failing when one the web reads is missing (seen in: S86 design, S87 slice 1, S92 design, S92 slice 2).
+- accessibility: fail when a `tone="danger"` Dialog has an input but no `focusTitle`, with a short allowlist (seen in: S92 design, S92 slice 1, S92 slice 2).
 
 - **From S89 design (proposed, not built):** a script that fails when a raw query on a table with a "connectionId" column (rc_*, google_*) has no "connectionId" in its WHERE, ON CONFLICT or INSERT columns, with an allowlist for whole-table maintenance (db-integrity; seen in S89 slice 1a (12 of 12 statements needed their own test), S75 slice 1 ×2, S83 slice 2, S89 design). check:migrations failing when a migration drops or replaces a unique constraint that an ON CONFLICT target in dev's code names (deploy-overlap; S81, S82, S84, S86, S89 designs). The route-roles inventory failing when an EMERGENCY_EXACT pattern matches a route whose service has no emergency test (role-scope; S75 slices 1–2, S85 slices 2–3, S89 design).
 
