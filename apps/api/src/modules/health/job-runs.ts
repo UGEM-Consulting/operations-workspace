@@ -1,23 +1,26 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { DataSource } from 'typeorm';
+import { EMAIL_REFUSED, SIGN_IN_REFUSED } from '../email/failures';
 
 /**
  * Background jobs Admin › System health shows (section 67 part 2), in the order shown. The job names are recorded in
  * job_runs; the words are the web's (features/health).
  */
-export const JOBS = ['TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING', 'SAFETY_REMINDERS',
+export const JOBS = ['SENDING_EMAIL', 'TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING', 'SAFETY_REMINDERS',
   'INSURANCE_REMINDERS', 'RETENTION', 'SIGNED_COPIES_APPLICANTS', 'SIGNED_COPIES_DRIVERS', 'SCAN_SWEEPER', 'CLAIM_VIDEOS', 'HELP_REQUESTS', 'GOOGLE_READ', 'RC_READ', 'REMOVAL_FOLLOW_UPS', 'GOOGLE_TRANSFERS'] as const;
 export type JobName = (typeof JOBS)[number];
 
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE;
-/** What a job can't work without: the Telegram bot, email or the bot, file storage, or its own Google key or RingCentral credential. */
-export type JobNeed = 'BOT' | 'EMAIL_OR_BOT' | 'STORAGE' | 'GOOGLE_KEY' | 'RC_CREDENTIAL';
+/** What a job can't work without: email, the Telegram bot, either of them, file storage, or its own Google key or RingCentral credential. */
+export type JobNeed = 'EMAIL' | 'BOT' | 'EMAIL_OR_BOT' | 'STORAGE' | 'GOOGLE_KEY' | 'RC_CREDENTIAL';
 export interface JobRule { everyMs: number; needs?: JobNeed; /** Runs only 7 AM to 7 PM Eastern (readingHours). */ dayHours?: true }
 /**
  * Section 90: how often each job runs and what it needs, so System health can say Late, Off or Not set up. The jobs' own
  * timers read everyMs from here, and a job can't be added to JOBS without its row.
  */
 export const JOB_RULES: Record<JobName, JobRule> = {
+  // Section 93: a sign-in check; every real email counts as a run too (EmailService).
+  SENDING_EMAIL: { everyMs: 10 * MINUTE, needs: 'EMAIL' },
   TELEGRAM_READ: { everyMs: 30 * SECOND, needs: 'BOT' },
   STAFF_ALERTS: { everyMs: 2 * MINUTE, needs: 'EMAIL_OR_BOT' },
   APPLICANT_UPDATES: { everyMs: 2 * MINUTE, needs: 'EMAIL_OR_BOT' },
@@ -68,6 +71,27 @@ export async function recordRun(db: Pick<DataSource, 'query'>, job: JobName, err
     ON CONFLICT (job) DO UPDATE SET "lastRunAt" = now(), "lastFinishedAt" = now(), "lastOkAt" = CASE WHEN $2 THEN now() ELSE job_runs."lastOkAt" END,
      "lastFailedAt" = CASE WHEN $2 THEN job_runs."lastFailedAt" ELSE now() END, "failureCode" = CASE WHEN $2 THEN job_runs."failureCode" ELSE $3 END, runs = job_runs.runs + 1`,
   [job, ok, ok ? null : failureCode(error)]).catch(() => undefined);
+}
+
+// Whether the stored failure is the last thing that happened: an email accepted since then leaves its code in place.
+const STILL_FAILING = `job_runs."lastFailedAt" IS NOT NULL AND (job_runs."lastOkAt" IS NULL OR job_runs."lastFailedAt" > job_runs."lastOkAt")`;
+/**
+ * Section 93: a passing sign-in check. While the email server's last refusal of a message is under 24 hours old it records only
+ * that it finished: the sign-in never stopped working then, so only an accepted email, or time, ends that failure. Decided in
+ * the upsert itself, so a refusal recorded at the same moment isn't lost. Never throws.
+ */
+export async function recordEmailCheck(db: Pick<DataSource, 'query'>) {
+  await db.query(`INSERT INTO job_runs (job, "lastRunAt", "lastFinishedAt", "lastOkAt", runs) VALUES ('SENDING_EMAIL', now(), now(), now(), 1)
+    ON CONFLICT (job) DO UPDATE SET "lastRunAt" = now(), "lastFinishedAt" = now(), runs = job_runs.runs + 1,
+     "lastOkAt" = CASE WHEN job_runs."failureCode" = $1 AND ${STILL_FAILING} AND job_runs."lastFailedAt" > now() - interval '24 hours' THEN job_runs."lastOkAt" ELSE now() END`, [EMAIL_REFUSED]).catch(() => undefined);
+}
+/**
+ * Whether the last word from the email server is a sign-in refused under an hour ago. 55 minutes, because the refusal is
+ * recorded just after its 10-minute check began, and a full hour would wait for the seventh check instead of the sixth.
+ */
+export async function emailSignInRefusedLately(db: Pick<DataSource, 'query'>): Promise<boolean> {
+  const rows: unknown[] = await db.query(`SELECT 1 FROM job_runs WHERE job = 'SENDING_EMAIL' AND "failureCode" = $1 AND ${STILL_FAILING} AND "lastFailedAt" > now() - interval '55 minutes'`, [SIGN_IN_REFUSED]).catch(() => []);
+  return rows.length > 0;
 }
 
 interface Run { error?: unknown; skipped?: boolean; unfinished?: boolean }

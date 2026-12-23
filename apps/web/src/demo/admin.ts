@@ -138,14 +138,14 @@ export function systemHealth(): SystemHealth {
       { outbox: 'GROUPS', id: uid(31, 3), kind: 'IT_REMOVAL_DUE', to: 'GROUP_IT', channel: 'TELEGRAM', status: 'FAILED', failureCode: 'FORBIDDEN', attempts: 1, createdAt: at(-9), claimedAt: at(-9), retriedAt: null, canRetry: false },
     ],
     counts: { failed: 3, stuck: 0 },
-    jobs: [...['TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING'].map(name => job(name)),
+    jobs: [...['SENDING_EMAIL', 'TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING'].map(name => job(name)),
       job('SAFETY_REMINDERS', { state: 'LATE', needsLook: true, lastOkAt: at(0, -4), lastFinishedAt: at(0, -4), dueAt: at(0, -3.5) }), job('INSURANCE_REMINDERS'),
       job('RETENTION', { state: 'OFF', off: 'RETENTION', lastOkAt: null }), job('SIGNED_COPIES_DRIVERS', { state: 'NOTHING_YET', lastOkAt: null }), ...['SIGNED_COPIES_APPLICANTS', 'SCAN_SWEEPER', 'CLAIM_VIDEOS', 'HELP_REQUESTS'].map(name => job(name)),
       job('GOOGLE_READ', { state: 'FAILING', needsLook: true, lastOkAt: at(-1), lastFailedAt: at(0, -0.1), lastFinishedAt: at(0, -0.1), failureCode: 'TOKEN_HTTP_400' }),
       job('RC_READ', { ...never, state: 'NOT_SET_UP' }), job('REMOVAL_FOLLOW_UPS'), job('GOOGLE_TRANSFERS', { ...never, state: 'OFF', off: 'SERVER' }),
       // Section 75: Bluebird's own read (its checks are on).
       job('GOOGLE_READ', { domain: 'bluebird.example.test', mcName: 'Bluebird Logistics', connectionId: uid(75, 1) })],
-    setup: { storage: 'gcs', email: true, telegram: true, claude: true, google: true, googleChecks: true },
+    setup: { storage: 'gcs', email: true, emailStaffCodes: true, telegram: true, claude: true, google: true, googleChecks: true },
     database: { version: '17.2', migration: 'AdminItPart21793580000000' },
     claude: { on: true, asked: 214, monthlyLimit: 2000 },
   };

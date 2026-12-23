@@ -15,11 +15,11 @@ Outside production, only fictional `@example.test` addresses are accepted, and S
 
 - `POST /applicant/begin` makes the same single database write for every request: a 10-minute challenge row. Only when the email matches an available invitation (or a returning application) does it carry a code hash. The response is identical for matched and unmatched requests and reports `delivery: "email"` or `"manual"`, which the applicant page uses for its instructions.
 - After the response, a tracked background task marks the invitation opened, sends the email, and records the outcome as a metadata-only `VERIFICATION_EMAIL_SENT` or `VERIFICATION_EMAIL_FAILED` activity event. Unmatched requests send nothing.
-- Temporary SMTP failures are retried twice (after 1 s and 4 s). Credential, address and message errors (`EAUTH`, `EENVELOPE`, `EMESSAGE`) are not retried. On shutdown or redeploy the API waits up to 15 seconds for in-flight sends. A failed send leaves the applicant without a code: the page tells them to check spam or select **Start again**, and staff can see the failed outcome in the application's activity.
+- Temporary SMTP failures are retried twice (after 1 s and 4 s). A refused sign-in (`EAUTH`), a refused address (`EENVELOPE`) and an email the server refuses because of the sender or the message (`EMAIL_REFUSED`) are not retried. On shutdown or redeploy the API waits up to 15 seconds for in-flight sends. A failed send leaves the applicant without a code: the page tells them to check spam or select **Start again**, and staff can see the failed outcome in the application's activity.
 - The email contains only the code and expiry guidance: never invitation links, tokens, application references or applicant details.
 - Request rate limits are per client address (the IP the BFF forwards), not per email, so nobody can lock a specific applicant out; see [dispatcher onboarding](dispatcher-onboarding.md#boundary-abuse-protection-and-operations).
 - Verification itself is unchanged: hashed codes, five attempts per challenge, row-locked atomic claiming, one-hour applicant sessions.
-- Logs contain only an allowlisted Nodemailer code (`EAUTH`, `ECONNECTION`, `ETIMEDOUT`, …, otherwise `SEND_FAILED`), never addresses, codes or server replies. At startup the API checks the SMTP connection and logs `SMTP connection verified` or the failure code; startup is not blocked.
+- Logs contain only an allowlisted Nodemailer code (`EAUTH`, `ECONNECTION`, `ETIMEDOUT`, …, otherwise `SEND_FAILED`), never addresses, codes or server replies. At startup the API checks the SMTP connection and logs `SMTP connection verified` or the failure code; startup is not blocked. It checks again every 10 minutes (every hour while the sign-in is refused) and sends no email; administrators see the result under **Sending email** in Admin › System health.
 
 ## Sending limits
 
@@ -63,7 +63,7 @@ Operational notes:
 
 - Google Workspace accounts send at most about 2,000 messages per day.
 - Every message is kept in the sending account's **Sent** folder. Restrict who can sign in to that mailbox, or add a retention rule, because it contains recent codes.
-- Rotate the app password by creating a new one, updating Render, redeploying, then revoking the old one. Until the update, sends fail with `EAUTH`.
+- Rotate the app password by creating a new one, updating Render, redeploying, then revoking the old one. Until the update, sends fail with `EAUTH` and System health says **Email sign-in refused**.
 
 ## Local development with Mailpit
 

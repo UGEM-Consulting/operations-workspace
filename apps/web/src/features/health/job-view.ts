@@ -1,5 +1,5 @@
 import type { SystemHealth } from '../../lib/api-schemas.ts';
-import { FAILURE_HELP, JOB, JOB_HELP, MISSING, REASON, STATE, WHY } from './words.ts';
+import { FAILURE_HELP, JOB, JOB_HELP, MISSING, REASON, SAME_PROBLEM, STATE, WHY } from './words.ts';
 
 /** Section 90: what System health says about its jobs. The API decides each job's state; this only puts it into words. */
 export type Job = SystemHealth['jobs'][number];
@@ -10,6 +10,12 @@ export const JOBS_SHOWN = 10, MESSAGES_SHOWN = 10, PROBLEMS_SHOWN = 5;
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 export const jobName = (job: Job) => { const label = JOB[job.job]?.label ?? job.job; return job.mcName ? `${label}: ${job.mcName}` : label; };
 export const whyWords = (code: string | null | undefined) => (code ? WHY[code] ?? code.replace(/_/g, ' ').toLowerCase() : 'Something went wrong');
+
+const sameProblem = (key: string) => (Object.hasOwn(SAME_PROBLEM, key) ? SAME_PROBLEM[key] : key);
+/** How often the job runs. After a refused sign-in, email is checked less often (section 93). */
+export const jobEvery = (job: Job) => job.job === 'SENDING_EMAIL' && stateOf(job) === 'FAILING' && !job.reason && job.failureCode === 'EAUTH' ? 'Checked every hour while the sign-in is refused' : JOB[job.job]?.every;
+/** Worked out from a setting, not from a run: when the job last worked says nothing about it. */
+const fromSetting = (job: Job) => job.reason === 'NO_STAFF_SENDER';
 
 /** An older API sends no state: then the rule from before section 90, which knows only failing, working and nothing yet. */
 export function stateOf(job: Job): string {
@@ -54,7 +60,7 @@ export function stateLines(job: Job, setup: Pick<SystemHealth['setup'], 'telegra
   if (state === 'FAILING') {
     if (job.reason === 'DIDNT_FINISH') return [{ text: job.mondayOn ? `Didn’t finish on ${day(job.mondayOn)}` : 'Didn’t finish' }, ...again];
     const words = job.reason ? REASON[job.reason] : undefined;
-    return [words ? job.reason === 'RC_REFUSED' ? { text: words, link: RC } : GOOGLE(job, words) : { text: whyWords(job.failureCode) }, ...(job.lastOkAt ? [{ text: 'Last worked', iso: job.lastOkAt }] : []), ...again];
+    return fromSetting(job) && words ? [{ text: words }] : [words ? job.reason === 'RC_REFUSED' ? { text: words, link: RC } : GOOGLE(job, words) : { text: whyWords(job.failureCode) }, ...(job.lastOkAt ? [{ text: 'Last worked', iso: job.lastOkAt }] : []), ...again];
   }
   return job.job === 'STAFF_ALERTS' && job.state && setup.email && !setup.telegram ? [{ text: 'Emails only: the Telegram bot isn’t set up' }] : [];
 }
@@ -76,9 +82,9 @@ export function needsYouJobs(jobs: Job[]): { urgent: boolean; title: string; det
   if (!jobs.length) return null;
   if (jobs.length > 1) return { urgent: true, title: `${jobs.length} background jobs need a look`, detail: [{ text: jobsTitle(jobs) }] };
   const [job] = jobs, state = stateOf(job), last = finishedAt(job);
-  const worked: Line[] = job.lastOkAt ? [{ text: 'last worked', iso: job.lastOkAt }] : [];
+  const worked: Line[] = job.lastOkAt && !fromSetting(job) ? [{ text: 'last worked', iso: job.lastOkAt }] : [];
   // Words only on the home page: a code nobody wrote words for (a database error's number) is on System health as recorded.
-  const why = (job.reason ? JOB_HELP[job.reason]?.title : undefined) ?? WHY[job.reason === 'KEY_REFUSED' ? 'TOKEN_HTTP_400' : job.failureCode ?? ''] ?? 'Something went wrong';
+  const why = (job.reason ? JOB_HELP[job.reason]?.title : undefined) ?? WHY[sameProblem(job.reason ?? job.failureCode ?? '')] ?? 'Something went wrong';
   const detail: Line[] = state === 'LATE' ? [last ? { text: 'Last finished', iso: last } : { text: 'Hasn’t finished a run yet' }, ...(job.dueAt ? [{ text: 'should have finished by', iso: job.dueAt }] : [])]
     : state === 'LOST_SETUP' ? [{ text: `${MISSING[job.job] ?? 'What it needs isn’t'} set up any more` }, ...worked]
       : [{ text: job.reason === 'DIDNT_FINISH' && job.mondayOn ? `Didn’t finish on ${day(job.mondayOn)}` : why }, ...(job.runsAgainOn ? [{ text: `runs again ${day(job.runsAgainOn)}` }] : worked)];
@@ -133,7 +139,7 @@ export function problems(data: Pick<SystemHealth, 'jobs' | 'messages'>) {
     return state === 'FAILING' ? job.reason ?? job.failureCode ?? [] : state === 'LATE' && job.job === 'TELEGRAM_READ' ? 'LATE_TELEGRAM' : state;
   });
   // Reading Telegram late says what the plain Late says, and more.
-  const all = new Set([...keys.map(key => key === 'LATE' && keys.includes('LATE_TELEGRAM') ? 'LATE_TELEGRAM' : key === 'KEY_REFUSED' ? 'TOKEN_HTTP_400' : key), ...data.messages.filter(row => row.status !== 'SENDING').map(row => row.failureCode)]);
+  const all = new Set([...keys.map(key => key === 'LATE' && keys.includes('LATE_TELEGRAM') ? 'LATE_TELEGRAM' : key), ...data.messages.filter(row => row.status !== 'SENDING').map(row => row.failureCode)].map(key => key && sameProblem(key)));
   return [...all].flatMap(key => {
     if (!key) return [];
     if (Object.hasOwn(JOB_HELP, key)) return [{ key, ...JOB_HELP[key] }];

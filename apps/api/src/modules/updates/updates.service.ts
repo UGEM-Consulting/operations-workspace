@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager, IsNull, MoreThan } from 'typeorm';
 import { webOrigins } from '../../config/environment';
 import { EmailService } from '../email/email.service';
+import { NEVER_RETRY } from '../email/failures';
 import { ApplicationActivity, ApplicationReview, DispatcherApplication, Invitation } from '../onboarding/entities';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { DECISION_STATUSES, type DecisionStatus, statusMessage } from './status-messages';
@@ -64,8 +65,6 @@ export function passingFailure(error: unknown): boolean {
 // unclaimed send by an older API version can take during an overlapping deploy, and SENDING claims
 // older than ten minutes (a sender that died) are claimed again, up to five attempts in total.
 export const DELIVERY_RETRY = { sweepMs: JOB_RULES.STAFF_ALERTS.everyMs, pendingAfter: '10 minutes', claimTimeout: '10 minutes', maxAttempts: 5, batch: 50 } as const;
-// Failures a later attempt cannot fix: credentials, address or content, blocked bot, nothing to send to.
-const PERMANENT_FAILURES = new Set(['EAUTH', 'EENVELOPE', 'EMESSAGE', 'FORBIDDEN', 'REJECTED', 'NO_ADDRESS', 'NOT_CONNECTED', 'DISABLED']);
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 type Claimed = Pick<ApplicantUpdateDelivery, 'id' | 'reviewId' | 'channel' | 'status' | 'attempts'>;
 
@@ -529,7 +528,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
     else result = await this.telegram.sendMessage(settings.telegramChatId, content.telegram).then(() => true as const, (error: unknown) => error instanceof TelegramError ? error.code : 'FAILED');
     if (result !== true) this.logger.warn(`${delivery.channel === 'EMAIL' ? 'Email' : 'Telegram'} status update failed: ${result}`);
     // Transient failures return to PENDING for the sweeper until the attempts run out. Only this claim may finish the row.
-    const final = result === true || PERMANENT_FAILURES.has(result) || delivery.attempts >= DELIVERY_RETRY.maxAttempts;
+    const final = result === true || NEVER_RETRY.has(result) || delivery.attempts >= DELIVERY_RETRY.maxAttempts;
     await this.db.getRepository(ApplicantUpdateDelivery).update({ id: delivery.id, status: 'SENDING', attempts: delivery.attempts },
      result === true ? { status: 'SENT', sentAt: new Date(), failureCode: null } : { status: final ? 'FAILED' : 'PENDING', failureCode: result.slice(0, 32) });
    }

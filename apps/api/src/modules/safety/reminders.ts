@@ -8,6 +8,7 @@ import type { Request } from 'express';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { webOrigins } from '../../config/environment';
 import { EmailService } from '../email/email.service';
+import { NEVER_RETRY } from '../email/failures';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { TelegramClient, TelegramError } from '../updates/telegram.client';
 import { UpdatesService } from '../updates/updates.service';
@@ -32,7 +33,6 @@ const RUN_LOCK = 42002038;
 const FIRST_AFTER_MS = 60_000, EVERY_MS = JOB_RULES.SAFETY_REMINDERS.everyMs;
 // The same outbox rules as the other notifications: stale PENDING and SENDING rows are claimed again, up to five attempts.
 const RETRY = { pendingAfter: '10 minutes', claimTimeout: '10 minutes', maxAttempts: 5, batch: 50 } as const;
-const PERMANENT_FAILURES = new Set(['EAUTH', 'EENVELOPE', 'EMESSAGE', 'FORBIDDEN', 'REJECTED', 'NO_ADDRESS', 'NOT_CONNECTED', 'DISABLED', 'INACTIVE']);
 // Outcomes that mean there is nothing to send any more, recorded as SKIPPED: the document was renewed, its date was
 // corrected, the driver sent a new scan that waits for its check, or the driver left (or, for staff, nothing is still due).
 const NOTHING_TO_SEND = new Set(['RENEWED', 'CHANGED', 'WAITING', 'CLOSED']);
@@ -254,7 +254,7 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   for (const delivery of claimed) {
    const { result, channel } = await this.send(delivery).catch((): Outcome => ({ result: 'FAILED', channel: delivery.channel }));
    if (result !== true && !NOTHING_TO_SEND.has(result)) this.logger.warn(`Reminder ${channel} failed: ${result}`);
-   const final = result === true || NOTHING_TO_SEND.has(result) || PERMANENT_FAILURES.has(result) || delivery.attempts >= RETRY.maxAttempts;
+   const final = result === true || NOTHING_TO_SEND.has(result) || NEVER_RETRY.has(result) || delivery.attempts >= RETRY.maxAttempts;
    await this.db.query(`UPDATE safety_reminder_deliveries SET status = $3, "failureCode" = $4, "sentAt" = $5, channel = $6 WHERE id = $1 AND status = 'SENDING' AND attempts = $2`,
     [delivery.id, delivery.attempts, result === true ? 'SENT' : NOTHING_TO_SEND.has(result) ? 'SKIPPED' : final ? 'FAILED' : 'PENDING', result === true ? null : result.slice(0, 32), result === true ? new Date() : null, channel]);
   }

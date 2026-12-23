@@ -38,7 +38,7 @@ const now = new Date('2026-12-22T15:21:00Z'); // Tuesday 10:21 AM Eastern; the l
 const ago = (ms: number) => new Date(now.getTime() - ms);
 integration('System health’s job states (disposable PostgreSQL)', () => {
   let app: INestApplication, db: DataSource, health: SystemHealthService;
-  const ALL_SET = { STORAGE_DRIVER: 'gcs', EMAIL_DELIVERY: 'smtp', TELEGRAM_DELIVERY: 'bot', GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: 'set', GOOGLE_WORKSPACE_DOMAIN: 'example.test', GOOGLE_DRIVE_TRANSFER: true };
+  const ALL_SET = { STORAGE_DRIVER: 'gcs', EMAIL_DELIVERY: 'smtp', STAFF_EMAIL_FROM: 'staff@example.test', TELEGRAM_DELIVERY: 'bot', GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: 'set', GOOGLE_WORKSPACE_DOMAIN: 'example.test', GOOGLE_DRIVE_TRANSFER: true };
   let settings: Record<string, unknown>, rcConfigured: boolean, keyOpens: boolean;
   const lines = async (at = now) => { const service = health as unknown as { setup(): Promise<never> }; return health.jobs(await service.setup(), at); };
   const job = async (name: JobName, at = now) => (await lines(at)).find(line => line.job === name && !line.domain)!;
@@ -87,7 +87,7 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
   it('says No longer set up, then Not set up, for every job that needs something the server lost', async () => {
     settings = {}; rcConfigured = false; settings.GOOGLE_DRIVE_TRANSFER = true;
     const needs = JOBS.filter(name => JOB_RULES[name].needs);
-    expect(needs).toHaveLength(13);
+    expect(needs).toHaveLength(14);
     for (const line of await lines()) expect([line.job, line.state]).toEqual([line.job, JOB_RULES[line.job as JobName].needs ? 'LOST_SETUP' : 'WORKING']);
     for (const name of needs) await ran(name, ago(31 * DAY));
     for (const line of await lines()) if (JOB_RULES[line.job as JobName].needs) expect([line.job, line.state, line.needsLook]).toEqual([line.job, 'NOT_SET_UP', false]);

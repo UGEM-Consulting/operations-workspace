@@ -2,9 +2,10 @@ import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode
 import { ConfigService } from '@nestjs/config';
 import { IsIn, IsUUID } from 'class-validator';
 import { DataSource } from 'typeorm';
+import { MfaMethod } from '../auth/mfa.entity';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
-import { Role, type User } from '../users/user.entity';
+import { Role, type User, UserStatus } from '../users/user.entity';
 import { type JobName, type JobNeed, JOB_RULES, JOBS } from './job-runs';
 import { type JobFacts, jobState, needsYou } from './job-states';
 import { GoogleModule } from '../google/google.module';
@@ -91,6 +92,8 @@ export class SystemHealthService {
     return {
       storage: this.config.get<string>('STORAGE_DRIVER') ?? 'none',
       email: this.config.get<string>('EMAIL_DELIVERY') === 'smtp',
+      // Section 93: staff sign-in codes have their own sender, so email can be set up without them.
+      emailStaffCodes: this.config.get<string>('EMAIL_DELIVERY') === 'smtp' && !!this.config.get<string>('STAFF_EMAIL_FROM'),
       telegram: this.config.get<string>('TELEGRAM_DELIVERY') === 'bot',
       claude: !!this.config.get<string>('ANTHROPIC_API_KEY'),
       // Section 71: Google is connected (key and domain set) and whether the read-only checks are on.
@@ -109,7 +112,7 @@ export class SystemHealthService {
     const [google]: { checksOn: boolean; actionsOn: boolean; updatedAt: Date | null }[] = await this.db.query(`SELECT "checksOn", "actionsOn", "updatedAt" FROM google_settings WHERE id = 1`);
     const rc = await this.ringCentral.row(), rcState = this.ringCentral.stateOf(rc);
     const [retention]: { deleting: boolean; updatedAt: Date | null }[] = await this.db.query(`SELECT deleting, "updatedAt" FROM retention_settings WHERE id = 1`);
-    const missing: Record<JobNeed, boolean> = { BOT: !setup.telegram, EMAIL_OR_BOT: !setup.email && !setup.telegram, STORAGE: setup.storage === 'none', GOOGLE_KEY: !setup.google, RC_CREDENTIAL: rcState === 'NOT_CONFIGURED' };
+    const missing: Record<JobNeed, boolean> = { EMAIL: !setup.email, BOT: !setup.telegram, EMAIL_OR_BOT: !setup.email && !setup.telegram, STORAGE: setup.storage === 'none', GOOGLE_KEY: !setup.google, RC_CREDENTIAL: rcState === 'NOT_CONFIGURED' };
     const later = (a: Date | null, b: Date | null) => (a && b ? (a > b ? a : b) : a ?? b);
     const special: Partial<Record<JobName, Partial<JobFacts>>> = {
       GOOGLE_READ: { off: google?.checksOn ? null : 'GOOGLE_CHECKS', changedAt: google?.updatedAt },
@@ -123,9 +126,16 @@ export class SystemHealthService {
       const { state, needsLook, lastFinishedAt, off, reason, dueAt, restartedAt } = jobState(all, this.startedAt, now);
       return { ...row, state, needsLook, needsYou: needsYou(state, all, this.startedAt, now), lastFinishedAt, off, reason, dueAt, restartedAt };
     };
+    const noStaffSender = setup.email && !setup.emailStaffCodes && await this.staffUseEmailCodes();
     const monday = await this.mondayRun(byJob.get('RETENTION'), retention?.updatedAt ?? null, now);
     return [...JOBS.map(job => {
       const row: JobLine = { lastRunAt: null, lastFinishedAt: null, lastOkAt: null, lastFailedAt: null, failureCode: null, ...byJob.get(job), job };
+      if (job === 'SENDING_EMAIL') {
+        // Other emails keep going without the staff codes' sender, so no run says it. A failure that stops every email is said first.
+        const shown = line(row, {});
+        if (!noStaffSender) return shown;
+        return shown.state === 'FAILING' ? { ...shown, needsYou: true } : line(row, { reason: 'NO_STAFF_SENDER' });
+      }
       if (job !== 'RETENTION') return line(row, special[job] ?? {});
       const shown = line({ ...row, ...monday.row }, { ...special.RETENTION, reason: monday.reason });
       return shown.state === 'FAILING' ? { ...shown, mondayOn: monday.on, runsAgainOn: monday.next } : shown;
@@ -135,6 +145,12 @@ export class SystemHealthService {
       return line({ ...row, connectionId: id, job: 'GOOGLE_READ', lastFinishedAt: row.lastRunAt, ...(checksOn ? {} : { lastFailedAt: null, failureCode: null }) },
         { off: checksOn ? null : 'GOOGLE_CHECKS', missing: false, reason, changedAt });
     })];
+  }
+  /** Whether anyone who can sign in gets their code by email. Never an administrator: they must use an authenticator. */
+  private async staffUseEmailCodes(): Promise<boolean> {
+    const [{ found }] = await this.db.query(`SELECT EXISTS (SELECT 1 FROM staff_mfa m JOIN users u ON u.id = m."userId" WHERE m.method = $1 AND m."confirmedAt" IS NOT NULL AND u.status = $2 AND u.role <> $3) AS found`,
+      [MfaMethod.EMAIL, UserStatus.ACTIVE, Role.SYSTEM_ADMIN]);
+    return found;
   }
   /**
    * Section 75: one Reading Google Workspace line per MC connection, from its own read state; since section 90 also while its

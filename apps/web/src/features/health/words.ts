@@ -1,6 +1,7 @@
 // Section 67 part 2: words for System health. Anything the page doesn't know shows as recorded, never as code.
 export const OUTBOX: Record<string, string> = { STAFF: 'Staff alerts', APPLICANT: 'Applicant updates', GROUPS: 'Telegram groups', SAFETY: 'Safety reminders', ANNOUNCEMENTS: 'Announcements' };
 export const JOB: Record<string, { label: string; every: string }> = {
+  SENDING_EMAIL: { label: 'Sending email', every: 'Checked every 10 minutes' },
   TELEGRAM_READ: { label: 'Reading Telegram', every: 'Every 30 seconds, or kept open' },
   STAFF_ALERTS: { label: 'Staff alerts', every: 'Every 2 minutes' },
   APPLICANT_UPDATES: { label: 'Applicant updates', every: 'Every 2 minutes' },
@@ -26,11 +27,11 @@ export const STATE: Record<string, { label: string; tone: 'danger' | 'success' |
   OFF: { label: 'Off', tone: 'neutral' }, NOTHING_YET: { label: 'Nothing to do yet', tone: 'neutral' }, WORKING: { label: 'Working', tone: 'success' }, NOT_RECORDED: { label: 'Not recorded', tone: 'neutral' } };
 /** What a job that isn't set up is missing, with its verb: "set up" or "set up any more" follows. */
 const BOT = 'The Telegram bot isn’t', SEND = 'Neither email nor the Telegram bot is', STORAGE = 'File storage isn’t', GOOGLE_KEY = 'The Google key isn’t';
-export const MISSING: Record<string, string> = { TELEGRAM_READ: BOT, TELEGRAM_GROUPS: BOT, ANNOUNCEMENTS: BOT, STAFF_ALERTS: SEND, APPLICANT_UPDATES: SEND, SAFETY_REMINDERS: SEND,
+export const MISSING: Record<string, string> = { SENDING_EMAIL: 'Email isn’t', TELEGRAM_READ: BOT, TELEGRAM_GROUPS: BOT, ANNOUNCEMENTS: BOT, STAFF_ALERTS: SEND, APPLICANT_UPDATES: SEND, SAFETY_REMINDERS: SEND,
   SIGNED_COPIES_APPLICANTS: STORAGE, SIGNED_COPIES_DRIVERS: STORAGE, SCAN_SWEEPER: STORAGE, CLAIM_VIDEOS: STORAGE, GOOGLE_READ: GOOGLE_KEY, GOOGLE_TRANSFERS: GOOGLE_KEY, RC_READ: 'The RingCentral credential isn’t' };
-/** Why a job's reads are paused; the setting it names follows as a link. */
+/** Why a job is failing when no failure code says it; the setting some of these name follows as a link. */
 export const REASON: Record<string, string> = { KEY_REFUSED: 'Google refused the key. Replace it in', KEY_UNREADABLE: 'Its key can’t be opened on this server. Replace it in',
-  KEY_NOT_TESTED: 'The new key hasn’t been tested. Test it in', RC_REFUSED: 'RingCentral refused the workspace’s sign-in. Fix it in' };
+  KEY_NOT_TESTED: 'The new key hasn’t been tested. Test it in', RC_REFUSED: 'RingCentral refused the workspace’s sign-in. Fix it in', NO_STAFF_SENDER: 'Staff sign-in codes have no sender' };
 const LATE = { means: 'The job hasn’t finished a run when it should have, so its work is waiting.', todo: 'If the server just restarted, wait 15 minutes. If it doesn’t finish soon, restart the API service on Render, which starts every job again.' };
 /** The problems a job can have that no failure code says, for What these problems mean. */
 export const JOB_HELP: Record<string, { title: string; means: string; todo: string }> = {
@@ -40,6 +41,7 @@ export const JOB_HELP: Record<string, { title: string; means: string; todo: stri
   KEY_UNREADABLE: { title: 'The key can’t be opened', means: 'The MC’s Google key is stored locked, and this server can’t unlock it, so its Google isn’t read.', todo: 'If other MCs say the same, check GOOGLE_KEYS_ENCRYPTION_KEY in the API’s secret settings on Render. If it’s only this one, use Replace key in Settings › Google Workspace.' },
   KEY_NOT_TESTED: { title: 'The new key hasn’t been tested', means: 'Google is read again only once a test of the new key passes.', todo: 'Open the MC’s connection in Settings › Google Workspace and use Test connection.' },
   RC_REFUSED: { title: 'RingCentral refused the sign-in', means: 'RingCentral no longer accepts the workspace’s credential, so reading it is paused.', todo: 'Open Settings › RingCentral, follow what it says about the credential, then use Test connection.' },
+  NO_STAFF_SENDER: { title: 'Staff sign-in codes have no sender', means: 'Email works, but staff who get their sign-in code by email can’t sign in without a recovery code.', todo: 'Add the sender for staff codes (STAFF_EMAIL_FROM) in the API’s secret settings on Render, then restart the API service.' },
   DIDNT_FINISH: { title: 'Didn’t finish on Monday', means: 'The weekly deleting started but didn’t finish, usually because the server stopped. Some records past their time may still be here. Nothing was deleted that shouldn’t be.', todo: 'Nothing: it carries on next Monday. If it happens again, check whether the server restarts early on Mondays.' },
 };
 export const TO: Record<string, string> = { SYSTEM_ADMIN: 'An administrator', DISPATCHER_MANAGER: 'A dispatch manager', IT_SPECIALIST: 'An IT specialist', TEAM_LEAD: 'A team lead',
@@ -55,13 +57,17 @@ export const KIND: Record<string, string> = { SETUP_COMPLETE: 'Setup complete', 
 // Safe failure codes, in words.
 export const WHY: Record<string, string> = { MAX_ATTEMPTS: 'Gave up after 5 tries', FORBIDDEN: 'The bot was blocked or removed', NOT_CONNECTED: 'Not connected to Telegram',
   INACTIVE: 'Account turned off', TIMEOUT: 'Timed out', NETWORK: 'Couldn’t reach the service', RATE_LIMITED: 'Too many messages at once', SERVER: 'The service had an error',
-  EAUTH: 'Email sign-in refused', EENVELOPE: 'Email address refused', EMESSAGE: 'Email refused', UNCONFIRMED: 'May have landed; not sure', NOT_FOUND: 'Chat not found',
+  EAUTH: 'Email sign-in refused', EENVELOPE: 'Email address refused', EMAIL_REFUSED: 'The email server refused the message', EMESSAGE: 'The email server refused the message',
+  ECONNECTION: 'Couldn’t reach the service', ETIMEDOUT: 'Couldn’t reach the service', EDNS: 'Couldn’t reach the service', ESOCKET: 'Couldn’t reach the service', ETLS: 'Couldn’t reach the service',
+  EPROTOCOL: 'An unexpected answer', SEND_FAILED: 'Something went wrong', UNCONFIRMED: 'May have landed; not sure', NOT_FOUND: 'Chat not found',
   HTTP_403: 'Not allowed by Google', TOKEN_HTTP_400: 'Google refused the key', BAD_KEY: 'The key can’t sign in', BAD_ANSWER: 'An unexpected answer', HTTP_5XX: 'The service had an error',
   CONFLICT: 'Something else is reading with this bot', UNKNOWN_TABLE: 'Stopped: a new kind of record it doesn’t know', HTTP_401: 'Google refused the sign-in', HTTP_404: 'Not found in Google', HTTP_429: 'Google asked us to slow down', TOO_MANY_MEMBERS: 'More group members than one read covers', FAILED: 'Something went wrong',
   TOO_MANY_USERS: 'More Google users than one read covers', RC_401: 'RingCentral refused the sign-in', RC_TOKEN_400: 'RingCentral refused the sign-in', RC_TOKEN_401: 'RingCentral refused the sign-in',
   RC_403: 'Not allowed by RingCentral', RC_TOKEN_403: 'Not allowed by RingCentral', RC_404: 'Not found in RingCentral', RC_429: 'RingCentral asked us to slow down', RC_TOKEN_429: 'RingCentral asked us to slow down',
   RC_5XX: 'RingCentral had an error', RC_TOKEN_5XX: 'RingCentral had an error', TOO_MANY_PAGES: 'More RingCentral users than one read covers', FILTER_IGNORED: 'RingCentral sent more than the listed test users',
   NO_ADDRESS: 'No address to send to', NOT_RECIPIENT: 'No longer someone this goes to', NO_LONGER_DUE: 'No longer needed' };
+/** Codes that are one problem under another name (section 93): explained once, under the name FAILURE_HELP has. EMESSAGE is from before EMAIL_REFUSED. */
+export const SAME_PROBLEM: Record<string, string> = { KEY_REFUSED: 'TOKEN_HTTP_400', EMESSAGE: 'EMAIL_REFUSED', ECONNECTION: 'NETWORK', ETIMEDOUT: 'NETWORK', EDNS: 'NETWORK', ESOCKET: 'NETWORK', ETLS: 'NETWORK', EPROTOCOL: 'BAD_ANSWER', SEND_FAILED: 'FAILED' };
 /**
  * Section 68 part 4 (FailureWordsScreen), built as section 76 slice 5: for each failure code, what it means and what to do, written
  * once and kept with the code. No Claude: always right, free, and nothing is sent anywhere.
@@ -81,9 +87,11 @@ export const FAILURE_HELP: Record<string, { means: string; todo: string }> = {
   RATE_LIMITED: { means: 'Telegram asked the bot to slow down: too many messages at once.', todo: 'Nothing: the bot waits and sends again. If it’s often, fewer alerts to the same group help.' },
   UNCONFIRMED: { means: 'The message may have arrived, but Telegram’s answer was lost, so it isn’t sent twice.', todo: 'Ask whether it arrived; send it yourself if not.' },
   NOT_FOUND: { means: 'Telegram doesn’t know that chat any more: the group was deleted or turned into a supergroup.', todo: 'Link the group again in Admin › Telegram.' },
-  EAUTH: { means: 'The email server refused the workspace’s sign-in, so no email can go out.', todo: 'Check the email settings on the server (the Google Workspace app password); IT’s alerts still reach people on Telegram.' },
+  EAUTH: { means: 'The email server refuses the workspace’s sign-in, so no email goes out: sign-in codes, applicants’ and drivers’ codes, updates and reminders.',
+    todo: 'Make a new app password for the sending account in Google, put it in the API’s secret settings on Render, then restart the API service. Until then, staff who get their code by email can sign in with a recovery code.' },
   EENVELOPE: { means: 'The email server refused the address, usually because it doesn’t exist.', todo: 'Correct the person’s email address, then use Try again if it’s offered.' },
-  EMESSAGE: { means: 'The email server refused the message itself.', todo: 'Use Try again once; if it fails again, check the email server’s settings.' },
+  EMAIL_REFUSED: { means: 'It accepts the sign-in but not the email. Google does this when the account has sent too many emails in a day, or may not send from that address.',
+    todo: 'Look at the sending account in Google Admin. A daily limit ends by itself within 24 hours. If you’ve fixed it, use Try again on a message: an email that goes clears Failing.' },
   HTTP_403: { means: 'Google refused: the service account isn’t allowed to do it. Google can also answer this for a Dispatch group email that doesn’t exist.', todo: 'For Reading Google Workspace, first check the Dispatch group’s email in Settings › Google Workspace. If it’s right, check the service account’s role and domain-wide delegation in Google Admin, as Settings › Google Workspace describes.' },
   TOKEN_HTTP_400: { means: 'Google refused the service account’s key.', todo: 'Make a new key in Google Cloud. For the main company, replace it in the API’s secret settings on Render. For another MC, use Replace key in Settings › Google Workspace.' },
   BAD_KEY: { means: 'The service account’s key can’t be used to sign in.', todo: 'Make a new key in Google Cloud. For the main company, replace it in the API’s secret settings on Render. For another MC, use Replace key in Settings › Google Workspace.' },

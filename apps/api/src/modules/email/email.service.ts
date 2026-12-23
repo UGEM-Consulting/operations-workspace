@@ -1,20 +1,15 @@
 import { Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createTransport, type Transporter } from 'nodemailer';
+import { DataSource } from 'typeorm';
 import { verificationEmail } from './verification-email';
 import { staffCodeEmail } from './staff-code-email';
 import type { EmailCodePurpose } from '../auth/mfa-email';
+import { emailSignInRefusedLately, JOB_RULES, recordEmailCheck, recordRun } from '../health/job-runs';
+import { ADDRESS_REFUSED, deliveryFailureCode, NEVER_RETRY } from './failures';
 
-// Only these Nodemailer error codes are logged; raw messages can contain addresses or server replies.
-const SAFE_FAILURE_CODES = new Set(['EAUTH', 'ECONNECTION', 'ETIMEDOUT', 'EDNS', 'ESOCKET', 'ETLS', 'EENVELOPE', 'EMESSAGE', 'EPROTOCOL']);
-// Credential, address and content problems will not succeed on a retry.
-const PERMANENT_FAILURE_CODES = new Set(['EAUTH', 'EENVELOPE', 'EMESSAGE']);
 const RETRY_DELAYS_MS = [1000, 4000];
 const SHUTDOWN_DRAIN_MS = 15000;
-export function deliveryFailureCode(error: unknown): string {
-  const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code: unknown }).code) : '';
-  return SAFE_FAILURE_CODES.has(code) ? code : 'SEND_FAILED';
-}
 
 /** Applicant email delivery over SMTP (Google Workspace in production, Mailpit locally). Disabled unless EMAIL_DELIVERY=smtp. */
 @Injectable()
@@ -24,7 +19,8 @@ export class EmailService implements OnModuleInit, OnApplicationShutdown {
   private readonly from: string | undefined;
   private readonly staffFrom: string | undefined;
   private readonly pending = new Set<Promise<void>>();
-  constructor(config: ConfigService) {
+  private timer: NodeJS.Timeout | null = null;
+  constructor(private readonly config: ConfigService, private readonly db: DataSource) {
     this.from = config.get<string>('EMAIL_FROM');
     this.staffFrom = config.get<string>('STAFF_EMAIL_FROM');
     if (config.get('EMAIL_DELIVERY') !== 'smtp') { this.transport = null; return; }
@@ -41,15 +37,28 @@ export class EmailService implements OnModuleInit, OnApplicationShutdown {
   /** Staff two-step verification codes need their own sender (STAFF_EMAIL_FROM), never the applicant address. */
   get staffCodesEnabled() { return this.transport !== null && !!this.staffFrom; }
   onModuleInit() {
-    // Report misconfiguration early without blocking startup or logging server responses.
-    if (this.transport) void this.transport.verify()
-      .then(() => this.logger.log('SMTP connection verified'))
-      .catch((error: unknown) => this.logger.warn(`SMTP connection check failed: ${deliveryFailureCode(error)}`));
+    if (!this.transport) return;
+    // Report misconfiguration early without blocking startup. A restart checks at once, even after a refused sign-in.
+    void this.check().then(result => { if (result === true) this.logger.log('SMTP connection verified'); });
+    if (this.config.get('NODE_ENV') === 'test') return;
+    this.timer = setInterval(() => void this.checkAgain(), JOB_RULES.SENDING_EMAIL.everyMs); this.timer.unref();
   }
   async onApplicationShutdown() {
+    if (this.timer) clearInterval(this.timer); this.timer = null;
     // Let in-flight deliveries and their outcome records finish before a restart, within a bound.
     if (this.pending.size) await Promise.race([Promise.allSettled([...this.pending]), new Promise(resolve => setTimeout(resolve, SHUTDOWN_DRAIN_MS).unref())]);
   }
+  /** Section 93: whether the email server accepts the workspace's sign-in. Sends no email. Never throws. */
+  async check(): Promise<true | string> {
+    const { transport } = this;
+    if (!transport) return 'DISABLED';
+    const result = await this.tries(() => transport.verify());
+    if (result === true) await recordEmailCheck(this.db);
+    else { this.logger.warn(`SMTP connection check failed: ${result}`); await recordRun(this.db, 'SENDING_EMAIL', { code: result }); }
+    return result;
+  }
+  /** The timer's check: once an hour after a refused sign-in, so a wrong password isn't tried 144 times a day. */
+  async checkAgain() { if (!await emailSignInRefusedLately(this.db)) await this.check(); }
   /** Sends one verification code, retrying transient failures. Never throws; returns whether it was accepted. */
   sendVerificationCode(to: string, code: string): Promise<boolean> {
     return this.send(to, verificationEmail(code), 'Verification').then(result => result === true);
@@ -64,16 +73,21 @@ export class EmailService implements OnModuleInit, OnApplicationShutdown {
     return this.send(to, content, 'Status update');
   }
   private async send(to: string, content: { subject: string; text: string; html: string }, kind: string, from = this.from): Promise<true | string> {
-    if (!this.transport) return 'DISABLED';
-    const message = { from, to, ...content };
+    const { transport } = this;
+    if (!transport) return 'DISABLED';
+    const result = await this.tries(() => transport.sendMail({ from, to, ...content }));
+    if (result !== true) this.logger.error(`${kind} email delivery failed: ${result}`);
+    // Every real email counts for System health's Sending email line, except one person's refused address (section 93).
+    if (result !== ADDRESS_REFUSED) this.track(recordRun(this.db, 'SENDING_EMAIL', result === true ? undefined : { code: result }));
+    return result;
+  }
+  /** Tries up to 3 times; a failure another try can't fix ends it. Returns true or a safe failure code. */
+  private async tries(work: () => Promise<unknown>): Promise<true | string> {
     for (let attempt = 0; ; attempt++) {
-      try { await this.transport.sendMail(message); return true; }
+      try { await work(); return true; }
       catch (error) {
         const failure = deliveryFailureCode(error);
-        if (PERMANENT_FAILURE_CODES.has(failure) || attempt >= RETRY_DELAYS_MS.length) {
-          this.logger.error(`${kind} email delivery failed: ${failure}`);
-          return failure;
-        }
+        if (NEVER_RETRY.has(failure) || attempt >= RETRY_DELAYS_MS.length) return failure;
         await new Promise(resolve => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
       }
     }
@@ -81,9 +95,12 @@ export class EmailService implements OnModuleInit, OnApplicationShutdown {
   /** Runs work after the HTTP response (equal response timing for matched and unmatched requests), tracked for shutdown. */
   runInBackground(task: () => Promise<void>): void {
     // setImmediate defers even the first query/connection until the current request has been answered.
-    const run: Promise<void> = new Promise<void>(resolve => setImmediate(resolve)).then(task)
-      .catch(() => this.logger.error('Background applicant email task failed'))
-      .finally(() => this.pending.delete(run));
+    this.track(new Promise<void>(resolve => setImmediate(resolve)).then(task)
+      .catch(() => this.logger.error('Background applicant email task failed')));
+  }
+  /** Work nobody waits for (it never rejects), finished before shutdown. */
+  private track(work: Promise<void>) {
+    const run: Promise<void> = work.finally(() => this.pending.delete(run));
     this.pending.add(run);
   }
 }
