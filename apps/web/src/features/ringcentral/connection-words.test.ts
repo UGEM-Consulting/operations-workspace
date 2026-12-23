@@ -36,7 +36,7 @@ describe('An MC’s RingCentral connection in words (section 89)', () => {
       assert.match(fix(code), advice); assert.equal(field(code).optional, optional, code); assert.match(field(code).hint, hint);
     }
     // Another app's Client ID never works with the stored secret, whatever refused the old one.
-    for (const code of [null, 'RC_TOKEN_400', 'RC_TOKEN_401', 'KEY_UNREADABLE']) assert.deepEqual(field(code, 'another-client-12'), { optional: false, hint: 'The new app’s secret, from its Credentials tab (step 4).' });
+    for (const code of [null, 'RC_TOKEN_400', 'RC_TOKEN_401', 'KEY_UNREADABLE']) assert.deepEqual(field(code, 'another-client-12'), { optional: false, hint: 'That app’s own secret, from its Credentials tab (step 4).' });
     assert.equal(field(null, ` ${stored} `).optional, true);
     assert.deepEqual(['MAIN_ACCOUNT', 'OTHER_MC', 'MAIN_UNKNOWN', undefined].map(wrongAccount), [true, true, false, false]);
   });

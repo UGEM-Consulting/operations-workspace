@@ -17,7 +17,7 @@ export function refusedFix(connection: Pick<RcConnection, 'refusedCode' | 'mc'>)
 }
 /** Replace credentials' secret field: whether it may stay empty, and what it asks for, by what refused the stored ones and whether the Client ID typed is another app's. */
 export function secretField(connection: Pick<RcConnection, 'refusedCode' | 'clientId'>, clientId: string): { optional: boolean; hint: string } {
-  if (clientId.trim() !== connection.clientId) return { optional: false, hint: 'The new app’s secret, from its Credentials tab (step 4).' };
+  if (clientId.trim() !== connection.clientId) return { optional: false, hint: 'That app’s own secret, from its Credentials tab (step 4).' };
   if (connection.refusedCode === 'KEY_UNREADABLE') return { optional: false, hint: 'From the app’s Credentials tab (step 4).' };
   return { optional: true, hint: connection.refusedCode === 'RC_TOKEN_401' ? 'Copy it again from the app’s Credentials tab (step 4). Empty keeps the stored one.' : 'Leave empty to keep the stored one.' };
 }

@@ -185,9 +185,9 @@ function useProblemFocus(problem: { field: RcField | null } | null, busy: boolea
 /** Step 1 the MC and what to do in its RingCentral, step 2 the credentials and a fresh code. A refusal keeps what was typed, except the code. */
 function AddDialog({ data, onClose }: { data: RcConnections; onClose: () => void }) {
   const router = useRouter();
-  const [step, setStep] = useState<1 | 2>(1), [mcId, setMcId] = useState('');
+  const [step, setStep] = useState<1 | 2>(1), [mcId, setMcId] = useState(''), /** Kept for step 2: the MC leaves the list if a lost answer had added it. */ [mcName, setMcName] = useState('');
   const [form, setForm] = useState({ clientId: '', secret: '', jwt: '', emails: '', code: '' });
-  const [busy, setBusy] = useState(false), [problem, setProblem] = useState<{ field: RcField | null; text: string } | null>(null);
+  const [busy, setBusy] = useState(false), [problem, setProblem] = useState<{ field: RcField | null; text: string; unknown?: boolean } | null>(null);
   const fieldOf = (field: RcField) => problem?.field === field ? problem.text : undefined;
   const patch = (next: Partial<typeof form>) => { setForm(current => ({ ...current, ...next })); setProblem(null); };
   const mc = data.mcs.find(one => one.id === mcId);
@@ -202,8 +202,10 @@ function AddDialog({ data, onClose }: { data: RcConnections; onClose: () => void
     try {
       id = (await mutate<RcConnection>('ringcentral/connections', 'POST', { mcId, clientId: form.clientId.trim(), clientSecret: form.secret.trim(), jwt: form.jwt.trim(), code: form.code.trim(), ...(data.needsTestUsers ? { onlyEmails: emailsOf(form.emails) } : {}) })).id;
     } catch (failure) {
-      const reason = failure instanceof ApiError ? failure.reason?.code : undefined, field = RC_FIELDS.find(one => one === reason) ?? null;
-      setForm(current => ({ ...current, code: '' })); setProblem({ field, text: errorMessage(failure, 'Couldn’t add the connection. Try again.') }); setBusy(false);
+      const reason = failure instanceof ApiError ? failure.reason?.code : undefined, field = RC_FIELDS.find(one => one === reason) ?? null, unknown = unanswered(failure) && !reason;
+      setForm(current => ({ ...current, code: '' })); setBusy(false);
+      setProblem(unknown ? { field, unknown, text: 'The workspace didn’t answer, so the MC may have been added. Close this and look for it in the list before you try again.' } : { field, text: errorMessage(failure, 'Couldn’t add the connection. Try again.') });
+      if (unknown) router.refresh();
       if (field === 'MC') { setStep(1); router.refresh(); }
       return;
     }
@@ -212,7 +214,7 @@ function AddDialog({ data, onClose }: { data: RcConnections; onClose: () => void
     router.push(`${HOME}/${id}?tested=${tested ? 1 : 0}`); router.refresh();
   }
   if (step === 1) return <Dialog key="guide" open size="lg" onClose={onClose} protectChanges={filled} changed={filled} title="Add an MC’s RingCentral account" description="Step 1 of 2 · Do these in the MC’s RingCentral first, in this order. Nothing here reaches RingCentral yet."
-    actions={<Button onClick={() => { if (!mc) { setProblem({ field: 'MC', text: 'Choose the MC.' }); return; } setProblem(null); setStep(2); }}>Next: the credentials<ArrowRight aria-hidden="true" className="size-4"/></Button>}>
+    actions={<Button onClick={() => { if (!mc) { setProblem({ field: 'MC', text: 'Choose the MC.' }); return; } setProblem(null); setMcName(mc.name); setStep(2); }}>Next: the credentials<ArrowRight aria-hidden="true" className="size-4"/></Button>}>
     <div className="space-y-4">
       <Select id={FIELD_ID.MC} label="MC" value={mcId} width="full" placeholder="Choose the MC" error={fieldOf('MC')} onChange={event => { setMcId(event.currentTarget.value); setProblem(null); }} hint="One connection per MC. MCs that already have one aren’t listed."
         options={data.mcs.map(one => ({ value: one.id, label: [one.name, mcNumber(one)].filter(Boolean).join(' · ') }))}/>
@@ -220,10 +222,10 @@ function AddDialog({ data, onClose }: { data: RcConnections; onClose: () => void
       <Alert tone="info" title="Nothing changes in RingCentral">The app can only read. {mc ? possessive(mc.name) : 'The MC’s'} numbers stay checked by hand until its checks are added.</Alert>
     </div>
   </Dialog>;
-  return <Dialog key="credentials" open size="lg" onClose={onClose} busy={busy} changed={filled} title={`${mc?.name}: credentials`} description="Step 2 of 2 · The secret and JWT are stored encrypted and never shown again."
+  return <Dialog key="credentials" open size="lg" onClose={onClose} busy={busy} changed={filled} title={`${mcName}: credentials`} description="Step 2 of 2 · The secret and JWT are stored encrypted and never shown again."
     actions={<div className="flex flex-col-reverse gap-3 sm:flex-row"><Button variant="ghost" onClick={() => { setProblem(null); setStep(1); }}><ArrowLeft aria-hidden="true" className="size-4"/>Back</Button><Button disabled={busy} onClick={() => void save()}><Lock aria-hidden="true" className="size-4"/>{busy ? 'Saving and testing…' : 'Save and test'}</Button></div>}>
     <div className="space-y-4">
-      {problem && <div id={PROBLEM_ID} tabIndex={-1} className="outline-none"><Alert tone="danger" title="Not saved" role="alert">{problem.field ? 'Nothing was stored. See the field marked below.' : problem.text}</Alert></div>}
+      {problem && <div id={PROBLEM_ID} tabIndex={-1} className="outline-none"><Alert tone={problem.unknown ? 'warning' : 'danger'} title={problem.unknown ? 'We don’t know if it was saved' : 'Not saved'} role="alert">{problem.field ? 'Nothing was stored. See the field marked below.' : problem.text}</Alert></div>}
       <div className="grid items-start gap-4 sm:grid-cols-2">
         <Input id={FIELD_ID.CLIENT_ID} label="Client ID" value={form.clientId} onChange={event => patch({ clientId: event.currentTarget.value })} width="full" autoComplete="off" spellCheck={false} error={fieldOf('CLIENT_ID')} hint="From the app’s Credentials tab (step 4)."/>
         <Input id={FIELD_ID.CLIENT_SECRET} label="Client secret" type="password" value={form.secret} onChange={event => patch({ secret: event.currentTarget.value })} width="full" autoComplete="new-password" error={fieldOf('CLIENT_SECRET')} hint="Same tab."/>
@@ -264,7 +266,7 @@ function ReplaceDialog({ connection, onClose, onReplaced }: { connection: RcConn
       if (wasRemoved(failure)) { onClose(); router.push(`${HOME}?removed=${connection.id}`); return; }
       const reason = failure instanceof ApiError ? failure.reason?.code : undefined, unknown = unanswered(failure) && !reason;
       setForm(current => ({ ...current, code: '' })); setBusy(false);
-      setProblem(unknown ? { field: null, unknown, text: 'The workspace didn’t answer, so the new credentials may have been saved. Before you try again, close this and check the date they were added, under Technical details.' }
+      setProblem(unknown ? { field: null, unknown, text: 'The workspace didn’t answer, so the new credentials may have been saved. Close this and look under the MC’s name: if it says Not tested, with credentials added just now, they were saved, so press Test connection. If not, replace them again.' }
         : { field: RC_FIELDS.find(one => one === reason) ?? null, text: errorMessage(failure, 'Couldn’t replace the credentials. Try again.') });
       if (unknown || (failure instanceof ApiError && failure.kind === 'conflict')) router.refresh();
       return;
@@ -319,7 +321,7 @@ export function RcConnectionView({ connection, tested, openReplace = false }: { 
       <div className="pt-2"><DescriptionList layout="rows" items={[
         { label: 'App', value: <span className="break-all">UGEM Workspace read (private, server only), in {mc} developer console · Client ID {connection.clientId}</span> },
         { label: 'Signs in as', value: `The integration user “UGEM Workspace” in ${mc} account, with the role “Workspace read”` },
-        { label: 'Credentials', value: <>Secret and JWT stored encrypted, never shown · added <LocalTime iso={connection.credentialsAddedAt} format="date"/>{connection.credentialsAddedBy ? ` by ${connection.credentialsAddedBy}` : ''}{connection.jwtExpiresAt ? <> · JWT {jwtOver(connection.jwtExpiresAt) ? 'expired' : 'expires'} <LocalTime iso={connection.jwtExpiresAt} format="date"/></> : null}</> },
+        { label: 'Credentials', value: <>Secret and JWT stored encrypted, never shown · added <LocalTime iso={connection.credentialsAddedAt}/>{connection.credentialsAddedBy ? ` by ${connection.credentialsAddedBy}` : ''}{connection.jwtExpiresAt ? <> · JWT {jwtOver(connection.jwtExpiresAt) ? 'expired' : 'expires'} <LocalTime iso={connection.jwtExpiresAt} format="date"/></> : null}</> },
         ...(connection.onlyTestUsers ? [{ label: 'Reads', value: `Only the ${connection.onlyTestUsers} test ${connection.onlyTestUsers === 1 ? 'user' : 'users'} listed for staging, and their own numbers` }] : []),
         { label: 'Never reads', value: 'Calls, recordings, voicemail, SMS, contacts, presence, devices, emergency addresses, forwarding' },
         { label: 'Changes in RingCentral', value: 'Nothing' },

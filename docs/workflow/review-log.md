@@ -905,6 +905,11 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S89 slice 1c | architect | duplicated-rule | Later | Main account’s 14-day JWT rule not using jwtEnding | fixed |
 | 2026-12-23 | S89 slice 1c | accessibility | accessibility | Later | Needs you buttons 32px high on phones | fixed |
 | 2026-12-23 | S89 slice 1c | tests | test-gap | Later | No test that Replace on staging keeps the test users | fixed |
+| 2026-12-23 | S89 slice 1c (fixes) | wording, ux | wording | Should fix | The lost-answer message pointed to a date with no time, which can’t settle it on the same day | fixed |
+| 2026-12-23 | S89 slice 1c (fixes) | wording | wording | Later | Add said "Not saved" after a lost answer too | fixed |
+| 2026-12-23 | S89 slice 1c (fixes) | wording | wording | Later | "The new app’s secret" when only a mistyped Client ID was corrected | fixed |
+| 2026-12-23 | S89 slice 1c (fixes) | tests | test-gap | Later | No web test that a 503 keeps its reason | fixed |
+| 2026-12-23 | S89 slice 1c (fixes) | wording | wording | Later | Overview’s row for a refused client ID or secret doesn’t mention the new JWT (approved line; the dialog says it) | not a problem |
 
 ## Proposed checks
 

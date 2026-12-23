@@ -21,6 +21,9 @@
 
 **Dropped by the judge:** "signed in as UGEM Workspace" (the guide's own words); "Open Bluebird's connection" (as approved).
 
+## Pass 2, on the fix commit (tests, ux, accessibility, wording)
+All 6 fixed, nothing broken, no third pass. One new Should fix, fixed after it: the "We don’t know" message pointed to a date with no time; it now points to the line under the MC’s name, and Technical details shows the time too. Also fixed: Add says "We don’t know if it was saved" after a lost answer, the secret’s hint for a corrected Client ID, and a test that a 503 keeps its reason.
+
 ## Staging test list
 Needs one MC connected on staging (slice 1b's list), and the settings that were the "main" credentials removed first.
 1. The MC's page, "…", Replace credentials: the Client ID is filled in, the secret and JWT are empty. Cancel returns to the menu button.
