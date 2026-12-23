@@ -542,8 +542,7 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S87 slice 1 fixes | wording | wording | Should fix | New refusal unclear on the two compare pages (no account, no place) | fixed |
 | 2026-12-22 | S87 slice 1 fixes | engineer, ux, accessibility | accessibility | Later | Focus lost when a refused dialog is closed before the refresh; pulled back from another tab | fixed |
 | 2026-12-22 | S87 slice 1 fixes | tests | test-gap | Later | Changed case no longer proved a mailbox on a finished removal stays one | fixed |
-<<<<<<< HEAD
-| 2026-12-22 | S87 slice 1 fixes | architect | duplicated-rule | Later | withoutMailbox works out the next state in the web | later |
+| 2026-12-22 | S87 slice 1 fixes | architect | duplicated-rule | Later | withoutMailbox works out the next state in the web | fixed |
 | 2026-12-22 | S90 design | architect, database, ux, wording | missing-state | Should fix | No per-job table: needs, switch, still going or nothing to do | fixed |
 | 2026-12-22 | S90 design | architect, ux, database | missing-state | Should fix | Paused Google and RingCentral reads shown Late, with advice that can’t work | fixed |
 | 2026-12-22 | S90 design | database, architect, ux, wording | missing-state | Should fix | A cut-off Monday run shows as fine | fixed |
@@ -575,9 +574,6 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S90 slice 1 | wording | wording | Later | Unnamed encryption key; “Actions” for One-click actions | fixed |
 | 2026-12-22 | S90 slice 1 | accessibility | accessibility | Later | Try again 32px high on phones | fixed |
 | 2026-12-22 | S90 slice 1 | tests | test-gap | Later | Pass 2: emergency administrator’s line not tested over HTTP | later |
-=======
-| 2026-12-22 | S87 slice 1 fixes | architect | duplicated-rule | Later | withoutMailbox works out the next state in the web | fixed |
->>>>>>> origin/dev
 
 ## Proposed checks
 
