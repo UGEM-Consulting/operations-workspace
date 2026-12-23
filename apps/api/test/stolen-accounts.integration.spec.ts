@@ -10,7 +10,7 @@ import { DataSource } from 'typeorm';
 import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
 import { configureApp } from '../src/common/configure-app';
-import { attemptKey, countAttempt } from '../src/modules/auth/attempts';
+import { attemptKey, countAttempt, lockKey } from '../src/modules/auth/attempts';
 import { lockAdministration } from '../src/modules/auth/administration';
 import { passwordChangeKey } from '../src/modules/auth/admin-password';
 import { GoogleSignInService, googleLinkKey } from '../src/modules/auth/google-sign-in';
@@ -19,6 +19,7 @@ import { AuthModule } from '../src/modules/auth/auth.module';
 import { MfaService, codeKeys, enrolKey } from '../src/modules/auth/mfa.service';
 import { installSessions } from '../src/modules/auth/session';
 import { hashPassword, verifyPassword } from '../src/modules/auth/password';
+import { helpIntake } from '../src/modules/updates/help-intake';
 import { Role, User, UserStatus } from '../src/modules/users/user.entity';
 import { saveSignature } from '../src/modules/documents/saved-signature';
 import { png } from './documents.fixtures';
@@ -42,6 +43,7 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
   const signOut = (id = users.riley.id) => agents.admin.post(`/api/users/${id}/sign-out`).set(headers).send({ confirmed: true });
   const waysIn = async () => (await agents.admin.get(`/api/users/${users.riley.id}/ways-in`).set(headers).expect(200)).body as { google: string | null; telegram: string | null; twoStep: string | null; signature: boolean; changes: { type: string; at: string }[] };
   const events = () => db.query(`SELECT type, "actorId", metadata FROM staff_security_events WHERE "userId" = $1 AND type = ANY($2) ORDER BY "createdAt"`, [users.riley.id, ['ACCOUNT_SECURED', 'SIGNED_OUT_EVERYWHERE', 'USER_PASSWORD_SET']]);
+  const expired = { status: 401, message: 'Your sign-in expired. Sign in again.' };
   // Someone as the guard read them, before something else happened.
   const asRead = (key: Key) => db.getRepository(User).createQueryBuilder('user').addSelect('user.authVersion').where('user.id = :id', { id: users[key].id }).getOneOrFail();
   const count = async (table: string, extra = '') => (await db.query(`SELECT count(*)::int AS n FROM ${table} WHERE "userId" = $1 ${extra}`, [users.riley.id]))[0].n as number;
@@ -149,13 +151,15 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
     await WAYS_IN.staff_mfa_recovery_codes();
     const before = await asRead('riley');
     await secure({ keep: { twoStep: (await waysIn()).twoStep } }).expect(200);
-    await expect(app.get(MfaService).regenerateRecoveryCodes(before, totpCode(secret))).rejects.toMatchObject({ status: 401 });
+    await expect(app.get(MfaService).regenerateRecoveryCodes(before, totpCode(secret))).rejects.toMatchObject(expired);
     expect(await db.query(`SELECT "codeHash" FROM staff_mfa_recovery_codes WHERE "userId" = $1`, [users.riley.id])).toEqual([{ codeHash: 'fictional' }]);
+    // The code counts as used even though the request was refused: the next one mustn't be refused for that.
+    await db.query('UPDATE staff_mfa SET "lastUsedStep" = NULL WHERE "userId" = $1', [users.riley.id]);
     // Nor can it turn two-step off, unlink Google with a fresh session, or leave a signature behind.
-    await expect(app.get(MfaService).disable(before, totpCode(secret), {} as AuthRequest)).rejects.toMatchObject({ status: 401 });
+    await expect(app.get(MfaService).disable(before, totpCode(secret), {} as AuthRequest)).rejects.toMatchObject(expired);
     await WAYS_IN.staff_google_links();
-    await expect(app.get(GoogleSignInService).unlinkOwn({ currentUser: before, session: { userId: before.id, authVersion: before.authVersion } } as unknown as AuthRequest)).rejects.toMatchObject({ status: 401 });
-    await expect(saveSignature(db, before, { signature: `data:image/png;base64,${png(600, 180).toString('base64')}`, typedName: 'Riley Example', signatureMethod: 'DRAWN' } as never)).rejects.toMatchObject({ status: 401 });
+    await expect(app.get(GoogleSignInService).unlinkOwn({ currentUser: before, session: { userId: before.id, authVersion: before.authVersion } } as unknown as AuthRequest)).rejects.toMatchObject(expired);
+    await expect(saveSignature(db, before, { signature: `data:image/png;base64,${png(600, 180).toString('base64')}`, typedName: 'Riley Example', signatureMethod: 'DRAWN' } as never)).rejects.toMatchObject(expired);
     expect(await left()).toEqual(['staff_google_links', 'staff_mfa', 'staff_mfa_recovery_codes']);
   }, 20000);
 
@@ -164,14 +168,16 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
     const locked = () => db.transaction(manager => lockAdministration(manager, before));
     await locked();
     await db.query('UPDATE users SET "authVersion" = "authVersion" + 1 WHERE id = $1', [before.id]);
-    try { await expect(locked()).rejects.toMatchObject({ status: 401 }); } finally { await db.query('UPDATE users SET "authVersion" = "authVersion" - 1 WHERE id = $1', [before.id]); }
+    try { await expect(locked()).rejects.toMatchObject(expired); } finally { await db.query('UPDATE users SET "authVersion" = "authVersion" - 1 WHERE id = $1', [before.id]); }
+    await db.query(`UPDATE users SET role = 'DISPATCHER_MANAGER' WHERE id = $1`, [before.id]);
+    try { await expect(locked()).rejects.toMatchObject({ status: 400 }); } finally { await db.query(`UPDATE users SET role = 'SYSTEM_ADMIN' WHERE id = $1`, [before.id]); }
     // The whole way: turned off while waiting for the lock, so no password is made.
     const other = db.createQueryRunner();
     await other.connect(); await other.startTransaction();
     try {
       await other.query('SELECT pg_advisory_xact_lock(42002026)');
       const securing = secure({ keep: {} }, 'admin2').then(response => response);
-      for (let waiting = false; !waiting;) { await new Promise(resolve => setTimeout(resolve, 50)); [{ waiting }] = await db.query(`SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = 42002026 AND NOT granted) AS waiting`); }
+      for (let waiting = false, tries = 0; !waiting; tries++) { if (tries > 100) throw new Error('The request never waited for the lock'); await new Promise(resolve => setTimeout(resolve, 50)); [{ waiting }] = await db.query(`SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = 42002026 AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())) AS waiting`); }
       await other.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [before.id]);
       await other.commitTransaction();
       expect((await securing)).toMatchObject({ status: 400, body: { message: 'Administrator access changed' } });
@@ -183,10 +189,13 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
   it('stops IT’s answers going to the Telegram it disconnected, and leaves requests from a department group', async () => {
     const chat = '900555001', add = (columns: object) => { const row = { status: 'WAITING_IT', askerTelegramId: chat, askerUserId: id(), matchedBy: 'STAFF', ...columns }, keys = Object.keys(row);
       return db.query(`INSERT INTO help_tickets (${keys.map(key => `"${key}"`)}) VALUES (${keys.map((_, i) => '$' + (i + 1))}) RETURNING id`, Object.values(row)).then((rows: { id: string }[]) => rows[0].id); };
-    const own = await add({ chatKind: 'PRIVATE', chatId: chat, privateChatId: chat, botMessageId: 5 }), team = await add({ chatKind: 'TEAM', chatId: '-100900', privateChatId: chat }),
+    const own = await add({ chatKind: 'PRIVATE', chatId: chat, privateChatId: chat, botMessageId: 5, status: 'WAITING_THEM', waitingSince: new Date() }), team = await add({ chatKind: 'TEAM', chatId: '-100900', privateChatId: chat }),
       closed = await add({ chatKind: 'PRIVATE', chatId: chat, privateChatId: chat, status: 'DONE', closedAt: new Date(), closedHow: 'FIXED' }), group = await add({ chatKind: 'DEPARTMENT', chatId: '-100901' }),
-      forwarded = await add({ chatKind: 'PRIVATE', chatId: chat, askerTelegramId: '900555003', askerUserId: null, matchedBy: 'NONE', contactTelegramId: chat, source: 'FORWARD', quiet: true });
-    const all = [own, team, closed, group, forwarded];
+      forwarded = await add({ chatKind: 'PRIVATE', chatId: chat, askerTelegramId: '900555003', askerUserId: null, matchedBy: 'NONE', contactTelegramId: chat, source: 'FORWARD', quiet: true }),
+      about = await add({ chatKind: 'PRIVATE', chatId: '900555004', privateChatId: '900555004', contactTelegramId: '900555004', source: 'FORWARD' });
+    const all = [own, team, closed, group, forwarded, about];
+    // IT answered in the private chat before.
+    await db.query(`INSERT INTO help_messages ("ticketId", author, text, "telegramChatId", "telegramMessageId") VALUES ($1, 'IT', 'Fictional answer', $2, 9)`, [own, chat]);
     await db.query('INSERT INTO help_telegram_people ("telegramId", "userId") VALUES (900555002, $1)', [id()]);
     const chats = async () => Object.fromEntries((await db.query('SELECT id, "chatKind", "chatId", "privateChatId", "askerTelegramId" FROM help_tickets WHERE id = ANY($1)', [all])).map((row: { id: string; chatKind: string; chatId: string | null; privateChatId: string | null; askerTelegramId: string | null }) =>
       [row.id, [row.chatKind, row.chatId, row.privateChatId, row.askerTelegramId]]));
@@ -198,7 +207,14 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
       expect(await chats()).toEqual(before);
       await secure({ keep: {} }).expect(200);
       const none = ['NONE', null, null, null];
-      expect(await chats()).toEqual({ [own]: none, [team]: none, [closed]: none, [group]: ['DEPARTMENT', '-100901', null, chat], [forwarded]: ['NONE', null, null, '900555003'] });
+      expect(await chats()).toEqual({ [own]: none, [team]: none, [closed]: none, [group]: ['DEPARTMENT', '-100901', null, chat], [forwarded]: ['NONE', null, null, '900555003'],
+        [about]: ['PRIVATE', '900555004', '900555004', chat] });
+      // A reply there to IT's old answer reaches nobody.
+      const words = () => db.query(`SELECT count(*)::int AS n FROM help_messages WHERE "ticketId" = ANY($1)`, [all]), had = await words();
+      const reply = { message_id: 10, date: 0, chat: { id: Number(chat), type: 'private' }, from: { id: Number(chat), is_bot: false, first_name: 'Riley' }, text: 'I am on a new number', reply_to_message: { message_id: 9, from: { id: 1, is_bot: true, username: 'fictional_bot' } } };
+      expect((await helpIntake(db, reply as never, 'fictional_bot')).actions).toEqual([]);
+      expect(await words()).toEqual(had);
+      expect((await db.query('SELECT status, "waitingSince", "dueAt" FROM help_tickets WHERE id = $1', [own]))[0]).toEqual({ status: 'WAITING_IT', waitingSince: null, dueAt: expect.any(Date) });
       expect(await db.query(`SELECT "ticketId" FROM help_messages WHERE author = 'BOT' AND "ticketId" = ANY($1) ORDER BY "ticketId"`, [all])).toEqual([own, team, forwarded].sort().map(ticketId => ({ ticketId })));
       expect(await db.query('SELECT 1 FROM help_telegram_people WHERE "userId" = $1', [id()])).toEqual([]);
     } finally { await db.query('DELETE FROM help_tickets WHERE id = ANY($1)', [all]); await db.query('DELETE FROM help_telegram_people WHERE "userId" = $1', [id()]); }
@@ -212,7 +228,21 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
     const shown = await waysIn();
     expect(shown.changes.map(change => change.type)).toEqual(['TELEGRAM_CONNECTED', 'GOOGLE_LINKED']);
     expect(JSON.stringify(shown)).not.toMatch(/fictional|example\.test/);
-    expect(shown).toMatchObject({ google: null, twoStep: null, signature: false });
+    expect(shown).toMatchObject({ google: null, twoStep: null, twoStepRecent: false, signature: false });
+    // Reset two-step starts ticked only for a change this week, new recovery codes included.
+    await WAYS_IN.staff_mfa();
+    await db.query(`UPDATE staff_mfa SET "confirmedAt" = now() - interval '8 days' WHERE "userId" = $1`, [users.riley.id]);
+    expect(await waysIn()).toMatchObject({ twoStep: expect.any(String), twoStepRecent: false });
+    await db.query(`INSERT INTO staff_security_events ("userId", type, "createdAt") VALUES ($1, 'MFA_RECOVERY_CODES_REGENERATED', now() - interval '6 days')`, [users.riley.id]);
+    expect(await waysIn()).toMatchObject({ twoStepRecent: true });
+  });
+
+  it('shows a lock only while the account is on', async () => {
+    const shown = async () => ((await agents.admin.get('/api/security').set(headers).expect(200)).body.people as { id: string; lockedUntil: string | null }[]).find(person => person.id === id())!.lockedUntil;
+    await lockKey(db, codeKeys(id()).lock, 900);
+    expect(await shown()).toEqual(expect.any(String));
+    await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [id()]);
+    expect(await shown()).toBeNull();
   });
 
   it('refuses your own account, an account that is off, a missing body, and anyone but an administrator', async () => {

@@ -785,6 +785,11 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-23 | S92 slice 1 | tests | test-gap | Should fix | No longer an administrator untested | fixed |
 | 2026-12-23 | S92 slice 1 | tests | test-gap | Should fix | Unknown-email assertion can’t fail | fixed |
 | 2026-12-23 | S92 slice 1 | all | several | Later | Ten items, most fixed; the rest in docs/reviews/section-92-slice-1-stolen-accounts.md | later |
+| 2026-12-23 | S92 slice 1 (fixes) | privacy, engineer | privacy-scope | Should fix | Replies in a disconnected chat still reach the help request | fixed |
+| 2026-12-23 | S92 slice 1 (fixes) | privacy, engineer | missing-state | Should fix | A request someone else forwarded is cut off too | fixed |
+| 2026-12-23 | S92 slice 1 (fixes) | ux | wording | Should fix | Help request page untrue once cut off | fixed |
+| 2026-12-23 | S92 slice 1 (fixes) | tests | test-gap | Should fix | Old sign-in check passes for a used code; 7-day tick untested | fixed |
+| 2026-12-23 | S92 slice 1 (fixes) | privacy | privacy-scope | Later | Requests in a chat disconnected before Secure account keep it | later |
 | 2026-12-22 | S92 design | Limit how often one account can be unlocked in an hour | security-boundary |
 | 2026-12-22 | S92 design | Record Telegram connected and disconnected in the security history | privacy-scope |
 

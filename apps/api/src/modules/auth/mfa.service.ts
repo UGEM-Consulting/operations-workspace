@@ -379,7 +379,7 @@ export class MfaService {
     // secureAccounts: this API has Secure account and Sign out everywhere (section 92 slice 1).
     return { policy: mfaRequiredFor, secureAccounts: true, events, people: people.map(person => {
       const { departments, ...shown } = person;
-      return { ...shown, required: person.status === UserStatus.ACTIVE && required({ ...person, departments }), 
+      return { ...shown, required: person.status === UserStatus.ACTIVE && required({ ...person, departments }),
         // Nobody can sign in to an account that is off, so its lock needs nothing (section 92).
         lockedUntil: person.status === UserStatus.ACTIVE ? lockedUntil.get(codeKeys(person.id).lock) ?? null : null };
     }) };

@@ -24,3 +24,12 @@ LATER
 - Left: one function for removing two-step (slice 2); remove the secureAccounts flag and older-API branches (slice 4); a test that USER_CREATED counts as a password just made.
 
 DROPPED: the email in the link's search and one line with a link (both as the approved sheet asks); remembered Telegram people; a leftover email enrolment on an administrator; a very narrow deadlock, which is retried; a fixed 600 ms wait in a test.
+
+## Fix check (Dec 23, 2026, commit 16ac4bf9)
+Security, privacy, engineer, tests, accessibility and UX (with wording). All ten items fixed; the new help-request cut-off (item 3) had gaps. Every finding was accepted and fixed, so no judge pass was needed. No Blocker, so no third pass.
+- [privacy-scope] A reply to IT's old answer in the disconnected chat still reached the request (privacy, engineer). help-intake.ts no longer finds a request with no chat.
+- [missing-state] A request someone else forwarded about the person was cut off too (privacy, engineer). Matched by who gets the answers.
+- [wording] The help request page said untrue things about a cut-off request: "You forwarded it", "Department group", "Hidden account", email them (UX).
+- [test-gap] The `disable` check failed for a used code, not the old sign-in; the 7-day tick was untested (tests).
+- Laters fixed: a cut-off request waiting for them goes back to IT; the role half of the administrator check, an off account's lock, and a test wait that could hang are covered; the morning plan leaves out locks of accounts that are off.
+- Left: requests in a chat that was disconnected or replaced before Secure account keep that chat (privacy); a mention being sorted at that very second queues one message that fails harmlessly.
