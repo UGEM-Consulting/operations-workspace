@@ -143,6 +143,58 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
     expect(await line()).toBeUndefined();
   });
 
+  it('gives administrators’ Needs you only the jobs that stopped, and leaves out an MC whose key Google refused unless nobody else says so (slice 2)', async () => {
+    const real = new Date(), before = (ms: number) => new Date(real.getTime() - ms);
+    const home = async (emergency = false) => (await health.forNeedsYou({ emergency } as never)).jobs.map(line => [line.job, line.mcName ?? null, line.state]);
+    // This read is as of now, so every job last ran a moment ago.
+    for (const name of JOBS) await ran(name, before(1000));
+    expect(await home()).toEqual([]);
+    await ran('LEAVING', before(DAY));
+    await ran('HELP_REQUESTS', before(1000), 'failed');
+    expect(await home()).toEqual([['LEAVING', null, 'LATE']]); // Help requests worked a moment ago.
+    await db.query(`UPDATE job_runs SET "lastOkAt" = $1 WHERE job = 'HELP_REQUESTS'`, [before(31 * MIN)]);
+    settings.STORAGE_DRIVER = 'none';
+    expect(await home()).toEqual([['LEAVING', null, 'LATE'], ['SIGNED_COPIES_APPLICANTS', null, 'LOST_SETUP'], ['SIGNED_COPIES_DRIVERS', null, 'LOST_SETUP'], ['SCAN_SWEEPER', null, 'LOST_SETUP'], ['CLAIM_VIDEOS', null, 'LOST_SETUP'], ['HELP_REQUESTS', null, 'FAILING']]);
+    await allOn(); for (const name of JOBS) await ran(name, before(1000));
+    const [mc] = await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Harbor Carriers', 'health test harbor') RETURNING id`);
+    await db.query(`INSERT INTO google_connections (domain, "mcId", "serviceAccount", "keyCiphertext", "checksOn", "testPassedAt", "updatedAt", "lastReadAt", "lastGoodReadAt", "keyRefusedAt") VALUES ('harbor.example.test', $1, 'reader@example.test', 'sealed', true, $2, $2, $3, $3, $3)`, [mc.id, before(9 * DAY), before(3 * DAY)]);
+    const line = ['GOOGLE_READ', 'Harbor Carriers', 'FAILING'];
+    expect([await home(), await home(true)]).toEqual([[], [line]]);
+    // A key this server can't open has no row of its own, so everyone keeps this one. No link and no key in it.
+    await db.query('UPDATE google_connections SET "keyRefusedAt" = NULL'); keyOpens = false;
+    expect(await home()).toEqual([line]);
+    expect(JSON.stringify(await health.forNeedsYou())).not.toMatch(/sealed|reader@|connectionId|needsYou/);
+    expect(JSON.stringify((await health.overview()).jobs)).not.toMatch(/needsYou/);
+    // Only its Dispatch group fails, while the users' read saves every hour: once the group hasn't been read for its Late time.
+    keyOpens = true;
+    await db.query(`UPDATE google_connections SET "dispatchGroup" = 'dispatch@harbor.example.test', "groupFailureCode" = 'HTTP_403', "lastReadAt" = $1, "lastGoodReadAt" = $1`, [before(MIN)]);
+    const group = (at: Date) => db.query(`INSERT INTO google_group_members (email, "readAt", "connectionId") SELECT 'riley@harbor.example.test', $1, id FROM google_connections ON CONFLICT (email, coalesce("connectionId", '00000000-0000-0000-0000-000000000000')) DO UPDATE SET "readAt" = $1`, [at]);
+    const harbor = async () => (await health.overview()).jobs.find(item => item.mcName);
+    await group(before(HOUR));
+    expect(await home()).toEqual([]);
+    expect(await harbor()).toMatchObject({ state: 'FAILING', failureCode: 'HTTP_403', lastOkAt: before(HOUR) });
+    await group(before(2 * DAY));
+    expect(await home()).toEqual([line]);
+    // The whole read failing once as well doesn't hide it: the group still hasn't been read.
+    await db.query(`UPDATE google_connections SET "lastFailureCode" = 'TIMEOUT'`);
+    expect(await home()).toEqual([line]);
+    await db.query('UPDATE google_connections SET "lastFailureCode" = NULL');
+    // One person's membership checked since the failed read isn't a good read of the group.
+    await db.query(`INSERT INTO google_group_members (email, "readAt", "connectionId") SELECT 'jordan@harbor.example.test', $1, id FROM google_connections`, [real]);
+    expect(await harbor()).toMatchObject({ state: 'FAILING', lastOkAt: before(2 * DAY) });
+    expect(await home()).toEqual([line]);
+    await db.query('DELETE FROM google_group_members');
+    expect(await harbor()).toMatchObject({ state: 'FAILING', lastOkAt: null });
+  });
+
+  it('sends a Monday run that was cut off to Needs you, with its days (slice 2)', async () => {
+    const real = new Date(), before = (ms: number) => new Date(real.getTime() - ms);
+    for (const name of JOBS) await ran(name, before(1000));
+    await db.query(`UPDATE job_runs SET "lastOkAt" = $1 WHERE job = 'RETENTION'`, [before(7 * DAY)]);
+    await db.query(`INSERT INTO retention_runs (day, "startedAt", "finishedAt", failed) VALUES ('2026-12-21', $1, NULL, 0)`, [before(4 * HOUR)]);
+    expect((await health.forNeedsYou()).jobs).toEqual([expect.objectContaining({ job: 'RETENTION', state: 'FAILING', reason: 'DIDNT_FINISH', mondayOn: '2026-12-21', runsAgainOn: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) })]);
+  });
+
   it('keeps a Monday run that failed or was cut off Failing until a later Monday’s run ends', async () => {
     const run = (day: string, startedAt: Date, finishedAt: Date | null, failed = 0) => db.query(`INSERT INTO retention_runs (day, "startedAt", "finishedAt", failed) VALUES ($1, $2, $3, $4)`, [day, startedAt, finishedAt, failed]);
     const monday = new Date('2026-12-21T05:30:00Z');

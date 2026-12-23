@@ -693,6 +693,16 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S90 slice 1 | wording | wording | Later | Unnamed encryption key; “Actions” for One-click actions | fixed |
 | 2026-12-22 | S90 slice 1 | accessibility | accessibility | Later | Try again 32px high on phones | fixed |
 | 2026-12-22 | S90 slice 1 | tests | test-gap | Later | Pass 2: emergency administrator’s line not tested over HTTP | later |
+| 2026-12-23 | S90 slice 2 | ux, architect | missing-state | Should fix | Jobs row gone when IT tasks’ read fails | fixed |
+| 2026-12-23 | S90 slice 2 | engineer | missing-state | Should fix | An MC failing only on its Dispatch group never reaches Needs you | fixed |
+| 2026-12-23 | S90 slice 2 | wording | wording | Should fix | RingCentral and database codes shown as code on the home page | fixed |
+| 2026-12-23 | S90 slice 2 | tests | test-gap | Should fix | “Never a code” check passes for a lower-cased code | fixed |
+| 2026-12-23 | S90 slice 2 | tests | test-gap | Should fix | Row order, card text and plan filter untested | fixed |
+| 2026-12-23 | S90 slice 2 | engineer | missing-state | Later | A deploy hides a failing job that never worked | fixed |
+| 2026-12-23 | S90 slice 2 | wording | wording | Later | Card says “a background job” for several | fixed |
+| 2026-12-23 | S90 slice 2 | tests | test-gap | Later | Keeping records never goes through forNeedsYou in a test | fixed |
+| 2026-12-23 | S90 slice 2 | tests | test-gap | Later | Emergency administrator’s exception untested over HTTP | fixed |
+| 2026-12-23 | S90 slice 2 | tests | demo-gap | Later | Demo test passes with an empty jobs list | fixed |
 | 2026-12-23 | S87 slice 3 | engineer, tests | missing-state | Should fix | Someone whose removal is finished counts as a holder again until they are marked as left | fixed |
 | 2026-12-23 | S87 slice 3 | wording | wording | Should fix | Line for several managers' records unclear, and wrong with three holders | fixed |
 | 2026-12-23 | S87 slice 3 | wording, ux | wording | Later | Two open setups: only the newest named, as if it were the wrong one | fixed |
@@ -921,3 +931,8 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-23 | S88 slice 2 | Focus lost if the whole request finishes or is cancelled behind an open Google dialog | accessibility |
 | 2026-12-22 | S92 design | Limit how often one account can be unlocked in an hour | security-boundary |
 | 2026-12-22 | S92 design | Record Telegram connected and disconnected in the security history | privacy-scope |
+
+From S90 slice 2 (Dec 23):
+- wording (third case, worth building): every failure code the API can record, RingCentral’s and Google’s included, has words in `WHY` and `FAILURE_HELP` (S85 slice 1, System health 2+3, S90 slice 2).
+- missing-state: “each job’s outside service fails” also asserts the job reaches Needs you after its Late time, for the main company and an MC, with the Dispatch group failing alone as its own case (S85 slice 2 twice, System health 2+3, S90 slice 2).
+- demo-gap: “Demo records keep what they send” fails when a list the demo is meant to fill is empty (S81 slices 2 and 6, S86 slice 1, S88 slice 1, S90 slice 2).

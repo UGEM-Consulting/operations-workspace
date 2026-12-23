@@ -341,6 +341,14 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     // It reads anything but never takes on work: an invitation would make it responsible.
     await agent.get('/api/it/tasks').set(headers).expect(200);
     expect((await agent.post('/api/onboarding/invitations').set(headers).send({}).expect(403)).body.message).toMatch(/emergency administrator/);
+    // Section 90 slice 2: a refused MC key has one row in Needs you, whoever looks: Replace the Google key, or the job for the
+    // emergency administrator, who can't open the connection.
+    const [mc] = await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Fictional Refused Key', 'fictional refused key') RETURNING id`);
+    await db.query(`INSERT INTO google_connections (domain, "mcId", "serviceAccount", "keyCiphertext", "checksOn", "testPassedAt", "updatedAt", "keyRefusedAt") VALUES ('refused.example.test', $1, 'reader@example.test', 'sealed', true, now() - interval '9 days', now() - interval '9 days', now() - interval '3 days')`, [mc.id]);
+    const rows = async (who: typeof agent) => { const keys = (await who.get('/api/it/tasks/needs-you').set(headers).expect(200)).body.googleKeys, jobs = (await who.get('/api/system-health/needs-you').set(headers).expect(200)).body.jobs;
+      return [keys.map((key: { mcName: string }) => key.mcName), jobs.filter((job: { mcName?: string }) => job.mcName).map((job: { mcName: string }) => job.mcName)]; };
+    expect([await rows(agents.admin), await rows(agent)]).toEqual([[['Fictional Refused Key'], []], [[], ['Fictional Refused Key']]]);
+    await db.query('DELETE FROM google_connections WHERE "mcId" = $1', [mc.id]); await db.query('DELETE FROM mcs WHERE id = $1', [mc.id]);
     // Reads sent as POSTs still pass (here a lookup of who owns an email), and its alert list leaves out work it never gets.
     expect((await agent.post('/api/dispatch/existing/account-owners').set(headers).send({})).status).not.toBe(403);
     expect((await agent.get('/api/staff/telegram').set(headers).expect(200)).body.alerts).toEqual(expect.not.arrayContaining(['REVIEW_WAITING', 'LB_SEAT_ASKED', 'EMERGENCY_SIGN_IN']));
@@ -403,6 +411,9 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect(health.database.migration).toBe(newestMigration(db));
     expect(JSON.stringify(health)).not.toMatch(/@example\.test/);
     await agents.it.get('/api/system-health').set(headers).expect(403);
+    // Section 90 slice 2: the home page's own small read, administrators only.
+    expect((await agents.admin.get('/api/system-health/needs-you').set(headers).expect(200)).body).toEqual({ jobs: expect.any(Array) });
+    for (const agent of [agents.it, agents.manager]) await agent.get('/api/system-health/needs-you').set(headers).expect(403);
     await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'STAFF', id: old.id }).expect(409);
     await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'GROUPS', id: failed.id }).expect(400);
     // Telegram isn't set up in this test, so it can't be sent (the notifications tests send one).

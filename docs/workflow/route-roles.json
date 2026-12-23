@@ -1470,6 +1470,7 @@
     "GET /api/staff/signature",
     "GET /api/staff/telegram",
     "GET /api/system-health",
+    "GET /api/system-health/needs-you",
     "GET /api/telegram/groups",
     "GET /api/users",
     "GET /api/users/:id/open-records",

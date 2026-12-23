@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { banner, finishedAt, type Job, jobsTitle, problems, sortJobs, splitJobs, stateLines, stateOf, stateWords } from './job-view.ts';
+import { banner, finishedAt, type Job, JOBS_ROW, jobsTitle, needsYouJobs, needsYouText, placeJobsRow, problems, rowsToPlan, sortJobs, splitJobs, stateLines, stateOf, stateWords } from './job-view.ts';
 import { JOB, JOB_HELP, MISSING, REASON, STATE } from './words.ts';
 
 // Section 90 slice 1: the words, order and limits of System health's jobs.
@@ -77,6 +77,46 @@ describe('System health’s jobs (section 90)', () => {
     assert.deepEqual(missing('SAFETY_REMINDERS', 'LOST_SETUP'), ['Worked until', 'Neither email nor the Telegram bot is set up any more']);
     assert.deepEqual(missing('RC_READ', 'NOT_SET_UP'), ['The RingCentral credential isn’t set up']);
     assert.deepEqual(missing('CLAIM_VIDEOS', 'LOST_SETUP'), ['Worked until', 'File storage isn’t set up any more']);
+  });
+  it('writes Needs you’s one row for one job, in each state', () => {
+    const row = (one: Job) => { const { urgent, title, detail } = needsYouJobs([one])!; return [urgent, title, ...detail.map(line => [line.text, line.iso].filter(Boolean).join(' @'))]; };
+    assert.equal(needsYouJobs([]), null);
+    assert.deepEqual(row(late('SAFETY_REMINDERS', { lastFinishedAt: EARLIER })), [true, 'Late: Safety reminders', `Last finished @${EARLIER}`, `should have finished by @${T}`]);
+    assert.deepEqual(row(late('SAFETY_REMINDERS', { lastFinishedAt: null, lastOkAt: null, lastRunAt: null })), [true, 'Late: Safety reminders', 'Hasn’t finished a run yet', `should have finished by @${T}`]);
+    assert.deepEqual(row(failing('GOOGLE_READ', { failureCode: 'TOKEN_HTTP_400' })), [true, 'Failing: Reading Google Workspace', 'Google refused the key', `last worked @${EARLIER}`]);
+    assert.deepEqual(row(failing('GOOGLE_READ', { mcName: 'Lakeside', reason: 'KEY_REFUSED', failureCode: null, lastOkAt: null })), [true, 'Failing: Reading Google Workspace: Lakeside', 'Google refused the key']);
+    assert.deepEqual(row(job('TELEGRAM_READ', { state: 'LOST_SETUP', needsLook: true })), [true, 'No longer set up: Reading Telegram', 'The Telegram bot isn’t set up any more', `last worked @${T}`]);
+    // Every reason the API can send has its own words, and a code without words is never shown as a code.
+    const why = (over: Partial<Job>) => row(failing('RC_READ', over))[2];
+    assert.deepEqual(Object.fromEntries(listed(api('job-states.ts'), 'JOB_REASONS').map(reason => [reason, why({ reason, failureCode: null })])), { KEY_REFUSED: 'Google refused the key', KEY_UNREADABLE: 'The key can’t be opened',
+      KEY_NOT_TESTED: 'The new key hasn’t been tested', RC_REFUSED: 'RingCentral refused the sign-in', DIDNT_FINISH: 'Didn’t finish on Monday' });
+    assert.deepEqual(['RC_403', 'RC_TOKEN_5XX', '57014', null].map(failureCode => why({ failureCode })), ['Not allowed by RingCentral', 'RingCentral had an error', 'Something went wrong', 'Something went wrong']);
+    // Keeping records alone waits for Monday; with another job the row is urgent.
+    const keeping = failing('RETENTION', { reason: 'DIDNT_FINISH', failureCode: null, mondayOn: '2026-12-21', runsAgainOn: '2026-12-28' });
+    assert.deepEqual(row(keeping), [false, 'Failing: Keeping records', 'Didn’t finish on Monday, Dec 21', 'runs again Monday, Dec 28']);
+    assert.equal(needsYouJobs([keeping, late('LEAVING')])!.urgent, true);
+    assert.equal(needsYouJobs([late('RETENTION')])!.urgent, false);
+  });
+  it('counts several jobs in Needs you’s row, then names two', () => {
+    const text = (jobs: Job[]) => { const { title, detail } = needsYouJobs(jobs)!; return [title, detail.map(line => line.text).join()]; };
+    assert.deepEqual(text([late('SAFETY_REMINDERS'), failing('GOOGLE_READ')]), ['2 background jobs need a look', 'Failing: Reading Google Workspace · Late: Safety reminders']);
+    assert.deepEqual(text([late('TELEGRAM_READ'), late('STAFF_ALERTS'), late('LEAVING'), late('RETENTION'), late('CLAIM_VIDEOS')]), ['5 background jobs need a look', 'Late: Reading Telegram, Staff alerts and 3 more jobs']);
+  });
+  it('puts Needs you’s row for jobs first, or Keeping records alone after the work and before the messages', () => {
+    const rows = ['overdue', 'blocked', 'out-STAFF', 'mfa'].map(key => ({ key })), jobs = { key: JOBS_ROW }, keys = (list: { key: string }[]) => list.map(row => row.key).join();
+    assert.equal(keys(placeJobsRow(rows, jobs, true, 2)), 'jobs,overdue,blocked,out-STAFF,mfa');
+    assert.equal(keys(placeJobsRow(rows, jobs, false, 2)), 'overdue,blocked,jobs,out-STAFF,mfa');
+    assert.equal(keys(placeJobsRow(rows, null, true, 2)), 'overdue,blocked,out-STAFF,mfa');
+    assert.equal(keys(rowsToPlan(placeJobsRow(rows, jobs, true, 2))), 'overdue,blocked,out-STAFF,mfa');
+    assert.deepEqual(rowsToPlan([jobs]), []);
+    assert.match(needsYouText([jobs, ...rows]), /^Background jobs first, then overdue, due today,/);
+    assert.match(needsYouText([...rows, jobs]), /^Overdue first, then due today,/);
+    assert.equal(needsYouText([]), 'Nothing overdue, due today or blocked.');
+    assert.equal(needsYouText([jobs]), 'Nothing overdue, due today or blocked, but a background job needs a look.');
+    assert.equal(needsYouText([jobs], 2), 'Nothing overdue, due today or blocked, but background jobs need a look.');
+    // IT's list couldn't be read: nothing is claimed about it.
+    assert.equal(needsYouText([jobs], 1, false), 'A background job needs a look. The rest of this list couldn’t be loaded.');
+    assert.equal(needsYouText([jobs], 3, false), 'Background jobs need a look. The rest of this list couldn’t be loaded.');
   });
   it('explains each problem once, the jobs’ before the messages’', () => {
     const message = (failureCode: string, status = 'FAILED') => ({ failureCode, status }) as never;
