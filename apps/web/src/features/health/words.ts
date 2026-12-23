@@ -24,10 +24,10 @@ export const JOB: Record<string, { label: string; every: string }> = {
 export const STATE: Record<string, { label: string; tone: 'danger' | 'success' | 'neutral' }> = {
   FAILING: { label: 'Failing', tone: 'danger' }, LATE: { label: 'Late', tone: 'danger' }, LOST_SETUP: { label: 'No longer set up', tone: 'danger' }, NOT_SET_UP: { label: 'Not set up', tone: 'neutral' },
   OFF: { label: 'Off', tone: 'neutral' }, NOTHING_YET: { label: 'Nothing to do yet', tone: 'neutral' }, WORKING: { label: 'Working', tone: 'success' }, NOT_RECORDED: { label: 'Not recorded', tone: 'neutral' } };
-/** What a job that isn't set up is missing, before "isn’t set up". */
-const BOT = 'The Telegram bot', SEND = 'Neither email nor the Telegram bot', STORAGE = 'File storage', GOOGLE_KEY = 'The Google key';
+/** What a job that isn't set up is missing, with its verb: "set up" or "set up any more" follows. */
+const BOT = 'The Telegram bot isn’t', SEND = 'Neither email nor the Telegram bot is', STORAGE = 'File storage isn’t', GOOGLE_KEY = 'The Google key isn’t';
 export const MISSING: Record<string, string> = { TELEGRAM_READ: BOT, TELEGRAM_GROUPS: BOT, ANNOUNCEMENTS: BOT, STAFF_ALERTS: SEND, APPLICANT_UPDATES: SEND, SAFETY_REMINDERS: SEND,
-  SIGNED_COPIES_APPLICANTS: STORAGE, SIGNED_COPIES_DRIVERS: STORAGE, SCAN_SWEEPER: STORAGE, CLAIM_VIDEOS: STORAGE, GOOGLE_READ: GOOGLE_KEY, GOOGLE_TRANSFERS: GOOGLE_KEY, RC_READ: 'The RingCentral credential' };
+  SIGNED_COPIES_APPLICANTS: STORAGE, SIGNED_COPIES_DRIVERS: STORAGE, SCAN_SWEEPER: STORAGE, CLAIM_VIDEOS: STORAGE, GOOGLE_READ: GOOGLE_KEY, GOOGLE_TRANSFERS: GOOGLE_KEY, RC_READ: 'The RingCentral credential isn’t' };
 /** Why a job's reads are paused; the setting it names follows as a link. */
 export const REASON: Record<string, string> = { KEY_REFUSED: 'Google refused the key. Replace it in', KEY_UNREADABLE: 'Its key can’t be opened on this server. Replace it in',
   KEY_NOT_TESTED: 'The new key hasn’t been tested. Test it in', RC_REFUSED: 'RingCentral refused the workspace’s sign-in. Fix it in' };
@@ -37,10 +37,10 @@ export const JOB_HELP: Record<string, { title: string; means: string; todo: stri
   LATE: { title: 'Late', ...LATE },
   LATE_TELEGRAM: { title: 'Late', means: LATE.means, todo: `${LATE.todo} For Reading Telegram, don’t wait: Telegram keeps unread messages for about a day.` },
   LOST_SETUP: { title: 'No longer set up', means: 'The server no longer has the setting this job needs, so its work has stopped.', todo: 'Check the API’s secret settings on Render. A deploy may have lost one. Then restart the API service.' },
-  KEY_UNREADABLE: { title: 'The key can’t be opened', means: 'The MC’s Google key is stored locked, and this server can’t unlock it, so its Google isn’t read.', todo: 'If other MCs say the same, check the key that locks them in the API’s secret settings on Render. If it’s only this one, use Replace key in Settings › Google Workspace.' },
+  KEY_UNREADABLE: { title: 'The key can’t be opened', means: 'The MC’s Google key is stored locked, and this server can’t unlock it, so its Google isn’t read.', todo: 'If other MCs say the same, check GOOGLE_KEYS_ENCRYPTION_KEY in the API’s secret settings on Render. If it’s only this one, use Replace key in Settings › Google Workspace.' },
   KEY_NOT_TESTED: { title: 'The new key hasn’t been tested', means: 'Google is read again only once a test of the new key passes.', todo: 'Open the MC’s connection in Settings › Google Workspace and use Test connection.' },
   RC_REFUSED: { title: 'RingCentral refused the sign-in', means: 'RingCentral no longer accepts the workspace’s credential, so reading it is paused.', todo: 'Open Settings › RingCentral, follow what it says about the credential, then use Test connection.' },
-  DIDNT_FINISH: { title: 'Didn’t finish on Monday', means: 'The server stopped in the middle of the weekly deleting, so some records past their time may still be here. Nothing was deleted that shouldn’t be.', todo: 'Nothing: it carries on next Monday. If it happens again, check whether the server restarts early on Mondays.' },
+  DIDNT_FINISH: { title: 'Didn’t finish on Monday', means: 'The weekly deleting started but didn’t finish, usually because the server stopped. Some records past their time may still be here. Nothing was deleted that shouldn’t be.', todo: 'Nothing: it carries on next Monday. If it happens again, check whether the server restarts early on Mondays.' },
 };
 export const TO: Record<string, string> = { SYSTEM_ADMIN: 'An administrator', DISPATCHER_MANAGER: 'A dispatch manager', IT_SPECIALIST: 'An IT specialist', TEAM_LEAD: 'A team lead',
   SAFETY_MANAGER: 'The Safety Director', SAFETY_LEAD: 'A Safety lead', SAFETY_STAFF: 'A Safety Manager', VIEWER: 'A View only account', GENERAL_MANAGER: 'A general manager',

@@ -103,7 +103,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
  onApplicationBootstrap() {
   if (this.timer) clearInterval(this.timer);
   this.sweep();
-  this.timer = setInterval(() => this.sweep(), DELIVERY_RETRY.sweepMs);
+  this.timer = setInterval(() => this.sweep(), JOB_RULES.APPLICANT_UPDATES.everyMs);
   this.timer.unref();
   if (this.pollTimer) clearInterval(this.pollTimer);
   if (this.telegram.enabled && this.config.get('NODE_ENV') !== 'test') void this.waitLoop();

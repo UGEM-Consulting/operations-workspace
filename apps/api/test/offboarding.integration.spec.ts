@@ -390,9 +390,12 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
   it('shows undelivered messages and job runs to administrators, and puts a staff alert back in its outbox once (section 67 part 2)', async () => {
     const [failed] = await db.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, "failureCode", attempts) VALUES ('IT_SETUP_WAITING', $1, gen_random_uuid(), 'TELEGRAM', 'FAILED', 'MAX_ATTEMPTS', 5) RETURNING id`, [users.it.id]);
     const [old] = await db.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, "failureCode", attempts, "createdAt") VALUES ('IT_SETUP_WAITING', $1, gen_random_uuid(), 'TELEGRAM', 'FAILED', 'MAX_ATTEMPTS', 5, now() - interval '8 days') RETURNING id`, [users.it.id]);
+    // Stuck for 20 minutes, and older than the failed one: stuck messages come first all the same (section 90).
+    const [stuck] = await db.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, attempts, "createdAt", "claimedAt") VALUES ('IT_SETUP_WAITING', $1, gen_random_uuid(), 'TELEGRAM', 'SENDING', 1, now() - interval '1 day', now() - interval '20 minutes') RETURNING id`, [users.it.id]);
     await recordRun(db, 'LEAVING'); await recordRun(db, 'RETENTION', { code: '57014' });
     const health = (await agents.admin.get('/api/system-health').set(headers).expect(200)).body;
     expect(health.messages.find((row: { id: string }) => row.id === failed.id)).toMatchObject({ outbox: 'STAFF', to: 'IT_SPECIALIST', failureCode: 'MAX_ATTEMPTS', canRetry: true });
+    expect(health.messages[0]).toMatchObject({ id: stuck.id, status: 'SENDING' });
     expect(health.messages.find((row: { id: string }) => row.id === old.id)).toMatchObject({ canRetry: false });
     expect(health.jobs.find((job: { job: string }) => job.job === 'RETENTION')).toMatchObject({ failureCode: '57014', lastOkAt: null });
     expect(health.jobs.find((job: { job: string }) => job.job === 'LEAVING').lastOkAt).toEqual(expect.any(String));
@@ -404,7 +407,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     // Telegram isn't set up in this test, so it can't be sent (the notifications tests send one).
     expect((await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'STAFF', id: failed.id }).expect(409)).body.message).toMatch(/Telegram bot isn’t set up/);
     expect(await db.query(`SELECT status, "retriedAt" FROM notification_deliveries WHERE id = $1`, [failed.id])).toEqual([{ status: 'FAILED', retriedAt: null }]);
-    await db.query(`DELETE FROM notification_deliveries WHERE id = ANY($1)`, [[failed.id, old.id]]); await db.query('DELETE FROM job_runs');
+    await db.query(`DELETE FROM notification_deliveries WHERE id = ANY($1)`, [[failed.id, old.id, stuck.id]]); await db.query('DELETE FROM job_runs');
   });
 
   it('lists company accounts with their holders for IT, flags one left open and records a company mailbox (section 67 part 2)', async () => {

@@ -24,7 +24,7 @@ const word = (map: Record<string, string>, key: string | null) => (key ? map[key
 const FIXED = 'border-t border-border [&_table]:table-fixed';
 
 function StateLine({ line }: { line: Line }) {
-  return <span className="text-xs text-muted-foreground">{line.text}{line.iso && <> <LocalTime iso={line.iso} format="when" /></>}
+  return <span className="text-xs text-muted-foreground">{line.text}{line.iso && <> <span className="whitespace-nowrap"><LocalTime iso={line.iso} format="when" /></span></>}
     {line.link && <> <Link href={line.link.href} className="font-medium text-primary underline underline-offset-2 max-sm:flex max-sm:min-h-10 max-sm:items-center">{line.link.label}</Link></>}</span>;
 }
 function JobRows({ jobs, setup, caption }: { jobs: Job[]; setup: SystemHealth['setup']; caption: string }) {
@@ -80,12 +80,12 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
     { key: 'what', label: 'What', primary: true, cell: row => <span className="flex flex-col"><span>{word(KIND, row.kind)}</span><span className="text-xs text-muted-foreground">{OUTBOX[row.outbox] ?? row.outbox} · {row.channel === 'EMAIL' ? 'Email' : 'Telegram'}</span></span> },
     { key: 'to', label: 'To', hideBelow: 'md', cell: row => TO[row.to] ?? 'Recorded recipient' },
     { key: 'why', label: 'Why', cell: row => row.status === 'SENDING' ? <Badge label="Stuck sending" tone="warning" /> : <span className="flex flex-col items-start"><Badge label="Not delivered" tone="danger" /><span className="text-xs text-muted-foreground">{word(WHY, row.failureCode)}</span></span> },
-    { key: 'action', label: 'Try again', cell: row => row.canRetry ? <Button size="sm" variant="outline" onClick={() => { setRetry(row); setError(''); }}>Try again</Button>
+    { key: 'action', label: 'Try again', cell: row => row.canRetry ? <Button size="sm" variant="outline" className="max-sm:h-11" onClick={() => { setRetry(row); setError(''); }}>Try again</Button>
       : <span className="text-xs text-muted-foreground">{row.retriedAt ? 'Tried again already' : row.outbox === 'STAFF' || row.outbox === 'APPLICANT' ? row.status === 'FAILED' ? 'Too old, or no longer applies' : '—' : 'Not offered'}</span> },
   ]} />;
   return <div className="space-y-6">
     <Alert tone={top.tone} title={top.title}><p>{top.text}</p>
-      {top.jobs && <Button asChild size="sm" variant="outline" className="mt-2 max-sm:h-11"><a href="#background-jobs" onClick={() => jobsTitle.current?.focus({ preventScroll: true })}>See background jobs<ArrowDown aria-hidden="true" className="size-4" /></a></Button>}</Alert>
+      {top.jobs && <Button asChild size="sm" variant="outline" className="mt-2 max-sm:h-11"><a href="#background-jobs">See background jobs<ArrowDown aria-hidden="true" className="size-4" /></a></Button>}</Alert>
     <Card>
       <CardHeader title="Messages not delivered" description={`The last 30 days, ${data.counts.stuck ? 'stuck ones first, then the newest' : 'newest first'}.${total > data.messages.length ? ` Only the first ${data.messages.length} of ${total} are listed here.` : ''} Try again is offered once, within a week, for staff alerts and applicant updates; never for announcements, Safety reminders or groups.`} />
       {data.messages.length ? <div className="mt-3">{messageRows(data.messages.slice(0, MESSAGES_SHOWN), 'Messages not delivered')}
@@ -93,8 +93,8 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
         : <p className="px-4 pb-4 pt-3 text-sm text-muted-foreground sm:px-5 sm:pb-5">Nothing undelivered.</p>}
     </Card>
     <div className="grid items-start gap-6 xl:grid-cols-5">
-      <Card id="background-jobs" className="scroll-mt-20 xl:col-span-3">
-        <CardHeader headingRef={jobsTitle} title="Background jobs" description="What needs a look comes first. Finished means the run ended, even if it failed or had nothing to do." />
+      <Card className="xl:col-span-3">
+        <CardHeader headingRef={jobsTitle} headingId="background-jobs" title="Background jobs" description="What needs a look comes first. Finished means the run ended, even if it failed or had nothing to do." />
         <div className="mt-3">{first.length ? <JobRows jobs={first} setup={data.setup} caption="Background jobs" /> : <p className="border-t border-border px-4 py-4 text-sm text-muted-foreground sm:px-5">No job needs a look.</p>}
           {rest.length > 0 && <ShowMore more={more} fewer="Show fewer jobs"><JobRows jobs={rest} setup={data.setup} caption="Other background jobs" /></ShowMore>}</div>
       </Card>

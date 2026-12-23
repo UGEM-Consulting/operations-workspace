@@ -1106,8 +1106,10 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await read();
     await okAgo(CONFLICT_AFTER_MS * 2);
     const before = (await job()).lastOkAt;
+    const finished = async () => (await db.query(`SELECT "lastFinishedAt" FROM job_runs WHERE job = 'TELEGRAM_READ'`))[0].lastFinishedAt, lastFinished = await finished();
     conflicts = 2; await read(); // The first refusal: not a good read, and too soon to call a failure.
     expect(await job()).toEqual({ failureCode: null, lastOkAt: before, lastFailedAt: null });
+    expect(await finished()).toEqual(lastFinished); // Nor a finished one (section 90).
     // Refused for 5 minutes here, but another instance read a moment ago.
     service.conflictSince = Date.now() - CONFLICT_AFTER_MS;
     await okAgo(30_000);

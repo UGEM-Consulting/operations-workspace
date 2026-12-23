@@ -66,6 +66,11 @@ export class GoogleSources {
     return { id: row.id, domain: row.domain, mcName: row.mcName ?? null, client, cipher: row.keyCiphertext };
   }
 
+  /** Why a connection whose checks are on isn't read now, in the order it is said; null: it is read (the same rule as checking). */
+  pausedReason(row: ConnectionKeyRow & { keyRefusedAt: Date | null; testPassedAt: Date | null }): 'KEY_REFUSED' | 'KEY_NOT_TESTED' | 'KEY_UNREADABLE' | null {
+    return row.keyRefusedAt ? 'KEY_REFUSED' : !row.testPassedAt ? 'KEY_NOT_TESTED' : this.source(row) ? null : 'KEY_UNREADABLE';
+  }
+
   /**
    * MC connections whose checks may read Google: live, checks on, the key's test passed and not refused (after Google refuses a
    * key, or a key is replaced, reads stop until a test of the new key passes).

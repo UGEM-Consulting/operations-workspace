@@ -125,6 +125,10 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
   it('one instance reads at a time, and nothing is saved once the checks go off', async () => {
     await db.query(`UPDATE rc_settings SET "readingUntil" = now() + interval '5 minutes' WHERE id = 1`);
     expect(await checks.read()).toBe(false);
+    // Section 90: the tracked read records that it ran, not that it finished.
+    await db.query(`DELETE FROM job_runs WHERE job = 'RC_READ'`);
+    expect(await (checks as unknown as { trackedRead(): Promise<boolean> }).trackedRead()).toBe(false);
+    expect(await db.query(`SELECT "lastFinishedAt", "lastOkAt", "lastFailedAt" FROM job_runs WHERE job = 'RC_READ'`)).toEqual([{ lastFinishedAt: null, lastOkAt: null, lastFailedAt: null }]);
     expect(asked).toEqual([]);
     await db.query(`UPDATE rc_settings SET "readingUntil" = NULL WHERE id = 1`);
     whileListing = () => settings.update(admin, { version: 1, checksOn: false });

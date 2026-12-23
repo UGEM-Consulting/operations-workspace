@@ -289,9 +289,10 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     const settings = source ? await this.state(source) : null;
     if (!source && connectionId) {
       // An MC connection that isn't read now: say why (a refused key, an untested key, or one that can't be opened here).
-      const [row] = await this.db.query(`SELECT "checksOn", "keyRefusedAt", "testPassedAt" FROM google_connections WHERE id = $1 AND "removedAt" IS NULL`, [connectionId]) as { checksOn: boolean; keyRefusedAt: Date | null; testPassedAt: Date | null }[];
-      if (row?.checksOn) throw new ConflictException(row.keyRefusedAt ? 'Google refused this connection’s key. Replace the key and test it first.'
-        : !row.testPassedAt ? 'Test the connection first: reads start once a test of its key passes.' : 'This connection’s key can’t be opened on this server. Replace the key.');
+      const [row] = await this.db.query(`SELECT id, domain, "keyCiphertext", "checksOn", "keyRefusedAt", "testPassedAt" FROM google_connections WHERE id = $1 AND "removedAt" IS NULL`, [connectionId]) as { id: string; domain: string; keyCiphertext: string | null; checksOn: boolean; keyRefusedAt: Date | null; testPassedAt: Date | null }[];
+      const reason = row?.checksOn ? this.sources.pausedReason(row) : null;
+      if (row?.checksOn) throw new ConflictException(reason === 'KEY_REFUSED' ? 'Google refused this connection’s key. Replace the key and test it first.'
+        : reason === 'KEY_NOT_TESTED' ? 'Test the connection first: reads start once a test of its key passes.' : 'This connection’s key can’t be opened on this server. Replace the key.');
     }
     if (!source || !settings?.checksOn) throw new BadRequestException('Google checks are turned off.');
     if (settings.lastReadAt && Date.now() - settings.lastReadAt.getTime() < READ_NOW_GAP_MS) return { read: false, at: settings.lastReadAt };

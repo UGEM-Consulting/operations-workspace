@@ -4,7 +4,7 @@ import { IsIn, IsUUID } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
-import { Role } from '../users/user.entity';
+import { Role, type User } from '../users/user.entity';
 import { type JobName, type JobNeed, JOB_RULES, JOBS } from './job-runs';
 import { type JobFacts, jobState } from './job-states';
 import { GoogleModule } from '../google/google.module';
@@ -61,7 +61,7 @@ export class SystemHealthService {
   constructor(private readonly db: DataSource, private readonly config: ConfigService, private readonly email: EmailService, private readonly telegram: TelegramClient,
     private readonly notifications: NotificationsService, private readonly updates: UpdatesService, private readonly sources: GoogleSources, private readonly ringCentral: RingCentralService) {}
   /** Admin › System health: undelivered messages, the background jobs, Telegram reading and what is set up. */
-  async overview() {
+  async overview(user?: User) {
     const messages = await this.db.query(`SELECT * FROM (${ROWS}) x WHERE (x.status = 'FAILED' AND x."createdAt" > now() - interval '${SHOWN_DAYS} days')
       OR (x.status = 'SENDING' AND x."claimedAt" < now() - interval '10 minutes') ORDER BY x.status = 'SENDING' DESC, x."createdAt" DESC LIMIT 100`);
     const setup = await this.setup();
@@ -73,7 +73,8 @@ export class SystemHealthService {
       FROM (SELECT * FROM (${ROWS}) x WHERE (x.status = 'FAILED' AND x."createdAt" > now() - interval '${SHOWN_DAYS} days') OR (x.status = 'SENDING' AND x."claimedAt" < now() - interval '10 minutes')) y`);
     return {
       messages, counts,
-      jobs: await this.jobs(setup),
+      // An MC's connection page is closed to the emergency administrator, so their lines carry no link to it.
+      jobs: (await this.jobs(setup)).map(({ connectionId, ...job }) => (connectionId && !user?.emergency ? { ...job, connectionId } : job)),
       setup,
       database: { version: String(version).split(' ')[0], migration: migration?.name ?? null },
       claude: claude ? { on: claude.on, asked: claude.asked, monthlyLimit: claude.monthlyLimit } : null,
@@ -121,8 +122,7 @@ export class SystemHealthService {
       const shown = line({ ...row, ...monday.row }, { ...special.RETENTION, reason: monday.reason });
       return shown.state === 'FAILING' ? { ...shown, mondayOn: monday.on, runsAgainOn: monday.next } : shown;
     }), ...(await this.connections()).map(({ id, checksOn, keyCiphertext, keyRefusedAt, testPassedAt, changedAt, ...row }) => {
-      // The same order and reasons Read Google now gives when it can't read this connection.
-      const reason = !checksOn ? null : keyRefusedAt ? 'KEY_REFUSED' : !testPassedAt ? 'KEY_NOT_TESTED' : !this.sources.source({ id, domain: row.domain, keyCiphertext }) ? 'KEY_UNREADABLE' : null;
+      const reason = checksOn ? this.sources.pausedReason({ id, domain: row.domain, keyCiphertext, keyRefusedAt, testPassedAt }) : null;
       // Off: its old failure isn't sent, so a page from before section 90 doesn't call it Failing.
       return line({ ...row, connectionId: id, job: 'GOOGLE_READ', lastFinishedAt: row.lastRunAt, ...(checksOn ? {} : { lastFailedAt: null, failureCode: null }) },
         { off: checksOn ? null : 'GOOGLE_CHECKS', missing: false, reason, changedAt });
@@ -141,19 +141,21 @@ export class SystemHealthService {
   }
   /**
    * Keeping records deletes on Mondays only, and the hourly checks after a run count as finished, so its newest run says whether
-   * it worked: one that failed, or didn't end within 3 hours, is Failing until a later Monday's run ends.
+   * it worked: one that failed, stopped on an error, or didn't end within 3 hours, is Failing until a later Monday's run ends.
    */
   private async mondayRun(job: RunRow | undefined, changedAt: Date | null, now: Date) {
     const [run]: { day: string; startedAt: Date; finishedAt: Date | null; failed: number }[] = await this.db.query(`SELECT day::text AS day, "startedAt", "finishedAt", failed FROM retention_runs ORDER BY day DESC LIMIT 1`);
     const today = usDay('latest', now), counts = !!run && (!changedAt || run.startedAt > changedAt);
-    const cutOff = counts && !run.finishedAt && now.getTime() - run.startedAt.getTime() >= MONDAY_RUN_MS;
+    // A run stopped by an error has no end either, but its job recorded why: that is what to say, not that it was cut off.
+    const threw = counts && !run.finishedAt && !!job?.lastFailedAt && job.lastFailedAt >= run.startedAt && usDay('latest', job.lastFailedAt) === run.day;
+    const cutOff = counts && !run.finishedAt && !threw && now.getTime() - run.startedAt.getTime() >= MONDAY_RUN_MS;
     const failed = counts && !!run.finishedAt && run.failed !== 0;
     // That Monday's run ended well: an hourly check that failed later the same day says nothing about the deleting.
     const well = !!run?.finishedAt && run.failed === 0 && !!job?.lastFailedAt && usDay('latest', job.lastFailedAt) <= run.day;
     const row: Partial<RunRow> = failed ? { lastFailedAt: run.finishedAt, failureCode: run.failed < 0 ? 'UNKNOWN_TABLE' : job?.failureCode ?? 'FAILED' }
       : well ? { lastFailedAt: null, failureCode: null } : {};
     const monday = nextMonday(today);
-    return { row, reason: cutOff ? 'DIDNT_FINISH' as const : null, on: cutOff || failed ? run.day : null, next: run?.day === monday ? nextMonday(addDays(monday, 1)) : monday };
+    return { row, reason: cutOff ? 'DIDNT_FINISH' as const : null, on: cutOff || threw || failed ? run.day : null, next: run?.day === monday ? nextMonday(addDays(monday, 1)) : monday };
   }
   /**
    * Puts one failed message back in its outbox and asks its sender to send it now, as the other queues do: its normal tries
@@ -184,7 +186,7 @@ export class SystemHealthService {
 @Controller('system-health')
 export class SystemHealthController {
   constructor(private readonly health: SystemHealthService) {}
-  @Roles(Role.SYSTEM_ADMIN) @Get() overview() { return this.health.overview(); }
+  @Roles(Role.SYSTEM_ADMIN) @Get() overview(@Req() req: AuthRequest) { return this.health.overview(req.currentUser); }
   @Roles(Role.SYSTEM_ADMIN) @Post('retry') @HttpCode(200) retry(@Req() req: AuthRequest, @Body() dto: RetryDto) {
     if (!req.currentUser) throw new BadRequestException();
     return this.health.retry(req.currentUser, dto);

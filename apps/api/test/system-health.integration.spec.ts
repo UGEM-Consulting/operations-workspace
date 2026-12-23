@@ -14,6 +14,7 @@ import { AnnouncementsService } from '../src/modules/announcements/announcements
 import { AuthModule } from '../src/modules/auth/auth.module';
 import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { LeavingSweeper } from '../src/modules/dispatch/leaving-sweeper';
+import { GoogleSources } from '../src/modules/google/google-sources';
 import { type JobName, JOB_RULES, JOBS, trackJob } from '../src/modules/health/job-runs';
 import { SystemHealthModule, SystemHealthService } from '../src/modules/health/system-health';
 import { InsuranceRemindersService } from '../src/modules/insurance/reminders';
@@ -60,8 +61,10 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
     const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), AuthModule, SystemHealthModule, DispatchModule, SafetyModule, InsuranceModule, RetentionModule, AnnouncementsModule] }).compile();
     app = module.createNestApplication(); await app.init();
     expect(app.get(SystemHealthService)).toBeInstanceOf(SystemHealthService);
+    // The real rule for why an MC isn't read, with only the opening of its key made up.
+    const mcSources = Object.assign(Object.create(GoogleSources.prototype), { source: () => (keyOpens ? {} : null) });
     health = new SystemHealthService(db, { get: (name: string) => settings[name] } as never, {} as never, {} as never, {} as never, {} as never,
-      { source: () => (keyOpens ? {} : null) } as never, new RingCentralService(db, { get configured() { return rcConfigured; } } as never));
+      mcSources as never, new RingCentralService(db, { get configured() { return rcConfigured; } } as never));
     await db.query(`INSERT INTO retention_settings (id) VALUES (1) ON CONFLICT DO NOTHING`);
   }, 60000);
   beforeEach(allOn);
@@ -121,6 +124,12 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
     expect((await line()).state).toBe('LATE');
     await set(`"lastReadAt" = $1, "lastFailureCode" = 'HTTP_403'`, [ago(5 * MIN)]);
     expect(await line()).toMatchObject({ state: 'FAILING', reason: null, failureCode: 'HTTP_403' });
+    // Its new key passed a test after that failure: the failure no longer counts, even before the next read (8 PM's example).
+    await set(`"testPassedAt" = $1`, [ago(MIN)]);
+    expect(await line()).toMatchObject({ state: 'WORKING', needsLook: false });
+    // Its page is closed to the emergency administrator, so their line has no link to it.
+    const seen = async (emergency: boolean) => (await health.overview({ emergency } as never)).jobs.find(item => item.domain === 'lakeside.example.test') as { connectionId?: string };
+    expect([(await seen(false)).connectionId, (await seen(true)).connectionId]).toEqual([expect.any(String), undefined]);
     keyOpens = false;
     expect(await line()).toMatchObject({ state: 'FAILING', reason: 'KEY_UNREADABLE' });
     await set(`"testPassedAt" = NULL`);
@@ -148,6 +157,17 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
     await ran('RETENTION', ago(30 * MIN), 'nothing');
     await run('2026-12-21', monday, new Date(monday.getTime() + MIN), -1);
     expect(await job('RETENTION')).toMatchObject({ state: 'FAILING', reason: null, failureCode: 'UNKNOWN_TABLE', runsAgainOn: '2026-12-28' });
+    // Records it couldn't delete: the job's own code, still so after the hourly checks.
+    await db.query('DELETE FROM retention_runs'); await db.query('DELETE FROM job_runs');
+    await run('2026-12-21', monday, new Date(monday.getTime() + MIN), 3);
+    await ran('RETENTION', new Date(monday.getTime() + MIN), 'failed', '23503');
+    expect(await job('RETENTION')).toMatchObject({ state: 'FAILING', failureCode: '23503', mondayOn: '2026-12-21', runsAgainOn: '2026-12-28' });
+    // Stopped by an error, so it never ended: the error, not that it was cut off.
+    await db.query('DELETE FROM retention_runs'); await db.query('DELETE FROM job_runs');
+    await run('2026-12-21', monday, null);
+    await ran('RETENTION', new Date(monday.getTime() + MIN), 'failed', '57014'); await ran('RETENTION', ago(30 * MIN), 'nothing');
+    await db.query(`UPDATE job_runs SET "failureCode" = '57014' WHERE job = 'RETENTION'`);
+    expect(await job('RETENTION')).toMatchObject({ state: 'FAILING', reason: null, failureCode: '57014', mondayOn: '2026-12-21', runsAgainOn: '2026-12-28' });
     // The next Monday's run ends well, even though a check later that day fails.
     const next = new Date('2026-12-28T05:30:00Z');
     await run('2026-12-28', next, new Date(next.getTime() + MIN));
@@ -172,11 +192,25 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
         await other.query('SELECT pg_advisory_lock($1)', [lock]);
         await trackJob(db, name, work);
         expect([name, await row(name)]).toEqual([name, { finished: false, ok: false, failed: false }]);
+        // After a good run a day ago: only that it ran moves, so a run that hangs for good turns the job Late.
+        await ran(name, ago(DAY)); await trackJob(db, name, work);
+        const [times] = await db.query(`SELECT "lastRunAt", "lastFinishedAt", "lastOkAt" FROM job_runs WHERE job = $1`, [name]);
+        expect([name, times]).toEqual([name, { lastRunAt: expect.any(Date), lastFinishedAt: ago(DAY), lastOkAt: ago(DAY) }]);
+        expect(times.lastRunAt.getTime()).toBeGreaterThan(ago(DAY).getTime());
+        if (name !== 'RETENTION') expect([name, (await job(name)).state]).toEqual([name, 'LATE']);
+        await db.query('DELETE FROM job_runs WHERE job = $1', [name]);
         await other.query('SELECT pg_advisory_unlock($1)', [lock]);
         await trackJob(db, name, work, name === 'RETENTION' ? { skipped: result => result === null } : {});
         expect([name, (await row(name)).finished]).toEqual([name, true]);
       }
     } finally { await other.release(); sending.mockRestore(); }
+    // The same inside one server: a sweep waiting on storage for good, and the next one that finds it still going.
+    let release!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const hung = new ScanSweeper(db, { enabled: true, list: async () => { await waiting; return []; } } as never), first = hung.sweep();
+    await ran('SCAN_SWEEPER', ago(DAY)); await trackJob(db, 'SCAN_SWEEPER', () => hung.sweep());
+    expect((await db.query(`SELECT "lastFinishedAt" FROM job_runs WHERE job = 'SCAN_SWEEPER'`))[0].lastFinishedAt).toEqual(ago(DAY));
+    release(); await first;
     // Without the bot, email or storage (as in this test's settings), a run has nothing it can do and never counts as working.
     await db.query('DELETE FROM job_runs');
     const without: [JobName, () => Promise<unknown>][] = [['ANNOUNCEMENTS', () => app.get(AnnouncementsService).sweep()], ['TELEGRAM_GROUPS', () => app.get(TelegramGroupsService).send()],

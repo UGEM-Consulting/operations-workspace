@@ -37,22 +37,24 @@ export function splitJobs(jobs: Job[]) {
 }
 
 const day = (value: string) => new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`));
-const GOOGLE = (job: Job) => ({ label: 'Settings › Google Workspace', href: job.connectionId ? `/settings/google/${job.connectionId}` : '/settings/google' });
+/** An MC's line without its connection's id (the emergency administrator can't open those pages) names the setting without a link. */
+const GOOGLE = (job: Job, text: string): Line => job.mcName && !job.connectionId ? { text: `${text} Settings › Google Workspace` }
+  : { text, link: { label: 'Settings › Google Workspace', href: job.connectionId ? `/settings/google/${job.connectionId}` : '/settings/google' } };
 const RC = { label: 'Settings › RingCentral', href: '/settings/ringcentral' };
 
 /** The lines under a job's state. */
 export function stateLines(job: Job, setup: Pick<SystemHealth['setup'], 'telegram' | 'email'>): Line[] {
   const state = stateOf(job), again: Line[] = job.runsAgainOn ? [{ text: `Runs again ${day(job.runsAgainOn)}` }] : [];
-  if (state === 'OFF') return job.off === 'GOOGLE_CHECKS' ? [{ text: 'Checks turned off in', link: GOOGLE(job) }] : job.off === 'GOOGLE_ACTIONS' ? [{ text: 'Actions turned off in', link: GOOGLE(job) }]
+  if (state === 'OFF') return job.off === 'GOOGLE_CHECKS' ? [GOOGLE(job, 'Checks turned off in')] : job.off === 'GOOGLE_ACTIONS' ? [GOOGLE(job, 'One-click actions turned off in')]
     : job.off === 'RC_CHECKS' ? [{ text: 'Turned off in', link: RC }] : job.off === 'RETENTION' ? [{ text: 'Deleting is turned off in', link: { label: 'Keeping records', href: '/retention' } }]
       : job.off === 'SERVER' ? [{ text: 'Turned off in the API’s settings on Render' }] : [];
-  if (state === 'LOST_SETUP') return [...(job.lastOkAt ? [{ text: 'Worked until', iso: job.lastOkAt }] : []), { text: `${MISSING[job.job] ?? 'What it needs'} isn’t set up any more` }];
-  if (state === 'NOT_SET_UP') return [{ text: `${MISSING[job.job] ?? 'What it needs'} isn’t set up` }];
+  if (state === 'LOST_SETUP') return [...(job.lastOkAt ? [{ text: 'Worked until', iso: job.lastOkAt }] : []), { text: `${MISSING[job.job] ?? 'What it needs isn’t'} set up any more` }];
+  if (state === 'NOT_SET_UP') return [{ text: `${MISSING[job.job] ?? 'What it needs isn’t'} set up` }];
   if (state === 'LATE') return [...(job.dueAt ? [{ text: 'Should have finished by', iso: job.dueAt }] : []), ...(job.restartedAt ? [{ text: 'Server restarted', iso: job.restartedAt }] : [])];
   if (state === 'FAILING') {
     if (job.reason === 'DIDNT_FINISH') return [{ text: job.mondayOn ? `Didn’t finish on ${day(job.mondayOn)}` : 'Didn’t finish' }, ...again];
     const words = job.reason ? REASON[job.reason] : undefined;
-    return [words ? { text: words, link: job.reason === 'RC_REFUSED' ? RC : GOOGLE(job) } : { text: whyWords(job.failureCode) }, ...(job.lastOkAt ? [{ text: 'Last worked', iso: job.lastOkAt }] : []), ...again];
+    return [words ? job.reason === 'RC_REFUSED' ? { text: words, link: RC } : GOOGLE(job, words) : { text: whyWords(job.failureCode) }, ...(job.lastOkAt ? [{ text: 'Last worked', iso: job.lastOkAt }] : []), ...again];
   }
   return job.job === 'STAFF_ALERTS' && job.state && setup.email && !setup.telegram ? [{ text: 'Emails only: the Telegram bot isn’t set up' }] : [];
 }

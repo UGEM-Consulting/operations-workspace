@@ -70,6 +70,13 @@ describe('System health’s jobs (section 90)', () => {
     assert.deepEqual(stateLines(late('LEAVING', { restartedAt: EARLIER }), both), [{ text: 'Should have finished by', iso: T }, { text: 'Server restarted', iso: EARLIER }]);
     assert.deepEqual(stateLines(job('STAFF_ALERTS'), { telegram: false, email: true }), [{ text: 'Emails only: the Telegram bot isn’t set up' }]);
     assert.deepEqual(stateLines(job('STAFF_ALERTS'), both), []);
+    // An MC's line for the emergency administrator, who can't open its connection: named, never the main company's page.
+    assert.deepEqual(stateLines(failing('GOOGLE_READ', { mcName: 'Bluebird Logistics', reason: 'KEY_NOT_TESTED', lastOkAt: null }), both), [{ text: 'The new key hasn’t been tested. Test it in Settings › Google Workspace' }]);
+    const missing = (name: string, state: string) => stateLines(job(name, { state }), both).map(line => line.text);
+    assert.deepEqual(missing('SAFETY_REMINDERS', 'NOT_SET_UP'), ['Neither email nor the Telegram bot is set up']);
+    assert.deepEqual(missing('SAFETY_REMINDERS', 'LOST_SETUP'), ['Worked until', 'Neither email nor the Telegram bot is set up any more']);
+    assert.deepEqual(missing('RC_READ', 'NOT_SET_UP'), ['The RingCentral credential isn’t set up']);
+    assert.deepEqual(missing('CLAIM_VIDEOS', 'LOST_SETUP'), ['Worked until', 'File storage isn’t set up any more']);
   });
   it('explains each problem once, the jobs’ before the messages’', () => {
     const message = (failureCode: string, status = 'FAILED') => ({ failureCode, status }) as never;
