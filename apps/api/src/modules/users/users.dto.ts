@@ -30,6 +30,8 @@ export class UpdateUserDto extends PartialType(CreateUserDto, { skipNullProperti
   @ValidateIf((_object, value) => value !== undefined) @IsUUID() handOverTo?: string;
   // Replaces their password with a generated one, returned once.
   @ValidateIf((_object, value) => value !== undefined) @Equals(true) generatePassword?: true;
+  // Section 92: go on although another administrator made them a password in the last 10 minutes.
+  @ValidateIf((_object, value) => value !== undefined) @Equals(true) again?: true;
   // Section 67: marks an administrator as the emergency account (never yours, only an administrator's).
   @ValidateIf((_object, value) => value !== undefined) @IsBoolean() emergency?: boolean;
 }

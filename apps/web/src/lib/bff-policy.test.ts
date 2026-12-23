@@ -203,6 +203,15 @@ describe('offboarding and manager hand-over through the BFF', () => {
   });
 });
 
+describe('stolen accounts through the BFF (section 92)', () => {
+  it('allows Secure account and Sign out everywhere, each with its own method', () => {
+    assert.equal(allowedEndpoint('GET', `users/${ID}/ways-in`), true);
+    for (const action of ['secure', 'sign-out']) { assert.equal(allowedEndpoint('POST', `users/${ID}/${action}`), true, action); assert.equal(allowedEndpoint('GET', `users/${ID}/${action}`), false, action); }
+    assert.equal(allowedEndpoint('POST', `users/${ID}/ways-in`), false);
+    assert.equal(allowedEndpoint('POST', 'users/anyone/secure'), false);
+  });
+});
+
 describe('trusted devices and paper scans through the BFF (section 38)', () => {
   it('allows listing and forgetting devices, and forwards the device cookie only on sign-in and those routes', () => {
     assert.equal(allowedEndpoint('GET', 'auth/mfa/devices'), true);

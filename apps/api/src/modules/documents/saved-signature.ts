@@ -1,5 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import type { DataSource, EntityManager } from 'typeorm';
+import { holdOwnSignIn } from '../auth/administration';
 import { SecurityEventType, StaffSecurityEvent } from '../auth/mfa.entity';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import type { User } from '../users/user.entity';
@@ -20,6 +21,7 @@ export async function saveSignature(db: DataSource, user: User, input: SaveSigna
  const image = decodeSignature(input.signature);
  await assertSignatureEmbeds(image);
  await db.transaction(async manager => {
+  await holdOwnSignIn(manager, user);
   const replaced = await manager.getRepository(StaffSavedSignature).existsBy({ userId: user.id });
   await manager.query(`INSERT INTO staff_saved_signatures ("userId","typedName","signatureImage","signatureMethod") VALUES ($1,$2,$3,$4)
    ON CONFLICT ("userId") DO UPDATE SET "typedName"=EXCLUDED."typedName","signatureImage"=EXCLUDED."signatureImage","signatureMethod"=EXCLUDED."signatureMethod","updatedAt"=now()`,

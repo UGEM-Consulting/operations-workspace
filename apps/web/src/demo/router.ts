@@ -7,7 +7,7 @@ import { dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadT
 import { invitations, returning, reviewDetail, reviewQueue, reviewSummary, unsentInvitation } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
 import { accountRequest, coDriverAnswer, coDriverLines, coDriverReply, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson, staffCoDriverAnswer, staffCoDriverPanel, staffCoDriverSend, withEmailsLeft } from './it.ts';
-import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users } from './admin.ts';
+import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users, waysIn } from './admin.ts';
 import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
@@ -141,6 +141,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['claude-settings/co-driver-results', ['SYSTEM_ADMIN'], () => coDriverResults()],
   ['settings/security', ['SYSTEM_ADMIN'], () => securitySettings()],
   ['security', ['SYSTEM_ADMIN'], () => staffSecurity()],
+  ['users/:id/ways-in', ['SYSTEM_ADMIN'], ({ params }) => waysIn(params[0])],
   ['system-health', ['SYSTEM_ADMIN'], () => systemHealth()],
   ['accounts-register', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => withMemberLinks(accountsRegister(), role)],
   // Section 71 part 2: Google Workspace read-only checks.
@@ -262,6 +263,12 @@ function written(path: string, body: Record<string, unknown>, role: string) {
       activity: [...removal.activity, { id: `${item.id}-recorded`, event: 'OTHER_EMAIL_CLOSED', createdAt: at(0), metadata: { key: 'GOOGLE_WORKSPACE', accountId: item.id, company: item.company, result: did ? 'DONE' : 'UNDONE', by: 'HAND', did } }], request: { ...removal.request, version: removal.request.version + 1 } })); }
   if (match('google/actions/removal/:id/accounts/:id/close', path)) return json({ email: 'demo', company: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'ARCHIVED'], emailDone: 'ARCHIVED', skipped: [], recorded: true });
   if (path === 'ringcentral/read') return json({ read: true });
+  // Section 92: Secure account and Sign out everywhere answer as the API would, with a made-up password; nothing changes.
+  const secured = match('users/:id/secure', path) ?? match('users/:id/sign-out', path);
+  if (secured) { const person = staffSecurity().people.find(item => item.id === secured[0]), ways = waysIn(secured[0]), keep = (body.keep ?? {}) as Record<string, string>;
+    if (!person || !ways) return notFound();
+    if (path.endsWith('/sign-out')) return json({ devices: person.devices });
+    return json({ generatedPassword: 'DEMO-NOTA-REAL-PASS', email: person.email, done: { devices: person.devices, google: !!ways.google && !keep.google, telegram: !!ways.telegram && !keep.telegram, twoStep: !!ways.twoStep && !keep.twoStep, signature: ways.signature } }); }
   const rcRecheck = match('ringcentral/checks/:id/:id', path);
   if (rcRecheck) return rcCheck(rcRecheck[0], rcRecheck[1]) ? json(rcCheck(rcRecheck[0], rcRecheck[1])) : notFound();
   const recheck = match('google/checks/:id/:id', path);

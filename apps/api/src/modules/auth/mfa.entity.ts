@@ -52,6 +52,9 @@ export enum SecurityEventType {
   // the one who pressed it, when nobody here holds the email): add or remove, the result, the domain and MC, Google's request
   // number; never the email or the group's address.
   GOOGLE_GROUP_CHANGED = 'GOOGLE_GROUP_CHANGED',
+  // Section 92: an administrator closed every way into someone's account (which ones, and how many trusted devices), or signed
+  // them out everywhere (how many trusted devices).
+  ACCOUNT_SECURED = 'ACCOUNT_SECURED', SIGNED_OUT_EVERYWHERE = 'SIGNED_OUT_EVERYWHERE',
 }
 // Metadata only: never codes, secrets, session identifiers or addresses.
 @Entity('staff_security_events')
