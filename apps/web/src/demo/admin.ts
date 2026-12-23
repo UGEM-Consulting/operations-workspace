@@ -74,8 +74,8 @@ export function users(): (StaffUser & { memberId: string | null; mustChangePassw
   ];
   return [...Object.values(STAFF), ...extra].map(user => ({ ...user, status: user.id === uid(3, 11) ? 'INACTIVE' : 'ACTIVE', mfaEnabled: true, mfaMethod: user.role === 'SYSTEM_ADMIN' ? 'TOTP' as const : 'EMAIL' as const,
     memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, emergency: false, secureAccounts: true, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [],
-    // Section 71 part 1: two people linked Google (one's email changed in Google since).
-    google: user.role === 'SYSTEM_ADMIN' || user.role === 'IT_SPECIALIST' ? { emailDiffers: user.role === 'IT_SPECIALIST', lastSignInAt: at(0, -2) } : null }));
+    // Section 71 part 1: three people linked Google (one's email changed in Google since).
+    google: ['SYSTEM_ADMIN', 'IT_SPECIALIST', 'SAFETY_LEAD'].includes(user.role) ? { emailDiffers: user.role === 'SAFETY_LEAD', lastSignInAt: at(0, -2) } : null }));
 }
 export const securitySettings = () => ({ mfaRequiredFor: 'ADMINS' });
 
@@ -99,7 +99,7 @@ export function staffSecurity(): StaffSecurity {
   const people = users().map((user, index) => ({ id: user.id, firstName: user.firstName, lastName: user.lastName, email: user.email, role: user.role, status: user.status, emergency: false,
     lastLoginAt: index === 1 ? null : at(-(index % 4)), method: user.mfaEnabled ? user.mfaMethod ?? null : null, devices: user.mfaMethod === 'EMAIL' ? 1 : 0, required: user.role === 'SYSTEM_ADMIN',
     lockedUntil: index === 2 ? minutes(40) : null,
-    passwords: index === 3 ? { count: 20, since: minutes(-6), until: minutes(9), locked: true } : index === 4 ? { count: 12, since: minutes(-3), until: minutes(12), locked: false } : null }));
+    passwords: index === 3 ? { count: 20, since: minutes(-6), until: minutes(9), locked: true } : index === 4 ? { count: 12, since: minutes(-3), until: minutes(12), locked: false } : null, canUseGoogle: !!user.google && !user.google.emailDiffers }));
   const named = (n: number) => `${people[n].firstName} ${people[n].lastName}`;
   return { policy: 'ADMINS', secureAccounts: true, resetMakesPassword: true, people, events: [
     { id: uid(30, 10), type: 'MANY_WRONG_PASSWORDS', createdAt: minutes(-2), account: named(4), actor: null },

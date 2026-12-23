@@ -104,7 +104,7 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
     finally { setPending(false); }
   }
   return <div className="space-y-6">
-    {locked.length > 0 && <div ref={alerts}><Locks people={locked} now={now} currentUserId={currentUserId} google={google} canSecure={canSecure}
+    {locked.length > 0 && <div ref={alerts}><Locks people={locked} now={now} currentUserId={currentUserId} canSecure={canSecure}
       onSecure={person => open('secure', person, null)} onUnlock={(person, lock) => open('unlock', person, null, lock)} /></div>}
     {missing.length > 0 && <Alert tone="warning" title={`${missing.length} ${missing.length === 1 ? 'person is' : 'people are'} required to use two-step verification and haven’t set it up`}>
       <p>{missing.map(name).join(', ')}. Their next sign-in asks them to set it up.</p></Alert>}

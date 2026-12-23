@@ -16,6 +16,8 @@ import { hashPassword } from '../src/modules/auth/password';
 import { Role, User, UserStatus } from '../src/modules/users/user.entity';
 import { enrolForTest, totpCode } from './mfa-helpers';
 import { undoTo } from './migrations';
+import { lockKey } from '../src/modules/auth/attempts';
+import { loginEmailKey } from '../src/modules/auth/login-limits';
 import { SecretBox } from '../src/modules/auth/mfa-crypto';
 import { GoogleSources } from '../src/modules/google/google-sources';
 import { clearTables } from './clear-tables';
@@ -319,6 +321,20 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     await login(admin, users.admin).expect(200);
     await db.query(`UPDATE staff_mfa SET "lastUsedStep" = NULL WHERE "userId" = $1`, [users.admin.id]);
     await admin.post('/api/auth/mfa/verify').set(headers).send({ code: totpCode(adminSecret) }).expect(200);
+    // Section 92: Security says a password lock leaves them Google only while Google really signs them in.
+    const canUseGoogle = async () => ((await admin.get('/api/security').set(headers).expect(200)).body.people as { id: string; canUseGoogle: boolean }[]).find(person => person.id === users.it.id)!.canUseGoogle;
+    expect(await canUseGoogle()).toBe(true);
+    await db.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`);
+    try { expect(await canUseGoogle()).toBe(false); } finally { await db.query(`UPDATE google_settings SET "signInOn" = true WHERE id = 1`); }
+    await db.query(`UPDATE staff_google_links SET email = 'old.name@example.test' WHERE "userId" = $1`, [users.it.id]);
+    expect(await canUseGoogle()).toBe(false);
+    await db.query(`UPDATE staff_google_links SET email = $2 WHERE "userId" = $1`, [users.it.id, users.it.email]);
+    // And it does while 20 wrong passwords lock the password.
+    await lockKey(db, loginEmailKey(users.it.email), 900);
+    await db.query('UPDATE login_attempts SET attempts = 20 WHERE key = $1', [loginEmailKey(users.it.email)]);
+    await login(agent(), users.it).expect(429);
+    await signIn(agent(), { sub: 'sub-it', email: users.it.email }, 200);
+    await db.query('DELETE FROM login_attempts WHERE key = $1', [loginEmailKey(users.it.email)]);
     // Only administrators, never for their own account (Account security does that), and the person's sessions end.
     await it.post(`/api/users/${users.it.id}/google/unlink`).set(headers).send({}).expect(403);
     await admin.post(`/api/users/${users.admin.id}/google/unlink`).set(headers).send({}).expect(400);

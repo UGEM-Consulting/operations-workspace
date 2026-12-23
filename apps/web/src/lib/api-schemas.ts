@@ -507,7 +507,9 @@ export const staffSecuritySchema = z.looseObject({ policy: text, secureAccounts:
   people: z.array(z.looseObject({ id: text, firstName: text, lastName: text, email: text, role: text, status: text, emergency: z.boolean().catch(false), lastLoginAt: nullableText,
     method: nullableText, devices: z.number(), required: z.boolean(), lockedUntil: nullableText,
     // Section 92 slice 3: 10 or more wrong passwords in 15 minutes; an older API sends none.
-    passwords: z.looseObject({ count: z.number(), since: text, until: text, locked: z.boolean() }).nullable().optional().catch(undefined) })),
+    passwords: z.looseObject({ count: z.number(), since: text, until: text, locked: z.boolean() }).nullable().optional().catch(undefined),
+    // Whether Sign in with Google works for them now: linked, the same email, and on for their domain.
+    canUseGoogle: z.boolean().optional().catch(undefined) })),
   events: z.array(z.looseObject({ id: text, type: text, createdAt: text, account: nullableText, actor: nullableText,
     metadata: z.record(z.string(), z.unknown()).optional().catch(undefined) })) });
 export type StaffSecurity = z.infer<typeof staffSecuritySchema>;

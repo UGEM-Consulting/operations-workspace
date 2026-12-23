@@ -25,7 +25,12 @@ describe('locks on Security (section 92 slice 3)', () => {
     assert.equal(lockOf(avery, now)?.ended, true);
     assert.equal(lockOf(lee, now)?.ended, false);
     // Wrong passwords that outlast the lock after wrong codes can still be unlocked.
-    assert.deepEqual([lockOf(person('Sam', at(10), [20, 20]), Date.parse(at(15)))].map(lock => [lock?.kind, lock?.ended]), [['passwords', false]]);
+    // The wrong codes stay with them.
+    const both = person('Sam', at(10), [20, 20]);
+    assert.deepEqual(lockOf(both, Date.parse(at(15))), { kind: 'passwords', until: at(20), ended: false, passwords: both.passwords, codesToo: true });
+    // Once those have ended too, the wrong codes are what is left.
+    assert.deepEqual(lockOf(both, Date.parse(at(20))), { kind: 'codes', until: at(10), ended: true, passwords: null });
+    assert.equal(lockOf(lee, now)?.codesToo, undefined);
   });
   it('waits for the next end, and for nothing after the last', () => {
     assert.equal(nextEnd([casey, lee], 0), Date.parse(at(30)));

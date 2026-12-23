@@ -6,7 +6,8 @@ export interface LockPerson { id: string; firstName: string; lastName: string; l
 /** codes: refused after 6 wrong codes. passwords: after 20 wrong passwords. many: 10 to 19, refused where they were typed. */
 export type LockKind = 'codes' | 'passwords' | 'many';
 /** One for each person, the most serious first. passwords: theirs, also beside a lock after wrong codes while they still count. */
-export interface Lock { kind: LockKind; until: string; ended: boolean; passwords: WrongPasswords | null }
+export interface Lock { kind: LockKind; until: string; ended: boolean; passwords: WrongPasswords | null;
+  /** Their lock after wrong codes ended first, while wrong passwords still count: the wrong codes stay the serious part. */ codesToo?: true }
 
 const kindOf = (passwords: WrongPasswords): LockKind => passwords.locked ? 'passwords' : 'many';
 /** Someone's lock at a moment. One that has ended stays, as ended, until the page is read again; now 0 is as the page was read. */
@@ -14,7 +15,7 @@ export function lockOf(person: LockPerson, now: number): Lock | null {
   const passwords = person.passwords ?? null, live = (until: string) => Date.parse(until) > now;
   const counting = passwords && live(passwords.until) ? passwords : null;
   if (person.lockedUntil && live(person.lockedUntil)) return { kind: 'codes', until: person.lockedUntil, ended: false, passwords: counting };
-  if (counting) return { kind: kindOf(counting), until: counting.until, ended: false, passwords: counting };
+  if (counting) return { kind: kindOf(counting), until: counting.until, ended: false, passwords: counting, ...(person.lockedUntil ? { codesToo: true as const } : {}) };
   if (person.lockedUntil) return { kind: 'codes', until: person.lockedUntil, ended: true, passwords: null };
   return passwords && { kind: kindOf(passwords), until: passwords.until, ended: true, passwords };
 }

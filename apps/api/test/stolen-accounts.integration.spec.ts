@@ -385,6 +385,15 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
     expect((await shownFor(users.admin.id)).passwords).toMatchObject({ locked: true });
     await unlock({ confirmed: true, codes: false }, users.admin.id).expect(400);
     expect((await shownFor(users.admin.id)).passwords).toMatchObject({ locked: true });
+
+    // Only an administrator, whoever is locked.
+    await db.query('TRUNCATE login_attempts');
+    await db.query(`UPDATE users SET status = 'ACTIVE' WHERE id = $1`, [id()]);
+    const riley = agent();
+    await login(riley).expect(200);
+    await lockKey(db, codeKeys(users.admin2.id).lock, 900);
+    await riley.post(`/api/users/${users.admin2.id}/mfa/unlock`).set(headers).send({ confirmed: true, codes: true }).expect(403);
+    expect((await shownFor(users.admin2.id)).lockedUntil).not.toBeNull();
   }, 30000);
 
   it('unlocks for a page open since before it knew wrong passwords, which names no kind', async () => {
@@ -394,19 +403,22 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
   });
 
   it('keeps many wrong passwords in the history once a day, and nothing for an email nobody has or an account that is off', async () => {
-    const rows = async () => { await settled(); return db.query(`SELECT "userId", "actorId", metadata FROM staff_security_events WHERE type = 'MANY_WRONG_PASSWORDS'`); };
+    const read = () => db.query(`SELECT "userId", "actorId", metadata FROM staff_security_events WHERE type = 'MANY_WRONG_PASSWORDS'`);
+    const rows = async () => { await settled(); return read(); };
+    // One that must come is waited for, so a slow computer can't fail it.
+    const arrived = async (n: number) => { for (let i = 0; i < 100 && (await read()).length < n; i++) await new Promise(resolve => setTimeout(resolve, 50)); return rows(); };
     await guess(9, '198.51.100.35');
     expect(await rows()).toEqual([]);
     await guess(1, '198.51.100.35');
     // Whose, and no more: never where they were typed or how many.
-    expect(await rows()).toEqual([{ userId: id(), actorId: null, metadata: {} }]);
+    expect(await arrived(1)).toEqual([{ userId: id(), actorId: null, metadata: {} }]);
     await unlock().expect(200);
     await guess(10, '198.51.100.35');
     expect(await rows()).toHaveLength(1);
     await db.query(`UPDATE staff_security_events SET "createdAt" = now() - interval '25 hours'`);
     await db.query('TRUNCATE login_attempts');
     await guess(10, '198.51.100.35');
-    expect(await rows()).toHaveLength(2);
+    expect(await arrived(2)).toHaveLength(2);
     await db.query('TRUNCATE login_attempts, staff_security_events');
     for (let i = 0; i < 10; i++) await agent().post('/api/auth/login').set({ ...headers, 'x-client-ip': '198.51.100.36' }).send({ email: 'nobody.here@example.test', password: WRONG }).expect(401);
     await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [id()]);

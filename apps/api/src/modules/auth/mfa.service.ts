@@ -371,13 +371,16 @@ export class MfaService {
    */
   async securityOverview() {
     const { mfaRequiredFor } = await this.policy();
-    const people: { id: string; firstName: string; lastName: string; email: string; role: Role; status: UserStatus; emergency: boolean; lastLoginAt: Date | null; method: MfaMethod | null; devices: number; departments: string[] }[] = await this.db.query(`SELECT u.id, u."firstName", u."lastName", u.email, u.role, u.status, u.emergency, u."lastLoginAt",
+    const people: { id: string; firstName: string; lastName: string; email: string; role: Role; status: UserStatus; emergency: boolean; lastLoginAt: Date | null; method: MfaMethod | null; devices: number; departments: string[]; googleLinked: boolean }[] = await this.db.query(`SELECT u.id, u."firstName", u."lastName", u.email, u.role, u.status, u.emergency, u."lastLoginAt",
       m.method, (SELECT count(*)::integer FROM staff_trusted_devices d WHERE d."userId" = u.id AND d."authVersion" = u."authVersion" AND d."expiresAt" > now()) AS devices,
-      ARRAY(SELECT department FROM staff_view_access v WHERE v."userId" = u.id) AS departments
+      ARRAY(SELECT department FROM staff_view_access v WHERE v."userId" = u.id) AS departments,
+      EXISTS (SELECT 1 FROM staff_google_links g WHERE g."userId" = u.id AND g.email = lower(u.email)) AS "googleLinked"
       FROM users u LEFT JOIN staff_mfa m ON m."userId" = u.id AND m."confirmedAt" IS NOT NULL ORDER BY u.status, lower(u."firstName"), lower(u."lastName")`);
     const locks: { key: string; expiresAt: Date }[] = await this.db.query(`SELECT key, "expiresAt" FROM login_attempts WHERE key = ANY($1::text[]) AND "expiresAt" > now()`, [people.map(person => codeKeys(person.id).lock)]);
     const lockedUntil = new Map(locks.map(lock => [lock.key, lock.expiresAt]));
     const passwords = await wrongPasswords(this.db, people.map(person => person.email));
+    // Where Sign in with Google is on, so a password lock can say the person has another way in (section 92 slice 3).
+    const googleDomains = new Set((await this.moduleRef.get(GoogleOidc, { strict: false }).enabled()).map(client => client.domain));
     const events = await this.db.query(`SELECT e.id, e.type, e.metadata, e."createdAt", u."firstName" || ' ' || u."lastName" AS account, a."firstName" || ' ' || a."lastName" AS actor
       FROM staff_security_events e LEFT JOIN users u ON u.id = e."userId" LEFT JOIN users a ON a.id = e."actorId" ORDER BY e."createdAt" DESC LIMIT 100`);
     // Required as the sign-in check decides (state()): the role and policy, View only, or a grant to another department.
@@ -386,12 +389,14 @@ export class MfaService {
     // secureAccounts: this API has Secure account and Sign out everywhere (section 92 slice 1); resetMakesPassword: Reset two-step
     // makes a new password too (slice 2).
     return { policy: mfaRequiredFor, secureAccounts: true, resetMakesPassword: true, events, people: people.map(person => {
-      const { departments, ...shown } = person;
+      const { departments, googleLinked, ...shown } = person;
       return { ...shown, required: person.status === UserStatus.ACTIVE && required({ ...person, departments }),
         // Nobody can sign in to an account that is off, so its lock needs nothing (section 92).
         lockedUntil: person.status === UserStatus.ACTIVE ? lockedUntil.get(codeKeys(person.id).lock) ?? null : null,
         // 10 or more wrong passwords in 15 minutes (section 92 slice 3).
-        passwords: person.status === UserStatus.ACTIVE ? passwords.get(person.email.toLowerCase()) ?? null : null };
+        passwords: person.status === UserStatus.ACTIVE ? passwords.get(person.email.toLowerCase()) ?? null : null,
+        // Linked, with the same email still, and on for their domain: Google signs them in now.
+        canUseGoogle: googleLinked && googleDomains.has(person.email.toLowerCase().split('@').pop()!) };
     }) };
   }
   /**
