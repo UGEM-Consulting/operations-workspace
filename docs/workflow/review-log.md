@@ -825,6 +825,8 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S92 slice 3 | ux | design-mismatch | Should fix | Unlock says the lock ends by itself above "nothing to unlock" | fixed |
 | 2026-12-23 | S92 slice 3 | architect | missing-state | Should fix | Write my plan offered with only a password lock | fixed |
 | 2026-12-23 | S92 slice 3 | all | several | Later | Eleven items, five fixed; the rest in docs/reviews/section-92-slice-3-see-the-locks.md | later |
+| 2026-12-23 | S87 leftovers | engineer, architect | duplicated-rule | Should fix | The removal checklist's RingCentral line still put a company line before the open removal | fixed |
+| 2026-12-23 | S87 leftovers | tests, engineer | test-gap | Later | No compare test for a company line whose number is on an open removal | fixed |
 
 ## Proposed checks
 

@@ -265,6 +265,9 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     // Nor once their removal is finished.
     await removal((await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Casey' AND "lastName" = 'Rccmp'`))[0].id, { done: true }); expect((await kinds())['5550100144']).toBe('LEFT_ENABLED');
     await db.query(`UPDATE company_mailboxes SET "createdAt" = now() + interval '1 minute' WHERE "valueKey" = '5550100144'`); expect((await kinds())['5550100144']).toBe('MATCHING');
+    // While a removal that lists the number is open, it comes first, whenever the line was recorded.
+    await db.query('UPDATE it_removal_requests SET "completedAt" = NULL'); expect((await rows()).find(row => row.key === '5550100144')).toMatchObject({ kind: 'LEFT_ENABLED', companyLine: false });
+    await db.query('UPDATE it_removal_requests SET "completedAt" = now()'); expect((await kinds())['5550100144']).toBe('MATCHING');
     const blake = await person('Blake', { number: null }); await rcUser('102', '215', 'blake.earlier@example.test', 'Enabled', '5550100143');
     await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail","ringCentralNumber",status,"closedAt","createdBy") VALUES ($1,'Earlier','blake.earlier@example.test','(555) 010-0143','CLOSED',now(),$2)`, [blake, admin.id]);
     expect((await rows()).find(row => row.key === '5550100143')).toMatchObject({ kind: 'NOBODY_HERE', here: { memberId: blake, name: 'Blake Rccmp' } });
