@@ -413,7 +413,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect(JSON.stringify(health)).not.toMatch(/@example\.test/);
     await agents.it.get('/api/system-health').set(headers).expect(403);
     // Section 90 slice 2: the home page's own small read, administrators only.
-    expect((await agents.admin.get('/api/system-health/needs-you').set(headers).expect(200)).body).toEqual({ jobs: expect.any(Array) });
+    expect((await agents.admin.get('/api/system-health/needs-you').set(headers).expect(200)).body).toEqual({ jobs: expect.any(Array), waiting: expect.any(Array) });
     for (const agent of [agents.it, agents.manager]) await agent.get('/api/system-health/needs-you').set(headers).expect(403);
     await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'STAFF', id: old.id }).expect(409);
     await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'GROUPS', id: failed.id }).expect(400);

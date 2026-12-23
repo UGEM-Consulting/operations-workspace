@@ -1,5 +1,5 @@
 import type { SystemHealth } from '../../lib/api-schemas.ts';
-import { FAILURE_HELP, JOB, JOB_HELP, MISSING, REASON, SAME_PROBLEM, STATE, WHY } from './words.ts';
+import { FAILURE_HELP, JOB, JOB_HELP, MISSING, REASON, SAME_PROBLEM, STATE, WAITING_HELP, WHY } from './words.ts';
 
 /** Section 90: what System health says about its jobs. The API decides each job's state; this only puts it into words. */
 export type Job = SystemHealth['jobs'][number];
@@ -41,6 +41,25 @@ export function splitJobs(jobs: Job[]) {
   const more = !first.length ? `Show all ${plural(rest.length, 'job')}` : hidden ? `Show ${plural(rest.length, 'more job', 'more jobs')}, ${hidden} ${hidden === 1 ? 'needs' : 'need'} a look` : `Show ${plural(rest.length, 'other job')}`;
   return { first, rest, more: first.length || rest.length !== 1 ? more : 'Show 1 job' };
 }
+
+export type Message = SystemHealth['messages'][number];
+export type Waiting = NonNullable<SystemHealth['waiting']>[number];
+export type MessageLine = { message: Message; waiting?: undefined } | { waiting: Waiting; message?: undefined };
+/**
+ * Section 93: stuck ones, then what waits (one line for each kind), then the newest that failed. The first lines and the rest
+ * behind one line: MESSAGES_SHOWN of each sort, so many waiting never hide a failed one that can still be tried again.
+ */
+export function splitMessages(data: Pick<SystemHealth, 'messages' | 'waiting'>): { first: MessageLine[]; rest: MessageLine[]; more: string } {
+  const waits = data.waiting ?? [], line = (rows: Message[]) => rows.map((message): MessageLine => ({ message })), wait = (rows: Waiting[]) => rows.map((waiting): MessageLine => ({ waiting }));
+  const order = (rows: Message[], waiting: Waiting[]) => [...line(rows.filter(row => row.status === 'SENDING')), ...wait(waiting), ...line(rows.filter(row => row.status !== 'SENDING'))];
+  const rest = order(data.messages.slice(MESSAGES_SHOWN), waits.slice(MESSAGES_SHOWN));
+  return { first: order(data.messages.slice(0, MESSAGES_SHOWN), waits.slice(0, MESSAGES_SHOWN)), rest, more: `Show ${plural(rest.length, waits.length > MESSAGES_SHOWN ? 'more line' : 'more message')}` };
+}
+/** Why a waiting line isn't going: the channel it needs isn't set up here. */
+export const waitsForSetup = (line: Pick<Waiting, 'channel'>, setup: Pick<SystemHealth['setup'], 'telegram' | 'email'>) => line.channel === 'EMAIL' ? !setup.email && 'NO_EMAIL' as const : !setup.telegram && 'NO_BOT' as const;
+/** What didn't go, always in this order, here and in Needs you; a part that is 0 is left out. */
+export const undeliveredParts = ({ failed, stuck, waiting }: { failed: number; stuck: number; waiting: number }) =>
+  [failed ? `${failed} not delivered in the last 7 days` : '', stuck ? `${stuck} stuck sending` : '', waiting ? `${waiting} waiting over an hour` : ''].filter(Boolean);
 
 const day = (value: string) => new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`));
 /** An MC's line without its connection's id (the emergency administrator can't open those pages) names the setting without a link. */
@@ -100,8 +119,18 @@ type Keyed = { key: string };
  */
 export const placeJobsRow = <T extends Keyed>(rows: T[], row: T | null, urgent: boolean, workRows: number): T[] =>
   !row ? rows : urgent ? [row, ...rows] : [...rows.slice(0, workRows), row, ...rows.slice(workRows)];
-/** The morning plan never gets that row, so with nothing else in Needs you there is nothing to plan. */
-export const rowsToPlan = <T extends Keyed>(rows: T[]) => rows.filter(row => row.key !== JOBS_ROW);
+/** The key of a row that only has waiting messages (section 93). */
+const WAITING_ROW = 'waiting-';
+/**
+ * Needs you's rows for messages that didn't go, one for each outbox. What waits is left out while the job that sends it is in
+ * the jobs' row: one cause, one row.
+ */
+export const undeliveredRows = (boxes: { outbox: string; failed: number; stuck: number }[], waits: { outbox: string; waiting: number; inJobs: boolean }[] = []) => boxes.flatMap(({ outbox, failed, stuck }) => {
+  const parts = undeliveredParts({ failed, stuck, waiting: waits.find(item => item.outbox === outbox && !item.inJobs)?.waiting ?? 0 });
+  return parts.length ? [{ key: `${failed || stuck ? 'out-' : WAITING_ROW}${outbox}`, outbox, parts }] : [];
+});
+/** The morning plan never gets the jobs' row or one with only waiting messages, so with nothing else in Needs you there is nothing to plan. */
+export const rowsToPlan = <T extends Keyed>(rows: T[]) => rows.filter(row => row.key !== JOBS_ROW && !row.key.startsWith(WAITING_ROW));
 /**
  * Whether Claude would get any row: two-step verification (worked out on the page), leavers in RingCentral and locks after wrong
  * passwords (sections 85 and 92) are never sent, so they alone give nothing to plan.
@@ -118,12 +147,13 @@ export function needsYouText(rows: Keyed[], jobs = 1, loaded = true) {
 
 export interface Banner { tone: 'success' | 'info' | 'warning'; title: string; text: string; jobs: boolean }
 export function banner(data: Pick<SystemHealth, 'jobs' | 'counts' | 'setup'>): Banner {
-  const { failed, stuck } = data.counts, undelivered = failed + stuck, known = data.jobs.some(job => job.state);
+  const { recent, failed, stuck } = data.counts, known = data.jobs.some(job => job.state);
+  // Section 93: the last 7 days, as the home page counts. An older API sends only the list's 30 days, so the words say 30.
+  const parts = recent ? undeliveredParts(recent) : [failed ? `${failed} not delivered in the last 30 days` : '', stuck ? `${stuck} stuck sending` : ''].filter(Boolean);
   const skipped = known && !data.setup.telegram ? 'Telegram alerts are being skipped.' : '';
-  const none = skipped || 'No undelivered messages in the last 30 days.';
-  if (data.jobs.some(needsLook)) return { tone: 'warning', jobs: true, title: jobsTitle(data.jobs),
-    text: undelivered ? [skipped, `${plural(undelivered, 'message')} not delivered in the last 30 days${stuck ? `, ${stuck} of them stuck sending` : ''}.`].filter(Boolean).join(' ') : none };
-  if (undelivered) return { tone: 'warning', jobs: false, title: [failed ? `${failed} not delivered in the last 30 days` : '', stuck ? `${stuck} stuck sending` : ''].filter(Boolean).join(' · '),
+  const none = skipped || `No undelivered messages in the last ${recent ? '7' : '30'} days${recent?.turnedOff ? ', except to accounts that are turned off' : ''}.`;
+  if (data.jobs.some(needsLook)) return { tone: 'warning', jobs: true, title: jobsTitle(data.jobs), text: parts.length ? [skipped, `${parts.join(', ')}.`].filter(Boolean).join(' ') : none };
+  if (parts.length) return { tone: 'warning', jobs: false, title: parts.join(' · '),
     text: [skipped, 'Message text isn’t kept, so only what each was, who it was for and why it failed are shown.'].filter(Boolean).join(' ') };
   if (!known) return { tone: 'success', jobs: false, title: 'Everything is working', text: `${none} Every background job’s last run worked.` };
   const count = (state: string) => data.jobs.filter(job => stateOf(job) === state).length, off = count('OFF'), not = count('NOT_SET_UP');
@@ -132,17 +162,20 @@ export function banner(data: Pick<SystemHealth, 'jobs' | 'counts' | 'setup'>): B
   return data.setup.telegram ? { tone: 'success', jobs: false, title: 'Everything is working', text } : { tone: 'info', jobs: false, title: 'Telegram isn’t set up', text };
 }
 
-/** Each problem on the page once, with what to do: the jobs' first, in the order they are listed, then the messages'. */
-export function problems(data: Pick<SystemHealth, 'jobs' | 'messages'>) {
+/** Each problem on the page once, with what to do: the jobs' first, in the order they are listed, then what waits, then the messages'. */
+export function problems(data: Pick<SystemHealth, 'jobs' | 'messages' | 'waiting'> & { setup: Pick<SystemHealth['setup'], 'telegram' | 'email'> }) {
   const keys = sortJobs(data.jobs.filter(needsLook)).flatMap(job => {
     const state = stateOf(job);
     return state === 'FAILING' ? job.reason ?? job.failureCode ?? [] : state === 'LATE' && job.job === 'TELEGRAM_READ' ? 'LATE_TELEGRAM' : state;
   });
   // Reading Telegram late says what the plain Late says, and more.
-  const all = new Set([...keys.map(key => key === 'LATE' && keys.includes('LATE_TELEGRAM') ? 'LATE_TELEGRAM' : key), ...data.messages.filter(row => row.status !== 'SENDING').map(row => row.failureCode)].map(key => key && sameProblem(key)));
-  return [...all].flatMap(key => {
+  const ofJobs = new Set<string | null>(keys.map(key => sameProblem(key === 'LATE' && keys.includes('LATE_TELEGRAM') ? 'LATE_TELEGRAM' : key)));
+  const ofMessages = new Set(data.messages.filter(row => row.status !== 'SENDING').map(row => row.failureCode && sameProblem(row.failureCode)));
+  const waits = [...new Set((data.waiting ?? []).map(line => waitsForSetup(line, data.setup) || 'WAITING' as const))].map(key => ({ key, ...WAITING_HELP[key] }));
+  const words = (list: Iterable<string | null | undefined>) => [...list].flatMap(key => {
     if (!key) return [];
     if (Object.hasOwn(JOB_HELP, key)) return [{ key, ...JOB_HELP[key] }];
     return Object.hasOwn(FAILURE_HELP, key) ? [{ key, title: whyWords(key), ...FAILURE_HELP[key] }] : [];
   });
+  return [...words(ofJobs), ...waits, ...words([...ofMessages].filter(key => !ofJobs.has(key)))];
 }

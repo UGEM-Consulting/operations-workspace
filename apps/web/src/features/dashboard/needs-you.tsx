@@ -4,7 +4,7 @@ import { AlertTriangle, CalendarClock, KeyRound, Lock, Mail, Pause, PhoneOff, Se
 import { followUpTitle } from '@/features/it/follow-up-words';
 import { taskHref } from '@/features/it/task-href';
 import { lockRows } from '@/features/users/lock-words';
-import { JOBS_ROW, type Line, needsYouJobs, needsYouText, placeJobsRow } from '@/features/health/job-view';
+import { JOBS_ROW, type Line, needsYouJobs, needsYouText, placeJobsRow, undeliveredRows } from '@/features/health/job-view';
 import type { NeedsYou as NeedsYouData, NeedsYouJobs, StaffSecurity } from '@/lib/api-schemas';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -21,7 +21,7 @@ export type Row = { key: string; tone: 'danger' | 'warning' | 'info'; icon: type
  * and security problems (administrators). Most urgent first; each row opens what it names. Without data (IT's list couldn't be
  * read) only the jobs' own row is left.
  */
-export function needsYouRows(data: NeedsYouData | null, security: StaffSecurity | null, leftInRingCentral = 0, backgroundJobs: NeedsYouJobs['jobs'] = []): Row[] {
+export function needsYouRows(data: NeedsYouData | null, security: StaffSecurity | null, leftInRingCentral = 0, backgroundJobs: NeedsYouJobs['jobs'] = [], waits: NeedsYouJobs['waiting'] = []): Row[] {
   const rows: Row[] = [], jobs = needsYouJobs(backgroundJobs);
   const jobsRow: Row | null = jobs && { key: JOBS_ROW, tone: jobs.urgent ? 'danger' : 'warning', icon: ServerOff, title: jobs.title, detail: jobs.detail, href: '/system-health#background-jobs', action: 'Open System health' };
   if (!data) return jobsRow ? [jobsRow] : [];
@@ -43,7 +43,7 @@ export function needsYouRows(data: NeedsYouData | null, security: StaffSecurity 
   for (const task of data.tasks.filter(task => !task.overdue && task.dueDay && task.status !== 'BLOCKED')) rows.push({ key: task.id, tone: 'warning', icon: CalendarClock, title: `Due today: ${TASK[task.kind] ?? 'IT task'} for ${task.name ?? 'someone'}`, detail: 'Due by the end of today', href: taskHref(task), action: 'Open' });
   for (const task of data.tasks.filter(task => !task.overdue && task.status === 'BLOCKED')) rows.push({ key: task.id, tone: 'warning', icon: Pause, title: `Blocked: ${TASK[task.kind] ?? 'IT task'} for ${task.name ?? 'someone'}`, detail: task.dueDay ? `Due ${dayLabel(task.dueDay)}` : 'Waiting on someone else', href: taskHref(task), action: 'Open' });
   const work = rows.length;
-  for (const box of data.messages?.filter(box => box.failed || box.stuck) ?? []) rows.push({ key: `out-${box.outbox}`, tone: 'warning', icon: Send, title: `${OUTBOX[box.outbox] ?? box.outbox}: ${[box.failed ? `${box.failed} not delivered in the last 7 days` : '', box.stuck ? `${box.stuck} stuck sending now` : ''].filter(Boolean).join(', ')}`, detail: 'Messages the workspace sends by itself', href: '/system-health', action: 'Open System health' });
+  for (const { key, outbox, parts } of undeliveredRows(data.messages ?? [], waits)) rows.push({ key, tone: 'warning', icon: Send, title: `${OUTBOX[outbox] ?? outbox}: ${parts.join(', ')}`, detail: 'Messages the workspace sends by itself', href: '/system-health', action: 'Open System health' });
   // Section 75: an MC's Google key to replace: Google refused it, or its 90 days end within 14 days (administrators).
   for (const key of data.googleKeys ?? []) rows.push({ key: `gkey-${key.id}`, tone: key.keyRefusedAt ? 'danger' : 'warning', icon: key.keyRefusedAt ? AlertTriangle : KeyRound,
     title: `Replace the Google key for ${key.mcName}`, detail: key.keyRefusedAt ? `Google refused it, so ${key.domain} is checked by hand until a new key passes the test` : `Its 90 days end ${dayLabel(key.replaceBy.slice(0, 10), false)} · ${key.domain}`,

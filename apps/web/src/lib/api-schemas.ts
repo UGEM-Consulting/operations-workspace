@@ -538,13 +538,17 @@ const healthJobSchema = z.looseObject({ job: text, lastRunAt: nullableText, last
   state: text.optional().catch(undefined), needsLook: z.boolean().optional().catch(undefined), lastFinishedAt: nullableText.optional().catch(undefined), off: nullableText.optional().catch(undefined), reason: nullableText.optional().catch(undefined),
   dueAt: nullableText.optional().catch(undefined), restartedAt: nullableText.optional().catch(undefined), mondayOn: nullableText.optional().catch(undefined), runsAgainOn: nullableText.optional().catch(undefined), connectionId: text.optional().catch(undefined) });
 /** GET system-health/needs-you (section 90 slice 2): the jobs for the administrators' Needs you; an older API answers 404. */
-export const needsYouJobsSchema = z.looseObject({ jobs: z.array(healthJobSchema) });
+export const needsYouJobsSchema = z.looseObject({ jobs: z.array(healthJobSchema),
+  // Section 93: messages waiting over an hour, by outbox; inJobs: the job that sends them is in jobs. An older API sends none.
+  waiting: z.array(z.looseObject({ outbox: text, waiting: z.number(), inJobs: z.boolean() })).optional().catch(undefined) });
 export type NeedsYouJobs = z.infer<typeof needsYouJobsSchema>;
 /** GET system-health (section 67 part 2): undelivered messages, background jobs and what is set up. Administrators only. */
 export const systemHealthSchema = z.looseObject({
   messages: z.array(z.looseObject({ outbox: text, id: text, kind: text, to: text, channel: text, status: text, failureCode: nullableText, attempts: z.number(),
     createdAt: text, claimedAt: nullableText, retriedAt: nullableText, canRetry: z.boolean() })),
-  counts: z.looseObject({ failed: z.number(), stuck: z.number() }),
+  // Section 93: one line for each kind of message waiting over an hour, and the last 7 days' counts. An older API sends neither.
+  waiting: z.array(z.looseObject({ outbox: text, kind: text, to: text, channel: text, count: z.number(), since: text })).optional().catch(undefined),
+  counts: z.looseObject({ failed: z.number(), stuck: z.number(), recent: z.looseObject({ failed: z.number(), turnedOff: z.number(), stuck: z.number(), waiting: z.number() }).optional().catch(undefined) }),
   jobs: z.array(healthJobSchema),
   setup: z.looseObject({ storage: text, email: z.boolean(), emailStaffCodes: z.boolean().optional().catch(undefined), telegram: z.boolean(), claude: z.boolean(), google: z.boolean().optional().catch(undefined), googleChecks: z.boolean().optional().catch(undefined) }),
   database: z.looseObject({ version: text, migration: nullableText }),

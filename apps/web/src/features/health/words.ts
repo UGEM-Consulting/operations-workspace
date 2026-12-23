@@ -44,6 +44,15 @@ export const JOB_HELP: Record<string, { title: string; means: string; todo: stri
   NO_STAFF_SENDER: { title: 'Staff sign-in codes have no sender', means: 'Email works, but staff who get their sign-in code by email can’t sign in without a recovery code.', todo: 'Add the sender for staff codes (STAFF_EMAIL_FROM) in the API’s secret settings on Render, then restart the API service.' },
   DIDNT_FINISH: { title: 'Didn’t finish on Monday', means: 'The weekly deleting started but didn’t finish, usually because the server stopped. Some records past their time may still be here. Nothing was deleted that shouldn’t be.', todo: 'Nothing: it carries on next Monday. If it happens again, check whether the server restarts early on Mondays.' },
 };
+/** What waiting messages need, for What these problems mean (section 93). */
+export const WAITING_HELP: Record<'WAITING' | 'NO_BOT' | 'NO_EMAIL', { title: string; means: string; todo: string }> = {
+  WAITING: { title: 'Waiting', means: 'The message should have gone within minutes. It isn’t lost: it goes by itself if it is still needed.', todo: 'Look at its job under Background jobs. If it is Failing or Late, follow what this page says about that. If it says Working, wait an hour, then restart the API service on Render.' },
+  NO_BOT: { title: 'Telegram isn’t set up', means: 'Messages to groups wait until it is. Alerts to people are skipped and aren’t sent later.', todo: 'Set up the bot again. If a group shouldn’t get messages any more, unlink it in Admin › Telegram.' },
+  NO_EMAIL: { title: 'Email isn’t set up', means: 'Emails that were already waiting go once it is. New ones are skipped and aren’t sent later.', todo: 'Check the email settings in the API’s secret settings on Render, then restart the API service.' },
+};
+/** Who a line of several waiting messages is for; who isn't here is one group or person, and says so in TO. */
+export const TO_MANY: Record<string, string> = { SYSTEM_ADMIN: 'Administrators', DISPATCHER_MANAGER: 'Dispatch managers', IT_SPECIALIST: 'IT specialists', TEAM_LEAD: 'Team leads', SAFETY_LEAD: 'Safety leads',
+  SAFETY_STAFF: 'Safety Managers', VIEWER: 'View only accounts', GENERAL_MANAGER: 'General managers', APPLICANT: 'Applicants', DRIVER: 'Drivers', TEAM_GROUP: 'Teams’ groups', GROUP_TEAM: 'Teams’ groups' };
 export const TO: Record<string, string> = { SYSTEM_ADMIN: 'An administrator', DISPATCHER_MANAGER: 'A dispatch manager', IT_SPECIALIST: 'An IT specialist', TEAM_LEAD: 'A team lead',
   SAFETY_MANAGER: 'The Safety Director', SAFETY_LEAD: 'A Safety lead', SAFETY_STAFF: 'A Safety Manager', VIEWER: 'A View only account', GENERAL_MANAGER: 'A general manager',
   INSURANCE_CLAIMS_MANAGER: 'The claims manager', APPLICANT: 'An applicant', DRIVER: 'A driver', TEAM_GROUP: 'A team’s group', GROUP_IT: 'IT’s group', GROUP_SAFETY: 'Safety’s group',

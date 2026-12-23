@@ -137,7 +137,9 @@ export function systemHealth(): SystemHealth {
       { outbox: 'APPLICANT', id: uid(31, 2), kind: 'APPROVED', to: 'APPLICANT', channel: 'EMAIL', status: 'FAILED', failureCode: 'MAX_ATTEMPTS', attempts: 5, createdAt: at(-3), claimedAt: at(-3), retriedAt: null, canRetry: true },
       { outbox: 'GROUPS', id: uid(31, 3), kind: 'IT_REMOVAL_DUE', to: 'GROUP_IT', channel: 'TELEGRAM', status: 'FAILED', failureCode: 'FORBIDDEN', attempts: 1, createdAt: at(-9), claimedAt: at(-9), retriedAt: null, canRetry: false },
     ],
-    counts: { failed: 3, stuck: 0 },
+    // Section 93: they wait because Safety reminders is late.
+    waiting: [{ outbox: 'SAFETY', kind: 'DRIVER_REMINDER', to: 'DRIVER', channel: 'EMAIL', count: 4, since: at(0, -3.4) }],
+    counts: { failed: 3, stuck: 0, recent: { failed: 2, turnedOff: 0, stuck: 0, waiting: 4 } },
     jobs: [...['SENDING_EMAIL', 'TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING'].map(name => job(name)),
       job('SAFETY_REMINDERS', { state: 'LATE', needsLook: true, lastOkAt: at(0, -4), lastFinishedAt: at(0, -4), dueAt: at(0, -3.5) }), job('INSURANCE_REMINDERS'),
       job('RETENTION', { state: 'OFF', off: 'RETENTION', lastOkAt: null }), job('SIGNED_COPIES_DRIVERS', { state: 'NOTHING_YET', lastOkAt: null }), ...['SIGNED_COPIES_APPLICANTS', 'SCAN_SWEEPER', 'CLAIM_VIDEOS', 'HELP_REQUESTS'].map(name => job(name)),

@@ -122,6 +122,8 @@ Sending email working, one waiting line, and two lines under Alerts that reached
 3. **Words and Try again** (1 day): separate advice, every code in words, the dialog, the focus, the check at sending.
 4. **Alerts that reached nobody** (2 days): the card, the blue banner, the demo. Tests: two alerts about one record, one lost and one sent; a bell notice; each skip reason. Last, so it can still be left out.
 
+**As built, slice 2** (Dec 23, 2026): because there is one count for each outbox, the home page's number and Needs you's rows leave out messages to accounts that are turned off too, not only the banner. Such a message can be tried again once the account is on again, within its week.
+
 ### Defaults (confirmed Dec 23, 2026)
 1. Email is checked every 10 minutes, and reaches Needs you after 30 minutes without working. After a refused sign-in it is checked every hour.
 2. A message counts as waiting an hour after its last try, and waiting ones show as one line for each kind.
