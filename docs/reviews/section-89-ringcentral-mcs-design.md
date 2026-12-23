@@ -7,7 +7,7 @@
 - Pass 2: the seven reviewers each checked their own findings.
 - Screens rendered at 1920, 1366 and 390px through the DevTools protocol, after fonts loaded. The first headless capture had blank text on some shots, so it was redone.
 
-**Verdict:** no Blockers. Pass 1 had 19 Should fix items. All are fixed in the rules sheet (docs/workflow/sheets/section-89-ringcentral-mcs-and-changes.md (Part 1)) and the screens (Design System section 89, gen/pages100.cjs; the first draft is kept as pages100.before-review.cjs, copied to docs/ringcentral-mcs/). Pass 2 confirmed every pass-1 fix and raised 12 smaller Should fix items, which were also fixed (listed below). No third pass, since there was no Blocker.
+**Verdict:** no Blockers. Pass 1 had 19 Should fix items. All are fixed in the rules sheet (docs/workflow/sheets/section-89-ringcentral-mcs.md) and the screens (Design System section 89, gen/pages100.cjs; the first draft is kept as pages100.before-review.cjs, copied to docs/ringcentral-mcs/). Pass 2 confirmed every pass-1 fix and raised 12 smaller Should fix items, which were also fixed (listed below). No third pass, since there was no Blocker.
 
 **Judgement calls left for the user:** the sheet takes the judge's recommendation in each case, marked (default, confirm). The user can accept them all at once.
 - **A. A number in two accounts.** Recommended: key every copy table and mark per account, and show "In two accounts". The alternative is one account per number, with the newer read taking it; that would flip every hour while both accounts hold the number.
@@ -71,3 +71,15 @@
 - Name each "How to do it" with its step on the computer as well as the phone (accessibility-6; drawn with aria-label).
 - The demo uses dates relative to today (wording-15).
 - RcMcStatesScreen is a computer-only design page and overflows at 390. Overview's rows are built with Overview's own row component.
+
+## Dec 23, 2026: back to read only
+The user: "keep read only for MCs and main, archive other parts". The reviewed read-only sheet and screens (from before section 91 was merged in) were restored, with the alignment fixes made since. Section 91 is in docs/workflow/sheets/archive/section-91-ringcentral-changes.md.
+
+A fix check (review-ux, with wording) found no Blocker and nothing of the archived parts left. Fixed:
+- side-by-side credential fields out of line when a Client ID is refused;
+- the phone tiles' arrow over the label, and stretched badges;
+- "Send a new code" under an authenticator code (hidden on these screens);
+- the main company's settings missing under the phone list, where "Settings below" points;
+- counts and read times on Compared with RingCentral that didn't add up;
+- "any of our MCs" still marked as waiting for an answer;
+- row buttons and "…" out of line, Remove connection grey instead of red, a missing Danger zone on Ridgeline's refused page, and archived source files without a note.

@@ -1,3 +1,15 @@
+> **ARCHIVED Dec 23, 2026. Not approved, not to be built.** The user: "keep read only for MCs and main, archive other parts".
+>
+> **Why:** RingCentral's published API can't finish a setup, so IT would still open the Admin Portal each time.
+> - Buying or choosing a user license: Admin Portal only (RingCentral's community manager, Aug 2025; no such call in the published spec 1.0.58).
+> - Adding a number to the SMS campaign: Admin Portal only.
+> - Searching for and buying numbers: needs a permission (NumberLookup) RingCentral grants on request, and its calls aren't in the published spec.
+> - The change login would be able to spend money and delete users.
+>
+> **Two things below are wrong about reading:** RingCentral's list of recorded people gives no direction (only the call that sets recording has one), and a number says only that it can send SMS, not which campaign it is in.
+>
+> **What is current:** Part 1 (each MC's read-only checks) lives in docs/workflow/sheets/section-89-ringcentral-mcs.md, not here. The screens' source is docs/ringcentral-mcs/archive/. Before reopening this, ask RingCentral whether the license and SMS steps have an API.
+
 # Rules sheet: Section 89, RingCentral for every MC, and changes from IT's checklists (section 85 options D and changes; section 91 merged in)
 
 **Status:** sections 89 (other MCs' accounts) and 91 (numbers, SMS and call recording) were drawn and design-reviewed separately on Dec 22, 2026. They were merged into this one sheet the same day, at the user's request ("merge 89 and 91 and remove any conflicts"). The merge part was then reviewed. For approval, together with the screens: Design System section 89, groups "RingCentral for MCs" (RcMc… screens) and "RingCentral changes" (RcAct… screens).

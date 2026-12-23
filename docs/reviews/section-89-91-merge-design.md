@@ -1,11 +1,13 @@
 # Merge review: sections 89 and 91 as one design (Dec 23, 2026)
 
+> **Archived Dec 23, 2026:** the change buttons this review covers won't be built; section 89 is read only (docs/workflow/sheets/section-89-ringcentral-mcs.md).
+
 **Why:** the user asked on Dec 22 to "merge 89 and 91 and remove any conflicts". They chose one combined design, not a branch merge into dev. Both sections had already passed their own design reviews:
 - docs/reviews/section-89-ringcentral-mcs-design.md;
 - docs/reviews/section-91-ringcentral-changes-design.md.
 
 **What changed:**
-- **One rules sheet:** docs/workflow/sheets/section-89-ringcentral-mcs-and-changes.md, in two parts. Part 1 is each MC's own account (was 89); Part 2 is changes from IT's checklists (was 91).
+- **One rules sheet:** docs/workflow/sheets/archive/section-91-ringcentral-changes.md, in two parts. Part 1 is each MC's own account (was 89); Part 2 is changes from IT's checklists (was 91).
 - **Its head settles the conflicts** in a "How the two parts fit" table and a "Rules for both parts" list.
 - **One Design System section 89** holds both groups of screens, the RcMc… and RcAct… screens.
 - **The two earlier sheets are removed.** Their reviews now point to the merged one.

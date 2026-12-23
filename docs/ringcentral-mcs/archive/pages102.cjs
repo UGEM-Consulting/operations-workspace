@@ -1,3 +1,4 @@
+// ARCHIVED Dec 23, 2026: not approved, not to be built. See docs/workflow/sheets/archive/section-91-ringcentral-changes.md.
 // Section 91 (drawn Dec 22, 2026, for approval; rules sheet docs/workflow/sheets/section-91-ringcentral-changes.md):
 // RingCentral changes from IT's checklists. The user asked: "choose number based on type of user, state, city, area code.
 // Also, add/remove to sms, enable outbound/inbound call recordings." RingCentral's public API allows assigning a number from

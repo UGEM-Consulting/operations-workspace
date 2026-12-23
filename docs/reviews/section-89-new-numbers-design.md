@@ -1,5 +1,7 @@
 # Design review: section 89 Part 2, Choose a number as RingCentral's New Numbers (Dec 23, 2026)
 
+> **Archived Dec 23, 2026:** the change buttons this review covers won't be built; section 89 is read only (docs/workflow/sheets/section-89-ringcentral-mcs.md).
+
 **What changed:** the user showed RingCentral's own Add Users and Select Number windows and said "no need for number inventory". Choose a number now buys one of RingCentral's new numbers: State, then Area code with its city ("312 - Chicago", searchable), then a set of numbers with Show 20 / 60 / 100 and Change set. When few numbers are free, RingCentral adds nearby area codes (708 under 312). Type, City, toll-free and the account's unassigned numbers are gone. The user's private JWT app settles decision 1 (a private app per account).
 
 **Reviewers:** review-ux, review-wording and review-security. Security was added because the change credential can now spend money. Accessibility, architect, privacy and database were left out: no new kind of control, no new module, no personal data in the sets, and no new table beyond the pending-buy count.

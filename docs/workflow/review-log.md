@@ -594,6 +594,9 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S89 add users | ux | layout | Should fix | Alignment fix broke phone compare card header; tiles one per row | fixed |
 | 2026-12-23 | S89 add users | wording | copy-consistency | Should fix | Old Admin Portal add advice, direction-less recording words, refusals missing from sheet | fixed |
 | 2026-12-23 | S89 alignment | ux | layout | Should fix | Doubled dialog backdrop, misaligned side-by-side fields, Needs you rows, says-lines, phone padding (14 causes) | fixed |
+| 2026-12-23 | S89 read only | ux | design-mismatch | Should fix | Credential fields out of line when refused; phone tile arrow over its label; compare counts and read times didn't add up | fixed |
+| 2026-12-23 | S89 read only | ux | wording | Should fix | "Send a new code" under an authenticator code; a decided point still marked to confirm | fixed |
+| 2026-12-23 | S89 read only | ux | missing-state | Should fix | Main company's settings not drawn under the phone list | fixed |
 
 ## Proposed checks
 
