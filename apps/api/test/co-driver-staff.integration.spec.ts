@@ -19,6 +19,7 @@ import { InsuranceModule } from '../src/modules/insurance/insurance.module';
 import { EmailService } from '../src/modules/email/email.service';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { latestApplied, migrationNames, undoTo } from './migrations';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'it' | 'gm' | 'manager' | 'safety' | 'claims';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -94,7 +95,7 @@ integration('Co-driver for staff (disposable PostgreSQL)', () => {
   }, 30000);
   beforeEach(async () => {
     claudeAsked.length = 0; claudeSystems.length = 0; claudeAnswer = ANSWER; claudeWait = 0;
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE');
     await reset();
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['it', Role.IT_SPECIALIST], ['gm', Role.GENERAL_MANAGER], ['manager', Role.DISPATCHER_MANAGER],
@@ -109,7 +110,7 @@ integration('Co-driver for staff (disposable PostgreSQL)', () => {
   afterAll(async () => {
     if (closeSessions) await closeSessions(); if (app) await app.close();
     // Leaves nothing behind that would stop the migrations' rollback in other suites.
-    if (db?.isInitialized) { await db.query('TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE'); await reset(); await db.query('DELETE FROM claude_usage'); await db.destroy(); }
+    if (db?.isInitialized) { await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE'); await reset(); await db.query('DELETE FROM claude_usage'); await db.destroy(); }
     await new Promise<void>(resolve => claude.close(() => resolve()));
   });
 

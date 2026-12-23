@@ -172,7 +172,7 @@ const STATES = shell(crumbs('IT', 'IT tasks'), `h(U.PageHeader, { title: 'What e
     h('div', null, h('h3', null, 'Everything recorded, and the main email was handed over'), h('p', { className: 'mailstatus' }, 'The other companies are recorded. Change casey.hart@example.test’s password first, then mark the step Completed with Update.')),
     ${STATE('Before their last day', lake({ says: ACTIVE, line: 'The Google buttons appear on their last day.' }))},
     ${STATE('The GM’s and the emergency administrator’s read-only view', lake({ says: ACTIVE, line: 'Still to record.' }))},
-    ${STATE('Slice 2: archived, but Lakeside Carriers’ Dispatch group wasn’t changed', lake({ says: ['success', 'Confirmed in Google', 'archived in /Leavers · checked 5:06 PM'], done: 'Archived in Google · Morgan Ellis · Dec 19, 5:06 PM', line: 'Still in dispatch@lakeside.example.test: Google refused the change. Remove Casey from the group in Lakeside Carriers’ Admin console.' }))})`);
+    ${STATE('Slice 2: archived, but Lakeside Carriers’ Dispatch group wasn’t changed', lake({ says: ['success', 'Confirmed in Google', 'archived in /Leavers · checked 5:06 PM'], done: 'Archived in Google · Morgan Ellis · Dec 19, 5:06 PM', line: 'Still in dispatch@lakeside.example.test: the workspace couldn’t remove Casey. Remove them from the group in Lakeside Carriers’ Admin console.' }))})`);
 
 // ── 9. Refused ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 const REFUSALS = shell(crumbs('IT', 'IT tasks', 'Casey Hart'), `h(U.PageHeader, { title: 'Closing an email: refused', meta: ['What each answer says'] }),
@@ -208,7 +208,7 @@ const PERSON = shell(crumbs('Dispatch', 'Dispatchers', 'Casey Hart'), `h(U.PageH
 const UNDO = withDialog(PERSON, `h(U.Dialog, { title: 'Undo Casey Hart’s leaving', description: 'For a mistake or a change of mind, until 30 days after the last day. Casey is Active again, as if they never left.', actions: [h(U.Button, { key: 'a' }, 'Undo leaving')] },
     h('div', { className: 'stack' },
       h(U.Textarea, { label: 'Why', value: '', rows: 2, hint: 'Staff only. Never health or other private details.' }),
-      h(U.Card, { title: 'Doesn’t come back by itself', description: 'These changed when Casey left. Do them again if they should.' }, ${POINTS(['Their email at Lakeside Carriers is closed. IT can restore it in Lakeside Carriers’ Admin console and open it again on their page.', 'Their email and RingCentral user at Harbor Line are closed. IT can restore them by hand and open them again on their page.'])})))`);
+      h(U.Card, { title: 'Doesn’t come back by itself', description: 'These changed when Casey left. Do them again if they should.' }, ${POINTS(['Their email at Lakeside Carriers is closed. IT can restore it in Lakeside Carriers’ Admin console. Then an administrator opens it again on their page.', 'Their email and RingCentral user at Harbor Line are closed. IT can restore them by hand. Then an administrator opens them again on their page.'])})))`);
 
 // ── 11. Phones ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 const PHONE_SHELL = body => `h(Shell, { active: 'it', sections: ADM_NAV, user: BEKA, crumbs: [{ label: 'IT tasks' }, { label: 'Casey Hart' }] },

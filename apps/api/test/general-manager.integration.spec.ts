@@ -22,6 +22,7 @@ import { WorkspaceModule } from '../src/modules/workspace/workspace.module';
 import { queueReportAlerts } from '../src/modules/updates/claim-intake';
 import { NotificationsService } from '../src/modules/updates/notifications.service';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 
@@ -42,13 +43,13 @@ integration('The GM role (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, staff_mfa, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, drivers CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, staff_mfa, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, drivers CASCADE');
     const passwordHash = await hashPassword(password);
     gm = await db.getRepository(User).save({ firstName: 'Reese', lastName: 'Taylor', email: 'reese.taylor@example.test', role: Role.GENERAL_MANAGER, status: UserStatus.ACTIVE, passwordHash });
     manager = await db.getRepository(User).save({ firstName: 'Avery', lastName: 'Quinn', email: 'avery.quinn@example.test', role: Role.DISPATCHER_MANAGER, status: UserStatus.ACTIVE, passwordHash });
     gmAgent = request.agent(app.getHttpServer());
   });
-  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE invitations, mcs, dispatch_events, drivers, users CASCADE'); await db.destroy(); } });
+  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE invitations, mcs, dispatch_events, drivers, users CASCADE'); await db.destroy(); } });
 
   const signIn = async () => {
     const login = await gmAgent.post('/api/auth/login').set(headers).send({ email: gm.email, password }).expect(200);

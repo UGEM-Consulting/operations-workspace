@@ -115,13 +115,17 @@ export class RingCentralCompareService implements OnModuleInit {
     };
     const recorded = new Set<string>(), ownUser = new Set<string>();
     // Always in one order, so a mark's hash never turns on which holder the database listed first.
-    for (const account of accounts.map(entry => ({ ...entry, holders: [...entry.holders].sort((a, b) => a.memberId.localeCompare(b.memberId)) }))) {
-      const key = account.kind === 'NUMBER' ? phoneKey(account.value) : null;
+    for (const entry of accounts) {
+      const key = entry.kind === 'NUMBER' ? phoneKey(entry.value) : null;
       if (!key) continue;
-      recorded.add(key);
       const held = numberBy.get(key), rc = says(held?.userId), userId = held?.userId ?? null;
+      // A leaver's closed account at another company (section 88) holds the number only while its user is still theirs; else it is
+      // that user's, and the loop over RingCentral's own numbers below says whose.
+      const account = { ...entry, holders: entry.holders.filter(holder => !holder.closedAccount || !rc?.email || emailIsOf(holder.memberId, rc.email)).sort((a, b) => a.memberId.localeCompare(b.memberId)) };
+      if (entry.holders.length && !account.holders.length && !entry.users.length && !entry.mailbox) continue;
+      recorded.add(key);
       // A company line recorded before its last holder left says nothing about their user, also once their removal is finished.
-      const state = account.state === 'MAILBOX' && !account.mailbox?.answers ? 'CLOSED' : account.state;
+      const state = account.state === 'MAILBOX' && account.holders.length && !account.mailbox?.answers ? 'CLOSED' : account.state;
       // Of several who left: whose user it is by its email, then one still open, then the latest to leave.
       const rank = (holder: { memberId: string; closed: boolean }) => (rc?.email && emailIsOf(holder.memberId, rc.email) ? 0 : 2) + (holder.closed ? 1 : 0);
       const left = account.holders.filter(holder => holder.status === 'LEFT').sort((a, b) => rank(a) - rank(b) || (leftOn.get(b.memberId) ?? '').localeCompare(leftOn.get(a.memberId) ?? ''));

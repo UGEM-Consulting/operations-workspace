@@ -20,6 +20,8 @@ export interface GoogleOtherCheck {
   why: string | null; reachable: boolean; checkedAt: string | null; alias: boolean; orgUnitPath: string | null; line: GoogleLine | null;
   /** The button offered now. */
   action?: 'ARCHIVE' | 'SUSPEND';
+  /** Slice 2: whether they are in that company's Dispatch group, and the tick on Archive or Suspend; an older API sends neither. */
+  member?: boolean | null; groupAlso?: { group: string };
 }
 export interface GoogleOffers {
   create?: { email: string; givenName: string; familyName: string; unit: string }; restore?: { email: string; unit: string };
@@ -28,6 +30,10 @@ export interface GoogleOffers {
   delete?: { email: string; manager?: string | null; moveTo?: string | null }; waiting?: 'LICENSES' | 'SCHEDULED' | 'DELETE' | 'DELETED' | 'SHARED' | 'MOVING';
   /** Section 83: the Dispatch group step's button, and Archive or Suspend's tick to remove them too (an older API sends neither). */
   group?: { email: string; group: string; action: 'ADD' | 'REMOVE'; back?: boolean }; groupAlso?: { group: string };
+  /** Section 88 slice 2: why an account request's email isn't closed from here. */
+  refusal?: string;
+  /** The same, when its connection can't act now (as a removal's other emails say) or Google already has it closed. */
+  why?: string; closedAlready?: { state: 'ARCHIVED' | 'SUSPENDED'; forward: boolean };
 }
 export type CompareKind = 'LEFT_ACTIVE' | 'NOT_IN_GOOGLE' | 'NOBODY_HERE' | 'STAFF_SUSPENDED' | 'HELD_SUSPENDED' | 'GROUP_MISSING' | 'GROUP_EXTRA';
 export interface CompareRow {
@@ -77,6 +83,9 @@ export const FAILURE_WORDS: Record<string, string> = {
 };
 /** Section 75: an MC's name as an owner (“Lakeside’s”, “Bluebird Logistics’”). */
 export const possessive = (name: string) => /s$/i.test(name) ? `${name}’` : `${name}’s`;
+/** Section 88: why an email has no Google button now (NOT_CONNECTED, OFF, KEY_REFUSED or NOT_TESTED); a reason this page doesn't know says nothing. */
+export const byHandWhy = (why: string, mc: string | null) => ({ NOT_CONNECTED: mc ? `${possessive(mc)} Google isn’t connected.` : 'Google isn’t connected.', OFF: mc ? `Google buttons are off for ${mc}.` : 'The Google buttons are off.',
+  KEY_REFUSED: `${mc ? `${possessive(mc)} ` : 'The '}Google connection needs a new key.`, NOT_TESTED: `${mc ? `${possessive(mc)} ` : 'The '}Google connection isn’t tested yet.` } as Record<string, string>)[why] ?? '';
 /** Whose Google didn't answer just now, among those this checklist reads (one that isn't connected is never asked, so never missed). */
 export function unreachedGoogles(check: Pick<GoogleCheck, 'email' | 'otherDomain' | 'reachable' | 'account' | 'others'>): string[] {
   const whose = (mcName: string | null | undefined) => mcName ? `${possessive(mcName)} Google` : 'our Google';

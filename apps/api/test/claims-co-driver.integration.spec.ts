@@ -19,6 +19,7 @@ import { InsuranceModule } from '../src/modules/insurance/insurance.module';
 import { EmailService } from '../src/modules/email/email.service';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { latestApplied, migrationNames, undoTo } from './migrations';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'claims' | 'gm' | 'it';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -38,7 +39,7 @@ integration('Co-driver for claims (disposable PostgreSQL)', () => {
   const email = { enabled: false, staffCodesEnabled: false, onModuleInit: () => undefined, onApplicationShutdown: async () => undefined,
     sendVerificationCode: async () => true, sendStatusUpdate: async () => true as const, runInBackground: () => undefined };
   const reset = async () => {
-    await db.query('TRUNCATE claims, claim_reports, claim_chats, co_driver_uses CASCADE');
+    await clearTables(db, 'TRUNCATE claims, claim_reports, claim_chats, co_driver_uses CASCADE');
     await db.query(`DELETE FROM mcs WHERE "nameKey" = 'claims co-driver freight'`);
     await db.query(`UPDATE claude_usage SET "claimsCoDriver" = 0, "claimsCoDriverFailed" = 0, "coDriver" = 0, "coDriverFailed" = 0`);
     await db.query(`UPDATE claude_settings SET "claimsCoDriverOn" = false, "claimsCoDriverLimit" = 400, "claimsCoDriverDaily" = 60, "claimsCoDriverVersion" = 1, "coDriverOn" = false`);
@@ -78,7 +79,7 @@ integration('Co-driver for claims (disposable PostgreSQL)', () => {
   }, 30000);
   beforeEach(async () => {
     claudeAsked.length = 0; claudeAnswer = FILLED;
-    await db.query('TRUNCATE users, staff_sessions, login_attempts CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts CASCADE');
     await reset();
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['claims', Role.INSURANCE_CLAIMS_MANAGER], ['gm', Role.GENERAL_MANAGER], ['it', Role.IT_SPECIALIST]] as const) {
@@ -92,7 +93,7 @@ integration('Co-driver for claims (disposable PostgreSQL)', () => {
   afterAll(async () => {
     if (closeSessions) await closeSessions(); if (app) await app.close();
     // Leaves nothing behind that would stop the migrations' rollback in other suites.
-    if (db?.isInitialized) { await db.query('TRUNCATE users, staff_sessions, login_attempts CASCADE'); await reset(); await db.query('DELETE FROM claude_usage'); await db.destroy(); }
+    if (db?.isInitialized) { await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts CASCADE'); await reset(); await db.query('DELETE FROM claude_usage'); await db.destroy(); }
     await new Promise<void>(resolve => claude.close(() => resolve()));
   });
 
@@ -142,7 +143,7 @@ integration('Co-driver for claims (disposable PostgreSQL)', () => {
     const taken = await report('CLAIMED');
     const refused = (await ask('claims', { question: 'Fill in the form', reportId: taken.id }).expect(409)).body;
     expect(refused).toMatchObject({ reason: 'IN_CLAIM', message: expect.stringMatching(/is already in C-\d{4}/) });
-    await db.query('TRUNCATE claims, claim_reports, claim_chats CASCADE'); await db.query(`DELETE FROM mcs WHERE "nameKey" = 'claims co-driver freight'`);
+    await clearTables(db, 'TRUNCATE claims, claim_reports, claim_chats CASCADE'); await db.query(`DELETE FROM mcs WHERE "nameKey" = 'claims co-driver freight'`);
     const photos = await report('WAITING', ['']);
     expect((await agents.claims.get(`/api/claims-co-driver?reportId=${photos.id}`).set(headers).expect(200)).body.report.hasWords).toBe(false);
     expect((await ask('claims', { question: 'Fill in the form', reportId: photos.id }).expect(409)).body.reason).toBe('NO_WORDS');
@@ -305,7 +306,7 @@ integration('Co-driver for claims (disposable PostgreSQL)', () => {
 
   it('its migration rolls back only before a claims question, setting or change from Co-driver', async () => {
     const latest = await latestApplied(db), names = migrationNames(db), previous = names[names.indexOf('ClaimsCoDriver1793790000000') - 1];
-    await db.query('TRUNCATE users, staff_sessions, login_attempts CASCADE'); await reset();
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts CASCADE'); await reset();
     try {
       await db.query(`UPDATE claude_settings SET "claimsCoDriverVersion" = 2`);
       await expect(undoTo(db, previous)).rejects.toThrow('Co-driver for claims was used or set up');

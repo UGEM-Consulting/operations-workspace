@@ -19,6 +19,7 @@ import { LoadBoardsModule } from '../src/modules/load-boards/load-boards.module'
 import { CompanyAccountsModule } from '../src/modules/company-accounts/company-accounts.module';
 import { SearchModule } from '../src/modules/search/search.module';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'manager' | 'it';
 type Row = Record<string, unknown>;
@@ -47,7 +48,7 @@ integration('Shared accounts and search (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests, list_events CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests, list_events CASCADE');
     await db.query(`INSERT INTO load_board_accounts (provider, name, "nameKey", placeholder) VALUES ('DAT', 'DAT account not recorded', 'dat account not recorded', true), ('TRUCKSTOP', 'Truckstop account not recorded', 'truckstop account not recorded', true) ON CONFLICT DO NOTHING`);
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['manager', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST]] as const) {
@@ -59,7 +60,7 @@ integration('Shared accounts and search (disposable PostgreSQL)', () => {
     [{ id: teamId }] = await db.query(`INSERT INTO teams (name,"nameKey","mcId") VALUES ('Red team','red team',$1) RETURNING id`, [mc.id]);
     await db.query(`INSERT INTO job_titles (name,"nameKey") VALUES ('Dispatcher','dispatcher')`);
   });
-  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE invitations, mcs, dispatch_events, it_removal_requests, users, list_events CASCADE'); await db.destroy(); } });
+  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE invitations, mcs, dispatch_events, it_removal_requests, users, list_events CASCADE'); await db.destroy(); } });
 
   it('asks before recording someone else’s email or number, then records it as shared on both pages', async () => {
     const riley = await addOne('Riley', 'Santos', { companyEmail: 'riley.santos@example.test', ringCentralNumber: '+1 469 555 0142' }), drew = await addOne('Drew', 'Calloway');

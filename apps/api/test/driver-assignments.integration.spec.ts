@@ -14,6 +14,7 @@ import { hashPassword } from '../src/modules/auth/password';
 import { User, Role, UserStatus } from '../src/modules/users/user.entity';
 import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'manager' | 'lead' | 'safety';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -50,7 +51,7 @@ integration('Assigning cleared drivers to dispatch (disposable PostgreSQL)', () 
   // Fixtures: Northwind Freight with the Red team (led by Lee, with Taylor) and the Blue team (Jordan); Lakeside with Casey.
   let northwind: string, lakeside: string, red: string, blue: string, lee: { id: string; version: number }, taylor: { id: string; version: number }, jordan: { id: string; version: number }, casey: { id: string; version: number };
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, member_support_links, promotion_requests, drivers CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, member_support_links, promotion_requests, drivers CASCADE');
     northwind = (await mc('Northwind Freight', '698741')).id; lakeside = (await mc('Lakeside Carriers', '812345')).id;
     red = (await team('Red team', northwind)).id; blue = (await team('Blue team', northwind)).id;
     lee = await member('Lee', red, northwind); taylor = await member('Taylor', red, northwind); jordan = await member('Jordan', blue, northwind);
@@ -64,7 +65,7 @@ integration('Assigning cleared drivers to dispatch (disposable PostgreSQL)', () 
     }
     await db.query(`UPDATE dispatch_members SET "accountUserId" = $1 WHERE id = $2`, [users.lead.id, lee.id]);
   });
-  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE drivers, mcs, job_titles, dispatch_members, teams CASCADE'); await db.query(`DELETE FROM users WHERE email LIKE 'assign.%'`); await db.destroy(); } });
+  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE drivers, mcs, job_titles, dispatch_members, teams CASCADE'); await db.query(`DELETE FROM users WHERE email LIKE 'assign.%'`); await db.destroy(); } });
 
   it('lists cleared drivers for Dispatch with only the name, phone, type, truck and Cleared status', async () => {
     const sam = await cleared('Sam', '5550102600');
@@ -113,7 +114,7 @@ integration('Assigning cleared drivers to dispatch (disposable PostgreSQL)', () 
   });
 
   it('picks the truck and trailer from Units: a truck owner’s truck for a company driver, never a trailer as a truck or a unit out of service', async () => {
-    await db.query('TRUNCATE truck_owners CASCADE');
+    await clearTables(db, 'TRUNCATE truck_owners CASCADE');
     const sam = await cleared('Sam', '5550102600');
     await db.query(`UPDATE drivers SET "driverType" = 'COMPANY' WHERE id = $1`, [sam.id]);
     const [owner] = await db.query(`INSERT INTO truck_owners (name, "nameKey") VALUES ('Yemba Invest LLC', 'yemba invest llc') RETURNING id`) as { id: string }[];
@@ -148,7 +149,7 @@ integration('Assigning cleared drivers to dispatch (disposable PostgreSQL)', () 
   });
 
   it('asks for a Telegram group update when the first assignment differs from what Safety made the group for', async () => {
-    await db.query('TRUNCATE truck_owners CASCADE');
+    await clearTables(db, 'TRUNCATE truck_owners CASCADE');
     const [owner] = await db.query(`INSERT INTO truck_owners (name, "nameKey") VALUES ('Yemba Invest LLC', 'yemba invest llc') RETURNING id`) as { id: string }[];
     const truck = async (number: string) => (await db.query(`INSERT INTO driver_trucks (unit, kind, vin, year, make, "ownerId") VALUES ($1, 'SEMI', $2, 2022, 'Fictional', $3) RETURNING id`,
       [number, `1FUJHHDR3PLNE${number.padStart(4, '0')}`, owner.id]) as { id: string }[])[0].id;

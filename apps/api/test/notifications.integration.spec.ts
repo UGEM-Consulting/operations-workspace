@@ -19,6 +19,7 @@ import { ItModule } from '../src/modules/it/it.module';
 import { SystemHealthModule, SystemHealthService } from '../src/modules/health/system-health';
 import { EmailService } from '../src/modules/email/email.service';
 import { Notifications1792800000000 } from '../src/database/migrations/1792800000000-Notifications';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 integration('New-hire and staff notifications (disposable PostgreSQL)', () => {
@@ -79,7 +80,7 @@ integration('New-hire and staff notifications (disposable PostgreSQL)', () => {
   }, 30000);
   beforeEach(async () => {
     await settle(); emails.length = 0; messages.length = 0;
-    await db.query('TRUNCATE users, staff_sessions, applicant_sessions, login_attempts, invitations CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, applicant_sessions, login_attempts, invitations CASCADE');
     await db.query(`UPDATE telegram_poll_state SET "updateOffset" = $1`, [nextUpdate]);
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['manager', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST], ['it2', Role.IT_SPECIALIST]] as const) {
@@ -88,7 +89,7 @@ integration('New-hire and staff notifications (disposable PostgreSQL)', () => {
       await agents[key].post('/api/auth/login').set(headers).send({ email: users[key].email, password }).expect(200);
     }
   });
-  afterAll(async () => { await settle(); if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE invitations CASCADE'); await db.destroy(); } telegram?.close(); });
+  afterAll(async () => { await settle(); if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE invitations CASCADE'); await db.destroy(); } telegram?.close(); });
 
   it('connects a staff member’s Telegram once per link and alerts the assigned manager when an application is submitted', async () => {
     expect((await agents.manager.get('/api/staff/telegram').set(headers).expect(200)).body).toEqual({ available: true, connected: false, username: null, alerts: ['REVIEW_WAITING', 'LB_SEAT_ASKED'] });

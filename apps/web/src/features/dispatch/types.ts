@@ -150,7 +150,8 @@ export interface BringBackOptions { endedSeats?: EndedSeat[];
     comesBack: { place: { mc: string | null; team: string | null; carriesOn: boolean } | null; jobTitle: string | null; helps: { name: string | null; carriesOn: boolean } | null };
     notBack: { drivers: { name: string; now: string | null }[]; supports: { name: string; supportType: 'SUPPORT' | 'UPDATER'; status: string; now: string | null }[]; ledTeams: string[];
       seats?: { provider: string; name: string }[]; sharing?: { kind: 'EMAIL' | 'RINGCENTRAL'; user: string | null; owner: string | null }[];
-      /** Section 88: their emails at other companies IT closed; an older API sends none. */ otherEmails?: { company: string; did: 'ARCHIVED' | 'SUSPENDED' | 'DELETED' }[] };
+      /** Section 88: their emails at other companies IT closed; an older API sends none. */ otherEmails?: { company: string; did: 'ARCHIVED' | 'SUSPENDED' | 'DELETED'; /** Their number there was turned off too; an older API sends none. */ number?: boolean }[];
+      /** Companies where IT turned off only their number; an older API sends none. */ otherNumbers?: string[] };
     /** What the undo does, as the API works it out; an older API sends neither. */
     status?: 'ACTIVE' | 'ONBOARDING'; restore?: string[] };
   rehire: { allowed: boolean; why: string | null; earliest: string; latest: string;

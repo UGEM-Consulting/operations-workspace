@@ -553,7 +553,9 @@ export const accountsRegisterSchema = z.looseObject({
     closing: z.looseObject({ seen: text, note: z.boolean(), values: z.array(z.looseObject({ kind: text, value: text, covered: z.boolean(), here: z.array(text), seats: z.array(text), closes: z.boolean() })), companies: z.array(z.looseObject({ name: text, company: text })) }).nullable().optional().catch(undefined),
     closure: z.looseObject({ id: nullableText, version: z.number().nullable(), note: nullableText, by: nullableText, on: nullableText }).nullable().optional().catch(undefined),
     holders: z.array(z.looseObject({ memberId: text, name: text, status: text, sources: z.array(text), closed: z.boolean(), leftOn: nullableText.optional().catch(undefined) })),
-    users: z.array(z.looseObject({ memberId: text, name: text })) })),
+    users: z.array(z.looseObject({ memberId: text, name: text })),
+    // Section 88: who an email at another company is kept open for; an older API sends none.
+    keptFor: z.array(z.looseObject({ memberId: text, name: text })).optional().catch(undefined) })),
   boards: z.array(z.looseObject({ id: text, provider: text, name: text, placeholder: z.boolean(), paidSeats: z.number().nullable(), billing: z.enum(['FIXED', 'PER_SEAT']).optional().catch(undefined), version: z.number(), company: nullableText, archived: z.boolean(), used: z.number() })),
   seats: z.array(z.looseObject({ id: text, accountId: text, signInEmail: text, status: text, memberId: text, name: text, memberStatus: text, removalId: nullableText.optional().catch(undefined) })),
   counts: z.looseObject({ leftOpen: z.number(), noOwner: z.number(), overPaid: z.number(), seatsLeft: z.number() }),
@@ -620,7 +622,9 @@ export const googleCheckSchema = z.looseObject({ on: z.boolean(), domain: nullab
   account: z.looseObject({ connectionId: nullableText, mcName: nullableText }).nullable().optional().catch(undefined),
   // Section 88: a leaver's emails at other companies.
   others: z.array(z.looseObject({ accountId: text, mcName: nullableText, main: z.boolean().catch(false), why: nullableText.catch(null), reachable: z.boolean(), checkedAt: nullableText, alias: z.boolean().catch(false), orgUnitPath: nullableText.catch(null),
-    line: googleLineSchema.nullable().catch(null), action: z.enum(['ARCHIVE', 'SUSPEND']).optional().catch(undefined) })).optional().catch(undefined) });
+    line: googleLineSchema.nullable().catch(null), action: z.enum(['ARCHIVE', 'SUSPEND']).optional().catch(undefined),
+    // Slice 2: in that company's Dispatch group, and the tick that also takes them out of it.
+    member: z.boolean().nullable().optional().catch(undefined), groupAlso: z.looseObject({ group: text }).optional().catch(undefined) })).optional().catch(undefined) });
 /** GET google/compare (IT and administrators). */
 export const googleCompareSchema = z.looseObject({ on: z.boolean(), domain: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText,
   users: z.number().nullable(), readMs: z.number().nullable(), hasGroup: z.boolean(), groupFailureCode: nullableText.optional(), dispatchGroup: nullableText.optional().catch(undefined),

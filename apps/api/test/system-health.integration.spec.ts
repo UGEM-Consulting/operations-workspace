@@ -180,8 +180,9 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
     expect(await home()).toEqual([line]);
     await db.query('UPDATE google_connections SET "lastFailureCode" = NULL');
     // One person's membership checked since the failed read isn't a good read of the group.
-    await group(real);
-    expect(await harbor()).toMatchObject({ state: 'FAILING', lastOkAt: before(MIN + 1) });
+    await db.query(`INSERT INTO google_group_members (email, "readAt", "connectionId") SELECT 'jordan@harbor.example.test', $1, id FROM google_connections`, [real]);
+    expect(await harbor()).toMatchObject({ state: 'FAILING', lastOkAt: before(2 * DAY) });
+    expect(await home()).toEqual([line]);
     await db.query('DELETE FROM google_group_members');
     expect(await harbor()).toMatchObject({ state: 'FAILING', lastOkAt: null });
   });

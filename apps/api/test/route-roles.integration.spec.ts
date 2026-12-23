@@ -16,6 +16,7 @@ import { PUBLIC, ROLES } from '../src/modules/auth/policy';
 import { installSessions } from '../src/modules/auth/session';
 import { Role, User, UserStatus } from '../src/modules/users/user.entity';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { clearTables } from './clear-tables';
 
 /*
  * Route and role inventory (review-log.md, Built checks 3; finding type role-scope).
@@ -88,7 +89,7 @@ integration('Route and role inventory (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
     routes = listRoutes(app);
   }, 60000);
-  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE users CASCADE'); await db.destroy(); } });
+  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE users CASCADE'); await db.destroy(); } });
 
   it('finds the routes of every module', () => {
     expect(routes.length).toBeGreaterThan(100);
@@ -108,7 +109,7 @@ integration('Route and role inventory (disposable PostgreSQL)', () => {
   });
 
   it('refuses View only every change but its own sign-in, and the emergency administrator every change the guard does not allow it', async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, staff_mfa CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, staff_mfa CASCADE');
     const passwordHash = await hashPassword(password);
     const agents: Record<'viewer' | 'emergency', ReturnType<typeof request.agent>> = {} as never;
     for (const [name, role] of [['viewer', Role.VIEWER], ['emergency', Role.SYSTEM_ADMIN]] as const) {

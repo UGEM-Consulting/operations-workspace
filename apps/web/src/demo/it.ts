@@ -91,17 +91,19 @@ export const REMOVALS = [
   // Section 85: its RingCentral step is marked Completed while RingCentral says the user is still enabled.
   { id: uid(19, 15), person: uid(5, 4), due: 0, statuses: ['PENDING', 'PENDING', 'COMPLETED', 'PENDING', 'PENDING', 'PENDING'] as TaskOutcome[], scheduled: false, deleting: true },
   // Section 88: a leaver with three emails at other companies (one with a Google button, one by hand, one kept for someone
-  // staying), and one whose only email is at another company.
+  // staying), and one whose emails are all at other companies.
   { id: uid(19, 20), person: uid(5, 14), due: 0, statuses: ['PENDING', 'COMPLETED', 'PENDING', 'COMPLETED', 'COMPLETED', 'PENDING'] as TaskOutcome[], scheduled: false },
   { id: uid(19, 21), person: uid(5, 13), due: 0, statuses: ['PENDING', 'NOT_NEEDED', 'NOT_NEEDED', 'PENDING', 'PENDING', 'PENDING'] as TaskOutcome[], scheduled: false },
 ];
 const account = (n: number, company: string, companyEmail: string, more: Partial<RemovalCompanyAccount> = {}): RemovalCompanyAccount => ({ id: uid(88, n), company, nameUsed: null, companyEmail, ringCentralNumber: null, ringCentralExtension: null, status: 'ACTIVE', keptFor: [], ...more });
 const OTHER_ACCOUNTS: Record<string, RemovalCompanyAccount[]> = {
   [uid(19, 20)]: [account(1, 'Bluebird Logistics', 'eric.banks@bluebird.example.test', { nameUsed: 'Eric Banks' }), account(2, 'Harbor Line', 'ethan.brooks@harborline.example.test', { ringCentralNumber: '+12025550188', ringCentralExtension: '12' }), account(3, 'Ridgeline Freight', 'loads@ridgeline.example.test')],
-  [uid(19, 21)]: [account(4, 'Bluebird Logistics', 'tessa.grant@bluebird.example.test')],
+  [uid(19, 21)]: [account(4, 'Bluebird Logistics', 'tessa.grant@bluebird.example.test'), account(5, 'Cedar Line Carriers', 'tessa.grant@cedar.example.test')],
 };
 function otherEmailsOf(id: string): Pick<RemovalDetail, 'otherEmails' | 'emailsLeft' | 'emailAsked'> {
-  const emails: OtherEmail[] = (OTHER_ACCOUNTS[id] ?? []).map(item => ({ id: item.id, company: item.company, nameUsed: item.nameUsed, email: item.companyEmail!, ownSeats: [], mayClose: item.id !== uid(88, 3), done: null, partly: null,
+  const emails: OtherEmail[] = (OTHER_ACCOUNTS[id] ?? []).map(item => ({ id: item.id, company: item.company, nameUsed: item.nameUsed, email: item.companyEmail!, ownSeats: [], mayClose: item.id !== uid(88, 3), partly: null,
+    // Slice 2: archived in Google, but Google refused to take them out of that company's Dispatch group.
+    ...(item.id === uid(88, 5) ? { done: { did: 'ARCHIVED' as const, by: 'GOOGLE' as const, byName: IT, at: at(-1) }, groupLeft: { group: 'dispatch@cedar.example.test', unconfirmed: false, at: at(-1) } } : { done: null }),
     keepers: item.id === uid(88, 3) ? [{ id: uid(5, 2), name: 'Jordan Lee', why: 'SEAT', seats: ['Northwind Truckstop'] }] : [] }));
   return { otherEmails: emails, emailsLeft: { count: 0, main: null, others: [] }, emailAsked: true };
 }
@@ -150,8 +152,14 @@ export function leaveDetail(id: string): LeaveDetail | null {
         emailWhileAway: 'AUTO_REPLY', callsWhileAway: 'FORWARD', forwardToName: staffName('manager'), datEmail: null, truckstopEmail: null } } };
 }
 
-const ACCOUNT_ID = uid(21, 1);
+const ACCOUNT_ID = uid(21, 1), ACCOUNT_GOOGLE_ID = uid(21, 2);
 export function accountRequest(id: string): AccountRequestDetail | null {
+  // Section 88 slice 2: one whose email is at a company with its own Google connected, so it has the button.
+  if (id === ACCOUNT_GOOGLE_ID) return { tasks: [['CLOSE_EMAIL', 'Close the email', 'Suspend the email at Bluebird Logistics as the manager chose.'], ['SHARED_PASSWORDS', 'Shared passwords', 'Change any shared password they knew at Bluebird Logistics.']].map(([key, label, description]) => ({ id: `${id}-${key}`, key, label, description, status: 'PENDING', notes: '', updatedAt: at(-1) })),
+    activity: [{ id: `${id}-a1`, event: 'ACCOUNT_REQUEST_CREATED', createdAt: at(-1), metadata: {} }],
+    request: { id, memberId: uid(5, 1), kind: 'CLOSE', version: 1, status: 'PENDING', note: null, emailAfter: 'SUSPEND', forwardToName: null, managerName: staffName('manager'), emailAction: 'SUSPEND', emailDone: null,
+      newCompanyEmail: null, newRingCentralNumber: null, newRingCentralExtension: null, createdAt: at(-1), completedAt: null, cancelledAt: null,
+      profile: { displayName: fullName(byId(uid(5, 1))!), fromMc: 'Bluebird Logistics', toMc: null, close: [{ label: 'Company email', value: 'sam.rivera@bluebird.example.test' }], keep: [], create: [] } } };
   if (id !== ACCOUNT_ID) return null;
   const item = byId(uid(5, 8))!;
   const list = [['CLOSE_EMAIL', 'Close the email', 'Archive the email at Cedar Line Carriers as the manager chose.', 'COMPLETED'], ['CLOSE_NUMBER', 'Close the number', 'Disable the RingCentral user at Cedar Line Carriers.', 'BLOCKED'],
@@ -199,6 +207,7 @@ export function itTasks(query: URLSearchParams): ItTasks {
   const others: Row[] = [
     { kind: 'SUSPEND', id: LEAVE_ID, name: leave.request.profile.displayName, email: leave.request.profile.companyEmail, mc: leave.request.profile.mcName, status: 'COMPLETED', done: 3, total: 3, dueOn: leave.request.dueOn, scheduled: false, updatedAt: at(-5), completedAt: at(-5), memberId: leave.request.memberId },
     { kind: 'CLOSE_ACCOUNT', id: ACCOUNT_ID, name: account.request.profile.displayName, email: null, mc: 'Cedar Line Carriers', status: 'BLOCKED', done: 1, total: 3, dueOn: null, scheduled: false, updatedAt: at(-1), completedAt: null, memberId: account.request.memberId },
+    { kind: 'CLOSE_ACCOUNT', id: ACCOUNT_GOOGLE_ID, name: accountRequest(ACCOUNT_GOOGLE_ID)!.request.profile.displayName, email: null, mc: 'Bluebird Logistics', status: 'PENDING', done: 0, total: 2, dueOn: null, scheduled: false, createdAt: at(-1), updatedAt: at(-1), completedAt: null, memberId: uid(5, 1) },
     // Section 69: a help request from a department group.
     { kind: 'HELP', id: HELP_ID, signIn: 'EMAIL', name: 'Jordan Lee', email: null, mc: null, status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(0, -1),
       createdAt: at(0, -1), completedAt: null, team: 'H-0012', assists: 'URGENT', purpose: 'DEPARTMENT', outcome: 'WAITING_IT', memberId: null,

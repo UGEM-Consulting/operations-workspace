@@ -32,6 +32,7 @@ import { completeMfa, enrolForTest } from './mfa-helpers';
 import { jpeg } from './documents.fixtures';
 import { PDFDocument } from 'pdf-lib';
 import { newestMigration, undoTo } from './migrations';
+import { clearTables } from './clear-tables';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 
 describe('keywords in every form and masking (sections 60 and 61)', () => {
@@ -238,7 +239,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, staff_mfa, claims, claim_chats, notification_deliveries, drivers, dispatch_members, telegram_groups CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, staff_mfa, claims, claim_chats, notification_deliveries, drivers, dispatch_members, telegram_groups CASCADE');
     // Section 50's tests run with the helper off (its words, word for word); section 53's turn it on.
     await db.query(`UPDATE claim_settings SET keywords = ARRAY['damage','wet load']::varchar(40)[], "keywordsOn" = true, "autoDriverGroups" = true, "driverPattern" = 'Truck <number> · <driver>', version = 1,
       "askKeyword" = false, "askKind" = false, "askFollowUp" = false, "showStatus" = false, "pinOn" = false, "accidentSteps" = NULL`);
@@ -256,7 +257,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   });
   afterAll(async () => {
     if (closeSessions) await closeSessions(); if (app) await app.close(); telegram?.close(); claude?.close();
-    if (db?.isInitialized) { await db.query('TRUNCATE users, claims, claim_chats, notification_deliveries, drivers, dispatch_members CASCADE');
+    if (db?.isInitialized) { await clearTables(db, 'TRUNCATE users, claims, claim_chats, notification_deliveries, drivers, dispatch_members CASCADE');
       await db.query(`UPDATE claim_settings SET version = 1, "askKeyword" = true, "askKind" = true, "askFollowUp" = true, "showStatus" = true, "pinOn" = true, "accidentSteps" = NULL,
         "pinText" = DEFAULT, "photoLists" = DEFAULT, "languageWords" = DEFAULT`); await db.query(`UPDATE claude_settings SET "on" = false, version = 1, "translateOn" = false, "translateLimit" = 3000, "translateVersion" = 1, "translateOnSince" = NULL`);
       await db.query('TRUNCATE claude_usage'); await db.destroy(); }
