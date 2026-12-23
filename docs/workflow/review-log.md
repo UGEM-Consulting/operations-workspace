@@ -891,6 +891,17 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S89 slice 1b (fixes) | judge | db-integrity | Later | releaseMain turns an MC’s checks off without emptying its copy and marks; needed from slice 2a | later |
 | 2026-12-23 | S89 slice 1b (fixes) | judge | accessibility | Later | Focus after a test that couldn’t run on the MC’s page | fixed |
 | 2026-12-23 | S89 slice 1b | accessibility | accessibility | Later | Google’s settings page has the same duplicate id main | later |
+| 2026-12-23 | S93 slice 2 | engineer | missing-state | Should fix | "Account turned off" decided from the old failure code, not the account now: amber with nothing to do, or green over a message that can be sent | fixed |
+| 2026-12-23 | S93 slice 2 | architect, ux, accessibility, wording | design-mismatch | Should fix | Phone list lost the "Try again" label, leaving a bare "Not offered" | fixed |
+| 2026-12-23 | S93 slice 2 | tests | test-gap | Should fix | Banner not tested with Telegram missing and messages waiting, or a late job and turned-off accounts | fixed |
+| 2026-12-23 | S93 slice 2 | tests | test-gap | Later | Home's message numbers and the tile's sum untested | fixed |
+| 2026-12-23 | S93 slice 2 | wording | wording | Later | "Last 7 days, 8 waiting" can read as 8 more | fixed |
+| 2026-12-23 | S93 slice 2 | architect, ux | scope-value | Later | Home counts the outboxes twice; waiting left out silently if its read fails | later |
+| 2026-12-23 | S93 slice 2 | engineer, privacy, architect, database | wording | Later | A Safety batch refused for a changed role says "Account turned off" (slice 3) | later |
+| 2026-12-23 | S93 slice 2 | wording | wording | Later | "Set up the bot again" doesn't say where (slice 3) | later |
+| 2026-12-23 | S93 slice 2 | accessibility | accessibility | Later | Try again buttons don't name their message (slice 3) | later |
+| 2026-12-23 | S93 slice 2 | tests | demo-gap | Later | A wrong demo value for waiting or recent is dropped silently | fixed |
+| 2026-12-23 | S93 slice 2 | engineer | wording | Later | Pass 2: a message refused while its account was off, on again now, still says "Account turned off" (slice 3) | later |
 | 2026-12-23 | S92 slice 4 | engineer, architect, database, tests | deploy-overlap | Should fix | Security fails on production's older API; Unlock's raw refusal; sheet says any order | fixed |
 | 2026-12-23 | S92 slice 4 | ux, wording, accessibility, engineer | missing-state | Should fix | Reset password: lost answer and CODE_NEEDED have no way out | fixed |
 | 2026-12-23 | S92 slice 4 | ux, accessibility | missing-state | Should fix | Account security link stopped by the editor behind the dialog | fixed |
@@ -989,7 +1000,7 @@ From the section 85 slice 2 review (Dec 22):
 
 From S86 slice 1 (Dec 22):
 - **Visual check, text inside its box (accessibility):** fail at 390 when text extends past its own badge or card even if the page doesn't scroll, and open each tab (S85 design, S86 slice 1).
-- **Demo records keep what they send (demo-gap, test-gap):** fail when a schema's .catch() drops a value the demo sent, and assert named optional fields by role (S81 slice 2, S81 slice 6, S86 slice 1).
+- **Demo records keep what they send (demo-gap, test-gap):** fail when a schema's .catch() drops a value the demo sent, and assert named optional fields by role (S81 slice 2, S81 slice 6, S86 slice 1, S93 slice 2).
 - **Fields sent only to some roles (test-gap):** a table test listing every role that can open the route and whether it gets the field; build it if it repeats (S86 slice 1).
 - The seat-count parity check from S86 design: built with slice 2 (load-boards.integration.spec.ts).
 - **Dialogs at 390px (accessibility):** extend the "text inside its box" check to open dialogs, with one 45-character email in the demo, and fail when a dialog scrolls as well as its body (S85 design, S86 slices 1 and 2).
@@ -1005,7 +1016,7 @@ From System health findings 2 and 3 (Dec 22):
 
 From the section 88 design review (Dec 22, 2026), additions to checks above, not new ones:
 - Lock-order helper: cross the removal's finish, a close request's finish and the new record route; fail on a deadlock or 500 (S84, S86, S88 design).
-- Built-strings diff: also compare the refusal texts and status codes a sheet says it reuses (S82, S84, S86, S88 design).
+- Built-strings diff: also compare the refusal texts and status codes a sheet says it reuses (S82, S84, S86, S88 design). Also at 390px: a label the design draws on a phone must be on the built page (S93 slice 2).
 - Focus after a row's button removes itself (S76 slice 5, S82, S84, S85, S88 design).
 - Activity titles: every new event needs an `activityTitle` branch (S71 B slice 3, S84, S88 design).
 - Masking corpus: a bare short extension from another company's account (S88 design).
@@ -1076,12 +1087,13 @@ From the section 87 slice 3 review (Dec 23):
 From the section 93 design review (Dec 23):
 - accessibility: build the already proposed “Focus after a row’s button removes itself”, with Try again (S76 slice 5, S82, S84, S85, S87, S88, S93 design).
 - missing-state/wording: extend “every failure code has words” to skip codes, each marked counts or doesn’t (S85 slice 1, System health 2+3, S90 slice 2, S93 design).
-- missing-state: a table test of the System health banner over job state × not delivered, stuck, waiting and reached nobody: no empty title, and never “No undelivered” above a red row (S90 design, S93 design).
+- missing-state: a table test of the System health banner over job state × not delivered, stuck, waiting and reached nobody: no empty title, and never “No undelivered” above a red row (S90 design, S93 design, S93 slice 2, with Telegram set up or not).
 
 From the section 93 slice 1 code review (Dec 23)
 - wording: extend "every failure code has words": render each code once from a failing job and once from an old message while every job is Working, and compare with a reviewed snapshot (S85 slice 1, System health 2+3, S90 slice 2, S93 design, S93 slice 1).
 - test-gap: extend the proposed expectNoPersonalData helper to captured logger calls, matching whole fixture values and failing when a value was never used in the test (S93 slice 1).
 - test-gap: one table test running every NEVER_RETRY email code through each of the three outboxes, expecting one attempt and FAILED (S93 slice 1).
+- missing-state: a table test for each outbox with a staff recipient, failure code × account on or off now: the count, turnedOff and canRetry agree (S93 slice 2; written for the staff outbox).
 
 ## Built checks
 
