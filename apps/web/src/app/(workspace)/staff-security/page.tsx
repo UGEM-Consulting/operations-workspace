@@ -10,7 +10,7 @@ export default async function Page() {
   const identity = await requirePage('staffsecurity');
   // Section 78: the staff list gives each person's Google link (the security list has none); without it the column stays empty.
   const [response, users] = await Promise.all([apiRequest('security'), apiRequest('users')]);
-  const header = <PageHeader title="Security" description="Sign-ins, two-step verification and trusted devices for every staff account." />;
+  const header = <PageHeader title="Security" description="Lockouts, two-step verification, sign-ins and the security history." />;
   if (response.status === 404) return <div className="space-y-6">{header}<Alert tone="info" title="Not available yet"><p>The API hasn’t been updated with this page yet.</p></Alert></div>;
   if (!response.ok) throw new Error('Unable to load security');
   const data = await readResponse<StaffSecurity>(response, 'Security', staffSecuritySchema);

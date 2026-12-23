@@ -134,7 +134,7 @@ export class ItClaudeService {
     const needs = await this.it.needsYou(user);
     const extra = { locks: [] as { id: string; name: string; until: Date }[] };
     if (user.role === Role.SYSTEM_ADMIN) {
-      const people: { id: string; name: string }[] = await this.db.query(`SELECT id, "firstName" || ' ' || "lastName" AS name FROM users`);
+      const people: { id: string; name: string }[] = await this.db.query(`SELECT id, "firstName" || ' ' || "lastName" AS name FROM users WHERE status = 'ACTIVE'`);
       const locks: { key: string; expiresAt: Date }[] = people.length ? await this.db.query(`SELECT key, "expiresAt" FROM login_attempts WHERE key = ANY($1::text[]) AND "expiresAt" > now()`, [people.map(person => codeKeys(person.id).lock)]) : [];
       for (const person of people) { const lock = locks.find(item => item.key === codeKeys(person.id).lock); if (lock) extra.locks.push({ id: person.id, name: person.name, until: lock.expiresAt }); }
     }

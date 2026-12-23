@@ -32,4 +32,7 @@ Engineer, architect, tests, UX and wording: every Should fix is fixed, nothing n
 - Later (left): no test that the main company counts only while its key is set, nor that Keeping records keeps an answer named only by an IT setup, another company's account or a shared one.
 - Found by the tests while fixing: the dialog said an account's second value stays open when it was only an older one on the manager's record or a setup, though the register then showed it Closed. The register and the dialog now share one rule for someone's main email and number (mainKeySql).
 
+## Found on staging (Dec 23, after the merge to dev)
+- Should fix (fixed): on an account held only by the manager's record or IT's setup, the dialog didn't warn that the workspace can't check it. closingOf compared the row with a copy of itself, so `closes` was false. It compares by key now, with a test that fails without the fix.
+
 Section 88's second slice (claude/elegant-haslett-422ea7) was built at the same time and touches the same files. Whichever reaches dev second merges the other in: one Closed row, one closing function (closeCompanyAccount).

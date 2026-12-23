@@ -50,14 +50,16 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
   const reopenable = !!ticket.reopenable;
   // Section 73: answers are notes when IT forwarded it or added it by hand (IT talks to them directly).
   const quiet = !!ticket.quiet || ticket.chatKind === 'NONE';
-  const group = ticket.chatKind === 'TEAM' ? `${ticket.teamName ?? ticket.groupTitle ?? 'Team'} group` : ticket.groupTitle ?? 'Department group';
+  // Section 92: a request from Telegram has no chat only after an administrator disconnected that Telegram.
+  const cutOff = ticket.chatKind === 'NONE' && ['PRIVATE', 'GROUP', 'MENTION', 'TAG'].includes(ticket.source ?? '');
+  const group = cutOff ? 'Telegram group' : ticket.chatKind === 'TEAM' ? `${ticket.teamName ?? ticket.groupTitle ?? 'Team'} group` : ticket.groupTitle ?? 'Department group';
   const where = ticket.source === 'MANUAL' ? `Added by IT · ${ASKED_HOW[ticket.askedHow ?? ''] ?? 'Another way'}`
     : ticket.source === 'FORWARD' ? `Forwarded to the bot by ${ticket.forwardedByName ?? 'someone here'}`
     : ticket.source === 'KEYWORD' ? `${group} · found by an IT word, created by IT`
     : ticket.source === 'TAG' ? `${group} · flagged by ${ticket.flaggedByName ?? 'someone in the group'}`
     // Section 81 slice 6: Send to IT from Co-driver for staff.
     : ticket.source === 'CODRIVER' ? 'From Co-driver for staff'
-    : ticket.chatKind === 'PRIVATE' ? 'Private chat with the bot' : group;
+    : ticket.source === 'PRIVATE' || ticket.chatKind === 'PRIVATE' ? 'Private chat with the bot' : group;
   const who = ticket.staffName ?? ticket.memberName ?? ticket.askerName ?? (ticket.askerUsername ? `@${ticket.askerUsername}` : 'Someone in Telegram');
   async function act(path: string, body: Record<string, unknown>, done: string, clear = false): Promise<boolean> {
     setPending(path); setError('');
@@ -124,7 +126,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
         {open && ticket.dueAt && <> · Answer by <LocalTime iso={ticket.dueAt} format="datetime" /></>}
         {!open && ticket.closedHow && <> · {CLOSED_HOW[ticket.closedHow] ?? 'Closed'}{ticket.closedByName ? ` by ${ticket.closedByName}` : ''}</>}</>} />
     {/* Section 81 slice 6: sent from Co-driver for staff by someone without Telegram linked: nobody can be messaged, so answers are notes. */}
-    {ticket.source === 'CODRIVER' && ticket.chatKind === 'NONE' && <Alert tone="info" title="No Telegram: call or email them"><p>{who} sent this from Co-driver for staff and hasn’t linked Telegram, so the bot can’t answer them. Call or email them; answers here stay internal notes.</p>
+    {ticket.source === 'CODRIVER' && ticket.chatKind === 'NONE' && <Alert tone="info" title="No Telegram: call them or see them in person"><p>{who} sent this from Co-driver for staff and has no Telegram connected, so the bot can’t answer them. Answers here stay internal notes.</p>
       {/* Their work email (and phone when the API has one), for a staff asker only. */}
       {ticket.askerUserId && ticket.staffEmail && <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
         {ticket.staffEmail && <a href={`mailto:${ticket.staffEmail}`} className="break-all font-medium underline underline-offset-4">{ticket.staffEmail}</a>}</p>}</Alert>}
@@ -152,7 +154,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
           </ol>
           {data.canWrite && quiet && <div className="space-y-3 border-t border-border pt-4">
             <Textarea id="help-note" label="Note" rows={4} maxLength={2000} value={text} onChange={event => setText(event.currentTarget.value)}
-              hint={ticket.source === 'MANUAL' ? 'Added by IT: nobody is messaged, so answers are notes. Never write passwords or codes.' : ticket.source === 'CODRIVER' ? 'From Co-driver for staff, without Telegram: call or email them; answers are notes. Never write passwords or codes.' : ticket.source === 'KEYWORD' ? 'From a group message: nobody was told in the group, so answer them directly; answers are notes. Never write passwords or codes.' : 'You forwarded it, so you’re already talking to them: answers are notes. Never write passwords or codes.'} />
+              hint={ticket.source === 'MANUAL' ? 'Added by IT: nobody is messaged, so answers are notes. Never write passwords or codes.' : ticket.source === 'CODRIVER' ? 'From Co-driver for staff, without Telegram: call them or see them in person; answers are notes. Never write passwords or codes.' : ticket.source === 'KEYWORD' ? 'From a group message: nobody was told in the group, so answer them directly; answers are notes. Never write passwords or codes.' : cutOff ? 'Their Telegram was disconnected, so nobody is messaged: call them or see them in person. Answers are notes. Never write passwords or codes.' : 'You forwarded it, so you’re already talking to them: answers are notes. Never write passwords or codes.'} />
             <Checkbox label="I answered them directly" description="Counts as IT’s first answer." checked={direct} onChange={event => setDirect(event.currentTarget.checked)} />
             <Notice message={error} error />
             <div className="flex flex-wrap gap-2">
@@ -194,7 +196,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
               <dt className="text-muted-foreground">Name</dt><dd>{who}{POSITION(ticket.memberPosition, ticket.memberSupportType) ? ` · ${POSITION(ticket.memberPosition, ticket.memberSupportType)}` : ticket.staffName ? ' · Staff' : ''}{ticket.askerMemberId && data.canOpenMember && <> · <Link className="underline underline-offset-4" href={`/dispatch/dispatchers/${ticket.askerMemberId}`}>Their page</Link></>}</dd>
               <dt className="text-muted-foreground">Telegram</dt><dd>{ticket.askerUsername ? `@${ticket.askerUsername}` : 'No username'}</dd>
               {ticket.askerName && (ticket.memberName || ticket.staffName) && ticket.askerName !== (ticket.staffName ?? ticket.memberName) && <><dt className="text-muted-foreground">Name in Telegram</dt><dd>{ticket.askerName}</dd></>}
-              <dt className="text-muted-foreground">Matched</dt><dd>{ticket.hiddenAccount ? 'Hidden account · Telegram name only · not matched' : ticket.matchedBy === 'USERNAME' ? 'Username match only: someone could have taken this username' : MATCH[ticket.matchedBy] ?? 'Not matched'}
+              <dt className="text-muted-foreground">Matched</dt><dd>{ticket.hiddenAccount && ticket.matchedBy === 'NONE' ? 'Hidden account · Telegram name only · not matched' : ticket.matchedBy === 'USERNAME' ? 'Username match only: someone could have taken this username' : MATCH[ticket.matchedBy] ?? 'Not matched'}
                 {ticket.matchedBy === 'CONFIRMED' && ticket.confirmedByName && <> ({ticket.confirmedByName}{ticket.confirmedAt && <>, <LocalTime iso={ticket.confirmedAt} format="date" /></>})</>}</dd>
               {ticket.forwardedByName && <><dt className="text-muted-foreground">Forwarded by</dt><dd>{ticket.forwardedByName}{ticket.forwardedByRole ? ` · ${ROLE[ticket.forwardedByRole] ?? 'Staff'}` : ''}</dd></>}
               {ticket.flaggedByName && <><dt className="text-muted-foreground">Flagged by</dt><dd>{ticket.flaggedByName}</dd></>}

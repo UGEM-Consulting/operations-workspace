@@ -7,11 +7,12 @@ import { Dialog } from '@/components/ui/dialog';
 import { useUnsavedChanges } from '@/components/shell-context';
 
 // A team lead's sign-in names it so, and labels the email as the company email they sign in with.
-export interface ReadyPassword { kind: 'created' | 'reset'; name: string; firstName: string; email: string; password: string; title?: string; emailLabel?: string }
+// secured (section 92): after Secure account, with the Google step first and what was done (done).
+export interface ReadyPassword { kind: 'created' | 'reset' | 'secured'; done?: string; name: string; firstName: string; email: string; password: string; title?: string; emailLabel?: string }
 const WARNING = 'Leave without copying this password? It can’t be shown again.';
 
 function CopyRow({ label, value, onCopied }: { label: string; value: string; onCopied?: () => void }) {
-  return <div><p className="mb-1 text-sm font-medium">{label}</p><div className="flex flex-wrap items-center gap-2"><p className="min-w-0 flex-1 break-all rounded-md bg-muted px-3 py-2 font-mono text-[13px]">{value}</p><CopyButton text={value} label="Copy" size="sm" onCopied={onCopied} /></div></div>;
+  return <div><p className="mb-1 text-sm font-medium">{label}</p><div className="flex flex-wrap items-center gap-2 max-sm:[&_button]:min-h-10"><p className="min-w-0 flex-1 break-all rounded-md bg-muted px-3 py-2 font-mono text-[13px]">{value}</p><CopyButton text={value} label="Copy" about={label.toLowerCase()} size="sm" onCopied={onCopied} /></div></div>;
 }
 /**
  * A generated staff password, shown once and held only here. Until it is copied, closing, reloading or leaving the page asks first
@@ -22,15 +23,20 @@ export function PasswordReadyDialog({ ready, onClose }: { ready: ReadyPassword; 
   useUnsavedChanges(!copied, WARNING);
   const close = () => { if (copied || window.confirm(WARNING)) onClose(); };
   const label = ready.kind === 'created' ? 'First password' : 'New password';
-  const signIn = `${window.location.origin}/login`;
-  return <Dialog open onClose={close} protectChanges={false} closeLabel="Close" title={ready.title ?? (ready.kind === 'created' ? `Account created for ${ready.name}` : `New password for ${ready.name}`)}
-    description={`Copy these and send them to ${ready.firstName}.`} actions={<Button type="button" onClick={close}>I’ve copied it</Button>}>
+  const signIn = `${window.location.origin}/login`, secured = ready.kind === 'secured';
+  return <Dialog open onClose={close} protectChanges={false} closeLabel="Close" title={ready.title ?? (secured ? `${ready.name}’s account is secured` : ready.kind === 'created' ? `Account created for ${ready.name}` : `New password for ${ready.name}`)}
+    description={secured ? `One more step, then give ${ready.firstName} the new password.` : `Copy these and send them to ${ready.firstName}.`}
+    actions={<Button type="button" onClick={secured ? onClose : close}>{secured ? `I’ve given it to ${ready.firstName}` : 'I’ve copied it'}</Button>}>
     <div className="space-y-3">
+      {secured && <div className="space-y-2 rounded-md bg-muted p-4 text-sm"><h3 className="font-semibold">Next</h3><ol className="list-decimal space-y-1 pl-5">
+        <li>Reset {ready.firstName}’s Google password in Google Admin, in case their email is taken too.</li>
+        <li>Give {ready.firstName} the password below by phone or in person.</li></ol></div>}
       <CopyRow label="Sign-in page" value={signIn} />
       <CopyRow label={ready.emailLabel ?? 'Email'} value={ready.email} />
       <CopyRow label={label} value={ready.password} onCopied={() => setCopied(true)} />
-      <CopyButton text={`Sign-in page: ${signIn}\n${ready.emailLabel ?? 'Email'}: ${ready.email}\n${label}: ${ready.password}`} label="Copy all three" onCopied={() => setCopied(true)} />
-      <Alert tone="warning" title="You won’t see this password again"><p>Send it to them privately, not in a group chat. They choose their own password when they first sign in.</p></Alert>
+      {!secured && <CopyButton text={`Sign-in page: ${signIn}\n${ready.emailLabel ?? 'Email'}: ${ready.email}\n${label}: ${ready.password}`} label="Copy all three" onCopied={() => setCopied(true)} />}
+      <Alert tone="warning" title="You won’t see this password again"><p>{secured ? 'Don’t send it to their email or Telegram: those may be taken too. They choose their own password when they sign in.' : 'Send it to them privately, not in a group chat. They choose their own password when they first sign in.'}</p></Alert>
+      {ready.done && <p className="text-xs leading-5 text-muted-foreground">{ready.done}</p>}
     </div>
   </Dialog>;
 }

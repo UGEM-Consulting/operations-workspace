@@ -99,13 +99,14 @@ export interface Closing { seen: string; note: boolean; values: ClosingValue[]; 
 /** What the row's Record as closed dialog needs; null when the row doesn't offer it. */
 export function closingOf(account: Account, accounts: Map<string, Account>, records: CompanyRecord[], coverage: Coverage, seats: Map<string, string[]>): Closing | null {
   if (account.state !== 'LEFT_OPEN' || closeRefusal(account, records)) return null;
-  const values = new Map<string, ClosingValue>(), mine = recordsOf(account, records);
+  // The row itself is known by its key: the register passes a copy of the account, not the one in the map.
+  const values = new Map<string, ClosingValue>(), mine = recordsOf(account, records), own = `${account.kind}:${keyOf(account.kind, account.value)}`;
   const add = (kind: AccountKind, value: string | null) => {
     const key = value ? keyOf(kind, value) : '', id = `${kind}:${key}`;
     if (!key || values.has(id)) return;
     const row = accounts.get(id);
     values.set(id, { kind, value: value!, covered: covers(coverage, kind, key), seats: kind === 'EMAIL' ? seats.get(key) ?? [] : [],
-      closes: row === account || (row?.state === 'LEFT_OPEN' && !closeRefusal(row, records) && onlyElsewhere(row, records) && recordsOf(row, records).every(record => mine.includes(record))),
+      closes: id === own || (row?.state === 'LEFT_OPEN' && !closeRefusal(row, records) && onlyElsewhere(row, records) && recordsOf(row, records).every(record => mine.includes(record))),
       here: [...new Set([...row?.holders.filter(holder => holder.status !== 'LEFT') ?? [], ...row?.users ?? []].map(person => person.name))] });
   };
   add(account.kind, account.value);
