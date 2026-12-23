@@ -20,3 +20,30 @@ LATER
 - The user's word: for 10 to 19 wrong passwords the button says Unlock and the dialog asks "Clear…?", as drawn (wording).
 
 DROPPED: a 403 test for Unlock (every route's roles are already checked in CI against docs/workflow/route-roles.json); added anyway, since it is one line in the refusal test.
+
+## Fix check (Dec 23, 2026, commit 639bf0fa)
+Engineer, architect, UX, accessibility and wording: all five fixed, nothing broken, so no judge pass and no third pass. One new Later, fixed: the email's domain is read with the shared domainOf (architect).
+
+## Testing Section 92, slice 3 (See the locks) on staging
+
+**Before you start:** add a new staff account with the role Dispatch manager and a fictional name (the "test manager"). Sign in as them once, choose their password and turn on two-step verification. Use a second browser for them. Don't use the shared staging accounts, which the automatic checks sign in with.
+
+| # | Sign in as | Do | You should see | Where |
+|---|---|---|---|---|
+| 1 | Test manager | At the sign-in page type a wrong password 10 times, then the right one | The right one is refused too: too many tries | Computer |
+| 2 | Administrator | Admin › Security | "10 wrong passwords for …" in amber, with Unlock and no Secure account. The home page doesn't list it | Computer |
+| 3 | Administrator | Unlock, tick, Unlock | A message that the wrong passwords are cleared, and the alert goes | Computer |
+| 4 | Test manager | Sign in with the right password in the same browser | It works | Computer |
+| 5 | Test manager | Type a wrong password 10 times on the computer, then 10 times on a phone with Wi-Fi off | Refused on both | Both |
+| 6 | Administrator | Open the home page, then Security | "Locked out after wrong passwords" on both, in red. Leave it locked | Computer |
+| 7 | Administrator | Unlock it, then read Security history | "Many wrong passwords" once, and Unlock with what it ended | Computer |
+| 8 | Test manager | Sign in with the right password, then type 6 wrong codes | Locked out | Computer |
+| 9 | Administrator | Security, then Unlock | "Locked out after wrong codes" with Secure account and Unlock. Unlock works | Computer |
+| 10 | Administrator | Repeat step 1, then open Security and Unlock on a phone | Everything fits, nothing scrolls sideways | Phone |
+
+**Edge cases from the rules sheet**
+- [ ] Leave Security open until a lock ends: the alert stays and says it has ended, without Unlock
+- [ ] Open Unlock, and unlock the same person in another tab first: "There is nothing to unlock any more", then Reload
+- [ ] Your own row in Security has Account security and no Unlock
+
+**Send back:** the step number and what you saw, one line each.

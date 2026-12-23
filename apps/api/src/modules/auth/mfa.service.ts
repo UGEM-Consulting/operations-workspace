@@ -18,7 +18,7 @@ import { MfaMethod, MfaPolicy, SecurityEventType, StaffMfa, StaffRecoveryCode, S
 import { clearSavedSignature } from '../documents/saved-signature';
 import { hashPassword, verifyPassword } from './password';
 import { accessFor } from './policy';
-import { GOOGLE_SETUP_PAGE, googleSetupOffered } from './google-setup';
+import { domainOf, GOOGLE_SETUP_PAGE, googleSetupOffered } from './google-setup';
 import { GoogleOidc } from './google-oidc';
 import { revokeUserSessions } from './revoke';
 import { AuthRequest, MfaStage, regenerateSession, saveSession } from './session';
@@ -396,7 +396,7 @@ export class MfaService {
         // 10 or more wrong passwords in 15 minutes (section 92 slice 3).
         passwords: person.status === UserStatus.ACTIVE ? passwords.get(person.email.toLowerCase()) ?? null : null,
         // Linked, with the same email still, and on for their domain: Google signs them in now.
-        canUseGoogle: googleLinked && googleDomains.has(person.email.toLowerCase().split('@').pop()!) };
+        canUseGoogle: googleLinked && googleDomains.has(domainOf(person.email)) };
     }) };
   }
   /**
