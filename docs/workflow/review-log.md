@@ -561,6 +561,17 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S91 design | ux | scope-value | Should fix | Inbound/Outbound tick boxes contradicted the fixed rule | fixed |
 | 2026-12-22 | S91 design | wording | wording | Should fix | Buttons didn't name RingCentral; one state with several names; "recorded" meant both kept here and calls recorded | fixed |
 | 2026-12-22 | S91 design | wording | wording | Should fix | Test changes overclaimed; refusals without a next step; "inventory"; design notes on pages; no words for a refused change credential | fixed |
+| 2026-12-23 | S89+91 merge | security | role-scope | Should fix | Emergency admin could GET an MC's numbers through the ringcentral/changes routes; the refusal pattern missed the numbers GET | fixed |
+| 2026-12-23 | S89+91 merge | security | security-boundary | Should fix | No per-MC staging test numbers enforced (testNumbers column added) | fixed |
+| 2026-12-23 | S89+91 merge | security | security-boundary | Should fix | Same app allowed in the read and change slots; read role with write rights only warned | fixed |
+| 2026-12-23 | S89+91 merge | security | role-scope | Should fix | Change-credential remove, routes and events unspecified | fixed |
+| 2026-12-23 | S89+91 merge | database | migration-rollback | Should fix | Slice 4 migration vs 1b order, and rollback rules conflicted | fixed |
+| 2026-12-23 | S89+91 merge | database | db-integrity | Should fix | Older API's Remove leaves change ciphertexts; 30-day clean-up now nulls them | fixed |
+| 2026-12-23 | S89+91 merge | database | stale-version | Should fix | Assign step 2 used the credential without reloading the connection row | fixed |
+| 2026-12-23 | S89+91 merge | ux | design-mismatch | Should fix | Main settings drawn two ways; read-side "never changes RingCentral" said of both apps; emergency screen against the sheet | fixed |
+| 2026-12-23 | S89+91 merge | ux | missing-state | Should fix | MC with no change credential, its add dialog and refusal not drawn; Needs you naming an MC not drawn | fixed |
+| 2026-12-23 | S89+91 merge | ux | wording | Should fix | "Credentials" ambiguous; Needs you and refusals didn't name the account; main checks switch didn't say it turns changes off | fixed |
+| 2026-12-23 | S89+91 merge | ux | accessibility | Should fix | MC picker button overflowed at 390px | fixed |
 
 ## Proposed checks
 

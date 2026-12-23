@@ -104,7 +104,7 @@ const DANGER = (description, rows) => `h('section', { className: 'dz', 'aria-lab
 // The main account's settings, as built in section 85, now below the list (its Only-the-main-company alert goes).
 const MAIN_SETTINGS = `h('section', { 'aria-labelledby': 'rc-main', className: 'stack' }, h('h2', { id: 'rc-main', style: { margin: 0, font: '600 16px/24px var(--font-sans)' } }, 'Main company'),
       h(U.Card, { title: 'Checks', description: 'Reads RingCentral every hour from 7 AM to 7 PM Eastern and when a checklist opens. The read app never changes RingCentral.', actions: ${BTN('Test connection', 'outline', 'refresh-cw')} },
-        h('div', { className: 'switches' }, ${SW('Read-only checks', 'Shows what RingCentral says on IT’s checklists and in Compared with RingCentral. Turning it off empties the stored copy of RingCentral’s users, and the marks made on it.', true)})),
+        h('div', { className: 'switches' }, ${SW('Read-only checks', 'Shows what RingCentral says on IT’s checklists and in Compared with RingCentral. Turning it off empties the stored copy of RingCentral’s users and the marks made on it, and turns the main company’s changes off; it asks first.', true)})),
       h(U.Disclosure, { title: 'Technical details', summary: 'The read app, the integration user, what it keeps' }, h('p', { className: 'small muted' }, 'As section 85: the read credential in the server’s settings, never shown here.')),
       h(U.Card, { title: 'Changes', description: 'Choose a number and recording buttons on IT’s setup and removal checklists, with the main company’s change credential (server settings).', actions: ${BTN('Test changes', 'outline', 'refresh-cw')} }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Change credential', value: 'In the server’s settings · JWT expires Mar 22, 2027' }, { label: 'Last test', value: 'Today 9:00 AM: passed · plan Advanced · callers told on inbound and outbound calls' }] })),
       ${DANGER('Turning changes on needs a passed Test changes and your authenticator code; off never asks for a code.', [['Changes in RingCentral', 'On for the main company’s people.', 'Turn off…']])})`;
@@ -160,12 +160,12 @@ const steps = (open, mc) => [
       '~On staging: make a separate app and JWT for staging, and add a test user to this account with a made-up name, such as `Workspace Test Ridgeline`. Staging reads only that user.']),
   STEP(6, 'Then here: add the credentials and test', 'here',
     'Each part waits for the one before it, and each says what is missing.', open.includes(6), [
-      '**Next: the credentials** › Client ID, Client secret, JWT and your authenticator code › **Save and test**. The MC’s page opens with the result.',
+      '**Next: the read credentials** › Client ID, Client secret, JWT and your authenticator code › **Save and test**. The MC’s page opens with the result.',
       'The test passes › on that page turn on **Read-only checks** and **Save changes**. Then **Read Ridgeline now**: the number of users should look right.',
       '~If the test fails: **Signed in** failed → the JWT or client was copied wrong, the JWT is for another app, or it expired (steps 4–5). **Read users** failed → the role can’t view users, or the app lacks Read Accounts (steps 2 and 4). **Another account** → the app was made in the wrong account (step 1). **More than read** → remove the extra permissions from Workspace read (step 2); the checks work either way.'], true)];
 const GUIDE = (open, mc) => `h('ol', { className: 'guide', 'aria-label': ${T(`Steps to connect ${mc}’s RingCentral account`)} },
       ${steps(open, mc).join(',\n      ')})`;
-const ADD = (open) => `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'Add an MC’s RingCentral account', size: 'lg', description: 'Do these in the MC’s RingCentral first, in this order. Nothing here reaches RingCentral yet.', actions: h(U.Button, { iconRight: 'arrow-right' }, 'Next: the credentials') },
+const ADD = (open) => `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'Add an MC’s RingCentral account', size: 'lg', description: 'Do these in the MC’s RingCentral first, in this order. Nothing here reaches RingCentral yet.', actions: h(U.Button, { iconRight: 'arrow-right' }, 'Next: the read credentials') },
     h('div', { className: 'stack' },
       h(U.Stepper, { compact: true, steps: ['Set up in RingCentral', 'Credentials'], current: 0 }),
       h(U.Select, { label: 'MC', value: 'r', width: 'full', options: [{ value: 'r', label: 'Ridgeline Freight · MC 700505' }, { value: 'p', label: 'Pinecrest Logistics · MC 700606' }], hint: 'One connection per MC. MCs that already have one aren’t listed. Its numbers are matched by its Google domain and the accounts recorded at it.' }),
@@ -174,7 +174,7 @@ const ADD = (open) => `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'Ad
       h(U.Alert, { tone: 'info', title: 'Nothing changes in RingCentral' }, 'The app can only read. It reads every user in Ridgeline’s account, people who don’t work with us included; they show only as Nobody here. Checks stay off until the test passes and you turn them on.'))))`;
 
 // ── 3. Step 2: the credentials and a fresh code; a refusal keeps what was typed ───────────────────────────────────────────
-const CREDS = (refused) => `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'Ridgeline Freight: credentials', size: 'lg', description: 'The secret and JWT are stored encrypted and never shown again.', footerStart: h(U.Button, { variant: 'ghost', icon: 'arrow-left' }, 'Back'), actions: h(U.Button, { icon: 'lock' }, 'Save and test') },
+const CREDS = (refused) => `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'Ridgeline Freight: read credentials', size: 'lg', description: 'The secret and JWT are stored encrypted and never shown again.', footerStart: h(U.Button, { variant: 'ghost', icon: 'arrow-left' }, 'Back'), actions: h(U.Button, { icon: 'lock' }, 'Save and test') },
     h('div', { className: 'stack' },
       h(U.Stepper, { compact: true, steps: ['Set up in RingCentral', 'Credentials'], current: 1 }),${refused ? `
       h(U.Alert, { tone: 'danger', title: 'Not saved', role: 'alert' }, 'That Client ID is already used by another connection. Nothing was stored and your code wasn’t used.'),` : ''}
@@ -190,7 +190,7 @@ const TECH = (mc, refused) => `h(U.Disclosure, { title: 'Technical details', sum
       { label: 'App', value: 'UGEM Workspace read (private, server only), in ${mc}’s developer console · Client ID rT8kQ2…example' },
       { label: 'Account', value: '${mc}’s RingCentral account (its id is checked by each test)' },
       { label: 'Signs in as', value: 'The integration user “UGEM Workspace” in ${mc}’s account, with the role “Workspace read”' },
-      { label: 'Credentials', value: 'Secret and JWT stored encrypted, never shown · added Dec 3, 2026 by Morgan Ellis · JWT ${refused ? 'refused Dec 21' : 'expires Jan 2, 2027; Overview reminds you 14 days before'}' },
+      { label: 'Read credential', value: 'Secret and JWT stored encrypted, never shown · added Dec 3, 2026 by Morgan Ellis · JWT ${refused ? 'refused Dec 21' : 'expires Jan 2, 2027; Overview reminds you 14 days before'}' },
       { label: 'Whose numbers', value: 'People with a ${mc.toLowerCase()}.example.test company email, and accounts recorded at ${mc}' },
       { label: 'Keeps', value: 'Each user’s name, email, extension and status, and their direct numbers. The rest is dropped before saving' },
       { label: 'Never reads', value: 'Calls, recordings, voicemail, SMS, contacts, presence, devices, emergency addresses, forwarding' },
@@ -236,20 +236,20 @@ const TEST_OK = `h(U.Dialog, { title: 'Test connection: Bluebird Logistics', des
     h('p', { className: 'small muted', style: { margin: 0 } }, 'Checks are on.'))`;
 // A first test that failed: the connection is saved as Not tested; each failed line names the guide step.
 const RIDGE_PAGE = (dialog) => withDialog(LAYOUT(['RingCentral', 'Ridgeline Freight'], 'Ridgeline Freight · MC 700505', 'RingCentral refused the JWT · credentials added today 9:30 AM by Morgan Ellis.', `h('a', { href: '#', className: 'back' }, h(U.Icon, { name: 'chevron-left' }), 'RingCentral'),
-    h(U.Alert, { tone: 'danger', title: 'RingCentral refused Ridgeline’s JWT' }, 'Nothing is read until new credentials pass the test. Check steps 4–5 of the guide, then replace them.', h('div', { style: { marginTop: '8px' } }, h(U.Button, { size: 'sm', icon: 'key-round' }, 'Replace read credentials'))),
+    h(U.Alert, { tone: 'danger', title: 'RingCentral refused Ridgeline’s JWT' }, 'Nothing is read until new read credentials pass the test. Check steps 4–5 of the guide, then replace them.', h('div', { style: { marginTop: '8px' } }, h(U.Button, { size: 'sm', icon: 'key-round' }, 'Replace read credentials'))),
     h(U.Card, { title: 'Checks', description: 'Turns on after Test connection passes.' }, h('div', { className: 'switches' }, ${SW('Read-only checks', 'Turns on after Test connection passes.', false, ', disabled: true')})),
     ${TECH('Ridgeline', true)}`, true, MC_ACTIONS(true)), dialog);
 const TEST_FAIL = `h(U.Dialog, { title: 'Test connection: Ridgeline Freight', description: 'Saved. Asked Ridgeline’s RingCentral today 9:30 AM. Nothing was changed.', cancelLabel: 'Close' },
     h('ul', { className: 'rcscopes' },
       ${SCOPE('no', 'Signed in to RingCentral', 'RingCentral refused the JWT. It may be for another app, copied wrong, or expired. See steps 4–5 of the guide, then Replace read credentials on this page.')},
       ${SCOPE('todo', 'Not tried: Read users and direct numbers', 'They run once signing in works.')}),
-    h('p', { className: 'small muted', style: { margin: 0 } }, 'The connection shows RingCentral refused the JWT until new credentials pass. A failure after signing in leaves it Not tested.'))`;
+    h('p', { className: 'small muted', style: { margin: 0 } }, 'The connection shows RingCentral refused the JWT until new read credentials pass. A failure after signing in leaves it Not tested.'))`;
 // Lakeside: credentials refused. Replace read credentials is the page’s main button and sits in the alert.
 const REFUSED_PAGE = LAYOUT(['RingCentral', 'Lakeside Carriers'], 'Lakeside Carriers · MC 700404', 'RingCentral refused the JWT · since Dec 21, 7:00 AM · last good read Dec 21, 6:12 AM.', `h('a', { href: '#', className: 'back' }, h(U.Icon, { name: 'chevron-left' }), 'RingCentral'),
-    h(U.Alert, { tone: 'danger', title: 'RingCentral refused Lakeside’s JWT' }, 'Lakeside’s checks are paused, and its numbers show “Checked by hand” on checklists until new credentials pass the test. Make a new JWT for UGEM Workspace in Lakeside’s developer console, then replace it here. The stored copy is emptied after 30 days without a good read (Jan 20).', h('div', { style: { marginTop: '8px' } }, h(U.Button, { size: 'sm', icon: 'key-round' }, 'Replace read credentials'))),
+    h(U.Alert, { tone: 'danger', title: 'RingCentral refused Lakeside’s JWT' }, 'Lakeside’s checks are paused, and its numbers show “Checked by hand” on checklists until new read credentials pass the test. Make a new JWT for UGEM Workspace in Lakeside’s developer console, then replace it here. The stored copy is emptied after 30 days without a good read (Jan 20).', h('div', { style: { marginTop: '8px' } }, h(U.Button, { size: 'sm', icon: 'key-round' }, 'Replace read credentials'))),
     h(U.Card, { title: 'Checks' }, h('div', { className: 'switches' }, ${SW('Read-only checks', 'Paused while RingCentral refuses the JWT. Resumes by itself after a passed test.', true)})),
     ${TECH('Lakeside', true)},
-    ${DANGER('Removing deletes the credentials and Lakeside’s stored read. It asks first.', [['Remove this connection', 'Lakeside’s numbers go back to checked by hand.', 'Remove connection…']])}`, true, MC_ACTIONS(true));
+    ${DANGER('Removing deletes both credentials and Lakeside’s stored read. It asks first.', [['Remove this connection', 'Lakeside’s numbers go back to checked by hand.', 'Remove connection…']])}`, true, MC_ACTIONS(true));
 const REPLACE = `h(U.Dialog, { title: 'Replace read credentials for Lakeside Carriers', description: 'RingCentral refused the stored JWT at 7:00 AM on Dec 21. Usually it reached its expiry date or was revoked in Lakeside’s developer console.', actions: h(U.Button, { icon: 'lock' }, 'Replace and test') },
     h('div', { className: 'stack' },
       h(U.Input, { label: 'Client ID', value: 'mW4pZ9…example', hint: 'The same app’s, unless you made a new one.' }),
@@ -280,8 +280,9 @@ const STATES = shell('settings', crumbs('Design', 'Section 89', 'Connection stat
       ${ST('Removed', BADGE('neutral', 'Not listed'), 'Kept as history only. Adding the MC again starts at Not tested.')})),
     h('div', { className: 'stack' },
       h(U.Card, { title: 'On Overview, under Needs you', flush: true }, h('ul', { className: 'need' },
-        ${NEED('circle-alert', 'd', 'RingCentral refused Lakeside’s JWT', 'Lakeside’s numbers are checked by hand until new credentials pass the test. Since Dec 21, 7:00 AM.', 'Replace read credentials', 'Replace read credentials for Lakeside Carriers')},
+        ${NEED('circle-alert', 'd', 'RingCentral refused Lakeside’s JWT', 'Lakeside’s numbers are checked by hand until new read credentials pass the test. Since Dec 21, 7:00 AM.', 'Replace read credentials', 'Replace read credentials for Lakeside Carriers')},
         ${NEED('circle-alert', 'd', 'RingCentral refused Cedar Line’s client ID or secret', 'Check them against the app in Cedar Line’s developer console, then replace them.', 'Replace read credentials', 'Replace read credentials for Cedar Line Carriers')},
+        ${NEED('circle-alert', 'd', 'RingCentral refused Lakeside’s change sign-in', 'Choose a number and the recording buttons for Lakeside’s people are hidden until an administrator runs Test changes on Lakeside’s page in Settings › RingCentral. The checks still run.', 'Open Lakeside’s connection', 'Open Lakeside Carriers’ connection')},
         ${NEED('triangle-alert', 'w', 'Bluebird’s RingCentral JWT expires Jan 2', 'Make a new one in Bluebird’s developer console and replace it before then.', 'Open Bluebird’s connection', 'Open Bluebird’s connection')})),
       ${NOTE('Who sees MC connections', 'Administrators. The emergency administrator sees only the main company’s settings, as today; MC connections answer 404 for them, as Google’s MC connections do.')},
       ${NOTE('Every MC already connected', 'Add is disabled, as on Google’s page, with “Every MC in Lists has a RingCentral connection.” under the list.')}))`);
