@@ -396,10 +396,10 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
     expect((await shownFor(users.admin2.id)).lockedUntil).not.toBeNull();
   }, 30000);
 
-  it('unlocks for a page open since before it knew wrong passwords, which names no kind', async () => {
+  it('refuses Unlock from a page that doesn’t say whether it showed wrong codes', async () => {
     await lockKey(db, codeKeys(id()).lock, 900);
-    await unlock({ confirmed: true }).expect(200);
-    expect((await shownFor()).lockedUntil).toBeNull();
+    await unlock({ confirmed: true }).expect(400);
+    expect((await shownFor()).lockedUntil).not.toBeNull();
   });
 
   it('keeps many wrong passwords in the history once a day, and nothing for an email nobody has or an account that is off', async () => {
@@ -479,7 +479,7 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
     expect(await kept()).toEqual(before);
   }, 30000);
 
-  it('refuses a reset of your own or of an account that is off, and makes no password for a page that can’t show one', async () => {
+  it('refuses a reset of your own or of an account that is off, and from a page that can’t show a password', async () => {
     await WAYS_IN.staff_mfa();
     await reset({ confirmed: 'yes' }).expect(400);
     await agents.admin.post(`/api/users/${users.admin.id}/mfa/reset`).set(headers).send({ confirmed: true }).expect(400);
@@ -487,12 +487,8 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
     expect((await reset().expect(409)).body).toMatchObject({ reason: 'ACCOUNT_OFF' });
     expect(await left()).toEqual(['staff_mfa']);
     await db.query(`UPDATE users SET status = 'ACTIVE' WHERE id = $1`, [id()]);
-    expect((await reset({}).expect(200)).body).toEqual({ mfaEnabled: false });
-    expect(await left()).toEqual([]);
-    await login(agent()).expect(200);
-    // No password came of it, so it stands in nobody's way.
-    await db.query(`UPDATE users SET "mustChangePassword" = true WHERE id = $1`, [id()]);
-    await secure({ keep: {} }, 'admin2').expect(200);
+    expect((await reset({}).expect(400)).body.message).toEqual(['Reload the page: a reset now makes a new password too.']);
+    expect(await left()).toEqual(['staff_mfa']);
   }, 20000);
 
   it('keeps which role, and on or off, in the history', async () => {
@@ -504,9 +500,7 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
     const kept: { type: string; metadata: Record<string, unknown> }[] = await db.query('SELECT type, metadata FROM staff_security_events WHERE "userId" = $1 ORDER BY "createdAt"', [made]);
     const of = (type: string) => kept.filter(event => event.type === type).map(({ metadata }) => Object.fromEntries(Object.entries(metadata).filter(([key]) => key !== 'fields' && key !== 'sessionsRevoked')));
     expect([of('USER_CREATED'), of('USER_ROLE_CHANGED'), of('USER_STATUS_CHANGED'), of('USER_NAME_CHANGED')]).toEqual([[{ role: 'IT_SPECIALIST' }], [{ from: 'IT_SPECIALIST', to: 'DISPATCHER_MANAGER' }], [{ status: 'INACTIVE' }, { status: 'ACTIVE' }], [{}]]);
-    // The page depends on both of these, and drops them quietly when they are missing.
     const page = (await agents.admin.get('/api/security').set(headers).expect(200)).body;
-    expect(page).toMatchObject({ secureAccounts: true, resetMakesPassword: true });
     expect(page.events.find((event: { type: string; account: string }) => event.type === 'USER_ROLE_CHANGED' && event.account === 'Kasey Example').metadata).toMatchObject({ from: 'IT_SPECIALIST', to: 'DISPATCHER_MANAGER' });
     await db.query('DELETE FROM users WHERE id = $1', [made]);
   }, 20000);

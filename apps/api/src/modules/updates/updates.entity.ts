@@ -76,6 +76,8 @@ export const NOTIFICATION_KINDS = ['SETUP_COMPLETE', 'REVIEW_WAITING', 'IT_SETUP
   'IT_HELP_POSSIBLE', 'IT_HELP_PASSWORD',
   // Section 67: the emergency administrator signed in (to every other active administrator).
   'EMERGENCY_SIGN_IN',
+  // Section 92: an administrator account was added or changed (to every active everyday administrator).
+  'ADMIN_CHANGED',
   // Section 56: a claim date close or due (to the claims manager), an accident reported, and Insurance asking Safety to record one.
   'CLAIM_DUE', 'ACCIDENT_REPORTED', 'INCIDENT_ASKED'] as const;
 export type NotificationKind = typeof NOTIFICATION_KINDS[number];

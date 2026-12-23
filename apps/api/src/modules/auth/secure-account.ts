@@ -2,11 +2,12 @@ import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode
 import { DataSource, type EntityManager } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
 import { StaffSavedSignature } from '../documents/documents.entity';
-import { Role, User, UserStatus } from '../users/user.entity';
-import { lockAdministration } from './administration';
+import { Role, User } from '../users/user.entity';
+import { refuseIfOff } from './administration';
+import { AdministratorChanges } from './administrator-changes';
 import { giveNewPassword } from './admin-password';
 import { clearAttempts } from './attempts';
-import { ConfirmedDto } from './mfa.dto';
+import { ResetTwoStepDto, SignOutEverywhereDto } from './mfa.dto';
 import { MfaMethod, SecurityEventType, StaffSecurityEvent } from './mfa.entity';
 import { codeKeys, enrolKey, removeTwoStep } from './mfa.service';
 import { googleLinkKey } from './google-sign-in';
@@ -24,12 +25,13 @@ const SHOWN_CHANGES = [...TWO_STEP_CHANGES, SecurityEventType.GOOGLE_LINKED, Sec
 const SHOWN_DAYS = 7;
 // Every limit someone in the account can use up, for the person who gets it back.
 const personLimits = (id: string) => [...Object.values(codeKeys(id)), enrolKey(id), googleLinkKey(id)];
+const administratorOf = (user: User) => user.role === Role.SYSTEM_ADMIN ? user.id : null;
 interface WaysIn { google: Date | null; telegram: Date | null; twoStep: Date | null; method: MfaMethod | null }
 
 /** Section 92: an administrator closes every way into someone else's account, or signs them out everywhere. */
 @Injectable()
 export class SecureAccountService {
-  constructor(private readonly db: DataSource) {}
+  constructor(private readonly db: DataSource, private readonly changes: AdministratorChanges) {}
 
   /** What the Secure account dialog shows: kinds and times only, never the Google email or the Telegram name. */
   async waysIn(actor: User, id: string) {
@@ -54,8 +56,7 @@ export class SecureAccountService {
     this.someoneElse(actor, id);
     // Hashing is slow, so it happens before any lock is taken.
     const generatedPassword = generatePassword(), passwordHash = await hashPassword(generatedPassword);
-    return this.db.transaction(async manager => {
-      await lockAdministration(manager, actor);
+    return this.changes.run(actor, dto.code, async manager => {
       const { user, chatId } = await this.lockPerson(manager, id, true);
       await giveNewPassword(manager, user, actor.id, passwordHash, dto.again === true);
       const ways = await this.read(manager, id);
@@ -76,7 +77,7 @@ export class SecureAccountService {
       await clearAttempts(manager, personLimits(id));
       // One row says all of it: which ways in were closed, never a value.
       await manager.insert(StaffSecurityEvent, { userId: id, actorId: actor.id, type: SecurityEventType.ACCOUNT_SECURED, metadata: done });
-      return { generatedPassword, email: user.email, done };
+      return { result: { generatedPassword, email: user.email, done }, administrator: administratorOf(user) };
     });
   }
 
@@ -84,11 +85,11 @@ export class SecureAccountService {
    * For someone who lost the phone they get codes on: removes two-step verification and always makes a new password (returned
    * once), or the old one alone would let in whoever knows it. Google and Telegram stay.
    */
-  async resetTwoStep(actor: User, id: string, again: boolean) {
+  async resetTwoStep(actor: User, id: string, dto: ResetTwoStepDto) {
     this.someoneElse(actor, id);
+    const again = dto.again === true;
     const generatedPassword = generatePassword(), passwordHash = await hashPassword(generatedPassword);
-    return this.db.transaction(async manager => {
-      await lockAdministration(manager, actor);
+    return this.changes.run(actor, dto.code, async manager => {
       const { user } = await this.lockPerson(manager, id, false);
       // "Go on" was about an administrator's password: the one they chose since, and a new two-step setup, are theirs.
       if (again && !user.mustChangePassword) throw new ConflictException({ reason: 'PASSWORD_REPLACED', title: `${user.firstName} has already chosen their own password`, message: 'Nothing was changed. Reload to see it as it is now.' });
@@ -103,20 +104,19 @@ export class SecureAccountService {
       await revokeUserSessions(manager, user);
       await clearAttempts(manager, personLimits(id));
       await manager.insert(StaffSecurityEvent, { userId: id, actorId: actor.id, type: SecurityEventType.MFA_RESET_BY_ADMIN, metadata: { password: true, ...done } });
-      return { mfaEnabled: false, generatedPassword, email: user.email, done };
+      return { result: { mfaEnabled: false, generatedPassword, email: user.email, done }, administrator: administratorOf(user) };
     });
   }
 
   /** For a lost or stolen computer: every session, trusted device and unused connect link. The password, Google and Telegram stay. */
-  async signOutEverywhere(actor: User, id: string) {
+  async signOutEverywhere(actor: User, id: string, code?: string) {
     this.someoneElse(actor, id);
-    return this.db.transaction(async manager => {
-      await lockAdministration(manager, actor);
+    return this.changes.run(actor, code, async manager => {
       const { user } = await this.lockPerson(manager, id, false);
       const devices = await this.devices(manager, user);
       await revokeUserSessions(manager, user);
       await manager.insert(StaffSecurityEvent, { userId: id, actorId: actor.id, type: SecurityEventType.SIGNED_OUT_EVERYWHERE, metadata: { devices } });
-      return { devices };
+      return { result: { devices }, administrator: administratorOf(user) };
     });
   }
 
@@ -134,7 +134,7 @@ export class SecureAccountService {
     const chatId = telegram ? await lockHelpChat(manager, id) : null;
     const user = await manager.getRepository(User).createQueryBuilder('user').addSelect('user.authVersion').setLock('pessimistic_write').where('user.id = :id', { id }).getOne();
     if (!user) throw new NotFoundException();
-    if (user.status !== UserStatus.ACTIVE) throw new ConflictException({ reason: 'ACCOUNT_OFF', title: 'This account is off, so nobody can sign in to it', message: 'Reload to see it as it is now.' });
+    refuseIfOff(user);
     await links();
     return { user, chatId };
   }
@@ -160,5 +160,5 @@ export class SecureAccountController {
   @Post(':id/secure') @HttpCode(200)
   secure(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SecureAccountDto, @Req() req: AuthRequest) { return this.accounts.secure(req.currentUser, id, dto); }
   @Post(':id/sign-out') @HttpCode(200)
-  signOut(@Param('id', ParseUUIDPipe) id: string, @Body() _input: ConfirmedDto, @Req() req: AuthRequest) { return this.accounts.signOutEverywhere(req.currentUser, id); }
+  signOut(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SignOutEverywhereDto, @Req() req: AuthRequest) { return this.accounts.signOutEverywhere(req.currentUser, id, dto.code); }
 }

@@ -1,6 +1,6 @@
 ## Section 92: Stolen accounts, lost laptops and new administrators
 
-**Status:** approved by the user Dec 23, 2026, with all five defaults. Built in the slices below; slice 1 built Dec 23, 2026, on dev and passed the user's staging test the same day; slice 2 built Dec 23, 2026, on dev (b70204b0), passed the user's staging test the same day; slice 3 built and reviewed Dec 23, 2026, not merged.
+**Status:** approved by the user Dec 23, 2026, with all five defaults. Built in the slices below; slice 1 built Dec 23, 2026, on dev and passed the user's staging test the same day; slice 2 built Dec 23, 2026, on dev (b70204b0), passed the user's staging test the same day; slice 3 built Dec 23, 2026, on dev (b5cd2223), its staging test run by Claude the same day (all but the 20 wrong passwords from two connections); slice 4 built Dec 23, 2026, not merged.
 
 **Why:** the review of Admin › Security (docs/reviews/security-page-2026-12-22.md, findings 1, 2, 3, 4 and 11) found that the page can't stop someone who is in another person's account, doesn't show password guessing, and tells nobody about a new administrator. The user asked for this design on Dec 22.
 
@@ -99,7 +99,7 @@ One API function serves Secure account, Reset two-step and Staff accounts' Reset
 1. **Your code first.** From your own authenticator app, never a recovery code ("Lost your app? Replace it in Account security").
    - In Staff accounts, Save opens one small dialog that lists the changes and asks for the code. Cancel goes back with everything you typed kept. The dialogs on Security show the same field last.
    - Order in the API: every refusal first, a taken email included, with no locks held; then the code, counted and saved by itself, so a wrong one always counts toward your own code lock; then the change, under the administration lock, with the refusals checked again. In a rare race the code is spent and you enter the next one.
-2. **Administrators get a Telegram message** at once: every active everyday administrator with Telegram connected, you and the changed administrator included. An open browser is the risk, and today there is only one everyday administrator. The dialog says "Administrators who connected Telegram get a message", or that nobody will when nobody has.
+2. **Administrators get a Telegram message** at once: every active everyday administrator with Telegram connected, you and the changed administrator included, while they still are one after the change and have Telegram connected. An open browser is the risk, and today there is only one everyday administrator. The dialog says "Administrators who connected Telegram get a message", that other administrators do when the change takes this person's Telegram or administrator access away, or that nobody does when nobody has.
 
 ### Refused, and why
 | When | Answer |
@@ -136,13 +136,15 @@ When no administrator has Telegram connected, Security says so: "Nobody is told 
 ### Migration and rollback
 One additive migration, in slice 4: the new alert kind ADMIN_CHANGED. Its rollback refuses while such an alert exists. Security events have no fixed list of kinds, and the marker uses the table sign-in limits already have.
 
+**Added while building slice 4, not drawn:** making an existing account an administrator asks "Make Riley Stone an administrator?" with the button Make administrator; your own email asks "Change your own administrator account?" and says you are signed out everywhere; the emergency mark alone signs nobody out, so nothing says so; open records that move are named among the changes; a refusal about what was typed (an email in use) closes the small dialog and shows in the editor; after a lost answer the code field is emptied, and in Staff accounts the dialog offers Reload; someone who became an administrator after the page was read is refused with Reload.
+
 ### During the deploy
-The web and the API deploy from one merge, in any order, so each says what it can do: the Security and Staff accounts answers carry one flag per slice.
-- **Older API, new web:** without the flag the web shows today's actions and no code field. A reset that comes back without a password never says a password was made.
-- **Older web, new API:** Forget devices keeps working until slice 4, which removes it. A reset from the older web, which can't show a password, works as today and makes none, until slice 4 refuses it with "Reload the page". Changing an administrator without a code answers 400 "Reload the page: your authenticator code is needed." New history rows show as "Recorded".
+On staging the web and the API deploy from one merge, in any order. **Production has none of section 92 (main 46fd27a4), so all four slices arrive there together: deploy the API first, then the web, at a quiet time.**
+- **Older API, new web:** without administratorsTold, Security opens and says the workspace is being updated, with only Open in Staff accounts in each row's menu and no buttons on the alerts; Staff accounts asks for no code.
+- **Older web, new API:** Forget devices is gone (404). A reset and Unlock are refused with "Reload the page". Changing an administrator without a code answers 400 "Reload the page: your authenticator code is needed." New history rows show as "Recorded".
 - **Older web, new API, Reset password:** when another administrator made a password in the last 10 minutes, an older page shows the refusal but has no Reset again. Reloading brings the new page.
 - **Older API and Unlock:** it ignores the marker, so someone may stay refused at their desk until the 15 minutes end. While both run, Unlock may be refused once: press it again.
-- **Slice 4** also removes the secureAccounts flag and the web's branches for an API without it, and slice 2's: resetMakesPassword (API, schema, demo, page), onNoPassword, the older reset dialog in staff-security.tsx, reset-words.ts with its test, and MfaService.adminReset with the optional confirmed, and slice 3's: passwords and canUseGoogle become required in the web's schema, codes required in UnlockDto, and Unlock's check for an API without passwords goes.
+- **Slice 4** also removes the secureAccounts flag and the web's branches for an API without it, and slice 2's: resetMakesPassword (API, schema, demo, page), onNoPassword, the older reset dialog in staff-security.tsx, reset-words.ts with its test, and MfaService.adminReset with the optional confirmed, and slice 3's: codes required in UnlockDto, and Unlock's check for an API without passwords goes.
 - **Slice 4:** an older API could pick up the new alert and send a blank message, as with every new kind. Deploy it at a quiet time.
 
 ### Live demo

@@ -8,6 +8,7 @@ import { Checkbox, Input } from '@/components/ui/field';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { ResendCode, type EmailCodeSent } from './email-code';
 import { SignInHeading } from './sign-in-frame';
+import { codeInput } from './code-input';
 // A missing or expired half-signed-in session is a 401 (a bare "Unauthorized" or the generic ended-session text).
 const EXPIRED = new Set(['Unauthorized', 'Your session ended. Sign in again.']);
 export const signInExpired = (message: string) => EXPIRED.has(message) ? 'Your sign-in expired. Sign in again.' : message;
@@ -85,7 +86,7 @@ export function MfaVerifyForm() {
     {!ready && !loadError && <p role="status" className="text-sm text-muted-foreground">Getting your sign-in code ready…</p>}
     {recovery
       ? <Input key="recovery" id="mfa-recovery" label="Recovery code" hint="Each recovery code works once." name="code" required autoFocus autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={20} placeholder="XXXXX-XXXXX" width="full" className="[&_input]:font-mono [&_input]:tracking-wider" error={error || undefined} />
-      : challenge && <Input key={challenge.method} id="mfa-code" label={email ? 'Email code' : 'Authenticator code'} hint={email ? undefined : 'The code changes every 30 seconds.'} name="code" required autoFocus inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="123456" width="full" className="[&_input]:font-mono [&_input]:text-lg [&_input]:tracking-[.3em]" error={error || undefined} />}
+      : challenge && <Input key={challenge.method} id="mfa-code" label={email ? 'Email code' : 'Authenticator code'} hint={email ? undefined : 'The code changes every 30 seconds.'} name="code" required autoFocus inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="123456" width="full" className={codeInput} error={error || undefined} />}
     {email && !recovery && <ResendCode sent={email} sentAt={sentAt} pending={resending} onResend={() => void load(true)} />}
     {/* TrustDeviceSignInScreen: unticked by default. Administrators get a line instead (TrustDeviceAdminScreen). */}
     {challenge && !recovery && challenge.trustDevice && <div className="rounded-md border border-border bg-muted px-4 py-3">

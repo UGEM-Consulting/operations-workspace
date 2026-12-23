@@ -6,16 +6,16 @@ import { NotificationsService } from '../updates/notifications.service';
 import { toString as qrSvg } from 'qrcode';
 import { DataSource, EntityManager } from 'typeorm';
 import { EnvironmentError } from '../../config/environment';
-import { updatedRows } from '../../common/changed-rows';
+
 import { Role, User, UserStatus, publicUser } from '../users/user.entity';
-import { lockAdministration } from './administration';
+import { lockAdministration, refuseIfOff } from './administration';
 import { endPasswordLimits, wrongPasswords } from './login-limits';
 import { attemptKey, clearAttempts, countAttempt, countSliding, lockKey, readAttempts } from './attempts';
 import { EmailService } from '../email/email.service';
 import { consumeEmailCode, EMAIL_SENDS_PER_WINDOW, type EmailCodePurpose, generateEmailCode, hasEmailCode, maskEmail, resendAfter, storeEmailCode } from './mfa-email';
 import { RECOVERY_CODE_COUNT, SecretBox, formatManualKey, matchTotp, newRecoveryCode, newTotpSecret, normalizeRecoveryCode, totpUri } from './mfa-crypto';
 import { MfaMethod, MfaPolicy, SecurityEventType, StaffMfa, StaffRecoveryCode, StaffSecurityEvent, StaffSecuritySettings } from './mfa.entity';
-import { clearSavedSignature } from '../documents/saved-signature';
+
 import { hashPassword, verifyPassword } from './password';
 import { accessFor } from './policy';
 import { domainOf, GOOGLE_SETUP_PAGE, googleSetupOffered } from './google-setup';
@@ -347,21 +347,17 @@ export class MfaService {
     return this.establish(req, updated, 'not-required');
   }
 
-  /** The reset an older page asks for, which can't show a password: none is made (SecureAccountService.resetTwoStep makes one). */
-  async adminReset(actor: User, id: string) {
-    if (actor.id === id) throw new BadRequestException('Use Account security to change your own two-step verification');
-    await this.db.transaction(async manager => {
-      // Same lock as user administration so role/status edits and resets serialize.
-      await lockAdministration(manager, actor);
-      const user = await this.lockUser(manager, id);
-      if (!await manager.getRepository(StaffMfa).existsBy({ userId: id })) throw new NotFoundException('Two-step verification is not set up for this user');
-      await this.removeEnrolment(manager, user);
-      await this.audit(manager, id, actor.id, SecurityEventType.MFA_RESET_BY_ADMIN, {});
-      await clearSavedSignature(manager, id, actor.id, 'mfa-reset');
-    });
-    // The user enrols again from scratch, so earlier lockouts no longer apply.
-    await clearAttempts(this.db, Object.values(codeKeys(id)));
-    return { mfaEnabled: false };
+  /**
+   * Section 92 slice 4: an administrator's own authenticator code before an administrator account changes (AdministratorChanges). Never
+   * a recovery code. A wrong or used one is a 400, never a 401, which would say their sign-in ended; it counts toward their own code lock.
+   */
+  async checkAdministratorCode(actor: User, code: string) {
+    try { await this.checkCode(actor, code, false, 'manage'); } catch (error) {
+      if (error instanceof UnauthorizedException) throw new BadRequestException({ reason: 'CODE_WRONG', message: 'That code didn’t work. Wait for the next one in your app, then enter it.' });
+      if (!(error instanceof HttpException) || error.getStatus() !== 429) throw error;
+      const [lock] = await this.db.query('SELECT "expiresAt" FROM login_attempts WHERE key = $1 AND "expiresAt" > now()', [codeKeys(actor.id).lock]) as { expiresAt: Date }[];
+      throw new HttpException({ reason: 'CODES_USED_UP', title: 'Too many incorrect codes', message: 'Try again later. Nothing was changed.', ...(lock ? { since: lock.expiresAt.toISOString() } : {}) }, 429);
+    }
   }
 
   /**
@@ -386,9 +382,10 @@ export class MfaService {
     // Required as the sign-in check decides (state()): the role and policy, View only, or a grant to another department.
     const required = (person: typeof people[number]) => mfaRequired(person.role, mfaRequiredFor) || person.role === Role.VIEWER
       || person.departments.some(department => !(ownDepartments(person.role) as string[]).includes(department));
-    // secureAccounts: this API has Secure account and Sign out everywhere (section 92 slice 1); resetMakesPassword: Reset two-step
-    // makes a new password too (slice 2).
-    return { policy: mfaRequiredFor, secureAccounts: true, resetMakesPassword: true, events, people: people.map(person => {
+    // administratorsTold: whether anyone would get the message about a changed administrator; sending it at all says this API takes a
+    // code for one (section 92 slice 4).
+    const administratorsTold = await this.moduleRef.get(NotificationsService, { strict: false }).administratorsTold();
+    return { policy: mfaRequiredFor, administratorsTold, events, people: people.map(person => {
       const { departments, googleLinked, ...shown } = person;
       return { ...shown, required: person.status === UserStatus.ACTIVE && required({ ...person, departments }),
         // Nobody can sign in to an account that is off, so its lock needs nothing (section 92).
@@ -405,34 +402,23 @@ export class MfaService {
    * still lasts an hour: unlocking never weakens it. codes false: the page showed no lock after wrong codes. One that came since is more
    * serious (whoever typed them had got past the password), so it is refused until they have seen it.
    */
-  async adminUnlock(actor: User, id: string, codes?: boolean) {
+  async adminUnlock(actor: User, id: string, codes: boolean) {
     if (actor.id === id) throw new BadRequestException('You can’t unlock your own account. Wait until the lock ends, or ask another administrator.');
     const keys = codeKeys(id);
     await this.db.transaction(async manager => {
       await lockAdministration(manager, actor);
       const user = await this.lockUser(manager, id);
-      if (user.status !== UserStatus.ACTIVE) throw new ConflictException({ reason: 'ACCOUNT_OFF', title: 'This account is off, so nobody can sign in to it', message: 'Reload to see it as it is now.' });
+      refuseIfOff(user);
       const ended = { codes: await readAttempts(manager, keys.lock) > 0, passwords: (await wrongPasswords(manager, [user.email])).size > 0 };
       if (!ended.codes && !ended.passwords) throw new ConflictException({ reason: 'NOTHING_LOCKED', title: 'There is nothing to unlock any more', message: 'Reload to see the page as it is now.' });
-      if (ended.codes && codes === false) throw new ConflictException({ reason: 'CODES_LOCKED', title: `${user.firstName} is now locked out after wrong codes too`, message: 'Nothing was changed. Reload to read about it before you unlock.' });
+      if (ended.codes && !codes) throw new ConflictException({ reason: 'CODES_LOCKED', title: `${user.firstName} is now locked out after wrong codes too`, message: 'Nothing was changed. Reload to read about it before you unlock.' });
       if (ended.codes) await clearAttempts(manager, [keys.lock, keys.failures]);
       if (ended.passwords) await endPasswordLimits(manager, user.email);
       await this.audit(manager, id, actor.id, SecurityEventType.MFA_UNLOCKED, ended);
     });
     return { unlocked: true };
   }
-  /** Section 67: forgets every trusted device of someone else (they enter a code at their next sign-in); signs nobody out. */
-  async adminForgetDevices(actor: User, id: string) {
-    if (actor.id === id) throw new BadRequestException('Use Account security for your own devices.');
-    const removed = await this.db.transaction(async manager => {
-      await lockAdministration(manager, actor);
-      await this.lockUser(manager, id);
-      const rows = await updatedRows(manager, 'DELETE FROM staff_trusted_devices WHERE "userId" = $1 RETURNING id', [id]);
-      if (rows.length) await this.audit(manager, id, actor.id, SecurityEventType.TRUSTED_DEVICE_FORGOTTEN, { all: true, count: rows.length });
-      return rows.length;
-    });
-    return { forgotten: removed };
-  }
+
 
   async policy() {
     const settings = await this.db.getRepository(StaffSecuritySettings).findOneBy({ id: 1 });

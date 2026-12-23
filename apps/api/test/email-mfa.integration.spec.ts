@@ -14,7 +14,7 @@ import { hashPassword } from '../src/modules/auth/password';
 import { Role, User, UserStatus } from '../src/modules/users/user.entity';
 import { EmailService } from '../src/modules/email/email.service';
 import { EmailMfa1792790000000 } from '../src/database/migrations/1792790000000-EmailMfa';
-import { enrolForTest, totpCode } from './mfa-helpers';
+import { enrolForTest, ownCode, totpCode } from './mfa-helpers';
 import { hasEmailCode, storeEmailCode } from '../src/modules/auth/mfa-email';
 import { clearTables } from './clear-tables';
 
@@ -33,7 +33,7 @@ integration('Staff two-step verification with email codes (isolated PostgreSQL d
   // Captures codes instead of sending mail; `accept` simulates the mail server refusing a message.
   const sent: { to: string; code: string; purpose: string }[] = [];
   let accept = true;
-  const email = { enabled: true, staffCodesEnabled: true, onModuleInit: () => undefined, onApplicationShutdown: async () => undefined,
+  const email = { enabled: true, staffCodesEnabled: true, onModuleInit: () => undefined, runInBackground: () => undefined, onApplicationShutdown: async () => undefined,
     sendStaffCode: async (to: string, code: string, purpose: string) => { if (!accept) return 'ECONNECTION'; sent.push({ to, code, purpose }); return true; } };
   const agent = (): Agent => request.agent(app.getHttpServer());
   const login = (client: Agent, user: User) => client.post('/api/auth/login').set(headers).send({ email: user.email, password });
@@ -126,9 +126,10 @@ integration('Staff two-step verification with email codes (isolated PostgreSQL d
     expect((await admin.get('/api/auth/mfa/methods').set(headers).expect(200)).body.methods).toEqual(['TOTP']);
     await admin.post('/api/auth/mfa/enrolment').set(headers).send({ method: 'EMAIL' }).expect(400);
     const setup = await admin.post('/api/auth/mfa/enrolment').set(headers).send({}).expect(200);
-    await admin.post('/api/auth/mfa/enrolment/confirm').set(headers).send({ code: totpCode((setup.body.manualKey as string).replace(/\s/g, '')) }).expect(200);
+    const secret = (setup.body.manualKey as string).replace(/\s/g, '');
+    await admin.post('/api/auth/mfa/enrolment/confirm').set(headers).send({ code: totpCode(secret) }).expect(200);
     await enrolByEmail(users.it);
-    await admin.patch(`/api/users/${users.it.id}`).set(headers).send({ role: Role.SYSTEM_ADMIN }).expect(200);
+    await admin.patch(`/api/users/${users.it.id}`).set(headers).send({ role: Role.SYSTEM_ADMIN, code: await ownCode(db, users.admin.id, secret) }).expect(200);
     expect(await db.query(`SELECT 1 FROM staff_mfa WHERE "userId" = $1`, [users.it.id])).toHaveLength(0);
     const promoted = agent();
     expect((await login(promoted, users.it).expect(200)).body).toEqual({ mfa: 'enrol', landingPage: '/login/mfa-setup' });
