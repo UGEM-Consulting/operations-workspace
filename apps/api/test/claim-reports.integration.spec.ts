@@ -175,7 +175,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   const videoBytes = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom', 'latin1'), Buffer.alloc(200, 7)]);
   const video = (unique: string, fields: Record<string, unknown> = {}) => ({ file_id: `vid-${unique}`, file_unique_id: unique, duration: 42, mime_type: 'video/mp4', file_size: 14_000_000, ...fields });
   let pdfBytes = Buffer.alloc(0);
-  const email = { enabled: false, runInBackground: (work: () => Promise<unknown>) => { void work(); } } as unknown as EmailService;
+  // Like the real service, a background task's error stops there: a two-minute sweep caught by the suite closing fails no test.
+  const email = { enabled: false, runInBackground: (work: () => Promise<unknown>) => { void work().catch(() => undefined); } } as unknown as EmailService;
   const driverGroup = { id: -2001, type: 'supergroup', title: 'Truck 112 · Sam Rivera' }, otherGroup = { id: -2002, type: 'supergroup', title: 'Weekend chat' };
   const sam = { id: 501, first_name: 'Sam', last_name: 'Rivera', username: 'samrivera' }, riley = { id: 502, first_name: 'Riley', last_name: 'Santos' };
   const post = (chat: object, fields: Record<string, unknown>, from: object = sam) => { const message = { message_id: messageId++, date: Math.floor(Date.now() / 1000), chat, from, ...fields }; updates.push({ update_id: nextUpdate++, message }); return message; };
