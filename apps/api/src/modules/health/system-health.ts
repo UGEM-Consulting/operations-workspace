@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { IsIn, IsUUID } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { MfaMethod } from '../auth/mfa.entity';
+import { emailCodesAllowed } from '../auth/mfa.service';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { Role, type User, UserStatus } from '../users/user.entity';
@@ -146,10 +147,10 @@ export class SystemHealthService {
         { off: checksOn ? null : 'GOOGLE_CHECKS', missing: false, reason, changedAt });
     })];
   }
-  /** Whether anyone who can sign in gets their code by email. Never an administrator: they must use an authenticator. */
+  /** Whether anyone who can sign in, and may use email codes, gets their code by email. */
   private async staffUseEmailCodes(): Promise<boolean> {
-    const [{ found }] = await this.db.query(`SELECT EXISTS (SELECT 1 FROM staff_mfa m JOIN users u ON u.id = m."userId" WHERE m.method = $1 AND m."confirmedAt" IS NOT NULL AND u.status = $2 AND u.role <> $3) AS found`,
-      [MfaMethod.EMAIL, UserStatus.ACTIVE, Role.SYSTEM_ADMIN]);
+    const [{ found }] = await this.db.query(`SELECT EXISTS (SELECT 1 FROM staff_mfa m JOIN users u ON u.id = m."userId" WHERE m.method = $1 AND m."confirmedAt" IS NOT NULL AND u.status = $2 AND u.role::text = ANY($3)) AS found`,
+      [MfaMethod.EMAIL, UserStatus.ACTIVE, Object.values(Role).filter(emailCodesAllowed)]);
     return found;
   }
   /**

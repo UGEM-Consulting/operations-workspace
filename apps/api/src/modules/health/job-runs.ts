@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { DataSource } from 'typeorm';
-import { EMAIL_REFUSED, SIGN_IN_REFUSED } from '../email/failures';
+import { EMAIL_REFUSED } from '../email/failures';
 
 /**
  * Background jobs Admin › System health shows (section 67 part 2), in the order shown. The job names are recorded in
@@ -84,14 +84,6 @@ export async function recordEmailCheck(db: Pick<DataSource, 'query'>) {
   await db.query(`INSERT INTO job_runs (job, "lastRunAt", "lastFinishedAt", "lastOkAt", runs) VALUES ('SENDING_EMAIL', now(), now(), now(), 1)
     ON CONFLICT (job) DO UPDATE SET "lastRunAt" = now(), "lastFinishedAt" = now(), runs = job_runs.runs + 1,
      "lastOkAt" = CASE WHEN job_runs."failureCode" = $1 AND ${STILL_FAILING} AND job_runs."lastFailedAt" > now() - interval '24 hours' THEN job_runs."lastOkAt" ELSE now() END`, [EMAIL_REFUSED]).catch(() => undefined);
-}
-/**
- * Whether the last word from the email server is a sign-in refused under an hour ago. 55 minutes, because the refusal is
- * recorded just after its 10-minute check began, and a full hour would wait for the seventh check instead of the sixth.
- */
-export async function emailSignInRefusedLately(db: Pick<DataSource, 'query'>): Promise<boolean> {
-  const rows: unknown[] = await db.query(`SELECT 1 FROM job_runs WHERE job = 'SENDING_EMAIL' AND "failureCode" = $1 AND ${STILL_FAILING} AND "lastFailedAt" > now() - interval '55 minutes'`, [SIGN_IN_REFUSED]).catch(() => []);
-  return rows.length > 0;
 }
 
 interface Run { error?: unknown; skipped?: boolean; unfinished?: boolean }

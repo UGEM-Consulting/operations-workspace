@@ -5,11 +5,13 @@ import { DataSource } from 'typeorm';
 import { verificationEmail } from './verification-email';
 import { staffCodeEmail } from './staff-code-email';
 import type { EmailCodePurpose } from '../auth/mfa-email';
-import { emailSignInRefusedLately, JOB_RULES, recordEmailCheck, recordRun } from '../health/job-runs';
-import { ADDRESS_REFUSED, deliveryFailureCode, NEVER_RETRY } from './failures';
+import { JOB_RULES, recordEmailCheck, recordRun } from '../health/job-runs';
+import { ADDRESS_REFUSED, deliveryFailureCode, NEVER_RETRY, SIGN_IN_REFUSED } from './failures';
 
 const RETRY_DELAYS_MS = [1000, 4000];
 const SHUTDOWN_DRAIN_MS = 15000;
+// An hour, less 5 minutes: a refusal comes just after its 10-minute check began, so a full hour would wait for the seventh check.
+const WAIT_AFTER_REFUSED_MS = 55 * 60_000;
 
 /** Applicant email delivery over SMTP (Google Workspace in production, Mailpit locally). Disabled unless EMAIL_DELIVERY=smtp. */
 @Injectable()
@@ -20,6 +22,11 @@ export class EmailService implements OnModuleInit, OnApplicationShutdown {
   private readonly staffFrom: string | undefined;
   private readonly pending = new Set<Promise<void>>();
   private timer: NodeJS.Timeout | null = null;
+  /**
+   * When the email server refused this server's own sign-in, if that is the last it said. Never read from job_runs: during a deploy
+   * the old server, still with the old password, would hold back the new one's checks.
+   */
+  private signInRefusedAt: number | null = null;
   constructor(private readonly config: ConfigService, private readonly db: DataSource) {
     this.from = config.get<string>('EMAIL_FROM');
     this.staffFrom = config.get<string>('STAFF_EMAIL_FROM');
@@ -58,7 +65,7 @@ export class EmailService implements OnModuleInit, OnApplicationShutdown {
     return result;
   }
   /** The timer's check: once an hour after a refused sign-in, so a wrong password isn't tried 144 times a day. */
-  async checkAgain() { if (!await emailSignInRefusedLately(this.db)) await this.check(); }
+  async checkAgain() { if (this.signInRefusedAt === null || Date.now() - this.signInRefusedAt >= WAIT_AFTER_REFUSED_MS) await this.check(); }
   /** Sends one verification code, retrying transient failures. Never throws; returns whether it was accepted. */
   sendVerificationCode(to: string, code: string): Promise<boolean> {
     return this.send(to, verificationEmail(code), 'Verification').then(result => result === true);
@@ -83,6 +90,11 @@ export class EmailService implements OnModuleInit, OnApplicationShutdown {
   }
   /** Tries up to 3 times; a failure another try can't fix ends it. Returns true or a safe failure code. */
   private async tries(work: () => Promise<unknown>): Promise<true | string> {
+    const result = await this.attempts(work);
+    this.signInRefusedAt = result === SIGN_IN_REFUSED ? Date.now() : null;
+    return result;
+  }
+  private async attempts(work: () => Promise<unknown>): Promise<true | string> {
     for (let attempt = 0; ; attempt++) {
       try { await work(); return true; }
       catch (error) {

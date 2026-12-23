@@ -23,7 +23,7 @@ A new job checks every 10 minutes that the email server accepts the workspace's 
 
 - **Which refusal it was** comes from the email command that failed, not only from the mailer's code: the recipient's address (RCPT TO, or an address the mailer itself rejects) is that person's; the sender (MAIL FROM), the content (DATA) and EMESSAGE are the server refusing us, a new safe code. The codes that are never tried again are one shared list, used by email itself and by the three outboxes.
 - **One row in job_runs.** While the stored code is the server's refusal and is under 24 hours old, a passing check records only that it finished, decided inside the one upsert. A later sign-in failure replaces the refusal; the next refused email shows it again.
-- **After a refused sign-in it checks once an hour**, not every 10 minutes, so a wrong password isn't tried 144 times a day: each run skips the check while the last result is a refused sign-in under an hour old. The line says "Checked every hour while the sign-in is refused" then. An accepted email goes back to every 10 minutes. A restart checks at once, and the advice asks for one. We don't know whether Google would slow the account for this.
+- **After a refused sign-in it checks once an hour**, not every 10 minutes, so a wrong password isn't tried 144 times a day: each run skips the check while this server's own last result is a refused sign-in under an hour old (its own, so in a deploy the old server's password doesn't hold back the new one's checks). The line says "Checked every hour while the sign-in is refused" then. An accepted email goes back to every 10 minutes. A restart checks at once, and the advice asks for one. We don't know whether Google would slow the account for this.
 - **Staff codes with no sender** is worked out from the setting and from whether an active person uses email codes, not from a run, because other emails keep succeeding. It reaches Needs you at once: only a restart changes it.
 - Everything else follows section 90's rules: the banner, Needs you (after 30 minutes without working) and the lists.
 
@@ -83,6 +83,8 @@ A new job checks every 10 minutes that the email server accepts the workspace's 
 - **Gave up after 5 tries:** "It was tried 5 times, over about an hour, and failed each time." What to do: "Look at Background jobs for a problem with Telegram or email. Once that is fixed, use Try again if it's offered."
 - **Not connected** says Account security, the page's real name, here and in today's advice; and that only some alerts can go to a group.
 - Every reason a message or a job can record has words, skipped ones included, and a test fails for one that hasn't. A code nobody knows says "Something went wrong" with the code after it.
+
+- **Email sign-in refused** (changed in slice 1's review): the advice first says that if Sending email says Working it is already fixed, because an old message can still show it.
 
 ### Refused, and why
 Nothing new.

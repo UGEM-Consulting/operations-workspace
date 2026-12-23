@@ -204,6 +204,11 @@ integration('Applicant status updates by email and Telegram (disposable PostgreS
   statusResult='EAUTH';
   await manager.post(`/api/onboarding/applications/${permanent.id}/reviews`).set(headers).send({version:2,decisionType:'REJECT',reason:'Fictional reason',confirmed:true}).expect(201);await settle();
   expect((await deliveries(permanent.id)).map(row=>[row.status,row.attempts,row.failureCode])).toEqual([['FAILED',1,'EAUTH']]);
+  // Section 93: the email server refusing the message is never tried again either.
+  const refused=await submitted('refused.updates@example.test');
+  statusResult='EMAIL_REFUSED';
+  await manager.post(`/api/onboarding/applications/${refused.id}/reviews`).set(headers).send({version:2,decisionType:'REJECT',reason:'Fictional reason',confirmed:true}).expect(201);await settle();
+  expect((await deliveries(refused.id)).map(row=>[row.status,row.attempts,row.failureCode])).toEqual([['FAILED',1,'EMAIL_REFUSED']]);
  });
  // Section 50: group messages can outrun one batch, so a check reads batches until one comes back short (within POLL_BUDGET_MS).
  it('reads batches of Telegram updates until it is caught up and replies only after releasing the lock',async()=>{

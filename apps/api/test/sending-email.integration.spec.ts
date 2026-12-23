@@ -4,7 +4,7 @@ import { DataSource } from 'typeorm';
 import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
 import { EmailService } from '../src/modules/email/email.service';
-import { JOBS } from '../src/modules/health/job-runs';
+import { JOBS, recordRun } from '../src/modules/health/job-runs';
 import { SystemHealthService } from '../src/modules/health/system-health';
 import { RingCentralService } from '../src/modules/ringcentral/ringcentral.service';
 import { clearTables } from './clear-tables';
@@ -16,7 +16,7 @@ const MIN = 60_000, HOUR = 60 * MIN;
 const error = (code: string, command?: string) => Object.assign(new Error('535 person@example.test secret answer'), { code, command });
 integration('Sending email on System health (disposable PostgreSQL)', () => {
   let db: DataSource, email: EmailService, health: SystemHealthService, settings: Record<string, unknown> = {};
-  const verify = jest.fn(), sendMail = jest.fn();
+  const verify = jest.fn(), sendMail = jest.fn(), logged: string[] = [];
   const settled = () => (email as unknown as { pending: Set<Promise<void>> }).pending;
   const send = async (fails?: Error) => { if (fails) sendMail.mockRejectedValue(fails); else sendMail.mockResolvedValue({}); const result = await email.sendStatusUpdate('person@example.test', { subject: 's', text: 't', html: 'h' }); await Promise.all(settled()); return result; };
   const check = (fails?: Error) => { if (fails) verify.mockRejectedValue(fails); else verify.mockResolvedValue(true); return email.check(); };
@@ -38,11 +38,11 @@ integration('Sending email on System health (disposable PostgreSQL)', () => {
     email = new EmailService(config, db);
     Object.assign(email, { transport: { verify, sendMail }, from: 'ops@example.test', staffFrom: 'staff@example.test' });
     const logger = (email as unknown as { logger: { error: () => void; warn: () => void; log: () => void } }).logger;
-    for (const level of ['error', 'warn', 'log'] as const) jest.spyOn(logger, level).mockImplementation(() => undefined);
+    for (const level of ['error', 'warn', 'log'] as const) jest.spyOn(logger, level).mockImplementation(((text: string) => { logged.push(text); }) as () => void);
   }, 60000);
   beforeEach(async () => {
     settings = { NODE_ENV: 'test', STORAGE_DRIVER: 'none', EMAIL_DELIVERY: 'smtp', STAFF_EMAIL_FROM: 'staff@example.test' };
-    verify.mockReset(); sendMail.mockReset(); health.startedAt = new Date(Date.now() - 24 * HOUR);
+    verify.mockReset(); sendMail.mockReset(); logged.length = 0; Object.assign(email, { signInRefusedAt: null }); health.startedAt = new Date(Date.now() - 24 * HOUR);
     await db.query('DELETE FROM job_runs'); await db.query('DELETE FROM staff_mfa'); await db.query('DELETE FROM users');
   });
   afterAll(async () => { if (db?.isInitialized) { await db.query('DELETE FROM job_runs'); await db.query('DELETE FROM staff_mfa'); await db.query('DELETE FROM users'); await db.destroy(); } });
@@ -71,17 +71,27 @@ integration('Sending email on System health (disposable PostgreSQL)', () => {
     await later(31 * MIN); expect(await atHome()).toEqual(['FAILING']);
   });
   it('checks once an hour while the sign-in is refused, and every 10 minutes again once an email goes', async () => {
-    await check(error('EAUTH')); verify.mockClear();
-    for (let tick = 1; tick <= 5; tick++) { await later(10 * MIN - 2000); await email.checkAgain(); }
+    let time = Date.now(); const clock = jest.spyOn(Date, 'now').mockImplementation(() => time);
+    try {
+    await check(error('EAUTH')); verify.mockClear(); time -= 2000;
+    for (let tick = 1; tick <= 5; tick++) { time += 10 * MIN; await email.checkAgain(); }
     expect(verify).not.toHaveBeenCalled();
     // The sixth check, though the refusal was recorded a little after its own check began.
-    await later(10 * MIN - 2000); await email.checkAgain(); expect(verify).toHaveBeenCalledTimes(1);
+    time += 10 * MIN; await email.checkAgain(); expect(verify).toHaveBeenCalledTimes(1);
     await email.checkAgain(); expect(verify).toHaveBeenCalledTimes(1);
     await send(); await email.checkAgain(); expect(verify).toHaveBeenCalledTimes(2);
+    // A real email's refused sign-in counts too.
+    await check(); await send(error('EAUTH')); verify.mockClear(); await email.checkAgain(); expect(verify).not.toHaveBeenCalled();
+    } finally { clock.mockRestore(); }
     // A restart checks at once, even just after a refusal.
     verify.mockClear(); await check(error('EAUTH')); verify.mockResolvedValue(true); verify.mockClear();
     email.onModuleInit(); await new Promise(resolve => setTimeout(resolve, 200));
     expect(verify).toHaveBeenCalledTimes(1); expect(await says()).toEqual(['WORKING']);
+  });
+  it('isn’t held back by another server’s refused sign-in: the old one in a deploy still has the old password', async () => {
+    await check(); await later(MIN); await recordRun(db, 'SENDING_EMAIL', { code: 'EAUTH' }); await later(MIN);
+    expect(await says()).toEqual(['FAILING', 'EAUTH']);
+    await email.checkAgain(); expect(await says()).toEqual(['WORKING']);
   });
   it('keeps a refused message Failing through passing checks, until an email is accepted', async () => {
     await check(); await later(HOUR);
@@ -136,9 +146,11 @@ integration('Sending email on System health (disposable PostgreSQL)', () => {
     expect((await health.overview()).setup).toMatchObject({ email: false, emailStaffCodes: false });
   });
   it('keeps one row for it and never an address, a code or the server’s answer', async () => {
-    await send(error('EAUTH')); await send(error('EENVELOPE', 'RCPT TO')); await check();
-    const rows = await db.query('SELECT * FROM job_runs');
-    expect(rows).toHaveLength(1); expect(JSON.stringify(rows)).not.toMatch(/@|secret|535/);
+    sendMail.mockRejectedValue(error('EAUTH')); expect(await email.sendVerificationCode('person@example.test', '01234567')).toBe(false); await Promise.all(settled());
+    expect(sendMail.mock.calls[0][0]).toMatchObject({ to: 'person@example.test', text: expect.stringContaining('01234567') });
+    await check(error('EAUTH')); await send(error('EENVELOPE', 'RCPT TO'));
+    expect(logged).toEqual(['Verification email delivery failed: EAUTH', 'SMTP connection check failed: EAUTH', 'Status update email delivery failed: EENVELOPE']);
+    expect(await db.query('SELECT job, "failureCode" FROM job_runs')).toEqual([{ job: 'SENDING_EMAIL', failureCode: 'EAUTH' }]);
     expect(JOBS[0]).toBe('SENDING_EMAIL');
   });
 });
