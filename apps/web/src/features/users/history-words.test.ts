@@ -13,6 +13,12 @@ test('says what was done, and only that', () => {
   assert.equal(words('USER_STATUS_CHANGED', { status: 'INACTIVE' }).what, 'Account turned off');
   assert.equal(words('USER_STATUS_CHANGED', { status: 'ACTIVE' }).what, 'Account turned on');
 });
+test('Unlock says which lock it ended', () => {
+  assert.equal(words('MFA_UNLOCKED', { codes: true, passwords: false }).detail, 'After wrong codes');
+  assert.equal(words('MFA_UNLOCKED', { codes: false, passwords: true }).detail, 'After wrong passwords');
+  assert.equal(words('MFA_UNLOCKED', { codes: true, passwords: true }).detail, 'After wrong codes and wrong passwords');
+  assert.equal(words('MANY_WRONG_PASSWORDS', {}).what, 'Many wrong passwords');
+});
 test('a row from before the details were kept claims nothing', () => {
   assert.deepEqual(words('MFA_RESET_BY_ADMIN', {}), { what: 'Two-step verification reset', detail: null });
   assert.match(words('MFA_RESET_BY_ADMIN', { reason: 'administrator-role', method: 'EMAIL' }).detail!, /authenticator app/);
@@ -21,5 +27,6 @@ test('a row from before the details were kept claims nothing', () => {
   assert.equal(words('USER_ROLE_CHANGED', { fields: ['memberId'] }).what, 'Team lead’s dispatcher record changed');
   assert.deepEqual(words('USER_STATUS_CHANGED', { fields: ['status'] }), { what: 'Turned on or off', detail: null });
   assert.deepEqual(words('USER_CREATED'), { what: 'Account created', detail: null });
+  assert.deepEqual(words('MFA_UNLOCKED', {}), { what: 'Unlocked by an administrator', detail: null });
   assert.deepEqual(words('SOMETHING_NEW', { password: 'x' }), { what: 'Recorded', detail: null });
 });

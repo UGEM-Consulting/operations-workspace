@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Req } from '@nestjs/common';
 import { Role } from '../users/user.entity';
-import { ConfirmedDto, MfaChallengeDto, MfaCodeDto, MfaVerifyDto, MfaEnrolmentDto, MfaPolicyDto, MfaReplacementConfirmDto, MfaReplacementDto, ResetTwoStepDto } from './mfa.dto';
+import { ConfirmedDto, MfaChallengeDto, MfaCodeDto, MfaVerifyDto, MfaEnrolmentDto, MfaPolicyDto, MfaReplacementConfirmDto, MfaReplacementDto, ResetTwoStepDto, UnlockDto } from './mfa.dto';
 import { MfaService } from './mfa.service';
 import { AllowPendingMfa, Roles, STAFF } from './policy';
 import { DataSource } from 'typeorm';
@@ -55,7 +55,7 @@ export class MfaController {
   @Roles(Role.SYSTEM_ADMIN) @Get('security')
   security() { return this.mfa.securityOverview(); }
   @Roles(Role.SYSTEM_ADMIN) @Post('users/:id/mfa/unlock') @HttpCode(200)
-  unlock(@Param('id', ParseUUIDPipe) id: string, @Body() _input: ConfirmedDto, @Req() req: AuthRequest) { return this.mfa.adminUnlock(req.currentUser, id); }
+  unlock(@Param('id', ParseUUIDPipe) id: string, @Body() input: UnlockDto, @Req() req: AuthRequest) { return this.mfa.adminUnlock(req.currentUser, id, input.codes); }
   @Roles(Role.SYSTEM_ADMIN) @Post('users/:id/devices/forget-all') @HttpCode(200)
   forgetFor(@Param('id', ParseUUIDPipe) id: string, @Body() _input: ConfirmedDto, @Req() req: AuthRequest) { return this.mfa.adminForgetDevices(req.currentUser, id); }
   @Roles(Role.SYSTEM_ADMIN) @Get('settings/security')

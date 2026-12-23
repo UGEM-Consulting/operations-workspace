@@ -56,6 +56,8 @@ export enum SecurityEventType {
   // Section 92: an administrator closed every way into someone's account (which ones, and how many trusted devices), or signed
   // them out everywhere (how many trusted devices).
   ACCOUNT_SECURED = 'ACCOUNT_SECURED', SIGNED_OUT_EVERYWHERE = 'SIGNED_OUT_EVERYWHERE',
+  // 10 wrong passwords within 15 minutes, at most once a day for an account: never where they were typed.
+  MANY_WRONG_PASSWORDS = 'MANY_WRONG_PASSWORDS',
 }
 // Metadata only: never codes, secrets, session identifiers or addresses.
 @Entity('staff_security_events')

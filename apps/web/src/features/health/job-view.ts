@@ -96,6 +96,11 @@ export const placeJobsRow = <T extends Keyed>(rows: T[], row: T | null, urgent: 
   !row ? rows : urgent ? [row, ...rows] : [...rows.slice(0, workRows), row, ...rows.slice(workRows)];
 /** The morning plan never gets that row, so with nothing else in Needs you there is nothing to plan. */
 export const rowsToPlan = <T extends Keyed>(rows: T[]) => rows.filter(row => row.key !== JOBS_ROW);
+/**
+ * Whether Claude would get any row: two-step verification (worked out on the page), leavers in RingCentral and locks after wrong
+ * passwords (sections 85 and 92) are never sent, so they alone give nothing to plan.
+ */
+export const canPlan = (rows: Keyed[]) => rowsToPlan(rows).some(row => row.key !== 'mfa' && row.key !== 'rc-left' && !row.key.startsWith('passwords-'));
 /** The Needs you card's text, in the order its rows come. jobs: how many the row counts; loaded: whether IT's own list could be read. */
 export function needsYouText(rows: Keyed[], jobs = 1, loaded = true) {
   const one = jobs === 1, first = rows[0]?.key === JOBS_ROW;

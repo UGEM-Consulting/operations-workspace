@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { banner, finishedAt, type Job, JOBS_ROW, jobsTitle, needsYouJobs, needsYouText, placeJobsRow, problems, rowsToPlan, sortJobs, splitJobs, stateLines, stateOf, stateWords } from './job-view.ts';
+import { banner, canPlan, finishedAt, type Job, JOBS_ROW, jobsTitle, needsYouJobs, needsYouText, placeJobsRow, problems, rowsToPlan, sortJobs, splitJobs, stateLines, stateOf, stateWords } from './job-view.ts';
 import { JOB, JOB_HELP, MISSING, REASON, STATE } from './words.ts';
 
 // Section 90 slice 1: the words, order and limits of System health's jobs.
@@ -109,6 +109,9 @@ describe('System health’s jobs (section 90)', () => {
     assert.equal(keys(placeJobsRow(rows, null, true, 2)), 'overdue,blocked,out-STAFF,mfa');
     assert.equal(keys(rowsToPlan(placeJobsRow(rows, jobs, true, 2))), 'overdue,blocked,out-STAFF,mfa');
     assert.deepEqual(rowsToPlan([jobs]), []);
+    // Rows Claude never gets give nothing to plan by themselves.
+    assert.equal(canPlan([jobs, { key: 'mfa' }, { key: 'rc-left' }, { key: 'passwords-lee' }]), false);
+    assert.equal(canPlan([{ key: 'passwords-lee' }, { key: 'lock-casey' }]), true);
     assert.match(needsYouText([jobs, ...rows]), /^Background jobs first, then overdue, due today,/);
     assert.match(needsYouText([...rows, jobs]), /^Overdue first, then due today,/);
     assert.equal(needsYouText([]), 'Nothing overdue, due today or blocked.');

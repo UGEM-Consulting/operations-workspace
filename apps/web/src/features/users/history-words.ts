@@ -6,7 +6,7 @@ const EVENT: Record<string, string> = { MFA_ENROLLED: 'Two-step verification set
   MFA_POLICY_CHANGED: 'Two-step requirement changed', MFA_AUTHENTICATOR_REPLACED: 'New authenticator', USER_CREATED: 'Account created', USER_ROLE_CHANGED: 'Role changed', USER_STATUS_CHANGED: 'Turned on or off',
   USER_EMAIL_CHANGED: 'Email changed', USER_NAME_CHANGED: 'Name changed', USER_PASSWORD_SET: 'Password set by an administrator', PASSWORD_CHANGED: 'Password changed', USER_EMERGENCY_CHANGED: 'Emergency account changed',
   USER_VIEW_ACCESS_CHANGED: 'View-only access changed', GOOGLE_LINKED: 'Google account linked', GOOGLE_UNLINKED: 'Google account unlinked', GOOGLE_SIGN_IN_REFUSED: 'Google sign-in refused', TRUSTED_DEVICE_ADDED: 'Device trusted', TRUSTED_DEVICE_USED: 'Signed in on a trusted device', TRUSTED_DEVICE_FORGOTTEN: 'Trusted devices forgotten', GOOGLE_SETTINGS_CHANGED: 'Google Workspace settings changed', RC_SETTINGS_CHANGED: 'RingCentral settings changed', GOOGLE_CONNECTION_ADDED: 'MC Google account connected', GOOGLE_CONNECTION_KEY_REPLACED: 'MC Google key replaced', GOOGLE_CONNECTION_CHANGED: 'MC Google settings changed', GOOGLE_CONNECTION_REMOVED: 'MC Google account removed',
-  ACCOUNT_SECURED: 'Account secured', SIGNED_OUT_EVERYWHERE: 'Signed out everywhere', STAFF_SIGNATURE_SAVED: 'Signature saved', STAFF_SIGNATURE_DELETED: 'Signature deleted', STAFF_SIGNATURE_CLEARED: 'Signature cleared', GOOGLE_GROUP_CHANGED: 'Dispatch group Add or Remove pressed (Compared with Google)' };
+  MANY_WRONG_PASSWORDS: 'Many wrong passwords', ACCOUNT_SECURED: 'Account secured', SIGNED_OUT_EVERYWHERE: 'Signed out everywhere', STAFF_SIGNATURE_SAVED: 'Signature saved', STAFF_SIGNATURE_DELETED: 'Signature deleted', STAFF_SIGNATURE_CLEARED: 'Signature cleared', GOOGLE_GROUP_CHANGED: 'Dispatch group Add or Remove pressed (Compared with Google)' };
 type Details = Record<string, unknown>;
 const listed = (parts: (string | null | false)[]) => { const words = parts.filter(Boolean).join(', '); return words ? words[0].toUpperCase() + words.slice(1) : null; };
 const devices = (details: Details) => devicesForgotten(typeof details.devices === 'number' ? details.devices : 0);
@@ -22,6 +22,7 @@ export function eventWords(type: string, details: Details | undefined, roleLabel
   if (type === 'SIGNED_OUT_EVERYWHERE') return { what, detail: listed([devices(kept)]) };
   if (type === 'MFA_RESET_BY_ADMIN') return { what, detail: kept.password === true ? listed(['new password, signed out everywhere', devices(kept), kept.signature === true && 'saved signature deleted'])
     : kept.method === 'EMAIL' ? 'Emailed codes stopped: administrators use an authenticator app' : null };
+  if (type === 'MFA_UNLOCKED') { const after = [kept.codes === true && 'codes', kept.passwords === true && 'passwords'].filter(Boolean).join(' and wrong '); return { what, detail: after ? `After wrong ${after}` : null }; }
   if (type === 'USER_CREATED') return { what, detail: role(kept.role) };
   // The same event when only a team lead's dispatcher record changed: their role didn't.
   if (type === 'USER_ROLE_CHANGED' && Array.isArray(kept.fields) && kept.fields.includes('memberId') && !kept.fields.includes('role')) return { what: 'Team lead’s dispatcher record changed', detail: null };
