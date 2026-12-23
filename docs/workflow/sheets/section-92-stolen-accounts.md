@@ -1,6 +1,6 @@
 ## Section 92: Stolen accounts, lost laptops and new administrators
 
-**Status:** approved by the user Dec 23, 2026, with all five defaults. Built in the slices below; slice 1 built Dec 23, 2026, on dev and passed the user's staging test the same day; slice 2 built Dec 23, 2026, on dev (b70204b0), passed the user's staging test the same day.
+**Status:** approved by the user Dec 23, 2026, with all five defaults. Built in the slices below; slice 1 built Dec 23, 2026, on dev and passed the user's staging test the same day; slice 2 built Dec 23, 2026, on dev (b70204b0), passed the user's staging test the same day; slice 3 built Dec 23, 2026, not merged.
 
 **Why:** the review of Admin › Security (docs/reviews/security-page-2026-12-22.md, findings 1, 2, 3, 4 and 11) found that the page can't stop someone who is in another person's account, doesn't show password guessing, and tells nobody about a new administrator. The user asked for this design on Dec 22.
 
@@ -82,6 +82,7 @@ One API function serves Secure account, Reset two-step and Staff accounts' Reset
 - **How it clears the limit where they typed,** which is stored under a hash of email and address, so nobody can look it up by person: Unlock saves a fresh random marker for that email, under a hashed key, for 15 minutes or more. Sign-in reads it, for known and unknown emails alike, and mixes it into that key, so old tries stop counting. With no marker the key is exactly today's. No address, or hash of one, is kept beside an account. The limit of 100 per address stays.
 - **A lock that has ended** stays in place as "This lock has ended", without its Unlock button, until the page reloads, so nothing moves under your finger.
 - The sign-in page answers exactly as today, for known and unknown emails alike. The history row is written after the answer.
+- **Added while building slice 3, not drawn:** if a lock after wrong codes appeared since the page was read, Unlock is refused ("Riley is now locked out after wrong codes too. Nothing was changed. Reload to read about it before you unlock."), because the administrator confirmed only wrong passwords; someone with both kinds reads "There were also 14 wrong passwords"; ended wrong passwords say "Nobody got in. Lee can sign in again."; a row in the history says which lock Unlock ended.
 - **Your own account** has the same alerts with no buttons that would be refused. After wrong codes it says to change your password and unlink Google in Account security. After wrong passwords it says only that nobody got in and when the lock or the count ends.
 
 ### Administrators
@@ -109,6 +110,7 @@ One API function serves Secure account, Reset two-step and Staff accounts' Reset
 | Your code is wrong, or used already | 400, never 401: "That code didn't work. Wait for the next one in your app, then enter it." What you chose is kept |
 | Too many wrong codes of yours | 429 "Too many incorrect codes. Try again after 10:42 AM. Nothing was changed for Sam Reed." |
 | Nothing to unlock any more | 409 "There is nothing to unlock any more." Reload |
+| Unlock, but a lock after wrong codes came since the page was read | 409 "Riley is now locked out after wrong codes too." Reload |
 | You are no longer an administrator | 400, as today |
 | You were signed out while your request waited | 401 "Your sign-in expired. Sign in again." Nothing changed |
 

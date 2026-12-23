@@ -322,6 +322,98 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
     await unknown().expect(401);
   }, 60000);
 
+  // Section 92 slice 3: who is locked out, and Unlock.
+  const WRONG = 'not-the-password-here';
+  const guess = async (times: number, ip: string) => { for (let i = 0; i < times; i++) await login(agent(), WRONG, ip).expect(401); };
+  const shownFor = async (who = id()) => ((await agents.admin2.get('/api/security').set(headers).expect(200)).body.people as { id: string; lockedUntil: string | null; passwords: { count: number; since: string; until: string; locked: boolean } | null }[]).find(person => person.id === who)!;
+  const unlock = (body: object = { confirmed: true, codes: false }, who = id()) => agents.admin.post(`/api/users/${who}/mfa/unlock`).set(headers).send(body);
+  const kept = (...types: string[]) => db.query(`SELECT type, "actorId", metadata FROM staff_security_events WHERE "userId" = $1 AND type = ANY($2) ORDER BY "createdAt"`, [id(), types]);
+  // The row is written after the answer.
+  const settled = () => new Promise(resolve => setTimeout(resolve, 150));
+
+  it('shows 10 wrong passwords as many and 20 as a lock, and Unlock lets the right one in where they were typed', async () => {
+    await guess(9, '198.51.100.30');
+    expect((await shownFor()).passwords).toBeNull();
+    await guess(1, '198.51.100.30');
+    const many = (await shownFor()).passwords!;
+    expect(many).toEqual({ count: 10, since: expect.any(String), until: expect.any(String), locked: false });
+    expect(Date.parse(many.until) - Date.parse(many.since)).toBe(15 * 60_000);
+    expect(Math.abs(Date.parse(many.since) - Date.now())).toBeLessThan(30_000);
+    // Refused where they were typed, not elsewhere; the wait at their desk ends with Unlock.
+    await login(agent(), password, '198.51.100.30').expect(429);
+    await guess(10, '198.51.100.31');
+    expect((await shownFor()).passwords).toMatchObject({ count: 20, locked: true });
+    await login(agent(), password, '198.51.100.32').expect(429);
+    await unlock().expect(200);
+    expect((await shownFor()).passwords).toBeNull();
+    for (const ip of ['198.51.100.30', '198.51.100.32']) await login(agent(), password, ip).expect(200);
+    expect(await kept('MFA_UNLOCKED')).toEqual([{ type: 'MFA_UNLOCKED', actorId: users.admin.id, metadata: { codes: false, passwords: true } }]);
+  }, 30000);
+
+  it('ends both kinds together, keeping the count of code locks', async () => {
+    const keys = codeKeys(id());
+    for (const key of [keys.failures, keys.lockouts]) await countAttempt(db, key, 900);
+    await lockKey(db, keys.lock, 900);
+    await guess(1, '198.51.100.33');
+    await db.query('UPDATE login_attempts SET attempts = 20 WHERE key = $1', [attemptKey('login-email', users.riley.email)]);
+    expect(await shownFor()).toMatchObject({ lockedUntil: expect.any(String), passwords: { count: 20, locked: true } });
+    await unlock({ confirmed: true, codes: true }).expect(200);
+    expect(await shownFor()).toMatchObject({ lockedUntil: null, passwords: null });
+    expect((await db.query('SELECT key FROM login_attempts WHERE key = ANY($1)', [Object.values(keys)])).map((row: { key: string }) => row.key)).toEqual([keys.lockouts]);
+    expect(await kept('MFA_UNLOCKED')).toEqual([{ type: 'MFA_UNLOCKED', actorId: users.admin.id, metadata: { codes: true, passwords: true } }]);
+  }, 30000);
+
+  it('refuses Unlock when nothing is locked, when a lock after wrong codes came since the page was read, on an account that is off, on your own and without the tick', async () => {
+    const nothing = async () => { expect(await kept('MFA_UNLOCKED')).toEqual([]); };
+    expect((await unlock().expect(409)).body).toMatchObject({ reason: 'NOTHING_LOCKED', title: 'There is nothing to unlock any more' });
+    // Below 10 there is nothing on the page, so nothing to unlock.
+    await guess(9, '198.51.100.34');
+    await unlock().expect(409);
+    await guess(1, '198.51.100.34');
+    await unlock({ codes: false }).expect(400);
+    await unlock({ confirmed: true, codes: 'no' }).expect(400);
+    await lockKey(db, codeKeys(id()).lock, 900);
+    expect((await unlock().expect(409)).body).toMatchObject({ reason: 'CODES_LOCKED', title: 'Riley is now locked out after wrong codes too' });
+    expect(await shownFor()).toMatchObject({ lockedUntil: expect.any(String), passwords: { count: 10 } });
+    await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [id()]);
+    expect(await shownFor()).toMatchObject({ lockedUntil: null, passwords: null });
+    expect((await unlock().expect(409)).body.reason).toBe('ACCOUNT_OFF');
+    await nothing();
+
+    await lockKey(db, attemptKey('login-email', users.admin.email), 900);
+    await db.query('UPDATE login_attempts SET attempts = 20 WHERE key = $1', [attemptKey('login-email', users.admin.email)]);
+    expect((await shownFor(users.admin.id)).passwords).toMatchObject({ locked: true });
+    await unlock({ confirmed: true, codes: false }, users.admin.id).expect(400);
+    expect((await shownFor(users.admin.id)).passwords).toMatchObject({ locked: true });
+  }, 30000);
+
+  it('unlocks for a page open since before it knew wrong passwords, which names no kind', async () => {
+    await lockKey(db, codeKeys(id()).lock, 900);
+    await unlock({ confirmed: true }).expect(200);
+    expect((await shownFor()).lockedUntil).toBeNull();
+  });
+
+  it('keeps many wrong passwords in the history once a day, and nothing for an email nobody has or an account that is off', async () => {
+    const rows = async () => { await settled(); return db.query(`SELECT "userId", "actorId", metadata FROM staff_security_events WHERE type = 'MANY_WRONG_PASSWORDS'`); };
+    await guess(9, '198.51.100.35');
+    expect(await rows()).toEqual([]);
+    await guess(1, '198.51.100.35');
+    // Whose, and no more: never where they were typed or how many.
+    expect(await rows()).toEqual([{ userId: id(), actorId: null, metadata: {} }]);
+    await unlock().expect(200);
+    await guess(10, '198.51.100.35');
+    expect(await rows()).toHaveLength(1);
+    await db.query(`UPDATE staff_security_events SET "createdAt" = now() - interval '25 hours'`);
+    await db.query('TRUNCATE login_attempts');
+    await guess(10, '198.51.100.35');
+    expect(await rows()).toHaveLength(2);
+    await db.query('TRUNCATE login_attempts, staff_security_events');
+    for (let i = 0; i < 10; i++) await agent().post('/api/auth/login').set({ ...headers, 'x-client-ip': '198.51.100.36' }).send({ email: 'nobody.here@example.test', password: WRONG }).expect(401);
+    await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [id()]);
+    await guess(10, '198.51.100.37');
+    expect(await rows()).toEqual([]);
+  }, 60000);
+
   it('resets two-step verification with a new password, so the old one alone lets nobody in', async () => {
     for (const add of Object.values(WAYS_IN)) await add();
     const limits = [...Object.values(codeKeys(id())), enrolKey(id()), googleLinkKey(id()), passwordChangeKey(id())];

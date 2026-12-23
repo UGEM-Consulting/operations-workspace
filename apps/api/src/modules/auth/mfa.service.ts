@@ -9,6 +9,7 @@ import { EnvironmentError } from '../../config/environment';
 import { updatedRows } from '../../common/changed-rows';
 import { Role, User, UserStatus, publicUser } from '../users/user.entity';
 import { lockAdministration } from './administration';
+import { endPasswordLimits, wrongPasswords } from './login-limits';
 import { attemptKey, clearAttempts, countAttempt, countSliding, lockKey, readAttempts } from './attempts';
 import { EmailService } from '../email/email.service';
 import { consumeEmailCode, EMAIL_SENDS_PER_WINDOW, type EmailCodePurpose, generateEmailCode, hasEmailCode, maskEmail, resendAfter, storeEmailCode } from './mfa-email';
@@ -376,6 +377,7 @@ export class MfaService {
       FROM users u LEFT JOIN staff_mfa m ON m."userId" = u.id AND m."confirmedAt" IS NOT NULL ORDER BY u.status, lower(u."firstName"), lower(u."lastName")`);
     const locks: { key: string; expiresAt: Date }[] = await this.db.query(`SELECT key, "expiresAt" FROM login_attempts WHERE key = ANY($1::text[]) AND "expiresAt" > now()`, [people.map(person => codeKeys(person.id).lock)]);
     const lockedUntil = new Map(locks.map(lock => [lock.key, lock.expiresAt]));
+    const passwords = await wrongPasswords(this.db, people.map(person => person.email));
     const events = await this.db.query(`SELECT e.id, e.type, e.metadata, e."createdAt", u."firstName" || ' ' || u."lastName" AS account, a."firstName" || ' ' || a."lastName" AS actor
       FROM staff_security_events e LEFT JOIN users u ON u.id = e."userId" LEFT JOIN users a ON a.id = e."actorId" ORDER BY e."createdAt" DESC LIMIT 100`);
     // Required as the sign-in check decides (state()): the role and policy, View only, or a grant to another department.
@@ -387,22 +389,30 @@ export class MfaService {
       const { departments, ...shown } = person;
       return { ...shown, required: person.status === UserStatus.ACTIVE && required({ ...person, departments }),
         // Nobody can sign in to an account that is off, so its lock needs nothing (section 92).
-        lockedUntil: person.status === UserStatus.ACTIVE ? lockedUntil.get(codeKeys(person.id).lock) ?? null : null };
+        lockedUntil: person.status === UserStatus.ACTIVE ? lockedUntil.get(codeKeys(person.id).lock) ?? null : null,
+        // 10 or more wrong passwords in 15 minutes (section 92 slice 3).
+        passwords: person.status === UserStatus.ACTIVE ? passwords.get(person.email.toLowerCase()) ?? null : null };
     }) };
   }
   /**
-   * Section 67: clears a lockout from wrong codes early, after the administrator checked with the person. Never for your own
-   * account. The count of lockouts in the series stays, so the next lock still lasts an hour: unlocking never weakens it.
+   * Ends someone's locks early, after wrong codes and wrong passwords alike (sections 67 and 92), once the administrator checked with
+   * the person that the tries were theirs. Never for your own account. The count of code lockouts in the series stays, so the next one
+   * still lasts an hour: unlocking never weakens it. codes false: the page showed no lock after wrong codes. One that came since is more
+   * serious (whoever typed them had got past the password), so it is refused until they have seen it.
    */
-  async adminUnlock(actor: User, id: string) {
+  async adminUnlock(actor: User, id: string, codes?: boolean) {
     if (actor.id === id) throw new BadRequestException('You can’t unlock your own account. Wait until the lock ends, or ask another administrator.');
     const keys = codeKeys(id);
     await this.db.transaction(async manager => {
       await lockAdministration(manager, actor);
-      await this.lockUser(manager, id);
-      if (!await readAttempts(manager, keys.lock)) throw new ConflictException('They aren’t locked out any more.');
-      await clearAttempts(manager, [keys.lock, keys.failures]);
-      await this.audit(manager, id, actor.id, SecurityEventType.MFA_UNLOCKED, {});
+      const user = await this.lockUser(manager, id);
+      if (user.status !== UserStatus.ACTIVE) throw new ConflictException({ reason: 'ACCOUNT_OFF', title: 'This account is off, so nobody can sign in to it', message: 'Reload to see it as it is now.' });
+      const ended = { codes: await readAttempts(manager, keys.lock) > 0, passwords: (await wrongPasswords(manager, [user.email])).size > 0 };
+      if (!ended.codes && !ended.passwords) throw new ConflictException({ reason: 'NOTHING_LOCKED', title: 'There is nothing to unlock any more', message: 'Reload to see the page as it is now.' });
+      if (ended.codes && codes === false) throw new ConflictException({ reason: 'CODES_LOCKED', title: `${user.firstName} is now locked out after wrong codes too`, message: 'Nothing was changed. Reload to read about it before you unlock.' });
+      if (ended.codes) await clearAttempts(manager, [keys.lock, keys.failures]);
+      if (ended.passwords) await endPasswordLimits(manager, user.email);
+      await this.audit(manager, id, actor.id, SecurityEventType.MFA_UNLOCKED, ended);
     });
     return { unlocked: true };
   }

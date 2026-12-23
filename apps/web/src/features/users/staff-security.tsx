@@ -21,6 +21,8 @@ import { eventWords } from './history-words';
 import { resetWords } from './reset-words';
 import { ResetTwoStepDialog, SecureAccountDialog, SignOutDialog } from './secure-dialogs';
 import { devicesForgotten } from './secure-words';
+import { lockOf, lockedPeople, nextEnd, type Lock } from './lock-words';
+import { LockBadge, Locks, UnlockDialog } from './locks';
 
 type Person = StaffSecurity['people'][number];
 const name = (person: Person) => `${person.firstName} ${person.lastName}`;
@@ -30,12 +32,12 @@ const name = (person: Person) => `${person.firstName} ${person.lastName}`;
  * clears a lockout early (never your own; the lock count stays); Forget devices makes them enter a code next time. Section 78
  * moved Reset two-step verification and Unlink Google here from Settings: each row's menu holds the actions that apply to it.
  * Section 92: Secure account closes every way into an account, and Sign out everywhere replaces Forget devices (kept for an
- * older API, which has neither).
+ * older API, which has neither), and wrong passwords show beside wrong codes, one alert for each person (locks.tsx).
  */
 type Kind = 'unlock' | 'forget' | 'reset' | 'unlink' | 'secure' | 'signout';
 export function StaffSecurityPage({ data, google, currentUserId }: { data: StaffSecurity; google: Record<string, { emailDiffers: boolean }> | null; currentUserId: string }) {
   const router = useRouter(), toast = useToast();
-  const [action, setAction] = useState<{ kind: Kind; person: Person } | null>(null);
+  const [action, setAction] = useState<{ kind: Kind; person: Person; lock?: Lock } | null>(null);
   const [checked, setChecked] = useState(false), [pending, setPending] = useState(false), [error, setError] = useState('');
   const [ready, setReady] = useState<ReadyPassword | null>(null);
   const alerts = useRef<HTMLDivElement>(null), people = useRef<HTMLHeadingElement>(null), acted = useRef(false), row = useRef<string | null>(null);
@@ -48,21 +50,38 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
     ((row.current && document.getElementById(`security-row-${row.current}`)?.querySelector<HTMLElement>('button')) || alerts.current?.querySelector<HTMLElement>('button') || people.current)?.focus();
   }, [data]);
   const reload = () => { acted.current = true; setAction(null); setReady(null); router.refresh(); };
-  // Cancelled from a row's menu: the item that opened it is gone, so focus goes back to the row's button.
-  const cancel = () => { setAction(null); if (row.current) { const id = row.current; requestAnimationFrame(() => document.getElementById(`security-row-${id}`)?.querySelector<HTMLElement>('button')?.focus()); } };
+  // Cancelled from a row's menu: the item that opened it is gone, so focus goes back to the row's button. The same for an alert whose lock ended meanwhile.
+  const cancel = () => { setAction(null); const id = row.current; requestAnimationFrame(() => {
+    if (id) document.getElementById(`security-row-${id}`)?.querySelector<HTMLElement>('button')?.focus();
+    else if (!document.activeElement || document.activeElement === document.body) (alerts.current?.querySelector<HTMLElement>('button') ?? people.current)?.focus();
+  }); };
+  // A lock that ends while the page is open stays in its place, as ended, until the page is read again. 0: as it was read.
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    const next = nextEnd(data.people, now);
+    if (next === null) return;
+    const timer = setTimeout(() => {
+      const inside = document.activeElement?.closest<HTMLElement>('[data-lock]');
+      setNow(Date.now());
+      // Its Unlock button goes: the focus stays on the alert.
+      if (inside) requestAnimationFrame(() => { if (document.activeElement === document.body) inside.focus(); });
+    }, Math.max(0, next - Date.now()));
+    return () => clearTimeout(timer);
+  }, [data, now]);
   const canSecure = data.secureAccounts === true;
   // Section 92 slice 2: this API makes a new password with a reset; an older one gets the earlier dialog.
   const resetMakesPassword = data.resetMakesPassword === true;
-  const locked = data.people.filter(person => person.lockedUntil);
+  const locked = lockedPeople(data.people);
   const missing = data.people.filter(person => person.required && !person.method && person.status === 'ACTIVE');
   // from: the row whose menu opened it, or null from an alert.
-  const open = (kind: Kind, person: Person, from: string | null = person.id) => { row.current = from; setAction({ kind, person }); setChecked(false); setError(''); };
+  const open = (kind: Kind, person: Person, from: string | null = person.id, lock?: Lock) => { row.current = from; setAction({ kind, person, lock }); setChecked(false); setError(''); };
   // Each menu item shows only when it applies; never on your own row (use Account security).
   const menu = (person: Person): MenuEntry[] => {
     if (person.id === currentUserId) return [];
     const staffAccount = { label: 'Open in Staff accounts', icon: SquareArrowOutUpRight, onSelect: () => router.push(`/staff-accounts?search=${encodeURIComponent(person.email)}`) };
     if (canSecure && person.status !== 'ACTIVE') return [staffAccount];
-    const unlock = person.lockedUntil ? [{ label: 'Unlock…', icon: LockOpen, onSelect: () => open('unlock', person) }] : [];
+    const lock = lockOf(person, now);
+    const unlock = lock && !lock.ended ? [{ label: 'Unlock…', icon: LockOpen, onSelect: () => open('unlock', person, person.id, lock) }] : [];
     const remove = [...(person.method ? [{ label: 'Reset two-step verification…', danger: true, onSelect: () => open('reset', person) }] : []),
       ...(google?.[person.id] ? [{ label: 'Unlink Google…', danger: true, onSelect: () => open('unlink', person) }] : [])];
     if (!canSecure) return [...unlock, ...(person.devices ? [{ label: 'Forget devices', onSelect: () => open('forget', person) }] : []), ...remove];
@@ -70,36 +89,30 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
       ...(remove.length ? [{ separator: true as const }, ...remove] : []), { separator: true }, staffAccount];
   };
   async function confirm() {
-    if (!action || action.kind === 'secure' || action.kind === 'signout') return;
+    if (!action || action.kind === 'secure' || action.kind === 'signout' || action.kind === 'unlock') return;
     setPending(true); setError('');
     const { kind, person } = action;
     try {
       // Reset and Unlink keep the calls and words Settings used (section 71 and the MFA reset).
       if (kind === 'reset') await mutate(`users/${person.id}/mfa/reset`, 'POST');
       else if (kind === 'unlink') await mutate(`users/${person.id}/google/unlink`, 'POST', {});
-      else await mutate(kind === 'unlock' ? `users/${person.id}/mfa/unlock` : `users/${person.id}/devices/forget-all`, 'POST', { confirmed: true });
-      toast({ title: { unlock: `${name(person)} is unlocked`, forget: `${name(person)}’s trusted devices are forgotten`, reset: 'Two-step verification reset', unlink: 'Google unlinked' }[kind],
-        description: { unlock: 'They can enter their code again. A new lock would last an hour.', forget: 'They enter a code at their next sign-in.', reset: resetWords(person, name(person)).toast, unlink: `${person.email} signs in with their password.` }[kind] });
+      else await mutate(`users/${person.id}/devices/forget-all`, 'POST', { confirmed: true });
+      toast({ title: { forget: `${name(person)}’s trusted devices are forgotten`, reset: 'Two-step verification reset', unlink: 'Google unlinked' }[kind],
+        description: { forget: 'They enter a code at their next sign-in.', reset: resetWords(person, name(person)).toast, unlink: `${person.email} signs in with their password.` }[kind] });
       reload();
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Request failed'); }
     finally { setPending(false); }
   }
   return <div className="space-y-6">
-    {locked.length > 0 && <div ref={alerts} className="space-y-3">{locked.map(person => { const ends = <LocalTime iso={person.lockedUntil!} format="time" />; return person.id === currentUserId
-      ? <Alert key={person.id} tone="danger" title="Your account is locked out after wrong codes" actions={<Button asChild size="sm" variant="outline"><Link href="/account/security">Open Account security</Link></Button>}>
-        <p>Someone typed 6 wrong codes. They had your password or Google, or a browser where you were signed in. If it wasn’t you, open Account security now: change your password, and unlink Google if it is linked. You can’t unlock yourself: wait until {ends}, or ask another administrator.</p></Alert>
-      : <Alert key={person.id} tone="danger" title={`${name(person)} is locked out after wrong codes`} actions={<>
-        {canSecure && <Button size="sm" variant="outline" onClick={() => open('secure', person, null)}>Secure account<span className="sr-only">: {name(person)}</span></Button>}
-        <Button size="sm" variant="outline" onClick={() => open('unlock', person, null)}>Unlock<span className="sr-only">: {name(person)}</span></Button></>}>
-        <p>Someone typed 6 wrong codes. They had already signed in with {person.firstName}’s password or Google, or were at a browser where {person.firstName} was signed in. {canSecure
-          ? `If it was ${person.firstName}, unlock. If it wasn’t, secure the account now.` : 'Unlock only after checking with them that the tries were theirs.'} The lock ends at {ends}.</p></Alert>; })}</div>}
+    {locked.length > 0 && <div ref={alerts}><Locks people={locked} now={now} currentUserId={currentUserId} google={google} canSecure={canSecure}
+      onSecure={person => open('secure', person, null)} onUnlock={(person, lock) => open('unlock', person, null, lock)} /></div>}
     {missing.length > 0 && <Alert tone="warning" title={`${missing.length} ${missing.length === 1 ? 'person is' : 'people are'} required to use two-step verification and haven’t set it up`}>
       <p>{missing.map(name).join(', ')}. Their next sign-in asks them to set it up.</p></Alert>}
     <Card>
       <CardHeader title="People" headingRef={people} description="Each person’s two-step verification, Google link and last sign-in. Never codes or passwords." />
       <Table caption="Staff security" rows={data.people} rowKey={person => person.id} className="mt-3 border-t border-border" columns={[
         { key: 'person', label: 'Person', primary: true, cell: person => <Person name={name(person)} secondary={person.email} /> },
-        { key: 'role', label: 'Role', hideBelow: 'md', cell: person => <span className="flex flex-wrap items-center gap-2">{roleLabel(person.role)}{person.id === currentUserId && <span className="text-xs text-muted-foreground">You</span>}{person.lockedUntil && <Badge label="Locked out" tone="danger" />}{person.emergency && <Badge label="Emergency account" tone="warning" />}{person.status !== 'ACTIVE' && <Badge label="Off" tone="neutral" />}</span> },
+        { key: 'role', label: 'Role', hideBelow: 'md', cell: person => <span className="flex flex-wrap items-center gap-2">{roleLabel(person.role)}{person.id === currentUserId && <span className="text-xs text-muted-foreground">You</span>}<LockBadge lock={lockOf(person, now)} />{person.emergency && <Badge label="Emergency account" tone="warning" />}{person.status !== 'ACTIVE' && <Badge label="Off" tone="neutral" />}</span> },
         { key: 'mfa', label: 'Two-step', cell: person => <span className="grid justify-items-start gap-0.5">{person.method ? <Badge label={person.method === 'EMAIL' ? 'Email codes' : 'Authenticator'} tone="success" /> : <Badge label={person.required ? 'Required, not set up' : 'Off'} tone={person.required ? 'danger' : 'neutral'} />}
           {person.devices > 0 && <span className="text-xs text-muted-foreground">{person.devices} trusted device{person.devices === 1 ? '' : 's'}</span>}</span> },
         ...(google ? [{ key: 'google', label: 'Google', hideBelow: 'md' as const, cell: (person: Person) => google[person.id] ? <span className="grid justify-items-start gap-0.5"><Badge label="Linked" tone="success" />{google[person.id].emailDiffers && <span className="text-xs text-muted-foreground">Email differs</span>}</span> : <span className="text-muted-foreground">Not linked</span> }] : []),
@@ -123,6 +136,8 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
       onDone={devices => { toast({ title: `${name(action.person)} is signed out everywhere`, description: `${devices ? `${devicesForgotten(devices)}. ` : ''}They sign in again with the same password.` }); reload(); }} />}
     {action?.kind === 'reset' && resetMakesPassword && <ResetTwoStepDialog person={action.person} onClose={cancel} onReload={reload} onReset={password => { setAction(null); setReady(password); }}
       onNoPassword={() => { toast({ title: 'Two-step verification reset', description: resetWords(action.person, name(action.person)).toast }); reload(); }} />}
+    {action?.kind === 'unlock' && action.lock && <UnlockDialog person={action.person} lock={action.lock} onClose={cancel} onReload={reload}
+      onDone={() => { toast({ title: action.lock!.kind === 'many' ? `${name(action.person)}’s wrong passwords are cleared` : `${name(action.person)} is unlocked`, description: action.lock!.kind === 'codes' ? 'They can enter their code again. A new lock would last an hour.' : 'They can try their password again.' }); reload(); }} />}
     {ready && <PasswordReadyDialog ready={ready} onClose={reload} />}
     {action && (action.kind === 'reset' && !resetMakesPassword || action.kind === 'unlink') && <Dialog open size="sm" tone="danger" onClose={cancel} busy={pending} protectChanges={false}
       title={action.kind === 'reset' ? 'Reset two-step verification?' : 'Unlink Google?'}
@@ -130,10 +145,10 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
       actions={<Button variant="destructive" disabled={pending} onClick={() => void confirm()}>{pending ? (action.kind === 'reset' ? 'Resetting…' : 'Unlinking…') : action.kind === 'reset' ? 'Reset two-step verification' : 'Unlink Google'}</Button>}>
       <div className="space-y-3 text-sm"><p>{action.kind === 'reset' ? 'Do this only after confirming who they are outside this app, for example by phone or in person, when they lost their phone and their recovery codes. ' + (canSecure ? 'If someone else may know their password, use Secure account instead: two-step verification is what keeps them out.' : 'If someone else may know their password, reset it in Staff accounts first: two-step verification is what keeps them out.') : 'Their workspace account stays as it is; only signing in with Google stops.'}</p><Notice message={error} error /></div>
     </Dialog>}
-    {action && (action.kind === 'unlock' || action.kind === 'forget') && <Dialog open size="sm" tone={action.kind === 'unlock' ? undefined : 'danger'} onClose={cancel} busy={pending} protectChanges={false}
-      title={action.kind === 'unlock' ? `Unlock ${name(action.person)}?` : `Forget ${name(action.person)}’s trusted devices?`}
-      description={action.kind === 'unlock' ? 'They can try their code again at once. The wrong tries stay in the history, and a new lock would last an hour.' : 'They enter a code at their next sign-in on each device. Nobody is signed out.'}
-      actions={<Button disabled={!checked || pending} onClick={() => void confirm()}>{pending ? 'Saving…' : action.kind === 'unlock' ? 'Unlock' : 'Forget devices'}</Button>}>
+    {action?.kind === 'forget' && <Dialog open size="sm" tone="danger" onClose={cancel} busy={pending} protectChanges={false}
+      title={`Forget ${name(action.person)}’s trusted devices?`}
+      description="They enter a code at their next sign-in on each device. Nobody is signed out."
+      actions={<Button disabled={!checked || pending} onClick={() => void confirm()}>{pending ? 'Saving…' : 'Forget devices'}</Button>}>
       <div className="space-y-3 text-sm">
         <Checkbox label={`I checked with ${action.person.firstName} by phone or in person`} checked={checked} onChange={event => setChecked(event.currentTarget.checked)} />
         <p className="text-muted-foreground">Recorded as done by you.</p><Notice message={error} error /></div>
