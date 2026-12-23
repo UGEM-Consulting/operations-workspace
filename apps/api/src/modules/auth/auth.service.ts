@@ -8,25 +8,11 @@ import { AuthRequest } from './session';
 import { ChangePasswordDto, LoginDto } from './auth.dto';
 import { attemptKey, clearAttempts, countAttempt, countAttempts, readAttempts } from './attempts';
 import { passwordChangeKey } from './admin-password';
-import { loginKeys } from './login-limits';
+import { LOGIN_LIMITS, WINDOW_SECONDS, loginKeys } from './login-limits';
 import { MfaService } from './mfa.service';
 import { SecurityEventType, StaffSecurityEvent } from './mfa.entity';
 import { revokeUserSessions } from './revoke';
 
-const WINDOW_SECONDS = 900;
-// Atomic PostgreSQL counters shared by all API instances; keys are SHA-256 digests, so no email or IP address is stored.
-// The client IP comes from the BFF (x-client-ip), which every request must authenticate with the server-only secret.
-export const LOGIN_LIMITS = {
-  // Service-wide circuit breaker against floods that would exhaust Argon2id CPU/memory; far above normal staff use.
-  service: { limit: 1000, seconds: 60 },
-  // One network address, all attempts (an office NAT shares it). Never cleared by a success.
-  ip: { limit: 100, seconds: WINDOW_SECONDS },
-  // One account from one address: password guessing. Cleared by a correct password.
-  emailAndIp: { limit: 10, seconds: WINDOW_SECONDS },
-  // One account from anywhere: counts failures only and is cleared by a correct password, so a user's own successful
-  // sign-in resets it and a targeted lockout costs an attacker a sustained stream of attempts.
-  emailFailures: { limit: 20, seconds: WINDOW_SECONDS },
-};
 const PASSWORD_CHANGE_LIMIT = 5;
 const tooMany = () => new HttpException('Too many login attempts. Try again later.', 429);
 

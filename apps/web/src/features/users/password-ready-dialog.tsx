@@ -12,7 +12,7 @@ export interface ReadyPassword { kind: 'created' | 'reset' | 'secured'; done?: s
 const WARNING = 'Leave without copying this password? It can’t be shown again.';
 
 function CopyRow({ label, value, onCopied }: { label: string; value: string; onCopied?: () => void }) {
-  return <div><p className="mb-1 text-sm font-medium">{label}</p><div className="flex flex-wrap items-center gap-2"><p className="min-w-0 flex-1 break-all rounded-md bg-muted px-3 py-2 font-mono text-[13px]">{value}</p><CopyButton text={value} label="Copy" about={label.toLowerCase()} size="sm" onCopied={onCopied} /></div></div>;
+  return <div><p className="mb-1 text-sm font-medium">{label}</p><div className="flex flex-wrap items-center gap-2 max-sm:[&_button]:min-h-10"><p className="min-w-0 flex-1 break-all rounded-md bg-muted px-3 py-2 font-mono text-[13px]">{value}</p><CopyButton text={value} label="Copy" about={label.toLowerCase()} size="sm" onCopied={onCopied} /></div></div>;
 }
 /**
  * A generated staff password, shown once and held only here. Until it is copied, closing, reloading or leaving the page asks first

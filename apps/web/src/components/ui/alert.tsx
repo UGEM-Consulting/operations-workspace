@@ -19,7 +19,7 @@ export function Alert({ tone = 'info', title, action, actions, role, className, 
   return <div role={role} className={cn('flex items-start gap-3 rounded-md border p-4 text-sm', tones[tone], className)}>
     <Icon aria-hidden="true" className={cn('mt-0.5 size-4 shrink-0', iconTones[tone])} />
     <div className="min-w-0 flex-1 space-y-1 break-words leading-6">{title && <p className="font-semibold">{title}</p>}{children}
-      {actions && <div className="flex flex-wrap gap-2 pt-2 max-sm:grid max-sm:[&_button]:min-h-10">{actions}</div>}</div>
+      {actions && <div className="flex flex-wrap gap-2 pt-2 max-sm:grid max-sm:[&_[data-slot=button]]:min-h-10">{actions}</div>}</div>
     {action && <div className="shrink-0">{action}</div>}
   </div>;
 }

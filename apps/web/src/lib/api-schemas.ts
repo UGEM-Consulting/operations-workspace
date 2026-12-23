@@ -507,7 +507,7 @@ export const staffSecuritySchema = z.looseObject({ policy: text, secureAccounts:
   events: z.array(z.looseObject({ id: text, type: text, createdAt: text, account: nullableText, actor: nullableText })) });
 export type StaffSecurity = z.infer<typeof staffSecuritySchema>;
 /** GET users/:id/ways-in (section 92): what is connected to someone's account, each with when it last changed, and this week's changes. */
-export const waysInSchema = z.looseObject({ status: text, google: nullableText, telegram: nullableText, twoStep: nullableText, signature: z.boolean(), changes: z.array(z.looseObject({ type: text, at: text })) });
+export const waysInSchema = z.looseObject({ status: text, google: nullableText, telegram: nullableText, twoStep: nullableText, twoStepRecent: z.boolean(), signature: z.boolean(), changes: z.array(z.looseObject({ type: text, at: text })) });
 export type WaysIn = z.infer<typeof waysInSchema>;
 
 /** GET it/tasks/needs-you (section 67): IT work overdue, due today or blocked; for administrators, failed or stuck messages per outbox. */

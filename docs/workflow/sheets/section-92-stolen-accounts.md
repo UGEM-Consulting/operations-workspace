@@ -46,7 +46,8 @@ It offers three ticks. Each shows only when it applies, with when it was connect
 
 - **Google, Telegram and two-step changes in the last 7 days** are listed by kind and time only, never the Google email or Telegram name: Google linked, Telegram connected, two-step set up or replaced, a recovery code used, new recovery codes. Read from that person's own events, not from the latest 100; Telegram's time comes from the connection itself. With none: "No Google, Telegram or two-step changes in the last 7 days."
 - **Nothing is missed.** The person is read again when the dialog opens, and the request names what to **keep**. Each thing kept is sent with the time it last changed, as the dialog showed it (for two-step: the newest set up, replaced or new recovery codes). Anything linked or changed after that is removed and listed under Done.
-- **Order in the transaction:** unused connect links first, then the Telegram connection, then the person's row. The bot takes them in that order when someone connects, so the two can't block each other.
+- **IT help requests follow the Telegram connection** (code review, Dec 23). When it is disconnected, their private and team group requests, closed ones too, stay with IT but lose that chat: answers become notes, and an open one says why. One from a department group stays, since it is answered there.
+- **Order in the transaction:** unused connect links first, then the Telegram connection and its help requests, then the person's row. The bot takes them in that order when someone connects, so the two can't block each other.
 - **Google comes second.** "Secure the account now. Then reset their Google password before you give them this one", because the workspace can be closed at once. The password screen repeats it as the next step.
 - **The password is given by phone or in person,** never to their email or Telegram. The button "I've given it to Riley" ends the dialog; closing any other way asks first, as today.
 - One row in the security history, with its details.
@@ -55,7 +56,7 @@ It offers three ticks. Each shows only when it applies, with when it was connect
 
 ### Sign out everywhere
 For a lost or stolen computer. It ends every session, forgets every device and cancels unused Telegram connect links. The password, Google and Telegram stay. It needs no tick that you spoke to them: a stolen laptop can't wait, and all it costs them is signing in again.
-- **When Google is linked, or they get codes by email, or two-step is off,** the dialog warns that the computer may still be signed in to their Google or email, so it could get back in, and offers **Secure account instead**.
+- **When Google is linked, or they get codes by email, or two-step is off,** the dialog warns that the computer may still be signed in to their Google or email, so it could get back in, and offers **Secure account instead**. With two-step off it says instead that the computer may have saved their password, so whoever has it can sign in again, and adds Google when it is linked (changed from the approved screen in the code review, Dec 23).
 - For a lost phone with their codes, it points to Reset two-step verification.
 
 ### Reset two-step verification
@@ -107,6 +108,7 @@ One API function serves Secure account, Reset two-step and Staff accounts' Reset
 | Too many wrong codes of yours | 429 "Too many incorrect codes. Try again after 10:42 AM. Nothing was changed for Sam Reed." |
 | Nothing to unlock any more | 409 "There is nothing to unlock any more." Reload |
 | You are no longer an administrator | 400, as today |
+| You were signed out while your request waited | 401 "Your sign-in expired. Sign in again." Nothing changed |
 
 If the answer is lost (no connection), the new password may already be set. Secure account and Reset two-step both say so and offer to do it again, with the ticks kept and an empty code field.
 
@@ -134,7 +136,9 @@ One additive migration, in slice 4: the new alert kind ADMIN_CHANGED. Its rollba
 The web and the API deploy from one merge, in any order, so each says what it can do: the Security and Staff accounts answers carry one flag per slice.
 - **Older API, new web:** without the flag the web shows today's actions and no code field. A reset that comes back without a password never says a password was made.
 - **Older web, new API:** Forget devices keeps working until slice 4, which removes it. A reset from the older web, which can't show a password, works as today and makes none, until slice 4 refuses it with "Reload the page". Changing an administrator without a code answers 400 "Reload the page: your authenticator code is needed." New history rows show as "Recorded".
+- **Older web, new API, Reset password:** when another administrator made a password in the last 10 minutes, an older page shows the refusal but has no Reset again. Reloading brings the new page.
 - **Older API and Unlock:** it ignores the marker, so someone may stay refused at their desk until the 15 minutes end.
+- **Slice 4** also removes the secureAccounts flag and the web's branches for an API without it.
 - **Slice 4:** an older API could pick up the new alert and send a blank message, as with every new kind. Deploy it at a quiet time.
 
 ### Live demo

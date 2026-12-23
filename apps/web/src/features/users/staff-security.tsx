@@ -54,6 +54,8 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
     ((row.current && document.getElementById(`security-row-${row.current}`)?.querySelector<HTMLElement>('button')) || alerts.current?.querySelector<HTMLElement>('button') || people.current)?.focus();
   }, [data]);
   const reload = () => { acted.current = true; setAction(null); setReady(null); router.refresh(); };
+  // Cancelled from a row's menu: the item that opened it is gone, so focus goes back to the row's button.
+  const cancel = () => { setAction(null); if (row.current) { const id = row.current; requestAnimationFrame(() => document.getElementById(`security-row-${id}`)?.querySelector<HTMLElement>('button')?.focus()); } };
   const canSecure = data.secureAccounts === true;
   const locked = data.people.filter(person => person.lockedUntil);
   const missing = data.people.filter(person => person.required && !person.method && person.status === 'ACTIVE');
@@ -106,7 +108,7 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
           {person.devices > 0 && <span className="text-xs text-muted-foreground">{person.devices} trusted device{person.devices === 1 ? '' : 's'}</span>}</span> },
         ...(google ? [{ key: 'google', label: 'Google', hideBelow: 'md' as const, cell: (person: Person) => google[person.id] ? <span className="grid justify-items-start gap-0.5"><Badge label="Linked" tone="success" />{google[person.id].emailDiffers && <span className="text-xs text-muted-foreground">Email differs</span>}</span> : <span className="text-muted-foreground">Not linked</span> }] : []),
         { key: 'last', label: 'Last sign-in', nowrap: true, muted: true, cell: person => person.lastLoginAt ? <LocalTime iso={person.lastLoginAt} format="monthDay" /> : 'Never' },
-        { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: person => { if (person.id === currentUserId) return <Link href="/account/security" className="whitespace-nowrap text-sm underline underline-offset-4">Account security</Link>;
+        { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: person => { if (person.id === currentUserId) return <Link href="/account/security" className="inline-flex items-center whitespace-nowrap text-sm underline underline-offset-4 max-sm:min-h-10">Account security</Link>;
           const items = menu(person);
           return items.length ? <span id={`security-row-${person.id}`}><DropdownMenu label={`Actions for ${name(person)}`} triggerIcon={Ellipsis} triggerVariant="ghost" align="end" items={items} /></span> : null; } },
       ]} />
@@ -120,17 +122,17 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
         { key: 'by', label: 'By', hideBelow: 'md', muted: true, cell: event => event.actor ?? '—' },
       ]} />
     </Card>
-    {action?.kind === 'secure' && <SecureAccountDialog person={action.person} onClose={() => setAction(null)} onReload={reload} onSecured={password => { setAction(null); setReady(password); }} />}
-    {action?.kind === 'signout' && <SignOutDialog person={action.person} google={google ? !!google[action.person.id] : null} onClose={() => setAction(null)} onReload={reload} onSecure={() => open('secure', action.person, row.current)}
+    {action?.kind === 'secure' && <SecureAccountDialog person={action.person} onClose={cancel} onReload={reload} onSecured={password => { setAction(null); setReady(password); }} />}
+    {action?.kind === 'signout' && <SignOutDialog person={action.person} google={google ? !!google[action.person.id] : null} onClose={cancel} onReload={reload} onSecure={() => open('secure', action.person, row.current)}
       onDone={devices => { toast({ title: `${name(action.person)} is signed out everywhere`, description: `${devices ? `${devicesForgotten(devices)}. ` : ''}They sign in again with the same password.` }); reload(); }} />}
     {ready && <PasswordReadyDialog ready={ready} onClose={reload} />}
-    {action && (action.kind === 'reset' || action.kind === 'unlink') && <Dialog open size="sm" tone="danger" onClose={() => setAction(null)} busy={pending} protectChanges={false}
+    {action && (action.kind === 'reset' || action.kind === 'unlink') && <Dialog open size="sm" tone="danger" onClose={cancel} busy={pending} protectChanges={false}
       title={action.kind === 'reset' ? 'Reset two-step verification?' : 'Unlink Google?'}
       description={action.kind === 'reset' ? resetWords(action.person, name(action.person)).dialog : `${name(action.person)} will be signed out everywhere and sign in with their password until they link Google again.`}
       actions={<Button variant="destructive" disabled={pending} onClick={() => void confirm()}>{pending ? (action.kind === 'reset' ? 'Resetting…' : 'Unlinking…') : action.kind === 'reset' ? 'Reset two-step verification' : 'Unlink Google'}</Button>}>
       <div className="space-y-3 text-sm"><p>{action.kind === 'reset' ? 'Do this only after confirming who they are outside this app, for example by phone or in person, when they lost their phone and their recovery codes. ' + (canSecure ? 'If someone else may know their password, use Secure account instead: two-step verification is what keeps them out.' : 'If someone else may know their password, reset it in Staff accounts first: two-step verification is what keeps them out.') : 'Their workspace account stays as it is; only signing in with Google stops.'}</p><Notice message={error} error /></div>
     </Dialog>}
-    {action && (action.kind === 'unlock' || action.kind === 'forget') && <Dialog open size="sm" tone={action.kind === 'unlock' ? undefined : 'danger'} onClose={() => setAction(null)} busy={pending} protectChanges={false}
+    {action && (action.kind === 'unlock' || action.kind === 'forget') && <Dialog open size="sm" tone={action.kind === 'unlock' ? undefined : 'danger'} onClose={cancel} busy={pending} protectChanges={false}
       title={action.kind === 'unlock' ? `Unlock ${name(action.person)}?` : `Forget ${name(action.person)}’s trusted devices?`}
       description={action.kind === 'unlock' ? 'They can try their code again at once. The wrong tries stay in the history, and a new lock would last an hour.' : 'They enter a code at their next sign-in on each device. Nobody is signed out.'}
       actions={<Button disabled={!checked || pending} onClick={() => void confirm()}>{pending ? 'Saving…' : action.kind === 'unlock' ? 'Unlock' : 'Forget devices'}</Button>}>

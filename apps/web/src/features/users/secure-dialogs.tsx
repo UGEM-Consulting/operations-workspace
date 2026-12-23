@@ -8,9 +8,9 @@ import { LocalTime } from '@/components/ui/local-time';
 import { waysInSchema, type WaysIn } from '@/lib/api-schemas';
 import { ApiError, errorMessage, mutate, readApi } from '@/lib/client-api';
 import type { ReadyPassword } from './password-ready-dialog';
-import { changedThisWeek, doneLine, keepOf, mayGetBackIn, type Secured } from './secure-words';
+import { backInWords, doneLine, keepOf, mayGetBackIn, type Secured } from './secure-words';
 
-export interface SecurePerson { id: string; firstName: string; lastName: string; email: string; method: string | null; devices: number }
+export interface SecurePerson { id: string; firstName: string; lastName: string; email: string; method: string | null; devices: number; /** Two-step verification is required for them. */ required: boolean }
 const full = (person: SecurePerson) => `${person.firstName} ${person.lastName}`;
 const CHANGE: Record<string, string> = { GOOGLE_LINKED: 'Google account linked', TELEGRAM_CONNECTED: 'Telegram connected', MFA_ENROLLED: 'Two-step verification set up',
   MFA_AUTHENTICATOR_REPLACED: 'New authenticator', MFA_RECOVERY_CODE_USED: 'Recovery code used', MFA_RECOVERY_CODES_REGENERATED: 'New recovery codes' };
@@ -43,7 +43,7 @@ export function SecureAccountDialog({ person, onClose, onSecured, onReload }: { 
     readApi<unknown>(`users/${person.id}/ways-in`).then(answer => {
       if (!current) return;
       const read = waysInSchema.parse(answer);
-      setWays(read); setError(null); setRemove({ google: true, telegram: true, twoStep: changedThisWeek(read.twoStep) });
+      setWays(read); setError(null); setRemove({ google: true, telegram: true, twoStep: read.twoStepRecent });
     }).catch((failure: unknown) => { if (current) setError(failure); });
     return () => { current = false; };
   }, [person.id, reading]);
@@ -55,20 +55,23 @@ export function SecureAccountDialog({ person, onClose, onSecured, onReload }: { 
       onSecured({ kind: 'secured', name: full(person), firstName: person.firstName, email: result.email, password: result.generatedPassword, done: doneLine(result.done) });
     } catch (failure) { setError(failure); setAgain(value => value || unanswered(failure) || !!justMade(failure)); setPending(false); }
   }
+  const made = justMade(error);
   const off = error instanceof ApiError && error.reason?.code === 'ACCOUNT_OFF' ? error.reason : ways && ways.status !== 'ACTIVE' ? { title: 'This account is off, so nobody can sign in to it' } : null;
-  const who = person.firstName, lost = !!ways && unanswered(error), made = justMade(error);
+  // The page behind may be out of date once an answer was lost or someone else made a password: closing reads it again, so the history says whether it worked.
+  const close = again ? onReload : onClose;
+  const who = person.firstName, lost = !!ways && unanswered(error);
   const shown = ways && !off, first = shown && !lost && !made;
   const actions = off ? <Button type="button" onClick={onReload}>Reload</Button>
-    : !ways && error ? <Button type="button" onClick={() => { setError(null); setReading(count => count + 1); }}>Try again</Button>
+    : !ways && error ? <Button type="button" onClick={event => { event.currentTarget.closest('[role="dialog"],dialog')?.querySelector<HTMLElement>('h2')?.focus(); setError(null); setReading(count => count + 1); }}>Try again</Button>
       : <Button type="button" variant="destructive" disabled={!ways || pending} onClick={() => void secure()}>{pending ? 'Securing…' : again ? 'Secure again' : 'Secure account'}</Button>;
-  return <Dialog open tone="danger" onClose={onClose} busy={pending} protectChanges={false} focusTitle title={`Secure ${full(person)}’s account?`}
+  return <Dialog open tone="danger" onClose={close} busy={pending} protectChanges={false} focusTitle title={`Secure ${full(person)}’s account?`}
     description={`Use this when someone else may be in it.${first ? ` ${who} can’t work until you give them the new password.` : ''}`} actions={actions}>
     <div className="space-y-4 text-sm">
       {off ? <Refusal error={off} title={off.title}>Reload to see it as it is now.</Refusal>
         : lost ? <Refusal error={error} title="We don’t know if it worked">The connection was lost. The password may already be changed, and it can’t be shown again. Secure the account again to get one that works.</Refusal>
           : made ? <JustMade error={error as ApiError} />
             : error ? <Refusal error={error}>{ways ? errorMessage(error) : 'Their Google, Telegram and two-step verification couldn’t be read. Nothing was changed.'}</Refusal> : null}
-      {!ways && !error && <p role="status" className="text-muted-foreground">Reading their account…</p>}
+      <p role="status" className={ways ? 'sr-only' : 'text-muted-foreground'}>{ways ? 'Their account is read.' : error ? '' : 'Reading their account…'}</p>
       {first && <>
         <Box title="This always happens">
           <li>A new password is made. You see it once.</li>
@@ -86,32 +89,34 @@ export function SecureAccountDialog({ person, onClose, onSecured, onReload }: { 
         {ways.telegram && <Checkbox className="clear-both" label="Disconnect Telegram" checked={remove.telegram} onChange={event => setRemove({ ...remove, telegram: event.currentTarget.checked })}
           description={<>Connected <LocalTime iso={ways.telegram} format="monthDay" />. Whoever connected it gets the workspace’s alerts. They can connect it again.</>} />}
         {ways.twoStep && <Checkbox className="clear-both" label="Reset two-step verification" checked={remove.twoStep} onChange={event => setRemove({ ...remove, twoStep: event.currentTarget.checked })}
-          description={changedThisWeek(ways.twoStep) ? <>Changed <LocalTime iso={ways.twoStep} format="monthDay" />. Someone else may have set it up, or have the recovery codes.</>
-            : `Tick this if ${who} lost their phone, or someone may have their recovery codes.`} />}
+          description={<>{ways.twoStepRecent ? <>Changed <LocalTime iso={ways.twoStep} format="monthDay" />. Someone else may have set it up, or have the recovery codes.</>
+            : `Tick this if ${who} lost their phone, or someone may have their recovery codes.`} {person.required ? 'They set it up again when they sign in.' : 'They sign in without a code until they turn it on again.'}</>} />}
       </fieldset>}
-      {first && <p>This doesn’t change {who}’s Google password. Secure the account now. Then reset their Google password before you give them the new one.</p>}
+      {first && <p>This doesn’t change {who}’s Google password. Secure the account now. Then reset their Google password before you give them the new workspace password.</p>}
     </div>
   </Dialog>;
 }
 
 /** Section 92, SecureSignOutScreen: for a lost or stolen computer. No tick to say you spoke to them: it can't wait. */
 export function SignOutDialog({ person, google, onClose, onDone, onSecure, onReload }: { person: SecurePerson; google: boolean | null; onClose: () => void; onDone: (devices: number) => void; onSecure: () => void; onReload: () => void }) {
-  const [pending, setPending] = useState(false), [error, setError] = useState<unknown>(null);
+  const [pending, setPending] = useState(false), [error, setError] = useState<unknown>(null), [lost, setLost] = useState(false);
   async function signOut() {
     if (pending) return;
     setPending(true);
     try { onDone((await mutate<{ devices: number }>(`users/${person.id}/sign-out`, 'POST', { confirmed: true })).devices); }
-    catch (failure) { setError(failure); setPending(false); }
+    catch (failure) { setError(failure); setLost(value => value || unanswered(failure)); setPending(false); }
   }
   const off = error instanceof ApiError && error.reason?.code === 'ACCOUNT_OFF' ? error.reason : null;
-  return <Dialog open size="sm" onClose={onClose} busy={pending} protectChanges={false} title={`Sign ${full(person)} out everywhere?`} description="Use this for a lost or stolen computer."
+  const why = backInWords({ method: person.method, google });
+  return <Dialog open size="sm" onClose={lost ? onReload : onClose} busy={pending} protectChanges={false} title={`Sign ${full(person)} out everywhere?`} description="Use this for a lost or stolen computer."
     actions={off ? <Button type="button" onClick={onReload}>Reload</Button> : <Button type="button" disabled={pending} onClick={() => void signOut()}>{pending ? 'Signing out…' : 'Sign out everywhere'}</Button>}>
     <div className="space-y-4 text-sm">
       {off ? <Refusal error={error} title={off.title}>Reload to see it as it is now.</Refusal> : <>
-        {error ? <Refusal error={error}>{errorMessage(error)}</Refusal> : null}
+        {error ? unanswered(error) ? <Refusal error={error} title="We don’t know if it worked">The connection was lost. Sign them out again to be sure: doing it twice does no harm.</Refusal>
+          : <Refusal error={error}>{errorMessage(error)}</Refusal> : null}
         <p>Every computer and phone is signed out{person.devices ? `, and ${person.devices} trusted device${person.devices === 1 ? ' is' : 's are'} forgotten` : ''}. {person.firstName} signs in again with the same password.</p>
-        {mayGetBackIn({ method: person.method, google }) && <Alert tone="warning" title="That computer may still be signed in to their Google or email" actions={<Button type="button" size="sm" variant="outline" onClick={onSecure}>Secure account instead</Button>}>
-          <p>If it is, whoever has it can get back in.</p></Alert>}
+        {mayGetBackIn({ method: person.method, google }) && <Alert tone="warning" title={why.title} actions={<Button type="button" size="sm" variant="outline" onClick={onSecure}>Secure account instead</Button>}>
+          <p>{why.text}</p></Alert>}
         {person.method && <p className="text-muted-foreground">Lost the phone they get codes on? Use Reset two-step verification.</p>}</>}
     </div>
   </Dialog>;

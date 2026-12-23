@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { trackJob } from '../health/job-runs';
-import { BadRequestException, BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
 import { webOrigins } from '../../config/environment';
@@ -11,6 +11,7 @@ import { CLAIMS_ALERT_RECIPIENTS_SQL, EMERGENCY_ALERT_RECIPIENTS_SQL, GM_ESCALAT
 import { claimDueMessage, overdueMessage, setupCompleteMessage, staffAlertMessage, type StaffAlertKind } from './notification-messages';
 import { accidentDriver, stillSafetyRecipient } from './accident-alert';
 import { FOOTAGE_NEEDED_SQL, OPEN_STATUSES_SQL } from '../insurance/insurance.dto';
+import { holdOwnSignIn } from '../auth/administration';
 import { alertTargets, itPeople, queueGroupAlert, itRequestOpen, seatRequestOpen } from './groups';
 import { passwordNoticeText, possibleAlertText, possibleWaiting } from './help-keywords';
 import { overdueRemovals } from './overdue';
@@ -121,8 +122,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     const token = randomBytes(32).toString('base64url');
     // Under their row, still signed in as this request was: no link is made while an administrator signs them out (section 92).
     await this.db.transaction(async em => {
-      const [current] = await em.query('SELECT "authVersion" FROM users WHERE id = $1 FOR SHARE', [user.id]) as { authVersion: number }[];
-      if (current?.authVersion !== user.authVersion) throw new UnauthorizedException('Your sign-in expired. Sign in again.');
+      await holdOwnSignIn(em, user);
       await em.getRepository(StaffTelegramLinkToken).save({ userId: user.id, tokenHash: hash(token), expiresAt: new Date(Date.now() + LINK_TTL_MS), consumedAt: null });
     });
     return { url: `https://t.me/${this.telegram.botUsername}?start=${token}`, expiresAt: new Date(Date.now() + LINK_TTL_MS) };

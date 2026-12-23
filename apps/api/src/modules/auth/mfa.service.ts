@@ -45,6 +45,7 @@ const PENDING_PAGES: Record<MfaStage, string> = { password: '/login/password', v
 /** Every per-user code counter (hashed keys); an administrator reset clears them all. */
 export const codeKeys = (userId: string) => ({ failures: attemptKey('mfa', userId), lock: attemptKey('mfa-lock', userId), lockouts: attemptKey('mfa-lockouts', userId),
   sends: attemptKey('mfa-email-send', userId) });
+export const enrolKey = (userId: string) => attemptKey('mfa-enrol', userId);
 export const mfaRequired = (role: Role, policy: MfaPolicy) => role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER || role === Role.INSURANCE_CLAIMS_MANAGER || policy === MfaPolicy.ALL_STAFF;
 /** Administrators keep an authenticator app: their account can change everyone else's. */
 export const emailCodesAllowed = (role: Role) => role !== Role.SYSTEM_ADMIN;
@@ -170,7 +171,7 @@ export class MfaService {
     if (!recovered && !code) throw new BadRequestException('Enter a code from your authenticator or a recovery code.');
     const box = this.requireBox();
     // Refused before the code is checked, so a recovery code is never used up for nothing.
-    if (await countAttempt(this.db, attemptKey('mfa-enrol', user.id), LOCKOUT_SECONDS) > 10) throw new HttpException('Too many setup attempts. Try again later.', 429);
+    if (await countAttempt(this.db, enrolKey(user.id), LOCKOUT_SECONDS) > 10) throw new HttpException('Too many setup attempts. Try again later.', 429);
     if (!recovered) await this.checkCode(user, code!, true, 'manage');
     const secret = newTotpSecret(), sealed = box.seal(secret, user.id);
     const rows: unknown[] = await this.db.query(`UPDATE staff_mfa SET "pendingSecretCiphertext" = $2, "pendingCreatedAt" = now()
@@ -271,7 +272,7 @@ export class MfaService {
       return { method, sentTo: maskEmail(user.email), resendAfter: await resendAfter(this.db, user.id, 'enrol') };
     }
     const box = this.requireBox();
-    if (await countAttempt(this.db, attemptKey('mfa-enrol', user.id), LOCKOUT_SECONDS) > 10) throw new HttpException('Too many setup attempts. Try again later.', 429);
+    if (await countAttempt(this.db, enrolKey(user.id), LOCKOUT_SECONDS) > 10) throw new HttpException('Too many setup attempts. Try again later.', 429);
     const secret = newTotpSecret();
     const rows: unknown[] = await this.db.query(`INSERT INTO staff_mfa ("userId", method, "secretCiphertext") VALUES ($1, 'TOTP', $2)
       ON CONFLICT ("userId") DO UPDATE SET method = 'TOTP', "secretCiphertext" = EXCLUDED."secretCiphertext", "lastUsedStep" = NULL, "updatedAt" = now()
@@ -378,7 +379,9 @@ export class MfaService {
     // secureAccounts: this API has Secure account and Sign out everywhere (section 92 slice 1).
     return { policy: mfaRequiredFor, secureAccounts: true, events, people: people.map(person => {
       const { departments, ...shown } = person;
-      return { ...shown, required: person.status === UserStatus.ACTIVE && required({ ...person, departments }), lockedUntil: lockedUntil.get(codeKeys(person.id).lock) ?? null };
+      return { ...shown, required: person.status === UserStatus.ACTIVE && required({ ...person, departments }), 
+        // Nobody can sign in to an account that is off, so its lock needs nothing (section 92).
+        lockedUntil: person.status === UserStatus.ACTIVE ? lockedUntil.get(codeKeys(person.id).lock) ?? null : null };
     }) };
   }
   /**

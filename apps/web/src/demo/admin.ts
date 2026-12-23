@@ -112,7 +112,7 @@ export function waysIn(id: string): WaysIn | null {
   const person = staffSecurity().people.find(item => item.id === id);
   if (!person) return null;
   const google = users().find(user => user.id === id)?.google ? at(-3) : null, telegram = at(-3, 1);
-  return { status: person.status, google, telegram, twoStep: person.method ? at(-60) : null, signature: person.role === 'DISPATCHER_MANAGER',
+  return { status: person.status, google, telegram, twoStep: person.method ? at(-60) : null, twoStepRecent: false, signature: person.role === 'DISPATCHER_MANAGER',
     changes: [{ type: 'TELEGRAM_CONNECTED', at: telegram }, ...(google ? [{ type: 'GOOGLE_LINKED', at: google }] : [])] };
 }
 

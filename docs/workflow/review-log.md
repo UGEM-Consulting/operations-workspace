@@ -774,6 +774,17 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-22 | S88 slice 1 (fixes) | engineer | missing-state | Later | Account added during a support’s notice makes no removal (slice 2) | later |
 | 2026-12-22 | S88 slice 1 (fixes) | ux | missing-state | Later | Leaving card doesn’t name an account with only a number | later |
 | 2026-12-22 | S88 slice 1 (fixes) | tests | test-gap | Later | dropHandOver keeping the main result is untested | later |
+| 2026-12-23 | S92 slice 1 | security | security-boundary | Should fix | An administrator’s request under way survives Secure account | fixed |
+| 2026-12-23 | S92 slice 1 | security | security-boundary | Should fix | Unlinking own Google restores a signed-out session | fixed |
+| 2026-12-23 | S92 slice 1 | privacy | privacy-scope | Should fix | Help requests still answer a disconnected Telegram chat | fixed |
+| 2026-12-23 | S92 slice 1 | engineer, ux | missing-state | Should fix | An off account that is locked offers Secure account | fixed |
+| 2026-12-23 | S92 slice 1 | wording | wording | Should fix | Sign out warning gives the wrong reason with two-step off | fixed |
+| 2026-12-23 | S92 slice 1 | accessibility | accessibility | Should fix | Focus lost closing a dialog opened from a row’s menu | fixed |
+| 2026-12-23 | S92 slice 1 | accessibility | accessibility | Should fix | Alert’s link button under 40px on phones | fixed |
+| 2026-12-23 | S92 slice 1 | engineer, security, tests | limit-accounting | Should fix | Setup and Google-link limits survive; ended limits untested | fixed |
+| 2026-12-23 | S92 slice 1 | tests | test-gap | Should fix | No longer an administrator untested | fixed |
+| 2026-12-23 | S92 slice 1 | tests | test-gap | Should fix | Unknown-email assertion can’t fail | fixed |
+| 2026-12-23 | S92 slice 1 | all | several | Later | Ten items, most fixed; the rest in docs/reviews/section-92-slice-1-stolen-accounts.md | later |
 | 2026-12-22 | S92 design | Limit how often one account can be unlocked in an hour | security-boundary |
 | 2026-12-22 | S92 design | Record Telegram connected and disconnected in the security history | privacy-scope |
 
@@ -789,3 +800,8 @@ From the section 92 design review (Dec 22):
 - refusal-order: extend `expectRefusalSpendsNothing` to every route that asks for an administrator's code (seen in: S75 slice 1, Check 2, S82 design; now S92 design).
 - deploy-overlap: build the proposed "Missing isn’t null", with a Reset answer that has no password (seen in: S86 design, S87 slice 1; now S92 design).
 - accessibility: build the two proposed focus checks (now also S92 design).
+
+From the section 92 slice 1 review (Dec 23):
+- **Old sign-in refused (security-boundary, new):** a table test that runs every change to your own sign-in, and every route using `lockAdministration`, with an older authVersion; it expects 401 and nothing changed (seen in: S92 design, S92 slice 1).
+- limit-accounting: extend "Every way in closed": fail when an `attemptKey` kind keyed by a user is neither cleared by Secure account nor on a list saying why (seen in: S92 design, S92 slice 1).
+- accessibility: build the focus check on cancelling a dialog opened from a row’s menu (seen in: S83 slice 2, S85 slice 3, S92 design, S92 slice 1); and fail when a button or button-like link in an Alert is under 40px at 390px.

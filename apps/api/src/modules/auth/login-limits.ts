@@ -2,9 +2,22 @@ import { randomInt } from 'node:crypto';
 import type { DataSource, EntityManager } from 'typeorm';
 import { attemptKey, clearAttempts, readAttempts } from './attempts';
 
-const WINDOW_SECONDS = 900;
+export const WINDOW_SECONDS = 900;
+// Atomic PostgreSQL counters shared by all API instances; keys are SHA-256 digests, so no email or IP address is stored.
+// The client IP comes from the BFF (x-client-ip), which every request must authenticate with the server-only secret.
+export const LOGIN_LIMITS = {
+  // Service-wide circuit breaker against floods that would exhaust Argon2id CPU/memory; far above normal staff use.
+  service: { limit: 1000, seconds: 60 },
+  // One network address, all attempts (an office NAT shares it). Never cleared by a success.
+  ip: { limit: 100, seconds: WINDOW_SECONDS },
+  // One account from one address: password guessing. Cleared by a correct password.
+  emailAndIp: { limit: 10, seconds: WINDOW_SECONDS },
+  // One account from anywhere: counts failures only and is cleared by a correct password, so a user's own successful
+  // sign-in resets it and a targeted lockout costs an attacker a sustained stream of attempts.
+  emailFailures: { limit: 20, seconds: WINDOW_SECONDS },
+};
 // A little longer than the window it covers, so a try counted at the same moment has ended before the marker does.
-const MARKER_SECONDS = WINDOW_SECONDS + 300;
+const MARKER_SECONDS = LOGIN_LIMITS.emailAndIp.seconds + 300;
 const markerKey = (email: string) => attemptKey('login-email-marker', email.toLowerCase());
 export const loginEmailKey = (email: string) => attemptKey('login-email', email.toLowerCase());
 

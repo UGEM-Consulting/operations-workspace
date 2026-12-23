@@ -4,7 +4,7 @@ import { DataSource, type EntityManager } from 'typeorm';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { clientContext } from '../documents/client-context';
 import { attemptKey, clearAttempts, countAttempt, readAttempts } from './attempts';
-import { lockAdministration } from './administration';
+import { assertSameSignIn, lockAdministration, type SignedIn } from './administration';
 import { GoogleOidc, GoogleSignInError, type GoogleIdentity, type OidcClient } from './google-oidc';
 import { MfaService } from './mfa.service';
 import { MfaMethod, SecurityEventType, StaffSecurityEvent } from './mfa.entity';
@@ -38,6 +38,7 @@ const WINDOW_S = 900;
 const PER_IP = 100;
 /** Wrong passwords while linking, per person in 15 minutes, as for a password change. */
 const LINK_FAILURES = 5;
+export const googleLinkKey = (userId: string) => attemptKey('google-link', userId);
 const tooMany = () => new HttpException('Too many attempts. Try again later.', 429);
 /** What a refused sign-in says; the page shows it as is. */
 const REFUSED: Record<string, string> = {
@@ -116,7 +117,7 @@ export class GoogleSignInService {
       // reason SETUP_TIME_ENDED: the page switches to the form that asks for the password and code.
       if (!withinSetupLink(at)) throw new BadRequestException({ message: 'It’s been more than 15 minutes. Enter your workspace password.', reason: 'SETUP_TIME_ENDED' });
     } else {
-      const failures = attemptKey('google-link', user.id);
+      const failures = googleLinkKey(user.id);
       if (await readAttempts(this.db, failures) >= LINK_FAILURES) throw tooMany();
       const withHash = await this.db.getRepository(User).createQueryBuilder('user').addSelect('user.passwordHash').where('user.id = :id', { id: user.id }).getOne();
       if (!withHash?.passwordHash || !await verifyPassword(withHash.passwordHash, dto.password!)) {
@@ -263,7 +264,7 @@ export class GoogleSignInService {
   async unlinkOwn(req: AuthRequest) {
     const user = this.mfa.fullSessionUser(req);
     const updated = await this.db.transaction(async manager => {
-      const current = await this.removeLink(manager, user.id, user.id);
+      const current = await this.removeLink(manager, user.id, user.id, user);
       if (!current) throw new NotFoundException();
       return current;
     });
@@ -281,9 +282,11 @@ export class GoogleSignInService {
     return { linked: false };
   }
 
-  private async removeLink(manager: EntityManager, id: string, actorId: string) {
+  private async removeLink(manager: EntityManager, id: string, actorId: string, own?: SignedIn) {
     const user = await manager.getRepository(User).createQueryBuilder('user').addSelect('user.authVersion').setLock('pessimistic_write').where('user.id = :id', { id }).getOne();
     if (!user) return null;
+    // Their own request, and they were signed out while it waited: it must not go on with a fresh session.
+    if (own) assertSameSignIn(user, own);
     const [[removed]] = await manager.query(`DELETE FROM staff_google_links WHERE "userId" = $1 RETURNING "userId"`, [id]) as [unknown[], number];
     if (!removed) return null;
     await this.event(manager, id, actorId, SecurityEventType.GOOGLE_UNLINKED, {});

@@ -9,6 +9,8 @@ import { DataSource } from 'typeorm';
 import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
 import { configureApp } from '../src/common/configure-app';
+import { countAttempt, readAttempts } from '../src/modules/auth/attempts';
+import { loginEmailKey } from '../src/modules/auth/login-limits';
 import { AuthModule } from '../src/modules/auth/auth.module';
 import { installSessions } from '../src/modules/auth/session';
 import { hashPassword } from '../src/modules/auth/password';
@@ -157,7 +159,10 @@ integration('Team lead sign-ins and team pages (disposable PostgreSQL)', () => {
     const [again] = await open();
     expect(await open()).toHaveLength(1);
     expect(again).toMatchObject({ memberId: jordan, kind: 'TURN_ON' });
+    // They tried the old password while it was off; the new one must not meet that limit.
+    for (let i = 0; i < 20; i++) await countAttempt(db, loginEmailKey('jordan.work@example.test'), 900);
     const back = (await complete(again.id).expect(201)).body;
+    expect(await readAttempts(db, loginEmailKey('jordan.work@example.test'))).toBe(0);
     expect(back.generatedPassword).toMatch(/^[A-Za-z0-9]{4}(-[A-Za-z0-9]{4}){3}$/);
     const account = await db.getRepository(User).findOneByOrFail({ email: 'jordan.work@example.test' });
     expect(account).toMatchObject({ status: UserStatus.ACTIVE, mustChangePassword: true });
