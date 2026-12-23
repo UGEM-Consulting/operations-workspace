@@ -901,6 +901,7 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S93 slice 2 | wording | wording | Later | "Set up the bot again" doesn't say where (slice 3) | later |
 | 2026-12-23 | S93 slice 2 | accessibility | accessibility | Later | Try again buttons don't name their message (slice 3) | later |
 | 2026-12-23 | S93 slice 2 | tests | demo-gap | Later | A wrong demo value for waiting or recent is dropped silently | fixed |
+| 2026-12-23 | S93 slice 2 | engineer | wording | Later | Pass 2: a message refused while its account was off, on again now, still says "Account turned off" (slice 3) | later |
 
 ## Proposed checks
 

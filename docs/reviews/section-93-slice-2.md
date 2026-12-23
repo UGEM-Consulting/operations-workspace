@@ -21,3 +21,6 @@
 - One shared component for a table and its phone list: decide if slice 4 needs a third.
 - The refusal checked by its words, not 409: the new test checks the 409 and that nothing was spent.
 - The staging test list: it goes in the final report.
+
+## Pass 2 (ce625207..ea020e23)
+The engineer, accessibility (for the label the four reviewers raised) and tests checked the fixes: all three Should fix are fixed, and nothing broke. One new Later for slice 3: a message refused while its account was off, and on again now, still says "Account turned off" beside Try again.

@@ -167,13 +167,13 @@ export function banner(data: Pick<SystemHealth, 'jobs' | 'counts' | 'setup'>): B
   return data.setup.telegram ? { tone: 'success', jobs: false, title: 'Everything is working', text } : { tone: 'info', jobs: false, title: 'Telegram isn’t set up', text };
 }
 
-/** Each problem on the page once, with what to do: the jobs' first, in the order they are listed, then what waits, then the messages'. */
 /** Why a message failed. For an account that is turned off now, that says it all: nothing else can be done about it. */
 export const whyFailed = (message: Pick<Message, 'failureCode' | 'turnedOff'>) => (message.turnedOff ? 'INACTIVE' : message.failureCode);
 export const isTurnedOff = (message: Pick<Message, 'failureCode' | 'turnedOff'>) => message.turnedOff ?? message.failureCode === 'INACTIVE';
 /** What stands where Try again would be, for a message that can't be tried again; nothing for one being sent. */
 export const notRetried = (message: Pick<Message, 'outbox' | 'status' | 'failureCode' | 'turnedOff' | 'retriedAt'>) => message.retriedAt ? 'Tried again already' : !['STAFF', 'APPLICANT'].includes(message.outbox) ? 'Not offered'
   : message.status !== 'FAILED' ? null : isTurnedOff(message) ? 'Not offered' : 'Too old, or no longer applies';
+/** Each problem on the page once, with what to do: the jobs' first, in the order they are listed, then what waits, then the messages'. */
 export function problems(data: Pick<SystemHealth, 'jobs' | 'messages' | 'waiting'> & { setup: Pick<SystemHealth['setup'], 'telegram' | 'email'> }) {
   const keys = sortJobs(data.jobs.filter(needsLook)).flatMap(job => {
     const state = stateOf(job);
