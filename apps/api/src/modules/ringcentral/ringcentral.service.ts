@@ -21,7 +21,8 @@ export interface RcRow {
 const TESTS = 10, TEST_WINDOW_SECONDS = 15 * 60;
 /**
  * The main company's rows of the copy and the marks (section 89: every account's rows sit in the same tables, an MC's with its
- * connectionId). Every statement here on rc_directory_users, rc_numbers and rc_known keeps to it, joins and guards included.
+ * connectionId). Every statement on rc_directory_users, rc_numbers and rc_known keeps to it, joins and guards included
+ * (this folder, and readCoverage in it/account-closures.ts).
  */
 export const MAIN_ACCOUNT = '"connectionId" IS NULL';
 /** The copy of RingCentral's users is emptied after this many days without a good read. */

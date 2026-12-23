@@ -801,6 +801,11 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S89 read only | ux | design-mismatch | Should fix | Credential fields out of line when refused; phone tile arrow over its label; compare counts and read times didn't add up | fixed |
 | 2026-12-23 | S89 read only | ux | wording | Should fix | "Send a new code" under an authenticator code; a decided point still marked to confirm | fixed |
 | 2026-12-23 | S89 read only | ux | missing-state | Should fix | Main company's settings not drawn under the phone list | fixed |
+| 2026-12-23 | S89 slice 1a | tests | test-gap | Should fix | 4 account-limit tests passed without the limit (full read deletes, lookup by email, Check now early return, compare marks) | fixed |
+| 2026-12-23 | S89 slice 1a | ux | missing-state | Should fix | Emergency administrator told only after saving that turning the checks off is one-way | fixed |
+| 2026-12-23 | S89 slice 1a | engineer | refusal-order | Later | Two first marks at the same instant: 23505 on the constraint kept for an older API | fixed |
+| 2026-12-23 | S89 slice 1a | architect | duplicated-rule | Later | readCoverage wrote the account limit by hand | fixed |
+| 2026-12-23 | S89 slice 1a | tests | demo-gap | Later | Demo settings without canTurnOn | fixed |
 
 ## Proposed checks
 

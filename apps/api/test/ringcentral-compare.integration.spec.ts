@@ -362,6 +362,19 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     await (compare as unknown as { endMarks(): Promise<void> }).endMarks();
     await compare.unmarkKnown(itUser, { kind: 'NOBODY_HERE', key: '5550100180' });
     expect(await db.query(`SELECT "valueKey", "connectionId" FROM rc_known ORDER BY "valueKey"`)).toEqual([{ valueKey: '5550100180', connectionId: MC }, { valueKey: '5550100190', connectionId: null }]);
+    // The same mark, fingerprint and all, in the MC's account hides nothing here.
+    await db.query(`UPDATE rc_known SET "connectionId" = $1 WHERE "valueKey" = '5550100190'`, [MC]);
+    expect((await rows()).find(row => row.key === '5550100190')!.known).toBeNull();
+  });
+
+  it('two people marking one difference at the same moment both succeed', async () => {
+    await rcUser('107', '901', null, 'Enabled', '5550100190');
+    const { seen } = (await rows())[0], known = (user: User, note: string) => compare.markKnown(user, { kind: 'NOBODY_HERE', key: '5550100190', note, seen });
+    for (let round = 0; round < 8; round++) {
+      await db.query(`DELETE FROM rc_known`);
+      expect(await Promise.all([known(admin, 'One'), known(itUser, 'Two')])).toEqual([{ marked: true }, { marked: true }]);
+      expect((await db.query(`SELECT count(*)::integer AS n FROM rc_known`))[0].n).toBe(1);
+    }
   });
 
   it('keeps one row per number, user and mark in each account, the main company’s too', async () => {

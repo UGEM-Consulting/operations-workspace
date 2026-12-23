@@ -47,9 +47,11 @@ export function RcSettingsView({ settings }: { settings: RcSettings }) {
   const [test, setTest] = useState<RcTest | null>(null);
   const testButton = useRef<HTMLButtonElement>(null);
   const connected = settings.state === 'CONNECTED', offOnly = settings.canTurnOn === false;
+  // For the emergency administrator turning them off is one-way: said beside the switch, before it is saved.
+  const oneWay = 'Once saved off, only an everyday administrator can turn them on again.';
   useSettingsPart({ label: 'RingCentral', order: 10, changes: +(checksOn !== settings.checksOn), discard: () => setChecksOn(settings.checksOn),
     // Turning them off clears IT's own marks, which turning them on again doesn't bring back: asked before saving.
-    confirm: !checksOn && settings.checksOn && settings.marks ? `Turning the RingCentral checks off also clears ${settings.marks} ${settings.marks === 1 ? 'difference' : 'differences'} IT marked as known on Compared with RingCentral. Turning them on again doesn’t bring ${settings.marks === 1 ? 'it' : 'them'} back.` : null,
+    confirm: !checksOn && settings.checksOn && settings.marks ? `Turning the RingCentral checks off also clears ${settings.marks} ${settings.marks === 1 ? 'difference' : 'differences'} IT marked as known on Compared with RingCentral. ${offOnly ? oneWay : `Turning them on again doesn’t bring ${settings.marks === 1 ? 'it' : 'them'} back.`}` : null,
     confirmWords: { title: 'Turn off the RingCentral checks?', action: 'Turn off and clear' },
     save: () => mutate('ringcentral/settings', 'PATCH', { version: settings.version, checksOn }).then(() => undefined) });
   async function runTest() {
@@ -63,9 +65,10 @@ export function RcSettingsView({ settings }: { settings: RcSettings }) {
   const extension = rcExtension(settings.lastTest);
   // The last test's role warning stays on the page, so it is seen before the checks go on even after the dialog closes.
   const roleWarning = settings.lastTest?.steps.find(step => step.key === 'ROLE' && step.warning) ?? null;
+  const checksWords = settings.state === 'REFUSED' ? 'Paused while RingCentral refuses the connection.' : checksOn && !connected ? 'On, but RingCentral isn’t connected. Nothing is read.'
+    : connected ? 'Shows what RingCentral says on IT’s checklists and in Compared with RingCentral. Turning it off empties the stored copy of RingCentral’s users, and the marks made on it.' : 'Turns on after Test connection passes.';
   const checksSwitch = <Switch id="rc-checks" label={<>Read-only checks<UnsavedMark show={checksOn !== settings.checksOn}/></>}
-    description={offOnly && !settings.checksOn ? 'Off. The emergency account can only turn the checks off.' : settings.state === 'REFUSED' ? 'Paused while RingCentral refuses the connection.' : checksOn && !connected ? 'On, but RingCentral isn’t connected. Nothing is read.'
-      : connected ? 'Shows what RingCentral says on IT’s checklists and in Compared with RingCentral. Turning it off empties the stored copy of RingCentral’s users, and the marks made on it.' : 'Turns on after Test connection passes.'}
+    description={!offOnly ? checksWords : settings.checksOn ? `${checksWords} ${oneWay}` : 'Off. Only an everyday administrator can turn the checks on.'}
     checked={checksOn} disabled={!checksOn && (!connected || (offOnly && !settings.checksOn))} onCheckedChange={setChecksOn}/>;
 
   return <div className="space-y-6">

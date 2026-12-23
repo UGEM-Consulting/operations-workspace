@@ -379,12 +379,19 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
       expect(await db.query(`SELECT id, status FROM rc_directory_users WHERE "connectionId" IS NULL ORDER BY id`)).toEqual([{ id: '101', status: 'Enabled' }, { id: '102', status: 'Enabled' }]);
       expect(await db.query(`SELECT "numberKey" FROM rc_numbers WHERE "connectionId" IS NULL ORDER BY "numberKey"`)).toEqual([{ numberKey: '5550100142' }, { numberKey: '5550100177' }]);
       const id = await setup();
-      // By number, then read again for that one person (Check now).
-      for (const force of [false, true]) expect((await checks.forChecklist(itUser, 'setup', id, force)).lines.RINGCENTRAL).toMatchObject({ state: 'ENABLED', extension: '214' });
+      expect((await checks.forChecklist(itUser, 'setup', id)).lines.RINGCENTRAL).toMatchObject({ state: 'ENABLED', extension: '214' });
+      // Check now saves the one person read again, though the MC's row for the same id is newer.
+      people[0].status = 'Disabled';
+      expect((await checks.forChecklist(itUser, 'setup', id, true)).lines.RINGCENTRAL).toMatchObject({ state: 'DISABLED', extension: '214' });
+      people[0].status = 'Enabled'; await checks.read();
       expect((await db.query(`SELECT count(*)::integer AS n FROM rc_numbers WHERE "connectionId" IS NULL AND "userId" = '101'`))[0].n).toBe(1);
       // By email, with the main company's number only.
       const open = await setup({ name: 'Blake', number: null, extension: null, status: 'PENDING' });
-      expect((await checks.forChecklist(itUser, 'setup', open)).lines.RINGCENTRAL).toMatchObject({ byEmail: true, state: 'ENABLED', fill: { number: '5550100142', extension: '214', others: [] } });
+      const byEmail = { byEmail: true, state: 'ENABLED', fill: { number: '5550100142', extension: '214', others: [] } };
+      expect((await checks.forChecklist(itUser, 'setup', open)).lines.RINGCENTRAL).toMatchObject(byEmail);
+      // Also when the MC's user with that email would be listed first.
+      await db.query(`UPDATE rc_directory_users SET id = '001', status = 'Enabled' WHERE "connectionId" IS NOT NULL`); await db.query(`UPDATE rc_numbers SET "userId" = '001' WHERE "connectionId" IS NOT NULL`);
+      expect((await checks.forChecklist(itUser, 'setup', open)).lines.RINGCENTRAL).toMatchObject(byEmail);
       expect(await held()).toEqual([1, 2, 1]);
     });
 
@@ -392,6 +399,9 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
       await mcRows('now()');
       const id = await setup({ number: '(555) 010-0100' });
       expect((await checks.forChecklist(itUser, 'setup', id)).lines.RINGCENTRAL).toMatchObject({ state: 'NOT_FOUND', verdict: 'DIFFERS' });
+      // The full read that asked replaced the main company's older rows only.
+      expect((await settings.row()).lastGoodReadAt).not.toBeNull();
+      expect(await held()).toEqual([1, 2, 1]);
     });
 
     it('the 30-day clean-up and turning the checks off leave them', async () => {

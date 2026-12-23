@@ -220,8 +220,11 @@ export class RingCentralCompareService implements OnModuleInit {
     const settings = await this.service.row(), on = settings.checksOn && !!settings.lastGoodReadAt && this.service.stateOf(settings) !== 'NOT_CONFIGURED';
     const row = on ? (await this.rows()).find(entry => entry.kind === dto.kind && entry.key === dto.key && entry.seen === dto.seen) : undefined;
     if (!row) throw new ConflictException('This difference changed or went away meanwhile, so nothing was marked. The list shows the latest.');
-    await this.db.query(`INSERT INTO rc_known (kind, "valueKey", fingerprint, note, "markedBy") VALUES ($1, $2, $3, $4, $5)
+    const save = () => this.db.query(`INSERT INTO rc_known (kind, "valueKey", fingerprint, note, "markedBy") VALUES ($1, $2, $3, $4, $5)
       ON CONFLICT (kind, "valueKey", "connectionId") DO UPDATE SET fingerprint = $3, note = $4, "markedBy" = $5, "markedAt" = now()`, [dto.kind, dto.key, row.seen, note, user.id]);
+    // Until slice 2b drops UQ_rc_known, two first marks of one difference at the same instant can meet on it instead of the
+    // named target: the second then replaces the first, as it always did.
+    await save().catch((error: { code?: string }) => { if (error.code !== '23505') throw error; return save(); });
     return { marked: true };
   }
   async unmarkKnown(user: User, dto: RcUnknownDto) {
