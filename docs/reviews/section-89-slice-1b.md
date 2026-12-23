@@ -8,7 +8,7 @@
 
 | # | Severity | Finding | Fix |
 |---|---|---|---|
-| 1 | Should fix | An app made in the main company's account passed as the MC's own when the main account couldn't be asked | The test stops at MAIN_UNKNOWN, reads nobody and keeps no account id. With no main account set up, the result says it couldn't be compared |
+| 1 | Should fix | An app made in the main company's account passed as the MC's own when the main account couldn't be asked | The test stops at MAIN_UNKNOWN, reads nobody and keeps no account id. With no main account set up, only the other MCs are compared |
 | 2 | Should fix | A pasted JWT was lost without a question after Back | Closing asks from either step while anything pasted is there |
 | 3 | Should fix | A failed test that isn't a refusal left no trace on the MC's page | An alert with what failed and the guide's step, and "last test …, something failed"; the "more than read" warning stays too |
 | 4 | Should fix | Another account didn't say how to recover | "… then remove this connection and add it again with the new credentials." |
@@ -27,7 +27,12 @@
 ## Judge (pass 2, on the fix commit)
 All 9 fixed, nothing broken, no third pass. Focus after a test that couldn't run was made certain afterwards. **For slice 2a:** when the main account's test sends an MC back to Not tested, its copy and marks must be emptied too, and a read under way must not write.
 
+## After the review (the user, Dec 23): there is no main RingCentral account, only MCs
+The main company's row, settings and words show only when its credentials are in the server's settings. Production has none, so its page lists only MCs.
+Without those credentials a stored main account id is forgotten too: it would have kept the MC that owns staging's current account from ever connecting as itself. Checked by tests and in the demo; not reviewed by the panel.
+
 ## Staging test list
+Staging has "main" credentials that belong to an MC's account: the steps below need another MC, or those three settings (RINGCENTRAL_CLIENT_ID, RINGCENTRAL_CLIENT_SECRET, RINGCENTRAL_JWT) removed from staging first (turn Read-only checks off before that, so its copy is emptied).
 First: RINGCENTRAL_KEYS_ENCRYPTION_KEY set on staging's API (its own value), and one MC's RingCentral with a private app, a JWT with an expiry date and a test user with a made-up name.
 1. Before the key is set: Settings › RingCentral lists the main company, says which key is missing, and Add is disabled. The main company's checks still work.
 2. With the key: Add an MC's RingCentral account, choose the MC, read a step's How to do it, Next. Paste something, press Back, then Cancel: it asks before discarding.

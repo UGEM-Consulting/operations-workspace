@@ -4,6 +4,8 @@
 
 **Read only, for the main company and every MC (the user, Dec 23, 2026: "keep read only for MCs and main, archive other parts").** The main company's checks are section 85's, already built, and stay as they are. This sheet adds the same checks for each MC. For a day this section also held buttons that change RingCentral (section 91: adding users, buying numbers, recording). They are archived, not approved and not to be built: docs/workflow/sheets/archive/section-91-ringcentral-changes.md, which says why.
 
+**No main account (the user, Dec 23, 2026: "we don't have main RingCentral actually, only MCs").** Where this sheet says the main company's account, it means credentials in the server's settings, which production doesn't have. The page then shows MCs only, and the checks start with slice 2a.
+
 **Why:** the user (IT Manager, a RingCentral Super Admin) said on Dec 21 that every MC has its own RingCentral account. Today only the main company's account is read. A number at another MC shows as "Not checked: another company", and IT checks it by hand in that MC's Admin Portal. This section gives each MC's account the same read-only checks, one connection per account. It follows Google's path for MCs (sections 75 and 79) and copies its layout.
 
 **What this approval authorizes (AGENTS.md scope, added in slice 1b):**

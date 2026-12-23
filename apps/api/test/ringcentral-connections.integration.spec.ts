@@ -301,6 +301,14 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       const service = as({}), { id } = await service.add(admin, dto());
       expect(await service.test(admin, id)).toMatchObject({ passed: true, steps: expect.arrayContaining([{ key: 'ACCOUNT', ok: true, code: 'MAIN_NOT_SET_UP' }]) });
     });
+    it('an MC whose account was tested here as the main one connects as itself once those credentials are gone', async () => {
+      const service = as({}), { id } = await service.add(admin, dto());
+      await service.test(admin, id);
+      await db.query(`UPDATE rc_settings SET "accountId" = (SELECT "accountId" FROM rc_connections WHERE id = $1) WHERE id = 1`, [id]);
+      expect((await db.query(`SELECT "accountId" FROM rc_settings WHERE id = 1`))[0].accountId).toBeTruthy();
+      expect((await service.test(admin, id)).passed).toBe(true);
+      expect((await db.query(`SELECT "accountId" FROM rc_settings WHERE id = 1`))[0].accountId).toBeNull();
+    });
     it('production takes no test users', async () => {
       await refuses({ onlyEmails: ['lee@lakeside.example.test'] }, 400, 'EMAILS', 'Test users are for staging only.', as({ DEPLOYMENT_PURPOSE: 'production' }));
       expect((await as({ DEPLOYMENT_PURPOSE: 'production' }).list(admin)).needsTestUsers).toBe(false);

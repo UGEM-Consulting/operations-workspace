@@ -16,7 +16,7 @@ import { Badge, type StatusTone } from '@/components/ui/status-badge';
 import { DangerRow, DangerZone } from '@/features/settings/danger-zone';
 import { SettingsTitle } from '@/features/settings/settings-title';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
-import { credentialProblem, emailsOf, jwtOver, lastTestStep, mcStepWords, possessive, RC_FIELDS, refusedFix, refusedTitle, refusedWhat, type RcField } from './connection-words';
+import { credentialProblem, emailsOf, jwtOver, lastTestStep, mcStepWords, possessive, RC_FIELDS, refusedFix, refusedTitle, refusedWhat, showsMain, type RcField } from './connection-words';
 import { RcConnectGuide, RcConnectGuideLink } from './connect-guide';
 import type { RcConnection, RcConnections, RcSettings, RcTest } from './types';
 
@@ -137,17 +137,17 @@ function RemovedLine({ name }: { name: string }) {
   useEffect(() => { document.getElementById(TITLE_ID)?.focus(); window.history.replaceState(null, '', HOME); }, []);
   return <p role="status" className="text-sm">{possessive(name)} connection was removed. Delete its app and JWT in {possessive(name)} developer console too.</p>;
 }
-/** Settings › RingCentral's Connections card: the main company first, then each MC, the ones that need someone first. */
+/** Settings › RingCentral's Connections card: the main company first when it has an account of its own in the server's settings, then each MC, the ones that need someone first. */
 export function RcConnectionsCard({ data, main, removed }: { data: RcConnections; main: RcSettings; removed?: { id: string; name: string } | null }) {
   const sorted = [...data.connections].sort((a, b) => (ORDER[a.state] ?? 2) - (ORDER[b.state] ?? 2) || a.mc.name.localeCompare(b.mc.name));
   const mainState = main.state === 'REFUSED' ? <Badge label={`RingCentral refused ${refusedWhat(main.refusedCode)}`} tone="danger"/> : main.state === 'CONNECTED' ? <Badge label="Connected" tone="success"/> : <Badge label="Not connected" tone="neutral"/>;
   return <div className="space-y-4">
     {removed && <RemovedLine key={removed.id} name={removed.name}/>}
-    {!data.encryptionReady && <Alert tone="info" title="Adding an MC needs an encryption key">Add RINGCENTRAL_KEYS_ENCRYPTION_KEY in the API’s settings first: 32 random bytes (base64), different from every other key. The main company’s account works without it.</Alert>}
-    <Card><CardHeader title="Connections" description="The main company’s account first, then MCs that need you. Numbers at an MC are checked by hand for now."/>
+    {!data.encryptionReady && <Alert tone="info" title="Adding an MC needs an encryption key">Add RINGCENTRAL_KEYS_ENCRYPTION_KEY in the API’s settings first: 32 random bytes (base64), different from every other key.{showsMain(main) && ' The main company’s account works without it.'}</Alert>}
+    <Card><CardHeader title="Connections" description={`${showsMain(main) ? 'The main company’s account first, then MCs that need you.' : 'MCs that need you come first.'} Numbers at an MC are checked by hand for now.`}/>
       <ul>
-        <Row name={<span className="font-medium">Main company</span>} line="From the server’s settings" state={mainState} sub={<>{main.checksOn ? main.state === 'CONNECTED' ? 'Checks on' : 'Checks paused' : 'Checks off'}{main.lastGoodReadAt ? <> · read <LocalTime iso={main.lastGoodReadAt}/></> : null}</>}
-          actions={<Button size="sm" variant="outline" asChild><a href="#main-company">Settings below</a></Button>}/>
+        {showsMain(main) && <Row name={<span className="font-medium">Main company</span>} line="From the server’s settings" state={mainState} sub={<>{main.checksOn ? main.state === 'CONNECTED' ? 'Checks on' : 'Checks paused' : 'Checks off'}{main.lastGoodReadAt ? <> · read <LocalTime iso={main.lastGoodReadAt}/></> : null}</>}
+          actions={<Button size="sm" variant="outline" asChild><a href="#main-company">Settings below</a></Button>}/>}
         {sorted.map(connection => <ConnectionRow key={connection.id} connection={connection}/>)}
       </ul>
       {!data.connections.length && <p className="border-t border-border px-4 py-4 text-sm text-muted-foreground sm:px-5">No MC accounts yet.</p>}
@@ -156,8 +156,8 @@ export function RcConnectionsCard({ data, main, removed }: { data: RcConnections
     <div className="text-sm"><RcConnectGuideLink staging={data.needsTestUsers}/></div>
   </div>;
 }
-export function WhyOneApp() {
-  return <Disclosure title="Why one app per MC, and where credentials live"><p className="pt-2 text-sm text-muted-foreground">A RingCentral private app works only with the account it was made in, so each MC makes its own, used by its own view-only integration user. A leaked credential then reaches one MC’s account, read only. The main account’s credentials stay in the server’s settings; an MC’s secret and JWT are pasted here once, stored encrypted and never shown again.</p></Disclosure>;
+export function WhyOneApp({ main }: { main: boolean }) {
+  return <Disclosure title="Why one app per MC, and where credentials live"><p className="pt-2 text-sm text-muted-foreground">A RingCentral private app works only with the account it was made in, so each MC makes its own, used by its own view-only integration user. A leaked credential then reaches one MC’s account, read only. {main && 'The main account’s credentials stay in the server’s settings. '}An MC’s secret and JWT are pasted here once, stored encrypted and never shown again.</p></Disclosure>;
 }
 
 /** The page's main button. */

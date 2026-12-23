@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { credentialProblem, emailsOf, jwtOver, lastTestStep, mcStepWords, refusedFix, refusedTitle } from './connection-words.ts';
+import { credentialProblem, emailsOf, jwtOver, lastTestStep, mcStepWords, refusedFix, refusedTitle, showsMain } from './connection-words.ts';
 import { guideStepFor, guideSteps } from './connect-guide-steps.ts';
 
 const connection = { mc: { id: 'x', name: 'Ridgeline Freight', mcNumber: '700505', accountsOnly: false }, onlyTestUsers: 0 };
@@ -8,7 +8,7 @@ describe('An MC’s RingCentral connection in words (section 89)', () => {
   it('names whose account the credentials are for, and the guide’s step', () => {
     assert.deepEqual(mcStepWords({ key: 'ACCOUNT', ok: false, code: 'MAIN_ACCOUNT' }, connection), { title: 'Another account', line: 'These credentials are for the main company’s account. Make the app in Ridgeline Freight’s own account, then remove this connection and add it again with the new credentials.', step: 'step 1' });
     assert.deepEqual([mcStepWords({ key: 'ACCOUNT', ok: false, code: 'MAIN_UNKNOWN' }, connection).title, mcStepWords({ key: 'ACCOUNT', ok: false, code: 'MAIN_UNKNOWN' }, connection).step], ['Couldn’t check whose account it is', null]);
-    assert.match(mcStepWords({ key: 'ACCOUNT', ok: true, code: 'MAIN_NOT_SET_UP' }, connection).line, /couldn’t be compared/);
+    assert.match(mcStepWords({ key: 'ACCOUNT', ok: true, code: 'MAIN_NOT_SET_UP' }, connection).line, /^Not another MC’s account\.$/);
     assert.match(mcStepWords({ key: 'ACCOUNT', ok: false, code: 'OTHER_MC', mcName: 'Cedar Line Carriers' }, connection).line, /^These credentials are for Cedar Line Carriers’ account\./);
     assert.deepEqual(mcStepWords({ key: 'ACCOUNT', ok: false, code: 'TIMEOUT' }, connection), { title: 'Couldn’t check whose account it is', line: 'RingCentral didn’t answer within 10 seconds. Try again in a few minutes.', step: null });
     assert.equal(mcStepWords({ key: 'ACCOUNT', ok: true }, connection).title, 'Ridgeline Freight’s own account');
@@ -53,4 +53,10 @@ describe('An MC’s RingCentral connection in words (section 89)', () => {
     assert.equal(credentialProblem(form, true)?.field, 'EMAILS'); assert.equal(credentialProblem({ ...form, emails: 'workspace.test@example.test' }, true), null);
     assert.deepEqual(emailsOf(' a@example.test, b@example.test;\nc@example.test '), ['a@example.test', 'b@example.test', 'c@example.test']);
   });
+});
+
+it('a main company account shows only with credentials, or while its checks are still on', () => {
+  assert.equal(showsMain({ configured: false, checksOn: false }), false);
+  assert.equal(showsMain({ configured: true, checksOn: false }), true);
+  assert.equal(showsMain({ configured: false, checksOn: true }), true);
 });

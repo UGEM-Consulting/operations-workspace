@@ -10,13 +10,13 @@ export interface Step { title: string; where: Where; line: string; clicks: strin
 export function guideSteps(mcName?: string, staging = false): Step[] {
   const own = mcName ? `${mcName}${/s$/i.test(mcName) ? '’' : '’s'}` : 'the MC’s';
   return [
-    { title: `Sign in to ${own} own RingCentral account`, where: 'admin', line: 'Everything below happens in that one account, never the main company’s.', clicks: [
+    { title: `Sign in to ${own} own RingCentral account`, where: 'admin', line: 'Everything below happens in that one account, never another company’s.', clicks: [
       'Open **service.ringcentral.com** and sign in as a Super Admin of that account.',
       `Check the company name and main number at the top: they must belong to ${mcName ?? 'that MC'}. An app made in another account is refused here.`] },
     { title: 'Create the role “Workspace read”', where: 'admin', line: 'Developer Portal Access and Third Party Apps, nothing that changes users. The app acts with this role, so it is the real limit.', clicks: [
       '**Users › Roles** › **New role**, or copy **Standard** and remove everything.',
       'Name: `Workspace read`. Allow **Developer Portal Access** and **Third Party Apps**. Nothing that edits, adds, deletes or manages users, and no access to settings, billing, call logs or recordings.',
-      '~The same role as on the main company’s account. Test connection warns if it can do more than read.'] },
+      '~The same role in every MC’s account. Test connection warns if it can do more than read.'] },
     { title: 'Add the integration user “UGEM Workspace”', where: 'admin', line: 'Not a person and never a Super Admin. It needs no phone number.', clicks: [
       '**Users › Users with extension › Add user**. Name: `UGEM Workspace`. Email: a mailbox IT reads. If a license is needed, use a spare one.',
       'Give it the role **Workspace read** only. Set its password and sign in once, so it is activated.'] },

@@ -98,9 +98,13 @@ export class RingCentralService {
    * Without one, NOT_SET_UP (there is no main account here to compare with) or UNKNOWN (it couldn't be asked: never "not the same").
    */
   async mainAccountId(): Promise<{ id: string } | 'NOT_SET_UP' | 'UNKNOWN'> {
+    // No credentials in the server's settings: no main account. One tested here before may be an MC's own, so it's forgotten.
+    if (!this.client.configured) {
+      await this.db.query(`UPDATE rc_settings SET "accountId" = NULL WHERE id = 1 AND "accountId" IS NOT NULL`);
+      return 'NOT_SET_UP';
+    }
     const [{ accountId }] = await this.db.query(`SELECT "accountId" FROM rc_settings WHERE id = 1`) as { accountId: string | null }[];
     if (accountId) return { id: accountId };
-    if (!this.client.configured) return 'NOT_SET_UP';
     const asked = await this.client.accountId().catch(() => null);
     if (!asked) return 'UNKNOWN';
     await this.db.query(`UPDATE rc_settings SET "accountId" = $1 WHERE id = 1`, [asked]);

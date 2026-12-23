@@ -49,7 +49,7 @@ export function mcStepWords(step: RcTestStep, connection: Pick<RcConnection, 'mc
       : step.code === 'OTHER_MC' ? `These credentials are for ${step.mcName ? possessive(step.mcName) : 'another MC’s'} account. Make the app in ${mc} own account, then remove this connection and add it again with the new credentials.` : failureWords(step.code);
     return { title: step.key === 'ACCOUNT' && !['MAIN_ACCOUNT', 'OTHER_MC'].includes(step.code ?? '') ? 'Couldn’t check whose account it is' : failed, line, step: guideStepFor(step.key, step.code) };
   }
-  const line = step.key === 'SIGN_IN' ? `JWT accepted for ${mc} own app.` : step.key === 'ACCOUNT' ? step.code === 'MAIN_NOT_SET_UP' ? 'Not another MC’s account. The main company’s RingCentral isn’t set up here, so it couldn’t be compared.' : 'Not the main company’s account, nor another MC’s.'
+  const line = step.key === 'SIGN_IN' ? `JWT accepted for ${mc} own app.` : step.key === 'ACCOUNT' ? step.code === 'MAIN_NOT_SET_UP' ? 'Not another MC’s account.' : 'Not the main company’s account, nor another MC’s.'
     : step.key === 'READ_USERS' ? connection.onlyTestUsers ? `${step.count ?? 0} of the ${n(connection.onlyTestUsers, 'test user')} listed for staging.` : `${n(step.count, 'user')} (call queues and other kinds are skipped).`
       : step.key === 'READ_NUMBERS' ? `${n(step.count, 'number')} on users${connection.onlyTestUsers ? '' : ` · ${n(step.companyCount, 'company number')}`}.`
         : step.key === 'FIELDS' ? 'Contact details RingCentral sends are dropped; calls, messages and recordings are never asked for.' : '';
@@ -69,3 +69,5 @@ export function credentialProblem(form: { clientId: string; secret: string; jwt:
   return null;
 }
 export const emailsOf = (text: string) => text.split(/[\s,;]+/).filter(Boolean);
+/** Whether the page shows a main company account: its credentials are in the server's settings, or its checks are still on (the switch that empties its copy must stay reachable). */
+export const showsMain = (settings: { configured: boolean; checksOn: boolean }) => settings.configured || settings.checksOn;
