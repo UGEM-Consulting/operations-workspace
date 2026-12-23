@@ -10,7 +10,7 @@ import { canOpenMemberPage, Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { cleanJpeg } from '../documents/images';
 import { inspectPdf } from '../documents/certificate';
-import { noteJobFailure, trackJob } from '../health/job-runs';
+import { JOB_RULES, noteJobFailure, trackJob } from '../health/job-runs';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { NoSsn } from '../safety/pii';
 import { Role, User, UserStatus } from '../users/user.entity';
@@ -106,7 +106,7 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
   onApplicationBootstrap() {
     if (this.config.get('NODE_ENV') === 'test') return;
     const tick = () => void trackJob(this.db, 'HELP_REQUESTS', () => this.sweep()).catch(() => undefined);
-    this.timer = setInterval(tick, 10 * 60_000); this.timer.unref();
+    this.timer = setInterval(tick, JOB_RULES.HELP_REQUESTS.everyMs); this.timer.unref();
     setTimeout(tick, 90_000).unref();
     this.comments = setInterval(() => void this.expireComments().catch(() => undefined), 15_000); this.comments.unref();
     // Section 74: the one notice per group, on its own timer, apart from the sweep (Telegram posts can be slow).

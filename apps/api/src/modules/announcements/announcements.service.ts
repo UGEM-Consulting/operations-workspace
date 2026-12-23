@@ -1,5 +1,5 @@
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
-import { noteJobFailure, skipJobRun, trackJob } from '../health/job-runs';
+import { JOB_RULES, noteJobFailure, trackJob, unfinishedJobRun } from '../health/job-runs';
 import { DataSource, EntityManager } from 'typeorm';
 import { ledTeams } from '../dispatch/create-member';
 import { onboardingLimit } from '../onboarding/rate-limit';
@@ -10,7 +10,7 @@ import { Role, type User } from '../users/user.entity';
 export const ANNOUNCEMENT_MAX = 1000;
 // Telegram lets a bot delete its own messages in a group for 48 hours.
 const TAKE_BACK_HOURS = 48;
-const SWEEP_EVERY_MS = 60000;
+const SWEEP_EVERY_MS = JOB_RULES.ANNOUNCEMENTS.everyMs;
 // Work done while a request waits stops claiming after this, so the answer comes well inside the BFF's 90 seconds even with
 // Telegram timing out (10 seconds a call); what's left goes on in the background and the page refreshes until it's done.
 const REQUEST_BUDGET_MS = 20000;
@@ -158,7 +158,7 @@ export class AnnouncementsService implements OnApplicationBootstrap, BeforeAppli
 
   /** The timer: waiting sends, deletes to try again, and claims nobody finished. One run at a time on each instance. */
   async sweep() {
-    if (this.sweeping || !this.telegram.enabled) { skipJobRun(); return; }
+    if (this.sweeping || !this.telegram.enabled) { unfinishedJobRun(); return; }
     this.sweeping = true;
     try {
       await this.track(async () => {

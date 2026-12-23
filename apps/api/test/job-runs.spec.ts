@@ -1,7 +1,7 @@
-import { noteJobFailure, skipJobRun, trackJob } from '../src/modules/health/job-runs';
+import { noteJobFailure, skipJobRun, trackJob, unfinishedJobRun } from '../src/modules/health/job-runs';
 
 // Section 67 part 2: a run counts as failed when its work throws, notes a failure it caught itself, or says so in its result;
-// a run with nothing to do moves only its last run time.
+// a run with nothing to do finished without doing either (section 90).
 describe('trackJob', () => {
   const recorded = () => { const calls: unknown[][] = []; return { calls, db: { query: async <T>(_sql: string, params?: unknown[]) => { calls.push(params ?? []); return [] as T; } } }; };
   it('records a clean run as working', async () => {
@@ -29,6 +29,13 @@ describe('trackJob', () => {
     await trackJob(db, 'RETENTION', async () => null, { skipped: result => result === null });
     await trackJob(db, 'SCAN_SWEEPER', async () => { skipJobRun(); });
     await expect(trackJob(db, 'RETENTION', async () => { throw Object.assign(new Error('x'), { code: '08006' }); })).rejects.toThrow('x');
-    expect(calls).toEqual([['RETENTION'], ['SCAN_SWEEPER'], ['RETENTION', false, '08006']]);
+    expect(calls).toEqual([['RETENTION', true], ['SCAN_SWEEPER', true], ['RETENTION', false, '08006']]);
+  });
+  it('records a run stopped by another one as not finished, and a failure in it as a failure (section 90)', async () => {
+    const { calls, db } = recorded();
+    await trackJob(db, 'LEAVING', async () => { unfinishedJobRun(); });
+    await trackJob(db, 'RETENTION', async () => { unfinishedJobRun(); return null; }, { skipped: result => result === null });
+    await trackJob(db, 'LEAVING', async () => { unfinishedJobRun(); noteJobFailure({ code: '57014' }); });
+    expect(calls).toEqual([['LEAVING', false], ['RETENTION', false], ['LEAVING', false, '57014']]);
   });
 });

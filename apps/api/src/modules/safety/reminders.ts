@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { noteJobFailure, skipJobRun, trackJob } from '../health/job-runs';
+import { JOB_RULES, noteJobFailure, trackJob, unfinishedJobRun } from '../health/job-runs';
 import { alertTargets, queueGroupAlert } from '../updates/groups';
 import { TelegramGroupsService } from '../updates/groups.service';
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, ForbiddenException, Injectable, Logger, OnApplicationBootstrap, UnauthorizedException } from '@nestjs/common';
@@ -29,7 +29,7 @@ export const DRIVER_STEPS = [30, 7, 0] as const;
 // Reminders go out once a US Eastern day, from this hour; the run is serialized across API instances by this lock.
 const SEND_HOUR = 8;
 const RUN_LOCK = 42002038;
-const FIRST_AFTER_MS = 60_000, EVERY_MS = 10 * 60_000;
+const FIRST_AFTER_MS = 60_000, EVERY_MS = JOB_RULES.SAFETY_REMINDERS.everyMs;
 // The same outbox rules as the other notifications: stale PENDING and SENDING rows are claimed again, up to five attempts.
 const RETRY = { pendingAfter: '10 minutes', claimTimeout: '10 minutes', maxAttempts: 5, batch: 50 } as const;
 const PERMANENT_FAILURES = new Set(['EAUTH', 'EENVELOPE', 'EMESSAGE', 'FORBIDDEN', 'REJECTED', 'NO_ADDRESS', 'NOT_CONNECTED', 'DISABLED', 'INACTIVE']);
@@ -80,7 +80,7 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
 
  /** Never throws: the next tick tries again. A failed run never keeps the retries of earlier messages from going out. */
  async tick(now = new Date()) {
-  if (this.running) { skipJobRun(); return; }
+  if (this.running) { unfinishedJobRun(); return; }
   this.running = true;
   let ids: string[] = [];
   try { ids = await this.run(now); } catch (error) { noteJobFailure(error); this.logger.warn('Reminder run failed'); }
@@ -93,13 +93,14 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   * already done (another instance, or an earlier tick) records nothing.
   */
  async run(now = new Date()): Promise<string[]> {
-  if (!this.sending) return [];
+  // Nothing can be sent: not set up, never a run that worked (section 90).
+  if (!this.sending) { unfinishedJobRun(); return []; }
   const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(now));
   if (hour < SEND_HOUR) return [];
   const today = usDay('latest', now);
   return this.db.transaction(async em => {
    const [{ locked }] = await em.query('SELECT pg_try_advisory_xact_lock($1) AS locked', [RUN_LOCK]);
-   if (!locked) { skipJobRun(); return []; }
+   if (!locked) { unfinishedJobRun(); return []; }
    const [started]: { day: string }[] = await em.query(`INSERT INTO safety_reminder_runs (day) VALUES ($1) ON CONFLICT DO NOTHING RETURNING day`, [today]);
    if (!started) return [];
    const subjects = await this.subjects(em, today);

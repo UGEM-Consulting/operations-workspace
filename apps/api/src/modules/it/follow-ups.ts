@@ -2,7 +2,7 @@ import { ConflictException, Injectable, NotFoundException, type BeforeApplicatio
 import { ConfigService } from '@nestjs/config';
 import { DataSource, type EntityManager } from 'typeorm';
 import { usDay } from '../safety/screening-rules';
-import { trackJob } from '../health/job-runs';
+import { JOB_RULES, trackJob } from '../health/job-runs';
 import { emailHandedOver, mainEmailHandedOverSql, type ItRemovalRequest } from './it.entity';
 
 /**
@@ -148,7 +148,7 @@ export class FollowUpsCatchUp implements OnApplicationBootstrap, BeforeApplicati
  onApplicationBootstrap() {
   if (this.config.get('NODE_ENV') === 'test') return;
   const tick = () => void trackJob(this.db, 'REMOVAL_FOLLOW_UPS', () => catchUpFollowUps(this.db.manager)).catch(() => undefined);
-  this.timer = setInterval(tick, 60 * 60_000); this.timer.unref();
+  this.timer = setInterval(tick, JOB_RULES.REMOVAL_FOLLOW_UPS.everyMs); this.timer.unref();
   setTimeout(tick, 120_000).unref();
  }
  beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); }

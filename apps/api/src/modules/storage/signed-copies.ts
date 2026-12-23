@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
-import { noteJobFailure, skipJobRun, trackJob, type JobName } from '../health/job-runs';
+import { JOB_RULES, noteJobFailure, skipJobRun, trackJob, unfinishedJobRun, type JobName } from '../health/job-runs';
 import { Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { StorageService } from './storage.service';
 
 export type CopyOwner = { applicationId: string; companyDocumentId: string } | { driverId: string; consentDocumentId: string };
 export interface MissingCopy { key: string; owner: CopyOwner; }
-const EVERY_MS = 2 * 60_000;
 // A copy that fails waits before its next try (10 minutes, doubling up to 6 hours), so a copy that keeps failing never
 // holds back newer ones. Kept in memory: a restart tries everything again once.
 export const RETRY_FIRST_MS = 10 * 60_000, RETRY_MAX_MS = 6 * 3600_000;
@@ -36,20 +35,20 @@ export class SignedCopyArchive {
   this.stop();
   const run = () => void trackJob(this.db, this.job, () => this.run()).catch(() => undefined);
   run();
-  this.timer = setInterval(run, EVERY_MS);
+  this.timer = setInterval(run, JOB_RULES[this.job].everyMs);
   this.timer.unref();
  }
  stop() { if (this.timer) clearInterval(this.timer); this.timer = null; }
  /** Saves the copies not saved yet and returns how many it saved. `now` lets tests move past a retry wait. */
  async run(now = Date.now()): Promise<number> {
-  if (this.running || !this.storage.enabled) { skipJobRun(); return 0; }
+  if (this.running || !this.storage.enabled) { unfinishedJobRun(); return 0; }
   this.running = true;
   let saved = 0, failed = 0;
   const runner = this.db.createQueryRunner();
   try {
    await runner.connect();
    const [{ locked }] = await runner.query('SELECT pg_try_advisory_lock($1) AS locked', [this.lock]);
-   if (!locked) { skipJobRun(); return 0; }
+   if (!locked) { unfinishedJobRun(); return 0; }
    try {
     const waiting = [...this.retries].filter(([, retry]) => retry.retryAt > now).map(([pair]) => pair);
     // While a failed copy waits for its next try, a run without it proves nothing: System health keeps showing the failure.

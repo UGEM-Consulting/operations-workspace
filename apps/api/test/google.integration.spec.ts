@@ -477,8 +477,12 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
   it('lets one API instance read at a time', async () => {
     await db.query(`UPDATE google_settings SET "readingUntil" = now() + interval '1 minute', "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
     asked.length = 0;
+    const finished = async () => (await db.query(`SELECT "lastFinishedAt" FROM job_runs WHERE job = 'GOOGLE_READ'`))[0]?.lastFinishedAt, before = await finished();
+    expect(before).toBeInstanceOf(Date);
     expect(await checks.readNow(itUser)).toEqual({ read: false, reading: true });
     expect(asked).toHaveLength(0);
+    // Section 90: another instance's read isn't this job finishing, so a lease nobody releases turns it Late.
+    expect(await finished()).toEqual(before);
     await db.query(`UPDATE google_settings SET "readingUntil" = NULL WHERE id = 1`);
   });
 

@@ -2,8 +2,8 @@ import { BadRequestException, HttpException, Injectable, Logger, NotFoundExcepti
 import { ConfigService } from '@nestjs/config';
 import { DataSource, type EntityManager } from 'typeorm';
 import { accountOwners } from '../dispatch/shared-accounts';
-import { CHECK_READERS, readingHours } from '../google/google.service';
-import { skipJobRun, trackJob } from '../health/job-runs';
+import { CHECK_READERS } from '../google/google.service';
+import { JOB_RULES, readingHours, trackJob, unfinishedJobRun } from '../health/job-runs';
 import { mailboxAnswers } from '../it/accounts-register';
 import { handedOver, type LeaveProfile, type RemovalProfile } from '../it/it.entity';
 import { stepVerdict, type StepVerdict } from '../it/step-verdict';
@@ -19,7 +19,7 @@ const READ_LOCK = 42002085;
 const READ_LEASE_MS = 15 * 60_000;
 /** A checklist reuses a read this recent; Check now reads the whole account again for a missing number after a minute. */
 const FRESH_MS = 5 * 60_000, FORCE_GAP_MS = 60_000;
-const HOURLY_MS = 60 * 60_000, RETRY_MS = 15 * 60_000, TICK_MS = 5 * 60_000;
+const HOURLY_MS = JOB_RULES.RC_READ.everyMs, RETRY_MS = 15 * 60_000, TICK_MS = 5 * 60_000;
 /** A checklist waits at most this long for RingCentral; past it, the last read shows "as of" its time. */
 const PERSON_BUDGET_MS = 6_000;
 /** Check now: 60 per person per 15 minutes. */
@@ -107,7 +107,7 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
     this.reading = (async () => {
       const until = new Date(Date.now() + READ_LEASE_MS);
       const [claimed] = await this.db.query(`UPDATE rc_settings SET "readingUntil" = $1 WHERE id = 1 AND "checksOn" AND ("readingUntil" IS NULL OR "readingUntil" < now()) RETURNING id`, [until]) as [unknown[], number];
-      if (!claimed.length) { skipJobRun(); return false; }
+      if (!claimed.length) { unfinishedJobRun(); return false; }
       try { return await this.readAll(); }
       finally { await this.db.query(`UPDATE rc_settings SET "readingUntil" = NULL WHERE id = 1 AND "readingUntil" = $1`, [until]).catch(() => undefined); }
     })();
