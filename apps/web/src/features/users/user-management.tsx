@@ -20,6 +20,7 @@ import { readApi } from '@/features/onboarding/types';
 import { USER_DEFAULTS, queueHref } from '@/lib/navigation';
 import type { StaffUser } from '@/lib/auth';
 import { PageHeader } from '@/components/workspace-ui';
+import { JustMade, justMade } from './secure-dialogs';
 import { PasswordReadyDialog, type ReadyPassword } from './password-ready-dialog';
 import { ViewAccessFields } from './view-access';
 import { chosenGrants, viewChoice, viewLabel, type ViewChoice, type ViewGrant } from './view-grants';
@@ -29,7 +30,7 @@ const RESPONSIBLE = ['DISPATCHER_MANAGER', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'];
 interface OpenRecords { invitations: number; applications: number; changes: number; itSetup: number; removals?: number; leave?: number; forwarding?: number; total: number }
 // viewAccess: the departments they may also read (section 39); an older API sends none.
 // emergency: the emergency administrator (section 67), never used day to day; an older API sends none.
-type ManagedUser = StaffUser & { mustChangePassword?: boolean; memberId?: string | null; viewAccess?: ViewGrant[]; emergency?: boolean; lastLoginAt?: string | null };
+type ManagedUser = StaffUser & { mustChangePassword?: boolean; memberId?: string | null; viewAccess?: ViewGrant[]; emergency?: boolean; lastLoginAt?: string | null; /** Security has Secure account (section 92); an older API sends none. */ secureAccounts?: boolean };
 /** A dispatcher record a team lead account can link to; what the account sees follows the team it leads. */
 export interface LeadChoice { id: string; name: string; team: string | null; companyEmail?: string | null }
 /**
@@ -45,7 +46,7 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
   const [error, setError] = useState('');
   const [highlight, setHighlight] = useState('');
   const [resetting, setResetting] = useState(false);
-  const [resetError, setResetError] = useState('');
+  const [resetError, setResetError] = useState<unknown>(null);
   const [ready, setReady] = useState<ReadyPassword | null>(null);
   const searched = users.filter(user => `${user.firstName} ${user.lastName} ${user.email}`.toLowerCase().includes(filters.search.toLowerCase()));
   // Section 67: a role filter beside the search.
@@ -118,13 +119,13 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
   // The editor stays open behind this, so anything typed there is kept.
   async function resetPassword() {
     if (pending || !editing) return;
-    setPending(true); setResetError('');
+    setPending(true);
     try {
-      const result = await mutate<{ generatedPassword?: string }>(`users/${editing.id}`, 'PATCH', { generatePassword: true });
+      const result = await mutate<{ generatedPassword?: string }>(`users/${editing.id}`, 'PATCH', { generatePassword: true, ...(justMade(resetError) ? { again: true } : {}) });
       setResetting(false);
       if (result.generatedPassword) setReady({ kind: 'reset', name: `${editing.firstName} ${editing.lastName}`, firstName: editing.firstName, email: editing.email, password: result.generatedPassword });
       router.refresh();
-    } catch (error) { setResetError(errorMessage(error, 'Unable to reset the password. Please try again.')); }
+    } catch (error) { setResetError(error); }
     finally { setPending(false); }
   }
   const description = 'People who can sign in to the workspace. Applicants don’t need accounts.';
@@ -192,16 +193,17 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
         {editing && (editing.id === currentUserId
           ? <p className="text-[13px] leading-5 text-muted-foreground">Change your own password in <Link href="/account/security" className="font-medium underline">Account security</Link>.</p>
           : <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3"><div className="min-w-0 flex-1"><p className="text-sm font-medium">Password</p><p className="text-[13px] leading-5 text-muted-foreground">Forgotten, or the first one was lost? Create a new one to send them.</p></div>
-            <Button type="button" variant="outline" size="sm" onClick={() => { setResetError(''); setResetting(true); }}><KeyRound aria-hidden="true" className="size-4" />Reset password</Button></div>)}
+            <Button type="button" variant="outline" size="sm" onClick={() => { setResetError(null); setResetting(true); }}><KeyRound aria-hidden="true" className="size-4" />Reset password</Button></div>)}
         {editing && <Alert tone="warning"><p>Changing the email, role or status ends this user’s existing sessions; name changes do not.{editing.id === currentUserId && ' If you change those on your own account, you will need to sign in again.'}</p></Alert>}
         <Notice message={error} error />
       </form>
     </Dialog>}
     {resetting && editing && <Dialog open size="sm" tone="danger" busy={pending} protectChanges={false} onClose={() => setResetting(false)} title={`Reset ${editing.firstName} ${editing.lastName}’s password?`}
       description="Their current password stops working and they’re signed out everywhere."
-      actions={<Button type="button" variant="destructive" disabled={pending} onClick={() => void resetPassword()}>{pending ? 'Resetting…' : 'Reset password'}</Button>}>
-      <p className="text-sm">You’ll see a new password once, to send them.</p>
-      <Notice message={resetError} error />
+      actions={<Button type="button" variant="destructive" disabled={pending} onClick={() => void resetPassword()}>{pending ? 'Resetting…' : justMade(resetError) ? 'Reset again' : 'Reset password'}</Button>}>
+      <div className="space-y-3 text-sm"><p>You’ll see a new password once, to send them.</p>
+        {editing.secureAccounts && editing.status === 'ACTIVE' && <p>If someone else may be in the account, use <Link href="/staff-security" className="font-medium underline">Secure account in Security</Link>: this keeps Google and Telegram connected.</p>}
+        {justMade(resetError) ? <JustMade error={resetError as ApiError} /> : <Notice message={resetError ? errorMessage(resetError, 'Unable to reset the password. Please try again.') : ''} error />}</div>
     </Dialog>}
     {ready && <PasswordReadyDialog ready={ready} onClose={() => setReady(null)} />}
   </div>;

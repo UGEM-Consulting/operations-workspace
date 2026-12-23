@@ -178,6 +178,19 @@ http://localhost:3000/it/tasks/${request.id}` }]);
     for (const text of [emails[0].text, messages[0].text]) expect(text).not.toMatch(/alex\.demo|Alex|555|Fictional/);
   });
 
+  it('makes no connect link for a request that began before they were signed out everywhere (section 92)', async () => {
+    const service = app.get((await import('../src/modules/updates/notifications.service')).NotificationsService);
+    const before = await db.getRepository(User).createQueryBuilder('user').addSelect('user.authVersion').where('user.id = :id', { id: users.it2.id }).getOneOrFail();
+    await service.telegramConnectLink(before);
+    const links = () => db.query('SELECT count(*)::int AS n FROM staff_telegram_link_tokens WHERE "userId" = $1', [users.it2.id]);
+    const made = await links();
+    await db.query('UPDATE users SET "authVersion" = "authVersion" + 1 WHERE id = $1', [users.it2.id]);
+    try {
+      await expect(service.telegramConnectLink(before)).rejects.toMatchObject({ status: 401 });
+      expect(await links()).toEqual(made);
+    } finally { await db.query('UPDATE users SET "authVersion" = "authVersion" - 1 WHERE id = $1', [users.it2.id]); }
+  });
+
   it('stops, moves and refuses connections safely, and does not alert someone who left', async () => {
     await connectStaff('manager', 904);
     // Connecting the same chat to another account moves it; /stop removes it.

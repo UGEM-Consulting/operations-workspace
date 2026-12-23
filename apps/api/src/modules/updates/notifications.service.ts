@@ -11,6 +11,7 @@ import { CLAIMS_ALERT_RECIPIENTS_SQL, EMERGENCY_ALERT_RECIPIENTS_SQL, GM_ESCALAT
 import { claimDueMessage, overdueMessage, setupCompleteMessage, staffAlertMessage, type StaffAlertKind } from './notification-messages';
 import { accidentDriver, stillSafetyRecipient } from './accident-alert';
 import { FOOTAGE_NEEDED_SQL, OPEN_STATUSES_SQL } from '../insurance/insurance.dto';
+import { holdOwnSignIn } from '../auth/administration';
 import { alertTargets, itPeople, queueGroupAlert, itRequestOpen, seatRequestOpen } from './groups';
 import { passwordNoticeText, possibleAlertText, possibleWaiting } from './help-keywords';
 import { overdueRemovals } from './overdue';
@@ -119,7 +120,11 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     if (!this.telegram.enabled) throw new BadRequestException('Telegram alerts are not available yet.');
     await onboardingLimit(this.db, 'staff-telegram-link:' + user.id, 10, 3600);
     const token = randomBytes(32).toString('base64url');
-    await this.db.getRepository(StaffTelegramLinkToken).save({ userId: user.id, tokenHash: hash(token), expiresAt: new Date(Date.now() + LINK_TTL_MS), consumedAt: null });
+    // Under their row, still signed in as this request was: no link is made while an administrator signs them out (section 92).
+    await this.db.transaction(async em => {
+      await holdOwnSignIn(em, user);
+      await em.getRepository(StaffTelegramLinkToken).save({ userId: user.id, tokenHash: hash(token), expiresAt: new Date(Date.now() + LINK_TTL_MS), consumedAt: null });
+    });
     return { url: `https://t.me/${this.telegram.botUsername}?start=${token}`, expiresAt: new Date(Date.now() + LINK_TTL_MS) };
   }
   async telegramCheck(user: User) {

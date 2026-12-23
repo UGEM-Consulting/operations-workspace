@@ -8,6 +8,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { EnvironmentError } from '../../config/environment';
 import { updatedRows } from '../../common/changed-rows';
 import { Role, User, UserStatus, publicUser } from '../users/user.entity';
+import { lockAdministration } from './administration';
 import { attemptKey, clearAttempts, countAttempt, countSliding, lockKey, readAttempts } from './attempts';
 import { EmailService } from '../email/email.service';
 import { consumeEmailCode, EMAIL_SENDS_PER_WINDOW, type EmailCodePurpose, generateEmailCode, hasEmailCode, maskEmail, resendAfter, storeEmailCode } from './mfa-email';
@@ -44,6 +45,7 @@ const PENDING_PAGES: Record<MfaStage, string> = { password: '/login/password', v
 /** Every per-user code counter (hashed keys); an administrator reset clears them all. */
 export const codeKeys = (userId: string) => ({ failures: attemptKey('mfa', userId), lock: attemptKey('mfa-lock', userId), lockouts: attemptKey('mfa-lockouts', userId),
   sends: attemptKey('mfa-email-send', userId) });
+export const enrolKey = (userId: string) => attemptKey('mfa-enrol', userId);
 export const mfaRequired = (role: Role, policy: MfaPolicy) => role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER || role === Role.INSURANCE_CLAIMS_MANAGER || policy === MfaPolicy.ALL_STAFF;
 /** Administrators keep an authenticator app: their account can change everyone else's. */
 export const emailCodesAllowed = (role: Role) => role !== Role.SYSTEM_ADMIN;
@@ -169,7 +171,7 @@ export class MfaService {
     if (!recovered && !code) throw new BadRequestException('Enter a code from your authenticator or a recovery code.');
     const box = this.requireBox();
     // Refused before the code is checked, so a recovery code is never used up for nothing.
-    if (await countAttempt(this.db, attemptKey('mfa-enrol', user.id), LOCKOUT_SECONDS) > 10) throw new HttpException('Too many setup attempts. Try again later.', 429);
+    if (await countAttempt(this.db, enrolKey(user.id), LOCKOUT_SECONDS) > 10) throw new HttpException('Too many setup attempts. Try again later.', 429);
     if (!recovered) await this.checkCode(user, code!, true, 'manage');
     const secret = newTotpSecret(), sealed = box.seal(secret, user.id);
     const rows: unknown[] = await this.db.query(`UPDATE staff_mfa SET "pendingSecretCiphertext" = $2, "pendingCreatedAt" = now()
@@ -196,7 +198,7 @@ export class MfaService {
     const step = matchTotp(this.requireBox().open(row.pendingSecretCiphertext, user.id), code.trim());
     if (step === null) throw new UnauthorizedException('Invalid verification code');
     const updated = await this.db.transaction(async manager => {
-      const current = await this.lockUser(manager, user.id);
+      const current = await this.lockSignedIn(manager, user);
       // Only the secret that was shown: a second setup started meanwhile makes this one stale.
       const replaced = await manager.query(`UPDATE staff_mfa SET "secretCiphertext" = "pendingSecretCiphertext", "pendingSecretCiphertext" = NULL, "pendingCreatedAt" = NULL,
         "lastUsedStep" = $3, "updatedAt" = now() WHERE "userId" = $1 AND "pendingSecretCiphertext" = $2 RETURNING "userId"`, [user.id, row.pendingSecretCiphertext, String(step)]) as [unknown[], number];
@@ -270,7 +272,7 @@ export class MfaService {
       return { method, sentTo: maskEmail(user.email), resendAfter: await resendAfter(this.db, user.id, 'enrol') };
     }
     const box = this.requireBox();
-    if (await countAttempt(this.db, attemptKey('mfa-enrol', user.id), LOCKOUT_SECONDS) > 10) throw new HttpException('Too many setup attempts. Try again later.', 429);
+    if (await countAttempt(this.db, enrolKey(user.id), LOCKOUT_SECONDS) > 10) throw new HttpException('Too many setup attempts. Try again later.', 429);
     const secret = newTotpSecret();
     const rows: unknown[] = await this.db.query(`INSERT INTO staff_mfa ("userId", method, "secretCiphertext") VALUES ($1, 'TOTP', $2)
       ON CONFLICT ("userId") DO UPDATE SET method = 'TOTP', "secretCiphertext" = EXCLUDED."secretCiphertext", "lastUsedStep" = NULL, "updatedAt" = now()
@@ -299,7 +301,7 @@ export class MfaService {
     const codes = Array.from({ length: RECOVERY_CODE_COUNT }, newRecoveryCode);
     const hashes = await this.hashRecoveryCodes(codes);
     const updated = await this.db.transaction(async manager => {
-      const current = await this.lockUser(manager, user.id);
+      const current = await this.lockSignedIn(manager, user);
       const confirmed = await manager.createQueryBuilder().update(StaffMfa).set({ confirmedAt: () => 'now()', lastUsedStep: step === null ? null : String(step) })
         .where('"userId" = :id AND "confirmedAt" IS NULL AND method = :method', { id: user.id, method: row.method }).execute();
       if (!confirmed.affected) throw new ConflictException('Two-step verification is already turned on');
@@ -317,7 +319,7 @@ export class MfaService {
     const codes = Array.from({ length: RECOVERY_CODE_COUNT }, newRecoveryCode);
     const hashes = await this.hashRecoveryCodes(codes);
     await this.db.transaction(async manager => {
-      await this.lockUser(manager, user.id);
+      await this.lockSignedIn(manager, user);
       if (!(await this.state(user, manager)).enrolled) throw new ConflictException('Two-step verification is not turned on');
       await this.replaceRecoveryCodes(manager, user.id, hashes);
       await this.audit(manager, user.id, null, SecurityEventType.MFA_RECOVERY_CODES_REGENERATED, { recoveryCodes: RECOVERY_CODE_COUNT });
@@ -330,7 +332,7 @@ export class MfaService {
     if ((await this.state(user)).required) throw new BadRequestException('Your role requires two-step verification');
     await this.checkCode(user, code, true, 'manage');
     const updated = await this.db.transaction(async manager => {
-      const current = await this.lockUser(manager, user.id);
+      const current = await this.lockSignedIn(manager, user);
       if ((await this.state(current, manager)).required) throw new BadRequestException('Your role requires two-step verification');
       await this.removeEnrolment(manager, current);
       await this.audit(manager, user.id, null, SecurityEventType.MFA_DISABLED, {});
@@ -344,9 +346,7 @@ export class MfaService {
     if (actor.id === id) throw new BadRequestException('Use Account security to change your own two-step verification');
     await this.db.transaction(async manager => {
       // Same lock as user administration so role/status edits and resets serialize.
-      await manager.query('SELECT pg_advisory_xact_lock(42002026)');
-      const currentActor = await manager.getRepository(User).findOneBy({ id: actor.id });
-      if (!currentActor || currentActor.role !== Role.SYSTEM_ADMIN || currentActor.status !== UserStatus.ACTIVE) throw new BadRequestException('Administrator access changed');
+      await lockAdministration(manager, actor);
       const user = await this.lockUser(manager, id);
       if (!await manager.getRepository(StaffMfa).existsBy({ userId: id })) throw new NotFoundException('Two-step verification is not set up for this user');
       await this.removeEnrolment(manager, user);
@@ -376,9 +376,12 @@ export class MfaService {
     // Required as the sign-in check decides (state()): the role and policy, View only, or a grant to another department.
     const required = (person: typeof people[number]) => mfaRequired(person.role, mfaRequiredFor) || person.role === Role.VIEWER
       || person.departments.some(department => !(ownDepartments(person.role) as string[]).includes(department));
-    return { policy: mfaRequiredFor, events, people: people.map(person => {
+    // secureAccounts: this API has Secure account and Sign out everywhere (section 92 slice 1).
+    return { policy: mfaRequiredFor, secureAccounts: true, events, people: people.map(person => {
       const { departments, ...shown } = person;
-      return { ...shown, required: person.status === UserStatus.ACTIVE && required({ ...person, departments }), lockedUntil: lockedUntil.get(codeKeys(person.id).lock) ?? null };
+      return { ...shown, required: person.status === UserStatus.ACTIVE && required({ ...person, departments }),
+        // Nobody can sign in to an account that is off, so its lock needs nothing (section 92).
+        lockedUntil: person.status === UserStatus.ACTIVE ? lockedUntil.get(codeKeys(person.id).lock) ?? null : null };
     }) };
   }
   /**
@@ -389,9 +392,7 @@ export class MfaService {
     if (actor.id === id) throw new BadRequestException('You can’t unlock your own account. Wait until the lock ends, or ask another administrator.');
     const keys = codeKeys(id);
     await this.db.transaction(async manager => {
-      await manager.query('SELECT pg_advisory_xact_lock(42002026)');
-      const currentActor = await manager.getRepository(User).findOneBy({ id: actor.id });
-      if (!currentActor || currentActor.role !== Role.SYSTEM_ADMIN || currentActor.status !== UserStatus.ACTIVE) throw new BadRequestException('Administrator access changed');
+      await lockAdministration(manager, actor);
       await this.lockUser(manager, id);
       if (!await readAttempts(manager, keys.lock)) throw new ConflictException('They aren’t locked out any more.');
       await clearAttempts(manager, [keys.lock, keys.failures]);
@@ -403,9 +404,7 @@ export class MfaService {
   async adminForgetDevices(actor: User, id: string) {
     if (actor.id === id) throw new BadRequestException('Use Account security for your own devices.');
     const removed = await this.db.transaction(async manager => {
-      await manager.query('SELECT pg_advisory_xact_lock(42002026)');
-      const currentActor = await manager.getRepository(User).findOneBy({ id: actor.id });
-      if (!currentActor || currentActor.role !== Role.SYSTEM_ADMIN || currentActor.status !== UserStatus.ACTIVE) throw new BadRequestException('Administrator access changed');
+      await lockAdministration(manager, actor);
       await this.lockUser(manager, id);
       const rows = await updatedRows(manager, 'DELETE FROM staff_trusted_devices WHERE "userId" = $1 RETURNING id', [id]);
       if (rows.length) await this.audit(manager, id, actor.id, SecurityEventType.TRUSTED_DEVICE_FORGOTTEN, { all: true, count: rows.length });
@@ -577,6 +576,16 @@ export class MfaService {
     const user = await manager.getRepository(User).createQueryBuilder('user').addSelect('user.authVersion').setLock('pessimistic_write').where('user.id = :id', { id }).getOne();
     if (!user) throw new NotFoundException();
     return user;
+  }
+
+  /**
+   * The same, for a change someone makes to their own two-step verification: refused when they were signed out since the request
+   * began, so nobody finishes one while an administrator secures the account (section 92).
+   */
+  private async lockSignedIn(manager: EntityManager, user: User): Promise<User> {
+    const current = await this.lockUser(manager, user.id);
+    if (current.authVersion !== user.authVersion || current.status !== UserStatus.ACTIVE) throw new UnauthorizedException('Your sign-in expired. Sign in again.');
+    return current;
   }
 
   /**
