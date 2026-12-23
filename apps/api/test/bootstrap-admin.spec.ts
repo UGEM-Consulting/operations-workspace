@@ -7,6 +7,7 @@ import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
 import { hashPassword, verifyPassword } from '../src/modules/auth/password';
 import { Role, User, UserStatus } from '../src/modules/users/user.entity';
+import { clearTables } from './clear-tables';
 
 const input = { BOOTSTRAP_ADMIN_EMAIL: '  FIRST.ADMIN@EXAMPLE.TEST ', BOOTSTRAP_ADMIN_FIRST_NAME: ' Avery ', BOOTSTRAP_ADMIN_LAST_NAME: ' Fictional ' };
 const password = randomBytes(24).toString('base64url');
@@ -71,7 +72,7 @@ integration('Administrator bootstrap PostgreSQL integration (disposable test dat
       WEB_ORIGIN: 'http://localhost:3000', CORS_ORIGINS: 'http://localhost:3000' }))).initialize();
     await db.runMigrations();
   });
-  beforeEach(async () => { await db.query('TRUNCATE users CASCADE'); });
+  beforeEach(async () => { await clearTables(db, 'TRUNCATE users CASCADE'); });
   afterAll(async () => { if (db?.isInitialized) await db.destroy(); });
   const users = () => db.getRepository(User);
   async function existing(role = Role.DISPATCHER_MANAGER, status = UserStatus.ACTIVE) {

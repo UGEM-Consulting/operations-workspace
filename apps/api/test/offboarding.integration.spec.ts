@@ -30,6 +30,7 @@ import { attemptKey, lockKey } from '../src/modules/auth/attempts';
 import { latestApplied, migrationNames, newestMigration, undoTo } from './migrations';
 import { contract, expectStaleVersion } from './contracts';
 import { flagOf } from '../src/modules/it/accounts-register';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'other' | 'it';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -90,7 +91,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests, it_overdue_runs CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests, it_overdue_runs CASCADE');
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['manager', Role.DISPATCHER_MANAGER], ['other', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: key, email: `offboarding.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
@@ -104,7 +105,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
       if (secret) expect((await completeMfa(agents[key], headers, db, users[key].id, secret)).status).toBe(200);
     }
   });
-  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE invitations, mcs, dispatch_events, it_removal_requests, users CASCADE'); await db.destroy(); } });
+  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE invitations, mcs, dispatch_events, it_removal_requests, users CASCADE'); await db.destroy(); } });
 
   it('opens an IT removal checklist when a dispatcher with IT setup leaves, keeps why, and alerts IT', async () => {
     const taylor = await dispatcher('Taylor');
@@ -1223,7 +1224,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     await db.undoLastMigration(); // ClaimHelper, with nothing here
     await db.undoLastMigration(); // TelegramPollBot, with nothing here
     await db.undoLastMigration(); // InsuranceFollowUps, with none here
-    await db.query('TRUNCATE claim_chats CASCADE'); await db.undoLastMigration(); // ClaimReports, with no claim groups here
+    await clearTables(db, 'TRUNCATE claim_chats CASCADE'); await db.undoLastMigration(); // ClaimReports, with no claim groups here
     await db.undoLastMigration(); // InsuranceClaims, with no claims or documents here
     await db.undoLastMigration(); // GeneralManager, with no GM here
     await db.undoLastMigration(); // LoadBoardsConnected, with none here

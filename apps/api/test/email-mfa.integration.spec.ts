@@ -16,6 +16,7 @@ import { EmailService } from '../src/modules/email/email.service';
 import { EmailMfa1792790000000 } from '../src/database/migrations/1792790000000-EmailMfa';
 import { enrolForTest, totpCode } from './mfa-helpers';
 import { hasEmailCode, storeEmailCode } from '../src/modules/auth/mfa-email';
+import { clearTables } from './clear-tables';
 
 type Agent = ReturnType<typeof request.agent>;
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -62,7 +63,7 @@ integration('Staff two-step verification with email codes (isolated PostgreSQL d
   }, 30000);
   beforeEach(async () => {
     sent.length = 0; accept = true;
-    await db.query('TRUNCATE staff_sessions, login_attempts, users CASCADE');
+    await clearTables(db, 'TRUNCATE staff_sessions, login_attempts, users CASCADE');
     await db.query(`UPDATE staff_security_settings SET "mfaRequiredFor" = 'ADMINS'`);
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['manager', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST]] as const) {

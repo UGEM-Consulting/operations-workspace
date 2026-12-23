@@ -18,6 +18,7 @@ import { enrolForTest, totpCode } from './mfa-helpers';
 import { undoTo } from './migrations';
 import { SecretBox } from '../src/modules/auth/mfa-crypto';
 import { GoogleSources } from '../src/modules/google/google-sources';
+import { clearTables } from './clear-tables';
 
 // Section 71 part 1, Sign in with Google (the user asked to build it Dec 10, 2026), against a local fake of Google's token
 // endpoint and signing keys, in a dedicated *_test database. Fictional people and emails only.
@@ -91,7 +92,7 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     headers = { 'x-workspace-key': env.BFF_SHARED_SECRET, origin: 'http://localhost:3000', 'x-csrf-protection': '1' };
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
-    await db.query('TRUNCATE staff_sessions, login_attempts, users CASCADE');
+    await clearTables(db, 'TRUNCATE staff_sessions, login_attempts, users CASCADE');
     const passwordHash = await hashPassword(password);
     for (const [key, role, status] of [['admin', Role.SYSTEM_ADMIN, UserStatus.ACTIVE], ['manager', Role.DISPATCHER_MANAGER, UserStatus.ACTIVE], ['it', Role.IT_SPECIALIST, UserStatus.ACTIVE], ['off', Role.IT_SPECIALIST, UserStatus.INACTIVE]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'Staff', email: `google.${key}@example.test`, role, status, passwordHash });
