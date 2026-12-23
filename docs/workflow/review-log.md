@@ -703,6 +703,14 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S90 slice 2 | tests | test-gap | Later | Keeping records never goes through forNeedsYou in a test | fixed |
 | 2026-12-23 | S90 slice 2 | tests | test-gap | Later | Emergency administrator’s exception untested over HTTP | fixed |
 | 2026-12-23 | S90 slice 2 | tests | demo-gap | Later | Demo test passes with an empty jobs list | fixed |
+| 2026-12-23 | S87 slice 3 | engineer, tests | missing-state | Should fix | Someone whose removal is finished counts as a holder again until they are marked as left | fixed |
+| 2026-12-23 | S87 slice 3 | wording | wording | Should fix | Line for several managers' records unclear, and wrong with three holders | fixed |
+| 2026-12-23 | S87 slice 3 | wording, ux | wording | Later | Two open setups: only the newest named, as if it were the wrong one | fixed |
+| 2026-12-23 | S87 slice 3 | ux | design-mismatch | Later | Not a mailbox is the main button on a held-by-2 row | fixed |
+| 2026-12-23 | S87 slice 3 | tests | test-gap | Later | Two people to correct in the same place: order and setupId untested | fixed |
+| 2026-12-23 | S87 slice 3 | wording | wording | Later | Card says "two people", badge and alert "2" or "2 or more" | fixed |
+| 2026-12-23 | S87 slice 3 | architect | duplicated-rule | Later | Kind-to-columns mapping copied from mainKeySql | fixed |
+| 2026-12-23 | S87 slice 3 | architect | scope-value | Later | counts.heldByTwo sent, read by no page | fixed |
 
 ## Proposed checks
 
@@ -858,6 +866,11 @@ From the section 88 slice 2 code review (Dec 23, 2026):
 - missing-state (new): a web test that each checklist page with a `google` or `rc` prop calls `router.refresh()` after a save and on Refresh (seen in: S88 slice 2; build it if it repeats).
 - accessibility: build "Focus after a row's button removes itself" and "Focus after a refused dialog", with the account request page (seen in: S76 slice 5, S82, S84, S85, S87, S88 slice 1; now S88 slice 2).
 - missing-state (new): one table test for `requestOffers` over Google state, the choice, forwarding and refusal, one answer each (seen in: S88 slice 2, twice).
+
+From the section 87 slice 3 review (Dec 23):
+- missing-state and test-gap: extend the proposed "Who holds a number, one fixture" with a holder whose removal is open, finished and reversed, and two holders in each place (open setup, record, other company), checking heldBy for each (seen in: S85 slices 2 and 3, S87 design, S87 slices 1 and 2; now S87 slice 3).
+- wording: extend the proposed "Built-strings diff" to list any sentence in register-words.ts, plural ones included, that the sheet doesn't have (seen in: S82, S84, S86, S88 design; now S87 slice 3).
+- duplicated-rule (new): a script that fails when assignedRingCentralPhoneNumber and ringCentralNumber are picked by kind outside COLUMNS in account-closures.ts and a short allowlist (seen in: S87 slice 2; now S87 slice 3).
 
 ## Built checks
 

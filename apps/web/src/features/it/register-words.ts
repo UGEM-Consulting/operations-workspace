@@ -18,17 +18,22 @@ export const kindWords = (kind: string) => kind === 'EMAIL' ? 'Company email' : 
 /** Section 85: a number with no person is a company line, an email a company mailbox. */
 export const owned = (kind: string) => kind === 'NUMBER' ? 'company line' : 'company mailbox';
 export const stateOf = (account: Account): { label: string; tone: StatusTone } => {
+  if (account.heldBy) return { label: `Held by ${account.heldBy.count} people`, tone: 'warning' };
   const [label, tone] = STATE[account.state] ?? ['Recorded', 'neutral' as const];
   return { label: account.state === 'MAILBOX' && account.kind === 'NUMBER' ? 'Company line' : label, tone };
 };
 const names = (people: { name: string }[]) => new Intl.ListFormat('en-US').format(people.map(person => person.name));
-export const flagged = (account: Account) => account.state === 'LEFT_OPEN' || account.state === 'NO_OWNER';
+/** Flagged because nobody working here holds it. */
+export const nobodyHere = (account: Account) => account.state === 'LEFT_OPEN' || account.state === 'NO_OWNER';
+/** In Needs attention: nobody here holds it, or two people do and someone can correct it. */
+export const flagged = (account: Account) => nobodyHere(account) || !!account.heldBy?.counted;
 
 /** "Checked by Taylor Brooks, Dec 22, 2026", or what is known of it. */
 const recordedBy = (what: string, closure: Account['closure']) => `${what}${closure?.by ? ` by ${closure.by}` : ''}${closure?.on ? `${closure.by ? ',' : ''} ${dayLabel(closure.on)}` : ''}`;
 
 /** Why a row is in its state; nothing when the state says it all, or from an API that sends no reason. */
 export function whyWords(account: Account): string | null {
+  if (account.heldBy) return heldByWords(account.heldBy);
   switch (account.reason) {
     case 'ON_REMOVAL': return 'On their open removal.';
     case 'NOT_ON_REMOVAL': return 'Their open removal doesn’t list it.';
@@ -48,8 +53,21 @@ export function whyWords(account: Account): string | null {
     default: return null;
   }
 }
+/** Two people here have it on their own records: who corrects it, and where. */
+function heldByWords({ fix, count, people }: NonNullable<Account['heldBy']>): string | null {
+  const [first, ...more] = people;
+  if (fix === 'IT') return `IT set up ${count === 2 ? 'both' : 'all of them'}. It can’t be corrected here yet.`;
+  if (!first) return null;
+  switch (fix) {
+    case 'SETUP': return more.length ? `It is on the open setups of ${names(people)}. Correct the wrong one.` : `Correct it on ${whose(first.name)} setup.`;
+    case 'RECORD': return more.length ? `Ask the managers of ${names(people)} whose it is. If it isn’t their person’s, they remove it from the record. If that person uses it too, they then add it again as shared.`
+      : `Ask ${whose(first.name)} manager to remove it from ${whose(first.name.split(' ')[0])} record. If ${first.name.split(' ')[0]} uses it too, they then add it again as shared.`;
+    case 'OTHER_COMPANY': return `Ask ${whose(first.name)} manager to correct the account at ${first.company}${more.map(person => `, or ${whose(person.name)} manager the one at ${person.company}`).join('')}.`;
+    default: return null;
+  }
+}
 /** Whether the row offers Record as company mailbox: the API decides, and refuses the save by the same rule; an older one offered it on every flagged row. */
-export const offersMailbox = (account: Account) => account.canRecordMailbox ?? flagged(account);
+export const offersMailbox = (account: Account) => account.canRecordMailbox ?? nobodyHere(account);
 /** What Not a mailbox does to the row, as the API says (null: no record names it, so it leaves the register); an older API doesn't say. */
 export function withoutMailbox(account: Account): { says: string; then: string } {
   const what = account.kind === 'NUMBER' ? 'number' : 'email';
@@ -62,15 +80,16 @@ export function withoutMailbox(account: Account): { says: string; then: string }
 }
 export const tabOf = (account: Pick<Account, 'kind'>) => account.kind === 'EMAIL' ? 'Company emails' : 'RingCentral numbers';
 /** "Left Dec 19 · IT setup": the line under a holder's name; a last day in another year shows its year. */
-export function heldWords(holder: Holder, state: string, year = new Date().getFullYear()): string {
+export function heldWords(holder: Holder, { state, heldBy }: Pick<Account, 'state' | 'heldBy'>, year = new Date().getFullYear()): string {
+  const openSetup = heldBy?.fix === 'SETUP' && heldBy.people.some(person => person.memberId === holder.memberId);
   const left = holder.status === 'LEFT' ? `Left${holder.leftOn ? ` ${dayLabel(holder.leftOn, !holder.leftOn.startsWith(String(year)))}` : ''}${holder.closed && state !== 'CLOSED' ? ', IT removed access' : ''}` : '';
-  return [left, holder.sources.map(source => SOURCE[source] ?? 'Recorded').join(', ')].filter(Boolean).join(' · ');
+  return [left, holder.sources.map(source => source === 'IT' && openSetup ? 'IT setup, open' : SOURCE[source] ?? 'Recorded').join(', ')].filter(Boolean).join(' · ');
 }
 /** "Also used by …", or "Used by …" with no holder. */
 export const usedWords = (account: Account) => account.users.length ? `${account.holders.length ? 'Also used' : 'Used'} by ${account.users.map(user => user.name).join(', ')}` : null;
 
 const leftWords = (holder: Holder, year: number) => `left${holder.leftOn ? ` ${dayLabel(holder.leftOn, !holder.leftOn.startsWith(String(year)))}` : ''}`;
-const whose = (name: string) => `${name}’${name.endsWith('s') ? '' : 's'}`;
+export const whose = (name: string) => `${name}’${name.endsWith('s') ? '' : 's'}`;
 /** Those who left whose account is still open: who Record as closed answers for. */
 export const leavers = (account: Account) => account.holders.filter(holder => holder.status === 'LEFT' && !holder.closed);
 /** What the Record as closed dialog says: the API decides what it closes and what a read covers, this only words it. */
