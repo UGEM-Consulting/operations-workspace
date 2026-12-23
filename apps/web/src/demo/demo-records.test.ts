@@ -219,6 +219,9 @@ describe('live demo records', () => {
     for (const { removalId } of [...listed, ...seats]) if (removalId) valid(itRemovalSchema, await read(`it/removals/${removalId}`), 'the open removal');
     // Record as closed is offered on a leaver's open account that no open removal lists and nobody here uses, as the API does.
     for (const account of listed) assert.equal(!!account.closing, account.state === 'LEFT_OPEN' && !account.users.length && account.reason !== 'ON_REMOVAL', account.value);
+    // Slice 3: a number two people hold for each place it is corrected, and the setup opens and is that person's.
+    for (const fix of ['SETUP', 'RECORD', 'OTHER_COMPANY', 'IT']) assert.ok(listed.some(account => account.heldBy?.fix === fix && account.heldBy.people.length), fix);
+    for (const { heldBy } of listed) if (heldBy?.setupId) assert.equal(itDetailSchema.parse(await read(`it/onboarding/${heldBy.setupId}`)).memberId, heldBy.people[0].memberId);
     assert.deepEqual([canOpenMember, (await register('SYSTEM_ADMIN')).canOpenMember], [false, true]);
     // Section 71 part 2: Google read-only checks on every demo checklist, Compared with Google and the settings.
     valid(googleSettingsSchema, await read('google/settings'), 'Google settings');

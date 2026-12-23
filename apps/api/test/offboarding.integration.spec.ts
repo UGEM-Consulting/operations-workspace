@@ -621,6 +621,88 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     });
   });
 
+  describe('Held by 2 people on the Accounts register (section 87, slice 3)', () => {
+    interface HeldBy { count: number; fix: string; counted: boolean; setupId: string | null; people: { memberId: string; name: string; company: string | null }[] }
+    const NUMBER = '+1 202 555 0144';
+    const list = async () => (await agents.it.get('/api/accounts-register').set(headers).expect(200)).body as { accounts: { value: string; state: string; canRecordMailbox: boolean; heldBy: HeldBy | null }[]; counts: { heldByTwo: number } };
+    const held = async (key = '2025550144') => { const { accounts } = await list(); return accounts.find(account => account.value.replace(/\D/g, '').replace(/^1/, '') === key)?.heldBy ?? null; };
+    // Everyone starts with a number of their own; each test then says who also has NUMBER.
+    let last = 100;
+    const person = async (name: string, number: string | null = null, options: { setupDone?: boolean } = {}) => {
+      const made = await dispatcher(name, options);
+      await db.query('UPDATE it_onboarding_requests SET "assignedRingCentralPhoneNumber" = $2 WHERE id = $1', [made.setupId, number ?? `+1 202 555 0${++last}`]);
+      return made;
+    };
+    /** Added by hand, with no IT setup. */
+    const byHand = async (name: string): Promise<string> => (await db.query(`INSERT INTO dispatch_members ("firstName","lastName",position,"joinedAt") VALUES ($1,'Fictional','DISPATCHER',now() - interval '3 days') RETURNING id`, [name]))[0].id;
+    const record = (memberId: string, number: string) => db.query(`INSERT INTO existing_member_records ("memberId","ringCentralNumber","addedBy") VALUES ($1,$2,$3)`, [memberId, number, users.manager.id]);
+    const elsewhere = (memberId: string, company: string, number: string) => db.query(`INSERT INTO member_company_accounts ("memberId","companyName","ringCentralNumber",status,"createdBy") VALUES ($1,$2,$3,'ACTIVE',$4)`, [memberId, company, number, users.admin.id]);
+
+    it('says where it is corrected: an open setup, then a manager’s record, then another company, and counts neither of two finished setups', async () => {
+      const riley = await person('Riley', NUMBER), alex = await person('Alex', '(202) 555-0144');
+      // Both finished, written differently: shown, and not counted.
+      expect(await held()).toEqual({ count: 2, fix: 'IT', counted: false, setupId: null, people: expect.arrayContaining([expect.objectContaining({ memberId: riley.memberId }), expect.objectContaining({ memberId: alex.memberId })]) });
+      expect((await list()).counts.heldByTwo).toBe(0);
+      const drew = await person('Drew'); await elsewhere(drew.memberId, 'Lakeside Logistics', '202-555-0144');
+      expect(await held()).toMatchObject({ count: 3, fix: 'OTHER_COMPANY', counted: true, setupId: null, people: [{ memberId: drew.memberId, company: 'Lakeside Logistics' }] });
+      const jordan = await byHand('Jordan'); await record(jordan, NUMBER);
+      expect(await held()).toMatchObject({ count: 4, fix: 'RECORD', counted: true, people: [{ memberId: jordan, name: 'Jordan Fictional', company: null }] });
+      const kim = await person('Kim', NUMBER, { setupDone: false });
+      expect(await held()).toMatchObject({ count: 5, fix: 'SETUP', counted: true, setupId: kim.setupId, people: [{ memberId: kim.memberId }] });
+      const { accounts, counts } = await list();
+      // The state stays In use, which the compare pages read, and it is never offered as a company line.
+      expect(accounts.find(account => account.heldBy)).toMatchObject({ state: 'IN_USE', canRecordMailbox: false });
+      expect(counts.heldByTwo).toBe(1);
+      // Corrected on the setup, the next one to correct shows.
+      await db.query('UPDATE it_onboarding_requests SET "assignedRingCentralPhoneNumber" = \'+1 202 555 0199\' WHERE id = $1', [kim.setupId]);
+      expect(await held()).toMatchObject({ count: 4, fix: 'RECORD' });
+    });
+
+    it('never sends IT to a manager for a number IT set up, though the manager’s record has it too', async () => {
+      const riley = await person('Riley', NUMBER), jordan = await person('Jordan', NUMBER);
+      await record(jordan.memberId, NUMBER);
+      expect(await held()).toMatchObject({ count: 2, fix: 'IT', counted: false });
+      expect((await held())!.people.map(item => item.memberId).sort()).toEqual([riley.memberId, jordan.memberId].sort());
+    });
+
+    it('leaves out who uses it, who took it over, whose removal is open, who left, and an older or closed one', async () => {
+      const riley = await person('Riley', NUMBER), sam = await person('Sam', NUMBER);
+      expect((await held())?.count).toBe(2);
+      // Recorded as using it, though a setup of theirs has it too.
+      await db.query(`INSERT INTO member_shared_accounts ("memberId","ownerMemberId",kind,value,"createdBy") VALUES ($1,$2,'RINGCENTRAL',$3,$4)`, [sam.memberId, riley.memberId, NUMBER, users.manager.id]);
+      expect(await held()).toBeNull();
+      await db.query('UPDATE member_shared_accounts SET "handedOverAt" = now() WHERE "memberId" = $1', [sam.memberId]);
+      expect(await held()).toBeNull();
+      await db.query('DELETE FROM member_shared_accounts WHERE "memberId" = $1', [sam.memberId]);
+      expect((await held())?.count).toBe(2);
+      // IT's newest setup gave them another number, and the manager's record still has the old one: it isn't theirs any more.
+      await db.query(`INSERT INTO it_onboarding_requests ("memberId",purpose,"managerId","requestedBy",profile,"assignedRingCentralPhoneNumber","createdAt") VALUES ($1,'SUPPORT',$2,$2,'{}','+1 202 555 0177',now()+interval '1 minute')`, [sam.memberId, users.manager.id]);
+      await record(sam.memberId, NUMBER);
+      expect(await held()).toBeNull();
+      await db.query('DELETE FROM existing_member_records WHERE "memberId" = $1', [sam.memberId]);
+      await db.query(`DELETE FROM it_onboarding_requests WHERE "memberId" = $1 AND purpose = 'SUPPORT'`, [sam.memberId]);
+      // Leaving in a few days, with IT's removal open; then gone.
+      await leave(sam.memberId, { leftAt: ahead(5) });
+      expect((await removalOf(sam.memberId)).completedAt).toBeNull();
+      expect(await held()).toBeNull();
+      await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [sam.memberId]);
+      expect(await held()).toBeNull();
+      // One closed at another company isn't held; opened again, it is.
+      const drew = await person('Drew'); await elsewhere(drew.memberId, 'Lakeside Logistics', NUMBER); await db.query(`UPDATE member_company_accounts SET status = 'CLOSED', "closedAt" = now() WHERE "memberId" = $1`, [drew.memberId]);
+      expect(await held()).toBeNull();
+      await db.query(`UPDATE member_company_accounts SET status = 'ACTIVE', "closedAt" = NULL WHERE "memberId" = $1`, [drew.memberId]);
+      expect(await held()).toMatchObject({ count: 2, fix: 'OTHER_COMPANY' });
+    });
+
+    it('covers emails, ignoring capitals', async () => {
+      const riley = await person('Riley'), jordan = await person('Jordan');
+      await elsewhere(jordan.memberId, 'Lakeside Logistics', '+1 202 555 0178');
+      await db.query('UPDATE member_company_accounts SET "companyEmail" = \'Riley.Work@example.test\' WHERE "memberId" = $1', [jordan.memberId]);
+      expect((await list()).accounts.find(account => account.value.toLowerCase() === 'riley.work@example.test')?.heldBy).toMatchObject({ count: 2, fix: 'OTHER_COMPANY', people: [{ memberId: jordan.memberId }] });
+      expect(riley.memberId).not.toBe(jordan.memberId);
+    });
+  });
+
   describe('Record as closed on the Accounts register (section 87, slice 2)', () => {
     interface Closing { seen: string; note: boolean; values: { kind: string; value: string; covered: boolean; here: string[]; seats: string[]; closes: boolean }[]; companies: { name: string; company: string }[] }
     interface Row { kind: string; value: string; state: string; reason: string | null; closing: Closing | null; closure: { id: string | null; version: number | null; note: string | null; by: string | null; on: string | null } | null; mailbox: { id: string; without: string | null } | null; holders: { memberId: string; sources: string[] }[] }
