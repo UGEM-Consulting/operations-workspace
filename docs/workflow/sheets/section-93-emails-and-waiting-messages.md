@@ -1,6 +1,6 @@
 # Section 93: System health, emails and waiting messages
 
-**Status:** drawn Dec 23, 2026, reviewed and fixed the same day (docs/reviews/section-93-emails-and-waiting-messages-design.md), for approval. Nothing is built.
+**Status:** drawn, reviewed (docs/reviews/section-93-emails-and-waiting-messages-design.md) and approved Dec 23, 2026, with the defaults below.
 
 **Why:** the review of System health (docs/reviews/system-health-2026-12-22.md) found two ways the page says "Everything is working" while people get nothing: sign-in and verification emails that fail (finding 4), and alerts that wait or were skipped (finding 5). The user asked for this design on Dec 23. Findings 8 (old failures), 10 (wrong advice) and 12 (Try again) touch the same words, so they are in it.
 
@@ -120,7 +120,7 @@ Sending email working, one waiting line, and two lines under Alerts that reached
 3. **Words and Try again** (1 day): separate advice, every code in words, the dialog, the focus, the check at sending.
 4. **Alerts that reached nobody** (2 days): the card, the blue banner, the demo. Tests: two alerts about one record, one lost and one sent; a bell notice; each skip reason. Last, so it can still be left out.
 
-### Defaults (confirm)
+### Defaults (confirmed Dec 23, 2026)
 1. Email is checked every 10 minutes, and reaches Needs you after 30 minutes without working. After a refused sign-in it is checked every hour.
 2. A message counts as waiting an hour after its last try, and waiting ones show as one line for each kind.
 3. Alerts that reached nobody get their own card. Only a missing Telegram or email setting turns the banner blue, and they stay out of Needs you.
