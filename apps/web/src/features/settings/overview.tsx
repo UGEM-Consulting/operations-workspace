@@ -24,7 +24,7 @@ export function NeedsYou({ needs }: { needs: Need[] }) {
     <ul className="mt-3 border-t border-border">{needs.map(need => <li key={need.key} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-3 last:border-b-0 sm:px-5">
       {need.tone === 'danger' ? <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" /> : <TriangleAlert aria-hidden="true" className="size-5 shrink-0 text-warning" />}
       <div className="min-w-0 flex-1 basis-60"><p className="text-sm font-medium">{need.title}</p><p className="text-sm text-muted-foreground">{need.text}</p></div>
-      <Button asChild size="sm" variant="outline" className="max-sm:ml-8"><Link href={need.href} aria-label={need.actionLabel}>{need.action}</Link></Button>
+      <Button asChild size="sm" variant="outline" className="max-sm:ml-8 max-sm:min-h-10"><Link href={need.href} aria-label={need.actionLabel}>{need.action}</Link></Button>
     </li>)}</ul>
   </Card>;
 }

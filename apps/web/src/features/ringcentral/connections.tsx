@@ -15,8 +15,9 @@ import { LocalTime } from '@/components/ui/local-time';
 import { Badge, type StatusTone } from '@/components/ui/status-badge';
 import { DangerRow, DangerZone } from '@/features/settings/danger-zone';
 import { SettingsTitle } from '@/features/settings/settings-title';
+import { unanswered } from '@/features/users/secure-dialogs';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
-import { credentialProblem, emailsOf, jwtEnding, jwtOver, lastTestStep, mcStepWords, possessive, RC_FIELDS, refusedFix, refusedTitle, refusedWhat, showsMain, type RcField } from './connection-words';
+import { credentialProblem, emailsOf, jwtEnding, jwtOver, lastTestStep, mcStepWords, possessive, RC_FIELDS, refusedFix, refusedTitle, refusedWhat, secretField, showsMain, wrongAccount, type RcField } from './connection-words';
 import { RcConnectGuide, RcConnectGuideLink } from './connect-guide';
 import type { RcConnection, RcConnections, RcSettings, RcTest } from './types';
 
@@ -171,14 +172,14 @@ export function AddRcConnectionButton({ data }: { data: RcConnections }) {
     {adding && <AddDialog data={data} onClose={() => setAdding(false)}/>}</>;
 }
 
-const FIELD_ID: Record<RcField, string> = { MC: 'rc-mc', CLIENT_ID: 'rc-mc-client', CLIENT_SECRET: 'rc-mc-secret', JWT: 'rc-mc-jwt', EMAILS: 'rc-mc-emails', CODE: 'rc-mc-code' };
-/** The field a refusal is about takes focus, once the dialog is no longer busy (a disabled field can't) and shows it (Add's first step has the MC). */
+const FIELD_ID: Record<RcField, string> = { MC: 'rc-mc', CLIENT_ID: 'rc-mc-client', CLIENT_SECRET: 'rc-mc-secret', JWT: 'rc-mc-jwt', EMAILS: 'rc-mc-emails', CODE: 'rc-mc-code' }, PROBLEM_ID = 'rc-mc-problem';
+/** The field a refusal is about, or the message when it is about none, takes focus once the dialog is no longer busy (a disabled field can't) and shows it (Add's first step has the MC). */
 function useProblemFocus(problem: { field: RcField | null } | null, busy: boolean) {
   const focused = useRef<object | null>(null);
   useEffect(() => {
-    if (busy || !problem?.field || focused.current === problem) return;
-    const field = document.getElementById(FIELD_ID[problem.field]);
-    if (field) { focused.current = problem; field.focus(); }
+    if (busy || !problem || focused.current === problem) return;
+    const target = document.getElementById(problem.field ? FIELD_ID[problem.field] : PROBLEM_ID);
+    if (target) { focused.current = problem; target.focus(); }
   });
 }
 /** Step 1 the MC and what to do in its RingCentral, step 2 the credentials and a fresh code. A refusal keeps what was typed, except the code. */
@@ -222,7 +223,7 @@ function AddDialog({ data, onClose }: { data: RcConnections; onClose: () => void
   return <Dialog key="credentials" open size="lg" onClose={onClose} busy={busy} changed={filled} title={`${mc?.name}: credentials`} description="Step 2 of 2 · The secret and JWT are stored encrypted and never shown again."
     actions={<div className="flex flex-col-reverse gap-3 sm:flex-row"><Button variant="ghost" onClick={() => { setProblem(null); setStep(1); }}><ArrowLeft aria-hidden="true" className="size-4"/>Back</Button><Button disabled={busy} onClick={() => void save()}><Lock aria-hidden="true" className="size-4"/>{busy ? 'Saving and testing…' : 'Save and test'}</Button></div>}>
     <div className="space-y-4">
-      {problem && <Alert tone="danger" title="Not saved" role="alert">{problem.field ? 'Nothing was stored. See the field marked below.' : problem.text}</Alert>}
+      {problem && <div id={PROBLEM_ID} tabIndex={-1} className="outline-none"><Alert tone="danger" title="Not saved" role="alert">{problem.field ? 'Nothing was stored. See the field marked below.' : problem.text}</Alert></div>}
       <div className="grid items-start gap-4 sm:grid-cols-2">
         <Input id={FIELD_ID.CLIENT_ID} label="Client ID" value={form.clientId} onChange={event => patch({ clientId: event.currentTarget.value })} width="full" autoComplete="off" spellCheck={false} error={fieldOf('CLIENT_ID')} hint="From the app’s Credentials tab (step 4)."/>
         <Input id={FIELD_ID.CLIENT_SECRET} label="Client secret" type="password" value={form.secret} onChange={event => patch({ secret: event.currentTarget.value })} width="full" autoComplete="new-password" error={fieldOf('CLIENT_SECRET')} hint="Same tab."/>
@@ -242,14 +243,15 @@ function NotRunLine({ saved }: { /** What was saved: "Bluebird Logistics was add
 /**
  * Slice 1c (RcMcReplaceScreen): a new JWT for the same app, or a new app's three credentials. The old ones are overwritten when
  * it saves, then the new ones are tested. A refusal keeps what was typed, except the code; someone else's change reloads the
- * page behind it, so the next try carries the version it then shows.
+ * page behind it, so the next try carries the version (and an untouched Client ID) it then shows. No answer isn't a refusal: it may have saved.
  */
 function ReplaceDialog({ connection, onClose, onReplaced }: { connection: RcConnection; onClose: () => void; onReplaced: (test: RcTest | null) => void }) {
   const router = useRouter();
   const mc = possessive(connection.mc.name), unreadable = connection.refusedCode === 'KEY_UNREADABLE', since = connection.refusedAt ? <> since <LocalTime iso={connection.refusedAt}/></> : null;
-  const [form, setForm] = useState({ clientId: connection.clientId, secret: '', jwt: '', emails: '', code: '' });
-  const [busy, setBusy] = useState(false), [problem, setProblem] = useState<{ field: RcField | null; text: string } | null>(null);
-  const fieldOf = (field: RcField) => problem?.field === field ? problem.text : undefined;
+  const [form, setForm] = useState({ clientId: connection.clientId, secret: '', jwt: '', emails: '', code: '' }), [stored, setStored] = useState(connection.clientId);
+  if (stored !== connection.clientId) { setStored(connection.clientId); if (form.clientId.trim() === stored) setForm({ ...form, clientId: connection.clientId }); }
+  const [busy, setBusy] = useState(false), [problem, setProblem] = useState<{ field: RcField | null; text: string; unknown?: boolean } | null>(null);
+  const fieldOf = (field: RcField) => problem?.field === field ? problem.text : undefined, secret = secretField(connection, form.clientId);
   const patch = (next: Partial<typeof form>) => { setForm(current => ({ ...current, ...next })); setProblem(null); };
   useProblemFocus(problem, busy);
   async function save() {
@@ -260,21 +262,23 @@ function ReplaceDialog({ connection, onClose, onReplaced }: { connection: RcConn
       await mutate(`ringcentral/connections/${connection.id}/credentials`, 'POST', { version: connection.version, clientId: form.clientId.trim(), jwt: form.jwt.trim(), code: form.code.trim(), ...(form.secret.trim() ? { clientSecret: form.secret.trim() } : {}) });
     } catch (failure) {
       if (wasRemoved(failure)) { onClose(); router.push(`${HOME}?removed=${connection.id}`); return; }
-      const reason = failure instanceof ApiError ? failure.reason?.code : undefined;
-      setForm(current => ({ ...current, code: '' })); setProblem({ field: RC_FIELDS.find(one => one === reason) ?? null, text: errorMessage(failure, 'Couldn’t replace the credentials. Try again.') }); setBusy(false);
-      if (failure instanceof ApiError && failure.kind === 'conflict') router.refresh();
+      const reason = failure instanceof ApiError ? failure.reason?.code : undefined, unknown = unanswered(failure) && !reason;
+      setForm(current => ({ ...current, code: '' })); setBusy(false);
+      setProblem(unknown ? { field: null, unknown, text: 'The workspace didn’t answer, so the new credentials may have been saved. Before you try again, close this and check the date they were added, under Technical details.' }
+        : { field: RC_FIELDS.find(one => one === reason) ?? null, text: errorMessage(failure, 'Couldn’t replace the credentials. Try again.') });
+      if (unknown || (failure instanceof ApiError && failure.kind === 'conflict')) router.refresh();
       return;
     }
     onReplaced(await mutate<RcTest>(`ringcentral/connections/${connection.id}/test`, 'POST').catch(() => null));
   }
   return <Dialog open size="md" onClose={onClose} busy={busy} title={`Replace credentials for ${connection.mc.name}`}
     description={unreadable ? 'The stored credentials can’t be opened with this server’s key, so enter all three again.' : connection.state !== 'REFUSED' ? 'A new JWT for the same app, or a new app’s Client ID, secret and JWT.'
-      : connection.refusedCode === 'RC_TOKEN_401' ? <>RingCentral has refused the stored client ID or secret{since}. Check both against the app in {mc} developer console.</> : <>RingCentral has refused the stored JWT{since}. Usually it reached its expiry date or was revoked in {mc} developer console.</>}
+      : connection.refusedCode === 'RC_TOKEN_401' ? <>RingCentral has refused the stored client ID or secret{since}. Check both against the app in {mc} developer console. You need a new JWT too.</> : <>RingCentral has refused the stored JWT{since}. Usually it reached its expiry date or was revoked in {mc} developer console.</>}
     actions={<Button disabled={busy} onClick={() => void save()}><Lock aria-hidden="true" className="size-4"/>{busy ? 'Replacing and testing…' : 'Replace and test'}</Button>}>
     <div className="space-y-4">
-      {problem && <Alert tone="danger" title="Not replaced" role="alert">{problem.field ? 'The stored credentials stay as they were. See the field marked below.' : problem.text}</Alert>}
+      {problem && <div id={PROBLEM_ID} tabIndex={-1} className="outline-none"><Alert tone={problem.unknown ? 'warning' : 'danger'} title={problem.unknown ? 'We don’t know if it was replaced' : 'Not replaced'} role="alert">{problem.field ? 'The stored credentials stay as they were. See the field marked below.' : problem.text}</Alert></div>}
       <Input id={FIELD_ID.CLIENT_ID} label="Client ID" value={form.clientId} onChange={event => patch({ clientId: event.currentTarget.value })} width="full" autoComplete="off" spellCheck={false} error={fieldOf('CLIENT_ID')} hint="The same app’s, unless you made a new one."/>
-      <Input id={FIELD_ID.CLIENT_SECRET} label="Client secret" optional={!unreadable} type="password" value={form.secret} onChange={event => patch({ secret: event.currentTarget.value })} width="full" autoComplete="new-password" error={fieldOf('CLIENT_SECRET')} hint={unreadable ? 'From the app’s Credentials tab (step 4).' : 'Leave empty to keep the stored one.'}/>
+      <Input id={FIELD_ID.CLIENT_SECRET} label="Client secret" optional={secret.optional} type="password" value={form.secret} onChange={event => patch({ secret: event.currentTarget.value })} width="full" autoComplete="new-password" error={fieldOf('CLIENT_SECRET')} hint={secret.hint}/>
       <Textarea id={FIELD_ID.JWT} label="New JWT" rows={4} value={form.jwt} onChange={event => patch({ jwt: event.currentTarget.value })} placeholder="eyJraWQiOi…" spellCheck={false} autoComplete="off" error={fieldOf('JWT')} hint="Step 5 of the guide: limited to this app, with an expiry date."/>
       <Input id={FIELD_ID.CODE} label="Your authenticator code" value={form.code} onChange={event => patch({ code: event.currentTarget.value })} inputMode="numeric" autoComplete="one-time-code" width="sm" error={fieldOf('CODE')}/>
       <Alert tone="info" title="What happens">The old JWT, and the old secret if you enter a new one, are deleted here at once. {connection.mc.name} then shows as Not tested until the test passes. Revoke the old JWT in {mc} developer console too.</Alert>
@@ -286,28 +290,30 @@ function ReplaceDialog({ connection, onClose, onReplaced }: { connection: RcConn
 export function RcConnectionView({ connection, tested, openReplace = false }: { connection: RcConnection; /** From the list or the Overview: the dialog opens with the page. */ openReplace?: boolean; /** After Save and test: its result opens, or a line says it couldn't run. */ tested?: 'RAN' | 'NOT_RUN' }) {
   const actions = useConnectionActions(connection, () => document.getElementById(TEST_ID), { openTest: tested === 'RAN' }), mc = possessive(connection.mc.name);
   const router = useRouter(), [replacing, setReplacing] = useState(openReplace), [notRun, setNotRun] = useState(false), ending = jwtEnding(connection), refused = connection.state === 'REFUSED';
-  const openDialog = () => { setNotRun(false); setReplacing(true); };
-  // Focus goes back to what opens it (the button, or the menu it is in); to the page's title when the address opened it, or once it saved, since the buttons change.
+  const opener = useRef<HTMLElement | null>(null);
+  const openDialog = (from: HTMLElement | null = null) => { opener.current = from; setNotRun(false); setReplacing(true); };
+  // Focus goes back to what opened it (the button, or the menu it is in); to the page's title when the address opened it, or once it saved, since the buttons change.
   const closeReplace = (saved = false) => {
     const byAddress = !!window.location.search;
     setReplacing(false); if (byAddress) router.replace(window.location.pathname, { scroll: false });
-    setTimeout(() => (saved || byAddress ? document.getElementById(TITLE_ID) : document.querySelector<HTMLElement>(`#${ACTIONS_ID} [aria-haspopup="menu"]`) ?? document.querySelector<HTMLElement>(`#${ACTIONS_ID} button`))?.focus(), 0);
+    setTimeout(() => (saved || byAddress ? document.getElementById(TITLE_ID) : opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>(`#${ACTIONS_ID} [aria-haspopup="menu"]`) ?? document.querySelector<HTMLElement>(`#${ACTIONS_ID} button`))?.focus(), 0);
   };
   const replaced = (test: RcTest | null) => { closeReplace(true); setNotRun(!test); if (test) actions.showSaved(test); router.refresh(); };
   const last = lastTestStep(connection), lastWords = last && mcStepWords(last.step, connection);
   const line = connection.state === 'REFUSED' ? <>{connection.refusedCode === 'KEY_UNREADABLE' ? 'The stored credentials can’t be opened' : `RingCentral refused ${refusedWhat(connection.refusedCode)}`}{connection.refusedAt ? <> · since <LocalTime iso={connection.refusedAt}/></> : null}.</>
     : connection.state === 'CONNECTED' ? <>Connected{connection.lastTestAt ? <> · last test <LocalTime iso={connection.lastTestAt}/>, {connection.lastTest?.passed ? 'everything passed' : 'something failed'}</> : null}.</> : connection.lastTestAt ? <>Not tested · last test <LocalTime iso={connection.lastTestAt}/>, something failed.</> : <>Not tested · credentials added <LocalTime iso={connection.credentialsAddedAt}/>{connection.credentialsAddedBy ? ` by ${connection.credentialsAddedBy}` : ''}.</>;
+  const replaceButton = <Button size="sm" variant="outline" disabled={actions.busy} onClick={event => openDialog(event.currentTarget)}>Replace credentials</Button>;
   return <div className="space-y-6">
     <SettingsTitle id={TITLE_ID} title={[connection.mc.name, mcNumber(connection.mc)].filter(Boolean).join(' · ')} description={line}
-      action={<div id={ACTIONS_ID} className="flex flex-wrap gap-2">{refused && <Button disabled={actions.busy} onClick={openDialog}><KeyRound aria-hidden="true" className="size-4"/>Replace credentials</Button>}<Button id={TEST_ID} variant={connection.state === 'NOT_TESTED' ? undefined : 'outline'} disabled={actions.busy} onClick={() => { setNotRun(false); void actions.test(); }}><RefreshCw aria-hidden="true" className="size-4"/>{actions.busy ? 'Testing…' : 'Test connection'}</Button>
-        {!refused && <DropdownMenu label="More" triggerIcon={Ellipsis} align="end" items={[{ label: 'Replace credentials', icon: KeyRound, onSelect: openDialog, disabled: actions.busy }]}/>}</div>}/>
+      action={<div id={ACTIONS_ID} className="flex flex-wrap gap-2">{refused && <Button disabled={actions.busy} onClick={event => openDialog(event.currentTarget)}><KeyRound aria-hidden="true" className="size-4"/>Replace credentials</Button>}<Button id={TEST_ID} variant={connection.state === 'NOT_TESTED' ? undefined : 'outline'} disabled={actions.busy} onClick={() => { setNotRun(false); void actions.test(); }}><RefreshCw aria-hidden="true" className="size-4"/>{actions.busy ? 'Testing…' : 'Test connection'}</Button>
+        {!refused && <DropdownMenu label="More" triggerIcon={Ellipsis} align="end" items={[{ label: 'Replace credentials', icon: KeyRound, onSelect: () => openDialog(), disabled: actions.busy }]}/>}</div>}/>
     <Link href={HOME} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><ChevronLeft aria-hidden="true" className="size-4"/>RingCentral</Link>
     <Notice message={actions.error} error/>
     {tested === 'NOT_RUN' && !connection.lastTestAt && <NotRunLine saved={`${connection.mc.name} was added`}/>}
     {notRun && <NotRunLine saved="The new credentials were saved"/>}
-    {last && lastWords && <Alert tone={last.failed ? 'danger' : 'warning'} title={last.failed ? `The last test failed: ${lastWords.title}` : lastWords.title}>{lastWords.line}{lastWords.step && ` See ${lastWords.step} of the guide.`}</Alert>}
-    {connection.state === 'REFUSED' && <Alert tone="danger" title={refusedTitle(connection)} actions={<Button size="sm" variant="outline" disabled={actions.busy} onClick={openDialog}>Replace credentials</Button>}>{refusedFix(connection)}</Alert>}
-    {ending && <Alert tone={ending === 'OVER' ? 'danger' : 'warning'} title={<>{mc} JWT {ending === 'OVER' ? 'expired' : 'expires'} <LocalTime iso={connection.jwtExpiresAt!} format="date"/></>}>Make a new one, signed in as UGEM Workspace in {mc} developer console (step 5 of the guide), and replace the credentials{ending === 'OVER' ? '' : ' before then'}.</Alert>}
+    {last && lastWords && <Alert tone={last.failed ? 'danger' : 'warning'} title={last.failed ? `The last test failed: ${lastWords.title}` : lastWords.title} actions={wrongAccount(last.step.code) && replaceButton}>{lastWords.line}{lastWords.step && ` See ${lastWords.step} of the guide.`}</Alert>}
+    {connection.state === 'REFUSED' && <Alert tone="danger" title={refusedTitle(connection)} actions={replaceButton}>{refusedFix(connection)}</Alert>}
+    {ending && <Alert tone={ending === 'OVER' ? 'danger' : 'warning'} title={<>{mc} JWT {ending === 'OVER' ? 'expired' : 'expires'} <LocalTime iso={connection.jwtExpiresAt!} format="date"/></>} actions={replaceButton}>Make a new one, signed in as UGEM Workspace in {mc} developer console (step 5 of the guide), and replace the credentials{ending === 'OVER' ? '' : ' before then'}.</Alert>}
     <Card><CardHeader title="Checks"/><CardBody><p className="text-sm text-muted-foreground">Not available for MCs yet. {mc} numbers are checked by hand; nothing is read from its RingCentral except by Test connection.</p></CardBody></Card>
     <Disclosure title="Technical details" summary="The app, the integration user, the credentials">
       <div className="pt-2"><DescriptionList layout="rows" items={[

@@ -70,7 +70,7 @@ describe('Settings status (section 78)', () => {
     it('counts the accounts that work and those that need new credentials, the main one only while it is set up', () => {
       const connections = [mc('a', 'Bluebird'), mc('b', 'Cedar', { state: 'REFUSED', refusedCode: 'RC_TOKEN_400' }), mc('c', 'Ridgeline', { state: 'NOT_TESTED' })];
       assert.deepEqual(labels(status(connections)), ['1 connected', '1 needs new credentials']);
-      assert.deepEqual(labels(status(connections, main({ state: 'CONNECTED', configured: true, checksOn: true }))), ['2 connected', '1 needs new credentials', 'Checks on']);
+      assert.deepEqual(labels(status(connections, main({ state: 'CONNECTED', configured: true, checksOn: true }))), ['2 connected', '1 needs new credentials', 'Main company: checks on']);
       assert.deepEqual(labels(status([])), ['Not connected']); assert.deepEqual(labels(status([], main({ state: 'CONNECTED', configured: true }))), ['Connected', 'Checks off']);
     });
     it('puts each refusal and each JWT near its date under Needs you, by name, with a button that says whose', () => {
@@ -81,6 +81,8 @@ describe('Settings status (section 78)', () => {
         ['danger', 'RingCentral refused Lakeside’s client ID or secret', 'Replace credentials for Lakeside', '/settings/ringcentral/c?replace=1'],
         ['danger', 'Ridgeline’s RingCentral JWT expired Dec 1, 2026', 'Open Ridgeline’s connection', '/settings/ringcentral/d'],
         ['warning', 'Bluebird’s RingCentral JWT expires Dec 26, 2026', 'Open Bluebird’s connection', '/settings/ringcentral/a']]);
+      // What to do differs: a client ID or secret is checked against the app first.
+      assert.match(rcNeeds(result)[0].text, /^Cedar Line Carriers’ numbers are checked by hand until new credentials pass/); assert.equal(rcNeeds(result)[1].text, 'Check them against the app in Lakeside’s developer console, then replace them.');
       assert.equal(result.marks.ringcentral, 'danger');
       // The button's full name starts with the words it shows.
       for (const need of rcNeeds(result)) assert.ok((need.actionLabel ?? need.action).startsWith(need.action));

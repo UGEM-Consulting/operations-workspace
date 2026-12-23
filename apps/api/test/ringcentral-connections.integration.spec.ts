@@ -30,7 +30,7 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
   const admin = { id: '', role: Role.SYSTEM_ADMIN } as User, itUser = { id: '', role: Role.IT_SPECIALIST } as User;
   /** Each app's own account. */
   let apps: Record<string, Fake>, tokenStatus = 200, usersStatus = 200, whileAsked: (() => Promise<unknown>) | null = null, whileReading: (() => Promise<unknown>) | null = null;
-  const asked: { client: string; path: string; email: string | null }[] = [], codes: string[] = [], logged: string[] = [];
+  const asked: { client: string; path: string; email: string | null }[] = [], signIns: { client: string; secret: string; jwt: string | null }[] = [], codes: string[] = [], logged: string[] = [];
   const mfa = { checkManageCode: (_user: User, code: string) => { codes.push(code); return code === '123456' ? Promise.resolve() : Promise.reject(new UnauthorizedException('Invalid verification code')); } };
 
   beforeAll(async () => {
@@ -38,9 +38,11 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
     server = createServer((req, res: ServerResponse) => {
       const url = new URL(req.url ?? '/', 'http://fake'), send = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
       if (url.pathname === '/restapi/oauth/token') {
-        const client = Buffer.from((req.headers.authorization ?? '').slice(6), 'base64').toString().split(':')[0];
+        const [client, secret] = Buffer.from((req.headers.authorization ?? '').slice(6), 'base64').toString().split(':');
         asked.push({ client, path: 'token', email: null });
-        return tokenStatus === 200 && apps[client] ? send(200, { access_token: `token.${client}`, expires_in: 3600 }) : send(tokenStatus === 200 ? 401 : tokenStatus, { error_description: 'for lee@lakeside.example.test' });
+        // What the workspace signs in with, exactly.
+        let body = ''; req.on('data', (chunk: Buffer) => { body += chunk.toString(); });
+        return void req.on('end', () => { signIns.push({ client, secret, jwt: new URLSearchParams(body).get('assertion') }); if (tokenStatus === 200 && apps[client]) send(200, { access_token: `token.${client}`, expires_in: 3600 }); else send(tokenStatus === 200 ? 401 : tokenStatus, { error_description: 'for lee@lakeside.example.test' }); });
       }
       const client = (req.headers.authorization ?? '').replace('Bearer token.', ''), app = apps[client], email = url.searchParams.get('email');
       asked.push({ client, path: url.pathname, email });
@@ -81,7 +83,7 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
   };
   afterAll(async () => { await clear().catch(() => undefined); await db?.query(`UPDATE users SET status = 'INACTIVE' WHERE email LIKE 'rcmc.%@example.test'`).catch(() => undefined); await close?.(); await db?.destroy(); await new Promise(done => server?.close(done)); jest.restoreAllMocks(); });
   beforeEach(async () => {
-    await clear(); tokenStatus = 200; usersStatus = 200; whileAsked = null; whileReading = null; asked.length = 0; codes.length = 0; logged.length = 0;
+    await clear(); tokenStatus = 200; usersStatus = 200; whileAsked = null; whileReading = null; asked.length = 0; signIns.length = 0; codes.length = 0; logged.length = 0;
     apps = { [MAIN]: { account: '1001', users: [{ id: 1, email: 'alex@example.test', numbers: ['+15550100142'] }] },
       [LAKE]: { account: '2002', users: [{ id: 11, email: 'lee@lakeside.example.test', numbers: ['+15550100156'] }, { id: 12, email: 'sam@lakeside.example.test', numbers: ['+15550100157'] }] },
       [RIDGE]: { account: '3003', users: [] } };
@@ -283,16 +285,22 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       const [event] = await db.query(`SELECT metadata, "actorId" FROM staff_security_events WHERE type = 'RC_CREDENTIALS_REPLACED' AND metadata->>'connectionId' = $1`, [id]);
       expect(event).toEqual({ actorId: admin.id, metadata: { connectionId: id, mcId: lakeside, clientId: LAKE } });
       for (const shown of [saved, after, logged]) for (const secret of [SECRET, NEW_JWT]) expect(JSON.stringify(shown)).not.toContain(secret);
+      signIns.length = 0;
       expect((await connections.test(admin, id)).passed).toBe(true); expect((await connections.one(admin, id)).state).toBe('CONNECTED');
+      // The new JWT with the kept secret.
+      expect(signIns.filter(one => one.client === LAKE)).toEqual([{ client: LAKE, secret: SECRET, jwt: NEW_JWT }]);
     });
 
     it('takes a new app with its own secret, and the old Client ID is free for another MC', async () => {
       const { id } = await add();
       apps['lakeside-client-2'] = apps[LAKE]; delete apps[LAKE];
       const before = await stored(id);
-      expect(await replace(id, { clientId: 'lakeside-client-2', clientSecret: 'another-secret-9012' })).toMatchObject({ clientId: 'lakeside-client-2' });
-      expect((await stored(id)).secretCiphertext).not.toBe(before.secretCiphertext);
-      expect((await connections.test(admin, id)).passed).toBe(true);
+      const saved = await replace(id, { clientId: 'lakeside-client-2', clientSecret: 'another-secret-9012' }), after = await stored(id);
+      expect(saved).toMatchObject({ clientId: 'lakeside-client-2' }); expect(after.secretCiphertext).not.toBe(before.secretCiphertext);
+      signIns.length = 0; const tested = await connections.test(admin, id); expect(tested.passed).toBe(true);
+      expect(signIns.filter(one => one.client !== MAIN)).toEqual([{ client: 'lakeside-client-2', secret: 'another-secret-9012', jwt: NEW_JWT }]);
+      const events = await db.query(`SELECT metadata FROM staff_security_events WHERE metadata->>'connectionId' = $1`, [id]); expect(events).toHaveLength(2);
+      for (const shown of [saved, after, tested, events, logged]) for (const secret of ['another-secret-9012', NEW_JWT]) expect(JSON.stringify(shown)).not.toContain(secret);
       expect((await add({ mcId: ridgeline })).clientId).toBe(LAKE);
     });
 
@@ -306,7 +314,7 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       await refusesReplace(id, { code: '000000' }, 403, 'CODE', 'That code didn’t work.');
       // Without the key nothing can be encrypted.
       const values: Record<string, string> = { RINGCENTRAL_API_BASE: base }, config = { get: (key: string) => values[key] } as unknown as ConfigService, client = new RingCentralClient(config);
-      await refusesReplace(id, {}, 503, undefined, 'Add RINGCENTRAL_KEYS_ENCRYPTION_KEY', new RingCentralConnectionsService(db, client, new RingCentralService(db, client), mfa as unknown as MfaService, config));
+      await refusesReplace(id, {}, 503, 'NO_KEY', 'Add RINGCENTRAL_KEYS_ENCRYPTION_KEY', new RingCentralConnectionsService(db, client, new RingCentralService(db, client), mfa as unknown as MfaService, config));
       // A secret stored with another key can't be kept.
       const secret = (await stored(id)).secretCiphertext;
       await db.query(`UPDATE rc_connections SET "secretCiphertext" = "jwtCiphertext" WHERE id = $1`, [id]);
@@ -377,7 +385,7 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
     it('needs its encryption key; the main account works without it', async () => {
       const service = as({ RINGCENTRAL_KEYS_ENCRYPTION_KEY: undefined });
       expect((await service.list(admin)).encryptionReady).toBe(false);
-      await refuses({}, 503, undefined, 'Add RINGCENTRAL_KEYS_ENCRYPTION_KEY', service);
+      await refuses({}, 503, 'NO_KEY', 'Add RINGCENTRAL_KEYS_ENCRYPTION_KEY', service);
       expect((await main.test(admin)).passed).toBe(true);
     });
     it('with no main account set up there is nothing to compare with, and the result says so', async () => {
@@ -407,6 +415,10 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       // Never the whole list, nor the account's numbers; Sam is never asked for.
       expect(asked.filter(one => one.path === '/restapi/v1.0/account/~/extension').map(one => one.email)).toEqual(['lee@lakeside.example.test']);
       expect(asked.some(one => one.path.startsWith('/restapi/v2/') || one.path.includes('/12/'))).toBe(false);
+      // New credentials keep the list: still only the test user.
+      await staging.replaceCredentials(admin, id, { version: 1, clientId: LAKE, jwt: jwtFor(LAKE), code: '123456' }); asked.length = 0;
+      expect((await db.query(`SELECT "onlyEmails" FROM rc_connections WHERE id = $1`, [id]))[0].onlyEmails).toEqual(['lee@lakeside.example.test']);
+      expect((await staging.test(admin, id)).passed).toBe(true); expect(asked.filter(one => one.path === '/restapi/v1.0/account/~/extension').map(one => one.email)).toEqual(['lee@lakeside.example.test']);
       // A cleared list (whatever the row holds) reads nothing, not even a token.
       await db.query(`UPDATE rc_connections SET "onlyEmails" = '[]' WHERE id = $1`, [id]); asked.length = 0;
       expect((await staging.test(admin, id)).steps).toEqual([{ key: 'SIGN_IN', ok: false, code: 'NOT_LISTED' }]);

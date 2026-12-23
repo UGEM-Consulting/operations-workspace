@@ -76,7 +76,7 @@ export function responseError(path: string, status: number, data: unknown, json:
     return new ApiError(apiMessages.session, 'session', status);
   }
   if (status === 409) return new ApiError(message ?? 'This record changed. Reload and try again.', 'conflict', status, [], json ? serverReason(data) : undefined);
-  if (status === 503) return new ApiError(message ?? apiMessages.unavailable, 'unavailable', status);
+  if (status === 503) return new ApiError(message ?? apiMessages.unavailable, 'unavailable', status, [], json ? serverReason(data) : undefined);
   // A refusal may say why (a Google sign-in's 403 names NOT_LINKED, INACTIVE, OTHER_DOMAIN or EMAIL_DIFFERS).
   return new ApiError(message ?? apiMessages.generic, 'request', status, json ? serverMissing(data) : [], json ? serverReason(data) : undefined);
 }

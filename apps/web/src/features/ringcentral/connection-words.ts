@@ -12,9 +12,17 @@ export function refusedTitle(connection: Pick<RcConnection, 'refusedCode' | 'mc'
 /** What to do about it: Replace credentials is the page's main button then. */
 export function refusedFix(connection: Pick<RcConnection, 'refusedCode' | 'mc'>) {
   return connection.refusedCode === 'KEY_UNREADABLE' ? 'They were stored with another RINGCENTRAL_KEYS_ENCRYPTION_KEY. Replace them: the Client ID, the secret and the JWT.'
-    : connection.refusedCode === 'RC_TOKEN_401' ? `Check both against the app in ${possessive(connection.mc.name)} developer console (step 4 of the guide), then replace the credentials.`
+    : connection.refusedCode === 'RC_TOKEN_401' ? `Check both against the app in ${possessive(connection.mc.name)} developer console (step 4 of the guide) and make a new JWT (step 5), then replace the credentials.`
       : `It may be for another app, copied wrong, expired or revoked: make a new JWT (step 5 of the guide), then replace the credentials.`;
 }
+/** Replace credentials' secret field: whether it may stay empty, and what it asks for, by what refused the stored ones and whether the Client ID typed is another app's. */
+export function secretField(connection: Pick<RcConnection, 'refusedCode' | 'clientId'>, clientId: string): { optional: boolean; hint: string } {
+  if (clientId.trim() !== connection.clientId) return { optional: false, hint: 'The new app’s secret, from its Credentials tab (step 4).' };
+  if (connection.refusedCode === 'KEY_UNREADABLE') return { optional: false, hint: 'From the app’s Credentials tab (step 4).' };
+  return { optional: true, hint: connection.refusedCode === 'RC_TOKEN_401' ? 'Copy it again from the app’s Credentials tab (step 4). Empty keeps the stored one.' : 'Leave empty to keep the stored one.' };
+}
+/** A test that found another account: only new credentials fix it. */
+export const wrongAccount = (code: string | null | undefined) => code === 'MAIN_ACCOUNT' || code === 'OTHER_MC';
 /** Where an MC's words differ from the main company's (its credentials aren't in the server's settings); the rest are rcFailureWords'. */
 const FAILED: Record<string, string> = {
   RC_TOKEN_400: 'RingCentral refused the JWT. It may be for another app, copied wrong, expired or revoked.', RC_TOKEN_401: 'RingCentral refused the client ID or secret. Check both against the app’s Credentials tab.',
@@ -29,8 +37,8 @@ const n = (count: number | undefined, one: string) => `${count ?? 0} ${one}${cou
 
 /** The JWT's date, once it is over too: nothing reads an MC's account by itself yet, so its state can't say so. */
 export const jwtOver = (expiresAt: string | null, now = Date.now()) => !!expiresAt && Date.parse(expiresAt) <= now;
-/** From 14 days before the JWT's date, and after it: the list, the MC's page and the Overview all warn by this. A refusal already says more. */
-export const jwtEnding = (connection: Pick<RcConnection, 'jwtExpiresAt' | 'state'>, now = Date.now()): 'SOON' | 'OVER' | null => !connection.jwtExpiresAt || connection.state === 'REFUSED' || connection.state === 'REMOVED' ? null
+/** From 14 days before the JWT's date, and after it: the list, the MC's page and the Overview (the main company's too) all warn by this. A refusal already says more. */
+export const jwtEnding = (connection: { jwtExpiresAt: string | null; state: string }, now = Date.now()): 'SOON' | 'OVER' | null => !connection.jwtExpiresAt || connection.state === 'REFUSED' || connection.state === 'REMOVED' ? null
   : jwtOver(connection.jwtExpiresAt, now) ? 'OVER' : Date.parse(connection.jwtExpiresAt) - now < 14 * 86_400_000 ? 'SOON' : null;
 /** What the last test left to say on the page when its dialog is closed: what failed, or the role's warning. A refusal has its own words. */
 export function lastTestStep(connection: Pick<RcConnection, 'lastTest' | 'state'>): { step: RcTestStep; failed: boolean } | null {
@@ -49,7 +57,7 @@ export function mcStepWords(step: RcTestStep, connection: Pick<RcConnection, 'mc
   if (!step.ok) {
     const line = step.code === 'MAIN_ACCOUNT' ? `These credentials are for the main company’s account. Make the app in ${mc} own account, then replace the credentials with the new app’s.`
       : step.code === 'OTHER_MC' ? `These credentials are for ${step.mcName ? possessive(step.mcName) : 'another MC’s'} account. Make the app in ${mc} own account, then replace the credentials with the new app’s.` : failureWords(step.code);
-    return { title: step.key === 'ACCOUNT' && !['MAIN_ACCOUNT', 'OTHER_MC'].includes(step.code ?? '') ? 'Couldn’t check whose account it is' : failed, line, step: guideStepFor(step.key, step.code) };
+    return { title: step.key === 'ACCOUNT' && !wrongAccount(step.code) ? 'Couldn’t check whose account it is' : failed, line, step: guideStepFor(step.key, step.code) };
   }
   const line = step.key === 'SIGN_IN' ? `JWT accepted for ${mc} own app.` : step.key === 'ACCOUNT' ? step.code === 'MAIN_NOT_SET_UP' ? 'Not another MC’s account.' : 'Not the main company’s account, nor another MC’s.'
     : step.key === 'READ_USERS' ? connection.onlyTestUsers ? `${step.count ?? 0} of the ${n(connection.onlyTestUsers, 'test user')} listed for staging.` : `${n(step.count, 'user')} (call queues and other kinds are skipped).`

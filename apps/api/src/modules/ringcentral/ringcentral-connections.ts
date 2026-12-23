@@ -102,7 +102,7 @@ export class RingCentralConnectionsService {
 
   private get staging() { return this.config.get<string>('DEPLOYMENT_PURPOSE') === 'staging'; }
   private requireBox() {
-    if (!this.box) throw new ServiceUnavailableException('Add RINGCENTRAL_KEYS_ENCRYPTION_KEY in the API’s settings first: an MC’s secret and JWT are stored encrypted with it.');
+    if (!this.box) throw new ServiceUnavailableException({ message: 'Add RINGCENTRAL_KEYS_ENCRYPTION_KEY in the API’s settings first: an MC’s secret and JWT are stored encrypted with it.', reason: 'NO_KEY' });
     return this.box;
   }
   /** A pasted JWT: three parts, an expiry date (RingCentral's JWTs have none unless one is set), at most 4 KB. */
@@ -187,7 +187,8 @@ export class RingCentralConnectionsService {
 
   /**
    * Slice 1c, Replace credentials: the old JWT (and the old secret, when a new one is given) are overwritten at once, and the
-   * connection starts again at Not tested: nothing the old credentials found is kept, since a new app may be in another account.
+   * connection starts again at Not tested: the old test's results and the account's id go, since a new app may be in another account.
+   * The stored copy of users and the marks aren't touched (none exists before slice 2a, which must empty them when the account changed).
    * The checks switch stays as it is; only a passed test makes it count again. A test still running with the old ones keeps nothing.
    */
   async replaceCredentials(user: User, id: string, dto: ReplaceRcCredentialsDto) {

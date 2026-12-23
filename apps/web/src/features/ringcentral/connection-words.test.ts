@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { credentialProblem, emailsOf, jwtEnding, jwtOver, lastTestStep, mcStepWords, refusedFix, refusedTitle, showsMain } from './connection-words.ts';
+import { credentialProblem, emailsOf, jwtEnding, jwtOver, lastTestStep, mcStepWords, refusedFix, refusedTitle, secretField, showsMain, wrongAccount } from './connection-words.ts';
 import { guideStepFor, guideSteps } from './connect-guide-steps.ts';
 
 const connection = { mc: { id: 'x', name: 'Ridgeline Freight', mcNumber: '700505', accountsOnly: false }, onlyTestUsers: 0 };
@@ -29,6 +29,16 @@ describe('An MC’s RingCentral connection in words (section 89)', () => {
     assert.equal(refusedTitle(of('RC_TOKEN_400')), 'RingCentral refused Ridgeline Freight’s JWT'); assert.match(refusedFix(of('RC_TOKEN_400')), /step 5/);
     assert.equal(refusedTitle(of('RC_TOKEN_401')), 'RingCentral refused Ridgeline Freight’s client ID or secret'); assert.match(refusedFix(of('RC_TOKEN_401')), /step 4/);
     assert.match(refusedTitle(of('KEY_UNREADABLE')), /can’t be opened/);
+  });
+  it('asks for the same things wherever a refusal is shown: the page’s advice and the secret’s field', () => {
+    const stored = 'ridgeline-client', field = (refusedCode: string | null, clientId = stored) => secretField({ refusedCode, clientId: stored }, clientId), fix = (refusedCode: string) => refusedFix({ refusedCode, mc: connection.mc });
+    for (const [code, advice, optional, hint] of [['RC_TOKEN_400', /new JWT \(step 5/, true, /^Leave empty to keep the stored one\.$/], ['RC_TOKEN_401', /step 4 of the guide\) and make a new JWT \(step 5\)/, true, /^Copy it again .*Empty keeps the stored one\.$/], ['KEY_UNREADABLE', /the Client ID, the secret and the JWT/, false, /^From the app’s Credentials tab/]] as const) {
+      assert.match(fix(code), advice); assert.equal(field(code).optional, optional, code); assert.match(field(code).hint, hint);
+    }
+    // Another app's Client ID never works with the stored secret, whatever refused the old one.
+    for (const code of [null, 'RC_TOKEN_400', 'RC_TOKEN_401', 'KEY_UNREADABLE']) assert.deepEqual(field(code, 'another-client-12'), { optional: false, hint: 'The new app’s secret, from its Credentials tab (step 4).' });
+    assert.equal(field(null, ` ${stored} `).optional, true);
+    assert.deepEqual(['MAIN_ACCOUNT', 'OTHER_MC', 'MAIN_UNKNOWN', undefined].map(wrongAccount), [true, true, false, false]);
   });
   it('warns about the JWT from 14 days before its date, by one rule, and leaves a refusal to its own words', () => {
     const now = Date.parse('2026-12-23T12:00:00Z'), of = (jwtExpiresAt: string | null, state: 'CONNECTED' | 'NOT_TESTED' | 'REFUSED' = 'CONNECTED') => jwtEnding({ jwtExpiresAt, state }, now);
