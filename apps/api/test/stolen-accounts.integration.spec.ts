@@ -24,6 +24,7 @@ import { Role, User, UserStatus } from '../src/modules/users/user.entity';
 import { saveSignature } from '../src/modules/documents/saved-signature';
 import { png } from './documents.fixtures';
 import { completeMfa, enrolForTest, totpCode } from './mfa-helpers';
+import { clearTables } from './clear-tables';
 
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'admin2' | 'riley';
@@ -75,7 +76,7 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('TEST_DATABASE_URL must name a dedicated database ending in _test');
     db = await new DataSource(databaseOptions(env)).initialize();
     await db.runMigrations();
-    await db.query('TRUNCATE staff_sessions, login_attempts, users CASCADE');
+    await clearTables(db, 'TRUNCATE staff_sessions, login_attempts, users CASCADE');
     passwordHash = await hashPassword(password);
     for (const [key, role, firstName] of [['admin', Role.SYSTEM_ADMIN, 'Morgan'], ['admin2', Role.SYSTEM_ADMIN, 'Sam'], ['riley', Role.DISPATCHER_MANAGER, 'Riley']] as const)
       users[key] = await db.getRepository(User).save({ firstName, lastName: 'Example', email: `secure.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });

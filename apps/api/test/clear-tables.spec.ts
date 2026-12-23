@@ -10,7 +10,7 @@ describe('clearing tables between tests', () => {
   });
   it('is used for every TRUNCATE … CASCADE in the suites', () => {
     const direct = readdirSync(__dirname).filter(file => file.endsWith('.spec.ts') && file !== 'clear-tables.spec.ts')
-      .flatMap(file => [...readFileSync(join(__dirname, file), 'utf8').matchAll(/\bquery\(\s*(['"`])\s*TRUNCATE\b(?:(?!\1)[\s\S])*?\bCASCADE\b/g)].map(() => file));
+      .flatMap(file => [...readFileSync(join(__dirname, file), 'utf8').matchAll(/\bquery\(\s*(['"`])(?:(?!\1)[\s\S])*?\bTRUNCATE\b(?:(?!\1)[^;])*?\bCASCADE\b/g)].map(() => file));
     expect([...new Set(direct)]).toEqual([]);
   });
 });
