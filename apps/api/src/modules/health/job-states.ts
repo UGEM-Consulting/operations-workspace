@@ -8,8 +8,8 @@ export const NEEDS_LOOK: readonly JobState[] = ['LOST_SETUP', 'FAILING', 'LATE']
 
 /** Where a job was turned off: SERVER is a setting on the API's host, the others are pages here. */
 export const OFF_IN = ['GOOGLE_CHECKS', 'GOOGLE_ACTIONS', 'RC_CHECKS', 'RETENTION', 'SERVER'] as const;
-/** Why reads are paused or a Monday run counts as failed, when no failure code says it. */
-export const JOB_REASONS = ['KEY_REFUSED', 'KEY_UNREADABLE', 'KEY_NOT_TESTED', 'RC_REFUSED', 'DIDNT_FINISH'] as const;
+/** Why reads are paused, a Monday run counts as failed or staff get no sign-in codes, when no failure code says it. */
+export const JOB_REASONS = ['KEY_REFUSED', 'KEY_UNREADABLE', 'KEY_NOT_TESTED', 'RC_REFUSED', 'DIDNT_FINISH', 'NO_STAFF_SENDER'] as const;
 export type OffIn = (typeof OFF_IN)[number];
 export type JobReason = (typeof JOB_REASONS)[number];
 
@@ -57,10 +57,11 @@ export function dueAt(from: Date, rule: JobRule): Date {
 /**
  * Whether a job reaches the administrators' Needs you: Late or No longer set up at once, Failing once it hasn't worked for its
  * own Late time (from its last good run, settings change or passed test, or the server's start when there is none), so one bad
- * read doesn't flash there and a restart doesn't hide it.
+ * read doesn't flash there and a restart doesn't hide it. Staff codes with no sender (section 93) are there at once: only a
+ * changed setting and a restart end that.
  */
 export function needsYou(state: JobState, facts: JobFacts, startedAt: Date, now = new Date()): boolean {
-  return state === 'FAILING' ? now >= dueAt(latest(facts.lastOkAt, facts.changedAt) ?? startedAt, facts.rule) : NEEDS_LOOK.includes(state);
+  return state === 'FAILING' ? facts.reason === 'NO_STAFF_SENDER' || now >= dueAt(latest(facts.lastOkAt, facts.changedAt) ?? startedAt, facts.rule) : NEEDS_LOOK.includes(state);
 }
 
 /** The one rule for a job's state (rules sheet section 90, States). startedAt: when this server started. */
