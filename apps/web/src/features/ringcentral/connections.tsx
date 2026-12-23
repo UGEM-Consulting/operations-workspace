@@ -15,7 +15,7 @@ import { LocalTime } from '@/components/ui/local-time';
 import { Badge, type StatusTone } from '@/components/ui/status-badge';
 import { DangerRow, DangerZone } from '@/features/settings/danger-zone';
 import { SettingsTitle } from '@/features/settings/settings-title';
-import { unanswered } from '@/features/users/secure-dialogs';
+import { unanswered } from '@/features/users/refusal';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { credentialProblem, emailsOf, jwtEnding, jwtOver, lastTestStep, mcStepWords, possessive, RC_FIELDS, refusedFix, refusedTitle, refusedWhat, secretField, showsMain, wrongAccount, type RcField } from './connection-words';
 import { RcConnectGuide, RcConnectGuideLink } from './connect-guide';
