@@ -31,8 +31,8 @@ export default async function RcSettingsPage({ searchParams }: { searchParams: P
   const { removed } = await searchParams, gone = removed ? await loadRcConnection(removed) : null;
   return <div className="space-y-6"><PageCrumb label="RingCentral"/>
     <SettingsTitle id="rc-title" title="RingCentral" action={<AddRcConnectionButton data={connections}/>} description="One connection per RingCentral account: the main company’s and each MC’s own. Read only: nothing here changes RingCentral."/>
-    <RcConnectionsCard data={connections} main={settings} removed={gone?.state === 'REMOVED' ? gone.mc.name : null}/>
-    <section id="main" aria-labelledby="rc-main" className="scroll-mt-20 space-y-4">
+    <RcConnectionsCard data={connections} main={settings} removed={gone?.state === 'REMOVED' ? { id: gone.id, name: gone.mc.name } : null}/>
+    <section id="main-company" tabIndex={-1} aria-labelledby="rc-main" className="scroll-mt-20 space-y-4 outline-none">
       <div><h2 id="rc-main" className="text-base font-semibold">Main company</h2><p className="mt-0.5 text-sm text-muted-foreground"><StateLine settings={settings}/></p></div>
       {main}
     </section>

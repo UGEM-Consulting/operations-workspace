@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
+import { AddRcConnectionDto } from '../src/modules/ringcentral/ringcentral-connections';
 import { RcKnownDto } from '../src/modules/ringcentral/ringcentral-compare';
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -323,6 +324,21 @@ describe('The emergency administrator and RingCentral (section 85)', () => {
     expect(emergencyMay('ringcentral/settingsX')).toBe(false);
     expect(emergencyMay('ringcentral/settings/read')).toBe(false);
     expect(emergencyMay('ringcentral/read')).toBe(false);
+    // MCs' own accounts (section 89): none of them.
+    for (const path of ['', '/6f1d2c3b-0000-4000-8000-000000000089/test', '/6f1d2c3b-0000-4000-8000-000000000089/remove']) expect(emergencyMay(`ringcentral/connections${path}`)).toBe(false);
+  });
+});
+
+describe('Add an MC’s RingCentral account: what the request may hold (section 89)', () => {
+  const errors = (over: object) => validateSync(plainToInstance(AddRcConnectionDto, { mcId: '6f1d2c3b-0000-4000-8000-000000000089', clientId: 'lakeside-client-1', clientSecret: 'fictional-secret-5678', jwt: 'a.b.c', code: '123456', ...over })).flatMap(error => Object.values(error.constraints ?? {}));
+  it('refuses each bad field in the dialog’s words', () => {
+    expect(errors({})).toEqual([]); expect(errors({ onlyEmails: ['lee@lakeside.example.test'] })).toEqual([]);
+    expect(errors({ mcId: '' })).toContain('Choose the MC.');
+    for (const clientId of ['', 'has a space here', 'short']) expect(errors({ clientId })).toContain('Enter the Client ID from the app’s Credentials tab, with no spaces.');
+    expect(errors({ clientSecret: 'has a space here' })).toContain('Enter the Client secret from the app’s Credentials tab, with no spaces.');
+    for (const code of ['', '123', undefined]) expect(errors({ code })).toContain('Enter the code from your authenticator app.');
+    expect(errors({ jwt: 'x'.repeat(20_001) })).toContain('That’s too long for a JWT. Copy it again from the developer console.');
+    expect(errors({ onlyEmails: Array.from({ length: 21 }, (_, n) => `t${n}@example.test`) })).toContain('List at most 20 test users.');
   });
 });
 

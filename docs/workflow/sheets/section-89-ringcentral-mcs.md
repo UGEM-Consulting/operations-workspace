@@ -32,7 +32,7 @@
 | Emergency administrator | The main account as today (section 85). **Nothing of MC connections** (default, confirm): their routes answer 404, as Google's MC connections do | The main account as today. No buttons on checklists or the compare page |
 | GM | The lines on checklists | Nothing |
 
-Everyone else gets nothing, View only included. The connection routes answer 404 to them, and the compare and line routes answer 403, as in section 85.
+Everyone else gets nothing, View only included. The connection routes answer 403 to them (the guard, as Google's; the service itself answers 404), and the compare and line routes answer 403, as in section 85.
 
 **Routes:** they all sit under `ringcentral/connections`, never under `settings/`, so the emergency administrator's write exceptions never reach them. There is one path per action: list and add; one connection; its checks switch; test; read; credentials; remove. Nothing is added to EMERGENCY_EXACT. The service refuses every connection route for the emergency administrator with a 404 too, so the guard isn't the only check. The BFF allowlist names each path exactly.
 

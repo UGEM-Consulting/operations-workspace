@@ -20,12 +20,22 @@ export function refusedFix(connection: Pick<RcConnection, 'refusedCode' | 'mc'>)
 const FAILED: Record<string, string> = {
   RC_TOKEN_400: 'RingCentral refused the JWT. It may be for another app, copied wrong, expired or revoked.', RC_TOKEN_401: 'RingCentral refused the client ID or secret. Check both against the app’s Credentials tab.',
   RC_404: 'RingCentral couldn’t find the account’s users.', FILTER_IGNORED: 'RingCentral sent more than the listed test users, so staging stopped reading. Tell the workspace’s developer.',
+  MAIN_UNKNOWN: 'The main company’s RingCentral didn’t answer, so the two accounts couldn’t be compared. Run the main company’s Test connection first.',
   KEY_UNREADABLE: 'The stored credentials can’t be opened with this server’s RINGCENTRAL_KEYS_ENCRYPTION_KEY.', NOT_LISTED: 'No test user is listed for this connection, so staging asked RingCentral nothing.',
 };
 const failureWords = (code: string | null | undefined) => FAILED[code ?? ''] ?? rcFailureWords(code) ?? 'The test failed. Try again in a few minutes.';
 const TITLES: Record<string, [passed: string, failed: string]> = { SIGN_IN: ['Signed in to RingCentral', 'Couldn’t sign in to RingCentral'], ACCOUNT: ['', 'Another account'], READ_USERS: ['Read users', 'Couldn’t read users'],
   READ_NUMBERS: ['Read direct numbers', 'Couldn’t read direct numbers'], FIELDS: ['Only the fields we keep', 'A step failed'] };
 const n = (count: number | undefined, one: string) => `${count ?? 0} ${one}${count === 1 ? '' : 's'}`;
+
+/** The JWT's date, once it is over too: nothing reads an MC's account by itself yet, so its state can't say so. */
+export const jwtOver = (expiresAt: string | null, now = Date.now()) => !!expiresAt && Date.parse(expiresAt) <= now;
+/** What the last test left to say on the page when its dialog is closed: what failed, or the role's warning. A refusal has its own words. */
+export function lastTestStep(connection: Pick<RcConnection, 'lastTest' | 'state'>): { step: RcTestStep; failed: boolean } | null {
+  if (connection.state === 'REFUSED' || !connection.lastTest) return null;
+  const failed = connection.lastTest.steps.find(step => !step.ok && !step.warning), warned = connection.lastTest.steps.find(step => step.warning && step.code === 'MORE_THAN_READ');
+  return failed ? { step: failed, failed: true } : warned ? { step: warned, failed: false } : null;
+}
 
 /** One line of an MC's Test connection: its title, the words under it, and the guide's step that fixes it. */
 export function mcStepWords(step: RcTestStep, connection: Pick<RcConnection, 'mc' | 'onlyTestUsers'>): { title: string; line: string; step: string | null } {
@@ -35,11 +45,11 @@ export function mcStepWords(step: RcTestStep, connection: Pick<RcConnection, 'mc
       : { title: 'Couldn’t check the integration user’s role', line: `Check in ${mc} Admin Portal that it has only the role “Workspace read”; the connection works either way.`, step: null };
   const [passed, failed] = TITLES[step.key] ?? ['Another check passed', 'Another check failed'];
   if (!step.ok) {
-    const line = step.code === 'MAIN_ACCOUNT' ? `These credentials are for the main company’s account. Make the app in ${mc} own account.`
-      : step.code === 'OTHER_MC' ? `These credentials are for ${step.mcName ? possessive(step.mcName) : 'another MC’s'} account. Make the app in ${mc} own account.` : failureWords(step.code);
+    const line = step.code === 'MAIN_ACCOUNT' ? `These credentials are for the main company’s account. Make the app in ${mc} own account, then remove this connection and add it again with the new credentials.`
+      : step.code === 'OTHER_MC' ? `These credentials are for ${step.mcName ? possessive(step.mcName) : 'another MC’s'} account. Make the app in ${mc} own account, then remove this connection and add it again with the new credentials.` : failureWords(step.code);
     return { title: step.key === 'ACCOUNT' && !['MAIN_ACCOUNT', 'OTHER_MC'].includes(step.code ?? '') ? 'Couldn’t check whose account it is' : failed, line, step: guideStepFor(step.key, step.code) };
   }
-  const line = step.key === 'SIGN_IN' ? `JWT accepted for ${mc} own app.` : step.key === 'ACCOUNT' ? 'Not the main company’s account, nor another MC’s.'
+  const line = step.key === 'SIGN_IN' ? `JWT accepted for ${mc} own app.` : step.key === 'ACCOUNT' ? step.code === 'MAIN_NOT_SET_UP' ? 'Not another MC’s account. The main company’s RingCentral isn’t set up here, so it couldn’t be compared.' : 'Not the main company’s account, nor another MC’s.'
     : step.key === 'READ_USERS' ? connection.onlyTestUsers ? `${step.count ?? 0} of the ${n(connection.onlyTestUsers, 'test user')} listed for staging.` : `${n(step.count, 'user')} (call queues and other kinds are skipped).`
       : step.key === 'READ_NUMBERS' ? `${n(step.count, 'number')} on users${connection.onlyTestUsers ? '' : ` · ${n(step.companyCount, 'company number')}`}.`
         : step.key === 'FIELDS' ? 'Contact details RingCentral sends are dropped; calls, messages and recordings are never asked for.' : '';

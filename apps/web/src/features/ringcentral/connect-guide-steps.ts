@@ -32,16 +32,18 @@ export function guideSteps(mcName?: string, staging = false): Step[] {
       ...(staging ? ['~On staging: make a separate app and JWT for staging, and add a test user to this account with a made-up name, such as `Workspace Test`. Staging reads only that user.'] : [])] },
     { title: 'Then here: add the credentials and test', where: 'here', line: 'The test says what is missing, and which step fixes it.', clicks: [
       '**Next: the credentials** › Client ID, Client secret, JWT and your authenticator code › **Save and test**. The MC’s page opens with the result.',
-      '~If the test fails: **Signed in** failed → the JWT or client was copied wrong, the JWT is for another app, or it expired (steps 4–5). **Another account** → the app was made in the wrong account (step 1). **Read users** failed → the role can’t view users, or the app lacks Read Accounts (steps 2 and 4). **More than read** → remove the extra permissions from Workspace read (step 2); the checks work either way.'] },
+      '~If the test fails: **Couldn’t sign in to RingCentral** → the JWT or client was copied wrong, the JWT is for another app, or it expired (steps 4–5). **Another account** → the app was made in the wrong account (step 1). **Couldn’t read users** → the role can’t view users, or the app lacks Read Accounts (steps 2 and 4). **The integration user can do more than read** → remove the extra permissions from Workspace read (step 2); the connection works either way.'] },
   ];
 }
 /** Who it needs and how long, above the steps. */
 export const GUIDE_INTRO = 'You need a Super Admin of that MC’s RingCentral account. About 20 minutes the first time. Open each step’s How to do it for the exact clicks.';
 
 /** RingCentral not answering, or credentials this server can't open, aren't fixed by a step of the guide. */
-const NO_STEP = /^(TIMEOUT|NETWORK|BAD_ANSWER|KEY_UNREADABLE|NOT_LISTED|FILTER_IGNORED|TOO_MANY_PAGES|FAILED|RC_(TOKEN_)?(5XX|429))$/;
+const NO_STEP = /^(MAIN_UNKNOWN|TIMEOUT|NETWORK|BAD_ANSWER|KEY_UNREADABLE|NOT_LISTED|FILTER_IGNORED|TOO_MANY_PAGES|FAILED|RC_(TOKEN_)?(5XX|429))$/;
 /** Which step of the guide fixes a test line, or null. */
 export function guideStepFor(key: string, code?: string | null) {
   if (code && NO_STEP.test(code)) return null;
+  if (code === 'RC_401') return 'step 5';
+  if (code === 'RC_403') return 'steps 2 and 4';
   return key === 'SIGN_IN' ? 'steps 4 and 5' : key === 'ACCOUNT' ? 'step 1' : key === 'READ_USERS' || key === 'READ_NUMBERS' ? 'steps 2 and 4' : key === 'ROLE' ? 'step 2' : null;
 }

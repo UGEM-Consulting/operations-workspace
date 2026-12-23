@@ -38,8 +38,8 @@ const REASON_CODES: Record<string, string[]> = {
   'api/src/modules/it/co-driver-staff.ts': ['OFF'],
   'api/src/modules/it/it.service.ts': ['RELOAD'],
   'api/src/modules/onboarding/onboarding.service.ts': ['ALREADY_HERE', 'ALREADY_HERE_EXPECTED', 'PHONE_ON_FILE', 'SUBMIT_LOCKED'],
-  // Section 89: the field of Add an MC's RingCentral account the refusal is about; features/ringcentral/connections.tsx shows it there.
-  'api/src/modules/ringcentral/ringcentral-connections.ts': ['CLIENT_ID', 'MC'],
+  // Section 89: the field of Add an MC's RingCentral account the refusal is about; features/ringcentral/connections.tsx shows it there. REMOVED: it goes back to the list, which says so.
+  'api/src/modules/ringcentral/ringcentral-connections.ts': ['CLIENT_ID', 'MC', 'REMOVED'],
 };
 
 /** Web files reviewed (Dec 18): their 409 handling is right for a refusal too, or their 409 comes from a route that sends no code. */

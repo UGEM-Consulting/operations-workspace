@@ -93,13 +93,24 @@ export class RingCentralService {
     if (row.refusedAt) return 'REFUSED';
     return row.testPassedAt ? 'CONNECTED' : 'NOT_CONFIGURED';
   }
-  /** RingCentral's id for the main account (section 89: no MC may be connected to it): stored by its test, else asked once; null when it isn't known. */
-  async mainAccountId(): Promise<string | null> {
+  /**
+   * RingCentral's id for the main account (section 89: no MC may be connected to it): stored by its test, else asked once.
+   * Without one, NOT_SET_UP (there is no main account here to compare with) or UNKNOWN (it couldn't be asked: never "not the same").
+   */
+  async mainAccountId(): Promise<{ id: string } | 'NOT_SET_UP' | 'UNKNOWN'> {
     const [{ accountId }] = await this.db.query(`SELECT "accountId" FROM rc_settings WHERE id = 1`) as { accountId: string | null }[];
-    if (accountId || !this.client.configured) return accountId;
+    if (accountId) return { id: accountId };
+    if (!this.client.configured) return 'NOT_SET_UP';
     const asked = await this.client.accountId().catch(() => null);
-    if (asked) await this.db.query(`UPDATE rc_settings SET "accountId" = $1 WHERE id = 1`, [asked]);
-    return asked;
+    if (!asked) return 'UNKNOWN';
+    await this.db.query(`UPDATE rc_settings SET "accountId" = $1 WHERE id = 1`, [asked]);
+    await this.releaseMain(asked);
+    return { id: asked };
+  }
+  /** An MC connected to this account before the main company's was known goes back to Not tested, its last test saying why. */
+  private releaseMain(accountId: string) {
+    return this.db.query(`UPDATE rc_connections SET "testPassedAt" = NULL, "accountId" = NULL, "checksOn" = false, "lastTestAt" = now(), "lastTest" = $2 WHERE "accountId" = $1 AND "removedAt" IS NULL`,
+      [accountId, JSON.stringify({ at: new Date().toISOString(), passed: false, steps: [{ key: 'SIGN_IN', ok: true }, { key: 'ACCOUNT', ok: false, code: 'MAIN_ACCOUNT' }] })]);
   }
   /** On staging, how many test users are read; 0 everywhere else. */
   get onlyTestUsers() { return this.client.onlyEmails.length; }
@@ -158,6 +169,7 @@ export class RingCentralService {
       "refusedAt" = CASE WHEN $3 THEN NULL WHEN $4 THEN coalesce("refusedAt", now()) ELSE "refusedAt" END,
       -- Which refusal it is (the JWT, or the client ID and secret) stays until a pass, whatever later tests fail with.
       "refusedCode" = CASE WHEN $3 THEN NULL WHEN $4 THEN $2 ELSE "refusedCode" END, "accountId" = coalesce($5, "accountId") WHERE id = 1`, [JSON.stringify(result), failure, passed, refused, accountId]);
+    if (accountId) await this.releaseMain(accountId);
     return result;
   }
 }

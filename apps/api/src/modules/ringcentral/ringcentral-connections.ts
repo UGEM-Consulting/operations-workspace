@@ -150,7 +150,8 @@ export class RingCentralConnectionsService {
       return this.view(row);
     }).catch((error: unknown) => {
       // Two administrators adding the same app to different MCs at the same moment: the unique index decides.
-      if (unique(error)?.code === '23505') throw new ConflictException('That MC or Client ID was just connected by someone else. Reload to see it.');
+      if (unique(error)?.constraint === 'UQ_rc_connections_client') throw new ConflictException({ message: 'That Client ID was just used by another connection. Make a new app in this MC’s own RingCentral account (steps 4–5).', reason: 'CLIENT_ID' });
+      if (unique(error)?.code === '23505') throw new ConflictException({ message: 'Someone else just connected that MC.', reason: 'MC' });
       throw error;
     });
   }
@@ -162,13 +163,21 @@ export class RingCentralConnectionsService {
       return { clientId: row.clientId, clientSecret: this.box.open(row.secretCiphertext, RingCentralConnectionsService.aad(row.id, row.mcId, 'secret')), jwt: this.box.open(row.jwtCiphertext, RingCentralConnectionsService.aad(row.id, row.mcId, 'jwt')) };
     } catch { return null; }
   }
+  /** Removed by another administrator while this page was open: the web goes back to the list, which says so. */
+  private refuseRemoved(row: Row | undefined) {
+    if (!row) throw new NotFoundException();
+    if (row.removedAt) throw new ConflictException({ message: 'This connection was already removed.', reason: 'REMOVED' });
+  }
   /** Whether the account the app is in is this MC's own: not the main company's, nor one already connected. */
   private async accountStep(row: Row, accountId: string): Promise<RcTestStep> {
     // The main account's id comes from its own test; one that passed before slice 1b is asked for once here.
     const main = await this.main.mainAccountId();
-    if (main === accountId) return { key: 'ACCOUNT', ok: false, code: 'MAIN_ACCOUNT' };
+    if (main === 'UNKNOWN') return { key: 'ACCOUNT', ok: false, code: 'MAIN_UNKNOWN' };
+    if (main !== 'NOT_SET_UP' && main.id === accountId) return { key: 'ACCOUNT', ok: false, code: 'MAIN_ACCOUNT' };
     const [other] = await this.rows(`c."accountId" = $1 AND c.id <> $2 AND c."removedAt" IS NULL`, [accountId, row.id]);
-    return other ? { key: 'ACCOUNT', ok: false, code: 'OTHER_MC', mcName: other.mcName } : { key: 'ACCOUNT', ok: true };
+    return other ? { key: 'ACCOUNT', ok: false, code: 'OTHER_MC', mcName: other.mcName }
+      // Nothing to compare with yet: the page says so, and the main account's own test compares when it is set up.
+      : { key: 'ACCOUNT', ok: true, ...(main === 'NOT_SET_UP' ? { code: 'MAIN_NOT_SET_UP' } : {}) };
   }
 
   /**
@@ -179,7 +188,7 @@ export class RingCentralConnectionsService {
     this.admin(user);
     this.requireBox();
     const [row] = await this.rows(`c.id = $1`, [id]);
-    if (!row || row.removedAt) throw new NotFoundException();
+    this.refuseRemoved(row);
     await countTest(this.db, user);
     const credential = this.open(row);
     let accountId: string | null = null;
@@ -193,26 +202,26 @@ export class RingCentralConnectionsService {
       "refusedAt" = CASE WHEN $3 THEN NULL WHEN $4 THEN coalesce("refusedAt", now()) ELSE "refusedAt" END,
       "refusedCode" = CASE WHEN $3 THEN NULL WHEN $4 THEN $5 ELSE "refusedCode" END,
       "accountId" = CASE WHEN $7 THEN NULL ELSE coalesce($6, "accountId") END WHERE id = $1 AND "removedAt" IS NULL AND "jwtCiphertext" = $8`,
-    [id, JSON.stringify(result), passed, refused, failure, accountId, wrongAccount, row.jwtCiphertext]).catch((error: unknown) => {
+    [id, JSON.stringify(result), passed, refused, failure, failure === 'MAIN_UNKNOWN' ? null : accountId, wrongAccount, row.jwtCiphertext]).catch((error: unknown) => {
       // Another MC's test found the same account at the same moment.
       if (unique(error)?.code === '23505') return [[], 0];
       throw error;
     }) as [unknown, number];
-    if (!updated) throw new ConflictException('This connection changed while it was being tested. Reload and test again.');
+    if (!updated) throw new ConflictException('This connection changed while it was being tested. The page has reloaded. Check it, then test again.');
     return result;
   }
 
-  /** Remove: the secret, the JWT, the test users, the MC's readings and its marks go now; the row stays as history. */
+  /** Remove: the secret, the JWT and its date, the account's id, the test users and results, the MC's readings and its marks go now; the MC, the client ID, who and when stay as history. */
   async remove(user: User, id: string, dto: RemoveRcConnectionDto) {
     this.admin(user);
     return this.db.transaction(async em => {
       const [row] = await this.rows(`c.id = $1`, [id], em, true);
-      if (!row || row.removedAt) throw new NotFoundException();
-      if (row.version !== dto.version) throw new ConflictException('Someone else changed this connection. Reload to see it.');
+      this.refuseRemoved(row);
+      if (row.version !== dto.version) throw new ConflictException('Someone else changed this connection. The page has reloaded. Check it, then try again.');
       if (dto.name.trim().toLowerCase() !== row.mcName.trim().toLowerCase()) throw new BadRequestException('Type the MC’s name exactly to remove its connection.');
       for (const table of ['rc_directory_users', 'rc_numbers', 'rc_known']) await em.query(`DELETE FROM ${table} WHERE "connectionId" = $1`, [id]);
       await em.query(`UPDATE rc_connections SET "removedAt" = now(), "removedBy" = $2, "secretCiphertext" = NULL, "jwtCiphertext" = NULL, "onlyEmails" = '[]', "checksOn" = false, "readingUntil" = NULL,
-        "lastTest" = NULL, "lastFailureCode" = NULL, "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadNumbers" = NULL, "lastReadMs" = NULL,
+        "accountId" = NULL, "jwtExpiresAt" = NULL, "lastTestAt" = NULL, "lastTest" = NULL, "testPassedAt" = NULL, "refusedAt" = NULL, "refusedCode" = NULL, "lastFailureCode" = NULL, "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadNumbers" = NULL, "lastReadMs" = NULL,
         version = version + 1, "updatedAt" = now(), "updatedBy" = $2 WHERE id = $1`, [id, user.id]);
       await this.event(em, user, 'RC_CONNECTION_REMOVED', row);
       return { removed: true };

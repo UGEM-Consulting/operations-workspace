@@ -819,6 +819,27 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S88 slice 2 | staging test | wording | Should fix | Undo leaving says nothing was removed under a line naming a closed account | fixed |
 | 2026-12-23 | S33 company accounts | staging test | missing-state | Should fix | Open again refused for a previous owner names a tick that isn't there | fixed |
 | 2026-12-23 | S88 slice 2 | staging test | design-mismatch | Should fix | On wide screens a recorded email's done line sits at the right, away from its text | fixed |
+| 2026-12-23 | S89 slice 1b | security, privacy, database, tests, architect, engineer | security-boundary | Should fix | Main account’s id unknown: an app in the main account passed as the MC’s own | fixed |
+| 2026-12-23 | S89 slice 1b | ux, engineer, accessibility | missing-state | Should fix | Pasted credentials lost after Back with no Discard question | fixed |
+| 2026-12-23 | S89 slice 1b | ux, wording | missing-state | Should fix | A failed test that isn’t a refusal left no trace on the MC’s page | fixed |
+| 2026-12-23 | S89 slice 1b | wording | wording | Should fix | Another account didn’t say to remove and add again | fixed |
+| 2026-12-23 | S89 slice 1b | accessibility, ux | accessibility | Should fix | Focus lost after Test, Cancel from a row’s menu and a second removal | fixed |
+| 2026-12-23 | S89 slice 1b | accessibility | accessibility | Should fix | Duplicate id main: Settings below went to the top | fixed |
+| 2026-12-23 | S89 slice 1b | accessibility | accessibility | Should fix | Remove dialog opened past what it deletes (no focusTitle) | fixed |
+| 2026-12-23 | S89 slice 1b | wording | wording | Should fix | Guide step contradicted the words for RC_401 and RC_403 | fixed |
+| 2026-12-23 | S89 slice 1b | tests | test-gap | Should fix | Same-account race, Add DTO refusals and emergency paths untested | fixed |
+| 2026-12-23 | S89 slice 1b | ux, engineer, accessibility | missing-state | Later | Saved but the test couldn’t run: nothing said so | fixed |
+| 2026-12-23 | S89 slice 1b | security, privacy, database | security-boundary | Later | The main test didn’t notice an MC already on its account | fixed |
+| 2026-12-23 | S89 slice 1b | security, database | security-boundary | Later | Stored main account id is stale if the server’s credentials move to another account | later |
+| 2026-12-23 | S89 slice 1b | ux, wording | wording | Later | “JWT expires” after the date had passed | fixed |
+| 2026-12-23 | S89 slice 1b | engineer, wording | stale-version | Later | Test or Remove on a removed connection said Not Found | fixed |
+| 2026-12-23 | S89 slice 1b | wording | wording | Later | Test result, guide and Remove wordings | fixed |
+| 2026-12-23 | S89 slice 1b | privacy, wording | privacy-scope | Later | Remove kept fields its dialog didn’t name | fixed |
+| 2026-12-23 | S89 slice 1b | wording | db-integrity | Later | Two adds at once didn’t name the field | fixed |
+| 2026-12-23 | S89 slice 1b | accessibility | accessibility | Later | Row buttons small on phones; no Testing… from a row’s menu | fixed |
+| 2026-12-23 | S89 slice 1b | tests | test-gap | Later | Removed event, refused removals and log leak check | fixed |
+| 2026-12-23 | S89 slice 1b | architect, wording | duplicated-rule | Later | State and refusal rules, checkCode, credential patterns, possessive() | later |
+| 2026-12-23 | S89 slice 1b | accessibility | accessibility | Later | Google’s settings page has the same duplicate id main | later |
 
 ## Proposed checks
 
@@ -985,6 +1006,7 @@ From the section 87 slice 3 review (Dec 23):
 - accessibility: fail when a `tone="danger"` Dialog has an input but no `focusTitle`, with a short allowlist (seen in: S92 design, S92 slice 1, S92 slice 2).
 
 - **From S89 design (proposed, not built):** a script that fails when a raw query on a table with a "connectionId" column (rc_*, google_*) has no "connectionId" in its WHERE, ON CONFLICT or INSERT columns, with an allowlist for whole-table maintenance (db-integrity; seen in S89 slice 1a (12 of 12 statements needed their own test), S75 slice 1 ×2, S83 slice 2, S89 design). check:migrations failing when a migration drops or replaces a unique constraint that an ON CONFLICT target in dev's code names (deploy-overlap; S81, S82, S84, S86, S89 designs). The route-roles inventory failing when an EMERGENCY_EXACT pattern matches a route whose service has no emergency test (role-scope; S75 slices 1–2, S85 slices 2–3, S89 design).
+- **From S89 slice 1b (proposed, not built):** the in-page link script also fails on an id a page shares with the shell (S88 slice 1, S90 slice 1, now here); a danger Dialog with an input and no `focusTitle` (S92 design and slices 1–2, now here); focus after a dialog cancelled from a row’s menu and after a busy button (S83 slice 2, S85 slices 2–3, S92, now here); and a table of test step by code checking that the words and the guide’s step agree (S85 slice 1, S90 slice 2, now here).
 
 ## Built checks
 

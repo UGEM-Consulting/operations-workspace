@@ -10,6 +10,7 @@ export default async function RcConnectionPage({ params, searchParams }: { param
   await requirePage('settings');
   const connection = await loadRcConnection((await params).id);
   if (!connection || connection.state === 'REMOVED') notFound();
-  // Not keyed: a refresh after a test brings the new state in, and its open result stays. ?tested=1 (Save and test) opens the result.
-  return <><PageCrumb label={connection.mc.name}/><RcConnectionView connection={connection} openTest={(await searchParams).tested === '1'}/></>;
+  // Not keyed: a refresh after a test brings the new state in, and its open result stays. ?tested=1 (Save and test) opens the result, 0 says the test couldn't run.
+  const { tested } = await searchParams;
+  return <><PageCrumb label={connection.mc.name}/><RcConnectionView connection={connection} tested={tested === '1' ? 'RAN' : tested === '0' ? 'NOT_RUN' : undefined}/></>;
 }
