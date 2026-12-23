@@ -41,3 +41,56 @@ Later, also done:
 - The picker screens' descriptions say "after IT picks".
 - The hourly sweep writes UNKNOWN for a buy left by an API that died.
 - Still open for the build: with Show 100 on a phone, the dialog's buttons should stay fixed at the bottom.
+
+## Second round, Dec 23: Add to RingCentral, recording by direction, alignment
+**What the user asked:**
+- the license type here (Add to RingCentral);
+- one license bought on staging to test, then deleted;
+- the step to work while NumberLookup is pending;
+- separate inbound and outbound recording switches;
+- any MC first;
+- SMS by RingCentral's approved campaign;
+- a check of misaligned buttons and fields.
+
+**RingCentral's public API, checked Dec 23:**
+- **Adding a user:** possible with `POST /account/~/extension`, type User. The app needs Edit Accounts, which RingCentral support grants; the role needs Add/Remove Users.
+- **Licenses:** no license can be chosen or bought through the API, so only RingEX users with a license already bought. Video Pro+ and Video Pro are added in the Admin Portal.
+- **Recording:** set per direction with `callDirection` (Inbound, Outbound or All).
+- **SMS campaign (10DLC):** no API. Phone System › 10DLC TCR Registration › Number Assignment.
+- **Deleting a user:** possible through the API, but the workspace never does it.
+
+**Alignment** (an audit of all 55 screens, fixed in section 89's own CSS):
+- the doubled backdrop behind dialogs;
+- the Needs you rows;
+- side-by-side fields at different heights;
+- the "RingCentral says" lines;
+- phone card padding;
+- description lists;
+- flush table cards;
+- the IT guide indent;
+- numbers wrapping;
+- the Main company row's More menu;
+- the dialog Back button.
+
+**Reviewers:** review-ux (with an alignment recheck), review-wording, review-security. Pass 2 was run because of the Blocker.
+
+| id | Severity | Finding | Fix |
+|---|---|---|---|
+| security-1 | Blocker | Add/Remove Users also deletes users, but the sheet said "can't create or delete users" | The Risk text, the Authorization line, "What it is", Settings › Never, the Options alert and Not included all say it now. To verify: an add-only right from RingCentral support |
+| security-2 | Should fix | Add and the single recording route were missing from the routes and emergency refusals | `…/add-user`, `…/add-checked` and `…/recording` are in the route list, the BFF line and the emergency refusals |
+| security-3 | Should fix | Add's body was undefined, and the email could come from the client | The DTO takes the extension and names only. The email comes from the checklist, at the account's domain, and an MC with no Google domain is refused |
+| security-4 | Should fix | An UNKNOWN add could create a second user | A live email check, and Add stays off until a live read or Checked in the Admin Portal |
+| security-5 | Should fix | No daily cap on adds | 5 a day per account, counted in rc_number_buys (kind ADD) |
+| ux-1 | Should fix | Change recording showed before a user existed | Hidden, with a note |
+| ux-2 | Should fix | Once one direction was saved, there was no way to turn on the other | The button stays while a direction differs from the rule |
+| ux-3 | Should fix | Setup switches didn't say what RingCentral has now | "Now off in RingCentral" |
+| ux-4 | Should fix | Add was disabled after "no free license" | It stays enabled |
+| ux-5 | Should fix | The removal button rendered grey | Red "Turn off in RingCentral" |
+| ux-6, wording-4 | Should fix | Old scope words in Settings, Lines, Needs you and the Changes cards | Updated |
+| ux-7 | Should fix | The phone compare cards' More menu was pushed down by the alignment fix | Header kept as a row |
+| ux-8 | Should fix | Phone tiles were one per row | Two by two |
+| wording-1, 2, 5, 6 | Should fix | The old Admin Portal add advice, recording words without a direction, refusals not in the sheet | Updated; refusals listed under Refused, and why |
+| wording-3 | Should fix | The read line claimed a direction before it was checked | Uses the direction words. If RingCentral's list gives none, it falls back to "Calls recorded in RingCentral" (slice 6 checks it) |
+| ux-p2-1, ux-p2-2 | Should fix (pass 2) | The Options alert and the MC change setup steps understated the role and left out the support ticket | Updated |
+| wording-7, ux-p2-3, ux-p2-4 | Later | Design wording | Fixed |
+| alignment | Later | On the phone, the "Left, still enabled" tile label touches its arrow | Open |

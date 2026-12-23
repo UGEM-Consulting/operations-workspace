@@ -584,6 +584,16 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S89 new numbers | judge (security-3 fix) | security-boundary | Should fix | Checked in the Admin Portal press missing from the route list, allowlist and emergency refusals | fixed |
 | 2026-12-23 | S89 new numbers | judge (security-4 fix) | missing-state | Should fix | MC staging testNumbers rule still refused every new number; limited to recording | fixed |
 | 2026-12-23 | S89 new numbers | judge (security-2 fix) | db-integrity | Should fix | Pending buy had no table, migration, rollback or retention line | fixed |
+| 2026-12-23 | S89 add users | security | role-scope | Blocker | Add/Remove Users also deletes users; sheet said the credential can't | fixed |
+| 2026-12-23 | S89 add users | security | role-scope | Should fix | add-user and recording routes missing from routes, BFF and emergency refusals | fixed |
+| 2026-12-23 | S89 add users | security | role-scope | Should fix | Add body undefined; email from the checklist at the account's domain | fixed |
+| 2026-12-23 | S89 add users | security | refusal-order | Should fix | UNKNOWN add could create a second user | fixed |
+| 2026-12-23 | S89 add users | security | limit-accounting | Should fix | No daily cap on adds | fixed |
+| 2026-12-23 | S89 add users | ux | missing-state | Should fix | Recording button before a RingCentral user exists; no way back to the other direction | fixed |
+| 2026-12-23 | S89 add users | ux | design-mismatch | Should fix | Setup switches without current state; removal button grey; old scope words | fixed |
+| 2026-12-23 | S89 add users | ux | layout | Should fix | Alignment fix broke phone compare card header; tiles one per row | fixed |
+| 2026-12-23 | S89 add users | wording | copy-consistency | Should fix | Old Admin Portal add advice, direction-less recording words, refusals missing from sheet | fixed |
+| 2026-12-23 | S89 alignment | ux | layout | Should fix | Doubled dialog backdrop, misaligned side-by-side fields, Needs you rows, says-lines, phone padding (14 causes) | fixed |
 
 ## Proposed checks
 
@@ -755,3 +765,4 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-22 | S91 design | A "Mark the step Completed too" box in the Assign and recording dialogs | missing-state |
 | 2026-12-22 | S91 design | Hide Turn on recording when "callers not told" is already known | missing-state |
 | 2026-12-23 | S89 new numbers | Phone: keep the dialog buttons fixed at the bottom with Show 100 | layout |
+| 2026-12-23 | S89 add users | Phone compare tile label touches its arrow | layout |

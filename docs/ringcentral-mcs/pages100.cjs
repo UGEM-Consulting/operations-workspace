@@ -35,7 +35,17 @@ const EXTRA = '.dlgbg{min-height:100%;display:grid;place-items:start center;padd
   + '.phone-dlg .uo-overlay{padding:0}.phone-dlg .uo-dialog{max-width:none;width:100%;border-radius:0;border:0}.phone-dlg .dlgbg{padding:0}'
   + '.pcards{display:grid;gap:var(--space-3)}'
   + '@media (max-width:1023px){.opts{grid-template-columns:minmax(0,1fr)}}'
-  + '@media (max-width:639px){.guide>li{grid-template-columns:24px minmax(0,1fr);gap:var(--space-2);padding:var(--space-3)}.guide .n{width:24px;height:24px}.how{padding-left:var(--space-4)}.opt dl{grid-template-columns:minmax(0,1fr)}}';
+  + '@media (max-width:639px){.guide>li{grid-template-columns:24px minmax(0,1fr);gap:var(--space-2);padding:var(--space-3)}.guide .n{width:24px;height:24px}.how{padding-left:var(--space-4)}.opt dl{grid-template-columns:minmax(0,1fr)}}'
+  + '.dlgover .uo-overlay,.dlgbg .uo-overlay{position:static;inset:auto;background:none;padding:0;min-height:0}.dlgbg{min-height:100vh}'
+  + '.two .need li,.stack .need li{grid-template-columns:24px minmax(0,1fr);align-items:start}.two .need li>.uo-btn,.stack .need li>.uo-btn{grid-column:2;justify-self:start;width:auto}.need .uo-icon{margin-top:2px}'
+  + '.grid2,.grid2f,.grid4f{align-items:end}'
+  + '.rcsays{display:grid;justify-items:start;align-items:start;gap:var(--space-1)}.rcsays .uo-badge--neutral{background:var(--card)}'
+  + '.uo-dl--rows dd{display:block;overflow-wrap:anywhere;margin-top:0}.uo-dl--rows .uo-dl__item{align-items:baseline}'
+  + '.uo-card>.uo-card__body--flush:first-child{padding-top:0}.uo-card__actions:has(.uo-progress){margin-top:0}'
+  + '.gtask .uo-disclosure summary,.gtask .uo-disclosure__body{padding-left:0;padding-right:0}'
+  + '.rcnowrap{white-space:nowrap}.rccards .hd>.stack-sm{min-width:0}.rctiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3)}'
+  + '.uo-dialog__foot>.uo-btn--ghost:first-child{margin-left:calc(-1 * var(--space-3))}'
+  + '@media (max-width:639px){.uo-card__body--flush{padding:var(--space-3) 0 0}}';
 const page = (name, width, height, subtitle, body) => ({ name, group: G, width, height, subtitle, body, style: base.style + EXTRA, pre: base.pre });
 const setPage = (name, width, height, subtitle, body) => ({ name, group: G, width, height, subtitle, body, style: setBase.style + EXTRA, pre: setBase.pre });
 const esc = text => text.replace(/'/g, '’');
@@ -94,7 +104,7 @@ const ROWACT = (button, who, items) => `h('div', { style: { display: 'flex', gap
 const MC_MORE = (main) => [['Open', 'arrow-right'], ...(main === 'test' ? [] : [['Test connection', 'refresh-cw']]), ['Replace read credentials', 'key-round'], '-', ['Remove connection', 'trash-2', true]];
 const CONN = (name, secondary, state, sub, actions) => `{ c: h(U.Person, { name: ${T(name)}, secondary: ${T(secondary)} }), s: h('div', { style: { display: 'grid', gap: '4px', justifyItems: 'start' } }, ${state}, h('span', { className: 'small muted' }, ${T(sub)})), x: ${actions} }`;
 const ROWS_CONN = [
-  CONN('Main company', 'From the server’s settings', BADGE('success', 'Connected'), 'Checks on · read 9:12 AM', `h(U.Button, { size: 'sm', variant: 'outline' }, 'Settings below')`),
+  CONN('Main company', 'From the server’s settings', BADGE('success', 'Connected'), 'Checks on · read 9:12 AM', ROWACT("h(U.Button, { size: 'sm', variant: 'outline' }, 'Settings below')", 'Main company', [['Test connection', 'refresh-cw'], ['Read now', 'refresh-cw']])),
   CONN('Lakeside Carriers', 'MC 700404', BADGE('danger', 'RingCentral refused the JWT'), 'Checks paused since Dec 21, 7:00 AM', ROWACT("h(U.Button, { size: 'sm', icon: 'key-round', 'aria-label': 'Replace read credentials for Lakeside Carriers' }, 'Replace read credentials')", 'Lakeside Carriers', MC_MORE())),
   CONN('Bluebird Logistics', 'MC 700202', BADGE('success', 'Connected'), 'Checks on · read 9:12 AM · JWT expires Jan 2', ROWACT(BTN('Open', 'outline', null, ", 'aria-label': 'Open Bluebird Logistics’ connection'"), 'Bluebird Logistics', MC_MORE().slice(1))),
   CONN('Ridgeline Freight', 'MC 700505', BADGE('neutral', 'Not tested'), 'Checks off', ROWACT("h(U.Button, { size: 'sm', icon: 'refresh-cw', 'aria-label': 'Test connection for Ridgeline Freight' }, 'Test connection')", 'Ridgeline Freight', MC_MORE('test')))];
@@ -106,7 +116,7 @@ const MAIN_SETTINGS = `h('section', { 'aria-labelledby': 'rc-main', className: '
       h(U.Card, { title: 'Checks', description: 'Reads RingCentral every hour from 7 AM to 7 PM Eastern and when a checklist opens. The read app never changes RingCentral.', actions: ${BTN('Test connection', 'outline', 'refresh-cw')} },
         h('div', { className: 'switches' }, ${SW('Read-only checks', 'Shows what RingCentral says on IT’s checklists and in Compared with RingCentral. Turning it off empties the stored copy of RingCentral’s users and the marks made on it, and turns the main company’s changes off; it asks first.', true)})),
       h(U.Disclosure, { title: 'Technical details', summary: 'The read app, the integration user, what it keeps' }, h('p', { className: 'small muted' }, 'As section 85: the read credential in the server’s settings, never shown here.')),
-      h(U.Card, { title: 'Changes', description: 'Choose a number and recording buttons on IT’s setup and removal checklists, with the main company’s change credential (server settings).', actions: ${BTN('Test changes', 'outline', 'refresh-cw')} }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Change credential', value: 'In the server’s settings · JWT expires Mar 22, 2027' }, { label: 'Last test', value: 'Today 9:00 AM: passed · plan Advanced · callers told on inbound and outbound calls' }] })),
+      h(U.Card, { title: 'Changes', description: 'Add to RingCentral, Choose a number and Change recording on IT’s setup and removal checklists, with the main company’s change credential (server settings).', actions: ${BTN('Test changes', 'outline', 'refresh-cw')} }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Change credential', value: 'In the server’s settings · JWT expires Mar 22, 2027' }, { label: 'Last test', value: 'Today 9:00 AM: passed · plan Advanced · callers told on inbound and outbound calls' }] })),
       ${DANGER('Turning changes on needs a passed Test changes and your authenticator code; off never asks for a code.', [['Changes in RingCentral', 'On for the main company’s people.', 'Turn off…']])})`;
 const LIST_BODY = (table, extra = '') => `${extra}h(U.Card, { title: 'Connections', description: 'A number is compared with the account it is in. Numbers at an MC with no connection are checked by hand.', flush: true }, ${table}),
     h('p', { className: 'small', style: { margin: 0 } }, h('a', { href: '#' }, 'How to connect an MC’s RingCentral account')),
@@ -198,10 +208,10 @@ const TECH = (mc, refused) => `h(U.Disclosure, { title: 'Technical details', sum
 const MC_ACTIONS = (refused) => `h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, ${refused ? `h(U.Button, { icon: 'key-round' }, 'Replace read credentials'), h(U.Button, { variant: 'outline', icon: 'refresh-cw' }, 'Test connection')` : `h(U.Button, { variant: 'outline', icon: 'refresh-cw' }, 'Test connection')`}, ${refused ? 'null' : "h(U.DropdownMenu, { triggerIcon: 'ellipsis', label: 'More', align: 'end', items: [{ label: 'Replace read credentials', icon: 'key-round' }] })"})`;
 // An MC's Changes card: its own change credential, with Replace and Remove on the card's own More menu.
 const MC_CHANGES = (state) => state === 'on'
-  ? `h(U.Card, { title: 'Changes', description: 'Choose a number and recording buttons on IT’s checklists for Bluebird’s people, with Bluebird’s own change credential, “UGEM Workspace Change”, made in Bluebird’s account.', actions: h('div', { style: { display: 'flex', gap: '8px' } }, ${BTN('Test changes', 'outline', 'refresh-cw')}, h(U.DropdownMenu, { triggerIcon: 'ellipsis', label: 'More for the change credential', align: 'end', items: [{ label: 'Replace change credential', icon: 'key-round' }, { separator: true }, { label: 'Remove change credential', icon: 'trash-2', danger: true }] })) }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Change credential', value: 'Stored encrypted · added Dec 22 by Morgan Ellis · JWT expires Mar 22, 2027' }, { label: 'Last test', value: 'Today 9:05 AM: passed · plan Advanced · callers told on inbound and outbound calls' }] }))`
-  : `h(U.Card, { title: 'Changes', description: 'Off. Choose a number and recording buttons for Bluebird’s people need Bluebird’s own change credential.', actions: h(U.Button, { size: 'sm', icon: 'plus' }, 'Add the change credential') }, h('ol', { className: 'bullets small' },
-        h('li', null, 'In Bluebird’s Admin Portal, a Super Admin adds a user “UGEM Workspace Change” with the role “Workspace change”: view users, edit company phone numbers, call recording. Never an administrator role.'),
-        h('li', null, 'As yourself, in Bluebird’s developer console, a private server-only app “UGEM Workspace Change” with JWT auth, Read Accounts and Edit Accounts. Not the read app.'),
+  ? `h(U.Card, { title: 'Changes', description: 'Add to RingCentral, Choose a number and Change recording on IT’s checklists for Bluebird’s people, with Bluebird’s own change credential, “UGEM Workspace Change”, made in Bluebird’s account.', actions: h('div', { style: { display: 'flex', gap: '8px' } }, ${BTN('Test changes', 'outline', 'refresh-cw')}, h(U.DropdownMenu, { triggerIcon: 'ellipsis', label: 'More for the change credential', align: 'end', items: [{ label: 'Replace change credential', icon: 'key-round' }, { separator: true }, { label: 'Remove change credential', icon: 'trash-2', danger: true }] })) }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Change credential', value: 'Stored encrypted · added Dec 22 by Morgan Ellis · JWT expires Mar 22, 2027' }, { label: 'Last test', value: 'Today 9:05 AM: passed · plan Advanced · callers told on inbound and outbound calls' }] }))`
+  : `h(U.Card, { title: 'Changes', description: 'Off. Add to RingCentral, Choose a number and Change recording for Bluebird’s people need Bluebird’s own change credential.', actions: h(U.Button, { size: 'sm', icon: 'plus' }, 'Add the change credential') }, h('ol', { className: 'bullets small' },
+        h('li', null, 'In Bluebird’s Admin Portal, a Super Admin adds a user “UGEM Workspace Change” with the role “Workspace change”: view and add users, edit company phone numbers, call recording. Never an administrator role. Then ask RingCentral support to grant Edit Accounts and NumberLookup to the change app (step 2).'),
+        h('li', null, 'As yourself, in Bluebird’s developer console, a private server-only app named “UGEM Workspace Change” with JWT auth, Read Accounts and Edit Accounts. Not the read app.'),
         h('li', null, 'Signed in as “UGEM Workspace Change”, a JWT for that app only, with an expiry date.'),
         h('li', null, 'Add the change credential here, then Test changes, then turn changes on in the Danger zone.')))`;
 const MC_PAGE = (dialog, statusLine, changes = 'on') => {
@@ -212,7 +222,7 @@ const MC_PAGE = (dialog, statusLine, changes = 'on') => {
     ${TECH('Bluebird')},
     ${MC_CHANGES(changes)},
     ${DANGER('Changes, and removing, each ask first. Turning changes on needs a passed Test changes and your authenticator code.', [
-      changes === 'on' ? ['Changes in RingCentral', 'On: Choose a number and the recording buttons for Bluebird’s people. Turning off never asks for a code.', 'Turn off…'] : ['Changes in RingCentral', 'Off: add Bluebird’s change credential and pass Test changes first.', 'Turn on…'],
+      changes === 'on' ? ['Changes in RingCentral', 'On: Add to RingCentral, Choose a number and Change recording for Bluebird’s people. Turning off never asks for a code.', 'Turn off…'] : ['Changes in RingCentral', 'Off: add Bluebird’s change credential and pass Test changes first.', 'Turn on…'],
       ['Remove this connection', 'Bluebird’s numbers go back to checked by hand. Its stored read, marks and both credentials are deleted; who added and removed it stays.', 'Remove connection…']])}`, false, MC_ACTIONS(false));
   return dialog ? withDialog(body, dialog) : body;
 };
@@ -282,7 +292,7 @@ const STATES = shell('settings', crumbs('Design', 'Section 89', 'Connection stat
       h(U.Card, { title: 'On Overview, under Needs you', flush: true }, h('ul', { className: 'need' },
         ${NEED('circle-alert', 'd', 'RingCentral refused Lakeside’s JWT', 'Lakeside’s numbers are checked by hand until new read credentials pass the test. Since Dec 21, 7:00 AM.', 'Replace read credentials', 'Replace read credentials for Lakeside Carriers')},
         ${NEED('circle-alert', 'd', 'RingCentral refused Cedar Line’s client ID or secret', 'Check them against the app in Cedar Line’s developer console, then replace them.', 'Replace read credentials', 'Replace read credentials for Cedar Line Carriers')},
-        ${NEED('circle-alert', 'd', 'RingCentral refused Lakeside’s change sign-in', 'Choose a number and the recording buttons for Lakeside’s people are hidden until an administrator runs Test changes on Lakeside’s page in Settings › RingCentral. The checks still run.', 'Open Lakeside’s connection', 'Open Lakeside Carriers’ connection')},
+        ${NEED('circle-alert', 'd', 'RingCentral refused Lakeside’s change sign-in', 'Add to RingCentral, Choose a number and Change recording for Lakeside’s people are hidden until an administrator runs Test changes on Lakeside’s page in Settings › RingCentral. The checks still run.', 'Open Lakeside’s connection', 'Open Lakeside Carriers’ connection')},
         ${NEED('triangle-alert', 'w', 'Bluebird’s RingCentral JWT expires Jan 2', 'Make a new one in Bluebird’s developer console and replace it before then.', 'Open Bluebird’s connection', 'Open Bluebird’s connection')})),
       ${NOTE('Who sees MC connections', 'Administrators. The emergency administrator sees only the main company’s settings, as today; MC connections answer 404 for them, as Google’s MC connections do.')},
       ${NOTE('Every MC already connected', 'Add is disabled, as on Google’s page, with “Every MC in Lists has a RingCentral connection.” under the list.')}))`);
@@ -314,7 +324,7 @@ const SETUP = shell('it', crumbs('IT', 'IT tasks', 'Riley Stone'), `h(U.PageHead
 const MENU = (who) => `h(U.DropdownMenu, { triggerIcon: 'ellipsis', label: ${T(`More for ${who}`)}, align: 'end', items: [{ label: 'Mark as known', icon: 'check' }] })`;
 const ACT = (button, num) => `h('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end' } }, ${button ? BTN(button, 'outline', null, `, 'aria-label': ${T(`${button}: ${num}`)}`) : ''}${button ? ', ' : ''}${MENU(num)})`;
 const PICK = (chosen) => `h('div', { role: 'group', 'aria-label': 'RingCentral account', style: { display: 'flex', flexWrap: 'wrap', gap: '8px' } }, ${[['all', 'All · 10'], ['main', 'Main company · 6'], ['blue', 'Bluebird · 4'], ['lake', 'Lakeside · paused']].map(([key, label]) => `h(U.Button, { size: 'sm', variant: '${key === chosen ? 'secondary' : 'outline'}', 'aria-pressed': ${key === chosen} }, ${T(label)})`).join(', ')})`;
-const CROW = (what, acct, num, who, says, button) => `{ w: ${what}, c: ${T(acct)}, n: ${T(num)}, p: ${T(who)}, r: ${T(says)}, a: ${ACT(button, num)} }`;
+const CROW = (what, acct, num, who, says, button) => `{ w: ${what}, c: ${T(acct)}, n: h('span', { className: 'rcnowrap' }, ${T(num)}), p: ${T(who)}, r: ${T(says)}, a: ${ACT(button, num)} }`;
 const ALL_ROWS = [
   CROW(BADGE('danger', 'Left, still enabled'), 'Main company', '(555) 010-0177 · ext. 231', 'Casey Hart · left Dec 19 · removal open', 'Enabled, ext. 231', 'Open removal'),
   CROW(BADGE('danger', 'Left, still enabled'), 'Bluebird', '(555) 010-0156 · ext. 121', 'Sam Ortiz · left Dec 18 · removal open', 'Enabled, ext. 121', 'Open removal'),
@@ -390,7 +400,7 @@ const COMPARE_PHONE = shell('register', crumbs('Accounts register', 'RingCentral
   h(U.Select, { label: 'RingCentral account', value: 'b', width: 'full', options: [{ value: 'a', label: 'All · 10' }, { value: 'm', label: 'Main company · 6' }, { value: 'b', label: 'Bluebird · 4' }, { value: 'l', label: 'Lakeside · paused' }] }),
   h('p', { className: 'small muted', style: { margin: 0 } }, 'Bluebird · last read 9:14 AM · every hour, 7 AM to 7 PM'),
   h('p', { className: 'rcstatus', role: 'status' }, 'Read 9:14 AM: 23 users, 23 numbers.'),
-  h('div', { className: 'grid2' },
+  h('div', { className: 'rctiles' },
     h(U.StatCard, { label: 'Left, still enabled', value: 1, tone: 'danger', href: '#' }),
     h(U.StatCard, { label: 'Not in RingCentral', value: 0, tone: 'neutral', href: '#' }),
     h(U.StatCard, { label: 'Differs or disabled', value: 1, tone: 'warning', href: '#' }),
