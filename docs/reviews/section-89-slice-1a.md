@@ -25,3 +25,13 @@
 ## For the later slices
 - UQ_rc_known and the second try in markKnown go together: slice 2b removes both.
 - MC checks go on only after slice 2a is live, and are turned off before rolling back past 1a.
+
+## Judge (pass 2, on the fix commit)
+Every finding was real and is fixed; no Blocker or Should fix left. Two wording items were fixed afterwards: the one-way sentence says "turn the checks on again" and the question keeps "doesn't bring them back".
+
+## Staging test list
+1. As an administrator, Settings › RingCentral: the checks are still on, with the last read's users and numbers as before.
+2. IT › Accounts register › Compared with RingCentral: the same rows as before the deploy. Mark one difference as known, then Not known any more.
+3. A checklist's RingCentral step still shows its line, and Check now works.
+4. As the emergency administrator, Settings › RingCentral with the checks on: the switch says only an everyday administrator can turn them on again. Turn them off and save: the switch is disabled with the reason.
+5. As an everyday administrator, turn the checks on again and wait for a read (or press Read RingCentral now): the numbers come back. Marks don't.

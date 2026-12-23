@@ -803,9 +803,11 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S89 read only | ux | missing-state | Should fix | Main company's settings not drawn under the phone list | fixed |
 | 2026-12-23 | S89 slice 1a | tests | test-gap | Should fix | 4 account-limit tests passed without the limit (full read deletes, lookup by email, Check now early return, compare marks) | fixed |
 | 2026-12-23 | S89 slice 1a | ux | missing-state | Should fix | Emergency administrator told only after saving that turning the checks off is one-way | fixed |
-| 2026-12-23 | S89 slice 1a | engineer | refusal-order | Later | Two first marks at the same instant: 23505 on the constraint kept for an older API | fixed |
+| 2026-12-23 | S89 slice 1a | engineer | db-integrity | Later | Two first marks at the same instant: 23505 on the constraint kept for an older API | fixed |
 | 2026-12-23 | S89 slice 1a | architect | duplicated-rule | Later | readCoverage wrote the account limit by hand | fixed |
 | 2026-12-23 | S89 slice 1a | tests | demo-gap | Later | Demo settings without canTurnOn | fixed |
+| 2026-12-23 | S89 slice 1a | ux | wording | Later | Disabled switch didn't say who can turn the checks on | fixed |
+| 2026-12-23 | S89 slice 1a | judge (ux-1 fix) | wording | Later | "turn them on again" could read as the marks | fixed |
 
 ## Proposed checks
 
@@ -967,7 +969,7 @@ From the section 87 slice 3 review (Dec 23):
 - wording: extend the proposed "Built-strings diff" to list any sentence in register-words.ts, plural ones included, that the sheet doesn't have (seen in: S82, S84, S86, S88 design; now S87 slice 3).
 - duplicated-rule (new): a script that fails when assignedRingCentralPhoneNumber and ringCentralNumber are picked by kind outside COLUMNS in account-closures.ts and a short allowlist (seen in: S87 slice 2; now S87 slice 3).
 
-- **From S89 design (proposed, not built):** a script that fails when a raw query on a table with a "connectionId" column (rc_*, google_*) has no "connectionId" in its WHERE, ON CONFLICT or INSERT columns, with an allowlist for whole-table maintenance (db-integrity; seen in S75 slice 1 ×2, S83 slice 2, S89 design). check:migrations failing when a migration drops or replaces a unique constraint that an ON CONFLICT target in dev's code names (deploy-overlap; S81, S82, S84, S86, S89 designs). The route-roles inventory failing when an EMERGENCY_EXACT pattern matches a route whose service has no emergency test (role-scope; S75 slices 1–2, S85 slices 2–3, S89 design).
+- **From S89 design (proposed, not built):** a script that fails when a raw query on a table with a "connectionId" column (rc_*, google_*) has no "connectionId" in its WHERE, ON CONFLICT or INSERT columns, with an allowlist for whole-table maintenance (db-integrity; seen in S89 slice 1a (12 of 12 statements needed their own test), S75 slice 1 ×2, S83 slice 2, S89 design). check:migrations failing when a migration drops or replaces a unique constraint that an ON CONFLICT target in dev's code names (deploy-overlap; S81, S82, S84, S86, S89 designs). The route-roles inventory failing when an EMERGENCY_EXACT pattern matches a route whose service has no emergency test (role-scope; S75 slices 1–2, S85 slices 2–3, S89 design).
 
 ## Built checks
 

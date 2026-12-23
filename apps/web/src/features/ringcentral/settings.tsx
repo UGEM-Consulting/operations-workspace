@@ -48,10 +48,10 @@ export function RcSettingsView({ settings }: { settings: RcSettings }) {
   const testButton = useRef<HTMLButtonElement>(null);
   const connected = settings.state === 'CONNECTED', offOnly = settings.canTurnOn === false;
   // For the emergency administrator turning them off is one-way: said beside the switch, before it is saved.
-  const oneWay = 'Once saved off, only an everyday administrator can turn them on again.';
+  const oneWay = 'Once saved off, only an everyday administrator can turn the checks on again.';
   useSettingsPart({ label: 'RingCentral', order: 10, changes: +(checksOn !== settings.checksOn), discard: () => setChecksOn(settings.checksOn),
     // Turning them off clears IT's own marks, which turning them on again doesn't bring back: asked before saving.
-    confirm: !checksOn && settings.checksOn && settings.marks ? `Turning the RingCentral checks off also clears ${settings.marks} ${settings.marks === 1 ? 'difference' : 'differences'} IT marked as known on Compared with RingCentral. ${offOnly ? oneWay : `Turning them on again doesn’t bring ${settings.marks === 1 ? 'it' : 'them'} back.`}` : null,
+    confirm: !checksOn && settings.checksOn && settings.marks ? `Turning the RingCentral checks off also clears ${settings.marks} ${settings.marks === 1 ? 'difference' : 'differences'} IT marked as known on Compared with RingCentral. Turning the checks on again doesn’t bring ${settings.marks === 1 ? 'it' : 'them'} back.${offOnly ? ` ${oneWay}` : ''}` : null,
     confirmWords: { title: 'Turn off the RingCentral checks?', action: 'Turn off and clear' },
     save: () => mutate('ringcentral/settings', 'PATCH', { version: settings.version, checksOn }).then(() => undefined) });
   async function runTest() {
