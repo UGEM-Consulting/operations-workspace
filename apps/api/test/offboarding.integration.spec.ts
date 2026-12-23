@@ -799,6 +799,8 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
       const covered = async () => [(await row(max.email))!.closing!.values[0].covered, (await row('+1 202 555 0177'))!.closing!.values[0].covered];
       const [mc] = await db.query(`SELECT id FROM mcs LIMIT 1`);
       expect(await covered()).toEqual([false, false]);
+      // Held only by the manager's record: the row itself closes, so the dialog can warn that nothing else will flag it.
+      for (const value of [max.email, '+1 202 555 0177']) expect((await row(value))!.closing!.values.map(item => item.closes)).toEqual([true]);
       const [connection] = await db.query(`INSERT INTO google_connections (domain,"mcId","serviceAccount","keyCiphertext","checksOn","testPassedAt") VALUES ('example.test',$1,'reader@example.test','fictional',true,now()) RETURNING id`, [mc.id]);
       await db.query(`INSERT INTO rc_numbers ("numberKey","usageType","readAt") VALUES ('2025550177','DirectNumber',now())`);
       try {
