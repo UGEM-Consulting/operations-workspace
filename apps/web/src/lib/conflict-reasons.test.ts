@@ -26,6 +26,8 @@ const REASON_CODES: Record<string, string[]> = {
   'api/src/modules/auth/admin-password.ts': ['PASSWORD_JUST_MADE'],
   // Section 92 slice 3, Unlock: read by features/users/locks.tsx.
   'api/src/modules/auth/administration.ts': ['ACCOUNT_OFF'],
+  // Unlink Google: read by features/users/secure-dialogs.tsx.
+  'api/src/modules/auth/google-sign-in.ts': ['NOT_LINKED'],
   'api/src/modules/auth/mfa.service.ts': ['CODES_LOCKED', 'NOTHING_LOCKED'],
   'api/src/modules/auth/secure-account.ts': ['NO_TWO_STEP', 'PASSWORD_REPLACED'],
   'api/src/modules/dispatch/shared-accounts.ts': ['PREVIOUS_OWNER'],

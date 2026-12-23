@@ -67,7 +67,10 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
     return () => clearTimeout(timer);
   }, [data, now]);
 
+  // An API from before section 92 (while a release is under way) knows none of these actions, so only Staff accounts is offered.
+  const told = data.administratorsTold, updating = told === undefined;
   const locked = lockedPeople(data.people);
+  const emergency = !!data.people.find(person => person.id === currentUserId)?.emergency;
   const missing = data.people.filter(person => person.required && !person.method && person.status === 'ACTIVE');
   // from: the row whose menu opened it, or null from an alert.
   const open = (kind: Kind, person: Person, from: string | null = person.id, lock?: Lock) => { row.current = from; setAction({ kind, person, lock }); };
@@ -75,7 +78,7 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
   const menu = (person: Person): MenuEntry[] => {
     if (person.id === currentUserId) return [];
     const staffAccount = { label: 'Open in Staff accounts', icon: SquareArrowOutUpRight, onSelect: () => router.push(`/staff-accounts?search=${encodeURIComponent(person.email)}`) };
-    if (person.status !== 'ACTIVE') return [staffAccount];
+    if (person.status !== 'ACTIVE' || updating) return [staffAccount];
     const lock = lockOf(person, now);
     const unlock = lock && !lock.ended ? [{ label: 'Unlock…', icon: LockOpen, onSelect: () => open('unlock', person, person.id, lock) }] : [];
     const remove = [...(person.method ? [{ label: 'Reset two-step verification…', danger: true, onSelect: () => open('reset', person) }] : []),
@@ -84,14 +87,14 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
     return [{ label: 'Secure account…', icon: ShieldAlert, onSelect: () => open('secure', person) }, ...unlock, { label: 'Sign out everywhere…', icon: LogOut, onSelect: () => open('signout', person) },
       ...(remove.length ? [{ separator: true as const }, ...remove] : []), { separator: true }, staffAccount];
   };
-  const told = data.administratorsTold;
   return <div className="space-y-6">
-    {locked.length > 0 && <div ref={alerts}><Locks people={locked} now={now} currentUserId={currentUserId}
+    {locked.length > 0 && <div ref={alerts}><Locks people={locked} now={now} currentUserId={currentUserId} readOnly={updating}
       onSecure={person => open('secure', person, null)} onUnlock={(person, lock) => open('unlock', person, null, lock)} /></div>}
     {missing.length > 0 && <Alert tone="warning" title={`${missing.length} ${missing.length === 1 ? 'person is' : 'people are'} required to use two-step verification and haven’t set it up`}>
       <p>{missing.map(name).join(', ')}. Their next sign-in asks them to set it up.</p></Alert>}
-    {told === false && <Alert tone="warning" title="Nobody is told when an administrator is added or changed" actions={<Button asChild size="sm" variant="outline" className="max-sm:min-h-10"><Link href="/account/security">Open Account security</Link></Button>}>
-      <p>Connect Telegram in Account security to get the message.</p></Alert>}
+    {updating && <Alert tone="info" title="The workspace is being updated"><p>Secure account, Unlock and the other actions come back in a few minutes. Reload the page then.</p></Alert>}
+    {told === false && <Alert tone="warning" title="Nobody is told when an administrator is added or changed" actions={emergency ? undefined : <Button asChild size="sm" variant="outline" className="max-sm:min-h-10"><Link href="/account/security">Open Account security</Link></Button>}>
+      <p>{emergency ? 'This emergency account never gets the message. Ask another administrator to connect Telegram in Account security.' : 'Connect Telegram in Account security to get the message.'}</p></Alert>}
     <Card>
       <CardHeader title="People" headingRef={people} description="Each person’s two-step verification, Google link and last sign-in. Never codes or passwords." />
       <Table caption="Staff security" rows={data.people} rowKey={person => person.id} className="mt-3 border-t border-border" columns={[

@@ -340,6 +340,8 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     await admin.post(`/api/users/${users.admin.id}/google/unlink`).set(headers).send({}).expect(400);
     await admin.post(`/api/users/${users.it.id}/google/unlink`).set(headers).send({}).expect(200);
     await it.get('/api/auth/me').set(headers).expect(401);
+    // Again, after a lost answer or in a second tab: nothing is linked any more.
+    expect((await admin.post(`/api/users/${users.it.id}/google/unlink`).set(headers).send({}).expect(409)).body).toMatchObject({ reason: 'NOT_LINKED', title: 'Google isn’t linked any more' });
     expect((await events(users.it.id)).map(event => event.type)).toEqual(['GOOGLE_UNLINKED']);
     // A new email is someone else's account: the Google link made under the old one goes with the change.
     await db.query(`INSERT INTO staff_google_links ("userId", issuer, subject, email) VALUES ($1, $2, 'sub-it-3', $3)`, [users.it.id, base, users.it.email]);

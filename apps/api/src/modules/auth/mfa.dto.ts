@@ -28,7 +28,7 @@ export class AdministratorCodeDto { @AdministratorCode() code?: string; }
 export class ConfirmedDto { @Equals(true) confirmed!: true; }
 export class SignOutEverywhereDto extends ConfirmedDto { @AdministratorCode() code?: string; }
 /** Unlock (section 92 slice 3). codes: whether the page showed a lock after wrong codes. */
-export class UnlockDto extends ConfirmedDto { @IsBoolean() codes!: boolean; }
+export class UnlockDto extends ConfirmedDto { @IsBoolean({ message: 'Reload the page to unlock.' }) codes!: boolean; }
 /** Section 92 slice 2. confirmed: the page can show the new password; one open since before it could not, and sends nothing. */
 export class ResetTwoStepDto {
   @Equals(true, { message: 'Reload the page: a reset now makes a new password too.' }) confirmed!: true;

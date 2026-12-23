@@ -21,7 +21,7 @@ const Time = ({ iso }: { iso: string }) => <LocalTime iso={iso} format="time" />
 // Past this many people the alerts become one card with a row each.
 const ALERTS = 3;
 
-interface Props { people: StaffPerson[]; now: number; currentUserId: string; onSecure: (person: StaffPerson) => void; onUnlock: (person: StaffPerson, lock: Lock) => void }
+interface Props { people: StaffPerson[]; now: number; currentUserId: string; /** No buttons: an API from before section 92 would refuse them. */ readOnly: boolean; onSecure: (person: StaffPerson) => void; onUnlock: (person: StaffPerson, lock: Lock) => void }
 
 /** Section 92 slice 3 (SecureAttentionScreen, SecureManyLocksScreen): one alert for each person who is locked out or has many wrong passwords. */
 export function Locks(props: Props) {
@@ -42,7 +42,7 @@ function LockActions({ person, lock, onSecure, onUnlock }: One) {
 function LockAlert(props: One) {
   const { person, lock, currentUserId } = props, who = person.firstName;
   if (person.id === currentUserId) return <OwnAlert lock={lock} />;
-  const actions = person.lockedUntil || !lock.ended ? <LockActions {...props} /> : undefined;
+  const actions = !props.readOnly && (person.lockedUntil || !lock.ended) ? <LockActions {...props} /> : undefined;
   if (lock.ended) return <Alert tone="info" title={lock.kind === 'many' ? `The wrong passwords for ${full(person)} no longer count` : `${full(person)}’s lock has ended`} actions={actions}>
     <p>{lock.kind === 'codes' ? `Someone typed 6 wrong codes. If it wasn’t ${who}, secure the account now.` : `Nobody got in. ${who} can sign in again.`}</p></Alert>;
   const ends = <Time iso={lock.until} />;
@@ -81,15 +81,15 @@ function whatHappened(lock: Lock, google: boolean): { tone: 'danger' | 'warning'
 /** The row's Actions when there is no button, so the cell never stands empty (the focus can be on it when a lock ends). */
 const noButton = (lock: Lock, yours: boolean) => lock.ended ? 'Nothing to do' : !yours ? null : lock.kind === 'many' ? 'Another administrator can clear them' : 'Another administrator can unlock you';
 function LocksCard(props: Props) {
-  const { people, now, currentUserId } = props;
+  const { people, now, currentUserId, readOnly } = props;
   return <Card>
     <CardHeader title={`${people.length} people have locks or many wrong passwords`} description="After wrong codes, someone may be in the account: check with the person now. After wrong passwords nobody got in: unlock if the tries were theirs, or leave the lock." />
     <Table caption="Locks" rows={people} rowKey={person => person.id} className="mt-3 border-t border-border" columns={[
       { key: 'person', label: 'Person', primary: true, cell: person => <Person name={full(person)} secondary={person.id === currentUserId ? 'You' : person.email} /> },
       { key: 'what', label: 'What happened', cell: person => { const { tone, label, detail } = whatHappened(lockOf(person, now)!, person.canUseGoogle); return <span className="grid grid-cols-1 justify-items-start gap-0.5 max-sm:[&>span]:whitespace-normal"><Badge label={label} tone={tone} /><span className="text-xs text-muted-foreground">{detail}</span></span>; } },
       { key: 'actions', label: 'Actions', cell: person => {
-        const lock = lockOf(person, now)!, yours = person.id === currentUserId, link = yours && (lock.kind === 'codes' || lock.codesToo), buttons = !yours && (!lock.ended || person.lockedUntil);
-        return <div data-lock tabIndex={-1} className="flex flex-wrap gap-2 outline-none">{link ? securityLink : buttons ? <LockActions {...props} person={person} lock={lock} /> : <span className="text-xs text-muted-foreground">{noButton(lock, yours)}</span>}</div>; } },
+        const lock = lockOf(person, now)!, yours = person.id === currentUserId, link = yours && (lock.kind === 'codes' || lock.codesToo), buttons = !yours && !readOnly && (!lock.ended || person.lockedUntil);
+        return <div data-lock tabIndex={-1} className="flex flex-wrap gap-2 outline-none">{link ? securityLink : buttons ? <LockActions {...props} person={person} lock={lock} /> : <span className="text-xs text-muted-foreground">{noButton(lock, yours) ?? '—'}</span>}</div>; } },
     ]} />
   </Card>;
 }

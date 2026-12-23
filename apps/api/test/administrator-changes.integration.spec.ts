@@ -62,7 +62,7 @@ integration('Changing an administrator (section 92 slice 4, isolated PostgreSQL 
       [users[key].id, firstName, `change.${key}@example.test`, role, key === 'spare', passwordHash]);
     // Telegram: whoever is signed in, and the emergency administrator, who is never told. Sam hasn't connected it.
     for (const [key, chat] of [['admin', '900100'], ['spare', '900300']] as const) await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId", username, "linkedAt") VALUES ($1, $2, 'fictional', now())`, [users[key].id, chat]);
-    sent.length = 0;
+    sent.length = 0; await db.query('DELETE FROM telegram_groups');
     secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users.admin.id);
     agent = request.agent(app.getHttpServer());
     await agent.post('/api/auth/login').set(headers).send({ email: users.admin.email, password }).expect(200);
@@ -120,11 +120,14 @@ integration('Changing an administrator (section 92 slice 4, isolated PostgreSQL 
 
   it('sends the message at once, naming nobody, and skips someone who is no longer an everyday administrator', async () => {
     await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId", username, "linkedAt") VALUES ($1, '900200', 'fictional', now())`, [users.sam.id]);
+    // IT's group is linked, and hears nothing of it.
+    await db.query(`INSERT INTO telegram_groups ("chatId", title, purpose, "linkedBy") VALUES ('-900400', 'Fictional IT', 'IT', $1)`, [users.admin.id]);
     await call('patch', riley(), { role: Role.SYSTEM_ADMIN, code: await code() }).expect(200);
     for (let tries = 0; (await alerts()).some(row => row.status === 'PENDING' || row.status === 'SENDING'); tries++) { if (tries > 60) throw new Error('Never sent'); await new Promise(resolve => setTimeout(resolve, 50)); }
     const text = `An administrator account in UGEM Workspace was just added or changed. If you didn’t expect that, check Security now.\n\n${env.WEB_ORIGIN}/staff-security`;
     expect(sent.sort((a, b) => a.chatId.localeCompare(b.chatId))).toEqual([{ chatId: '900100', text }, { chatId: '900200', text }]);
     expect((await alerts()).map(({ to, status }) => [to, status])).toEqual([['Morgan', 'SENT'], ['Riley', 'SKIPPED'], ['Sam', 'SENT']]);
+    expect(await db.query('SELECT 1 FROM telegram_group_deliveries')).toEqual([]);
     // One still waiting when Sam became the emergency account: checked again when it is sent.
     sent.length = 0;
     await db.query('DELETE FROM notification_deliveries');
@@ -136,9 +139,24 @@ integration('Changing an administrator (section 92 slice 4, isolated PostgreSQL 
     expect(await alerts()).toMatchObject([{ failureCode: 'NOT_RECIPIENT' }]); expect(sent).toEqual([]);
   }, 20000);
 
+  it('lets the emergency administrator secure an administrator with its own code: the everyday ones are told, it is not', async () => {
+    const own = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users.spare.id), spare = request.agent(app.getHttpServer());
+    await spare.post('/api/auth/login').set(headers).send({ email: users.spare.email, password }).expect(200);
+    expect((await completeMfa(spare, headers, db, users.spare.id, own)).status).toBe(200);
+    const secure = (body: object) => spare.post(`/api/users${sam()}/secure`).set(headers).send({ keep: {}, ...body });
+    expect((await secure({}).expect(400)).body.reason).toBe('CODE_NEEDED');
+    // Someone else's code is no use.
+    expect((await secure({ code: await code() }).expect(400)).body.reason).toBe('CODE_WRONG');
+    await secure({ code: await ownCode(db, users.spare.id, own) }).expect(200);
+    expect((await alerts()).map(row => row.to)).toEqual(['Morgan', 'Sam']);
+  }, 20000);
+
   it('says on both pages whether anyone would be told', async () => {
     const told = async () => [(await agent.get('/api/security').set(headers).expect(200)).body.administratorsTold, ...new Set((await agent.get('/api/users').set(headers).expect(200)).body.map((user: { administratorsTold: boolean }) => user.administratorsTold))];
     expect(await told()).toEqual([true, true]);
+    // Telegram off on this server: nothing could be sent.
+    const enabled = jest.spyOn(TelegramClient.prototype, 'enabled', 'get').mockReturnValue(false);
+    try { expect(await told()).toEqual([false, false]); } finally { enabled.mockReturnValue(true); }
     // The emergency account's Telegram doesn't count, nor one of an administrator who is off.
     await db.query(`DELETE FROM staff_telegram_links WHERE "userId" = $1`, [users.admin.id]);
     expect(await told()).toEqual([false, false]);

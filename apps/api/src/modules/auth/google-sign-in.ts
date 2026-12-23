@@ -279,7 +279,8 @@ export class GoogleSignInService {
     if (actor.id === id) throw new BadRequestException('Use Account security to unlink your own Google account.');
     return this.changes.run(actor, code, async manager => {
       const user = await this.removeLink(manager, id, actor.id);
-      if (!user) throw new NotFoundException();
+      // Unlinked meanwhile, or by an earlier try whose answer was lost.
+      if (!user) throw new ConflictException({ reason: 'NOT_LINKED', title: 'Google isn’t linked any more', message: 'Reload to see it as it is now.' });
       return { result: { linked: false }, administrator: user.role === Role.SYSTEM_ADMIN ? id : null };
     });
   }

@@ -3,12 +3,13 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { Input } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
+import { codeInput } from '@/features/auth/code-input';
 import { ApiError, errorMessage } from '@/lib/client-api';
 import { Refusal, unanswered } from './refusal';
 
 const CODE_ID = 'administrator-code';
-/** Focused and selected, so typing replaces the code that didn't work. */
-const focus = () => requestAnimationFrame(() => (document.getElementById(CODE_ID) as HTMLInputElement | null)?.select());
+/** Focused and selected, so typing replaces the code that didn't work. Both: not every browser focuses a field it selects. */
+const focus = () => requestAnimationFrame(() => { const field = document.getElementById(CODE_ID) as HTMLInputElement | null; field?.focus(); field?.select(); });
 /**
  * Section 92 slice 4: your own authenticator code before an administrator's account changes. told: whether any administrator gets the
  * Telegram message; undefined from an API without slice 4, which would refuse a code, so nothing is asked.
@@ -40,13 +41,15 @@ export function useAdministratorCode(administrator: boolean, told: boolean | und
 export type AdministratorCode = ReturnType<typeof useAdministratorCode>;
 
 /** Last in the dialog: who is told, then the code. */
-export function AdministratorCodeField({ code }: { code: AdministratorCode }) {
+export function AdministratorCodeField({ code, leaves = false, yours = false, onEnter }: { code: AdministratorCode; /** The change takes their Telegram or administrator access away, so they won't get the message themselves. */ leaves?: boolean; /** Your own account. */ yours?: boolean; /** Enter in the field, where the dialog isn't a form. */ onEnter?: () => void }) {
   if (!code.asked) return null;
-  return <><p>{code.told ? 'Administrators who connected Telegram get a message.' : 'Nobody gets a message about this: no administrator has connected Telegram.'}</p>
+  const field = <Input id={CODE_ID} label="Your authenticator code" hint={yours ? 'From your authenticator app. A recovery code doesn’t work here.' : 'From your own app, not theirs. A recovery code doesn’t work here.'} error={code.error || undefined} value={code.value} onChange={event => code.change(event.currentTarget.value)}
+        inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="123456" width="full" className={codeInput} />;
+  return <><p>{!code.told ? 'Nobody gets a message about this.' : leaves ? 'Other administrators who connected Telegram get a message, if there are any.' : 'Administrators who connected Telegram get a message.'}</p>
     <div className="space-y-2">
-      <Input id={CODE_ID} label="Your authenticator code" hint="From your own app, not theirs. A recovery code doesn’t work here." error={code.error || undefined} value={code.value} onChange={event => code.change(event.currentTarget.value)}
-        inputMode="numeric" autoComplete="one-time-code" maxLength={6} width="full" />
-      <p>Lost your app? <Link href="/account/security" className="font-medium underline">Replace it in Account security</Link></p>
+      {onEnter ? <form noValidate onSubmit={event => { event.preventDefault(); onEnter(); }}>{field}</form> : field}
+      {/* A new tab: the editor behind the dialog would stop a link that leaves, and ask where nobody can answer. */}
+      <p>Lost your app? <Link href="/account/security" target="_blank" className="font-medium underline">Replace it in Account security (opens in a new tab)</Link></p>
     </div></>;
 }
 /** Too many wrong codes of yours: instead of the rest of the dialog, which then has only Close. */

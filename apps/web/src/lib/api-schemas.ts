@@ -504,10 +504,10 @@ export const overviewReportSchema = z.looseObject({ period: reportPeriod, starti
 export const staffSecuritySchema = z.looseObject({ policy: text, administratorsTold: z.boolean().optional().catch(undefined),
   people: z.array(z.looseObject({ id: text, firstName: text, lastName: text, email: text, role: text, status: text, emergency: z.boolean().catch(false), lastLoginAt: nullableText,
     method: nullableText, devices: z.number(), required: z.boolean(), lockedUntil: nullableText,
-    // Section 92 slice 3: 10 or more wrong passwords in 15 minutes.
-    passwords: z.looseObject({ count: z.number(), since: text, until: text, locked: z.boolean() }).nullable(),
+    // Section 92 slice 3: 10 or more wrong passwords in 15 minutes. This and canUseGoogle: an API from before section 92 sends neither, and the page must still open.
+    passwords: z.looseObject({ count: z.number(), since: text, until: text, locked: z.boolean() }).nullable().catch(null),
     // Whether Sign in with Google works for them now: linked, the same email, and on for their domain.
-    canUseGoogle: z.boolean() })),
+    canUseGoogle: z.boolean().catch(false) })),
   events: z.array(z.looseObject({ id: text, type: text, createdAt: text, account: nullableText, actor: nullableText,
     metadata: z.record(z.string(), z.unknown()).optional().catch(undefined) })) });
 export type StaffSecurity = z.infer<typeof staffSecuritySchema>;

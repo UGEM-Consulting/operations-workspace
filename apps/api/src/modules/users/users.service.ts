@@ -185,6 +185,7 @@ export class UsersService {
             ...(event.type === SecurityEventType.USER_STATUS_CHANGED ? { status: user.status } : {}) });
         }
         // Section 92 slice 4: anything but the name, of someone who is an administrator before or after.
+        // The web decides the same to show the code field (administratorChange in features/users/administrator-words.ts): keep both in step.
         const access = events.some(event => event.type !== SecurityEventType.USER_NAME_CHANGED) || user.emergency !== emergencyBefore;
         return { result: { ...publicUser(user), viewAccess: grants, sessionsRevoked, handedOver, ...(generatedPassword ? { generatedPassword } : {}) },
           administrator: access && [roleBefore, user.role].includes(Role.SYSTEM_ADMIN) ? id : null };

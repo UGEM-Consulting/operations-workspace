@@ -98,7 +98,7 @@ export function SecureAccountDialog({ person, told, onClose, onSecured, onReload
       </fieldset>}
       {first && <p>This doesn’t change {who}’s Google password. Secure the account now. Then reset their Google password before you give them the new workspace password.</p>}
       {first && isAdministrator(person) && <p>{who} is an administrator. Check in Security history what they changed.</p>}
-      {shown && <AdministratorCodeField code={code} />}
+      {shown && <AdministratorCodeField code={code} leaves={!!ways.telegram && remove.telegram} onEnter={() => void secure()} />}
     </div>}
   </Dialog>;
 }
@@ -115,7 +115,7 @@ export function SignOutDialog({ person, told, google, onClose, onDone, onSecure,
   }
   const off = error instanceof ApiError && error.reason?.code === 'ACCOUNT_OFF' ? error.reason : null, reload = reloadFirst(error);
   const why = backInWords({ method: person.method, google });
-  return <Dialog open size="sm" onClose={lost ? onReload : onClose} busy={pending} protectChanges={false} title={`Sign ${full(person)} out everywhere?`} description="Use this for a lost or stolen computer." closeLabel={code.usedUp ? 'Close' : undefined}
+  return <Dialog open size="sm" onClose={lost ? onReload : onClose} busy={pending} protectChanges={false} focusTitle={code.asked} title={`Sign ${full(person)} out everywhere?`} description="Use this for a lost or stolen computer." closeLabel={code.usedUp ? 'Close' : undefined}
     actions={code.usedUp ? undefined : off || reload ? <Button type="button" onClick={onReload}>Reload</Button> : <Button type="button" disabled={pending} onClick={() => void signOut()}>{pending ? 'Signing out…' : 'Sign out everywhere'}</Button>}>
     <div className="space-y-4 text-sm">
       {code.usedUp ? <CodesUsedUp code={code} nothing={lost ? '' : `Nothing was changed for ${full(person)}.`} />
@@ -126,7 +126,7 @@ export function SignOutDialog({ person, told, google, onClose, onDone, onSecure,
         {mayGetBackIn({ method: person.method, google }) && <Alert tone="warning" title={why.title} actions={<Button type="button" size="sm" variant="outline" onClick={onSecure}>Secure account instead</Button>}>
           <p>{why.text}</p></Alert>}
         {person.method && <p className="text-muted-foreground">Lost the phone they get codes on? Use Reset two-step verification.</p>}
-        <AdministratorCodeField code={code} /></>}
+        <AdministratorCodeField code={code} onEnter={() => void signOut()} /></>}
     </div>
   </Dialog>;
 }
@@ -146,7 +146,7 @@ export function ResetTwoStepDialog({ person, told, onClose, onReset, onReload }:
     return () => { current = false; };
   }, [person.id]);
   async function reset() {
-    if (pending || !code.ready()) return;
+    if (pending || !checked || signature === null || !code.ready()) return;
     setPending(true);
     try {
       const result = await mutate<{ generatedPassword: string; email: string; done: Secured }>(`users/${person.id}/mfa/reset`, 'POST', { confirmed: true, ...(justMade(error) ? { again: true } : {}), ...code.body });
@@ -177,7 +177,7 @@ export function ResetTwoStepDialog({ person, told, onClose, onReset, onReload }:
         {/* In the signature line's place, and why the button is off meanwhile. */}
         <p role="status" className={signature === null ? 'text-muted-foreground' : 'sr-only'}>{signature === null ? 'Reading their account…' : signature === false ? 'Their account is read.' : signature === true ? 'Resetting will also delete their saved signature.' : 'Resetting will also delete their saved signature, if they have one.'}</p>
         <Checkbox label={`I checked with ${who} by phone or in person`} checked={checked} onChange={event => setChecked(event.currentTarget.checked)} /></>}
-      {!stale && <AdministratorCodeField code={code} />}
+      {!stale && <AdministratorCodeField code={code} onEnter={() => void reset()} />}
     </div>}
   </Dialog>;
 }
@@ -185,19 +185,20 @@ export function ResetTwoStepDialog({ person, told, onClose, onReset, onReload }:
 /** Section 71: signing in with Google stops until they link it again; section 92 asks for your code first on an administrator. */
 export function UnlinkGoogleDialog({ person, told, onClose, onDone, onReload }: Told & { person: SecurePerson; onClose: () => void; onDone: () => void; onReload: () => void }) {
   const [pending, setPending] = useState(false), [error, setError] = useState<unknown>(null), [lost, setLost] = useState(false);
-  const code = useAdministratorCode(isAdministrator(person), told), reload = reloadFirst(error);
+  const code = useAdministratorCode(isAdministrator(person), told), reload = unanswered(error) || reloadFirst(error) || error instanceof ApiError && error.reason?.code === 'NOT_LINKED';
   async function unlink() {
     if (pending || !code.ready()) return;
     setPending(true);
     try { await mutate(`users/${person.id}/google/unlink`, 'POST', code.body); onDone(); }
     catch (failure) { if (!code.refused(failure)) setError(failure); setLost(value => value || unanswered(failure)); setPending(false); }
   }
-  return <Dialog open size="sm" tone="danger" onClose={lost ? onReload : onClose} busy={pending} protectChanges={false} title="Unlink Google?" closeLabel={code.usedUp ? 'Close' : undefined}
+  return <Dialog open size="sm" tone="danger" onClose={lost ? onReload : onClose} busy={pending} protectChanges={false} focusTitle={code.asked} title="Unlink Google?" closeLabel={code.usedUp ? 'Close' : undefined}
     description={`${full(person)} will be signed out everywhere and sign in with their password until they link Google again.`}
     actions={code.usedUp ? undefined : reload ? <Button type="button" onClick={onReload}>Reload</Button> : <Button type="button" variant="destructive" disabled={pending} onClick={() => void unlink()}>{pending ? 'Unlinking…' : 'Unlink Google'}</Button>}>
     <div className="space-y-4 text-sm">{code.usedUp ? <CodesUsedUp code={code} nothing={lost ? '' : `Nothing was changed for ${full(person)}.`} /> : <>
-      {error ? <Refusal error={error}>{errorMessage(error)}</Refusal> : null}
-      {!reload && <><p>Their workspace account stays as it is; only signing in with Google stops.</p><AdministratorCodeField code={code} /></>}</>}
+      {error ? unanswered(error) ? <Refusal error={error} title="We don’t know if it worked">The connection was lost. Reload to see whether Google is still linked.</Refusal>
+        : <Refusal error={error} title={error instanceof ApiError ? error.reason?.title : undefined}>{errorMessage(error)}</Refusal> : null}
+      {!reload && <><p>Their workspace account stays as it is; only signing in with Google stops.</p><AdministratorCodeField code={code} onEnter={() => void unlink()} /></>}</>}
     </div>
   </Dialog>;
 }
