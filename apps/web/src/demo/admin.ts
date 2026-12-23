@@ -135,14 +135,14 @@ export function accountsRegister(): AccountsRegister {
     canRecordMailbox: (state === 'LEFT_OPEN' || state === 'NO_OWNER') && !(over.removalId && over.reason !== 'NOT_ON_REMOVAL') });
   const using = [{ memberId: RILEY, name: fullName(PEOPLE.find(item => item.id === RILEY)!) }];
   // Section 87, slice 2: what Record as closed asks IT to check; a read covers RingCentral here and Northwind's emails.
-  const closing = (values: [value: string, covered: boolean][], companies: { name: string; company: string }[] = []) => ({ seen: '0'.repeat(64), note: !companies.length, companies, values: values.map(([value, covered]) => ({ kind: value.includes('@') ? 'EMAIL' : 'NUMBER', value, covered, here: [] })) });
+  const closing = (values: [value: string, covered: boolean, seats?: string[]][], companies: { name: string; company: string }[] = []) => ({ seen: '0'.repeat(64), note: !companies.length, companies, values: values.map(([value, covered, seats = []]) => ({ kind: value.includes('@') ? 'EMAIL' : 'NUMBER', value, covered, here: [], seats, closes: true })) });
   const owen = fullName(PEOPLE.find(item => item.id === OWEN)!), IT = 'Taylor Brooks';
   const accounts = [
     ...PEOPLE.filter(item => item.companyEmail && item.status !== 'LEFT').slice(0, 5).flatMap(item => [item.companyEmail!, item.ringCentral].filter(value => !!value).map(value => item.id === LEAVER
       ? row(value!, 'LEFT_OPEN', { reason: 'ON_REMOVAL', removalId: REMOVAL, holders: [holder(item.id, ['IT'])] }) : row(value!, 'IN_USE', { holders: [holder(item.id, ['IT'])] }))),
     row('(202) 555-0182', 'LEFT_OPEN', { reason: 'NOT_ON_REMOVAL', removalId: REMOVAL, holders: [holder(LEAVER, ['RECORD'])], closing: closing([['(202) 555-0182', true]]) }),
     row('(202) 555-0181', 'LEFT_OPEN', { reason: 'MISSED_BY_REMOVAL', holders: [holder(OWEN, ['RECORD'])], closing: closing([['(202) 555-0181', false]]) }),
-    row('former.dispatcher@northwind.example.test', 'LEFT_OPEN', { reason: 'NO_REMOVAL', holders: [holder(OWEN, ['OTHER_COMPANY'])], closing: closing([['former.dispatcher@northwind.example.test', true], ['(202) 555-0177', false]], [{ name: owen, company: 'Northwind Freight' }]) }),
+    row('former.dispatcher@northwind.example.test', 'LEFT_OPEN', { reason: 'NO_REMOVAL', holders: [holder(OWEN, ['OTHER_COMPANY'])], closing: closing([['former.dispatcher@northwind.example.test', true, ['Northwind DAT']], ['(202) 555-0177', false]], [{ name: owen, company: 'Northwind Freight' }]) }),
     row('loads.pine@cedar.example.test', 'LEFT_OPEN', { reason: 'USED_HERE', holders: [holder(OWEN, ['RECORD'])], users: using }),
     row('loads.north@northwind.example.test', 'NO_OWNER', { reason: 'NO_OWNER', users: using }),
     row('owen.price@cedar.example.test', 'CLOSED', { reason: 'CLOSED_BY_REMOVAL', holders: [holder(OWEN, ['IT'], { closed: true })] }),

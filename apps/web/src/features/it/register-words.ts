@@ -72,25 +72,34 @@ const whose = (name: string) => `${name}’${name.endsWith('s') ? '' : 's'}`;
 /** Those who left whose account is still open: who Record as closed answers for. */
 export const leavers = (account: Account) => account.holders.filter(holder => holder.status === 'LEFT' && !holder.closed);
 /** What the Record as closed dialog says: the API decides what it closes and what a read covers, this only words it. */
-export function closeWords(account: Account, closing: NonNullable<Account['closing']>, year = new Date().getFullYear()): { title: string; description: string; lines: string[]; unchecked: { title: string; text: string } | null } {
+export function closeWords(account: Account, closing: NonNullable<Account['closing']>, year = new Date().getFullYear()): { title: string; description: string; lines: string[]; signsIn: string[]; unchecked: { title: string; text: string } | null } {
   const { values, companies } = closing, one = companies.length === 1 && !closing.note ? companies[0] : null, people = leavers(account);
-  const check = values.filter(value => !value.here.length), both = values.length > 1, first = (name: string) => name.split(' ')[0];
+  const check = values.filter(value => !value.here.length), both = values.length > 1, first = (name: string) => name.split(' ')[0], list = (items: string[]) => new Intl.ListFormat('en-US').format(items);
   // "the email", or the address itself when there is more than one.
   const named = (value: (typeof values)[number]) => values.filter(item => item.kind === value.kind).length > 1 ? showAccount(value) : value.kind === 'NUMBER' ? 'the number' : 'the email';
   const compared = (kind: string) => `Compared with ${kind === 'NUMBER' ? 'RingCentral' : 'Google'}`;
   const lines: string[] = [];
-  if (one) lines.push(both ? `This closes the email and the number together, here and on ${whose(first(one.name))} page.` : `This closes it here and on ${whose(first(one.name))} page.`);
-  else if (companies.length) lines.push(`This also closes ${new Intl.ListFormat('en-US').format(companies.map(item => `${whose(item.name)} account at ${item.company}`))}${both ? `, with ${new Intl.ListFormat('en-US').format(values.slice(1).map(showAccount))}` : ''}.`);
+  // Not "together" when someone here has one of them now, or another record still holds it: that row stays as it is.
+  if (one) lines.push(both ? values.every(value => value.closes) ? `This closes the email and the number together, here and on ${whose(first(one.name))} page.` : `This closes ${whose(first(one.name))} record of the email and the number, here and on ${whose(first(one.name))} page.` : `This closes it here and on ${whose(first(one.name))} page.`);
+  else if (companies.length) lines.push(`This also closes ${list(companies.map(item => `${whose(item.name)} account at ${item.company}`))}${both ? `, with ${list(values.slice(1).map(showAccount))}` : ''}.`);
+  if (companies.length) lines.push(`Only an administrator can open it again, on ${one ? `${whose(first(one.name))} page` : 'the person’s page'}.`);
   if (check.length === 1 && !one) lines.push(check[0].kind === 'NUMBER' ? `First check in RingCentral that the user is disabled or deleted, or that the number was released. This only changes the ${companies.length ? 'workspace' : 'register'}, not RingCentral.`
     : `First check in Google that the account is suspended, archived or deleted. This only changes the ${companies.length ? 'workspace' : 'register'}, not Google.`);
-  else if (check.length) lines.push(`First check ${check.map(value => value.kind === 'NUMBER' ? `that the RingCentral user${named(value) === 'the number' ? '' : ` of ${showAccount(value)}`} is disabled or deleted, or the number was released`
-    : `that ${named(value)} is suspended, archived or deleted in ${one ? `${whose(one.company)} Google` : 'Google'}`).join(', and ')}. Nothing changes there from here.`);
-  for (const value of values.filter(item => item.here.length)) lines.push(`${new Intl.ListFormat('en-US').format(value.here)} ${value.here.length > 1 ? 'have' : 'has'} ${showAccount(value)} now, so leave it on.`);
+  else if (check.length) lines.push(`First check ${check.map(value => value.kind === 'NUMBER' ? `that the user${named(value) === 'the number' ? '' : ` of ${showAccount(value)}`} in ${one ? `${whose(one.company)} ` : ''}RingCentral is disabled or deleted, or the number was released`
+    : `that ${named(value)} is suspended, archived or deleted in ${one ? `${whose(one.company)} Google` : 'Google'}`).join(', and ')}. This only changes the workspace, not ${[['EMAIL', 'Google'], ['NUMBER', 'RingCentral']].filter(([kind]) => check.some(value => value.kind === kind)).map(([, name]) => name).join(' or ')}.`);
+  for (const value of values.filter(item => item.here.length)) lines.push(`${list(value.here)} ${value.here.length > 1 ? 'hold or use' : 'holds or uses'} ${showAccount(value)} now, so leave it on in ${value.kind === 'NUMBER' ? 'RingCentral' : 'Google'}.`);
   for (const value of check.filter(item => item.covered)) lines.push(`If ${check.length > 1 ? named(value) : 'it'} is still on, ${compared(value.kind)} keeps showing it.`);
   const blind = check.filter(item => !item.covered);
   return { title: one ? `Record ${whose(one.name)} account at ${one.company} as closed?` : `Record ${showAccount(account)} as closed?`,
     description: one ? [...values.map(showAccount), ...people.slice(0, 1).map(holder => leftWords(holder, year))].join(' · ') : `${kindWords(account.kind)} · ${people.map(holder => `${holder.name}, ${leftWords(holder, year)}`).join('; ')}`,
-    lines, unchecked: blind.length ? { title: `The workspace can’t check ${blind.length === check.length ? 'this account' : new Intl.ListFormat('en-US').format(blind.map(named))}`, text: 'Once closed here, nothing else will flag it.' } : null };
+    lines, signsIn: check.filter(value => value.seats.length).map(value => `${both ? showAccount(value) : 'It'} still signs in to ${list(value.seats)}. Move or end that seat first if someone still needs it.`),
+    unchecked: blind.length ? { title: `The workspace can’t check ${blind.length === check.length ? 'this account' : list(blind.map(named))}`, text: 'Once closed here, nothing else will flag it.' } : null };
+}
+
+/** The line after Record as closed: each email or number that is closed now, and the list it is under. */
+export function closedWords(account: Account, closing: NonNullable<Account['closing']>): string {
+  const closed = closing.values.filter(value => value.closes), rows = closed.length ? closed : [account], list = (items: string[]) => new Intl.ListFormat('en-US').format([...new Set(items)]);
+  return `${list(rows.map(showAccount))}: recorded as closed. ${rows.length > 1 ? 'They are' : 'It is'} under ${list(rows.map(tabOf))}.`;
 }
 
 export const provider = (board: Pick<Board, 'provider'>) => board.provider === 'DAT' ? 'DAT' : 'Truckstop';

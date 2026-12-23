@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
-import { phoneSqlOf } from '../onboarding/already-here';
+import { READING_CONNECTION } from '../google/google-sources';
+import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
 
 /**
  * Section 87, slice 2: Record as closed on the Accounts register. IT checked an account of someone who left in Google or RingCentral
@@ -11,7 +12,7 @@ import { phoneSqlOf } from '../onboarding/already-here';
 type Query = Pick<EntityManager, 'query'>;
 export type AccountKind = 'EMAIL' | 'NUMBER';
 /** The same value for comparing: an email in lower case, a number by its digits (without a leading US 1). */
-export const keyOf = (kind: AccountKind, value: string) => kind === 'EMAIL' ? value.trim().toLowerCase() : value.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+export const keyOf = (kind: AccountKind, value: string) => kind === 'EMAIL' ? value.trim().toLowerCase() : phoneKey(value) ?? '';
 export const CHANGED = 'This changed meanwhile. Check the row again.';
 
 /** An open account at another company of someone who left. */
@@ -23,11 +24,12 @@ export async function openCompanyRecords(em: Query): Promise<CompanyRecord[]> {
   return em.query(`SELECT c.id, c."memberId", coalesce(m.name, c."companyName", 'another company') AS company, c."companyEmail" AS email, c."ringCentralNumber" AS number
     FROM member_company_accounts c JOIN dispatch_members d ON d.id = c."memberId" LEFT JOIN mcs m ON m.id = c."mcId" WHERE c.status <> 'CLOSED' AND d.status = 'LEFT' ORDER BY c."createdAt", c.id`);
 }
-/** Whether a read covers an account, so a compare page keeps showing one that is still on: its Google domain is read, or the number is in RingCentral's latest read. */
+/** Whether a read covers an account, so a compare page keeps showing one that is still on: its Google domain is read, or the number is in RingCentral's latest read.
+ * mainDomain: null unless the main company's key is set too. A stored key that no longer opens isn't seen here; its page says so. */
 export interface Coverage { domains: Set<string>; numbers: Set<string> }
 export async function readCoverage(em: Query, mainDomain: string | null): Promise<Coverage> {
   const domains: { domain: string | null }[] = await em.query(`SELECT $1::text AS domain FROM google_settings WHERE id = 1 AND "checksOn" AND "lastGoodReadAt" IS NOT NULL
-    UNION SELECT domain FROM google_connections WHERE "removedAt" IS NULL AND "checksOn" AND "keyRefusedAt" IS NULL AND "testPassedAt" IS NOT NULL AND "lastGoodReadAt" IS NOT NULL`, [mainDomain]);
+    UNION SELECT c.domain FROM google_connections c WHERE ${READING_CONNECTION} AND c."lastGoodReadAt" IS NOT NULL`, [mainDomain]);
   const numbers: { key: string }[] = await em.query(`SELECT "numberKey" AS key FROM rc_numbers WHERE "usageType" = 'DirectNumber' AND EXISTS(SELECT 1 FROM rc_settings WHERE id = 1 AND "checksOn")`);
   return { domains: new Set(domains.flatMap(row => row.domain ? [row.domain.toLowerCase()] : [])), numbers: new Set(numbers.map(row => row.key)) };
 }
@@ -65,18 +67,23 @@ export function checkCloseable(account: Account | undefined, records: CompanyRec
   if (seenOf(account, records) !== seen) throw new ConflictException(CHANGED);
   return account;
 }
-/** One email or number the dialog asks IT to check: whether a read covers it, and who here has it now (then it stays on). */
-export interface ClosingValue { kind: AccountKind; value: string; covered: boolean; here: string[] }
+/**
+ * One email or number the dialog asks IT to check: whether a read covers it, who here has it now (then it stays on), the load board
+ * accounts an email still signs in to, and whether its own row becomes Closed too (not when another record still holds it).
+ */
+export interface ClosingValue { kind: AccountKind; value: string; covered: boolean; here: string[]; seats: string[]; closes: boolean }
 export interface Closing { seen: string; note: boolean; values: ClosingValue[]; companies: { name: string; company: string }[] }
 /** What the row's Record as closed dialog needs; null when the row doesn't offer it. */
-export function closingOf(account: Account, accounts: Map<string, Account>, records: CompanyRecord[], coverage: Coverage): Closing | null {
+export function closingOf(account: Account, accounts: Map<string, Account>, records: CompanyRecord[], coverage: Coverage, seats: Map<string, string[]>): Closing | null {
   if (account.state !== 'LEFT_OPEN' || closeRefusal(account)) return null;
   const values = new Map<string, ClosingValue>(), mine = recordsOf(account, records);
   const add = (kind: AccountKind, value: string | null) => {
     const key = value ? keyOf(kind, value) : '', id = `${kind}:${key}`;
     if (!key || values.has(id)) return;
     const row = accounts.get(id);
-    values.set(id, { kind, value: value!, covered: covers(coverage, kind, key), here: [...new Set([...row?.holders.filter(holder => holder.status !== 'LEFT') ?? [], ...row?.users ?? []].map(person => person.name))] });
+    values.set(id, { kind, value: value!, covered: covers(coverage, kind, key), seats: kind === 'EMAIL' ? seats.get(key) ?? [] : [],
+      closes: row === account || (row?.state === 'LEFT_OPEN' && !closeRefusal(row) && onlyElsewhere(row) && recordsOf(row, records).every(record => mine.includes(record))),
+      here: [...new Set([...row?.holders.filter(holder => holder.status !== 'LEFT') ?? [], ...row?.users ?? []].map(person => person.name))] });
   };
   add(account.kind, account.value);
   for (const record of mine) { add('EMAIL', record.email); add('NUMBER', record.number); }

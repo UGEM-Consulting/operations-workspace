@@ -18,7 +18,7 @@ import { seatState, seatWords } from '@/features/load-boards/seat-count';
 import type { AccountsRegister } from '@/lib/api-schemas';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { cn } from '@/lib/utils';
-import { accountId, accountMatches, boardMatches, closeWords, flagged, hasSeatNumber, heldWords, isOver, kindWords, leavers, offersMailbox, owned, provider, seatMatches, showAccount, stateOf, tabOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words';
+import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagged, hasSeatNumber, heldWords, isOver, kindWords, leavers, offersMailbox, owned, provider, seatMatches, showAccount, stateOf, tabOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words';
 
 /** What an account's seats are (section 86): Truckstop bills per seat; a DAT account has a number of seats, or none recorded yet. */
 const seatsOf = (board: Board) => board.placeholder ? { text: `${board.used} used`, note: 'Not a real account' } : board.billing === 'PER_SEAT' ? { text: `${board.used} used`, note: 'Billed per seat' }
@@ -62,7 +62,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
     if (ids && (!at || at === document.body)) focusRow(ids, LIST);
   }, [data]);
   // Refused because an open removal lists it: once the list is fresh, the dialog leads there.
-  const fresh = refused && asking?.as === 'close' ? data.accounts.find(account => accountId(account) === asking.row) : undefined, toRemoval = fresh?.reason === 'ON_REMOVAL' ? fresh.removalId : null;
+  const fresh = refused && asking?.as === 'close' ? data.accounts.find(account => accountId(account) === asking.row) : undefined, toRemoval = fresh?.reason === 'ON_REMOVAL' || fresh?.reason === 'USED_HERE' ? fresh.removalId : null;
   // Refused: the save button is gone, so the dialog's last button gets the focus: Close, or Open removal.
   useEffect(() => { if (refused) [...errorBox.current?.closest('dialog')?.querySelectorAll<HTMLElement>('a, button') ?? []].pop()?.focus(); }, [refused, toRemoval]);
 
@@ -103,9 +103,9 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
     if (offersMailbox(account)) return actions(row, about, canChange ? <Button size="sm" variant="outline" className={wide} aria-label={`Record as ${owned(account.kind)}: ${about}`} onClick={() => toMailbox(false)}>Record as {owned(account.kind)}</Button>
       : removal && open(removal, 'Open removal', about), canChange && removal ? [{ label: 'Open removal', icon: ExternalLink, onSelect: () => router.push(removal) }] : []);
     if (flagged(account)) return actions(row, about, removal && open(removal, 'Open removal', about));
-    if (account.closure?.id && canChange) return actions(row, about, <Button size="sm" variant="ghost" className={wide} aria-label={`Not closed: ${about}`} onClick={() => ask({ as: 'notClosed', account, row })}>Not closed</Button>);
+    if (account.closure?.id && canChange) return actions(row, about, <Button size="sm" variant="outline" className={wide} aria-label={`Not closed: ${about}`} onClick={() => ask({ as: 'notClosed', account, row })}>Not closed</Button>);
     const words = account.kind === 'NUMBER' ? 'Not a company line' : 'Not a mailbox';
-    return account.mailbox && canChange ? actions(row, about, <Button size="sm" variant="ghost" className={wide} aria-label={`${words}: ${about}`} onClick={() => ask({ as: 'notMailbox', account, row })}>{words}</Button>) : null;
+    return account.mailbox && canChange ? actions(row, about, <Button size="sm" variant="outline" className={wide} aria-label={`${words}: ${about}`} onClick={() => ask({ as: 'notMailbox', account, row })}>{words}</Button>) : null;
   };
   const nothing = q ? <div className="space-y-3 px-5 py-6"><p className="text-sm">Nothing matches “{q}” here.</p><Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => { setSearch(''); document.getElementById(SEARCH)?.focus(); }}>Clear search</Button></div>
     : <p className="px-5 py-6 text-sm text-muted-foreground">Nothing here.</p>;
@@ -129,7 +129,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
   const body = (text: ReactNode, field?: ReactNode) => <div ref={errorBox} className="space-y-3"><Notice message={error} error />{!refused && text}{!refused && field}</div>;
   const button = (words: string, onClick: () => void, variant?: 'outline', disabled = false) => refused ? undefined : <Button variant={variant} disabled={pending || disabled} onClick={onClick}>{pending ? 'Saving…' : words}</Button>;
   const dialog = { open: true, size: 'sm' as const, onClose: close, busy: pending, protectChanges: false, closeLabel: refused ? 'Close' : 'Cancel' };
-  const closing = asking?.as === 'close' && asking.account.closing ? { ...closeWords(asking.account, asking.account.closing), seen: asking.account.closing.seen, note: asking.account.closing.note } : null;
+  const closing = asking?.as === 'close' && asking.account.closing ? { ...closeWords(asking.account, asking.account.closing), saved: closedWords(asking.account, asking.account.closing), seen: asking.account.closing.seen, note: asking.account.closing.note } : null;
   const seatsTyped = value.trim(), seatsValid = seatsTyped === '' || (/^\d{1,4}$/.test(seatsTyped) && Number(seatsTyped) <= 1000);
   return <div className="space-y-6">
     {total > 0 ? <Alert tone="warning" title={<><span className="sm:hidden">{total} {total === 1 ? 'needs' : 'need'} attention</span><span className="max-sm:hidden">{alertTitle}</span></>}>Each row says why, with what to do next.</Alert>
@@ -176,9 +176,9 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
       {body(<p className="text-sm">{withoutMailbox(asking.account).says}{asking.account.mailbox?.note ? ` The note “${asking.account.mailbox.note}” is deleted.` : ''} Nothing changes in {asking.account.kind === 'NUMBER' ? 'RingCentral' : 'Google'}.</p>)}
     </Dialog>}
     {asking?.as === 'close' && closing && <Dialog {...dialog} title={closing.title} description={closing.description}
-      actions={toRemoval ? <Button asChild><Link href={`/it/tasks/removals/${toRemoval}`}>Open removal</Link></Button> : button('Record as closed', () => void run('accounts-register/closures', { kind: asking.account.kind, value: asking.account.value, seen: closing.seen, ...(closing.note ? { note: value.trim() || undefined } : {}) }, `${showAccount(asking.account)}: recorded as closed. It is under ${tabOf(asking.account)}.`))}>
-      {body(<>{closing.lines.map(line => <p key={line} className="text-sm">{line}</p>)}{closing.unchecked && <Alert tone="warning" title={closing.unchecked.title}>{closing.unchecked.text}</Alert>}</>,
-        closing.note && <Input id="closed-note" label="Note" optional hint="For example, where you checked. Never a password." maxLength={200} value={value} onChange={event => setValue(event.currentTarget.value)} />)}
+      actions={toRemoval ? <Button asChild className="w-full sm:w-auto"><Link href={`/it/tasks/removals/${toRemoval}`}>Open removal</Link></Button> : button('Record as closed', () => void run('accounts-register/closures', { kind: asking.account.kind, value: asking.account.value, seen: closing.seen, ...(closing.note ? { note: value.trim() || undefined } : {}) }, closing.saved))}>
+      {body(<div id="close-check" className="space-y-3">{closing.lines.map(line => <p key={line} className="text-sm">{line}</p>)}{closing.signsIn.map(line => <Alert key={line} tone="warning">{line}</Alert>)}{closing.unchecked && <Alert tone="warning" title={closing.unchecked.title}>{closing.unchecked.text}</Alert>}</div>,
+        closing.note && <Input id="closed-note" aria-describedby="close-check closed-note-hint" label="Note" optional hint="For example, where you checked. Never a password." maxLength={200} value={value} onChange={event => setValue(event.currentTarget.value)} />)}
     </Dialog>}
     {asking?.as === 'notClosed' && <Dialog {...dialog} title={`${showAccount(asking.account)} isn’t closed?`} description={whyWords({ ...asking.account, closure: { ...asking.account.closure!, note: null } }) ?? undefined}
       actions={button('Not closed', () => void run(`accounts-register/closures/${asking.account.closure!.id}/remove`, { version: asking.account.closure!.version }, `${showAccount(asking.account)}: no longer recorded as closed. It is under Needs attention.`), 'outline')}>

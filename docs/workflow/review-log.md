@@ -537,12 +537,12 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S87 slice 1 | accessibility | accessibility | Later | Clear search is 32px on a phone | fixed |
 | 2026-12-22 | S87 slice 1 | engineer | missing-state | Later | Row id drops "_", so two emails can share a key | fixed |
 | 2026-12-22 | S87 slice 1 | architect | duplicated-rule | Later | hasSeatNumber by provider, seatsOf by billing | fixed |
-| 2026-12-22 | S87 slice 1 | architect | scope-value | Later | Focus handling duplicated with the RingCentral compare page | later |
+| 2026-12-22 | S87 slice 1 | architect | scope-value | Later | Focus handling duplicated with the RingCentral compare page | fixed |
 | 2026-12-22 | S87 slice 1 | tests | test-gap | Later | leftOn accepts any date; two leavers not tested through the API | fixed |
 | 2026-12-22 | S87 slice 1 fixes | wording | wording | Should fix | New refusal unclear on the two compare pages (no account, no place) | fixed |
 | 2026-12-22 | S87 slice 1 fixes | engineer, ux, accessibility | accessibility | Later | Focus lost when a refused dialog is closed before the refresh; pulled back from another tab | fixed |
 | 2026-12-22 | S87 slice 1 fixes | tests | test-gap | Later | Changed case no longer proved a mailbox on a finished removal stays one | fixed |
-| 2026-12-22 | S87 slice 1 fixes | architect | duplicated-rule | Later | withoutMailbox works out the next state in the web | later |
+| 2026-12-22 | S87 slice 1 fixes | architect | duplicated-rule | Later | withoutMailbox works out the next state in the web | fixed |
 
 ## Proposed checks
 
@@ -611,7 +611,7 @@ From S86 design (Dec 21):
 - **Older-body test per changed route (deploy-overlap):** post the previous version's body without the new optional field and expect the old behaviour (S81 design, S82 design, S84 design, S86 design).
 - **Built-strings diff (design-mismatch):** list the titles, labels and buttons of the dialogs a design says it extends and flag any built string the screen changed (S82 design, S84 design, S86 design).
 From the section 85 design review (Dec 21):
-- **Phone key in one place (duplicated-rule):** a CI script that fails when a phone-key normalisation (digits only with a leading 1 dropped) appears outside onboarding/already-here.ts; accounts-register.ts:13 is the baseline to remove;
+- **Phone key in one place (duplicated-rule):** a CI script that fails when a phone-key normalisation (digits only with a leading 1 dropped) appears outside onboarding/already-here.ts; accounts-register.ts:13 was the baseline and is gone (S87 slice 2), so it can start with none;
 - **Tabs reachable at 390 (accessibility):** extend the visual check so every tab in a tab list is reachable without being clipped at 390px, and a badge's box never overlaps a button's;
 - **One word per record kind (wording):** extend the label-map check to inline button and menu labels naming a register record kind ("Company mailbox" / "Company line");
 - **Pre-filled dialogs keep the status (design-mismatch):** a checklist Update dialog opened pre-filled never preselects a status the step doesn't already have.
@@ -660,6 +660,9 @@ From IT dead links (Dec 22):
 - **Fields sent only to some roles (test-gap: S86 slice 1, IT dead links):** one table test of `canOpenMember` by role for every IT route that sends it.
 - **Focus after a refused dialog:** extend the dialog focus checks: answer 409 and 404, remove the row, press Close, and fail if the focus is on the page body (S85 slices 1 and 3, S87 design, S87 slice 1).
 - **Can-be-a-mailbox equals the save’s answer:** in "Who holds a number, one fixture", with and without an open removal (S87 slice 1).
+- **To "Who holds a number, one fixture":** a removal that begins to list the value after it was recorded as closed, and one closed answer per place the register reads, kept when Keeping records deletes someone else (S87 slice 2).
+- **One condition for a Google connection that is read (duplicated-rule):** a CI script that fails when "checksOn" on google_connections appears outside google-sources.ts and a short allowlist; READING_CONNECTION is the one to use (S87 slices 1 and 2, S88 slice 1).
+- **Test helpers with an unused parameter (test-gap):** a lint rule for a spec helper whose parameter no call passes, such as close(…, kind) (S87 slices 1 and 2).
 - **One rule for a last day:** a script that fails when leftAt is formatted as a day outside leftDays without leftDateKnown, with today’s uses as the baseline (S87 slice 1).
 - **Missing isn’t null:** render each changed page with its new optional fields removed, and fail when it states something the older API didn’t send (S86 design, S87 slice 1).
 
@@ -741,6 +744,23 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-22 | S88 slice 1 (fixes) | engineer | missing-state | Later | Account added during a support’s notice makes no removal (slice 2) | later |
 | 2026-12-22 | S88 slice 1 (fixes) | ux | missing-state | Later | Leaving card doesn’t name an account with only a number | later |
 | 2026-12-22 | S88 slice 1 (fixes) | tests | test-gap | Later | dropHandOver keeping the main result is untested | later |
+| 2026-12-22 | S87 slice 2 | engineer | missing-state | Should fix | A closed answer hides an account an open removal lists later | fixed |
+| 2026-12-22 | S87 slice 2 | architect, engineer, wording | duplicated-rule | Should fix | Register closes an email a load board seat uses, with no warning | fixed |
+| 2026-12-22 | S87 slice 2 | wording, ux, engineer | wording | Should fix | Dialog and saved line wrong about the account's second value | fixed |
+| 2026-12-22 | S87 slice 2 | ux | missing-state | Should fix | IT not told a close at another company can't be taken back by them | fixed |
+| 2026-12-22 | S87 slice 2 | ux | design-mismatch | Should fix | Not closed and Not a mailbox have no button border | fixed |
+| 2026-12-22 | S87 slice 2 | tests | test-gap | Should fix | Numbers, the same person returning, and a removal that doesn't list it untested | fixed |
+| 2026-12-22 | S87 slice 2 | architect, tests | duplicated-rule | Should fix | Google coverage looser than GoogleSources; main company untested | fixed |
+| 2026-12-22 | S87 slice 2 | ux, engineer, architect | missing-state | Later | Removal refusal without its button when someone also uses it | fixed |
+| 2026-12-22 | S87 slice 2 | accessibility | accessibility | Later | Focus on the Note skips the check and warning | fixed |
+| 2026-12-22 | S87 slice 2 | accessibility | accessibility | Later | Open removal in the refused dialog not full width on a phone | fixed |
+| 2026-12-22 | S87 slice 2 | wording | wording | Later | Number-only company account doesn't say whose RingCentral | fixed |
+| 2026-12-22 | S87 slice 2 | architect | duplicated-rule | Later | Page works out again who the answer covers | later |
+| 2026-12-22 | S87 slice 2 | architect | duplicated-rule | Later | Closure cleanup keeps its own list of sources | later |
+| 2026-12-22 | S87 slice 2 | architect | duplicated-rule | Later | keyOf repeats phoneKey and sharedKey | fixed |
+| 2026-12-22 | S87 slice 2 | privacy, architect | scope-value | Later | Two area docs miss closures and closeCompanyAccount | fixed |
+| 2026-12-22 | S87 slice 2 | tests | test-gap | Later | Two closes at once (fixed), evening day, and without CLOSED or null untested | later |
+| 2026-12-22 | S87 slice 2 | engineer | missing-state | Later | A company mailbox recorded earlier hides an account an open removal lists later | later |
 
 From the section 88 slice 1 code review (Dec 22, 2026):
 - duplicated-rule (new): a script that fails on a kind-only EMAIL hand-over test (`handedOver(…, 'EMAIL')`, `usedBy` with only `kind`, in SQL or TypeScript) outside a short allowlist (seen in: S88 slice 1, items 4 and 6; same type in S84, S85, S86).

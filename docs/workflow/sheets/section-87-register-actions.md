@@ -38,6 +38,8 @@ One button a row, and a ⋯ menu for the rest. "Record as company mailbox" is "R
 - **What the dialog promises depends on the account.** If a read covers it: "If it is still on, Compared with Google keeps showing it." If not: "The workspace can't check this account. Once closed here, nothing else will flag it." An email is covered when its domain's checks are on with a good read. A number is covered only when the checks are on and the number itself is in the last read.
 - **An account at another company** already has its own Record as closed on the person's page. The register closes that same record, through the same rule, dated today, so the two pages always agree.
   - That record can hold an email and a number with one status, so the dialog names both and asks IT to check both. If the record holds anything the dialog didn't name, the save is refused.
+  - The dialog says that only an administrator can open it again, on the person's page.
+  - If the email still signs in to a load board seat, the dialog names it, as the person's page does. It is a warning, not a refusal.
   - No note is asked, and the record's own note is never touched.
   - The row then shows Closed, "Recorded as closed by Taylor Brooks, Dec 22, 2026". It has no Not closed: the record is opened again on the person's page, where today's checks are.
   - A closed record at another company is listed only for someone who left, and only when nobody here holds or uses the value. It never makes someone who changed company a holder.

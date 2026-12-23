@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accountMatches, boardMatches, closeWords, heldWords, offersMailbox, seatMatches, stateOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words.ts';
+import { accountMatches, boardMatches, closedWords, closeWords, heldWords, offersMailbox, seatMatches, stateOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words.ts';
 
 const holder = { memberId: 'm', name: 'Casey Hart', status: 'LEFT', sources: ['IT'], closed: false, leftOn: '2026-12-19' };
 const account = (over: Partial<Account> = {}): Account => ({ kind: 'NUMBER', value: '+1 202 555 0181', state: 'LEFT_OPEN', reason: 'ON_REMOVAL', removalId: 'r', mailbox: null, holders: [holder], users: [], ...over });
@@ -32,19 +32,27 @@ test('says what Not a mailbox does to the row, as the API tells it', () => {
 });
 test('Record as closed asks to check what it closes, and says what a read covers', () => {
   type Closing = NonNullable<Account['closing']>;
-  const words = (closing: Partial<Closing>, over: Partial<Account> = {}) => closeWords(account({ reason: 'NO_REMOVAL', ...over }), { seen: 's', note: true, companies: [], values: [{ kind: 'NUMBER', value: '+1 202 555 0181', covered: true, here: [] }], ...closing }, 2026);
-  assert.deepEqual(words({}), { title: 'Record (202) 555-0181 as closed?', description: 'RingCentral number · Casey Hart, left Dec 19', unchecked: null,
+  const words = (closing: Partial<Closing>, over: Partial<Account> = {}) => closeWords(account({ reason: 'NO_REMOVAL', ...over }), { seen: 's', note: true, companies: [], values: [{ kind: 'NUMBER', value: '+1 202 555 0181', covered: true, here: [], seats: [], closes: true }], ...closing }, 2026);
+  assert.deepEqual(words({}), { title: 'Record (202) 555-0181 as closed?', description: 'RingCentral number · Casey Hart, left Dec 19', signsIn: [], unchecked: null,
     lines: ['First check in RingCentral that the user is disabled or deleted, or that the number was released. This only changes the register, not RingCentral.', 'If it is still on, Compared with RingCentral keeps showing it.'] });
-  assert.deepEqual(words({ values: [{ kind: 'NUMBER', value: '+1 202 555 0181', covered: false, here: [] }] }).unchecked, { title: 'The workspace can’t check this account', text: 'Once closed here, nothing else will flag it.' });
+  assert.deepEqual(words({ values: [{ kind: 'NUMBER', value: '+1 202 555 0181', covered: false, here: [], seats: [], closes: true }] }).unchecked, { title: 'The workspace can’t check this account', text: 'Once closed here, nothing else will flag it.' });
   // Only an account at another company: its email and number close together, on the person's page too.
-  const email = { kind: 'EMAIL', value: 'casey@lakeside.example.test', covered: false, here: [] as string[] }, number = { kind: 'NUMBER', value: '+1 202 555 0122', covered: false, here: [] as string[] }, companies = [{ name: 'Casey Hart', company: 'Lakeside Logistics' }];
+  const email = { kind: 'EMAIL', value: 'casey@lakeside.example.test', covered: false, here: [] as string[], seats: [] as string[], closes: true }, number = { kind: 'NUMBER', value: '+1 202 555 0122', covered: false, here: [] as string[], seats: [] as string[], closes: true }, companies = [{ name: 'Casey Hart', company: 'Lakeside Logistics' }];
   const elsewhere = words({ note: false, values: [email, number], companies }, { kind: 'EMAIL', value: email.value });
   assert.deepEqual([elsewhere.title, elsewhere.description], ['Record Casey Hart’s account at Lakeside Logistics as closed?', 'casey@lakeside.example.test · (202) 555-0122 · left Dec 19']);
-  assert.deepEqual(elsewhere.lines, ['This closes the email and the number together, here and on Casey’s page.', 'First check that the email is suspended, archived or deleted in Lakeside Logistics’ Google, and that the RingCentral user is disabled or deleted, or the number was released. Nothing changes there from here.']);
+  assert.deepEqual(elsewhere.lines, ['This closes the email and the number together, here and on Casey’s page.', 'Only an administrator can open it again, on Casey’s page.',
+    'First check that the email is suspended, archived or deleted in Lakeside Logistics’ Google, and that the user in Lakeside Logistics’ RingCentral is disabled or deleted, or the number was released. This only changes the workspace, not Google or RingCentral.']);
   assert.equal(elsewhere.unchecked?.title, 'The workspace can’t check this account');
   // One of them is someone's here now: it stays on, and IT isn't asked to close it. One covered, one not: each says so.
-  const reused = words({ note: false, values: [email, { ...number, here: ['Riley Stone'] }], companies }, { kind: 'EMAIL', value: email.value });
-  assert.ok(reused.lines.includes('Riley Stone has (202) 555-0122 now, so leave it on.') && !reused.lines.some(line => line.includes('RingCentral user')));
+  const reused = words({ note: false, values: [email, { ...number, here: ['Riley Stone'], closes: false }], companies }, { kind: 'EMAIL', value: email.value });
+  assert.equal(reused.lines[0], 'This closes Casey’s record of the email and the number, here and on Casey’s page.');
+  assert.ok(reused.lines.includes('Riley Stone holds or uses (202) 555-0122 now, so leave it on in RingCentral.') && !reused.lines.some(line => line.includes('or the number was released')));
+  // A seat that still signs in with the email; one already in use here isn't IT's to end.
+  assert.deepEqual(words({ note: false, values: [{ ...email, seats: ['Northwind DAT'] }, number], companies }, { kind: 'EMAIL', value: email.value }).signsIn, ['casey@lakeside.example.test still signs in to Northwind DAT. Move or end that seat first if someone still needs it.']);
+  // The saved line names what is closed now, and only that.
+  const saved = (second: typeof number) => closedWords(account({ kind: 'EMAIL', value: email.value }), { seen: 's', note: false, companies, values: [email, second] });
+  assert.equal(saved(number), 'casey@lakeside.example.test and (202) 555-0122: recorded as closed. They are under Company emails and RingCentral numbers.');
+  assert.equal(saved({ ...number, closes: false }), 'casey@lakeside.example.test: recorded as closed. It is under Company emails.');
   const half = words({ note: false, values: [{ ...email, covered: true }, number], companies }, { kind: 'EMAIL', value: email.value });
   assert.ok(half.lines.includes('If the email is still on, Compared with Google keeps showing it.'));
   assert.equal(half.unchecked?.title, 'The workspace can’t check the number');
