@@ -1,0 +1,16 @@
+const LEAVE = ['SUSPEND', 'RESTORE'], ACCOUNTS = ['CLOSE_ACCOUNT', 'MOVE_ACCOUNTS'];
+/**
+ * Where an IT task opens, for the list, the board and Needs you. A team lead sign-in is one step done from the list and has no
+ * page of its own, so it opens the list that shows it: Sign-ins while it waits, Finished once done.
+ */
+export function taskHref({ kind, id, completedAt }: { kind: string; id: string; completedAt?: string | null }): string {
+  if (kind === 'SIGN_IN') return `/it/tasks?view=${completedAt ? 'finished' : 'signin'}`;
+  if (kind === 'HELP') return `/it/tasks/help/${id}`;
+  if (kind === 'SEAT') return `/it/tasks/seats/${id}`;
+  if (kind === 'REMOVAL') return `/it/tasks/removals/${id}`;
+  if (LEAVE.includes(kind)) return `/it/tasks/leave/${id}`;
+  if (ACCOUNTS.includes(kind)) return `/it/tasks/accounts/${id}`;
+  if (kind === 'SETUP') return `/it/tasks/${id}`;
+  // A kind this page doesn't know yet (a newer API): the list, never a page that isn't there.
+  return '/it/tasks';
+}

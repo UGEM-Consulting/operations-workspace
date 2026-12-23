@@ -79,7 +79,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
   async function run(path: string, body: unknown, done: string) {
     setBusy(true); setError('');
     try { await mutate(path, 'POST', body); toast({ title: done }); setMarking(null); setMailbox(null); router.refresh(); }
-    catch (failure) { setError(errorMessage(failure, 'That didn’t work. Try again.')); }
+    catch (failure) { setError(errorMessage(failure, 'That didn’t work. Try again.')); router.refresh(); }
     finally { setBusy(false); }
   }
   /** Who the row is, for the Add and Remove dialog: a dispatcher, a staff sign-in (by role), someone who left, or nobody here. */
@@ -96,7 +96,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
       const done = await mutate<{ done: 'ADDED' | 'REMOVED' | null; already?: boolean; unconfirmed?: boolean; recorded?: boolean }>('google/compare/group', 'POST', { kind: row.kind, email: row.email, account: row.account });
       const unsaved = done.recorded === false ? ' It couldn’t be recorded.' : '';
       // Something to act on (not confirmed, or not recorded) stays until it is dismissed, with the alert icon.
-      toast(done.unconfirmed ? { tone: 'danger', title: 'Google didn’t confirm it', description: `Check Google now before trying again.${unsaved}` }
+      toast(done.unconfirmed ? { tone: 'danger', title: 'Google didn’t confirm it', description: `Read Google now before trying again.${unsaved}` }
         : { tone: done.recorded === false ? 'danger' : 'success', title: done.already ? 'Google already matched' : row.group === 'ADD' ? 'Added to the Dispatch group' : 'Removed from the Dispatch group', description: unsaved.trim() || undefined });
       setGrouping(null);
       // The row (and its button) goes on refresh: keep keyboard focus on the differences card, which stays.

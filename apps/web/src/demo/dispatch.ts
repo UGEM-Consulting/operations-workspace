@@ -5,7 +5,7 @@ import type { PromotionRow } from '@/features/dispatch/promotions';
 import type { DispatchDriverOptions, DispatchDriverRow } from '@/features/dispatch/drivers';
 import type { TeamView } from '@/features/dispatch/my-team';
 import type { ExistingOptions } from '@/features/dispatch/add-existing';
-import { DRIVERS, JOB_TITLES, MCS, PEOPLE, TEAMS, at, byId, day, fullName, leads, midday, onLeave, placeOf, staffName, uid, type Person } from './world.ts';
+import { BLUEBIRD, DRIVERS, JOB_TITLES, MCS, PEOPLE, TEAMS, at, byId, day, fullName, leads, midday, onLeave, placeOf, staffName, uid, type Person } from './world.ts';
 
 const dispatcherDrivers = (item: Person) => DRIVERS.filter(driver => (driver.coveredBy ?? driver.dispatcherId) === item.id).length || (item.drivers ?? 0);
 const helpersOf = (item: Person) => PEOPLE.filter(other => other.status !== 'LEFT' && other.position === 'SUPPORT'
@@ -37,7 +37,7 @@ export function memberRow(item: Person): MemberRow {
 export const memberOptions = (): MemberOptions => ({
   mcs: MCS.map(mc => ({ id: mc.id, name: mc.name, archived: false })), teams: TEAMS.map(team => ({ id: team.id, name: team.name, mcId: team.mc.id, archived: false })),
   leads: TEAMS.filter(team => team.leadId).map(team => ({ id: team.leadId!, name: fullName(byId(team.leadId!)!) })), jobTitles: JOB_TITLES.map(title => ({ ...title, archived: false })),
-  loadBoardAccounts: LOAD_BOARD_ACCOUNTS.map(account => ({ id: account.id, name: account.name, provider: account.provider, archived: false })),
+  loadBoardAccounts: LOAD_BOARD_ACCOUNTS.filter(account => !account.placeholder).map(account => ({ id: account.id, name: account.name, provider: account.provider, archived: false })),
 });
 const TAB: Record<string, (row: MemberRow) => boolean> = {
   ONBOARDING: row => row.status === 'ONBOARDING', ACTIVE: row => row.status === 'ACTIVE', ON_LEAVE: row => !!row.leave, LEAVING: row => !!row.lastDay,
@@ -94,7 +94,12 @@ export const LOAD_BOARD_ACCOUNTS = [
   { id: uid(8, 2), name: 'Northwind Truckstop', provider: 'TRUCKSTOP' as const, mc: 'Northwind Freight', people: 1 },
   { id: uid(8, 3), name: 'Bluebird DAT', provider: 'DAT' as const, mc: 'Bluebird Logistics', people: 1 },
   { id: uid(8, 4), name: 'Cedar Truckstop', provider: 'TRUCKSTOP' as const, mc: 'Cedar Line Carriers', people: 1 },
+  { id: uid(8, 5), name: 'Cedar DAT', provider: 'DAT' as const, mc: 'Cedar Line Carriers', people: 1 },
+  { id: uid(8, 6), name: 'Bluebird DAT nights', provider: 'DAT' as const, mc: 'Bluebird Logistics', people: 0 },
+  { id: uid(8, 9), name: 'DAT account not recorded', provider: 'DAT' as const, mc: null, people: 0, placeholder: true },
 ];
+/** Section 86: DAT accounts' number of seats (Northwind is over, Bluebird has free ones, Cedar is full, Bluebird nights isn't recorded). */
+export const LOAD_BOARD_SEATS: Record<string, number | null> = { [uid(8, 1)]: 2, [uid(8, 3)]: 3, [uid(8, 5)]: 1, [uid(8, 6)]: null };
 
 /** Every change to their record, as the API words the complete History (section 38). */
 function timeline(item: Person): MemberTimeline {
@@ -154,7 +159,8 @@ export function memberProfile(id: string): MemberProfile | null {
         startedAt: midday(item.joined + 5), suspendedAt: null, endedAt: null, endedHow: null, version: 1, sharedWith: [], mc: account.mc, accountsOnly: false };
     }),
     seatEmails: item.companyEmail ? [{ email: item.companyEmail, label: 'Company email' }] : [],
-    companyAccounts: [], seatRequests: [],
+    // Section 88: an email at another company, beside their own (Sam) or their only one (Tessa): marking them as left asks what to do with it.
+    companyAccounts: item.id === uid(5, 1) || item.id === uid(5, 13) ? [{ id: uid(88, 9), mcId: BLUEBIRD.id, mc: BLUEBIRD.name, mcArchived: false, companyName: null, nameUsed: null, companyEmail: item.id === uid(5, 1) ? 'sam.rivera@bluebird.example.test' : 'tessa.grant@bluebird.example.test', ringCentralNumber: null, ringCentralExtension: null, status: 'ACTIVE' as const, closedAt: null, sourceName: null, version: 1, keptFor: [] }] : [], seatRequests: [],
     sharing: { uses: [], usedBy: [] },
     existing: item.addedByHand ? { sourceName: 'bluebird-team.csv', companyEmail: item.companyEmail ?? null, ringCentralNumber: item.ringCentral ?? null, ringCentralExtension: item.extension ?? null, personalEmail: item.personalEmail, personalPhone: item.personalPhone,
       createdAt: midday(item.joined), acceptedAt: null, addedBy: staffName('manager'), startDateKnown: item.startKnown !== false, periodDateKnown: item.startKnown !== false,

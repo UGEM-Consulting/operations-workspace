@@ -26,13 +26,14 @@ const REASON_CODES: Record<string, string[]> = {
   // (computed): Google's own refusal code, passed on. GROUP_*, HTTP_409, NOT_ACTIVE, NOT_DISPATCHER and OTHER_DOMAIN: the Dispatch
   // group route (section 83), read only by GoogleGroupButton in features/google/actions.tsx, which shows the server's words for any
   // failure and refreshes, never a version conflict.
-  'api/src/modules/google/google-actions.ts': ['(computed)', 'ALIAS', 'ALREADY_ACTIVE', 'BACK', 'BY_HAND', 'EXISTS', 'GROUP_MANAGER', 'GROUP_NESTED', 'GROUP_NOT_MANAGER', 'GROUP_OFF', 'HTTP_409', 'MOVING', 'NOT_ACTIVE', 'NOT_CLOSED', 'NOT_DISPATCHER', 'NOT_FOUND', 'NO_RECEIVER', 'NO_TRANSFER', 'OTHER_DOMAIN', 'RESTORE_BY_HAND', 'TRANSFER_FAILED', 'UNKNOWN'],
+  'api/src/modules/google/google-actions.ts': ['(computed)', 'ALIAS', 'ALREADY_ACTIVE', 'BACK', 'BY_HAND', 'EXISTS', 'GROUP_MANAGER', 'GROUP_NESTED', 'GROUP_NOT_MANAGER', 'GROUP_OFF', 'HTTP_409', 'MOVING', 'NOT_ACTIVE', 'NOT_CLOSED', 'NOT_DISPATCHER', 'NOT_FOUND', 'NO_RECEIVER', 'NO_TRANSFER', 'OTHER_DOMAIN', 'RELOAD', 'RESTORE_BY_HAND', 'TRANSFER_FAILED', 'UNKNOWN'],
   'api/src/modules/insurance/claim-video-uploads.ts': ['NOT_FINISHED', 'UPLOAD_ENDED', 'VIDEO_LIMIT'],
   'api/src/modules/insurance/claims-co-driver.ts': ['IN_CLAIM', 'NOT_A_CLAIM', 'NO_WORDS', 'ON_HOLD'],
   'api/src/modules/insurance/claims.ts': ['ON_HOLD'],
   // Section 81 slice 6: Co-driver for staff is off (also DAILY and MONTH, written in a ternary the scan doesn't see); all read by
   // features/co-driver/staff-co-driver.tsx, which checks the code first.
   'api/src/modules/it/co-driver-staff.ts': ['OFF'],
+  'api/src/modules/it/it.service.ts': ['RELOAD'],
   'api/src/modules/onboarding/onboarding.service.ts': ['ALREADY_HERE', 'ALREADY_HERE_EXPECTED', 'PHONE_ON_FILE', 'SUBMIT_LOCKED'],
 };
 
@@ -47,7 +48,9 @@ const REVIEWED: Record<string, string> = {
   'web/src/features/settings/help-settings.tsx': 'settings/help: its 409 (changed meanwhile) carries no code; shows the server’s words and refreshes',
   'web/src/features/google/connections.tsx': 'shows the server’s words (errorMessage) and refreshes',
   'web/src/features/google/settings.tsx': 'shows the server’s words (errorMessage) and refreshes',
+  'web/src/features/it/accounts-register.tsx': 'accounts-register’s 409s and 404 carry no code: each means it changed meanwhile (or, for a mailbox, shows the server’s words); takes the save button away and refreshes',
   'web/src/features/it/follow-ups.tsx': 'Google calls show the server’s words; only Mark as done reads a 409 as already done, and its route sends no code',
+  'web/src/features/ringcentral/compare.tsx': 'ringcentral/known and accounts-register/mailboxes send no code; shows the server’s words (errorMessage) and refreshes',
   'web/src/features/onboarding/invitations.tsx': 'shows the server’s words (errorMessage) and reloads the rows',
 };
 

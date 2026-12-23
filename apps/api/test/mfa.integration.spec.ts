@@ -442,6 +442,23 @@ integration('Staff two-step verification (isolated PostgreSQL database only)', (
       expect(await devices(users.manager.id)).toHaveLength(1);
     });
 
+    it('lets an administrator forget someone’s devices, recording how many there were and nothing when there were none', async () => {
+      const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users.admin.id);
+      const admin = agent();
+      await login(admin, users.admin).expect(200);
+      await verify(admin, totpCode(secret)).expect(200);
+      const forget = (id: string) => admin.post(`/api/users/${id}/devices/forget-all`).set(headers).send({ confirmed: true });
+      const recorded = async () => (await events(users.it.id)).filter(event => event.type === 'TRUSTED_DEVICE_FORGOTTEN').map(({ actorId, metadata }) => ({ actorId, metadata }));
+      expect((await forget(users.it.id).expect(200)).body).toEqual({ forgotten: 0 });
+      expect(await recorded()).toEqual([]);
+      for (const count of [1, 3]) {
+        await db.query(`INSERT INTO staff_trusted_devices ("userId", "tokenHash", "authVersion", label, "expiresAt") SELECT u.id, lpad(n::text, 64, 'a'), u."authVersion", 'Chrome on Windows', now() + interval '1 day' FROM users u, generate_series(1, $2::int) n WHERE u.id = $1`, [users.it.id, count]);
+        expect((await forget(users.it.id).expect(200)).body).toEqual({ forgotten: count });
+        expect(await devices(users.it.id)).toHaveLength(0);
+      }
+      expect(await recorded()).toEqual([1, 3].map(count => ({ actorId: users.admin.id, metadata: { all: true, count } })));
+      await forget(users.admin.id).expect(400);
+    });
     it('records each sign-in that skipped the code, kept after the device is forgotten', async () => {
       const { client } = await trusted(users.manager);
       await login(client, users.manager).expect(200);

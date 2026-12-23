@@ -24,7 +24,7 @@ describe('onboarding and offboarding group messages', () => {
     const removed = await one([member('g', { removal })], 'ONB_REMOVED', 'g');
     expect(removed.details).toBe('Northwind Freight · Google Workspace email archived, RingCentral user turned off, 2 DAT seats ended');
     expect(removed.details).not.toMatch(/example\.test|555/);
-    const handed = { ...removal, profile: { ...removal.profile, seats: [], shared: { uses: [], usedBy: [{ kind: 'EMAIL', value: 'x', users: [] }], handOverToId: 'z', handOverTo: 'Jamie Cole' } } };
+    const handed = { ...removal, profile: { ...removal.profile, seats: [], shared: { uses: [], usedBy: [{ kind: 'EMAIL', value: removal.profile.companyEmail, users: [] }], handOverToId: 'z', handOverTo: 'Jamie Cole' } } };
     expect((await one([member('h', { removal: handed })], 'ONB_REMOVED', 'h')).details).toBe('Northwind Freight · Google Workspace email kept for Jamie Cole, RingCentral user turned off');
     expect(await one([], 'ONB_REVIEW', 'r', [{ id: 'r', name: 'Jordan Miles', position: 'DISPATCHER', supportType: 'SUPPORT', manager: 'Avery Quinn' }])).toMatchObject({ icon: '📝', name: 'Jordan Miles', details: 'Dispatcher · their manager Avery Quinn', path: '/onboarding/applications/r' });
   });

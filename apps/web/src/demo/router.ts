@@ -4,17 +4,18 @@
 // development server: every other build replaces this file with disabled.ts (next.config.ts).
 import { demoRole, identityFor } from './access.ts';
 import { dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
-import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboarding.ts';
+import { invitations, returning, reviewDetail, reviewQueue, reviewSummary, unsentInvitation } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
-import { accountRequest, coDriverAnswer, coDriverLines, coDriverReply, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson, staffCoDriverAnswer, staffCoDriverPanel, staffCoDriverSend } from './it.ts';
+import { accountRequest, coDriverAnswer, coDriverLines, coDriverReply, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson, staffCoDriverAnswer, staffCoDriverPanel, staffCoDriverSend, withEmailsLeft } from './it.ts';
 import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users } from './admin.ts';
 import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
 import { googleCheck, googleCompare, googleConnection, googleConnections, googleSettings, googleStatus } from './google.ts';
+import { rcCheck, rcCompare, rcSettings, rcTest } from './ringcentral.ts';
 import { dispatchReport, insuranceReport, itReport, overviewReport, safetyReport } from './reports.ts';
 
-// Section 84: as the API, only administrators and the GM can open the dispatcher page the setup and leave steps link to.
+// As the API, only administrators and the GM can open the dispatcher page the setup and leave steps and the Accounts register link to.
 const withMemberLinks = <T extends object>(detail: T | null, role: string) => detail && { ...detail, canOpenMember: role === 'SYSTEM_ADMIN' || role === 'GENERAL_MANAGER' };
 interface Ask { role: string; userId: string; query: URLSearchParams; params: string[]; body: Record<string, unknown> }
 type Handler = (ask: Ask) => unknown;
@@ -41,11 +42,12 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['onboarding/summary', MANAGERS, ({ role, userId }) => reviewSummary(role, userId)],
   ['onboarding/review-queue', MANAGERS, ({ query, role, userId }) => reviewQueue(query, role, userId)],
   ['onboarding/invitations', MANAGERS, ({ role, userId }) => invitations(role, userId)],
-  ['onboarding/applications/:id', MANAGERS, ({ params, role, userId }) => reviewDetail(params[0], role, userId)],
+  ['onboarding/applications/:id', MANAGERS, ({ params, role, userId }) => reviewDetail(params[0], role, userId) ?? (unsentInvitation(params[0], role, userId) ? json({ message: 'Application has not been submitted.' }, 409) : null)],
+  ['onboarding/applications/:id/returning', MANAGERS, ({ params, role, userId }) => returning(params[0], role, userId)],
   ['lists/mcs', [...MANAGERS, 'IT_SPECIALIST'], () => ({ items: MCS.map(mc => ({ id: mc.id, name: mc.name, mcNumber: mc.number, dotNumber: mc.dot, archived: false, accountsOnly: false, version: 1, usage: PEOPLE.filter(item => item.mc?.id === mc.id && item.status !== 'LEFT').length })), counts: { active: MCS.length, archived: 0 } })],
   ['lists/job-titles', [...MANAGERS, 'IT_SPECIALIST'], () => ({ items: JOB_TITLES.map(title => ({ ...title, archived: false, version: 1, usage: PEOPLE.filter(item => item.jobTitle?.id === title.id && item.status !== 'LEFT').length })), counts: { active: JOB_TITLES.length, archived: 0 } })],
-  ['lists/load-board-accounts', [...MANAGERS, 'IT_SPECIALIST'], () => loadBoardAccounts()],
-  ['lists/load-board-accounts/:id', [...MANAGERS, 'IT_SPECIALIST'], ({ params }) => loadBoardAccount(params[0])],
+  ['lists/load-board-accounts', [...MANAGERS, 'IT_SPECIALIST'], ({ role }) => loadBoardAccounts(role)],
+  ['lists/load-board-accounts/:id', [...MANAGERS, 'IT_SPECIALIST'], ({ params, role }) => loadBoardAccount(params[0], role)],
   ['load-board-seats/people', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], () => seatPeople()],
   ['dispatch/summary', MANAGERS, () => dispatchSummary()],
   ['dispatch/teams', MANAGERS, () => teamList()],
@@ -100,7 +102,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['it/removals/:id', IT, ({ params }) => removalDetail(params[0])],
   ['it/leave/:id', IT, ({ params, role }) => withMemberLinks(leaveDetail(params[0]), role)],
   ['it/accounts/:id', IT, ({ params }) => accountRequest(params[0])],
-  ['load-board-requests/:id', [...IT, 'DISPATCHER_MANAGER'], ({ params }) => seatRequest(params[0])],
+  ['load-board-requests/:id', [...IT, 'DISPATCHER_MANAGER'], ({ params, role }) => seatRequest(params[0], role)],
   // Insurance (phase 4): the claims manager, the GM and administrators.
   // Reports (section 62): each role's tabs, fictional counts that follow the period asked for.
   ['reports/overview', ['SYSTEM_ADMIN', 'GENERAL_MANAGER'], ({ query }) => overviewReport(query)],
@@ -140,10 +142,17 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['settings/security', ['SYSTEM_ADMIN'], () => securitySettings()],
   ['security', ['SYSTEM_ADMIN'], () => staffSecurity()],
   ['system-health', ['SYSTEM_ADMIN'], () => systemHealth()],
-  ['accounts-register', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], () => accountsRegister()],
+  ['accounts-register', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => withMemberLinks(accountsRegister(), role)],
   // Section 71 part 2: Google Workspace read-only checks.
   ['google/settings', ['SYSTEM_ADMIN'], () => googleSettings()],
   ['google/staff', ['SYSTEM_ADMIN'], () => ({ on: true, suspended: [] })],
+  // Section 85: Settings › RingCentral, connected.
+  ['ringcentral/settings', ['SYSTEM_ADMIN'], () => rcSettings()],
+  // Slice 3: Compared with RingCentral, and what the register and IT's home ask of it.
+  ['ringcentral/compare', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => rcCompare(role)],
+  ['ringcentral/status', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => ({ on: true, leftEnabled: rcCompare(role).rows.filter(row => row.kind === 'LEFT_ENABLED' && !row.known).length })],
+  // Slice 2: what RingCentral says on IT's checklists.
+  ['ringcentral/checks/:id/:id', IT, ({ params }) => rcCheck(params[0], params[1])],
   // Section 75: other MCs' own Google accounts.
   ['google/connections', ['SYSTEM_ADMIN'], () => googleConnections()],
   ['google/connections/:id', ['SYSTEM_ADMIN'], ({ params }) => googleConnection(params[0])],
@@ -199,6 +208,7 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (path.startsWith('auth/') || path === 'notifications/read-all') return json({ ok: true, marked: 0 });
   if (path === 'claim-reports/keywords/try') return json(tryKeywords(body));
   if (path === 'google/settings/test') return json(googleSettings().lastTest);
+  if (path === 'ringcentral/settings/test') return json(rcTest());
   if (path === 'google/read') return json({ read: true, users: 64, members: 23, at: at(0) });
   // Section 75: adding a connection opens the demo's connected one; a test answers as the stored one; nothing is kept.
   if (path === 'google/connections') return json(googleConnections().connections[0], 201);
@@ -219,6 +229,8 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (step) {
     const detail = path.startsWith('it/onboarding/') ? itDetail(step[0]) : removalDetail(step[0]);
     if (!detail) return notFound();
+    // Section 88: what was done with the main email is kept on the answer, and what is left follows it.
+    if (path.startsWith('it/removals/') && typeof body.emailDone === 'string') { const removal = removalDetail(step[0])!; Object.assign(detail, withEmailsLeft({ ...removal, request: { ...removal.request, emailDone: body.emailDone as 'ARCHIVED' } })); }
     return json({ ...detail, request: { ...detail.request, version: (typeof body.version === 'number' ? body.version : detail.request.version) + 1 },
       tasks: detail.tasks.map(task => task.key === step[1] && typeof body.status === 'string' ? { ...task, status: body.status, updatedAt: at(0) } : task) });
   }
@@ -241,6 +253,17 @@ function written(path: string, body: Record<string, unknown>, role: string) {
     const done = seats.find(item => item.id === seat[1]);
     const activity = [...removal.activity, ...(done ? [{ id: `${seat[1]}-recorded`, event: 'SEAT_RECORDED', createdAt: at(0), metadata: { seatId: done.id, provider: done.provider, account: done.account } }] : [])];
     return json({ ...removal, seats, activity, seatsLeft: seats.filter(item => item.record === 'ENDED' && !item.done).length, request: { ...removal.request, version: removal.request.version + 1 } }); }
+  // Section 88: an email at another company recorded by hand answers the removal with that one recorded; its Google button says it was closed.
+  const other = match('it/removals/:id/accounts/:id', path);
+  if (other) { const removal = removalDetail(other[0]), item = removal?.otherEmails?.find(entry => entry.id === other[1]); if (!removal || !item) return notFound();
+    const did = body.outcome === 'PASSWORD_NOT_CHANGED' ? null : body.outcome as 'ARCHIVED';
+    return json(withEmailsLeft({ ...removal, otherEmails: removal.otherEmails!.map(entry => entry === item ? { ...entry, done: did && { did, by: 'HAND' as const, byName: 'You (demo)', at: at(0) } } : entry),
+      tasks: removal.tasks.map(task => task.key === 'GOOGLE_WORKSPACE' ? { ...task, status: 'IN_PROGRESS' as const, updatedAt: at(0) } : task),
+      activity: [...removal.activity, { id: `${item.id}-recorded`, event: 'OTHER_EMAIL_CLOSED', createdAt: at(0), metadata: { key: 'GOOGLE_WORKSPACE', accountId: item.id, company: item.company, result: did ? 'DONE' : 'UNDONE', by: 'HAND', did } }], request: { ...removal.request, version: removal.request.version + 1 } })); }
+  if (match('google/actions/removal/:id/accounts/:id/close', path)) return json({ email: 'demo', company: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'ARCHIVED'], emailDone: 'ARCHIVED', skipped: [], recorded: true });
+  if (path === 'ringcentral/read') return json({ read: true });
+  const rcRecheck = match('ringcentral/checks/:id/:id', path);
+  if (rcRecheck) return rcCheck(rcRecheck[0], rcRecheck[1]) ? json(rcCheck(rcRecheck[0], rcRecheck[1])) : notFound();
   const recheck = match('google/checks/:id/:id', path);
   if (recheck) return googleCheck(recheck[0], recheck[1]) ? json(googleCheck(recheck[0], recheck[1])) : notFound();
   // Section 76 slice 2: a Co-driver question answers fixed fictional words; Useful and Save as a note keep nothing.

@@ -89,7 +89,7 @@ export const PEOPLE: Person[] = [
   person(13, { firstName: 'Tessa', lastName: 'Grant', position: 'DISPATCHER', status: 'ACTIVE', joined: -10, jobTitle: DISPATCHER, mc: null, team: null, drivers: 0, addedByHand: true, startKnown: false, paperwork: 'SENT',
     personalEmail: 'tessa.g@example.test', personalPhone: '+12025550123' }),
   person(14, { firstName: 'Ethan', lastName: 'Brooks', position: 'DISPATCHER', status: 'ACTIVE', joined: -350, jobTitle: NIGHT, mc: CEDAR, team: PINE, drivers: 3,
-    companyEmail: 'ethan.brooks@cedarline.example.test', ringCentral: '+12025550124', extension: '301', telegram: 'ethanbrooks', personalEmail: 'ethan.b@example.test', personalPhone: '+12025550124', loadBoards: ['Truckstop'], applicationId: uid(7, 14), managerKey: 'manager2' }),
+    companyEmail: 'ethan.brooks@cedarline.example.test', ringCentral: '+12025550124', extension: '301', telegram: 'ethanbrooks', personalEmail: 'ethan.b@example.test', personalPhone: '+12025550124', loadBoards: ['DAT', 'Truckstop'], applicationId: uid(7, 14), managerKey: 'manager2' }),
   person(15, { firstName: 'Zoe', lastName: 'Patel', position: 'SUPPORT', supportType: 'SUPPORT', status: 'ACTIVE', joined: -260, assists: { dispatcherId: uid(5, 7) },
     companyEmail: 'zoe.patel@bluebird.example.test', telegram: 'zoepatel', personalEmail: 'zoe.p@example.test', personalPhone: '+12025550125', applicationId: uid(7, 15), managerKey: 'manager' }),
   person(16, { firstName: 'Kai', lastName: 'Morales', position: 'SUPPORT', supportType: 'SUPPORT', status: 'ACTIVE', joined: -90, assists: { dispatcherId: uid(5, 2) },

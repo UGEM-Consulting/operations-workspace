@@ -101,6 +101,7 @@ export function UndoLeavingDialog({ member, onClose }: { member: MemberProfile; 
     ...notBack.supports.map(row => `${row.name} (${row.supportType === 'UPDATER' ? 'updater' : 'support'}) ${row.status === 'LEFT' ? 'has left' : `now helps ${row.now ?? 'nobody'}`}: change their dispatcher on ${row.name.split(' ')[0]}’s page.`),
     ...notBack.ledTeams.map(team => `Team lead of ${team}: choose them again on the team page.`),
     ...(options?.endedSeats ? [] : notBack.seats ?? []).map(seat => `Their ${PROVIDERS[seat.provider] ?? seat.provider} seat on ${seat.name} ended: IT or an administrator adds it again from the Load boards card.`),
+    ...(notBack.otherEmails ?? []).map(row => `Their email at ${row.company} is ${row.did.toLowerCase()}: ${row.did === 'DELETED' ? 'Google restores a deleted account for 20 days only, by hand in that company’s Admin console.' : 'IT can restore it by hand in that company’s Admin console.'}`),
     ...(notBack.sharing ?? []).map(row => row.user ? `${row.user} stopped using their ${KIND_WORDS[row.kind]}: record it again if they still use it.` : `${first} stopped using ${row.owner ?? 'someone'}’s ${KIND_WORDS[row.kind]}: record it again if they still use it.`)] : [];
   // What IT is asked to do, from the steps the API restores (an older API sends none, and the earlier wording shows).
   const restoreWords = undo?.restore ? [

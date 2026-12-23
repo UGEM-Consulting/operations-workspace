@@ -4,13 +4,14 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { z } from 'zod';
 import { announcementDetailSchema, announcementListSchema, announcementOptionsSchema, dispatchDriverListSchema, dispatchDriverOptionsSchema, identitySchema, invitationListSchema, loadBoardAccountsSchema,
-  existingOptionsSchema, managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
+  existingOptionsSchema, managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, returningStatusSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
   itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, systemHealthSchema, accountsRegisterSchema, itTargetsSchema, itCoverSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
-import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema } from '../lib/api-schemas.ts';
+import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema, rcCheckSchema, rcCompareSchema, rcSettingsSchema, rcStatusSchema } from '../lib/api-schemas.ts';
 import { dispatchReportSchema, insuranceReportSchema, lossRunSchema, itReportSchema, overviewReportSchema, safetyReportSchema } from '../lib/api-schemas.ts';
+import { taskHref } from '../features/it/task-href.ts';
 import { demoResponse } from './router.ts';
 import { HELP_ID } from './it.ts';
 import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
@@ -33,6 +34,13 @@ describe('live demo records', () => {
       assert.equal(identity.user.role, role);
       assert.ok(identity.navigation.some(item => identity.landingPage.startsWith(item.href)), `${role} lands on a page in its menu`);
       valid(workspaceCountsSchema, await read('workspace/counts', role), `counts as ${role}`);
+    }
+  });
+  it('opens every application a notification names, for the roles it tells', async () => {
+    for (const role of ['SYSTEM_ADMIN', 'DISPATCHER_MANAGER']) {
+      const { items } = await read('notifications', role) as { items: { applicationId: string | null }[] }, named = items.filter(item => item.applicationId);
+      assert.ok(named.length, `${role} has some`);
+      for (const item of named) valid(reviewDetailSchema, await read(`onboarding/applications/${item.applicationId}`, role), `application ${item.applicationId} as ${role}`);
     }
   });
   it('opens a page only for roles whose menu has it', async () => {
@@ -77,6 +85,13 @@ describe('live demo records', () => {
     const queue = await read('onboarding/review-queue?status=ALL&pageSize=100') as { items: { id: string }[] };
     assert.ok(queue.items.length >= 5);
     for (const item of queue.items) valid(reviewDetailSchema, await read(`onboarding/applications/${item.id}`), `application ${item.id}`);
+    // Someone filling in the form: the review page is refused (409) and shows whether they can return instead.
+    const open = (await read('onboarding/invitations') as { applicationReference?: string | null; status: string }[]).filter(item => item.applicationReference && item.status !== 'COMPLETED');
+    assert.ok(open.length);
+    for (const { applicationReference } of open) {
+      assert.equal((await demoResponse('GET', `onboarding/applications/${applicationReference}`, 'SYSTEM_ADMIN')).status, 409);
+      valid(returningStatusSchema, await read(`onboarding/applications/${applicationReference}/returning`), `returning ${applicationReference}`);
+    }
     const announcements = await read('announcements') as { items: { id: string }[] };
     valid(announcementListSchema, announcements, 'announcements');
     valid(announcementOptionsSchema, await read('announcements/options'), 'announcement options');
@@ -95,9 +110,11 @@ describe('live demo records', () => {
     const units = await read('safety/units') as { items: { id: string }[] };
     valid(unitListSchema, units, 'units');
     for (const unit of units.items) valid(unitDetailSchema, await read(`safety/units/${unit.id}`), `unit ${unit.id}`);
-    const owners = await read('safety/owners') as { items: { id: string }[] };
+    const owners = await read('safety/owners') as { items: { id: string; kind: string }[] };
     valid(ownerListSchema, owners, 'truck owners');
     for (const owner of owners.items) valid(ownerDetailSchema, await read(`safety/owners/${owner.id}`), `owner ${owner.id}`);
+    // An owner-operator's row opens their driver page, so its id is the driver's.
+    for (const owner of owners.items.filter(item => item.kind === 'DRIVER')) valid(driverProfileSchema, await read(`safety/drivers/${owner.id}`), `owner-operator ${owner.id}`);
     valid(permitsYearSchema, await read('safety/units/permits'), 'permits');
     valid(existingDriverOptionsSchema, await read('safety/drivers/existing/options'), 'existing driver options');
   });
@@ -147,18 +164,59 @@ describe('live demo records', () => {
     const detail: Record<string, [string, z.ZodType]> = { SETUP: ['it/onboarding', itDetailSchema], REMOVAL: ['it/removals', itRemovalSchema], SUSPEND: ['it/leave', itLeaveSchema], RESTORE: ['it/leave', itLeaveSchema],
       CLOSE_ACCOUNT: ['it/accounts', itAccountRequestSchema], MOVE_ACCOUNTS: ['it/accounts', itAccountRequestSchema], SEAT: ['load-board-requests', seatRequestDetailSchema], HELP: ['it/help', helpTicketSchema] };
     for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST']) {
-      for (const view of ['open', 'setup', 'removal', 'scheduled', 'leave', 'accounts', 'seats', 'finished', 'all']) valid(itTasksSchema, await read(`it/tasks?view=${view}&signIns=1&leave=1&accounts=1&seats=1`, role), `IT tasks ${view} as ${role}`);
-      const all = await read('it/tasks?view=all', role) as { items: { kind: string; id: string }[] };
+      for (const view of ['open', 'setup', 'signin', 'removal', 'scheduled', 'leave', 'accounts', 'seats', 'finished', 'all']) valid(itTasksSchema, await read(`it/tasks?view=${view}&signIns=1&leave=1&accounts=1&seats=1`, role), `IT tasks ${view} as ${role}`);
+      const all = await read('it/tasks?view=all', role) as { items: { kind: string; id: string; completedAt: string | null }[] };
       assert.ok(all.items.length >= 6);
-      for (const item of all.items) { const [path, schema] = detail[item.kind]; valid(schema, await read(`${path}/${item.id}`, role), `${item.kind} ${item.id} as ${role}`); }
+      // Team lead sign-ins have no page of their own (task-href.ts): one waits and one is done, so the board shows both.
+      const signIns = all.items.filter(item => item.kind === 'SIGN_IN');
+      assert.deepEqual(signIns.map(item => !!item.completedAt).sort(), [false, true]);
+      for (const item of signIns) { const list = await read(`it/tasks${taskHref(item).slice('/it/tasks'.length)}`, role) as { items: { id: string }[] }; assert.ok(list.items.some(entry => entry.id === item.id), `the list ${taskHref(item)} shows sign-in ${item.id}`); }
+      for (const item of all.items.filter(item => item.kind !== 'SIGN_IN')) { const [path, schema] = detail[item.kind]; valid(schema, await read(`${path}/${item.id}`, role), `${item.kind} ${item.id} as ${role}`); }
       valid(loadBoardAccountsSchema, await read('lists/load-board-accounts', role), 'load board accounts');
     }
     const accounts = await read('lists/load-board-accounts') as { items: { id: string }[] };
     for (const account of accounts.items) valid(loadBoardAccountSchema, await read(`lists/load-board-accounts/${account.id}`), `account ${account.id}`);
+    // Section 86: read as the page reads them, since a missing or malformed optional field would only be dropped. A DAT account's
+    // number of seats is for IT and administrators; Truckstop bills per seat; every state has an account.
+    const boards = accountsRegisterSchema.parse(await read('accounts-register')).boards;
+    for (const board of boards) {
+      const page = async (role: string) => loadBoardAccountSchema.parse(await read(`lists/load-board-accounts/${board.id}`, role)).seatCount;
+      assert.equal(board.billing, board.provider === 'TRUCKSTOP' ? 'PER_SEAT' : 'FIXED');
+      if (board.billing === 'PER_SEAT') assert.equal(board.paidSeats, null);
+      for (const role of ['IT_SPECIALIST', 'SYSTEM_ADMIN']) assert.deepEqual((await page(role)) && { seats: (await page(role))!.seats, used: (await page(role))!.used }, board.provider === 'DAT' && !board.placeholder ? { seats: board.paidSeats, used: board.used } : undefined);
+      for (const role of ['DISPATCHER_MANAGER', 'GENERAL_MANAGER']) assert.equal(await page(role), undefined);
+    }
+    const free = boards.filter(board => board.paidSeats !== null).map(board => Math.sign(board.paidSeats! - board.used));
+    assert.ok([-1, 0, 1].every(state => free.includes(state)), 'an account over, one full and one with free seats');
+    assert.ok(boards.some(board => board.placeholder) && boards.some(board => board.billing === 'FIXED' && !board.placeholder && board.paidSeats === null));
+    // Section 86, slice 2: the pool behind each seat line is what the register counts, and never sent to a manager.
+    const pools = async (role: string) => loadBoardAccountsSchema.parse(await read('lists/load-board-accounts', role)).items.map(item => item.pool);
+    assert.deepEqual((await pools('IT_SPECIALIST')).filter(Boolean).map(pool => pool!.used), boards.filter(board => !board.placeholder).map(board => board.used));
+    assert.ok((await pools('DISPATCHER_MANAGER')).every(pool => !pool));
+    // Read as the pages read them, since a pool that is missing or malformed would only be dropped: every waiting request has the
+    // accounts it changes, every seat still to record on a real account has its own, and the GM's request has none.
+    const seatQueue = (await read('it/tasks?view=all&signIns=1&leave=1&accounts=1&seats=1') as { items: { kind: string; id: string; signIn?: string }[] }).items;
+    const asks = seatQueue.filter(item => item.kind === 'SEAT');
+    assert.ok(asks.length >= 5);
+    for (const item of asks) {
+      const { pools } = seatRequestDetailSchema.parse(await read(`load-board-requests/${item.id}`));
+      assert.deepEqual([!!pools?.from, !!pools?.to], [item.signIn !== 'ADD', item.signIn !== 'END'], `pools of ${item.id}`);
+      assert.equal(seatRequestDetailSchema.parse(await read(`load-board-requests/${item.id}`, 'GENERAL_MANAGER')).pools, undefined);
+    }
+    let toRecord = 0;
+    for (const item of seatQueue.filter(entry => entry.kind === 'REMOVAL'))
+      for (const seat of itRemovalSchema.parse(await read(`it/removals/${item.id}`)).seats ?? [])
+        if (seat.record === 'ENDED' && seat.status !== 'ENDED' && !seat.placeholder) { toRecord++; assert.ok(seat.pool, `pool of ${seat.account}`); }
+    assert.ok(toRecord > 0);
     valid(seatPeopleSchema, await read('load-board-seats/people'), 'seat people');
     valid(staffSecuritySchema, await read('security'), 'security');
     valid(systemHealthSchema, await read('system-health'), 'system health');
     valid(accountsRegisterSchema, await read('accounts-register'), 'accounts register');
+    // Section 87: a row of each reason, each open removal opens, and only administrators can open people's pages.
+    const register = async (role: string) => accountsRegisterSchema.parse(await read('accounts-register', role)), { accounts: listed, seats, canOpenMember } = await register('IT_SPECIALIST');
+    for (const reason of ['ON_REMOVAL', 'NOT_ON_REMOVAL', 'MISSED_BY_REMOVAL', 'NO_REMOVAL', 'USED_HERE', 'NO_OWNER', 'CLOSED_BY_REMOVAL']) assert.ok(listed.some(account => account.reason === reason), reason);
+    for (const { removalId } of [...listed, ...seats]) if (removalId) valid(itRemovalSchema, await read(`it/removals/${removalId}`), 'the open removal');
+    assert.deepEqual([canOpenMember, (await register('SYSTEM_ADMIN')).canOpenMember], [false, true]);
     // Section 71 part 2: Google read-only checks on every demo checklist, Compared with Google and the settings.
     valid(googleSettingsSchema, await read('google/settings'), 'Google settings');
     valid(googleStatusSchema, await read('auth/google'), 'Sign in with Google status');
@@ -168,8 +226,26 @@ describe('live demo records', () => {
     for (const item of queue.items) {
       const kind = item.kind === 'SETUP' ? 'setup' : item.kind === 'REMOVAL' ? 'removal' : item.kind === 'SUSPEND' || item.kind === 'RESTORE' ? 'leave' : null;
       if (kind) valid(googleCheckSchema, await read(`google/checks/${kind}/${item.id}`), `Google check ${kind} ${item.id}`);
+      if (kind) valid(rcCheckSchema, await read(`ringcentral/checks/${kind}/${item.id}`), `RingCentral check ${kind} ${item.id}`);
+    }
+    // Section 88, read as the page reads them: a malformed row would only be dropped. Three emails at other companies (one with
+    // its button, one by hand, one kept for a seat), and someone whose only email is at another company.
+    for (const [id, companies, buttons, left] of [['00000000-0000-4000-8000-001900000020', 3, 1, 4], ['00000000-0000-4000-8000-001900000021', 1, 1, 1]] as const) {
+      const removal = itRemovalSchema.parse(await read(`it/removals/${id}`)), check = googleCheckSchema.parse(await read(`google/checks/removal/${id}`));
+      assert.deepEqual([removal.otherEmails?.length, removal.emailsLeft?.count, removal.emailAsked], [companies, left, true], id);
+      assert.deepEqual(check.others?.map(other => other.accountId), removal.otherEmails?.map(item => item.id));
+      assert.equal(check.others?.filter(other => other.action === 'ARCHIVE').length, buttons);
+      assert.deepEqual(removal.otherEmails?.flatMap(item => item.keepers.map(keeper => keeper.why)), companies === 3 ? ['SEAT'] : []);
     }
     assert.equal((await demoResponse('GET', 'google/settings', 'IT_SPECIALIST')).status, 403);
+    // Section 85: Settings › RingCentral, administrators only.
+    valid(rcSettingsSchema, await read('ringcentral/settings'), 'RingCentral settings');
+    assert.equal((await demoResponse('GET', 'ringcentral/settings', 'IT_SPECIALIST')).status, 403);
+    // Slice 3: a row of every kind, and the count IT's home shows.
+    const compared = await read('ringcentral/compare') as { rows: { kind: string }[] };
+    valid(rcCompareSchema, compared, 'Compared with RingCentral'); valid(rcStatusSchema, await read('ringcentral/status'), 'RingCentral status');
+    assert.deepEqual([...new Set(compared.rows.map(row => row.kind))].sort(), ['DISABLED_WORKING', 'EXT_DIFFERS', 'LEFT_ENABLED', 'MATCHING', 'NOBODY_HERE', 'NOT_CHECKED', 'NOT_IN_RC', 'NOT_RECORDED', 'ON_OTHER_USER']);
+    assert.equal((await demoResponse('GET', 'ringcentral/compare', 'GENERAL_MANAGER')).status, 403);
     // Section 75: other MCs' own Google accounts, each with its page.
     const connections = await read('google/connections') as { connections: { id: string }[] };
     valid(googleConnectionsSchema, connections, 'Google connections');

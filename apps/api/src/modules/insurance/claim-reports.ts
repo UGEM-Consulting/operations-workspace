@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { trackJob } from '../health/job-runs';
+import { noteJobFailure, skipJobRun, trackJob } from '../health/job-runs';
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, OnApplicationBootstrap, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
@@ -426,8 +426,8 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   this.videoRun ??= this.claimVideos().finally(() => { this.videoRun = null; });
   return this.videoRun;
  }
- /** Starts the job now without waiting for it. */
- kickClaimVideos() { void trackJob(this.db, 'CLAIM_VIDEOS', () => this.sweepClaimVideos()).catch(() => undefined); }
+ /** Starts the job now without waiting for it. A run under way is recorded once, by whoever started it: a second record would hide its failure. */
+ kickClaimVideos() { if (!this.videoRun) void trackJob(this.db, 'CLAIM_VIDEOS', () => this.sweepClaimVideos()).catch(() => undefined); }
  private videoRun: Promise<void> | null = null;
  /** First fetches a page stopped waiting for. */
  private readonly fetching = new Set<Promise<unknown>>();
@@ -446,7 +446,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
     const [claimed] = await updatedRows(em, `UPDATE claim_report_photos SET "fetchTries" = ${VIDEO_TRIES} WHERE id = $1 AND "fetchTries" < ${VIDEO_TRIES} RETURNING id`, [row.id]);
     if (claimed) await claimEvent(em, row.decidedBy ? { id: row.decidedBy } : null, row.claimId, 'REPORT_VIDEO', null,
      { report: reportNumber(row.number), kept: false, tooLarge: row.notKept === 'TOO_LARGE', reason: row.notKept === 'TOO_LARGE' ? 'TOO_LARGE' : 'NOT_VIDEO' });
-   }).catch(() => undefined);
+   }).catch(noteJobFailure);
   }
   for (const row of rows) {
    const by = row.decidedBy ? { id: row.decidedBy } : null, label = reportNumber(row.number);
@@ -470,8 +470,12 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
     if (!added) await this.storage.remove(claimFileKey({ ...stored, claimId: row.claimId }));
    } catch (error) {
     if (stored) await this.storage.remove(claimFileKey({ ...stored, claimId: row.claimId }));
-    if (error instanceof VideoBusy) continue;
+    // Being fetched right now: this run says nothing about it, so an earlier failure stays shown on System health.
+    if (error instanceof VideoBusy) { skipJobRun(); continue; }
     const permanent = error instanceof NotAVideo;
+    // Not the job's failure: a file too large or not a video, or its report was deleted or decided meanwhile. One Telegram
+    // refuses is, while it's tried again: a refused token or a file gone for a moment answers the same.
+    if (!(error instanceof VideoTooLarge || error instanceof NotAVideo || error instanceof NotFoundException || error instanceof ConflictException)) noteJobFailure(error);
     const tooLarge = error instanceof VideoTooLarge, tries = tooLarge || permanent ? VIDEO_TRIES : row.fetchTries + 1;
     const reason = tooLarge ? 'TOO_LARGE' : permanent ? 'NOT_VIDEO' : error && typeof error === 'object' && FROM_TELEGRAM.has(error) ? 'TELEGRAM' : 'STORAGE';
     // Given up: no more runs (fetchTries), and one Telegram never sent is FAILED on the report too. A video kept on the report
@@ -481,7 +485,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
      const [marked] = await updatedRows(em, `UPDATE claim_report_photos SET "fetchTries" = $2${tries >= VIDEO_TRIES && (reason === 'TELEGRAM' || reason === 'NOT_VIDEO') ? `, "notKept" = 'FAILED'` : ''}
       WHERE id = $1 AND "fetchTries" < ${VIDEO_TRIES} AND ("notKept" IS NULL OR "notKept" IN ('TOO_LARGE', 'FAILED')) RETURNING id`, [row.id, tries]);
      if (marked && tries >= VIDEO_TRIES) await claimEvent(em, by, row.claimId, 'REPORT_VIDEO', null, { report: label, kept: false, tooLarge, reason });
-    }).catch(() => undefined);
+    }).catch(noteJobFailure);
    }
   }
  }
@@ -612,7 +616,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
  }
  async notSameGroup(user: User, id: string, version: number) {
   requireClaims(user);
-  const [row] = await this.db.query(`UPDATE claim_chats SET "looksLikeId" = NULL, version = version + 1, "updatedAt" = now() WHERE id = $1 AND version = $2 AND "looksLikeId" IS NOT NULL RETURNING id, version`, [id, version]);
+  const [row] = await updatedRows(this.db, `UPDATE claim_chats SET "looksLikeId" = NULL, version = version + 1, "updatedAt" = now() WHERE id = $1 AND version = $2 AND "looksLikeId" IS NOT NULL RETURNING id, version`, [id, version]);
   if (!row) throw new ConflictException('This group changed since you opened it. Reload the page and try again.');
   return row;
  }
@@ -636,7 +640,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    await em.query(`UPDATE claim_reports SET "chatId" = $2, "movedFromChatId" = NULL, version = version + 1 WHERE "chatId" = $1 AND "movedFromChatId" = $2`, [id, chat.continuesFromId]);
    // The earlier record, turned off when this one continued it, is on for claims again as it was (this group copied that setting).
    await em.query(`UPDATE claim_chats o SET enabled = n.enabled, version = o.version + 1, "updatedAt" = now() FROM claim_chats n WHERE o.id = $1 AND n.id = $2`, [chat.continuesFromId, id]);
-   const [row] = await em.query(`UPDATE claim_chats SET enabled = false, purpose = NULL, "driverName" = NULL, "driverId" = NULL, "truckNumber" = NULL, "mcId" = NULL, "autoEnabled" = false,
+   const [row] = await updatedRows(em, `UPDATE claim_chats SET enabled = false, purpose = NULL, "driverName" = NULL, "driverId" = NULL, "truckNumber" = NULL, "mcId" = NULL, "autoEnabled" = false,
     "confirmedAt" = NULL, "confirmedBy" = NULL, "continuesFromId" = NULL, "continuedAt" = NULL,
     -- Section 66: the language copied from the earlier group (and whose messages it counted) goes too; this group learns its own.
     language = NULL, "languageMarks" = '', "languageUserId" = NULL, "languageUserFrom" = NULL, "languageHadText" = false, "languageAt" = NULL,

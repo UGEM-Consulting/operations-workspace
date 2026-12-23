@@ -1,9 +1,11 @@
 // IT answers (phase 3): IT tasks (setups, removals, leave, account and seat requests) for the people in world.ts.
-import type { ItDetail, ItQueue, ItRequest, ItTask, ItTasks, LeaveDetail, RemovalDetail, RemovalFollowUp, TaskOutcome, TaskStatus } from '@/features/it/types';
+import type { ItDetail, ItQueue, ItRequest, ItTask, ItTasks, LeaveDetail, OtherEmail, RemovalCompanyAccount, RemovalDetail, RemovalFollowUp, TaskOutcome, TaskStatus } from '@/features/it/types';
 import type { AccountRequestDetail } from '@/features/it/accounts';
 import type { HelpPossible, HelpSettings, HelpTicket, NeedsYou } from '@/lib/api-schemas';
 import type { SeatRequestDetail } from '@/features/it/seat-request';
-import { at, byId, day, fullName, midday, placeOf, STAFF, staffName, uid, type Person } from './world.ts';
+import { seatPool } from './admin.ts';
+import { LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
+import { at, byId, day, fullName, midday, placeOf, STAFF, staffName, TEAMS, uid, type Person } from './world.ts';
 
 const IT = staffName('it');
 const SETUP_TASKS: [string, string, string, boolean?][] = [
@@ -59,10 +61,10 @@ const setupSeats = (setupId: string): ItDetail['seats'] => setupId !== uid(14, 6
 function removalSeats(removalId: string, done: boolean): Pick<RemovalDetail, 'seats' | 'seatsLeft'> {
   const byIt = { byName: IT, at: at(0, -1) };
   if (removalId === uid(19, 15)) return { seatsLeft: 1, seats: [
-    { id: uid(22, 11), account: 'Northwind DAT', provider: 'DAT', mc: 'Northwind Freight', placeholder: false, signInEmail: 'priya.shah@northwind.example.test', status: 'ACTIVE', sharedWith: [], record: 'ENDED', done: null },
+    { id: uid(22, 11), account: 'Northwind DAT', provider: 'DAT', mc: 'Northwind Freight', placeholder: false, signInEmail: 'priya.shah@northwind.example.test', status: 'ACTIVE', sharedWith: [], record: 'ENDED', done: null, pool: seatPool(SEAT_DAT, 'priya.shah@northwind.example.test') ?? undefined },
     { id: uid(22, 12), account: 'Northwind Truckstop', provider: 'TRUCKSTOP', mc: 'Northwind Freight', placeholder: false, signInEmail: 'loads.harbor@example.test', status: 'ACTIVE', sharedWith: ['Avery Chen'], record: 'NONE', done: null },
     { id: uid(22, 13), account: 'DAT account not recorded', provider: 'DAT', mc: null, placeholder: true, signInEmail: 'pshah.dat@example.test', status: 'ENDED', sharedWith: [], record: 'ENDED', done: byIt }] };
-  if (removalId === uid(19, 5)) return { seatsLeft: 1, seats: [{ id: uid(22, 21), account: 'Bluebird DAT', provider: 'DAT', mc: 'Bluebird Logistics', placeholder: false, signInEmail: 'marcus.bell@example.test', status: 'ACTIVE', sharedWith: [], record: 'ENDED', done: null }] };
+  if (removalId === uid(19, 5)) return { seatsLeft: 1, seats: [{ id: uid(22, 21), account: 'Bluebird DAT', provider: 'DAT', mc: 'Bluebird Logistics', placeholder: false, signInEmail: 'marcus.bell@example.test', status: 'ACTIVE', sharedWith: [], record: 'ENDED', done: null, pool: seatPool(uid(8, 3), 'marcus.bell@example.test') ?? undefined }] };
   if (removalId === uid(19, 12)) return { seatsLeft: 0, seats: [{ id: uid(22, 31), account: 'Northwind DAT', provider: 'DAT', mc: null, placeholder: null, signInEmail: 'owen.price@example.test', status: 'ENDED', sharedWith: [], record: 'ENDED', done: done ? { byName: staffName('it'), at: midday(-39) } : null }] };
   return { seatsLeft: 0, seats: [] };
 }
@@ -86,27 +88,47 @@ export const REMOVALS = [
   { id: uid(19, 9), person: uid(5, 9), due: -12, statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'NOT_NEEDED'] as TaskOutcome[], scheduled: false, returned: true },
   // Section 71 part B: a Delete still to do, so the Google step offers Delete (the Drive files go with the account: no Data Transfer).
   // Section 83: its Dispatch group step is open too, so it offers Remove from the Dispatch group.
-  { id: uid(19, 15), person: uid(5, 4), due: 0, statuses: ['PENDING', 'PENDING', 'PENDING', 'PENDING', 'PENDING', 'PENDING'] as TaskOutcome[], scheduled: false, deleting: true },
+  // Section 85: its RingCentral step is marked Completed while RingCentral says the user is still enabled.
+  { id: uid(19, 15), person: uid(5, 4), due: 0, statuses: ['PENDING', 'PENDING', 'COMPLETED', 'PENDING', 'PENDING', 'PENDING'] as TaskOutcome[], scheduled: false, deleting: true },
+  // Section 88: a leaver with three emails at other companies (one with a Google button, one by hand, one kept for someone
+  // staying), and one whose only email is at another company.
+  { id: uid(19, 20), person: uid(5, 14), due: 0, statuses: ['PENDING', 'COMPLETED', 'PENDING', 'COMPLETED', 'COMPLETED', 'PENDING'] as TaskOutcome[], scheduled: false },
+  { id: uid(19, 21), person: uid(5, 13), due: 0, statuses: ['PENDING', 'NOT_NEEDED', 'NOT_NEEDED', 'PENDING', 'PENDING', 'PENDING'] as TaskOutcome[], scheduled: false },
 ];
+const account = (n: number, company: string, companyEmail: string, more: Partial<RemovalCompanyAccount> = {}): RemovalCompanyAccount => ({ id: uid(88, n), company, nameUsed: null, companyEmail, ringCentralNumber: null, ringCentralExtension: null, status: 'ACTIVE', keptFor: [], ...more });
+const OTHER_ACCOUNTS: Record<string, RemovalCompanyAccount[]> = {
+  [uid(19, 20)]: [account(1, 'Bluebird Logistics', 'eric.banks@bluebird.example.test', { nameUsed: 'Eric Banks' }), account(2, 'Harbor Line', 'ethan.brooks@harborline.example.test', { ringCentralNumber: '+12025550188', ringCentralExtension: '12' }), account(3, 'Ridgeline Freight', 'loads@ridgeline.example.test')],
+  [uid(19, 21)]: [account(4, 'Bluebird Logistics', 'tessa.grant@bluebird.example.test')],
+};
+function otherEmailsOf(id: string): Pick<RemovalDetail, 'otherEmails' | 'emailsLeft' | 'emailAsked'> {
+  const emails: OtherEmail[] = (OTHER_ACCOUNTS[id] ?? []).map(item => ({ id: item.id, company: item.company, nameUsed: item.nameUsed, email: item.companyEmail!, ownSeats: [], mayClose: item.id !== uid(88, 3), done: null, partly: null,
+    keepers: item.id === uid(88, 3) ? [{ id: uid(5, 2), name: 'Jordan Lee', why: 'SEAT', seats: ['Northwind Truckstop'] }] : [] }));
+  return { otherEmails: emails, emailsLeft: { count: 0, main: null, others: [] }, emailAsked: true };
+}
+/** What is still to record, as the API counts it. */
+export function withEmailsLeft(detail: RemovalDetail): RemovalDetail {
+  const others = (detail.otherEmails ?? []).filter(item => !item.done).map(item => item.company), main = detail.request.completedAt || detail.request.emailDone ? null : detail.request.profile.companyEmail;
+  return { ...detail, emailsLeft: { count: others.length + (main ? 1 : 0), main, others } };
+}
 export function removalDetail(id: string): RemovalDetail | null {
   const removal = REMOVALS.find(entry => entry.id === id);
   if (!removal) return null;
   // Section 68 part 2: the step dialogs offer the drafts (the demo answers with fixed words).
   const item = byId(removal.person)!, { mc, team } = placeOf(item), list = tasks(id, REMOVAL_TASKS, removal.statuses), done = statusOf(list) === 'COMPLETED';
   const deleting = 'deleting' in removal;
-  // Delete works only on the main company domain, so this example uses it.
-  const companyEmail = deleting ? `${item.firstName.toLowerCase()}.${item.lastName.toLowerCase()}@northwind.example.test` : item.companyEmail ?? null;
-  return { drafts: true, photos: { profile: true, id: true }, ...removalSeats(id, done),
-    request: { id, memberId: item.id, version: 3, status: removal.scheduled ? 'PENDING' : statusOf(list), scheduled: removal.scheduled, removeNowAt: null, cancelledAt: null, dueOn: day(removal.due), dueDay: day(removal.due), emailAfter: deleting ? 'SUSPEND' : 'FORWARD',
+  // Delete works only on the main company domain, and section 88's example shows the main email's button too, so both use it.
+  const companyEmail = deleting || id === uid(19, 20) ? `${item.firstName.toLowerCase()}.${item.lastName.toLowerCase()}@northwind.example.test` : item.companyEmail ?? null;
+  return withEmailsLeft({ drafts: true, photos: { profile: true, id: true }, ...removalSeats(id, done), ...otherEmailsOf(id),
+    request: { id, memberId: item.id, version: 3, status: removal.scheduled ? 'PENDING' : statusOf(list), scheduled: removal.scheduled, removeNowAt: null, cancelledAt: null, dueOn: day(removal.due), dueDay: day(removal.due), emailAfter: deleting || OTHER_ACCOUNTS[id] ? 'SUSPEND' : 'FORWARD',
       forwardToName: staffName(done ? (item.managerKey ?? 'manager') : 'manager2'), managerName: staffName(item.managerKey ?? 'manager'), recordedByName: staffName(item.managerKey ?? 'manager'), leftAt: item.left !== undefined ? midday(item.left) : null, note: null,
       numberOutcome: done ? 'KEPT' : null, completedAt: done ? midday(removal.due + 1) : null, emailAction: deleting ? 'DELETE' : 'ARCHIVE', emailDone: done ? 'ARCHIVED' : null, ringCentralOff: done ? ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'] : [],
       handedOver: { email: false, number: false },
-      profile: { displayName: fullName(item), position: item.position, companyEmail, ringCentralNumber: item.ringCentral ?? null, ringCentralExtension: item.extension ?? null, mcName: mc?.name ?? null, teamName: team?.name ?? null, setUpAt: midday(item.joined + 3), companyAccounts: [] } },
+      profile: { displayName: fullName(item), position: item.position, companyEmail, ringCentralNumber: item.ringCentral ?? null, ringCentralExtension: item.extension ?? null, mcName: mc?.name ?? null, teamName: team?.name ?? null, setUpAt: midday(item.joined + 3), companyAccounts: OTHER_ACCOUNTS[id] ?? [] } },
     tasks: list.map(task => ({ ...task, guide: checkedGuide('REMOVAL', task.key, task.key === 'GOOGLE_WORKSPACE' ? (deleting ? 'DELETE' : 'ARCHIVE') : '') })), activity: [{ id: `${id}-a1`, event: 'REMOVAL_REQUEST_CREATED', createdAt: at(-5), metadata: {} },
       // Section 84: the older DAT sign-in recorded as ended (the timeline names the account, never the sign-in).
       ...(id === uid(19, 15) ? [{ id: `${id}-a2`, event: 'SEAT_RECORDED', createdAt: at(0, -1), metadata: { seatId: uid(22, 13), provider: 'DAT', account: 'DAT account not recorded' } }] : [])],
     // Section 71 part B: a finished removal whose forwarding rule (30 days after the last day) is due.
-    followUps: done && item.companyEmail ? [{ ...forwardingFollowUp(id, item.companyEmail, staffName(item.managerKey ?? 'manager'), day('returned' in removal ? 0 : removal.due + 30)), ...('returned' in removal ? { returnedAt: at(0, -2) } : {}) }] : [] };
+    followUps: done && item.companyEmail ? [{ ...forwardingFollowUp(id, item.companyEmail, staffName(item.managerKey ?? 'manager'), day('returned' in removal ? 0 : removal.due + 30)), ...('returned' in removal ? { returnedAt: at(0, -2) } : {}) }] : [] });
 }
 // One id per removal and kind: the removal's last group with f0 and the kind in front (still a valid UUID).
 const followUpId = (id: string, kind: number) => `${id.slice(0, -12)}f0${kind}${id.slice(-9)}`;
@@ -141,12 +163,26 @@ export function accountRequest(id: string): AccountRequestDetail | null {
 }
 
 const SEAT_ID = uid(22, 1);
-export function seatRequest(id: string): SeatRequestDetail | null {
-  if (id !== SEAT_ID) return null;
-  const item = byId(uid(5, 2))!;
-  return { sharedWith: [], person: { id: item.id, name: fullName(item), position: 'DISPATCHER', supportType: 'SUPPORT', status: 'ACTIVE', mc: 'Northwind Freight' },
-    request: { id, memberId: item.id, kind: 'ADD', source: 'LEAD', status: 'WAITING', signInEmail: item.companyEmail ?? null, note: 'Needs Truckstop for the Midwest lanes.', decisionNote: null, version: 2, createdAt: at(-2), sentAt: at(-1), doneAt: null,
-      accountId: uid(8, 2), account: 'Northwind Truckstop', provider: 'TRUCKSTOP', mc: 'Northwind Freight', accountsOnly: false, seatId: null, seatAccount: null, seatProvider: null, seatSignIn: null, askedByRole: 'TEAM_LEAD', askedBy: 'Sam Rivera', sentBy: staffName('manager'), doneBy: null } };
+/** Load board seat requests waiting for IT: section 48's Truckstop add, and one for each line of section 86. */
+const SEAT_ASKS: { id: string; person: string; kind: 'ADD' | 'MOVE' | 'END'; mc: string; to?: string; from?: string; note?: string; signIn?: string; sharedWith?: string[] }[] = [
+  { id: SEAT_ID, person: uid(5, 2), kind: 'ADD', mc: 'Northwind Freight', to: uid(8, 2), note: 'Needs Truckstop for the Midwest lanes.' },
+  { id: uid(22, 41), person: uid(5, 3), kind: 'ADD', mc: 'Northwind Freight', to: uid(8, 5) },
+  { id: uid(22, 42), person: uid(5, 9), kind: 'ADD', mc: 'Bluebird Logistics', to: uid(8, 3) },
+  { id: uid(22, 43), person: uid(5, 4), kind: 'MOVE', mc: 'Northwind Freight', from: uid(8, 1), to: uid(8, 3) },
+  { id: uid(22, 44), person: uid(5, 14), kind: 'END', mc: 'Cedar Line Carriers', from: uid(8, 4) },
+  { id: uid(22, 45), person: uid(5, 7), kind: 'ADD', mc: 'Bluebird Logistics', to: uid(8, 6) },
+  { id: uid(22, 46), person: uid(5, 2), kind: 'ADD', mc: 'Bluebird Logistics', to: uid(8, 3), signIn: 'diego.alvarez@bluebird.example.test', sharedWith: ['Diego Alvarez'] },
+];
+export function seatRequest(id: string, role = 'IT_SPECIALIST'): SeatRequestDetail | null {
+  const ask = SEAT_ASKS.find(entry => entry.id === id);
+  if (!ask) return null;
+  const item = byId(ask.person)!, account = (key?: string) => LOAD_BOARD_ACCOUNTS.find(entry => entry.id === key), to = account(ask.to), from = account(ask.from), email = ask.signIn ?? item.companyEmail ?? item.personalEmail;
+  return { sharedWith: ask.sharedWith ?? [], person: { id: item.id, name: fullName(item), position: item.position, supportType: item.supportType ?? 'SUPPORT', status: 'ACTIVE', mc: ask.mc },
+    request: { id, memberId: item.id, kind: ask.kind, source: ask.note ? 'LEAD' : 'MANAGER', status: 'WAITING', signInEmail: to ? email : null, note: ask.note ?? null, decisionNote: null, version: 2, createdAt: at(-2), sentAt: at(-1), doneAt: null,
+      accountId: to?.id ?? null, account: to?.name ?? null, provider: to?.provider ?? null, mc: to?.mc ?? null, accountsOnly: false, seatId: from ? uid(22, 60) : null, seatAccount: from?.name ?? null, seatProvider: from?.provider ?? null, seatSignIn: from ? email : null,
+      askedByRole: ask.note ? 'TEAM_LEAD' : 'DISPATCHER_MANAGER', askedBy: ask.note ? 'Sam Rivera' : staffName('manager'), sentBy: staffName('manager'), doneBy: null },
+    // Section 86: never for the GM, who only reads.
+    ...(role === 'GENERAL_MANAGER' ? {} : { pools: { from: from ? seatPool(from.id, email) : null, to: to ? seatPool(to.id) : null } }) };
 }
 
 type Row = ItTasks['items'][number];
@@ -157,7 +193,9 @@ export function itTasks(query: URLSearchParams): ItTasks {
     createdAt: at(-3), waitingDays: request.completedAt ? null : 3, completedAt: request.completedAt, memberId: SETUPS.find(entry => entry.id === request.id)!.person }));
   const removals: Row[] = REMOVALS.map(entry => removalDetail(entry.id)!).map(({ request, tasks: list }) => ({ kind: 'REMOVAL', id: request.id, name: request.profile.displayName, email: request.profile.companyEmail, mc: request.profile.mcName,
     status: request.status, done: list.filter(task => task.status === 'COMPLETED' || task.status === 'NOT_NEEDED').length, total: list.length, dueOn: request.dueOn, scheduled: request.scheduled, updatedAt: at(-1), completedAt: request.completedAt, memberId: request.memberId }));
-  const leave = leaveDetail(LEAVE_ID)!, account = accountRequest(ACCOUNT_ID)!, seat = seatRequest(SEAT_ID)!;
+  const leave = leaveDetail(LEAVE_ID)!, account = accountRequest(ACCOUNT_ID)!;
+  const signIns = TEAMS.filter(team => team.leadId).slice(0, 2).map((team, index): Row => { const lead = byId(team.leadId!)!; return { kind: 'SIGN_IN', id: uid(87, index + 1), signIn: index ? 'TURN_ON' : 'CREATE', name: fullName(lead), email: lead.companyEmail ?? null,
+    mc: team.mc.name, team: team.name, status: index ? 'COMPLETED' : 'PENDING', done: index, total: 1, dueOn: null, scheduled: false, createdAt: at(-1), updatedAt: at(-1), completedAt: index ? at(-1) : null, memberId: lead.id }; });
   const others: Row[] = [
     { kind: 'SUSPEND', id: LEAVE_ID, name: leave.request.profile.displayName, email: leave.request.profile.companyEmail, mc: leave.request.profile.mcName, status: 'COMPLETED', done: 3, total: 3, dueOn: leave.request.dueOn, scheduled: false, updatedAt: at(-5), completedAt: at(-5), memberId: leave.request.memberId },
     { kind: 'CLOSE_ACCOUNT', id: ACCOUNT_ID, name: account.request.profile.displayName, email: null, mc: 'Cedar Line Carriers', status: 'BLOCKED', done: 1, total: 3, dueOn: null, scheduled: false, updatedAt: at(-1), completedAt: null, memberId: account.request.memberId },
@@ -180,7 +218,9 @@ export function itTasks(query: URLSearchParams): ItTasks {
     ...DONE_HELP.map(({ id, number, name, kind, words, closedHow, daysAgo }): Row => ({ kind: 'HELP', id, signIn: kind, name, email: null, mc: null, status: 'COMPLETED', done: 1, total: 1, dueOn: null, scheduled: false,
       updatedAt: at(-daysAgo), createdAt: at(-daysAgo, -2), completedAt: at(-daysAgo), team: number, assists: null, purpose: 'DEPARTMENT', outcome: 'DONE', memberId: null,
       help: { source: 'GROUP', askedHow: null, closedHow, startedAt: null, summary: words } })),
-    { kind: 'SEAT', id: SEAT_ID, signIn: 'ADD', name: seat.person!.name, email: seat.request.signInEmail, mc: 'Northwind Freight', status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(-1), outcome: 'WAITING', completedAt: null, memberId: seat.request.memberId },
+    // Team lead sign-ins: a step done from the list, with no page of its own. One waits, one was done this week.
+    ...signIns,
+    ...SEAT_ASKS.map(ask => ({ ask, seat: seatRequest(ask.id)! })).map(({ ask, seat }): Row => ({ kind: 'SEAT', id: ask.id, signIn: ask.kind, name: seat.person!.name, email: seat.request.signInEmail ?? seat.request.seatSignIn, mc: ask.mc, status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(-1), outcome: 'WAITING', completedAt: null, memberId: seat.request.memberId })),
   ];
   // Section 67: each open task's due day; the first open one is two days overdue so the badge and tile show.
   const firstOpen = [...setups, ...removals, ...others].find(row => !row.completedAt && !row.scheduled);
@@ -188,7 +228,7 @@ export function itTasks(query: URLSearchParams): ItTasks {
     : { ...row, dueDay: row === firstOpen ? day(-2) : day(index % 3), overdue: row === firstOpen, overdueDays: row === firstOpen ? 2 : null }), open = (row: Row) => !row.completedAt && !row.scheduled;
   const view = query.get('view') ?? 'open', search = (query.get('search') ?? '').trim().toLowerCase();
   const inView: Record<string, (row: Row) => boolean> = { open, setup: row => row.kind === 'SETUP' && !row.completedAt, removal: row => row.kind === 'REMOVAL' && !row.completedAt, scheduled: row => row.scheduled,
-    signin: row => row.kind === 'SIGN_IN', leave: row => (row.kind === 'SUSPEND' || row.kind === 'RESTORE') && !row.completedAt, accounts: row => (row.kind === 'CLOSE_ACCOUNT' || row.kind === 'MOVE_ACCOUNTS') && !row.completedAt,
+    signin: row => row.kind === 'SIGN_IN' && !row.completedAt, leave: row => (row.kind === 'SUSPEND' || row.kind === 'RESTORE') && !row.completedAt, accounts: row => (row.kind === 'CLOSE_ACCOUNT' || row.kind === 'MOVE_ACCOUNTS') && !row.completedAt,
     seats: row => row.kind === 'SEAT' && !row.completedAt, help: row => row.kind === 'HELP' && !row.completedAt,
     // Section 73: the board, as the API decides it: the Open tab, help requests waiting for the person, and the last 7 days finished.
     board: row => open(row) && (row.kind !== 'HELP' || row.status === 'PENDING') || (row.kind === 'HELP' && row.outcome === 'WAITING_THEM') || (!!row.completedAt && Date.parse(row.completedAt) > Date.now() - 7 * 86_400_000), finished: row => !!row.completedAt, all: () => true, overdue: row => !!row.overdue, today: row => !row.overdue && row.dueDay === day(0) };
@@ -196,7 +236,7 @@ export function itTasks(query: URLSearchParams): ItTasks {
   const items = all.filter(inView[view] ?? open).map(row => view === 'board' ? { ...row, column: column(row) } : row).filter(row => !search || [row.name ?? '', row.email ?? '', row.mc ?? ''].some(value => value.toLowerCase().includes(search)));
   return { items, total: items.length, page: 1, pageCount: 1, pageSize: 20,
     stats: { open: all.filter(open).length, setup: all.filter(inView.setup).length, removal: all.filter(inView.removal).length, scheduled: all.filter(inView.scheduled).length, nextScheduled: day(9), finished: all.filter(inView.finished).length, all: all.length,
-      removalsDue: 0, setupsWaiting: all.filter(row => row.kind === 'SETUP' && row.status === 'PENDING').length, blocked: all.filter(row => row.status === 'BLOCKED').length, finishedThisMonth: 1, signIns: 0, leave: all.filter(inView.leave).length,
+      removalsDue: 0, setupsWaiting: all.filter(row => row.kind === 'SETUP' && row.status === 'PENDING').length, blocked: all.filter(row => row.status === 'BLOCKED').length, finishedThisMonth: 1, signIns: all.filter(inView.signin).length, leave: all.filter(inView.leave).length,
       accounts: all.filter(inView.accounts).length, seats: all.filter(inView.seats).length, help: all.filter(inView.help).length,
       overdue: all.filter(inView.overdue).length, dueToday: all.filter(row => row.dueDay === day(0)).length, oldestOverdue: day(-2) } };
 }

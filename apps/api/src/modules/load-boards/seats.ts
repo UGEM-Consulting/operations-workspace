@@ -1,5 +1,6 @@
 import { EntityManager, IsNull } from 'typeorm';
 import { ItRemovalActivity, ItRemovalRequest, ItRemovalTask, type RemovalSeat } from '../it/it.entity';
+import { Role } from '../users/user.entity';
 import { companyEmailSql } from '../dispatch/lead-sign-in';
 import { LoadBoardSeat, Provider } from './load-boards.entity';
 
@@ -26,6 +27,43 @@ export const seatEmailsSql = (d = 'd', e = 'e') => `(SELECT coalesce(json_agg(js
    UNION ALL SELECT coalesce(CASE WHEN ${d}."correctedDetails" ? 'personalEmail' THEN ${d}."correctedDetails"->>'personalEmail'
      ELSE (SELECT i.email FROM dispatcher_applications ap JOIN invitations i ON i.id = ap."invitationId" WHERE ap.id = ${d}."applicationId") END, ${e}."personalEmail"), 'Personal email', 4
   ) v WHERE v.email IS NOT NULL AND v.email <> '' ORDER BY lower(v.email), v.ord) x)`;
+/**
+ * How many seats of an account are used (section 86): one per sign-in, ignoring capitals, on a seat that isn't ended, whoever
+ * holds it (someone who left with a seat still open and a suspended one count). a is the account row. Not the same question as
+ * IN_USE below, which is who staying still needs a sign-in, on any account.
+ */
+export const seatsUsedSql = (a = 'a') => `(SELECT count(DISTINCT lower(u."signInEmail"))::integer FROM member_load_board_seats u WHERE u."accountId" = ${a}.id AND u.status <> 'ENDED')`;
+/** DAT sells a fixed number of seats; Truckstop bills per user, so its accounts have no number of seats (section 86). */
+export const billingOf = (provider: Provider): 'FIXED' | 'PER_SEAT' => provider === 'TRUCKSTOP' ? 'PER_SEAT' : 'FIXED';
+/** An account's number of seats, null for a Truckstop account even when one was recorded before section 86 (kept, ignored). */
+export const seatCountSql = (a = 'a') => `CASE WHEN ${a}.provider = 'TRUCKSTOP' THEN NULL ELSE ${a}."paidSeats" END`;
+/** Who is sent an account's number of seats and its pool. */
+export const seesSeats = (user: { role: Role }) => user.role === Role.SYSTEM_ADMIN || user.role === Role.IT_SPECIALIST;
+/**
+ * What a seat dialog needs to say what a save does to an account's seats (section 86, slice 2): its billing, its number of seats,
+ * how many are used, and the sign-ins on its open seats, one entry per seat, so two people sharing one is seen. The web words the
+ * line (features/load-boards/seat-count.ts). For IT and administrators only, who already read these sign-ins in the register.
+ */
+export interface SeatPool { billing: 'FIXED' | 'PER_SEAT'; seats: number | null; used: number; signIns: string[] }
+/** Each account's pool (every account, or those named), never the placeholders. emails keeps only those sign-ins, for one change. */
+export async function seatPools(em: Query, accountIds: string[] | null = null, emails: string[] | null = null): Promise<Map<string, SeatPool>> {
+ const rows: { id: string; provider: Provider; seats: number | null; used: number; signIns: string[] }[] = await em.query(`SELECT a.id, a.provider, ${seatCountSql()} AS seats, ${seatsUsedSql()} AS used,
+   (SELECT coalesce(json_agg(lower(o."signInEmail") ORDER BY lower(o."signInEmail")), '[]'::json) FROM member_load_board_seats o WHERE o."accountId" = a.id AND o.status <> 'ENDED' AND ($2::text[] IS NULL OR lower(o."signInEmail") = ANY($2))) AS "signIns"
+  FROM load_board_accounts a WHERE NOT a.placeholder AND ($1::uuid[] IS NULL OR a.id = ANY($1))`, [accountIds, emails?.map(email => email.toLowerCase()) ?? null]);
+ return new Map(rows.map(({ id, provider, ...row }) => [id, { billing: billingOf(provider), ...row }]));
+}
+/** The one place an account's number of seats changes: the row is locked by the caller, and Lists' history keeps it before and after. */
+export async function changeSeatCount(em: EntityManager, account: { id: string; paidSeats: number | null }, to: number | null, actorId: string): Promise<{ id: string; paidSeats: number | null; version: number }> {
+ const [[saved]] = await em.query(`UPDATE load_board_accounts SET "paidSeats" = $2, version = version + 1 WHERE id = $1 RETURNING id, "paidSeats", version`, [account.id, to]);
+ await em.query(`INSERT INTO list_events (list, "itemId", "actorId", event, metadata) VALUES ('LOAD_BOARD_ACCOUNT', $1, $2, 'UPDATED', $3)`, [account.id, actorId, JSON.stringify({ fields: ['paidSeats'], from: account.paidSeats, to })]);
+ return saved;
+}
+export interface SeatCountChange { id: string; at: Date; by: string | null; known: boolean; from: number | null; to: number | null }
+/** Those changes, newest first. One saved before section 86 has no numbers (known is false). */
+export function seatCountChanges(em: Query, accountId: string): Promise<SeatCountChange[]> {
+ return em.query(`SELECT e.id, e."createdAt" AS at, u."firstName" || ' ' || u."lastName" AS by, e.metadata ? 'to' AS known, (e.metadata->>'from')::integer AS "from", (e.metadata->>'to')::integer AS "to"
+  FROM list_events e LEFT JOIN users u ON u.id = e."actorId" WHERE e.list = 'LOAD_BOARD_ACCOUNT' AND e."itemId" = $1 AND e.metadata->'fields' ? 'paidSeats' ORDER BY e."createdAt" DESC, e.id LIMIT 50`, [accountId]);
+}
 // Open seats of people who haven't left: the one rule for who uses a sign-in.
 const IN_USE = `member_load_board_seats s JOIN dispatch_members d ON d.id = s."memberId" WHERE s.status <> 'ENDED' AND d.status <> 'LEFT'`;
 /** Every load board sign-in someone here uses, for checking a file against. */

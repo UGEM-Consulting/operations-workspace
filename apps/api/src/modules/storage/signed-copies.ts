@@ -52,6 +52,8 @@ export class SignedCopyArchive {
    if (!locked) { skipJobRun(); return 0; }
    try {
     const waiting = [...this.retries].filter(([, retry]) => retry.retryAt > now).map(([pair]) => pair);
+    // While a failed copy waits for its next try, a run without it proves nothing: System health keeps showing the failure.
+    if (waiting.length) skipJobRun();
     for (const copy of await this.missing(waiting)) {
      const pair = copyPair(copy.owner);
      try {
@@ -62,7 +64,8 @@ export class SignedCopyArchive {
        VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`, [copy.key, ...owner, createHash('sha256').update(body).digest('hex'), body.length]);
       this.retries.delete(pair);
       saved++;
-     } catch {
+     } catch (error) {
+      noteJobFailure(error);
       const failures = (this.retries.get(pair)?.failures ?? 0) + 1;
       this.retries.set(pair, { failures, retryAt: now + Math.min(RETRY_FIRST_MS * 2 ** (failures - 1), RETRY_MAX_MS) });
       failed++;

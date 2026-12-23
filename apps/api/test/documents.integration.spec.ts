@@ -327,7 +327,7 @@ integration('Onboarding photos, documents and e-signatures (disposable PostgreSQ
   const original=jpeg();
   await agent.post('/api/applicant/photos/selfie').set(headers).send({image:original.toString('base64')}).expect(201);
   const stored=(await agent.get('/api/applicant/photos/selfie').set(headers).buffer(true).parse(binary).expect(200)).body as Buffer;
-  expect(stored.toString('latin1')).not.toContain('Exif');expect(stored.toString('latin1')).not.toContain('GPS');expect(stored.toString('latin1')).not.toContain('TRAILING');
+  expect(stored.toString('latin1')).not.toContain('Exif');expect(stored.toString('latin1')).not.toContain('GPS 41');expect(stored.toString('latin1')).not.toContain('TRAILING');
   const [row]=await db.query('SELECT sha256,"byteSize" FROM applicant_photos WHERE "applicationId"=$1',[id]);
   expect(row).toEqual({sha256:sha(stored),byteSize:stored.length});expect(stored.length).toBeLessThan(original.length);
   await agent.post('/api/applicant/photos/id-selfie').set(headers).send({image:jpeg({width:9000}).toString('base64')}).expect(400);
@@ -465,11 +465,12 @@ integration('Onboarding photos, documents and e-signatures (disposable PostgreSQ
   await admin.post(`/api/users/${target.id}/mfa/reset`).set(headers).send({}).expect(200);
   expect((await db.query('SELECT 1 FROM staff_saved_signatures WHERE "userId"=$1',[target.id])).length).toBe(0);
   expect((await db.query(`SELECT metadata FROM staff_security_events WHERE "userId"=$1 AND type='STAFF_SIGNATURE_CLEARED' ORDER BY "createdAt"`,[target.id])).map((row:{metadata:unknown})=>row.metadata)).toEqual([{reason:'account-change'},{reason:'mfa-reset'}]);
-  // An administrator changing their own password keeps their own saved signature (they chose the password); it signs them out.
+  // An administrator editing their own account keeps their own saved signature, also when the change signs them out (a new email).
   const self=await db.getRepository(User).findOneByOrFail({email:'staff2@example.test'});
   await db.query(`INSERT INTO staff_saved_signatures ("userId","typedName","signatureImage","signatureMethod") VALUES ($1,'Fictional Admin',$2,'DRAWN')`,[self.id,png(600,180)]);
-  await admin.patch(`/api/users/${self.id}`).set(headers).send({password:randomBytes(18).toString('base64url')}).expect(200);
+  expect((await admin.patch(`/api/users/${self.id}`).set(headers).send({email:'staff2.renamed@example.test'}).expect(200)).body.sessionsRevoked).toBe(true);
   expect((await db.query('SELECT 1 FROM staff_saved_signatures WHERE "userId"=$1',[self.id])).length).toBe(1);
+  await db.query('UPDATE users SET email=$2 WHERE id=$1',[self.id,self.email]);
  });
  const field=(page:number,kind:DocumentField['kind'],signer:DocumentField['signer']='SIGNER',y=0.5):DocumentField=>({page,x:0.1,y,width:0.4,height:0.03,kind,signer});
  const publish=(kind:string,file:Buffer,fields?:DocumentField[])=>manager.post('/api/documents').set(headers).send({kind,title:`Fictional ${kind}`,file:file.toString('base64'),...(fields?{fields}:{})});

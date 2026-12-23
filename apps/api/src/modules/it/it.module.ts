@@ -6,7 +6,7 @@ import { HelpPossibleController, HelpPossibleService } from './help-possible';
 import { Roles } from '../auth/policy';
 import { AuthRequest } from '../auth/session';
 import { Role } from '../users/user.entity';
-import { FollowUpDoneDto, ItContactDto, ItQueueDto, ItTasksDto, RemovalSeatDto, RemovalTaskDto, SetupSeatsDto, TaskUpdateDto } from './it.dto';
+import { FollowUpDoneDto, ItContactDto, ItQueueDto, ItTasksDto, RemovalSeatDto,OtherEmailDto, RemovalTaskDto, SetupSeatsDto, TaskUpdateDto } from './it.dto';
 import { ItService, NOTICE_ROLES } from './it.service';
 import { FollowUpsCatchUp } from './follow-ups';
 import { SignInDto, SignInsService } from './sign-ins';
@@ -44,6 +44,8 @@ class ItRemovalController {
  // Section 71 part B: a follow-up after the removal ticked (IT and administrators).
  // Section 84: one load board seat recorded as ended in DAT or Truckstop (IT and administrators).
  @Post(':id/seats/:seatId') @HttpCode(200) recordSeat(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string,@Param('seatId',ParseUUIDPipe) seatId:string,@Body() input:RemovalSeatDto){return this.service.recordRemovalSeat(req.currentUser,id,seatId,input.version);}
+ // Section 88: what IT did by hand with one email at another company (IT and administrators).
+ @Patch(':id/accounts/:accountId') recordEmail(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string,@Param('accountId',ParseUUIDPipe) accountId:string,@Body() input:OtherEmailDto){return this.service.recordOtherEmail(req.currentUser,id,accountId,input);}
  @Post(':id/follow-ups/:followUpId/done') @HttpCode(200) followUpDone(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string,@Param('followUpId',ParseUUIDPipe) followUpId:string,@Body() input:FollowUpDoneDto){return this.service.removalFollowUpDone(req.currentUser,id,followUpId,input.version);}
 }
 // Leave (section 35): suspending accounts while someone is away, and restoring them when they're back.

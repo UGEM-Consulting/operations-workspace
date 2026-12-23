@@ -317,10 +317,21 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     await checks.readNow(itUser);
     row = (await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test');
     expect(row?.known).toBeNull();
-    // A company mailbox counts as recorded, so it isn't "nobody here" any more.
-    await db.query(`INSERT INTO company_mailboxes (kind, "valueKey", "createdBy") VALUES ('EMAIL', 'old.temp.google@example.test', $1)`, [itUser.id]);
-    expect((await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test')).toBeUndefined();
+    // A company mailbox counts as recorded, so it isn't "nobody here" any more: it matches. One Google doesn't have may be a group: not listed.
+    await db.query(`INSERT INTO company_mailboxes (kind, "valueKey", "createdBy") VALUES ('EMAIL', 'old.temp.google@example.test', $1), ('EMAIL', 'group.google@example.test', $1)`, [itUser.id]);
+    const listed = (await checks.compare(itUser)).rows;
+    expect(listed.find(entry => entry.email === 'old.temp.google@example.test')?.kind).toBe('MATCHING');
+    expect(listed.find(entry => entry.email === 'group.google@example.test')).toBeUndefined();
     await expect(checks.markKnown(itUser, { kind: 'NOBODY_HERE', email: 'old.temp.google@example.test', note: 'x' })).rejects.toThrow('isn’t there any more');
+    // Not a mailbox but an email closed at a company someone moved from: active names them, suspended is as it should be.
+    await db.query('DELETE FROM company_mailboxes');
+    const [{ id: samId }] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Sam' AND "lastName" = 'Google'`);
+    await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail",status,"closedAt","createdBy") VALUES ($1,'Earlier','Old.Temp.Google@example.test','CLOSED',now(),$2)`, [samId, itUser.id]);
+    try {
+      expect((await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test')).toMatchObject({ kind: 'NOBODY_HERE', here: { memberId: samId, name: 'Sam Google' } });
+      await db.query(`UPDATE google_directory_users SET suspended = true WHERE "primaryEmail" = 'old.temp.google@example.test'`);
+      expect((await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test')).toBeUndefined();
+    } finally { await db.query(`UPDATE google_directory_users SET suspended = false WHERE "primaryEmail" = 'old.temp.google@example.test'`); await db.query('DELETE FROM member_company_accounts WHERE "memberId" = $1', [samId]); }
   });
 
   it('reads one person again only when the last read is old or IT asks, and shows the last read when Google is down', async () => {
@@ -436,6 +447,9 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
     expect(await checks.readNow(itUser)).toMatchObject({ read: true, members: null });
     expect(await checks.compare(itUser)).toMatchObject({ failureCode: null, groupFailureCode: 'HTTP_404', hasGroup: false });
+    // System health says so too, until the group can be read.
+    const job = async () => (await db.query(`SELECT "failureCode", "lastFailedAt" IS NOT NULL AND ("lastOkAt" IS NULL OR "lastFailedAt" > "lastOkAt") AS failing FROM job_runs WHERE job = 'GOOGLE_READ'`))[0];
+    expect(await job()).toEqual({ failureCode: 'HTTP_404', failing: true });
     // Membership is unknown until the group can be read: no group rows, and no group line on a checklist.
     expect((await checks.compare(itUser)).rows.filter(row => row.kind === 'GROUP_MISSING' || row.kind === 'GROUP_EXTRA')).toEqual([]);
     expect((await checks.person('sam.google@example.test')).member).toBeNull();
@@ -443,6 +457,7 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
     await checks.readNow(itUser);
     expect((await checks.compare(itUser)).groupFailureCode).toBeNull();
+    expect((await job()).failing).toBe(false);
   });
 
   it('lets one API instance read at a time', async () => {
@@ -492,6 +507,25 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     expect(settings.users).toBeGreaterThan(0);
     const [run] = await db.query(`SELECT "failureCode" FROM job_runs WHERE job = 'GOOGLE_READ'`);
     expect(run.failureCode).toBe('HTTP_5XX');
+  });
+
+  // Section 85 slice 2: saving a step refreshes the lines, so the step is judged by a read from after it was saved.
+  it('judges a step IT just completed by hand with a read from after it', async () => {
+    const [sam] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Sam' AND "lastName" = 'Google'`), account = directory.find(user => user.primaryEmail === 'sam.google@example.test')!;
+    const before = { ...account }; Object.assign(account, { suspended: false, archived: false });
+    const [{ id }] = await db.query(`INSERT INTO it_removal_requests ("memberId","managerId","createdBy",profile,"emailAfter","emailAction","dueOn") VALUES ($1,$2,$2,$3,'SUSPEND','SUSPEND',current_date) RETURNING id`,
+      [sam.id, manager.id, JSON.stringify({ displayName: 'Sam Google', companyEmail: 'sam.google@example.test', ringCentralNumber: null })]);
+    await db.query(`INSERT INTO it_removal_tasks ("requestId",key,status) VALUES ($1,'GOOGLE_WORKSPACE','PENDING')`, [id]);
+    expect((await checks.forChecklist(itUser, 'removal', id, true)).lines.GOOGLE_WORKSPACE).toMatchObject({ verdict: 'INFO', state: 'ACTIVE' });
+    account.suspended = true;
+    await db.query(`UPDATE it_removal_tasks SET status = 'COMPLETED', "updatedAt" = clock_timestamp() WHERE "requestId" = $1`, [id]);
+    // A confirmed one-click action keeps the reading it saved; a step done by hand is read again.
+    await db.query(`INSERT INTO it_removal_activity ("requestId","actorId",event,metadata) VALUES ($1,$2,'GOOGLE_ACTION','{"result":"DONE"}')`, [id, itUser.id]);
+    expect((await checks.forChecklist(itUser, 'removal', id)).lines.GOOGLE_WORKSPACE).toMatchObject({ state: 'ACTIVE' });
+    await db.query(`DELETE FROM it_removal_activity WHERE "requestId" = $1`, [id]);
+    expect((await checks.forChecklist(itUser, 'removal', id)).lines.GOOGLE_WORKSPACE).toMatchObject({ verdict: 'MATCHES', state: 'SUSPENDED' });
+    Object.assign(account, before); await checks.person('sam.google@example.test', true);
+    await db.query(`DELETE FROM it_removal_tasks WHERE "requestId" = $1`, [id]); await db.query(`DELETE FROM it_removal_requests WHERE id = $1`, [id]);
   });
 
   it('refuses to roll back once the checks were set up, and drops everything when nothing was', async () => {

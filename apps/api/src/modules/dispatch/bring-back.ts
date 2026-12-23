@@ -6,12 +6,13 @@ import type { User } from '../users/user.entity';
 import { JobTitle, Mc } from '../lists/lists.entity';
 import { addDays, usDay } from '../safety/screening-rules';
 import { NotificationsService } from '../updates/notifications.service';
-import { lockSetupRequests, sameSetups } from '../it/removal';
+import { lockSetupRequests, sameSetups, retireAccounts } from '../it/removal';
 import { followUpsOnReturn } from '../it/follow-ups';
 import { askToCloseAccount, mainAccounts, seatsUsing } from '../company-accounts/account-requests';
 import { CompanyAccount } from '../company-accounts/company-accounts.entity';
 import { createReturnSetup } from '../it/support-setup';
-import { EmailDone, handedOver, ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, RemovalProfile } from '../it/it.entity';
+import { closedOtherEmails, OTHER_EMAIL_EVENT } from '../it/other-emails';
+import { EmailDone, emailHandedOver, handedOver, ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, RemovalProfile } from '../it/it.entity';
 import { DispatchEvent, DispatchEventType, DispatchMember, ExistingMemberRecord, MemberAssignment, MemberSupportLink, Team } from './dispatch.entity';
 import { lockCatchUpLinks, lockTeam, onLeave, onNotice, supportedDispatcher, supportedTeam } from './create-member';
 import { accountOwners } from './shared-accounts';
@@ -94,7 +95,7 @@ export class BringBackService {
  }
  private async describe(em: EntityManager, member: DispatchMember) {
   const id = member.id, state = await this.state(em, member);
-  const [comesBack, notBack, accounts] = await Promise.all([this.comesBack(em, member), this.notBack(em, member), this.accounts(em, member, state.removal, { recorded: true })]);
+  const [comesBack, notBack, accounts] = await Promise.all([this.comesBack(em, member), this.notBack(em, member, state.removal), this.accounts(em, member, state.removal, { recorded: true })]);
   const plan = await this.undoPlan(em, member, state.removal, accounts);
   const [previous]: { mcId: string | null; teamId: string | null }[] = await em.query(`SELECT "mcId", "teamId" FROM member_assignments WHERE "memberId" = $1 ORDER BY "startedAt" DESC, "createdAt" DESC LIMIT 1`, [id]);
   const [link]: { dispatcherId: string | null; teamId: string | null }[] = await em.query(`SELECT "dispatcherId", "teamId" FROM member_support_links WHERE "supportId" = $1 ORDER BY "startedAt" DESC, "createdAt" DESC LIMIT 1`, [id]);
@@ -243,7 +244,7 @@ export class BringBackService {
     await followUpsOnReturn(em, removal.id, user.id);
    }
    // An old email or number they don't get back stops being theirs, on every earlier setup and the manager's record (kept as retired).
-   await this.retireOldAccounts(em, id, setups.map(row => row.id), { email: dto.email !== 'RESTORE', number: dto.ringCentral !== 'RESTORE' });
+   await retireAccounts(em, id, setups.map(row => row.id), { email: dto.email !== 'RESTORE', number: dto.ringCentral !== 'RESTORE' });
    const closeAsked = place ? await this.keepOldAccounts(em, user, member, place, wasPosition, close, dto.closeEmailAction, formerName) : false;
    // Named before IT's checklist is made, so IT sets them up under the new name.
    if (dto.newName) {
@@ -329,22 +330,6 @@ export class BringBackService {
   await askToCloseAccount(em, user.id, member, account, { emailAfter: 'SUSPEND', emailAction: closing.email ? emailAction : undefined, note: null }, 'rehire');
   return true;
  }
- /**
-  * A rehire that doesn't restore their old company email or RingCentral number (a new one, or none): the old value moves to the
-  * retired columns of their earlier setups (locked by the caller) and of the manager's record, so nothing reads it as theirs any
-  * more: the page, a team lead sign-in, who owns an email or number, and their next removal. Nothing is deleted.
-  */
- private async retireOldAccounts(em: EntityManager, memberId: string, setupIds: string[], retire: { email: boolean; number: boolean }) {
-  if (!retire.email && !retire.number) return;
-  const sets = [...(retire.email ? [`"retiredCompanyEmail" = coalesce("companyEmail", "retiredCompanyEmail"), "companyEmail" = NULL`] : []),
-   ...(retire.number ? [`"retiredRingCentralNumber" = coalesce("assignedRingCentralPhoneNumber", "retiredRingCentralNumber"), "retiredRingCentralExtension" = coalesce("ringCentralExtension", "retiredRingCentralExtension"), "assignedRingCentralPhoneNumber" = NULL, "ringCentralExtension" = NULL`] : [])];
-  const held = [...(retire.email ? [`"companyEmail" IS NOT NULL`] : []), ...(retire.number ? [`"assignedRingCentralPhoneNumber" IS NOT NULL`] : [])].join(' OR ');
-  if (setupIds.length) await em.query(`UPDATE it_onboarding_requests SET ${sets.join(', ')}, "accountsRetiredAt" = now(), version = version + 1, "updatedAt" = now() WHERE id = ANY($1) AND (${held})`, [setupIds]);
-  const recorded = [...(retire.email ? [`"retiredCompanyEmail" = coalesce("companyEmail", "retiredCompanyEmail"), "companyEmail" = NULL`] : []),
-   ...(retire.number ? [`"retiredRingCentralNumber" = coalesce("ringCentralNumber", "retiredRingCentralNumber"), "retiredRingCentralExtension" = coalesce("ringCentralExtension", "retiredRingCentralExtension"), "ringCentralNumber" = NULL, "ringCentralExtension" = NULL`] : [])];
-  const recordHeld = [...(retire.email ? [`"companyEmail" IS NOT NULL`] : []), ...(retire.number ? [`"ringCentralNumber" IS NOT NULL`] : [])].join(' OR ');
-  await em.query(`UPDATE existing_member_records SET ${recorded.join(', ')}, "accountsRetiredAt" = now() WHERE "memberId" = $1 AND (${recordHeld})`, [memberId]);
- }
  /** Why each is or isn't possible now, read again inside the transaction (removal locked) before either changes anything. */
  private async state(em: EntityManager, member: DispatchMember, lock = false) {
   const id = member.id, leftDay = day(member.leftAt!), undoUntil = addDays(leftDay, UNDO_DAYS);
@@ -373,10 +358,11 @@ export class BringBackService {
   const profile = removal.profile, tasks = await em.getRepository(ItRemovalTask).findBy({ requestId: removal.id });
   const task = (key: string) => tasks.find(item => item.key === key);
   let email: Accounts['email'] = null, ringCentral: Accounts['ringCentral'] = null;
-  if (profile.companyEmail && !handedOver(profile, 'EMAIL')) {
+  if (profile.companyEmail && !emailHandedOver(profile, profile.companyEmail)) {
    const google = task('GOOGLE_WORKSPACE'), closed = google?.status === 'COMPLETED' ? null : await googleClosed(em, removal.id);
    // A Google button that closed the account counts before IT marks the step (Suspend leaves it open for forwarding).
-   const done = google?.status === 'COMPLETED' ? removal.emailDone ?? 'SUSPENDED' : closed && closed !== 'STARTED' ? closed : null;
+   // Its own record counts as well while the step waits for an email at another company (section 88).
+   const done = google?.status === 'COMPLETED' ? removal.emailDone ?? 'SUSPENDED' : closed && closed !== 'STARTED' ? closed : removal.emailDone;
    // Deleted when IT first recorded Deleted (or Delete in Google did it), which can be before the task was completed; the task's own time only when no record says.
    const [recorded]: { at: Date }[] = done === 'DELETED' ? await em.query(`SELECT min("createdAt") AS at FROM it_removal_activity WHERE "requestId" = $1
     AND ((metadata->>'key' = 'GOOGLE_WORKSPACE' AND metadata->>'emailDone' = 'DELETED') OR (event = 'GOOGLE_ACTION' AND metadata->>'action' = 'DELETE' AND metadata->>'result' = 'DONE'))`, [removal.id]) : [];
@@ -428,9 +414,18 @@ export class BringBackService {
   const tasks = await em.getRepository(ItRemovalTask).findBy({ requestId: removal.id });
   // Not needed means IT had nothing to remove there, so nothing comes back.
   const restoreFrom = tasks.filter(task => removal.completedAt ? task.status === 'COMPLETED' : task.status !== 'NOT_NEEDED' && (task.status !== 'PENDING' || !!task.notes.trim())).map(task => task.key);
-  // A Google button that changed the account counts as started, even while its step still waits to be marked (Dec 16 staging test).
+  // A Google button that changed the account counts as started, even while its step still waits to be marked (Dec 16 staging
+  // test), and so does a main email IT recorded before the step was opened again for another company's (section 88).
   if (!removal.completedAt && !restoreFrom.includes('GOOGLE_WORKSPACE') && tasks.some(task => task.key === 'GOOGLE_WORKSPACE')
-   && await googleClosed(em, removal.id)) restoreFrom.push('GOOGLE_WORKSPACE');
+   && (removal.emailDone || await googleClosed(em, removal.id))) restoreFrom.push('GOOGLE_WORKSPACE');
+  // Section 88: the step is In progress only because an email at another company was recorded, so the main one was never touched.
+  const step = tasks.find(task => task.key === 'GOOGLE_WORKSPACE');
+  if (!removal.completedAt && step?.status === 'IN_PROGRESS' && !step.notes.trim() && !removal.emailDone && !await googleClosed(em, removal.id)) {
+   const [own]: { others: boolean; touched: boolean }[] = await em.query(`SELECT coalesce(bool_or(event = '${OTHER_EMAIL_EVENT}'), false) AS others,
+     coalesce(bool_or(event = 'TASK_UPDATED' AND metadata->>'key' = 'GOOGLE_WORKSPACE' AND metadata->>'newStatus' <> 'PENDING'), false) AS touched FROM it_removal_activity WHERE "requestId" = $1`, [removal.id]);
+   const at = restoreFrom.indexOf('GOOGLE_WORKSPACE');
+   if (at >= 0 && own.others && !own.touched) restoreFrom.splice(at, 1);
+  }
   const revived: { id: string; purpose: string }[] = await em.query(`SELECT r.id, r.purpose FROM it_onboarding_requests r
    WHERE (r."memberId" = $1 OR r."applicationId" = $2) AND r."completedAt" IS NULL AND r."cancelledAt" IS NOT NULL AND abs(extract(epoch FROM r."cancelledAt" - $3::timestamptz)) * 1000 <= $4`,
    [member.id, member.applicationId, removal.createdAt, WITH_REMOVAL_MS]);
@@ -468,7 +463,7 @@ export class BringBackService {
   * drivers and supports who were reassigned, leading a team, load board seats IT ended and sharing of email or number that
   * stopped. Names, accounts and kinds for the dialog; never a sign-in, email or number.
   */
- private async notBack(em: EntityManager, member: DispatchMember) {
+ private async notBack(em: EntityManager, member: DispatchMember, removal: ItRemovalRequest | null) {
   // When this leaving began: the same rule as the seats a removal lists (load-boards/seats.ts, section 84).
   const since = await leavingSince(em, member.id) ?? new Date(member.leftAt!.getTime() - WITH_LEAVING_MS);
   const [drivers, supports, teams, seats, sharing] = await Promise.all([
@@ -486,7 +481,9 @@ export class BringBackService {
     FROM member_shared_accounts s LEFT JOIN dispatch_members u ON u.id = s."memberId" LEFT JOIN dispatch_members o ON o.id = s."ownerMemberId"
     WHERE ((s."ownerMemberId" = $1 AND s."endedHow" = 'OWNER_LEFT') OR (s."memberId" = $1 AND s."endedHow" = 'LEFT')) AND s."endedAt" >= $2 ORDER BY s.kind`, [member.id, since]),
   ]);
-  return { drivers, supports, ledTeams: teams.map((row: { name: string }) => row.name), seats, sharing };
+  // Their emails at other companies IT closed (section 88): IT restores one by hand in that company's Admin console.
+  const otherEmails = removal ? await closedOtherEmails(em, removal) : [];
+  return { drivers, supports, ledTeams: teams.map((row: { name: string }) => row.name), seats, sharing, otherEmails };
  }
 
  /** Their last MC and team, when it ended with the leaving. */

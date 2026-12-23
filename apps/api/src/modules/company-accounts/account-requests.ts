@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager, IsNull } from 'typeorm';
 import { DispatchEvent, DispatchMember, ExistingMemberRecord } from '../dispatch/dispatch.entity';
 import { ItOnboardingActivity, ItOnboardingRequest, PortalNotification, itStatus, type EmailAction, type EmailDone } from '../it/it.entity';
-import { checkEmailChoice, FORWARDING_NOT_DELETED, memberSetups, setupAccounts } from '../it/removal';
+import { checkEmailChoice, FORWARDING_NOT_DELETED, lockSetupRequests, memberSetups, retireAccounts, setupAccounts } from '../it/removal';
 import { phoneKey } from '../onboarding/already-here';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { Role, UserStatus, type User } from '../users/user.entity';
@@ -183,6 +183,8 @@ export class AccountRequestsService {
  private async finish(em: EntityManager, user: User, request: ItAccountRequest) {
   request.completedAt = new Date();
   if (request.kind === 'CLOSE') {
+   // The person first, as every writer of a company account and a removal does (section 88): the history entry below needs them too.
+   await em.getRepository(DispatchMember).findOne({ where: { id: request.memberId }, lock: { mode: 'pessimistic_write' } });
    const account = await em.getRepository(CompanyAccount).findOne({ where: { id: request.accountId! }, lock: { mode: 'pessimistic_write' } });
    if (account && account.status !== 'CLOSED') {
     Object.assign(account, { status: 'CLOSED', closedAt: new Date(), closedBy: user.id, version: account.version + 1 }); await em.save(account);
@@ -194,6 +196,8 @@ export class AccountRequestsService {
   await em.getRepository(ItAccountActivity).save({ requestId: request.id, actorId: user.id, event: 'IT_ACCOUNT_COMPLETED', metadata: {} });
  }
  private async moveAccounts(em: EntityManager, user: User, request: ItAccountRequest) {
+  // Their setups before the person: the order leaving, a promotion and IT's setups take them in.
+  const setups = await lockSetupRequests(em, request.memberId);
   const member = await em.getRepository(DispatchMember).findOne({ where: { id: request.memberId }, lock: { mode: 'pessimistic_write' } });
   if (!member) return;
   const main = await mainAccounts(em, member.id), keptEmail = request.profile.keep[0]?.value ?? null;
@@ -227,6 +231,9 @@ export class AccountRequestsService {
    // Asked for by whoever asked for the move, so the notice goes to them; the email is handled as they chose for the move.
    await askToCloseAccount(em, request.managerId, member, account, { emailAfter: 'SUSPEND', emailAction: request.emailAction, note: null }, 'move');
   }
+  // They're that account's now: a copy on the manager's record or another setup of theirs is retired, as a rehire does, so nothing
+  // reads it as theirs any more (the Accounts register, who owns an email or number, their next removal). A different value stays.
+  await retireAccounts(em, member.id, setups.map(setup => setup.id), { email: main.companyEmail, number: main.ringCentralNumber });
   // The new ones become their main accounts, where their main accounts are kept: IT's newest setup, else the manager's record.
   const values = { companyEmail: request.newCompanyEmail, ringCentralNumber: request.newRingCentralNumber, ringCentralExtension: request.newRingCentralExtension };
   if (main.setup) {

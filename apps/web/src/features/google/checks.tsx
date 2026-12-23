@@ -1,13 +1,8 @@
 'use client';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { RefreshCw } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge, type StatusTone } from '@/components/ui/status-badge';
-import { errorMessage, mutate } from '@/lib/client-api';
-import { possessive, type GoogleCheck, type GoogleLine } from './types';
+import { possessive, unreachedGoogles, type GoogleCheck, type GoogleLine, type GoogleOtherCheck } from './types';
 
 /**
  * Section 71 part 2 (GoogleCheckedSetupScreen, GoogleCheckedRemovalScreen, GoogleUnreachableScreen): what Google says under
@@ -43,6 +38,19 @@ export function googleLine(check: GoogleCheck | null | undefined, key: string) {
   </span>;
 }
 
+/** Section 88: the same line for one of a leaver's emails at another company; its Google is named only when it isn't the row's company. */
+export function OtherGoogleLine({ check, company }: { check: GoogleOtherCheck | null | undefined; company: string }) {
+  if (!check?.line) return null;
+  const { line } = check, [tone, words] = check.alias ? ['warning' as const, 'Alias of another account'] : lineWords(line);
+  const whose = check.main ? 'our Google' : check.mcName && check.mcName !== company ? `${possessive(check.mcName)} Google` : null;
+  const label = !whose || check.alias ? words : words.replace(/\bGoogle\b/, whose);
+  const what = check.alias ? null : line.state === 'NOT_FOUND' ? 'no such user' : `${line.verdict === 'MATCHES' ? `${STATE[line.state].replace(' in Google', '').toLowerCase()} ` : ''}${check.orgUnitPath ? `in ${check.orgUnitPath}` : ''}`.trim();
+  return <>
+    <Badge tone={tone} label={label}/>
+    <span>{what ? `${what} · ` : ''}{check.reachable ? 'checked' : 'as of'} <LocalTime iso={check.checkedAt} format="datetime"/>{check.reachable ? '' : ' (couldn’t check again)'}</span>
+  </>;
+}
+
 /** Above the checklist: Google couldn't be reached, a step doesn't match Google, or the email is another company's. */
 export function GoogleCheckAlerts({ check }: { check: GoogleCheck | null | undefined }) {
   if (!check?.on || !check.email) return null;
@@ -56,16 +64,18 @@ export function GoogleCheckAlerts({ check }: { check: GoogleCheck | null | undef
   </>;
 }
 
-/** Check Google now: reads this person again (IT and administrators). */
-export function CheckGoogleButton({ check, kind, id }: { check: GoogleCheck | null | undefined; kind: 'setup' | 'removal' | 'leave'; id: string }) {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
-  if (!check?.on || !check.email || check.otherDomain) return null;
-  return <span className="inline-flex flex-col items-end gap-1">
-    <Button variant="outline" disabled={busy} onClick={async () => {
-      setBusy(true); setError(null);
-      try { await mutate(`google/checks/${kind}/${id}`, 'POST'); router.refresh(); } catch (failure) { setError(errorMessage(failure, 'Couldn’t check Google. Try again.')); } finally { setBusy(false); }
-    }}><RefreshCw aria-hidden="true" className="size-4"/>{busy ? 'Checking…' : 'Check Google now'}</Button>
-    {error && <span role="alert" className="text-xs text-danger">{error}</span>}
-  </span>;
+/** Whether Google has something to check on this checklist. */
+export const googleChecks = (check: GoogleCheck | null | undefined): check is GoogleCheck => !!check?.on && ((!!check.email && !check.otherDomain) || !!check.others?.some(other => other.line || !other.why));
+/** Google's part of the status line after Check now (features/ringcentral/checks useCheckNow, one button for both systems). */
+export function googleSummary(check: GoogleCheck): string {
+  if (!check.on) return 'The Google checks are off now.';
+  const others = check.others ?? [];
+  // Section 88: only what was read just now counts, and what wasn't is named.
+  const read = others.filter(other => other.reachable && other.line);
+  const unread = unreachedGoogles(check), mainRead = check.reachable && !!check.email && !check.otherDomain;
+  if (!read.length && !mainRead && (unread.length || !check.reachable)) return 'Couldn’t reach Google. Try again in a few minutes.';
+  const said = unread.length ? `Couldn’t reach ${unread.join(' or ')}: try again in a few minutes.` : '';
+  const lines = [...(check.reachable ? Object.values(check.lines ?? {}) : []), ...read.map(other => other.line)].filter((line): line is GoogleLine => !!line);
+  const open = lines.filter(line => line.verdict !== 'MATCHES');
+  return [!open.length ? lines.length && !said ? 'Google matches.' : '' : `${[...new Set(open.map(line => lineWords(line)[1]))].join('. ')}.`, said].filter(Boolean).join(' ');
 }

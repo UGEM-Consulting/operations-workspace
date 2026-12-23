@@ -1,6 +1,7 @@
 import Link from 'next/link';
-import { AlertTriangle, CalendarClock, ChevronDown, KeyRound, Lock, Mail, Pause, Send, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarClock, ChevronDown, KeyRound, Lock, Mail, Pause, PhoneOff, Send, Trash2 } from 'lucide-react';
 import { followUpTitle } from '@/features/it/follow-up-words';
+import { taskHref } from '@/features/it/task-href';
 import type { NeedsYou as NeedsYouData, StaffSecurity } from '@/lib/api-schemas';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -8,30 +9,30 @@ import { dayLabel } from '@/lib/navigation';
 
 const OUTBOX: Record<string, string> = { STAFF: 'Staff alerts', APPLICANT: 'Applicant updates', GROUPS: 'Telegram groups', SAFETY: 'Safety reminders', ANNOUNCEMENTS: 'Announcements' };
 const TASK: Record<string, string> = { HELP: 'Help request', SETUP: 'Setup', REMOVAL: 'Removal', SIGN_IN: 'Team lead sign-in', SUSPEND: 'Suspend for leave', RESTORE: 'Restore after leave', CLOSE_ACCOUNT: 'Close account', MOVE_ACCOUNTS: 'New accounts', SEAT: 'Load board seat' };
-const taskHref = (kind: string, id: string) => kind === 'HELP' ? `/it/tasks/help/${id}` : kind === 'SEAT' ? `/it/tasks/seats/${id}` : kind === 'REMOVAL' ? `/it/tasks/removals/${id}` : kind === 'SUSPEND' || kind === 'RESTORE' ? `/it/tasks/leave/${id}`
-  : kind === 'CLOSE_ACCOUNT' || kind === 'MOVE_ACCOUNTS' ? `/it/tasks/accounts/${id}` : kind === 'SIGN_IN' ? '/it/tasks?view=signin' : `/it/tasks/${id}`;
 export type Row = { key: string; tone: 'danger' | 'warning' | 'info'; icon: typeof Lock; title: string; detail: string; href: string; action: string };
 
 /**
  * Section 67's Needs you rows: overdue and due-today IT work, blocked tasks, messages that failed or are stuck (administrators),
  * and security problems (administrators). Most urgent first; each row opens what it names.
  */
-export function needsYouRows(data: NeedsYouData, security: StaffSecurity | null): Row[] {
+export function needsYouRows(data: NeedsYouData, security: StaffSecurity | null, leftInRingCentral = 0): Row[] {
   const rows: Row[] = [];
-  for (const task of data.tasks.filter(task => task.overdue)) rows.push({ key: task.id, tone: 'danger', icon: AlertTriangle, title: `${TASK[task.kind] ?? 'IT task'} ${task.overdueDays ?? 1} day${task.overdueDays === 1 ? '' : 's'} overdue: ${task.name ?? 'someone'}`, detail: `Was due ${task.dueDay ? dayLabel(task.dueDay) : 'earlier'}`, href: taskHref(task.kind, task.id), action: 'Open' });
+  for (const task of data.tasks.filter(task => task.overdue)) rows.push({ key: task.id, tone: 'danger', icon: AlertTriangle, title: `${TASK[task.kind] ?? 'IT task'} ${task.overdueDays ?? 1} day${task.overdueDays === 1 ? '' : 's'} overdue: ${task.name ?? 'someone'}`, detail: `Was due ${task.dueDay ? dayLabel(task.dueDay) : 'earlier'}`, href: taskHref(task), action: 'Open' });
   // Section 74: possible requests from group messages waiting for IT to decide; an urgent one past its hour is overdue.
   if (data.possible?.count) rows.push({ key: 'possible', tone: data.possible.overdue ? 'danger' : 'warning', icon: data.possible.overdue ? AlertTriangle : CalendarClock,
     title: `${data.possible.count} possible ${data.possible.count === 1 ? 'request' : 'requests'} from group messages to decide${data.possible.overdue ? `, ${data.possible.overdue} urgent overdue` : data.possible.urgent ? `, ${data.possible.urgent} urgent` : ''}`,
     detail: 'Create a request, add it to their open one, or mark it not IT’s', href: '/it/tasks?view=help', action: 'Open' });
   for (const person of security?.people.filter(person => person.lockedUntil) ?? []) rows.push({ key: `lock-${person.id}`, tone: 'danger', icon: Lock, title: `Locked out after wrong codes: ${person.firstName} ${person.lastName}`, detail: 'Unlock after checking with them', href: '/staff-security', action: 'Open Security' });
+  // Section 85: leavers whose RingCentral user is still enabled (Compared with RingCentral, that list).
+  if (leftInRingCentral) rows.push({ key: 'rc-left', tone: 'danger', icon: PhoneOff, title: `${leftInRingCentral} ${leftInRingCentral === 1 ? 'number' : 'numbers'} still enabled in RingCentral for people who left`, detail: 'They may still be able to call and text. Disable the user in the Admin Portal.', href: '/it/accounts-register/ringcentral?what=left', action: 'Open' });
   // Section 71 part B: follow-ups after removals, from their day (someone back first).
   for (const followUp of data.followUps ?? []) rows.push(followUp.kind === 'DELETE_NOW' ? { key: `fu-${followUp.id}`, tone: followUp.transferStatus === 'FAILED' ? 'danger' : 'warning', icon: followUp.transferStatus === 'FAILED' ? AlertTriangle : Trash2,
     title: followUp.transferStatus === 'FAILED' ? `The transfer for ${followUp.name ?? followUp.email} failed: nothing was deleted` : `Delete now: ${followUp.name ?? followUp.email}’s files were moved to ${followUp.transferToName ?? 'the manager'}`,
     detail: `${followUp.transferStatus === 'FAILED' ? 'Google stopped' : 'Transfer finished'}${followUp.transferDoneAt ? ` ${dayLabel(followUp.transferDoneAt.slice(0, 10), false)}` : ''} · ${followUp.transferStatus === 'FAILED' ? 'account still suspended with all its files' : 'account suspended in /Leavers'}`, href: `/it/tasks/removals/${followUp.removalId}`, action: 'Open removal' }
     : { key: `fu-${followUp.id}`, tone: 'warning', icon: Mail, title: `${followUpTitle(followUp)} for ${followUp.email}`,
     detail: followUp.returnedAt ? `${followUp.name ?? 'They'} came back · the rule still sends their mail to ${followUp.forwardToName ?? 'the manager'}` : `${followUp.name ?? 'Someone who left'} · due ${dayLabel(followUp.dueOn)}`, href: `/it/tasks/removals/${followUp.removalId}`, action: 'Open removal' });
-  for (const task of data.tasks.filter(task => !task.overdue && task.dueDay && task.status !== 'BLOCKED')) rows.push({ key: task.id, tone: 'warning', icon: CalendarClock, title: `Due today: ${TASK[task.kind] ?? 'IT task'} for ${task.name ?? 'someone'}`, detail: 'Due by the end of today', href: taskHref(task.kind, task.id), action: 'Open' });
-  for (const task of data.tasks.filter(task => !task.overdue && task.status === 'BLOCKED')) rows.push({ key: task.id, tone: 'warning', icon: Pause, title: `Blocked: ${TASK[task.kind] ?? 'IT task'} for ${task.name ?? 'someone'}`, detail: task.dueDay ? `Due ${dayLabel(task.dueDay)}` : 'Waiting on someone else', href: taskHref(task.kind, task.id), action: 'Open' });
+  for (const task of data.tasks.filter(task => !task.overdue && task.dueDay && task.status !== 'BLOCKED')) rows.push({ key: task.id, tone: 'warning', icon: CalendarClock, title: `Due today: ${TASK[task.kind] ?? 'IT task'} for ${task.name ?? 'someone'}`, detail: 'Due by the end of today', href: taskHref(task), action: 'Open' });
+  for (const task of data.tasks.filter(task => !task.overdue && task.status === 'BLOCKED')) rows.push({ key: task.id, tone: 'warning', icon: Pause, title: `Blocked: ${TASK[task.kind] ?? 'IT task'} for ${task.name ?? 'someone'}`, detail: task.dueDay ? `Due ${dayLabel(task.dueDay)}` : 'Waiting on someone else', href: taskHref(task), action: 'Open' });
   for (const box of data.messages?.filter(box => box.failed || box.stuck) ?? []) rows.push({ key: `out-${box.outbox}`, tone: 'warning', icon: Send, title: `${OUTBOX[box.outbox] ?? box.outbox}: ${[box.failed ? `${box.failed} not delivered in the last 7 days` : '', box.stuck ? `${box.stuck} stuck sending now` : ''].filter(Boolean).join(', ')}`, detail: 'Messages the workspace sends by itself', href: '/system-health', action: 'Open System health' });
   // Section 75: an MC's Google key to replace: Google refused it, or its 90 days end within 14 days (administrators).
   for (const key of data.googleKeys ?? []) rows.push({ key: `gkey-${key.id}`, tone: key.keyRefusedAt ? 'danger' : 'warning', icon: key.keyRefusedAt ? AlertTriangle : KeyRound,

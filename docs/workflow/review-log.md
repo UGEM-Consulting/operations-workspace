@@ -286,6 +286,263 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-21 | IT due past due (63cb90ca) | engineer, tests | demo-gap | Later | No demo removal recorded after its last day (dueDay always = dueOn) | later |
 | 2026-12-21 | IT due past due (63cb90ca) | architect | duplicated-rule | Later | Removal page decides Overdue vs Due today with the browser's today() | later |
 | 2026-12-21 | IT due past due (63cb90ca) | tests | test-gap | Later | No evening-Eastern createdAt case pinning SQL vs usDay agreement | later |
+| 2026-12-21 | S85 design | privacy | privacy-masking | Should fix | Staging option (c) copied real staff into staging | fixed |
+| 2026-12-21 | S85 design | privacy, security | security-boundary | Should fix | Risk text understated what Read Accounts and Edit Extensions reach | fixed |
+| 2026-12-21 | S85 design | privacy | privacy-masking | Should fix | Whole contact block received; no allowlist pick; copy and marks kept with no end | fixed |
+| 2026-12-21 | S85 design | architect, database | duplicated-rule | Should fix | Holders rule, phone key (E.164 vs 10 digits) and step verdict rebuilt instead of reused | fixed |
+| 2026-12-21 | S85 design | database | db-integrity | Should fix | No lease, lock or readAt rule for the RingCentral read | fixed |
+| 2026-12-21 | S85 design | security | security-boundary | Should fix | No RC_SETTINGS_CHANGED security event | fixed |
+| 2026-12-21 | S85 design | ux | role-scope | Should fix | Edit recorded details offered to IT, who can't use it; no row menu; undefined Add to someone's record | fixed |
+| 2026-12-21 | S85 design | ux, wording | missing-state | Should fix | Compare alerts and Settings not configured / JWT refused not drawn | fixed |
+| 2026-12-21 | S85 design | accessibility, ux | accessibility | Should fix | 390 Compare: two phone designs, badge covered, tabs cut, tile label hits arrow | fixed |
+| 2026-12-21 | S85 design | accessibility, ux | accessibility | Should fix | Use these: Status preselected, refusal not drawn, aria-label lacks visible text | fixed |
+| 2026-12-21 | S85 design | accessibility | accessibility | Should fix | Focus after actions and status announcements unstated | fixed |
+| 2026-12-21 | S85 design | ux, wording | wording | Should fix | "Check again" clashed with the built "Check Google now" | fixed |
+| 2026-12-21 | S85 design | wording | wording | Should fix | "Company line" vs the built "Company mailbox" | fixed |
+| 2026-12-21 | S85 design | wording | wording | Should fix | Untrue copy: tile hint, read-only line, status codes, a missing guide, Disable dialog | fixed |
+| 2026-12-21 | S85 design | ux | missing-state | Should fix | Accounts register header with both Compare links not drawn | fixed |
+| 2026-12-21 | S85 design | architect | scope-value | Should fix | Slice 2 was a week of work; split into lines and compare | fixed |
+| 2026-12-21 | S85 slice 1 | engineer, accessibility, ux | missing-state | Should fix | Key on version:state remounts after a test, which loses the result dialog, the ROLE warning, the unsaved switch and focus | fixed |
+| 2026-12-21 | S85 slice 1 | privacy, engineer | privacy-scope | Should fix | Staging email filter fails open: an ignored filter pages the whole account before dropping | fixed |
+| 2026-12-21 | S85 slice 1 | wording, architect | wording | Should fix | Checks, switch and info alert describe slice 2's hourly read; footnote says it isn't built | fixed |
+| 2026-12-21 | S85 slice 1 | ux | design-mismatch | Should fix | Test connection enabled with no credential (Google disables it) | fixed |
+| 2026-12-21 | S85 slice 1 | architect | duplicated-rule | Should fix | Web works out the 30-day emptying date; the API should send emptiesAt | fixed |
+| 2026-12-21 | S85 slice 1 | wording, engineer | wording | Should fix | Failure words give no next step; RC_TOKEN_401 headlined as a refused JWT | fixed |
+| 2026-12-21 | S85 slice 1 | wording | wording | Should fix | Needs you gives an Eastern time with no zone; the page gives local time | fixed |
+| 2026-12-21 | S85 slice 1 | tests | test-gap | Should fix | /555/ over row_to_json can match timestamps (flaky) | fixed |
+| 2026-12-21 | S85 slice 1 | tests | test-gap | Should fix | No TIMEOUT test; no failure-after-sign-in (READ_USERS RC_403) test | fixed |
+| 2026-12-21 | S85 slice 1 | tests, engineer | test-gap | Later | Switch and Test don't use the contracts.ts helpers (stale, race, refusal spends nothing) | fixed (race and refusal-keeps tests added) |
+| 2026-12-21 | S85 slice 1 | tests | test-gap | Later | Retry, Retry-After, paging, ROLE UNKNOWN and web fallback edge cases | later |
+| 2026-12-21 | S85 slice 1 | architect | scope-value | Later | Switch can turn on in slice 1 with nothing reading; ROLE check unverified | fixed (switch kept off until slice 2, the user's decision); ROLE check later |
+| 2026-12-21 | S85 slice 1 | engineer | missing-state | Later | CONNECTED survives a replaced JWT with no retest | later |
+| 2026-12-21 | S85 slice 1 | ux | missing-state | Later | Switch off empties the copy without asking (slice 2) | later |
+| 2026-12-21 | S85 slice 1 | wording, privacy, accessibility | wording | Later | Raw step key title; "Never reads forwarding" wording; 32px button on phones | fixed (first two); later (button) |
+| 2026-12-21 | S85 slice 1 fixes | wording | inconsistent-terms | Should fix | Refused headline keyed on lastFailureCode (a later timeout reworded a refused secret as a refused JWT); switch and badge still said JWT | fixed (refusedCode) |
+| 2026-12-21 | S85 slice 1 fixes | ux, tests | test-gap | Later | Focus can fall to body if the dialog closes before the refresh; TIMEOUT warning not asserted | later |
+| 2026-12-22 | S85 slice 2 | engineer, ux | missing-state | Should fix | Line and red alert don't follow a saved step or Refresh | fixed |
+| 2026-12-22 | S85 slice 2 | engineer, tests | db-integrity | Should fix | Failed full read moves lastReadAt, so a number is called missing; BUSY untested | fixed |
+| 2026-12-22 | S85 slice 2 | engineer | missing-state | Should fix | Handed-over number still on the leaver's user shows green | fixed |
+| 2026-12-22 | S85 slice 2 | ux, wording | missing-state | Should fix | Found by email never says enabled or disabled | fixed |
+| 2026-12-22 | S85 slice 2 | architect | duplicated-rule | Should fix | Removal line ignores company_mailboxes | fixed |
+| 2026-12-22 | S85 slice 2 | engineer, wording | missing-state | Should fix | Number with no email called not in RingCentral without a look | fixed |
+| 2026-12-22 | S85 slice 2 | wording, ux, engineer | wording | Should fix | Status line contradicts the alert, says Checked when nothing was, or is empty | fixed |
+| 2026-12-22 | S85 slice 2 | ux, engineer, wording | missing-state | Should fix | Failing hourly read hidden; Test overwrites its failure code | fixed |
+| 2026-12-22 | S85 slice 2 | accessibility | accessibility | Should fix | Check now drops focus while busy | fixed |
+| 2026-12-22 | S85 slice 2 | tests | test-gap | Should fix | Staging person read, leave, 429 and credential-removed emptying untested | fixed |
+| 2026-12-22 | S85 slice 2 | architect, privacy | privacy-scope | Later | rc_missed not in the Kept list; a day, not 5 minutes | fixed (table dropped) |
+| 2026-12-22 | S85 slice 2 | engineer, security | role-scope | Later | Emergency administrator sees the check button | fixed |
+| 2026-12-22 | S85 slice 2 | wording, architect | wording | Later | Google messages name the old button; ambiguous alert, extension and plurals | fixed |
+| 2026-12-22 | S85 slice 2 | wording | missing-state | Later | Unassigned treated as not activated | fixed |
+| 2026-12-22 | S85 slice 2 | database | db-integrity | Later | tick should empty when checks are off; emptyCopy lock order | fixed |
+| 2026-12-22 | S85 slice 2 | architect | duplicated-rule | Later | accountHolders(only) beside accountOwners | fixed (accountOwners used) |
+| 2026-12-22 | S85 slice 2 | tests | test-gap | Later | Hourly refusal, rc_numbers guard, BFF entry, shared email and 404 fallback | fixed |
+| 2026-12-22 | S85 slice 2 | engineer | missing-state | Later | Checklist-started full read not on System health | fixed |
+| 2026-12-22 | S85 slice 2 fixes | engineer | stale-read | Should fix | A saved step judged by a read from before the save (false red), Google too | fixed |
+| 2026-12-22 | S85 slice 2 fixes | ux | missing-state | Should fix | Kept number whose user is not activated turned red | fixed |
+| 2026-12-22 | S85 slice 2 fixes | ux | wording | Should fix | Delete now's message names a button that isn't there | fixed |
+| 2026-12-22 | S85 slice 2 fixes | tests | flaky-test | Should fix | Newer-read test waits on itself for 6 seconds | fixed |
+| 2026-12-22 | S85 slice 2 fixes | engineer | missing-state | Later | Half-failed save doesn't refresh the lines; kept number with a handed-over email stays amber | later |
+
+| 2026-12-21 | S86 design | architect, database | duplicated-rule | Should fix | Register's used and the frees/needs rule disagreed (leavers, capitals, account) | fixed |
+| 2026-12-21 | S86 design | architect, database, ux | stale-version | Should fix | Account version a weak signal; API decides again under the lock; one writer for paid | fixed |
+| 2026-12-21 | S86 design | ux, wording | missing-state | Should fix | Ending a seat on an Over account asked, with untrue words | moot (ending never asks) |
+| 2026-12-21 | S86 design | database | db-integrity | Should fix | No account lock or order for seat writers | fixed |
+| 2026-12-21 | S86 design | database | db-integrity | Should fix | Recording a seat already ended lowered paid twice | moot (ending never asks) |
+| 2026-12-21 | S86 design | database | deploy-overlap | Should fix | Missing vs null answer not defined | fixed |
+| 2026-12-21 | S86 design | ux | missing-state | Should fix | One-click request cards and four dialogs not drawn | fixed |
+| 2026-12-21 | S86 design | accessibility | accessibility | Should fix | No-answer state, RadioGroup error and focus after 409 | fixed |
+| 2026-12-21 | S86 design | ux, wording | design-mismatch | Should fix | History, Who, Move dialog and request card redrawn unlike the built pages | fixed |
+| 2026-12-21 | S86 design | ux | role-scope | Should fix | Paid counts on Lists reached dispatch managers and the GM | fixed |
+| 2026-12-21 | S86 design | wording | wording | Should fix | Full / None free / none free; reviewer notes as page text; 0-1000 words | fixed |
+| 2026-12-21 | S86 design | architect | scope-value | Should fix | One slice for four routes, dialogs, register, History and locks | fixed (3 slices) |
+| 2026-12-21 | S86 design (fixes) | database | duplicated-rule | Should fix | New rule would have replaced section 84's who-else rule | fixed |
+| 2026-12-21 | S86 design (fixes) | database, ux | scope-value | Should fix | 409 for a stale line on one-click saves; 409 with nowhere to show on cards | fixed |
+| 2026-12-21 | S86 design (fixes) | database | lock-order | Should fix | Written lock order didn't match done() | fixed |
+| 2026-12-21 | S86 design (fixes) | database, ux | missing-state | Should fix | Truckstop paid already recorded | fixed |
+| 2026-12-21 | S86 design (fixes) | ux, wording | design-mismatch | Should fix | History card showed a cancel that can't happen; numbers disagreed | fixed |
+| 2026-12-21 | S86 design (fixes) | wording | wording | Should fix | Move lines worded two ways; over line wrong when over by 2; reviewer note on the card | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | wording, ux | wording | Should fix | Number of seats card never says Over; a cleared number reads "Not recorded yet" with no next step | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | accessibility, ux | accessibility | Should fix | At 390px the not-recorded badge spills out of its pill (new) and Who's emails cross the card's edge (older) | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | accessibility | design-mismatch | Should fix | Account name link looks like plain text; the approved screen underlines it | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | wording | wording | Should fix | Register alert gives no step for an account over its seats (older) | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | tests | test-gap | Should fix | seatCount untested for the GM (never) and administrators (always) | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | tests | test-gap | Should fix | Clearing the number of seats never saved in a test | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | ux, engineer | demo-gap | Should fix | No Full DAT account in the demo, though the sheet lists one | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | accessibility | design-mismatch | Later | Number of seats card has no bottom padding with no changes | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | tests | test-gap | Later | demo-records.test can't notice a missing seatCount or billing | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | architect | duplicated-rule | Later | Truckstop-has-no-number in 3 places (fixed); Over in the web and the API | later (slice 2) |
+| 2026-12-22 | S86 slice 1 (88a5127d) | engineer | missing-state | Later | Archived DAT account's card points to a register it isn't in | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | ux | design-mismatch | Later | Over line and "Accounts register" in the card aren't links | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | tests | test-gap | Later | Capitals, archived filter and seat words untested | fixed |
+| 2026-12-22 | S86 slice 1 (88a5127d) | ux | demo-gap | Later | Demo shows sign-in emails to a dispatch manager; the API sends null (older) | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | engineer, tests | refusal-order | Should fix | Use these saved a number held by someone else after switching to the user’s second number | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | engineer | missing-state | Should fix | A dispatcher’s own user with an unrecorded number showed as Nobody here | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | security, privacy, database, engineer | stale-version | Should fix | A mark outlived a change of the RingCentral user’s name or email | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | privacy, database | privacy-scope | Should fix | Ended marks and notes stayed stored and could come back | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | ux, wording | wording | Should fix | "Their manager corrects it" where only IT can | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | ux, accessibility, engineer | missing-state | Should fix | A tile left the Matching list open | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | security, privacy, engineer | role-scope | Should fix | Emergency administrator saw buttons that are refused | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | engineer | missing-state | Should fix | Read again after a failure said a read just happened | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | accessibility | accessibility | Should fix | Focus lost after cancelling Mark as known and after show all | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | ux | missing-state | Should fix | Mark as known dropped a typed reason without asking | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | architect | duplicated-rule | Should fix | Open IT work query copied from Google’s | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | wording | wording | Should fix | Company line terms, Needs you title, refusal naming a page IT can’t open | fixed |
+| 2026-12-22 | S85 slice 3 (99af43ee) | tests | test-gap | Should fix | Record changes, second number, refused JWT, hand-over and note rules untested | fixed |
+| 2026-12-22 | S85 slice 3 fixes (68717946) | judge | wording | Should fix | A second direct number asked the manager to record what one field can’t hold | fixed |
+| 2026-12-22 | S85 slice 3 fixes (68717946) | judge | missing-state | Should fix | Leaver skip hid a missing number someone here still uses | fixed |
+| 2026-12-22 | S85 slice 3 fixes (68717946) | judge | db-integrity | Later | Mark hash depended on unordered holders | fixed |
+| 2026-12-22 | S85 slice 3 fixes (68717946) | judge | missing-state | Later | Clicks between tiles, or Ctrl+click, reset the list and search | fixed |
+| 2026-12-22 | S85 slice 3 fixes (68717946) | judge | wording | Later | rcHere hid the other users of a number nobody owns | fixed |
+| 2026-12-22 | S85 slice 3 fixes (68717946) | judge | design-mismatch | Later | Number not recorded missing from the sheet | fixed |
+| 2026-12-22 | S85 slice 3 fixes (68717946) | judge | test-gap | Later | Web fromRingCentral condition untested | fixed |
+| 2026-12-22 | Register states (c0918294) | engineer, tests | missing-state | Should fix | Handed-over account shows Closed once the recipient leaves | fixed |
+| 2026-12-22 | Register states (c0918294) | database | db-integrity | Should fix | Retiring a number fails the NOT VALID email check on old dispatcher setups, so a move never finishes | fixed |
+| 2026-12-22 | Register states (c0918294) | architect | duplicated-rule | Should fix | Retiring an old account written twice (move, rehire) | fixed |
+| 2026-12-22 | Register states (c0918294) | engineer | missing-state | Should fix | Suspended old email after a move is "nobody here" on Compared with Google | fixed |
+| 2026-12-22 | Register states (c0918294) | engineer, architect, database | wording | Should fix | "Replaced when they came back" shown after a move | fixed |
+| 2026-12-22 | Register states (c0918294) | engineer | missing-state | Should fix | A mailbox recorded before they left can't be confirmed again | fixed |
+| 2026-12-22 | Register states (c0918294) | tests | test-gap | Should fix | Other setups and older moves untested; hand-over untested | fixed |
+| 2026-12-22 | Register states (c0918294) | engineer, database | db-integrity | Later | Move locks the person before their setups | fixed |
+| 2026-12-22 | Register states (c0918294) | database | db-integrity | Later | Leaving time read per row without an index | fixed |
+| 2026-12-22 | Register states (c0918294) | tests | test-gap | Later | A cancelled setup on no removal untested | fixed |
+| 2026-12-22 | Register states (c0918294) | architect | scope-value | Later | movedAway stays until older moves are retired | later |
+| 2026-12-22 | Register states (fixes, 7d9f0f13) | engineer, database | missing-state | Should fix | A rehire on a setup from before company emails kept the old number as theirs | fixed |
+| 2026-12-22 | Register states (fixes, 7d9f0f13) | engineer | missing-state | Should fix | A closed handed-over account flagged again after its receiver returns and leaves | fixed |
+| 2026-12-22 | Register states (fixes, 7d9f0f13) | database | db-integrity | Later | An extension without a number no longer cleared at a rehire | fixed |
+| 2026-12-22 | Register states (fixes, 7d9f0f13) | engineer | missing-state | Later | Two-step hand-over: the last receiver leaving while the middle removal is open | later |
+| 2026-12-22 | S86 slice 2 | ux, wording, architect | design-mismatch | Should fix | Request card shows "No free seat" as plain grey text, ignoring warn | fixed |
+| 2026-12-22 | S86 slice 2 | wording, engineer | wording | Should fix | "Still in use… No seat changes" wrong on an add and contradictory on a removal | fixed |
+| 2026-12-22 | S86 slice 2 | wording, ux | wording | Should fix | "No free seat" says Edit but not where it is | fixed |
+| 2026-12-22 | S86 slice 2 | ux | design-mismatch | Should fix | Two scrollbars in setup's Update dialog (older cause in dialog.tsx) | fixed |
+| 2026-12-22 | S86 slice 2 | tests | test-gap | Should fix | Parity test leaves out signIns for left, suspended and mixed-case seats | fixed |
+| 2026-12-22 | S86 slice 2 | accessibility | accessibility | Should fix | A long sign-in email can't wrap in the seat line at 390px | fixed |
+| 2026-12-22 | S86 slice 2 | tests | test-gap | Later | Demo test can't notice missing pools on requests and removals | fixed |
+| 2026-12-22 | S86 slice 2 | engineer, database | missing-state | Later | Same-named DAT and Truckstop accounts share a key and label on a move | fixed |
+| 2026-12-22 | S86 slice 2 | ux | demo-gap | Later | No request opens on "not recorded" or "in use"; accounts differ from the sheet | fixed |
+| 2026-12-22 | S86 slice 2 | architect | duplicated-rule | Later | Who gets an account's seats written three ways | fixed |
+| 2026-12-22 | S86 slice 2 | architect | scope-value | Later | Sheet's Shared code sentence contradicts what was built | fixed |
+| 2026-12-22 | S86 slice 2 | tests | test-gap | Later | Request's choice of lines untested in the component | open |
+| 2026-12-22 | S86 slice 2 | tests | test-gap | Later | No test that adding to a full DAT account saves and shows Over by 1 | fixed |
+| 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Should fix | A company line recorded before its holder left hid their enabled user once the removal finished | fixed |
+| 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | duplicated-rule | Should fix | The removal line kept the old company line rule | fixed |
+| 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Should fix | A number closed on a move, its email kept, asked the manager to record it again | fixed |
+| 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Should fix | A closed number given to another user was still called the person who moved | fixed |
+| 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Should fix | Several leavers on one number: the first by id was named | fixed |
+| 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Later | A not activated user of someone who moved, then left, wasn’t listed | fixed |
+| 2026-12-22 | Security page small fixes | engineer | test-gap | Should fix | documents suite still changed an administrator’s own password through Staff accounts | fixed |
+| 2026-12-22 | Security page small fixes | engineer | db-integrity | Blocker | On dev, not this slice: claim-bot.ts reads a raw DELETE … RETURNING, so a report kept as real loses its stored files | fixed (same branch, with a test) |
+| 2026-12-22 | Security page small fixes | engineer | db-integrity | Should fix | On dev, not this slice: claim-intake.ts reads a raw UPDATE … RETURNING, so an answered question keeps its buttons | fixed (same branch, with a test) |
+| 2026-12-22 | Claims bot files | own search | db-integrity | Should fix | Not the same from an out-of-date page answered success and changed nothing (claim-reports.ts, same cause) | fixed |
+| 2026-12-22 | Claims bot files | engineer | test-gap | Later | separate and help move answers checked only by status | fixed |
+| 2026-12-22 | S85 slice 3, staging visual check | staging check | missing-state | Should fix | Not from this slice: for IT specialists, names in the Accounts register (Held by, and seats held by someone who left) link to /dispatch/dispatchers/:id, which answers Access denied; the page needs canOpenMember as other IT pages have | fixed (claude/elegant-lehmann-70b96a) |
+| 2026-12-22 | S85 slice 3, staging visual check | staging check | missing-state | Should fix | Not from this slice: a link on an IT menu page opens /it/tasks/:id as a 404 on staging; cause: the board linked team lead sign-in cards to the setup page, a code bug since section 73, not old test data. The visual check counted neither a 404 nor Access denied as a problem | fixed (claude/elegant-lehmann-70b96a) |
+| 2026-12-22 | System health 2+3 (b1f4b590) | engineer, architect, tests | missing-state | Should fix | A rival that long-polls loses to our short read, so Reading Telegram stays Working | fixed |
+| 2026-12-22 | System health 2+3 (b1f4b590) | engineer | missing-state | Should fix | An MC’s failed Dispatch group read shows as Working | fixed |
+| 2026-12-22 | System health 2+3 (b1f4b590) | wording, engineer | wording | Should fix | FAILED, HTTP_404, UNKNOWN_TABLE and CONFLICT words untrue or incomplete | fixed |
+| 2026-12-22 | System health 2+3 (b1f4b590) | engineer | missing-state | Later | A video given up after 10 tries turns the job green; decide with review finding 6 | later |
+| 2026-12-22 | System health 2+3 (b1f4b590) | architect | missing-state | Later | A transfer Google no longer knows keeps its job Failing; cancelled rows still checked | later |
+| 2026-12-22 | System health 2+3 (b1f4b590) | wording | wording | Later | HTTP_429, HTTP_401 and TOO_MANY_MEMBERS show raw | fixed |
+| 2026-12-22 | System health 2+3 (b1f4b590) | tests | test-gap | Later | Too-large video and never-read bot untested | fixed |
+| 2026-12-22 | System health 2+3 (b1f4b590) | engineer | missing-state | Later | Actions off records success | not a problem |
+| 2026-12-22 | S88 design | architect, security, database, privacy | db-integrity | Should fix | Another company’s Google result read as the main email’s; no event or account id named | fixed |
+| 2026-12-22 | S88 design | security, privacy, ux, wording | privacy-scope | Should fix | Kept mailbox says Nothing to record while the leaver may know its password | fixed |
+| 2026-12-22 | S88 design | wording, ux | wording | Should fix | Alias text can lead IT to close a staying person’s account; no true record for alias or not found | fixed |
+| 2026-12-22 | S88 design | architect, privacy, security, database | db-integrity | Should fix | Nothing voids a record when the address is corrected | fixed |
+| 2026-12-22 | S88 design | architect, security | duplicated-rule | Should fix | Who keeps an email open undefined; handedOver ignores the address | fixed |
+| 2026-12-22 | S88 design | ux, architect, wording | missing-state | Should fix | Last record completes the step over forwarding or a hand-over | fixed |
+| 2026-12-22 | S88 design | ux, architect | missing-state | Should fix | Only email elsewhere: Suspend shown as the manager’s choice | fixed |
+| 2026-12-22 | S88 design | ux | missing-state | Should fix | Main email outside the count | fixed |
+| 2026-12-22 | S88 design | architect, database | missing-state | Should fix | Undo misreads an In progress step | fixed |
+| 2026-12-22 | S88 design | architect, database | missing-state | Should fix | Closed and kept don’t match the register’s rules | fixed |
+| 2026-12-22 | S88 design | security | security-boundary | Should fix | Routes, roles and object scope not listed | fixed |
+| 2026-12-22 | S88 design | database | db-integrity | Should fix | No lock order; a stale save after Google loses the record | fixed |
+| 2026-12-22 | S88 design | database | deploy-overlap | Should fix | Finish check and older API completing not stated | fixed |
+| 2026-12-22 | S88 design | architect, security, wording | duplicated-rule | Should fix | Refusals differ from the reused ones | fixed |
+| 2026-12-22 | S88 design | ux, accessibility, wording | missing-state | Should fix | Partly done row and refused dialog not drawn | fixed |
+| 2026-12-22 | S88 design | accessibility, ux | design-mismatch | Should fix | Rows and phone layout can’t come from the built checklist | fixed |
+| 2026-12-22 | S88 design | accessibility | accessibility | Should fix | Focus, announcements and button names unstated | fixed |
+| 2026-12-22 | S88 design | architect, wording, ux | scope-value | Should fix | MC Dispatch group tick: same words as the main one, no retry | fixed (slice 2) |
+| 2026-12-22 | S88 design | ux, wording, privacy | design-mismatch | Should fix | Slice 2 screens unlike the built pages; name could reach View only | fixed |
+| 2026-12-22 | S88 design | wording | wording | Should fix | Sheet and screens word the same states differently | fixed |
+| 2026-12-22 | S88 design | architect, database | missing-state | Should fix | Several Google reads per page not specified | fixed |
+| 2026-12-22 | S88 design | database | deploy-overlap | Later | Older web shows Task updated · Undefined | fixed |
+| 2026-12-22 | S88 design | accessibility | design-mismatch | Later | Archive phone dialog not full height | fixed |
+| 2026-12-22 | S88 design | wording | wording | Later | “Their” is ambiguous in the by-hand lines | fixed |
+| 2026-12-22 | S88 design | accessibility | accessibility | Later | Long addresses don’t break in dialog titles | later |
+| 2026-12-22 | S88 design | privacy | privacy-masking | Later | ownValues skips extensions inside companyAccounts | later |
+| 2026-12-22 | S88 design fixes | ux | missing-state | Should fix | The “everything is recorded” line ignored forwarding and a handed-over main email | fixed |
+| 2026-12-22 | S88 design fixes | ux | missing-state | Should fix | “Password changed” couldn’t be taken back | fixed |
+| 2026-12-22 | S88 design fixes | architect | stale-version | Should fix | An address changed while Google works credits the result to the new address | fixed |
+| 2026-12-22 | S88 design fixes | architect | missing-state | Should fix | Comparing by address would stop a fallen-through hand-over reopening the step | fixed |
+| 2026-12-22 | S88 design fixes | architect | missing-state | Should fix | Source of “shared when marked as leaving” unusable, and no way to close one nobody needs | fixed |
+| 2026-12-22 | S88 design fixes | architect | missing-state | Should fix | A real Suspend looks the same as nobody asked; clearing the main email resets the choice | fixed |
+| 2026-12-22 | S88 design fixes | architect | missing-state | Should fix | A kept email would show as Left open in the register | fixed |
+| 2026-12-22 | S88 design fixes | architect | security-boundary | Should fix | Slice 2’s route for account requests not listed | fixed |
+| 2026-12-22 | Section 87 design | ux, wording, architect, security, database | missing-state | Should fix | Dialog promises a compare page catches a live account it doesn’t read | fixed |
+| 2026-12-22 | Section 87 design | ux, architect, database | missing-state | Should fix | Open removal that doesn’t list the account has no row | fixed |
+| 2026-12-22 | Section 87 design | ux, architect | duplicated-rule | Should fix | Second Record as closed for accounts at another company | fixed |
+| 2026-12-22 | Section 87 design | ux, wording, architect | missing-state | Should fix | Held by 2 people: advice that can’t work for IT setups | fixed |
+| 2026-12-22 | Section 87 design | architect, database, security | missing-state | Should fix | Mailbox, closure and a later removal: which wins | fixed |
+| 2026-12-22 | Section 87 design | security, database | privacy-scope | Should fix | Closures outlive the deleted person | fixed |
+| 2026-12-22 | Section 87 design | architect, database | duplicated-rule | Should fix | API should decide reason and button; slice 1 to 2 overlap | fixed |
+| 2026-12-22 | Section 87 design | ux, wording, accessibility | stale-version | Should fix | 409 leaves the failing button; reload unclear | fixed |
+| 2026-12-22 | Section 87 design | database | stale-version | Should fix | Recording again keeps the old checker and note | fixed |
+| 2026-12-22 | Section 87 design | accessibility | accessibility | Should fix | Focus and lasting status unstated | fixed |
+| 2026-12-22 | Section 87 design | ux, accessibility, wording | design-mismatch | Should fix | Phone: tabs cut, new cards, no Export, "every" claim | fixed |
+| 2026-12-22 | Section 87 design | wording | wording | Should fix | State-named buttons, "given to nobody", "Also used by" with no holder | fixed |
+| 2026-12-22 | Section 87 design | ux | missing-state | Should fix | Empty message above matching load board rows | fixed |
+| 2026-12-22 | Section 87 design | ux | missing-state | Should fix | Over by 1 can’t reach the number of seats | fixed |
+| 2026-12-22 | Section 87 design | ux | design-mismatch | Should fix | Closed screen lacks the alert | fixed |
+| 2026-12-22 | Section 87 design | ux | missing-state | Later | "Not checked" lines lead nowhere | fixed |
+| 2026-12-22 | Section 87 design | security | stale-version | Later | Closure may answer for a leaver not shown | fixed |
+| 2026-12-22 | Section 87 design | security | security-boundary | Later | New routes not named in the sheet | fixed |
+| 2026-12-22 | Section 87 design | wording, ux | wording | Later | "Undo closed" phrase and placement | fixed |
+| 2026-12-22 | Section 87 design | accessibility | accessibility | Later | Search counts not announced | fixed |
+| 2026-12-22 | Section 87 design | wording | wording | Later | Timeout message isn’t the workspace’s | fixed |
+| 2026-12-22 | Section 87 design | wording, security, architect, database | missing-state | Should fix | Pass 2: closing an account at another company closes its number too | fixed |
+| 2026-12-22 | Section 87 design | ux, wording, security, architect, database | db-integrity | Should fix | Pass 2: that record’s own note could be lost | fixed |
+| 2026-12-22 | Section 87 design | architect, database | missing-state | Should fix | Pass 2: a closed old account would make someone who moved a holder | fixed |
+| 2026-12-22 | Section 87 design | security | security-boundary | Should fix | Pass 2: "a read covers it" undefined for numbers | fixed |
+| 2026-12-22 | Section 87 design | ux, wording, architect | missing-state | Should fix | Pass 2: Held by 2 people, order of lines and other companies | fixed |
+| 2026-12-22 | Section 87 design | accessibility | accessibility | Should fix | Pass 2: focus and note after a refusal | fixed |
+| 2026-12-22 | Section 87 design | ux, accessibility | design-mismatch | Should fix | Pass 2: phone lacks the "Not checked" lines | fixed |
+| 2026-12-22 | IT dead links (83841c1e) | wording, engineer, ux | wording | Should fix | The register told IT to ask the manager to close accounts only IT closes | fixed |
+| 2026-12-22 | IT dead links (83841c1e) | visual check | demo-gap | Should fix | Demo notices named another manager’s applicants and owner-operators had ids of their own, so their links were 404s | fixed |
+| 2026-12-22 | IT dead links (83841c1e) | tests, engineer | test-gap | Should fix | A link answering 500 or nothing twice was only printed; a crash after the page began to answer counted as fine | fixed |
+| 2026-12-22 | IT dead links (83841c1e) | architect, tests, engineer | test-gap | Should fix | The visual baseline still tolerated three fixed problems | fixed |
+| 2026-12-22 | IT dead links (83841c1e) | ux, accessibility | missing-state | Later | A seat of someone who left had no link for IT | fixed |
+| 2026-12-22 | IT dead links (83841c1e) | wording | wording | Later | The End seat sentence was hard to read | fixed |
+| 2026-12-22 | IT dead links (83841c1e) | ux, accessibility | missing-state | Later | A finished sign-in card opens the whole Finished list, with nothing pointing to the person | later |
+| 2026-12-22 | IT dead links (83841c1e) | tests | test-gap | Later | The demo test only counted sign-ins | fixed |
+| 2026-12-22 | IT dead links (83841c1e) | tests | test-gap | Later | canOpenMember untested on setup, leave and help answers, and for the GM | later |
+| 2026-12-22 | IT dead links (83841c1e) | architect | duplicated-rule | Later | Two older copies of the “may open a dispatcher’s page” rule (Compared with RingCentral, load board account page); keep the emergency administrator’s exception | later |
+| 2026-12-22 | IT dead links (83841c1e) | accessibility | accessibility | Later | Linked names in the register look like plain text until hover | later |
+| 2026-12-22 | IT dead links (83841c1e) | accessibility | accessibility | Later | Older: at 390px the “Still open for someone who left” badge text runs outside its pill, and long emails in Needs you run under Open removal | later |
+| 2026-12-22 | IT dead links (83841c1e) | ux | design-mismatch | Later | Older: on phones the Sign-ins list shows Create sign-in twice | later |
+| 2026-12-22 | IT dead links (fixes, ae4e4cd6) | engineer, ux | missing-state | Later | Older: an account a finished removal never listed stays “Still open for someone who left”, and nobody has a step to record it closed; needs a decision | later |
+| 2026-12-22 | IT dead links, staging visual check | staging check | test-gap | Should fix | The new link check asked staging for up to 32 pages at once, past the web’s 10 second limit, so working pages (15 kinds, then 4) were listed as server errors | fixed: on staging it asks for one link at a time |
+| 2026-12-22 | IT dead links, staging visual check | section 85 session | query-cost | Later | Older: a dispatcher’s page is the heaviest of the four kinds (about 1 second on a quiet staging): GET dispatch/members/:id ran 66 queries locally with 120 fictional people, 37 one after another, none over about 8 ms | later |
+| 2026-12-22 | S85 slice 3, staging test | staging test | wording | Should fix | Turning the RingCentral checks off with a mark asked “Saving does this outside the workspace · Save and post”, though nothing is posted: the save bar's words were fixed for Telegram posts | fixed |
+| 2026-12-22 | S87 slice 1 | wording, ux | wording | Should fix | Not a mailbox promises a flag that may never come; saved line doesn’t say where the row is | fixed |
+| 2026-12-22 | S87 slice 1 | architect, engineer, security | duplicated-rule | Should fix | No mailbox while an open removal lists it: enforced only in the browser | fixed |
+| 2026-12-22 | S87 slice 1 | accessibility, ux, engineer | accessibility | Should fix | Focus lost when closing a refused dialog whose row changed | fixed |
+| 2026-12-22 | S87 slice 1 | tests | test-gap | Should fix | Search misses a number typed with +1 | fixed |
+| 2026-12-22 | S87 slice 1 | architect | duplicated-rule | Should fix | Last day worked out twice; RingCentral page shows a date never known | fixed |
+| 2026-12-22 | S87 slice 1 | wording | wording | Should fix | "Theirs" and "their manager" don’t say whose | fixed |
+| 2026-12-22 | S87 slice 1 | tests | test-gap | Should fix | Swapped reason sentences would pass | fixed |
+| 2026-12-22 | S87 slice 1 | database | deploy-overlap | Later | Older API: "No open removal lists it" stated without knowing | fixed |
+| 2026-12-22 | S87 slice 1 | engineer | wording | Later | Left date without a year, here and on Compared with RingCentral | fixed |
+| 2026-12-22 | S87 slice 1 | accessibility, ux | accessibility | Later | Saving seats from Not checked focuses the first row | fixed |
+| 2026-12-22 | S87 slice 1 | engineer | late-response | Later | Refresh after a save can take focus from Search | fixed |
+| 2026-12-22 | S87 slice 1 | accessibility | accessibility | Later | Clear search is 32px on a phone | fixed |
+| 2026-12-22 | S87 slice 1 | engineer | missing-state | Later | Row id drops "_", so two emails can share a key | fixed |
+| 2026-12-22 | S87 slice 1 | architect | duplicated-rule | Later | hasSeatNumber by provider, seatsOf by billing | fixed |
+| 2026-12-22 | S87 slice 1 | architect | scope-value | Later | Focus handling duplicated with the RingCentral compare page | later |
+| 2026-12-22 | S87 slice 1 | tests | test-gap | Later | leftOn accepts any date; two leavers not tested through the API | fixed |
+| 2026-12-22 | S87 slice 1 fixes | wording | wording | Should fix | New refusal unclear on the two compare pages (no account, no place) | fixed |
+| 2026-12-22 | S87 slice 1 fixes | engineer, ux, accessibility | accessibility | Later | Focus lost when a refused dialog is closed before the refresh; pulled back from another tab | fixed |
+| 2026-12-22 | S87 slice 1 fixes | tests | test-gap | Later | Changed case no longer proved a mailbox on a finished removal stays one | fixed |
+| 2026-12-22 | S87 slice 1 fixes | architect | duplicated-rule | Later | withoutMailbox works out the next state in the web | later |
 
 ## Proposed checks
 
@@ -347,12 +604,71 @@ From the IT due past due fix (Dec 21):
 - **Due-day parity (duplicated-rule):** a test that runs datedDueSql in PostgreSQL and removalDueDay in TypeScript over one fixture table (normal last day, remove now, a leaving recorded late, an evening Eastern createdAt) and fails when they differ; with a check: script that fails when a removal or leave due-day comparison ("dueOn" beside createdAt or removeNowAt in GREATEST or coalesce) appears outside it/due.ts (S80 design I-5, S82 design, S84 design ×2, S81 slices 2 and 5, S83 slice 2, IT due past due ×3).
 - **To "Refusal tests name their refusal" (test-gap):** each new or changed ItService list filter needs an integration case that returns one row and leaves out a matching one, enforced by a test that lists the input.* filter keys and checks each is used in a spec (S81 slice 2, S76 slice 4, S83 slice 2, IT due past due).
 
+
+From S86 design (Dec 21):
+- **Seat-count parity (duplicated-rule):** one fixture (a leaver's open seat, mixed-case emails, a sign-in on two accounts) run through the register's used and the frees/takes rule, failing when they disagree (S84 design, S85 design, S86 design).
+- **Lock-order helper (db-integrity):** two crossing seat changes at once (move A↔B, removal record vs request done), failing on a deadlock or a doubled count (S84 design, S84 slice, S86 design).
+- **Older-body test per changed route (deploy-overlap):** post the previous version's body without the new optional field and expect the old behaviour (S81 design, S82 design, S84 design, S86 design).
+- **Built-strings diff (design-mismatch):** list the titles, labels and buttons of the dialogs a design says it extends and flag any built string the screen changed (S82 design, S84 design, S86 design).
+From the section 85 design review (Dec 21):
+- **Phone key in one place (duplicated-rule):** a CI script that fails when a phone-key normalisation (digits only with a leading 1 dropped) appears outside onboarding/already-here.ts; accounts-register.ts:13 is the baseline to remove;
+- **Tabs reachable at 390 (accessibility):** extend the visual check so every tab in a tab list is reachable without being clipped at 390px, and a badge's box never overlaps a button's;
+- **One word per record kind (wording):** extend the label-map check to inline button and menu labels naming a register record kind ("Company mailbox" / "Company line");
+- **Pre-filled dialogs keep the status (design-mismatch):** a checklist Update dialog opened pre-filled never preselects a status the step doesn't already have.
+
+From the section 85 slice 1 review (Dec 21):
+- **Versioned routes use the contract helpers (test-gap):** a unit test listing every versioned PATCH/PUT route that fails when its suite neither calls expectStaleVersion/expectOneOfTwoWins nor names it in contracts.ts's rest list;
+- **Keys that remount (missing-state):** a check that fails when a page's key= on a component holding dialog or form state includes more than the version, unless a comment explains it;
+- **Dates from the API (duplicated-rule):** a check that fails on day arithmetic (* DAY, 86_400_000) over an API timestamp in apps/web/src/features outside an allowlist (also the IT due past due rows);
+- **Privacy assertions match whole values (test-gap):** an expectNoPersonalData(row, fixtures) helper matching full fixture values, and no bare /555/-style fragments.
+
+From the section 85 slice 2 review (Dec 22):
+- **Every line state worded (missing-state):** a table test over each line state, for setup, removal and leave, reachable, waiting, off and by hand; fails on an empty summary, "Checked" with nothing checked, or no account status;
+- **Who holds a number, one fixture (duplicated-rule):** recorded, handed over, other company, company line and left, run through register(), accountOwners() and the removal line; fails when they disagree;
+- **Focus through a busy header action (accessibility):** focus isn't on the body during and after an action that sets busy;
+- **Staging case for every RingCentral fetch (test-gap):** a unit test listing the client's methods that fetch users or numbers; fails when one has no RINGCENTRAL_ONLY_EMAILS case.
+
+From S86 slice 1 (Dec 22):
+- **Visual check, text inside its box (accessibility):** fail at 390 when text extends past its own badge or card even if the page doesn't scroll, and open each tab (S85 design, S86 slice 1).
+- **Demo records keep what they send (demo-gap, test-gap):** fail when a schema's .catch() drops a value the demo sent, and assert named optional fields by role (S81 slice 2, S81 slice 6, S86 slice 1).
+- **Fields sent only to some roles (test-gap):** a table test listing every role that can open the route and whether it gets the field; build it if it repeats (S86 slice 1).
+- The seat-count parity check from S86 design: built with slice 2 (load-boards.integration.spec.ts).
+- **Dialogs at 390px (accessibility):** extend the "text inside its box" check to open dialogs, with one 45-character email in the demo, and fail when a dialog scrolls as well as its body (S85 design, S86 slices 1 and 2).
+- **Compared pages (missing-state, 3 cases):** one table-driven test crossing register state, someone using the number, and RingCentral (none, enabled, disabled, second number), each cell naming its row kind or why there is none (S85 slice 2, slice 3, slice 3 fixes).
+- **Emergency administrator’s buttons (role-scope, 2 cases):** a web test rendering each page as the emergency administrator that fails on a button whose route the guard refuses (S85 slice 2, slice 3).
+- **To check 9:** also cancelling a dialog opened from a row’s menu, and links that remove themselves (S83 slice 2, S85 slice 3).
+
+From System health findings 2 and 3 (Dec 22):
+- **missing-state (S85 slice 2 twice, System health 2+3):** a table-driven API test that makes each job’s outside service fail, main company and MC, and asserts its System health line is Failing.
+- **wording (S85 slice 1, System health 2+3):** a web test that every failure code the API can record has words in WHY and FAILURE_HELP, with advice true for jobs and messages.
+- **Tables keyed by an email or number (privacy-scope):** a test that fails when such a table, with no member reference, isn’t on a list saying how Keeping records clears it (S85 slice 3, S87 design).
+- **To "Who holds a number, one fixture":** add closed answers, company mailboxes, an open removal that lists the account or not, and closed accounts at another company; assert GET’s can-be-closed equals POST’s answer (S85 slices 2 and 3, S87 design).
+
+From the section 88 design review (Dec 22, 2026), additions to checks above, not new ones:
+- Lock-order helper: cross the removal's finish, a close request's finish and the new record route; fail on a deadlock or 500 (S84, S86, S88 design).
+- Built-strings diff: also compare the refusal texts and status codes a sheet says it reuses (S82, S84, S86, S88 design).
+- Focus after a row's button removes itself (S76 slice 5, S82, S84, S85, S88 design).
+- Activity titles: every new event needs an `activityTitle` branch (S71 B slice 3, S84, S88 design).
+- Masking corpus: a bare short extension from another company's account (S88 design).
+
+From the claims bot files fix (Dec 22):
+- **Raw UPDATE and DELETE answers (db-integrity, 4 cases: Forget devices, claim-bot, claim-intake, Not the same):** a lint rule or script that fails when the result of a raw query starting with UPDATE, DELETE or WITH … UPDATE is used without updatedRows, changedRows or a [rows, count] destructuring.
+
+From IT dead links (Dec 22):
+- **To check 4 (visual, accessibility: S86 slice 1, IT dead links):** at 390px, fail when a badge’s or button’s text is wider than its box, or text runs under a button; the page’s own overflow stays 0, so today’s check misses it.
+- **To check 7:** fixtures for check-visual’s `probe` (404, refused, 500, no answer, signed out, a crash after the page began to answer), each with its expected answer.
+- **Fields sent only to some roles (test-gap: S86 slice 1, IT dead links):** one table test of `canOpenMember` by role for every IT route that sends it.
+- **Focus after a refused dialog:** extend the dialog focus checks: answer 409 and 404, remove the row, press Close, and fail if the focus is on the page body (S85 slices 1 and 3, S87 design, S87 slice 1).
+- **Can-be-a-mailbox equals the save’s answer:** in "Who holds a number, one fixture", with and without an open removal (S87 slice 1).
+- **One rule for a last day:** a script that fails when leftAt is formatted as a day outside leftDays without leftDateKnown, with today’s uses as the baseline (S87 slice 1).
+- **Missing isn’t null:** render each changed page with its new optional fields removed, and fail when it states something the older API didn’t send (S86 design, S87 slice 1).
+
 ## Built checks
 
 - **1. Masking corpus (built 2026-12-18, the user's word).** `apps/api/test/masking-corpus.ts` holds fictional text with every pattern the rules promise to mask (25 kinds, 34 cases: emails, phones, long numbers, codes, VINs, extensions after "ext", @usernames, group titles, Latin and Cyrillic names with Russian and Kyrgyz case endings, -ия/-ья stems, vowel endings, brackets, short and everyday-word names, the person's own names, numbers and emails, plates, a claim's parties and numbers) and 9 cases of everyday words that must reach Claude as written. `masking-corpus.spec.ts` runs it through `maskText`, `maskForCoDriver`, `maskStepText` (Co-driver step questions, taken out of co-driver.ts for this), `maskNumbered`, `maskPlates` and claims' `Marks.mask`; each function is held only to the patterns its use promises, the rest listed as not promised. Known gaps are in its KNOWN_GAPS list, a ratchet: a gap that gets fixed fails the test until its line is removed. `anthropic-boundary.spec.ts` fails when anything but updates/claude.ts imports the Anthropic SDK, when Anthropic's address or key is named outside the listed files, or when a module not on its list uses ClaudeClient. Both run in CI's API tests. First run: two gaps fixed (the spoken dative Нурие of an -ия name; a Kyrgyz plate 01KG 123ABC, found in review), four left open (rows above: May as a name (Max-style short names were fixed after), Line/Linen over-masked, a plate in four spaced groups, a Kyrgyz plate after bare номер). A new pattern found in review is added to the corpus, not to a rule.
 - **3. Route and role inventory (built 2026-12-18, the user's word).** `apps/api/test/route-roles.integration.spec.ts`, in CI's API integration shards. It boots the real AppModule and lists every route through Nest's DiscoveryService (495 routes, 321 of them changes, on dev). It fails when a route has neither `@Roles` (handler or class) nor `@Public()`, and when a public route isn't in the test's commented PUBLIC_ROUTES or PUBLIC_PREFIXES (the applicant and driver controllers). `docs/workflow/route-roles.json` is the role → routes snapshot plus EMERGENCY_ALLOWED, the administrator writes the guard still lets the emergency administrator send; a role gained or lost, or a write newly let through, shows in its diff (rewrite it with `UPDATE_ROUTE_ROLES=1 npm run test:api -- route-roles.integration`). It sends every change outside View only's own sign-in (`auth/`) as View only, and every change outside EMERGENCY_ALLOWED as the emergency administrator, with an empty body and made-up ids, and expects 403 (the guard answers before validation), with controls that the same sessions get past the guard where allowed. KNOWN_PROBLEMS in the test is a ratchet; empty when built. First run found three writes the emergency administrator could reach through the file-link pattern (fixed with the check); POST it/guides/check, reached through `/check$` and refused only in its service, was fixed after (the file checks are named). Not covered: object-level scope (whose record, which MC, a switch being on) and refusals made in services, which the security reviewer still checks.
 
-- **4. Visual check (built 2026-12-18, the user's word).** `npm run check:visual` (scripts/check-visual.mjs), a CI job on every branch's newest commit. It opens every menu page of every role in the live demo, and one page of each kind they link to (plus a short list of pages only a tab reaches), at 1366 and 390px, 4 tabs at once (about 4 minutes, 276 page loads). It fails on a new sideways scroll, browser error, read with no demo record, second main button in a header or card, or control with no accessible name. Known problems are in docs/workflow/visual-baseline.json, a ratchet like the style check. First baseline (10 known problems, all real on dev): IT guides › Help requests scrolls sideways at 390; the Documents page and an application page throw because the demo lacks their records; claim photo previews have no demo record; IT tasks' Possible requests card has two main buttons. Not covered yet: dialogs and panels, contrast, 1920. The page reviewers still look at those.
+- **4. Visual check (built 2026-12-18, the user's word).** `npm run check:visual` (scripts/check-visual.mjs), a CI job on every branch's newest commit. It opens every menu page of every role in the live demo, and one page of each kind they link to (plus a short list of pages only a tab reaches), at 1366 and 390px, 4 tabs at once (about 4 minutes, 276 page loads). It fails on a new sideways scroll, browser error, read with no demo record, second main button in a header or card, or control with no accessible name. Known problems are in docs/workflow/visual-baseline.json, a ratchet like the style check. First baseline (10 known problems, all real on dev): IT guides › Help requests scrolls sideways at 390; the Documents page and an application page throw because the demo lacks their records; claim photo previews have no demo record; IT tasks' Possible requests card has two main buttons. Not covered yet: dialogs and panels, contrast, 1920. The page reviewers still look at those. Since Dec 22, 2026 it also fails on dead links: a 404, or Access denied for a role that is shown the link. Each role is asked about one link of every kind its pages show, and each record is asked for once (up to 30 of a kind on staging); it stops if it no longer recognises a dead page.
 - **5. Migration check (built 2026-12-18, the user's word).** `npm run check:migrations` (scripts/check-migrations.mjs), a step in CI's quick job after a shallow fetch of dev. Every migration not in docs/workflow/migration-baseline.json (the 125 that existed; the list never grows) must: have a timestamp no other migration uses, above dev's newest when it is new on the branch; agree in file and class name; not drop, rename, retype, set NOT NULL or add a NOT NULL column with no default in `up` (ALTER TYPE … ADD VALUE is fine) without a `// migration-check: <why>` comment a reviewer confirms; refuse (RAISE EXCEPTION or throw new, never in a comment) in `down` before the first statement that loses data, or carry the same comment; and be named, in a string, by an API test that calls `undoTo`. Its own fixtures (scripts/check-migrations.test.mjs, 11 cases, each shown to fail when its rule is removed) run first in CI. `--all` also reports the baselined ones (30 problems, see the rows of Dec 18). With it, `apps/web/src/lib/conflict-reasons.test.ts` lists every 409 reason code the API sends (a new one fails until the pages calling it are checked) and fails a web file that handles a 409 and calls a module sending codes without reading `error.reason?.code`, unless its REVIEWED list says why that's right (8 files today: they show the server's words, or their route's 409 has no code). Not covered: paths built from variables, the previous release's web, new alert kinds.
 - **6. Label maps agree (built 2026-12-18, the user's word).** `apps/web/src/lib/label-maps.test.ts` reads every object in the web, the demo and the API whose keys are enum values and whose values are words (about 450), and compares two maps when they share 3+ values and agree on at least half: one family. A value they label differently fails unless the test's commented KNOWN list has it; an entry no longer seen fails too. An added entry doesn't fail, so reviewers check every line added to KNOWN. First run: the demo's SIGN_IN (fixed) and 35 known differences, some as meant (short forms, role names), the open and later ones in the rows of Dec 18. Not covered: labels written inline in pages and sentences, and maps that disagree on most values.
 
@@ -388,3 +704,47 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-21 | IT due past due | A demo removal recorded after its last day (dueDay later than dueOn) | demo-gap |
 | 2026-12-21 | IT due past due | Removal page reads overdue from the API instead of comparing with the browser's date | duplicated-rule |
 | 2026-12-21 | IT due past due | An evening-Eastern createdAt test pinning the list's and the removal page's dueDay | test-gap |
+| 2026-12-21 | S85 design | Draw the expiring-JWT reminder and Not known any more; phone button names; StatCard label vs arrow on phones (Google too) | missing-state |
+| 2026-12-21 | S85 design | Hourly read vs read on demand; Mark as known in A or later (left to the user) | scope-value |
+| 2026-12-22 | S86 slice 1 | Over worked out in the web and in counts.overPaid: one function with slice 2's seatLine | duplicated-rule |
+| 2026-12-22 | Register states | Retire the old values of moves finished before Dec 22 (count on production first), then drop movedAway | scope-value |
+| 2026-12-22 | S86 slice 2 | requestSeatLines as a tested function beside seatLine | test-gap |
+| 2026-12-22 | System health 2+3 | A video given up after its last try turns the job green; decide with finding 6 | missing-state |
+| 2026-12-22 | System health 2+3 | A transfer Google no longer knows: FAILED after a lasting 404 (the user decides), cancelled follow-ups not checked | missing-state |
+| 2026-12-22 | S88 design | Long addresses don't break in dialog titles (shared Dialog) | accessibility |
+| 2026-12-22 | S88 design | Co-driver's ownValues skips bare extensions inside companyAccounts | privacy-masking |
+| 2026-12-22 | S88 slice 1 | engineer | db-integrity | Should fix | Kept email loses its keeper after a hand-over by kind | fixed |
+| 2026-12-22 | S88 slice 1 | wording | wording | Should fix | Alert and leaving dialog say a kept shared email closes | fixed |
+| 2026-12-22 | S88 slice 1 | engineer, ux | missing-state | Should fix | No removal for a support with only an other-company account | fixed |
+| 2026-12-22 | S88 slice 1 | architect, wording | duplicated-rule | Should fix | Hand-over compared by kind in three places | fixed |
+| 2026-12-22 | S88 slice 1 | ux | missing-state | Should fix | Record dialog preselects against the row | fixed |
+| 2026-12-22 | S88 slice 1 | architect, database | duplicated-rule | Should fix | Sharing change clears the main email's result | fixed |
+| 2026-12-22 | S88 slice 1 | database | db-integrity | Should fix | Undo ignores emailDone on a reopened step | fixed |
+| 2026-12-22 | S88 slice 1 | ux, accessibility | accessibility | Should fix | Main button: no focus move or status | fixed |
+| 2026-12-22 | S88 slice 1 | ux | missing-state | Should fix | Stale "left to record" line | fixed |
+| 2026-12-22 | S88 slice 1 | accessibility | accessibility | Should fix | Focus jumps to the password button | fixed |
+| 2026-12-22 | S88 slice 1 | wording | wording | Should fix | Raw Google codes; unconfirmed shown as failed | fixed |
+| 2026-12-22 | S88 slice 1 | engineer | missing-state | Should fix | "Google matches" with a company unreached | fixed |
+| 2026-12-22 | S88 slice 1 | wording | wording | Should fix | Asks for a password change already made | fixed |
+| 2026-12-22 | S88 slice 1 | security, tests | test-gap | Should fix | Role snapshot not updated | fixed |
+| 2026-12-22 | S88 slice 1 | tests | test-gap | Should fix | Keeper and ended-removal guards untested | fixed |
+| 2026-12-22 | S88 slice 1 | tests | demo-gap | Should fix | Demo test can't fail for the new fields | fixed |
+| 2026-12-22 | S88 slice 1 | database | db-integrity | Should fix | Close request's finish locks in reverse order | fixed |
+| 2026-12-22 | S88 slice 1 | all | several | Later | Ten items; copy each to the Later list | later |
+| 2026-12-22 | S88 slice 1 (fixes) | engineer | missing-state | Should fix | "Google matches" with a buttons-off company unreached; wrong Google named | fixed |
+| 2026-12-22 | S88 slice 1 (fixes) | ux, accessibility | accessibility | Should fix | Focus lost when the main email is the last work, or is deleted | fixed |
+| 2026-12-22 | S88 slice 1 (fixes) | wording | wording | Should fix | "Close them" beside a kept email; "open again" for one never closed | fixed |
+| 2026-12-22 | S88 slice 1 (fixes) | architect, database | duplicated-rule | Should fix | Main email losing its hand-over left the step Completed | fixed |
+| 2026-12-22 | S88 slice 1 (fixes) | engineer, tests | db-integrity | Later | Kept email lost its keeper when the person chosen left too | fixed |
+| 2026-12-22 | S88 slice 1 (fixes) | database | db-integrity | Later | A close request’s task locks its request before the person | later |
+| 2026-12-22 | S88 slice 1 (fixes) | wording | wording | Later | Dialog and Activity show a raw code for an unconfirmed part | later |
+| 2026-12-22 | S88 slice 1 (fixes) | engineer | missing-state | Later | Account added during a support’s notice makes no removal (slice 2) | later |
+| 2026-12-22 | S88 slice 1 (fixes) | ux | missing-state | Later | Leaving card doesn’t name an account with only a number | later |
+| 2026-12-22 | S88 slice 1 (fixes) | tests | test-gap | Later | dropHandOver keeping the main result is untested | later |
+
+From the section 88 slice 1 code review (Dec 22, 2026):
+- duplicated-rule (new): a script that fails on a kind-only EMAIL hand-over test (`handedOver(…, 'EMAIL')`, `usedBy` with only `kind`, in SQL or TypeScript) outside a short allowlist (seen in: S88 slice 1, items 4 and 6; same type in S84, S85, S86).
+- demo-gap: build the proposed "Demo records keep what they send" (seen in: S81 slices 2 and 6, S86 slice 1; now S88 slice 1).
+- db-integrity: build the proposed lock-order helper, crossing a close request's finish with the record route (seen in: S84, S86, S88 design; now S88 slice 1).
+- accessibility: build the proposed "Focus after a row's button removes itself", the main email's button included (seen in: S76 slice 5, S82, S84, S85, S88 design; now S88 slice 1).
+- test-gap: none new; the built route inventory catches item 14.

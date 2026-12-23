@@ -3,27 +3,44 @@
 import type { StaffUser } from '@/lib/auth';
 import type { AccountList, AccountPage } from '@/features/load-boards/accounts';
 import type { SeatPerson } from '@/features/load-boards/seats';
+import type { SeatPool } from '@/features/load-boards/seat-count';
 import type { TelegramData } from '@/features/telegram/groups';
 import type { DueList, RetentionOverview, RetentionRun } from '@/features/retention/retention';
 import type { AccountsRegister, ItCover, ItTargets, StaffSecurity, SystemHealth } from '@/lib/api-schemas';
-import { LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
+import { LOAD_BOARD_ACCOUNTS, LOAD_BOARD_SEATS } from './dispatch.ts';
 import { MCS, PEOPLE, STAFF, TEAMS, at, day, fullName, midday, placeOf, staffName, uid } from './world.ts';
 
+/** Who uses an account: people at its MC with that provider, on the MC's first account of it only. */
+const holdersOf = (account: typeof LOAD_BOARD_ACCOUNTS[number]) => account.placeholder ? PEOPLE.filter(item => [uid(5, 7), uid(5, 12)].includes(item.id)) : LOAD_BOARD_ACCOUNTS.find(entry => entry.mc === account.mc && entry.provider === account.provider) !== account || !account.mc ? []
+  : PEOPLE.filter(item => item.status !== 'LEFT' && (item.loadBoards ?? []).includes(account.provider === 'DAT' ? 'DAT' : 'Truckstop') && placeOf(item).mc?.name === account.mc);
+/** An account's seats for the seat lines (section 86), for IT and administrators; extra adds a sign-in the demo's people don't hold. */
+export function seatPool(accountId: string, extra?: string): SeatPool | null {
+  const account = LOAD_BOARD_ACCOUNTS.find(entry => entry.id === accountId);
+  if (!account || account.placeholder) return null;
+  const signIns = holdersOf(account).map(item => (item.companyEmail ?? item.personalEmail).toLowerCase());
+  if (extra && !signIns.includes(extra)) signIns.push(extra);
+  return { billing: account.provider === 'TRUCKSTOP' ? 'PER_SEAT' : 'FIXED', seats: LOAD_BOARD_SEATS[accountId] ?? null, used: new Set(signIns).size, signIns };
+}
 /** GET lists/load-board-accounts */
-export const loadBoardAccounts = (): AccountList => ({
-  items: LOAD_BOARD_ACCOUNTS.map(account => ({ id: account.id, name: account.name, provider: account.provider, placeholder: false, archived: false, version: 1, mcId: MCS.find(mc => mc.name === account.mc)?.id ?? null, mc: account.mc,
-    mcArchived: false, companyName: null, people: PEOPLE.filter(item => item.status !== 'LEFT' && (item.loadBoards ?? []).includes(account.provider === 'DAT' ? 'DAT' : 'Truckstop') && placeOf(item).mc?.name === account.mc).length })),
+export const loadBoardAccounts = (role = 'SYSTEM_ADMIN'): AccountList => ({
+  items: LOAD_BOARD_ACCOUNTS.map(account => ({ id: account.id, name: account.name, provider: account.provider, placeholder: !!account.placeholder, archived: false, version: 1, mcId: MCS.find(mc => mc.name === account.mc)?.id ?? null, mc: account.mc,
+    mcArchived: false, companyName: null, people: holdersOf(account).length, pool: ['SYSTEM_ADMIN', 'IT_SPECIALIST'].includes(role) ? seatPool(account.id) ?? undefined : undefined })),
   counts: { active: LOAD_BOARD_ACCOUNTS.length, archived: 0 }, mcs: MCS.map(mc => ({ id: mc.id, name: mc.name, archived: false })),
 });
 /** GET lists/load-board-accounts/:id: who holds a seat on it now. */
-export function loadBoardAccount(id: string): AccountPage | null {
+export function loadBoardAccount(id: string, role = 'SYSTEM_ADMIN'): AccountPage | null {
   const account = LOAD_BOARD_ACCOUNTS.find(entry => entry.id === id);
   if (!account) return null;
-  const word = account.provider === 'DAT' ? 'DAT' : 'Truckstop';
-  const using = PEOPLE.filter(item => item.status !== 'LEFT' && (item.loadBoards ?? []).includes(word) && placeOf(item).mc?.name === account.mc).map((item, index) => ({ id: `${item.id}-seat${index}`, memberId: item.id, name: fullName(item),
-    position: item.position, supportType: item.supportType ?? 'SUPPORT', memberStatus: item.status, signInEmail: item.companyEmail ?? item.personalEmail, status: 'ACTIVE' as const, startedAt: midday(item.joined + 5), suspendedAt: null, endedAt: null, endedHow: null,
+  // Managers never see sign-ins here, as the API sends them.
+  const seesSignIns = ['SYSTEM_ADMIN', 'IT_SPECIALIST'].includes(role);
+  const using = holdersOf(account).map((item, index) => ({ id: `${item.id}-seat${index}`, memberId: item.id, name: fullName(item),
+    position: item.position, supportType: item.supportType ?? 'SUPPORT', memberStatus: item.status, signInEmail: seesSignIns ? item.companyEmail ?? item.personalEmail : null, status: 'ACTIVE' as const, startedAt: midday(item.joined + 5), suspendedAt: null, endedAt: null, endedHow: null,
     version: 1, mcName: account.mc, teamName: placeOf(item).team?.name ?? null, sharedWith: [] }));
-  return { account: { id: account.id, provider: account.provider, name: account.name, mc: account.mc, companyName: null, placeholder: false, archived: false, version: 1 }, using, history: [] };
+  // Section 86: DAT only, for IT and administrators.
+  const seats = LOAD_BOARD_SEATS[account.id] ?? null, by = staffName('it');
+  const seatCount = account.provider === 'DAT' && !account.placeholder && seesSignIns ? { seats, used: new Set(using.map(seat => seat.signInEmail)).size,
+    changes: seats === null ? [] : [{ id: uid(34, 1), at: at(-12), by, known: true, from: seats - 1, to: seats }, { id: uid(34, 2), at: at(-80), by, known: true, from: null, to: seats - 1 }] } : undefined;
+  return { ...(seatCount ? { seatCount } : {}), account: { id: account.id, provider: account.provider, name: account.name, mc: account.mc, companyName: null, placeholder: !!account.placeholder, archived: false, version: 1 }, using, history: [] };
 }
 export const seatPeople = (): SeatPerson[] => PEOPLE.filter(item => item.status !== 'LEFT').map(item => ({ id: item.id, name: fullName(item), companyEmail: item.companyEmail ?? null,
   seatEmails: item.companyEmail ? [{ email: item.companyEmail, label: 'Company email' }] : [] }));
@@ -106,20 +123,36 @@ export function systemHealth(): SystemHealth {
     claude: { on: true, asked: 214, monthlyLimit: 2000 },
   };
 }
+/** Section 87: a row of each reason it can be flagged for, on people of the demo (the leaver is the removal due today, as in ringcentral.ts). */
 export function accountsRegister(): AccountsRegister {
-  const holder = (index: number, sources: string[]) => { const person = PEOPLE[index]; return { memberId: person.id, name: fullName(person), status: person.status, sources, closed: false }; };
-  const working = PEOPLE.filter(person => person.companyEmail).slice(0, 5);
-  const accounts: AccountsRegister['accounts'] = [
-    ...working.map(person => ({ kind: 'EMAIL', value: person.companyEmail!, state: 'IN_USE', mailbox: null, holders: [holder(PEOPLE.indexOf(person), ['IT'])], users: [] })),
-    ...working.filter(person => person.ringCentral).map(person => ({ kind: 'NUMBER', value: person.ringCentral!, state: 'IN_USE', mailbox: null, holders: [holder(PEOPLE.indexOf(person), ['IT'])], users: [] })),
-    { kind: 'EMAIL', value: 'former.dispatcher@northwind.example.test', state: 'LEFT_OPEN', mailbox: null, holders: [{ memberId: uid(32, 1), name: 'Casey Morgan', status: 'LEFT', sources: ['RECORD'], closed: false }], users: [] },
-    { kind: 'EMAIL', value: 'dispatch.desk@northwind.example.test', state: 'MAILBOX', mailbox: { id: uid(32, 2), note: 'Shared dispatch desk' }, holders: [], users: [{ memberId: PEOPLE[1].id, name: fullName(PEOPLE[1]) }] },
-  ];
-  const boards = LOAD_BOARD_ACCOUNTS.map((account, index) => ({ id: account.id, provider: account.provider, name: account.name, placeholder: false, version: 1, paidSeats: index === 0 ? 2 : index === 1 ? 1 : null,
-    company: account.mc, archived: false, used: account.people }));
-  const seats = LOAD_BOARD_ACCOUNTS.flatMap(account => PEOPLE.filter(person => person.loadBoards?.includes(account.id)).map((person, index) => ({ id: uid(33, LOAD_BOARD_ACCOUNTS.indexOf(account) * 10 + index),
-    accountId: account.id, signInEmail: person.companyEmail ?? person.personalEmail, status: 'ACTIVE', memberId: person.id, name: fullName(person), memberStatus: person.status })));
-  return { accounts, boards, seats, counts: { leftOpen: 1, noOwner: 0, overPaid: boards.filter(board => board.paidSeats !== null && board.used > board.paidSeats).length, seatsLeft: 0 } };
+  type Row = AccountsRegister['accounts'][number];
+  const REMOVAL = uid(19, 15), LEAVER = uid(5, 4), OWEN = uid(5, 12), RILEY = uid(5, 10);
+  const holder = (id: string, sources: string[], over: Partial<Row['holders'][number]> = {}) => {
+    const item = PEOPLE.find(entry => entry.id === id)!;
+    return { memberId: id, name: fullName(item), status: id === LEAVER ? 'LEFT' : item.status, sources, closed: false, leftOn: id === LEAVER ? day(-3) : item.left ? day(item.left) : null, ...over };
+  };
+  const row = (value: string, state: string, over: Partial<Row> = {}): Row => ({ kind: value.includes('@') ? 'EMAIL' : 'NUMBER', value, state, reason: null, removalId: null, mailbox: null, holders: [], users: [], ...over,
+    canRecordMailbox: (state === 'LEFT_OPEN' || state === 'NO_OWNER') && !(over.removalId && over.reason !== 'NOT_ON_REMOVAL') });
+  const using = [{ memberId: RILEY, name: fullName(PEOPLE.find(item => item.id === RILEY)!) }];
+  const accounts = [
+    ...PEOPLE.filter(item => item.companyEmail && item.status !== 'LEFT').slice(0, 5).flatMap(item => [item.companyEmail!, item.ringCentral].filter(value => !!value).map(value => item.id === LEAVER
+      ? row(value!, 'LEFT_OPEN', { reason: 'ON_REMOVAL', removalId: REMOVAL, holders: [holder(item.id, ['IT'])] }) : row(value!, 'IN_USE', { holders: [holder(item.id, ['IT'])] }))),
+    row('(202) 555-0182', 'LEFT_OPEN', { reason: 'NOT_ON_REMOVAL', removalId: REMOVAL, holders: [holder(LEAVER, ['RECORD'])] }),
+    row('(202) 555-0181', 'LEFT_OPEN', { reason: 'MISSED_BY_REMOVAL', holders: [holder(OWEN, ['RECORD'])] }),
+    row('former.dispatcher@northwind.example.test', 'LEFT_OPEN', { reason: 'NO_REMOVAL', holders: [holder(OWEN, ['OTHER_COMPANY'])] }),
+    row('loads.pine@cedar.example.test', 'LEFT_OPEN', { reason: 'USED_HERE', holders: [holder(OWEN, ['RECORD'])], users: using }),
+    row('loads.north@northwind.example.test', 'NO_OWNER', { reason: 'NO_OWNER', users: using }),
+    row('owen.price@cedar.example.test', 'CLOSED', { reason: 'CLOSED_BY_REMOVAL', holders: [holder(OWEN, ['IT'], { closed: true })] }),
+    row('dispatch.desk@northwind.example.test', 'MAILBOX', { mailbox: { id: uid(32, 2), note: 'Shared dispatch desk' }, users: using }),
+    row('(202) 555-0150', 'MAILBOX', { mailbox: { id: uid(32, 3), note: 'Front desk' } }),
+  ].sort((a, b) => a.kind.localeCompare(b.kind) || a.value.localeCompare(b.value));
+  const seats = LOAD_BOARD_ACCOUNTS.flatMap(account => loadBoardAccount(account.id)!.using.map(seat => ({ id: `${account.id}-${seat.id}`, accountId: account.id, signInEmail: seat.signInEmail!, status: seat.status, memberId: seat.memberId, name: seat.name,
+    memberStatus: seat.memberId === LEAVER ? 'LEFT' : seat.memberStatus, removalId: seat.memberId === LEAVER ? REMOVAL : null })));
+  const boards = LOAD_BOARD_ACCOUNTS.map(account => ({ id: account.id, provider: account.provider, name: account.name, placeholder: !!account.placeholder, version: 1, paidSeats: LOAD_BOARD_SEATS[account.id] ?? null,
+    billing: account.provider === 'TRUCKSTOP' ? 'PER_SEAT' as const : 'FIXED' as const, company: account.mc, archived: false, used: new Set(seats.filter(seat => seat.accountId === account.id).map(seat => seat.signInEmail)).size }));
+  const count = (state: string) => accounts.filter(account => account.state === state).length;
+  return { accounts, boards, seats, canChange: true,
+    counts: { leftOpen: count('LEFT_OPEN'), noOwner: count('NO_OWNER'), overPaid: boards.filter(board => board.paidSeats !== null && board.used > board.paidSeats).length, seatsLeft: seats.filter(seat => seat.memberStatus === 'LEFT').length } };
 }
 export const itTargets = (): ItTargets => ({ setupDays: 3, accountDays: 3, signInDays: 1, seatDays: 2, version: 1, updatedAt: null, updatedBy: null });
 export function itCover(): ItCover {

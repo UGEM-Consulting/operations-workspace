@@ -20,7 +20,8 @@ import { User, Role, UserStatus } from '../src/modules/users/user.entity';
 import { InsuranceModule } from '../src/modules/insurance/insurance.module';
 import { EmailService } from '../src/modules/email/email.service';
 import { hashtagReport, keywordIn, readCommand, readDriverGroup } from '../src/modules/updates/claim-intake';
-import { passingFailure, UpdatesService } from '../src/modules/updates/updates.service';
+import { trackJob } from '../src/modules/health/job-runs';
+import { CONFLICT_AFTER_MS, passingFailure, UpdatesService } from '../src/modules/updates/updates.service';
 import { filesLine, reportMessage, startedLabel, statusLine } from '../src/modules/updates/claim-bot';
 import { TelegramClient } from '../src/modules/updates/telegram.client';
 import { ClaimReportsService } from '../src/modules/insurance/claim-reports';
@@ -146,6 +147,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string>, nextUpdate = 900000, messageId = 1;
   // Section 61: a local fake of the Claude API. Each test sets the answer; every request's message text is kept to check what was sent.
   let claude: Server, claudeAnswer: object | number = { verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: 'A load got wet.', language: 'Russian' };
+  // Set to hold Claude's answers back until it resolves: what people do while Claude is still reading.
+  let claudeHold: Promise<void> | null = null;
+  const holdClaude = () => { let release!: () => void; claudeHold = new Promise(resolve => { release = resolve; }); return () => { claudeHold = null; release(); }; };
   const claudeAsked: { text: string; body: Record<string, unknown> }[] = [];
   const botToken = `12345678:${randomBytes(24).toString("base64url")}`, password = randomBytes(24).toString('base64url');
   const storage = mkdtempSync(join(tmpdir(), 'claim-reports-'));
@@ -155,6 +159,10 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   const reactions: number[] = [], pins: number[] = [], deleted: number[] = [], pinRefused = new Set<string>(), deletedPins = new Set<number>(), sendRefused = new Set<string>(), sendLimited = new Set<string>();
   // How many of the next reads Telegram refuses because another read is open (409).
   let conflicts = 0;
+  // Another program keeps its own read open: it ends every waiting read of ours, while short reads work.
+  let rival = false;
+  // Telegram not answering a file (a passing failure of the service, not of the file).
+  let filesDown = false;
   let botMessage = 70000;
   const tap = (data: string, messageId: number, chat: { id: number; type: string } = driverGroup, from: object = sam) => updates.push({ update_id: nextUpdate++, callback_query: { id: `tap-${nextUpdate}`, data, from, message: { message_id: messageId, chat } } });
   const bot = { id: 999, is_bot: true, username: 'ugem_claims_bot', first_name: 'UGEM Workspace' };
@@ -183,6 +191,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
       if (req.url?.startsWith(`/file/bot${botToken}/`)) { const pdf = req.url.includes('doc-') || req.url.includes('vid-junk'), video = !pdf && req.url.includes('vid-'); res.writeHead(200, { 'content-type': video ? 'video/mp4' : pdf ? 'application/pdf' : 'image/jpeg' }); return res.end(video ? videoBytes : pdf ? pdfBytes : photoBytes); }
       if (req.url?.split('/')[1] !== `bot${botToken}`) return reply(401, { ok: false });
       const input = JSON.parse(body || '{}'), method = req.url?.split('/').pop();
+      if (method === 'getFile' && filesDown) return reply(502, { ok: false });
+      if (method === 'getUpdates' && rival && input.timeout > 0) return reply(409, { ok: false, description: 'Conflict: terminated by other getUpdates request' });
       if (method === 'getUpdates' && conflicts > 0) { conflicts -= 1; return reply(409, { ok: false, description: 'Conflict: terminated by other getUpdates request' }); }
       if (method === 'sendMessage' && sendLimited.has(String(input.chat_id))) return reply(429, { ok: false, description: 'Too Many Requests: retry after 1', parameters: { retry_after: 1 } });
       if (method === 'sendMessage' && sendRefused.has(String(input.chat_id))) return reply(403, { ok: false, description: 'Forbidden: bot is not a member of the supergroup chat' });
@@ -209,9 +219,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await new Promise<void>(resolve => telegram.listen(0, '127.0.0.1', resolve));
     claude = createServer((req, res) => { let body = ''; req.on('data', chunk => { body += chunk; }); req.on('end', () => {
       const input = JSON.parse(body || '{}'); claudeAsked.push({ text: input.messages?.[0]?.content, body: input });
-      res.writeHead(typeof claudeAnswer === 'number' ? claudeAnswer : 200, { 'content-type': 'application/json' });
+      void (claudeHold ?? Promise.resolve()).then(() => { res.writeHead(typeof claudeAnswer === 'number' ? claudeAnswer : 200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(typeof claudeAnswer === 'number' ? { type: 'error', error: { type: 'api_error', message: 'fake' } }
-        : { id: 'msg_fake', type: 'message', role: 'assistant', model: input.model, content: [{ type: 'text', text: JSON.stringify(claudeAnswer) }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } }));
+        : { id: 'msg_fake', type: 'message', role: 'assistant', model: input.model, content: [{ type: 'text', text: JSON.stringify(claudeAnswer) }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } })); });
     }); });
     await new Promise<void>(resolve => claude.listen(0, '127.0.0.1', resolve));
     env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000',
@@ -236,7 +246,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await db.query(`UPDATE claim_settings SET "languageWords" = '{}'::jsonb`);
     await db.query(`TRUNCATE claude_usage, claim_keyword_merges`);
     claudeAsked.length = 0; claudeAnswer = { verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: 'A load got wet.', language: 'Russian' };
-    updates.length = 0; sent.length = 0; edits.length = 0; taps.length = 0; reactions.length = 0; pins.length = 0; deleted.length = 0; pinRefused.clear(); deletedPins.clear(); sendRefused.clear(); sendLimited.clear(); conflicts = 0;
+    updates.length = 0; sent.length = 0; edits.length = 0; taps.length = 0; reactions.length = 0; pins.length = 0; deleted.length = 0; pinRefused.clear(); deletedPins.clear(); sendRefused.clear(); sendLimited.clear(); conflicts = 0; rival = false; filesDown = false;
     manager = await db.getRepository(User).save({ firstName: 'Dana', lastName: 'Claims', email: 'dana.claims@example.test', role: Role.INSURANCE_CLAIMS_MANAGER, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
     const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, manager.id);
     agent = request.agent(app.getHttpServer());
@@ -411,6 +421,43 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect(await db.query(`SELECT sum(ignored)::int AS n FROM claude_usage`)).toEqual([{ n: 2 }]);
   });
 
+  it('keeps the stored files of a possible claim someone turned into a report while Claude was reading it', async () => {
+    await db.query(`UPDATE claude_settings SET "on" = true`);
+    await helperOn({ askKeyword: true, askKind: false, askFollowUp: false, showStatus: false, pinOn: false });
+    added(driverGroup);
+    claudeAnswer = { verdict: 'NOT', kind: 'NONE', sure: 'HIGH', summary: 'A notice.', language: 'English' };
+    const release = holdClaude();
+    try {
+      const keyword = post(driverGroup, { photo: photo('hold1'), caption: 'Rear bumper damage at the yard (fictional)' }, riley); await read();
+      const [report] = await db.query(`SELECT id, possible FROM claim_reports`), [shot] = await db.query(`SELECT id FROM claim_report_photos`);
+      expect(report.possible).toBe(true);
+      // The claims manager opens the photo, so a copy is stored; then the driver says it is a claim.
+      await agent.get(`/api/claim-reports/${report.id}/photos/${shot.id}`).set(headers).expect(200);
+      post(driverGroup, { text: '/claim', reply_to_message: { ...keyword, from: riley } }, sam); await read();
+      expect(await db.query(`SELECT id, possible, "aiAt" FROM claim_reports`)).toEqual([{ id: report.id, possible: false, aiAt: null }]);
+      release(); await app.get(ClaimBot).claudeIdle(); await app.get(ClaimBot).translateIdle();
+      // Claude's answer came too late to ignore it: the report stays, isn't counted as ignored, and its copy still opens without Telegram.
+      expect(await db.query(`SELECT id, status, "aiVerdict", "aiSure" FROM claim_reports`)).toEqual([{ id: report.id, status: 'WAITING', aiVerdict: 'NOT', aiSure: 'HIGH' }]);
+      await db.query(`UPDATE claim_report_photos SET "fileId" = 'gone-for-good'`);
+      filesDown = true;
+      expect((await agent.get(`/api/claim-reports/${report.id}/photos/${shot.id}`).set(headers).expect(200)).headers['content-type']).toBe('image/jpeg');
+      expect(await db.query(`SELECT sum(ignored)::int AS n FROM claude_usage`)).toEqual([{ n: 0 }]);
+    } finally { filesDown = false; release(); }
+  });
+  it('counts an ignored message in the month Claude was asked', async () => {
+    await db.query(`UPDATE claude_settings SET "on" = true`);
+    await helperOn({ askKeyword: true, askKind: false, askFollowUp: false, showStatus: false, pinOn: false });
+    added(driverGroup);
+    claudeAnswer = { verdict: 'NOT', kind: 'NONE', sure: 'HIGH', summary: 'A notice.', language: 'English' };
+    const release = holdClaude();
+    try {
+      post(driverGroup, { text: 'Reminder about damage at delivery (fictional)' }, riley); await read();
+      await db.query(`UPDATE claim_reports SET "aiAskedAt" = "aiAskedAt" - interval '40 days'`);
+      release(); await app.get(ClaimBot).claudeIdle(); await app.get(ClaimBot).translateIdle();
+      expect(await db.query(`SELECT count(*)::int AS n FROM claim_reports`)).toEqual([{ n: 0 }]);
+      expect(await db.query(`SELECT ignored FROM claude_usage WHERE month = date_trunc('month', (now() - interval '40 days') AT TIME ZONE 'America/New_York')::date`)).toEqual([{ ignored: 1 }]);
+    } finally { release(); }
+  });
   it('compares Claude’s answers and each keyword with what happened to the possible claims (section 64)', async () => {
     await db.query(`UPDATE claude_settings SET "on" = true`);
     await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false, pinOn: false });
@@ -486,7 +533,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await agent.post(`/api/claim-reports/groups/${now.id}/separate`).set(headers).send({ version: version - 1 }).expect(409);
     // Section 66: the language copied from the earlier group, and whose messages it counted, go with the separation.
     await db.query(`UPDATE claim_chats SET language = 'ky', "languageMarks" = 'kk', "languageUserId" = 501, "languageUserFrom" = 'CLAIM' WHERE id = $1`, [now.id]);
-    await agent.post(`/api/claim-reports/groups/${now.id}/separate`).set(headers).send({ version }).expect(200);
+    expect((await agent.post(`/api/claim-reports/groups/${now.id}/separate`).set(headers).send({ version }).expect(200)).body).toEqual({ id: now.id, version: version + 1 });
     expect(await db.query(`SELECT enabled, "driverName", "continuesFromId", language, "languageMarks", "languageUserId" FROM claim_chats WHERE id = $1`, [now.id]))
       .toEqual([{ enabled: false, driverName: null, continuesFromId: null, language: null, languageMarks: '', languageUserId: null }]);
     expect((await db.query(`SELECT enabled FROM claim_chats WHERE id = $1`, [earlier.id]))[0].enabled).toBe(true);
@@ -502,7 +549,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     added({ id: -1003004, type: 'supergroup', title: 'WEEKEND  chat' }); await read();
     const [other] = await db.query(`SELECT id, "looksLikeId", version FROM claim_chats WHERE "chatId" = '-1003004'`);
     expect(other.looksLikeId).not.toBeNull();
-    await agent.post(`/api/claim-reports/groups/${other.id}/not-same`).set(headers).send({ version: other.version }).expect(200);
+    await agent.post(`/api/claim-reports/groups/${other.id}/not-same`).set(headers).send({ version: other.version + 1 }).expect(409);
+    expect((await agent.post(`/api/claim-reports/groups/${other.id}/not-same`).set(headers).send({ version: other.version }).expect(200)).body).toEqual({ id: other.id, version: other.version + 1 });
     expect((await db.query(`SELECT "looksLikeId", "continuesFromId" FROM claim_chats WHERE id = $1`, [other.id]))[0]).toEqual({ looksLikeId: null, continuesFromId: null });
     // Eighth review: once another group continues the earlier one, Continue it is refused and the mark goes for good.
     const [weekend] = await db.query(`SELECT id FROM claim_chats WHERE "chatId" = '-3001'`);
@@ -891,8 +939,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect((await db.query(`SELECT answer, "addedTo" FROM claim_questions WHERE kind = 'KEYWORD'`))[0]).toEqual({ answer: 'ADD', addedTo: open.id });
     // Moved by a reply, so not counted as added by a button.
     expect((await db.query(`SELECT via FROM claim_report_messages WHERE "telegramMessageId" = $1`, [keyword.message_id]))[0].via).toBeNull();
-    // The question in the group closes as added; tapping it changes nothing.
+    // The question in the group closes as added, its buttons gone; tapping it changes nothing.
     const [question] = await db.query(`SELECT id, "botMessageId" FROM claim_questions WHERE kind = 'KEYWORD'`);
+    expect(edits).toContainEqual({ chat_id: String(driverGroup.id), message_id: Number(question.botMessageId), text: `Added to ${label}.`, buttons: [] });
     tap(`q:${question.id}:n`, Number(question.botMessageId), driverGroup, riley); await read();
     expect(Number((await db.query(`SELECT count(*) FROM claim_reports`))[0].count)).toBe(1);
   });
@@ -1049,6 +1098,60 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect(sent).toHaveLength(0);
     expect(edits).toHaveLength(0);
   });
+
+  it('never records a refused read as a good one, and says so once nothing has been read for 5 minutes', async () => {
+    const job = async () => (await db.query(`SELECT "failureCode", "lastOkAt", "lastFailedAt" FROM job_runs WHERE job = 'TELEGRAM_READ'`))[0];
+    const service = app.get(UpdatesService, { strict: false }) as unknown as { conflictSince: number | null };
+    const okAgo = (ms: number) => db.query(`UPDATE job_runs SET "lastOkAt" = $1, "lastFailedAt" = NULL, "failureCode" = NULL WHERE job = 'TELEGRAM_READ'`, [new Date(Date.now() - ms)]);
+    await read();
+    await okAgo(CONFLICT_AFTER_MS * 2);
+    const before = (await job()).lastOkAt;
+    conflicts = 2; await read(); // The first refusal: not a good read, and too soon to call a failure.
+    expect(await job()).toEqual({ failureCode: null, lastOkAt: before, lastFailedAt: null });
+    // Refused for 5 minutes here, but another instance read a moment ago.
+    service.conflictSince = Date.now() - CONFLICT_AFTER_MS;
+    await okAgo(30_000);
+    conflicts = 2; await read();
+    expect((await job()).lastFailedAt).toBeNull();
+    // Nobody has read for 5 minutes: failing, while Check now still answers 200.
+    await okAgo(CONFLICT_AFTER_MS + 1000);
+    conflicts = 2; await read();
+    expect(await job()).toMatchObject({ failureCode: 'CONFLICT', lastFailedAt: expect.any(Date) });
+    // The first read that goes through clears it.
+    await read();
+    // (A bot never read since it was set up says so too.)
+    const after = await job();
+    expect(after.lastOkAt.getTime()).toBeGreaterThan(after.lastFailedAt.getTime());
+    expect(service.conflictSince).toBeNull();
+    await db.query(`DELETE FROM job_runs WHERE job = 'TELEGRAM_READ'`);
+    service.conflictSince = Date.now() - CONFLICT_AFTER_MS;
+    conflicts = 2; await read();
+    expect(await job()).toMatchObject({ failureCode: 'CONFLICT', lastOkAt: null });
+    await read();
+  });
+
+  it('says something else is reading when it keeps ending the waiting read, though short reads work', async () => {
+    const service = app.get(UpdatesService, { strict: false }) as unknown as { waitLoop: () => Promise<void>; waitConflictSince: number | null; stopWaiting: AbortController };
+    const job = async () => (await db.query(`SELECT "failureCode", ("lastFailedAt" IS NOT NULL AND ("lastOkAt" IS NULL OR "lastFailedAt" > "lastOkAt")) AS failing FROM job_runs WHERE job = 'TELEGRAM_READ'`))[0];
+    const until = async (failing: boolean) => { for (let i = 0; i < 200; i++) { if ((await job())?.failing === failing) return; await new Promise(resolve => setTimeout(resolve, 50)); } throw new Error(`Never ${failing ? 'failing' : 'working'}`); };
+    await read(); await db.query(`DELETE FROM job_runs WHERE job = 'TELEGRAM_READ'`);
+    const stop = service.stopWaiting;
+    service.stopWaiting = new AbortController();
+    rival = true;
+    const loop = service.waitLoop();
+    try {
+      await until(false); // Ended once or twice: normal.
+      expect(service.waitConflictSince).not.toBeNull();
+      service.waitConflictSince = Date.now() - CONFLICT_AFTER_MS;
+      await until(true);
+      expect((await job()).failureCode).toBe('CONFLICT');
+      rival = false;
+      await until(false);
+      expect(service.waitConflictSince).toBeNull();
+    // Nothing of the loop's is left when the next test clears the tables.
+    } finally { rival = false; service.stopWaiting.abort(); await loop; service.stopWaiting = stop;
+      await app.get(UpdatesService, { strict: false }).claimBotIdle(); await db.query(`UPDATE telegram_poll_state SET "waiterId" = NULL, "waiterUntil" = NULL`); }
+  }, 30000);
 
   it('tries a read once more when the waiting read is open, and otherwise counts it as nothing new', async () => {
     added(driverGroup);
@@ -1343,6 +1446,43 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // Nothing is left for the job.
     await jobs.sweepClaimVideos();
     expect((await db.query(`SELECT count(*)::int AS n FROM claim_files WHERE "claimId" = $1`, [claim.id]))[0].n).toBe(1);
+  });
+
+  it('shows a video that can’t be fetched as the job failing, once, and never one whose file is the problem', async () => {
+    await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { caption: '/claim no answer (fictional)', video: video('h1') }); await read();
+    filesDown = true;
+    const jobs = app.get(ClaimReportsService, { strict: false });
+    const job = async () => (await db.query(`SELECT runs, ("lastFailedAt" IS NOT NULL AND ("lastOkAt" IS NULL OR "lastFailedAt" > "lastOkAt")) AS failing FROM job_runs WHERE job = 'CLAIM_VIDEOS'`))[0];
+    const recorded = async (runs: number) => { for (let i = 0; i < 100; i++) { const row = await job(); if (row && Number(row.runs) >= runs) return row; await new Promise(resolve => setTimeout(resolve, 50)); } throw new Error('The run was never recorded'); };
+    const [report] = await db.query(`SELECT id FROM claim_reports`);
+    await agent.post('/api/claims').set(headers).send({ reportId: report.id, kind: 'CARGO', description: 'No answer (fictional)' }).expect(201);
+    await jobs.sweepClaimVideos(); await new Promise(resolve => setTimeout(resolve, 200)); // the run the claim started is recorded
+    await db.query(`DELETE FROM job_runs WHERE job = 'CLAIM_VIDEOS'`);
+    // A second start while a run is under way joins it, and doesn't record its own success over the failure.
+    jobs.kickClaimVideos(); jobs.kickClaimVideos();
+    expect((await recorded(1)).failing).toBe(true);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(await job()).toMatchObject({ runs: expect.anything(), failing: true });
+    expect(Number((await job()).runs)).toBe(1);
+    // Someone is fetching it: the run says nothing new.
+    await db.query(`UPDATE claim_report_photos SET "fetchingAt" = now()`);
+    await trackJob(db, 'CLAIM_VIDEOS', () => jobs.sweepClaimVideos());
+    expect((await job()).failing).toBe(true);
+    // Its last try fails too, and the video is given up.
+    await db.query(`UPDATE claim_report_photos SET "fetchingAt" = NULL, "fetchTries" = 9`);
+    await trackJob(db, 'CLAIM_VIDEOS', () => jobs.sweepClaimVideos());
+    expect((await db.query(`SELECT "fetchTries" FROM claim_report_photos`))[0].fetchTries).toBe(10);
+    expect((await job()).failing).toBe(true);
+    // A file that isn't a video or is too large is the file's problem, not the job's.
+    filesDown = false;
+    for (const fileId of ['vid-junk', 'vid-toobig']) {
+      await db.query(`UPDATE claim_report_photos SET "fileId" = $1, "notKept" = NULL, "fetchTries" = 0`, [fileId]);
+      await db.query(`UPDATE job_runs SET "lastFailedAt" = now() WHERE job = 'CLAIM_VIDEOS'`);
+      await trackJob(db, 'CLAIM_VIDEOS', () => jobs.sweepClaimVideos());
+      expect({ fileId, failing: (await job()).failing }).toEqual({ fileId, failing: false });
+    }
   });
 
   it('gives up at once on a file that isn’t a video', async () => {

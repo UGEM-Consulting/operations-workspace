@@ -15,6 +15,7 @@ import { LocalTime } from '@/components/ui/local-time';
 import { useToast } from '@/components/ui/toast';
 import { mutate } from '@/lib/client-api';
 import type { StaffSecurity } from '@/lib/api-schemas';
+import { resetWords } from './reset-words';
 
 type Person = StaffSecurity['people'][number];
 const ROLE: Record<string, string> = { SYSTEM_ADMIN: 'Administrator', DISPATCHER_MANAGER: 'Dispatch manager', IT_SPECIALIST: 'IT specialist', TEAM_LEAD: 'Team lead', SAFETY_MANAGER: 'Safety Director',
@@ -24,7 +25,7 @@ const EVENT: Record<string, string> = { MFA_ENROLLED: 'Two-step verification set
   MFA_RECOVERY_CODE_USED: 'Recovery code used', MFA_RECOVERY_CODES_REGENERATED: 'New recovery codes', MFA_LOCKED_OUT: 'Locked out after wrong codes', MFA_UNLOCKED: 'Unlocked by an administrator', EMERGENCY_SIGN_IN: 'Emergency administrator signed in',
   MFA_POLICY_CHANGED: 'Two-step requirement changed', MFA_AUTHENTICATOR_REPLACED: 'New authenticator', USER_CREATED: 'Account created', USER_ROLE_CHANGED: 'Role changed', USER_STATUS_CHANGED: 'Turned on or off',
   USER_EMAIL_CHANGED: 'Email changed', USER_NAME_CHANGED: 'Name changed', USER_PASSWORD_SET: 'Password set by an administrator', PASSWORD_CHANGED: 'Password changed', USER_EMERGENCY_CHANGED: 'Emergency account changed',
-  USER_VIEW_ACCESS_CHANGED: 'View-only access changed', GOOGLE_LINKED: 'Google account linked', GOOGLE_UNLINKED: 'Google account unlinked', GOOGLE_SIGN_IN_REFUSED: 'Google sign-in refused', TRUSTED_DEVICE_ADDED: 'Device trusted', TRUSTED_DEVICE_USED: 'Signed in on a trusted device', TRUSTED_DEVICE_FORGOTTEN: 'Trusted devices forgotten', GOOGLE_SETTINGS_CHANGED: 'Google Workspace settings changed', GOOGLE_CONNECTION_ADDED: 'MC Google account connected', GOOGLE_CONNECTION_KEY_REPLACED: 'MC Google key replaced', GOOGLE_CONNECTION_CHANGED: 'MC Google settings changed', GOOGLE_CONNECTION_REMOVED: 'MC Google account removed',
+  USER_VIEW_ACCESS_CHANGED: 'View-only access changed', GOOGLE_LINKED: 'Google account linked', GOOGLE_UNLINKED: 'Google account unlinked', GOOGLE_SIGN_IN_REFUSED: 'Google sign-in refused', TRUSTED_DEVICE_ADDED: 'Device trusted', TRUSTED_DEVICE_USED: 'Signed in on a trusted device', TRUSTED_DEVICE_FORGOTTEN: 'Trusted devices forgotten', GOOGLE_SETTINGS_CHANGED: 'Google Workspace settings changed', RC_SETTINGS_CHANGED: 'RingCentral settings changed', GOOGLE_CONNECTION_ADDED: 'MC Google account connected', GOOGLE_CONNECTION_KEY_REPLACED: 'MC Google key replaced', GOOGLE_CONNECTION_CHANGED: 'MC Google settings changed', GOOGLE_CONNECTION_REMOVED: 'MC Google account removed',
   STAFF_SIGNATURE_SAVED: 'Signature saved', STAFF_SIGNATURE_DELETED: 'Signature deleted', STAFF_SIGNATURE_CLEARED: 'Signature cleared', GOOGLE_GROUP_CHANGED: 'Dispatch group Add or Remove pressed (Compared with Google)' };
 const name = (person: Person) => `${person.firstName} ${person.lastName}`;
 
@@ -57,7 +58,7 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
       else if (kind === 'unlink') await mutate(`users/${person.id}/google/unlink`, 'POST', {});
       else await mutate(kind === 'unlock' ? `users/${person.id}/mfa/unlock` : `users/${person.id}/devices/forget-all`, 'POST', { confirmed: true });
       toast({ title: { unlock: `${name(person)} is unlocked`, forget: `${name(person)}’s trusted devices are forgotten`, reset: 'Two-step verification reset', unlink: 'Google unlinked' }[kind],
-        description: { unlock: 'They can enter their code again. A new lock would last an hour.', forget: 'They enter a code at their next sign-in.', reset: `${person.email} sets it up again at their next sign-in.`, unlink: `${person.email} signs in with their password.` }[kind] });
+        description: { unlock: 'They can enter their code again. A new lock would last an hour.', forget: 'They enter a code at their next sign-in.', reset: resetWords(person, name(person)).toast, unlink: `${person.email} signs in with their password.` }[kind] });
       setAction(null); router.refresh();
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Request failed'); }
     finally { setPending(false); }
@@ -65,7 +66,7 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
   return <div className="space-y-6">
     {locked.map(person => <Alert key={person.id} tone="danger" title={`${name(person)} is locked out after wrong codes`}
       action={person.id !== currentUserId ? <Button size="sm" variant="outline" onClick={() => open('unlock', person)}>Unlock</Button> : undefined}>
-      <p>The lock ends at <LocalTime iso={person.lockedUntil!} format="time" />. Unlock only after checking with them that the tries were theirs.{person.id === currentUserId ? ' You can’t unlock your own account; use a recovery code.' : ''}</p></Alert>)}
+      <p>The lock ends at <LocalTime iso={person.lockedUntil!} format="time" />. Unlock only after checking with them that the tries were theirs.{person.id === currentUserId ? ' You can’t unlock your own account: wait until the lock ends, or ask another administrator.' : ''}</p></Alert>)}
     {missing.length > 0 && <Alert tone="warning" title={`${missing.length} ${missing.length === 1 ? 'person is' : 'people are'} required to use two-step verification and haven’t set it up`}>
       <p>{missing.map(name).join(', ')}. Their next sign-in asks them to set it up.</p></Alert>}
     <Card>
@@ -92,9 +93,9 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
     </Card>
     {action && (action.kind === 'reset' || action.kind === 'unlink') && <Dialog open size="sm" tone="danger" onClose={() => setAction(null)} busy={pending} protectChanges={false}
       title={action.kind === 'reset' ? 'Reset two-step verification?' : 'Unlink Google?'}
-      description={action.kind === 'reset' ? `${name(action.person)} will be signed out everywhere and asked to set it up again at their next sign-in.` : `${name(action.person)} will be signed out everywhere and sign in with their password until they link Google again.`}
+      description={action.kind === 'reset' ? resetWords(action.person, name(action.person)).dialog : `${name(action.person)} will be signed out everywhere and sign in with their password until they link Google again.`}
       actions={<Button variant="destructive" disabled={pending} onClick={() => void confirm()}>{pending ? (action.kind === 'reset' ? 'Resetting…' : 'Unlinking…') : action.kind === 'reset' ? 'Reset two-step verification' : 'Unlink Google'}</Button>}>
-      <div className="space-y-3 text-sm"><p>{action.kind === 'reset' ? 'Do this only after confirming who they are outside this app, for example by phone or in person, when they lost their phone and their recovery codes.' : 'Their workspace account stays as it is; only signing in with Google stops.'}</p><Notice message={error} error /></div>
+      <div className="space-y-3 text-sm"><p>{action.kind === 'reset' ? 'Do this only after confirming who they are outside this app, for example by phone or in person, when they lost their phone and their recovery codes. If someone else may know their password, reset it in Staff accounts first: two-step verification is what keeps them out.' : 'Their workspace account stays as it is; only signing in with Google stops.'}</p><Notice message={error} error /></div>
     </Dialog>}
     {action && (action.kind === 'unlock' || action.kind === 'forget') && <Dialog open size="sm" tone={action.kind === 'unlock' ? undefined : 'danger'} onClose={() => setAction(null)} busy={pending} protectChanges={false}
       title={action.kind === 'unlock' ? `Unlock ${name(action.person)}?` : `Forget ${name(action.person)}’s trusted devices?`}

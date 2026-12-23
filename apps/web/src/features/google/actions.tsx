@@ -9,6 +9,7 @@ import { CopyButton } from '@/components/ui/copy-button';
 import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, Input, RadioGroup } from '@/components/ui/field';
 import { useUnsavedChanges } from '@/components/shell-context';
+import { cn } from '@/lib/utils';
 import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import { possessive, type GoogleCheck } from './types';
 
@@ -66,9 +67,11 @@ function PasswordOnce({ email, password, onClose }: { email: string; password: s
  * (a later Update never meets a stale version). lastOpen: this is the checklist's last open step, so finishing it would
  * finish the whole checklist (notices, a new hire made active): IT does that through Update, as usual, never as a side effect.
  */
-export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOpen, groupLastOpen = true, onSaved }: { check: GoogleCheck | null | undefined; kind: 'setup' | 'removal'; requestId: string; version: number; lastOpen: boolean;
+export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOpen, groupLastOpen = true, others, onSaved }: { check: GoogleCheck | null | undefined; kind: 'setup' | 'removal'; requestId: string; version: number; lastOpen: boolean;
   /** Section 83: completing the Dispatch group step too would finish the checklist (every other step is done). */
-  groupLastOpen?: boolean; onSaved: (saved: T) => void }) {
+  groupLastOpen?: boolean;
+  /** Section 88: they have emails at other companies, and whether one is still to record: then the main email's result is saved and the step stays In progress. main: this one is still to record. onDone says what was done, with the checklist's version then, and moves focus on. */
+  others?: { open: boolean; main: boolean; onDone: (words: string | null, version: number) => void } | null; onSaved: (saved: T) => void }) {
   const router = useRouter();
   const offers = check?.actions;
   const [open, setOpen] = useState<Kind | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
@@ -99,19 +102,27 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
   /** True when the step was saved (onSaved already has the new checklist). */
   /** held: the checklist's version after the last save in this action (a second step completed in the same action needs the new one). */
   async function completeStep(emailDone: string | undefined, notes: string[], held: { version: number }) {
+    if (others?.open) return saveOnly(emailDone, held, notes);
     if (lastOpen) { notes.push('Done in Google. This is the checklist’s last step: mark it Completed with Update to finish.'); return false; }
     try { const saved = await mutate(`${path}/tasks/GOOGLE_WORKSPACE`, 'PATCH', { version: held.version, status: 'COMPLETED', ...(emailDone ? { emailDone } : {}) }); held.version = (saved as { request?: { version?: number } }).request?.version ?? held.version; onSaved(saved as unknown as T); return true; }
     catch { notes.push('Done in Google. The step couldn’t be marked Completed here: update it as usual.'); return false; }
   }
+  /** Section 88: keeps what was done with the main email and leaves the step In progress. */
+  async function saveOnly(emailDone: string | undefined, held: { version: number }, notes: string[]) {
+    try { const saved = await mutate(`${path}/tasks/GOOGLE_WORKSPACE`, 'PATCH', { version: held.version, status: 'IN_PROGRESS', ...(emailDone ? { emailDone } : {}) }); held.version = (saved as { request?: { version?: number } }).request?.version ?? held.version; onSaved(saved as unknown as T); return true; }
+    catch { notes.push('Done in Google. It couldn’t be saved on the step here: update it as usual.'); return false; }
+  }
   async function run(which: Kind) {
     setBusy(true); setError(null); setNote(null);
     const notes: string[] = [], held = { version };
+    // The main email closed, for the line under the other companies' emails; null when there's nothing to say.
+    let closed: string | null = which === 'close' ? `${offers!.close!.email}: ${offers!.close!.action === 'ARCHIVE' ? 'archived' : 'suspended'}.` : null;
     let saved = false;
     try {
       if (which === 'create' || which === 'restore') {
         const done = await mutate<{ email: string; password: string; unconfirmed?: boolean; recorded?: boolean }>(`google/actions/setup/${requestId}/${which}`, 'POST', which === 'create' ? { givenName: givenName.trim(), familyName: familyName.trim() } : {});
         // Google never confirmed it: the password is shown (it's the account's if it appears) and the step stays as it is.
-        if (done.unconfirmed) notes.push('Google didn’t confirm it. Check Google now before trying again; if the account is there, the password shown is its password.');
+        if (done.unconfirmed) notes.push('Google didn’t confirm it. Check Google again with the button at the top before trying again; if the account is there, the password shown is its password.');
         else saved = await completeStep(undefined, notes, held);
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
         setShown(done);
@@ -121,13 +132,14 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
         // A safety part Google refused was skipped; the account is closed anyway. IT may do it by hand if it matters.
         if (done.skipped?.length) notes.push(`Google refused ${done.skipped.join(' and ')}: skipped. Closing the account stops it signing in; do it in the Admin console if it’s needed.`);
         // Forwarding stays by hand: the step is left for IT to complete once the routing rule is set.
-        if (done.forward) notes.push('Done in Google. Now set the forwarding rule in the Admin console, then mark the step Completed with Update.');
+        if (done.forward && others) { saved = await saveOnly(done.emailDone, held, notes); notes.push('Done in Google. Now set the forwarding rule in the Admin console.'); }
+        else if (done.forward) notes.push('Done in Google. Now set the forwarding rule in the Admin console, then mark the step Completed with Update.');
         else saved = await completeStep(done.emailDone, notes, held);
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
         // Section 83: the group half. The account stays closed whatever happens here; the group step keeps its own button.
         if (done.group?.done === 'REMOVED') {
           // The group step is the last open one only when the Google Workspace step was just completed too.
-          if (saved && groupLastOpen) notes.push('Removed from the Dispatch group too. It’s the checklist’s last step: mark it Completed with Update to finish.');
+          if (saved && groupLastOpen && !others?.open && !done.forward) notes.push('Removed from the Dispatch group too. It’s the checklist’s last step: mark it Completed with Update to finish.');
           else try { const groupSaved = await mutate(`${path}/tasks/DISPATCH_GROUP`, 'PATCH', { version: held.version, status: 'COMPLETED' }); held.version = (groupSaved as { request?: { version?: number } }).request?.version ?? held.version; onSaved(groupSaved as unknown as T); saved = true; }
           catch { notes.push('Removed from the Dispatch group too. Its step couldn’t be marked Completed here: update it as usual.'); }
         } else if (done.group) notes.push(done.group.unconfirmed ? 'Google didn’t confirm the Dispatch group change: check Google now.' : `The account is closed, but the Dispatch group wasn’t changed: ${done.group.message ?? 'try again on its step'}`);
@@ -135,20 +147,22 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
         const done = await mutate<{ emailDone: string; unconfirmed?: boolean; recorded?: boolean; moving?: boolean; to?: string | null; skipped?: string[] }>(`google/actions/removal/${requestId}/delete`, 'POST', { confirm: typed.trim(), files: offers!.delete!.moveTo ? files : 'DELETE' });
         if (done.moving) notes.push(`Suspended. Google is moving the Drive files to ${done.to ?? 'the manager'}; Delete now follows in Needs you when it’s finished.`);
         if (done.skipped?.length) notes.push(`Google refused ${done.skipped.join(' and ')}: skipped.`);
-        if (done.unconfirmed) notes.push('Google didn’t confirm it. Check Google now before trying again.');
-        else saved = await completeStep(done.emailDone, notes, held);
+        if (done.unconfirmed) notes.push('Google didn’t confirm it. Check Google again with the button at the top before trying again.');
+        else { closed = `${offers!.delete!.email}: ${done.moving ? 'suspended' : 'deleted'}.`; saved = await completeStep(done.emailDone, notes, held); }
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
       } else {
         const done = await mutate<{ email: string; password: string; unconfirmed?: boolean; skipped?: string[]; recorded?: boolean }>(`google/actions/removal/${requestId}/new-password`, 'POST', {});
         if (done.skipped?.length) notes.push(`Google refused ${done.skipped.join(' and ')}: skipped. Sign them out in the Admin console.`);
         if (done.unconfirmed) notes.push('Signed out. Google didn’t confirm the new password: if it doesn’t work, try again.');
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
+        if (others?.open) saved = await saveOnly(undefined, held, notes);
         setShown(done);
       }
       if (!saved) await reread();
       setOpen(null);
       setNote(notes.join(' ') || null);
       router.refresh();
+      if (closed) others?.onDone(saved ? closed : null, held.version);
     } catch (failure) { setError(errorMessage(failure, 'Google didn’t do it. Nothing was changed.')); await reread(); router.refresh(); }
     finally { setBusy(false); }
   }
@@ -179,8 +193,8 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
   return <span className="mt-2 flex flex-wrap items-center gap-2">
     {offers.create && <Button size="sm" variant="outline" onClick={() => { setError(null); setGivenName(offers.create!.givenName); setFamilyName(offers.create!.familyName); setOpen('create'); }}><UserPlus aria-hidden="true" className="size-4" />Create in Google</Button>}
     {offers.restore && <Button size="sm" variant="outline" onClick={() => { setError(null); setOpen('restore'); }}><RotateCcw aria-hidden="true" className="size-4" />Restore in Google</Button>}
-    {close && <Button size="sm" variant="outline" onClick={() => { setError(null); setAlsoGroup(true); setOpen('close'); }}>{archive ? <Archive aria-hidden="true" className="size-4" /> : <PauseCircle aria-hidden="true" className="size-4" />}{archive ? 'Archive in Google' : 'Suspend in Google'}</Button>}
-    {offers.reset && <Button size="sm" variant="outline" onClick={() => { setError(null); setOpen('reset'); }}><KeyRound aria-hidden="true" className="size-4" />Sign out and set a new password</Button>}
+    {close && <Button size="sm" variant="outline" className={cn('text-foreground', others && 'max-sm:min-h-11 max-sm:w-full')} data-email-next={others?.main ? 'main' : undefined} aria-label={`${archive ? 'Archive' : 'Suspend'} in Google: ${close.email}`} onClick={() => { setError(null); setAlsoGroup(true); setOpen('close'); }}>{archive ? <Archive aria-hidden="true" className="size-4" /> : <PauseCircle aria-hidden="true" className="size-4" />}{archive ? 'Archive in Google' : 'Suspend in Google'}</Button>}
+    {offers.reset && <Button size="sm" variant="outline" className={cn('text-foreground', others && 'max-sm:min-h-11 max-sm:w-full')} aria-label={`Sign out and set a new password: ${offers.reset.email}`} onClick={() => { setError(null); setOpen('reset'); }}><KeyRound aria-hidden="true" className="size-4" />Sign out and set a new password</Button>}
     {/* Delete is offered on a computer only (decision 7): a phone says so instead. */}
     {offers.delete && <><Button size="sm" variant="outline" className="hidden md:inline-flex" onClick={() => { setError(null); setTyped(''); setFiles(offers.delete?.moveTo ? 'MOVE' : 'DELETE'); setRestoreBy(new Date(Date.now() + 20 * 86_400_000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' })); setOpen('delete'); }}><Trash2 aria-hidden="true" className="size-4" />Delete in Google</Button>
       <span className="text-[13px] text-muted-foreground md:hidden">Open on a computer to delete.</span></>}
@@ -189,7 +203,7 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
     {/* The step's line is a paragraph, so dialogs go to the page's body (only after a click, never in the server's HTML). */}
     {dialog && createPortal(<Dialog open onClose={() => setOpen(null)} busy={busy} title={dialog.title} description={dialog.description}
       actions={<Button variant={'destructive' in dialog ? 'destructive' : 'default'} disabled={busy || (open === 'create' && (!givenName.trim() || !familyName.trim())) || (open === 'delete' && typed.trim().toLowerCase() !== offers.delete?.email.toLowerCase())} onClick={() => void run(open!)}>{busy ? 'Working in Google…' : dialog.action}</Button>}>
-      <div className="space-y-3">{dialog.body}{error && <Alert tone="danger" title="Google didn’t do it"><p>{error}</p></Alert>}</div>
+      <div className="space-y-3">{dialog.body}{error && <Alert tone="danger" role="alert" title="Google didn’t do it"><p>{error}</p></Alert>}</div>
     </Dialog>, document.body)}
     {password}
   </span>;
@@ -214,7 +228,7 @@ export function GoogleGroupButton<T>({ check, kind, requestId, version, lastOpen
     try {
       const done = await mutate<{ done: 'ADDED' | 'REMOVED' | null; already?: boolean; unconfirmed?: boolean; recorded?: boolean }>(`google/actions/${kind}/${requestId}/group`, 'POST', { action: offer!.action });
       let saved = false;
-      if (done.unconfirmed) notes.push('Google didn’t confirm it. Check Google now before trying again.');
+      if (done.unconfirmed) notes.push('Google didn’t confirm it. Check Google again with the button at the top before trying again.');
       else if (lastOpen) notes.push(`${done.already ? 'Google already matched.' : 'Done in Google.'} This is the checklist’s last step: mark it Completed with Update to finish.`);
       else {
         if (done.already) notes.push(adding ? 'Google already had them in the group.' : 'Google already had them out of the group.');

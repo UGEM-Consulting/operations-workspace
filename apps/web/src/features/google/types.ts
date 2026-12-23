@@ -9,6 +9,17 @@ export interface GoogleCheck {
   actions?: GoogleOffers;
   /** Section 75: the Google account the email was read from (an MC's, or the main company's: connectionId null); an older API sends none. */
   account?: { connectionId: string | null; mcName: string | null } | null;
+  /** Section 88: a leaver's emails at other companies, each read from its own domain's Google; an older API sends none. */
+  others?: GoogleOtherCheck[];
+}
+export interface GoogleOtherCheck {
+  accountId: string;
+  /** Whose Google its domain is: an MC's, or (main) the main company's; neither when no connection reads it. */
+  mcName: string | null; main: boolean;
+  /** Why it has no Google button (NOT_CONNECTED, OFF, KEY_REFUSED or NOT_TESTED); null when its connection can act. */
+  why: string | null; reachable: boolean; checkedAt: string | null; alias: boolean; orgUnitPath: string | null; line: GoogleLine | null;
+  /** The button offered now. */
+  action?: 'ARCHIVE' | 'SUSPEND';
 }
 export interface GoogleOffers {
   create?: { email: string; givenName: string; familyName: string; unit: string }; restore?: { email: string; unit: string };
@@ -66,6 +77,11 @@ export const FAILURE_WORDS: Record<string, string> = {
 };
 /** Section 75: an MC's name as an owner (“Lakeside’s”, “Bluebird Logistics’”). */
 export const possessive = (name: string) => /s$/i.test(name) ? `${name}’` : `${name}’s`;
+/** Whose Google didn't answer just now, among those this checklist reads (one that isn't connected is never asked, so never missed). */
+export function unreachedGoogles(check: Pick<GoogleCheck, 'email' | 'otherDomain' | 'reachable' | 'account' | 'others'>): string[] {
+  const whose = (mcName: string | null | undefined) => mcName ? `${possessive(mcName)} Google` : 'our Google';
+  return [...new Set([...(check.email && !check.otherDomain && !check.reachable ? [whose(check.account?.mcName)] : []), ...(check.others ?? []).filter(other => !other.reachable).map(other => whose(other.main ? null : other.mcName))])];
+}
 export const failureWords = (code: string | null | undefined) => code ? FAILURE_WORDS[code] ?? code : null;
 
 /** Section 75: one MC's own Google Workspace account, as GET google/connections sends it (administrators). Never a key. */

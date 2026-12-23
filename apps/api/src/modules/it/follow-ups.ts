@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource, type EntityManager } from 'typeorm';
 import { usDay } from '../safety/screening-rules';
 import { trackJob } from '../health/job-runs';
-import { handedOver, type ItRemovalRequest } from './it.entity';
+import { emailHandedOver, mainEmailHandedOverSql, type ItRemovalRequest } from './it.entity';
 
 /**
  * Section 71 part B, slice 1: follow-ups after an IT removal. A follow-up has its own date and never holds the removal open;
@@ -30,7 +30,7 @@ const DUE = (alias: string, day: string) => `${alias}"dueOn" <= ${day}::date AND
 /** When a removal finishes: a forwarding rule to remove later, if the manager asked for forwarding of an email nobody kept. */
 export async function openFollowUps(em: Pick<EntityManager, 'query'>, removal: ItRemovalRequest) {
  const email = removal.profile.companyEmail;
- if (removal.emailAfter !== 'FORWARD' || !email || handedOver(removal.profile, 'EMAIL')) return;
+ if (removal.emailAfter !== 'FORWARD' || !email || emailHandedOver(removal.profile, email)) return;
  await em.query(`INSERT INTO removal_follow_ups ("removalId", kind, email, "forwardTo", "dueOn") VALUES ($1, 'REMOVE_FORWARDING', $2, $3, $4::date + $5::integer)
   ON CONFLICT ("removalId", kind) DO NOTHING`, [removal.id, email, removal.forwardTo, removal.dueOn, FORWARDING_DAYS]);
 }
@@ -120,7 +120,7 @@ export async function catchUpFollowUps(em: Pick<EntityManager, 'query'>) {
   FROM it_removal_requests r
   WHERE r."completedAt" IS NOT NULL AND (r."cancelledAt" IS NULL OR r."reversedAt" IS NOT NULL) AND r."emailAfter" = 'FORWARD' AND coalesce(r.profile->>'companyEmail', '') <> ''
    AND r."dueOn" + $2::integer >= $1::date
-   AND NOT (r.profile->'shared'->>'handOverToId' IS NOT NULL AND EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(r.profile->'shared'->'usedBy', '[]'::jsonb)) u WHERE u->>'kind' = 'EMAIL'))
+   AND NOT ${mainEmailHandedOverSql('r.profile')}
   ON CONFLICT ("removalId", kind) DO NOTHING`, [usDay('latest'), FORWARDING_DAYS]);
 }
 

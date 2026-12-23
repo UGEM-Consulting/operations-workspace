@@ -174,6 +174,10 @@ export const RINGCENTRAL_OFF=['USER','SMS','INBOUND_RECORDING','OUTBOUND_RECORDI
 export type RingCentralOff=typeof RINGCENTRAL_OFF[number];
 /** Their email or number goes to someone staying (section 35): IT keeps it open, so there's nothing to archive or turn off. */
 export function handedOver(profile:Pick<RemovalProfile,'shared'>,kind:'EMAIL'|'RINGCENTRAL'){return !!profile.shared?.handOverToId&&profile.shared.usedBy.some(item=>item.kind===kind);}
+/** The same for one address (section 88): a hand-over of an email at another company says nothing about the main one. */
+export function emailHandedOver(profile:Pick<RemovalProfile,'shared'>,email:string){return !!profile.shared?.handOverToId&&profile.shared.usedBy.some(item=>item.kind==='EMAIL'&&item.value.toLowerCase()===email.toLowerCase());}
+/** The same in SQL, for a removal's profile column: the main email is handed over (never an email at another company). */
+export const mainEmailHandedOverSql=(profile:string)=>`(${profile}->'shared'->>'handOverToId' IS NOT NULL AND EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(${profile}->'shared'->'usedBy', '[]'::jsonb)) u WHERE u->>'kind' = 'EMAIL' AND lower(u->>'value') = lower(${profile}->>'companyEmail')))`;
 /** A step opened again for an account IT wasn't told about: what IT recorded was for the others, so it records again. */
 export function forgetDone(removal:Pick<ItRemovalRequest,'emailDone'|'ringCentralOff'>,steps:string[]){
  let changed=false;

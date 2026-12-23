@@ -23,8 +23,8 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'PATCH' && /^it\/onboarding\/[0-9a-f-]{36}\/(contact|tasks\/[A-Z_]+)$/.test(path)) ||
     (method === 'POST' && (/^notifications\/[0-9a-f-]{36}\/read$/.test(path) || path === 'notifications/read-all')) ||
     // IT tasks (setups and removals together) and the removal checklist after a dispatcher left.
-    (method === 'GET' && match(`it/removals/${ID}`, path)) || (method === 'PATCH' && match(`it/removals/${ID}/tasks/[A-Z_]+`, path)) ||
-    (method === 'POST' && match(`it/removals/${ID}/follow-ups/${ID}/done`, path)) || (method === 'POST' && match(`it/removals/${ID}/seats/${ID}`, path)) ||
+    (method === 'GET' && match(`it/removals/${ID}`, path)) || (method === 'PATCH' && (match(`it/removals/${ID}/tasks/[A-Z_]+`, path) || match(`it/removals/${ID}/accounts/${ID}`, path))) ||
+    (method === 'POST' && match(`it/removals/${ID}/follow-ups/${ID}/done`, path)) || (method === 'POST' && match(`google/actions/removal/${ID}/accounts/${ID}/close`, path)) || (method === 'POST' && match(`it/removals/${ID}/seats/${ID}`, path)) ||
     // Leave: suspending accounts while someone is away, and restoring them.
     (method === 'GET' && match(`it/leave/${ID}`, path)) || (method === 'PATCH' && match(`it/leave/${ID}/tasks/[A-Z_]+`, path)) ||
     // A team lead's sign-in: create it, turn it back on or turn it off.
@@ -67,6 +67,12 @@ export function allowedEndpoint(method: string, path: string): boolean {
     // Section 71 part 2: Google read-only checks (settings, Test connection, Read Google now, Mark as known, Check Google now).
     (method === 'PATCH' && path === 'google/settings') || (method === 'POST' && ['google/settings/test', 'google/read', 'google/known', 'google/known/remove', 'google/compare/group'].includes(path)) ||
     (method === 'POST' && /^google\/checks\/(setup|removal|leave)\/[0-9a-f-]{36}$/.test(path)) ||
+    // Section 85 slice 1: Settings › RingCentral's switch and Test connection (administrators, the API checks).
+    (method === 'PATCH' && path === 'ringcentral/settings') || (method === 'POST' && path === 'ringcentral/settings/test') ||
+    // Slice 2: Check now on a checklist's RingCentral step.
+    (method === 'POST' && /^ringcentral\/checks\/(setup|removal|leave)\/[0-9a-f-]{36}$/.test(path)) ||
+    // Slice 3: Read RingCentral now, Mark as known and Not known any more on Compared with RingCentral.
+    (method === 'POST' && ['ringcentral/read', 'ringcentral/known', 'ringcentral/known/remove'].includes(path)) ||
     // Section 75: MC Google connections (add, test, replace the key, remove; administrators, the API checks).
     (method === 'POST' && (path === 'google/connections' || /^google\/connections\/[0-9a-f-]{36}\/(test|key|settings|remove)$/.test(path))) ||
     // Section 71 part 3: one-click actions (Create, Restore, Archive or Suspend, Sign out and set a new password).

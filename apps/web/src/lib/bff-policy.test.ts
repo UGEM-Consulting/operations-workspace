@@ -133,6 +133,10 @@ describe('offboarding and manager hand-over through the BFF', () => {
     assert.equal(allowedEndpoint('POST', `google/actions/removal/${ID}/delete`), true);
     for (const action of ['delete-now', 'transfer', 'transfer-check']) assert.equal(allowedEndpoint('POST', `google/actions/removal/${ID}/${action}`), true);
     assert.equal(allowedEndpoint('GET', `google/actions/removal/${ID}/delete`), false);
+    // Section 88: one of a leaver's emails at another company, closed in Google or recorded by hand, by its account's id.
+    assert.equal(allowedEndpoint('POST', `google/actions/removal/${ID}/accounts/${ID}/close`), true);
+    assert.equal(allowedEndpoint('PATCH', `it/removals/${ID}/accounts/${ID}`), true);
+    for (const path of [`google/actions/removal/${ID}/accounts/${ID}/delete`, `google/actions/setup/${ID}/accounts/${ID}/close`, `it/removals/${ID}/accounts/${ID}`, `google/actions/removal/${ID}/accounts/someone@example.test/close`]) assert.equal(allowedEndpoint('POST', path), false, path);
     // Section 83: the Dispatch group buttons.
     for (const kind of ['setup', 'removal']) assert.equal(allowedEndpoint('POST', `google/actions/${kind}/${ID}/group`), true);
     assert.equal(allowedEndpoint('POST', `google/actions/leave/${ID}/group`), false);
@@ -409,5 +413,15 @@ describe('IT guides and the Co-driver settings through the BFF (section 76 slice
     assert.deepEqual(forwardedQuery('co-driver/staff'), []);
     assert.equal(bodyLimit('co-driver/staff/ask'), 400_000);
     assert.equal(bodyLimit('co-driver/staff/send'), 64_000);
+  });
+});
+
+describe('RingCentral through the BFF (section 85)', () => {
+  it('allows the switch, Test connection and Check now on a checklist, and nothing beside them', () => {
+    for (const kind of ['setup', 'removal', 'leave']) assert.equal(allowedEndpoint('POST', `ringcentral/checks/${kind}/${ID}`), true, kind);
+    assert.equal(allowedEndpoint('PATCH', 'ringcentral/settings'), true);
+    for (const path of ['ringcentral/read', 'ringcentral/known', 'ringcentral/known/remove']) assert.equal(allowedEndpoint('POST', path), true, path);
+    assert.equal(allowedEndpoint('POST', 'ringcentral/settings/test'), true);
+    for (const [method, path] of [['POST', `ringcentral/checks/other/${ID}`], ['POST', 'ringcentral/checks/setup/1'], ['PATCH', `ringcentral/checks/setup/${ID}`], ['PATCH', 'ringcentral/known'], ['POST', 'ringcentral/compare']]) assert.equal(allowedEndpoint(method, path), false, path);
   });
 });

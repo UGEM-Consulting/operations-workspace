@@ -23,10 +23,14 @@ export interface SettingsPart {
   invalidId?: string | null;
   /** Something saving this does outside the page (a post in a Telegram group), asked about once before saving. */
   confirm?: string | null;
+  /** The question's title and button when saving it posts nothing outside the workspace (clearing something kept here). */
+  confirmWords?: { title: string; action: string };
   save: () => Promise<void>;
   discard: () => void;
 }
 interface Registry { set: (id: string, part: SettingsPart | null) => void; dirty: boolean; saveNow: () => void }
+/** The question when saving posts something outside the workspace, which most of them do. */
+const POSTS = { title: 'Saving does this outside the workspace', action: 'Save and post' };
 const SettingsFormContext = createContext<Registry | null>(null);
 
 /** A card's part in the page's form; registers while mounted. Returns whether the page has unsaved changes elsewhere too. */
@@ -73,6 +77,7 @@ export function SettingsForm({ children }: { children: ReactNode }) {
   const invalid = changed.find(part => part.invalidId)?.invalidId ?? null;
   const refresh = () => startRefresh(() => router.refresh());
   const confirms = changed.map(part => part.confirm).filter(Boolean);
+  const words = (confirms.length === 1 && changed.find(part => part.confirm)?.confirmWords) || POSTS;
   const dirty = count > 0;
   useUnsavedChanges(dirty);
   // Save changes from elsewhere on the page (a waiting Danger zone row), through the same checks as the bar's button.
@@ -120,9 +125,9 @@ export function SettingsForm({ children }: { children: ReactNode }) {
               : <Button disabled={busy} onClick={() => confirms.length ? setAsking(true) : void saveAll()}>{busy ? 'Saving…' : 'Save changes'}</Button>}</>}
       </div>
     </div>}
-    {asking && <Dialog open size="md" onClose={() => setAsking(false)} protectChanges={false} title="Saving does this outside the workspace"
+    {asking && <Dialog open size="md" onClose={() => setAsking(false)} protectChanges={false} title={words.title}
       description="Check it before saving. It can’t be taken back."
-      actions={<Button onClick={() => void saveAll()}>Save and post</Button>}>
+      actions={<Button onClick={() => void saveAll()}>{words.action}</Button>}>
       <div className="space-y-4 text-sm">{confirms.map((item, index) => <p key={index} className="whitespace-pre-line">{item}</p>)}</div>
     </Dialog>}
   </SettingsFormContext.Provider>;

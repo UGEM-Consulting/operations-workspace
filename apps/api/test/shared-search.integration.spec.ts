@@ -129,7 +129,8 @@ integration('Shared accounts and search (disposable PostgreSQL)', () => {
     await agents.manager.post(`/api/dispatch/members/${drew}/leave`).set(headers).send({ version: drewVersion, leftAt: usDay('latest'), reason: 'Left.' }).expect(201);
     expect((await profile(morgan)).sharing.uses).toEqual([]);
     expect(await db.query(`SELECT "endedHow" FROM member_shared_accounts WHERE "memberId" = $1`, [morgan])).toEqual([{ endedHow: 'OWNER_LEFT' }]);
-    expect(JSON.stringify(await db.query(`SELECT metadata FROM dispatch_events`))).not.toMatch(/@|555/);
+    // Without the random ids, which can hold 555 themselves.
+    expect(JSON.stringify(await db.query(`SELECT metadata FROM dispatch_events`)).replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, 'id')).not.toMatch(/@|555/);
   });
 
   it('drops a hand-over that no longer applies, so IT records what it did with that account', async () => {

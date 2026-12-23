@@ -3,7 +3,7 @@ import { targetSql } from './targets';
 import { sharedSignIns } from '../dispatch/account-details';
 import { ItAccountRequest } from '../company-accounts/account-requests.entity';
 import { photoPresence } from '../documents/member-photos';
-import { endSeatAsLeft, endSeatsOnLeaving, memberSeats, RECORD_SEATS_FIRST, recordedSeats, removalSeat, removalSeats, removalSeatViews, resumeLeaveSeats, seatsLeftToRecord, seatToRecord, syncRecordedSeats } from '../load-boards/seats';
+import { endSeatAsLeft, endSeatsOnLeaving, memberSeats, RECORD_SEATS_FIRST, recordedSeats, removalSeat, removalSeats, removalSeatViews, resumeLeaveSeats, seatPools, seatsLeftToRecord, seesSeats, seatToRecord, syncRecordedSeats } from '../load-boards/seats';
 import { LoadBoardSeat, PROVIDER_LABELS } from '../load-boards/load-boards.entity';
 import { addSetupSeats } from '../load-boards/requests';
 import { companyEmailSql } from '../dispatch/lead-sign-in';
@@ -17,8 +17,9 @@ import { INTERNATIONAL_PHONE_PATTERN } from '../onboarding/application-requireme
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { photoFor } from '../documents/requirements';
 import { Role, User, UserStatus } from '../users/user.entity';
-import { ItContactDto, ItQueueDto, ItTasksDto, RemovalTaskDto, SetupSeatsDto, TaskUpdateDto } from './it.dto';
+import { ItContactDto, ItQueueDto, ItTasksDto, OtherEmailDto, RemovalTaskDto, SetupSeatsDto, TaskUpdateDto } from './it.dto';
 import { FORWARDING_NOT_DELETED } from './removal';
+import { addressChanges, emailsLeft, keptMessage, lockOtherEmail, mayCloseShared, otherEmails, RECORD_EMAILS_FIRST, saveOtherEmail } from './other-emails';
 import { dueFollowUpCount, dueFollowUps, markFollowUpDone, openFollowUps, removalFollowUps, returnFollowUps } from './follow-ups';
 import { accountOwners, formerOwners, previousOwnerConflict, sharedKey } from '../dispatch/shared-accounts';
 import { checkEmailFree } from '../company-accounts/accounts';
@@ -27,9 +28,10 @@ import { NotificationsService } from '../updates/notifications.service';
 import { ItLeaveActivity, ItLeaveRequest, ItLeaveTask, LEAVE_CHECKLIST, leaveTaskDone } from './it.entity';
 import { memberSetup, RESTORE_TASKS, RESTORE_UNCLOSED } from './it.entity';
 import { nameBefore } from '../dispatch/corrections';
-import { handedOver, IT_CHECKLIST, isOptionalTask, ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, itStatus, itStatusSql, PortalNotification, REMOVAL_CHECKLIST, RINGCENTRAL_OFF, removalScheduled, removalTaskDone, taskDone } from './it.entity';
+import { emailHandedOver, handedOver, IT_CHECKLIST, isOptionalTask, ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, itStatus, itStatusSql, PortalNotification, REMOVAL_CHECKLIST, RINGCENTRAL_OFF, removalScheduled, removalTaskDone, taskDone } from './it.entity';
 import { queueOnboarding } from '../updates/onboarding-group';
 import { checkedGuides } from './guides';
+import { canOpenMemberPage } from '../auth/policy';
 import { itAdminState } from '../updates/claude';
 
 const statusSql=itStatusSql('r');
@@ -142,7 +144,7 @@ export class ItService {
  constructor(private readonly db:DataSource,private readonly alerts:NotificationsService,private readonly config:ConfigService){}
  private allowRead(user:User){if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.IT_SPECIALIST,Role.GENERAL_MANAGER].includes(user.role))throw new ForbiddenException();}
  /** Section 84: whether the step's "their page" links can open the dispatcher page (administrators and the GM; IT can't). */
- private canOpenMember(user:User){return user.role===Role.SYSTEM_ADMIN||user.role===Role.GENERAL_MANAGER;}
+ private canOpenMember(user:User){return canOpenMemberPage(user);}
  private allowIt(user:User){if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.IT_SPECIALIST].includes(user.role))throw new ForbiddenException();}
  async queue(user:User,input:ItQueueDto){
   this.allowRead(user);
@@ -267,6 +269,8 @@ export class ItService {
    const [owner]=await em.query(`SELECT id FROM dispatch_members WHERE id = $1 OR "applicationId" = $2 LIMIT 1`,[request.memberId,request.applicationId]) as {id:string}[];
    const shownName=(request.profile as {proposedDisplayName?:string|null;displayName?:string|null}).proposedDisplayName??(request.profile as {displayName?:string|null}).displayName;
    const firstName=shownName?.trim().split(' ')[0]||null;
+   if(input.fromRingCentral&&assigned){const [holder]=await accountOwners(em,'RINGCENTRAL',assigned,owner?.id??null);
+    if(holder)throw new BadRequestException(`This number is already recorded for ${holder.name}. Check it in Compared with RingCentral. If their record is wrong, ask their manager to correct it. Your notes are kept.`);}
    const confirmedPrevious:string[]=[];
    for(const [field,kind,value,before,label] of [['companyEmail','EMAIL',companyEmail,request.companyEmail,'company email'],['ringCentralNumber','RINGCENTRAL',assigned,request.assignedRingCentralPhoneNumber,'RingCentral number']] as const){
     if(!value||sharedKey(kind,value)===sharedKey(kind,before??''))continue;
@@ -395,7 +399,7 @@ export class ItService {
  }
 
  // ── Removal: the reverse of setup, opened when a dispatcher who had IT setup is marked as left ──
- private async removalDetail(em:EntityManager,removal:ItRemovalRequest){
+ private async removalDetail(em:EntityManager,removal:ItRemovalRequest,records=true){
   const tasks=await em.getRepository(ItRemovalTask).findBy({requestId:removal.id});
   const activity=await em.getRepository(ItRemovalActivity).find({where:{requestId:removal.id},order:{createdAt:'ASC'}});
   const [names]=await em.query(`SELECT (SELECT "firstName" || ' ' || "lastName" FROM users WHERE id = $1) AS manager, (SELECT "firstName" || ' ' || "lastName" FROM users WHERE id = $2) AS "forwardTo",
@@ -405,17 +409,24 @@ export class ItService {
   // Their load board seats: live while IT works on it (who shares each sign-in now), as they were once it's finished. Section 84:
   // each says whether IT records it (record: ENDED) or leaves it for the people staying who share it (NONE), and who recorded it.
   const recorded=await recordedSeats(em,removal.id);
-  const listed=removal.completedAt?(removal.profile.seats??[]).map(seat=>({...seat,mc:null as string|null,placeholder:null as boolean|null})):(await removalSeatViews(em,removal.memberId)).map(view=>({...removalSeat(view),mc:view.mc,placeholder:view.placeholder}));
+  // Section 86: a seat still open to record carries its account's seats, for whoever records it (records is false for the GM).
+  const views=removal.completedAt?[]:await removalSeatViews(em,removal.memberId),ending=records?views.filter(view=>view.status!=='ENDED'&&seatToRecord(view)):[];
+  const pools=ending.length?await seatPools(em,ending.map(view=>view.accountId),ending.map(view=>view.signInEmail)):null;
+  const listed=removal.completedAt?(removal.profile.seats??[]).map(seat=>({...seat,mc:null as string|null,placeholder:null as boolean|null})):views.map(view=>{const pool=ending.includes(view)?pools?.get(view.accountId):undefined;return {...removalSeat(view),mc:view.mc,placeholder:view.placeholder,...(pool?{pool}:{})};});
   const seats=listed.map(seat=>{const done=recorded.get(seat.id);return {...seat,record:seatToRecord({sharedWith:seat.sharedWith}) ? 'ENDED' as const : 'NONE' as const,done:done?{byName:done.by,at:done.at}:null};});
   const seatsLeft=removal.completedAt?0:seats.filter(seat=>seat.record==='ENDED'&&!seat.done).length;
   // Who this is (HandPhotosItScreen): which photos IT can open, through member-photos.
   const photos=await photoPresence(em,removal.memberId);
   // Section 71 part B: follow-ups after the removal (an older page ignores them).
   const followUps=await removalFollowUps(em,removal.id);
+  // Section 88: their emails at other companies, each with its own record, and the one count of what is still to record.
+  const others=await otherEmails(em,removal),created=activity.find(event=>event.event==='REMOVAL_REQUEST_CREATED');
+  // A removal from before section 88 asked nobody about an email at another company: Suspend is then nobody's choice.
+  const emailAsked=!!removal.profile.companyEmail||removal.emailAction!=='SUSPEND'||created?.metadata.emailAsked===true;
   // Section 68 part 3: the checked IT guide for each step; the email step's is the one for the manager's choice.
   const guide=await checkedGuides(em,'REMOVAL');
   const drafts=(await itAdminState(em)).draftsOn;
-  return {drafts,photos,sharedSignIns:shared,seats,seatsLeft,followUps,request:{...removal,status:itStatus(removal,tasks),scheduled:removalScheduled(removal,usDay('latest')),dueDay:removalDueDay(removal,at=>usDay('latest',at)),handedOver:{email:handedOver(removal.profile,'EMAIL'),number:handedOver(removal.profile,'RINGCENTRAL')},managerName:names.manager as string|null,recordedByName:names.recordedBy as string|null,forwardToName:names.forwardTo as string|null,leftAt:names.leftAt as Date|null},
+  return {drafts,photos,sharedSignIns:shared,seats,seatsLeft,otherEmails:others.map(item=>({...item,mayClose:!item.keepers.length||mayCloseShared(item.keepers)})),emailsLeft:emailsLeft(removal,others),emailAsked,followUps,request:{...removal,status:itStatus(removal,tasks),scheduled:removalScheduled(removal,usDay('latest')),dueDay:removalDueDay(removal,at=>usDay('latest',at)),handedOver:{email:!!removal.profile.companyEmail&&emailHandedOver(removal.profile,removal.profile.companyEmail),number:handedOver(removal.profile,'RINGCENTRAL')},managerName:names.manager as string|null,recordedByName:names.recordedBy as string|null,forwardToName:names.forwardTo as string|null,leftAt:names.leftAt as Date|null},
    tasks:REMOVAL_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);return task?[{...task,label:template.label,description:template.description,optional:!!template.optional,guide:guide(template.key,template.key==='GOOGLE_WORKSPACE'?removal.emailAction:'')}]:[];}),activity};
  }
  /** Section 71 part B: a follow-up after a removal marked done (IT and administrators; the controller checks the role). */
@@ -425,7 +436,7 @@ export class ItService {
  }
  async getRemoval(user:User,id:string){
   this.allowRead(user);const removal=await this.db.getRepository(ItRemovalRequest).findOneBy({id});if(!removal)throw new NotFoundException();
-  return this.removalDetail(this.db.manager,removal);
+  return this.removalDetail(this.db.manager,removal,seesSeats(user));
  }
  async removalTask(user:User,id:string,key:string,input:RemovalTaskDto){
   this.allowIt(user);await onboardingLimit(this.db,'it-task:'+user.id,120,60);
@@ -461,7 +472,9 @@ export class ItService {
    // An older page (before section 40) completes RingCentral by saying what happened to the number, as it did then.
    const olderPage=key==='RINGCENTRAL'&&!!input.numberOutcome&&!input.ringCentralOff;
    if(olderPage&&input.status==='COMPLETED')removal.numberOutcome=input.numberOutcome!;
-   if(key==='GOOGLE_WORKSPACE'&&input.status==='COMPLETED'&&removal.profile.companyEmail&&!handedOver(removal.profile,'EMAIL')&&!removal.emailDone)throw new BadRequestException('Choose what you did with the account first.');
+   if(key==='GOOGLE_WORKSPACE'&&input.status==='COMPLETED'&&removal.profile.companyEmail&&!emailHandedOver(removal.profile,removal.profile.companyEmail)&&!removal.emailDone)throw new BadRequestException('Choose what you did with the account first.');
+   // Section 88: completed only once each email at another company is recorded. A step completed before stays so when its notes change.
+   if(key==='GOOGLE_WORKSPACE'&&input.status==='COMPLETED'&&task.status!=='COMPLETED'&&emailsLeft(removal,await otherEmails(em,removal)).others.length)throw new BadRequestException(RECORD_EMAILS_FIRST);
    if(key==='RINGCENTRAL'&&input.status==='COMPLETED'&&removal.profile.ringCentralNumber&&!handedOver(removal.profile,'RINGCENTRAL')&&!olderPage&&RINGCENTRAL_OFF.some(item=>!removal.ringCentralOff.includes(item)))throw new BadRequestException('Tick each one turned off first: the user, SMS, and inbound and outbound call recording.');
    const previous=task.status;task.status=input.status;task.notes=notes;task.updatedBy=user.id;await em.save(task);
    await em.getRepository(ItRemovalActivity).save({requestId:id,actorId:user.id,event:'TASK_UPDATED',metadata:{key,previousStatus:previous,newStatus:input.status,...(input.emailDone?{emailDone:input.emailDone}:{}),...(input.ringCentralOff?{ringCentralOff:removal.ringCentralOff.join(',')}:{})}});
@@ -511,6 +524,33 @@ export class ItService {
    await endSeatAsLeft(em,seat.id,user.id);
    await em.getRepository(ItRemovalActivity).save({requestId:id,actorId:user.id,event:'SEAT_RECORDED',metadata:{seatId:seat.id,provider:view.provider,account:view.account}});
    removal.version+=1;await em.save(removal);return this.removalDetail(em,removal);
+  });
+ }
+ /**
+  * Section 88: what IT did by hand with one of a leaver's emails at another company, or that a kept one's password was changed.
+  * Recorded once for the address as it is now; a by-hand record can be changed until the step is completed.
+  */
+ async recordOtherEmail(user:User,id:string,accountId:string,input:OtherEmailDto){
+  this.allowIt(user);await onboardingLimit(this.db,'it-task:'+user.id,120,60);
+  return this.db.transaction(async em=>{
+   const removal=await lockOtherEmail(em,id,accountId);if(!removal)throw new NotFoundException();
+   if(removal.completedAt)throw new ConflictException('This removal is finished and cannot be changed.');
+   if(removal.cancelledAt)throw new ConflictException('This removal was cancelled: the dispatcher is staying.');
+   const row=(await otherEmails(em,removal)).find(item=>item.id===accountId);if(!row)throw new NotFoundException();
+   if(removalScheduled(removal,usDay('latest')))throw new BadRequestException('They’re still working: record what you did from their last day.');
+   const changed=()=>new ConflictException({message:'This request changed. Reload before saving.',reason:'RELOAD'});
+   if(removal.version!==input.version)throw changed();
+   const task=await em.getRepository(ItRemovalTask).findOneBy({requestId:id,key:'GOOGLE_WORKSPACE'});
+   if(!task||task.status==='COMPLETED')throw new ConflictException('This removal has no open Google Workspace step.');
+   const {outcome}=input,done=row.done;
+   if(outcome==='PASSWORD_CHANGED'){if(done||!row.keepers.length)throw changed();}
+   else if(outcome==='PASSWORD_NOT_CHANGED'){if(done?.did!=='PASSWORD_CHANGED')throw changed();}
+   // What a Google button did stands; a by-hand record may be changed.
+   else if(done&&(done.by==='GOOGLE'||done.did==='PASSWORD_CHANGED'))throw changed();
+   else if(!done&&row.keepers.length&&!mayCloseShared(row.keepers))throw new ConflictException({message:keptMessage(row.keepers),reason:'RELOAD'});
+   if(done?.did===outcome)return this.removalDetail(em,removal);
+   await saveOtherEmail(em,removal,user.id,{accountId,company:row.company,changes:(await addressChanges(em,removal.memberId)).get(accountId)??0,result:outcome==='PASSWORD_NOT_CHANGED'?'UNDONE':'DONE',by:'HAND',did:outcome==='PASSWORD_NOT_CHANGED'?null:outcome});
+   return this.removalDetail(em,removal);
   });
  }
  // ── Leave (section 35): suspending someone's accounts while they're away, and restoring them ──
