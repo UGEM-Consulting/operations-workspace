@@ -213,7 +213,7 @@ export class AccountsRegisterService {
       closedRows.set(id, row);
     }
     const listed = accounts.map(({ without, mailbox, ...account }) => ({ ...account, closure: account.closure as Closure | null, mailbox: mailbox && { ...mailbox, without: without ?? (closedKeys.has(idOf(account)) ? 'CLOSED' as const : null) }, ...flagOf(account, work), heldBy: two.get(idOf(account)) ?? null, closing: closingOf(account, byKey, records, coverage, signsInTo), canRecordMailbox: (account.state === 'LEFT_OPEN' || account.state === 'NO_OWNER') && !listingRemoval(account), holders: account.holders.map(holder => ({ memberId: holder.memberId, name: holder.name, status: holder.status, sources: holder.sources, closed: holder.closed, leftOn: leftOn.get(holder.memberId) ?? null })) }));
-    return { ...rest, ...registerAccess(user), counts: { ...rest.counts, heldByTwo: [...two.values()].filter(held => held.counted).length },
+    return { ...rest, ...registerAccess(user),
       accounts: [...listed, ...[...closedRows.values()].map(row => ({ ...row, state: 'CLOSED' as const, reason: 'CLOSED_ELSEWHERE' as const, removalId: null, mailbox: null, users: [], heldBy: null, closing: null, canRecordMailbox: false }))]
         .sort((a, b) => a.kind.localeCompare(b.kind) || a.value.localeCompare(b.value)),
       // An open removal shows their seats as they are now, so it lists every seat still open.

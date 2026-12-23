@@ -18,7 +18,7 @@ import { seatState, seatWords } from '@/features/load-boards/seat-count';
 import type { AccountsRegister } from '@/lib/api-schemas';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { cn } from '@/lib/utils';
-import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagged, hasSeatNumber, heldWords, isOver, kindWords, leavers, nobodyHere, offersMailbox, owned, provider, seatMatches, showAccount, stateOf, tabOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words';
+import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagged, hasSeatNumber, heldWords, isOver, kindWords, leavers, nobodyHere, offersMailbox, owned, provider, seatMatches, showAccount, stateOf, tabOf, unchecked, usedWords, whyWords, whose, withoutMailbox, type Account, type Board, type Seat } from './register-words';
 
 /** What an account's seats are (section 86): Truckstop bills per seat; a DAT account has a number of seats, or none recorded yet. */
 const seatsOf = (board: Board) => board.placeholder ? { text: `${board.used} used`, note: 'Not a real account' } : board.billing === 'PER_SEAT' ? { text: `${board.used} used`, note: 'Billed per seat' }
@@ -104,9 +104,10 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
       : removal && open(removal, 'Open removal', about), canChange && removal ? [{ label: 'Open removal', icon: ExternalLink, onSelect: () => router.push(removal) }] : []);
     if (nobodyHere(account)) return actions(row, about, removal && open(removal, 'Open removal', about));
     if (account.closure?.id && canChange) return actions(row, about, <Button size="sm" variant="outline" className={wide} aria-label={`Not closed: ${about}`} onClick={() => ask({ as: 'notClosed', account, row })}>Not closed</Button>);
-    const words = account.kind === 'NUMBER' ? 'Not a company line' : 'Not a mailbox', setup = account.heldBy?.setupId ? `/it/tasks/${account.heldBy.setupId}` : null;
-    // Two people here have it, one on an open setup: the setup first, since that is where IT corrects it.
-    if (setup) return actions(row, about, open(setup, 'Open setup', about), account.mailbox && canChange ? [{ label: words, icon: account.kind === 'NUMBER' ? Phone : Mail, onSelect: () => ask({ as: 'notMailbox', account, row, menu: true }) }] : []);
+    const words = account.kind === 'NUMBER' ? 'Not a company line' : 'Not a mailbox';
+    // Two people here have it: an open setup first, since that is where IT corrects it (the others in the menu). A mailbox answer isn't what to do next.
+    const [setup, ...more] = account.heldBy?.people.filter(item => item.setupId) ?? [], setupHref = (item: { setupId: string | null }) => `/it/tasks/${item.setupId}`;
+    if (account.heldBy) return actions(row, about, setup && open(setupHref(setup), 'Open setup', `${setup.name}, ${about}`), [...more.map(item => ({ label: `Open ${whose(item.name)} setup`, icon: ExternalLink, onSelect: () => router.push(setupHref(item)) })), ...(account.mailbox && canChange ? [{ label: words, icon: account.kind === 'NUMBER' ? Phone : Mail, onSelect: () => ask({ as: 'notMailbox', account, row, menu: true }) }] : [])]);
     return account.mailbox && canChange ? actions(row, about, <Button size="sm" variant="outline" className={wide} aria-label={`${words}: ${about}`} onClick={() => ask({ as: 'notMailbox', account, row })}>{words}</Button>) : null;
   };
   const nothing = q ? <div className="space-y-3 px-5 py-6"><p className="text-sm">Nothing matches “{q}” here.</p><Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => { setSearch(''); document.getElementById(SEARCH)?.focus(); }}>Clear search</Button></div>
@@ -149,7 +150,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
       {/* A phone picks the list here; its tabs would scroll out of sight (RegisterPhoneScreen). */}
       <TabsSelect id="register-show" value={tab} onValueChange={setTab} items={tabs} />
       <Tabs label="Accounts register" value={tab} onValueChange={setTab} className="max-sm:[&_[role=tablist]]:hidden" items={tabs} panels={{
-        attention: <div className="space-y-4"><Card><CardHeader title="Needs attention" description="Still open for someone who left, used with no owner, held by two people, or more sign-ins than seats." />
+        attention: <div className="space-y-4"><Card><CardHeader title="Needs attention" description="Still open for someone who left, used with no owner, held by 2 or more people, or more sign-ins than seats." />
           {(found.attention.length > 0 || found.over.length + found.seats.length === 0) && accountTable(found.attention, 'Needs attention', true)}
           {found.over.length + found.seats.length > 0 && <ul aria-label="Load boards" className={found.attention.length ? undefined : 'mt-3'}>
             {found.over.map(board => seatRow(board.id, `${board.name} · ${seatWords({ used: board.used, seats: board.paidSeats ?? 0 })}`, 'End a seat nobody needs, or change the number of seats.', actions(`reg-over-${board.id}`, board.name, open(boardHref(board.id), 'Open account', board.name),

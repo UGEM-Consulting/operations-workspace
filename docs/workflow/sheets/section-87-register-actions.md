@@ -30,7 +30,7 @@ One button a row, and a ⋯ menu for the rest. "Record as company mailbox" is "R
 | A DAT account over its seats | "End a seat nobody needs, or change the number of seats." | Open account | Edit number of seats (today's dialog) |
 
 - When two people who left held it, the row follows the one whose open removal lists it.
-- **Held by 2 people** is new, for two people working here who both have the value on their own records. Someone recorded as using it, someone who took it over, and a holder whose removal is open don't count. With three, it says 3. When several lines fit, the first in the table wins.
+- **Held by 2 people** is new, for two people working here who both have the value on their own records. Someone recorded as using it, someone who took it over, and a holder whose removal is open, or finished before they are marked as left, don't count. Two on managers' records: "Ask the managers of Riley Stone and Chris Banks whose it is. If it isn't their person's, they remove it from the record. If that person uses it too, they then add it again as shared." Two open setups: "It is on the open setups of Alex Kim and Nina Okafor. Correct the wrong one.", with the second one's setup in the menu. With three, it says 3. When several lines fit, the first in the table wins.
 
 ### Record as closed
 - IT says: I checked in Google or RingCentral, and this account is closed. The workspace changes nothing there.

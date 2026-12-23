@@ -57,8 +57,8 @@ function heldByWords({ fix, count, people }: NonNullable<Account['heldBy']>): st
   if (fix === 'IT') return `IT set up ${count === 2 ? 'both' : 'all of them'}. It can’t be corrected here yet.`;
   if (!first) return null;
   switch (fix) {
-    case 'SETUP': return `Correct it on ${whose(first.name)} setup.`;
-    case 'RECORD': return more.length ? `Ask the managers of ${names(people)} whose it is. It comes off the other’s record, and is added again as shared if they use it too.`
+    case 'SETUP': return more.length ? `It is on the open setups of ${names(people)}. Correct the wrong one.` : `Correct it on ${whose(first.name)} setup.`;
+    case 'RECORD': return more.length ? `Ask the managers of ${names(people)} whose it is. If it isn’t their person’s, they remove it from the record. If that person uses it too, they then add it again as shared.`
       : `Ask ${whose(first.name)} manager to remove it from ${whose(first.name.split(' ')[0])} record. If ${first.name.split(' ')[0]} uses it too, they then add it again as shared.`;
     case 'OTHER_COMPANY': return `Ask ${whose(first.name)} manager to correct the account at ${first.company}${more.map(person => `, or ${whose(person.name)} manager the one at ${person.company}`).join('')}.`;
     default: return null;
@@ -87,7 +87,7 @@ export function heldWords(holder: Holder, { state, heldBy }: Pick<Account, 'stat
 export const usedWords = (account: Account) => account.users.length ? `${account.holders.length ? 'Also used' : 'Used'} by ${account.users.map(user => user.name).join(', ')}` : null;
 
 const leftWords = (holder: Holder, year: number) => `left${holder.leftOn ? ` ${dayLabel(holder.leftOn, !holder.leftOn.startsWith(String(year)))}` : ''}`;
-const whose = (name: string) => `${name}’${name.endsWith('s') ? '' : 's'}`;
+export const whose = (name: string) => `${name}’${name.endsWith('s') ? '' : 's'}`;
 /** Those who left whose account is still open: who Record as closed answers for. */
 export const leavers = (account: Account) => account.holders.filter(holder => holder.status === 'LEFT' && !holder.closed);
 /** What the Record as closed dialog says: the API decides what it closes and what a read covers, this only words it. */

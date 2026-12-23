@@ -15,12 +15,15 @@ export type AccountKind = 'EMAIL' | 'NUMBER';
 export const keyOf = (kind: AccountKind, value: string) => kind === 'EMAIL' ? value.trim().toLowerCase() : phoneKey(value) ?? '';
 export const CHANGED = 'This changed meanwhile. Check the row again.';
 
+/** keyOf as SQL, and the columns each kind is recorded in: IT's setups, and the manager's records and accounts at other companies. */
+export const keySqlOf = (kind: AccountKind, column: string) => kind === 'EMAIL' ? `lower(trim(${column}))` : phoneSqlOf(column);
+export const COLUMNS = { EMAIL: { setup: 'companyEmail', recorded: 'companyEmail' }, NUMBER: { setup: 'assignedRingCentralPhoneNumber', recorded: 'ringCentralNumber' } } as const;
 /**
  * The key of someone's (d) main email or number: IT's newest setup, else the manager's record. Another one still on those records
  * that is also on their closed account at another company is that account's, so it closes with it (the register's movedAway).
  */
 export function mainKeySql(kind: AccountKind) {
-  const [setup, recorded] = kind === 'EMAIL' ? ['companyEmail', 'companyEmail'] : ['assignedRingCentralPhoneNumber', 'ringCentralNumber'], key = (column: string) => kind === 'EMAIL' ? `lower(trim(${column}))` : phoneSqlOf(column);
+  const { setup, recorded } = COLUMNS[kind], key = (column: string) => keySqlOf(kind, column);
   return `coalesce((SELECT ${key(`z."${setup}"`)} FROM it_onboarding_requests z WHERE z."cancelledAt" IS NULL AND z."${setup}" IS NOT NULL AND (z."memberId" = d.id OR z."applicationId" = d."applicationId")
     ORDER BY z."createdAt" DESC LIMIT 1), (SELECT ${key(`m."${recorded}"`)} FROM existing_member_records m WHERE m."memberId" = d.id))`;
 }
@@ -138,7 +141,7 @@ export async function removeClosure(em: Query, actorId: string, which: { id: str
 /** Keeping records deleted someone: an answer no remaining record names goes too, since it holds their email or number. */
 export async function forgetUnnamedClosures(em: Query) {
   const named = (kind: AccountKind) => {
-    const key = (column: string) => kind === 'EMAIL' ? `lower(trim(${column}))` : phoneSqlOf(column), [recorded, setup, shared] = kind === 'EMAIL' ? ['companyEmail', 'companyEmail', 'EMAIL'] : ['ringCentralNumber', 'assignedRingCentralPhoneNumber', 'RINGCENTRAL'];
+    const key = (column: string) => keySqlOf(kind, column), { setup, recorded } = COLUMNS[kind], shared = kind === 'EMAIL' ? 'EMAIL' : 'RINGCENTRAL';
     return [`SELECT ${key(`"${recorded}"`)} AS key FROM existing_member_records`, `SELECT ${key(`"${setup}"`)} FROM it_onboarding_requests`, `SELECT ${key(`"${recorded}"`)} FROM member_company_accounts`, `SELECT ${key('value')} FROM member_shared_accounts WHERE kind = '${shared}'`].join(' UNION ALL ');
   };
   for (const kind of ['EMAIL', 'NUMBER'] as const) await em.query(`DELETE FROM account_closures c WHERE c.kind = '${kind}' AND NOT EXISTS(SELECT 1 FROM (${named(kind)}) n WHERE n.key = c."valueKey")`);

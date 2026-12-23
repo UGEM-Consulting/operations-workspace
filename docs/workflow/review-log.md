@@ -848,6 +848,14 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-23 | S87 slice 2 fixes | wording, engineer | wording | Later | Dialog says a value closes, or that nothing else flags it, when another record still holds it | fixed |
 | 2026-12-23 | S87 slice 2 fixes | tests | test-gap | Later | Main company with no key, and answers named by a setup or shared account, untested | later |
 | 2026-12-23 | S87 slice 2 staging | staging test | test-gap | Should fix | Can't-check warning missing on an account no other company holds: the row compared with its own copy | fixed |
+| 2026-12-23 | S87 slice 3 | engineer, tests | missing-state | Should fix | Someone whose removal is finished counts as a holder again until they are marked as left | fixed |
+| 2026-12-23 | S87 slice 3 | wording | wording | Should fix | Line for several managers' records unclear, and wrong with three holders | fixed |
+| 2026-12-23 | S87 slice 3 | wording, ux | wording | Later | Two open setups: only the newest named, as if it were the wrong one | fixed |
+| 2026-12-23 | S87 slice 3 | ux | design-mismatch | Later | Not a mailbox is the main button on a held-by-2 row | fixed |
+| 2026-12-23 | S87 slice 3 | tests | test-gap | Later | Two people to correct in the same place: order and setupId untested | fixed |
+| 2026-12-23 | S87 slice 3 | wording | wording | Later | Card says "two people", badge and alert "2" or "2 or more" | fixed |
+| 2026-12-23 | S87 slice 3 | architect | duplicated-rule | Later | Kind-to-columns mapping copied from mainKeySql | fixed |
+| 2026-12-23 | S87 slice 3 | architect | scope-value | Later | counts.heldByTwo sent, read by no page | fixed |
 
 From the section 88 slice 1 code review (Dec 22, 2026):
 - duplicated-rule (new): a script that fails on a kind-only EMAIL hand-over test (`handedOver(…, 'EMAIL')`, `usedBy` with only `kind`, in SQL or TypeScript) outside a short allowlist (seen in: S88 slice 1, items 4 and 6; same type in S84, S85, S86).
@@ -870,3 +878,8 @@ From the section 92 slice 1 review (Dec 23):
 - test-gap: one table over `JOBS`, each with its “still going” case (lock, lease, 409 or in-process guard), seeded with an earlier good run and failing when a job has no case; build it with “each job’s outside service fails” (seen in: System health 2+3; now S90 slice 1).
 - accessibility: a script that fails when an in-page `href="#…"` points to an id on an element that can’t take focus (seen in: S88 slice 1 and its fixes; now S90 slice 1).
 - wording: snapshot every whole `stateLines` sentence per job and state (seen in: S85 slice 1, System health 2+3; now S90 slice 1).
+
+From the section 87 slice 3 review (Dec 23):
+- missing-state and test-gap: extend the proposed "Who holds a number, one fixture" with a holder whose removal is open, finished and reversed, and two holders in each place (open setup, record, other company), checking heldBy for each (seen in: S85 slices 2 and 3, S87 design, S87 slices 1 and 2; now S87 slice 3).
+- wording: extend the proposed "Built-strings diff" to list any sentence in register-words.ts, plural ones included, that the sheet doesn't have (seen in: S82, S84, S86, S88 design; now S87 slice 3).
+- duplicated-rule (new): a script that fails when assignedRingCentralPhoneNumber and ringCentralNumber are picked by kind outside COLUMNS in account-closures.ts and a short allowlist (seen in: S87 slice 2; now S87 slice 3).

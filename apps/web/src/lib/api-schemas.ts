@@ -548,12 +548,12 @@ export const accountsRegisterSchema = z.looseObject({
     closing: z.looseObject({ seen: text, note: z.boolean(), values: z.array(z.looseObject({ kind: text, value: text, covered: z.boolean(), here: z.array(text), seats: z.array(text), closes: z.boolean() })), companies: z.array(z.looseObject({ name: text, company: text })) }).nullable().optional().catch(undefined),
     closure: z.looseObject({ id: nullableText, version: z.number().nullable(), note: nullableText, by: nullableText, on: nullableText }).nullable().optional().catch(undefined),
     // Slice 3: two people here who both have it on their own records; counted: in Needs attention. An older API sends none.
-    heldBy: z.looseObject({ count: z.number(), fix: text, counted: z.boolean(), setupId: nullableText, people: z.array(z.looseObject({ memberId: text, name: text, company: nullableText })) }).nullable().optional().catch(undefined),
+    heldBy: z.looseObject({ count: z.number(), fix: text, counted: z.boolean(), people: z.array(z.looseObject({ memberId: text, name: text, company: nullableText, setupId: nullableText })) }).nullable().optional().catch(undefined),
     holders: z.array(z.looseObject({ memberId: text, name: text, status: text, sources: z.array(text), closed: z.boolean(), leftOn: nullableText.optional().catch(undefined) })),
     users: z.array(z.looseObject({ memberId: text, name: text })) })),
   boards: z.array(z.looseObject({ id: text, provider: text, name: text, placeholder: z.boolean(), paidSeats: z.number().nullable(), billing: z.enum(['FIXED', 'PER_SEAT']).optional().catch(undefined), version: z.number(), company: nullableText, archived: z.boolean(), used: z.number() })),
   seats: z.array(z.looseObject({ id: text, accountId: text, signInEmail: text, status: text, memberId: text, name: text, memberStatus: text, removalId: nullableText.optional().catch(undefined) })),
-  counts: z.looseObject({ leftOpen: z.number(), noOwner: z.number(), overPaid: z.number(), seatsLeft: z.number(), heldByTwo: z.number().optional().catch(undefined) }),
+  counts: z.looseObject({ leftOpen: z.number(), noOwner: z.number(), overPaid: z.number(), seatsLeft: z.number() }),
   canChange: z.boolean().optional().catch(undefined), canOpenMember: z.boolean().optional().catch(undefined) });
 export type AccountsRegister = z.infer<typeof accountsRegisterSchema>;
 

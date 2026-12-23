@@ -19,13 +19,14 @@ test('every reason has its words, and an API that sends none shows nothing', () 
   assert.match(whyWords(account({ reason: 'USED_HERE', users: [{ memberId: 'a', name: 'Riley Stone' }, { memberId: 'b', name: 'Alex Kim' }] }))!, /^Riley Stone and Alex Kim still use it\./);
 });
 test('two people here with the same number: who corrects it, and whether it needs attention', () => {
-  const riley = { memberId: 'a', name: 'Riley Stone', company: null }, chris = { memberId: 'b', name: 'Chris Banks', company: null };
-  const held = (over: Partial<NonNullable<Account['heldBy']>>) => account({ state: 'IN_USE', reason: null, heldBy: { count: 2, fix: 'RECORD', counted: true, setupId: null, people: [chris], ...over } });
-  assert.deepEqual([held({}), held({ fix: 'SETUP', setupId: 's' }), held({ fix: 'OTHER_COMPANY', people: [{ ...riley, company: 'Lakeside Logistics' }] }), held({ fix: 'IT' }), held({ fix: 'IT', count: 3 })].map(whyWords), [
+  const riley = { memberId: 'a', name: 'Riley Stone', company: null, setupId: null }, chris = { memberId: 'b', name: 'Chris Banks', company: null, setupId: null };
+  const held = (over: Partial<NonNullable<Account['heldBy']>>) => account({ state: 'IN_USE', reason: null, heldBy: { count: 2, fix: 'RECORD', counted: true, people: [chris], ...over } });
+  assert.deepEqual([held({}), held({ fix: 'SETUP', people: [{ ...chris, setupId: 's' }] }), held({ fix: 'OTHER_COMPANY', people: [{ ...riley, company: 'Lakeside Logistics' }] }), held({ fix: 'IT' }), held({ fix: 'IT', count: 3 })].map(whyWords), [
     'Ask Chris Banks’ manager to remove it from Chris’ record. If Chris uses it too, they then add it again as shared.', 'Correct it on Chris Banks’ setup.', 'Ask Riley Stone’s manager to correct the account at Lakeside Logistics.',
     'IT set up both. It can’t be corrected here yet.', 'IT set up all of them. It can’t be corrected here yet.']);
   // On both managers' records nobody can tell whose it is: neither is named as the wrong one.
-  assert.match(whyWords(held({ people: [riley, chris] }))!, /^Ask the managers of Riley Stone and Chris Banks whose it is\./);
+  assert.equal(whyWords(held({ people: [riley, chris] })), 'Ask the managers of Riley Stone and Chris Banks whose it is. If it isn’t their person’s, they remove it from the record. If that person uses it too, they then add it again as shared.');
+  assert.equal(whyWords(held({ fix: 'SETUP', people: [riley, chris] })), 'It is on the open setups of Riley Stone and Chris Banks. Correct the wrong one.');
   assert.equal(whyWords(held({ fix: 'OTHER_COMPANY', people: [{ ...riley, company: 'Lakeside' }, { ...chris, company: 'Cedar' }] })), 'Ask Riley Stone’s manager to correct the account at Lakeside, or Chris Banks’ manager the one at Cedar.');
   assert.deepEqual(stateOf(held({ count: 3 })), { label: 'Held by 3 people', tone: 'warning' });
   // Shown and not counted when nobody can correct it; an older API sends nothing, and a newer place has no words yet.

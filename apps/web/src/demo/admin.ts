@@ -157,7 +157,7 @@ export function accountsRegister(): AccountsRegister {
   const owen = fullName(PEOPLE.find(item => item.id === OWEN)!), IT = 'Taylor Brooks';
   const JORDAN = uid(5, 2), AVERY = uid(5, 3), NINA = uid(5, 6), DIEGO = uid(5, 7);
   const held = (value: string, fix: string, holders: Row['holders'], who: string, { setupId = null, company = null }: { setupId?: string | null; company?: string | null } = {}) => row(value, 'IN_USE', { holders,
-    heldBy: { count: 2, fix, counted: fix !== 'IT', setupId, people: holders.filter(item => fix === 'IT' || item.memberId === who).map(item => ({ memberId: item.memberId, name: item.name, company })) } });
+    heldBy: { count: 2, fix, counted: fix !== 'IT', people: holders.filter(item => fix === 'IT' || item.memberId === who).map(item => ({ memberId: item.memberId, name: item.name, company, setupId })) } });
   const accounts = [
     ...PEOPLE.filter(item => item.companyEmail && item.status !== 'LEFT').slice(0, 5).flatMap(item => [item.companyEmail!, item.ringCentral].filter(value => !!value).map(value => item.id === LEAVER
       ? row(value!, 'LEFT_OPEN', { reason: 'ON_REMOVAL', removalId: REMOVAL, holders: [holder(item.id, ['IT'])] }) : row(value!, 'IN_USE', { holders: [holder(item.id, ['IT'])] }))),
@@ -183,7 +183,7 @@ export function accountsRegister(): AccountsRegister {
     billing: account.provider === 'TRUCKSTOP' ? 'PER_SEAT' as const : 'FIXED' as const, company: account.mc, archived: false, used: new Set(seats.filter(seat => seat.accountId === account.id).map(seat => seat.signInEmail)).size }));
   const count = (state: string) => accounts.filter(account => account.state === state).length;
   return { accounts, boards, seats, canChange: true,
-    counts: { leftOpen: count('LEFT_OPEN'), noOwner: count('NO_OWNER'), overPaid: boards.filter(board => board.paidSeats !== null && board.used > board.paidSeats).length, seatsLeft: seats.filter(seat => seat.memberStatus === 'LEFT').length, heldByTwo: accounts.filter(account => account.heldBy?.counted).length } };
+    counts: { leftOpen: count('LEFT_OPEN'), noOwner: count('NO_OWNER'), overPaid: boards.filter(board => board.paidSeats !== null && board.used > board.paidSeats).length, seatsLeft: seats.filter(seat => seat.memberStatus === 'LEFT').length } };
 }
 export const itTargets = (): ItTargets => ({ setupDays: 3, accountDays: 3, signInDays: 1, seatDays: 2, version: 1, updatedAt: null, updatedBy: null });
 export function itCover(): ItCover {

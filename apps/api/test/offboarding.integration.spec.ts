@@ -622,9 +622,9 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
   });
 
   describe('Held by 2 people on the Accounts register (section 87, slice 3)', () => {
-    interface HeldBy { count: number; fix: string; counted: boolean; setupId: string | null; people: { memberId: string; name: string; company: string | null }[] }
+    interface HeldBy { count: number; fix: string; counted: boolean; people: { memberId: string; name: string; company: string | null; setupId: string | null }[] }
     const NUMBER = '+1 202 555 0144';
-    const list = async () => (await agents.it.get('/api/accounts-register').set(headers).expect(200)).body as { accounts: { value: string; state: string; canRecordMailbox: boolean; heldBy: HeldBy | null }[]; counts: { heldByTwo: number } };
+    const list = async () => (await agents.it.get('/api/accounts-register').set(headers).expect(200)).body as { accounts: { value: string; state: string; canRecordMailbox: boolean; heldBy: HeldBy | null }[] };
     const held = async (key = '2025550144') => { const { accounts } = await list(); return accounts.find(account => account.value.replace(/\D/g, '').replace(/^1/, '') === key)?.heldBy ?? null; };
     // Everyone starts with a number of their own; each test then says who also has NUMBER.
     let last = 100;
@@ -641,18 +641,21 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     it('says where it is corrected: an open setup, then a manager’s record, then another company, and counts neither of two finished setups', async () => {
       const riley = await person('Riley', NUMBER), alex = await person('Alex', '(202) 555-0144');
       // Both finished, written differently: shown, and not counted.
-      expect(await held()).toEqual({ count: 2, fix: 'IT', counted: false, setupId: null, people: expect.arrayContaining([expect.objectContaining({ memberId: riley.memberId }), expect.objectContaining({ memberId: alex.memberId })]) });
-      expect((await list()).counts.heldByTwo).toBe(0);
+      expect(await held()).toEqual({ count: 2, fix: 'IT', counted: false, people: expect.arrayContaining([expect.objectContaining({ memberId: riley.memberId }), expect.objectContaining({ memberId: alex.memberId })]) });
       const drew = await person('Drew'); await elsewhere(drew.memberId, 'Lakeside Logistics', '202-555-0144');
-      expect(await held()).toMatchObject({ count: 3, fix: 'OTHER_COMPANY', counted: true, setupId: null, people: [{ memberId: drew.memberId, company: 'Lakeside Logistics' }] });
+      expect(await held()).toMatchObject({ count: 3, fix: 'OTHER_COMPANY', counted: true, people: [{ memberId: drew.memberId, company: 'Lakeside Logistics', setupId: null }] });
       const jordan = await byHand('Jordan'); await record(jordan, NUMBER);
       expect(await held()).toMatchObject({ count: 4, fix: 'RECORD', counted: true, people: [{ memberId: jordan, name: 'Jordan Fictional', company: null }] });
       const kim = await person('Kim', NUMBER, { setupDone: false });
-      expect(await held()).toMatchObject({ count: 5, fix: 'SETUP', counted: true, setupId: kim.setupId, people: [{ memberId: kim.memberId }] });
-      const { accounts, counts } = await list();
+      expect(await held()).toMatchObject({ count: 5, fix: 'SETUP', counted: true, people: [{ memberId: kim.memberId, setupId: kim.setupId }] });
+      const { accounts } = await list();
       // The state stays In use, which the compare pages read, and it is never offered as a company line.
       expect(accounts.find(account => account.heldBy)).toMatchObject({ state: 'IN_USE', canRecordMailbox: false });
-      expect(counts.heldByTwo).toBe(1);
+      // Two open setups: the latest first, each with its own setup.
+      const lou = await person('Lou', NUMBER, { setupDone: false });
+      await db.query(`UPDATE it_onboarding_requests SET "createdAt" = "createdAt" - interval '1 day' WHERE id = $1`, [kim.setupId]);
+      expect((await held())!.people.map(item => [item.memberId, item.setupId])).toEqual([[lou.memberId, lou.setupId], [kim.memberId, kim.setupId]]);
+      await db.query('UPDATE it_onboarding_requests SET "assignedRingCentralPhoneNumber" = NULL WHERE id = $1', [lou.setupId]);
       // Corrected on the setup, the next one to correct shows.
       await db.query('UPDATE it_onboarding_requests SET "assignedRingCentralPhoneNumber" = \'+1 202 555 0199\' WHERE id = $1', [kim.setupId]);
       expect(await held()).toMatchObject({ count: 4, fix: 'RECORD' });
@@ -683,8 +686,14 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
       await db.query(`DELETE FROM it_onboarding_requests WHERE "memberId" = $1 AND purpose = 'SUPPORT'`, [sam.memberId]);
       // Leaving in a few days, with IT's removal open; then gone.
       await leave(sam.memberId, { leftAt: ahead(5) });
-      expect((await removalOf(sam.memberId)).completedAt).toBeNull();
+      const removal = await removalOf(sam.memberId);
+      expect(removal.completedAt).toBeNull();
       expect(await held()).toBeNull();
+      // Finished before they are marked as left (Remove access now): IT took it off, though they still show as working here. Back after all, it is theirs again.
+      await db.query(`UPDATE it_removal_requests SET "completedAt" = now(), "emailDone" = 'ARCHIVED', "ringCentralOff" = '{USER,SMS,INBOUND_RECORDING,OUTBOUND_RECORDING}' WHERE id = $1`, [removal.id]);
+      expect([(await db.query('SELECT status FROM dispatch_members WHERE id = $1', [sam.memberId]))[0].status, await held()]).toEqual(['ACTIVE', null]);
+      await db.query(`UPDATE it_removal_requests SET "cancelledAt" = now(), "reversedAt" = now() WHERE id = $1`, [removal.id]);
+      expect((await held())?.count).toBe(2);
       await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [sam.memberId]);
       expect(await held()).toBeNull();
       // One closed at another company isn't held; opened again, it is.
