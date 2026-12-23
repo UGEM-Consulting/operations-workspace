@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Req } from '@nestjs/common';
 import { Role } from '../users/user.entity';
-import { ConfirmedDto, MfaChallengeDto, MfaCodeDto, MfaVerifyDto, MfaEnrolmentDto, MfaPolicyDto, MfaReplacementConfirmDto, MfaReplacementDto, ResetTwoStepDto, UnlockDto } from './mfa.dto';
+import { MfaChallengeDto, MfaCodeDto, MfaVerifyDto, MfaEnrolmentDto, MfaPolicyDto, MfaReplacementConfirmDto, MfaReplacementDto, ResetTwoStepDto, UnlockDto } from './mfa.dto';
 import { MfaService } from './mfa.service';
 import { AllowPendingMfa, Roles, STAFF } from './policy';
 import { DataSource } from 'typeorm';
@@ -46,18 +46,17 @@ export class MfaController {
   forgetAll(@Req() req: AuthRequest) { return forgetDevices(this.db, req.currentUser, req, null); }
   @Roles(...STAFF) @Post('auth/mfa/devices/:id/forget') @HttpCode(200)
   forget(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthRequest) { return forgetDevices(this.db, req.currentUser, req, id); }
-  // Section 92 slice 2: with a new password, shown once. Slice 4 removes the reset without one, for a page open since before.
+  // Section 92 slice 2: with a new password, shown once.
   @Roles(Role.SYSTEM_ADMIN) @Post('users/:id/mfa/reset') @HttpCode(200)
   reset(@Param('id', ParseUUIDPipe) id: string, @Body() input: ResetTwoStepDto, @Req() req: AuthRequest) {
-    return input?.confirmed ? this.accounts.resetTwoStep(req.currentUser, id, input.again === true) : this.mfa.adminReset(req.currentUser, id);
+    return this.accounts.resetTwoStep(req.currentUser, id, input);
   }
-  // Section 67: the Security page (administrators): people, lockouts, devices and the security history; Unlock; Forget devices.
+  // Section 67: the Security page (administrators): people, lockouts, devices and the security history; Unlock.
   @Roles(Role.SYSTEM_ADMIN) @Get('security')
   security() { return this.mfa.securityOverview(); }
   @Roles(Role.SYSTEM_ADMIN) @Post('users/:id/mfa/unlock') @HttpCode(200)
   unlock(@Param('id', ParseUUIDPipe) id: string, @Body() input: UnlockDto, @Req() req: AuthRequest) { return this.mfa.adminUnlock(req.currentUser, id, input.codes); }
-  @Roles(Role.SYSTEM_ADMIN) @Post('users/:id/devices/forget-all') @HttpCode(200)
-  forgetFor(@Param('id', ParseUUIDPipe) id: string, @Body() _input: ConfirmedDto, @Req() req: AuthRequest) { return this.mfa.adminForgetDevices(req.currentUser, id); }
+
   @Roles(Role.SYSTEM_ADMIN) @Get('settings/security')
   policy() { return this.mfa.policy(); }
   @Roles(Role.SYSTEM_ADMIN) @Patch('settings/security')
