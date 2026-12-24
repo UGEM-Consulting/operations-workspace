@@ -35,6 +35,13 @@ describe('mutate error mapping', () => {
     respond(503, JSON.stringify({ message: 'Email delivery is unavailable.' }));
     assert.equal((await failure(mutate('applicant/begin', 'POST'))).message, 'Email delivery is unavailable.');
   });
+  it('keeps a 503’s reason, so a refusal isn’t taken for a lost answer', async () => {
+    respond(503, JSON.stringify({ message: 'Add the key first.', reason: 'NO_KEY' }));
+    const refused = await failure(mutate('ringcentral/connections/x/credentials', 'POST'));
+    assert.equal(refused.kind, 'unavailable'); assert.equal(refused.reason?.code, 'NO_KEY');
+    respond(503, JSON.stringify({ message: 'The service is unavailable. Please try again.' }));
+    assert.equal((await failure(mutate('ringcentral/connections/x/credentials', 'POST'))).reason, undefined);
+  });
   it('reports a 409 as a conflict with the API message', async () => {
     respond(409, JSON.stringify({ message: 'Your application changed. Reload before saving.' }));
     const error = await failure(mutate('applicant/draft', 'PATCH'));

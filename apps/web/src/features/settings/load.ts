@@ -56,10 +56,10 @@ export async function optionalSetting<K extends Key>(key: K): Promise<Shapes[K] 
 const value = <T,>(read: Read<T>) => read.state === 'ok' ? read.data : null;
 /** What the list and the Overview describe. A failed read leaves that page without a state here; the page itself says it failed. */
 export const loadSettingsInputs = cache(async (): Promise<SettingsInputs> => {
-  const [security, targets, cover, help, claude, google, connections, ringcentral] = await Promise.all([readSetting('security'), readSetting('targets'), readSetting('cover'),
-    readSetting('help'), readSetting('claude'), readSetting('google'), readSetting('connections'), readSetting('ringcentral')]);
-  return { mfaRequiredFor: value(security)?.mfaRequiredFor ?? null, targets: value(targets), cover: value(cover), help: value(help), claude: value(claude), google: value(google), connections: value(connections), ringcentral: value(ringcentral),
-    failedPages: ([[security, 'signin'], [targets, 'it'], [cover, 'it'], [help, 'help'], [claude, 'claude'], [google, 'google'], [connections, 'google'], [ringcentral, 'ringcentral']] as const)
+  const [security, targets, cover, help, claude, google, connections, ringcentral, rcConnections] = await Promise.all([readSetting('security'), readSetting('targets'), readSetting('cover'),
+    readSetting('help'), readSetting('claude'), readSetting('google'), readSetting('connections'), readSetting('ringcentral'), readSetting('rcConnections')]);
+  return { mfaRequiredFor: value(security)?.mfaRequiredFor ?? null, targets: value(targets), cover: value(cover), help: value(help), claude: value(claude), google: value(google), connections: value(connections), ringcentral: value(ringcentral), rcConnections: value(rcConnections),
+    failedPages: ([[security, 'signin'], [targets, 'it'], [cover, 'it'], [help, 'help'], [claude, 'claude'], [google, 'google'], [connections, 'google'], [ringcentral, 'ringcentral'], [rcConnections, 'ringcentral']] as const)
       .filter(([read]) => read.state === 'failed').map(([, page]) => page) };
 });
 

@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, ChevronLeft, CircleCheck, Ellipsis, Lock, Plus, RefreshCw, Trash2, TriangleAlert, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronLeft, CircleCheck, Ellipsis, KeyRound, Lock, Plus, RefreshCw, Trash2, TriangleAlert, X } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
@@ -15,18 +15,19 @@ import { LocalTime } from '@/components/ui/local-time';
 import { Badge, type StatusTone } from '@/components/ui/status-badge';
 import { DangerRow, DangerZone } from '@/features/settings/danger-zone';
 import { SettingsTitle } from '@/features/settings/settings-title';
+import { unanswered } from '@/features/users/refusal';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
-import { credentialProblem, emailsOf, jwtOver, lastTestStep, mcStepWords, possessive, RC_FIELDS, refusedFix, refusedTitle, refusedWhat, showsMain, type RcField } from './connection-words';
+import { credentialProblem, emailsOf, jwtEnding, jwtOver, lastTestStep, mcStepWords, possessive, RC_FIELDS, refusedFix, refusedTitle, refusedWhat, secretField, showsMain, wrongAccount, type RcField } from './connection-words';
 import { RcConnectGuide, RcConnectGuideLink } from './connect-guide';
 import type { RcConnection, RcConnections, RcSettings, RcTest } from './types';
 
 /**
- * Section 89, slice 1b (approved Dec 23, 2026; RcMcConnectionsScreen, RcMcGuideScreen, RcMcCredentialsScreen,
- * RcMcConnectionScreen, RcMcTestScreen, RcMcRemoveScreen): MCs' own RingCentral accounts in Settings › RingCentral, read only.
- * The secret and JWT are pasted once, stored encrypted by the API and never shown again. The checks for MCs come with slice 2a
- * and Replace credentials with 1c; until then an MC's numbers are checked by hand, and the pages say so.
+ * Section 89, slices 1b and 1c (approved Dec 23, 2026; RcMcConnectionsScreen, RcMcGuideScreen, RcMcCredentialsScreen,
+ * RcMcConnectionScreen, RcMcTestScreen, RcMcReplaceScreen, RcMcRemoveScreen): MCs' own RingCentral accounts in Settings › RingCentral, read only.
+ * The secret and JWT are pasted once, stored encrypted by the API and never shown again. The checks for MCs come with slice 2a;
+ * until then an MC's numbers are checked by hand, and the pages say so.
  */
-const HOME = '/settings/ringcentral', TITLE_ID = 'rc-title', TEST_ID = 'rc-test';
+const HOME = '/settings/ringcentral', TITLE_ID = 'rc-title', TEST_ID = 'rc-test', ACTIONS_ID = 'rc-actions';
 const mcNumber = (mc: { mcNumber: string | null; accountsOnly: boolean }) => [mc.mcNumber ? `MC ${mc.mcNumber}` : null, mc.accountsOnly ? 'accounts only' : null].filter(Boolean).join(' · ');
 const ORDER: Record<string, number> = { REFUSED: 0, NOT_TESTED: 1 };
 
@@ -38,8 +39,8 @@ function StateBadge({ connection }: { connection: RcConnection }) {
 /** Under the state: what is read (nothing yet for an MC), and when the JWT ends. */
 function StateLine({ connection }: { connection: RcConnection }) {
   if (connection.state === 'REFUSED') return <>{connection.refusedAt ? <>Since <LocalTime iso={connection.refusedAt}/></> : 'Credentials refused'}</>;
-  if (connection.jwtExpiresAt && jwtOver(connection.jwtExpiresAt)) return <>JWT expired <LocalTime iso={connection.jwtExpiresAt} format="date"/>: test the connection</>;
-  return <>{lastTestStep(connection)?.failed ? 'Last test failed' : 'Numbers checked by hand for now'}{connection.jwtExpiresAt ? <> · JWT expires <LocalTime iso={connection.jwtExpiresAt} format="date"/></> : null}</>;
+  const ending = jwtEnding(connection), test = lastTestStep(connection)?.failed ? 'Last test failed' : 'Numbers checked by hand for now', when = connection.jwtExpiresAt && <LocalTime iso={connection.jwtExpiresAt} format="date"/>;
+  return ending ? <><span className="mb-1 block">{test}</span><Badge label={<span>JWT {ending === 'OVER' ? 'expired' : 'expires'} {when}</span>} tone={ending === 'OVER' ? 'danger' : 'warning'}/></> : <>{test}{when && <> · JWT expires {when}</>}</>;
 }
 
 /** Test connection's result, line by line, each failed one naming the guide's step. */
@@ -55,19 +56,21 @@ function TestResult({ test, connection, onClose }: { test: RcTest; connection: R
 }
 
 /**
- * Test and Remove for one connection, for its row and its own page. back: where focus goes when a result closes or a test
+ * Test (also after Replace credentials) and Remove for one connection, for its row and its own page. back: where focus goes when a result closes or a test
  * can't run (the button was disabled meanwhile, or is gone), and in a row when Remove is cancelled (its menu item is gone).
  */
 function useConnectionActions(connection: RcConnection, back: () => HTMLElement | null | undefined, { openTest = false, inRow = false } = {}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [result, setResult] = useState<RcTest | null>(openTest ? connection.lastTest : null), [removing, setRemoving] = useState(false);
+  // The result of saving credentials (added or replaced) closes onto the page's title, one of Test connection onto its button.
+  const saved = useRef(openTest);
   const refocus = () => { setTimeout(() => back()?.focus(), 0); };
   // After a test that couldn't run: once the button is enabled again, since a disabled one can't take focus.
   const failed = useRef(false);
   useEffect(() => { if (busy || !failed.current) return; failed.current = false; back()?.focus(); });
   async function test() {
-    setBusy(true); setError('');
+    setBusy(true); setError(''); saved.current = false;
     try { setResult(await mutate<RcTest>(`ringcentral/connections/${connection.id}/test`, 'POST')); router.refresh(); }
     catch (failure) {
       if (wasRemoved(failure)) { router.push(`${HOME}?removed=${connection.id}`); return; }
@@ -80,12 +83,12 @@ function useConnectionActions(connection: RcConnection, back: () => HTMLElement 
     {result && <TestResult test={result} connection={connection} onClose={() => {
       setResult(null);
       // Opened by Save and test: the address loses it, so a reload doesn't show it again, and focus goes to the page's title.
-      if (openTest) { router.replace(window.location.pathname, { scroll: false }); setTimeout(() => document.getElementById(TITLE_ID)?.focus(), 0); }
+      if (saved.current) { if (window.location.search) router.replace(window.location.pathname, { scroll: false }); setTimeout(() => document.getElementById(TITLE_ID)?.focus(), 0); }
       else refocus();
     }}/>}
     {removing && <RemoveDialog connection={connection} onClose={() => { setRemoving(false); if (inRow) refocus(); }}/>}
   </>;
-  return { busy, error, test, remove: () => setRemoving(true), dialogs };
+  return { busy, error, test, showSaved: (test: RcTest) => { saved.current = true; setError(''); setResult(test); }, remove: () => setRemoving(true), dialogs };
 }
 
 /** Another administrator removed it meanwhile: the list says so, as after this person's own Remove. */
@@ -127,9 +130,10 @@ function ConnectionRow({ connection }: { connection: RcConnection }) {
   const router = useRouter(), rowId = `rc-row-${connection.id}`, actions = useConnectionActions(connection, () => document.getElementById(rowId)?.querySelector<HTMLElement>('[aria-haspopup="menu"]'), { inRow: true }), href = `${HOME}/${connection.id}`;
   return <Row id={rowId} busy={actions.busy} name={<Link href={href} className="font-medium hover:underline">{connection.mc.name}</Link>} line={mcNumber(connection.mc)} state={<StateBadge connection={connection}/>} sub={<StateLine connection={connection}/>} error={actions.error} dialogs={actions.dialogs}
     actions={<>{connection.state === 'NOT_TESTED' ? <Button size="sm" variant="outline" disabled={actions.busy} aria-label={`Test connection for ${connection.mc.name}`} onClick={() => void actions.test()}><RefreshCw aria-hidden="true" className="size-4"/>{actions.busy ? 'Testing…' : 'Test connection'}</Button>
+      : connection.state === 'REFUSED' ? <Button size="sm" variant="outline" asChild><Link href={`${href}?replace=1`} aria-label={`Replace credentials for ${connection.mc.name}`}>Replace credentials</Link></Button>
       : <Button size="sm" variant="outline" asChild><Link href={href} aria-label={`Open ${possessive(connection.mc.name)} connection`}>Open</Link></Button>}
       <DropdownMenu label={`More for ${connection.mc.name}`} triggerIcon={Ellipsis} align="end" items={[{ label: 'Open', icon: ArrowRight, onSelect: () => router.push(href) }, { label: 'Test connection', icon: RefreshCw, onSelect: () => void actions.test(), disabled: actions.busy },
-        { separator: true }, { label: 'Remove connection', icon: Trash2, onSelect: actions.remove, danger: true }]}/></>}/>;
+        { label: 'Replace credentials', icon: KeyRound, onSelect: () => router.push(`${href}?replace=1`) }, { separator: true }, { label: 'Remove connection', icon: Trash2, onSelect: actions.remove, danger: true }]}/></>}/>;
 }
 
 /** After Remove: back on the list, one line saying what is left to do in RingCentral, focus on the page's title. The address loses it, so a reload doesn't say it again. */
@@ -139,7 +143,8 @@ function RemovedLine({ name }: { name: string }) {
 }
 /** Settings › RingCentral's Connections card: the main company first when it has an account of its own in the server's settings, then each MC, the ones that need someone first. */
 export function RcConnectionsCard({ data, main, removed }: { data: RcConnections; main: RcSettings; removed?: { id: string; name: string } | null }) {
-  const sorted = [...data.connections].sort((a, b) => (ORDER[a.state] ?? 2) - (ORDER[b.state] ?? 2) || a.mc.name.localeCompare(b.mc.name));
+  const order = (one: RcConnection) => ORDER[one.state] ?? (jwtEnding(one) ? 2 : 3);
+  const sorted = [...data.connections].sort((a, b) => order(a) - order(b) || a.mc.name.localeCompare(b.mc.name));
   const mainState = main.state === 'REFUSED' ? <Badge label={`RingCentral refused ${refusedWhat(main.refusedCode)}`} tone="danger"/> : main.state === 'CONNECTED' ? <Badge label="Connected" tone="success"/> : <Badge label="Not connected" tone="neutral"/>;
   return <div className="space-y-4">
     {removed && <RemovedLine key={removed.id} name={removed.name}/>}
@@ -167,21 +172,28 @@ export function AddRcConnectionButton({ data }: { data: RcConnections }) {
     {adding && <AddDialog data={data} onClose={() => setAdding(false)}/>}</>;
 }
 
-const FIELD_ID: Record<RcField, string> = { MC: 'rc-mc', CLIENT_ID: 'rc-mc-client', CLIENT_SECRET: 'rc-mc-secret', JWT: 'rc-mc-jwt', EMAILS: 'rc-mc-emails', CODE: 'rc-mc-code' };
+const FIELD_ID: Record<RcField, string> = { MC: 'rc-mc', CLIENT_ID: 'rc-mc-client', CLIENT_SECRET: 'rc-mc-secret', JWT: 'rc-mc-jwt', EMAILS: 'rc-mc-emails', CODE: 'rc-mc-code' }, PROBLEM_ID = 'rc-mc-problem';
+/** The field a refusal is about, or the message when it is about none, takes focus once the dialog is no longer busy (a disabled field can't) and shows it (Add's first step has the MC). */
+function useProblemFocus(problem: { field: RcField | null } | null, busy: boolean) {
+  const focused = useRef<object | null>(null);
+  useEffect(() => {
+    if (busy || !problem || focused.current === problem) return;
+    const target = document.getElementById(problem.field ? FIELD_ID[problem.field] : PROBLEM_ID);
+    if (target) { focused.current = problem; target.focus(); }
+  });
+}
 /** Step 1 the MC and what to do in its RingCentral, step 2 the credentials and a fresh code. A refusal keeps what was typed, except the code. */
 function AddDialog({ data, onClose }: { data: RcConnections; onClose: () => void }) {
   const router = useRouter();
-  const [step, setStep] = useState<1 | 2>(1), [mcId, setMcId] = useState('');
+  const [step, setStep] = useState<1 | 2>(1), [mcId, setMcId] = useState(''), /** Kept for step 2: the MC leaves the list if a lost answer had added it. */ [mcName, setMcName] = useState('');
   const [form, setForm] = useState({ clientId: '', secret: '', jwt: '', emails: '', code: '' });
-  const [busy, setBusy] = useState(false), [problem, setProblem] = useState<{ field: RcField | null; text: string } | null>(null);
+  const [busy, setBusy] = useState(false), [problem, setProblem] = useState<{ field: RcField | null; text: string; unknown?: boolean } | null>(null);
   const fieldOf = (field: RcField) => problem?.field === field ? problem.text : undefined;
   const patch = (next: Partial<typeof form>) => { setForm(current => ({ ...current, ...next })); setProblem(null); };
   const mc = data.mcs.find(one => one.id === mcId);
   // RingCentral shows a JWT once: closing asks from either step while anything pasted is still here.
   const filled = !!(form.clientId || form.secret || form.jwt || form.emails);
-  // The field a refusal is about takes focus, once the dialog is no longer busy (a disabled field can't).
-  const focused = useRef<object | null>(null);
-  useEffect(() => { if (busy || !problem?.field || focused.current === problem) return; focused.current = problem; document.getElementById(FIELD_ID[problem.field])?.focus(); }, [busy, problem, step]);
+  useProblemFocus(problem, busy);
   async function save() {
     const found = credentialProblem(form, data.needsTestUsers);
     if (found) { setProblem(found); return; }
@@ -190,8 +202,10 @@ function AddDialog({ data, onClose }: { data: RcConnections; onClose: () => void
     try {
       id = (await mutate<RcConnection>('ringcentral/connections', 'POST', { mcId, clientId: form.clientId.trim(), clientSecret: form.secret.trim(), jwt: form.jwt.trim(), code: form.code.trim(), ...(data.needsTestUsers ? { onlyEmails: emailsOf(form.emails) } : {}) })).id;
     } catch (failure) {
-      const reason = failure instanceof ApiError ? failure.reason?.code : undefined, field = RC_FIELDS.find(one => one === reason) ?? null;
-      setForm(current => ({ ...current, code: '' })); setProblem({ field, text: errorMessage(failure, 'Couldn’t add the connection. Try again.') }); setBusy(false);
+      const reason = failure instanceof ApiError ? failure.reason?.code : undefined, field = RC_FIELDS.find(one => one === reason) ?? null, unknown = unanswered(failure) && !reason;
+      setForm(current => ({ ...current, code: '' })); setBusy(false);
+      setProblem(unknown ? { field, unknown, text: 'The workspace didn’t answer, so the MC may have been added. Close this and look for it in the list before you try again.' } : { field, text: errorMessage(failure, 'Couldn’t add the connection. Try again.') });
+      if (unknown) router.refresh();
       if (field === 'MC') { setStep(1); router.refresh(); }
       return;
     }
@@ -200,7 +214,7 @@ function AddDialog({ data, onClose }: { data: RcConnections; onClose: () => void
     router.push(`${HOME}/${id}?tested=${tested ? 1 : 0}`); router.refresh();
   }
   if (step === 1) return <Dialog key="guide" open size="lg" onClose={onClose} protectChanges={filled} changed={filled} title="Add an MC’s RingCentral account" description="Step 1 of 2 · Do these in the MC’s RingCentral first, in this order. Nothing here reaches RingCentral yet."
-    actions={<Button onClick={() => { if (!mc) { setProblem({ field: 'MC', text: 'Choose the MC.' }); return; } setProblem(null); setStep(2); }}>Next: the credentials<ArrowRight aria-hidden="true" className="size-4"/></Button>}>
+    actions={<Button onClick={() => { if (!mc) { setProblem({ field: 'MC', text: 'Choose the MC.' }); return; } setProblem(null); setMcName(mc.name); setStep(2); }}>Next: the credentials<ArrowRight aria-hidden="true" className="size-4"/></Button>}>
     <div className="space-y-4">
       <Select id={FIELD_ID.MC} label="MC" value={mcId} width="full" placeholder="Choose the MC" error={fieldOf('MC')} onChange={event => { setMcId(event.currentTarget.value); setProblem(null); }} hint="One connection per MC. MCs that already have one aren’t listed."
         options={data.mcs.map(one => ({ value: one.id, label: [one.name, mcNumber(one)].filter(Boolean).join(' · ') }))}/>
@@ -208,10 +222,10 @@ function AddDialog({ data, onClose }: { data: RcConnections; onClose: () => void
       <Alert tone="info" title="Nothing changes in RingCentral">The app can only read. {mc ? possessive(mc.name) : 'The MC’s'} numbers stay checked by hand until its checks are added.</Alert>
     </div>
   </Dialog>;
-  return <Dialog key="credentials" open size="lg" onClose={onClose} busy={busy} changed={filled} title={`${mc?.name}: credentials`} description="Step 2 of 2 · The secret and JWT are stored encrypted and never shown again."
+  return <Dialog key="credentials" open size="lg" onClose={onClose} busy={busy} changed={filled} title={`${mcName}: credentials`} description="Step 2 of 2 · The secret and JWT are stored encrypted and never shown again."
     actions={<div className="flex flex-col-reverse gap-3 sm:flex-row"><Button variant="ghost" onClick={() => { setProblem(null); setStep(1); }}><ArrowLeft aria-hidden="true" className="size-4"/>Back</Button><Button disabled={busy} onClick={() => void save()}><Lock aria-hidden="true" className="size-4"/>{busy ? 'Saving and testing…' : 'Save and test'}</Button></div>}>
     <div className="space-y-4">
-      {problem && <Alert tone="danger" title="Not saved" role="alert">{problem.field ? 'Nothing was stored. See the field marked below.' : problem.text}</Alert>}
+      {problem && <div id={PROBLEM_ID} tabIndex={-1} className="outline-none"><Alert tone={problem.unknown ? 'warning' : 'danger'} title={problem.unknown ? 'We don’t know if it was saved' : 'Not saved'} role="alert">{problem.field ? 'Nothing was stored. See the field marked below.' : problem.text}</Alert></div>}
       <div className="grid items-start gap-4 sm:grid-cols-2">
         <Input id={FIELD_ID.CLIENT_ID} label="Client ID" value={form.clientId} onChange={event => patch({ clientId: event.currentTarget.value })} width="full" autoComplete="off" spellCheck={false} error={fieldOf('CLIENT_ID')} hint="From the app’s Credentials tab (step 4)."/>
         <Input id={FIELD_ID.CLIENT_SECRET} label="Client secret" type="password" value={form.secret} onChange={event => patch({ secret: event.currentTarget.value })} width="full" autoComplete="new-password" error={fieldOf('CLIENT_SECRET')} hint="Same tab."/>
@@ -224,30 +238,90 @@ function AddDialog({ data, onClose }: { data: RcConnections; onClose: () => void
 }
 
 /** Save and test saved, but the test itself couldn't run (too many tests, or no answer): said once, focus on the page's title. */
-function NotRunLine({ name }: { name: string }) {
+function NotRunLine({ saved }: { /** What was saved: "Bluebird Logistics was added". */ saved: string }) {
   useEffect(() => { document.getElementById(TITLE_ID)?.focus(); }, []);
-  return <Notice message={`${name} was added, but the test couldn’t run. Press Test connection in a few minutes.`}/>;
+  return <Notice message={`${saved}, but the test couldn’t run. Press Test connection in a few minutes.`}/>;
 }
-/** One MC's connection: Test connection and More in the title, what it is, and Remove alone in the Danger zone. */
-export function RcConnectionView({ connection, tested }: { connection: RcConnection; /** After Save and test: its result opens, or a line says it couldn't run. */ tested?: 'RAN' | 'NOT_RUN' }) {
+/**
+ * Slice 1c (RcMcReplaceScreen): a new JWT for the same app, or a new app's three credentials. The old ones are overwritten when
+ * it saves, then the new ones are tested. A refusal keeps what was typed, except the code; someone else's change reloads the
+ * page behind it, so the next try carries the version (and an untouched Client ID) it then shows. No answer isn't a refusal: it may have saved.
+ */
+function ReplaceDialog({ connection, onClose, onReplaced }: { connection: RcConnection; onClose: () => void; onReplaced: (test: RcTest | null) => void }) {
+  const router = useRouter();
+  const mc = possessive(connection.mc.name), unreadable = connection.refusedCode === 'KEY_UNREADABLE', since = connection.refusedAt ? <> since <LocalTime iso={connection.refusedAt}/></> : null;
+  const [form, setForm] = useState({ clientId: connection.clientId, secret: '', jwt: '', emails: '', code: '' }), [stored, setStored] = useState(connection.clientId);
+  if (stored !== connection.clientId) { setStored(connection.clientId); if (form.clientId.trim() === stored) setForm({ ...form, clientId: connection.clientId }); }
+  const [busy, setBusy] = useState(false), [problem, setProblem] = useState<{ field: RcField | null; text: string; unknown?: boolean } | null>(null);
+  const fieldOf = (field: RcField) => problem?.field === field ? problem.text : undefined, secret = secretField(connection, form.clientId);
+  const patch = (next: Partial<typeof form>) => { setForm(current => ({ ...current, ...next })); setProblem(null); };
+  useProblemFocus(problem, busy);
+  async function save() {
+    const found = credentialProblem(form, false, unreadable ? undefined : connection.clientId);
+    if (found) { setProblem(found); return; }
+    setBusy(true); setProblem(null);
+    try {
+      await mutate(`ringcentral/connections/${connection.id}/credentials`, 'POST', { version: connection.version, clientId: form.clientId.trim(), jwt: form.jwt.trim(), code: form.code.trim(), ...(form.secret.trim() ? { clientSecret: form.secret.trim() } : {}) });
+    } catch (failure) {
+      if (wasRemoved(failure)) { onClose(); router.push(`${HOME}?removed=${connection.id}`); return; }
+      const reason = failure instanceof ApiError ? failure.reason?.code : undefined, unknown = unanswered(failure) && !reason;
+      setForm(current => ({ ...current, code: '' })); setBusy(false);
+      setProblem(unknown ? { field: null, unknown, text: 'The workspace didn’t answer, so the new credentials may have been saved. Close this and look under the MC’s name: if it says Not tested, with credentials added just now, they were saved, so press Test connection. If not, replace them again.' }
+        : { field: RC_FIELDS.find(one => one === reason) ?? null, text: errorMessage(failure, 'Couldn’t replace the credentials. Try again.') });
+      if (unknown || (failure instanceof ApiError && failure.kind === 'conflict')) router.refresh();
+      return;
+    }
+    onReplaced(await mutate<RcTest>(`ringcentral/connections/${connection.id}/test`, 'POST').catch(() => null));
+  }
+  return <Dialog open size="md" onClose={onClose} busy={busy} title={`Replace credentials for ${connection.mc.name}`}
+    description={unreadable ? 'The stored credentials can’t be opened with this server’s key, so enter all three again.' : connection.state !== 'REFUSED' ? 'A new JWT for the same app, or a new app’s Client ID, secret and JWT.'
+      : connection.refusedCode === 'RC_TOKEN_401' ? <>RingCentral has refused the stored client ID or secret{since}. Check both against the app in {mc} developer console. You need a new JWT too.</> : <>RingCentral has refused the stored JWT{since}. Usually it reached its expiry date or was revoked in {mc} developer console.</>}
+    actions={<Button disabled={busy} onClick={() => void save()}><Lock aria-hidden="true" className="size-4"/>{busy ? 'Replacing and testing…' : 'Replace and test'}</Button>}>
+    <div className="space-y-4">
+      {problem && <div id={PROBLEM_ID} tabIndex={-1} className="outline-none"><Alert tone={problem.unknown ? 'warning' : 'danger'} title={problem.unknown ? 'We don’t know if it was replaced' : 'Not replaced'} role="alert">{problem.field ? 'The stored credentials stay as they were. See the field marked below.' : problem.text}</Alert></div>}
+      <Input id={FIELD_ID.CLIENT_ID} label="Client ID" value={form.clientId} onChange={event => patch({ clientId: event.currentTarget.value })} width="full" autoComplete="off" spellCheck={false} error={fieldOf('CLIENT_ID')} hint="The same app’s, unless you made a new one."/>
+      <Input id={FIELD_ID.CLIENT_SECRET} label="Client secret" optional={secret.optional} type="password" value={form.secret} onChange={event => patch({ secret: event.currentTarget.value })} width="full" autoComplete="new-password" error={fieldOf('CLIENT_SECRET')} hint={secret.hint}/>
+      <Textarea id={FIELD_ID.JWT} label="New JWT" rows={4} value={form.jwt} onChange={event => patch({ jwt: event.currentTarget.value })} placeholder="eyJraWQiOi…" spellCheck={false} autoComplete="off" error={fieldOf('JWT')} hint="Step 5 of the guide: limited to this app, with an expiry date."/>
+      <Input id={FIELD_ID.CODE} label="Your authenticator code" value={form.code} onChange={event => patch({ code: event.currentTarget.value })} inputMode="numeric" autoComplete="one-time-code" width="sm" error={fieldOf('CODE')}/>
+      <Alert tone="info" title="What happens">The old JWT, and the old secret if you enter a new one, are deleted here at once. {connection.mc.name} then shows as Not tested until the test passes. Revoke the old JWT in {mc} developer console too.</Alert>
+    </div>
+  </Dialog>;
+}
+
+/** One MC's connection: Test connection and More (Replace credentials, the main button when refused) in the title, what it is, and Remove alone in the Danger zone. */
+export function RcConnectionView({ connection, tested, openReplace = false }: { connection: RcConnection; /** From the list or the Overview: the dialog opens with the page. */ openReplace?: boolean; /** After Save and test: its result opens, or a line says it couldn't run. */ tested?: 'RAN' | 'NOT_RUN' }) {
   const actions = useConnectionActions(connection, () => document.getElementById(TEST_ID), { openTest: tested === 'RAN' }), mc = possessive(connection.mc.name);
+  const router = useRouter(), [replacing, setReplacing] = useState(openReplace), [notRun, setNotRun] = useState(false), ending = jwtEnding(connection), refused = connection.state === 'REFUSED';
+  const opener = useRef<HTMLElement | null>(null);
+  const openDialog = (from: HTMLElement | null = null) => { opener.current = from; setNotRun(false); setReplacing(true); };
+  // Focus goes back to what opened it (the button, or the menu it is in); to the page's title when the address opened it, or once it saved, since the buttons change.
+  const closeReplace = (saved = false) => {
+    const byAddress = !!window.location.search;
+    setReplacing(false); if (byAddress) router.replace(window.location.pathname, { scroll: false });
+    setTimeout(() => (saved || byAddress ? document.getElementById(TITLE_ID) : opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>(`#${ACTIONS_ID} [aria-haspopup="menu"]`) ?? document.querySelector<HTMLElement>(`#${ACTIONS_ID} button`))?.focus(), 0);
+  };
+  const replaced = (test: RcTest | null) => { closeReplace(true); setNotRun(!test); if (test) actions.showSaved(test); router.refresh(); };
   const last = lastTestStep(connection), lastWords = last && mcStepWords(last.step, connection);
   const line = connection.state === 'REFUSED' ? <>{connection.refusedCode === 'KEY_UNREADABLE' ? 'The stored credentials can’t be opened' : `RingCentral refused ${refusedWhat(connection.refusedCode)}`}{connection.refusedAt ? <> · since <LocalTime iso={connection.refusedAt}/></> : null}.</>
     : connection.state === 'CONNECTED' ? <>Connected{connection.lastTestAt ? <> · last test <LocalTime iso={connection.lastTestAt}/>, {connection.lastTest?.passed ? 'everything passed' : 'something failed'}</> : null}.</> : connection.lastTestAt ? <>Not tested · last test <LocalTime iso={connection.lastTestAt}/>, something failed.</> : <>Not tested · credentials added <LocalTime iso={connection.credentialsAddedAt}/>{connection.credentialsAddedBy ? ` by ${connection.credentialsAddedBy}` : ''}.</>;
+  const replaceButton = <Button size="sm" variant="outline" disabled={actions.busy} onClick={event => openDialog(event.currentTarget)}>Replace credentials</Button>;
   return <div className="space-y-6">
     <SettingsTitle id={TITLE_ID} title={[connection.mc.name, mcNumber(connection.mc)].filter(Boolean).join(' · ')} description={line}
-      action={<Button id={TEST_ID} variant={connection.state === 'NOT_TESTED' ? undefined : 'outline'} disabled={actions.busy} onClick={() => void actions.test()}><RefreshCw aria-hidden="true" className="size-4"/>{actions.busy ? 'Testing…' : 'Test connection'}</Button>}/>
+      action={<div id={ACTIONS_ID} className="flex flex-wrap gap-2">{refused && <Button disabled={actions.busy} onClick={event => openDialog(event.currentTarget)}><KeyRound aria-hidden="true" className="size-4"/>Replace credentials</Button>}<Button id={TEST_ID} variant={connection.state === 'NOT_TESTED' ? undefined : 'outline'} disabled={actions.busy} onClick={() => { setNotRun(false); void actions.test(); }}><RefreshCw aria-hidden="true" className="size-4"/>{actions.busy ? 'Testing…' : 'Test connection'}</Button>
+        {!refused && <DropdownMenu label="More" triggerIcon={Ellipsis} align="end" items={[{ label: 'Replace credentials', icon: KeyRound, onSelect: () => openDialog(), disabled: actions.busy }]}/>}</div>}/>
     <Link href={HOME} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><ChevronLeft aria-hidden="true" className="size-4"/>RingCentral</Link>
     <Notice message={actions.error} error/>
-    {tested === 'NOT_RUN' && !connection.lastTestAt && <NotRunLine name={connection.mc.name}/>}
-    {last && lastWords && <Alert tone={last.failed ? 'danger' : 'warning'} title={last.failed ? `The last test failed: ${lastWords.title}` : lastWords.title}>{lastWords.line}{lastWords.step && ` See ${lastWords.step} of the guide.`}</Alert>}
-    {connection.state === 'REFUSED' && <Alert tone="danger" title={refusedTitle(connection)}>{refusedFix(connection)}</Alert>}
+    {tested === 'NOT_RUN' && !connection.lastTestAt && <NotRunLine saved={`${connection.mc.name} was added`}/>}
+    {notRun && <NotRunLine saved="The new credentials were saved"/>}
+    {last && lastWords && <Alert tone={last.failed ? 'danger' : 'warning'} title={last.failed ? `The last test failed: ${lastWords.title}` : lastWords.title} actions={wrongAccount(last.step.code) && replaceButton}>{lastWords.line}{lastWords.step && ` See ${lastWords.step} of the guide.`}</Alert>}
+    {connection.state === 'REFUSED' && <Alert tone="danger" title={refusedTitle(connection)} actions={replaceButton}>{refusedFix(connection)}</Alert>}
+    {ending && <Alert tone={ending === 'OVER' ? 'danger' : 'warning'} title={<>{mc} JWT {ending === 'OVER' ? 'expired' : 'expires'} <LocalTime iso={connection.jwtExpiresAt!} format="date"/></>} actions={replaceButton}>Make a new one, signed in as UGEM Workspace in {mc} developer console (step 5 of the guide), and replace the credentials{ending === 'OVER' ? '' : ' before then'}.</Alert>}
     <Card><CardHeader title="Checks"/><CardBody><p className="text-sm text-muted-foreground">Not available for MCs yet. {mc} numbers are checked by hand; nothing is read from its RingCentral except by Test connection.</p></CardBody></Card>
     <Disclosure title="Technical details" summary="The app, the integration user, the credentials">
       <div className="pt-2"><DescriptionList layout="rows" items={[
         { label: 'App', value: <span className="break-all">UGEM Workspace read (private, server only), in {mc} developer console · Client ID {connection.clientId}</span> },
         { label: 'Signs in as', value: `The integration user “UGEM Workspace” in ${mc} account, with the role “Workspace read”` },
-        { label: 'Credentials', value: <>Secret and JWT stored encrypted, never shown · added <LocalTime iso={connection.credentialsAddedAt} format="date"/>{connection.credentialsAddedBy ? ` by ${connection.credentialsAddedBy}` : ''}{connection.jwtExpiresAt ? <> · JWT {jwtOver(connection.jwtExpiresAt) ? 'expired' : 'expires'} <LocalTime iso={connection.jwtExpiresAt} format="date"/></> : null}</> },
+        { label: 'Credentials', value: <>Secret and JWT stored encrypted, never shown · added <LocalTime iso={connection.credentialsAddedAt}/>{connection.credentialsAddedBy ? ` by ${connection.credentialsAddedBy}` : ''}{connection.jwtExpiresAt ? <> · JWT {jwtOver(connection.jwtExpiresAt) ? 'expired' : 'expires'} <LocalTime iso={connection.jwtExpiresAt} format="date"/></> : null}</> },
         ...(connection.onlyTestUsers ? [{ label: 'Reads', value: `Only the ${connection.onlyTestUsers} test ${connection.onlyTestUsers === 1 ? 'user' : 'users'} listed for staging, and their own numbers` }] : []),
         { label: 'Never reads', value: 'Calls, recordings, voicemail, SMS, contacts, presence, devices, emergency addresses, forwarding' },
         { label: 'Changes in RingCentral', value: 'Nothing' },
@@ -257,6 +331,7 @@ export function RcConnectionView({ connection, tested }: { connection: RcConnect
     <DangerZone description="Removing deletes the credentials. It asks first.">
       <DangerRow title="Remove this connection" state={null} text={`${mc} numbers stay checked by hand. Who added and removed it stays.`} action="Remove connection…" onAction={actions.remove}/>
     </DangerZone>
+    {replacing && <ReplaceDialog connection={connection} onClose={() => closeReplace()} onReplaced={replaced}/>}
     {actions.dialogs}
   </div>;
 }

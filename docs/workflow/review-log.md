@@ -891,6 +891,25 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S89 slice 1b (fixes) | judge | db-integrity | Later | releaseMain turns an MC’s checks off without emptying its copy and marks; needed from slice 2a | later |
 | 2026-12-23 | S89 slice 1b (fixes) | judge | accessibility | Later | Focus after a test that couldn’t run on the MC’s page | fixed |
 | 2026-12-23 | S89 slice 1b | accessibility | accessibility | Later | Google’s settings page has the same duplicate id main | later |
+| 2026-12-23 | S89 slice 1c | accessibility | accessibility | Should fix | A refusal with no field could be off screen on a phone, with focus lost (Add too) | fixed |
+| 2026-12-23 | S89 slice 1c | wording | wording | Should fix | Secret hint and advice wrong for a refused client ID or secret and for a new app; new JWT not mentioned | fixed |
+| 2026-12-23 | S89 slice 1c | ux, wording | missing-state | Should fix | Expiring JWT and wrong-account alerts said to replace the credentials, with no button | fixed |
+| 2026-12-23 | S89 slice 1c | wording | wording | Should fix | "Not replaced" shown when the answer was lost and it may have saved | fixed |
+| 2026-12-23 | S89 slice 1c | ux | design-mismatch | Should fix | Overview’s refused client ID or secret row used the JWT’s text | fixed |
+| 2026-12-23 | S89 slice 1c | tests | test-gap | Should fix | No test that the new secret and JWT are the ones stored and sent; new secret not leak-checked | fixed |
+| 2026-12-23 | S89 slice 1c | architect, security, privacy, engineer | privacy-scope | Later | Replace leaves the stored copy and last-read fields; in the sheet’s slice 2a, comment corrected | later |
+| 2026-12-23 | S89 slice 1c | engineer | stale-version | Later | Client ID field keeps the old app after a stale-version refusal | fixed |
+| 2026-12-23 | S89 slice 1c | ux | missing-state | Later | Replace isn’t disabled without the encryption key | later |
+| 2026-12-23 | S89 slice 1c | accessibility | accessibility | Later | Cancel from the alert’s button moves focus to the title’s button | fixed |
+| 2026-12-23 | S89 slice 1c | wording | wording | Later | Main company’s checks badge reads as covering MCs | fixed |
+| 2026-12-23 | S89 slice 1c | architect | duplicated-rule | Later | Main account’s 14-day JWT rule not using jwtEnding | fixed |
+| 2026-12-23 | S89 slice 1c | accessibility | accessibility | Later | Needs you buttons 32px high on phones | fixed |
+| 2026-12-23 | S89 slice 1c | tests | test-gap | Later | No test that Replace on staging keeps the test users | fixed |
+| 2026-12-23 | S89 slice 1c (fixes) | wording, ux | wording | Should fix | The lost-answer message pointed to a date with no time, which can’t settle it on the same day | fixed |
+| 2026-12-23 | S89 slice 1c (fixes) | wording | wording | Later | Add said "Not saved" after a lost answer too | fixed |
+| 2026-12-23 | S89 slice 1c (fixes) | wording | wording | Later | "The new app’s secret" when only a mistyped Client ID was corrected | fixed |
+| 2026-12-23 | S89 slice 1c (fixes) | tests | test-gap | Later | No web test that a 503 keeps its reason | fixed |
+| 2026-12-23 | S89 slice 1c (fixes) | wording | wording | Later | Overview’s row for a refused client ID or secret doesn’t mention the new JWT (approved line; the dialog says it) | not a problem |
 | 2026-12-23 | S93 slice 2 | engineer | missing-state | Should fix | "Account turned off" decided from the old failure code, not the account now: amber with nothing to do, or green over a message that can be sent | fixed |
 | 2026-12-23 | S93 slice 2 | architect, ux, accessibility, wording | design-mismatch | Should fix | Phone list lost the "Try again" label, leaving a bare "Not offered" | fixed |
 | 2026-12-23 | S93 slice 2 | tests | test-gap | Should fix | Banner not tested with Telegram missing and messages waiting, or a late job and turned-off accounts | fixed |
@@ -1095,6 +1114,11 @@ From the section 93 slice 1 code review (Dec 23)
 - test-gap: one table test running every NEVER_RETRY email code through each of the three outboxes, expecting one attempt and FAILED (S93 slice 1).
 - missing-state: a table test for each outbox with a staff recipient, failure code × account on or off now: the count, turnedOff and canRetry agree (S93 slice 2; written for the staff outbox).
 
+From the section 89 slice 1c code review (Dec 23)
+- wording: a table test over refusal code (RC_TOKEN_400, RC_TOKEN_401, KEY_UNREADABLE) and place (alert, dialog description, secret hint, Overview row), each stating what must be entered; extends "every failure code has words" (S85 slice 1, System health 2+3, S90 slice 2, S93 design and slice 1, S89 slice 1c). The alert and hint are covered since 1c.
+- accessibility: extend the proposed focus checks: after a refused save with no field, focus is on the message, not body (S83 slice 2, S85 slices 2–3, S92, S89 slices 1b and 1c).
+- test-gap: fake outside services record the credentials they receive, and every add or replace test asserts the exact values sent (S89 slices 1b and 1c).
+
 ## Built checks
 
 - **1. Masking corpus (built 2026-12-18, the user's word).** `apps/api/test/masking-corpus.ts` holds fictional text with every pattern the rules promise to mask (25 kinds, 34 cases: emails, phones, long numbers, codes, VINs, extensions after "ext", @usernames, group titles, Latin and Cyrillic names with Russian and Kyrgyz case endings, -ия/-ья stems, vowel endings, brackets, short and everyday-word names, the person's own names, numbers and emails, plates, a claim's parties and numbers) and 9 cases of everyday words that must reach Claude as written. `masking-corpus.spec.ts` runs it through `maskText`, `maskForCoDriver`, `maskStepText` (Co-driver step questions, taken out of co-driver.ts for this), `maskNumbered`, `maskPlates` and claims' `Marks.mask`; each function is held only to the patterns its use promises, the rest listed as not promised. Known gaps are in its KNOWN_GAPS list, a ratchet: a gap that gets fixed fails the test until its line is removed. `anthropic-boundary.spec.ts` fails when anything but updates/claude.ts imports the Anthropic SDK, when Anthropic's address or key is named outside the listed files, or when a module not on its list uses ClaudeClient. Both run in CI's API tests. First run: two gaps fixed (the spoken dative Нурие of an -ия name; a Kyrgyz plate 01KG 123ABC, found in review), four left open (rows above: May as a name (Max-style short names were fixed after), Line/Linen over-masked, a plate in four spaced groups, a Kyrgyz plate after bare номер). A new pattern found in review is added to the corpus, not to a rule.
@@ -1166,6 +1190,8 @@ From S90 slice 2 (Dec 23):
 | 2026-12-22 | S91 design | Hide Turn on recording when "callers not told" is already known | missing-state |
 | 2026-12-23 | S89 new numbers | Phone: keep the dialog buttons fixed at the bottom with Show 100 | layout |
 | 2026-12-23 | S89 add users | Phone compare tile label touches its arrow | layout |
+| 2026-12-23 | S89 slice 1c | Replace isn’t disabled without the encryption key | missing-state |
+| 2026-12-23 | S89 slice 1c | Slice 2a: empty an MC’s copy and marks when its account changes | privacy-scope |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.

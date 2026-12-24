@@ -1712,6 +1712,7 @@
     "POST /api/retention/settings",
     "POST /api/ringcentral/checks/:kind/:id",
     "POST /api/ringcentral/connections",
+    "POST /api/ringcentral/connections/:id/credentials",
     "POST /api/ringcentral/connections/:id/remove",
     "POST /api/ringcentral/connections/:id/test",
     "POST /api/ringcentral/known",

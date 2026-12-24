@@ -1,7 +1,8 @@
 import type { HelpSettings, ItCover, ItTargets } from '@/lib/api-schemas';
 import type { ClaudeSettings } from '@/features/insurance/types';
 import type { GoogleConnections, GoogleSettings } from '@/features/google/types';
-import type { RcSettings } from '@/features/ringcentral/types';
+import type { RcConnections, RcSettings } from '@/features/ringcentral/types';
+import { jwtEnding, possessive, refusedTitle, showsMain } from '../ringcentral/connection-words.ts';
 
 /**
  * Section 78: what Settings' Overview and its list say about each page, worked out from the settings the pages already read.
@@ -10,13 +11,15 @@ import type { RcSettings } from '@/features/ringcentral/types';
  */
 export type SettingsPage = 'signin' | 'it' | 'help' | 'claude' | 'google' | 'ringcentral';
 export type Tone = 'neutral' | 'success' | 'info' | 'warning' | 'danger';
-export interface Need { key: string; page: SettingsPage; tone: 'warning' | 'danger'; title: string; text: string; action: string; href: string }
+export interface Need { key: string; page: SettingsPage; tone: 'warning' | 'danger'; title: string; text: string; action: string; /** The button's full name, when several rows have the same one. */ actionLabel?: string; href: string }
 export interface AreaState { page: SettingsPage; states: { label: string; tone: Tone }[] }
 export interface SettingsInputs {
   mfaRequiredFor?: string | null; targets?: ItTargets | null; cover?: ItCover | null; help?: HelpSettings | null; claude?: ClaudeSettings | null;
   google?: GoogleSettings | null; connections?: GoogleConnections | null;
   /** Section 85: RingCentral's connection. */
   ringcentral?: RcSettings | null;
+  /** Section 89: each MC's own; missing for the emergency administrator. */
+  rcConnections?: RcConnections | null;
   /** Pages whose settings couldn't be read just now (not an older API): they stay in the list, marked, so the page can say why. */
   failedPages?: SettingsPage[];
   /** Whether Staff accounts has its own page here (an older API keeps the staff list on Sign-in). */
@@ -96,19 +99,35 @@ export function settingsStatus(input: SettingsInputs, now = Date.now()): Setting
         text: 'Google stops accepting the key after its 90 days. Make a new one in that MC’s Cloud project and replace it here.', action: 'Replace key', href: `/settings/google/${connection.id}?replace=1` });
   }
 
-  // RingCentral (section 85): connected or not, the checks, and a refused or expiring JWT under Needs you.
+  // RingCentral (section 85): the main account, connected or not, the checks, and a refused or expiring JWT under Needs you.
   if (input.ringcentral) {
     const rc = input.ringcentral;
     const states: AreaState['states'] = [rc.state === 'REFUSED' ? { label: rc.refusedCode === 'RC_TOKEN_401' ? 'Client ID refused' : 'JWT refused', tone: 'danger' } : rc.state === 'CONNECTED' ? { label: 'Connected', tone: 'success' } : { label: 'Not connected', tone: 'neutral' }];
     if (rc.state !== 'NOT_CONFIGURED') states.push({ label: !rc.checksOn ? 'Checks off' : rc.state === 'REFUSED' ? 'Checks paused' : 'Checks on', tone: rc.checksOn && rc.state === 'CONNECTED' ? 'info' : 'neutral' });
+    // Section 89: with MCs' own accounts, how many work and how many don't; the main one counts only while it is shown.
+    if (input.rcConnections) {
+      const mcs = input.rcConnections.connections, main = showsMain(rc);
+      const connected = mcs.filter(one => one.state === 'CONNECTED').length + (main && rc.state === 'CONNECTED' ? 1 : 0), refused = mcs.filter(one => one.state === 'REFUSED').length + (main && rc.state === 'REFUSED' ? 1 : 0);
+      // Beside a count of accounts, the checks are named: MCs have none yet.
+      if (mcs.length && states[1]) states[1].label = `Main company: ${states[1].label.toLowerCase()}`;
+      if (mcs.length || !main) states.splice(0, 1, { label: connected ? `${connected} connected` : 'Not connected', tone: connected ? 'success' : 'neutral' }, ...(refused ? [{ label: `${refused} ${refused === 1 ? 'needs' : 'need'} new credentials`, tone: 'danger' as const }] : []));
+    }
     areas.ringcentral = { page: 'ringcentral', states };
     if (rc.state === 'REFUSED') needs.push({ key: 'rc-refused', page: 'ringcentral', tone: 'danger', title: rc.refusedCode === 'RC_TOKEN_401' ? 'RingCentral refused the app’s client ID or secret' : 'RingCentral refused the JWT',
       text: rc.refusedCode === 'RC_TOKEN_401' ? 'Checks are paused and checklists show no RingCentral line until Test connection passes.' : 'Checks are paused and checklists show no RingCentral line until a new JWT passes Test connection.', action: 'Open RingCentral', href: '/settings/ringcentral' });
-    else if (rc.configured && rc.jwtExpiresAt && Date.parse(rc.jwtExpiresAt) - now < 14 * DAY) {
-      const gone = Date.parse(rc.jwtExpiresAt) <= now;
+    else if (rc.configured && rc.jwtExpiresAt && jwtEnding(rc, now)) {
+      const gone = jwtEnding(rc, now) === 'OVER';
       needs.push({ key: 'rc-expiry', page: 'ringcentral', tone: gone ? 'danger' : 'warning', title: gone ? 'RingCentral’s JWT has expired' : 'Replace RingCentral’s JWT soon',
         text: `${gone ? 'It expired' : 'It expires'} ${easternDay(rc.jwtExpiresAt)}. Make a new JWT for the integration user in the developer console and put it in the server’s settings.`, action: 'Open RingCentral', href: '/settings/ringcentral' });
     }
+  }
+
+  for (const connection of input.rcConnections?.connections ?? []) {
+    const { name } = connection.mc, ending = jwtEnding(connection, now), href = `/settings/ringcentral/${connection.id}`;
+    if (connection.state === 'REFUSED') needs.push({ key: `rc-refused-${connection.id}`, page: 'ringcentral', tone: 'danger', title: refusedTitle(connection),
+      text: `${connection.refusedCode === 'RC_TOKEN_401' ? `Check them against the app in ${possessive(name)} developer console, then replace them.` : `${possessive(name)} numbers are checked by hand until new credentials pass the test.`}${connection.refusedAt ? ` Since ${easternDay(connection.refusedAt)}.` : ''}`, action: 'Replace credentials', actionLabel: `Replace credentials for ${name}`, href: `${href}?replace=1` });
+    if (ending && connection.jwtExpiresAt) needs.push({ key: `rc-expiry-${connection.id}`, page: 'ringcentral', tone: ending === 'OVER' ? 'danger' : 'warning', title: `${possessive(name)} RingCentral JWT ${ending === 'OVER' ? 'expired' : 'expires'} ${easternDay(connection.jwtExpiresAt)}`,
+      text: `Make a new one in ${possessive(name)} developer console and replace it${ending === 'OVER' ? '' : ' before then'}.`, action: `Open ${possessive(name)} connection`, href });
   }
 
   for (const page of new Set(input.failedPages ?? [])) {
