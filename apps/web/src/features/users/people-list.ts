@@ -1,6 +1,6 @@
 import { queueHref } from '../../lib/navigation.ts';
 import { SECURITY_PATH } from './history-address.ts';
-import { lockedPeople, lockOf, type LockPerson } from './lock-words.ts';
+import { LOCK_ORDER, lockOf, type LockPerson } from './lock-words.ts';
 
 // Admin › Security's People (section 94 slice 2): the address, who needs attention, the order and what an empty list says.
 export const PEOPLE_DEFAULTS: Record<string, string> = { status: 'ACTIVE', search: '', role: 'ALL', sort: 'attention', direction: 'asc' };
@@ -23,12 +23,15 @@ const nameOf = (person: LockPerson) => `${person.firstName} ${person.lastName}`;
 const byName = (a: ListPerson, b: ListPerson) => nameOf(a).localeCompare(nameOf(b), 'en', { sensitivity: 'base' });
 /** The people the address asks for, in its order, and how many each tab would show with the same search and role. The locks are as the page was read, so nobody moves when one ends. */
 export function peopleShown<T extends ListPerson>(people: T[], filters: Record<string, string>): { shown: T[]; counts: Record<string, number> } {
-  const active = people.filter(person => person.status === 'ACTIVE'), needs = [...lockedPeople(active), ...active.filter(person => missingTwoStep(person) && !lockOf(person, 0))];
-  const rank = new Map(needs.map(person => [person.id, lockOf(person, 0) ? ['codes', 'passwords', 'many'].indexOf(lockOf(person, 0)!.kind) : 3]));
+  const rank = new Map<string, number>();
+  for (const person of people) {
+    const lock = person.status === 'ACTIVE' ? lockOf(person, 0) : null;
+    if (lock) rank.set(person.id, LOCK_ORDER.indexOf(lock.kind)); else if (missingTwoStep(person)) rank.set(person.id, LOCK_ORDER.length);
+  }
   const search = filters.search.toLowerCase(), found = people.filter(person => `${nameOf(person)} ${person.email}`.toLowerCase().includes(search) && (filters.role === 'ALL' || person.role === filters.role));
   const on = (person: T, tab: string) => tab === 'ALL' || (tab === 'NEEDS' ? rank.has(person.id) : person.status === tab);
   // Never signed in comes first: there is no longer time since.
-  const last = (person: T) => person.lastLoginAt ? Date.parse(person.lastLoginAt) : 0, attention = (person: T) => rank.get(person.id) ?? 4;
+  const last = (person: T) => person.lastLoginAt ? Date.parse(person.lastLoginAt) : 0, attention = (person: T) => rank.get(person.id) ?? LOCK_ORDER.length + 1;
   const shown = found.filter(person => on(person, filters.status)).sort((a, b) => (filters.sort === 'attention' ? attention(a) - attention(b) : filters.sort === 'signin' ? last(a) - last(b) : 0) || byName(a, b));
   return { shown, counts: Object.fromEntries(PEOPLE_TABS.map(tab => [tab.key, found.filter(person => on(person, tab.key)).length])) };
 }

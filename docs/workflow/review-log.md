@@ -1243,6 +1243,9 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-24 | S94 slice 1 | FilterBar's Clear, and page numbers on other lists, lose the focus; filter results aren't read out | accessibility |
 | 2026-12-24 | S94 slice 1 | Units' Only mine tick snaps back until the server answers | missing-state |
 | 2026-12-24 | S94 slice 1 | "Not in this history" for someone who was an administrator | security-boundary |
+| 2026-12-24 | S94 slice 2 | Role, Show and Sort show the old value until the server answers, in the shared filter bar | missing-state |
+| 2026-12-24 | S94 slice 2 | Drop `google` from GET users with GET security's `events`, once this web is in production | scope-value |
+| 2026-12-24 | S94 slice 2 | Staff accounts' Role select has 14px text on phones | accessibility |
 
 From S90 slice 2 (Dec 23):
 - wording (third case, worth building): every failure code the API can record, RingCentral’s and Google’s included, has words in `WHY` and `FAILURE_HELP` (S85 slice 1, System health 2+3, S90 slice 2).
@@ -1325,6 +1328,17 @@ From S90 slice 2 (Dec 23):
 | 2026-12-24 | S94 slice 1 | tests | test-gap | Later | readHistory, filters together on page 2, action titles with a code untested | fixed |
 | 2026-12-24 | S94 slice 1 | wording | wording | Later | "The locks above" with no locks; "Forwarding off no longer confirmed" | fixed |
 | 2026-12-24 | S94 slice 1 | architect | scope-value | Later | GET security's old 100 events; escapeLike in dispatch | later |
+| 2026-12-24 | S94 slice 2 | tests | test-gap | Should fix | Google sign-in suite expects a linked admin to be unlinked | fixed |
+| 2026-12-24 | S94 slice 2 | accessibility | accessibility | Should fix | Role select has 14px text on phones | fixed |
+| 2026-12-24 | S94 slice 2 | tests | test-gap | Should fix | Ended-lock order test has one person and can't fail | fixed |
+| 2026-12-24 | S94 slice 2 | accessibility | accessibility | Later | People heading takes focus without room for the top bar | fixed |
+| 2026-12-24 | S94 slice 2 | tests | deploy-overlap | Later | Missing googleLinked from an older API untested | fixed |
+| 2026-12-24 | S94 slice 2 | accessibility | accessibility | Later | Focus goes to another person's alert when the row is gone | fixed |
+| 2026-12-24 | S94 slice 2 | accessibility | missing-state | Later | Role, Show and Sort show the old value until the server answers | open |
+| 2026-12-24 | S94 slice 2 | tests | demo-gap | Later | Demo test doesn't assert each reason or both Google states | fixed |
+| 2026-12-24 | S94 slice 2 | architect | scope-value | Later | GET users' google field has no page reader once this web is in production | open |
+| 2026-12-24 | S94 slice 2 | accessibility | accessibility | Later | Staff accounts' Role select has 14px text on phones | open |
+| 2026-12-24 | S94 slice 2 | architect | duplicated-rule | Later | Lock order written in people-list.ts and lock-words.ts | fixed |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
@@ -1359,3 +1373,10 @@ From the S94 design (Dec 24):
 From S94 slice 1 (Dec 24):
 - **accessibility:** "Focus after a self-removing button" also with FilterBar's Clear and a page number.
 - **accessibility:** at 390, scroll to a list's filter, change it, and fail if it leaves the screen; build it if this repeats.
+
+From S94 slice 2 (Dec 24):
+- **accessibility:** fail when a `CardHeader` has `headingRef` but no `headingId` (also S93 slice 3; safety/decision-card.tsx and safety/screening-card.tsx would fail too).
+- **accessibility:** fail on a bare `text-sm` or `text-xs` on an input, select or textarea (`sm:text-sm` is fine).
+- **accessibility:** "Focus after a self-removing button" also with a row action that removes its own row.
+- **deploy-overlap:** "Missing isn't null", now also S94 slice 2.
+- **demo-gap:** each list's reasons and states in one table, each needing a demo record (also S88 slice 1).

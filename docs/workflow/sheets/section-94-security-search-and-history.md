@@ -110,7 +110,7 @@ None. The table grows by about 11,000 rows a year with 30 people. Measured Dec 2
 ### During the deploy
 - **Older API, new web:** the history tab says "The workspace is being updated. The history will be here in a few minutes. Reload the page then." People works. In slice 2 the Google column is left out until the API sends it, never "Not linked".
 - **Older web, new API:** works as today, because GET security keeps sending its latest 100 events.
-- **Later, its own small change:** the API stops sending those events once a web that doesn't need them is live in production. Slice 1 makes them optional in the web, for the home page too.
+- **Later, its own small change:** the API stops sending those events once a web that doesn't need them is live in production. Slice 1 makes them optional in the web, for the home page too. The same change drops `google` from GET users, which no page reads since slice 2.
 - Any order; no quiet time needed.
 
 ### Live demo

@@ -325,7 +325,7 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     const person = async (id = users.it.id) => ((await admin.get('/api/security').set(headers).expect(200)).body.people as { id: string; canUseGoogle: boolean; googleLinked: boolean }[]).find(item => item.id === id)!;
     const canUseGoogle = async () => (await person()).canUseGoogle;
     // Section 94: linked or not, for everyone, and nothing else about the link.
-    expect(await person()).toMatchObject({ googleLinked: true }); expect(await person(users.admin.id)).toMatchObject({ googleLinked: false, canUseGoogle: false });
+    expect(await person()).toMatchObject({ googleLinked: true }); expect(await person(users.manager.id)).toMatchObject({ googleLinked: false, canUseGoogle: false });
     expect(Object.keys(await person()).filter(key => /google/i.test(key)).sort()).toEqual(['canUseGoogle', 'googleLinked']);
     expect(await canUseGoogle()).toBe(true);
     await db.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`);

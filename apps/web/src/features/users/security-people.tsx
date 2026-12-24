@@ -35,10 +35,10 @@ export function SecurityPeopleCard({ people, filters, now, currentUserId, headin
   const you = (person: StaffPerson) => person.id === currentUserId;
   const badges = (person: StaffPerson) => <><LockBadge lock={lockOf(person, now)} />{person.emergency && <Badge label="Emergency account" tone="info" />}{person.status !== 'ACTIVE' && <Badge label="Inactive" tone="neutral" />}</>;
   return <Card>
-    <CardHeader title="People" headingRef={headingRef} description="Each person’s two-step verification, Google link and last sign-in. Never codes or passwords." />
+    <CardHeader title="People" headingRef={headingRef} headingId="security-people" description="Each person’s two-step verification, Google link and last sign-in. Never codes or passwords." />
     <FilterBar path={SECURITY_PATH} filters={filters} defaults={PEOPLE_DEFAULTS} statuses={PEOPLE_TABS.map(tab => ({ ...tab, count: counts[tab.key] }))} tabsLabel="People to show" searchLabel="Search name or email" sortOptions={PEOPLE_SORTS} keepScroll>
       <label className="sr-only" htmlFor="security-role">Role</label>
-      <select id="security-role" value={filters.role} className="h-(--control) rounded-md border border-input bg-background px-2 text-sm" onChange={event => router.push(href({ role: event.target.value }), { scroll: false })}>
+      <select id="security-role" value={filters.role} className="h-(--control) rounded-md border border-input bg-background px-2" onChange={event => router.push(href({ role: event.target.value }), { scroll: false })}>
         <option value="ALL">Every role</option>{roles.map(role => <option key={role} value={role}>{roleLabel(role)}</option>)}
       </select>
     </FilterBar>

@@ -6,7 +6,7 @@ const until = '2099-01-01T00:00:00.000Z', since = '2026-12-24T10:00:00.000Z';
 const who = (firstName: string, more: Partial<ListPerson> = {}): ListPerson => ({ id: firstName, firstName, lastName: 'Example', email: `${firstName.toLowerCase()}@example.test`, role: 'TEAM_LEAD', status: 'ACTIVE', required: false, method: 'EMAIL', lastLoginAt: since, lockedUntil: null, passwords: null, ...more });
 const tries = (count: number) => ({ count, since, until, locked: count >= 20 });
 const PEOPLE = [who('Zoe'), who('adam', { method: null }), who('Mia', { required: true, method: null, lastLoginAt: null }), who('Noor', { passwords: tries(12) }), who('Omar', { passwords: tries(20), lastLoginAt: '2026-11-01T10:00:00.000Z' }),
-  who('Pia', { lockedUntil: until, role: 'SYSTEM_ADMIN' }), who('Bea', { status: 'INACTIVE', method: null, required: true })];
+  who('Pia', { lockedUntil: until, role: 'SYSTEM_ADMIN' }), who('Bea', { status: 'INACTIVE', method: null, required: true, passwords: tries(20) })];
 const list = (query: Record<string, string>, people = PEOPLE) => peopleShown(people, peopleFilters(query, people));
 const names = (query: Record<string, string>, people = PEOPLE) => list(query, people).shown.map(person => person.firstName);
 
@@ -21,7 +21,7 @@ test('someone locked out who also has no two-step yet is there once, for the loc
   assert.deepEqual(names({ status: 'NEEDS' }, [who('Mia', { required: true, method: null }), who('Omar', { required: true, method: null, passwords: tries(20) })]), ['Omar', 'Mia']);
 });
 test('a lock that ended after the page was read keeps their place until it is read again', () => {
-  assert.deepEqual(names({ status: 'NEEDS' }, [who('Noor', { passwords: { ...tries(12), until: since } })]), ['Noor']);
+  assert.deepEqual(names({ status: 'NEEDS' }, [who('Omar', { passwords: tries(20) }), who('Pia', { lockedUntil: '2026-01-01T00:00:00.000Z', passwords: tries(12) })]), ['Pia', 'Omar']);
 });
 test('by name, and longest since the last sign-in with never signed in first', () => {
   assert.deepEqual(names({ sort: 'name' }), ['adam', 'Mia', 'Noor', 'Omar', 'Pia', 'Zoe']);

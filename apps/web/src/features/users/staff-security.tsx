@@ -40,13 +40,13 @@ export function StaffSecurityPage({ data, history, filters, currentUserId }: { d
 
   const [ready, setReady] = useState<ReadyPassword | null>(null);
   const alerts = useRef<HTMLDivElement>(null), heading = useRef<HTMLHeadingElement>(null), acted = useRef(false), row = useRef<string | null>(null);
-  // Once the page has reloaded after an action, focus that was lost goes back to the row's menu button it was started from. From an
-  // alert, which may be gone, it goes to the next alert's button or, with none left, to the card's heading.
+  // Once the page has reloaded after an action, focus that was lost goes back to the row's menu button it was started from, or
+  // to the card's heading when the row has left the list. From an alert, which may be gone, it goes to the next alert's button or, with none left, to the heading.
   useEffect(() => {
     if (!acted.current) return;
     acted.current = false;
     if (document.activeElement && document.activeElement !== document.body) return;
-    ((row.current && document.getElementById(`security-row-${row.current}`)?.querySelector<HTMLElement>('button')) || alerts.current?.querySelector<HTMLElement>('button') || heading.current)?.focus();
+    (row.current ? document.getElementById(`security-row-${row.current}`)?.querySelector<HTMLElement>('button') ?? heading.current : alerts.current?.querySelector<HTMLElement>('button') ?? heading.current)?.focus();
   }, [data]);
   // See history, Open Needs attention, Show everyone, Clear filters, Try again and a page number: what was pressed is gone, so the focus goes to the card's heading and the result is read out.
   const moved = useRef(false), [said, setSaid] = useState('');
