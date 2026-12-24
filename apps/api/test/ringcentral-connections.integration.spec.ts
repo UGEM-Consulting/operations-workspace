@@ -519,6 +519,22 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       expect(await alone.forChecklist(itUser, 'setup', lost.id)).toMatchObject({ byHand: true, why: 'NO_ACCOUNT', lines: {} });
     });
 
+    it('with no main company account, someone whose email one MC’s read has is looked up there, and Use these offers their number', async () => {
+      apps[LAKE].users.push({ id: 13, email: 'pat@example.test', numbers: ['+15550100158'] });
+      apps[RIDGE].users = [{ id: 31, email: 'robin@ridgeline.example.test', numbers: ['+15550100171'] }];
+      const lake = await on(), ridge = await on({ mcId: ridgeline, clientId: RIDGE, jwt: jwtFor(RIDGE) }), { reads: alone } = deployed(deployedConfig());
+      await connections.read(admin, lake); await connections.read(admin, ridge);
+      const at = (id: string) => alone.forChecklist(itUser, 'setup', id);
+      const blank = await setup(null, 'pat@example.test', 'PENDING'), other = await setup('(555) 010-0199', 'pat@example.test');
+      expect(await at(blank.id)).toMatchObject({ byHand: false, mcName: 'Lakeside Ringtest', lines: { RINGCENTRAL: { state: 'ENABLED', byEmail: true, fill: { number: expect.stringMatching(/5550100158$/) } } } });
+      expect(await at(other.id)).toMatchObject({ byHand: false, mcName: 'Lakeside Ringtest', lines: { RINGCENTRAL: { state: 'NOT_FOUND' } } });
+      // The main company's account, where there is one, is still the one looked in for its own domain.
+      expect((await line(other.id)).mcName).toBeNull();
+      // Two MCs' reads have the email: nobody knows which is theirs.
+      await db.query(`INSERT INTO rc_directory_users (id, name, email, status, type, "readAt", "connectionId") VALUES ('32', 'Pat', 'pat@example.test', 'Enabled', 'User', now(), $1)`, [ridge]);
+      expect(await at(blank.id)).toMatchObject({ byHand: true, why: 'NO_ACCOUNT', mcName: null, lines: {} });
+    });
+
     it('one server reads an MC at a time', async () => {
       const id = await on(); await db.query(`UPDATE rc_connections SET "readingUntil" = now() + interval '1 minute' WHERE id = $1`, [id]); asked.length = 0;
       expect(await connections.read(admin, id)).toMatchObject({ read: false, reading: true });
@@ -563,7 +579,7 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       await db.query(`INSERT INTO member_company_accounts ("memberId","mcId","companyEmail","ringCentralNumber",status,"createdBy") VALUES ($1,$2,'other@lakeside.example.test','+1 555 010 0199','ACTIVE',$3)`, [lost.memberId, lakeside, admin.id]);
       expect(await line(lost.id)).toMatchObject({ byHand: false, mcName: 'Lakeside Ringtest', lines: { RINGCENTRAL: { state: 'NOT_FOUND' } } });
       // An account about another number and email says nothing about this one; the Google domain does.
-      const byDomain = await setup('(555) 010-0198', 'sam@lakeside.example.test');
+      const byDomain = await setup('(555) 010-0198', 'jo@lakeside.example.test');
       await db.query(`INSERT INTO member_company_accounts ("memberId","mcId","ringCentralNumber",status,"createdBy") VALUES ($1,$2,'555-010-0111','ACTIVE',$3)`, [byDomain.memberId, ridgeline, admin.id]);
       expect(await line(byDomain.id)).toMatchObject({ byHand: true, why: 'NO_ACCOUNT' });
       await db.query(`INSERT INTO google_connections (domain, "mcId", "serviceAccount", "keyCiphertext") VALUES ('lakeside.example.test', $1, 'reader@lakeside.example.test', 'x')`, [lakeside]);

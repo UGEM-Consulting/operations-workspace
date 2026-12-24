@@ -11,7 +11,7 @@ import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
 import { NoSsn } from '../safety/pii';
 import { Role, type User } from '../users/user.entity';
 import { accountIs, pausedReason, RingCentralAccounts, type RcPaused, type RcSource } from './ringcentral-accounts';
-import { expectedMc, numberOf, otherCompany, rcStatus, RingCentralReadService, type RcLineState } from './ringcentral-read';
+import { expectedMc, mcWithEmail, numberOf, otherCompany, rcStatus, RingCentralReadService, type RcLineState } from './ringcentral-read';
 
 export const RC_COMPARE_KINDS = ['LEFT_ENABLED', 'NOT_IN_RC', 'DISABLED_WORKING', 'ON_OTHER_USER', 'EXT_DIFFERS', 'NOT_RECORDED', 'TWO_ACCOUNTS', 'NOBODY_HERE'] as const;
 export type RcCompareKind = (typeof RC_COMPARE_KINDS)[number];
@@ -59,7 +59,7 @@ export interface RcCompareRow {
   known: { note: string; by: string | null; at: Date } | null;
 }
 /** One account's last read, and the domain its people's company emails are at. */
-interface Copy { key: string; mcId: string | null; domain: string | undefined; userBy: Map<string, CopyUser>; numberBy: Map<string, CopyNumber>; byExtension: Map<string, CopyUser>; numbers: CopyNumber[] }
+interface Copy { key: string; mcId: string | null; domain: string | undefined; userBy: Map<string, CopyUser>; numberBy: Map<string, CopyNumber>; emails: Set<string>; byExtension: Map<string, CopyUser>; numbers: CopyNumber[] }
 interface CopyUser { id: string; extension: string | null; name: string | null; email: string | null; status: string }
 interface CopyNumber { numberKey: string; usageType: string; userId: string | null }
 const READERS = [Role.IT_SPECIALIST, Role.SYSTEM_ADMIN];
@@ -94,7 +94,7 @@ export class RingCentralCompareService implements OnModuleInit {
       const users: CopyUser[] = await this.db.query(`SELECT id, extension, name, email, status FROM rc_directory_users WHERE ${mine}`);
       const numbers: CopyNumber[] = await this.db.query(`SELECT "numberKey", "usageType", "userId" FROM rc_numbers WHERE ${mine} ORDER BY "numberKey"`);
       return { key: keyOf(source), mcId: source.mcId, numbers, domain: source.id ? [...domains].find(([, mc]) => mc.id === source.mcId)?.[0] : this.config.get<string>('GOOGLE_WORKSPACE_DOMAIN'),
-        userBy: new Map(users.map(user => [user.id, user])), numberBy: new Map(numbers.map(number => [number.numberKey, number])), byExtension: new Map(users.filter(user => user.extension).map(user => [user.extension!, user])) };
+        userBy: new Map(users.map(user => [user.id, user])), numberBy: new Map(numbers.map(number => [number.numberKey, number])), emails: new Set(users.flatMap(user => user.email ?? [])), byExtension: new Map(users.filter(user => user.extension).map(user => [user.extension!, user])) };
     }));
   }
   /**
@@ -180,18 +180,21 @@ export class RingCentralCompareService implements OnModuleInit {
         // Someone who left and no user has their number: nobody can use it, as on their removal (the register still lists it). A company line nobody holds or uses may be a queue's.
         if (!working.length && !account.users.length && (!row.companyLine || !account.holders.length)) return;
         if (state === 'CLOSED' || working.some(holder => work.get(holder.memberId)?.pending.includes('RINGCENTRAL'))) return;
-        // Missing only from an account that is read and known to be theirs: the MC's of their account there or their email's domain, else the main company's by its domain.
+        // Missing only from an account that is read and known to be theirs: the MC's of their account there or their email's domain, else the main company's by its domain, else the one MC whose read has the email of someone working here.
         const emails = account.holders.flatMap(holder => emailsOf.get(holder.memberId) ?? []);
         const elsewhere = working.length > 0 && working.every(holder => holder.sources.every(source => source === 'OTHER_COMPANY'));
         let mc: { id: string; name: string } | null = null;
+        const workEmails: string[] = [];
         for (const holder of working.length ? working : account.holders) {
           // One held only through an account at another company is at that company, whatever their own email's.
           const own = holder.sources.some(source => source !== 'OTHER_COMPANY') ? ownEmails.get(holder.memberId) ?? [] : [];
+          if (working.length) workEmails.push(...own);
           for (const email of [null, ...own]) mc ??= expectedMc(openAt.get(holder.memberId) ?? [], domains, { numberKey: key, email });
         }
         const main = copies.find(one => !one.mcId), ofMain = !mc && !elsewhere && emails.some(email => !otherCompany(email, mainDomain));
         // A company line says nothing about whose it is: missing only while the main company's is the only account there is.
-        const theirs = mc ? copies.find(one => one.mcId === mc.id) : ofMain || (row.companyLine && sources.every(source => !source.id)) ? main : undefined;
+        const theirs = mc ? copies.find(one => one.mcId === mc.id) : (ofMain && sources.some(source => !source.id)) || (row.companyLine && sources.every(source => !source.id)) ? main
+          : mcWithEmail(copies.filter(one => workEmails.some(email => one.emails.has(email))));
         if (!theirs) { put('NOT_CHECKED', mc ? { reason: 'OTHER_COMPANY', mcName: mc.name } : { reason: ofMain || row.companyLine ? 'NO_ACCOUNT' : elsewhere || emails.length ? 'OTHER_COMPANY' : 'NO_EMAIL' }); return; }
         const instead = extension ? theirs.byExtension.get(extension) : undefined;
         put('NOT_IN_RC', { account: theirs.key, extensionHas: instead ? theirs.numbers.filter(number => number.userId === instead.id).map(number => numberOf(number.numberKey))[0] ?? null : null });

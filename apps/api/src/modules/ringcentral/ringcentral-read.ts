@@ -48,6 +48,11 @@ export const otherCompany = (email: string | null, domain: string | undefined) =
 /** The MC a number or email is expected to be at: the person's open account there, else the MC with the email's Google domain. The one rule, for a checklist and for Compared with RingCentral. */
 export const expectedMc = (accounts: OpenMcAccount[], domains: Map<string, { id: string; name: string }>, target: Target) =>
   openAccountMc(accounts, target) ?? (target.email ? domains.get(target.email.slice(target.email.lastIndexOf('@') + 1)) ?? null : null);
+/**
+ * When neither an account nor a domain says whose an email is: the one MC whose last read has a user with it, of the accounts (having) that
+ * do. In two of them, or in the main company's, nobody knows. The one rule, for a checklist and for Compared with RingCentral.
+ */
+export const mcWithEmail = <T extends { mcId: string | null }>(having: T[]) => having.length === 1 && having[0].mcId ? having[0] : undefined;
 /** A RingCentral status as the lines name it. Frozen can't be used, as Disabled; an unknown word is never judged. */
 export function rcStatus(status: string): RcLineState {
   return status === 'Enabled' ? 'ENABLED' : status === 'Disabled' || status === 'Frozen' ? 'DISABLED' : status === 'NotActivated' ? 'NOT_ACTIVATED' : 'UNKNOWN';
@@ -280,7 +285,8 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
   /**
    * Whose RingCentral account a checklist's number is in (section 89): the one whose last read has it; else the MC their open account
    * at another company names; else the MC whose Google domain their company email is at; else the main company's, when the email is at
-   * its domain or its read has that email, or with no email at all. Otherwise nobody knows: checked by hand.
+   * its domain or its read has that email, or with no email at all; else the one MC whose last read has that email (mcWithEmail: with
+   * no main company account, as production, also one at the main company's domain). Otherwise nobody knows: checked by hand.
    */
   private async placeOf(checklist: Checklist, sources: RcSource[]): Promise<{ source: RcSource } | { mcName: string | null }> {
     const { numberKey, email, memberId } = checklist, main = sources.find(source => !source.id);
@@ -292,8 +298,12 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
       if (first) return first;
     }
     if (mc) { const source = sources.find(one => one.mcId === mc.id); return source ? { source } : { mcName: mc.name }; }
-    const theirs = main && (!otherCompany(email, this.config.get<string>('GOOGLE_WORKSPACE_DOMAIN')) || (!numberKey && !!(await this.stored(null, checklist)).user));
-    return theirs ? { source: main } : { mcName: null };
+    if (main && !otherCompany(email, this.config.get<string>('GOOGLE_WORKSPACE_DOMAIN'))) return { source: main };
+    const emailIn = new Set((await this.db.query(`SELECT DISTINCT "connectionId" AS id FROM rc_directory_users WHERE email = $1`, [email]) as { id: string | null }[]).map(row => row.id));
+    const having = sources.filter(source => emailIn.has(source.id));
+    if (!numberKey && main && having.includes(main)) return { source: main };
+    const theirs = mcWithEmail(having);
+    return theirs ? { source: theirs } : { mcName: null };
   }
   /** What RingCentral says under one checklist's RingCentral step (IT, administrators and the GM); force is Check now. */
   async forChecklist(user: User, kind: string, id: string, force = false) {
