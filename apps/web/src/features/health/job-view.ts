@@ -205,7 +205,7 @@ export function problems(data: Pick<SystemHealth, 'jobs' | 'messages' | 'waiting
     if (!key) return [];
     if (Object.hasOwn(JOB_HELP, key)) return [{ key, ...JOB_HELP[key] }];
     if (!Object.hasOwn(FAILURE_HELP, key)) return [];
-    const { means, todo } = FAILURE_HELP[key], message = ofMessages.has(key) && Object.hasOwn(MESSAGE_HELP, key) ? ` If a message failed: ${MESSAGE_HELP[key].todo.replace(/^./, first => first.toLowerCase())}` : '';
+    const { means, todo } = FAILURE_HELP[key], message = ofMessages.has(key) && Object.hasOwn(MESSAGE_HELP, key) ? ` For messages that failed: ${MESSAGE_HELP[key].todo.replace(/^./, first => first.toLowerCase())}` : '';
     return [{ key, title: whyWords(key), means, todo: todo + message }];
   });
   const forMessages = [...ofMessages].flatMap(key => {

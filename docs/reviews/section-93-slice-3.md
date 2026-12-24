@@ -28,3 +28,6 @@ Items 1 to 3 change approved words; the sheet's "As built, slice 3" has the new 
 - After a refusal the dialog keeps its button: older behaviour, and the reason is shown.
 - An old "Changes requested" update can still go after a second review: its text only names the status and the current deadline, so it is still true.
 - The dialog's first words come from the page as loaded: true of the whole page, and the API checks again on the press.
+
+## Pass 2 (the fixes only)
+UX, engineer, wording and tests: all five Should fix items fixed, nothing new broken. One Later item from the new words, the joined advice reading "If a message failed: if many failed…", now starts "For messages that failed:".

@@ -213,7 +213,7 @@ describe('System health’s jobs (section 90)', () => {
     // A job and a message with one problem: one entry, with what to do about each.
     const [one, ...more] = problems({ jobs: [failing('GOOGLE_READ', { failureCode: 'TIMEOUT' })], messages: [message('TIMEOUT')], setup: both });
     assert.equal(more.length, 0);
-    assert.match(one.todo, /the next run tries again\..* If a message failed: it isn’t sent again by itself\. Use Try again/);
+    assert.match(one.todo, /the next run tries again\..* For messages that failed: it isn’t sent again by itself\. Use Try again/);
     assert.doesNotMatch(problems({ jobs: [failing('GOOGLE_READ', { failureCode: 'TIMEOUT' })], messages: [], setup: both })[0].todo, /message/);
     // A wrong bot token refuses every message, so the token comes before the chat.
     assert.match(problems({ jobs: [], messages: [message('REJECTED')], setup: both })[0].todo, /^If many failed at the same time, it was the token/);
