@@ -152,7 +152,7 @@ export function RcConnectionsCard({ data, removed }: { data: RcConnections; remo
   return <div className="space-y-4">
     {removed && <RemovedLine key={removed.id} name={removed.name}/>}
     {!data.encryptionReady && data.connections.length > 0 && <Alert tone="danger" title="The MCs’ credentials can’t be opened">The API’s settings have no RINGCENTRAL_KEYS_ENCRYPTION_KEY. Put back the one they were stored with, and nothing needs replacing.</Alert>}
-    {!data.encryptionReady && !data.connections.length && <Alert tone="info" title="Adding an MC needs an encryption key">Add RINGCENTRAL_KEYS_ENCRYPTION_KEY in the API’s settings first: 32 random bytes (base64), different from every other key.</Alert>}
+    {!data.encryptionReady && !data.connections.length && <Alert tone="info" title="Adding an MC needs an encryption key">Add RINGCENTRAL_KEYS_ENCRYPTION_KEY in the API’s settings on Render before you start the steps: 32 random bytes (base64), different from every other key, and not the same on staging and production.</Alert>}
     <Card><CardHeader title="Connections" description="MCs that need you come first. An MC’s numbers are looked up while it is connected and its checks are on; otherwise they are checked by hand."/>
       <ul>
         {sorted.map(connection => <ConnectionRow key={connection.id} connection={connection}/>)}
