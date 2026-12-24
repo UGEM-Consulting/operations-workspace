@@ -59,7 +59,7 @@ Every action, dialog and refusal from section 92 stays as it is, except the last
 - **One person:** a line says "Only Riley Stone: what happened to their account and what they did with accounts, sign-in, and Google and RingCentral settings", with **Show everyone**. The search box is hidden meanwhile. The address holds the account's id, never the name, so two people with one name don't mix.
 - **What it can't show:** ordinary sign-ins aren't kept at all; the card says so. Changes to Claude settings, Telegram and Keeping records aren't kept here. Google actions on a checklist are in that checklist's history, and Dispatch group changes for a dispatcher are in the dispatcher's History. The view of an administrator says all three; the view of an IT specialist says the last two.
 - **An administrator who was taken over:** the Secure account dialog's last line becomes "Riley is an administrator. Afterwards, check what they changed: See history in their menu, the history of the checklists on IT tasks, and the Claude settings, Telegram and Keeping records pages."
-- **Focus:** after See history, Open Needs attention, Show everyone, Clear filters and Try again, the focus goes to the card's heading, and the result is read out ("7 events, only Sam Reed").
+- **Focus:** after See history, Open Needs attention, Show everyone, Clear filters, Try again and a page number, the focus goes to the card's heading, and the result is read out ("7 events, only Sam Reed").
 
 ### What the rows say now
 Settings rows word only what is in the event's list of changed fields: Google events always keep the state of the checks, changed or not.
@@ -68,11 +68,11 @@ Settings rows word only what is in the event's list of changed fields: Google ev
 |---|---|
 | Emergency account changed | becomes **Made the emergency account** or **No longer the emergency account** |
 | Two-step requirement changed | From administrators to all staff |
-| View-only access changed | Safety added, Dispatch removed; Files allowed for Safety, or Files no longer allowed |
+| View-only access changed | Safety added with files, Dispatch removed; Files allowed for Safety, or Files no longer allowed |
 | Google sign-in refused | Google isn't linked to this account; The account is turned off; or Their Google email changed |
 | the same, when linking an account with another email | becomes **Linking Google refused**: They chose a Google account with a different email |
 | Google account unlinked | Their workspace email changed, or Their Google email changed; nothing when a person did it |
-| Google, MC Google and RingCentral settings | Read-only checks, One-click actions or Sign in with Google turned on or off; Dispatch group's address changed; Licenses confirmed or no longer; Forwarding off confirmed or no longer |
+| Google, MC Google and RingCentral settings | Read-only checks, One-click actions or Sign in with Google turned on or off; Dispatch group's address changed; Confirmed, or no longer confirmed, that licenses are automatic or that forwarding is off |
 | Dispatch group Add or Remove | the checklist's own words, shared with it: Added or Removed; Already in or Already out; Didn't work, nothing changed; Not confirmed |
 | MC Google account removed | 3 people's Google links removed |
 | MC RingCentral rows | the Account column names the MC, not "One MC" |
@@ -87,8 +87,8 @@ Settings rows word only what is in the event's list of changed fields: Google ev
 | Not an administrator | 403, as today |
 | A page past the end (an old link) | the last page is shown |
 | A person who doesn't exist, or a tab that isn't one | 400 from the API; the page ignores it and shows everyone |
-| Nothing matches | People: "Try another name, email or role, or choose All." History: "Try another name, or choose All." One person: "Nothing for Riley Stone here. Choose All to see every event about them." |
-| The history can't be read | "The history couldn't be read", with **Try again**; the alerts and People still work |
+| Nothing matches | People: "Try another name, email or role, or choose All." History: "Try another name, or choose All.", naming All only on another tab and the trusted-devices box only when it hides them (after the review). One person: "Nothing for Riley Stone here. Choose All to see more about them." |
+| The history can't be read | "The history couldn't be read", with **Try again**; People still works, and so do any alerts above |
 
 **Clear filters** resets the tab, search, role and tick to how the view opens. It keeps the person; only Show everyone leaves them.
 

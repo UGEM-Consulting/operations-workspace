@@ -19,7 +19,8 @@ import type { StaffSecurity } from '@/lib/api-schemas';
 import { PasswordReadyDialog, type ReadyPassword } from './password-ready-dialog';
 import { queueHref } from '@/lib/navigation';
 import { HISTORY_DEFAULTS, SECURITY_PATH } from './history-address';
-import { historySaid, SecurityHistoryCard, type HistoryRead } from './security-history';
+import { historySaid, SecurityHistoryCard } from './security-history';
+import type { HistoryRead } from './read-history';
 import { ResetTwoStepDialog, SecureAccountDialog, SignOutDialog, UnlinkGoogleDialog } from './secure-dialogs';
 import { devicesForgotten } from './secure-words';
 import { lockOf, lockedPeople, nextEnd, unlockLabel, type Lock } from './lock-words';
@@ -51,11 +52,11 @@ export function StaffSecurityPage({ data, history, google, currentUserId }: { da
     if (document.activeElement && document.activeElement !== document.body) return;
     ((row.current && document.getElementById(`security-row-${row.current}`)?.querySelector<HTMLElement>('button')) || alerts.current?.querySelector<HTMLElement>('button') || heading.current)?.focus();
   }, [data]);
-  // See history, Show everyone, Clear filters and Try again: what was pressed is gone, so the focus goes to the history's heading and the result is read out.
+  // See history, Show everyone, Clear filters, Try again and a page number: what was pressed is gone, so the focus goes to the history's heading and the result is read out.
   const moved = useRef(false), [said, setSaid] = useState('');
-  const go = (href: string | null) => { moved.current = true; setSaid(''); if (href) router.push(href); else router.refresh(); };
+  const go = (href: string | null) => { moved.current = true; setSaid(''); if (href) router.push(href, { scroll: false }); else router.refresh(); };
   useEffect(() => {
-    // Any other move (a tab, a page, a search) leaves nothing old to read.
+    // Any other move (a tab, a search) leaves nothing old to read.
     if (!moved.current || !history) { setSaid(''); return; }
     moved.current = false;
     heading.current?.focus();

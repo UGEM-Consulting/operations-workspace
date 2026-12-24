@@ -53,7 +53,8 @@ test('a row says what changed (section 94)', () => {
   assert.equal(words('USER_EMERGENCY_CHANGED', { emergency: false }).what, 'No longer the emergency account');
   assert.equal(words('USER_EMERGENCY_CHANGED', {}).what, 'Emergency account changed');
   assert.equal(words('MFA_POLICY_CHANGED', { from: 'ADMINS', to: 'ALL_STAFF' }).detail, 'From administrators to all staff');
-  assert.equal(words('USER_VIEW_ACCESS_CHANGED', { added: ['SAFETY'], removed: ['DISPATCH'], files: [], withFiles: ['SAFETY'] }).detail, 'Safety added, Dispatch removed');
+  assert.equal(words('USER_VIEW_ACCESS_CHANGED', { added: ['SAFETY'], removed: ['DISPATCH'], files: [], withFiles: ['SAFETY'] }).detail, 'Safety added with files, Dispatch removed');
+  assert.equal(words('USER_VIEW_ACCESS_CHANGED', { added: ['DISPATCH', 'COMPANY_DOCS'], removed: [], files: [], withFiles: ['COMPANY_DOCS'] }).detail, 'Dispatch added, Company documents added');
   assert.equal(words('USER_VIEW_ACCESS_CHANGED', { added: [], removed: [], files: ['SAFETY', 'DISPATCH'], withFiles: ['SAFETY'] }).detail, 'Files allowed for Safety, files no longer allowed for Dispatch');
   assert.deepEqual(words('GOOGLE_SIGN_IN_REFUSED', { reason: 'NOT_LINKED' }), { what: 'Google sign-in refused', detail: 'Google isn’t linked to this account' });
   assert.deepEqual(words('GOOGLE_SIGN_IN_REFUSED', { reason: 'LINK_EMAIL_DIFFERS' }), { what: 'Linking Google refused', detail: 'They chose a Google account with a different email' });
@@ -64,7 +65,7 @@ test('a row says what changed (section 94)', () => {
 test('a settings row names only what changed, not the state kept beside it', () => {
   assert.equal(words('GOOGLE_SETTINGS_CHANGED', { fields: ['signInOn'], checksOn: true, signInOn: false }).detail, 'Sign in with Google turned off');
   assert.equal(words('GOOGLE_CONNECTION_CHANGED', { fields: ['checksOn', 'dispatchGroup', 'actionsOn'], checksOn: false, actionsOn: false }).detail, 'Read-only checks turned off, one-click actions turned off, Dispatch group’s address changed');
-  assert.equal(words('GOOGLE_SETTINGS_CHANGED', { fields: ['licensesConfirmed', 'forwardingOffConfirmed'], checksOn: true, licensesConfirmed: true, forwardingOffConfirmed: false }).detail, 'Licenses confirmed, forwarding off no longer confirmed');
+  assert.equal(words('GOOGLE_SETTINGS_CHANGED', { fields: ['licensesConfirmed', 'forwardingOffConfirmed'], checksOn: true, licensesConfirmed: true, forwardingOffConfirmed: false }).detail, 'Confirmed that licenses are automatic, no longer confirmed that forwarding is off');
   assert.equal(words('RC_CONNECTION_CHANGED', { fields: ['checksOn'], checksOn: true }).detail, 'Read-only checks turned on');
   // Before Dec 24, 2026 only "changed" was kept.
   assert.equal(words('RC_CONNECTION_CHANGED', { fields: ['checksOn'] }).detail, null);

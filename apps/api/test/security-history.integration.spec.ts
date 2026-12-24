@@ -59,7 +59,10 @@ integration('Security history (section 94, isolated PostgreSQL database only)', 
     await db.query(`INSERT INTO staff_security_events ("userId", type, "createdAt") SELECT $1, 'PASSWORD_CHANGED', '2026-03-03T10:00:00Z' FROM generate_series(1, 120)`, [users.riley.id]);
     const pages = [await read(), await read({ page: '2' }), await read({ page: '3' })];
     expect(pages.map(page => [page.page, page.events.length, page.total, page.pageCount, page.pageSize])).toEqual([[1, 50, 120, 3, 50], [2, 50, 120, 3, 50], [3, 20, 120, 3, 50]]);
-    expect(new Set(pages.flatMap(page => page.events.map(event => event.id))).size).toBe(120);
+    // By id within one moment, across the pages' edges too.
+    const ids = pages.flatMap(page => page.events.map(event => event.id));
+    expect(new Set(ids).size).toBe(120);
+    expect(ids).toEqual([...ids].sort().reverse());
     const past = await read({ page: '99' });
     expect([past.page, past.events]).toEqual([3, pages[2].events]);
     await db.query('TRUNCATE staff_security_events');
@@ -90,6 +93,14 @@ integration('Security history (section 94, isolated PostgreSQL database only)', 
     const { person, events } = await read({ person: users.namesake.id });
     expect(person).toEqual({ id: users.namesake.id, firstName: 'Riley', lastName: 'Stone', role: 'DISPATCHER_MANAGER' });
     expect(events.map(event => [event.account, event.actor, event.self])).toEqual([['Riley Stone', 'Riley Stone', false], ['Riley Stone', 'Riley Stone', true]]);
+  });
+
+  it('counts and pages a tab, a name and one person together', async () => {
+    await db.query(`INSERT INTO staff_security_events ("userId", type) SELECT $1, 'PASSWORD_CHANGED' FROM generate_series(1, 60)`, [users.riley.id]);
+    await add('PASSWORD_CHANGED', 'namesake'); await add('USER_ROLE_CHANGED', 'riley', 'admin'); await add('PASSWORD_CHANGED', 'sam');
+    const second = await read({ tab: 'WAYS_IN', search: 'stone', person: users.riley.id, page: '2' });
+    expect([second.total, second.page, second.events.length]).toEqual([60, 2, 10]);
+    expect(new Set(second.events.map(event => event.type))).toEqual(new Set(['PASSWORD_CHANGED']));
   });
 
   it('refuses a person or a tab that isn’t one, and everyone but administrators', async () => {

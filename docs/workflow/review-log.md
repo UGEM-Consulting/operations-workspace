@@ -1225,6 +1225,11 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-24 | S94 design | FilterBar tabs are always announced as "Status" | accessibility |
 | 2026-12-24 | S94 design | Shared page buttons are 32px on phones | accessibility |
 | 2026-12-24 | S94 design | Fewer sort choices on Security › People | scope-value |
+| 2026-12-24 | S94 slice 1 | Drop `events` from GET security, the web schema and the old-route test once the section 94 web is in production | scope-value |
+| 2026-12-24 | S94 slice 1 | Move escapeLike from dispatch/member-list to apps/api/src/common | scope-value |
+| 2026-12-24 | S94 slice 1 | FilterBar's Clear, and page numbers on other lists, lose the focus; filter results aren't read out | accessibility |
+| 2026-12-24 | S94 slice 1 | Units' Only mine tick snaps back until the server answers | missing-state |
+| 2026-12-24 | S94 slice 1 | "Not in this history" for someone who was an administrator | security-boundary |
 
 From S90 slice 2 (Dec 23):
 - wording (third case, worth building): every failure code the API can record, RingCentral’s and Google’s included, has words in `WHY` and `FAILURE_HELP` (S85 slice 1, System health 2+3, S90 slice 2).
@@ -1297,6 +1302,16 @@ From S90 slice 2 (Dec 23):
 | 2026-12-24 | S94 design | wording, ux | wording | Should fix | Off means account and two-step | fixed in the design |
 | 2026-12-24 | S94 design | privacy, security | privacy-scope | Should fix | "Isn't logged" too strong | fixed in the design |
 | 2026-12-24 | S94 design | wording, privacy, judge | design-mismatch | Should fix | Examples the workspace refuses | fixed in the design |
+| 2026-12-24 | S94 slice 1 | engineer | missing-state | Should fix | A department added with its files says only "added" | fixed |
+| 2026-12-24 | S94 slice 1 | accessibility | accessibility | Should fix | Filters, the tick and paging jump to the page top, above the alerts | fixed |
+| 2026-12-24 | S94 slice 1 | accessibility, ux | missing-state | Should fix | Trusted-devices tick snaps back until the server answers | fixed |
+| 2026-12-24 | S94 slice 1 | wording | wording | Should fix | Empty state says "choose All" on All | fixed |
+| 2026-12-24 | S94 slice 1 | tests | test-gap | Should fix | Equal-times paging test doesn't check the id order | fixed |
+| 2026-12-24 | S94 slice 1 | privacy, wording | security-boundary | Later | "Not in this history" follows the current role | for the user |
+| 2026-12-24 | S94 slice 1 | accessibility, architect | accessibility | Later | FilterBar Clear and page numbers lose the focus | fixed for this list's pages; rest later |
+| 2026-12-24 | S94 slice 1 | tests | test-gap | Later | readHistory, filters together on page 2, action titles with a code untested | fixed |
+| 2026-12-24 | S94 slice 1 | wording | wording | Later | "The locks above" with no locks; "Forwarding off no longer confirmed" | fixed |
+| 2026-12-24 | S94 slice 1 | architect | scope-value | Later | GET security's old 100 events; escapeLike in dispatch | later |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
@@ -1327,3 +1342,7 @@ From the S94 design (Dec 24):
 - **accessibility:** build "Focus after a self-removing button", filter and tab links included (now also S94 design).
 - **accessibility:** the visual check fails on controls under 40px at 390px, checkbox labels included (now also S94 design).
 - **duplicated-rule:** every security event kind has a tab and words; built with S94 slice 1.
+
+From S94 slice 1 (Dec 24):
+- **accessibility:** "Focus after a self-removing button" also with FilterBar's Clear and a page number.
+- **accessibility:** at 390, scroll to a list's filter, change it, and fail if it leaves the screen; build it if this repeats.

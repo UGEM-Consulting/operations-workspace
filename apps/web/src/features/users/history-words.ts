@@ -22,7 +22,7 @@ const POLICY: Record<string, string> = { ADMINS: 'administrators', ALL_STAFF: 'a
 const departments = (value: unknown) => Array.isArray(value) ? value.map(item => departmentName(item as ViewDepartment)) : [];
 /** Settings: only what is in the event's list of changed fields (Google's events always keep the state of the checks, changed or not). */
 const SWITCHES: [string, (on: boolean) => string][] = [['checksOn', on => `read-only checks turned ${on ? 'on' : 'off'}`], ['actionsOn', on => `one-click actions turned ${on ? 'on' : 'off'}`], ['signInOn', on => `Sign in with Google turned ${on ? 'on' : 'off'}`],
-  ['licensesConfirmed', on => `licenses ${on ? 'confirmed' : 'no longer confirmed'}`], ['forwardingOffConfirmed', on => `forwarding off ${on ? 'confirmed' : 'no longer confirmed'}`]];
+  ['licensesConfirmed', on => `${on ? 'confirmed' : 'no longer confirmed'} that licenses are automatic`], ['forwardingOffConfirmed', on => `${on ? 'confirmed' : 'no longer confirmed'} that forwarding is off`]];
 function settingsWords(details: Details) {
   const fields = Array.isArray(details.fields) ? details.fields : [];
   return listed([...SWITCHES.map(([field, words]) => fields.includes(field) && typeof details[field] === 'boolean' && words(details[field])), fields.includes('dispatchGroup') && 'Dispatch group’s address changed']);
@@ -60,8 +60,10 @@ export function eventWords(type: string, details: Details | undefined, roleLabel
   // Section 94: what changed, from details that were already kept, so older rows say it too.
   if (type === 'USER_EMERGENCY_CHANGED' && typeof kept.emergency === 'boolean') return { what: kept.emergency ? 'Made the emergency account' : 'No longer the emergency account', detail: null };
   if (type === 'MFA_POLICY_CHANGED') { const from = POLICY[String(kept.from)], to = POLICY[String(kept.to)]; return { what, detail: from && to ? `From ${from} to ${to}` : null }; }
-  if (type === 'USER_VIEW_ACCESS_CHANGED') { const withFiles = departments(kept.withFiles);
-    return { what, detail: listed([...departments(kept.added).map(name => `${name} added`), ...departments(kept.removed).map(name => `${name} removed`), ...departments(kept.files).map(name => withFiles.includes(name) ? `files allowed for ${name}` : `files no longer allowed for ${name}`)]) }; }
+  if (type === 'USER_VIEW_ACCESS_CHANGED') {
+    // Company documents has no files choice. A department added with its files isn't in files, which holds only later changes.
+    const withFiles = departments(Array.isArray(kept.withFiles) ? kept.withFiles.filter(item => item !== 'COMPANY_DOCS') : []);
+    return { what, detail: listed([...departments(kept.added).map(name => `${name} added${withFiles.includes(name) ? ' with files' : ''}`), ...departments(kept.removed).map(name => `${name} removed`), ...departments(kept.files).map(name => withFiles.includes(name) ? `files allowed for ${name}` : `files no longer allowed for ${name}`)]) }; }
   if (type === 'GOOGLE_SIGN_IN_REFUSED' && kept.reason === 'LINK_EMAIL_DIFFERS') return { what: 'Linking Google refused', detail: 'They chose a Google account with a different email' };
   if (type === 'GOOGLE_SIGN_IN_REFUSED') return { what, detail: REFUSED[String(kept.reason)] ?? null };
   if (type === 'GOOGLE_UNLINKED') return { what, detail: UNLINKED[String(kept.reason)] ?? null };

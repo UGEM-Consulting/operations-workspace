@@ -18,5 +18,14 @@ export const historyPage = (query: Query) => typeof query.page === 'string' && /
 export const devicesShown = (filters: Record<string, string>) => filters.devices ? filters.devices === '1' : !!filters.person;
 /** Only these tabs have sign-ins on trusted devices, so only they show the tick. */
 export const hasDevices = (kind: string) => kind === 'ALL' || kind === 'SIGN_INS';
+/** What an empty list says: only what would really show more. who: the one person's name. */
+export function emptyHistory(filters: Record<string, string>, who: string | null) {
+  const hidden = hasDevices(filters.kind) && !devicesShown(filters), otherTab = filters.kind !== 'ALL';
+  const filtered = otherTab || !!filters.search || (!!who && hidden);
+  if (!filtered) return who ? { filtered, title: `Nothing for ${who} here`, description: 'No event about them, or by them, is kept.' } : { filtered, title: 'Nothing here yet', description: 'Events show here as they happen.' };
+  const ways = [!who && !!filters.search && 'try another name', otherTab && 'choose All', hidden && 'tick Show sign-ins on trusted devices'].filter(way => way !== false);
+  const words = ways.length > 1 ? `${ways.slice(0, -1).join(', ')}, or ${ways.at(-1)}` : ways[0];
+  return { filtered, title: who ? `Nothing for ${who} here` : 'No events match', description: `${words[0].toUpperCase()}${words.slice(1)}${who ? ' to see more about them' : ''}.` };
+}
 export const historyQuery = (filters: Record<string, string>, page: string) => new URLSearchParams({ tab: filters.kind, ...(filters.search ? { search: filters.search } : {}), ...(filters.person ? { person: filters.person } : {}),
   devices: String(devicesShown(filters)), page }).toString();
