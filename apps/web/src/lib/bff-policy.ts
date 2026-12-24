@@ -69,8 +69,6 @@ export function allowedEndpoint(method: string, path: string): boolean {
     // Section 71 part 2: Google read-only checks (settings, Test connection, Read Google now, Mark as known, Check Google now).
     (method === 'PATCH' && path === 'google/settings') || (method === 'POST' && ['google/settings/test', 'google/read', 'google/known', 'google/known/remove', 'google/compare/group'].includes(path)) ||
     (method === 'POST' && /^google\/checks\/(setup|removal|leave|account)\/[0-9a-f-]{36}$/.test(path)) ||
-    // Section 85 slice 1: Settings › RingCentral's switch and Test connection (administrators, the API checks).
-    (method === 'PATCH' && path === 'ringcentral/settings') || (method === 'POST' && path === 'ringcentral/settings/test') ||
     // Section 89: MCs' own RingCentral accounts (add, test, replace credentials, remove; administrators, the API checks).
     (method === 'POST' && (path === 'ringcentral/connections' || /^ringcentral\/connections\/[0-9a-f-]{36}\/(test|read|credentials|remove)$/.test(path))) ||
     (method === 'PATCH' && /^ringcentral\/connections\/[0-9a-f-]{36}\/checks$/.test(path)) ||

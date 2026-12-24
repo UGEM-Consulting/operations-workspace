@@ -3,7 +3,7 @@ import { dayLabel } from '../../lib/navigation.ts';
 import { phoneKeyOf, phoneLabel } from '../../lib/phone.ts';
 import { n, possessive, readFailureWords } from './connection-words.ts';
 import { STATUS as RC_STATUS } from './words.ts';
-import { rcFailureWords, type RcCompare, type RcCompareAccount, type RcCompareKind, type RcCompareRow, type RcReadNow, type RcReadOne } from './types.ts';
+import { type RcCompare, type RcCompareAccount, type RcCompareKind, type RcCompareRow, type RcReadNow, type RcReadOne } from './types.ts';
 
 /** Section 85, slice 3 (RcCompareScreen): each difference's badge. */
 export const RC_KIND: Record<string, [string, StatusTone]> = {
@@ -16,32 +16,29 @@ export const RC_TILES: { what: string; label: string; detail: string; tone: 'dan
   { what: 'differs', label: 'Differs or disabled', detail: 'Extension, user, two accounts, or disabled while working', tone: 'warning', kinds: ['DISABLED_WORKING', 'ON_OTHER_USER', 'EXT_DIFFERS', 'TWO_ACCOUNTS'] },
   { what: 'nobody', label: 'In RingCentral, nobody here', detail: 'Not recorded, or a company line', tone: 'info', kinds: ['NOT_RECORDED', 'NOBODY_HERE'] }];
 
-/** Section 89 slice 2b: each account compared, the main company's first. An older API sends one account's state, the main company's. */
-export const compareAccounts = (data: RcCompare): RcCompareAccount[] => data.accounts ?? (data.on ? [{ key: 'main', mcName: null, paused: data.refusedCode ? 'REFUSED' : null, refusedCode: data.refusedCode, lastReadAt: data.lastReadAt, lastGoodReadAt: data.lastGoodReadAt,
-  failureCode: data.failureCode, users: data.users, numbers: data.numbers, onlyTestUsers: data.onlyTestUsers }] : []);
-export const accountName = (account: { mcName: string | null } | undefined) => account ? account.mcName ?? 'Main company' : 'Another account';
+/** Section 89 slice 2b: each account compared. */
+export const compareAccounts = (data: RcCompare): RcCompareAccount[] => data.accounts ?? [];
+export const accountName = (account: { mcName: string } | undefined) => account?.mcName ?? 'Another account';
 /** Whether a row shows under the chosen account: its own, both of two, and what was checked in none under every one. */
-export const inAccount = (row: RcCompareRow, chosen: string) => chosen === 'all' || row.account === null || (row.sides ? row.sides.some(side => side.account === chosen) : (row.account ?? 'main') === chosen);
+export const inAccount = (row: RcCompareRow, chosen: string) => chosen === 'all' || row.account === null || (row.sides ? row.sides.some(side => side.account === chosen) : row.account === chosen);
 /** Why an account isn't read now, after its name. */
 export const pausedWords = (account: { paused?: string | null; refusedCode?: string | null }) => account.paused === 'REFUSED' ? `RingCentral refused its ${account.refusedCode === 'RC_TOKEN_401' ? 'client ID or secret' : 'JWT'}`
   : account.paused === 'UNREADABLE' ? 'its credentials can’t be opened' : account.paused === 'NOT_TESTED' ? 'its credentials haven’t passed a test' : 'its checks are off';
 const listed = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-/** Why an account's read failed: an MC's credentials are on its own page, the main company's in the server's settings. */
-export const readFailed = (code: string | null | undefined, mcName: string | null) => mcName ? readFailureWords(code) : rcFailureWords(code, 'read') ?? 'The read failed. Try again in a few minutes.';
 /** Read now's line for one account, named when there are others: another may be chosen by the time it answers. */
-export function readOneWords(result: Partial<RcReadNow>, account: { mcName: string | null }, named: boolean): string {
+export function readOneWords(result: Partial<RcReadNow>, account: { mcName: string }, named: boolean): string {
   const name = accountName(account), counts = typeof result.users === 'number' ? `${n(result.users, 'user')}, ${n(result.numbers, 'number')}` : null;
   if (result.read) return named ? `Read ${name}${counts ? `: ${counts}` : ''}.` : counts ? `Read ${counts}.` : 'RingCentral was read. The list below is up to date.';
   if (result.recent) return named ? `${name}: read a moment ago, showing that read.` : 'Read a moment ago: showing that read.';
   if (result.reading) return named ? `${name}: being read now, reload in a minute to see it.` : 'RingCentral is being read now. Reload in a minute to see it.';
-  return `Couldn’t read ${named ? name : 'RingCentral'}${named ? ':' : '.'} ${readFailed(result.failureCode, account.mcName)}`;
+  return `Couldn’t read ${named ? name : 'RingCentral'}${named ? ':' : '.'} ${readFailureWords(result.failureCode)}`;
 }
 /** Read all now's one line: what was read, then each account that wasn't, with why. */
 export function readAllWords(reads: RcReadOne[]): string {
   const names = (which: (one: RcReadOne) => unknown) => reads.filter(which).map(accountName), read = names(one => one.read), recent = names(one => one.recent), reading = names(one => one.reading);
   return [read.length ? `Read ${listed(read)}.` : '', recent.length ? `${listed(recent)}: read a moment ago, showing that read.` : '', reading.length ? `${listed(reading)}: being read now, reload in a minute to see it.` : '',
     ...reads.filter(one => one.paused).map(one => `${accountName(one)} skipped: ${pausedWords(one)}.`),
-    ...reads.filter(one => one.failureCode).map(one => `Couldn’t read ${accountName(one)}: ${readFailed(one.failureCode, one.mcName)}`)].filter(Boolean).join(' ');
+    ...reads.filter(one => one.failureCode).map(one => `Couldn’t read ${accountName(one)}: ${readFailureWords(one.failureCode)}`)].filter(Boolean).join(' ');
 }
 
 const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

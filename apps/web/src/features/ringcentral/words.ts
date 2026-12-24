@@ -3,7 +3,7 @@ import { phoneLabel } from '../../lib/phone.ts';
 import { possessive, refusedWhat } from './connection-words.ts';
 import type { RcCheck, RcLine } from './types.ts';
 
-/** Whose RingCentral a check asked: an MC's by name, the main company's as plain RingCentral (section 89). */
+/** Whose RingCentral a check asked: an MC's by name, plain RingCentral when nobody knows whose (section 89). */
 export const whose = (mcName: string | null | undefined) => mcName ? `${possessive(mcName)} RingCentral` : 'RingCentral';
 /** Section 85, slice 2 (RcStatesScreen): the badge on the RingCentral step's line. Red only when IT marked it Completed and RingCentral differs. */
 export function rcLabel(line: RcLine, mcName?: string | null): { tone: StatusTone; label: string } {
@@ -41,7 +41,7 @@ export function rcDetail(check: RcCheck, line: RcLine): string {
 }
 /** Beside “Checked by hand”: why nothing was looked up. A refusal's day follows it on the page. */
 export function byHandWords(check: RcCheck): string {
-  const mc = check.mcName ? possessive(check.mcName) : 'the main company’s';
+  const mc = check.mcName ? possessive(check.mcName) : 'the MC’s';
   switch (check.why) {
     case 'NOT_CONNECTED': return `${mc} RingCentral isn’t connected`;
     case 'CHECKS_OFF': return `the checks of ${mc} RingCentral are off`;
@@ -50,13 +50,13 @@ export function byHandWords(check: RcCheck): string {
     case 'REFUSED': return `RingCentral refused ${mc} ${refusedWhat(check.refusedCode).replace('the ', '')}`;
     case 'NOT_LISTED': return 'not one of the test users, the only ones staging reads';
     case 'NO_ACCOUNT': return 'not looked up: we don’t know which company’s RingCentral to check';
-    default: return 'not looked up: the workspace reads only the main company’s RingCentral';
+    default: return 'not looked up';
   }
 }
 /** RingCentral's part of the status line after Check now. */
 export function rcSummary(check: RcCheck): string {
   const system = whose(check.mcName);
-  if (check.refused) return check.mcName ? `RingCentral refused ${possessive(check.mcName)} sign-in. Its checks are paused until an administrator replaces the credentials in Settings › RingCentral.` : 'RingCentral refused the workspace’s sign-in. Checks are paused until an administrator fixes it in Settings › RingCentral.';
+  if (check.refused) return `RingCentral refused ${check.mcName ? possessive(check.mcName) : 'the MC’s'} sign-in. Its checks are paused until an administrator replaces the credentials in Settings › RingCentral.`;
   if (!check.on) return 'The RingCentral checks are off now.';
   if (check.byHand) return 'RingCentral is checked by hand for this person.';
   const line = check.lines.RINGCENTRAL;

@@ -3,7 +3,6 @@ import { ConflictException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { READING_CONNECTION } from '../google/google-sources';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
-import { MAIN_ACCOUNT } from '../ringcentral/ringcentral-accounts';
 import { keptAccounts } from './other-emails';
 
 /**
@@ -39,14 +38,14 @@ export async function openCompanyRecords(em: Query): Promise<CompanyRecord[]> {
   return (await em.query(`SELECT c.id, c."memberId", coalesce(m.name, c."companyName", 'another company') AS company, c."companyEmail" AS email, c."ringCentralNumber" AS number, ${mainKeySql('EMAIL')} AS "mainEmail", ${mainKeySql('NUMBER')} AS "mainNumber"
     FROM member_company_accounts c JOIN dispatch_members d ON d.id = c."memberId" LEFT JOIN mcs m ON m.id = c."mcId" WHERE c.status <> 'CLOSED' AND d.status = 'LEFT' ORDER BY c."createdAt", c.id`) as Omit<CompanyRecord, 'keptFor'>[]).map(record => ({ ...record, keptFor: (kept.get(record.id) ?? []).map(keeper => keeper.name) }));
 }
-/** Whether a read covers an account, so a compare page keeps showing one that is still on: its Google domain is read, or the number is in the latest read of an account it compares, the main company's or an MC's.
+/** Whether a read covers an account, so a compare page keeps showing one that is still on: its Google domain is read, or the number is in the latest read of an MC's account it compares.
  * mainDomain: null unless the main company's key is set too. A stored key that no longer opens isn't seen here; its page says so. */
 export interface Coverage { domains: Set<string>; numbers: Set<string> }
 export async function readCoverage(em: Query, mainDomain: string | null): Promise<Coverage> {
   const domains: { domain: string | null }[] = await em.query(`SELECT $1::text AS domain FROM google_settings WHERE id = 1 AND "checksOn" AND "lastGoodReadAt" IS NOT NULL
     UNION SELECT c.domain FROM google_connections c WHERE ${READING_CONNECTION} AND c."lastGoodReadAt" IS NOT NULL`, [mainDomain]);
   const numbers: { key: string }[] = await em.query(`SELECT n."numberKey" AS key FROM rc_numbers n WHERE n."usageType" = 'DirectNumber'
-    AND ((n.${MAIN_ACCOUNT} AND EXISTS(SELECT 1 FROM rc_settings WHERE id = 1 AND "checksOn" AND "lastGoodReadAt" IS NOT NULL)) OR EXISTS(SELECT 1 FROM rc_connections c WHERE c.id = n."connectionId" AND c."checksOn" AND c."removedAt" IS NULL AND c."lastGoodReadAt" IS NOT NULL))`);
+    AND EXISTS(SELECT 1 FROM rc_connections c WHERE c.id = n."connectionId" AND c."checksOn" AND c."removedAt" IS NULL AND c."lastGoodReadAt" IS NOT NULL)`);
   return { domains: new Set(domains.flatMap(row => row.domain ? [row.domain.toLowerCase()] : [])), numbers: new Set(numbers.map(row => row.key)) };
 }
 const covers = (coverage: Coverage, kind: AccountKind, key: string) => kind === 'EMAIL' ? coverage.domains.has(key.slice(key.lastIndexOf('@') + 1)) : coverage.numbers.has(key);

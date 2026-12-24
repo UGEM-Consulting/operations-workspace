@@ -19,9 +19,9 @@ import { UnsavedMark, useSettingsPart } from '@/features/settings/save-bar';
 import { SettingsTitle } from '@/features/settings/settings-title';
 import { unanswered } from '@/features/users/refusal';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
-import { credentialProblem, emailsOf, jwtEnding, jwtOver, lastTestStep, mcStepWords, n, pausesChecks, possessive, RC_FIELDS, readFailing, readFailureWords, refusedFix, refusedTitle, refusedWhat, secretField, showsMain, wrongAccount, type RcField } from './connection-words';
+import { credentialProblem, emailsOf, jwtEnding, jwtOver, lastTestStep, mcStepWords, n, pausesChecks, possessive, RC_FIELDS, readFailing, readFailureWords, refusedFix, refusedTitle, refusedWhat, secretField, wrongAccount, type RcField } from './connection-words';
 import { RcConnectGuide, RcConnectGuideLink } from './connect-guide';
-import type { RcConnection, RcConnections, RcReadNow, RcSettings, RcTest } from './types';
+import type { RcConnection, RcConnections, RcReadNow, RcTest } from './types';
 
 /**
  * Section 89, slices 1b, 1c and 2a (approved Dec 23, 2026; RcMcConnectionsScreen, RcMcGuideScreen, RcMcCredentialsScreen,
@@ -145,19 +145,16 @@ function RemovedLine({ name }: { name: string }) {
   useEffect(() => { document.getElementById(TITLE_ID)?.focus(); window.history.replaceState(null, '', HOME); }, []);
   return <p role="status" className="text-sm">{possessive(name)} connection was removed. Delete its app and JWT in {possessive(name)} developer console too.</p>;
 }
-/** Settings › RingCentral's Connections card: the main company first when it has an account of its own in the server's settings, then each MC, the ones that need someone first. */
-export function RcConnectionsCard({ data, main, removed }: { data: RcConnections; main: RcSettings; removed?: { id: string; name: string } | null }) {
+/** Settings › RingCentral's Connections card: each MC, the ones that need someone first. */
+export function RcConnectionsCard({ data, removed }: { data: RcConnections; removed?: { id: string; name: string } | null }) {
   const order = (one: RcConnection) => ORDER[one.state] ?? (readFailing(one) ? 2 : jwtEnding(one) ? 3 : 4);
   const sorted = [...data.connections].sort((a, b) => order(a) - order(b) || a.mc.name.localeCompare(b.mc.name));
-  const mainState = main.state === 'REFUSED' ? <Badge label={`RingCentral refused ${refusedWhat(main.refusedCode)}`} tone="danger"/> : main.state === 'CONNECTED' ? <Badge label="Connected" tone="success"/> : <Badge label="Not connected" tone="neutral"/>;
   return <div className="space-y-4">
     {removed && <RemovedLine key={removed.id} name={removed.name}/>}
     {!data.encryptionReady && data.connections.length > 0 && <Alert tone="danger" title="The MCs’ credentials can’t be opened">The API’s settings have no RINGCENTRAL_KEYS_ENCRYPTION_KEY. Put back the one they were stored with, and nothing needs replacing.</Alert>}
-    {!data.encryptionReady && !data.connections.length && <Alert tone="info" title="Adding an MC needs an encryption key">Add RINGCENTRAL_KEYS_ENCRYPTION_KEY in the API’s settings first: 32 random bytes (base64), different from every other key.{showsMain(main) && ' The main company’s account works without it.'}</Alert>}
-    <Card><CardHeader title="Connections" description={`${showsMain(main) ? 'The main company’s account first, then MCs that need you.' : 'MCs that need you come first.'} An MC’s numbers are looked up while it is connected and its checks are on; otherwise they are checked by hand.`}/>
+    {!data.encryptionReady && !data.connections.length && <Alert tone="info" title="Adding an MC needs an encryption key">Add RINGCENTRAL_KEYS_ENCRYPTION_KEY in the API’s settings first: 32 random bytes (base64), different from every other key.</Alert>}
+    <Card><CardHeader title="Connections" description="MCs that need you come first. An MC’s numbers are looked up while it is connected and its checks are on; otherwise they are checked by hand."/>
       <ul>
-        {showsMain(main) && <Row name={<span className="font-medium">Main company</span>} line="From the server’s settings" state={mainState} sub={<>{main.checksOn ? main.state === 'CONNECTED' ? 'Checks on' : 'Checks paused' : 'Checks off'}{main.lastGoodReadAt ? <> · read <LocalTime iso={main.lastGoodReadAt}/></> : null}</>}
-          actions={<Button size="sm" variant="outline" asChild><a href="#main-company">Settings below</a></Button>}/>}
         {sorted.map(connection => <ConnectionRow key={connection.id} connection={connection}/>)}
       </ul>
       {!data.connections.length && <p className="border-t border-border px-4 py-4 text-sm text-muted-foreground sm:px-5">No MC accounts yet.</p>}
@@ -166,8 +163,8 @@ export function RcConnectionsCard({ data, main, removed }: { data: RcConnections
     <div className="text-sm"><RcConnectGuideLink staging={data.needsTestUsers}/></div>
   </div>;
 }
-export function WhyOneApp({ main }: { main: boolean }) {
-  return <Disclosure title="Why one app per MC, and where credentials live"><p className="pt-2 text-sm text-muted-foreground">A RingCentral private app works only with the account it was made in, so each MC makes its own, used by its own view-only integration user. A leaked credential then reaches one MC’s account, read only. {main && 'The main account’s credentials stay in the server’s settings. '}An MC’s secret and JWT are pasted here once, stored encrypted and never shown again.</p></Disclosure>;
+export function WhyOneApp() {
+  return <Disclosure title="Why one app per MC, and where credentials live"><p className="pt-2 text-sm text-muted-foreground">A RingCentral private app works only with the account it was made in, so each MC makes its own, used by its own view-only integration user. A leaked credential then reaches one MC’s account, read only. An MC’s secret and JWT are pasted here once, stored encrypted and never shown again.</p></Disclosure>;
 }
 
 /** The page's main button. */
@@ -293,7 +290,7 @@ function ReplaceDialog({ connection, onClose, onReplaced }: { connection: RcConn
   </Dialog>;
 }
 
-/** The MC's Read-only checks switch, part of the page's form as the main company's. Keyed by version, so a save (or someone else's change) shows what is stored. */
+/** The MC's Read-only checks switch, part of the page's form. Keyed by version, so a save (or someone else's change) shows what is stored. */
 function ChecksSwitch({ connection }: { connection: RcConnection }) {
   const mc = possessive(connection.mc.name), connected = connection.state === 'CONNECTED', marks = connection.marks ?? 0;
   const [checksOn, setChecksOn] = useState(connection.checksOn);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { settingsStatus, type SettingsInputs } from './status.ts';
 import type { GoogleConnectionState } from '../google/types.ts';
-import type { RcConnection, RcSettings } from '../ringcentral/types.ts';
+import type { RcConnection } from '../ringcentral/types.ts';
 
 const NOW = Date.parse('2026-12-16T12:00:00Z');
 const connection = (id: string, name: string, state: GoogleConnectionState, signIn: boolean, replaceBy: string | null = '2027-03-14T00:00:00Z') => ({
@@ -62,17 +62,17 @@ describe('Settings status (section 78)', () => {
   describe('MCs’ own RingCentral accounts (section 89)', () => {
     const mc = (id: string, name: string, over: Partial<RcConnection> = {}): RcConnection => ({ id, mc: { id, name, mcNumber: null, accountsOnly: false }, version: 1, state: 'CONNECTED', clientId: 'x', jwtExpiresAt: '2027-06-01T00:00:00Z', credentialsAddedAt: '2026-12-01T00:00:00Z', credentialsAddedBy: null,
       onlyTestUsers: 0, checksOn: false, lastTestAt: null, lastTest: null, testPassedAt: null, refusedAt: null, refusedCode: null, createdAt: '2026-12-01T00:00:00Z', ...over });
-    const main = (over: Partial<RcSettings> = {}) => ({ state: 'NOT_CONFIGURED', configured: false, checksOn: false, jwtExpiresAt: null, refusedAt: null, ...over }) as RcSettings;
-    const status = (connections: RcConnection[], ringcentral = main()) => settingsStatus(inputs({ ringcentral, rcConnections: { encryptionReady: true, needsTestUsers: false, connections, mcs: [] } }), NOW);
+    const status = (connections: RcConnection[]) => settingsStatus(inputs({ rcConnections: { encryptionReady: true, needsTestUsers: false, connections, mcs: [] } }), NOW);
     const labels = (result: ReturnType<typeof status>) => result.areas.ringcentral?.states.map(state => state.label);
     const rcNeeds = (result: ReturnType<typeof status>) => result.needs.filter(need => need.page === 'ringcentral');
 
-    it('counts the accounts that work and those that need new credentials, the main one only while it is set up', () => {
+    it('counts the accounts that work and those that need new credentials', () => {
       const connections = [mc('a', 'Bluebird'), mc('b', 'Cedar', { state: 'REFUSED', refusedCode: 'RC_TOKEN_400' }), mc('c', 'Ridgeline', { state: 'NOT_TESTED' })];
       assert.deepEqual(labels(status(connections)), ['1 connected', '1 needs new credentials', 'Checks off']);
       assert.deepEqual(labels(status([mc('a', 'Bluebird', { checksOn: true }), mc('b', 'Cedar', { state: 'REFUSED', checksOn: true }), mc('d', 'Harbor')])), ['2 connected', '1 needs new credentials', 'Checks on for 1']);
-      assert.deepEqual(labels(status(connections, main({ state: 'CONNECTED', configured: true, checksOn: true }))), ['2 connected', '1 needs new credentials', 'Checks on for 1']);
-      assert.deepEqual(labels(status([])), ['Not connected']); assert.deepEqual(labels(status([], main({ state: 'CONNECTED', configured: true }))), ['Connected', 'Checks off']);
+      assert.deepEqual(labels(status([])), ['Not connected']);
+      // Without them (the emergency administrator, an older API) the page is left out of the list.
+      assert.equal(settingsStatus(inputs({ rcConnections: null }), NOW).areas.ringcentral, undefined);
     });
     it('puts each refusal and each JWT near its date under Needs you, by name, with a button that says whose', () => {
       const result = status([mc('a', 'Bluebird', { jwtExpiresAt: '2026-12-26T12:00:00Z' }), mc('b', 'Cedar Line Carriers', { checksOn: true, state: 'REFUSED', refusedCode: 'RC_TOKEN_400', refusedAt: '2026-12-15T12:00:00Z', jwtExpiresAt: '2026-12-15T12:00:00Z' }),
@@ -88,30 +88,6 @@ describe('Settings status (section 78)', () => {
       // The button's full name starts with the words it shows.
       for (const need of rcNeeds(result)) assert.ok((need.actionLabel ?? need.action).startsWith(need.action));
     });
-  });
-
-  it('describes RingCentral’s connection, and puts a refused or expiring JWT under Needs you (section 85)', () => {
-    const rc = (over: Partial<RcSettings> = {}): RcSettings => ({ version: 2, checksOn: true, state: 'CONNECTED', configured: true, jwtExpiresAt: '2027-03-22T00:00:00Z', onlyTestUsers: 0,
-      lastTestAt: null, lastTest: null, testPassedAt: '2026-12-16T09:00:00Z', refusedAt: null, lastFailureCode: null, lastReadAt: null, lastGoodReadAt: null, updatedAt: null, updatedBy: null, ...over });
-    const connected = settingsStatus(inputs({ ringcentral: rc() }), NOW);
-    assert.deepEqual(connected.areas.ringcentral?.states.map(state => state.label), ['Connected', 'Checks on']);
-    assert.ok(!connected.needs.some(need => need.page === 'ringcentral'));
-    assert.deepEqual(settingsStatus(inputs({ ringcentral: rc({ state: 'NOT_CONFIGURED', checksOn: false }) }), NOW).areas.ringcentral?.states.map(state => state.label), ['Not connected']);
-    const refused = settingsStatus(inputs({ ringcentral: rc({ state: 'REFUSED', refusedAt: '2026-12-16T12:00:00Z' }) }), NOW);
-    assert.deepEqual(refused.areas.ringcentral?.states.map(state => state.label), ['JWT refused', 'Checks paused']);
-    const need = refused.needs.find(item => item.key === 'rc-refused');
-    assert.equal(need?.title, 'RingCentral refused the JWT');
-    assert.equal(need?.tone, 'danger');
-    assert.equal(refused.marks.ringcentral, 'danger');
-    // A wrong client ID or secret is worded apart from a refused JWT, from the refusal's own code.
-    const secret = settingsStatus(inputs({ ringcentral: rc({ state: 'REFUSED', refusedAt: '2026-12-16T12:00:00Z', refusedCode: 'RC_TOKEN_401', lastFailureCode: 'TIMEOUT' }) }), NOW);
-    assert.equal(secret.needs.find(item => item.key === 'rc-refused')?.title, 'RingCentral refused the app’s client ID or secret');
-    assert.deepEqual(secret.areas.ringcentral?.states.map(state => state.label), ['Client ID refused', 'Checks paused']);
-    // 14 days before the JWT expires, Overview reminds; after it, it says so.
-    const soon = settingsStatus(inputs({ ringcentral: rc({ jwtExpiresAt: '2026-12-26T00:00:00Z' }) }), NOW).needs.find(item => item.key === 'rc-expiry');
-    assert.equal(soon?.tone, 'warning');
-    assert.match(soon?.text ?? '', /expires Dec 25, 2026/);
-    assert.equal(settingsStatus(inputs({ ringcentral: rc({ jwtExpiresAt: '2026-12-01T00:00:00Z' }) }), NOW).needs.find(item => item.key === 'rc-expiry')?.tone, 'danger');
   });
 
   it('keeps a page whose settings couldn’t be read, marked, instead of hiding it', () => {

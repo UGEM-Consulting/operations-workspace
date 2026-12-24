@@ -13,7 +13,7 @@ export const SETTINGS_PAGES: { page: SettingsPage; href: string; label: string; 
   { page: 'help', href: '/settings/help', label: 'Help requests', line: 'How staff ask IT for help on Telegram, and how fast IT answers.' },
   { page: 'claude', href: '/settings/claude', label: 'Claude', line: 'What Claude reads for claims, IT help and Co-driver, and each monthly limit.' },
   { page: 'google', href: '/settings/google', label: 'Google Workspace', line: 'The company’s and each MC’s Google account: checks, sign-in and one-click actions.' },
-  { page: 'ringcentral', href: '/settings/ringcentral', label: 'RingCentral', line: 'Read-only connections to RingCentral accounts, each MC’s own.' },
+  { page: 'ringcentral', href: '/settings/ringcentral', label: 'RingCentral', line: 'Each MC’s own RingCentral account, read only.' },
 ];
 
 /** Things that stop a setting from working, broken first, each with the button that fixes it. Nothing shows when all is well. */

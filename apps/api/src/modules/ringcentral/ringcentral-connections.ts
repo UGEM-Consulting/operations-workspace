@@ -2,7 +2,7 @@ import { BadRequestException, Body, ConflictException, Controller, ForbiddenExce
   UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PickType } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min } from 'class-validator';
 import { DataSource, type EntityManager } from 'typeorm';
 import { AuthModule } from '../auth/auth.module';
 import { SecurityEventType } from '../auth/mfa.entity';
@@ -12,10 +12,10 @@ import type { AuthRequest } from '../auth/session';
 import { possessive } from '../google/google-sources';
 import { Role, type User } from '../users/user.entity';
 import { accountIs, COPY_DAYS, COPY_TABLES, emptyCopy, type RcReadState, RingCentralAccounts } from './ringcentral-accounts';
+import { countTest, runTest, type RcTestStep } from './connection-test';
 import { RingCentralReadService } from './ringcentral-read';
-import { jwtExpiry, RingCentralClient } from './ringcentral.client';
+import { jwtExpiry } from './ringcentral.client';
 import { RingCentralModule } from './ringcentral.module';
-import { countTest, RcSettingsDto, RingCentralService, runTest, type RcTestStep } from './ringcentral.service';
 
 /**
  * Section 89, slices 1b, 1c and 2a (option D, approved Dec 23, 2026; docs/workflow/sheets/section-89-ringcentral-mcs.md): one read-only
@@ -44,6 +44,11 @@ export class ReplaceRcCredentialsDto extends PickType(AddRcConnectionDto, ['clie
   /** Left out keeps the stored one. */
   @IsOptional() @IsString() @Matches(CLIENT_SECRET, { message: CLIENT_SECRET_WORDS }) clientSecret?: string;
 }
+/** The Read-only checks switch. */
+export class RcChecksDto {
+  @IsInt() @Min(1) version!: number;
+  @IsBoolean() checksOn!: boolean;
+}
 export class RemoveRcConnectionDto {
   @IsInt() @Min(1) version!: number;
   /** The MC's name typed again, as the dialog asks. */
@@ -64,7 +69,7 @@ const unique = (error: unknown) => (error as { driverError?: { code?: string; co
 
 @Injectable()
 export class RingCentralConnectionsService {
-  constructor(private readonly db: DataSource, private readonly client: RingCentralClient, private readonly accounts: RingCentralAccounts, private readonly reads: RingCentralReadService, private readonly main: RingCentralService,
+  constructor(private readonly db: DataSource, private readonly accounts: RingCentralAccounts, private readonly reads: RingCentralReadService,
     private readonly mfa: MfaService, private readonly config: ConfigService) {}
 
   /** Everyday administrators only; 404 for everyone else, the emergency administrator included, as Google's connections. */
@@ -134,9 +139,9 @@ export class RingCentralConnectionsService {
     if ((await em.query(`SELECT 1 FROM rc_connections WHERE "mcId" = $1 AND "removedAt" IS NULL`, [dto.mcId])).length) throw new ConflictException({ message: `${mc.name} already has a RingCentral connection.`, reason: 'MC' });
     await this.refuseClientId(em, dto.clientId, mc.name);
   }
-  /** One app per connection: not the main account's, nor another live connection's (except: the one whose credentials are being replaced). */
+  /** One app per connection: not another live connection's (except: the one whose credentials are being replaced). */
   private async refuseClientId(em: EntityManager | DataSource, clientId: string, mcName: string, except: string | null = null) {
-    if (clientId === this.client.clientId || (await em.query(`SELECT 1 FROM rc_connections WHERE "clientId" = $1 AND "removedAt" IS NULL AND id IS DISTINCT FROM $2::uuid`, [clientId, except])).length) {
+    if ((await em.query(`SELECT 1 FROM rc_connections WHERE "clientId" = $1 AND "removedAt" IS NULL AND id IS DISTINCT FROM $2::uuid`, [clientId, except])).length) {
       throw new ConflictException({ message: `That Client ID is already used by another connection. Make a new app in ${possessive(mcName)} own RingCentral account (steps 4–5).`, reason: 'CLIENT_ID' });
     }
   }
@@ -220,7 +225,7 @@ export class RingCentralConnectionsService {
    * The Read-only checks switch. On needs a passed test and credentials RingCentral takes; off never is refused, and empties the MC's
    * copy and marks in the same transaction. Its version moves on, so a read under way keeps nothing.
    */
-  async update(user: User, id: string, dto: RcSettingsDto) {
+  async update(user: User, id: string, dto: RcChecksDto) {
     this.admin(user);
     return this.db.transaction(async em => {
       const row = this.refuseRemoved((await this.rows(`c.id = $1`, [id], em, true))[0]);
@@ -252,20 +257,14 @@ export class RingCentralConnectionsService {
     if (row.removedAt) throw new ConflictException({ message: 'This connection was already removed.', reason: 'REMOVED' });
     return row;
   }
-  /** Whether the account the app is in is this MC's own: not the main company's, nor one already connected. */
+  /** Whether the account the app is in is this MC's own: not one already connected for another MC. */
   private async accountStep(row: Row, accountId: string): Promise<RcTestStep> {
-    // The main account's id comes from its own test; one that passed before slice 1b is asked for once here.
-    const main = await this.main.mainAccountId();
-    if (main === 'UNKNOWN') return { key: 'ACCOUNT', ok: false, code: 'MAIN_UNKNOWN' };
-    if (main !== 'NOT_SET_UP' && main.id === accountId) return { key: 'ACCOUNT', ok: false, code: 'MAIN_ACCOUNT' };
     const [other] = await this.rows(`c."accountId" = $1 AND c.id <> $2 AND c."removedAt" IS NULL`, [accountId, row.id]);
-    return other ? { key: 'ACCOUNT', ok: false, code: 'OTHER_MC', mcName: other.mcName }
-      // Nothing to compare with yet: the page says so, and the main account's own test compares when it is set up.
-      : { key: 'ACCOUNT', ok: true, ...(main === 'NOT_SET_UP' ? { code: 'MAIN_NOT_SET_UP' } : {}) };
+    return other ? { key: 'ACCOUNT', ok: false, code: 'OTHER_MC', mcName: other.mcName } : { key: 'ACCOUNT', ok: true };
   }
 
   /**
-   * Test connection: the main account's steps, with the MC's own app, and first whether the account is this MC's own. A pass
+   * Test connection (runTest) with the MC's own app, and first whether the account is this MC's own. A pass
    * makes it Connected; RingCentral refusing the credentials makes it refused; anything else leaves the state.
    */
   async test(user: User, id: string) {
@@ -280,7 +279,7 @@ export class RingCentralConnectionsService {
     const { result, passed, failure, refused } = account
       ? await runTest(account, async () => { accountId = await account.accountId(); return this.accountStep(row, accountId); })
       : { result: { at: new Date().toISOString(), passed: false, steps: [{ key: 'SIGN_IN', ok: false, code: 'KEY_UNREADABLE' }] as RcTestStep[] }, passed: false, failure: 'KEY_UNREADABLE', refused: true };
-    const wrongAccount = failure === 'MAIN_ACCOUNT' || failure === 'OTHER_MC';
+    const wrongAccount = failure === 'OTHER_MC';
     const updated = await this.db.transaction(async em => {
       const [now] = await em.query(`SELECT "copyAccountId" FROM rc_connections WHERE id = $1 AND "removedAt" IS NULL AND "jwtCiphertext" = $2 FOR UPDATE`, [id, row.jwtCiphertext]) as Pick<Row, 'copyAccountId'>[];
       if (!now) return false;
@@ -291,7 +290,7 @@ export class RingCentralConnectionsService {
       "refusedAt" = CASE WHEN $3 THEN NULL WHEN $4 THEN coalesce("refusedAt", now()) ELSE "refusedAt" END,
       "refusedCode" = CASE WHEN $3 THEN NULL WHEN $4 THEN $5 ELSE "refusedCode" END,
       "accountId" = CASE WHEN $7 THEN NULL ELSE coalesce($6, "accountId") END WHERE id = $1`,
-      [id, JSON.stringify(result), passed, refused, failure, failure === 'MAIN_UNKNOWN' ? null : accountId, wrongAccount]);
+      [id, JSON.stringify(result), passed, refused, failure, accountId, wrongAccount]);
       return true;
     }).catch((error: unknown) => {
       // Another MC's test found the same account at the same moment.
@@ -329,7 +328,7 @@ export class RingCentralConnectionsController {
   @Roles(Role.SYSTEM_ADMIN) @Post() @HttpCode(201) add(@Req() req: AuthRequest, @Body() dto: AddRcConnectionDto) { return this.connections.add(req.currentUser, dto); }
   @Roles(Role.SYSTEM_ADMIN) @Get(':id') one(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.connections.one(req.currentUser, id); }
   /** The Read-only checks switch. */
-  @Roles(Role.SYSTEM_ADMIN) @Patch(':id/checks') update(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RcSettingsDto) { return this.connections.update(req.currentUser, id, dto); }
+  @Roles(Role.SYSTEM_ADMIN) @Patch(':id/checks') update(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RcChecksDto) { return this.connections.update(req.currentUser, id, dto); }
   @Roles(Role.SYSTEM_ADMIN) @Post(':id/read') @HttpCode(200) read(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.connections.read(req.currentUser, id); }
   @Roles(Role.SYSTEM_ADMIN) @Post(':id/test') @HttpCode(200) test(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.connections.test(req.currentUser, id); }
   @Roles(Role.SYSTEM_ADMIN) @Post(':id/credentials') @HttpCode(200)

@@ -13,7 +13,7 @@ import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups,
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
 import { googleCheck, googleCompare, googleConnection, googleConnections, googleSettings, googleStatus } from './google.ts';
-import { rcCheck, rcCompare, rcConnection, rcConnections, rcSettings, rcRead, rcReadAll, rcTest } from './ringcentral.ts';
+import { rcCheck, rcCompare, rcConnection, rcConnections, rcRead, rcReadAll } from './ringcentral.ts';
 import { dispatchReport, insuranceReport, itReport, overviewReport, safetyReport } from './reports.ts';
 
 // As the API, only administrators and the GM can open the dispatcher page the setup and leave steps and the Accounts register link to.
@@ -151,8 +151,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   // Section 71 part 2: Google Workspace read-only checks.
   ['google/settings', ['SYSTEM_ADMIN'], () => googleSettings()],
   ['google/staff', ['SYSTEM_ADMIN'], () => ({ on: true, suspended: [] })],
-  // Section 85: Settings › RingCentral, connected.
-  ['ringcentral/settings', ['SYSTEM_ADMIN'], () => rcSettings()],
+  // Section 89: Settings › RingCentral, MCs' own accounts.
   ['ringcentral/connections', ['SYSTEM_ADMIN'], () => rcConnections()],
   ['ringcentral/connections/:id', ['SYSTEM_ADMIN'], ({ params }) => rcConnection(params[0])],
   // Slice 3: Compared with RingCentral, and what the register and IT's home ask of it.
@@ -215,7 +214,6 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (path.startsWith('auth/') || path === 'notifications/read-all') return json({ ok: true, marked: 0 });
   if (path === 'claim-reports/keywords/try') return json(tryKeywords(body));
   if (path === 'google/settings/test') return json(googleSettings().lastTest);
-  if (path === 'ringcentral/settings/test') return json(rcTest());
   // Section 89: adding an MC's account opens the demo's connected one; a test answers as the stored one; nothing is kept.
   if (path === 'ringcentral/connections') return json(rcConnections().connections[0], 201);
   const rcMc = match('ringcentral/connections/:id/:id', path);
@@ -280,7 +278,7 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (match('google/actions/account/:id/close', path)) return json({ email: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'SUSPENDED'], emailDone: 'SUSPENDED', forward: false, skipped: [], recorded: true });
   const requestTask = match('it/accounts/:id/tasks/:id', path), requested = requestTask && accountRequest(requestTask[0]);
   if (requestTask) return requested ? json({ ...requested, request: { ...requested.request, version: requested.request.version + 1, status: 'IN_PROGRESS' }, tasks: requested.tasks.map(task => task.key === requestTask[1] ? { ...task, status: body.status, notes: body.notes ?? task.notes, updatedAt: at(0) } : task) }) : notFound();
-  if (path === 'ringcentral/read') return json(body.account === 'all' ? rcReadAll() : rcRead(String(body.account ?? 'main')));
+  if (path === 'ringcentral/read') return json(body.account === 'all' ? rcReadAll() : rcRead(String(body.account)));
   // Section 92 slice 4: the demo takes any 6 digits but 000000, so the refusal can be shown too.
   if (path.startsWith('users') && body.code === '000000') return json({ message: 'That code didn’t work. Wait for the next one in your app, then enter it.', reason: 'CODE_WRONG' }, 400);
   if (path === 'users' || (match('users/:id', path) && body.generatePassword === true)) return json({ generatedPassword: 'DEMO-NOTA-REAL-PASS' });

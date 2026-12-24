@@ -16,7 +16,6 @@ import { GoogleSources } from '../google/google-sources';
 import { nextMonday } from '../retention/retention.service';
 import { RingCentralModule } from '../ringcentral/ringcentral.module';
 import { pausedReason, RingCentralAccounts } from '../ringcentral/ringcentral-accounts';
-import { RingCentralService } from '../ringcentral/ringcentral.service';
 import { addDays, usDay } from '../safety/screening-rules';
 import { EmailModule } from '../email/email.module';
 import { EmailService } from '../email/email.service';
@@ -68,7 +67,7 @@ export class SystemHealthService {
   /** When this server started: a job that never finished a run counts from here (section 90). */
   startedAt = new Date(Date.now() - process.uptime() * 1000);
   constructor(private readonly db: DataSource, private readonly config: ConfigService, private readonly email: EmailService, private readonly telegram: TelegramClient,
-    private readonly notifications: NotificationsService, private readonly updates: UpdatesService, private readonly sources: GoogleSources, private readonly ringCentral: RingCentralService,
+    private readonly notifications: NotificationsService, private readonly updates: UpdatesService, private readonly sources: GoogleSources,
     private readonly rcAccounts: RingCentralAccounts) {}
   /** Admin › System health: undelivered messages, the background jobs, Telegram reading and what is set up. */
   async overview(user?: User) {
@@ -135,14 +134,11 @@ export class SystemHealthService {
     const runs: RunRow[] = await this.db.query(`SELECT job, "lastRunAt", "lastFinishedAt", "lastOkAt", "lastFailedAt", "failureCode" FROM job_runs`);
     const byJob = new Map(runs.map(run => [run.job, run]));
     const [google]: { checksOn: boolean; actionsOn: boolean; updatedAt: Date | null }[] = await this.db.query(`SELECT "checksOn", "actionsOn", "updatedAt" FROM google_settings WHERE id = 1`);
-    const rc = await this.ringCentral.row(), rcState = this.ringCentral.stateOf(rc);
     const [retention]: { deleting: boolean; updatedAt: Date | null }[] = await this.db.query(`SELECT deleting, "updatedAt" FROM retention_settings WHERE id = 1`);
-    const missing: Record<JobNeed, boolean> = { EMAIL: !setup.email, BOT: !setup.telegram, EMAIL_OR_BOT: !setup.email && !setup.telegram, STORAGE: setup.storage === 'none', GOOGLE_KEY: !setup.google, RC_CREDENTIAL: rcState === 'NOT_CONFIGURED' };
-    const later = (a: Date | null, b: Date | null) => (a && b ? (a > b ? a : b) : a ?? b);
+    const missing: Record<JobNeed, boolean> = { EMAIL: !setup.email, BOT: !setup.telegram, EMAIL_OR_BOT: !setup.email && !setup.telegram, STORAGE: setup.storage === 'none', GOOGLE_KEY: !setup.google };
     const special: Partial<Record<JobName, Partial<JobFacts>>> = {
       GOOGLE_READ: { off: google?.checksOn ? null : 'GOOGLE_CHECKS', changedAt: google?.updatedAt },
       GOOGLE_TRANSFERS: { off: this.config.get<boolean>('GOOGLE_DRIVE_TRANSFER') !== true ? 'SERVER' : google?.actionsOn ? null : 'GOOGLE_ACTIONS', changedAt: google?.updatedAt },
-      RC_READ: { off: rc?.checksOn ? null : 'RC_CHECKS', reason: rcState === 'REFUSED' ? 'RC_REFUSED' : null, changedAt: later(rc?.updatedAt ?? null, rc?.testPassedAt ?? null) },
       RETENTION: { off: retention?.deleting ? null : 'RETENTION', changedAt: retention?.updatedAt },
     };
     const line = (row: JobLine, facts: Partial<JobFacts>) => {
@@ -172,7 +168,7 @@ export class SystemHealthService {
     }), ...(await this.rcAccounts.connections()).map(source => {
       // Section 89: Reading RingCentral for each MC, from its connection's own read times.
       const paused = pausedReason(source), off = paused === 'CHECKS_OFF';
-      return line({ job: 'RC_READ', connectionId: source.id!, mcName: source.mcName!, lastRunAt: source.lastReadAt, lastFinishedAt: source.lastReadAt, lastOkAt: source.lastGoodReadAt,
+      return line({ job: 'RC_READ', connectionId: source.id, mcName: source.mcName, lastRunAt: source.lastReadAt, lastFinishedAt: source.lastReadAt, lastOkAt: source.lastGoodReadAt,
         lastFailedAt: source.lastFailureCode && !off ? source.lastReadAt : null, failureCode: off ? null : source.lastFailureCode },
       { off: off ? 'RC_CHECKS' : null, missing: false, reason: paused === 'REFUSED' ? 'RC_REFUSED' : paused === 'UNREADABLE' ? 'RC_UNREADABLE' : paused === 'NOT_TESTED' ? 'RC_NOT_TESTED' : null, changedAt: source.changedAt });
     })];

@@ -7,12 +7,13 @@ import { EMAIL_REFUSED } from '../email/failures';
  * job_runs; the words are the web's (features/health).
  */
 export const JOBS = ['SENDING_EMAIL', 'TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING', 'SAFETY_REMINDERS',
-  'INSURANCE_REMINDERS', 'RETENTION', 'SIGNED_COPIES_APPLICANTS', 'SIGNED_COPIES_DRIVERS', 'SCAN_SWEEPER', 'CLAIM_VIDEOS', 'HELP_REQUESTS', 'GOOGLE_READ', 'RC_READ', 'REMOVAL_FOLLOW_UPS', 'GOOGLE_TRANSFERS'] as const;
-export type JobName = (typeof JOBS)[number];
+  'INSURANCE_REMINDERS', 'RETENTION', 'SIGNED_COPIES_APPLICANTS', 'SIGNED_COPIES_DRIVERS', 'SCAN_SWEEPER', 'CLAIM_VIDEOS', 'HELP_REQUESTS', 'GOOGLE_READ', 'REMOVAL_FOLLOW_UPS', 'GOOGLE_TRANSFERS'] as const;
+/** RC_READ isn't one of JOBS: each MC's RingCentral has its own line, from its connection, and nothing else reads it. */
+export type JobName = (typeof JOBS)[number] | 'RC_READ';
 
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE;
-/** What a job can't work without: email, the Telegram bot, either of them, file storage, or its own Google key or RingCentral credential. */
-export type JobNeed = 'EMAIL' | 'BOT' | 'EMAIL_OR_BOT' | 'STORAGE' | 'GOOGLE_KEY' | 'RC_CREDENTIAL';
+/** What a job can't work without: email, the Telegram bot, either of them, file storage, or its own Google key. */
+export type JobNeed = 'EMAIL' | 'BOT' | 'EMAIL_OR_BOT' | 'STORAGE' | 'GOOGLE_KEY';
 export interface JobRule { everyMs: number; needs?: JobNeed; /** Runs only 7 AM to 7 PM Eastern (readingHours). */ dayHours?: true }
 /**
  * Section 90: how often each job runs and what it needs, so System health can say Late, Off or Not set up. The jobs' own
@@ -36,7 +37,7 @@ export const JOB_RULES: Record<JobName, JobRule> = {
   CLAIM_VIDEOS: { everyMs: MINUTE, needs: 'STORAGE' },
   HELP_REQUESTS: { everyMs: 10 * MINUTE },
   GOOGLE_READ: { everyMs: HOUR, needs: 'GOOGLE_KEY', dayHours: true },
-  RC_READ: { everyMs: HOUR, needs: 'RC_CREDENTIAL', dayHours: true },
+  RC_READ: { everyMs: HOUR, dayHours: true },
   REMOVAL_FOLLOW_UPS: { everyMs: HOUR },
   GOOGLE_TRANSFERS: { everyMs: 15 * MINUTE, needs: 'GOOGLE_KEY', dayHours: true },
 };

@@ -19,13 +19,8 @@ export interface Environment {
   PHONE_HASH_KEY?: string;
   /** Section 71 part B: Delete may move the Drive files to the manager first (Google's Data Transfer, an admin role for the whole organization). Off: Delete deletes the files with the account. */
   GOOGLE_DRIVE_TRANSFER: boolean;
-  /**
-   * Section 85 (option A, approved Dec 21, 2026): read-only checks of the main company's RingCentral account, through a
-   * private server-only JWT app made by a view-only integration user. All three or none; without them nothing calls RingCentral.
-   */
-  RINGCENTRAL_CLIENT_ID?: string; RINGCENTRAL_CLIENT_SECRET?: string; RINGCENTRAL_JWT?: string; RINGCENTRAL_API_BASE: string;
-  /** The test users' emails (comma-separated), the only users read: required on staging with the credentials, refused in production. */
-  RINGCENTRAL_ONLY_EMAILS?: string;
+  /** RingCentral's API: only its own in production, a localhost fake in tests. MCs' credentials are kept on their connections (section 89), never here. */
+  RINGCENTRAL_API_BASE: string;
   /** Section 89: encrypts other MCs' RingCentral secrets and JWTs in the database; without it, adding an MC's account is refused. */
   RINGCENTRAL_KEYS_ENCRYPTION_KEY?: string;
 }
@@ -58,10 +53,6 @@ export const ANTHROPIC_API = 'https://api.anthropic.com';
 export const GOOGLE_API = 'https://admin.googleapis.com';
 /** RingCentral's production API (section 85); outside production only a localhost fake. */
 export const RINGCENTRAL_API = 'https://platform.ringcentral.com';
-/** The test users' emails in RINGCENTRAL_ONLY_EMAILS, lower case, without repeats; [] when none. */
-export function ringCentralOnlyEmails(value: string | undefined): string[] {
-  return [...new Set((value ?? '').split(',').map(email => email.trim().toLowerCase()).filter(Boolean))];
-}
 /** Google's OpenID Connect issuer; outside production a localhost fake stands in (its own issuer, token and keys). */
 export const GOOGLE_OIDC = 'https://accounts.google.com';
 // Settings of the retired fictional demo deployment. Their presence means a service still configured for it.
@@ -129,12 +120,7 @@ const schema = Joi.object({
   GOOGLE_KEYS_ENCRYPTION_KEY: Joi.string().base64().empty(''),
   PHONE_HASH_KEY: Joi.string().base64().empty(''),
   GOOGLE_DRIVE_TRANSFER: Joi.boolean().default(false),
-  RINGCENTRAL_CLIENT_ID: Joi.string().pattern(/^[A-Za-z0-9._-]{10,200}$/).empty(''),
-  RINGCENTRAL_CLIENT_SECRET: Joi.string().pattern(/^[A-Za-z0-9._~+/=-]{10,200}$/).empty(''),
-  // A JWT: three base64url parts.
-  RINGCENTRAL_JWT: Joi.string().pattern(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/).max(8000).empty(''),
   RINGCENTRAL_API_BASE: Joi.string().uri({ scheme: ['http', 'https'] }).default(RINGCENTRAL_API),
-  RINGCENTRAL_ONLY_EMAILS: Joi.string().max(2000).empty(''),
   // 32 random bytes, base64. Encrypts MC connections' RingCentral secrets and JWTs (section 89); without it, adding one is refused.
   RINGCENTRAL_KEYS_ENCRYPTION_KEY: Joi.string().base64().empty(''),
   DEPLOYMENT_PURPOSE: Joi.string().valid('local', 'staging', 'production'),
@@ -236,18 +222,8 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
       throw new EnvironmentError(env.NODE_ENV === 'production' ? 'Production GOOGLE_API_BASE must be the Google Admin API' : 'Outside production, GOOGLE_API_BASE may only target a local test server on localhost');
     }
   }
-  // Section 85: RingCentral's credential is all three settings or none.
-  const ringCentral = [env.RINGCENTRAL_CLIENT_ID, env.RINGCENTRAL_CLIENT_SECRET, env.RINGCENTRAL_JWT].filter(Boolean).length;
-  if (ringCentral > 0 && ringCentral < 3) throw new EnvironmentError('RINGCENTRAL_CLIENT_ID, RINGCENTRAL_CLIENT_SECRET and RINGCENTRAL_JWT must be set together');
-  const onlyEmails = ringCentralOnlyEmails(env.RINGCENTRAL_ONLY_EMAILS);
-  if (onlyEmails.length > 20 || onlyEmails.some(email => !/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(email))) throw new EnvironmentError('RINGCENTRAL_ONLY_EMAILS must be a comma-separated list of up to 20 emails');
-  // Staging never reads a real account unfiltered: only the listed test users, so no other staff member's details reach it.
-  if (ringCentral === 3 && env.DEPLOYMENT_PURPOSE === 'staging' && !onlyEmails.length) throw new EnvironmentError('On staging, RINGCENTRAL_ONLY_EMAILS (the test users) is required with the RingCentral credentials');
-  // Production reads every user: a list there would leave everyone else unchecked.
-  if (onlyEmails.length && env.DEPLOYMENT_PURPOSE === 'production') throw new EnvironmentError('RINGCENTRAL_ONLY_EMAILS is for staging and local testing only');
-  if (ringCentral === 3) {
-    if (env.RINGCENTRAL_CLIENT_SECRET === env.RINGCENTRAL_CLIENT_ID) throw new EnvironmentError('RINGCENTRAL_CLIENT_SECRET must differ from RINGCENTRAL_CLIENT_ID');
-    // Like Google: production reads only RingCentral; development and tests only a local fake API.
+  // Like Google: with MCs' RingCentral accounts possible (their key set), production reads only RingCentral; development and tests only a local fake API.
+  if (env.RINGCENTRAL_KEYS_ENCRYPTION_KEY) {
     const host = new URL(env.RINGCENTRAL_API_BASE).hostname.replace(/^\[|\]$/g, '');
     if (env.NODE_ENV === 'production' ? env.RINGCENTRAL_API_BASE !== RINGCENTRAL_API : !LOCAL_HOSTS.includes(host)) {
       throw new EnvironmentError(env.NODE_ENV === 'production' ? 'Production RINGCENTRAL_API_BASE must be the RingCentral API' : 'Outside production, RINGCENTRAL_API_BASE may only target a local test server on localhost');

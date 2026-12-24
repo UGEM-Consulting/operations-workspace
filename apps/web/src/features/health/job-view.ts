@@ -66,13 +66,13 @@ const day = (value: string) => new Intl.DateTimeFormat('en-US', { weekday: 'long
 /** An MC's line without its connection's id (the emergency administrator can't open those pages) names the setting without a link. */
 const GOOGLE = (job: Job, text: string): Line => job.mcName && !job.connectionId ? { text: `${text} Settings › Google Workspace` }
   : { text, link: { label: 'Settings › Google Workspace', href: job.connectionId ? `/settings/google/${job.connectionId}` : '/settings/google' } };
-const RC = (job: Job, text: string): Line => job.mcName && !job.connectionId ? { text: `${text} Settings › RingCentral` } : { text, link: { label: 'Settings › RingCentral', href: job.connectionId ? `/settings/ringcentral/${job.connectionId}` : '/settings/ringcentral' } };
+const RC = (job: Job, text: string): Line => job.connectionId ? { text, link: { label: 'Settings › RingCentral', href: `/settings/ringcentral/${job.connectionId}` } } : { text: `${text} Settings › RingCentral` };
 
 /** The lines under a job's state. */
 export function stateLines(job: Job, setup: Pick<SystemHealth['setup'], 'telegram' | 'email'>): Line[] {
   const state = stateOf(job), again: Line[] = job.runsAgainOn ? [{ text: `Runs again ${day(job.runsAgainOn)}` }] : [];
   if (state === 'OFF') return job.off === 'GOOGLE_CHECKS' ? [GOOGLE(job, 'Checks turned off in')] : job.off === 'GOOGLE_ACTIONS' ? [GOOGLE(job, 'One-click actions turned off in')]
-    : job.off === 'RC_CHECKS' ? [RC(job, job.mcName ? 'Checks turned off in' : 'Turned off in')] : job.off === 'RETENTION' ? [{ text: 'Deleting is turned off in', link: { label: 'Keeping records', href: '/retention' } }]
+    : job.off === 'RC_CHECKS' ? [RC(job, 'Checks turned off in')] : job.off === 'RETENTION' ? [{ text: 'Deleting is turned off in', link: { label: 'Keeping records', href: '/retention' } }]
       : job.off === 'SERVER' ? [{ text: 'Turned off in the API’s settings on Render' }] : [];
   if (state === 'LOST_SETUP') return [...(job.lastOkAt ? [{ text: 'Worked until', iso: job.lastOkAt }] : []), { text: `${MISSING[job.job] ?? 'What it needs isn’t'} set up any more` }];
   if (state === 'NOT_SET_UP') return [{ text: `${MISSING[job.job] ?? 'What it needs isn’t'} set up` }];
