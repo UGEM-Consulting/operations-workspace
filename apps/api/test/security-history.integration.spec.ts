@@ -111,8 +111,9 @@ integration('Security history (section 94, isolated PostgreSQL database only)', 
     // Never anything else: a new account, and a role change that names both roles.
     expect([await workedAs('admin'), await workedAs('riley'), await workedAs('namesake')]).toEqual(['SYSTEM_ADMIN', 'IT_SPECIALIST', null]);
     await created('TEAM_LEAD'); await moved(80, 'TEAM_LEAD', 'DISPATCHER_MANAGER');
-    // A team lead's new team is not a new role.
+    // A team lead's new team, twice, is not a new role.
     await add('USER_ROLE_CHANGED', 'namesake', 'admin', { fields: ['memberId'] }, 85);
+    await add('USER_ROLE_CHANGED', 'namesake', 'admin', { fields: ['memberId'] }, 84);
     // Someone else's change, made by them, is not theirs.
     await add('USER_ROLE_CHANGED', 'riley', 'namesake', { fields: ['role'], from: 'SYSTEM_ADMIN', to: 'IT_SPECIALIST' }, 70);
     expect(await workedAs('namesake')).toBeNull();
@@ -125,6 +126,9 @@ integration('Security history (section 94, isolated PostgreSQL database only)', 
     await reset(); await created('IT_SPECIALIST'); await moved(80);
     expect(await workedAs('namesake')).toBe('IT_SPECIALIST');
     await moved(70);
+    expect(await workedAs('namesake')).toBe('SYSTEM_ADMIN');
+    // An account with no record of being added, and one old change.
+    await reset(); await moved(80);
     expect(await workedAs('namesake')).toBe('SYSTEM_ADMIN');
   });
 
