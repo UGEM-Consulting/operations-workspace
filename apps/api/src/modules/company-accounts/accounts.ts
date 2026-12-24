@@ -40,10 +40,17 @@ export async function closeCompanyAccount(em: EntityManager, actorId: string, ac
  * The MC of someone's open account at another company that holds this number or this company email (section 89: whose RingCentral
  * account it is in). One that holds neither is about something else, as the old company's kept open after a move.
  */
-export async function openAccountMc(em: Query, memberId: string, { numberKey, email }: { numberKey: string | null; email: string | null }): Promise<{ id: string; name: string } | null> {
- const [mc] = await em.query(`SELECT m.id, m.name FROM member_company_accounts c JOIN mcs m ON m.id = c."mcId" WHERE c."memberId" = $1 AND c.status <> 'CLOSED'
-   AND (${phoneSqlOf('c."ringCentralNumber"')} = $2 OR lower(trim(c."companyEmail")) = $3) ORDER BY ${phoneSqlOf('c."ringCentralNumber"')} IS NOT DISTINCT FROM $2 DESC, c."createdAt", c.id LIMIT 1`, [memberId, numberKey, email]) as { id: string; name: string }[];
- return mc ?? null;
+export function openAccountMc(accounts: OpenMcAccount[], { numberKey, email }: { numberKey: string | null; email: string | null }): { id: string; name: string } | null {
+ const found = (numberKey ? accounts.find(account => account.numberKey === numberKey) : undefined) ?? (email ? accounts.find(account => account.email === email) : undefined);
+ return found ? { id: found.mcId, name: found.mcName } : null;
+}
+export interface OpenMcAccount { memberId: string; mcId: string; mcName: string; numberKey: string | null; email: string | null }
+/** The open accounts at our MCs, of one person or (Compared with RingCentral) of everyone, by person: what openAccountMc looks in. */
+export async function openMcAccounts(em: Query, memberId: string | null = null): Promise<Map<string, OpenMcAccount[]>> {
+ const people = new Map<string, OpenMcAccount[]>();
+ for (const account of await em.query(`SELECT c."memberId", m.id AS "mcId", m.name AS "mcName", ${phoneSqlOf('c."ringCentralNumber"')} AS "numberKey", lower(trim(c."companyEmail")) AS email FROM member_company_accounts c JOIN mcs m ON m.id = c."mcId"
+   WHERE c.status <> 'CLOSED' AND ($1::uuid IS NULL OR c."memberId" = $1) ORDER BY c."createdAt", c.id`, [memberId]) as OpenMcAccount[]) people.set(account.memberId, [...people.get(account.memberId) ?? [], account]);
+ return people;
 }
 /** What IT's removal keeps of each account that isn't closed. */
 export async function removalCompanyAccounts(em: Query, memberId: string): Promise<RemovalCompanyAccount[]> {

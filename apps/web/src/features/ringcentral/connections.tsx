@@ -108,7 +108,7 @@ function RemoveDialog({ connection, onClose }: { connection: RcConnection; onClo
       if (wasRemoved(failure)) { onClose(); router.push(`${HOME}?removed=${connection.id}`); return; }
       setError(errorMessage(failure, 'Couldn’t remove the connection. Try again.')); if (failure instanceof ApiError && failure.kind === 'conflict') router.refresh(); setBusy(false); }
   }
-  return <Dialog open size="sm" tone="danger" focusTitle onClose={onClose} busy={busy} title={`Remove ${mc} connection?`} description={connection.checksOn && connection.state === 'CONNECTED' ? 'Its numbers go back to checked by hand.' : 'Its numbers stay checked by hand.'}
+  return <Dialog open size="sm" tone="danger" focusTitle onClose={onClose} busy={busy} title={`Remove ${mc} connection?`} description={connection.checksOn && connection.state === 'CONNECTED' ? 'Its numbers go back to checked by hand on checklists, and not checked in Compared with RingCentral.' : 'Its numbers stay checked by hand.'}
     actions={<Button variant="destructive" disabled={busy || !matches} onClick={() => void remove()}><Trash2 aria-hidden="true" className="size-4"/>{busy ? 'Removing…' : 'Remove connection'}</Button>}>
     <div className="space-y-4">
       <ul className="list-disc space-y-2 pl-5 text-sm">
@@ -302,7 +302,7 @@ function ChecksSwitch({ connection }: { connection: RcConnection }) {
     confirm: !checksOn && connection.checksOn && marks ? `Turning ${mc} checks off also clears ${marked}. Turning them on again doesn’t bring ${marks === 1 ? 'it' : 'them'} back.` : null,
     confirmWords: { title: `Turn off ${mc} checks?`, action: 'Turn off and clear' },
     save: () => mutate(`ringcentral/connections/${connection.id}/checks`, 'PATCH', { version: connection.version, checksOn }).then(() => undefined) });
-  const words = connected ? `Shows what ${mc} RingCentral says on IT’s checklists. Turning it off empties the stored copy of its users${marks ? ', and the marks made on it' : ''}.`
+  const words = connected ? `Shows what ${mc} RingCentral says on IT’s checklists and in Compared with RingCentral. Turning it off empties the stored copy of its users${marks ? ', and the marks made on it' : ''}.`
     : !connection.checksOn ? 'You can turn it on after Test connection passes.' : `Paused ${connection.state === 'NOT_TESTED' ? 'until Test connection passes' : connection.refusedCode === 'KEY_UNREADABLE' ? 'while the stored credentials can’t be opened' : `while RingCentral refuses ${refusedWhat(connection.refusedCode)}`}. It resumes by itself after a passed test.`;
   return <Switch id="rc-mc-checks" label={<>Read-only checks<UnsavedMark show={checksOn !== connection.checksOn}/></>} description={words} checked={checksOn} disabled={!connection.checksOn && !connected} onCheckedChange={setChecksOn}/>;
 }
