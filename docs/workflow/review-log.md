@@ -972,6 +972,15 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S89 email match | architect | missing-state | Later | A user just made in the MC is found only after its next read; a deleted one goes back to by hand | open (in the area doc) |
 | 2026-12-23 | S89 email match | architect | duplicated-rule | Later | Order of the account rule written in both the checklist and the compare | open |
 | 2026-12-23 | dev CI #625 | CI | flaky-test | Later | Dispatch team-name backfill test: two spellings tie in 1792820000000’s DISTINCT ON, so either may win | open |
+| 2026-12-24 | RingCentral without a main account | tests | test-gap | Should fix | Fixture’s MC had Google at the main domain, a refused state; hid that a main-domain person’s number on another user showed Matching | fixed |
+| 2026-12-24 | RingCentral without a main account | wording, accessibility | wording | Should fix | System health’s RC_REFUSED advice began with the removed main account’s steps | fixed |
+| 2026-12-24 | RingCentral without a main account | database, engineer | deploy-overlap | Later | Older web’s Settings › RingCentral is a 404 until the new web is live; the sheet said otherwise | fixed |
+| 2026-12-24 | RingCentral without a main account | wording, engineer | missing-state | Later | Emergency administrator told no RingCentral account is read | fixed |
+| 2026-12-24 | RingCentral without a main account | architect | scope-value | Later | Area doc described removed parts as current | fixed |
+| 2026-12-24 | RingCentral without a main account | database, architect | scope-value | Later | rc_settings and the nullable connectionId: drop them once this is on main and no older API can run | open |
+| 2026-12-24 | RingCentral without a main account | architect | scope-value | Later | Compare’s old single-account fields still required by the web; the API drops them in the same later release | fixed (web) |
+| 2026-12-24 | RingCentral without a main account | tests | test-gap | Later | Old-settings and account-refusal tests claimed more than they checked | fixed |
+| 2026-12-24 | RingCentral without a main account | ux | design-mismatch | Later | pages100.cjs still draws the main company | fixed (note) |
 
 ## Proposed checks
 
@@ -1158,6 +1167,10 @@ From the section 89 slice 1c code review (Dec 23)
 - wording: a table test over refusal code (RC_TOKEN_400, RC_TOKEN_401, KEY_UNREADABLE) and place (alert, dialog description, secret hint, Overview row), each stating what must be entered; extends "every failure code has words" (S85 slice 1, System health 2+3, S90 slice 2, S93 design and slice 1, S89 slice 1c). The alert and hint are covered since 1c.
 - accessibility: extend the proposed focus checks: after a refused save with no field, focus is on the message, not body (S83 slice 2, S85 slices 2–3, S92, S89 slices 1b and 1c).
 - test-gap: fake outside services record the credentials they receive, and every add or replace test asserts the exact values sent (S89 slices 1b and 1c).
+
+From RingCentral without a main account (Dec 24):
+- **test-gap:** one shared test helper for MC Google connections that throws when the domain is the suite’s GOOGLE_WORKSPACE_DOMAIN, so a fixture can’t hold a state the service refuses.
+- **deploy-overlap:** a script that lists the API paths the web on dev and main reads, and fails when a branch removes one its sheet’s “During the deploy” doesn’t name (S89 slice 2b, S92 slice 4).
 
 ## Built checks
 

@@ -99,5 +99,5 @@ export function rcCompare(role: string): RcCompare {
     ...ofBluebird,
     ...register.filter(account => account.state === 'IN_USE').map((account, index) => row('MATCHING', digits(account.value), { extension: String(240 + index),
       here: here({ id: account.holders[0].memberId, name: account.holders[0].name }), rc: rc(String(240 + index), account.holders[0].name) }))];
-  return { on: true, refusedCode: null, lastReadAt: at(0, -0.1), lastGoodReadAt: at(0, -0.1), failureCode: null, users: 58, numbers: 60, onlyTestUsers: 0, canChange: true, canOpenMember: role === 'SYSTEM_ADMIN', rows, accounts: compared(), checksOff: [] };
+  return { on: true, canChange: true, canOpenMember: role === 'SYSTEM_ADMIN', rows, accounts: compared(), checksOff: [] };
 }

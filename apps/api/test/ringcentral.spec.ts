@@ -39,8 +39,8 @@ describe('RingCentral settings (section 89)', () => {
     expect(validateEnvironment(base).RINGCENTRAL_API_BASE).toBe('https://platform.ringcentral.com');
   });
 
-  it('starts with the main company’s old settings still on the server, and doesn’t use them', () => {
-    const old = { RINGCENTRAL_CLIENT_ID: 'fictional-client-1234', RINGCENTRAL_ONLY_EMAILS: 'not an email' };
+  it('starts with the main company’s old settings still on the server', () => {
+    const old = { RINGCENTRAL_CLIENT_ID: 'fictional-client-1234', RINGCENTRAL_CLIENT_SECRET: 'fictional-secret', RINGCENTRAL_JWT: jwt(), RINGCENTRAL_ONLY_EMAILS: 'not an email' };
     expect(() => validateEnvironment({ ...hosted, DEPLOYMENT_PURPOSE: 'production', ...old })).not.toThrow();
   });
 
@@ -347,6 +347,9 @@ describe('Mark as known: what the request may hold', () => {
     expect(read(id)).toEqual([]); expect(unknown(id)).toEqual([]); expect(errors({ account: id })).toEqual([]);
     expect(read('all')).toEqual([]);
     for (const account of bad) expect(read(account)).toEqual(['account']);
+    const says = (dto: object) => validateSync(dto).map(error => Object.values(error.constraints ?? {}).at(-1));
+    // A page from before the deploy may name the old main account, or none.
+    for (const account of [undefined, 'main']) for (const dto of [plainToInstance(RcReadDto, { account }), plainToInstance(RcUnknownDto, { kind: 'NOBODY_HERE', key: '5550100190', account })]) expect(says(dto)).toEqual(['Reload the page, then try again.']);
     for (const account of ['all', ...bad]) { expect(unknown(account)).toEqual(['account']); expect(errors({ account })).toEqual(['account']); }
   });
 });

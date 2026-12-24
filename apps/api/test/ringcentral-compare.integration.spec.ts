@@ -474,6 +474,14 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
       await db.query(`UPDATE rc_connections SET "checksOn" = false`); expect(await compare.compare(admin)).toMatchObject({ on: false, accounts: [], rows: [] });
     });
 
+    it('names a number on someone else’s user, also when both emails are at the main company’s domain, which no MC’s Google Workspace has', async () => {
+      const { id } = await mcAccount('Lakeside'); await onlyThese();
+      await person('Alex', { number: '(555) 010-0142', extension: '214' }); await mcUser(id, '1', '214', 'someone.else@example.test', 'Enabled', '5550100142');
+      // An address outside the company says nothing about whose user it is.
+      await person('Blake', { number: '(555) 010-0143', extension: '215' }); await mcUser(id, '2', '215', 'blake@personal.example.org', 'Enabled', '5550100143');
+      expect(await placed()).toMatchObject({ 5550100142: ['ON_OTHER_USER', id, null], 5550100143: ['MATCHING', id, null] });
+    });
+
     it('finds whose a missing number is by the email only one MC’s read has', async () => {
       const lake = await mcAccount('Lakeside'), ridge = await mcAccount('Ridgeline');
       await person('Alex', { number: '(555) 010-0142', extension: '214', email: 'alex.rccmp@example.test' }); await mcUser(lake.id, '1', '214', 'alex.rccmp@example.test', 'Enabled', '5550100149');

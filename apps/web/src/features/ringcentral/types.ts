@@ -65,8 +65,8 @@ export interface RcCompareAccount {
 /** Read all now: what became of each account. */
 export interface RcReadOne { account: string; mcName: string; read: boolean; recent?: boolean; reading?: boolean; failureCode?: string; paused?: string; refusedCode?: string | null }
 export interface RcCompare {
-  on: boolean; refusedCode: string | null; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null; users: number | null; numbers: number | null;
-  onlyTestUsers: number; canChange: boolean; canOpenMember: boolean; rows: RcCompareRow[];
+  on: boolean;
+  canChange: boolean; canOpenMember: boolean; rows: RcCompareRow[];
   /** Every account whose checks are on, and the MCs connected with them off. */
   accounts?: RcCompareAccount[]; checksOff?: string[];
 }

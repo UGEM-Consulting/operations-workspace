@@ -203,8 +203,8 @@ export class RingCentralCompareService implements OnModuleInit {
       else if (rc?.state === 'DISABLED') { if (!working.some(holder => { const w = work.get(holder.memberId); return w?.removing || w?.removed || w?.pending.includes('RINGCENTRAL'); })) put('DISABLED_WORKING'); }
       else {
         const own = working.flatMap(holder => emailsOf.get(holder.memberId) ?? []), email = rc?.email ?? null;
-        // Someone else's user: its email is recorded here for another person, or it is a company address this person doesn't have.
-        const others = email && !own.includes(email) && !working.some(holder => emailIsOf(holder.memberId, email)) && ((holdersOf.get(email) ?? []).length > 0 || (own.some(one => !otherCompany(one, copy!.domain)) && !otherCompany(email, copy!.domain)));
+        // Someone else's user: its email is recorded here for another person, or it is an address this person doesn't have at their own company domain: the MC's or the main one (its people are in MCs' accounts).
+        const others = email && !own.includes(email) && !working.some(holder => emailIsOf(holder.memberId, email)) && ((holdersOf.get(email) ?? []).length > 0 || [copy!.domain, mainDomain].some(domain => domain && !otherCompany(email, domain) && own.some(one => !otherCompany(one, domain))));
         if (others) put('ON_OTHER_USER');
         else if (rc && extension && rc.extension !== extension) put('EXT_DIFFERS');
         else put('MATCHING');

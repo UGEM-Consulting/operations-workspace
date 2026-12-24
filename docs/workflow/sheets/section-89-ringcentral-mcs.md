@@ -171,9 +171,10 @@ The functions that run the main account take a connection, with null meaning the
   - Its rollback refuses while any connection exists, removed ones included.
 
 ### During the deploy
+- **The main account's removal (Dec 24):** no migration, no quiet time, any order. An API with it and a web without: the older web's Settings › RingCentral is a 404 (it asks for ringcentral/settings), so MCs' connections can't be managed until the new web is live; reads go on. Check that the web deployed too. An older page's Read now or Mark as known for "main" answers "Reload the page, then try again."
 - **To production, slices 1a to 2b may go together only while the main company's RingCentral checks are off there** (check it before the release): 2b drops UQ_rc_known, which an API from before 1a names in Mark as known.
 - Slice 1a goes alone, API first. It changes nothing visible. After it, every main-account statement keeps to connectionId IS NULL.
-- With slice 1b, an older web shows only the main account's settings, and an older API answers 404 for the connection routes. Adding a connection writes no copy rows, so it is safe during the deploy.
+- With slice 1b, an older web shows only the main account's settings (true until the Dec 24 removal, above), and an older API answers 404 for the connection routes. Adding a connection writes no copy rows, so it is safe during the deploy.
 - **MC checks are turned on only once slice 2a is live on every instance.** No MC mark can exist before 2b, which drops UQ_rc_known.
 - **Turn every MC's checks off before rolling the API back past slice 2a.** An API from before 2a can't turn them off or empty them, so their users would stay stored past 30 days, and one from before 1a would delete MC rows and marks in its main read. After 2b, undo 2b's migration first (it refuses while MC marks exist, which turning the checks off empties); otherwise a pre-1a API's Mark as known has no constraint to match and fails.
 - An older web shows an MC's rows in Compared with RingCentral without the account picker, and their lines without the MC's name. No quiet time is needed.
