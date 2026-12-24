@@ -215,3 +215,10 @@ The functions that run the main account take a connection, with null meaning the
 2a. **Checks per MC** (2 days): per-connection reads, leases and the row locks; System health per connection; the lines on checklists, which name the MC (and the main account's refused words); the Expected rule with mcOfDomain; Use these from the setup's MC account. MC checks can be turned on once it is live. **Not merged without (reviews of 1b and 1c):** when a passed test finds a different account than the one the stored copy came from, the MC's copy and marks are emptied; an ordinary JWT renewal keeps them. Replace clears the account's id today, so the earlier id must be kept for the comparison. The same when the main account's test sends an MC back to Not tested (releaseMain), and a read under way then writes nothing.
    As built: the person's open account at another company counts when its number or its email is the one asked about, and rc_connections.copyAccountId keeps the account the stored copy came from.
 2b. **Compared with RingCentral per account** (2 days): the account picker, All with its Account column, the "In two accounts" row, the combined Needs you count, MC marks, and dropping UQ_rc_known.
+
+## As built, slice 2b (Dec 23, 2026)
+- A leaver's number that two accounts hold and one still has enabled stays "Left, still enabled", in each account where it is, instead of In two accounts: the danger is never behind a blue badge.
+- "All" lists each account's last read on its own line, not joined by dots: names, dates and reasons are long.
+- An MC connected with its checks off is named under the accounts, and isn't in the picker.
+- A company line that nobody holds and no account has says "we don't know which company's RingCentral has it" once an MC is connected.
+- The demo's refused account is Cedar Line and its failing one Pinecrest Hauling (Lakeside is its MC with no connection).
