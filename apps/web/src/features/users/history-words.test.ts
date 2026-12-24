@@ -15,7 +15,7 @@ test('says what was done, and only that', () => {
 });
 test('Unlock says which lock it ended', () => {
   assert.equal(words('MFA_UNLOCKED', { codes: true, passwords: false }).detail, 'After wrong codes');
-  assert.equal(words('MFA_UNLOCKED', { codes: false, passwords: true }).detail, 'After wrong passwords');
+  assert.deepEqual(words('MFA_UNLOCKED', { codes: false, passwords: true }), { what: 'Wrong passwords cleared by an administrator', detail: null });
   assert.equal(words('MFA_UNLOCKED', { codes: true, passwords: true }).detail, 'After wrong codes and wrong passwords');
   assert.equal(words('MANY_WRONG_PASSWORDS', {}).what, 'Many wrong passwords');
 });

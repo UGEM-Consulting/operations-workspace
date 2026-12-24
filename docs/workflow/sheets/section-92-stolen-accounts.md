@@ -26,7 +26,7 @@ The built page's other parts stay: the amber alert for someone who must set up t
 
 For your own account the page links to Account security. The one thing you can still change on yourself in Staff accounts is your email (as today), now with your code and the message.
 
-**A person's menu** shows only what applies: Secure account; Unlock, while locked or in the amber case; Sign out everywhere; Reset two-step verification, with two-step on; Unlink Google, with Google linked; Open in Staff accounts (that person's email in the search, All tab). An account that is off has only the last one.
+**A person's menu** shows only what applies: Secure account; Unlock, while locked; Clear wrong passwords, in the amber case; Sign out everywhere; Reset two-step verification, with two-step on; Unlink Google, with Google linked; Open in Staff accounts (that person's email in the search, All tab). An account that is off has only the last one.
 
 ### Secure account
 In every active person's menu, and on the alert after wrong codes. It always does all of this together, in one transaction:
@@ -72,7 +72,7 @@ One API function serves Secure account, Reset two-step and Staff accounts' Reset
 |---|---|---|
 | 6 wrong codes in 15 minutes: codes refused for up to an hour | red alert: Secure account, Unlock | Needs you, as today |
 | 20 wrong passwords in 15 minutes: every password refused until they end | red alert: Unlock | Needs you (new) |
-| 10 to 19 wrong passwords in 15 minutes: refused on the internet connection they were typed on | amber alert: Unlock | no |
+| 10 to 19 wrong passwords in 15 minutes: refused on the internet connection they were typed on | amber alert: Clear wrong passwords (the user's wording, Dec 24, 2026; drawn as Unlock) | no |
 
 - **Wrong codes are serious:** whoever typed them had already signed in with the password or Google, or was at a browser where the person was signed in. The alert says exactly that, since we don't know which.
 - **Wrong passwords are not:** nobody got in. The alert says to leave the lock if it wasn't them, and that they can use Google meanwhile when Google would sign them in now: linked, with the same email, and Sign in with Google on for their domain. It doesn't push a new password: that would let an outsider stop our staff working by typing 20 wrong passwords.

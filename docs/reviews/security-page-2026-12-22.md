@@ -155,3 +155,10 @@ Every event written today has wording; none falls back to "Recorded".
 
 ## Do first
 One small slice with tests: 5, 9, 10 and the words in 1. They need no design, and they stop the page giving wrong advice and close the own-password gap. Then design the stolen account steps (1, 2) with the password lock (3).
+
+## Staging test of findings 8, 13 and 14 (Dec 24, 2026)
+On dev 06e09dac, run by Claude with new fictional accounts, turned off after.
+- **Passed:** someone's own two-step set-up and recovery code name them under By, and no older row of their own two-step has an empty By; settings rows say "Main company" and an MC's say its domain.
+- **Passed:** after a refusal, Cancel reads the page again in Unlock (unlocked by someone else first; the alert goes), Sign out everywhere, Secure account and Reset two-step (the account turned off meanwhile). An ordinary Cancel doesn't.
+- **Not tested there:** Unlink Google's dialog (needs a linked account), and "Whole workspace", "One MC" and "Nobody here" (no such rows on staging; unit tests cover the words).
+- **Staging visual check:** 274 page loads, 3 problems, all 3 in the baseline.

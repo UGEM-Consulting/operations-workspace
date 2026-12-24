@@ -19,7 +19,7 @@ import { PasswordReadyDialog, type ReadyPassword } from './password-ready-dialog
 import { accountWords, eventWords } from './history-words';
 import { ResetTwoStepDialog, SecureAccountDialog, SignOutDialog, UnlinkGoogleDialog } from './secure-dialogs';
 import { devicesForgotten } from './secure-words';
-import { lockOf, lockedPeople, nextEnd, type Lock } from './lock-words';
+import { lockOf, lockedPeople, nextEnd, unlockLabel, type Lock } from './lock-words';
 import { LockBadge, Locks, UnlockDialog } from './locks';
 
 type Person = StaffSecurity['people'][number];
@@ -80,7 +80,7 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
     const staffAccount = { label: 'Open in Staff accounts', icon: SquareArrowOutUpRight, onSelect: () => router.push(`/staff-accounts?search=${encodeURIComponent(person.email)}`) };
     if (person.status !== 'ACTIVE' || updating) return [staffAccount];
     const lock = lockOf(person, now);
-    const unlock = lock && !lock.ended ? [{ label: 'Unlock…', icon: LockOpen, onSelect: () => open('unlock', person, person.id, lock) }] : [];
+    const unlock = lock && !lock.ended ? [{ label: `${unlockLabel(lock.kind)}…`, icon: LockOpen, onSelect: () => open('unlock', person, person.id, lock) }] : [];
     const remove = [...(person.method ? [{ label: 'Reset two-step verification…', danger: true, onSelect: () => open('reset', person) }] : []),
       ...(google?.[person.id] ? [{ label: 'Unlink Google…', danger: true, onSelect: () => open('unlink', person) }] : [])];
 

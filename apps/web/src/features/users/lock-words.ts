@@ -9,6 +9,9 @@ export type LockKind = 'codes' | 'passwords' | 'many';
 export interface Lock { kind: LockKind; until: string; ended: boolean; passwords: WrongPasswords | null;
   /** Their lock after wrong codes ended first, while wrong passwords still count: the wrong codes stay the serious part. */ codesToo?: true }
 
+/** The button's name: 10 to 19 wrong passwords lock nobody out everywhere, so there is nothing to unlock, only tries to clear. */
+export const unlockLabel = (kind: LockKind) => kind === 'many' ? 'Clear wrong passwords' : 'Unlock';
+
 const kindOf = (passwords: WrongPasswords): LockKind => passwords.locked ? 'passwords' : 'many';
 /** Someone's lock at a moment. One that has ended stays, as ended, until the page is read again; now 0 is as the page was read. */
 export function lockOf(person: LockPerson, now: number): Lock | null {

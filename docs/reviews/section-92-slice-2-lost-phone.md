@@ -19,6 +19,7 @@ SHOULD FIX (all fixed)
 LATER
 - Fixed with the above: after a lost answer, Reset again works until the password is replaced, not only for 10 minutes (engineer; the untested time limit went with it); slice 4's cleanup list names this slice's temporary code (architect); docs that promised field names only (privacy); Reset two-step in the password-limits test, and the team lead's role in the history (tests).
 - The user's word, because the approved screens don't have them: "Don't send it to their email or Telegram" on the password screen (wording, privacy); a line that Google and Telegram stay connected, pointing to Secure account for a stolen phone (UX, security, wording); "Two-step verification is optional" in place of "It's optional" (wording).
+  **Added Dec 24, 2026** on the user's yes, all three (the line about Google and Telegram without pointing to Secure account).
 - Left: what was done is worded in three places (architect); the status of a team lead turned on again is untested (tests); the shared tick's label is about 24px high on phones, for its own change (accessibility).
 
 DROPPED: always saying "their saved signature, if they have one" (the approved screen has the definite line).
