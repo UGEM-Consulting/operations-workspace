@@ -1,5 +1,5 @@
 import type { SystemHealth } from '../../lib/api-schemas.ts';
-import { FAILURE_HELP, JOB, JOB_HELP, MISSING, REASON, SAME_PROBLEM, STATE, WHY } from './words.ts';
+import { FAILURE_HELP, FIX_FIRST, JOB, JOB_HELP, MESSAGE_HELP, MISSING, REASON, SAME_PROBLEM, STATE, WAITING_HELP, WHY } from './words.ts';
 
 /** Section 90: what System health says about its jobs. The API decides each job's state; this only puts it into words. */
 export type Job = SystemHealth['jobs'][number];
@@ -9,7 +9,8 @@ export type Line = { text: string; iso?: string; link?: { label: string; href: s
 export const JOBS_SHOWN = 10, MESSAGES_SHOWN = 10, PROBLEMS_SHOWN = 5;
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 export const jobName = (job: Job) => { const label = JOB[job.job]?.label ?? job.job; return job.mcName ? `${label}: ${job.mcName}` : label; };
-export const whyWords = (code: string | null | undefined) => (code ? WHY[code] ?? code.replace(/_/g, ' ').toLowerCase() : 'Something went wrong');
+/** A code nobody wrote words for (a database error's number) stands after the words, for whoever looks into it. */
+export const whyWords = (code: string | null | undefined) => (code && Object.hasOwn(WHY, code) ? WHY[code] : `Something went wrong${code ? ` (${code})` : ''}`);
 
 const sameProblem = (key: string) => (Object.hasOwn(SAME_PROBLEM, key) ? SAME_PROBLEM[key] : key);
 /** How often the job runs. After a refused sign-in, email is checked less often (section 93). */
@@ -42,17 +43,36 @@ export function splitJobs(jobs: Job[]) {
   return { first, rest, more: first.length || rest.length !== 1 ? more : 'Show 1 job' };
 }
 
+export type Message = SystemHealth['messages'][number];
+export type Waiting = NonNullable<SystemHealth['waiting']>[number];
+export type MessageLine = { message: Message; waiting?: undefined } | { waiting: Waiting; message?: undefined };
+/**
+ * Section 93: stuck ones, then what waits (one line for each kind), then the newest that failed. The first lines and the rest
+ * behind one line: MESSAGES_SHOWN of each sort, so many waiting never hide a failed one that can still be tried again.
+ */
+export function splitMessages(data: Pick<SystemHealth, 'messages' | 'waiting'>): { first: MessageLine[]; rest: MessageLine[]; more: string } {
+  const waits = data.waiting ?? [], line = (rows: Message[]) => rows.map((message): MessageLine => ({ message })), wait = (rows: Waiting[]) => rows.map((waiting): MessageLine => ({ waiting }));
+  const order = (rows: Message[], waiting: Waiting[]) => [...line(rows.filter(row => row.status === 'SENDING')), ...wait(waiting), ...line(rows.filter(row => row.status !== 'SENDING'))];
+  const rest = order(data.messages.slice(MESSAGES_SHOWN), waits.slice(MESSAGES_SHOWN));
+  return { first: order(data.messages.slice(0, MESSAGES_SHOWN), waits.slice(0, MESSAGES_SHOWN)), rest, more: `Show ${plural(rest.length, waits.length > MESSAGES_SHOWN ? 'more line' : 'more message')}` };
+}
+/** Why a waiting line isn't going: the channel it needs isn't set up here. */
+export const waitsForSetup = (line: Pick<Waiting, 'channel'>, setup: Pick<SystemHealth['setup'], 'telegram' | 'email'>) => line.channel === 'EMAIL' ? !setup.email && 'NO_EMAIL' as const : !setup.telegram && 'NO_BOT' as const;
+/** What didn't go, always in this order, here and in Needs you; a part that is 0 is left out. */
+export const undeliveredParts = ({ failed, stuck, waiting }: { failed: number; stuck: number; waiting: number }) =>
+  [failed ? `${failed} not delivered in the last 7 days` : '', stuck ? `${stuck} stuck sending` : '', waiting ? `${waiting} waiting over an hour` : ''].filter(Boolean);
+
 const day = (value: string) => new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`));
 /** An MC's line without its connection's id (the emergency administrator can't open those pages) names the setting without a link. */
 const GOOGLE = (job: Job, text: string): Line => job.mcName && !job.connectionId ? { text: `${text} Settings › Google Workspace` }
   : { text, link: { label: 'Settings › Google Workspace', href: job.connectionId ? `/settings/google/${job.connectionId}` : '/settings/google' } };
-const RC = { label: 'Settings › RingCentral', href: '/settings/ringcentral' };
+const RC = (job: Job, text: string): Line => job.mcName && !job.connectionId ? { text: `${text} Settings › RingCentral` } : { text, link: { label: 'Settings › RingCentral', href: job.connectionId ? `/settings/ringcentral/${job.connectionId}` : '/settings/ringcentral' } };
 
 /** The lines under a job's state. */
 export function stateLines(job: Job, setup: Pick<SystemHealth['setup'], 'telegram' | 'email'>): Line[] {
   const state = stateOf(job), again: Line[] = job.runsAgainOn ? [{ text: `Runs again ${day(job.runsAgainOn)}` }] : [];
   if (state === 'OFF') return job.off === 'GOOGLE_CHECKS' ? [GOOGLE(job, 'Checks turned off in')] : job.off === 'GOOGLE_ACTIONS' ? [GOOGLE(job, 'One-click actions turned off in')]
-    : job.off === 'RC_CHECKS' ? [{ text: 'Turned off in', link: RC }] : job.off === 'RETENTION' ? [{ text: 'Deleting is turned off in', link: { label: 'Keeping records', href: '/retention' } }]
+    : job.off === 'RC_CHECKS' ? [RC(job, job.mcName ? 'Checks turned off in' : 'Turned off in')] : job.off === 'RETENTION' ? [{ text: 'Deleting is turned off in', link: { label: 'Keeping records', href: '/retention' } }]
       : job.off === 'SERVER' ? [{ text: 'Turned off in the API’s settings on Render' }] : [];
   if (state === 'LOST_SETUP') return [...(job.lastOkAt ? [{ text: 'Worked until', iso: job.lastOkAt }] : []), { text: `${MISSING[job.job] ?? 'What it needs isn’t'} set up any more` }];
   if (state === 'NOT_SET_UP') return [{ text: `${MISSING[job.job] ?? 'What it needs isn’t'} set up` }];
@@ -60,7 +80,7 @@ export function stateLines(job: Job, setup: Pick<SystemHealth['setup'], 'telegra
   if (state === 'FAILING') {
     if (job.reason === 'DIDNT_FINISH') return [{ text: job.mondayOn ? `Didn’t finish on ${day(job.mondayOn)}` : 'Didn’t finish' }, ...again];
     const words = job.reason ? REASON[job.reason] : undefined;
-    return fromSetting(job) && words ? [{ text: words }] : [words ? job.reason === 'RC_REFUSED' ? { text: words, link: RC } : GOOGLE(job, words) : { text: whyWords(job.failureCode) }, ...(job.lastOkAt ? [{ text: 'Last worked', iso: job.lastOkAt }] : []), ...again];
+    return fromSetting(job) && words ? [{ text: words }] : [words ? job.reason?.startsWith('RC_') ? RC(job, words) : GOOGLE(job, words) : { text: whyWords(job.failureCode) }, ...(job.lastOkAt ? [{ text: 'Last worked', iso: job.lastOkAt }] : []), ...again];
   }
   return job.job === 'STAFF_ALERTS' && job.state && setup.email && !setup.telegram ? [{ text: 'Emails only: the Telegram bot isn’t set up' }] : [];
 }
@@ -100,8 +120,23 @@ type Keyed = { key: string };
  */
 export const placeJobsRow = <T extends Keyed>(rows: T[], row: T | null, urgent: boolean, workRows: number): T[] =>
   !row ? rows : urgent ? [row, ...rows] : [...rows.slice(0, workRows), row, ...rows.slice(workRows)];
-/** The morning plan never gets that row, so with nothing else in Needs you there is nothing to plan. */
-export const rowsToPlan = <T extends Keyed>(rows: T[]) => rows.filter(row => row.key !== JOBS_ROW);
+/** The key of a row that only has waiting messages (section 93). */
+const WAITING_ROW = 'waiting-';
+/** The home page's number: what didn't go, and what waits whichever row says it. */
+export const undeliveredTotal = (boxes: { failed: number; stuck: number }[], waits: { waiting: number }[] = []) => {
+  const waiting = waits.reduce((total, box) => total + box.waiting, 0);
+  return { waiting, total: boxes.reduce((total, box) => total + box.failed + box.stuck, waiting) };
+};
+/**
+ * Needs you's rows for messages that didn't go, one for each outbox. What waits is left out while the job that sends it is in
+ * the jobs' row: one cause, one row.
+ */
+export const undeliveredRows = (boxes: { outbox: string; failed: number; stuck: number }[], waits: { outbox: string; waiting: number; inJobs: boolean }[] = []) => boxes.flatMap(({ outbox, failed, stuck }) => {
+  const parts = undeliveredParts({ failed, stuck, waiting: waits.find(item => item.outbox === outbox && !item.inJobs)?.waiting ?? 0 });
+  return parts.length ? [{ key: `${failed || stuck ? 'out-' : WAITING_ROW}${outbox}`, outbox, parts }] : [];
+});
+/** The morning plan never gets the jobs' row or one with only waiting messages, so with nothing else in Needs you there is nothing to plan. */
+export const rowsToPlan = <T extends Keyed>(rows: T[]) => rows.filter(row => row.key !== JOBS_ROW && !row.key.startsWith(WAITING_ROW));
 /**
  * Whether Claude would get any row: two-step verification (worked out on the page), leavers in RingCentral and locks after wrong
  * passwords (sections 85 and 92) are never sent, so they alone give nothing to plan.
@@ -118,12 +153,13 @@ export function needsYouText(rows: Keyed[], jobs = 1, loaded = true) {
 
 export interface Banner { tone: 'success' | 'info' | 'warning'; title: string; text: string; jobs: boolean }
 export function banner(data: Pick<SystemHealth, 'jobs' | 'counts' | 'setup'>): Banner {
-  const { failed, stuck } = data.counts, undelivered = failed + stuck, known = data.jobs.some(job => job.state);
+  const { recent, failed, stuck } = data.counts, known = data.jobs.some(job => job.state);
+  // Section 93: the last 7 days, as the home page counts. An older API sends only the list's 30 days, so the words say 30.
+  const parts = recent ? undeliveredParts(recent) : [failed ? `${failed} not delivered in the last 30 days` : '', stuck ? `${stuck} stuck sending` : ''].filter(Boolean);
   const skipped = known && !data.setup.telegram ? 'Telegram alerts are being skipped.' : '';
-  const none = skipped || 'No undelivered messages in the last 30 days.';
-  if (data.jobs.some(needsLook)) return { tone: 'warning', jobs: true, title: jobsTitle(data.jobs),
-    text: undelivered ? [skipped, `${plural(undelivered, 'message')} not delivered in the last 30 days${stuck ? `, ${stuck} of them stuck sending` : ''}.`].filter(Boolean).join(' ') : none };
-  if (undelivered) return { tone: 'warning', jobs: false, title: [failed ? `${failed} not delivered in the last 30 days` : '', stuck ? `${stuck} stuck sending` : ''].filter(Boolean).join(' · '),
+  const none = skipped || `No undelivered messages in the last ${recent ? '7' : '30'} days${recent?.turnedOff ? ', except to accounts that are turned off' : ''}.`;
+  if (data.jobs.some(needsLook)) return { tone: 'warning', jobs: true, title: jobsTitle(data.jobs), text: parts.length ? [skipped, `${parts.join(', ')}.`].filter(Boolean).join(' ') : none };
+  if (parts.length) return { tone: 'warning', jobs: false, title: parts.join(' · '),
     text: [skipped, 'Message text isn’t kept, so only what each was, who it was for and why it failed are shown.'].filter(Boolean).join(' ') };
   if (!known) return { tone: 'success', jobs: false, title: 'Everything is working', text: `${none} Every background job’s last run worked.` };
   const count = (state: string) => data.jobs.filter(job => stateOf(job) === state).length, off = count('OFF'), not = count('NOT_SET_UP');
@@ -132,17 +168,49 @@ export function banner(data: Pick<SystemHealth, 'jobs' | 'counts' | 'setup'>): B
   return data.setup.telegram ? { tone: 'success', jobs: false, title: 'Everything is working', text } : { tone: 'info', jobs: false, title: 'Telegram isn’t set up', text };
 }
 
-/** Each problem on the page once, with what to do: the jobs' first, in the order they are listed, then the messages'. */
-export function problems(data: Pick<SystemHealth, 'jobs' | 'messages'>) {
+/** Why a message failed. For an account that is turned off now, that says it all: nothing else can be done about it. One that was off then may be on again. */
+export const whyFailed = (message: Pick<Message, 'failureCode' | 'turnedOff'>) => (message.turnedOff ? 'INACTIVE' : message.turnedOff === false && message.failureCode === 'INACTIVE' ? 'WAS_INACTIVE' : message.failureCode);
+export const isTurnedOff = (message: Pick<Message, 'failureCode' | 'turnedOff'>) => message.turnedOff ?? message.failureCode === 'INACTIVE';
+/** What stands where Try again would be, for a message that can't be tried again; nothing for one being sent. */
+export const notRetried = (message: Pick<Message, 'outbox' | 'status' | 'failureCode' | 'turnedOff' | 'retriedAt'>) => message.retriedAt ? 'Tried again already' : !['STAFF', 'APPLICANT'].includes(message.outbox) ? 'Not offered'
+  : message.status !== 'FAILED' ? null : isTurnedOff(message) ? 'Not offered' : 'Too old, or no longer applies';
+/** Reading Telegram can fail while the bot still sends (another reader, or a message that couldn't be saved); these stop both. */
+const BOT_DOWN = ['REJECTED', 'NETWORK', 'TIMEOUT', 'SERVER'];
+/**
+ * Section 93: what Try again's dialog says first about the message's channel as it is now. OFF: not set up, so the API refuses
+ * to put it back. DOWN: it would fail again. REFUSED: only an email that goes shows whether it is fixed. Nothing while it works, or while only staff codes have no sender.
+ */
+export function retryAdvice(channel: string, data: Pick<SystemHealth, 'jobs'> & { setup: Pick<SystemHealth['setup'], 'telegram' | 'email'> }): { state: 'OFF' | 'DOWN' | 'REFUSED'; first: string; title: string; todo: string } | null {
+  const email = channel === 'EMAIL', name = email ? 'Email' : 'Telegram';
+  if (email ? !data.setup.email : !data.setup.telegram) return { state: 'OFF', first: `${name} isn’t set up, so it can’t go. Nothing is sent until it is.`, title: 'Fix this first', todo: FIX_FIRST[email ? 'EMAIL' : 'TELEGRAM'] };
+  const job = data.jobs.find(item => item.job === (email ? 'SENDING_EMAIL' : 'TELEGRAM_READ')), code = job?.failureCode ?? '';
+  if (!job || stateOf(job) !== 'FAILING' || fromSetting(job) || (!email && !BOT_DOWN.includes(code))) return null;
+  if (sameProblem(code) === 'EMAIL_REFUSED') return { state: 'REFUSED', first: 'The email server refused the last email. If you’ve fixed that, try again: an email that goes clears Failing.', title: 'Not fixed yet?', todo: FIX_FIRST.EMAIL_REFUSED };
+  // Fixed by someone, or usually over by itself; the server is blamed for no connection only when that is what failed.
+  const fix = FIX_FIRST[code], wait = sameProblem(code) === 'NETWORK' || code === 'TIMEOUT' ? FIX_FIRST.NO_CONNECTION : FIX_FIRST.OTHER;
+  return { state: 'DOWN', first: `${name} is still failing, so it would fail again.`, title: fix ? 'Fix this first' : 'Wait first', todo: fix ?? wait };
+}
+/** Each problem on the page once, with what to do: the jobs' first, in the order they are listed, then what waits, then the messages'. */
+export function problems(data: Pick<SystemHealth, 'jobs' | 'messages' | 'waiting'> & { setup: Pick<SystemHealth['setup'], 'telegram' | 'email'> }) {
   const keys = sortJobs(data.jobs.filter(needsLook)).flatMap(job => {
     const state = stateOf(job);
     return state === 'FAILING' ? job.reason ?? job.failureCode ?? [] : state === 'LATE' && job.job === 'TELEGRAM_READ' ? 'LATE_TELEGRAM' : state;
   });
   // Reading Telegram late says what the plain Late says, and more.
-  const all = new Set([...keys.map(key => key === 'LATE' && keys.includes('LATE_TELEGRAM') ? 'LATE_TELEGRAM' : key), ...data.messages.filter(row => row.status !== 'SENDING').map(row => row.failureCode)].map(key => key && sameProblem(key)));
-  return [...all].flatMap(key => {
+  const ofJobs = new Set<string | null>(keys.map(key => sameProblem(key === 'LATE' && keys.includes('LATE_TELEGRAM') ? 'LATE_TELEGRAM' : key)));
+  const ofMessages = new Set(data.messages.filter(row => row.status !== 'SENDING').map(whyFailed).map(code => code && sameProblem(code)));
+  const waits = [...new Set((data.waiting ?? []).map(line => waitsForSetup(line, data.setup) || 'WAITING' as const))].map(key => ({ key, ...WAITING_HELP[key] }));
+  // A job runs again by itself and a message that failed doesn't, so a problem both have says what to do about each.
+  const forJobs = [...ofJobs].flatMap(key => {
     if (!key) return [];
     if (Object.hasOwn(JOB_HELP, key)) return [{ key, ...JOB_HELP[key] }];
-    return Object.hasOwn(FAILURE_HELP, key) ? [{ key, title: whyWords(key), ...FAILURE_HELP[key] }] : [];
+    if (!Object.hasOwn(FAILURE_HELP, key)) return [];
+    const { means, todo } = FAILURE_HELP[key], message = ofMessages.has(key) && Object.hasOwn(MESSAGE_HELP, key) ? ` For messages that failed: ${MESSAGE_HELP[key].todo.replace(/^./, first => first.toLowerCase())}` : '';
+    return [{ key, title: whyWords(key), means, todo: todo + message }];
   });
+  const forMessages = [...ofMessages].flatMap(key => {
+    const help = key && !ofJobs.has(key) ? Object.hasOwn(MESSAGE_HELP, key) ? MESSAGE_HELP[key] : Object.hasOwn(FAILURE_HELP, key) ? FAILURE_HELP[key] : null : null;
+    return key && help ? [{ key, title: whyWords(key), ...help }] : [];
+  });
+  return [...forJobs, ...waits, ...forMessages];
 }

@@ -286,6 +286,13 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect(it).toMatchObject({ tasks: [expect.objectContaining({ id: older.setupId, overdue: true })], messages: null });
     const admin = (await agents.admin.get('/api/it/tasks/needs-you').set(headers).expect(200)).body;
     expect(admin.messages.map((box: { outbox: string }) => box.outbox)).toEqual(['STAFF', 'APPLICANT', 'GROUPS', 'SAFETY', 'ANNOUNCEMENTS']);
+    // Section 93: failed and stuck only, without the message to an account that is turned off.
+    await db.query('DELETE FROM notification_deliveries');
+    const [off] = await db.query(`INSERT INTO users ("firstName", "lastName", email, "passwordHash", role, status) VALUES ('Fictional', 'Off', 'off@example.test', 'x', 'IT_SPECIALIST', 'INACTIVE') RETURNING id`);
+    await db.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, "failureCode", "createdAt") VALUES ('IT_SETUP_WAITING', $1, $1, 'TELEGRAM', 'FAILED', 'INACTIVE', now()),
+      ('IT_SETUP_WAITING', $2, $2, 'TELEGRAM', 'FAILED', 'FORBIDDEN', now()), ('IT_SETUP_WAITING', $2, $1, 'TELEGRAM', 'PENDING', NULL, now() - interval '2 hours')`, [off.id, users.it.id]);
+    expect((await agents.admin.get('/api/it/tasks/needs-you').set(headers).expect(200)).body.messages[0]).toEqual({ outbox: 'STAFF', failed: 1, stuck: 0 });
+    await db.query('DELETE FROM notification_deliveries'); await db.query('DELETE FROM users WHERE id = $1', [off.id]);
     await agents.manager.get('/api/it/tasks/needs-you').set(headers).expect(403);
   });
 
@@ -413,7 +420,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect(JSON.stringify(health)).not.toMatch(/@example\.test/);
     await agents.it.get('/api/system-health').set(headers).expect(403);
     // Section 90 slice 2: the home page's own small read, administrators only.
-    expect((await agents.admin.get('/api/system-health/needs-you').set(headers).expect(200)).body).toEqual({ jobs: expect.any(Array) });
+    expect((await agents.admin.get('/api/system-health/needs-you').set(headers).expect(200)).body).toEqual({ jobs: expect.any(Array), waiting: expect.any(Array) });
     for (const agent of [agents.it, agents.manager]) await agent.get('/api/system-health/needs-you').set(headers).expect(403);
     await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'STAFF', id: old.id }).expect(409);
     await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'GROUPS', id: failed.id }).expect(400);

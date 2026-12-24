@@ -9,10 +9,12 @@ import type { AuthRequest } from '../auth/session';
 import { Role, type User, UserStatus } from '../users/user.entity';
 import { type JobName, type JobNeed, JOB_RULES, JOBS } from './job-runs';
 import { type JobFacts, jobState, needsYou } from './job-states';
+import { OUTBOX_JOB, outboxCounts, STUCK, TURNED_OFF, waitingSql } from './outboxes';
 import { GoogleModule } from '../google/google.module';
 import { GoogleSources } from '../google/google-sources';
 import { nextMonday } from '../retention/retention.service';
 import { RingCentralModule } from '../ringcentral/ringcentral.module';
+import { pausedReason, RingCentralAccounts } from '../ringcentral/ringcentral-accounts';
 import { RingCentralService } from '../ringcentral/ringcentral.service';
 import { addDays, usDay } from '../safety/screening-rules';
 import { EmailModule } from '../email/email.module';
@@ -31,26 +33,30 @@ export class RetryDto {
 }
 const RETRY_DAYS = 7;
 const SHOWN_DAYS = 30;
-// Whether a failed row may go back once: within RETRY_DAYS, never tried again before; an applicant update only while the
-// application is still in the state the decision put it in.
-const STAFF_RETRY = `(d.status = 'FAILED' AND d."retriedAt" IS NULL AND d."createdAt" > now() - interval '${RETRY_DAYS} days')`;
+// Whether a failed row may go back once: within RETRY_DAYS, never tried again before; a staff alert only
+// while the account it is for is on; an applicant update only while the application is still in the state the
+// decision put it in.
+const STAFF_RETRY = `(d.status = 'FAILED' AND d."retriedAt" IS NULL AND d."createdAt" > now() - interval '${RETRY_DAYS} days' AND NOT ${TURNED_OFF.STAFF})`;
 const APPLICANT_RETRY = `(d.status = 'FAILED' AND d."retriedAt" IS NULL AND d."createdAt" > now() - interval '${RETRY_DAYS} days' AND a.status = r."newStatus")`;
-// Each outbox's failed and stuck rows: what (kind), to whom (a role, an applicant, a group's purpose, a team; never an
+// Each outbox's rows: what (kind), to whom (a role, an applicant, a group's purpose, a team; never an
 // address or a name) and why (the safe failure code). Message text isn't kept anywhere.
 const ROWS = `
- SELECT 'STAFF' AS outbox, d.id, d.kind, coalesce(u.role::text, 'APPLICANT') AS "to", d.channel, d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", d."retriedAt", ${STAFF_RETRY} AS "canRetry"
+ SELECT 'STAFF' AS outbox, d.id, d.kind, coalesce(u.role::text, 'APPLICANT') AS "to", d.channel, d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", d."retriedAt", ${STAFF_RETRY} AS "canRetry", ${TURNED_OFF.STAFF} AS "turnedOff"
   FROM notification_deliveries d LEFT JOIN users u ON u.id = d."recipientId"
- UNION ALL SELECT 'APPLICANT', d.id, r."newStatus"::text, 'APPLICANT', d.channel, d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", d."retriedAt", ${APPLICANT_RETRY}
+ UNION ALL SELECT 'APPLICANT', d.id, r."newStatus"::text, 'APPLICANT', d.channel, d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", d."retriedAt", ${APPLICANT_RETRY}, ${TURNED_OFF.APPLICANT}
   FROM applicant_update_deliveries d JOIN application_reviews r ON r.id = d."reviewId" JOIN dispatcher_applications a ON a.id = d."applicationId"
- UNION ALL SELECT 'GROUPS', d.id, d.kind, 'GROUP_' || g.purpose, 'TELEGRAM', d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", NULL, false
+ UNION ALL SELECT 'GROUPS', d.id, d.kind, 'GROUP_' || g.purpose, 'TELEGRAM', d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", NULL, false, ${TURNED_OFF.GROUPS}
   FROM telegram_group_deliveries d JOIN telegram_groups g ON g.id = d."groupId"
  UNION ALL SELECT 'SAFETY', d.id, CASE WHEN d."reminderId" IS NULL THEN 'STAFF_BATCH' ELSE 'DRIVER_REMINDER' END, CASE WHEN d."reminderId" IS NULL THEN 'SAFETY_STAFF' ELSE 'DRIVER' END,
-  d.channel, d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", NULL, false FROM safety_reminder_deliveries d
- UNION ALL SELECT 'ANNOUNCEMENTS', d.id, 'ANNOUNCEMENT', 'TEAM_GROUP', 'TELEGRAM', d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", NULL, false
+  d.channel, d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", NULL, false, ${TURNED_OFF.SAFETY} FROM safety_reminder_deliveries d
+ UNION ALL SELECT 'ANNOUNCEMENTS', d.id, 'ANNOUNCEMENT', 'TEAM_GROUP', 'TELEGRAM', d.status, d."failureCode", d.attempts, d."createdAt", d."claimedAt", NULL, false, ${TURNED_OFF.ANNOUNCEMENTS}
   FROM team_announcement_deliveries d`;
+const LISTED = `((status = 'FAILED' AND "createdAt" > now() - interval '${SHOWN_DAYS} days') OR ${STUCK})`;
+/** Section 93: messages waiting over an hour, one line for each kind, who it is for and channel. since: when the oldest was made. */
+interface WaitingLine { outbox: string; kind: string; to: string; channel: string; count: number; since: Date }
 
 interface RunRow { job: string; lastRunAt: Date | null; lastFinishedAt: Date | null; lastOkAt: Date | null; lastFailedAt: Date | null; failureCode: string | null }
-/** One line on System health: a job, or (Reading Google Workspace) one MC's own connection. */
+/** One line on System health: a job, or (Reading Google Workspace and Reading RingCentral) one MC's own connection. */
 interface JobLine extends RunRow { domain?: string; mcName?: string; connectionId?: string }
 interface McRow extends Omit<JobLine, 'job' | 'lastFinishedAt'> { id: string; domain: string; mcName: string; checksOn: boolean; keyCiphertext: string | null; keyRefusedAt: Date | null; testPassedAt: Date | null; changedAt: Date | null }
 /** A Monday deletion that hasn't ended this long after it started was cut off (a restart). */
@@ -61,22 +67,27 @@ export class SystemHealthService {
   /** When this server started: a job that never finished a run counts from here (section 90). */
   startedAt = new Date(Date.now() - process.uptime() * 1000);
   constructor(private readonly db: DataSource, private readonly config: ConfigService, private readonly email: EmailService, private readonly telegram: TelegramClient,
-    private readonly notifications: NotificationsService, private readonly updates: UpdatesService, private readonly sources: GoogleSources, private readonly ringCentral: RingCentralService) {}
+    private readonly notifications: NotificationsService, private readonly updates: UpdatesService, private readonly sources: GoogleSources, private readonly ringCentral: RingCentralService,
+    private readonly rcAccounts: RingCentralAccounts) {}
   /** Admin › System health: undelivered messages, the background jobs, Telegram reading and what is set up. */
   async overview(user?: User) {
-    const messages = await this.db.query(`SELECT * FROM (${ROWS}) x WHERE (x.status = 'FAILED' AND x."createdAt" > now() - interval '${SHOWN_DAYS} days')
-      OR (x.status = 'SENDING' AND x."claimedAt" < now() - interval '10 minutes') ORDER BY x.status = 'SENDING' DESC, x."createdAt" DESC LIMIT 100`);
-    const setup = await this.setup();
+    const messages = await this.db.query(`SELECT * FROM (${ROWS}) x WHERE ${LISTED} ORDER BY x.status = 'SENDING' DESC, x."createdAt" DESC LIMIT 100`);
+    // Read apart, so many waiting never push a failed message that can still be tried again out of the 100.
+    const waiting: WaitingLine[] = await this.db.query(`SELECT outbox, kind, "to", channel, count(*)::integer AS count, min("createdAt") AS since FROM (${ROWS}) x WHERE ${waitingSql()}
+      GROUP BY outbox, kind, "to", channel ORDER BY since, outbox, kind, "to", channel`);
+    const setup = await this.setup(), jobs = await this.jobs(setup), recent = await this.recent(jobs);
     const [migration] = await this.db.query(`SELECT name, timestamp FROM migrations ORDER BY id DESC LIMIT 1`);
     const [{ version }] = await this.db.query(`SELECT current_setting('server_version') AS version`);
     const [claude] = await this.db.query(`SELECT s."on", s."monthlyLimit", coalesce(c.asked, 0)::integer AS asked FROM claude_settings s
       LEFT JOIN claude_usage c ON c.month = date_trunc('month', now() AT TIME ZONE 'America/New_York')::date WHERE s.id = 1`);
-    const [counts] = await this.db.query(`SELECT count(*) FILTER (WHERE status = 'FAILED')::integer AS failed, count(*) FILTER (WHERE status = 'SENDING')::integer AS stuck
-      FROM (SELECT * FROM (${ROWS}) x WHERE (x.status = 'FAILED' AND x."createdAt" > now() - interval '${SHOWN_DAYS} days') OR (x.status = 'SENDING' AND x."claimedAt" < now() - interval '10 minutes')) y`);
+    const [counts] = await this.db.query(`SELECT count(*) FILTER (WHERE status = 'FAILED')::integer AS failed, count(*) FILTER (WHERE status = 'SENDING')::integer AS stuck FROM (${ROWS}) x WHERE ${LISTED}`);
+    const sum = (key: 'failed' | 'turnedOff' | 'stuck' | 'waiting') => recent.reduce((total, box) => total + box[key], 0);
     return {
-      messages, counts,
+      messages, waiting,
+      // failed and stuck are the list's 30 days, as before section 93; recent is what the banner says: the last 7 days.
+      counts: { ...counts, recent: { failed: sum('failed'), turnedOff: sum('turnedOff'), stuck: sum('stuck'), waiting: sum('waiting') } },
       // An MC's connection page is closed to the emergency administrator, so their lines carry no link to it.
-      jobs: (await this.jobs(setup)).map(job => ({ ...job, needsYou: undefined, ...(user?.emergency ? { connectionId: undefined } : {}) })),
+      jobs: jobs.map(job => ({ ...job, needsYou: undefined, ...(user?.emergency ? { connectionId: undefined } : {}) })),
       setup,
       database: { version: String(version).split(' ')[0], migration: migration?.name ?? null },
       claude: claude ? { on: claude.on, asked: claude.asked, monthlyLimit: claude.monthlyLimit } : null,
@@ -85,9 +96,19 @@ export class SystemHealthService {
   /**
    * Section 90 slice 2: the jobs in the administrators' Needs you. An MC whose key Google refused has its own row there, Replace
    * the Google key, so its job is left out; the emergency administrator doesn't get that row and keeps this one.
+   * Section 93: and how many messages wait over an hour, for each outbox. inJobs: the job that sends them is in the jobs' row,
+   * so they get no row of their own (one cause, one row).
    */
   async forNeedsYou(user?: User) {
-    return { jobs: (await this.jobs(await this.setup())).filter(job => job.needsYou && (user?.emergency || job.reason !== 'KEY_REFUSED')).map(job => ({ ...job, needsYou: undefined, connectionId: undefined })) };
+    const jobs = await this.jobs(await this.setup());
+    return {
+      jobs: jobs.filter(job => job.needsYou && (user?.emergency || job.reason !== 'KEY_REFUSED')).map(job => ({ ...job, needsYou: undefined, connectionId: undefined })),
+      waiting: (await this.recent(jobs)).filter(box => box.waiting).map(({ outbox, waiting }) => ({ outbox, waiting, inJobs: jobs.some(job => job.job === OUTBOX_JOB[outbox] && job.needsYou) })),
+    };
+  }
+  /** Each outbox's counts. What waits for a job that is only Not set up is listed and counts nowhere: nobody expects it to go. */
+  private async recent(jobs: { job: string; state: string }[]) {
+    return (await outboxCounts(this.db)).map(box => jobs.some(job => job.job === OUTBOX_JOB[box.outbox] && job.state === 'NOT_SET_UP') ? { ...box, waiting: 0 } : box);
   }
   private async setup() {
     return {
@@ -145,6 +166,12 @@ export class SystemHealthService {
       // Off: its old failure isn't sent, so a page from before section 90 doesn't call it Failing.
       return line({ ...row, connectionId: id, job: 'GOOGLE_READ', lastFinishedAt: row.lastRunAt, ...(checksOn ? {} : { lastFailedAt: null, failureCode: null }) },
         { off: checksOn ? null : 'GOOGLE_CHECKS', missing: false, reason, changedAt });
+    }), ...(await this.rcAccounts.connections()).map(source => {
+      // Section 89: Reading RingCentral for each MC, from its connection's own read times.
+      const paused = pausedReason(source), off = paused === 'CHECKS_OFF';
+      return line({ job: 'RC_READ', connectionId: source.id!, mcName: source.mcName!, lastRunAt: source.lastReadAt, lastFinishedAt: source.lastReadAt, lastOkAt: source.lastGoodReadAt,
+        lastFailedAt: source.lastFailureCode && !off ? source.lastReadAt : null, failureCode: off ? null : source.lastFailureCode },
+      { off: off ? 'RC_CHECKS' : null, missing: false, reason: paused === 'REFUSED' ? 'RC_REFUSED' : paused === 'UNREADABLE' ? 'RC_UNREADABLE' : paused === 'NOT_TESTED' ? 'RC_NOT_TESTED' : null, changedAt: source.changedAt });
     })];
   }
   /** Whether anyone who can sign in, and may use email codes, gets their code by email. */
@@ -197,7 +224,7 @@ export class SystemHealthService {
       const [row] = await em.query(sql, [dto.id]);
       if (!row) throw new NotFoundException();
       if (!row.ok) throw new ConflictException(row.status !== 'FAILED' ? 'This message isn’t waiting to be tried again.'
-        : 'This message can’t be tried again: it was tried again already, is over a week old or, for an applicant, their application has moved on.');
+        : 'This message can’t be tried again: it was tried again already, is over a week old, is for an account that is turned off or, for an applicant, their application has moved on.');
       if (row.channel === 'EMAIL' ? !this.email.enabled : !this.telegram.enabled)
         throw new ConflictException(row.channel === 'EMAIL' ? 'Email isn’t set up here, so this can’t be sent.' : 'The Telegram bot isn’t set up here, so this can’t be sent.');
       const table = dto.outbox === 'STAFF' ? 'notification_deliveries' : 'applicant_update_deliveries';

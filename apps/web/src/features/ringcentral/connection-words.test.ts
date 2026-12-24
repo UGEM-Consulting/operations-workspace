@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { credentialProblem, emailsOf, jwtOver, lastTestStep, mcStepWords, refusedFix, refusedTitle, showsMain } from './connection-words.ts';
+import { credentialProblem, emailsOf, jwtEnding, jwtOver, lastTestStep, mcStepWords, pausesChecks, readFailing, refusedFix, refusedTitle, secretField, showsMain, wrongAccount } from './connection-words.ts';
 import { guideStepFor, guideSteps } from './connect-guide-steps.ts';
 
 const connection = { mc: { id: 'x', name: 'Ridgeline Freight', mcNumber: '700505', accountsOnly: false }, onlyTestUsers: 0 };
 describe('An MC’s RingCentral connection in words (section 89)', () => {
   it('names whose account the credentials are for, and the guide’s step', () => {
-    assert.deepEqual(mcStepWords({ key: 'ACCOUNT', ok: false, code: 'MAIN_ACCOUNT' }, connection), { title: 'Another account', line: 'These credentials are for the main company’s account. Make the app in Ridgeline Freight’s own account, then remove this connection and add it again with the new credentials.', step: 'step 1' });
+    assert.deepEqual(mcStepWords({ key: 'ACCOUNT', ok: false, code: 'MAIN_ACCOUNT' }, connection), { title: 'Another account', line: 'These credentials are for the main company’s account. Make the app in Ridgeline Freight’s own account, then replace the credentials with the new app’s.', step: 'step 1' });
     assert.deepEqual([mcStepWords({ key: 'ACCOUNT', ok: false, code: 'MAIN_UNKNOWN' }, connection).title, mcStepWords({ key: 'ACCOUNT', ok: false, code: 'MAIN_UNKNOWN' }, connection).step], ['Couldn’t check whose account it is', null]);
     assert.match(mcStepWords({ key: 'ACCOUNT', ok: true, code: 'MAIN_NOT_SET_UP' }, connection).line, /^Not another MC’s account\.$/);
     assert.match(mcStepWords({ key: 'ACCOUNT', ok: false, code: 'OTHER_MC', mcName: 'Cedar Line Carriers' }, connection).line, /^These credentials are for Cedar Line Carriers’ account\./);
@@ -28,7 +28,34 @@ describe('An MC’s RingCentral connection in words (section 89)', () => {
     const of = (refusedCode: string) => ({ refusedCode, mc: connection.mc });
     assert.equal(refusedTitle(of('RC_TOKEN_400')), 'RingCentral refused Ridgeline Freight’s JWT'); assert.match(refusedFix(of('RC_TOKEN_400')), /step 5/);
     assert.equal(refusedTitle(of('RC_TOKEN_401')), 'RingCentral refused Ridgeline Freight’s client ID or secret'); assert.match(refusedFix(of('RC_TOKEN_401')), /step 4/);
-    assert.match(refusedTitle(of('KEY_UNREADABLE')), /can’t be opened/);
+    assert.match(refusedTitle(of('KEY_UNREADABLE')), /can’t be opened/); assert.match(refusedFix(of('KEY_UNREADABLE')), /If other MCs say the same, put the old key back .* If it’s only this one, replace/);
+    // A failing read shows only while the checks run.
+    const failing = (over: object) => readFailing({ state: 'CONNECTED', checksOn: true, lastFailureCode: 'RC_403', ...over });
+    assert.deepEqual([failing({}), failing({ checksOn: false }), failing({ state: 'NOT_TESTED' }), failing({ lastFailureCode: null })], [true, false, false, false]);
+    assert.deepEqual(['RC_TOKEN_400', 'RC_TOKEN_401', 'KEY_UNREADABLE', 'RC_403', null].map(pausesChecks), [true, true, true, false, false]);
+  });
+  it('asks for the same things wherever a refusal is shown: the page’s advice and the secret’s field', () => {
+    const stored = 'ridgeline-client', field = (refusedCode: string | null, clientId = stored) => secretField({ refusedCode, clientId: stored }, clientId), fix = (refusedCode: string) => refusedFix({ refusedCode, mc: connection.mc });
+    for (const [code, advice, optional, hint] of [['RC_TOKEN_400', /new JWT \(step 5/, true, /^Leave empty to keep the stored one\.$/], ['RC_TOKEN_401', /step 4 of the guide\) and make a new JWT \(step 5\)/, true, /^Copy it again .*Empty keeps the stored one\.$/], ['KEY_UNREADABLE', /the Client ID, the secret and the JWT/, false, /^From the app’s Credentials tab/]] as const) {
+      assert.match(fix(code), advice); assert.equal(field(code).optional, optional, code); assert.match(field(code).hint, hint);
+    }
+    // Another app's Client ID never works with the stored secret, whatever refused the old one.
+    for (const code of [null, 'RC_TOKEN_400', 'RC_TOKEN_401', 'KEY_UNREADABLE']) assert.deepEqual(field(code, 'another-client-12'), { optional: false, hint: 'That app’s own secret, from its Credentials tab (step 4).' });
+    assert.equal(field(null, ` ${stored} `).optional, true);
+    assert.deepEqual(['MAIN_ACCOUNT', 'OTHER_MC', 'MAIN_UNKNOWN', undefined].map(wrongAccount), [true, true, false, false]);
+  });
+  it('warns about the JWT from 14 days before its date, by one rule, and leaves a refusal to its own words', () => {
+    const now = Date.parse('2026-12-23T12:00:00Z'), of = (jwtExpiresAt: string | null, state: 'CONNECTED' | 'NOT_TESTED' | 'REFUSED' = 'CONNECTED') => jwtEnding({ jwtExpiresAt, state }, now);
+    assert.deepEqual([of('2027-01-06T12:00:00Z'), of('2027-01-06T11:59:00Z'), of('2026-12-23T12:00:00Z'), of(null)], [null, 'SOON', 'OVER', null]);
+    assert.deepEqual([of('2026-12-24T00:00:00Z', 'NOT_TESTED'), of('2026-12-01T00:00:00Z', 'REFUSED')], ['SOON', null]);
+  });
+  it('replacing: an empty secret keeps the stored one, only for the same app', () => {
+    const form = { clientId: 'lakeside-client-1', secret: '', jwt: 'a.b.c', emails: '', code: '123456' };
+    assert.equal(credentialProblem(form, false, 'lakeside-client-1'), null);
+    assert.deepEqual(credentialProblem({ ...form, clientId: 'lakeside-client-2' }, false, 'lakeside-client-1'), { field: 'CLIENT_SECRET', text: 'A new Client ID has its own secret. Enter it too.' });
+    assert.equal(credentialProblem({ ...form, secret: 'short' }, false, 'lakeside-client-1')?.field, 'CLIENT_SECRET');
+    // Without a stored secret that opens, as when adding: it is needed.
+    assert.equal(credentialProblem(form, false)?.field, 'CLIENT_SECRET');
   });
   it('sends to a guide step that exists, and to none when RingCentral just didn’t answer', () => {
     assert.equal(guideSteps('Ridgeline').length, 6); assert.equal(guideSteps('Ridgeline').at(-1)!.where, 'here');

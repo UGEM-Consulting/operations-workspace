@@ -12,7 +12,7 @@ import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups,
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
 import { googleCheck, googleCompare, googleConnection, googleConnections, googleSettings, googleStatus } from './google.ts';
-import { rcCheck, rcCompare, rcConnection, rcConnections, rcSettings, rcTest } from './ringcentral.ts';
+import { rcCheck, rcCompare, rcConnection, rcConnections, rcSettings, rcRead, rcTest } from './ringcentral.ts';
 import { dispatchReport, insuranceReport, itReport, overviewReport, safetyReport } from './reports.ts';
 
 // As the API, only administrators and the GM can open the dispatcher page the setup and leave steps and the Accounts register link to.
@@ -144,7 +144,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['security', ['SYSTEM_ADMIN'], () => staffSecurity()],
   ['users/:id/ways-in', ['SYSTEM_ADMIN'], ({ params }) => waysIn(params[0])],
   ['system-health', ['SYSTEM_ADMIN'], () => systemHealth()],
-  ['system-health/needs-you', ['SYSTEM_ADMIN'], () => ({ jobs: systemHealth().jobs.filter(job => job.needsLook) })],
+  ['system-health/needs-you', ['SYSTEM_ADMIN'], () => ({ jobs: systemHealth().jobs.filter(job => job.needsLook), waiting: [{ outbox: 'SAFETY', waiting: 4, inJobs: true }] })],
   ['accounts-register', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => withMemberLinks(accountsRegister(), role)],
   // Section 71 part 2: Google Workspace read-only checks.
   ['google/settings', ['SYSTEM_ADMIN'], () => googleSettings()],
@@ -218,6 +218,9 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (path === 'ringcentral/connections') return json(rcConnections().connections[0], 201);
   const rcMc = match('ringcentral/connections/:id/:id', path);
   if (rcMc?.[1] === 'test') { const one = rcConnection(rcMc[0]); return one ? json({ ...(one.lastTest ?? rcConnections().connections[0].lastTest), at: at(0) }) : notFound(); }
+  if (rcMc?.[1] === 'credentials') { const one = rcConnection(rcMc[0]); return one ? json({ ...one, version: one.version + 1, state: 'NOT_TESTED', lastTest: null, lastTestAt: null, testPassedAt: null, refusedAt: null, refusedCode: null }) : notFound(); }
+  if (rcMc?.[1] === 'checks') { const one = rcConnection(rcMc[0]); return one ? json({ ...one, version: one.version + 1, checksOn: !!body.checksOn }) : notFound(); }
+  if (rcMc?.[1] === 'read') return json(rcRead(rcMc[0]));
   if (rcMc?.[1] === 'remove') return json({ removed: true });
   if (path === 'google/read') return json({ read: true, users: 64, members: 23, at: at(0) });
   // Section 75: adding a connection opens the demo's connected one; a test answers as the stored one; nothing is kept.

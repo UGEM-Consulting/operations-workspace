@@ -33,6 +33,7 @@ import { queueOnboarding } from '../updates/onboarding-group';
 import { checkedGuides } from './guides';
 import { canOpenMemberPage } from '../auth/policy';
 import { itAdminState } from '../updates/claude';
+import { outboxCounts } from '../health/outboxes';
 
 const statusSql=itStatusSql('r');
 // Setups (approved, not cancelled) and removals as one list for IT tasks; each row's progress uses the shared rule.
@@ -364,10 +365,8 @@ export class ItService {
   // Section 68 part 1: whether the home offers the morning plan (an older web ignores it).
   const planOn=(await itAdminState(this.db)).planOn;
   if(user.role!==Role.SYSTEM_ADMIN)return {tasks,messages:null,possible,followUps,planOn};
-  const outbox=(table:string,label:string)=>`SELECT '${label}' AS outbox, count(*) FILTER (WHERE status = 'FAILED' AND "createdAt" > now() - interval '7 days')::integer AS failed,
-    count(*) FILTER (WHERE status = 'SENDING' AND "claimedAt" < now() - interval '10 minutes')::integer AS stuck FROM ${table}`;
-  const messages=await this.db.query([outbox('notification_deliveries','STAFF'),outbox('applicant_update_deliveries','APPLICANT'),outbox('telegram_group_deliveries','GROUPS'),
-   outbox('safety_reminder_deliveries','SAFETY'),outbox('team_announcement_deliveries','ANNOUNCEMENTS')].join(' UNION ALL '));
+  // The waiting ones depend on the job that sends them, so they come with the jobs (GET system-health/needs-you).
+  const messages=(await outboxCounts(this.db)).map(({outbox,failed,stuck})=>({outbox,failed,stuck}));
   // Section 75: MC Google keys to replace, 14 days before the 90 days end, and at once when Google refused one (administrators).
   const googleKeys=user.emergency?[]:await this.db.query(`SELECT c.id, m.name AS "mcName", c.domain, c."keyRefusedAt", c."keyAddedAt" + interval '90 days' AS "replaceBy"
    FROM google_connections c JOIN mcs m ON m.id = c."mcId" WHERE c."removedAt" IS NULL AND (c."keyRefusedAt" IS NOT NULL OR c."keyAddedAt" <= now() - interval '76 days')

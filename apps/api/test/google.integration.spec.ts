@@ -255,7 +255,7 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
 
     // Never Add while their removal is open (on their last day they're still ACTIVE): no row, and the route refuses.
     const [{ id: alexId }] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Alex' AND "lastName" = 'Google'`);
-    const [{ id: leaving }] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'SUSPEND', CURRENT_DATE) RETURNING id`,
+    const [{ id: leaving }] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'SUSPEND', (now() AT TIME ZONE 'America/New_York')::date) RETURNING id`,
       [alexId, manager.id, JSON.stringify({ displayName: 'Alex Google', position: 'DISPATCHER', companyEmail: 'alex.google@example.test' })]);
     expect(find((await checks.compare(itUser)).rows, 'alex.google@example.test')).toBeUndefined();
     await expect(checks.compareGroup(itUser, { kind: 'GROUP_MISSING', email: 'alex.google@example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });

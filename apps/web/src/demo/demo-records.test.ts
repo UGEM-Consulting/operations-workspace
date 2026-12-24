@@ -213,7 +213,10 @@ describe('live demo records', () => {
     for (const person of staffSecuritySchema.parse(await read('security')).people) valid(waysInSchema, await read(`users/${person.id}/ways-in`), 'what is connected to an account');
     valid(systemHealthSchema, await read('system-health'), 'system health');
     valid(needsYouJobsSchema, await read('system-health/needs-you'), 'the jobs in Needs you');
-    assert.deepEqual(needsYouJobsSchema.parse(await read('system-health/needs-you')).jobs.map(job => [job.job, job.state]), [['SAFETY_REMINDERS', 'LATE'], ['GOOGLE_READ', 'FAILING']]);
+    assert.deepEqual(needsYouJobsSchema.parse(await read('system-health/needs-you')).jobs.map(job => [job.job, job.state]), [['SAFETY_REMINDERS', 'LATE'], ['GOOGLE_READ', 'FAILING'], ['RC_READ', 'FAILING'], ['RC_READ', 'FAILING']]);
+    // Section 93: a wrong value here would be dropped, not refused.
+    assert.deepEqual(needsYouJobsSchema.parse(await read('system-health/needs-you')).waiting, [{ outbox: 'SAFETY', waiting: 4, inJobs: true }]);
+    assert.deepEqual(systemHealthSchema.parse(await read('system-health')).counts.recent, { failed: 2, turnedOff: 0, stuck: 0, waiting: 4 });
     valid(accountsRegisterSchema, await read('accounts-register'), 'accounts register');
     // Section 87: a row of each reason, each open removal opens, and only administrators can open people's pages.
     const register = async (role: string) => accountsRegisterSchema.parse(await read('accounts-register', role)), { accounts: listed, seats, canOpenMember } = await register('IT_SPECIALIST');

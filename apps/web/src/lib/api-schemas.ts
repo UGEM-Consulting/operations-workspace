@@ -536,13 +536,19 @@ const healthJobSchema = z.looseObject({ job: text, lastRunAt: nullableText, last
   state: text.optional().catch(undefined), needsLook: z.boolean().optional().catch(undefined), lastFinishedAt: nullableText.optional().catch(undefined), off: nullableText.optional().catch(undefined), reason: nullableText.optional().catch(undefined),
   dueAt: nullableText.optional().catch(undefined), restartedAt: nullableText.optional().catch(undefined), mondayOn: nullableText.optional().catch(undefined), runsAgainOn: nullableText.optional().catch(undefined), connectionId: text.optional().catch(undefined) });
 /** GET system-health/needs-you (section 90 slice 2): the jobs for the administrators' Needs you; an older API answers 404. */
-export const needsYouJobsSchema = z.looseObject({ jobs: z.array(healthJobSchema) });
+export const needsYouJobsSchema = z.looseObject({ jobs: z.array(healthJobSchema),
+  // Section 93: messages waiting over an hour, by outbox; inJobs: the job that sends them is in jobs. An older API sends none.
+  waiting: z.array(z.looseObject({ outbox: text, waiting: z.number(), inJobs: z.boolean() })).optional().catch(undefined) });
 export type NeedsYouJobs = z.infer<typeof needsYouJobsSchema>;
 /** GET system-health (section 67 part 2): undelivered messages, background jobs and what is set up. Administrators only. */
 export const systemHealthSchema = z.looseObject({
   messages: z.array(z.looseObject({ outbox: text, id: text, kind: text, to: text, channel: text, status: text, failureCode: nullableText, attempts: z.number(),
-    createdAt: text, claimedAt: nullableText, retriedAt: nullableText, canRetry: z.boolean() })),
-  counts: z.looseObject({ failed: z.number(), stuck: z.number() }),
+    createdAt: text, claimedAt: nullableText, retriedAt: nullableText, canRetry: z.boolean(),
+    // Section 93: it is for an account that is turned off now. An older API sends none, and the failure code says it.
+    turnedOff: z.boolean().optional().catch(undefined) })),
+  // Section 93: one line for each kind of message waiting over an hour, and the last 7 days' counts. An older API sends neither.
+  waiting: z.array(z.looseObject({ outbox: text, kind: text, to: text, channel: text, count: z.number(), since: text })).optional().catch(undefined),
+  counts: z.looseObject({ failed: z.number(), stuck: z.number(), recent: z.looseObject({ failed: z.number(), turnedOff: z.number(), stuck: z.number(), waiting: z.number() }).optional().catch(undefined) }),
   jobs: z.array(healthJobSchema),
   setup: z.looseObject({ storage: text, email: z.boolean(), emailStaffCodes: z.boolean().optional().catch(undefined), telegram: z.boolean(), claude: z.boolean(), google: z.boolean().optional().catch(undefined), googleChecks: z.boolean().optional().catch(undefined) }),
   database: z.looseObject({ version: text, migration: nullableText }),
@@ -671,11 +677,17 @@ export const rcConnectionSchema = z.looseObject({ id: text, mc: z.looseObject({ 
   state: z.enum(['NOT_TESTED', 'CONNECTED', 'REFUSED', 'REMOVED']).catch('NOT_TESTED'), clientId: text, jwtExpiresAt: nullableText, credentialsAddedAt: text, credentialsAddedBy: nullableText, onlyTestUsers: z.number().catch(0), checksOn: z.boolean(),
   lastTestAt: nullableText, lastTest: z.looseObject({ at: text, passed: z.boolean(), steps: z.array(z.looseObject({ key: text, ok: z.boolean(), count: z.number().optional(), companyCount: z.number().optional(),
     extension: nullableText.optional(), code: text.optional(), warning: z.boolean().optional(), mcName: text.optional() })) }).nullable().catch(null),
-  testPassedAt: nullableText, refusedAt: nullableText, refusedCode: nullableText, createdAt: text });
+  testPassedAt: nullableText, refusedAt: nullableText, refusedCode: nullableText, createdAt: text,
+  // Slice 2a: its own checks (an older API sends none).
+  lastReadAt: nullableText.optional().catch(undefined), lastGoodReadAt: nullableText.optional().catch(undefined), lastFailureCode: nullableText.optional().catch(undefined), lastReadUsers: z.number().nullable().optional().catch(undefined),
+  lastReadNumbers: z.number().nullable().optional().catch(undefined), emptiesAt: nullableText.optional().catch(undefined), marks: z.number().optional().catch(undefined) });
 export const rcConnectionsSchema = z.looseObject({ encryptionReady: z.boolean(), needsTestUsers: z.boolean().catch(false), connections: z.array(rcConnectionSchema),
   mcs: z.array(z.looseObject({ id: text, name: text, mcNumber: nullableText, accountsOnly: z.boolean() })) });
 /** Section 85, slice 2: what RingCentral says on a checklist (GET ringcentral/checks/:kind/:id). An unknown verdict or state drops the line. */
 export const rcCheckSchema = z.looseObject({ on: z.boolean(), refused: z.boolean().catch(false), byHand: z.boolean().catch(false), reachable: z.boolean(), waiting: z.boolean().catch(false), checkedAt: nullableText, number: nullableText,
+  // Section 89: whose account, and why it is checked by hand (an older API sends none).
+  mcName: nullableText.optional().catch(undefined), why: z.enum(['CHECKS_OFF', 'UNREADABLE', 'REFUSED', 'NOT_TESTED', 'NOT_CONNECTED', 'NO_ACCOUNT', 'NOT_LISTED']).nullable().optional().catch(undefined),
+  refusedAt: nullableText.optional().catch(undefined), refusedCode: nullableText.optional().catch(undefined),
   lines: z.looseObject({ RINGCENTRAL: z.looseObject({ verdict: z.enum(['MATCHES', 'DIFFERS', 'INFO']), state: z.enum(['ENABLED', 'DISABLED', 'NOT_ACTIVATED', 'OTHER_EXTENSION', 'NOT_FOUND', 'UNKNOWN']),
     expected: text.nullable(), extension: nullableText, byEmail: z.boolean().optional(), companyLine: z.boolean().optional(), theirs: z.boolean().optional(), keptFor: text.optional(),
     // Slice 3: what Use these fills in on a setup.

@@ -139,12 +139,17 @@ export function systemHealth(): SystemHealth {
       { outbox: 'APPLICANT', id: uid(31, 2), kind: 'APPROVED', to: 'APPLICANT', channel: 'EMAIL', status: 'FAILED', failureCode: 'MAX_ATTEMPTS', attempts: 5, createdAt: at(-3), claimedAt: at(-3), retriedAt: null, canRetry: true },
       { outbox: 'GROUPS', id: uid(31, 3), kind: 'IT_REMOVAL_DUE', to: 'GROUP_IT', channel: 'TELEGRAM', status: 'FAILED', failureCode: 'FORBIDDEN', attempts: 1, createdAt: at(-9), claimedAt: at(-9), retriedAt: null, canRetry: false },
     ],
-    counts: { failed: 3, stuck: 0 },
+    // Section 93: they wait because Safety reminders is late.
+    waiting: [{ outbox: 'SAFETY', kind: 'DRIVER_REMINDER', to: 'DRIVER', channel: 'EMAIL', count: 4, since: at(0, -3.4) }],
+    counts: { failed: 3, stuck: 0, recent: { failed: 2, turnedOff: 0, stuck: 0, waiting: 4 } },
     jobs: [...['SENDING_EMAIL', 'TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING'].map(name => job(name)),
       job('SAFETY_REMINDERS', { state: 'LATE', needsLook: true, lastOkAt: at(0, -4), lastFinishedAt: at(0, -4), dueAt: at(0, -3.5) }), job('INSURANCE_REMINDERS'),
       job('RETENTION', { state: 'OFF', off: 'RETENTION', lastOkAt: null }), job('SIGNED_COPIES_DRIVERS', { state: 'NOTHING_YET', lastOkAt: null }), ...['SIGNED_COPIES_APPLICANTS', 'SCAN_SWEEPER', 'CLAIM_VIDEOS', 'HELP_REQUESTS'].map(name => job(name)),
       job('GOOGLE_READ', { state: 'FAILING', needsLook: true, lastOkAt: at(-1), lastFailedAt: at(0, -0.1), lastFinishedAt: at(0, -0.1), failureCode: 'TOKEN_HTTP_400' }),
       job('RC_READ', { ...never, state: 'NOT_SET_UP' }), job('REMOVAL_FOLLOW_UPS'), job('GOOGLE_TRANSFERS', { ...never, state: 'OFF', off: 'SERVER' }),
+      // Section 89: the demo's MCs have RingCentral accounts of their own: Bluebird's read works, Cedar Line's credentials are refused.
+      job('RC_READ', { mcName: 'Bluebird Logistics', connectionId: uid(89, 1) }), job('RC_READ', { mcName: 'Cedar Line Carriers', connectionId: uid(89, 2), state: 'FAILING', needsLook: true, reason: 'RC_REFUSED', lastOkAt: at(-2, -0.8), lastFailedAt: at(-2), lastFinishedAt: at(-2) }),
+      job('RC_READ', { mcName: 'Pinecrest Hauling', connectionId: uid(89, 4), state: 'FAILING', needsLook: true, failureCode: 'RC_403', lastOkAt: at(-1), lastFailedAt: at(0, -0.1), lastFinishedAt: at(0, -0.1) }),
       // Section 75: Bluebird's own read (its checks are on).
       job('GOOGLE_READ', { domain: 'bluebird.example.test', mcName: 'Bluebird Logistics', connectionId: uid(75, 1) })],
     setup: { storage: 'gcs', email: true, emailStaffCodes: true, telegram: true, claude: true, google: true, googleChecks: true },

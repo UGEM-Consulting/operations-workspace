@@ -6,7 +6,8 @@ import { verificationEmail } from './verification-email';
 import { staffCodeEmail } from './staff-code-email';
 import type { EmailCodePurpose } from '../auth/mfa-email';
 import { JOB_RULES, recordEmailCheck, recordRun } from '../health/job-runs';
-import { ADDRESS_REFUSED, deliveryFailureCode, NEVER_RETRY, SIGN_IN_REFUSED } from './failures';
+import { type MessageReason, NEVER_RETRY } from '../../common/delivery-reasons';
+import { ADDRESS_REFUSED, deliveryFailureCode, SIGN_IN_REFUSED } from './failures';
 
 const RETRY_DELAYS_MS = [1000, 4000];
 const SHUTDOWN_DRAIN_MS = 15000;
@@ -56,7 +57,7 @@ export class EmailService implements OnModuleInit, OnApplicationShutdown {
     if (this.pending.size) await Promise.race([Promise.allSettled([...this.pending]), new Promise(resolve => setTimeout(resolve, SHUTDOWN_DRAIN_MS).unref())]);
   }
   /** Section 93: whether the email server accepts the workspace's sign-in. Sends no email. Never throws. */
-  async check(): Promise<true | string> {
+  async check(): Promise<true | MessageReason> {
     const { transport } = this;
     if (!transport) return 'DISABLED';
     const result = await this.tries(() => transport.verify());
@@ -71,15 +72,15 @@ export class EmailService implements OnModuleInit, OnApplicationShutdown {
     return this.send(to, verificationEmail(code), 'Verification').then(result => result === true);
   }
   /** Sends one staff two-step verification code. Never throws; returns true or a safe failure code. */
-  sendStaffCode(to: string, code: string, purpose: EmailCodePurpose): Promise<true | string> {
+  sendStaffCode(to: string, code: string, purpose: EmailCodePurpose): Promise<true | MessageReason> {
     if (!this.staffFrom) return Promise.resolve('DISABLED');
     return this.send(to, staffCodeEmail(code, purpose), 'Sign-in code', this.staffFrom);
   }
   /** Sends one application status update. Never throws; returns true or a safe failure code. */
-  sendStatusUpdate(to: string, content: { subject: string; text: string; html: string }): Promise<true | string> {
+  sendStatusUpdate(to: string, content: { subject: string; text: string; html: string }): Promise<true | MessageReason> {
     return this.send(to, content, 'Status update');
   }
-  private async send(to: string, content: { subject: string; text: string; html: string }, kind: string, from = this.from): Promise<true | string> {
+  private async send(to: string, content: { subject: string; text: string; html: string }, kind: string, from = this.from): Promise<true | MessageReason> {
     const { transport } = this;
     if (!transport) return 'DISABLED';
     const result = await this.tries(() => transport.sendMail({ from, to, ...content }));
@@ -89,12 +90,12 @@ export class EmailService implements OnModuleInit, OnApplicationShutdown {
     return result;
   }
   /** Tries up to 3 times; a failure another try can't fix ends it. Returns true or a safe failure code. */
-  private async tries(work: () => Promise<unknown>): Promise<true | string> {
+  private async tries(work: () => Promise<unknown>): Promise<true | MessageReason> {
     const result = await this.attempts(work);
     this.signInRefusedAt = result === SIGN_IN_REFUSED ? Date.now() : null;
     return result;
   }
-  private async attempts(work: () => Promise<unknown>): Promise<true | string> {
+  private async attempts(work: () => Promise<unknown>): Promise<true | MessageReason> {
     for (let attempt = 0; ; attempt++) {
       try { await work(); return true; }
       catch (error) {

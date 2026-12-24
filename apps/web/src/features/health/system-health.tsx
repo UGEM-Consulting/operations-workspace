@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { Alert, Notice } from '@/components/ui/alert';
+import { DescriptionList } from '@/components/ui/description-list';
 import { Table } from '@/components/ui/table';
 import { Badge } from '@/components/ui/status-badge';
 import { LocalTime } from '@/components/ui/local-time';
@@ -14,10 +15,9 @@ import { ShowMore } from '@/components/ui/show-more';
 import { useToast } from '@/components/ui/toast';
 import { mutate } from '@/lib/client-api';
 import type { SystemHealth } from '@/lib/api-schemas';
-import { banner, finishedAt, type Job, jobEvery, jobName, type Line, MESSAGES_SHOWN, problems, PROBLEMS_SHOWN, splitJobs, stateLines, stateOf, stateWords } from './job-view';
-import { KIND, OUTBOX, TO, WHY } from './words';
+import { banner, finishedAt, isTurnedOff, type Job, jobEvery, jobName, type Line, type Message, type MessageLine, notRetried, problems, PROBLEMS_SHOWN, retryAdvice, splitJobs, splitMessages, stateLines, stateOf, stateWords, waitsForSetup, whyFailed, whyWords } from './job-view';
+import { KIND, OUTBOX, TO, TO_MANY, WAITING_HELP } from './words';
 
-type Message = SystemHealth['messages'][number];
 const word = (map: Record<string, string>, key: string | null) => (key ? map[key] ?? key.replace(/_/g, ' ').toLowerCase() : '—');
 
 /** Both halves of a list line up: the rows shown and the rest are two tables with the same widths. */
@@ -28,7 +28,7 @@ function StateLine({ line }: { line: Line }) {
     {line.link && <> <Link href={line.link.href} className="font-medium text-primary underline underline-offset-2 max-sm:flex max-sm:min-h-10 max-sm:items-center">{line.link.label}</Link></>}</span>;
 }
 function JobRows({ jobs, setup, caption }: { jobs: Job[]; setup: SystemHealth['setup']; caption: string }) {
-  const key = (job: Job) => `${job.job}:${job.domain ?? ''}`, state = (job: Job) => { const { label, tone } = stateWords(stateOf(job)); return <Badge label={label} tone={tone} />; };
+  const key = (job: Job) => `${job.job}:${job.connectionId ?? job.mcName ?? job.domain ?? ''}`, state = (job: Job) => { const { label, tone } = stateWords(stateOf(job)); return <Badge label={label} tone={tone} />; };
   return <>
     <Table caption={caption} rows={jobs} rowKey={key} className={`${FIXED} max-sm:hidden [&_th:first-child]:w-2/5 [&_th:last-child]:w-1/3`} columns={[
       { key: 'job', label: 'Job', primary: true, cell: job => <span className="flex flex-col"><span>{jobName(job)}</span><span className="text-xs text-muted-foreground">{jobEvery(job)}</span></span> },
@@ -54,43 +54,65 @@ function ProblemRows({ items }: { items: ReturnType<typeof problems> }) {
 /**
  * Section 67 part 2: messages the workspace couldn't deliver (what, which outbox, to whom as a role or a group, why), the
  * background jobs' last runs and what is set up. Try again sends a staff alert or applicant update again, once, through its
- * usual sender (refused while its channel isn't set up). Section 90: each job's state is the API's (Failing, Late, No longer set
+ * usual sender (refused while its channel isn't set up); its dialog says first whether it would fail again (section 93). Section 90: each job's state is the API's (Failing, Late, No longer set
  * up, Off…), what needs a look comes first and is named in the banner, and no list grows without a limit.
  */
 export function SystemHealthPage({ data }: { data: SystemHealth }) {
   const router = useRouter(), toast = useToast();
   const [retry, setRetry] = useState<Message | null>(null), [pending, setPending] = useState(false), [error, setError] = useState('');
+  // The line and its button go away once it is put back, so the focus goes to the card's title; after Cancel the dialog gives it back to the button.
+  const messagesTitle = useRef<HTMLHeadingElement>(null), putBack = useRef(false);
+  useEffect(() => { if (!retry && putBack.current) { putBack.current = false; messagesTitle.current?.focus(); } }, [retry]);
   async function confirm() {
     if (!retry) return;
     setPending(true); setError('');
     try {
       await mutate('system-health/retry', 'POST', { outbox: retry.outbox, id: retry.id });
-      toast({ title: 'Sent again', description: 'It went to its usual sender now. If it fails again, it shows here once more.' });
-      setRetry(null); router.refresh();
+      toast({ title: 'Put back to send', description: 'It goes within a few minutes. If it fails again, it shows here.' });
+      putBack.current = true; setRetry(null); router.refresh();
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Request failed'); }
     finally { setPending(false); }
   }
   const top = banner(data), { first, rest, more } = splitJobs(data.jobs), help = problems(data), total = data.counts.failed + data.counts.stuck;
-  const older = data.messages.length - MESSAGES_SHOWN;
+  const lines = splitMessages(data), waits = !!data.waiting?.length;
+  const order = waits ? `: ${data.counts.stuck ? 'stuck and waiting ones' : 'waiting ones'} first, then the newest. Waiting ones are one line for each kind.` : `, ${data.counts.stuck ? 'stuck ones first, then the newest' : 'newest first'}.`;
   // See background jobs, and Needs you's row, land on the card's title, below the top bar.
   const jobsTitle = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (window.location.hash === '#background-jobs') jobsTitle.current?.focus({ preventScroll: true }); }, []);
-  const messageRows = (rows: Message[], caption: string) => <Table caption={caption} rows={rows} rowKey={row => `${row.outbox}-${row.id}`} className={FIXED} columns={[
-    { key: 'when', label: 'When', muted: true, cell: row => <LocalTime iso={row.createdAt} format="dayTime" /> },
-    { key: 'what', label: 'What', primary: true, cell: row => <span className="flex flex-col"><span>{word(KIND, row.kind)}</span><span className="text-xs text-muted-foreground">{OUTBOX[row.outbox] ?? row.outbox} · {row.channel === 'EMAIL' ? 'Email' : 'Telegram'}</span></span> },
-    { key: 'to', label: 'To', hideBelow: 'md', cell: row => TO[row.to] ?? 'Recorded recipient' },
-    { key: 'why', label: 'Why', cell: row => row.status === 'SENDING' ? <Badge label="Stuck sending" tone="warning" /> : <span className="flex flex-col items-start"><Badge label="Not delivered" tone="danger" /><span className="text-xs text-muted-foreground">{word(WHY, row.failureCode)}</span></span> },
-    { key: 'action', label: 'Try again', cell: row => row.canRetry ? <Button size="sm" variant="outline" className="max-sm:h-11" onClick={() => { setRetry(row); setError(''); }}>Try again</Button>
-      : <span className="text-xs text-muted-foreground">{row.retriedAt ? 'Tried again already' : row.outbox === 'STAFF' || row.outbox === 'APPLICANT' ? row.status === 'FAILED' ? 'Too old, or no longer applies' : '—' : 'Not offered'}</span> },
-  ]} />;
+  const waitsFor = (waiting: NonNullable<MessageLine['waiting']>) => { const missing = waitsForSetup(waiting, data.setup); return missing ? WAITING_HELP[missing].title : 'Goes by itself'; };
+  const toWhom = ({ message, waiting }: MessageLine) => (message ? TO[message.to] : (waiting.count > 1 && TO_MANY[waiting.to]) || TO[waiting.to]) ?? 'Recorded recipient';
+  // One message, or (section 93) one line for each kind that waits over an hour: nobody can act on a single one of those.
+  const lineKey = ({ message, waiting }: MessageLine) => message ? `${message.outbox}-${message.id}` : `${waiting.outbox}-${waiting.kind}-${waiting.to}-${waiting.channel}`;
+  const lineBadge = ({ message, waiting }: MessageLine) => waiting ? <Badge label={`${waiting.count} waiting`} tone="warning" /> : message.status === 'SENDING' ? <Badge label="Stuck sending" tone="warning" /> : <Badge label="Not delivered" tone={isTurnedOff(message) ? 'neutral' : 'danger'} />;
+  const why = ({ message }: MessageLine) => message && message.status !== 'SENDING' ? <span className="text-xs text-muted-foreground">{whyWords(whyFailed(message))}</span> : null;
+  const from = (line: MessageLine) => { const { outbox, channel } = line.message ?? line.waiting; return `${OUTBOX[outbox] ?? outbox} · ${channel === 'EMAIL' ? 'Email' : 'Telegram'}`; };
+  // On a phone there is no column title over it, so the line names what isn't offered.
+  const action = ({ message, waiting }: MessageLine, phone = false) => message?.canRetry ? <Button size="sm" variant="outline" className="max-sm:h-11" onClick={() => { setRetry(message); setError(''); }}>Try again<span className="sr-only">: {word(KIND, message.kind)}, {TO[message.to] ?? 'Recorded recipient'}, <LocalTime iso={message.createdAt} format="dayTime" /></span></Button>
+    : phone && message ? notRetried(message) && <span className="text-xs text-muted-foreground">Try again: {notRetried(message)!.replace(/^./, first => first.toLowerCase())}</span>
+    : <span className="text-xs text-muted-foreground">{waiting ? waitsFor(waiting) : notRetried(message) ?? '—'}</span>;
+  const messageRows = (rows: MessageLine[], caption: string) => <><Table caption={caption} rows={rows} rowKey={lineKey} className={`${FIXED} max-sm:hidden`} columns={[
+    { key: 'when', label: 'When', muted: true, cell: ({ message, waiting }) => message ? <LocalTime iso={message.createdAt} format="dayTime" /> : <>Since <LocalTime iso={waiting.since} format="dayTime" /></> },
+    { key: 'what', label: 'What', primary: true, cell: line => <span className="flex flex-col"><span>{word(KIND, (line.message ?? line.waiting).kind)}</span><span className="text-xs text-muted-foreground">{from(line)}<span className="md:hidden"> · To: {toWhom(line)}</span></span></span> },
+    { key: 'to', label: 'To', hideBelow: 'md', cell: toWhom },
+    { key: 'why', label: 'Why', cell: line => <span className="flex flex-col items-start">{lineBadge(line)}{why(line)}</span> },
+    { key: 'action', label: 'Try again', cell: line => action(line) },
+  ]} />
+    <ul aria-label={caption} className="divide-y divide-border border-t border-border sm:hidden">{rows.map(line => <li key={lineKey(line)} className="flex flex-col items-start gap-1 px-4 py-3">
+      <span className="flex w-full items-start justify-between gap-3 text-sm font-medium"><span className="min-w-0">{word(KIND, (line.message ?? line.waiting).kind)}</span><span className="shrink-0">{lineBadge(line)}</span></span>
+      {why(line)}
+      <span className="text-xs text-muted-foreground">To: {toWhom(line)} · {line.waiting && 'since '}<span className="whitespace-nowrap"><LocalTime iso={line.message?.createdAt ?? line.waiting?.since ?? null} format="dayTime" /></span></span>
+      <span className="text-xs text-muted-foreground">{from(line)}</span>
+      {action(line, true)}
+    </li>)}</ul></>;
+  const advice = retry && retryAdvice(retry.channel, data);
   return <div className="space-y-6">
     <Alert tone={top.tone} title={top.title}><p>{top.text}</p>
       {top.jobs && <Button asChild size="sm" variant="outline" className="mt-2 max-sm:h-11"><a href="#background-jobs">See background jobs<ArrowDown aria-hidden="true" className="size-4" /></a></Button>}</Alert>
     <Card>
-      <CardHeader title="Messages not delivered" description={`The last 30 days, ${data.counts.stuck ? 'stuck ones first, then the newest' : 'newest first'}.${total > data.messages.length ? ` Only the first ${data.messages.length} of ${total} are listed here.` : ''} Try again is offered once, within a week, for staff alerts and applicant updates; never for announcements, Safety reminders or groups.`} />
-      {data.messages.length ? <div className="mt-3">{messageRows(data.messages.slice(0, MESSAGES_SHOWN), 'Messages not delivered')}
-        {older > 0 && <ShowMore more={`Show ${older} more ${older === 1 ? 'message' : 'messages'}`} fewer="Show fewer messages">{messageRows(data.messages.slice(MESSAGES_SHOWN), 'More messages not delivered')}</ShowMore>}</div>
-        : <p className="px-4 pb-4 pt-3 text-sm text-muted-foreground sm:px-5 sm:pb-5">Nothing undelivered.</p>}
+      <CardHeader headingRef={messagesTitle} headingId="messages-not-delivered" title="Messages not delivered" description={`The last 30 days${order}${total > data.messages.length ? ` Only the first ${data.messages.length} of ${total} that failed or are stuck are listed here.` : ''} Try again is offered once, within a week, for staff alerts and applicant updates; never for announcements, Safety reminders or groups.`} />
+      {lines.first.length ? <div className="mt-3">{messageRows(lines.first, 'Messages not delivered')}
+        {lines.rest.length > 0 && <ShowMore more={lines.more} fewer="Show fewer messages">{messageRows(lines.rest, 'More messages not delivered')}</ShowMore>}</div>
+        : <p className="px-4 pb-4 pt-3 text-sm text-muted-foreground sm:px-5 sm:pb-5">No message failed or is waiting.</p>}
     </Card>
     <div className="grid items-start gap-6 xl:grid-cols-5">
       <Card className="xl:col-span-3">
@@ -119,9 +141,13 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
       </div>
     </div>
     {retry && <Dialog open size="sm" onClose={() => setRetry(null)} busy={pending} protectChanges={false} title="Try this message again?"
-      description="It is sent again now through its usual sender, with its usual 5 tries. Whoever it is for is checked again first. This can be done once."
-      actions={<Button disabled={pending} onClick={() => void confirm()}>{pending ? 'Saving…' : 'Try again'}</Button>}>
-      <div className="space-y-2 text-sm"><p>{word(KIND, retry.kind)} · {TO[retry.to] ?? 'Recorded recipient'}</p><Notice message={error} error /></div>
+      description={advice?.state === 'OFF' ? advice.first : `${advice ? `${advice.first} ` : ''}It is put back to send, with up to 5 tries, to the person’s current email or Telegram. If the workspace sees it is no longer needed, it is dropped. You can do this once.`}
+      closeLabel={advice?.state === 'OFF' ? 'Close' : undefined} actions={advice?.state !== 'OFF' && <Button disabled={pending} onClick={() => void confirm()}>{pending ? 'Saving…' : 'Try again'}</Button>}>
+      <div className="space-y-4">
+        <DescriptionList layout="rows" items={[{ label: 'What', value: word(KIND, retry.kind) }, { label: 'To', value: TO[retry.to] ?? 'Recorded recipient' }, { label: 'Why it failed', value: whyWords(whyFailed(retry)) }]} />
+        {advice && <Alert tone={advice.state === 'REFUSED' ? 'info' : 'warning'} title={advice.title}>{advice.todo}</Alert>}
+        <Notice message={error} error />
+      </div>
     </Dialog>}
   </div>;
 }

@@ -6,7 +6,7 @@ import type { RcStatus } from '@/features/ringcentral/types';
 import type { ItTasks } from '@/features/it/types';
 import type { ReviewSummary } from '@/features/onboarding/types';
 import { Panel } from './gm-home';
-import { rowsToPlan } from '@/features/health/job-view';
+import { rowsToPlan, undeliveredTotal } from '@/features/health/job-view';
 import { NeedsYouCard, needsYouRows } from './needs-you';
 import { MorningPlan } from './morning-plan';
 
@@ -35,9 +35,9 @@ export async function AdminItHome({ userId, firstName, admin, reviews: showRevie
     read<RcStatus>('ringcentral/status', rcStatusSchema),
     admin ? read<NeedsYouJobs>('system-health/needs-you', needsYouJobsSchema) : Promise.resolve(null)]);
   const stats: Stats | null = tasks?.stats ?? null;
-  const undelivered = needs?.messages ? needs.messages.reduce((total, box) => total + box.failed + box.stuck, 0) : null;
+  const undelivered = needs?.messages ? undeliveredTotal(needs.messages, jobs?.waiting) : null;
   const it = (view: string) => `/it/tasks?view=${view}`;
-  const rows = needsYouRows(needs, security, ringcentral?.leftEnabled, jobs?.jobs);
+  const rows = needsYouRows(needs, security, ringcentral?.leftEnabled, jobs?.jobs, jobs?.waiting);
   return <div className="space-y-6">
     <PageHeader title={`Welcome back, ${firstName}`} description="Everything waiting for IT and administration, most urgent first." />
     {stats && <section aria-label="IT at a glance" className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
@@ -46,7 +46,7 @@ export async function AdminItHome({ userId, firstName, admin, reviews: showRevie
       <StatCard label="Blocked" value={stats.blocked} tone="warning" detail="Waiting on someone else" href={it('open')} />
       {/* Message failures are for administrators; an IT specialist sees the removals coming up instead. */}
       {undelivered !== null
-        ? <StatCard label="Alerts not delivered" value={undelivered} tone={undelivered ? 'danger' : 'neutral'} detail="Last 7 days" href="/system-health" />
+        ? <StatCard label="Alerts not delivered" value={undelivered.total} tone={undelivered.total ? 'danger' : 'neutral'} detail={undelivered.waiting ? `Including ${undelivered.waiting} waiting` : 'Last 7 days'} href="/system-health" />
         : <StatCard label="Scheduled removals" value={stats.scheduled} tone="info" detail={stats.nextScheduled ? <>Next {dayLabel(stats.nextScheduled, false)}</> : 'None coming up'} href={it('scheduled')} />}
     </section>}
     <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">

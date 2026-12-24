@@ -40,7 +40,8 @@ const SETUPS = [
   { id: uid(14, 6), person: uid(5, 6), statuses: ['COMPLETED', 'IN_PROGRESS', 'IN_PROGRESS', 'PENDING', 'PENDING', 'PENDING', 'BLOCKED'] as TaskOutcome[], purpose: 'DISPATCHER' as const, created: -3 },
   { id: uid(14, 10), person: uid(5, 10), statuses: ['PENDING'] as TaskOutcome[], purpose: 'SUPPORT' as const, created: -1, only: ['GOOGLE_WORKSPACE'] },
   // Section 75, slice 3: a support whose email is at Bluebird's own Google account (connected, actions on): Create offered there.
-  { id: uid(14, 16), person: uid(5, 16), statuses: ['PENDING'] as TaskOutcome[], purpose: 'SUPPORT' as const, created: -1, only: ['GOOGLE_WORKSPACE'], email: 'kai.morales@bluebird.example.test' },
+  // Section 89, slice 2a: with a RingCentral number too, found in Bluebird's own RingCentral by that email.
+  { id: uid(14, 16), person: uid(5, 16), statuses: ['PENDING', 'PENDING'] as TaskOutcome[], purpose: 'SUPPORT' as const, created: -1, only: ['GOOGLE_WORKSPACE', 'RINGCENTRAL'], email: 'kai.morales@bluebird.example.test' },
   { id: uid(14, 1), person: uid(5, 9), statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'NOT_NEEDED'] as TaskOutcome[], purpose: 'DISPATCHER' as const, created: -200 },
   { id: uid(14, 2), person: uid(5, 14), statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED'] as TaskOutcome[], purpose: 'DISPATCHER' as const, created: -350 },
 ];
@@ -49,7 +50,7 @@ function setupRequest(setup: typeof SETUPS[number]): { request: ItRequest; list:
   return { list, request: { id: setup.id, applicationId: setup.purpose === 'DISPATCHER' ? item.applicationId ?? null : null, purpose: setup.purpose, profile: { ...profile(item), assists: setup.purpose === 'SUPPORT' ? 'Support for Sam Rivera' : null },
     version: 4, status, assignedRingCentralPhoneNumber: done ? item.ringCentral ?? null : null, companyEmail: 'email' in setup ? setup.email ?? null : done || setup.statuses[0] === 'COMPLETED' ? item.companyEmail ?? `${item.firstName.toLowerCase()}.${item.lastName.toLowerCase()}@northwind.example.test` : null,
     ringCentralExtension: done ? item.extension ?? null : null, profilePhoto: true, workPhoneVerifiedAt: null, completedAt: done ? at(setup.created + 3) : null, cancelledAt: null, updatedAt: at(done ? setup.created + 3 : -1),
-    note: setup.purpose === 'SUPPORT' ? 'A company email only, for load board sign-ins.' : null, requestedByName: setup.purpose === 'SUPPORT' ? staffName('manager') : null } };
+    note: setup.purpose === 'SUPPORT' ? setup.only?.includes('RINGCENTRAL') ? 'A company email and a RingCentral number.' : 'A company email only, for load board sign-ins.' : null, requestedByName: setup.purpose === 'SUPPORT' ? staffName('manager') : null } };
 }
 // Section 84: load board seats in the Business software step. Nina's setup holds three (one shared, one older sign-in); a
 // removal due today has one to record, one shared (nothing to do) and one recorded; the scheduled one waits for the last day.
@@ -260,7 +261,7 @@ export function needsYou(role: string): NeedsYou {
   const tasks = rows.map((row, index) => ({ kind: row.kind, id: row.id, name: row.name ?? null, purpose: row.purpose ?? null, status: row.status,
     dueDay: day(index === 0 ? -2 : 0), overdue: index === 0, overdueDays: index === 0 ? 2 : null }));
   const followUps = REMOVALS.flatMap(entry => { const detail = removalDetail(entry.id)!; return (detail.followUps ?? []).filter(followUp => followUp.due !== false).map(followUp => ({ ...followUp, removalId: entry.id, name: detail.request.profile.displayName })); });
-  return { tasks, messages: role === 'SYSTEM_ADMIN' ? [{ outbox: 'GROUPS', failed: 1, stuck: 0 }, { outbox: 'STAFF', failed: 0, stuck: 0 }] : null, possible: { count: 2, urgent: 1, overdue: 1 }, followUps,
+  return { tasks, messages: role === 'SYSTEM_ADMIN' ? [{ outbox: 'STAFF', failed: 1, stuck: 0 }, { outbox: 'APPLICANT', failed: 1, stuck: 0 }] : null, possible: { count: 2, urgent: 1, overdue: 1 }, followUps,
     // Section 75: Google refused Cedar Line's key (administrators).
     ...(role === 'SYSTEM_ADMIN' ? { googleKeys: [{ id: uid(75, 2), mcName: 'Cedar Line Carriers', domain: 'cedar.example.test', keyRefusedAt: at(0, -0.2), replaceBy: at(-2) }] } : {}),
     // Section 68 part 1: the home offers the morning plan.
