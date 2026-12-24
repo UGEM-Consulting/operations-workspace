@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import { DispatchEvent, DispatchMember } from '../dispatch/dispatch.entity';
-import { checkPreviousOwners } from '../dispatch/shared-accounts';
+import { checkPreviousOwners, followNumber } from '../dispatch/shared-accounts';
 import { usDay } from '../safety/screening-rules';
 import { NotificationsService } from '../updates/notifications.service';
 import type { User } from '../users/user.entity';
@@ -56,7 +56,7 @@ export class CompanyAccountsService {
    if (!member || !account) throw new NotFoundException('This account no longer exists.');
    if (account.version !== dto.version) throw new ConflictException('Someone else changed this account. Reload and try again.');
    const reopening = dto.status === 'ACTIVE' || dto.status === 'KEPT_FOR_LOAD_BOARDS';
-   const fields: string[] = [];
+   const fields: string[] = [], earlierNumber = account.ringCentralNumber;
    for (const field of FIELDS) {
     const value = dto[field] === undefined ? undefined : dto[field] || null;
     if (value !== undefined && value !== account[field]) { Object.assign(account, { [field]: value }); fields.push(field); }
@@ -85,6 +85,7 @@ export class CompanyAccountsService {
    await em.getRepository(DispatchEvent).save({ memberId: member.id, teamId: null, event: 'COMPANY_ACCOUNT_CHANGED', actorId: user.id, metadata: { accountId: account.id, fields, ...(status ? { status } : {}), ...(confirmed.length ? { previousOwnerConfirmed: confirmed } : {}) } });
    // Also one opened again for someone on notice who had nothing to remove (section 88).
    alerts = await refreshRemovalAccounts(em, member.id, user.id, this.alerts);
+   if (fields.includes('ringCentralNumber')) await followNumber(em, member.id, earlierNumber, account.ringCentralNumber, user.id);
    return { id, version: account.version };
   });
   this.alerts.dispatch(alerts);

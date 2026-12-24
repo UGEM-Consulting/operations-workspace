@@ -128,6 +128,11 @@ integration('Bringing back someone who left (disposable PostgreSQL)', () => {
     const offered = await options(taylor.memberId);
     expect(offered).toMatchObject({ undo: { allowed: true, until: ahead(30), comesBack: { place: { mc: 'Northwind Freight', team: null, carriesOn: true }, jobTitle: null }, notBack: { drivers: [], supports: [], ledTeams: [] } },
       rehire: { allowed: true }, email: { value: 'taylor.work@example.test', was: 'ARCHIVED', restorable: true }, ringCentral: { number: '+1 202 555 0190', restorable: true } });
+    // Section 95: a number handed over at another company says nothing about the main one; the main one handed over isn't offered.
+    const handOver = (value: string) => db.query(`UPDATE it_removal_requests SET profile = jsonb_set(profile, '{shared}', $2::jsonb) WHERE id = $1`, [removalId, JSON.stringify({ uses: [], usedBy: [{ kind: 'RINGCENTRAL', value, users: ['Jordan Vale'] }], handOverToId: '00000000-0000-4000-8000-000000000001', handOverTo: 'Jordan Vale' })]);
+    await handOver('+1 202 555 0155'); expect((await options(taylor.memberId)).ringCentral).toMatchObject({ number: '+1 202 555 0190' });
+    await handOver('(202) 555-0190'); expect((await options(taylor.memberId)).ringCentral ?? null).toBeNull();
+    await db.query(`UPDATE it_removal_requests SET profile = profile - 'shared' WHERE id = $1`, [removalId]);
     expect((await profile(taylor.memberId)).bringBack).toEqual({ undoUntil: ahead(30), canUndo: true, canRehire: true, rehireWhy: null });
     await act(taylor.memberId, 'undo-leaving', { reason: '' }, 400);
     await act(taylor.memberId, 'undo-leaving', { reason: 'Taylor decided to stay.' });

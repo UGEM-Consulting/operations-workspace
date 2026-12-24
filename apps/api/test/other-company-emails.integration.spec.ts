@@ -680,13 +680,18 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
 
   it('decides a hand-over number by number, so one at another company never answers for the main one (section 95)', async () => {
     const OFF = ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'], memberId = await person('Casey', { companyEmail: MAIN, ringCentralNumber: '+1 555 555 0101' }), jordan = await person('Jordan');
-    await account(memberId, null, { name: 'Harbor Line' }, '+15555550102'); await account(memberId, null, { name: 'Ridgeline Freight' }, '+15555550103');
+    // Two numbers at one company: only the one Jordan uses is kept.
+    const harbor = await account(memberId, null, { name: 'Harbor Line' }, '+15555550102'); await account(memberId, null, { name: 'Harbor Line' }, '+15555550103');
     // Jordan uses the Harbor Line number, typed another way.
     await db.query(`INSERT INTO member_shared_accounts ("memberId", "ownerMemberId", kind, value, "createdBy") VALUES ($1, $2, 'RINGCENTRAL', '(555) 555-0102', $3)`, [jordan, memberId, users.it.id]);
     const id = await leave(memberId, { leftAt: `${addDays(usDay('latest'), 5)}T12:00:00.000Z`, handOverTo: jordan });
     await db.query(`UPDATE it_removal_requests SET "dueOn" = $2 WHERE id = $1`, [id, usDay('latest')]);
     const numbers = async (body: Row) => agents.it.patch(`/api/it/removals/${id}/tasks/RINGCENTRAL`).set(headers).send({ version: await version(id), ...body });
-    expect((await detail(id)).request.handedOver).toEqual({ email: false, number: false, elsewhere: ['Harbor Line'] });
+    expect((await detail(id)).request.handedOver).toEqual({ email: false, number: false, elsewhere: [harbor] });
+    // That number is corrected: Jordan uses the corrected one, so it is still handed over.
+    const [{ version: at }] = await db.query(`SELECT version FROM member_company_accounts WHERE id = $1`, [harbor]);
+    await agents.it.patch(`/api/company-accounts/${harbor}`).set(headers).send({ version: at, ringCentralNumber: '+1 555 555 0112' }).expect(200);
+    expect((await detail(id)).request.handedOver).toEqual({ email: false, number: false, elsewhere: [harbor] });
     expect((await agents.manager.get(`/api/dispatch/members/${memberId}`).set(headers).expect(200)).body.removal.numberHandedOver).toBe(false);
     // The main number is closed, so its four ticks are asked for; before this the hand-over of another number waived them.
     expect((await numbers({ status: 'COMPLETED', ringCentralOff: ['USER'] })).body.message).toBe('Tick each one turned off first: the user, SMS, and inbound and outbound call recording.');
@@ -711,6 +716,11 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     const id = await leave(memberId, { leftAt: `${addDays(usDay('latest'), 5)}T12:00:00.000Z`, handOverTo: jordan });
     await db.query(`UPDATE it_removal_requests SET "dueOn" = $2, "ringCentralOff" = '{USER}' WHERE id = $1`, [id, usDay('latest')]);
     expect((await agents.manager.get(`/api/dispatch/members/${memberId}`).set(headers).expect(200)).body.removal.numberHandedOver).toBe(true);
+    // A typo corrected during the notice: still handed over, and Jordan's record follows.
+    const [{ version: at }] = await db.query(`SELECT version FROM dispatch_members WHERE id = $1`, [memberId]);
+    await agents.manager.patch(`/api/dispatch/members/${memberId}/existing`).set(headers).send({ version: at, ringCentralNumber: '+1 555 555 0111' }).expect(200);
+    expect((await detail(id)).request).toMatchObject({ handedOver: { number: true }, profile: { ringCentralNumber: '+1 555 555 0111', shared: { handOverToId: jordan, usedBy: [{ kind: 'RINGCENTRAL', value: '+1 555 555 0111' }] } } });
+    expect(await db.query(`SELECT value FROM member_shared_accounts WHERE "memberId" = $1 AND "endedAt" IS NULL`, [jordan])).toEqual([{ value: '+1 555 555 0111' }]);
     // Nothing to turn off: completed without ticks.
     await agents.it.patch(`/api/it/removals/${id}/tasks/RINGCENTRAL`).set(headers).send({ version: await version(id), status: 'COMPLETED' }).expect(200);
     await agents.manager.post(`/api/dispatch/members/${jordan}/leave`).set(headers).send({ version: (await db.query(`SELECT version FROM dispatch_members WHERE id = $1`, [jordan]))[0].version, leftAt: usDay('latest'), reason: 'Left.' }).expect(201);

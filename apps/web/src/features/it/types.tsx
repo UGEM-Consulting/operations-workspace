@@ -66,7 +66,7 @@ export interface RemovalRequest {id:string;memberId:string;version:number;status
  /** Section 40; an older API sends none of these. */
  emailAction?:EmailAction;emailDone?:EmailDone|null;ringCentralOff?:RingCentralOff[];
  /** Their email or number goes to someone staying, so IT keeps it open: the API's rule (handedOver), never worked out here. */
- handedOver?:{email:boolean;number:boolean;/** Section 95: the companies whose number goes to that person too; an older API sends none. */elsewhere?:string[]};}
+ handedOver?:{email:boolean;number:boolean;/** Section 95: the accounts at other companies (their ids) whose number goes to that person too; an older API sends none. */elsewhere?:string[]};}
 /** Leave (section 35): suspending accounts while someone is away (SUSPEND), and restoring them (RESTORE). */
 export interface LeaveProfile {displayName:string;position:string;companyEmail:string|null;ringCentralNumber:string|null;mcName:string|null;teamName:string|null;firstDay:string;backOn:string;emailWhileAway:'FORWARD'|'AUTO_REPLY'|null;callsWhileAway:'FORWARD'|'VOICEMAIL'|null;forwardToName:string|null;datEmail:string|null;truckstopEmail:string|null;teamLead?:boolean;sharedWith?:{email:string[];number:string[]};}
 export interface LeaveRequest {id:string;memberId:string;kind:'SUSPEND'|'RESTORE';version:number;status:TaskStatus;scheduled:boolean;dueOn:string;completedAt:string|null;cancelledAt:string|null;managerName:string|null;profile:LeaveProfile;suspended?:{by:string|null;at:string}|null;signInWaiting?:boolean;leaveEnded?:'RETURNED'|'CANCELLED'|'LEAVING'|null;}

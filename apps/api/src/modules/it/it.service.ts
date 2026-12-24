@@ -426,8 +426,8 @@ export class ItService {
   const guide=await checkedGuides(em,'REMOVAL');
   const drafts=(await itAdminState(em)).draftsOn;
   return {drafts,photos,sharedSignIns:shared,seats,seatsLeft,otherEmails:others.map(item=>({...item,mayClose:!item.keepers.length||mayCloseShared(item.keepers)})),emailsLeft:emailsLeft(removal,others),emailAsked,followUps,request:{...removal,status:itStatus(removal,tasks),scheduled:removalScheduled(removal,usDay('latest')),dueDay:removalDueDay(removal,at=>usDay('latest',at)),handedOver:{email:!!removal.profile.companyEmail&&emailHandedOver(removal.profile,removal.profile.companyEmail),number:numberHandedOver(removal.profile,removal.profile.ringCentralNumber),
-   // Section 95: the companies whose number goes to that person too, by its digits; IT keeps those.
-   elsewhere:(removal.profile.companyAccounts??[]).filter(account=>numberHandedOver(removal.profile,account.ringCentralNumber)).map(account=>account.company)},managerName:names.manager as string|null,recordedByName:names.recordedBy as string|null,forwardToName:names.forwardTo as string|null,leftAt:names.leftAt as Date|null},
+   // Section 95: the accounts at other companies whose number goes to that person too, by its digits; IT keeps those.
+   elsewhere:(removal.profile.companyAccounts??[]).filter(account=>numberHandedOver(removal.profile,account.ringCentralNumber)).map(account=>account.id)},managerName:names.manager as string|null,recordedByName:names.recordedBy as string|null,forwardToName:names.forwardTo as string|null,leftAt:names.leftAt as Date|null},
    tasks:REMOVAL_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);return task?[{...task,label:template.label,description:template.description,optional:!!template.optional,guide:guide(template.key,template.key==='GOOGLE_WORKSPACE'?removal.emailAction:'')}]:[];}),activity};
  }
  /** Section 71 part B: a follow-up after a removal marked done (IT and administrators; the controller checks the role). */

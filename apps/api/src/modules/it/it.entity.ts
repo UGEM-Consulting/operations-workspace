@@ -172,10 +172,13 @@ export const EMAIL_DONE=['ARCHIVED','SUSPENDED','DELETED'] as const;
 export type EmailDone=typeof EMAIL_DONE[number];
 export const RINGCENTRAL_OFF=['USER','SMS','INBOUND_RECORDING','OUTBOUND_RECORDING'] as const;
 export type RingCentralOff=typeof RINGCENTRAL_OFF[number];
-/** Whether a step may be saved with these parts (sections 40 and 95): all four to become Completed, and none taken back while it stays Completed. */
+/**
+ * Whether a step may be saved with these parts (sections 40 and 95): all four to become Completed. One that stays Completed keeps
+ * what it has, or records all four: one completed before the parts were asked for never shows some of them done.
+ */
 export function ringCentralRefusal(step:{was:TaskStatus;now:TaskStatus},before:readonly RingCentralOff[],after:readonly RingCentralOff[]):string|null{
  if(step.now!=='COMPLETED')return null;
- const short=step.was==='COMPLETED'?before.some(item=>!after.includes(item)):RINGCENTRAL_OFF.some(item=>!after.includes(item));
+ const same=before.length===after.length&&before.every(item=>after.includes(item)),short=!(step.was==='COMPLETED'&&same)&&RINGCENTRAL_OFF.some(item=>!after.includes(item));
  return short?'Tick each one turned off first: the user, SMS, and inbound and outbound call recording.':null;
 }
 /** The parts sent, each once and in the order they're listed. */

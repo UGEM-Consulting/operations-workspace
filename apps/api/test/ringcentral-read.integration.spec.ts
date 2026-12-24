@@ -308,8 +308,13 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
   });
 
   it('keeps a handed-over number’s user enabled', async () => {
-    const id = await removal({ shared: { uses: [], usedBy: [{ kind: 'RINGCENTRAL', users: ['Jordan Vale'] }], handOverToId: '00000000-0000-4000-8000-000000000001', handOverTo: 'Jordan Vale' } });
+    const id = await removal({ shared: { uses: [], usedBy: [{ kind: 'RINGCENTRAL', value: '+1 (555) 010-0177', users: ['Jordan Vale'] }], handOverToId: '00000000-0000-4000-8000-000000000001', handOverTo: 'Jordan Vale' } });
     expect((await checks.forChecklist(itUser, 'removal', id)).lines.RINGCENTRAL).toMatchObject({ verdict: 'INFO', keptFor: 'Jordan Vale', theirs: true });
+    // Section 95: only a number of theirs at another company is handed over, so this user should be off.
+    await db.query(`UPDATE it_removal_requests SET profile = jsonb_set(profile, '{shared,usedBy,0,value}', '"(555) 010-0199"') WHERE id = $1`, [id]);
+    const line = (await checks.forChecklist(itUser, 'removal', id)).lines.RINGCENTRAL;
+    expect(line).toMatchObject({ verdict: 'DIFFERS', state: 'ENABLED' });
+    expect(line!.keptFor ?? null).toBeNull();
   });
 
   it('another company’s person is checked by hand, never missing; one with a number in a connected account is checked', async () => {

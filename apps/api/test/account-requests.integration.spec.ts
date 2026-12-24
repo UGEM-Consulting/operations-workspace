@@ -238,8 +238,11 @@ integration('IT requests about company accounts (disposable PostgreSQL)', () => 
     await db.query(`INSERT INTO it_account_tasks ("requestId", key, status) VALUES ($1, 'SHARED_PASSWORDS', 'PENDING')`, [id]);
     await db.query(`UPDATE it_account_tasks SET status = 'COMPLETED' WHERE "requestId" = $1 AND key = 'CLOSE_NUMBER'`, [id]);
     expect((await save({ status: 'COMPLETED', notes: 'Checked again.', ringCentralOff: [] }, 200)).request.ringCentralOff).toEqual([]);
+    // Never Completed beside some of them.
+    await save({ status: 'COMPLETED', ringCentralOff: ['USER'] }, 400);
     await save({ status: 'COMPLETED', ringCentralOff: OFF }, 200);
     await save({ status: 'COMPLETED', ringCentralOff: ['USER'] }, 400);
+    expect((await detail(id)).request.ringCentralOff).toEqual(OFF);
     expect((await save({ status: 'IN_PROGRESS', ringCentralOff: ['USER'] }, 200)).request.ringCentralOff).toEqual(['USER']);
     // Only closing the number takes them.
     const { version } = (await detail(id)).request;

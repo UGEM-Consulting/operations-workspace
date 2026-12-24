@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, HttpException } from '@nestjs/common';
-import { EntityManager, IsNull } from 'typeorm';
+import { EntityManager, In, IsNull } from 'typeorm';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
 import { ItRemovalActivity, ItRemovalRequest, ItRemovalTask, emailHandedOver, forgetDone, handedOver, type RemovalProfile } from '../it/it.entity';
 import { DispatchEvent, MemberSharedAccount, type SharedKind } from './dispatch.entity';
@@ -19,6 +19,30 @@ const numbersHandedOver = (profile: Pick<RemovalProfile, 'shared'>) => new Set(p
 export const numberHandedOver = (profile: Pick<RemovalProfile, 'shared'>, number: string | null | undefined) => !!phoneKey(number) && numbersHandedOver(profile).has(phoneKey(number)!);
 /** The same in SQL, for a removal's profile column and its main number. */
 export const mainNumberHandedOverSql = (profile: string) => `(${profile}->'shared'->>'handOverToId' IS NOT NULL AND EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(${profile}->'shared'->'usedBy', '[]'::jsonb)) u WHERE u->>'kind' = 'RINGCENTRAL' AND ${phoneSqlOf(`u->>'value'`)} = ${phoneSqlOf(`${profile}->>'ringCentralNumber'`)}))`;
+/**
+ * A number of theirs was corrected (their main one or one at another company): whoever shares it uses the corrected one, so a
+ * hand-over chosen for it still stands (section 95: it is matched by its digits). Called after IT's removal was corrected;
+ * nothing moves while the earlier number is still theirs another way, such as IT's setup.
+ */
+export async function followNumber(em: EntityManager, ownerId: string, was: string | null, now: string | null, actorId: string) {
+ const old = phoneKey(was), next = phoneKey(now), repo = em.getRepository(MemberSharedAccount);
+ if (!was || !now || !old || !next || old === next || (await accountOwners(em, 'RINGCENTRAL', was)).some(owner => owner.memberId === ownerId)) return;
+ const removal = await em.getRepository(ItRemovalRequest).findOne({ where: { memberId: ownerId, cancelledAt: IsNull(), completedAt: IsNull() }, lock: { mode: 'pessimistic_write' } });
+ if (removal && [removal.profile.ringCentralNumber, ...(removal.profile.companyAccounts ?? []).map(account => account.ringCentralNumber)].some(number => phoneKey(number) === old)) return;
+ const using = async (owners: string[]) => (await repo.find({ where: { ownerMemberId: In(owners), kind: 'RINGCENTRAL', endedAt: IsNull() }, lock: { mode: 'pessimistic_write' } })).filter(row => phoneKey(row.value) === old);
+ const theirs = await using([ownerId]), taken = theirs.filter(row => row.handedOverAt).map(row => row.memberId);
+ // Once handed over, the others use it as the new owner's.
+ const rows = [...theirs, ...(taken.length ? await using(taken) : [])];
+ if (!rows.length) return;
+ for (const row of rows) { row.value = now; await repo.save(row); }
+ const shared = removal?.profile.shared;
+ // Rewritten in place, not read again: after their last day the rows alone no longer say what was handed over.
+ if (removal && shared) {
+  removal.profile = { ...removal.profile, shared: { ...shared, usedBy: shared.usedBy.map(item => item.kind === 'RINGCENTRAL' && phoneKey(item.value) === old ? { ...item, value: now } : item) } };
+  removal.version += 1; await em.save(removal);
+ }
+ await refreshRemovalSharing(em, rows.map(row => row.memberId), actorId);
+}
 const label = (kind: SharedKind) => kind === 'EMAIL' ? 'company email' : 'RingCentral number';
 
 /**

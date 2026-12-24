@@ -1,5 +1,7 @@
 'use client';
 import { useRouter } from 'next/navigation';
+import { phoneLabel } from '@/lib/phone';
+import { focusAfterReload } from './reload-focus';
 import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { PageCrumb } from '@/components/shell-context';
@@ -60,7 +62,9 @@ export function ItAccountRequestView({ initial, google = null, readOnly = false,
   const needsEmailDone = editing?.key === 'CLOSE_EMAIL' && request.emailAction !== undefined;
   const closedEmail = profile.close.find(item => item.label === 'Company email')?.value;
   // Closing a number records the four things turned off in RingCentral (section 95), as a removal does.
-  const needsTicks = editing?.key === 'CLOSE_NUMBER' && request.ringCentralOff !== undefined, closedNumber = profile.close.find(item => item.label === 'RingCentral number')?.value;
+  // One completed before they were asked for shows no ticks while it stays Completed.
+  const closesNumber = editing?.key === 'CLOSE_NUMBER' && request.ringCentralOff !== undefined, beforeTicks = closesNumber && editing.status === 'COMPLETED' && status === 'COMPLETED' && !request.ringCentralOff?.length;
+  const needsTicks = closesNumber && !beforeTicks, closedNumber = profile.close.find(item => item.label === 'RingCentral number')?.value;
   const field = editing?.key === 'NEW_EMAIL' ? { label: 'New company email', prompt: 'new company email', type: 'email', max: 254, recorded: request.newCompanyEmail ?? '' }
     : editing?.key === 'NEW_NUMBER' ? { label: 'New RingCentral number', prompt: 'new RingCentral number', type: 'tel', max: 40, recorded: request.newRingCentralNumber ?? '' } : null;
   // Without its account, a New task can't be marked completed (the API refuses it); the status it has stays offered.
@@ -69,7 +73,7 @@ export function ItAccountRequestView({ initial, google = null, readOnly = false,
     setEditing(task); setStatus(task.status); setEmailDone(startDone(request.emailDone, request.emailAction, request.emailAfter === 'FORWARD')); setTurnedOff(request.ringCentralOff ?? []); setError(''); setStale(false);
     setAccount(task.key === 'NEW_EMAIL' ? request.newCompanyEmail ?? '' : task.key === 'NEW_NUMBER' ? request.newRingCentralNumber ?? '' : ''); setExtension(request.newRingCentralExtension ?? '');
   }
-  async function refresh() { setPending('refresh'); try { setData(await readApi<AccountRequestDetail>(`it/accounts/${request.id}`)); router.refresh(); } catch (failure) { toast({ tone: 'danger', title: 'Not refreshed', description: errorMessage(failure, 'Unable to refresh.') }); } finally { setPending(null); } }
+  async function refresh() { setPending('refresh'); try { setData(await readApi<AccountRequestDetail>(`it/accounts/${request.id}`)); router.refresh(); toast({ title: 'Request refreshed' }); } catch (failure) { toast({ tone: 'danger', title: 'Not refreshed', description: errorMessage(failure, 'Unable to refresh.') }); } finally { setPending(null); } }
   async function update(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!editing || busy) return;
     const notes = String(new FormData(event.currentTarget).get('notes') ?? '');
@@ -100,6 +104,7 @@ export function ItAccountRequestView({ initial, google = null, readOnly = false,
       {/* Kept in the page while empty, so a screen reader hears it when it fills. */}<span role="status" className={said ? 'mt-1.5 block text-sm text-foreground' : undefined}>{said}</span></>}</>,
     extra: task.key !== 'CLOSE_NUMBER' || !request.ringCentralOff ? undefined : task.status === 'COMPLETED' && !request.ringCentralOff.length ? <OffBefore />
       : request.cancelledAt && !request.ringCentralOff.length ? undefined : <OffParts off={request.ringCentralOff} title="In RingCentral" />,
+    actionBelow: task.key === 'CLOSE_NUMBER' && !!request.ringCentralOff,
     action: !closed && !readOnly && <Button id={`account-update-${task.key}`} variant="outline" size="sm" disabled={busy} onClick={() => open(task)}>Update<span className="sr-only">: {task.label}</span></Button> }));
   const title = move ? `New accounts for ${profile.displayName}` : `Close ${profile.displayName}’s ${profile.fromMc ?? ''} account`.replace('  ', ' ');
   return <div className="space-y-6">
@@ -120,17 +125,17 @@ export function ItAccountRequestView({ initial, google = null, readOnly = false,
           : event.event === 'GOOGLE_ACTION' ? googleActionTitle(event.metadata) : event.event === 'ACCOUNTS_RECORDED' ? 'New accounts recorded' : event.event === 'IT_ACCOUNT_COMPLETED' ? 'Finished' : event.event === 'MANAGER_HANDED_OVER' ? 'Handed over to another manager' : 'Request created', meta: <>{offWords(event.metadata.ringCentralOff) && <>{offWords(event.metadata.ringCentralOff)} · </>}<LocalTime iso={event.createdAt} /></> }))} /></CardBody></Card>
       </div>
       <div className="min-w-0 space-y-6 xl:sticky xl:top-20">
-        {profile.close.length > 0 && <Card><CardHeader title="Close" /><CardBody><DescriptionList layout="rows" items={profile.close.map(item => ({ label: item.label, value: <span className="break-all">{item.value}</span> }))} /></CardBody></Card>}
+        {profile.close.length > 0 && <Card><CardHeader title="Close" /><CardBody><DescriptionList layout="rows" items={profile.close.map(item => ({ label: item.label, value: <span className="break-all">{item.label === 'RingCentral number' ? phoneLabel(item.value) : item.value}</span> }))} /></CardBody></Card>}
         {profile.keep.length > 0 && <Card><CardHeader title="Keep" description="Still signs in to a load board, so it stays open." /><CardBody><DescriptionList layout="rows" items={profile.keep.map(item => ({ label: item.reason, value: <span className="break-all">{item.value}</span> }))} /></CardBody></Card>}
         {move && <Card><CardHeader title={`New at ${profile.toMc}`} description="Recorded in their New tasks." />
           <CardBody><DescriptionList layout="rows" items={[
             { label: 'Company email', value: request.newCompanyEmail ? <span className="break-all">{request.newCompanyEmail}</span> : null, emptyLabel: 'Set in the New company email task' },
-            { label: 'RingCentral number', value: request.newRingCentralNumber ? `${request.newRingCentralNumber}${request.newRingCentralExtension ? ` · ext. ${request.newRingCentralExtension}` : ''}` : null, emptyLabel: 'Set in the New RingCentral number task' }]} /></CardBody></Card>}
+            { label: 'RingCentral number', value: request.newRingCentralNumber ? `${phoneLabel(request.newRingCentralNumber)}${request.newRingCentralExtension ? ` · ext. ${request.newRingCentralExtension}` : ''}` : null, emptyLabel: 'Set in the New RingCentral number task' }]} /></CardBody></Card>}
         <p className="text-xs leading-5 text-muted-foreground">{google?.actions?.close && !closed ? 'Checklist updates are records. Only the Google button changes the account, after you confirm.' : 'Checklist updates are manual records; they don’t change accounts for you.'} Don’t put passwords in notes.</p>
       </div>
     </div>
-    {editing && <Dialog open onClose={() => setEditing(null)} title={`Update ${editing.label}`} description={needsTicks ? [profile.displayName, profile.fromMc, closedNumber].filter(Boolean).join(' · ') : 'Record the outcome of your manual work.'} busy={!!pending}
-      actions={stale ? <Button onClick={() => { setEditing(null); void refresh(); }}><RefreshCw aria-hidden="true" className="size-4" />Reload</Button> : <Button form="it-account-editor" type="submit">{pending === 'task' ? 'Saving…' : 'Save task'}</Button>}>
+    {editing && <Dialog open onClose={() => setEditing(null)} title={`Update ${editing.label}`} description={closesNumber ? [profile.displayName, profile.fromMc, phoneLabel(closedNumber)].filter(Boolean).join(' · ') : 'Record the outcome of your manual work.'} busy={!!pending}
+      actions={stale ? <Button onClick={() => { const id = `account-update-${editing.key}`; setEditing(null); void refresh().then(() => focusAfterReload(id)); }}><RefreshCw aria-hidden="true" className="size-4" />Reload</Button> : <Button form="it-account-editor" type="submit">{pending === 'task' ? 'Saving…' : 'Save task'}</Button>}>
       <form id="it-account-editor" onSubmit={update} className="space-y-4">
         {field && <Input label={field.label} name="account" type={field.type} optional={status !== 'COMPLETED'} maxLength={field.max} value={account} autoComplete="off" width="md"
           onChange={event => { setAccount(event.target.value); if (!event.target.value.trim() && status === 'COMPLETED' && editing.status !== 'COMPLETED') setStatus('IN_PROGRESS'); }}
@@ -140,9 +145,10 @@ export function ItAccountRequestView({ initial, google = null, readOnly = false,
           hint={field && !account.trim() ? `Enter the ${field.prompt} to mark it completed.` : undefined} />
         {needsEmailDone && request.emailAction && <RadioGroup name="emailDone" label="What you did with the email" value={emailDone} onChange={value => setEmailDone(value as EmailDone)} options={emailDoneOptions(request.emailAfter === 'FORWARD')}
           hint={`${request.managerName ?? 'The manager'} chose ${actionWord(request.emailAction)}. Needed to mark the task completed.`} />}
+        {beforeTicks && <OffBefore />}
         {needsTicks && <OffTicks value={turnedOff} onChange={setTurnedOff} />}
         <Textarea label="Notes" name="notes" optional defaultValue={editing.notes} rows={3} hint="Never passwords." />
-        <Notice message={error} error />
+        <Notice message={stale ? `${error} Reloading clears what you typed here.` : error} error />
       </form>
     </Dialog>}
   </div>;

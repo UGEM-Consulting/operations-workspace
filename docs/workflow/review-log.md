@@ -1005,6 +1005,24 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-24 | S95 design (pass 2) | architect | missing-state | Should fix | Between slices 1 and 2 the step names a handed-over number to disable | fixed |
 | 2026-12-24 | S95 design (pass 2) | architect | missing-state | Should fix | A second Esc can’t be stopped by the Back guard | fixed |
 | 2026-12-24 | S95 design (pass 2) | accessibility | accessibility | Should fix | aria-modal hides Co-driver and messages from screen readers | fixed |
+| 2026-12-24 | S95 slice 1 | wording, engineer | wording | Should fix | The RingCentral step says "do the same" after a number to keep, and Disable before Keep | fixed |
+| 2026-12-24 | S95 slice 1 | tests | test-gap | Should fix | The RingCentral hand-over fixture has no number, so its test should fail | fixed |
+| 2026-12-24 | S95 slice 1 | engineer | missing-state | Should fix | Correcting a leaver's number cancels its hand-over | fixed |
+| 2026-12-24 | S95 slice 1 | ux, tests | missing-state | Should fix | Some ticks accepted on a step completed before they were asked for | fixed |
+| 2026-12-24 | S95 slice 1 | ux, accessibility | accessibility | Should fix | The four ticks are too close together on phones | fixed |
+| 2026-12-24 | S95 slice 1 | accessibility | design-mismatch | Should fix | On phones Update sits beside the parts box, not under it | fixed |
+| 2026-12-24 | S95 slice 1 | ux | design-mismatch | Should fix | Numbers shown as typed, not formatted | fixed |
+| 2026-12-24 | S95 slice 1 | accessibility | accessibility | Should fix | Reload loses the focus, and says nothing on the request page | fixed |
+| 2026-12-24 | S95 slice 1 | ux | stale-version | Should fix | Reload drops typed notes and ticks without saying so | fixed |
+| 2026-12-24 | S95 slice 1 | wording | wording | Should fix | An email at another company called "company email" | fixed |
+| 2026-12-24 | S95 slice 1 | architect, engineer | duplicated-rule | Should fix | Handed-over numbers matched by company name, wrong when a company repeats | fixed |
+| 2026-12-24 | S95 slice 1 | tests | test-gap | Should fix | Bring back and the group message untested for the number rule | fixed |
+| 2026-12-24 | S95 slice 1 | database | missing-state | Later | A number corrected while its Close request is open | open |
+| 2026-12-24 | S95 slice 1 | tests | test-gap | Later | RELOAD on a finished or cancelled request, dropHandOver's number flag, a refused untick | open |
+| 2026-12-24 | S95 slice 1 | architect | test-gap | Later | The web's four parts and sentence not compared with the API's | open |
+| 2026-12-24 | S95 slice 1 | architect | duplicated-rule | Later | handedOver by kind still exported; reload() written twice | open |
+| 2026-12-24 | S95 slice 1 | accessibility | accessibility | Later | The ticks' hint isn't tied to their group | open |
+| 2026-12-24 | S95 slice 1 | wording, ux | wording | Later | "RingCentral afterwards", "keep using", the side card's "Remove each" | open |
 
 ## Proposed checks
 
@@ -1415,3 +1433,9 @@ From S94 slice 2 (Dec 24):
 - **accessibility:** "Focus after a self-removing button" also with a row action that removes its own row.
 - **deploy-overlap:** "Missing isn't null", now also S94 slice 2.
 - **demo-gap:** each list's reasons and states in one table, each needing a demo record (also S88 slice 1).
+
+From S95 slice 1 (Dec 24):
+- **accessibility:** the visual check fails on controls under 40px at 390px, checkbox labels included (now also S95 slice 1).
+- **accessibility:** "Focus after a self-removing button" also with a dialog's Reload, which disables the button it came from.
+- **stale-version:** each dialog's Reload says what is lost and returns the focus to where it was opened.
+- **test-gap:** type removal fixtures as RemovalProfile, so a shared number without its value fails typecheck.

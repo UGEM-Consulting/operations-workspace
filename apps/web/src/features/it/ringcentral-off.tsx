@@ -16,8 +16,8 @@ export const OffBefore = () => <p className={`${SMALL} text-muted-foreground`}>C
 
 /** The four ticks in Update. Some can be saved now and the rest later. */
 export function OffTicks({ value, onChange, legend = 'Turned off' }: { value: RingCentralOff[]; onChange: (value: RingCentralOff[]) => void; legend?: string }) {
-  return <fieldset className="grid gap-2"><legend className="mb-1 text-sm font-medium">{legend}</legend>
-    {RINGCENTRAL_OFF.map(item => <Checkbox key={item.value} name="ringCentralOff" value={item.value} label={item.label} checked={value.includes(item.value)}
+  return <fieldset className="grid gap-2 max-sm:gap-1"><legend className="mb-1 text-sm font-medium">{legend}</legend>
+    {RINGCENTRAL_OFF.map(item => <Checkbox key={item.value} name="ringCentralOff" value={item.value} label={item.label} className="max-sm:min-h-11 max-sm:items-center" checked={value.includes(item.value)}
       onChange={event => onChange(event.target.checked ? [...value, item.value] : value.filter(part => part !== item.value))} />)}
     <p className={`${SMALL} text-muted-foreground`}>Completed needs all four ticked. Something that was never on counts as off.</p></fieldset>;
 }

@@ -126,7 +126,7 @@ export function removalDetail(id: string): RemovalDetail | null {
       forwardToName: staffName(done ? (item.managerKey ?? 'manager') : 'manager2'), managerName: staffName(item.managerKey ?? 'manager'), recordedByName: staffName(item.managerKey ?? 'manager'), leftAt: item.left !== undefined ? midday(item.left) : null, note: null,
       numberOutcome: done ? 'KEPT' : null, completedAt: done ? midday(removal.due + 1) : null, emailAction: deleting ? 'DELETE' : 'ARCHIVE', emailDone: done ? 'ARCHIVED' : null, ringCentralOff: done ? ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'] : id === uid(19, 20) ? ['USER', 'SMS'] : [],
       // Section 95: one of their numbers at other companies goes to someone staying; the main one is closed.
-      handedOver: { email: false, number: false, elsewhere: id === uid(19, 20) ? ['Ridgeline Freight'] : [] },
+      handedOver: { email: false, number: false, elsewhere: id === uid(19, 20) ? [uid(88, 3)] : [] },
       profile: { displayName: fullName(item), position: item.position, companyEmail, ringCentralNumber: item.ringCentral ?? null, ringCentralExtension: item.extension ?? null, mcName: mc?.name ?? null, teamName: team?.name ?? null, setUpAt: midday(item.joined + 3), companyAccounts: OTHER_ACCOUNTS[id] ?? [],
         ...(id === uid(19, 20) ? { shared: { uses: [], usedBy: [{ kind: 'RINGCENTRAL' as const, value: '+12025550119', users: ['Jordan Lee'] }], handOverToId: uid(5, 2), handOverTo: 'Jordan Lee' } } : {}) } },
     tasks: list.map(task => ({ ...task, guide: checkedGuide('REMOVAL', task.key, task.key === 'GOOGLE_WORKSPACE' ? (deleting ? 'DELETE' : 'ARCHIVE') : '') })), activity: [{ id: `${id}-a1`, event: 'REMOVAL_REQUEST_CREATED', createdAt: at(-5), metadata: {} },
