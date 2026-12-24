@@ -1,6 +1,6 @@
 ## Section 94: Security, finding people and older history
 
-**Status:** approved by the user Dec 24, 2026, with all four defaults ("Approve, build slice 1"); reviewed the same day (docs/reviews/section-94-security-search-design.md). Slice 1 is being built.
+**Status:** approved by the user Dec 24, 2026, with all four defaults ("Approve, build slice 1"); reviewed the same day (docs/reviews/section-94-security-search-design.md). Slice 1 is on dev (Dec 24). Slice 2 is built, not merged.
 
 **Why:** the review of Admin › Security (docs/reviews/security-page-2026-12-22.md, findings 6, 7 and 12) found that a role change leaves the page after about 3 days, because every sign-in on a trusted device takes one of the 100 rows; that some rows don't say what changed; and that nobody can search 40 people. The user asked for this design on Dec 24.
 

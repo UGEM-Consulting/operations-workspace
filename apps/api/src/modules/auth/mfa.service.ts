@@ -364,15 +364,15 @@ export class MfaService {
   /**
    * Section 67: who uses which second step, who is locked out now, trusted devices, last sign-in and the security history.
    * Never secrets, codes, IPs or device labels; events show their kind, the account, who did it and the details picked for
-   * that kind (security-history.ts).
+   * that kind (security-history.ts). googleLinked is only yes or no, never the Google account's email (section 94).
    */
   async securityOverview() {
     const { mfaRequiredFor } = await this.policy();
-    const people: { id: string; firstName: string; lastName: string; email: string; role: Role; status: UserStatus; emergency: boolean; lastLoginAt: Date | null; method: MfaMethod | null; devices: number; departments: string[]; googleLinked: boolean }[] = await this.db.query(`SELECT u.id, u."firstName", u."lastName", u.email, u.role, u.status, u.emergency, u."lastLoginAt",
+    const people: { id: string; firstName: string; lastName: string; email: string; role: Role; status: UserStatus; emergency: boolean; lastLoginAt: Date | null; method: MfaMethod | null; devices: number; departments: string[]; googleLinked: boolean; googleSameEmail: boolean }[] = await this.db.query(`SELECT u.id, u."firstName", u."lastName", u.email, u.role, u.status, u.emergency, u."lastLoginAt",
       m.method, (SELECT count(*)::integer FROM staff_trusted_devices d WHERE d."userId" = u.id AND d."authVersion" = u."authVersion" AND d."expiresAt" > now()) AS devices,
       ARRAY(SELECT department FROM staff_view_access v WHERE v."userId" = u.id) AS departments,
-      EXISTS (SELECT 1 FROM staff_google_links g WHERE g."userId" = u.id AND g.email = lower(u.email)) AS "googleLinked"
-      FROM users u LEFT JOIN staff_mfa m ON m."userId" = u.id AND m."confirmedAt" IS NOT NULL ORDER BY u.status, lower(u."firstName"), lower(u."lastName")`);
+      g."userId" IS NOT NULL AS "googleLinked", COALESCE(g.email = lower(u.email), false) AS "googleSameEmail"
+      FROM users u LEFT JOIN staff_google_links g ON g."userId" = u.id LEFT JOIN staff_mfa m ON m."userId" = u.id AND m."confirmedAt" IS NOT NULL ORDER BY u.status, lower(u."firstName"), lower(u."lastName")`);
     const locks: { key: string; expiresAt: Date }[] = await this.db.query(`SELECT key, "expiresAt" FROM login_attempts WHERE key = ANY($1::text[]) AND "expiresAt" > now()`, [people.map(person => codeKeys(person.id).lock)]);
     const lockedUntil = new Map(locks.map(lock => [lock.key, lock.expiresAt]));
     const passwords = await wrongPasswords(this.db, people.map(person => person.email));
@@ -387,14 +387,14 @@ export class MfaService {
     // code for one (section 92 slice 4).
     const administratorsTold = await this.moduleRef.get(NotificationsService, { strict: false }).administratorsTold();
     return { policy: mfaRequiredFor, administratorsTold, events, people: people.map(person => {
-      const { departments, googleLinked, ...shown } = person;
+      const { departments, googleSameEmail, ...shown } = person;
       return { ...shown, required: person.status === UserStatus.ACTIVE && required({ ...person, departments }),
         // Nobody can sign in to an account that is off, so its lock needs nothing (section 92).
         lockedUntil: person.status === UserStatus.ACTIVE ? lockedUntil.get(codeKeys(person.id).lock) ?? null : null,
         // 10 or more wrong passwords in 15 minutes (section 92 slice 3).
         passwords: person.status === UserStatus.ACTIVE ? passwords.get(person.email.toLowerCase()) ?? null : null,
         // Linked, with the same email still, and on for their domain: Google signs them in now.
-        canUseGoogle: googleLinked && googleDomains.has(domainOf(person.email)) };
+        canUseGoogle: googleSameEmail && googleDomains.has(domainOf(person.email)) };
     }) };
   }
   /**

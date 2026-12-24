@@ -75,7 +75,7 @@ export function users(): (StaffUser & { memberId: string | null; mustChangePassw
     { id: uid(3, 13), firstName: 'Sam', lastName: 'Reed', email: 'sam.reed@example.test', role: 'SYSTEM_ADMIN' },
   ];
   return [...Object.values(STAFF), ...extra].map(user => ({ ...user, status: user.id === uid(3, 11) ? 'INACTIVE' : 'ACTIVE', mfaEnabled: true, mfaMethod: user.role === 'SYSTEM_ADMIN' ? 'TOTP' as const : 'EMAIL' as const,
-    memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, emergency: false, administratorsTold: true, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [],
+    memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, emergency: user.id === uid(3, 13), administratorsTold: true, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [],
     // Section 71 part 1: three people linked Google (one's email changed in Google since).
     google: ['SYSTEM_ADMIN', 'IT_SPECIALIST', 'SAFETY_LEAD'].includes(user.role) ? { emailDiffers: user.role === 'SAFETY_LEAD', lastSignInAt: at(0, -2) } : null }));
 }
@@ -95,13 +95,13 @@ export const retentionDue = (): DueList => ({ total: 3, page: 1, pageSize: 20, d
 ] });
 export const retentionRuns = (): { items: RetentionRun[] } => ({ items: [] });
 
-/** GET security (section 67): fictional people with their second step, one locked out after wrong codes, one after 20 wrong passwords, one with 12 (section 92). Its history is in security.ts. */
+/** GET security (section 67): fictional people with their second step, one locked out after wrong codes, one after 20 wrong passwords, one with 12 (section 92), one who must set up two-step verification for view-only access to Dispatch (section 94). Its history is in security.ts. */
 export function staffSecurity(): StaffSecurity {
   const minutes = (from: number) => new Date(Date.now() + from * 60_000).toISOString();
-  const people = users().map((user, index) => ({ id: user.id, firstName: user.firstName, lastName: user.lastName, email: user.email, role: user.role, status: user.status, emergency: false,
-    lastLoginAt: index === 1 ? null : at(-(index % 4)), method: user.mfaEnabled ? user.mfaMethod ?? null : null, devices: user.mfaMethod === 'EMAIL' ? 1 : 0, required: user.role === 'SYSTEM_ADMIN',
+  const people = users().map((user, index) => { const mustSetUp = user.id === uid(3, 9); return { id: user.id, firstName: user.firstName, lastName: user.lastName, email: user.email, role: user.role, status: user.status, emergency: !!user.emergency,
+    lastLoginAt: index === 1 ? null : at(-(index % 4)), method: mustSetUp ? null : user.mfaMethod ?? null, devices: user.mfaMethod === 'EMAIL' && !mustSetUp ? 1 : 0, required: user.role === 'SYSTEM_ADMIN' || mustSetUp,
     lockedUntil: index === 2 ? minutes(40) : null,
-    passwords: index === 3 ? { count: 20, since: minutes(-6), until: minutes(9), locked: true } : index === 4 ? { count: 12, since: minutes(-3), until: minutes(12), locked: false } : null, canUseGoogle: !!user.google && !user.google.emailDiffers }));
+    passwords: index === 3 ? { count: 20, since: minutes(-6), until: minutes(9), locked: true } : index === 4 ? { count: 12, since: minutes(-3), until: minutes(12), locked: false } : null, canUseGoogle: !!user.google && !user.google.emailDiffers, googleLinked: !!user.google }; });
   return { policy: 'ADMINS', administratorsTold: true, people };
 }
 

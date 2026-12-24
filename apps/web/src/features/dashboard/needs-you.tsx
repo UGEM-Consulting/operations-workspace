@@ -4,6 +4,7 @@ import { AlertTriangle, CalendarClock, KeyRound, Lock, Mail, Pause, PhoneOff, Se
 import { followUpTitle } from '@/features/it/follow-up-words';
 import { taskHref } from '@/features/it/task-href';
 import { lockRows } from '@/features/users/lock-words';
+import { missingTwoStep, NEEDS_ATTENTION_HREF } from '@/features/users/people-list';
 import { JOBS_ROW, type Line, needsYouJobs, needsYouText, placeJobsRow, undeliveredRows } from '@/features/health/job-view';
 import type { NeedsYou as NeedsYouData, NeedsYouJobs, StaffSecurity } from '@/lib/api-schemas';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -48,8 +49,8 @@ export function needsYouRows(data: NeedsYouData | null, security: StaffSecurity 
   for (const key of data.googleKeys ?? []) rows.push({ key: `gkey-${key.id}`, tone: key.keyRefusedAt ? 'danger' : 'warning', icon: key.keyRefusedAt ? AlertTriangle : KeyRound,
     title: `Replace the Google key for ${key.mcName}`, detail: key.keyRefusedAt ? `Google refused it, so ${key.domain} is checked by hand until a new key passes the test` : `Its 90 days end ${dayLabel(key.replaceBy.slice(0, 10), false)} · ${key.domain}`,
     href: `/settings/google/${key.id}`, action: 'Open connection' });
-  const missing = security?.people.filter(person => person.status === 'ACTIVE' && person.required && !person.method) ?? [];
-  if (missing.length) rows.push({ key: 'mfa', tone: 'info', icon: KeyRound, title: `${missing.length} ${missing.length === 1 ? 'person is' : 'people are'} required to use two-step verification and hasn’t set it up`, detail: missing.map(person => `${person.firstName} ${person.lastName}`).join(', '), href: '/staff-security', action: 'Open Security' });
+  const missing = security?.people.filter(missingTwoStep) ?? [];
+  if (missing.length) rows.push({ key: 'mfa', tone: 'info', icon: KeyRound, title: `${missing.length} ${missing.length === 1 ? 'person is' : 'people are'} required to use two-step verification and ${missing.length === 1 ? 'hasn’t' : 'haven’t'} set it up`, detail: missing.map(person => `${person.firstName} ${person.lastName}`).join(', '), href: NEEDS_ATTENTION_HREF, action: 'Open Security' });
   return placeJobsRow(rows, jobsRow, !!jobs?.urgent, work);
 }
 
