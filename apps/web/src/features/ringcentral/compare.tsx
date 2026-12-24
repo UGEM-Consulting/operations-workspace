@@ -88,7 +88,8 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
     // Where it is put right: IT's own open checklist, else the person's page (administrators; IT asks their manager).
     const fix = rcFix(row, mcOf(row)), member = data.canOpenMember && row.here?.memberId ? `/dispatch/dispatchers/${row.here.memberId}` : null;
     const words = fix.text && <span className="max-w-60 text-right text-xs text-muted-foreground max-sm:flex-1 max-sm:text-left">{fix.text}</span>;
-    const main = row.kind === 'NOBODY_HERE' && !row.here ? data.canChange && <Button size="sm" variant="outline" className="max-sm:min-h-10 max-sm:flex-1" disabled={busy} aria-label={`Record as company line: ${number}`} onClick={() => ask(row, 'line')}>Record as company line</Button>
+    // In two accounts goes by itself, so it has nothing to open.
+    const main = row.kind === 'TWO_ACCOUNTS' ? null : row.kind === 'NOBODY_HERE' && !row.here ? data.canChange && <Button size="sm" variant="outline" className="max-sm:min-h-10 max-sm:flex-1" disabled={busy} aria-label={`Record as company line: ${number}`} onClick={() => ask(row, 'line')}>Record as company line</Button>
       : row.here?.removalId ? link(`/it/tasks/removals/${row.here.removalId}`, 'Open removal') : row.here?.setupId ? link(`/it/tasks/${row.here.setupId}`, 'Open setup')
       : member && !fix.portal ? link(member, 'Open their page') : words;
     return <span id={rowId(row)} className="flex items-center justify-end gap-2 max-sm:w-full max-sm:justify-start">{main}{data.canChange && <DropdownMenu label={`More for ${number}`} triggerIcon={Ellipsis} className="shrink-0" align="end" items={[row.known
