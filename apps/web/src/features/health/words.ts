@@ -62,7 +62,8 @@ export const KIND: Record<string, string> = { SETUP_COMPLETE: 'Setup complete', 
   IT_LEAVE_RESTORE: 'Leave: restore', TRUCK_GROUP_CHANGE: 'Truck group change', LB_SEAT_WAITING: 'Load board seat waiting', LB_SEAT_ASKED: 'Load board seat asked',
   CLAIM_REPORT: 'Claim report', INSURANCE_EXPIRING: 'Insurance expiring', CLAIM_DUE: 'Claim date due', ACCIDENT_REPORTED: 'Accident reported', INCIDENT_ASKED: 'Accident to record', IT_SIGN_IN_WAITING: 'Team lead sign-in waiting', IT_ACCOUNT_WAITING: 'Account request waiting',
   IT_REMOVAL_OVERDUE: 'Removals overdue', IT_HELP_WAITING: 'Help request from Telegram', IT_HELP_URGENT: 'Urgent help request', IT_HELP_POSSIBLE: 'Possible request for IT', IT_HELP_PASSWORD: 'Password seen in a group', IT_OVERDUE_TO_GM: 'Removals overdue (GM)', EMERGENCY_SIGN_IN: 'Emergency administrator signed in', ADMIN_CHANGED: 'Administrator added or changed',
-  CHANGES_REQUESTED: 'Changes requested', APPROVED: 'Approved', REJECTED: 'Rejected', STAFF_BATCH: 'Daily or weekly summary', DRIVER_REMINDER: 'Document reminder', ANNOUNCEMENT: 'Announcement' };
+  CHANGES_REQUESTED: 'Changes requested', APPROVED: 'Approved', REJECTED: 'Rejected', STAFF_BATCH: 'Daily or weekly summary', DRIVER_REMINDER: 'Document reminder', ANNOUNCEMENT: 'Announcement', SAFETY_WEEKLY: 'Safety weekly summary',
+  ONB_REVIEW: 'Onboarding: waiting for review', ONB_APPROVED: 'Onboarding: approved', ONB_SETUP_DONE: 'Onboarding: IT setup finished', ONB_LEAVING: 'Offboarding: leaving', ONB_LAST_DAY: 'Offboarding: last day', ONB_REMOVED: 'Offboarding: accounts removed' };
 // Safe failure codes, in words: every one a message (the API's MESSAGE_REASONS) or a job can record. whyWords adds the code to one that isn't here.
 export const WHY: Record<string, string> = { MAX_ATTEMPTS: 'Gave up after 5 tries', FORBIDDEN: 'The bot was blocked or removed', NOT_CONNECTED: 'Not connected to Telegram',
   INACTIVE: 'Account turned off', TIMEOUT: 'Timed out', NETWORK: 'Couldn’t reach the service', RATE_LIMITED: 'Too many messages at once', SERVER: 'The service had an error',
@@ -120,6 +121,28 @@ export const FAILURE_HELP: Record<string, { means: string; todo: string }> = {
   FAILED: { means: 'Something went wrong that has no code of its own.', todo: 'Usually nothing: the next run tries again. If it keeps happening, check the server’s logs.' },
   BAD_ANSWER: { means: 'The service answered with something the workspace didn’t expect.', todo: 'Usually brief; the next run tries again. If it keeps happening, check the server’s logs.' },
 };
+/** Section 93 slice 4: why an alert reached nobody, by the API's LOST_REASONS (health/reached-nobody.ts), and what to do. It isn't sent later, so nothing here offers Try again. */
+const OPEN_PAGES = 'Open the page beside each alert and look for what came in that day.';
+export const LOST_HELP: Record<string, { title: string; means: string; todo: string }> = {
+  NO_BOT: { title: 'Telegram wasn’t set up', means: 'The bot wasn’t set up when the alert was made, so it was skipped.', todo: OPEN_PAGES },
+  NO_EMAIL: { title: 'Email wasn’t set up', means: 'Email wasn’t set up when the alert was made, so it was skipped.', todo: OPEN_PAGES },
+  NOT_CONNECTED: { title: 'Not connected to Telegram', means: 'Nobody the alert is for has connected Telegram, and no group gets it.', todo: 'Ask them to connect Telegram in Account security. Some alerts can go to a group instead: see Where each alert goes in Admin › Telegram.' },
+  NO_ADDRESS: { title: 'No address to send to', means: 'There was no email address to send it to.', todo: 'Add the missing email address, so the next one can go.' },
+  UNLINKED: { title: 'The group isn’t linked any more', means: 'The group was unlinked before the alert went, and nobody else gets it.', todo: 'If the group should get alerts, link it again in Admin › Telegram.' },
+};
+/** An applicant whose update was skipped wasn't told anything. */
+export const TELL_APPLICANTS = 'Applicants listed there weren’t told, so contact them.';
+/** Where to look for what an alert was about. */
+export const LOOK_AT: Record<'IT' | 'HELP' | 'REMOVALS' | 'APPLICATIONS' | 'DISPATCHERS' | 'CLAIMS' | 'REPORTS' | 'POLICIES' | 'DRIVERS' | 'EXPIRING' | 'SECURITY', { label: string; href: string }> = {
+  IT: { label: 'IT tasks', href: '/it/tasks' }, HELP: { label: 'IT tasks', href: '/it/tasks?view=help' }, REMOVALS: { label: 'IT tasks', href: '/it/tasks?view=removal' },
+  APPLICATIONS: { label: 'Applications', href: '/onboarding/applications' }, DISPATCHERS: { label: 'Dispatchers', href: '/dispatch/dispatchers' }, CLAIMS: { label: 'Claims', href: '/insurance/claims' }, REPORTS: { label: 'Claims from Telegram', href: '/insurance/claims/reports' },
+  POLICIES: { label: 'Policies', href: '/insurance/policies' }, DRIVERS: { label: 'Drivers', href: '/safety/drivers' }, EXPIRING: { label: 'Expiring documents', href: '/safety/expiring' }, SECURITY: { label: 'Security', href: '/staff-security' },
+};
+export const PAGE_OF: Record<string, keyof typeof LOOK_AT> = { SETUP_COMPLETE: 'APPLICATIONS', REVIEW_WAITING: 'APPLICATIONS', CHANGES_REQUESTED: 'APPLICATIONS', APPROVED: 'APPLICATIONS', REJECTED: 'APPLICATIONS', ONB_REVIEW: 'APPLICATIONS', ONB_APPROVED: 'APPLICATIONS',
+  IT_SETUP_WAITING: 'IT', IT_LEAVE_SUSPEND: 'IT', IT_LEAVE_RESTORE: 'IT', LB_SEAT_WAITING: 'IT', IT_SIGN_IN_WAITING: 'IT', IT_ACCOUNT_WAITING: 'IT', ONB_SETUP_DONE: 'IT',
+  IT_REMOVAL_WAITING: 'REMOVALS', IT_REMOVAL_SCHEDULED: 'REMOVALS', IT_REMOVAL_DUE: 'REMOVALS', IT_REMOVAL_NOW: 'REMOVALS', IT_REMOVAL_OVERDUE: 'REMOVALS', IT_OVERDUE_TO_GM: 'REMOVALS', ONB_LEAVING: 'REMOVALS', ONB_LAST_DAY: 'REMOVALS', ONB_REMOVED: 'REMOVALS',
+  IT_HELP_WAITING: 'HELP', IT_HELP_URGENT: 'HELP', LB_SEAT_ASKED: 'DISPATCHERS', CLAIM_REPORT: 'REPORTS', CLAIM_DUE: 'CLAIMS', INCIDENT_ASKED: 'DRIVERS', ACCIDENT_REPORTED: 'DRIVERS', TRUCK_GROUP_CHANGE: 'DRIVERS', INSURANCE_EXPIRING: 'POLICIES',
+  STAFF_BATCH: 'EXPIRING', SAFETY_WEEKLY: 'EXPIRING', DRIVER_REMINDER: 'EXPIRING', EMERGENCY_SIGN_IN: 'SECURITY', ADMIN_CHANGED: 'SECURITY' };
 /** What to do about a message (section 93), where a job's advice would be wrong: it is never tried again on a next run. */
 const AGAIN = 'It isn’t sent again by itself. Use Try again if it’s offered.', LOOK = `${AGAIN} If others fail too, look at Background jobs for a problem with Telegram or email.`;
 export const MESSAGE_HELP: Record<string, { means: string; todo: string }> = {

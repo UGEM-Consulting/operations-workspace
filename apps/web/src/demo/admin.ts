@@ -141,6 +141,8 @@ export function systemHealth(): SystemHealth {
     ],
     // Section 93: they wait because Safety reminders is late.
     waiting: [{ outbox: 'SAFETY', kind: 'DRIVER_REMINDER', to: 'DRIVER', channel: 'EMAIL', count: 4, since: at(0, -3.4) }],
+    // Slice 4: Telegram's setting was lost for a while yesterday, and the claims manager hasn't connected Telegram.
+    reachedNobody: [{ kind: 'IT_REMOVAL_WAITING', to: ['IT_SPECIALIST'], reasons: ['NO_BOT'], count: 3, latest: at(-1, -2) }, { kind: 'CLAIM_DUE', to: ['INSURANCE_CLAIMS_MANAGER'], reasons: ['NOT_CONNECTED'], count: 2, latest: at(0, -5) }],
     counts: { failed: 3, stuck: 0, recent: { failed: 2, turnedOff: 0, stuck: 0, waiting: 4 } },
     jobs: [...['SENDING_EMAIL', 'TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING'].map(name => job(name)),
       job('SAFETY_REMINDERS', { state: 'LATE', needsLook: true, lastOkAt: at(0, -4), lastFinishedAt: at(0, -4), dueAt: at(0, -3.5) }), job('INSURANCE_REMINDERS'),

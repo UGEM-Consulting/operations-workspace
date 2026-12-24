@@ -15,7 +15,7 @@ import { ShowMore } from '@/components/ui/show-more';
 import { useToast } from '@/components/ui/toast';
 import { mutate } from '@/lib/client-api';
 import type { SystemHealth } from '@/lib/api-schemas';
-import { banner, finishedAt, isTurnedOff, type Job, jobEvery, jobName, type Line, type Message, type MessageLine, notRetried, problems, PROBLEMS_SHOWN, retryAdvice, splitJobs, splitMessages, stateLines, stateOf, stateWords, waitsForSetup, whyFailed, whyWords } from './job-view';
+import { banner, finishedAt, isTurnedOff, type Job, jobEvery, jobName, type Line, lookAt, LOST_SHOWN, type Lost, lostFor, lostWhy, type Message, type MessageLine, notRetried, problems, PROBLEMS_SHOWN, retryAdvice, splitJobs, splitMessages, stateLines, stateOf, stateWords, waitsForSetup, whyFailed, whyWords } from './job-view';
 import { KIND, OUTBOX, TO, TO_MANY, WAITING_HELP } from './words';
 
 const word = (map: Record<string, string>, key: string | null) => (key ? map[key] ?? key.replace(/_/g, ' ').toLowerCase() : '—');
@@ -42,6 +42,24 @@ function JobRows({ jobs, setup, caption }: { jobs: Job[]; setup: SystemHealth['s
       <span className="text-xs text-muted-foreground">{jobEvery(job)}</span>
     </li>)}</ul>
   </>;
+}
+const lostKey = (line: Lost) => `${line.kind}-${line.to.join()}-${line.reasons.join()}`;
+/** Section 93 slice 4: alerts no one got, which aren't sent later: how many of each, why, and the page that has what they were about. */
+function LostRows({ lines, caption }: { lines: Lost[]; caption: string }) {
+  return <><Table caption={caption} rows={lines} rowKey={lostKey} className={`${FIXED} max-sm:hidden [&_th:nth-child(3)]:w-20`} columns={[
+    { key: 'what', label: 'What', primary: true, cell: line => <span className="flex flex-col"><span>{word(KIND, line.kind)}</span><span className="text-xs text-muted-foreground md:hidden">For: {lostFor(line)}</span></span> },
+    { key: 'for', label: 'For', hideBelow: 'md', cell: lostFor },
+    { key: 'count', label: 'Alerts', align: 'right', cell: line => line.count },
+    { key: 'latest', label: 'Latest', muted: true, cell: line => <LocalTime iso={line.latest} format="dayTime" /> },
+    { key: 'why', label: 'Why', cell: lostWhy },
+    { key: 'look', label: 'Look at', cell: line => { const page = lookAt(line); return page ? <Link href={page.href} className="font-medium text-primary underline underline-offset-2">{page.label}</Link> : '—'; } },
+  ]} />
+    <ul aria-label={caption} className="divide-y divide-border border-t border-border sm:hidden">{lines.map(line => { const page = lookAt(line); return <li key={lostKey(line)} className="flex flex-col items-start gap-1 px-4 py-3">
+      <span className="flex w-full items-start justify-between gap-3 text-sm font-medium"><span className="min-w-0">{word(KIND, line.kind)}</span><span className="shrink-0">{line.count} {line.count === 1 ? 'alert' : 'alerts'}</span></span>
+      <span className="text-xs text-muted-foreground">{lostWhy(line)}</span>
+      <span className="text-xs text-muted-foreground">For: {lostFor(line)} · latest <span className="whitespace-nowrap"><LocalTime iso={line.latest} format="dayTime" /></span></span>
+      {page && <Button asChild size="sm" variant="outline" className="h-11"><Link href={page.href}>Open {page.label}</Link></Button>}
+    </li>; })}</ul></>;
 }
 function ProblemRows({ items }: { items: ReturnType<typeof problems> }) {
   return <dl className="divide-y divide-border border-t border-border">{items.map(item => <div key={item.key} className="space-y-1 px-4 py-3 text-sm sm:px-5">
@@ -73,11 +91,11 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Request failed'); }
     finally { setPending(false); }
   }
-  const top = banner(data), { first, rest, more } = splitJobs(data.jobs), help = problems(data), total = data.counts.failed + data.counts.stuck;
+  const top = banner(data), { first, rest, more } = splitJobs(data.jobs), help = problems(data), lost = data.reachedNobody ?? [], total = data.counts.failed + data.counts.stuck;
   const lines = splitMessages(data), waits = !!data.waiting?.length;
   const order = waits ? `: ${data.counts.stuck ? 'stuck and waiting ones' : 'waiting ones'} first, then the newest. Waiting ones are one line for each kind.` : `, ${data.counts.stuck ? 'stuck ones first, then the newest' : 'newest first'}.`;
   // See background jobs, and Needs you's row, land on the card's title, below the top bar.
-  const jobsTitle = useRef<HTMLHeadingElement>(null);
+  const jobsTitle = useRef<HTMLHeadingElement>(null), lostTitle = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (window.location.hash === '#background-jobs') jobsTitle.current?.focus({ preventScroll: true }); }, []);
   const waitsFor = (waiting: NonNullable<MessageLine['waiting']>) => { const missing = waitsForSetup(waiting, data.setup); return missing ? WAITING_HELP[missing].title : 'Goes by itself'; };
   const toWhom = ({ message, waiting }: MessageLine) => (message ? TO[message.to] : (waiting.count > 1 && TO_MANY[waiting.to]) || TO[waiting.to]) ?? 'Recorded recipient';
@@ -107,13 +125,20 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
   const advice = retry && retryAdvice(retry.channel, data);
   return <div className="space-y-6">
     <Alert tone={top.tone} title={top.title}><p>{top.text}</p>
-      {top.jobs && <Button asChild size="sm" variant="outline" className="mt-2 max-sm:h-11"><a href="#background-jobs">See background jobs<ArrowDown aria-hidden="true" className="size-4" /></a></Button>}</Alert>
+      {(top.jobs || top.lost) && <div className="mt-2 flex flex-wrap gap-2">
+        {top.jobs && <Button asChild size="sm" variant="outline" className="max-sm:h-11"><a href="#background-jobs">See background jobs<ArrowDown aria-hidden="true" className="size-4" /></a></Button>}
+        {top.lost && <Button asChild size="sm" variant="outline" className="max-sm:h-11"><a href="#reached-nobody">See these alerts<ArrowDown aria-hidden="true" className="size-4" /></a></Button>}</div>}</Alert>
     <Card>
       <CardHeader headingRef={messagesTitle} headingId="messages-not-delivered" title="Messages not delivered" description={`The last 30 days${order}${total > data.messages.length ? ` Only the first ${data.messages.length} of ${total} that failed or are stuck are listed here.` : ''} Try again is offered once, within a week, for staff alerts and applicant updates; never for announcements, Safety reminders or groups.`} />
       {lines.first.length ? <div className="mt-3">{messageRows(lines.first, 'Messages not delivered')}
         {lines.rest.length > 0 && <ShowMore more={lines.more} fewer="Show fewer messages">{messageRows(lines.rest, 'More messages not delivered')}</ShowMore>}</div>
         : <p className="px-4 pb-4 pt-3 text-sm text-muted-foreground sm:px-5 sm:pb-5">No message failed or is waiting.</p>}
     </Card>
+    {lost.length > 0 && <Card>
+      <CardHeader headingRef={lostTitle} headingId="reached-nobody" title="Alerts that reached nobody" description="The last 7 days. These aren’t sent later, so look at each one’s page." />
+      <div className="mt-3"><LostRows lines={lost.slice(0, LOST_SHOWN)} caption="Alerts that reached nobody" />
+        {lost.length > LOST_SHOWN && <ShowMore more={`Show ${lost.length - LOST_SHOWN} more`}><LostRows lines={lost.slice(LOST_SHOWN)} caption="More alerts that reached nobody" /></ShowMore>}</div>
+    </Card>}
     <div className="grid items-start gap-6 xl:grid-cols-5">
       <Card className="xl:col-span-3">
         <CardHeader headingRef={jobsTitle} headingId="background-jobs" title="Background jobs" description="What needs a look comes first. Finished means the run ended, even if it failed or had nothing to do." />

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { banner, canPlan, finishedAt, isTurnedOff, type Job, jobEvery, JOBS_ROW, jobsTitle, needsYouJobs, needsYouText, notRetried, placeJobsRow, problems, retryAdvice, rowsToPlan, sortJobs, splitJobs, splitMessages, stateLines, stateOf, stateWords, undeliveredRows, undeliveredTotal, whyFailed, whyWords } from './job-view.ts';
-import { FAILURE_HELP, JOB, JOB_HELP, MESSAGE_HELP, MISSING, REASON, SAME_PROBLEM, STATE, WHY } from './words.ts';
+import { banner, canPlan, finishedAt, isTurnedOff, type Job, jobEvery, JOBS_ROW, jobsTitle, lookAt, type Lost, lostFor, lostWhy, needsYouJobs, needsYouText, notRetried, placeJobsRow, problems, retryAdvice, rowsToPlan, sortJobs, splitJobs, splitMessages, stateLines, stateOf, stateWords, undeliveredRows, undeliveredTotal, whyFailed, whyWords } from './job-view.ts';
+import { FAILURE_HELP, JOB, JOB_HELP, KIND, LOST_HELP, MESSAGE_HELP, MISSING, PAGE_OF, REASON, SAME_PROBLEM, STATE, WHY } from './words.ts';
 
 // Section 90 slice 1: the words, order and limits of System health's jobs.
 const T = '2026-12-22T15:00:00.000Z', EARLIER = '2026-12-22T11:00:00.000Z';
@@ -35,7 +35,7 @@ describe('System health’s jobs (section 90)', () => {
   it('keeps the earlier rule for an API that sends no state', () => {
     assert.deepEqual([old('LEAVING'), old('LEAVING', { lastFailedAt: '2026-12-22T16:00:00.000Z' }), old('LEAVING', { lastOkAt: null }), old('LEAVING', { lastRunAt: null, lastOkAt: null })].map(stateOf), ['WORKING', 'FAILING', 'NOTHING_YET', 'NOT_RECORDED']);
     assert.equal(finishedAt(old('LEAVING')), T);
-    assert.deepEqual(page([old('LEAVING')]), { tone: 'success', jobs: false, title: 'Everything is working', text: 'No undelivered messages in the last 30 days. Every background job’s last run worked.' });
+    assert.deepEqual(page([old('LEAVING')]), { tone: 'success', jobs: false, lost: false, title: 'Everything is working', text: 'No undelivered messages in the last 30 days. Every background job’s last run worked.' });
   });
   it('lists failing, lost and late jobs first, then the rest, then what is off or not set up', () => {
     const list = [job('TELEGRAM_READ', { state: 'OFF' }), job('LEAVING'), late('SAFETY_REMINDERS'), job('RC_READ', { state: 'NOT_SET_UP' }), job('CLAIM_VIDEOS', { state: 'LOST_SETUP', needsLook: true }), failing('GOOGLE_READ'), job('RETENTION', { state: 'NOTHING_YET' })];
@@ -58,7 +58,7 @@ describe('System health’s jobs (section 90)', () => {
     assert.equal(jobsTitle(Array.from({ length: 15 }, (_, index) => late(`J${index}`))), 'Late: J0, J1 and 13 more jobs');
   });
   it('writes the banner’s three states', () => {
-    assert.deepEqual(page([failing('LEAVING')], { failed: 127, stuck: 3 }), { tone: 'warning', jobs: true, title: `Failing: ${JOB.LEAVING.label}`, text: '127 not delivered in the last 30 days, 3 stuck sending.' });
+    assert.deepEqual(page([failing('LEAVING')], { failed: 127, stuck: 3 }), { tone: 'warning', jobs: true, lost: false, title: `Failing: ${JOB.LEAVING.label}`, text: '127 not delivered in the last 30 days, 3 stuck sending.' });
     assert.equal(page([late('LEAVING')], undefined, false).text, 'Telegram alerts are being skipped.');
     assert.equal(page([job('LEAVING')], { failed: 1, stuck: 2 }).title, '1 not delivered in the last 30 days · 2 stuck sending');
     assert.equal(page([job('LEAVING'), job('RC_READ', { state: 'NOT_SET_UP' }), job('GOOGLE_TRANSFERS', { state: 'OFF' })]).text, 'No undelivered messages in the last 30 days. Every job that is on and set up is running on time. 1 job is turned off and 1 isn’t set up.');
@@ -158,6 +158,42 @@ describe('System health’s jobs (section 90)', () => {
     assert.deepEqual(says([job('LEAVING')], { waiting: 4 }, false).slice(0, 2), ['warning', '4 waiting over an hour']);
     assert.deepEqual(says([late('STAFF_ALERTS')], { waiting: 4 }, false), ['warning', 'Late: Staff alerts', 'Telegram alerts are being skipped. 4 waiting over an hour.']);
     assert.deepEqual(says([late('STAFF_ALERTS')], { turnedOff: 2 }), ['warning', 'Late: Staff alerts', 'No undelivered messages in the last 7 days, except to accounts that are turned off.']);
+  });
+  it('says in the banner which alerts reached nobody, only for a missing Telegram or email (section 93 slice 4)', () => {
+    const line = (reasons: string[], count: number, kind = 'IT_REMOVAL_WAITING'): Lost => ({ kind, to: ['IT_SPECIALIST'], reasons, count, latest: T }), FINE = 'Every job that is on and set up is running on time.';
+    const says = (jobs: Job[], reachedNobody: Lost[] | undefined, recent = {}, telegram = true) => banner({ jobs, reachedNobody, counts: { failed: 0, stuck: 0, recent: { failed: 0, turnedOff: 0, stuck: 0, waiting: 0, ...recent } }, setup: { telegram, email: true } } as never);
+    const bot = [line(['NO_BOT'], 3), line(['NO_BOT'], 2, 'REVIEW_WAITING'), line(['NOT_CONNECTED'], 9)], five = '5 alerts reached nobody while Telegram wasn’t set up';
+    assert.deepEqual(says([job('LEAVING')], bot), { tone: 'info', jobs: false, lost: true, title: five, text: `They were skipped in the last 7 days and aren’t sent later. ${FINE}` });
+    assert.deepEqual(says([job('LEAVING')], bot, {}, false), { tone: 'info', jobs: false, lost: true, title: 'Telegram isn’t set up', text: `${five}. ${FINE}` });
+    assert.deepEqual(says([failing('TELEGRAM_READ')], bot, { failed: 3, waiting: 4 }), { tone: 'warning', jobs: true, lost: true, title: 'Failing: Reading Telegram', text: `${five}. 3 not delivered in the last 7 days, 4 waiting over an hour.` });
+    assert.deepEqual([says([failing('TELEGRAM_READ')], bot).text, says([job('LEAVING')], bot, { failed: 1 }).tone, says([job('LEAVING')], bot, { failed: 1 }).lost], [`${five}.`, 'warning', true]);
+    // One alert, and email.
+    assert.deepEqual([says([job('LEAVING')], [line(['NO_BOT'], 1)])].map(({ title, text }) => [title, text]), [['1 alert reached nobody while Telegram wasn’t set up', `It was skipped in the last 7 days and isn’t sent later. ${FINE}`]]);
+    assert.equal(says([job('LEAVING')], [line(['NO_EMAIL'], 2)]).title, '2 alerts reached nobody while email wasn’t set up');
+    assert.equal(says([job('LEAVING')], [line(['NO_EMAIL'], 2), line(['NO_BOT', 'NOT_CONNECTED'], 1)]).title, '3 alerts reached nobody while Telegram or email wasn’t set up');
+    // Someone who never connects, or an unlinked group, never changes the banner; neither does an older API.
+    for (const lines of [[line(['NOT_CONNECTED'], 9), line(['NO_ADDRESS'], 1), line(['UNLINKED'], 1)], [], undefined]) assert.deepEqual([says([job('LEAVING')], lines).tone, says([job('LEAVING')], lines).lost], ['success', false]);
+    assert.match(says([job('LEAVING')], [], {}, false).text, /^Telegram alerts are being skipped\./);
+  });
+  it('says who an alert that reached nobody was for, why, and where to look (section 93 slice 4)', () => {
+    assert.deepEqual([lostFor({ to: ['IT_SPECIALIST'], count: 3 }), lostFor({ to: ['IT_SPECIALIST'], count: 1 }), lostFor({ to: ['INSURANCE_CLAIMS_MANAGER'], count: 2 }), lostFor({ to: ['GROUP_IT', 'IT_SPECIALIST', 'SYSTEM_ADMIN'], count: 1 }), lostFor({ to: ['NEW_ROLE'], count: 1 })],
+      ['IT specialists', 'An IT specialist', 'The claims manager', 'IT’s group, IT specialists and administrators', 'Recorded recipients']);
+    assert.equal(lostWhy({ reasons: ['UNLINKED', 'NOT_CONNECTED', 'NO_EMAIL'] }), 'Email wasn’t set up · Not connected to Telegram · The group isn’t linked any more');
+    assert.equal(lookAt({ kind: 'SOMETHING_NEW' }), null);
+    // Every kind the API can list has its name and its page, and every reason its words.
+    const source4 = (file: string) => readFileSync(new URL(`../../../../api/src/modules/${file}`, import.meta.url), 'utf8'), quoted = (text: string) => [...text.replace(/\/\/.*/g, '').matchAll(/'([A-Z_]+)'/g)].map(match => match[1]);
+    const joining = ['IT_HELP_POSSIBLE', 'IT_HELP_PASSWORD'], kinds = [...quoted(/NOTIFICATION_KINDS = \[([^\]]*)\]/.exec(source4('updates/updates.entity.ts'))![1]), ...quoted(/ONBOARDING_KINDS = \[([^\]]*)\]/.exec(source4('updates/groups.ts'))![1]),
+      ...[...source4('updates/groups.ts').matchAll(/kinds: \[([^\]]*)\]/g)].flatMap(match => quoted(match[1])), 'CHANGES_REQUESTED', 'APPROVED', 'REJECTED', 'STAFF_BATCH', 'DRIVER_REMINDER'].filter(kind => !joining.includes(kind));
+    assert.ok(kinds.length > 40, `${kinds.length} kinds`);
+    assert.deepEqual([...new Set(kinds)].filter(kind => !Object.hasOwn(KIND, kind) || !Object.hasOwn(PAGE_OF, kind)), []);
+    assert.deepEqual(listed(api('reached-nobody.ts'), 'LOST_REASONS').sort(), Object.keys(LOST_HELP).sort());
+    const help = (reachedNobody: Lost[], failureCode?: string) => problems({ jobs: [], messages: failureCode ? [{ failureCode, status: 'FAILED' } as never] : [], reachedNobody, setup: both });
+    const line = (reasons: string[], to: string[]): Lost => ({ kind: 'APPROVED', to, reasons, count: 1, latest: T });
+    assert.deepEqual(help([line(['NOT_CONNECTED'], ['IT_SPECIALIST']), line(['NO_BOT'], ['IT_SPECIALIST'])]).map(item => item.title), ['Telegram wasn’t set up', 'Not connected to Telegram']);
+    assert.match(help([line(['NO_EMAIL'], ['APPLICANT'])])[0].todo, /weren’t told, so contact them\.$/); assert.doesNotMatch(help([line(['NO_BOT'], ['IT_SPECIALIST'])])[0].todo, /pplicants/);
+    // Said once when a failed message has the same problem; never "Try again" for an alert that isn't sent later.
+    assert.equal(help([line(['NOT_CONNECTED'], ['IT_SPECIALIST'])], 'NOT_CONNECTED').length, 1);
+    for (const { todo } of Object.values(LOST_HELP)) assert.doesNotMatch(todo, /Try again/);
   });
   it('lists stuck messages, then what waits, then the failed ones, and 130 waiting never hide a failed one', () => {
     const message = (id: number, status = 'FAILED') => ({ id: String(id), status }) as never, wait = (count: number, channel = 'TELEGRAM') => ({ count, channel }) as never;
