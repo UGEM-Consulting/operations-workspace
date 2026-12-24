@@ -14,13 +14,14 @@ import { attemptKey, clearAttempts, countAttempt, countSliding, lockKey, readAtt
 import { EmailService } from '../email/email.service';
 import { consumeEmailCode, EMAIL_SENDS_PER_WINDOW, type EmailCodePurpose, generateEmailCode, hasEmailCode, maskEmail, resendAfter, storeEmailCode } from './mfa-email';
 import { RECOVERY_CODE_COUNT, SecretBox, formatManualKey, matchTotp, newRecoveryCode, newTotpSecret, normalizeRecoveryCode, totpUri } from './mfa-crypto';
-import { MfaMethod, MfaPolicy, OWN_TWO_STEP, SecurityEventType, StaffMfa, StaffRecoveryCode, StaffSecurityEvent, StaffSecuritySettings } from './mfa.entity';
+import { MfaMethod, MfaPolicy, SecurityEventType, StaffMfa, StaffRecoveryCode, StaffSecurityEvent, StaffSecuritySettings } from './mfa.entity';
 
 import { hashPassword, verifyPassword } from './password';
 import { accessFor } from './policy';
 import { domainOf, GOOGLE_SETUP_PAGE, googleSetupOffered } from './google-setup';
 import { GoogleOidc } from './google-oidc';
 import { revokeUserSessions } from './revoke';
+import { historyRows } from './security-history';
 import { AuthRequest, MfaStage, regenerateSession, saveSession } from './session';
 import { deviceToken, trustDevice, trustedDevices, TRUSTED_DAYS, trustFailureCode, useTrustedDevice } from './trusted-devices';
 import { ownDepartments, viewGrants } from '../users/view-access';
@@ -362,8 +363,8 @@ export class MfaService {
 
   /**
    * Section 67: who uses which second step, who is locked out now, trusted devices, last sign-in and the security history.
-   * Never secrets, codes, IPs or device labels; events show their kind, the account, who did it and their metadata (field
-   * names, flags, counts, and since section 92 the roles and on or off, as recorded).
+   * Never secrets, codes, IPs or device labels; events show their kind, the account, who did it and the details picked for
+   * that kind (security-history.ts).
    */
   async securityOverview() {
     const { mfaRequiredFor } = await this.policy();
@@ -377,10 +378,8 @@ export class MfaService {
     const passwords = await wrongPasswords(this.db, people.map(person => person.email));
     // Where Sign in with Google is on, so a password lock can say the person has another way in (section 92 slice 3).
     const googleDomains = new Set((await this.moduleRef.get(GoogleOidc, { strict: false }).enabled()).map(client => client.domain));
-    // Rows of someone's own two-step from before their actor was kept (Dec 23, 2026) name the person too.
-    const events = await this.db.query(`SELECT e.id, e.type, e.metadata, e."createdAt", u."firstName" || ' ' || u."lastName" AS account, a."firstName" || ' ' || a."lastName" AS actor
-      FROM staff_security_events e LEFT JOIN users u ON u.id = e."userId" LEFT JOIN users a ON a.id = COALESCE(e."actorId", CASE WHEN e.type = ANY($1) THEN e."userId" END)
-      ORDER BY e."createdAt" DESC LIMIT 100`, [OWN_TWO_STEP]);
+    // For a web from before section 94, which shows these 100; the page reads GET security/history now. To go in its own change, once that web is in production.
+    const events = await historyRows(this.db, 'true', [], 100);
     // Required as the sign-in check decides (state()): the role and policy, View only, or a grant to another department.
     const required = (person: typeof people[number]) => mfaRequired(person.role, mfaRequiredFor) || person.role === Role.VIEWER
       || person.departments.some(department => !(ownDepartments(person.role) as string[]).includes(department));

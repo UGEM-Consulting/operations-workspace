@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { IsBoolean, IsInt, Min } from 'class-validator';
 import { DataSource } from 'typeorm';
+import { SecurityEventType } from '../auth/mfa.entity';
 import { countAttempt } from '../onboarding/rate-limit';
 import { Role, type User } from '../users/user.entity';
 import { COPY_DAYS, emptyCopy, MAIN_ACCOUNT } from './ringcentral-accounts';
@@ -145,8 +146,8 @@ export class RingCentralService {
       if (dto.checksOn && this.stateOf(row) !== 'CONNECTED') throw new BadRequestException('Connect RingCentral first: run Test connection.');
       if (!dto.checksOn) await emptyCopy(em);
       const [[saved]] = await em.query(`UPDATE rc_settings SET "checksOn" = $1, version = version + 1, "updatedBy" = $2, "updatedAt" = now() WHERE id = 1 RETURNING version`, [dto.checksOn, user.id]);
-      await em.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $1, 'RC_SETTINGS_CHANGED', $2)`,
-        [user.id, JSON.stringify({ fields: ['checksOn'], checksOn: dto.checksOn })]);
+      await em.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $1, $2, $3)`,
+        [user.id, SecurityEventType.RC_SETTINGS_CHANGED, JSON.stringify({ fields: ['checksOn'], checksOn: dto.checksOn })]);
       return { version: saved.version as number };
     });
   }

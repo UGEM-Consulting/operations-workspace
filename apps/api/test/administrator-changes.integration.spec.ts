@@ -124,7 +124,7 @@ integration('Changing an administrator (section 92 slice 4, isolated PostgreSQL 
     await db.query(`INSERT INTO telegram_groups ("chatId", title, purpose, "linkedBy") VALUES ('-900400', 'Fictional IT', 'IT', $1)`, [users.admin.id]);
     await call('patch', riley(), { role: Role.SYSTEM_ADMIN, code: await code() }).expect(200);
     for (let tries = 0; (await alerts()).some(row => row.status === 'PENDING' || row.status === 'SENDING'); tries++) { if (tries > 60) throw new Error('Never sent'); await new Promise(resolve => setTimeout(resolve, 50)); }
-    const text = `An administrator account in UGEM Workspace was just added or changed. If you didn’t expect that, check Security now.\n\n${env.WEB_ORIGIN}/staff-security`;
+    const text = `An administrator account in UGEM Workspace was just added or changed. If you didn’t expect that, check Security now.\n\n${env.WEB_ORIGIN}/staff-security?view=history`;
     expect(sent.sort((a, b) => a.chatId.localeCompare(b.chatId))).toEqual([{ chatId: '900100', text }, { chatId: '900200', text }]);
     expect((await alerts()).map(({ to, status }) => [to, status])).toEqual([['Morgan', 'SENT'], ['Riley', 'SKIPPED'], ['Sam', 'SENT']]);
     expect(await db.query('SELECT 1 FROM telegram_group_deliveries')).toEqual([]);

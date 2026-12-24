@@ -58,6 +58,13 @@ export enum SecurityEventType {
   ACCOUNT_SECURED = 'ACCOUNT_SECURED', SIGNED_OUT_EVERYWHERE = 'SIGNED_OUT_EVERYWHERE',
   // 10 wrong passwords within 15 minutes, at most once a day for an account: never where they were typed.
   MANY_WRONG_PASSWORDS = 'MANY_WRONG_PASSWORDS',
+  // Settings, on the administrator who changed them (user and actor alike): the main company's Google and RingCentral, and one MC's
+  // connection. Ids, field names, switches, counts and the MC's domain; never a key, a credential or the group's address.
+  GOOGLE_SETTINGS_CHANGED = 'GOOGLE_SETTINGS_CHANGED', RC_SETTINGS_CHANGED = 'RC_SETTINGS_CHANGED',
+  GOOGLE_CONNECTION_ADDED = 'GOOGLE_CONNECTION_ADDED', GOOGLE_CONNECTION_KEY_REPLACED = 'GOOGLE_CONNECTION_KEY_REPLACED',
+  GOOGLE_CONNECTION_CHANGED = 'GOOGLE_CONNECTION_CHANGED', GOOGLE_CONNECTION_REMOVED = 'GOOGLE_CONNECTION_REMOVED',
+  RC_CONNECTION_ADDED = 'RC_CONNECTION_ADDED', RC_CONNECTION_CHANGED = 'RC_CONNECTION_CHANGED',
+  RC_CREDENTIALS_REPLACED = 'RC_CREDENTIALS_REPLACED', RC_CONNECTION_REMOVED = 'RC_CONNECTION_REMOVED',
 }
 /** Only the person themselves can do these: the actor is always them. */
 export const OWN_TWO_STEP = [SecurityEventType.MFA_ENROLLED, SecurityEventType.MFA_AUTHENTICATOR_REPLACED, SecurityEventType.MFA_RECOVERY_CODES_REGENERATED,

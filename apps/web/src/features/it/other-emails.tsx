@@ -10,7 +10,7 @@ import { Checkbox, RadioGroup } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { Badge } from '@/components/ui/status-badge';
-import { googleActionTitle } from '@/features/google/actions';
+import { googleActionTitle } from '@/features/google/action-words';
 import { OtherGoogleLine } from '@/features/google/checks';
 import { byHandWhy, possessive, type GoogleCheck, type GoogleOtherCheck } from '@/features/google/types';
 import { ApiError, errorMessage, mutate, readApi } from '@/lib/client-api';

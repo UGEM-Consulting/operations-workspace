@@ -425,7 +425,7 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       await expect(change(true, 7)).rejects.toMatchObject({ status: 409 });
       for (const user of [itUser, { ...admin, emergency: true } as User]) { await expect(change(true, 1, user)).rejects.toMatchObject({ status: 404 }); await expect(connections.read(user, id)).rejects.toMatchObject({ status: 404 }); }
       expect(await change(true, 1)).toMatchObject({ checksOn: true, version: 2, state: 'CONNECTED' });
-      expect((await db.query(`SELECT metadata FROM staff_security_events WHERE type = 'RC_CONNECTION_CHANGED' AND metadata->>'connectionId' = $1`, [id])).map((row: { metadata: object }) => row.metadata)).toEqual([{ connectionId: id, mcId: lakeside, fields: ['checksOn'] }]);
+      expect((await db.query(`SELECT metadata FROM staff_security_events WHERE type = 'RC_CONNECTION_CHANGED' AND metadata->>'connectionId' = $1`, [id])).map((row: { metadata: object }) => row.metadata)).toEqual([{ connectionId: id, mcId: lakeside, fields: ['checksOn'], checksOn: true }]);
       expect(await connections.read(admin, id)).toMatchObject({ read: true, users: 2, numbers: 2, readAt: expect.any(Date) });
       await mark(id); expect(await connections.one(admin, id)).toMatchObject({ lastReadUsers: 2, lastReadNumbers: 2, marks: 1, emptiesAt: expect.any(Date) });
       // Refused credentials: on is refused, off isn't, and off empties the copy and the marks.

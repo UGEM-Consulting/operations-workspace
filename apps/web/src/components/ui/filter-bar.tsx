@@ -17,7 +17,7 @@ export interface SortOption { value: string; label: string }
  * so the server renders the filtered list and links can be shared. Sort values are "field:direction"; without sortOptions
  * there is no sort menu.
  */
-export function FilterBar({ path, filters, statuses, statusKey = 'status', searchLabel, sortOptions, defaults, wideSearch, suggest, phoneSelect, children }: {
+export function FilterBar({ path, filters, statuses, statusKey = 'status', searchLabel, sortOptions, defaults, wideSearch, suggest, phoneSelect, noSearch = false, tabsLabel = 'Status', children }: {
   path: string; filters: Record<string, string>; statuses: (TabItem & { key: string })[]; statusKey?: string; searchLabel: string;
   sortOptions?: SortOption[]; defaults: Record<string, string>;
   /** Every search box sizes to its hint, 288 to 360px (section 58); 'widest' makes it at least 352px (Safety Drivers, section 59); 360px is every box's maximum. */
@@ -25,6 +25,10 @@ export function FilterBar({ path, filters, statuses, statusKey = 'status', searc
   /** Below 640px the tabs become one Show select with each count, so none is hidden off the side (sections 57 to 59). On by itself
    *  when the tabs wouldn't fit on a 390px phone (UX review of staging, slice B); true or false decides it for a page. */
   phoneSelect?: boolean;
+  /** No search box, where a search would find nothing more (one person's security history, section 94). */
+  noSearch?: boolean;
+  /** What the tabs choose, for screen readers. */
+  tabsLabel?: string;
   /** More controls after the search box (a select or a box, as on Units). */
   children?: React.ReactNode;
   /** Matches as you type (section 35); Enter still filters the list. */
@@ -72,9 +76,9 @@ export function FilterBar({ path, filters, statuses, statusKey = 'status', searc
       <select value={filters[statusKey]} className={cn(inputClass, 'mt-0 w-full')} onChange={event => push(queueHref(path, filters, { [statusKey]: event.target.value }))}>
         {statuses.map(status => <option key={status.key} value={status.key}>{status.label}{status.count !== undefined ? ` (${status.count})` : ''}</option>)}
       </select></label>}
-    <TabLinks onWidth={setTabsWidth} className={cn(showSelect && 'max-sm:hidden')} variant="segmented" label="Status" value={filters[statusKey]} items={statuses.map(status => ({ ...status, href: queueHref(path, filters, { [statusKey]: status.key }) }))} />
+    <TabLinks onWidth={setTabsWidth} className={cn(showSelect && 'max-sm:hidden')} variant="segmented" label={tabsLabel} value={filters[statusKey]} items={statuses.map(status => ({ ...status, href: queueHref(path, filters, { [statusKey]: status.key }) }))} />
     <div ref={controls} className="flex flex-wrap items-center gap-2 2xl:shrink-0 2xl:flex-nowrap">
-      {suggest ? <SearchSuggest source={suggest} label={searchLabel} value={query} onChange={setQuery} onClear={clearSearch} className={cn('min-w-0 basis-full sm:basis-auto sm:flex-none', 'sm:w-(--search-width) sm:text-sm')} style={hintWidth}
+      {noSearch ? null : suggest ? <SearchSuggest source={suggest} label={searchLabel} value={query} onChange={setQuery} onClear={clearSearch} className={cn('min-w-0 basis-full sm:basis-auto sm:flex-none', 'sm:w-(--search-width) sm:text-sm')} style={hintWidth}
         onSubmit={search => push(queueHref(path, filters, { search }))} filterHref={changes => queueHref(path, filters, changes)} />
       : <form role="search" className={cn('relative min-w-0 basis-full sm:basis-auto sm:flex-none', 'sm:w-(--search-width) sm:text-sm')} style={hintWidth} onSubmit={event => { event.preventDefault(); push(queueHref(path, filters, { search: query.trim() })); }}>
         <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />

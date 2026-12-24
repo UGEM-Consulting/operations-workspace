@@ -105,7 +105,7 @@ Nothing here changes a record, so there is nothing to undo and no stale version.
 No new ones. Two existing Telegram messages open another tab (see Where the alerts go).
 
 ### Migration and rollback
-None. The table grows by about 11,000 rows a year with 30 people. Before the merge, a page, a name search, one person and the count are measured once on 50,000 rows and noted here; an index is added only if one comes near the 4-second limit.
+None. The table grows by about 11,000 rows a year with 30 people. Measured Dec 24, 2026 on 50,000 rows and 40 accounts, count included: the first page 29 ms, the last page 356 ms, one tab 13 ms, a name search 25 ms, one person 8 ms. That is far from the 4-second limit, so no index is added.
 
 ### During the deploy
 - **Older API, new web:** the history tab says "The workspace is being updated. The history will be here in a few minutes. Reload the page then." People works. In slice 2 the Google column is left out until the API sends it, never "Not linked".
