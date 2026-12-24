@@ -179,7 +179,9 @@ export const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g
  * email on their profiles, longest first, none under 3 characters (slice 4; the drafts of slice 5 too).
  */
 export function ownValues(extension: string | null, profiles: (Record<string, unknown> | null)[]): string[] {
-  return [extension, ...profiles.flatMap(profile => Object.entries(profile ?? {}).flatMap(([key, value]) => /extension|number|phone|email/i.test(key) && typeof value === 'string' ? [value] : []))]
+  // Their accounts at other companies too: an extension there is a bare number no pattern would catch.
+  const all = profiles.flatMap(profile => profile ? [profile, ...(Array.isArray(profile.companyAccounts) ? profile.companyAccounts as Record<string, unknown>[] : [])] : []);
+  return [extension, ...all.flatMap(profile => Object.entries(profile).flatMap(([key, value]) => /extension|number|phone|email/i.test(key) && typeof value === 'string' ? [value] : []))]
     .flatMap(value => value && value.trim().length >= 3 ? [value.trim()] : []).sort((a, b) => b.length - a.length);
 }
 /**

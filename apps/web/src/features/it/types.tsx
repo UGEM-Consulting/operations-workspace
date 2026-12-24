@@ -75,7 +75,7 @@ export interface LeaveDetail {canOpenMember?:boolean;seats?:{id:string;account:s
 export interface RemovalFollowUp {id:string;kind:'REMOVE_FORWARDING'|'DELETE_NOW';
  /** DELETE_NOW (slice 3): Google's Drive transfer to the manager. An older API sends none. */
  transferStatus?:'RUNNING'|'DONE'|'FAILED'|null;transferStarted?:boolean;transferToName?:string|null;transferCheckedAt?:string|null;transferDoneAt?:string|null;email:string;dueOn:string;due?:boolean;returnedAt:string|null;handedOverAt:string|null;forwardToName:string|null;doneAt:string|null;doneByName:string|null;cancelledAt:string|null;version:number}
-export interface RemovalDetail {drafts?:boolean;photos?:{profile:boolean;id:boolean};request:RemovalRequest;tasks:ItTask[];activity:ItDetail['activity'];
+export interface RemovalDetail {drafts?:boolean;photos?:{profile:boolean;id:boolean};request:RemovalRequest;tasks:ItTask[];activity:(ItDetail['activity'][number]&{/** Who recorded a number at another company (section 95). */byName?:string|null})[];
  /** Section 71 part B: follow-ups after the removal. An older API sends none. */
  followUps?:RemovalFollowUp[];sharedSignIns?:{dat:{id:string;name:string}[];truckstop:{id:string;name:string}[]};
  /** Their load board seats (section 33): live while open, as they were once finished. An older API sends none. */

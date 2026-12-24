@@ -33,7 +33,13 @@ export function offPhrase(recorded: unknown, start = false): string | null {
   return !words || start ? words : words.startsWith('SMS') ? words : `${words[0].toLowerCase()}${words.slice(1)}`;
 }
 /** A number at another company in the removal's history: the company and the parts, never the number. */
-export const otherNumberTitle = (metadata: Record<string, unknown>) => `Number at ${String(metadata.company ?? 'another company')}: ${offPhrase(metadata.ringCentralOff) ?? 'still to record'}`;
+export const otherNumberTitle = (metadata: Record<string, unknown>) => metadata.reset ? `Number at ${String(metadata.company ?? 'another company')} opened again: it or who uses it changed` : `Number at ${String(metadata.company ?? 'another company')}: ${offPhrase(metadata.ringCentralOff) ?? 'still to record'}`;
+
+/** For an API from before the numbers had their own rows (section 95): the step names the companies, as nothing is listed under it. */
+export const unlistedNumbers = (accounts: { company: string; kept: boolean }[]) => {
+  const at = (kept: boolean) => [...new Set(accounts.filter(account => account.kept === kept).map(account => account.company))].join(', ');
+  return [at(false) && ` Disable their user and turn off SMS and call recording at ${at(false)} too.`, at(true) && ` Keep the number at ${at(true)} open.`].filter(Boolean).join('');
+};
 
 type Shared = { kind: 'EMAIL' | 'RINGCENTRAL'; value: string };
 type Accounts = { companyEmail?: string | null; ringCentralNumber?: string | null; companyAccounts?: { company: string; companyEmail: string | null; ringCentralNumber: string | null }[] };
@@ -59,7 +65,7 @@ export const numberPlaces = (accounts: { company: string; number: string }[], al
  * "Do the same" follows only the sentence that closes a number: after one that keeps a number, closing is written out.
  */
 export function ringCentralStep({ name, description, main, borrowed, handOver, others }: { name: string; description: string; main: { number: string; kept: boolean } | null; borrowed: { owner: string | null; value: string } | null; handOver: string | null;
-  others: { kept: boolean }[] }) {
+  others: { kept: boolean }[] }): string {
   const closing = others.some(item => !item.kept), kept = others.filter(item => item.kept).length, closes = !!main && !main.kept, except = kept ? ', except one marked Keep open' : '';
   const lead = main?.kept ? `Keep ${phoneLabel(main.number)} for ${handOver}: remove ${name}’s user and give the number to ${handOver}’s.`
     : !main && borrowed ? `${name} used ${borrowed.owner ?? 'someone else'}’s number ${phoneLabel(borrowed.value)}. Remove their access to it; don’t release the number.`

@@ -1,7 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { EntityManager, IsNull } from 'typeorm';
 import { ItRemovalActivity, ItRemovalRequest, ItRemovalTask, type RemovalCompanyAccount } from '../it/it.entity';
-import { forgetNumbers } from '../it/other-numbers';
+import { forgetAccounts } from '../it/other-numbers';
 import { createRemoval, removalTaskKeys } from '../it/removal';
 import { memberPlace } from '../dispatch/create-member';
 import { DispatchEvent, DispatchMember, MemberNotice, positionLabel } from '../dispatch/dispatch.entity';
@@ -80,7 +80,7 @@ export async function refreshRemovalAccounts(em: EntityManager, memberId: string
  // Each number has its own record (section 95), so one that is new on its own account opens the step, wherever else IT saw it. One
  // whose account was closed and opened again is recorded again.
  const numbers = accounts.filter(account => !!account.ringCentralNumber && phoneKey(earlier.find(item => item.id === account.id)?.ringCentralNumber) !== phoneKey(account.ringCentralNumber));
- await forgetNumbers(em, removal, actorId, numbers.map(account => phoneKey(account.ringCentralNumber)));
+ await forgetAccounts(em, removal, actorId, numbers);
  const steps = [...(accounts.some(account => !told(account.companyEmail)) ? ['GOOGLE_WORKSPACE'] : []), ...(numbers.length ? ['RINGCENTRAL'] : [])];
  if (!steps.length) return [];
  let reopened = false, added = false;

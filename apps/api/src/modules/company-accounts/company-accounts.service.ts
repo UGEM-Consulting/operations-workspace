@@ -1,3 +1,4 @@
+import { phoneKey } from '../onboarding/already-here';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
@@ -83,7 +84,9 @@ export class CompanyAccountsService {
    if (!fields.length && !status) return { id, version: account.version };
    account.version += 1; await em.save(account);
    member.version += 1; await em.save(member);
-   await em.getRepository(DispatchEvent).save({ memberId: member.id, teamId: null, event: 'COMPANY_ACCOUNT_CHANGED', actorId: user.id, metadata: { accountId: account.id, fields, ...(status ? { status } : {}), ...(confirmed.length ? { previousOwnerConfirmed: confirmed } : {}) } });
+   await em.getRepository(DispatchEvent).save({ memberId: member.id, teamId: null, event: 'COMPANY_ACCOUNT_CHANGED', actorId: user.id, metadata: { accountId: account.id, fields,
+    // The same number typed another way: IT's record of it still stands (section 95).
+    ...(fields.includes('ringCentralNumber') && phoneKey(earlierNumber) === phoneKey(account.ringCentralNumber) ? { sameNumber: true } : {}), ...(status ? { status } : {}), ...(confirmed.length ? { previousOwnerConfirmed: confirmed } : {}) } });
    // Also one opened again for someone on notice who had nothing to remove (section 88).
    alerts = await refreshRemovalAccounts(em, member.id, user.id, this.alerts);
    if (fields.includes('ringCentralNumber')) await correctRequestNumber(em, account, user.id);

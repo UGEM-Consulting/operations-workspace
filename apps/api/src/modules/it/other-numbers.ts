@@ -30,11 +30,12 @@ export const numberIsOff = (item: OtherNumber) => numberRecorded(item) || (!item
 
 /**
  * How often each account's email or number was changed (COMPANY_ACCOUNT_CHANGED). A record keeps the count it was made at and
- * counts only while it is still that: a change commits with its event, so no clocks are compared.
+ * counts only while it is still that: a change commits with its event, so no clocks are compared. The same number typed another
+ * way (sameNumber on the event) is no change.
  */
 export async function accountChanges(em: Query, memberId: string, field: 'companyEmail' | 'ringCentralNumber'): Promise<Map<string, number>> {
  const rows: { id: string; changes: number }[] = await em.query(`SELECT metadata->>'accountId' AS id, count(*)::integer AS changes FROM dispatch_events
-  WHERE "memberId" = $1 AND event = 'COMPANY_ACCOUNT_CHANGED' AND metadata->'fields' ? $2 GROUP BY 1`, [memberId, field]);
+  WHERE "memberId" = $1 AND event = 'COMPANY_ACCOUNT_CHANGED' AND metadata->'fields' ? $2 AND NOT ($2 = 'ringCentralNumber' AND metadata ? 'sameNumber') GROUP BY 1`, [memberId, field]);
  return new Map(rows.map(row => [row.id, row.changes]));
 }
 
@@ -66,11 +67,11 @@ export function numbersLeft(removal: Pick<ItRemovalRequest, 'profile' | 'ringCen
 }
 
 /** Writes one number's record: every part that is off now; an empty list opens it again. The caller holds the locks. */
-async function writeNumber(em: EntityManager, removal: ItRemovalRequest, actorId: string, account: { id: string; company: string }, off: readonly RingCentralOff[]) {
+async function writeNumber(em: EntityManager, removal: ItRemovalRequest, actorId: string, account: { id: string; company: string }, off: readonly RingCentralOff[], reset = false) {
  const changes = (await accountChanges(em, removal.memberId, 'ringCentralNumber')).get(account.id) ?? 0;
  // The time it is written, not when the transaction began, so entries keep the order they were made in.
  await em.query(`INSERT INTO it_removal_activity ("requestId", "actorId", event, metadata, "createdAt") VALUES ($1, $2, '${OTHER_NUMBER_EVENT}', $3, clock_timestamp())`,
-  [removal.id, actorId, JSON.stringify({ key: 'RINGCENTRAL', accountId: account.id, company: account.company, changes: String(changes), ringCentralOff: ringCentralParts(off).join(',') })]);
+  [removal.id, actorId, JSON.stringify({ key: 'RINGCENTRAL', accountId: account.id, company: account.company, changes: String(changes), ringCentralOff: ringCentralParts(off).join(','), ...(reset ? { reset: 'true' } : {}) })]);
 }
 /** IT's record of one number, with the step set In progress (a Blocked step keeps its reason). */
 export async function saveOtherNumber(em: EntityManager, removal: ItRemovalRequest, actorId: string, account: OtherNumber, off: readonly RingCentralOff[]) {
@@ -80,5 +81,12 @@ export async function saveOtherNumber(em: EntityManager, removal: ItRemovalReque
 }
 /** Someone started or stopped using these numbers (by their digits), or a hand-over ended: what IT recorded for them no longer stands. */
 export async function forgetNumbers(em: EntityManager, removal: ItRemovalRequest, actorId: string, keys: (string | null)[]) {
- for (const item of await otherNumbers(em, { ...removal, profile: { ...removal.profile, shared: undefined } })) if (item.off.length && keys.includes(phoneKey(item.number))) await writeNumber(em, removal, actorId, item, []);
+ for (const item of await otherNumbers(em, { ...removal, profile: { ...removal.profile, shared: undefined } })) if (item.off.length && keys.includes(phoneKey(item.number))) await writeNumber(em, removal, actorId, item, [], true);
+}
+/** These accounts (ids) have a new number, or were opened again: whatever was recorded for them before no longer stands, there only. */
+export async function forgetAccounts(em: EntityManager, removal: ItRemovalRequest, actorId: string, accounts: { id: string; company: string }[]) {
+ if (!accounts.length) return;
+ const rows: { id: string; off: string }[] = await em.query(`SELECT DISTINCT ON (metadata->>'accountId') metadata->>'accountId' AS id, metadata->>'ringCentralOff' AS off FROM it_removal_activity
+  WHERE "requestId" = $1 AND event = '${OTHER_NUMBER_EVENT}' ORDER BY metadata->>'accountId', "createdAt" DESC, id DESC`, [removal.id]);
+ for (const account of accounts) if (rows.some(row => row.id === account.id && row.off)) await writeNumber(em, removal, actorId, account, [], true);
 }

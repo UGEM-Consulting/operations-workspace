@@ -20,7 +20,7 @@ import { Role, User, UserStatus } from '../users/user.entity';
 import { ItContactDto, ItQueueDto, ItTasksDto, OtherEmailDto, OtherNumberDto, RemovalTaskDto, SetupSeatsDto, TaskUpdateDto } from './it.dto';
 import { FORWARDING_NOT_DELETED } from './removal';
 import { addressChanges, emailsLeft, keptMessage, lockCompanyAccounts, lockOtherEmail, mayCloseShared, otherEmails, RECORD_EMAILS_FIRST, saveOtherEmail, settleOtherAccounts } from './other-emails';
-import { numbersLeft, otherNumbers, RECORD_NUMBERS_FIRST, saveOtherNumber } from './other-numbers';
+import { numbersLeft, OTHER_NUMBER_EVENT, otherNumbers, RECORD_NUMBERS_FIRST, saveOtherNumber } from './other-numbers';
 import { dueFollowUpCount, dueFollowUps, markFollowUpDone, openFollowUps, removalFollowUps, returnFollowUps } from './follow-ups';
 import { accountOwners, formerOwners, numberHandedOver, previousOwnerConflict, sharedKey } from '../dispatch/shared-accounts';
 import { checkEmailFree } from '../company-accounts/accounts';
@@ -423,6 +423,9 @@ export class ItService {
   const others=await otherEmails(em,removal),created=activity.find(event=>event.event==='REMOVAL_REQUEST_CREATED');
   // Section 95: the same for their numbers at other companies, in the RingCentral step.
   const numbers=await otherNumbers(em,removal);
+  // Who recorded each one, for the history.
+  const recorders=[...new Set(activity.flatMap(event=>event.event===OTHER_NUMBER_EVENT&&event.actorId?[event.actorId]:[]))];
+  const recorderNames=new Map<string,string>(recorders.length?(await em.query(`SELECT id, "firstName" || ' ' || "lastName" AS name FROM users WHERE id = ANY($1::uuid[])`,[recorders]) as {id:string;name:string}[]).map(row=>[row.id,row.name]):[]);
   // A removal from before section 88 asked nobody about an email at another company: Suspend is then nobody's choice.
   const emailAsked=!!removal.profile.companyEmail||removal.emailAction!=='SUSPEND'||created?.metadata.emailAsked===true;
   // Section 68 part 3: the checked IT guide for each step; the email step's is the one for the manager's choice.
@@ -431,7 +434,7 @@ export class ItService {
   return {drafts,photos,sharedSignIns:shared,seats,seatsLeft,otherEmails:others.map(item=>({...item,mayClose:!item.keepers.length||mayCloseShared(item.keepers)})),emailsLeft:emailsLeft(removal,others),otherNumbers:numbers,numbersLeft:numbersLeft(removal,numbers,tasks.find(task=>task.key==='RINGCENTRAL')?.status),emailAsked,followUps,request:{...removal,status:itStatus(removal,tasks),scheduled:removalScheduled(removal,usDay('latest')),dueDay:removalDueDay(removal,at=>usDay('latest',at)),handedOver:{email:!!removal.profile.companyEmail&&emailHandedOver(removal.profile,removal.profile.companyEmail),number:numberHandedOver(removal.profile,removal.profile.ringCentralNumber),
    // Section 95: the accounts at other companies whose number goes to that person too, by its digits; IT keeps those.
    elsewhere:(removal.profile.companyAccounts??[]).filter(account=>numberHandedOver(removal.profile,account.ringCentralNumber)).map(account=>account.id)},managerName:names.manager as string|null,recordedByName:names.recordedBy as string|null,forwardToName:names.forwardTo as string|null,leftAt:names.leftAt as Date|null},
-   tasks:REMOVAL_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);return task?[{...task,label:template.label,description:template.description,optional:!!template.optional,guide:guide(template.key,template.key==='GOOGLE_WORKSPACE'?removal.emailAction:'')}]:[];}),activity};
+   tasks:REMOVAL_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);return task?[{...task,label:template.label,description:template.description,optional:!!template.optional,guide:guide(template.key,template.key==='GOOGLE_WORKSPACE'?removal.emailAction:'')}]:[];}),activity:activity.map(event=>event.event===OTHER_NUMBER_EVENT?{...event,byName:recorderNames.get(event.actorId??'')??null}:event)};
  }
  /** Section 71 part B: a follow-up after a removal marked done (IT and administrators; the controller checks the role). */
  async removalFollowUpDone(user:User,id:string,followUpId:string,version:number){
@@ -576,7 +579,9 @@ export class ItService {
    const removal=await lockOtherEmail(em,id,accountId);if(!removal)throw new NotFoundException();
    if(removal.completedAt)throw reload('This removal is finished and cannot be changed.');
    if(removal.cancelledAt)throw reload('This removal was cancelled: the dispatcher is staying.');
-   const row=(await otherNumbers(em,removal)).find(item=>item.id===accountId);if(!row)throw new NotFoundException();
+   // Before the row is looked for: an account closed or left without a number meanwhile is a page to reload, not a missing one.
+   const row=(await otherNumbers(em,removal)).find(item=>item.id===accountId);
+   if(!row){if(removal.version!==input.version)throw reload('This request changed. Reload before saving.');throw new NotFoundException();}
    if(removalScheduled(removal,usDay('latest')))throw new BadRequestException('They’re still working: record what you did from their last day.');
    if(removal.version!==input.version)throw reload('This request changed. Reload before saving.');
    const task=await em.getRepository(ItRemovalTask).findOneBy({requestId:id,key:'RINGCENTRAL'});

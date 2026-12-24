@@ -62,7 +62,7 @@ const otherEmailWords = (row: NonNullable<BringBackOptions['undo']['notBack']['o
       : row.number ? `Their email and RingCentral user at ${row.company} are closed. IT can restore them by hand. Then an administrator opens them again on their page.` : `Their email at ${row.company} is closed. IT can restore it in ${possessive(row.company)} Admin console. Then an administrator opens it again on their page.`;
 const otherNumberWords = (company: string) => `Their RingCentral user at ${company} is closed. IT can restore it by hand. Then an administrator opens it again on their page.`;
 /** Section 95: turned off only in part, so the account there stays open. */
-const partNumberWords = (row: NonNullable<BringBackOptions['undo']['notBack']['partNumbers']>[number]) => `Their number at ${row.company}: ${offPhrase(row.off.join(',')) ?? 'partly off'}. The account there stays open, and IT turns ${row.off.length > 1 ? 'these' : 'this'} on again by hand.`;
+const partNumberWords = (row: NonNullable<BringBackOptions['undo']['notBack']['partNumbers']>[number]) => `Their number at ${row.company}: ${offPhrase(row.off.join(',')) ?? 'partly off'}. The account there stays open. Ask IT to turn ${row.off.length > 1 ? 'these' : 'this'} on again by hand: they get no checklist for it.`;
 
 /** Back after leaving (RehiredProfileScreen): the latest rehire, and the stay before it. */
 export function lastRehire(member: MemberProfile) {
@@ -256,7 +256,7 @@ function RehireForm({ member, mcs, teams, jobTitles, dispatchers, onClose, optio
           <Checkbox label="Equipment" description="Laptop and headset." checked={equipment} onChange={event => setEquipment(event.target.checked)} />
           {dispatcher && <p className="text-[13px] leading-5 text-muted-foreground">IT also adds a dispatcher back to the Dispatch group.</p>}
         </CardBody></Card>
-        {elsewhere.length > 0 && <Card><CardHeader title="Doesn’t come back by itself" description={`Closed when ${first} left. IT isn’t asked to open ${elsewhere.length === 1 ? 'it' : 'them'} again.`} />
+        {elsewhere.length > 0 && <Card><CardHeader title="Doesn’t come back by itself" description={`${options.undo.notBack.partNumbers?.length ? 'Closed or turned off' : 'Closed'} when ${first} left. IT isn’t asked to open ${elsewhere.length === 1 ? 'it' : 'them'} again.`} />
           <CardBody><ul className="list-disc space-y-1 pl-5 text-sm">{elsewhere.map((words, index) => <li key={index}>{words}</li>)}</ul></CardBody></Card>}
         {options.endedSeats && <EndedSeatsPick seats={options.endedSeats} value={seatAdds} onChange={setSeatAdds} />}
         <p className="text-[13px] leading-5 text-muted-foreground">{first} isn’t messaged. Documents they signed stay on file.</p>

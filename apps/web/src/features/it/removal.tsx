@@ -40,7 +40,7 @@ import { seatLine } from '@/features/load-boards/seat-count';
 import { SeatLines } from '@/features/load-boards/seat-lines';
 import { type ItTask, type NumberOutcome, type RemovalDetail, type RemovalSeat, taskDone, taskOutcomes, type TaskOutcome } from './types';
 import { OffBefore, OffParts, OffTicks } from './ringcentral-off';
-import { allOff, handedWords, numberPlaces, offWords, otherNumberTitle, ringCentralStep, TICK_FIRST, usedByLabel, type RingCentralOff } from './ringcentral-words';
+import { allOff, handedWords, numberPlaces, offWords, otherNumberTitle, ringCentralStep, unlistedNumbers, TICK_FIRST, usedByLabel, type RingCentralOff } from './ringcentral-words';
 import { TaskGuide } from './guides';
 import { actionWord, allEmailsStepText, doneWord, emailDoneOptions, startDone, emailAfterText, emailStepText, type EmailDone } from './email-words';
 
@@ -145,6 +145,8 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
  // Shared email and number (SharedItRemovalScreen): handed over, keep and change the password; used by others staying, say so.
  const sharing=profile.shared,handOver=sharing?.handOverTo??null,sharedOf=(kind:'EMAIL'|'RINGCENTRAL')=>sharing?.usedBy.find(item=>item.kind===kind);
  // Section 88: a shared email at another company stays open for whoever uses it; its row says so. Section 95: a number's row too.
+ // An API from before their rows: the step and the side card still say these numbers are IT's to do.
+ const unlisted=data.otherNumbers?[]:(profile.companyAccounts??[]).flatMap(account=>account.ringCentralNumber?[{company:account.company,kept:!!request.handedOver?.elsewhere?.includes(account.id)}]:[]);
  const closing=(sharing?.usedBy??[]).filter(item=>item.kind==='EMAIL'?!others.some(other=>other.email.toLowerCase()===item.value.toLowerCase()):!numbers.some(other=>phoneKeyOf(other.number)===phoneKeyOf(item.value)));
  const mainNumber=phoneLabel(profile.ringCentralNumber),mainNumberKept=!!handOver&&(request.handedOver?.elsewhere?numberHanded:!!sharedOf('RINGCENTRAL'));
  const handed=handedWords(sharing?.usedBy??[],profile);
@@ -160,7 +162,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
   if(task.key==='GOOGLE_WORKSPACE'&&usedEmail&&!profile.companyEmail)return `${profile.displayName} used ${usedEmail.owner??'someone else'}’s email ${usedEmail.value}. Don’t close it: change its password and give the new one to ${usedEmail.owner??'its owner'}.${each}`;
   if(task.key==='GOOGLE_WORKSPACE'&&request.emailAction&&others.length)return allEmailsStepText(profile.companyEmail,request.emailAction,data.emailAsked===false?null:recordedBy??'The manager',request.emailAfter==='FORWARD',request.forwardToName);
   if(task.key==='GOOGLE_WORKSPACE'&&request.emailAction&&profile.companyEmail)return emailStepText(profile.companyEmail,request.emailAction,request.emailAfter==='FORWARD',request.forwardToName);
-  if(task.key==='RINGCENTRAL')return `${ringCentralStep({name:profile.displayName,description:task.description,main:number?{number,kept:mainNumberKept}:null,borrowed:borrowed('RINGCENTRAL')??null,handOver,others:numbers})}${!current&&number&&mainNumberKept?' Record the number as Kept.':''}`;
+  if(task.key==='RINGCENTRAL')return `${ringCentralStep({name:profile.displayName,description:task.description,main:number?{number,kept:mainNumberKept}:null,borrowed:borrowed('RINGCENTRAL')??null,handOver,others:numbers})}${unlistedNumbers(unlisted)}${!current&&number&&mainNumberKept?' Record the number as Kept.':''}`;
   return task.key==='GOOGLE_WORKSPACE'&&request.emailAfter==='FORWARD'?`${task.description} Forward new email to ${request.forwardToName??'the manager'} for 30 days.`:task.description;
  };
  // What was turned off for their main number, on the step itself (section 95): not for a number IT keeps, nor one recorded the older way.
@@ -214,7 +216,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
      <Checklist className="border-t border-border" titleAs="h3" items={after.map(toChecklist)}/>
     </div>
    </Card>
-   <Card><CardHeader title="Activity"/><CardBody><Timeline items={[...data.activity].reverse().map(event=>({id:event.id,tone:activityTone(event),title:event.event==='CO_DRIVER_NOTE'?`From the Co-driver, checked by ${String(event.metadata.checkedBy??'IT')} · ${TASK_NAMES[String(event.metadata.key)]??statusLabel(String(event.metadata.key))}`:activityTitle(event),meta:<>{event.event!=='OTHER_NUMBER_OFF'&&offWords(event.metadata.ringCentralOff)&&<>{offWords(event.metadata.ringCentralOff)} · </>}<LocalTime iso={event.createdAt}/></>,body:event.event==='CO_DRIVER_NOTE'&&event.metadata.text?<p className="whitespace-pre-wrap">{String(event.metadata.text)}</p>:undefined}))}/></CardBody></Card>
+   <Card><CardHeader title="Activity"/><CardBody><Timeline items={[...data.activity].reverse().map(event=>({id:event.id,tone:activityTone(event),title:event.event==='CO_DRIVER_NOTE'?`From the Co-driver, checked by ${String(event.metadata.checkedBy??'IT')} · ${TASK_NAMES[String(event.metadata.key)]??statusLabel(String(event.metadata.key))}`:activityTitle(event),meta:<>{event.byName?`${event.byName} · `:''}{event.event!=='OTHER_NUMBER_OFF'&&offWords(event.metadata.ringCentralOff)&&<>{offWords(event.metadata.ringCentralOff)} · </>}<LocalTime iso={event.createdAt}/></>,body:event.event==='CO_DRIVER_NOTE'&&event.metadata.text?<p className="whitespace-pre-wrap">{String(event.metadata.text)}</p>:undefined}))}/></CardBody></Card>
   </div>
   <div className="min-w-0 space-y-6 xl:sticky xl:top-20">
    <WhoThisIs memberId={request.memberId} name={profile.displayName} photos={data.photos}/>
@@ -233,7 +235,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
      ...(profile.ringCentralNumber&&current&&!numberHanded&&!request.numberOutcome?[{label:'RingCentral afterwards',value:allOff(request.ringCentralOff??[])?'User disabled · SMS and call recording off':'Disable the user · SMS and call recording off'}]:[]),
      {label:'Set up',value:profile.setUpAt&&<LocalTime iso={profile.setUpAt} format="date"/>,emptyLabel:profile.noSetupRecord?'Before the workspace':'Setup wasn’t finished'}]}/>
    </CardBody></Card>
-   {!!profile.companyAccounts?.length&&<Card><CardHeader title="Accounts at other companies" description={others.length&&numbers.length?'Their emails are in the Google Workspace step, their numbers in the RingCentral step.':others.length?'Their emails are in the Google Workspace step.':numbers.length?'Their numbers are in the RingCentral step.':'Remove each as well. A kept email still signs in to a load board seat below.'}/><CardBody>
+   {!!profile.companyAccounts?.length&&<Card><CardHeader title="Accounts at other companies" description={others.length&&numbers.length?'Their emails are in the Google Workspace step, their numbers in the RingCentral step.':others.length?`Their emails are in the Google Workspace step.${unlisted.length?' Remove each RingCentral user by hand.':''}`:numbers.length?'Their numbers are in the RingCentral step.':'Remove each as well. A kept email still signs in to a load board seat below.'}/><CardBody>
     <ul className="divide-y divide-border">{profile.companyAccounts.map(account=><li key={account.id} className="grid gap-1 py-3 first:pt-0 last:pb-0">
      <span className="font-medium">{account.company}{account.nameUsed?<span className="font-normal text-muted-foreground"> · as {account.nameUsed}</span>:null}</span>
      <DescriptionList layout="rows" stacked items={[...(others.length&&account.companyEmail&&!account.ringCentralNumber?[{label:'Account',value:'Email only'}]:account.companyEmail&&!others.length?[{label:'Company email',value:<span className="break-all">{account.companyEmail}</span>}]:[]),...(account.ringCentralNumber?[{label:'RingCentral number',value:phoneLabel(account.ringCentralNumber),mono:true}]:[]),...(account.ringCentralExtension?[{label:'Extension',value:account.ringCentralExtension,mono:true}]:[])]}/>
@@ -244,7 +246,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
  </div>
  {editing&&<Dialog open onClose={()=>setEditing(null)} title={`Update ${editing.label}`} description={scheduled?'Plan ahead. This can be marked completed from their last day.':closesNumber?`${profile.displayName} · ${numbers.length?'main number ':''}${mainNumber}`:'Record the outcome of your manual removal work.'} busy={busy} actions={stale?<Button onClick={()=>{const id=`removal-update-${editing.key}`;setEditing(null);void refresh().then(()=>focusAfterReload(id));}}><RefreshCw aria-hidden="true" className="size-4"/>Reload</Button>:<Button form="it-removal-editor" type="submit">{pending==='task'?'Saving…':completing?'Finish removal':'Save task'}</Button>}>
  <form id="it-removal-editor" onSubmit={update} className="space-y-4">
-  <Select id="removal-status" label="Status" name="status" value={taskStatus} onChange={event=>setTaskStatus(event.target.value as TaskOutcome)} width="sm"
+  <Select id="removal-status" label="Status" name="status" value={taskStatus} onChange={event=>setTaskStatus(event.target.value as TaskOutcome)} width="md"
    options={taskOutcomes.filter(status=>(status!=='NOT_NEEDED'||editing.optional)&&(!scheduled||PLANNING.includes(status))&&(status!=='COMPLETED'||editing.status==='COMPLETED'||!(seatsHold||emailsHold||numbersHold))).map(status=>({value:status,label:statusLabel(status)}))}
    hint={seatsHold?`Completed comes back when each load board seat is recorded (${data.seatsLeft} left${firstLeft?`: ${firstLeft.account}`:''}). Use its button in the step.`
     :emailsHold?`Completed comes back when each email at another company is recorded (${othersLeft.length} left: ${sharedNames(othersLeft)}). Use the buttons in the step.`

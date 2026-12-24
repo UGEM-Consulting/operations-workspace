@@ -58,12 +58,16 @@ export function OtherNumbers({ data, numbers, readOnly, onSaved, onReload }: { d
     return <>
       {open && item.usedBy.length > 0 && <p className="text-xs leading-5 text-warning">{sharedNames(item.usedBy)} also {item.usedBy.length > 1 ? 'use it and are' : 'uses it and is'} staying. The manager chose to close it, so it stops working for them too.</p>}
       {scheduled && open ? <p className="text-xs leading-5 text-muted-foreground">Record it from <LocalTime iso={`${request.dueOn}T12:00:00Z`} format="date" />, their last day.</p> : <OffList off={item.off} />}
+      {item.done && <p className="text-xs leading-5 text-muted-foreground">{item.done.byName ?? 'IT'} · <LocalTime iso={item.done.at} /></p>}
     </>;
   }
   const left = data.numbersLeft, leftOthers = numbers.filter(item => left?.others.includes(item.id));
-  const names = [...(left?.main ? ['the main number'] : []), ...numberPlaces(leftOthers, numbers)], recorded = open && !!left && !names.length;
+  const names = [...(left?.main ? ['the main number'] : []), ...numberPlaces(leftOthers, numbers)], recorded = open && !scheduled && !!left && !names.length;
+  // One that goes to someone staying is IT's to move first: nothing is ticked for it.
+  const mainKept = !!request.handedOver?.number, keeps = numbers.filter(item => item.kept).length + (mainKept ? 1 : 0), closed = numbers.some(item => !item.kept) || (!!request.profile.ringCentralNumber && !mainKept);
+  const complete = !recorded ? '' : keeps ? `${closed ? 'Every number to turn off is recorded. ' : ''}If you haven’t yet, move the ${keeps > 1 ? 'numbers' : 'number'} to keep to ${handOver ?? 'whoever keeps them'}. Then mark the step Completed with Update.` : 'Everything is recorded. Mark the step Completed with Update.';
   const now = said && request.version <= said.version ? said.words : '';
-  const says = readOnly ? '' : [now, recorded ? 'Everything is recorded. Mark the step Completed with Update.' : ''].filter(Boolean).join(' ');
+  const says = readOnly ? '' : [now, complete].filter(Boolean).join(' ');
   return <div className="mt-3">
     <p id={heading} className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Numbers at other companies · {numbers.length}</p>
     <ul aria-labelledby={heading} className="divide-y divide-border rounded-md border border-border bg-card">

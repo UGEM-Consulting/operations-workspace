@@ -138,7 +138,7 @@ export function removalDetail(id: string): RemovalDetail | null {
     tasks: list.map(task => ({ ...task, guide: checkedGuide('REMOVAL', task.key, task.key === 'GOOGLE_WORKSPACE' ? (deleting ? 'DELETE' : 'ARCHIVE') : '') })), activity: [{ id: `${id}-a1`, event: 'REMOVAL_REQUEST_CREATED', createdAt: at(-5), metadata: {} },
       // Section 84: the older DAT sign-in recorded as ended (the timeline names the account, never the sign-in).
       ...(id === uid(19, 15) ? [{ id: `${id}-a2`, event: 'SEAT_RECORDED', createdAt: at(0, -1), metadata: { seatId: uid(22, 13), provider: 'DAT', account: 'DAT account not recorded' } }] : []),
-      ...(id === uid(19, 20) ? [{ id: `${id}-a3`, event: 'OTHER_NUMBER_OFF', createdAt: at(0, -1), metadata: { key: 'RINGCENTRAL', accountId: uid(88, 1), company: 'Bluebird Logistics', ringCentralOff: 'USER,SMS,INBOUND_RECORDING,OUTBOUND_RECORDING' } }] : [])],
+      ...(id === uid(19, 20) ? [{ id: `${id}-a3`, event: 'OTHER_NUMBER_OFF', createdAt: at(0, -1), byName: IT, metadata: { key: 'RINGCENTRAL', accountId: uid(88, 1), company: 'Bluebird Logistics', ringCentralOff: 'USER,SMS,INBOUND_RECORDING,OUTBOUND_RECORDING' } }] : [])],
     // Section 71 part B: a finished removal whose forwarding rule (30 days after the last day) is due.
     followUps: done && item.companyEmail ? [{ ...forwardingFollowUp(id, item.companyEmail, staffName(item.managerKey ?? 'manager'), day('returned' in removal ? 0 : removal.due + 30)), ...('returned' in removal ? { returnedAt: at(0, -2) } : {}) }] : [] });
 }

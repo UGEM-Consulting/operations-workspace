@@ -152,6 +152,60 @@ integration('A leaver’s numbers at other companies (disposable PostgreSQL)', (
     expect([statusOf(opened), rowOf(opened, harbor).off, rowOf(opened, ridge).off]).toEqual(['PENDING', [], OFF]);
   });
 
+  it('the same number typed another way keeps its record, with the step open or completed', async () => {
+    const { id, harbor, ridge } = await casey(), done = rowOf((await record(id, harbor, OFF)).body, harbor).done;
+    await correct(harbor, { ringCentralNumber: '(555) 555-0101' });
+    expect(rowOf(await detail(id), harbor)).toMatchObject({ number: '(555) 555-0101', off: OFF, done });
+    await record(id, ridge, OFF); await step(id, { status: 'COMPLETED', ringCentralOff: OFF });
+    await correct(harbor, { ringCentralNumber: '+1 555 555 0101' });
+    const after = await detail(id);
+    expect([statusOf(after), rowOf(after, harbor).before]).toEqual(['COMPLETED', false]);
+    expect(rowOf(after, harbor)).toMatchObject({ off: OFF, done });
+    // A real correction still opens it, then back to the first number too: the record was made before.
+    await correct(harbor, { ringCentralNumber: '+15555550111' }); await correct(harbor, { ringCentralNumber: HARBOR });
+    expect(rowOf(await detail(id), harbor).off).toEqual([]);
+  });
+
+  it('a number added to one account leaves another with the same number as it was, and the history says why one opened', async () => {
+    const { id, harbor, ridge } = await casey();
+    await record(id, harbor, OFF); await record(id, ridge, OFF);
+    await correct(ridge, { ringCentralNumber: HARBOR });
+    const after = await detail(id);
+    expect([rowOf(after, harbor).off, rowOf(after, ridge).off]).toEqual([OFF, []]);
+    const events = after.activity.filter((item: Row) => item.event === 'OTHER_NUMBER_OFF');
+    expect(events.map((item: Row) => [item.metadata.company, item.metadata.reset ?? null, item.byName])).toEqual([['Harbor Line', null, 'Fictional it'], ['Ridgeline Haulage', null, 'Fictional it'], ['Ridgeline Haulage', 'true', 'Fictional it']]);
+    // The cancelled removal is history: the earlier number's record never shows as the new one's.
+    expect((await undo(after.request.memberId)).status).toBe(201);
+    expect(rowOf(await detail(id), ridge).off).toEqual([]);
+  });
+
+  it('an account closed while the page was open is a page to reload, not a missing one', async () => {
+    const { id, harbor } = await casey(), old = await version(id);
+    await correct(harbor, { status: 'CLOSED', closedOn: usDay('latest') });
+    const late = await record(id, harbor, OFF, { version: old });
+    expect([late.status, late.body.reason]).toEqual([409, 'RELOAD']);
+    expect((await record(id, harbor, OFF)).status).toBe(404);
+  });
+
+  it('with no main number the step still waits for each other number, and a blocked step stays blocked', async () => {
+    const memberId = await person('Casey'), harbor = await account(memberId, 'Harbor Line', HARBOR), id = await leave(memberId);
+    expect((await detail(id)).numbersLeft).toEqual({ main: false, others: [harbor] });
+    const early = await step(id, { status: 'COMPLETED' });
+    expect([early.status, early.body.message]).toEqual([409, RECORD]);
+    expect((await step(id, { status: 'BLOCKED', notes: 'Waiting for Harbor Line’s administrator.' })).status).toBe(200);
+    // The main one handed over to someone staying leaves the same single gate.
+    const other = await person('Riley', { ringCentralNumber: '+15555550105' }), ridge = await account(other, 'Ridgeline Haulage', RIDGE), jordan = await person('Jordan');
+    await share(jordan, other, '+15555550105');
+    const handed = await leave(other, { leftAt: `${addDays(usDay('latest'), 5)}T12:00:00.000Z`, handOverTo: jordan });
+    await db.query(`UPDATE it_removal_requests SET "dueOn" = $2 WHERE id = $1`, [handed, usDay('latest')]);
+    expect((await detail(handed)).numbersLeft).toEqual({ main: false, others: [ridge] });
+    expect((await step(handed, { status: 'COMPLETED' })).body.message).toBe(RECORD);
+    await record(handed, ridge, OFF); expect((await step(handed, { status: 'COMPLETED' })).status).toBe(200);
+    const saved = (await record(id, harbor, OFF)).body;
+    expect(saved.tasks.find((task: Row) => task.key === 'RINGCENTRAL')).toMatchObject({ status: 'BLOCKED', notes: 'Waiting for Harbor Line’s administrator.' });
+    expect((await step(id, { status: 'COMPLETED' })).status).toBe(200);
+  });
+
   it('keeps a number handed over to someone staying, says who else uses one that closes, and asks again when that ends', async () => {
     const memberId = await person('Casey', { ringCentralNumber: MAIN }), harbor = await account(memberId, 'Harbor Line', HARBOR), ridge = await account(memberId, 'Ridgeline Haulage', RIDGE), jordan = await person('Jordan');
     await share(jordan, memberId, '(555) 555-0101');

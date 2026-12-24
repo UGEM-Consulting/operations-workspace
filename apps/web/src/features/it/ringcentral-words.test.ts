@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allOff, handedWords, numberPlaces, offPhrase, offWords, otherNumberTitle, ringCentralStep, usedByLabel } from './ringcentral-words.ts';
+import { allOff, handedWords, numberPlaces, offPhrase, offWords, otherNumberTitle, ringCentralStep, unlistedNumbers, usedByLabel } from './ringcentral-words.ts';
 
 test('the history says which parts were turned off, in the order they are listed', () => {
   assert.equal(offWords('USER,SMS'), 'User and SMS off');
@@ -43,11 +43,17 @@ test('the RingCentral step never says "the same" after a number to keep, and clo
   assert.equal(ringCentralStep({ ...base, main: null, others: [] }), description);
 });
 
+test('an older API sends no rows, so the step still names the companies', () => {
+  assert.equal(unlistedNumbers([]), '');
+  assert.equal(unlistedNumbers([{ company: 'Harbor Line', kept: false }, { company: 'Ridgeline Freight', kept: true }]), ' Disable their user and turn off SMS and call recording at Harbor Line too. Keep the number at Ridgeline Freight open.');
+});
+
 test('names a number at another company by the company, and never by the number in the history', () => {
   assert.equal(otherNumberTitle({ company: 'Harbor Line', ringCentralOff: 'USER,SMS' }), 'Number at Harbor Line: user and SMS off');
   assert.equal(otherNumberTitle({ company: 'Harbor Line', ringCentralOff: 'USER,SMS,INBOUND_RECORDING,OUTBOUND_RECORDING' }), 'Number at Harbor Line: user, SMS and call recording off');
   assert.equal(otherNumberTitle({ company: 'Harbor Line', ringCentralOff: 'SMS,INBOUND_RECORDING' }), 'Number at Harbor Line: SMS and inbound call recording off');
   assert.equal(otherNumberTitle({ company: 'Harbor Line', ringCentralOff: '' }), 'Number at Harbor Line: still to record');
+  assert.equal(otherNumberTitle({ company: 'Harbor Line', ringCentralOff: '', reset: 'true' }), 'Number at Harbor Line opened again: it or who uses it changed');
   assert.equal(offPhrase('USER,SMS,INBOUND_RECORDING,OUTBOUND_RECORDING', true), 'User, SMS and call recording off');
   // Two at one company are told apart by the number itself, on the page only.
   const all = [{ company: 'Harbor Line', number: '+12025550119' }, { company: 'Harbor Line', number: '+12025550120' }, { company: 'Ridgeline Freight', number: '+12025550121' }];
