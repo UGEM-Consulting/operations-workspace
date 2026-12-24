@@ -57,7 +57,7 @@ describe('What RingCentral says, in words (section 85, slice 2)', () => {
     const why = (reason: RcCheck['why'], over: Partial<RcCheck> = {}) => byHandWords(check({ byHand: true, why: reason, mcName: 'Lakeside', ...over }));
     assert.equal(why('NOT_CONNECTED'), 'Lakeside’s RingCentral isn’t connected');
     assert.equal(why('REFUSED', { refusedCode: 'RC_TOKEN_400' }), 'RingCentral refused Lakeside’s JWT');
-    assert.equal(why('REFUSED', { refusedCode: 'RC_TOKEN_401', mcName: null }), 'RingCentral refused the main company’s client ID or secret');
+    assert.equal(why('REFUSED', { refusedCode: 'RC_TOKEN_401' }), 'RingCentral refused Lakeside’s client ID or secret');
     // Every reason the API can send, read from its own types, has words of its own; an older API sends none.
     const api = ['ringcentral-accounts.ts', 'ringcentral-read.ts'].map(file => readFileSync(new URL(`../../../../api/src/modules/ringcentral/${file}`, import.meta.url), 'utf8')).join('\n');
     const reasons = ['RcPaused', 'RcByHand'].flatMap(name => [...new RegExp(`export type ${name} = ([^;]*);`).exec(api)![1].matchAll(/'([A-Z_]+)'/g)].map(match => match[1])) as NonNullable<RcCheck['why']>[];

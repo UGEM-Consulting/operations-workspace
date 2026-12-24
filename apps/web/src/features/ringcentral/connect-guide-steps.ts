@@ -1,6 +1,6 @@
 /**
  * Section 89 (approved Dec 23, 2026; RcMcGuideScreen): the fixed text of How to connect an MC's RingCentral account, kept
- * apart from the page so it can be tested. The same role, integration user and private app as the main company's (section 85).
+ * apart from the page so it can be tested. The same role, integration user and private app for every MC.
  */
 export type Where = 'admin' | 'devme' | 'devit' | 'here';
 export const WHERE: Record<Where, [string, 'info' | 'neutral']> = { admin: ['Admin Portal · Super Admin', 'neutral'], devme: ['Developer console · as yourself', 'info'], devit: ['Developer console · as UGEM Workspace', 'info'], here: ['Here, in the workspace', 'neutral'] };
@@ -39,7 +39,7 @@ export function guideSteps(mcName?: string, staging = false): Step[] {
 export const GUIDE_INTRO = 'You need a Super Admin of that MC’s RingCentral account. About 20 minutes the first time. Open each step’s How to do it for the exact clicks.';
 
 /** RingCentral not answering, or credentials this server can't open, aren't fixed by a step of the guide. */
-const NO_STEP = /^(MAIN_UNKNOWN|TIMEOUT|NETWORK|BAD_ANSWER|KEY_UNREADABLE|NOT_LISTED|FILTER_IGNORED|TOO_MANY_PAGES|FAILED|RC_(TOKEN_)?(5XX|429))$/;
+const NO_STEP = /^(TIMEOUT|NETWORK|BAD_ANSWER|KEY_UNREADABLE|NOT_LISTED|FILTER_IGNORED|TOO_MANY_PAGES|FAILED|RC_(TOKEN_)?(5XX|429))$/;
 /** Which step of the guide fixes a test line, or null. */
 export function guideStepFor(key: string, code?: string | null) {
   if (code && NO_STEP.test(code)) return null;

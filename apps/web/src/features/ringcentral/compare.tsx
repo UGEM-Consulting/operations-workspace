@@ -17,17 +17,17 @@ import { focusRow, rowButton } from '@/components/row-focus';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { phoneLabel } from '@/lib/phone';
-import { accountName, compareAccounts, inAccount, pausedWords, RC_KIND, RC_TILES, rcFix, rcHere, rcMatches, rcNumber, rcSays, readAllWords, readFailed, readOneWords } from './compare-words';
-import { n, possessive, refusedWhat } from './connection-words';
+import { accountName, compareAccounts, inAccount, pausedWords, RC_KIND, RC_TILES, rcFix, rcHere, rcMatches, rcNumber, rcSays, readAllWords, readOneWords } from './compare-words';
+import { n, possessive, readFailureWords, refusedWhat } from './connection-words';
 import { type RcCompare, type RcCompareRow, type RcReadNow, type RcReadOne } from './types';
 
-const rowId = (row: Pick<RcCompareRow, 'kind' | 'key' | 'account'>) => `rc-row-${row.account ?? 'main'}-${row.kind}-${row.key}`;
+const rowId = (row: Pick<RcCompareRow, 'kind' | 'key' | 'account'>) => `rc-row-${row.account ?? 'none'}-${row.kind}-${row.key}`;
 const LIST = 'rc-differences';
 
 /**
  * Accounts register › Compared with RingCentral (section 85, slice 3: RcCompareScreen, RcCompareStatesScreen, RcComparePhoneScreen).
  * Section 89, slice 2b (RcMcCompareScreen, RcMcCompareAccountScreen, RcMcComparePhoneScreen): each number against the account it is
- * in, the main company's or an MC's own, one chosen or All. Nothing here changes RingCentral: each row opens where it is put right (the removal, the setup, the person's page), or is
+ * in, one MC's chosen or All. Nothing here changes RingCentral: each row opens where it is put right (the removal, the setup, the person's page), or is
  * recorded as a company line. Mark as known keeps a row out of Needs a look until RingCentral or the record changes.
  */
 export function RcComparePage({ data, what }: { data: RcCompare; what: string | null }) {
@@ -74,10 +74,10 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
     if (busy) return;
     // Another account may be chosen before it answers: with several, the line and the button name the one being read.
     const named = accounts.length > 1;
-    setBusy(true); setStatus(null); setReading(all ? 'Reading all…' : named ? `Reading ${chosen!.mcName ?? 'the main company'}…` : 'Reading…');
+    setBusy(true); setStatus(null); setReading(all ? 'Reading all…' : named ? `Reading ${chosen!.mcName}…` : 'Reading…');
     try {
       const result = await mutate<RcReadNow & { reads?: RcReadOne[] }>('ringcentral/read', 'POST', { account: chosen?.key ?? 'all' }), now = new Date().toISOString();
-      setStatus(result.reads ? { at: now, text: readAllWords(result.reads) } : { at: result.read ? now : null, text: readOneWords(result, chosen ?? { mcName: null }, named) });
+      setStatus(result.reads ? { at: now, text: readAllWords(result.reads) } : { at: result.read ? now : null, text: readOneWords(result, chosen!, named) });
       router.refresh();
     } catch (failure) {
       // Its connection was removed, or its checks went off meanwhile: the list shows that too.
@@ -110,7 +110,7 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
       ...(all ? [{ key: 'account', label: 'Account', cell: (row: RcCompareRow) => row.sides ? row.sides.map(side => accountName(accounts.find(entry => entry.key === side.account))).join(' and ') : row.account === null ? 'None' : accountName(accounts.find(entry => entry.key === row.account)) }] : []),
       { key: 'number', label: 'Number', primary: true, cell: row => { const [number, extension] = rcNumber(row).split(' · '); return <span className="inline-flex flex-col whitespace-nowrap max-sm:flex-row max-sm:gap-1.5"><span>{number}</span>{extension && <span className="font-normal text-muted-foreground">{extension}</span>}</span>; } },
       { key: 'here', label: 'Here', cell: row => <span className="flex flex-col">{rcHere(row)}{row.known && <span className="text-xs text-muted-foreground">Known: {row.known.note}{row.known.by ? ` · ${row.known.by}` : ''}, <LocalTime iso={row.known.at} format="date"/></span>}</span> },
-      { key: 'rc', label: chosen?.mcName ? `${possessive(chosen.mcName)} RingCentral says` : 'RingCentral says', cell: row => <span className="[overflow-wrap:anywhere]">{rcSays(row, accounts)}</span> },
+      { key: 'rc', label: chosen ? `${possessive(chosen.mcName)} RingCentral says` : 'RingCentral says', cell: row => <span className="[overflow-wrap:anywhere]">{rcSays(row, accounts)}</span> },
       { key: 'action', label: 'Actions', srOnly: true, align: 'right', cell: action },
     ]}/>;
 
@@ -120,10 +120,9 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
   const choices = [{ key: 'all', label: `All · ${lookCount('all')}` }, ...accounts.map(entry => ({ key: entry.key, label: `${accountName(entry)} · ${entry.paused ? 'paused' : lookCount(entry.key)}` }))];
   // Another account's line would read as this one's.
   const pick = (key: string) => { setAccount(key); setStatus(null); };
-  const whose = chosen?.mcName ? possessive(chosen.mcName) : 'the main company’s';
   return <div className="space-y-6">
     {header(readable && data.canChange && <Button variant="outline" className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-sm:min-h-10" aria-disabled={busy || undefined} onClick={() => void readNow()}><RefreshCw aria-hidden="true" className="size-4"/>
-      {reading ?? (all ? 'Read all now' : chosen!.mcName ? `Read ${chosen!.mcName} now` : accounts.length > 1 ? 'Read the main company now' : 'Read RingCentral now')}</Button>)}
+      {reading ?? (all ? 'Read all now' : `Read ${chosen!.mcName} now`)}</Button>)}
     {accounts.length > 1 && <div>
       <Select id="rc-account" label="RingCentral account" width="full" className="sm:hidden" value={chosen?.key ?? 'all'} onChange={event => pick(event.currentTarget.value)} options={choices.map(item => ({ value: item.key, label: item.label }))}/>
       <div role="group" aria-label="RingCentral account" className="hidden flex-wrap gap-2 sm:flex">{choices.map(item => <Button key={item.key} size="sm" variant={(chosen?.key ?? 'all') === item.key ? 'secondary' : 'outline'} aria-pressed={(chosen?.key ?? 'all') === item.key} onClick={() => pick(item.key)}>{item.label}</Button>)}</div>
@@ -135,8 +134,8 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
       {(all || accounts.length === 1) && !!data.checksOff?.length && <p className="text-sm text-muted-foreground">Checks off: {data.checksOff.join(', ')}</p>}
       <div role="status">{status && <p className="mt-1 text-sm font-medium">{status.at && <><LocalTime iso={status.at} format="time"/>: </>}{status.text}</p>}</div>
     </div>
-    {chosen && (chosen.paused ? <Alert tone="danger" title={chosen.paused === 'REFUSED' ? `RingCentral refused ${chosen.mcName ? `${whose} ${refusedWhat(chosen.refusedCode).replace('the ', '')}` : chosen.refusedCode === 'RC_TOKEN_401' ? 'the app’s client ID or secret' : 'the JWT'}` : `Not read now: ${pausedWords(chosen)}`}>{chosen.lastGoodReadAt ? <>Showing the last good read, <LocalTime iso={chosen.lastGoodReadAt}/>. Anything that changed since isn’t here.</> : 'Nothing was read before that.'} An administrator fixes it in Settings › RingCentral.</Alert>
-      : chosen.failureCode ? <Alert tone="warning" title={`Couldn’t read ${chosen.mcName ? `${whose} ` : ''}RingCentral`}>{readFailed(chosen.failureCode, chosen.mcName)} {chosen.lastGoodReadAt ? <>Showing the read from <LocalTime iso={chosen.lastGoodReadAt}/>.</> : ''} The workspace tries again in 15 minutes, from 7 AM to 7 PM Eastern.</Alert>
+    {chosen && (chosen.paused ? <Alert tone="danger" title={chosen.paused === 'REFUSED' ? `RingCentral refused ${possessive(chosen.mcName)} ${refusedWhat(chosen.refusedCode).replace('the ', '')}` : `Not read now: ${pausedWords(chosen)}`}>{chosen.lastGoodReadAt ? <>Showing the last good read, <LocalTime iso={chosen.lastGoodReadAt}/>. Anything that changed since isn’t here.</> : 'Nothing was read before that.'} An administrator fixes it in Settings › RingCentral.</Alert>
+      : chosen.failureCode ? <Alert tone="warning" title={`Couldn’t read ${possessive(chosen.mcName)} RingCentral`}>{readFailureWords(chosen.failureCode)} {chosen.lastGoodReadAt ? <>Showing the read from <LocalTime iso={chosen.lastGoodReadAt}/>.</> : ''} The workspace tries again in 15 minutes, from 7 AM to 7 PM Eastern.</Alert>
       : !chosen.lastGoodReadAt && <Alert tone="info" title="Nothing read yet">The first read starts within a few minutes, from 7 AM to 7 PM Eastern. The Read button above starts it at once.</Alert>)}
     {shown.some(entry => entry.onlyTestUsers > 0) && <Alert tone="info" title="Staging reads only its test users">Everyone else’s number shows as Not in RingCentral or Not checked here. Production reads every user.</Alert>}
     {shown.some(entry => entry.lastGoodReadAt) && <>

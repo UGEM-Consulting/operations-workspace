@@ -22,34 +22,32 @@ const hosted = { ...base, NODE_ENV: 'production', PHONE_HASH_KEY: randomBytes(32
 const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
 /** A fictional JWT (never signed by RingCentral): only its exp is read. */
 const jwt = (payload: object = { exp: Date.UTC(2027, 2, 22) / 1000 }) => `${part({ alg: 'RS256' })}.${part(payload)}.c2lnbmF0dXJl`;
-const credential = { RINGCENTRAL_CLIENT_ID: 'fictional-client-1234', RINGCENTRAL_CLIENT_SECRET: 'fictional-secret-5678', RINGCENTRAL_JWT: jwt() };
+const credential = { clientId: 'fictional-client-1234', clientSecret: 'fictional-secret-5678', jwt: jwt() };
 
-describe('RingCentral settings (section 85)', () => {
-  it('takes all three credential settings or none, and only a localhost fake outside production', () => {
-    expect(validateEnvironment(base).RINGCENTRAL_JWT).toBeUndefined();
-    expect(() => validateEnvironment({ ...base, RINGCENTRAL_CLIENT_ID: credential.RINGCENTRAL_CLIENT_ID })).toThrow('must be set together');
-    expect(() => validateEnvironment({ ...base, RINGCENTRAL_CLIENT_ID: credential.RINGCENTRAL_CLIENT_ID, RINGCENTRAL_JWT: credential.RINGCENTRAL_JWT })).toThrow('must be set together');
-    expect(() => validateEnvironment({ ...base, ...credential, RINGCENTRAL_JWT: 'not-a-jwt' })).toThrow('RINGCENTRAL_JWT');
+describe('RingCentral settings (section 89)', () => {
+  it('asks only RingCentral in production, and only a localhost fake outside it, once MCs’ accounts can be added', () => {
+    const key = { RINGCENTRAL_KEYS_ENCRYPTION_KEY: randomBytes(32).toString('base64') };
     // Outside production the default (RingCentral itself) is refused: only a fake on this computer.
-    expect(() => validateEnvironment({ ...base, ...credential })).toThrow('local test server');
-    expect(() => validateEnvironment({ ...base, ...credential, RINGCENTRAL_API_BASE: 'https://platform.devtest.ringcentral.com' })).toThrow('local test server');
-    expect(validateEnvironment({ ...base, ...credential, RINGCENTRAL_API_BASE: 'http://127.0.0.1:9' }).RINGCENTRAL_CLIENT_ID).toBe('fictional-client-1234');
-    // Production only RingCentral's own API.
-    expect(() => validateEnvironment({ ...hosted, ...credential, RINGCENTRAL_API_BASE: 'http://127.0.0.1:9' })).toThrow('must be the RingCentral API');
-    expect(validateEnvironment({ ...hosted, ...credential }).RINGCENTRAL_API_BASE).toBe('https://platform.ringcentral.com');
+    expect(() => validateEnvironment({ ...base, ...key })).toThrow('local test server');
+    expect(() => validateEnvironment({ ...base, ...key, RINGCENTRAL_API_BASE: 'https://platform.devtest.ringcentral.com' })).toThrow('local test server');
+    expect(validateEnvironment({ ...base, ...key, RINGCENTRAL_API_BASE: 'http://127.0.0.1:9' }).RINGCENTRAL_API_BASE).toBe('http://127.0.0.1:9');
+    for (const DEPLOYMENT_PURPOSE of ['staging', 'production']) {
+      expect(() => validateEnvironment({ ...hosted, ...key, DEPLOYMENT_PURPOSE, RINGCENTRAL_API_BASE: 'http://127.0.0.1:9' })).toThrow('must be the RingCentral API');
+      expect(validateEnvironment({ ...hosted, ...key, DEPLOYMENT_PURPOSE }).RINGCENTRAL_API_BASE).toBe('https://platform.ringcentral.com');
+    }
+    // Without the key no account can be added, so nothing calls RingCentral.
+    expect(validateEnvironment(base).RINGCENTRAL_API_BASE).toBe('https://platform.ringcentral.com');
   });
 
-  it('needs the test users on staging, and refuses a list in production', () => {
-    const staging = { ...hosted, DEPLOYMENT_PURPOSE: 'staging' };
-    expect(() => validateEnvironment({ ...staging, ...credential })).toThrow('RINGCENTRAL_ONLY_EMAILS');
-    expect(validateEnvironment({ ...staging, ...credential, RINGCENTRAL_ONLY_EMAILS: 'workspace.test@example.test' }).RINGCENTRAL_ONLY_EMAILS).toBe('workspace.test@example.test');
-    // Staging without a RingCentral credential starts as before.
-    expect(validateEnvironment(staging).RINGCENTRAL_ONLY_EMAILS).toBeUndefined();
-    expect(() => validateEnvironment({ ...hosted, ...credential, RINGCENTRAL_ONLY_EMAILS: 'workspace.test@example.test' })).toThrow('staging and local testing only');
-    expect(() => validateEnvironment({ ...base, RINGCENTRAL_ONLY_EMAILS: 'not an email' })).toThrow('comma-separated list');
+  it('starts with the main company’s old settings still on the server, and doesn’t use them', () => {
+    const old = { RINGCENTRAL_CLIENT_ID: 'fictional-client-1234', RINGCENTRAL_ONLY_EMAILS: 'not an email' };
+    expect(() => validateEnvironment({ ...hosted, DEPLOYMENT_PURPOSE: 'production', ...old })).not.toThrow();
+  });
+
+  it('keeps MCs’ secrets and JWTs under a key of their own', () => {
     // Section 89: MCs' secrets and JWTs have their own encryption key, compared as bytes with every other one.
     const key = randomBytes(32), RINGCENTRAL_KEYS_ENCRYPTION_KEY = key.toString('base64');
-    expect(validateEnvironment({ ...base, RINGCENTRAL_KEYS_ENCRYPTION_KEY }).RINGCENTRAL_KEYS_ENCRYPTION_KEY).toBe(RINGCENTRAL_KEYS_ENCRYPTION_KEY);
+    expect(validateEnvironment({ ...base, RINGCENTRAL_API_BASE: 'http://127.0.0.1:9', RINGCENTRAL_KEYS_ENCRYPTION_KEY }).RINGCENTRAL_KEYS_ENCRYPTION_KEY).toBe(RINGCENTRAL_KEYS_ENCRYPTION_KEY);
     expect(() => validateEnvironment({ ...base, RINGCENTRAL_KEYS_ENCRYPTION_KEY: randomBytes(16).toString('base64') })).toThrow('RINGCENTRAL_KEYS_ENCRYPTION_KEY must be 32 random bytes');
     for (const other of ['MFA_ENCRYPTION_KEY', 'PII_ENCRYPTION_KEY', 'GOOGLE_KEYS_ENCRYPTION_KEY', 'PHONE_HASH_KEY']) expect(() => validateEnvironment({ ...base, RINGCENTRAL_KEYS_ENCRYPTION_KEY, [other]: RINGCENTRAL_KEYS_ENCRYPTION_KEY })).toThrow('must differ from every other key');
   });
@@ -95,7 +93,7 @@ describe('RingCentral client against a local fake (section 85)', () => {
   let handle: (req: IncomingMessage, res: ServerResponse, url: URL) => void = () => undefined;
   const asked: string[] = [];
   const send = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(body)); };
-  const client = (extra: Record<string, string> = {}) => new RingCentralClient(new ConfigService({ ...credential, RINGCENTRAL_API_BASE: `http://127.0.0.1:${port}`, ...extra }));
+  const client = (onlyEmails: string[] = []) => new RingCentralClient(new ConfigService({ RINGCENTRAL_API_BASE: `http://127.0.0.1:${port}` })).forConnection(credential, onlyEmails);
   let warnings: string[] = [];
   beforeAll(async () => {
     server = createServer((req, res) => { const url = new URL(req.url ?? '/', 'http://fake'); asked.push(`${req.method} ${url.pathname}${url.search}`); handle(req, res, url); });
@@ -118,7 +116,7 @@ describe('RingCentral client against a local fake (section 85)', () => {
         return void req.on('end', () => {
           const form = new URLSearchParams(body);
           expect(form.get('grant_type')).toBe('urn:ietf:params:oauth:grant-type:jwt-bearer');
-          expect(form.get('assertion')).toBe(credential.RINGCENTRAL_JWT);
+          expect(form.get('assertion')).toBe(credential.jwt);
           expect(req.headers.authorization).toBe(`Basic ${Buffer.from('fictional-client-1234:fictional-secret-5678').toString('base64')}`);
           setTimeout(() => send(res, 200, { access_token: 'fake-token', expires_in: 3600, refresh_token: 'never-kept' }), 50);
         });
@@ -157,7 +155,7 @@ describe('RingCentral client against a local fake (section 85)', () => {
       if (url.pathname === '/restapi/v1.0/account/~/extension/201/phone-number') return send(res, 200, { records: [{ phoneNumber: '+15550100190', usageType: 'DirectNumber' }], paging: { totalPages: 1 } });
       return send(res, 404, {});
     };
-    const rc = client({ RINGCENTRAL_ONLY_EMAILS: 'Workspace.Test@example.test' });
+    const rc = client(['workspace.test@example.test']);
     const users = await rc.listUsers();
     expect(users.map(user => user.email)).toEqual(['workspace.test@example.test']);
     expect(await rc.listNumbers(users)).toEqual([{ numberKey: '5550100190', usageType: 'DirectNumber', userId: '201' }]);
@@ -172,7 +170,7 @@ describe('RingCentral client against a local fake (section 85)', () => {
       return send(res, 200, { records: [{ id: 201, extensionNumber: '990', name: 'Workspace Test', type: 'User', status: 'Enabled', contact: { email: 'workspace.test@example.test' } },
         { id: 202, extensionNumber: '214', name: 'Someone Else', type: 'User', status: 'Enabled', contact: { email: 'someone.else@example.test', mobilePhone: '+15550100199' } }], paging: { totalPages: 30 } });
     };
-    await expect(client({ RINGCENTRAL_ONLY_EMAILS: 'workspace.test@example.test' }).listUsers()).rejects.toMatchObject({ code: 'FILTER_IGNORED' });
+    await expect(client(['workspace.test@example.test']).listUsers()).rejects.toMatchObject({ code: 'FILTER_IGNORED' });
     const reads = asked.filter(line => line.startsWith('GET /restapi/v1.0/account/~/extension?'));
     expect(reads).toHaveLength(1);
     expect(reads[0]).toContain('page=1');
@@ -184,7 +182,7 @@ describe('RingCentral client against a local fake (section 85)', () => {
     ['more pages', { records: [{ id: 201, extensionNumber: '990', name: 'Workspace Test', type: 'User', status: 'Enabled', contact: { email: 'workspace.test@example.test' } }], paging: { totalPages: 2 } }],
   ])('on staging also stops on %s in the answer', async (_label, body) => {
     handle = (req, res, url) => url.pathname === '/restapi/oauth/token' ? send(res, 200, { access_token: 'fake-token', expires_in: 3600 }) : send(res, 200, body);
-    await expect(client({ RINGCENTRAL_ONLY_EMAILS: 'workspace.test@example.test' }).listUsers()).rejects.toMatchObject({ code: 'FILTER_IGNORED' });
+    await expect(client(['workspace.test@example.test']).listUsers()).rejects.toMatchObject({ code: 'FILTER_IGNORED' });
     expect(asked.some(line => line.includes('page=2'))).toBe(false);
   });
 
@@ -194,7 +192,7 @@ describe('RingCentral client against a local fake (section 85)', () => {
       if (url.pathname === '/restapi/v1.0/account/~/extension') return send(res, 200, { records: [{ id: 201, extensionNumber: '990', name: 'Workspace Test', type: 'User', status: 'Enabled', contact: { email: url.searchParams.get('email') } }], paging: { totalPages: 1 } });
       return send(res, 200, { records: [], paging: { totalPages: 1 } });
     };
-    const rc = client({ RINGCENTRAL_ONLY_EMAILS: 'workspace.test@example.test' });
+    const rc = client(['workspace.test@example.test']);
     await expect(rc.person({ userId: '202', email: 'someone.else@example.test' })).rejects.toMatchObject({ code: 'NOT_LISTED' });
     await expect(rc.person({ userId: '202', email: null })).rejects.toMatchObject({ code: 'NOT_LISTED' });
     expect(asked).toEqual([]);
@@ -252,7 +250,6 @@ describe('RingCentral client against a local fake (section 85)', () => {
     // A redirect is refused, so the token never goes to another host.
     handle = (req, res, url) => url.pathname === '/restapi/oauth/token' ? send(res, 200, { access_token: 'fake-token', expires_in: 3600 }) : void res.writeHead(302, { location: 'http://elsewhere.example.test/' }).end();
     await expect(client().listUsers()).rejects.toMatchObject({ code: 'NETWORK' });
-    await expect(new RingCentralClient(new ConfigService({})).signIn()).rejects.toMatchObject({ code: 'NOT_SET_UP' });
     expect(warnings.length).toBeGreaterThan(0);
     expect(warnings.join('\n')).not.toMatch(/example\.test|555|fake-token|fictional|invalid_grant|127\.0\.0\.1|expired/);
   });
@@ -318,13 +315,8 @@ describe('What RingCentral says under a checklist step (section 85, slice 2)', (
 });
 
 describe('The emergency administrator and RingCentral (section 85)', () => {
-  it('may send exactly the switch and Test connection, never another RingCentral route', () => {
-    expect(emergencyMay('ringcentral/settings')).toBe(true);
-    expect(emergencyMay('ringcentral/settings/test')).toBe(true);
-    expect(emergencyMay('ringcentral/settingsX')).toBe(false);
-    expect(emergencyMay('ringcentral/settings/read')).toBe(false);
-    expect(emergencyMay('ringcentral/read')).toBe(false);
-    // MCs' own accounts (section 89): none of them.
+  it('may send nothing: only MCs have RingCentral, and their accounts aren’t theirs to change', () => {
+    for (const path of ['settings', 'settings/test', 'read', 'known']) expect(emergencyMay(`ringcentral/${path}`)).toBe(false);
     for (const path of ['', '/6f1d2c3b-0000-4000-8000-000000000089/test', '/6f1d2c3b-0000-4000-8000-000000000089/remove', '/6f1d2c3b-0000-4000-8000-000000000089/credentials', '/6f1d2c3b-0000-4000-8000-000000000089/checks', '/6f1d2c3b-0000-4000-8000-000000000089/read']) expect(emergencyMay(`ringcentral/connections${path}`)).toBe(false);
   });
 });
@@ -343,16 +335,16 @@ describe('Add an MC’s RingCentral account: what the request may hold (section 
 });
 
 describe('Mark as known: what the request may hold', () => {
-  const errors = (over: object) => validateSync(plainToInstance(RcKnownDto, { kind: 'NOBODY_HERE', key: '5550100190', note: 'Front desk', seen: 'a'.repeat(64), ...over })).map(error => error.property);
+  const errors = (over: object) => validateSync(plainToInstance(RcKnownDto, { kind: 'NOBODY_HERE', key: '5550100190', account: '6f1d2c3b-0000-4000-8000-000000000089', note: 'Front desk', seen: 'a'.repeat(64), ...over })).map(error => error.property);
   it('takes a plain note and refuses an SSN, a long note, another kind, a typed number and no row version', () => {
     expect(errors({})).toEqual([]);
     expect(errors({ note: 'SSN 123-45-6789' })).toEqual(['note']); expect(errors({ note: 'x'.repeat(501) })).toEqual(['note']);
     expect(errors({ kind: 'MATCHING' })).toEqual(['kind']); expect(errors({ key: '(555) 010-0190' })).toEqual(['key']); expect(errors({ seen: undefined })).toEqual(['seen']);
   });
-  it('names one account, main or a connection; only Read now takes all', () => {
-    const id = '6f1d2c3b-0000-4000-8000-000000000089', bad = ['', 'MAIN', 'all ', `${id}' OR 1=1`, `main\n${id}`, 7, ['main']];
+  it('names one connection; only Read now takes all', () => {
+    const id = '6f1d2c3b-0000-4000-8000-000000000089', bad = [undefined, '', 'main', 'MAIN', 'all ', `${id}' OR 1=1`, `main\n${id}`, 7, ['main']];
     const read = (account: unknown) => validateSync(plainToInstance(RcReadDto, { account })).map(error => error.property), unknown = (account: unknown) => validateSync(plainToInstance(RcUnknownDto, { kind: 'NOBODY_HERE', key: '5550100190', account })).map(error => error.property);
-    for (const account of [undefined, 'main', id]) { expect(read(account)).toEqual([]); expect(unknown(account)).toEqual([]); expect(errors({ account })).toEqual([]); }
+    expect(read(id)).toEqual([]); expect(unknown(id)).toEqual([]); expect(errors({ account: id })).toEqual([]);
     expect(read('all')).toEqual([]);
     for (const account of bad) expect(read(account)).toEqual(['account']);
     for (const account of ['all', ...bad]) { expect(unknown(account)).toEqual(['account']); expect(errors({ account })).toEqual(['account']); }

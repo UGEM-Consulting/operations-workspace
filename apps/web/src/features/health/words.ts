@@ -28,7 +28,7 @@ export const STATE: Record<string, { label: string; tone: 'danger' | 'success' |
 /** What a job that isn't set up is missing, with its verb: "set up" or "set up any more" follows. */
 const BOT = 'The Telegram bot isn’t', SEND = 'Neither email nor the Telegram bot is', STORAGE = 'File storage isn’t', GOOGLE_KEY = 'The Google key isn’t';
 export const MISSING: Record<string, string> = { SENDING_EMAIL: 'Email isn’t', TELEGRAM_READ: BOT, TELEGRAM_GROUPS: BOT, ANNOUNCEMENTS: BOT, STAFF_ALERTS: SEND, APPLICANT_UPDATES: SEND, SAFETY_REMINDERS: SEND,
-  SIGNED_COPIES_APPLICANTS: STORAGE, SIGNED_COPIES_DRIVERS: STORAGE, SCAN_SWEEPER: STORAGE, CLAIM_VIDEOS: STORAGE, GOOGLE_READ: GOOGLE_KEY, GOOGLE_TRANSFERS: GOOGLE_KEY, RC_READ: 'The RingCentral credential isn’t' };
+  SIGNED_COPIES_APPLICANTS: STORAGE, SIGNED_COPIES_DRIVERS: STORAGE, SCAN_SWEEPER: STORAGE, CLAIM_VIDEOS: STORAGE, GOOGLE_READ: GOOGLE_KEY, GOOGLE_TRANSFERS: GOOGLE_KEY };
 /** Why a job is failing when no failure code says it; the setting some of these name follows as a link. */
 export const REASON: Record<string, string> = { KEY_REFUSED: 'Google refused the key. Replace it in', KEY_UNREADABLE: 'Its key can’t be opened on this server. Replace it in',
   KEY_NOT_TESTED: 'The new key hasn’t been tested. Test it in', RC_REFUSED: 'RingCentral refused the workspace’s sign-in. Fix it in', RC_UNREADABLE: 'Its RingCentral credentials can’t be opened on this server. See what to do in',

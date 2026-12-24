@@ -13,7 +13,6 @@ import { RingCentralClient } from '../src/modules/ringcentral/ringcentral.client
 import { RingCentralConnectionsModule, RingCentralConnectionsService, type AddRcConnectionDto, type ReplaceRcCredentialsDto } from '../src/modules/ringcentral/ringcentral-connections';
 import { RingCentralAccounts } from '../src/modules/ringcentral/ringcentral-accounts';
 import { RingCentralReadService } from '../src/modules/ringcentral/ringcentral-read';
-import { RingCentralService } from '../src/modules/ringcentral/ringcentral.service';
 import { Role, type User } from '../src/modules/users/user.entity';
 import { latestApplied, migrationNames, newestMigration, undoTo } from './migrations';
 
@@ -23,11 +22,11 @@ const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const EXP = Date.UTC(2027, 2, 22);
 const jwtFor = (app: string, claims: object = { exp: EXP / 1000 }) => `${part({ alg: 'RS256' })}.${part({ app, ...claims })}.c2lnbmF0dXJl`;
-const MAIN = 'main-client-1234', LAKE = 'lakeside-client-1', RIDGE = 'ridgeline-client', SECRET = 'fictional-secret-5678';
+const LAKE = 'lakeside-client-1', RIDGE = 'ridgeline-client', SECRET = 'fictional-secret-5678';
 interface Fake { account: string; users: { id: number; email: string; numbers: string[] }[]; permissions?: string[] }
 
 integration('RingCentral connections of other MCs (disposable PostgreSQL)', () => {
-  let db: DataSource, server: Server, connections: RingCentralConnectionsService, reads: RingCentralReadService, main: RingCentralService, close: () => Promise<void>, base: string;
+  let db: DataSource, server: Server, connections: RingCentralConnectionsService, reads: RingCentralReadService, close: () => Promise<void>, base: string;
   let lakeside: string, ridgeline: string, archived: string;
   const admin = { id: '', role: Role.SYSTEM_ADMIN } as User, itUser = { id: '', role: Role.IT_SPECIALIST } as User;
   const encryptionKey = randomBytes(32).toString('base64');
@@ -69,14 +68,14 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600, RINGCENTRAL_KEYS_ENCRYPTION_KEY: encryptionKey,
       // The main company's domain, set with Google's sign-in client (nothing calls Google here).
       GOOGLE_WORKSPACE_DOMAIN: 'example.test', GOOGLE_OAUTH_CLIENT_ID: 'fake-client-1234', GOOGLE_OAUTH_CLIENT_SECRET: 'fake-secret-5678', GOOGLE_OIDC_BASE: 'http://127.0.0.1:9',
-      RINGCENTRAL_CLIENT_ID: MAIN, RINGCENTRAL_CLIENT_SECRET: SECRET, RINGCENTRAL_JWT: jwtFor(MAIN), RINGCENTRAL_API_BASE: base });
+      RINGCENTRAL_API_BASE: base });
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
     // The administrator's code: MfaService is tested on its own; here "123456" is the right one.
     const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), RingCentralConnectionsModule] })
       .overrideProvider(MfaService).useValue(mfa).compile();
     const app = module.createNestApplication(); await app.init();
-    connections = app.get(RingCentralConnectionsService); reads = app.get(RingCentralReadService); main = app.get(RingCentralService);
+    connections = app.get(RingCentralConnectionsService); reads = app.get(RingCentralReadService);
     close = async () => { await app.close(); };
     const staff = async (email: string, role: Role) => (await db.query(`INSERT INTO users ("firstName","lastName",email,role,status,"passwordHash") VALUES ('Fictional','Staff',$1,$2,'ACTIVE','x') RETURNING id`, [email.replace('@', `.${randomBytes(3).toString('hex')}@`), role]))[0].id as string;
     admin.id = await staff('rcmc.admin@example.test', Role.SYSTEM_ADMIN); itUser.id = await staff('rcmc.it@example.test', Role.IT_SPECIALIST);
@@ -85,20 +84,18 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
   }, 60_000);
   const clear = async () => {
     for (const table of ['rc_directory_users', 'rc_numbers', 'rc_known', 'rc_connections']) await db.query(`DELETE FROM ${table}`);
-    await db.query(`UPDATE rc_settings SET "checksOn" = false, "lastFailureCode" = NULL, "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "accountId" = NULL, "lastTestAt" = NULL, "lastTest" = NULL, "testPassedAt" = NULL, "refusedAt" = NULL, "refusedCode" = NULL WHERE id = 1`);
     await db.query(`DELETE FROM login_attempts`);
   };
   afterAll(async () => { await clear().catch(() => undefined); await db?.query(`UPDATE users SET status = 'INACTIVE' WHERE email LIKE 'rcmc.%@example.test'`).catch(() => undefined); await close?.(); await db?.destroy(); await new Promise(done => server?.close(done)); jest.restoreAllMocks(); });
   beforeEach(async () => {
     await clear(); tokenStatus = 200; usersStatus = 200; whileAsked = null; whileReading = null; asked.length = 0; signIns.length = 0; codes.length = 0; logged.length = 0;
-    apps = { [MAIN]: { account: '1001', users: [{ id: 1, email: 'alex@example.test', numbers: ['+15550100142'] }] },
-      [LAKE]: { account: '2002', users: [{ id: 11, email: 'lee@lakeside.example.test', numbers: ['+15550100156'] }, { id: 12, email: 'sam@lakeside.example.test', numbers: ['+15550100157'] }] },
+    apps = { [LAKE]: { account: '2002', users: [{ id: 11, email: 'lee@lakeside.example.test', numbers: ['+15550100156'] }, { id: 12, email: 'sam@lakeside.example.test', numbers: ['+15550100157'] }] },
       [RIDGE]: { account: '3003', users: [] } };
   });
   /** The services as another deployment's settings make them. */
   const deployed = (config: ConfigService) => {
     const client = new RingCentralClient(config), accounts = new RingCentralAccounts(db, client, config), reads = new RingCentralReadService(db, accounts, config);
-    return { reads, service: new RingCentralConnectionsService(db, client, accounts, reads, new RingCentralService(db, client), mfa as unknown as MfaService, config) };
+    return { reads, service: new RingCentralConnectionsService(db, accounts, reads, mfa as unknown as MfaService, config) };
   };
   const dto = (over: Partial<AddRcConnectionDto> = {}): AddRcConnectionDto => ({ mcId: lakeside, clientId: LAKE, clientSecret: SECRET, jwt: jwtFor(LAKE), code: '123456', ...over });
   const add = (over: Partial<AddRcConnectionDto> = {}) => connections.add(admin, dto(over));
@@ -126,12 +123,10 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
     for (const jwt of ['not a jwt', 'a.b', 'aGk.aGk.aGk']) await refuses({ jwt }, 400, 'JWT', 'That isn’t a JWT.');
     await refuses({ jwt: jwtFor(LAKE, {}) }, 400, 'JWT', 'This JWT never expires.');
     await refuses({ jwt: jwtFor(LAKE, { exp: EXP / 1000, pad: 'x'.repeat(4200) }) }, 400, 'JWT', 'too long for a JWT');
-    // The main account's own app.
-    await refuses({ clientId: MAIN }, 409, 'CLIENT_ID', 'already used by another connection. Make a new app in Lakeside Ringtest’s own RingCentral account (steps 4–5).');
     await refuses({ code: '000000' }, 403, 'CODE', 'That code didn’t work.');
     await add();
     await refuses({ clientId: RIDGE }, 409, 'MC', 'Lakeside Ringtest already has a RingCentral connection.');
-    await refuses({ mcId: ridgeline }, 409, 'CLIENT_ID', 'already used by another connection');
+    await refuses({ mcId: ridgeline }, 409, 'CLIENT_ID', 'already used by another connection. Make a new app in Ridgeline Ringtest’s own RingCentral account (steps 4–5).');
   });
 
   it('keeps the secret and JWT encrypted, each for its own field, connection and MC, and never sends or records them', async () => {
@@ -160,8 +155,8 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
     const result = await connections.test(admin, id);
     expect(result).toMatchObject({ passed: true, steps: [{ key: 'SIGN_IN', ok: true }, { key: 'ACCOUNT', ok: true }, { key: 'READ_USERS', ok: true, count: 2 }, { key: 'READ_NUMBERS', ok: true, count: 2, companyCount: 0 }, { key: 'FIELDS', ok: true }, { key: 'ROLE', ok: true, extension: '990' }] });
     expect(await connections.one(admin, id)).toMatchObject({ state: 'CONNECTED', checksOn: false });
-    // The main account was asked for its id only, never its users.
-    expect(asked.filter(one => one.client === MAIN && one.path !== 'token').map(one => one.path)).toEqual(['/restapi/v1.0/account/~']);
+    // Through its own app only.
+    expect(new Set(asked.map(one => one.client))).toEqual(new Set([LAKE]));
     const [row] = await db.query(`SELECT row_to_json(c)::text AS kept FROM rc_connections c WHERE id = $1`, [id]);
     expect(row.kept).not.toMatch(/lakeside\.example|55501001|Fictional Person/); expect(JSON.parse(row.kept).accountId).toBe('2002');
     // Nothing is read beyond the test: no copy rows.
@@ -171,43 +166,18 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
     expect(await connections.test(admin, id)).toMatchObject({ passed: true, steps: expect.arrayContaining([{ key: 'ROLE', ok: false, extension: '990', code: 'MORE_THAN_READ', warning: true }]) });
   });
 
-  it('refuses the main company’s account and one another MC has, before reading anyone', async () => {
+  it('refuses the account another MC has, before reading anyone', async () => {
     // An app made in the wrong account: a client ID of its own, so only the test can tell.
-    apps[RIDGE].account = '1001';
-    const { id } = await add({ mcId: ridgeline, clientId: RIDGE, jwt: jwtFor(RIDGE) });
-    expect((await connections.test(admin, id)).steps).toEqual([{ key: 'SIGN_IN', ok: true }, { key: 'ACCOUNT', ok: false, code: 'MAIN_ACCOUNT' }]);
-    expect(await connections.one(admin, id)).toMatchObject({ state: 'NOT_TESTED' });
-    const lake = await add(); await connections.test(admin, lake.id);
     apps[RIDGE].account = '2002';
-    expect((await connections.test(admin, id)).steps[1]).toEqual({ key: 'ACCOUNT', ok: false, code: 'OTHER_MC', mcName: 'Lakeside Ringtest' });
+    const lake = await add(); await connections.test(admin, lake.id);
+    const { id } = await add({ mcId: ridgeline, clientId: RIDGE, jwt: jwtFor(RIDGE) });
+    expect((await connections.test(admin, id)).steps).toEqual([{ key: 'SIGN_IN', ok: true }, { key: 'ACCOUNT', ok: false, code: 'OTHER_MC', mcName: 'Lakeside Ringtest' }]);
+    expect(await connections.one(admin, id)).toMatchObject({ state: 'NOT_TESTED' });
     expect(asked.filter(one => one.client === RIDGE && one.path.includes('extension'))).toHaveLength(0);
     // Its own account at last.
     apps[RIDGE].account = '3003';
     expect((await connections.test(admin, id)).passed).toBe(true);
     expect((await connections.one(admin, id)).state).toBe('CONNECTED');
-  });
-
-  it('the main account can’t be asked: the MC’s test fails at whose account it is, reads nobody and stays Not tested', async () => {
-    apps[RIDGE].account = '1001';
-    const { id } = await add({ mcId: ridgeline, clientId: RIDGE, jwt: jwtFor(RIDGE) }), fake = apps[MAIN];
-    // This client's main token may still be cached from an earlier test, so its own account answers 401 as well.
-    delete apps[MAIN];
-    expect((await connections.test(admin, id)).steps).toEqual([{ key: 'SIGN_IN', ok: true }, { key: 'ACCOUNT', ok: false, code: 'MAIN_UNKNOWN' }]);
-    expect(await connections.one(admin, id)).toMatchObject({ state: 'NOT_TESTED' });
-    // An id nobody could compare isn't kept.
-    expect((await db.query(`SELECT "accountId" FROM rc_connections WHERE id = $1`, [id]))[0].accountId).toBeNull();
-    expect(asked.filter(one => one.client === RIDGE && one.path.includes('extension'))).toHaveLength(0);
-    apps[MAIN] = fake;
-    expect((await connections.test(admin, id)).steps[1]).toMatchObject({ code: 'MAIN_ACCOUNT' });
-  });
-
-  it('an MC connected before the main account was known goes back to Not tested once the main account is found to be the same', async () => {
-    const { id } = await add(), other = await add({ mcId: ridgeline, clientId: RIDGE, jwt: jwtFor(RIDGE) });
-    await connections.test(admin, id); await connections.test(admin, other.id);
-    apps[MAIN].account = '2002';
-    await main.test(admin);
-    expect(await connections.one(admin, id)).toMatchObject({ state: 'NOT_TESTED', lastTest: { passed: false, steps: [{ key: 'SIGN_IN', ok: true }, { key: 'ACCOUNT', ok: false, code: 'MAIN_ACCOUNT' }] } });
-    expect((await connections.one(admin, other.id)).state).toBe('CONNECTED');
   });
 
   it('two MCs’ tests finding the same account at once: the later one is a 409 and keeps nothing', async () => {
@@ -217,14 +187,6 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
     await expect(connections.test(admin, id)).rejects.toMatchObject({ status: 409 });
     expect((await db.query(`SELECT "accountId", "lastTest", "testPassedAt" FROM rc_connections WHERE id = $1`, [id]))[0]).toEqual({ accountId: null, lastTest: null, testPassedAt: null });
     expect((await connections.test(admin, id)).steps[1]).toMatchObject({ code: 'OTHER_MC', mcName: 'Lakeside Ringtest' });
-  });
-
-  it('the main account’s own test keeps its id, so its MC check asks it nothing', async () => {
-    await main.test(admin);
-    expect((await db.query(`SELECT "accountId" FROM rc_settings WHERE id = 1`))[0].accountId).toBe('1001');
-    const { id } = await add(); asked.length = 0;
-    expect((await connections.test(admin, id)).passed).toBe(true);
-    expect(asked.filter(one => one.client === MAIN)).toHaveLength(0);
   });
 
   it('tells a refused JWT from refused client credentials and from anything else', async () => {
@@ -263,7 +225,7 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
     expect(await events()).toEqual([{ metadata: { connectionId: id, mcId: lakeside } }]);
     const [row] = await db.query(`SELECT * FROM rc_connections WHERE id = $1`, [id]);
     expect(row).toMatchObject({ secretCiphertext: null, jwtCiphertext: null, checksOn: false, onlyEmails: [], lastTest: null, lastTestAt: null, testPassedAt: null, accountId: null, jwtExpiresAt: null, clientId: LAKE, removedBy: admin.id, createdBy: admin.id, mcId: lakeside });
-    // Only this MC's rows: the main company's and the other MC's stay.
+    // Only this MC's rows: the other MC's stay, and any with no connection go at the next timer.
     for (const table of ['rc_directory_users', 'rc_numbers']) expect(new Set((await db.query(`SELECT "connectionId" FROM ${table}`)).map((one: { connectionId: string | null }) => one.connectionId))).toEqual(new Set([other.id, null]));
     expect((await db.query(`SELECT count(*)::integer AS n FROM rc_known`))[0].n).toBe(0);
     for (const call of [() => connections.test(admin, id), () => connections.remove(admin, id, { version: 2, name: 'Lakeside Ringtest' })]) await expect(call()).rejects.toMatchObject({ status: 409, response: { reason: 'REMOVED' } });
@@ -310,7 +272,7 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       const saved = await replace(id, { clientId: 'lakeside-client-2', clientSecret: 'another-secret-9012' }), after = await stored(id);
       expect(saved).toMatchObject({ clientId: 'lakeside-client-2' }); expect(after.secretCiphertext).not.toBe(before.secretCiphertext);
       signIns.length = 0; const tested = await connections.test(admin, id); expect(tested.passed).toBe(true);
-      expect(signIns.filter(one => one.client !== MAIN)).toEqual([{ client: 'lakeside-client-2', secret: 'another-secret-9012', jwt: NEW_JWT }]);
+      expect(signIns).toEqual([{ client: 'lakeside-client-2', secret: 'another-secret-9012', jwt: NEW_JWT }]);
       const events = await db.query(`SELECT metadata FROM staff_security_events WHERE metadata->>'connectionId' = $1`, [id]); expect(events).toHaveLength(2);
       for (const shown of [saved, after, tested, events, logged]) for (const secret of ['another-secret-9012', NEW_JWT]) expect(JSON.stringify(shown)).not.toContain(secret);
       expect((await add({ mcId: ridgeline })).clientId).toBe(LAKE);
@@ -320,7 +282,7 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       const { id } = await add(); await add({ mcId: ridgeline, clientId: RIDGE, jwt: jwtFor(RIDGE) });
       await refusesReplace(id, { jwt: 'not a jwt' }, 400, 'JWT', 'That isn’t a JWT.');
       await refusesReplace(id, { jwt: jwtFor(LAKE, {}) }, 400, 'JWT', 'This JWT never expires.');
-      for (const clientId of [MAIN, RIDGE]) await refusesReplace(id, { clientId, clientSecret: SECRET }, 409, 'CLIENT_ID', 'already used by another connection. Make a new app in Lakeside Ringtest’s own');
+      await refusesReplace(id, { clientId: RIDGE, clientSecret: SECRET }, 409, 'CLIENT_ID', 'already used by another connection. Make a new app in Lakeside Ringtest’s own');
       await refusesReplace(id, { clientId: 'lakeside-client-2' }, 400, 'CLIENT_SECRET', 'A new Client ID has its own secret.');
       await refusesReplace(id, { version: 2 }, 409, undefined, 'Someone else changed this connection.');
       await refusesReplace(id, { code: '000000' }, 403, 'CODE', 'That code didn’t work.');
@@ -354,7 +316,7 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
     });
 
     it('a test started with the old credentials keeps nothing once they are replaced', async () => {
-      const { id } = await add(); await main.test(admin);
+      const { id } = await add();
       whileAsked = async () => { whileAsked = null; await replace(id); };
       await expect(connections.test(admin, id)).rejects.toMatchObject({ status: 409 });
       expect(await stored(id)).toMatchObject({ lastTest: null, testPassedAt: null, accountId: null, refusedAt: null });
@@ -363,7 +325,6 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
 
   it('a connection removed while RingCentral answers keeps nothing of the test', async () => {
     const { id } = await add();
-    await main.test(admin);
     whileAsked = async () => { whileAsked = null; await connections.remove(admin, id, { version: 1, name: 'Lakeside Ringtest' }); };
     await expect(connections.test(admin, id)).rejects.toMatchObject({ status: 409 });
     expect((await db.query(`SELECT "lastTest", "testPassedAt" FROM rc_connections WHERE id = $1`, [id]))[0]).toEqual({ lastTest: null, testPassedAt: null });
@@ -379,12 +340,12 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
     }
   });
 
-  it('shares the 10 tests in 15 minutes with the main account', async () => {
-    const { id } = await add();
-    for (let n = 0; n < 5; n++) { await main.test(admin); await connections.test(admin, id); }
-    asked.length = 0;
-    await expect(connections.test(admin, id)).rejects.toMatchObject({ status: 429 }); await expect(main.test(admin)).rejects.toMatchObject({ status: 429 });
-    expect(asked).toHaveLength(0);
+  it('allows 10 tests per person per 15 minutes, asking nothing of RingCentral after that', async () => {
+    const { id } = await add(), other = await add({ mcId: ridgeline, clientId: RIDGE, jwt: jwtFor(RIDGE) });
+    for (let n = 0; n < 5; n++) for (const one of [id, other.id]) await connections.test(admin, one);
+    asked.length = 0; const { lastTestAt } = await connections.one(admin, id);
+    await expect(connections.test(admin, id)).rejects.toMatchObject({ status: 429, message: 'Too many tests. Try again in a few minutes.' });
+    expect(asked).toHaveLength(0); expect((await connections.one(admin, id)).lastTestAt).toEqual(lastTestAt);
   });
 
   describe('Read-only checks (slice 2a)', () => {
@@ -407,7 +368,7 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       await db.query(`INSERT INTO it_onboarding_tasks ("requestId",key,status) VALUES ($1,'RINGCENTRAL',$2)`, [id, status]);
       return { id, memberId };
     };
-    /** This server's key and RingCentral, with no main company account and nothing cached. */
+    /** This server's key and RingCentral, with nothing cached. */
     const deployedConfig = () => ({ get: (key: string) => ({ RINGCENTRAL_API_BASE: base, RINGCENTRAL_KEYS_ENCRYPTION_KEY: encryptionKey, GOOGLE_WORKSPACE_DOMAIN: 'example.test' } as Record<string, string>)[key] }) as unknown as ConfigService;
     const line = (id: string, force = false) => reads.forChecklist(itUser, 'setup', id, force);
     afterEach(async () => {
@@ -435,7 +396,16 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       await expect(change(true, 3)).rejects.toMatchObject({ status: 400 });
     });
 
-    it('reads its own account only, never the main one’s rows, at most once a minute by hand', async () => {
+    it('two switches at once: one wins, the other gets 409, and the same value again records nothing', async () => {
+      const { id } = await add(); await connections.test(admin, id);
+      const results = await Promise.allSettled([1, 2].map(() => connections.update(admin, id, { version: 1, checksOn: true })));
+      expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+      expect((results.find(result => result.status === 'rejected') as PromiseRejectedResult).reason).toMatchObject({ status: 409 });
+      expect(await connections.update(admin, id, { version: 2, checksOn: true })).toMatchObject({ version: 2, checksOn: true });
+      expect(await db.query(`SELECT 1 FROM staff_security_events WHERE type = 'RC_CONNECTION_CHANGED' AND metadata->>'connectionId' = $1`, [id])).toHaveLength(1);
+    });
+
+    it('reads its own account only, never another’s rows, at most once a minute by hand', async () => {
       const id = await on(), other = await on({ mcId: ridgeline, clientId: RIDGE, jwt: jwtFor(RIDGE) });
       await db.query(`INSERT INTO rc_directory_users (id, status, type, "readAt") VALUES ('11','Disabled','User',now())`); await mark(null, '5550100142'); asked.length = 0;
       expect((await connections.read(admin, id)).read).toBe(true);
@@ -443,7 +413,7 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       expect([await held(id), await held(other), await held(null)]).toEqual([['11', '12'], [], ['11']]);
       expect((await stored(id)).copyAccountId).toBe('2002');
       expect(await connections.read(admin, id)).toMatchObject({ read: false, recent: true, users: 2, numbers: 2 });
-      // An MC's read is on its connection, never the main company's job.
+      // A read is kept on its connection, never as a job of the server's.
       expect(await db.query(`SELECT 1 FROM job_runs WHERE job = 'RC_READ' AND "lastRunAt" > now() - interval '3 seconds'`)).toEqual([]);
       expect(await marked(null)).toBe(1);
     });
@@ -455,7 +425,6 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       await reads.tick(at);
       expect([await held(id), await held(other)]).toEqual([[], ['31']]);
       expect(await stored(id)).toMatchObject({ refusedAt: expect.any(Date), refusedCode: 'RC_TOKEN_401', checksOn: true });
-      expect((await db.query(`SELECT "refusedAt" FROM rc_settings WHERE id = 1`))[0].refusedAt).toBeNull();
       expect(await connections.one(admin, id)).toMatchObject({ state: 'REFUSED' });
       // Paused: not asked again until a test passes, then it reads by itself.
       asked.length = 0; await reads.tick(new Date(at.getTime() + 7_200_000));
@@ -475,11 +444,9 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
         id => connections.replaceCredentials(admin, id, { version: 2, clientId: LAKE, jwt: jwtFor(LAKE), code: '123456' }), id => connections.remove(admin, id, { version: 2, name: 'Lakeside Ringtest' }),
         // Readable again before the read ends: only its version says the read is of something older.
         async id => { await connections.update(admin, id, { version: 2, checksOn: false }); await connections.update(admin, id, { version: 3, checksOn: true }); },
-        async id => { await connections.replaceCredentials(admin, id, { version: 2, clientId: LAKE, jwt: jwtFor(LAKE), code: '123456' }); apps[LAKE].account = '4004'; expect((await connections.test(admin, id)).passed).toBe(true); },
-        // Found to be the main company's account.
-        async () => { apps[MAIN].account = apps[LAKE].account; await main.test(admin); }];
+        async id => { await connections.replaceCredentials(admin, id, { version: 2, clientId: LAKE, jwt: jwtFor(LAKE), code: '123456' }); apps[LAKE].account = '4004'; expect((await connections.test(admin, id)).passed).toBe(true); }];
       for (const change of changes) {
-        await db.query('DELETE FROM rc_connections'); apps[MAIN].account = '1001'; const id = await on();
+        await db.query('DELETE FROM rc_connections'); const id = await on();
         whileReading = async () => { whileReading = null; await change(id); };
         expect((await connections.read(admin, id)).read).toBe(false);
         expect(await held(id)).toEqual([]); expect(await stored(id)).toMatchObject({ lastReadAt: null, readingUntil: null, copyAccountId: null });
@@ -508,10 +475,9 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       const fresh = deployed(deployedConfig()); tokenStatus = 400;
       expect(await fresh.reads.forChecklist(itUser, 'setup', checklist, true)).toMatchObject({ byHand: true, why: 'REFUSED', refused: true, refusedCode: 'RC_TOKEN_400', mcName: 'Lakeside Ringtest', lines: {} });
       expect(await connections.one(admin, id)).toMatchObject({ state: 'REFUSED', refusedCode: 'RC_TOKEN_400' });
-      expect((await db.query(`SELECT "refusedAt" FROM rc_settings WHERE id = 1`))[0].refusedAt).toBeNull();
     });
 
-    it('reads and looks up with no main company account at all, as production has', async () => {
+    it('reads and looks up someone whose email is at the main company’s domain', async () => {
       const id = await on(), { reads: alone } = deployed(deployedConfig());
       await alone.tick(daytime()); expect(await held(id)).toEqual(['11', '12']);
       const found = await setup('(555) 010-0156', 'lee@example.test'), lost = await setup('(555) 010-0199', 'lee@example.test');
@@ -519,7 +485,7 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       expect(await alone.forChecklist(itUser, 'setup', lost.id)).toMatchObject({ byHand: true, why: 'NO_ACCOUNT', lines: {} });
     });
 
-    it('with no main company account, someone whose email one MC’s read has is looked up there, and Use these offers their number', async () => {
+    it('someone whose email one MC’s read has is looked up there, and Use these offers their number', async () => {
       apps[LAKE].users.push({ id: 13, email: 'pat@example.test', numbers: ['+15550100158'] });
       apps[RIDGE].users = [{ id: 31, email: 'robin@ridgeline.example.test', numbers: ['+15550100171'] }];
       const lake = await on(), ridge = await on({ mcId: ridgeline, clientId: RIDGE, jwt: jwtFor(RIDGE) }), { reads: alone } = deployed(deployedConfig());
@@ -528,8 +494,6 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       const blank = await setup(null, 'pat@example.test', 'PENDING'), other = await setup('(555) 010-0199', 'pat@example.test');
       expect(await at(blank.id)).toMatchObject({ byHand: false, mcName: 'Lakeside Ringtest', lines: { RINGCENTRAL: { state: 'ENABLED', byEmail: true, fill: { number: expect.stringMatching(/5550100158$/) } } } });
       expect(await at(other.id)).toMatchObject({ byHand: false, mcName: 'Lakeside Ringtest', lines: { RINGCENTRAL: { state: 'NOT_FOUND' } } });
-      // The main company's account, where there is one, is still the one looked in for its own domain.
-      expect((await line(other.id)).mcName).toBeNull();
       // Two MCs' reads have the email: nobody knows which is theirs.
       await db.query(`INSERT INTO rc_directory_users (id, name, email, status, type, "readAt", "connectionId") VALUES ('32', 'Pat', 'pat@example.test', 'Enabled', 'User', now(), $1)`, [ridge]);
       expect(await at(blank.id)).toMatchObject({ byHand: true, why: 'NO_ACCOUNT', mcName: null, lines: {} });
@@ -553,18 +517,11 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       expect(await stored(id)).toMatchObject({ accountId: '4004', copyAccountId: null, lastGoodReadAt: null, checksOn: true });
     });
 
-    it('an MC found to be the main company’s account loses its read, its marks and its checks', async () => {
-      const id = await on(); await connections.read(admin, id); await mark(id);
-      apps[MAIN].account = '2002'; await main.test(admin);
-      expect([await held(id), await marked(id)]).toEqual([[], 0]);
-      expect(await stored(id)).toMatchObject({ checksOn: false, testPassedAt: null, version: 3 });
-    });
-
     it('looks a number up in the account that has it, and names the MC', async () => {
       const id = await on(); await connections.read(admin, id);
       const { id: checklist } = await setup('(555) 010-0156', 'alex@example.test');
       expect(await line(checklist)).toMatchObject({ on: true, byHand: false, mcName: 'Lakeside Ringtest', lines: { RINGCENTRAL: { state: 'ENABLED', extension: '101' } } });
-      // Check now asks that MC's RingCentral, not the main company's.
+      // Check now asks that MC's RingCentral only.
       asked.length = 0;
       expect(await line(checklist, true)).toMatchObject({ reachable: true, lines: { RINGCENTRAL: { state: 'ENABLED', extension: '101' } } });
       expect(new Set(asked.map(one => one.client))).toEqual(new Set([LAKE]));
@@ -593,9 +550,10 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       expect(await line(byDomain.id)).toMatchObject({ byHand: true, why: 'NO_ACCOUNT' });
       await db.query(`UPDATE google_connections SET "removedAt" = NULL, "keyCiphertext" = 'x' WHERE domain = 'lakeside.example.test'`);
       // That MC's account paused, off, or gone: by hand, saying which.
-      await db.query(`UPDATE rc_settings SET "checksOn" = true, "testPassedAt" = now() WHERE id = 1`);
       await db.query(`UPDATE rc_connections SET "refusedAt" = now(), "refusedCode" = 'RC_TOKEN_401' WHERE id = $1`, [id]);
       expect(await line(byDomain.id)).toMatchObject({ byHand: true, why: 'REFUSED', mcName: 'Lakeside Ringtest', refusedAt: expect.any(Date), refusedCode: 'RC_TOKEN_401', lines: {} });
+      // Another MC's checks stay on: with every account's off, a checklist says nothing at all.
+      await on({ mcId: ridgeline, clientId: RIDGE, jwt: jwtFor(RIDGE) });
       ({ version } = await stored(id)); await connections.update(admin, id, { version, checksOn: false });
       expect(await line(byDomain.id)).toMatchObject({ byHand: true, why: 'CHECKS_OFF', mcName: 'Lakeside Ringtest', refusedAt: null });
       await connections.remove(admin, id, { version: version + 1, name: 'Lakeside Ringtest' });
@@ -613,7 +571,7 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       expect((await line(id)).mcName).toBe('Lakeside Ringtest');
     });
 
-    it('offers an MC’s own number on an open setup, never the main company’s for the same user id', async () => {
+    it('offers an MC’s own number on an open setup, never another account’s for the same user id', async () => {
       const id = await on(); await connections.read(admin, id);
       await db.query(`INSERT INTO google_connections (domain, "mcId", "serviceAccount", "keyCiphertext") VALUES ('lakeside.example.test', $1, 'reader@lakeside.example.test', 'x')`, [lakeside]);
       await db.query(`INSERT INTO rc_numbers ("numberKey","usageType","userId","readAt") VALUES ('5550100111','DirectNumber','11',now())`);
@@ -652,23 +610,10 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       const config = { get: (key: string) => values[key] } as unknown as ConfigService;
       return deployed(config).service;
     };
-    it('needs its encryption key; the main account works without it', async () => {
+    it('needs its encryption key', async () => {
       const service = as({ RINGCENTRAL_KEYS_ENCRYPTION_KEY: undefined });
       expect((await service.list(admin)).encryptionReady).toBe(false);
       await refuses({}, 503, 'NO_KEY', 'Add RINGCENTRAL_KEYS_ENCRYPTION_KEY', service);
-      expect((await main.test(admin)).passed).toBe(true);
-    });
-    it('with no main account set up there is nothing to compare with, and the result says so', async () => {
-      const service = as({}), { id } = await service.add(admin, dto());
-      expect(await service.test(admin, id)).toMatchObject({ passed: true, steps: expect.arrayContaining([{ key: 'ACCOUNT', ok: true, code: 'MAIN_NOT_SET_UP' }]) });
-    });
-    it('an MC whose account was tested here as the main one connects as itself once those credentials are gone', async () => {
-      const service = as({}), { id } = await service.add(admin, dto());
-      await service.test(admin, id);
-      await db.query(`UPDATE rc_settings SET "accountId" = (SELECT "accountId" FROM rc_connections WHERE id = $1) WHERE id = 1`, [id]);
-      expect((await db.query(`SELECT "accountId" FROM rc_settings WHERE id = 1`))[0].accountId).toBeTruthy();
-      expect((await service.test(admin, id)).passed).toBe(true);
-      expect((await db.query(`SELECT "accountId" FROM rc_settings WHERE id = 1`))[0].accountId).toBeNull();
     });
     it('production takes no test users', async () => {
       await refuses({ onlyEmails: ['lee@lakeside.example.test'] }, 400, 'EMAILS', 'Test users are for staging only.', as({ DEPLOYMENT_PURPOSE: 'production' }));

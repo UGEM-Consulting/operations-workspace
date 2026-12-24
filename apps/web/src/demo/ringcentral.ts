@@ -1,19 +1,19 @@
-// Section 85 in the live demo: Settings › RingCentral, connected to a fictional main company account, the checks on.
+// Section 89 in the live demo: Settings › RingCentral with fictional MCs' own accounts, the checks on.
 // Counts only; nothing names a person. Test connection answers the stored test and changes nothing.
-import type { RcCheck, RcCompare, RcCompareAccount, RcCompareRow, RcConnection, RcConnections, RcLine, RcReadNow, RcReadOne, RcSettings, RcTest } from '../features/ringcentral/types.ts';
+import type { RcCheck, RcCompare, RcCompareAccount, RcCompareRow, RcConnection, RcConnections, RcLine, RcReadNow, RcReadOne } from '../features/ringcentral/types.ts';
 import { accountsRegister } from './admin.ts';
 import { itDetail, leaveDetail, removalDetail } from './it.ts';
 import { at, byId, fullName, MCS, midday, PEOPLE, uid, type Person } from './world.ts';
 
-const TEST = (): RcTest => ({ at: at(0, -0.2), passed: true, steps: [{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 58 },
-  { key: 'READ_NUMBERS', ok: true, count: 54, companyCount: 6 }, { key: 'FIELDS', ok: true }, { key: 'ROLE', ok: true, extension: '990' }] });
-export const rcSettings = (): RcSettings => ({ version: 2, checksOn: true, canTurnOn: true, state: 'CONNECTED', configured: true, jwtExpiresAt: at(91), onlyTestUsers: 0,
-  lastTestAt: at(0, -0.2), lastTest: TEST(), testPassedAt: at(0, -0.2), refusedAt: null, lastFailureCode: null, lastReadAt: at(0, -0.1), lastGoodReadAt: at(0, -0.1), lastReadUsers: 58, lastReadNumbers: 60, emptiesAt: at(30, -0.1), marks: 1,
-  updatedAt: at(-1), updatedBy: 'Morgan Ellis' });
-/** Section 89: four MCs' own accounts: one read every hour, one connected whose reads fail, one whose JWT RingCentral refused, one not tested yet (its MC is only here, as the rules sheet names it). No secret or JWT is ever in the demo. */
+/** Northwind's connection: most of the demo's people have their numbers there. */
+const NORTHWIND_RC = uid(89, 5);
+/** Section 89: five MCs' own accounts: two read every hour, one connected whose reads fail, one whose JWT RingCentral refused, one not tested yet (its MC is only here, as the rules sheet names it). No secret or JWT is ever in the demo. */
 const DEMO_CONNECTIONS = (): RcConnection[] => {
   const mc = (index: number) => ({ id: MCS[index].id, name: MCS[index].name, mcNumber: MCS[index].number, accountsOnly: false });
-  return [{ id: uid(89, 1), mc: mc(1), version: 1, state: 'CONNECTED', clientId: 'rT8kQ2-demo-client', jwtExpiresAt: at(10), credentialsAddedAt: at(-20), credentialsAddedBy: 'Morgan Ellis', onlyTestUsers: 0, checksOn: true, lastReadAt: at(0, -0.1), lastGoodReadAt: at(0, -0.1), lastFailureCode: null, lastReadUsers: 23, lastReadNumbers: 23, emptiesAt: at(30, -0.1), marks: 0,
+  return [{ id: NORTHWIND_RC, mc: mc(0), version: 1, state: 'CONNECTED', clientId: 'nW2fL6-demo-client', jwtExpiresAt: at(91), credentialsAddedAt: at(-25), credentialsAddedBy: 'Morgan Ellis', onlyTestUsers: 0, checksOn: true, lastReadAt: at(0, -0.1), lastGoodReadAt: at(0, -0.1), lastFailureCode: null, lastReadUsers: 58, lastReadNumbers: 60, emptiesAt: at(30, -0.1), marks: 1,
+    lastTestAt: at(0, -0.2), lastTest: { at: at(0, -0.2), passed: true, steps: [{ key: 'SIGN_IN', ok: true }, { key: 'ACCOUNT', ok: true }, { key: 'READ_USERS', ok: true, count: 58 }, { key: 'READ_NUMBERS', ok: true, count: 54, companyCount: 6 }, { key: 'FIELDS', ok: true }, { key: 'ROLE', ok: true, extension: '990' }] },
+    testPassedAt: at(0, -0.2), refusedAt: null, refusedCode: null, createdAt: at(-25) },
+  { id: uid(89, 1), mc: mc(1), version: 1, state: 'CONNECTED', clientId: 'rT8kQ2-demo-client', jwtExpiresAt: at(10), credentialsAddedAt: at(-20), credentialsAddedBy: 'Morgan Ellis', onlyTestUsers: 0, checksOn: true, lastReadAt: at(0, -0.1), lastGoodReadAt: at(0, -0.1), lastFailureCode: null, lastReadUsers: 23, lastReadNumbers: 23, emptiesAt: at(30, -0.1), marks: 0,
     lastTestAt: at(-1), lastTest: { at: at(-1), passed: true, steps: [{ key: 'SIGN_IN', ok: true }, { key: 'ACCOUNT', ok: true }, { key: 'READ_USERS', ok: true, count: 23 }, { key: 'READ_NUMBERS', ok: true, count: 21, companyCount: 2 }, { key: 'FIELDS', ok: true }, { key: 'ROLE', ok: false, code: 'MORE_THAN_READ', warning: true, extension: '990' }] },
     testPassedAt: at(-1), refusedAt: null, refusedCode: null, createdAt: at(-20) },
   { id: uid(89, 2), mc: mc(2), version: 1, state: 'REFUSED', clientId: 'mW4pZ9-demo-client', jwtExpiresAt: at(-2), credentialsAddedAt: at(-92), credentialsAddedBy: 'Morgan Ellis', onlyTestUsers: 0, checksOn: true, lastReadAt: at(-2), lastGoodReadAt: at(-2, -0.8), lastFailureCode: 'RC_TOKEN_400', lastReadUsers: 17, lastReadNumbers: 16, emptiesAt: at(28), marks: 0,
@@ -26,8 +26,7 @@ const DEMO_CONNECTIONS = (): RcConnection[] => {
 };
 export const rcConnections = (): RcConnections => ({ encryptionReady: true, needsTestUsers: false, connections: DEMO_CONNECTIONS(), mcs: [{ id: uid(89, 14), name: 'Lakeside Carriers', mcNumber: '700606', accountsOnly: false }] });
 export const rcConnection = (id: string) => DEMO_CONNECTIONS().find(one => one.id === id) ?? null;
-export const rcRead = (id: string): RcReadNow => { if (id === 'main') return { read: true, readAt: at(0), users: 58, numbers: 60 }; const one = rcConnection(id); if (one?.lastFailureCode) return { read: false, failureCode: one.lastFailureCode, readAt: one.lastGoodReadAt ?? null, users: one.lastReadUsers ?? null, numbers: one.lastReadNumbers ?? null }; return { read: true, readAt: at(0), users: one?.lastReadUsers ?? 0, numbers: one?.lastReadNumbers ?? 0 }; };
-export const rcTest = (): RcTest => ({ ...TEST(), at: at(0) });
+export const rcRead = (id: string): RcReadNow => { const one = rcConnection(id); if (one?.lastFailureCode) return { read: false, failureCode: one.lastFailureCode, readAt: one.lastGoodReadAt ?? null, users: one.lastReadUsers ?? null, numbers: one.lastReadNumbers ?? null }; return { read: true, readAt: at(0), users: one?.lastReadUsers ?? 0, numbers: one?.lastReadNumbers ?? 0 }; };
 
 /**
  * Slice 2: what RingCentral says on each demo checklist, worked out from its own RingCentral step so they agree, except one
@@ -42,10 +41,10 @@ export function rcCheck(kind: string, id: string): RcCheck | null {
   const email = setup ? setup.request.companyEmail ?? null : (removal ?? leave)!.request.profile.companyEmail;
   // Whose account (slice 2a): Bluebird's own by its Google domain, Cedar Line's refused; any other company's isn't connected.
   const bluebird = !!email?.endsWith('@bluebird.example.test');
-  const base = { on: true, refused: false, byHand: false, mcName: bluebird ? MCS[1].name : null, reachable: true, waiting: false, checkedAt: at(0, -0.1), number };
+  const base = { on: true, refused: false, byHand: false, mcName: MCS[bluebird ? 1 : 0].name, reachable: true, waiting: false, checkedAt: at(0, -0.1), number };
   if (!status || (!number && !email)) return { ...base, checkedAt: null, lines: {} };
   if (email?.endsWith('@cedar.example.test')) return { ...base, byHand: true, why: 'REFUSED', mcName: MCS[2].name, refused: true, refusedAt: at(-2), refusedCode: 'RC_TOKEN_400', checkedAt: null, lines: {} };
-  if (email && !bluebird && !email.endsWith('@northwind.example.test')) return { ...base, byHand: true, why: 'NO_ACCOUNT', checkedAt: null, lines: {} };
+  if (email && !bluebird && !email.endsWith('@northwind.example.test')) return { ...base, byHand: true, why: 'NO_ACCOUNT', mcName: null, checkedAt: null, lines: {} };
   const closed = !!detail.request.completedAt, extension = setup?.request.ringCentralExtension ?? removal?.request.profile.ringCentralExtension ?? (bluebird ? '118' : '214');
   const line = (state: RcLine['state'], expected: RcLine['expected'], judged = true): RcCheck => ({ ...base, lines: { RINGCENTRAL: { state, expected, extension: state === 'NOT_FOUND' ? null : extension,
     verdict: closed || !judged || expected === null ? 'INFO' : state === expected ? 'MATCHES' : status === 'COMPLETED' ? 'DIFFERS' : 'INFO' } } });
@@ -56,23 +55,22 @@ export function rcCheck(kind: string, id: string): RcCheck | null {
   return line('ENABLED', null);
 }
 
-/** Each account compared (section 89 slice 2b): the main company's and the connected MCs' whose checks are on. */
-const compared = (): RcCompareAccount[] => [{ key: 'main', mcName: null, paused: null, refusedCode: null, lastReadAt: at(0, -0.1), lastGoodReadAt: at(0, -0.1), failureCode: null, users: 58, numbers: 60, onlyTestUsers: 0 },
-  ...DEMO_CONNECTIONS().filter(one => one.checksOn).map(one => ({ key: one.id, mcName: one.mc.name, paused: one.state === 'REFUSED' ? 'REFUSED' : null, refusedCode: one.refusedCode ?? null, refusedAt: one.refusedAt ?? null, lastReadAt: one.lastReadAt ?? null, lastGoodReadAt: one.lastGoodReadAt ?? null,
-    failureCode: one.state === 'REFUSED' ? null : one.lastFailureCode ?? null, users: one.lastReadUsers ?? null, numbers: one.lastReadNumbers ?? null, onlyTestUsers: 0 }))];
+/** Each account compared (section 89 slice 2b): the connected MCs' whose checks are on. */
+const compared = (): RcCompareAccount[] => DEMO_CONNECTIONS().filter(one => one.checksOn).map(one => ({ key: one.id, mcName: one.mc.name, paused: one.state === 'REFUSED' ? 'REFUSED' : null, refusedCode: one.refusedCode ?? null, refusedAt: one.refusedAt ?? null, lastReadAt: one.lastReadAt ?? null, lastGoodReadAt: one.lastGoodReadAt ?? null,
+    failureCode: one.state === 'REFUSED' ? null : one.lastFailureCode ?? null, users: one.lastReadUsers ?? null, numbers: one.lastReadNumbers ?? null, onlyTestUsers: 0 }));
 /** Read all now: Cedar Line is skipped, Pinecrest fails, the others are read. */
 export const rcReadAll = (): { reads: RcReadOne[] } => ({ reads: compared().map(({ key, mcName, paused, refusedCode, failureCode }) => ({ account: key, mcName, read: !paused && !failureCode, ...(paused ? { paused, refusedCode } : failureCode ? { failureCode } : {}) })) });
 /** Slice 3: Compared with RingCentral. The register's numbers match, except the open removal's; then one row of each other difference; then (section 89) the same in Bluebird's own account, and one number two accounts hold. */
 export function rcCompare(role: string): RcCompare {
   const removal = removalDetail(uid(19, 15))!, leaver = byId(uid(5, 4))!;
   const digits = (value: string) => value.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
-  const row = (kind: RcCompareRow['kind'], number: string, over: Partial<RcCompareRow> = {}): RcCompareRow => ({ kind, key: number, number, extension: null, here: null, rc: null, extensionHas: null, reason: null, companyLine: false, usedBy: [], seen: '0'.repeat(64), known: null, account: 'main', ...over });
+  const row = (kind: RcCompareRow['kind'], number: string, over: Partial<RcCompareRow> = {}): RcCompareRow => ({ kind, key: number, number, extension: null, here: null, rc: null, extensionHas: null, reason: null, companyLine: false, usedBy: [], seen: '0'.repeat(64), known: null, account: NORTHWIND_RC, ...over });
   const here = (person: { id: string; name: string }, over: Partial<NonNullable<RcCompareRow['here']>> = {}) => ({ memberId: person.id, name: person.name, status: 'ACTIVE', leftOn: null, removalId: null, setupId: null, ...over });
   // People with a page in the demo, so administrators' links open: someone who left, and those whose number isn't in the register.
   const register = accountsRegister().accounts.filter(account => account.kind === 'NUMBER'), named = (person: Person) => ({ id: person.id, name: fullName(person) });
   const gone = named(PEOPLE.find(person => person.status === 'LEFT')!), others = PEOPLE.filter(person => person.status === 'ACTIVE' && person.id !== leaver.id && !register.some(account => account.holders.some(holder => holder.memberId === person.id))).map(named);
   const rc = (extension: string, name: string, state: 'ENABLED' | 'DISABLED' = 'ENABLED') => ({ state, extension, name, email: `${name.toLowerCase().replace(' ', '.')}@northwind.example.test` });
-  // Bluebird's own account: one of each kind, in its own user names, and a number still in the main company's too.
+  // Bluebird's own account: one of each kind, in its own user names, and a number still in Northwind's too.
   const blue = uid(89, 1), at2 = (index: number) => here(others[index % others.length]), rcAt = (extension: string, name: string, state: 'ENABLED' | 'DISABLED' = 'ENABLED') => ({ ...rc(extension, name, state), email: `${name.toLowerCase().replace(' ', '.')}@bluebird.example.test` });
   const mine = (kind: RcCompareRow['kind'], number: string, over: Partial<RcCompareRow>) => row(kind, number, { account: blue, ...over }), moving = at2(14);
   const ofBluebird: RcCompareRow[] = [
@@ -81,7 +79,7 @@ export function rcCompare(role: string): RcCompare {
     mine('ON_OTHER_USER', '2025550155', { extension: '123', here: at2(9), rc: rcAt('124', 'Avery Pike') }), mine('DISABLED_WORKING', '2025550156', { extension: '125', here: at2(10), rc: rcAt('125', at2(10).name, 'DISABLED') }),
     mine('NOT_RECORDED', '2025550157', { here: at2(11), rc: rcAt('126', at2(11).name) }), mine('NOBODY_HERE', '2025550158', { rc: { state: 'ENABLED', extension: '100', name: 'Bluebird front desk', email: null } }),
     mine('MATCHING', '2025550160', { extension: '127', here: at2(12), rc: rcAt('127', at2(12).name) }),
-    row('TWO_ACCOUNTS', '2025550161', { extension: '130', here: moving, rc: rc('260', moving.name), sides: [{ account: 'main', rc: rc('260', moving.name) }, { account: blue, rc: rcAt('130', moving.name) }] }),
+    row('TWO_ACCOUNTS', '2025550161', { extension: '130', here: moving, rc: rc('260', moving.name), sides: [{ account: NORTHWIND_RC, rc: rc('260', moving.name) }, { account: blue, rc: rcAt('130', moving.name) }] }),
     // Cedar Line's last good read, before its JWT was refused.
     row('MATCHING', '2025550162', { account: uid(89, 2), extension: '310', here: at2(13), rc: { ...rc('310', at2(13).name), email: 'dispatch@cedar.example.test' } })];
   const leaverKey = digits(leaver.ringCentral ?? '2025550177');

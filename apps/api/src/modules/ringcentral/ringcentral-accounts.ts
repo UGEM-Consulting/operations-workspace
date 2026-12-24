@@ -7,45 +7,38 @@ import { type RcCredential, type RingCentralAccount, RingCentralClient } from '.
 type Query = Pick<EntityManager, 'query'>;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /**
- * One account's rows of the copy and the marks (section 89: every account's sit in the same tables, an MC's with its
- * connectionId). Every statement on rc_directory_users, rc_numbers and rc_known names its account, joins and guards included
+ * One account's rows of the copy and the marks (section 89: every account's sit in the same tables, each with its connectionId). Every statement on rc_directory_users, rc_numbers and rc_known names its account, joins and guards included
  * (this folder, and readCoverage in it/account-closures.ts). Written into the statement, not a parameter: IS NOT DISTINCT FROM uses no index.
  */
-export function accountIs(id: string | null) {
-  if (id === null) return '"connectionId" IS NULL';
+export function accountIs(id: string) {
   if (!UUID.test(id)) throw new Error('Not a connection id');
   return `"connectionId" = '${id}'`;
 }
-/** The main company's rows. */
-export const MAIN_ACCOUNT = accountIs(null);
 export const COPY_TABLES = ['rc_directory_users', 'rc_numbers', 'rc_known'] as const;
 /** The copy of an account's users is emptied after this many days without a good read. */
 export const COPY_DAYS = 30;
 /**
- * Empties one account's copy, and the marks made on it (its checks went off, the main company's credential was removed, a test
- * found another account, or 30 days without a good read). DELETE, never TRUNCATE: nothing waits on a read.
+ * Empties one account's copy, and the marks made on it (its checks went off, a test found another account, or
+ * 30 days without a good read). DELETE, never TRUNCATE: nothing waits on a read.
  */
-export async function emptyCopy(em: Query, id: string | null = null) {
+export async function emptyCopy(em: Query, id: string) {
   // The account's own row first, as every write of its copy takes it, so the two never wait on each other.
-  const state = id ? { table: 'rc_connections', where: `id = '${id}'` } : { table: 'rc_settings', where: 'id = 1' };
-  await em.query(`SELECT 1 FROM ${state.table} WHERE ${state.where} FOR UPDATE`);
+  await em.query(`SELECT 1 FROM rc_connections WHERE id = $1 FOR UPDATE`, [id]);
   for (const table of COPY_TABLES) await em.query(`DELETE FROM ${table} WHERE ${accountIs(id)}`);
-  await em.query(`UPDATE ${state.table} SET "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadNumbers" = NULL, "lastReadMs" = NULL, "lastFailureCode" = NULL${id ? ', "copyAccountId" = NULL' : ''}
-    WHERE ${state.where} AND ("lastReadAt" IS NOT NULL OR "lastFailureCode" IS NOT NULL${id ? ' OR "copyAccountId" IS NOT NULL' : ''})`);
+  await em.query(`UPDATE rc_connections SET "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadNumbers" = NULL, "lastReadMs" = NULL, "lastFailureCode" = NULL, "copyAccountId" = NULL
+    WHERE id = $1 AND ("lastReadAt" IS NOT NULL OR "lastFailureCode" IS NOT NULL OR "copyAccountId" IS NOT NULL)`, [id]);
 }
 
-/** What the checks keep of an account: in rc_settings for the main company's, on its connection for an MC's. */
+/** What the checks keep of an account, on its connection. */
 export interface RcReadState {
   version: number; checksOn: boolean; testPassedAt: Date | null; refusedAt: Date | null; refusedCode: string | null;
   lastFailureCode: string | null; lastReadAt: Date | null; lastGoodReadAt: Date | null; lastReadUsers: number | null; lastReadNumbers: number | null; lastReadMs: number | null;
 }
-/** One RingCentral account the workspace is connected to. */
+/** One MC's RingCentral account the workspace is connected to. */
 export interface RcSource extends RcReadState {
-  /** null: the main company's, from the server's settings. */
-  id: string | null; mcId: string | null;
-  /** The MC's name, or null for the main company. */
-  mcName: string | null;
-  /** RingCentral through the account's own app; null while an MC's credentials don't open (another RINGCENTRAL_KEYS_ENCRYPTION_KEY). */
+  /** The connection's id. */
+  id: string; mcId: string; mcName: string;
+  /** RingCentral through the account's own app; null while its credentials don't open (another RINGCENTRAL_KEYS_ENCRYPTION_KEY). */
   account: RingCentralAccount | null;
   /** When its settings last changed, or a test last passed: a failure from before says nothing about it now. */
   changedAt: Date | null;
@@ -62,10 +55,10 @@ export const READING = `"removedAt" IS NULL AND "checksOn" AND "refusedAt" IS NU
 export interface RcCredentialRow { id: string; mcId: string; clientId: string; secretCiphertext: string | null; jwtCiphertext: string | null; onlyEmails: string[] }
 type ConnectionRow = RcCredentialRow & RcReadState & { mcName: string; changedAt: Date | null };
 const STATE = ['version', 'checksOn', 'testPassedAt', 'refusedAt', 'refusedCode', 'lastFailureCode', 'lastReadAt', 'lastGoodReadAt', 'lastReadUsers', 'lastReadNumbers', 'lastReadMs'] as const;
-const stateSql = (table: string) => [...STATE.map(field => `${table}."${field}"`), `greatest(${table}."updatedAt", ${table}."testPassedAt") AS "changedAt"`].join(', ');
+const STATE_SQL = [...STATE.map(field => `c."${field}"`), 'greatest(c."updatedAt", c."testPassedAt") AS "changedAt"'].join(', ');
 const stateOf = (row: RcReadState): RcReadState => Object.fromEntries(STATE.map(field => [field, row[field]])) as unknown as RcReadState;
 
-/** The main company's RingCentral account and each MC's own (section 89), as GoogleSources does for Google: where to read, and whether it may be. */
+/** Each MC's own RingCentral account (section 89; there is no main company account): where to read, and whether it may be. */
 @Injectable()
 export class RingCentralAccounts {
   readonly box: SecretBox | null;
@@ -100,27 +93,15 @@ export class RingCentralAccounts {
   /** Drops a connection's opened credentials and token (Remove, Replace), so they aren't kept in memory. */
   forget(id: string) { this.clients.delete(id); }
 
-  /** The main company's account; null when the server's settings have no credentials for one. */
-  async main(): Promise<RcSource | null> {
-    if (!this.client.configured) return null;
-    const [row] = await this.db.query(`SELECT ${stateSql('s')} FROM rc_settings s WHERE s.id = 1`) as (RcReadState & { changedAt: Date | null })[];
-    return { ...stateOf(row), id: null, mcId: null, mcName: null, account: this.client, changedAt: row.changedAt };
-  }
-  /** Every live connection, whatever its state. */
+  /** Every live connection, whatever its state, by the MC's name. */
   async connections(): Promise<RcSource[]> {
     const rows = await this.rows(`c."removedAt" IS NULL`);
     // One removed on another instance has its opened credentials dropped here too, at the next read.
     for (const id of this.clients.keys()) if (!rows.some(row => row.id === id)) this.clients.delete(id);
     return rows.map(row => this.source(row));
   }
-  /** The main company's first, then the MCs' by name. */
-  async all(): Promise<RcSource[]> {
-    const [main, mcs] = await Promise.all([this.main(), this.connections()]);
-    return main ? [main, ...mcs] : mcs;
-  }
-  /** The same account as it is now: null once its connection is removed or, for an MC's, changed since (its version). */
+  /** The same account as it is now: null once its connection is removed or changed since (its version). */
   async again(source: RcSource): Promise<RcSource | null> {
-    if (!source.id) return this.main();
     const [row] = await this.rows(`c.id = $1 AND c."removedAt" IS NULL`, [source.id]);
     return row && row.version === source.version ? this.source(row) : null;
   }
@@ -129,7 +110,7 @@ export class RingCentralAccounts {
     return row ? this.source(row) : null;
   }
   private rows(where: string, params: unknown[] = []): Promise<ConnectionRow[]> {
-    return this.db.query(`SELECT c.id, c."mcId", m.name AS "mcName", c."clientId", c."secretCiphertext", c."jwtCiphertext", c."onlyEmails", ${stateSql('c')} FROM rc_connections c JOIN mcs m ON m.id = c."mcId" WHERE ${where} ORDER BY m.name, c.id`, params);
+    return this.db.query(`SELECT c.id, c."mcId", m.name AS "mcName", c."clientId", c."secretCiphertext", c."jwtCiphertext", c."onlyEmails", ${STATE_SQL} FROM rc_connections c JOIN mcs m ON m.id = c."mcId" WHERE ${where} ORDER BY m.name, c.id`, params);
   }
   private source(row: ConnectionRow): RcSource {
     return { ...stateOf(row), id: row.id, mcId: row.mcId, mcName: row.mcName, account: this.account(row), changedAt: row.changedAt };
