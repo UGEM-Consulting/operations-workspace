@@ -149,8 +149,10 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
     await approved(['Zed', 'Lake'], { mcName: 'Lakeside Carriers', teamLead: long, jobTitle: 'Dispatcher' });
     await db.runMigrations(); expect(await latest()).toBe(newestMigration(db));
 
+    // Two applications spell this lead differently ('Lee Lead', ' lee LEAD '); the migration joins them in one team and may keep either spelling.
+    const spelled = (team: string | null) => team?.replace(/^lee lead team/i, 'Lee Lead team') ?? null;
     const list = await members();
-    expect(list.map(item => [`${item.firstName} ${item.lastName}`, item.mc, item.team, item.lead, item.jobTitle])).toEqual([
+    expect(list.map(item => [`${item.firstName} ${item.lastName}`, item.mc, spelled(item.team), item.lead, item.jobTitle])).toEqual([
       ['Casey Morgan', 'Lakeside Carriers', 'Lee Lead team (Lakeside Carriers)', false, null],
       // The backfill gave an Independent approval a period with no MC; since Independent became a team choice, that reads as No MC yet.
       ['Indy Pendent', 'No MC yet', null, false, 'Dispatcher'],
@@ -159,7 +161,7 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
       ['Zed Lake', 'Lakeside Carriers', `${'X'.repeat(75)} team (Lakeside Carriers)`, false, 'Dispatcher'],
       ['Zed North', 'Northwind Freight', `${'X'.repeat(75)} team (Northwind Freight)`, false, 'Dispatcher']]);
     const teams = (await agents.manager.get('/api/dispatch/teams').set(headers).expect(200)).body;
-    expect(teams.items.map((team: { name: string; mc: { id: string }; lead: { name: string } | null; members: number }) => [team.name, team.mc.id === northwind, team.lead?.name ?? null, team.members]))
+    expect(teams.items.map((team: { name: string; mc: { id: string }; lead: { name: string } | null; members: number }) => [spelled(team.name), team.mc.id === northwind, team.lead?.name ?? null, team.members]))
       .toEqual([['Lee Lead team (Lakeside Carriers)', false, null, 1], [`${'X'.repeat(75)} team (Lakeside Carriers)`, false, null, 1],
         ['Lee Lead team (Northwind Freight)', true, 'Lee Lead', 2], [`${'X'.repeat(75)} team (Northwind Freight)`, true, null, 1]]);
     // Automatic rows write no events, so the backfill can still be rolled back and rebuilt.
