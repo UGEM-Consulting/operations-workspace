@@ -29,3 +29,6 @@ Item 4 changes approved words; the sheet's "As built, slice 4" has the new ones.
 ## Dropped
 - One flag from the API for "nothing set up": the API only orders by it and the web only words it.
 - "Show 2 more" naming what it opens: it is right under its card's list.
+
+## Pass 2 (the fixes only)
+Engineer (with the architect's findings), tests, and UX (with wording): everything fixed, nothing new broken. One Later item: a scheduled removal whose day has come, or an application sent again, has moved to the page's usual list; the comment and it.md now say so.

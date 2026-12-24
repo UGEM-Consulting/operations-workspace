@@ -136,7 +136,7 @@ export const LOST_HELP: Record<string, { title: string; means: string; todo: str
 /** An applicant or a driver whose message was skipped wasn't told anything, and the advice for staff doesn't fit them. */
 export const TELL_APPLICANTS = 'Applicants under Alerts that reached nobody weren’t told about their application or setup, so contact them.';
 export const TELL_DRIVERS = 'Drivers under Alerts that reached nobody weren’t reminded, so tell Safety to contact them.';
-/** Where to look for what an alert was about: the list that has it, whatever its state is now. The label is the page's own name. */
+/** Where to look for what an alert was about: the list it was in when the alert was made (a scheduled removal moves on, on its day). The label is the page's own name. */
 export const LOOK_AT: Record<'IT' | 'HELP' | 'REMOVALS' | 'SCHEDULED' | 'APPLICATIONS' | 'CHANGES' | 'APPROVED' | 'REJECTED' | 'DISPATCHERS' | 'ALL_DISPATCHERS' | 'CLAIMS' | 'REPORTS' | 'POLICIES' | 'COMPANY_DOCS' | 'DRIVERS' | 'EXPIRING' | 'SECURITY', { label: string; href: string }> = {
   IT: { label: 'IT tasks', href: '/it/tasks' }, HELP: { label: 'IT tasks', href: '/it/tasks?view=help' }, REMOVALS: { label: 'IT tasks', href: '/it/tasks?view=removal' }, SCHEDULED: { label: 'IT tasks', href: '/it/tasks?view=scheduled' },
   APPLICATIONS: { label: 'Applications', href: '/onboarding/applications' }, CHANGES: { label: 'Applications', href: '/onboarding/applications?status=CHANGES_REQUESTED' }, APPROVED: { label: 'Applications', href: '/onboarding/applications?status=APPROVED' },
