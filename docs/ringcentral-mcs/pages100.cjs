@@ -142,7 +142,7 @@ const STEP = (n, title, where, line, open, clicks, here = false) => `h('li', ${h
           ${HOW(n, title, open, clicks)}))`;
 const steps = (open, mc) => [
   STEP(1, `Sign in to ${mc}’s own RingCentral account`, 'admin',
-    'Everything below happens in that one account, never the main company’s.', open.includes(1), [
+    'Everything below happens in that one account, never another company’s.', open.includes(1), [
       'Open **service.ringcentral.com** and sign in as a Super Admin of that account.',
       `Check the company name and main number at the top: they must be ${mc}’s. An app made in another account is refused here.`]),
   STEP(2, 'Create the role “Workspace read”', 'admin',

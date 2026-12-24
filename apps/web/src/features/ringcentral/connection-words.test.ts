@@ -83,7 +83,9 @@ describe('An MC’s RingCentral connection in words (section 89)', () => {
     const notes = guideSteps('Ridgeline')[5].clicks;
     for (const [key, code] of [['SIGN_IN', 'RC_TOKEN_400'], ['ACCOUNT', 'OTHER_MC'], ['READ_USERS', 'RC_403'], ['READ_NUMBERS', 'RC_403'], ['ROLE', 'MORE_THAN_READ']] as const) {
       const { title, step } = mcStepWords({ key, ok: false, code, warning: key === 'ROLE' }, connection), note = notes.find(click => click.includes(`**${title}**`));
-      assert.ok(note, title); if (key !== 'ROLE') assert.ok(note.includes(`(${step})`), title);
+      assert.ok(note, title);
+      // The role's two causes each name their own step.
+      for (const part of key === 'ROLE' ? ['(step 2)', '(step 5)'] : [`(${step})`]) assert.ok(note.includes(part), title);
     }
   });
   it('keeps on the page what the last test found, and says when a JWT is over', () => {
