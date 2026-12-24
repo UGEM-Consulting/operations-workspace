@@ -148,9 +148,9 @@ http://localhost:3000/it/tasks/${request.id}` }]);
     const waiting = () => db.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, "createdAt") VALUES ('IT_SETUP_WAITING', $1, $2, 'TELEGRAM', 'PENDING', now() - interval '1 hour')`, [admin.id, request.id]);
     messages.length = 0; await waiting(); await sweep();
     expect(messages).toEqual([{ chat_id: '906', text: expect.stringContaining('A new IT setup checklist is waiting') }]);
-    // Section 93: an alert the email server refused ends at once, and one that couldn't connect waits for its next try.
+    // Section 93: the setup-complete email, this outbox's only one: refused by the email server it ends at once, and with no connection it waits for its next try.
     for (const [code, status] of [['EMAIL_REFUSED', 'FAILED'], ['ECONNECTION', 'PENDING']]) {
-      const [{ id: row }] = await db.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, "createdAt") VALUES ('IT_SETUP_WAITING', $1, $2, 'EMAIL', 'PENDING', now() - interval '1 hour') RETURNING id`, [admin.id, request.id]);
+      const [{ id: row }] = await db.query(`INSERT INTO notification_deliveries (kind, "applicationId", "referenceId", channel, status, "createdAt") VALUES ('SETUP_COMPLETE', $1, $2, 'EMAIL', 'PENDING', now() - interval '1 hour') RETURNING id`, [id, request.id]);
       const refused = jest.spyOn(email, 'sendStatusUpdate').mockResolvedValueOnce(code as never);
       await sweep(); refused.mockRestore();
       expect(await db.query('SELECT status, attempts, "failureCode" FROM notification_deliveries WHERE id = $1', [row])).toEqual([{ status, attempts: 1, failureCode: code }]);
