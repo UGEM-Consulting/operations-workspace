@@ -19,7 +19,7 @@ import { completeMfa, enrolForTest } from './mfa-helpers';
 import { clearTables } from './clear-tables';
 
 interface Event { id: string; type: string; account: string | null; actor: string | null; self: boolean; metadata: Record<string, unknown> }
-interface Page { events: Event[]; total: number; page: number; pageCount: number; pageSize: number; person: { firstName: string } | null }
+interface Page { events: Event[]; total: number; page: number; pageCount: number; pageSize: number; person: { firstName: string; workedAs: string | null } | null }
 type Key = 'admin' | 'riley' | 'namesake' | 'sam';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 integration('Security history (section 94, isolated PostgreSQL database only)', () => {
@@ -91,7 +91,7 @@ integration('Security history (section 94, isolated PostgreSQL database only)', 
     expect(await found({ person: users.riley.id })).toEqual(['USER_NAME_CHANGED', 'USER_EMAIL_CHANGED']);
     expect(await found({ person: users.riley.id, tab: 'WAYS_IN' })).toEqual([]);
     const { person, events } = await read({ person: users.namesake.id });
-    expect(person).toEqual({ id: users.namesake.id, firstName: 'Riley', lastName: 'Stone', role: 'DISPATCHER_MANAGER' });
+    expect(person).toEqual({ id: users.namesake.id, firstName: 'Riley', lastName: 'Stone', role: 'DISPATCHER_MANAGER', workedAs: null });
     expect(events.map(event => [event.account, event.actor, event.self])).toEqual([['Riley Stone', 'Riley Stone', false], ['Riley Stone', 'Riley Stone', true]]);
   });
 
@@ -101,6 +101,35 @@ integration('Security history (section 94, isolated PostgreSQL database only)', 
     const second = await read({ tab: 'WAYS_IN', search: 'stone', person: users.riley.id, page: '2' });
     expect([second.total, second.page, second.events.length]).toEqual([60, 2, 10]);
     expect(new Set(second.events.map(event => event.type))).toEqual(new Set(['PASSWORD_CHANGED']));
+  });
+
+  it('says who is or has been an administrator or IT specialist, and counts an old role nobody can know as an administrator’s', async () => {
+    const workedAs = async (person: Key) => (await read({ person: users[person].id })).person!.workedAs;
+    const created = (role: string) => add('USER_CREATED', 'namesake', 'admin', { role }, 90);
+    const moved = (minutesAgo: number, from?: string, to?: string) => add('USER_ROLE_CHANGED', 'namesake', 'admin', { fields: ['role'], ...(from ? { from, to } : {}) }, minutesAgo);
+    const reset = () => db.query('TRUNCATE staff_security_events');
+    // Never anything else: a new account, and a role change that names both roles.
+    expect([await workedAs('admin'), await workedAs('riley'), await workedAs('namesake')]).toEqual(['SYSTEM_ADMIN', 'IT_SPECIALIST', null]);
+    await created('TEAM_LEAD'); await moved(80, 'TEAM_LEAD', 'DISPATCHER_MANAGER');
+    // A team lead's new team, twice, is not a new role.
+    await add('USER_ROLE_CHANGED', 'namesake', 'admin', { fields: ['memberId'] }, 85);
+    await add('USER_ROLE_CHANGED', 'namesake', 'admin', { fields: ['memberId'] }, 84);
+    // Someone else's change, made by them, is not theirs.
+    await add('USER_ROLE_CHANGED', 'riley', 'namesake', { fields: ['role'], from: 'SYSTEM_ADMIN', to: 'IT_SPECIALIST' }, 70);
+    expect(await workedAs('namesake')).toBeNull();
+    expect(await workedAs('riley')).toBe('SYSTEM_ADMIN');
+    await reset(); await created('DISPATCHER_MANAGER'); await moved(80, 'DISPATCHER_MANAGER', 'IT_SPECIALIST'); await moved(70, 'IT_SPECIALIST', 'DISPATCHER_MANAGER');
+    expect(await workedAs('namesake')).toBe('IT_SPECIALIST');
+    await moved(60, 'DISPATCHER_MANAGER', 'SYSTEM_ADMIN'); await moved(50, 'SYSTEM_ADMIN', 'DISPATCHER_MANAGER');
+    expect(await workedAs('namesake')).toBe('SYSTEM_ADMIN');
+    // From before the roles were kept: one change is known from the new account's role, a second one isn't.
+    await reset(); await created('IT_SPECIALIST'); await moved(80);
+    expect(await workedAs('namesake')).toBe('IT_SPECIALIST');
+    await moved(70);
+    expect(await workedAs('namesake')).toBe('SYSTEM_ADMIN');
+    // An account with no record of being added, and one old change.
+    await reset(); await moved(80);
+    expect(await workedAs('namesake')).toBe('SYSTEM_ADMIN');
   });
 
   it('refuses a person or a tab that isn’t one, and everyone but administrators', async () => {

@@ -42,6 +42,9 @@ async function checkSecurityHistory() {
   const events = all.flatMap(page => page.events);
   assert.ok(all.length >= 3 && new Set(events.map(event => event.id)).size === all[0].total);
   for (const [kind] of api) assert.ok(events.some(event => event.type === kind), `no ${kind} in the demo`);
+  // Lee Carter, View only now, was an administrator.
+  const lee = securityHistorySchema.parse(await read(`security/history?person=${uid(3, 11)}`)).person!;
+  assert.deepEqual([lee.role, lee.workedAs], ['VIEWER', 'SYSTEM_ADMIN']);
   assert.equal((await demoResponse('GET', `security/history?person=${uid(99, 1)}`, 'SYSTEM_ADMIN')).status, 400);
 }
 

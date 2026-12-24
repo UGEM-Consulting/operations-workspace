@@ -1339,6 +1339,9 @@ From S90 slice 2 (Dec 23):
 | 2026-12-24 | S94 slice 2 | architect | scope-value | Later | GET users' google field has no page reader once this web is in production | open |
 | 2026-12-24 | S94 slice 2 | accessibility | accessibility | Later | Staff accounts' Role select has 14px text on phones | open |
 | 2026-12-24 | S94 slice 2 | architect | duplicated-rule | Later | Lock order written in people-list.ts and lock-words.ts | fixed |
+| 2026-12-24 | S94 former administrators note | tests | test-gap | Should fix | The team-change test had one change and couldn’t fail | fixed |
+| 2026-12-24 | S94 former administrators note | tests | test-gap | Later | No created record and one old role change untested | fixed |
+| 2026-12-24 | S94 former administrators note | engineer | scope-value | Later | IT’s old team lead sign-ins count as an unknown role | left, says too much only |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.

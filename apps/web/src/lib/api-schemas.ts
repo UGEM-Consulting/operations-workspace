@@ -515,7 +515,8 @@ export const staffSecuritySchema = z.looseObject({ policy: text, administratorsT
 export type StaffSecurity = z.infer<typeof staffSecuritySchema>;
 /** GET security/history (section 94): every event, 50 to a page; person when it is one person's. self: the person did it to their own account. */
 export const securityHistorySchema = z.looseObject({ total: z.number(), page: z.number(), pageCount: z.number(), pageSize: z.number(),
-  person: z.looseObject({ id: text, firstName: text, lastName: text, role: text }).nullable(),
+  // workedAs: SYSTEM_ADMIN or IT_SPECIALIST when they are or have been one; an older API sends none.
+  person: z.looseObject({ id: text, firstName: text, lastName: text, role: text, workedAs: nullableText.optional().catch(undefined) }).nullable(),
   events: z.array(z.looseObject({ id: text, type: text, createdAt: text, account: nullableText, actor: nullableText, self: z.boolean().catch(false),
     metadata: z.record(z.string(), z.unknown()).optional().catch(undefined) })) });
 export type SecurityHistory = z.infer<typeof securityHistorySchema>;
