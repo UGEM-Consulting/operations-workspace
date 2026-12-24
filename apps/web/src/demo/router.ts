@@ -12,7 +12,7 @@ import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups,
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
 import { googleCheck, googleCompare, googleConnection, googleConnections, googleSettings, googleStatus } from './google.ts';
-import { rcCheck, rcCompare, rcConnection, rcConnections, rcSettings, rcTest } from './ringcentral.ts';
+import { rcCheck, rcCompare, rcConnection, rcConnections, rcSettings, rcRead, rcTest } from './ringcentral.ts';
 import { dispatchReport, insuranceReport, itReport, overviewReport, safetyReport } from './reports.ts';
 
 // As the API, only administrators and the GM can open the dispatcher page the setup and leave steps and the Accounts register link to.
@@ -219,6 +219,8 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   const rcMc = match('ringcentral/connections/:id/:id', path);
   if (rcMc?.[1] === 'test') { const one = rcConnection(rcMc[0]); return one ? json({ ...(one.lastTest ?? rcConnections().connections[0].lastTest), at: at(0) }) : notFound(); }
   if (rcMc?.[1] === 'credentials') { const one = rcConnection(rcMc[0]); return one ? json({ ...one, version: one.version + 1, state: 'NOT_TESTED', lastTest: null, lastTestAt: null, testPassedAt: null, refusedAt: null, refusedCode: null }) : notFound(); }
+  if (rcMc?.[1] === 'checks') { const one = rcConnection(rcMc[0]); return one ? json({ ...one, version: one.version + 1, checksOn: !!body.checksOn }) : notFound(); }
+  if (rcMc?.[1] === 'read') return json(rcRead(rcMc[0]));
   if (rcMc?.[1] === 'remove') return json({ removed: true });
   if (path === 'google/read') return json({ read: true, users: 64, members: 23, at: at(0) });
   // Section 75: adding a connection opens the demo's connected one; a test answers as the stored one; nothing is kept.

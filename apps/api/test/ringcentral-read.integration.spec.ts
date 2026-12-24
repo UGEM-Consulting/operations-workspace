@@ -342,10 +342,10 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
     await checks.read(); await db.query(`UPDATE rc_directory_users SET "readAt" = now() - interval '1 hour'`);
     // The held token stops working and RingCentral refuses a new one.
     apiStatus = 401; tokenStatus = 400;
-    expect(await checks.forChecklist(itUser, 'setup', id, true)).toMatchObject({ on: false, refused: true, lines: {} });
+    expect(await checks.forChecklist(itUser, 'setup', id, true)).toMatchObject({ on: true, byHand: true, why: 'REFUSED', refused: true, mcName: null, refusedAt: expect.any(Date), refusedCode: 'RC_TOKEN_400', lines: {} });
     expect((await settings.settings(admin)).state).toBe('REFUSED');
     asked.length = 0;
-    expect(await checks.forChecklist(itUser, 'setup', id)).toMatchObject({ on: false, refused: false, lines: {} });
+    expect(await checks.forChecklist(itUser, 'setup', id)).toMatchObject({ on: true, byHand: true, why: 'REFUSED', refused: true, refusedAt: expect.any(Date), lines: {} });
     expect(asked).toEqual([]);
   });
 
@@ -405,9 +405,12 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
       expect(await held()).toEqual([1, 2, 1]);
     });
 
-    it('the 30-day clean-up and turning the checks off leave them', async () => {
+    it('the main company’s 30 days and its switch leave them; they go once their connection isn’t live with its checks on', async () => {
+      const [mc] = await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Rcread Carriers', 'rcread carriers') ON CONFLICT ("nameKey") DO UPDATE SET name = EXCLUDED.name RETURNING id`);
+      await db.query(`DELETE FROM rc_connections WHERE id = $1`, [MC]);
+      await db.query(`INSERT INTO rc_connections (id, "mcId", "clientId", "secretCiphertext", "jwtCiphertext", "jwtExpiresAt", "checksOn", "createdBy") VALUES ($1,$2,'rcread-client','x','x',now(),true,$3)`, [MC, mc.id, admin.id]);
       await checks.read();
-      await mcRows(`now() - interval '60 days'`);
+      await mcRows('now()');
       await db.query(`UPDATE rc_directory_users SET "readAt" = now() - interval '60 days' WHERE id = '102' AND "connectionId" IS NULL`);
       await checks.tick();
       expect(await db.query(`SELECT id FROM rc_directory_users WHERE "connectionId" IS NULL`)).toEqual([{ id: '101' }]);
@@ -420,6 +423,12 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
       expect(await held()).toEqual([1, 2, 1]);
       await checks.tick();
       expect(await held()).toEqual([1, 2, 1]);
+      await settings.update(admin, { version: version + 1, checksOn: true }); await checks.read();
+      await db.query(`UPDATE rc_connections SET "checksOn" = false WHERE id = $1`, [MC]);
+      await checks.tick();
+      expect(await held()).toEqual([0, 0, 0]);
+      expect((await db.query(`SELECT count(*)::integer AS n FROM rc_directory_users WHERE "connectionId" IS NULL`))[0].n).toBe(2);
+      await db.query(`DELETE FROM rc_connections WHERE id = $1`, [MC]);
     });
   });
 

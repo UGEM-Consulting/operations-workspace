@@ -15,6 +15,7 @@ import { GoogleModule } from '../google/google.module';
 import { GoogleSources } from '../google/google-sources';
 import { nextMonday } from '../retention/retention.service';
 import { RingCentralModule } from '../ringcentral/ringcentral.module';
+import { pausedReason, RingCentralAccounts } from '../ringcentral/ringcentral-accounts';
 import { RingCentralService } from '../ringcentral/ringcentral.service';
 import { addDays, usDay } from '../safety/screening-rules';
 import { EmailModule } from '../email/email.module';
@@ -56,7 +57,7 @@ const LISTED = `((status = 'FAILED' AND "createdAt" > now() - interval '${SHOWN_
 interface WaitingLine { outbox: string; kind: string; to: string; channel: string; count: number; since: Date }
 
 interface RunRow { job: string; lastRunAt: Date | null; lastFinishedAt: Date | null; lastOkAt: Date | null; lastFailedAt: Date | null; failureCode: string | null }
-/** One line on System health: a job, or (Reading Google Workspace) one MC's own connection. */
+/** One line on System health: a job, or (Reading Google Workspace and Reading RingCentral) one MC's own connection. */
 interface JobLine extends RunRow { domain?: string; mcName?: string; connectionId?: string }
 interface McRow extends Omit<JobLine, 'job' | 'lastFinishedAt'> { id: string; domain: string; mcName: string; checksOn: boolean; keyCiphertext: string | null; keyRefusedAt: Date | null; testPassedAt: Date | null; changedAt: Date | null }
 /** A Monday deletion that hasn't ended this long after it started was cut off (a restart). */
@@ -67,7 +68,8 @@ export class SystemHealthService {
   /** When this server started: a job that never finished a run counts from here (section 90). */
   startedAt = new Date(Date.now() - process.uptime() * 1000);
   constructor(private readonly db: DataSource, private readonly config: ConfigService, private readonly email: EmailService, private readonly telegram: TelegramClient,
-    private readonly notifications: NotificationsService, private readonly updates: UpdatesService, private readonly sources: GoogleSources, private readonly ringCentral: RingCentralService) {}
+    private readonly notifications: NotificationsService, private readonly updates: UpdatesService, private readonly sources: GoogleSources, private readonly ringCentral: RingCentralService,
+    private readonly rcAccounts: RingCentralAccounts) {}
   /** Admin › System health: undelivered messages, the background jobs, Telegram reading and what is set up. */
   async overview(user?: User) {
     const messages = await this.db.query(`SELECT * FROM (${ROWS}) x WHERE ${LISTED} ORDER BY x.status = 'SENDING' DESC, x."createdAt" DESC LIMIT 100`);
@@ -167,6 +169,12 @@ export class SystemHealthService {
       // Off: its old failure isn't sent, so a page from before section 90 doesn't call it Failing.
       return line({ ...row, connectionId: id, job: 'GOOGLE_READ', lastFinishedAt: row.lastRunAt, ...(checksOn ? {} : { lastFailedAt: null, failureCode: null }) },
         { off: checksOn ? null : 'GOOGLE_CHECKS', missing: false, reason, changedAt });
+    }), ...(await this.rcAccounts.connections()).map(source => {
+      // Section 89: Reading RingCentral for each MC, from its connection's own read times.
+      const paused = pausedReason(source), off = paused === 'CHECKS_OFF';
+      return line({ job: 'RC_READ', connectionId: source.id!, mcName: source.mcName!, lastRunAt: source.lastReadAt, lastFinishedAt: source.lastReadAt, lastOkAt: source.lastGoodReadAt,
+        lastFailedAt: source.lastFailureCode && !off ? source.lastReadAt : null, failureCode: off ? null : source.lastFailureCode },
+      { off: off ? 'RC_CHECKS' : null, missing: false, reason: paused === 'REFUSED' ? 'RC_REFUSED' : paused === 'UNREADABLE' ? 'RC_UNREADABLE' : paused === 'NOT_TESTED' ? 'RC_NOT_TESTED' : null, changedAt: source.changedAt });
     })];
   }
   /** Whether anyone who can sign in, and may use email codes, gets their code by email. */

@@ -4,7 +4,7 @@ import { ItRemovalActivity, ItRemovalRequest, ItRemovalTask, forgetDone, type Re
 import { createRemoval, removalTaskKeys } from '../it/removal';
 import { memberPlace } from '../dispatch/create-member';
 import { DispatchEvent, DispatchMember, MemberNotice, positionLabel } from '../dispatch/dispatch.entity';
-import { alreadyHere } from '../onboarding/already-here';
+import { alreadyHere, phoneSqlOf } from '../onboarding/already-here';
 import { usDay } from '../safety/screening-rules';
 import type { NotificationsService } from '../updates/notifications.service';
 import { CompanyAccount, type AccountPosition, type AccountStatus } from './company-accounts.entity';
@@ -35,6 +35,15 @@ export async function memberCompanyAccounts(em: Query, memberId: string): Promis
 export async function closeCompanyAccount(em: EntityManager, actorId: string, account: CompanyAccount, { at = new Date(), by = actorId, fields = [] }: { at?: Date; by?: string; fields?: string[] } = {}) {
  Object.assign(account, { status: 'CLOSED', closedAt: at, closedBy: by, version: account.version + 1 }); await em.save(account);
  await em.getRepository(DispatchEvent).save({ memberId: account.memberId, teamId: null, event: 'COMPANY_ACCOUNT_CHANGED', actorId, metadata: { accountId: account.id, fields, status: 'CLOSED', byIt: true } });
+}
+/**
+ * The MC of someone's open account at another company that holds this number or this company email (section 89: whose RingCentral
+ * account it is in). One that holds neither is about something else, as the old company's kept open after a move.
+ */
+export async function openAccountMc(em: Query, memberId: string, { numberKey, email }: { numberKey: string | null; email: string | null }): Promise<{ id: string; name: string } | null> {
+ const [mc] = await em.query(`SELECT m.id, m.name FROM member_company_accounts c JOIN mcs m ON m.id = c."mcId" WHERE c."memberId" = $1 AND c.status <> 'CLOSED'
+   AND (${phoneSqlOf('c."ringCentralNumber"')} = $2 OR lower(trim(c."companyEmail")) = $3) ORDER BY ${phoneSqlOf('c."ringCentralNumber"')} IS NOT DISTINCT FROM $2 DESC, c."createdAt", c.id LIMIT 1`, [memberId, numberKey, email]) as { id: string; name: string }[];
+ return mc ?? null;
 }
 /** What IT's removal keeps of each account that isn't closed. */
 export async function removalCompanyAccounts(em: Query, memberId: string): Promise<RemovalCompanyAccount[]> {

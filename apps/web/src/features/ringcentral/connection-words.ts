@@ -11,7 +11,7 @@ export function refusedTitle(connection: Pick<RcConnection, 'refusedCode' | 'mc'
 }
 /** What to do about it: Replace credentials is the page's main button then. */
 export function refusedFix(connection: Pick<RcConnection, 'refusedCode' | 'mc'>) {
-  return connection.refusedCode === 'KEY_UNREADABLE' ? 'They were stored with another RINGCENTRAL_KEYS_ENCRYPTION_KEY. Replace them: the Client ID, the secret and the JWT.'
+  return connection.refusedCode === 'KEY_UNREADABLE' ? 'They were stored with another RINGCENTRAL_KEYS_ENCRYPTION_KEY. If other MCs say the same, put the old key back in the API’s settings on Render, and nothing needs replacing. If it’s only this one, replace the Client ID, the secret and the JWT.'
     : connection.refusedCode === 'RC_TOKEN_401' ? `Check both against the app in ${possessive(connection.mc.name)} developer console (step 4 of the guide) and make a new JWT (step 5), then replace the credentials.`
       : `It may be for another app, copied wrong, expired or revoked: make a new JWT (step 5 of the guide), then replace the credentials.`;
 }
@@ -31,11 +31,17 @@ const FAILED: Record<string, string> = {
   KEY_UNREADABLE: 'The stored credentials can’t be opened with this server’s RINGCENTRAL_KEYS_ENCRYPTION_KEY.', NOT_LISTED: 'No test user is listed for this connection, so staging asked RingCentral nothing.',
 };
 const failureWords = (code: string | null | undefined) => FAILED[code ?? ''] ?? rcFailureWords(code) ?? 'The test failed. Try again in a few minutes.';
+/** Why a read of an MC's account failed, in words. */
+export const readFailureWords = (code: string | null | undefined) => FAILED[code ?? ''] ?? rcFailureWords(code, 'read') ?? 'The read failed. Try again in a few minutes.';
+/** Connected with its checks on, but the last read failed: a warning in the list, above those that work. */
+export const readFailing = (connection: Pick<RcConnection, 'state' | 'checksOn' | 'lastFailureCode'>) => connection.state === 'CONNECTED' && connection.checksOn && !!connection.lastFailureCode;
+/** A read that failed with one of these pauses the checks. */
+export const pausesChecks = (code: string | null | undefined) => ['RC_TOKEN_400', 'RC_TOKEN_401', 'KEY_UNREADABLE'].includes(code ?? '');
 const TITLES: Record<string, [passed: string, failed: string]> = { SIGN_IN: ['Signed in to RingCentral', 'Couldn’t sign in to RingCentral'], ACCOUNT: ['', 'Another account'], READ_USERS: ['Read users', 'Couldn’t read users'],
   READ_NUMBERS: ['Read direct numbers', 'Couldn’t read direct numbers'], FIELDS: ['Only the fields we keep', 'A step failed'] };
-const n = (count: number | undefined, one: string) => `${count ?? 0} ${one}${count === 1 ? '' : 's'}`;
+export const n = (count: number | null | undefined, one: string) => `${count ?? 0} ${one}${count === 1 ? '' : 's'}`;
 
-/** The JWT's date, once it is over too: nothing reads an MC's account by itself yet, so its state can't say so. */
+/** The JWT's date, once it is over too: with the checks off nothing asks RingCentral, so the state can't say so. */
 export const jwtOver = (expiresAt: string | null, now = Date.now()) => !!expiresAt && Date.parse(expiresAt) <= now;
 /** From 14 days before the JWT's date, and after it: the list, the MC's page and the Overview (the main company's too) all warn by this. A refusal already says more. */
 export const jwtEnding = (connection: { jwtExpiresAt: string | null; state: string }, now = Date.now()): 'SOON' | 'OVER' | null => !connection.jwtExpiresAt || connection.state === 'REFUSED' || connection.state === 'REMOVED' ? null
