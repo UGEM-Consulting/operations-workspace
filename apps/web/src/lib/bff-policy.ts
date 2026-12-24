@@ -72,7 +72,8 @@ export function allowedEndpoint(method: string, path: string): boolean {
     // Section 85 slice 1: Settings › RingCentral's switch and Test connection (administrators, the API checks).
     (method === 'PATCH' && path === 'ringcentral/settings') || (method === 'POST' && path === 'ringcentral/settings/test') ||
     // Section 89: MCs' own RingCentral accounts (add, test, replace credentials, remove; administrators, the API checks).
-    (method === 'POST' && (path === 'ringcentral/connections' || /^ringcentral\/connections\/[0-9a-f-]{36}\/(test|credentials|remove)$/.test(path))) ||
+    (method === 'POST' && (path === 'ringcentral/connections' || /^ringcentral\/connections\/[0-9a-f-]{36}\/(test|read|credentials|remove)$/.test(path))) ||
+    (method === 'PATCH' && /^ringcentral\/connections\/[0-9a-f-]{36}\/checks$/.test(path)) ||
     // Slice 2: Check now on a checklist's RingCentral step.
     (method === 'POST' && /^ringcentral\/checks\/(setup|removal|leave)\/[0-9a-f-]{36}$/.test(path)) ||
     // Slice 3: Read RingCentral now, Mark as known and Not known any more on Compared with RingCentral.

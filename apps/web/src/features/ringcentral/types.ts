@@ -31,7 +31,11 @@ export interface RcConnection {
   lastTestAt: string | null; lastTest: RcTest | null; testPassedAt: string | null;
   /** Which refusal: RC_TOKEN_400 (the JWT), RC_TOKEN_401 (the client ID or secret) or KEY_UNREADABLE (stored with another key). */
   refusedAt: string | null; refusedCode: string | null; createdAt: string;
+  /** Slice 2a, as the main company's; an older API sends none (its checks can't be turned on yet). */
+  lastReadAt?: string | null; lastGoodReadAt?: string | null; lastFailureCode?: string | null; lastReadUsers?: number | null; lastReadNumbers?: number | null; emptiesAt?: string | null; marks?: number;
 }
+/** Read now's answer, for one MC: whether it read, why not, and the last good read. */
+export interface RcReadNow { read: boolean; recent?: boolean; reading?: boolean; failureCode?: string; readAt: string | null; users: number | null; numbers: number | null }
 export interface RcConnections { encryptionReady: boolean; /** Staging: adding one needs its test users. */ needsTestUsers: boolean; connections: RcConnection[]; mcs: { id: string; name: string; mcNumber: string | null; accountsOnly: boolean }[] }
 
 /** RingCentral's safe codes in words (never the code itself on a page, as the rules sheet asks). */
@@ -67,10 +71,13 @@ export interface RcLine { verdict: 'MATCHES' | 'DIFFERS' | 'INFO'; state: RcLine
   fill?: { number: string; extension: string | null; others: string[] } }
 export interface RcCheck {
   on: boolean;
-  /** RingCentral refused the credential just now: the checks are paused. */
+  /** RingCentral refused the account's credential: its checks are paused. */
   refused: boolean;
-  /** Not in the main company's account, the only one connected. */
+  /** Not looked up: the number's account isn't read, or nobody knows which it is (why says it; an older API sends none). */
   byHand: boolean;
+  why?: 'CHECKS_OFF' | 'UNREADABLE' | 'REFUSED' | 'NOT_TESTED' | 'NOT_CONNECTED' | 'NO_ACCOUNT' | 'NOT_LISTED' | null;
+  /** Section 89: the MC whose own account it is; null: the main company's. */
+  mcName?: string | null; refusedAt?: string | null; refusedCode?: string | null;
   reachable: boolean;
   /** RingCentral's rate limit asked the workspace to wait. */
   waiting: boolean;

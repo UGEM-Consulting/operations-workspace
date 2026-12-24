@@ -5,6 +5,7 @@ import { ItModule } from '../it/it.module';
 import { Role } from '../users/user.entity';
 import { RingCentralClient } from './ringcentral.client';
 import { RcKnownDto, RcUnknownDto, RingCentralCompareService } from './ringcentral-compare';
+import { RingCentralAccounts } from './ringcentral-accounts';
 import { RingCentralReadService } from './ringcentral-read';
 import { RcSettingsDto, RingCentralService } from './ringcentral.service';
 
@@ -33,5 +34,5 @@ export class RingCentralController {
   recheck(@Req() req: AuthRequest, @Param('kind') kind: string, @Param('id', ParseUUIDPipe) id: string) { return this.checks.forChecklist(req.currentUser, kind, id, true); }
 }
 
-@Module({ imports: [ItModule], controllers: [RingCentralController], providers: [RingCentralClient, RingCentralService, RingCentralReadService, RingCentralCompareService], exports: [RingCentralClient, RingCentralService] })
+@Module({ imports: [ItModule], controllers: [RingCentralController], providers: [RingCentralClient, RingCentralAccounts, RingCentralService, RingCentralReadService, RingCentralCompareService], exports: [RingCentralClient, RingCentralAccounts, RingCentralService, RingCentralReadService] })
 export class RingCentralModule {}

@@ -6,6 +6,7 @@ import { databaseOptions } from '../src/database/options';
 import { EmailService } from '../src/modules/email/email.service';
 import { JOBS, recordRun } from '../src/modules/health/job-runs';
 import { SystemHealthService } from '../src/modules/health/system-health';
+import { RingCentralAccounts } from '../src/modules/ringcentral/ringcentral-accounts';
 import { RingCentralService } from '../src/modules/ringcentral/ringcentral.service';
 import { clearTables } from './clear-tables';
 
@@ -34,7 +35,7 @@ integration('Sending email on System health (disposable PostgreSQL)', () => {
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations(); await clearTables(db, 'TRUNCATE users CASCADE');
     const config = { get: (name: string) => settings[name] } as unknown as ConfigService;
-    health = new SystemHealthService(db, config, {} as never, {} as never, {} as never, {} as never, {} as never, new RingCentralService(db, { configured: false } as never));
+    health = new SystemHealthService(db, config, {} as never, {} as never, {} as never, {} as never, {} as never, new RingCentralService(db, { configured: false } as never), new RingCentralAccounts(db, { configured: false } as never, { get: () => undefined } as never));
     email = new EmailService(config, db);
     Object.assign(email, { transport: { verify, sendMail }, from: 'ops@example.test', staffFrom: 'staff@example.test' });
     const logger = (email as unknown as { logger: { error: () => void; warn: () => void; log: () => void } }).logger;

@@ -14,6 +14,7 @@ import { GoogleChecksService } from '../src/modules/google/google.service';
 import { GoogleActionsService } from '../src/modules/google/google-actions';
 import { SystemHealthService } from '../src/modules/health/system-health';
 import { GoogleSources } from '../src/modules/google/google-sources';
+import { RingCentralAccounts } from '../src/modules/ringcentral/ringcentral-accounts';
 import { RingCentralService } from '../src/modules/ringcentral/ringcentral.service';
 import type { INestApplication } from '@nestjs/common';
 import { Role, type User } from '../src/modules/users/user.entity';
@@ -221,7 +222,7 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     expect((await db.query(`SELECT count(*)::int AS n FROM google_directory_users WHERE "connectionId" IS NULL AND "primaryEmail" = 'kept.main@example.test'`))[0].n).toBe(1);
     expect((await connections.one(admin, id)).checks).toMatchObject({ users: 2, failureCode: null });
     // System health shows a Dispatch group Google can't find as failing on the MC's own line, and working once it is read.
-    const health = new SystemHealthService(db, { get: () => undefined } as never, {} as never, {} as never, {} as never, {} as never, connectionsApp.get(GoogleSources), new RingCentralService(db, { configured: false } as never));
+    const health = new SystemHealthService(db, { get: () => undefined } as never, {} as never, {} as never, {} as never, {} as never, connectionsApp.get(GoogleSources), new RingCentralService(db, { configured: false } as never), new RingCentralAccounts(db, { configured: false } as never, { get: () => undefined } as never));
     const line = async () => { const job = (await health.overview()).jobs.find(item => (item as { domain?: string }).domain === 'lakeside.example.test') as unknown as { failureCode: string | null; lastOkAt: Date; lastFailedAt: Date | null };
       return { failureCode: job.failureCode, failing: !!job.lastFailedAt && job.lastFailedAt > job.lastOkAt }; };
     expect(await line()).toEqual({ failureCode: null, failing: false });
@@ -344,7 +345,7 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     await connections.test(admin, id);
 
     // A removal at the MC's domain: Archive or Suspend there; Delete stays by hand.
-    const [{ id: removalId }] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'DELETE', CURRENT_DATE) RETURNING id`,
+    const [{ id: removalId }] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'DELETE', (now() AT TIME ZONE 'America/New_York')::date) RETURNING id`,
       [memberId, admin.id, JSON.stringify({ displayName: 'Robin SliceThree', position: 'SUPPORT', companyEmail: 'robin.s3@lakeside.example.test' })]);
     await db.query(`INSERT INTO it_removal_tasks ("requestId", key) VALUES ($1, 'GOOGLE_WORKSPACE')`, [removalId]);
     expect((await checks.forChecklist(itUser, 'removal', removalId, true)).actions).toEqual({ waiting: 'DELETE' });
@@ -494,7 +495,7 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
 
     // Google refuses (no longer a Manager): nothing changed, and that MC's pass is cleared, never the main company's.
     await db.query(`UPDATE google_settings SET "groupManagePassedAt" = now() WHERE id = 1`);
-    const [{ id: removalId }] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'SUSPEND', CURRENT_DATE) RETURNING id`,
+    const [{ id: removalId }] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'SUSPEND', (now() AT TIME ZONE 'America/New_York')::date) RETURNING id`,
       [memberId, admin.id, JSON.stringify({ displayName: 'Jess Moreno', position: 'DISPATCHER', companyEmail: 'jess.moreno@lakeside.example.test' })]);
     await db.query(`INSERT INTO it_removal_tasks ("requestId", key) VALUES ($1, 'DISPATCH_GROUP')`, [removalId]);
     mcGroup.set(LAKESIDE_SA, 'MEMBER');

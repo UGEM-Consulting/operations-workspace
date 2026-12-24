@@ -102,7 +102,7 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
       { key: 'action', label: 'Actions', srOnly: true, align: 'right', cell: action },
     ]}/>;
 
-  if (!data.on) return <Alert tone="info" title="RingCentral isn’t connected, or its checks are off">An administrator connects it in Settings › RingCentral. Until then RingCentral steps are checked by hand.</Alert>;
+  if (!data.on) return <Alert tone="info" title="The main company’s RingCentral isn’t connected, or its checks are off">This page compares only the main company’s account for now. What an MC’s own RingCentral says shows on its people’s checklists.</Alert>;
   const refused = !!data.refusedCode;
   return <div className="space-y-6">
     <div className="flex flex-wrap items-start justify-between gap-3">

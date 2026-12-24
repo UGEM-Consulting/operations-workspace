@@ -108,13 +108,14 @@ export function settingsStatus(input: SettingsInputs, now = Date.now()): Setting
     if (input.rcConnections) {
       const mcs = input.rcConnections.connections, main = showsMain(rc);
       const connected = mcs.filter(one => one.state === 'CONNECTED').length + (main && rc.state === 'CONNECTED' ? 1 : 0), refused = mcs.filter(one => one.state === 'REFUSED').length + (main && rc.state === 'REFUSED' ? 1 : 0);
-      // Beside a count of accounts, the checks are named: MCs have none yet.
-      if (mcs.length && states[1]) states[1].label = `Main company: ${states[1].label.toLowerCase()}`;
+      // Beside a count of accounts, how many of them are read (slice 2a).
+      const read = mcs.filter(one => one.state === 'CONNECTED' && one.checksOn).length + (main && rc.state === 'CONNECTED' && rc.checksOn ? 1 : 0);
+      if (mcs.length) states.splice(1, 1, read ? { label: `Checks on for ${read}`, tone: 'info' } : { label: 'Checks off', tone: 'neutral' });
       if (mcs.length || !main) states.splice(0, 1, { label: connected ? `${connected} connected` : 'Not connected', tone: connected ? 'success' : 'neutral' }, ...(refused ? [{ label: `${refused} ${refused === 1 ? 'needs' : 'need'} new credentials`, tone: 'danger' as const }] : []));
     }
     areas.ringcentral = { page: 'ringcentral', states };
     if (rc.state === 'REFUSED') needs.push({ key: 'rc-refused', page: 'ringcentral', tone: 'danger', title: rc.refusedCode === 'RC_TOKEN_401' ? 'RingCentral refused the app’s client ID or secret' : 'RingCentral refused the JWT',
-      text: rc.refusedCode === 'RC_TOKEN_401' ? 'Checks are paused and checklists show no RingCentral line until Test connection passes.' : 'Checks are paused and checklists show no RingCentral line until a new JWT passes Test connection.', action: 'Open RingCentral', href: '/settings/ringcentral' });
+      text: rc.refusedCode === 'RC_TOKEN_401' ? 'Checks are paused and the main company’s numbers show Checked by hand on checklists until Test connection passes.' : 'Checks are paused and the main company’s numbers show Checked by hand on checklists until a new JWT passes Test connection.', action: 'Open RingCentral', href: '/settings/ringcentral' });
     else if (rc.configured && rc.jwtExpiresAt && jwtEnding(rc, now)) {
       const gone = jwtEnding(rc, now) === 'OVER';
       needs.push({ key: 'rc-expiry', page: 'ringcentral', tone: gone ? 'danger' : 'warning', title: gone ? 'RingCentral’s JWT has expired' : 'Replace RingCentral’s JWT soon',
@@ -125,7 +126,7 @@ export function settingsStatus(input: SettingsInputs, now = Date.now()): Setting
   for (const connection of input.rcConnections?.connections ?? []) {
     const { name } = connection.mc, ending = jwtEnding(connection, now), href = `/settings/ringcentral/${connection.id}`;
     if (connection.state === 'REFUSED') needs.push({ key: `rc-refused-${connection.id}`, page: 'ringcentral', tone: 'danger', title: refusedTitle(connection),
-      text: `${connection.refusedCode === 'RC_TOKEN_401' ? `Check them against the app in ${possessive(name)} developer console, then replace them.` : `${possessive(name)} numbers are checked by hand until new credentials pass the test.`}${connection.refusedAt ? ` Since ${easternDay(connection.refusedAt)}.` : ''}`, action: 'Replace credentials', actionLabel: `Replace credentials for ${name}`, href: `${href}?replace=1` });
+      text: `${connection.refusedCode === 'KEY_UNREADABLE' ? 'If other MCs say the same, put the old RINGCENTRAL_KEYS_ENCRYPTION_KEY back in the API’s settings on Render. If it’s only this one, replace them.' : connection.refusedCode === 'RC_TOKEN_401' ? `Check them against the app in ${possessive(name)} developer console, then replace them.` : connection.checksOn ? `${possessive(name)} numbers are checked by hand until new credentials pass the test.` : `${possessive(name)} checks are off. You can turn them on after new credentials pass the test.`}${connection.refusedAt ? ` Since ${easternDay(connection.refusedAt)}.` : ''}`, action: 'Replace credentials', actionLabel: `Replace credentials for ${name}`, href: `${href}?replace=1` });
     if (ending && connection.jwtExpiresAt) needs.push({ key: `rc-expiry-${connection.id}`, page: 'ringcentral', tone: ending === 'OVER' ? 'danger' : 'warning', title: `${possessive(name)} RingCentral JWT ${ending === 'OVER' ? 'expired' : 'expires'} ${easternDay(connection.jwtExpiresAt)}`,
       text: `Make a new one in ${possessive(name)} developer console and replace it${ending === 'OVER' ? '' : ' before then'}.`, action: `Open ${possessive(name)} connection`, href });
   }

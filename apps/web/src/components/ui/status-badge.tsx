@@ -14,8 +14,8 @@ const statuses: Record<string, [label: string, tone: StatusTone]> = {
 };
 
 /** A word with a tone dot; the word always carries the meaning, never the color alone. */
-export function Badge({ label, tone = 'neutral' }: { label: ReactNode; tone?: StatusTone }) {
-  return <span className={`inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium leading-5 ${tones[tone]}`}><span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />{label}</span>;
+export function Badge({ label, tone = 'neutral', wrap = false }: { label: ReactNode; tone?: StatusTone; /** A label that names a company may be longer than a phone's column: it wraps instead of spilling out. */ wrap?: boolean }) {
+  return <span className={`inline-flex max-w-full items-center gap-1.5 ${wrap ? 'rounded-xl' : 'whitespace-nowrap rounded-full'} px-2.5 py-0.5 text-xs font-medium leading-5 ${tones[tone]}`}><span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />{label}</span>;
 }
 export function StatusBadge({ status }: { status: string }) {
   const [label, tone] = statuses[status] ?? [statusLabel(status), 'neutral'];

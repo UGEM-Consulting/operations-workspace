@@ -29,6 +29,15 @@ export interface ConnectionKeyRow { id: string; domain: string; mcName?: string 
 /** A connection (c) whose checks may read Google: the one condition, also for the Accounts register's "a read covers it". */
 export const READING_CONNECTION = `c."removedAt" IS NULL AND c."checksOn" AND c."keyRefusedAt" IS NULL AND c."testPassedAt" IS NOT NULL AND c."keyCiphertext" IS NOT NULL`;
 
+/**
+ * Whose email domain this is: the MC of the live Google connection for it, whatever its checks or key say (section 89: a person's
+ * RingCentral account is that MC's too). Google's own checks use forDomain, which asks whether it may be read.
+ */
+export async function mcOfDomain(db: Pick<DataSource, 'query'>, domain: string): Promise<{ id: string; name: string } | null> {
+  const [mc] = await db.query(`SELECT m.id, m.name FROM google_connections c JOIN mcs m ON m.id = c."mcId" WHERE c.domain = $1 AND c."removedAt" IS NULL`, [domain.toLowerCase()]) as { id: string; name: string }[];
+  return mc ?? null;
+}
+
 @Injectable()
 export class GoogleSources {
   readonly box: SecretBox | null;

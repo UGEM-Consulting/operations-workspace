@@ -21,7 +21,7 @@ describe('System health’s jobs (section 90)', () => {
     assert.equal(jobs.length, 19);
     for (const name of jobs) assert.ok(JOB[name], `name of ${name}`);
     for (const state of listed(states, 'JOB_STATES')) assert.ok(STATE[state], `words for ${state}`);
-    assert.equal(reasons.length, 6);
+    assert.equal(reasons.length, 8);
     for (const reason of reasons) assert.ok(reason === 'KEY_REFUSED' ? REASON[reason] : JOB_HELP[reason], `help for ${reason}`);
     for (const off of listed(states, 'OFF_IN')) assert.ok(stateLines(job('GOOGLE_READ', { state: 'OFF', off }), both)[0]?.text, `where ${off} is`);
     // Every job that needs a setting says which one it is missing.
@@ -86,10 +86,14 @@ describe('System health’s jobs (section 90)', () => {
     assert.deepEqual(row(failing('GOOGLE_READ', { failureCode: 'TOKEN_HTTP_400' })), [true, 'Failing: Reading Google Workspace', 'Google refused the key', `last worked @${EARLIER}`]);
     assert.deepEqual(row(failing('GOOGLE_READ', { mcName: 'Lakeside', reason: 'KEY_REFUSED', failureCode: null, lastOkAt: null })), [true, 'Failing: Reading Google Workspace: Lakeside', 'Google refused the key']);
     assert.deepEqual(row(job('TELEGRAM_READ', { state: 'LOST_SETUP', needsLook: true })), [true, 'No longer set up: Reading Telegram', 'The Telegram bot isn’t set up any more', `last worked @${T}`]);
+    // An MC's RingCentral opens its own page; the emergency administrator, whose connections answer 404, gets words only.
+    const ringcentral = (over: Partial<Job>) => stateLines(failing('RC_READ', { mcName: 'Lakeside', reason: 'RC_REFUSED', failureCode: null, ...over }), both)[0];
+    assert.equal(ringcentral({ connectionId: 'c1' }).link?.href, '/settings/ringcentral/c1'); assert.equal(ringcentral({}).link, undefined);
+    assert.equal(ringcentral({ mcName: undefined }).link?.href, '/settings/ringcentral');
     // Every reason the API can send has its own words, and a code without words is never shown as a code.
     const why = (over: Partial<Job>) => row(failing('RC_READ', over))[2];
     assert.deepEqual(Object.fromEntries(listed(api('job-states.ts'), 'JOB_REASONS').map(reason => [reason, why({ reason, failureCode: null })])), { KEY_REFUSED: 'Google refused the key', KEY_UNREADABLE: 'The key can’t be opened',
-      KEY_NOT_TESTED: 'The new key hasn’t been tested', RC_REFUSED: 'RingCentral refused the sign-in', DIDNT_FINISH: 'Didn’t finish on Monday', NO_STAFF_SENDER: 'Staff sign-in codes have no sender' });
+      KEY_NOT_TESTED: 'The new key hasn’t been tested', RC_REFUSED: 'RingCentral refused the sign-in', RC_UNREADABLE: 'The RingCentral credentials can’t be opened', RC_NOT_TESTED: 'The RingCentral credentials haven’t passed a test', DIDNT_FINISH: 'Didn’t finish on Monday', NO_STAFF_SENDER: 'Staff sign-in codes have no sender' });
     assert.deepEqual(['RC_403', 'RC_TOKEN_5XX', '57014', null].map(failureCode => why({ failureCode })), ['Not allowed by RingCentral', 'RingCentral had an error', 'Something went wrong', 'Something went wrong']);
     // Keeping records alone waits for Monday; with another job the row is urgent.
     const keeping = failing('RETENTION', { reason: 'DIDNT_FINISH', failureCode: null, mondayOn: '2026-12-21', runsAgainOn: '2026-12-28' });

@@ -1,8 +1,9 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { IsBoolean, IsInt, Min } from 'class-validator';
-import { DataSource, type EntityManager } from 'typeorm';
+import { DataSource } from 'typeorm';
 import { countAttempt } from '../onboarding/rate-limit';
 import { Role, type User } from '../users/user.entity';
+import { COPY_DAYS, emptyCopy, MAIN_ACCOUNT } from './ringcentral-accounts';
 import { RcError, REFUSED_CODES, RingCentralClient, type RingCentralAccount } from './ringcentral.client';
 
 export class RcSettingsDto {
@@ -22,21 +23,6 @@ const TESTS = 10, TEST_WINDOW_SECONDS = 15 * 60;
 /** Refuses the person's 11th test in 15 minutes, whichever account it is for. */
 export async function countTest(db: DataSource, user: User) {
   if (await countAttempt(db, `rc-test:${user.id}`, TEST_WINDOW_SECONDS) > TESTS) throw new HttpException('Too many tests. Try again in a few minutes.', 429);
-}
-/**
- * The main company's rows of the copy and the marks (section 89: every account's rows sit in the same tables, an MC's with its
- * connectionId). Every statement on rc_directory_users, rc_numbers and rc_known keeps to it, joins and guards included
- * (this folder, and readCoverage in it/account-closures.ts).
- */
-export const MAIN_ACCOUNT = '"connectionId" IS NULL';
-/** The copy of RingCentral's users is emptied after this many days without a good read. */
-export const COPY_DAYS = 30;
-/** Empties the main company's copy, and the marks made on it (the checks went off, the credential was removed, or 30 days without a good read). DELETE, never TRUNCATE: nothing waits on a read. */
-export async function emptyCopy(em: EntityManager) {
-  // The settings row first, as every write of the copy takes it, so the two never wait on each other.
-  await em.query(`SELECT 1 FROM rc_settings WHERE id = 1 FOR UPDATE`);
-  for (const table of ['rc_directory_users', 'rc_numbers', 'rc_known']) await em.query(`DELETE FROM ${table} WHERE ${MAIN_ACCOUNT}`);
-  await em.query(`UPDATE rc_settings SET "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadNumbers" = NULL, "lastReadMs" = NULL, "lastFailureCode" = NULL WHERE id = 1 AND "lastReadAt" IS NOT NULL`);
 }
 /**
  * Test connection's steps for one account, changing nothing: signs in (a new token), checks whose account it is (an MC's, by
@@ -111,10 +97,19 @@ export class RingCentralService {
     await this.releaseMain(asked);
     return { id: asked };
   }
-  /** An MC connected to this account before the main company's was known goes back to Not tested, its last test saying why. */
+  /**
+   * An MC connected to this account before the main company's was known goes back to Not tested, its last test saying why. What was
+   * read of it is the main company's, so its copy and marks go; its version moves on, so a read under way then keeps nothing.
+   */
   private releaseMain(accountId: string) {
-    return this.db.query(`UPDATE rc_connections SET "testPassedAt" = NULL, "accountId" = NULL, "checksOn" = false, "lastTestAt" = now(), "lastTest" = $2 WHERE "accountId" = $1 AND "removedAt" IS NULL`,
-      [accountId, JSON.stringify({ at: new Date().toISOString(), passed: false, steps: [{ key: 'SIGN_IN', ok: true }, { key: 'ACCOUNT', ok: false, code: 'MAIN_ACCOUNT' }] })]);
+    return this.db.transaction(async em => {
+      const rows: { id: string }[] = await em.query(`SELECT id FROM rc_connections WHERE "accountId" = $1 AND "removedAt" IS NULL ORDER BY id FOR UPDATE`, [accountId]);
+      for (const { id } of rows) {
+        await emptyCopy(em, id);
+        await em.query(`UPDATE rc_connections SET "testPassedAt" = NULL, "accountId" = NULL, "checksOn" = false, "readingUntil" = NULL, "lastTestAt" = now(), "lastTest" = $2, version = version + 1, "updatedAt" = now() WHERE id = $1`,
+          [id, JSON.stringify({ at: new Date().toISOString(), passed: false, steps: [{ key: 'SIGN_IN', ok: true }, { key: 'ACCOUNT', ok: false, code: 'MAIN_ACCOUNT' }] })]);
+      }
+    });
   }
   /** On staging, how many test users are read; 0 everywhere else. */
   get onlyTestUsers() { return this.client.onlyEmails.length; }

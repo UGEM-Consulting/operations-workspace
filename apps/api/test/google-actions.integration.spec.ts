@@ -159,7 +159,9 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     await db.query(`INSERT INTO it_onboarding_tasks ("requestId", key) VALUES ($1, 'GOOGLE_WORKSPACE')`, [row.id]);
     return row.id as string;
   };
-  const removal = async (memberId: string, email: string, emailAction: string, dueOn = 'CURRENT_DATE', shared: unknown = undefined) => {
+  /** The day removals are due by, as the API counts it: after 7 PM Eastern, PostgreSQL's own CURRENT_DATE (UTC) is already tomorrow. */
+  const TODAY = `(now() AT TIME ZONE 'America/New_York')::date`;
+  const removal = async (memberId: string, email: string, emailAction: string, dueOn = TODAY, shared: unknown = undefined) => {
     const [row] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', $4, ${dueOn}) RETURNING id`,
       [memberId, admin.id, JSON.stringify({ displayName: 'Robin Actions', companyEmail: email, ringCentralNumber: null, mcName: 'Northwind', teamName: null, setUpAt: null, ...(shared ? { shared } : {}) }), emailAction]);
     await db.query(`INSERT INTO it_removal_tasks ("requestId", key) VALUES ($1, 'GOOGLE_WORKSPACE')`, [row.id]);
@@ -249,29 +251,29 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
 
   it('waits for the last day, offers Delete when the manager chose it, and only signs out and resets a kept email', async () => {
     directory.push({ id: 'g-jo', primaryEmail: 'jo.actions@example.test', orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
-    const later = await removal(await member('Later', 'DISPATCHER'), 'jo.actions@example.test', 'SUSPEND', `CURRENT_DATE + 5`);
+    const later = await removal(await member('Later', 'DISPATCHER'), 'jo.actions@example.test', 'SUSPEND', `${TODAY} + 5`);
     expect((await checks.forChecklist(itUser, 'removal', later)).actions).toEqual({ waiting: 'SCHEDULED' });
     await expect(actions.close(itUser, later, { action: 'SUSPEND' })).rejects.toThrow('isn’t due');
     const deleting = await removal(await member('Deleting', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'DELETE');
     expect((await checks.forChecklist(itUser, 'removal', deleting)).actions).toEqual({ delete: { email: 'jo.actions@example.test', manager: 'Fictional Staff', moveTo: 'Fictional Staff' } });
     // Others here still use it (no hand-over): Delete stays by hand, since it can't be undone after 20 days.
-    const sharedDelete = await removal(await member('SharedDel', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'DELETE', 'CURRENT_DATE',
+    const sharedDelete = await removal(await member('SharedDel', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'DELETE', TODAY,
       { uses: [], usedBy: [{ kind: 'EMAIL', value: 'jo.actions@example.test', users: ['Pat Actions'] }], handOverToId: null, handOverTo: null });
     expect((await checks.forChecklist(itUser, 'removal', sharedDelete)).actions).toEqual({ waiting: 'SHARED' });
     await expect(actions.remove(itUser, sharedDelete, { confirm: 'jo.actions@example.test' })).rejects.toThrow('still use');
     await expect(actions.remove(itUser, later, { confirm: 'jo.actions@example.test' })).rejects.toThrow('isn’t due');
-    const kept = await removal(await member('Kept', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'SUSPEND', 'CURRENT_DATE',
+    const kept = await removal(await member('Kept', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'SUSPEND', TODAY,
       { uses: [], usedBy: [{ kind: 'EMAIL', value: 'jo.actions@example.test', users: ['Pat Actions'] }], handOverToId: '00000000-0000-4000-8000-000000000999', handOverTo: 'Pat Actions' });
     expect((await checks.forChecklist(itUser, 'removal', kept)).actions).toEqual({ reset: { email: 'jo.actions@example.test' } });
     await expect(actions.close(itUser, kept, { action: 'SUSPEND' })).rejects.toThrow('handed over');
     const reset = await actions.reset(itUser, kept);
     expect(user('jo.actions@example.test')).toMatchObject({ suspended: false, orgUnitPath: '/Dispatch', password: reset.password, changePasswordAtNextLogin: true });
     // Never before their last day, even when asked directly.
-    const keptLater = await removal(await member('KeptLater', 'DISPATCHER'), 'jo.actions@example.test', 'SUSPEND', 'CURRENT_DATE + 5',
+    const keptLater = await removal(await member('KeptLater', 'DISPATCHER'), 'jo.actions@example.test', 'SUSPEND', `${TODAY} + 5`,
       { uses: [], usedBy: [{ kind: 'EMAIL', value: 'jo.actions@example.test', users: ['Pat Actions'] }], handOverToId: '00000000-0000-4000-8000-000000000999', handOverTo: 'Pat Actions' });
     await expect(actions.reset(itUser, keptLater)).rejects.toThrow('isn’t due');
     // Others used it without a hand-over: it closes as the manager chose (they stop using it).
-    const sharedOnly = await removal(await member('Shared', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'SUSPEND', 'CURRENT_DATE',
+    const sharedOnly = await removal(await member('Shared', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'SUSPEND', TODAY,
       { uses: [], usedBy: [{ kind: 'EMAIL', value: 'jo.actions@example.test', users: ['Pat Actions'] }], handOverToId: null, handOverTo: null });
     expect((await checks.forChecklist(itUser, 'removal', sharedOnly)).actions).toEqual({ close: { email: 'jo.actions@example.test', action: 'SUSPEND', forward: false } });
   });

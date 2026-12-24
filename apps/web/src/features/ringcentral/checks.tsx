@@ -12,7 +12,8 @@ import type { GoogleCheck } from '@/features/google/types';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { phoneLabel } from '@/lib/phone';
 import type { RcCheck, RcLine } from './types';
-import { rcChecks, rcDetail, rcLabel, rcSummary } from './words';
+import { byHandWords, rcChecks, rcDetail, rcLabel, rcSummary, whose } from './words';
+import { possessive } from './connection-words';
 
 /**
  * Section 85, slice 2 (RcSetupCheckedScreen, RcRemovalMismatchScreen, RcStatesScreen): what RingCentral says under the
@@ -22,23 +23,23 @@ export function rcLine(check: RcCheck | null | undefined, key: string): ReactNod
   if (key !== 'RINGCENTRAL' || !check?.on) return null;
   const line = check.lines.RINGCENTRAL;
   if (!line && !check.byHand) return null;
-  const { tone, label } = line ? rcLabel(line) : { tone: 'neutral' as const, label: 'Checked by hand' };
+  const { tone, label } = line ? rcLabel(line, check.mcName) : { tone: 'neutral' as const, label: 'Checked by hand' };
   return <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-    <Badge tone={tone} label={label}/>
+    <Badge wrap tone={tone} label={label}/>
     <span>{line ? <>{rcDetail(check, line)} · {check.reachable ? 'checked' : 'as of'} <LocalTime iso={check.checkedAt}/>{check.reachable ? '' : ' (couldn’t check again)'}</>
-      : 'not looked up: the workspace reads only the main company’s RingCentral'}</span>
+      : <>{byHandWords(check)}{check.why === 'REFUSED' && check.refusedAt ? <> on <LocalTime iso={check.refusedAt} format="date"/></> : ''}</>}</span>
   </span>;
 }
 
 /** Above the checklist: a completed step RingCentral disagrees with, or nothing could be checked. */
 export function RcCheckAlerts({ check, compare = false }: { check: RcCheck | null | undefined; /** They may open Compared with RingCentral (IT and administrators). */ compare?: boolean }) {
   if (!check?.on) return null;
-  const line = check.lines.RINGCENTRAL;
-  if (!line && !check.reachable) return <Alert tone="warning" title={check.waiting ? 'RingCentral asked us to wait' : 'Couldn’t reach RingCentral'}>Nothing was checked, so the RingCentral step shows no result. The checklist still works: record what you did as before.</Alert>;
+  const line = check.lines.RINGCENTRAL, portal = check.mcName ? `${possessive(check.mcName)} Admin Portal` : 'the Admin Portal';
+  if (!line && !check.reachable) return <Alert tone="warning" title={check.waiting ? 'RingCentral asked us to wait' : `Couldn’t reach ${whose(check.mcName)}`}>Nothing was checked, so the RingCentral step shows no result. The checklist still works: record what you did as before.</Alert>;
   if (line?.verdict !== 'DIFFERS') return null;
-  return <Alert tone="danger" title="RingCentral doesn’t match this checklist">{line.expected === 'DISABLED'
-    ? <>The RingCentral step is marked Completed, but the user isn’t disabled, so calls and texts{check.number ? <> to {phoneLabel(check.number)}</> : ''} can still reach their RingCentral apps. Disable the user in the Admin Portal.</>
-    : <>The RingCentral step is marked Completed, but RingCentral says otherwise. Nothing was changed: check the user in the Admin Portal, then update the step if it needs it.</>}{compare && <> See it in <Link className="underline underline-offset-4" href="/it/accounts-register/ringcentral">Compared with RingCentral</Link>.</>}</Alert>;
+  return <Alert tone="danger" title={`${whose(check.mcName)} doesn’t match this checklist`}>{line.expected === 'DISABLED'
+    ? <>The RingCentral step is marked Completed, but the user isn’t disabled, so calls and texts{check.number ? <> to {phoneLabel(check.number)}</> : ''} can still reach their RingCentral apps. Disable the user in {portal}.</>
+    : <>The RingCentral step is marked Completed, but RingCentral says otherwise. Nothing was changed: check the user in {portal}, then update the step if it needs it.</>}{/* Compared with RingCentral shows the main company's account until slice 2b. */}{compare && !check.mcName && <> See it in <Link className="underline underline-offset-4" href="/it/accounts-register/ringcentral">Compared with RingCentral</Link>.</>}</Alert>;
 }
 
 /**
@@ -56,16 +57,16 @@ export function useCheckNow(google: GoogleCheck | null | undefined, rc: RcCheck 
     setBusy(true); setResult(null);
     // Each on its own: one that fails never hides what the other said. "Checked" only when one of them answered.
     let answered = false, left = false;
-    const heard = <T extends { on: boolean; reachable: boolean },>(words: (check: T) => string) => (check: T) => { answered ||= check.on && check.reachable; left ||= check.on; return words(check); };
+    const heard = <T extends { reachable: boolean },>(words: (check: T) => string, stays: (check: T) => boolean) => (check: T) => { answered ||= stays(check) && check.reachable; left ||= stays(check); return words(check); };
     const failed = (system: string) => (error: unknown) => { left = true; return `${system}: ${errorMessage(error, 'couldn’t check. Try again.')}`; };
     const [googleSays, rcSays] = await Promise.all([
-      withGoogle ? mutate<GoogleCheck>(`google/checks/${kind}/${id}`, 'POST').then(heard(googleSummary), failed('Google')) : '',
-      withRc ? mutate<RcCheck>(`ringcentral/checks/${kind}/${id}`, 'POST').then(heard(rcSummary), failed('RingCentral')) : '',
+      withGoogle ? mutate<GoogleCheck>(`google/checks/${kind}/${id}`, 'POST').then(heard(googleSummary, googleChecks), failed('Google')) : '',
+      withRc ? mutate<RcCheck>(`ringcentral/checks/${kind}/${id}`, 'POST').then(heard(rcSummary, rcChecks), failed('RingCentral')) : '',
     ]);
     const both = googleSays === 'Google matches.' && rcSays === 'RingCentral matches.';
     setResult({ at: answered ? new Date().toISOString() : null, text: both ? 'Google and RingCentral match this checklist.' : [googleSays, rcSays].filter(Boolean).join(' ') || 'Nothing to check here now.' });
     setBusy(false);
-    // The refresh takes the button away when neither system is on any more: focus goes to the words that say why.
+    // The refresh takes the button away when neither system has anything to check any more: focus goes to the words that say why.
     if (!left) statusLine.current?.focus();
     router.refresh();
   }

@@ -3,7 +3,7 @@ import { ConflictException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { READING_CONNECTION } from '../google/google-sources';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
-import { MAIN_ACCOUNT } from '../ringcentral/ringcentral.service';
+import { MAIN_ACCOUNT } from '../ringcentral/ringcentral-accounts';
 import { keptAccounts } from './other-emails';
 
 /**
