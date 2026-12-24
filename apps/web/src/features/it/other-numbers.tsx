@@ -65,7 +65,7 @@ export function OtherNumbers({ data, numbers, readOnly, onSaved, onReload }: { d
   const names = [...(left?.main ? ['the main number'] : []), ...numberPlaces(leftOthers, numbers)], recorded = open && !scheduled && !!left && !names.length;
   // One that goes to someone staying is IT's to move first: nothing is ticked for it.
   const mainKept = !!request.handedOver?.number, keeps = numbers.filter(item => item.kept).length + (mainKept ? 1 : 0), closed = numbers.some(item => !item.kept) || (!!request.profile.ringCentralNumber && !mainKept);
-  const complete = !recorded ? '' : keeps ? `${closed ? 'Every number to turn off is recorded. ' : ''}If you haven’t yet, move the ${keeps > 1 ? 'numbers' : 'number'} to keep to ${handOver ?? 'whoever keeps them'}. Then mark the step Completed with Update.` : 'Everything is recorded. Mark the step Completed with Update.';
+  const complete = !recorded ? '' : keeps ? `${closed ? 'Every number to turn off is recorded. ' : ''}If you haven’t yet, give ${handOver ?? 'the person staying'} the ${keeps > 1 ? 'numbers' : 'number'} they keep. Then mark the step Completed with Update.` : 'Everything is recorded. Mark the step Completed with Update.';
   const now = said && request.version <= said.version ? said.words : '';
   const says = readOnly ? '' : [now, complete].filter(Boolean).join(' ');
   return <div className="mt-3">

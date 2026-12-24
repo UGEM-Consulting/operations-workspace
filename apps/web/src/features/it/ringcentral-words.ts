@@ -33,7 +33,7 @@ export function offPhrase(recorded: unknown, start = false): string | null {
   return !words || start ? words : words.startsWith('SMS') ? words : `${words[0].toLowerCase()}${words.slice(1)}`;
 }
 /** A number at another company in the removal's history: the company and the parts, never the number. */
-export const otherNumberTitle = (metadata: Record<string, unknown>) => metadata.reset ? `Number at ${String(metadata.company ?? 'another company')} opened again: it or who uses it changed` : `Number at ${String(metadata.company ?? 'another company')}: ${offPhrase(metadata.ringCentralOff) ?? 'still to record'}`;
+export const otherNumberTitle = (metadata: Record<string, unknown>) => metadata.reset ? `Number at ${String(metadata.company ?? 'another company')}: to record again, because the number or who uses it changed` : `Number at ${String(metadata.company ?? 'another company')}: ${offPhrase(metadata.ringCentralOff) ?? 'still to record'}`;
 
 /** For an API from before the numbers had their own rows (section 95): the step names the companies, as nothing is listed under it. */
 export const unlistedNumbers = (accounts: { company: string; kept: boolean }[]) => {

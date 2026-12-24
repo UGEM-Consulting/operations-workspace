@@ -1046,6 +1046,8 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-24 | S95 slice 2 | architect | scope-value | Later | handedOver.elsewhere kept only for an older API; import cycle other-numbers and shared-accounts | open |
 | 2026-12-24 | S95 slice 2 | database | db-integrity | Later | No index on dispatch_events memberId | open |
 | 2026-12-24 | S95 slice 2 | tests | test-gap | Later | Blocked step keeping its reason untested | fixed |
+| 2026-12-24 | S95 slice 2 (pass 2) | wording | wording | Should fix | A cleared record reads as the phone number turned on again | fixed |
+| 2026-12-24 | S95 slice 2 (pass 2) | wording | wording | Should fix | “move the number to keep to” is hard to read | fixed |
 
 ## Proposed checks
 

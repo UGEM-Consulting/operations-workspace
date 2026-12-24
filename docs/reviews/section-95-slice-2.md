@@ -16,7 +16,7 @@ Dec 24, 2026. Range 8eb3ef4c..4775e325 on `claude/it-task-modal`. Reviewers: eng
 9. **The refusal with no main number, or one handed over** (tests): both tested.
 
 ## Later, also fixed
-- A cleared record says why ("opened again: it or who uses it changed"); clearing is by account when a number is corrected, so another account and a cancelled removal's page are right too.
+- A cleared record says why ("to record again, because the number or who uses it changed"); clearing is by account when a number is corrected, so another account and a cancelled removal's page are right too.
 - A bare extension at another company is masked in step notes sent to Claude (older code).
 - The words on Rehire's card and on a corrected number in a Close request; a Blocked step keeping its reason is tested; two area doc lines.
 
@@ -24,6 +24,9 @@ Dec 24, 2026. Range 8eb3ef4c..4775e325 on `claude/it-task-modal`. Reviewers: eng
 - A number cleared or added (not corrected) while a Close request is open.
 - handedOver.elsewhere stays only for an older API; other-numbers.ts and shared-accounts.ts import each other.
 - No index on dispatch_events."memberId" (add it in a slice with a migration).
+
+## Pass 2 (fixes)
+Engineer, architect, database, tests, UX and wording: every finding fixed. Two new wording points, both fixed: the history of a cleared record read as the phone turned on again, and "move the number to keep to …" was hard to read.
 
 ## Dropped
 - Numbers covered by a step completed before the deploy ask again after a correction (it asks rather than guesses); a "Nothing to close" row splitting (intended); history words in a tab opened before the deploy; an older API completing a number recorded in part (the account stays Active, the safe direction).
