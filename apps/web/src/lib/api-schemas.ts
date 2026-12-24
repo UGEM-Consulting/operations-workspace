@@ -665,15 +665,6 @@ export const googleSettingsSchema = z.looseObject({ version: z.number(), checksO
   updatedAt: nullableText, updatedBy: nullableText,
   // Section 71 part 1: Sign in with Google (an older API sends none).
   signIn: z.looseObject({ on: z.boolean(), configured: z.boolean(), redirectUris: z.array(text), linked: z.number() }).optional().catch(undefined) });
-/** Section 85: Settings › RingCentral (administrators). Never a credential; the last test is counts and safe codes. */
-export const rcSettingsSchema = z.looseObject({ version: z.number(), checksOn: z.boolean(), canTurnOn: z.boolean().optional().catch(undefined), state: z.enum(['NOT_CONFIGURED', 'CONNECTED', 'REFUSED']).catch('NOT_CONFIGURED'),
-  configured: z.boolean(), jwtExpiresAt: nullableText.catch(null), onlyTestUsers: z.number().catch(0),
-  lastTestAt: nullableText, lastTest: z.looseObject({ at: text, passed: z.boolean(), steps: z.array(z.looseObject({ key: text, ok: z.boolean(), count: z.number().optional(), companyCount: z.number().optional(),
-    extension: nullableText.optional(), code: text.optional(), warning: z.boolean().optional() })) }).nullable().catch(null),
-  testPassedAt: nullableText, refusedAt: nullableText, refusedCode: nullableText.optional().catch(null), lastFailureCode: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText,
-  // Slice 2: the last read's counts, and when the copy is emptied without another good read (an older API sends none).
-  lastReadUsers: z.number().nullable().optional().catch(undefined), lastReadNumbers: z.number().nullable().optional().catch(undefined), emptiesAt: nullableText.optional().catch(undefined), marks: z.number().optional().catch(undefined),
-  updatedAt: nullableText, updatedBy: nullableText });
 /** Section 89: GET ringcentral/connections (an older API, and the emergency administrator, get 404). */
 export const rcConnectionSchema = z.looseObject({ id: text, mc: z.looseObject({ id: text, name: text, mcNumber: nullableText, accountsOnly: z.boolean() }), version: z.number(),
   state: z.enum(['NOT_TESTED', 'CONNECTED', 'REFUSED', 'REMOVED']).catch('NOT_TESTED'), clientId: text, jwtExpiresAt: nullableText, credentialsAddedAt: text, credentialsAddedBy: nullableText, onlyTestUsers: z.number().catch(0), checksOn: z.boolean(),
@@ -695,14 +686,14 @@ export const rcCheckSchema = z.looseObject({ on: z.boolean(), refused: z.boolean
     // Slice 3: what Use these fills in on a setup.
     fill: z.looseObject({ number: text, extension: nullableText, others: z.array(text) }).optional().catch(undefined) }).optional().catch(undefined) }) });
 /** Section 85, slice 3: Compared with RingCentral, and whether to offer it (the register's link, Needs you). */
-export const rcCompareSchema = z.looseObject({ on: z.boolean(), refusedCode: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText, users: z.number().nullable(), numbers: z.number().nullable(),
-  onlyTestUsers: z.number(), canChange: z.boolean(), canOpenMember: z.boolean(), rows: z.array(z.looseObject({ kind: text, key: text, number: text, extension: nullableText,
+export const rcCompareSchema = z.looseObject({ on: z.boolean(),
+  canChange: z.boolean(), canOpenMember: z.boolean(), rows: z.array(z.looseObject({ kind: text, key: text, number: text, extension: nullableText,
     here: z.looseObject({ memberId: text.optional(), userId: text.optional(), name: text, status: text, leftOn: nullableText, removalId: nullableText, setupId: nullableText }).nullable(),
     rc: z.looseObject({ state: text, extension: nullableText, name: nullableText, email: nullableText }).nullable(), extensionHas: nullableText, reason: nullableText, companyLine: z.boolean(), usedBy: z.array(text), seen: text,
     known: z.looseObject({ note: text, by: nullableText, at: text }).nullable(), account: nullableText.optional(), mcName: text.optional().catch(undefined),
     sides: z.array(z.looseObject({ account: text, rc: z.looseObject({ state: text, extension: nullableText, name: nullableText, email: nullableText }).nullable() })).optional().catch(undefined) })),
   // Section 89 slice 2b: each account compared.
-  accounts: z.array(z.looseObject({ key: text, mcName: nullableText, paused: nullableText, refusedCode: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText, users: z.number().nullable(), numbers: z.number().nullable(), onlyTestUsers: z.number() })).optional(),
+  accounts: z.array(z.looseObject({ key: text, mcName: text.catch('Another account'), paused: nullableText, refusedCode: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText, users: z.number().nullable(), numbers: z.number().nullable(), onlyTestUsers: z.number() })).optional(),
   checksOff: z.array(text).optional().catch(undefined) });
 export const rcStatusSchema = z.looseObject({ on: z.boolean(), leftEnabled: z.number() });
 /** Section 75: one MC's Google connection (administrators). The API never sends a key or secret, only whether one is stored. */

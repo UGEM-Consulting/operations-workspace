@@ -1,11 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { RINGCENTRAL_API, ringCentralOnlyEmails } from '../../config/environment';
+import { RINGCENTRAL_API } from '../../config/environment';
 import { phoneKey } from '../onboarding/already-here';
 
 /**
  * Section 85 (option A, approved Dec 21, 2026): RingCentral's REST API, read only, as the private server-only JWT app made
- * by the integration user (section 89: one app in each MC's own account too, each its own RingCentralAccount). The app acts with that user's role, a custom view-only one, and asks only for Read Accounts.
+ * by the integration user in each MC's own account (section 89), each its own RingCentralAccount. The app acts with that user's role, a custom view-only one, and asks only for Read Accounts.
  * Nothing here writes to RingCentral.
  *
  * - The access token is kept in this process's memory only (never the database or a log), renewed once at a time: callers
@@ -17,7 +17,7 @@ import { phoneKey } from '../onboarding/already-here';
  *   an email, a number or a request address.
  * - What is kept is a named allowlist pick (pickUser, pickNumber): contact blocks, mobile and business phones, addresses and
  *   regional settings are dropped here, before anything else sees them.
- * - On staging (RINGCENTRAL_ONLY_EMAILS, or an MC connection's own list) only the listed test users are asked for, by email, and
+ * - On staging only the test users listed on the connection are asked for, by email, and
  *   their numbers one user at a time; an account with an empty list there is never called at all.
  */
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -112,16 +112,9 @@ export class RingCentralAccount {
   private waitUntil = 0;
 
   /** onlyEmails: on staging, the only users ever read. mustList (staging): with none listed, nothing is asked (fail closed). */
-  constructor(private readonly credential: RcCredential | null, protected readonly base: string, readonly onlyEmails: string[], private readonly mustList: boolean) {}
-  /** Whether there is a credential (the main account's: in the server's settings); without it nothing calls RingCentral. */
-  get configured() { return this.credential !== null; }
-  /** The app's client ID, which isn't a secret; null with no credential. */
-  get clientId() { return this.credential?.clientId ?? null; }
+  constructor(private readonly credential: RcCredential, private readonly base: string, readonly onlyEmails: string[], private readonly mustList: boolean) {}
   /** On staging, whether this person is one of the test users; everywhere else, anyone. */
   mayRead(email: string | null) { return !this.onlyEmails.length || (!!email && this.onlyEmails.includes(email.toLowerCase())); }
-  /** When the JWT expires, from its own exp claim (Overview reminds 14 days before). */
-  get jwtExpiresAt() { return jwtExpiry(this.credential?.jwt); }
-
   /** Test connection's first step: a new token, so a pass means signing in really worked just now. */
   async signIn(): Promise<void> {
     this.token = null;
@@ -232,14 +225,13 @@ export class RingCentralAccount {
 
   /** An access token, renewed once at a time: everyone waiting shares the one request. */
   private accessToken(): Promise<string> {
-    if (!this.credential) return Promise.reject(new RcError('NOT_SET_UP'));
     if (this.mustList && !this.onlyEmails.length) return Promise.reject(new RcError('NOT_LISTED'));
     if (this.token && this.token.until > Date.now() + 60_000) return Promise.resolve(this.token.value);
     this.renewing ??= this.renew().finally(() => { this.renewing = null; });
     return this.renewing;
   }
   private async renew(): Promise<string> {
-    const { clientId, clientSecret, jwt } = this.credential!;
+    const { clientId, clientSecret, jwt } = this.credential;
     const response = await this.fetch(`${this.base}/restapi/oauth/token`, { method: 'POST',
       headers: { authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
       body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: jwt }).toString() });
@@ -278,17 +270,12 @@ export class RingCentralAccount {
   }
 }
 
-/** The main company's account, from the server's settings; and an MC's, from its connection (section 89). */
+/** Opens MCs' accounts, all through the one API address of the server's settings. */
 @Injectable()
-export class RingCentralClient extends RingCentralAccount {
-  private readonly staging: boolean;
-  constructor(config: ConfigService) {
-    const clientId = config.get<string>('RINGCENTRAL_CLIENT_ID'), clientSecret = config.get<string>('RINGCENTRAL_CLIENT_SECRET'), jwt = config.get<string>('RINGCENTRAL_JWT');
-    const staging = config.get<string>('DEPLOYMENT_PURPOSE') === 'staging';
-    super(clientId && clientSecret && jwt ? { clientId, clientSecret, jwt } : null, (config.get<string>('RINGCENTRAL_API_BASE') ?? RINGCENTRAL_API).replace(/\/$/, ''),
-      ringCentralOnlyEmails(config.get<string>('RINGCENTRAL_ONLY_EMAILS')), staging);
-    this.staging = staging;
-  }
+export class RingCentralClient {
+  constructor(private readonly config: ConfigService) {}
   /** An MC's own account: the same calls and picks, with its own token, rate limit and test users. */
-  forConnection(credential: RcCredential, onlyEmails: string[]) { return new RingCentralAccount(credential, this.base, onlyEmails, this.staging); }
+  forConnection(credential: RcCredential, onlyEmails: string[]) {
+    return new RingCentralAccount(credential, (this.config.get<string>('RINGCENTRAL_API_BASE') ?? RINGCENTRAL_API).replace(/\/$/, ''), onlyEmails, this.config.get<string>('DEPLOYMENT_PURPOSE') === 'staging');
+  }
 }

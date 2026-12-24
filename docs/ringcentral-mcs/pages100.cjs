@@ -1,3 +1,5 @@
+// Dec 24, 2026: the workspace has no main company RingCentral any more (the user's yes). Its row, its settings below the list
+// and "Main company" in the account picker are still drawn here; the built pages rightly don't have them.
 // Section 89 (drawn Dec 22, 2026, for approval; rules sheet docs/workflow/sheets/section-89-ringcentral-mcs.md):
 // RingCentral for other MCs' accounts, section 85's option D. Every MC has its own RingCentral account (the user, Dec 21), so
 // each gets its own connection: a private JWT app made in that MC's account by its Super Admin, the credentials pasted

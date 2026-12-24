@@ -9,7 +9,7 @@ import { announcementDetailSchema, announcementListSchema, announcementOptionsSc
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
-import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema, rcCheckSchema, rcCompareSchema, rcConnectionSchema, rcConnectionsSchema, rcSettingsSchema, rcStatusSchema } from '../lib/api-schemas.ts';
+import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema, rcCheckSchema, rcCompareSchema, rcConnectionSchema, rcConnectionsSchema, rcStatusSchema } from '../lib/api-schemas.ts';
 import { dispatchReportSchema, insuranceReportSchema, lossRunSchema, itReportSchema, overviewReportSchema, safetyReportSchema } from '../lib/api-schemas.ts';
 import { taskHref } from '../features/it/task-href.ts';
 import { demoResponse } from './router.ts';
@@ -253,9 +253,6 @@ describe('live demo records', () => {
       assert.deepEqual(removal.otherEmails?.flatMap(item => item.keepers.map(keeper => keeper.why)), companies === 3 ? ['SEAT'] : []);
     }
     assert.equal((await demoResponse('GET', 'google/settings', 'IT_SPECIALIST')).status, 403);
-    // Section 85: Settings › RingCentral, administrators only.
-    valid(rcSettingsSchema, await read('ringcentral/settings'), 'RingCentral settings');
-    assert.equal((await demoResponse('GET', 'ringcentral/settings', 'IT_SPECIALIST')).status, 403);
     // Section 89: MCs' own accounts, for administrators.
     const mcAccounts = await read('ringcentral/connections') as { connections: { id: string }[] };
     valid(rcConnectionsSchema, mcAccounts, 'RingCentral connections');

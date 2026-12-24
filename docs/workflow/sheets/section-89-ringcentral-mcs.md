@@ -1,5 +1,7 @@
 # Rules sheet: Section 89, RingCentral for other MCs' accounts, read only (section 85, option D)
 
+> **Dec 24, 2026: the main company's account was removed from the workspace** (the user: only MCs have RingCentral). Where this sheet speaks of the main company's account, its settings, page, routes or row, that part no longer exists; see docs/areas/ringcentral.md.
+
 **Status: approved by the user Dec 23, 2026, with every default below.** Slices 1a, 1b, 1c and 2a are built. Drawn Dec 22, 2026; revised after its design review the same day (docs/reviews/section-89-ringcentral-mcs-design.md). The screens: Design System section 89, group "RingCentral for MCs", the RcMc… screens. This is section 85's option D. Everything in section 85's sheet (docs/workflow/sheets/section-85-ringcentral.md) stays as it is, for the main company and for each MC, unless this sheet says otherwise. Option B (Disable and Enable) is still separate and isn't covered here.
 
 **Read only, for the main company and every MC (the user, Dec 23, 2026: "keep read only for MCs and main, archive other parts").** The main company's checks are section 85's, already built, and stay as they are. This sheet adds the same checks for each MC. For a day this section also held buttons that change RingCentral (section 91: adding users, buying numbers, recording). They are archived, not approved and not to be built: docs/workflow/sheets/archive/section-91-ringcentral-changes.md, which says why.
@@ -169,9 +171,10 @@ The functions that run the main account take a connection, with null meaning the
   - Its rollback refuses while any connection exists, removed ones included.
 
 ### During the deploy
+- **The main account's removal (Dec 24):** no migration, no quiet time, any order. An API with it and a web without: the older web's Settings › RingCentral is a 404 (it asks for ringcentral/settings), so MCs' connections can't be managed until the new web is live; reads go on. Check that the web deployed too. An older page's Read now or Mark as known for "main" answers "Reload the page, then try again."
 - **To production, slices 1a to 2b may go together only while the main company's RingCentral checks are off there** (check it before the release): 2b drops UQ_rc_known, which an API from before 1a names in Mark as known.
 - Slice 1a goes alone, API first. It changes nothing visible. After it, every main-account statement keeps to connectionId IS NULL.
-- With slice 1b, an older web shows only the main account's settings, and an older API answers 404 for the connection routes. Adding a connection writes no copy rows, so it is safe during the deploy.
+- With slice 1b, an older web shows only the main account's settings (true until the Dec 24 removal, above), and an older API answers 404 for the connection routes. Adding a connection writes no copy rows, so it is safe during the deploy.
 - **MC checks are turned on only once slice 2a is live on every instance.** No MC mark can exist before 2b, which drops UQ_rc_known.
 - **Turn every MC's checks off before rolling the API back past slice 2a.** An API from before 2a can't turn them off or empty them, so their users would stay stored past 30 days, and one from before 1a would delete MC rows and marks in its main read. After 2b, undo 2b's migration first (it refuses while MC marks exist, which turning the checks off empties); otherwise a pre-1a API's Mark as known has no constraint to match and fails.
 - An older web shows an MC's rows in Compared with RingCentral without the account picker, and their lines without the MC's name. No quiet time is needed.

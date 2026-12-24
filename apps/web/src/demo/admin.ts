@@ -150,9 +150,9 @@ export function systemHealth(): SystemHealth {
       job('SAFETY_REMINDERS', { state: 'LATE', needsLook: true, lastOkAt: at(0, -4), lastFinishedAt: at(0, -4), dueAt: at(0, -3.5) }), job('INSURANCE_REMINDERS'),
       job('RETENTION', { state: 'OFF', off: 'RETENTION', lastOkAt: null }), job('SIGNED_COPIES_DRIVERS', { state: 'NOTHING_YET', lastOkAt: null }), ...['SIGNED_COPIES_APPLICANTS', 'SCAN_SWEEPER', 'CLAIM_VIDEOS', 'HELP_REQUESTS'].map(name => job(name)),
       job('GOOGLE_READ', { state: 'FAILING', needsLook: true, lastOkAt: at(-1), lastFailedAt: at(0, -0.1), lastFinishedAt: at(0, -0.1), failureCode: 'TOKEN_HTTP_400' }),
-      job('RC_READ', { ...never, state: 'NOT_SET_UP' }), job('REMOVAL_FOLLOW_UPS'), job('GOOGLE_TRANSFERS', { ...never, state: 'OFF', off: 'SERVER' }),
-      // Section 89: the demo's MCs have RingCentral accounts of their own: Bluebird's read works, Cedar Line's credentials are refused.
-      job('RC_READ', { mcName: 'Bluebird Logistics', connectionId: uid(89, 1) }), job('RC_READ', { mcName: 'Cedar Line Carriers', connectionId: uid(89, 2), state: 'FAILING', needsLook: true, reason: 'RC_REFUSED', lastOkAt: at(-2, -0.8), lastFailedAt: at(-2), lastFinishedAt: at(-2) }),
+      job('REMOVAL_FOLLOW_UPS'), job('GOOGLE_TRANSFERS', { ...never, state: 'OFF', off: 'SERVER' }),
+      // Section 89: the demo's MCs have RingCentral accounts of their own: Northwind's and Bluebird's reads work, Cedar Line's credentials are refused.
+      job('RC_READ', { mcName: 'Northwind Freight', connectionId: uid(89, 5) }), job('RC_READ', { mcName: 'Bluebird Logistics', connectionId: uid(89, 1) }), job('RC_READ', { mcName: 'Cedar Line Carriers', connectionId: uid(89, 2), state: 'FAILING', needsLook: true, reason: 'RC_REFUSED', lastOkAt: at(-2, -0.8), lastFailedAt: at(-2), lastFinishedAt: at(-2) }),
       job('RC_READ', { mcName: 'Pinecrest Hauling', connectionId: uid(89, 4), state: 'FAILING', needsLook: true, failureCode: 'RC_403', lastOkAt: at(-1), lastFailedAt: at(0, -0.1), lastFinishedAt: at(0, -0.1) }),
       // Section 75: Bluebird's own read (its checks are on).
       job('GOOGLE_READ', { domain: 'bluebird.example.test', mcName: 'Bluebird Logistics', connectionId: uid(75, 1) })],

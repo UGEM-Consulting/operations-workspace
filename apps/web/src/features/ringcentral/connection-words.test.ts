@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { credentialProblem, emailsOf, jwtEnding, jwtOver, lastTestStep, mcStepWords, pausesChecks, readFailing, refusedFix, refusedTitle, secretField, showsMain, wrongAccount } from './connection-words.ts';
+import { credentialProblem, emailsOf, jwtEnding, jwtOver, lastTestStep, mcStepWords, pausesChecks, readFailing, refusedFix, refusedTitle, secretField, wrongAccount } from './connection-words.ts';
 import { guideStepFor, guideSteps } from './connect-guide-steps.ts';
 
 const connection = { mc: { id: 'x', name: 'Ridgeline Freight', mcNumber: '700505', accountsOnly: false }, onlyTestUsers: 0 };
 describe('An MC’s RingCentral connection in words (section 89)', () => {
   it('names whose account the credentials are for, and the guide’s step', () => {
-    assert.deepEqual(mcStepWords({ key: 'ACCOUNT', ok: false, code: 'MAIN_ACCOUNT' }, connection), { title: 'Another account', line: 'These credentials are for the main company’s account. Make the app in Ridgeline Freight’s own account, then replace the credentials with the new app’s.', step: 'step 1' });
-    assert.deepEqual([mcStepWords({ key: 'ACCOUNT', ok: false, code: 'MAIN_UNKNOWN' }, connection).title, mcStepWords({ key: 'ACCOUNT', ok: false, code: 'MAIN_UNKNOWN' }, connection).step], ['Couldn’t check whose account it is', null]);
-    assert.match(mcStepWords({ key: 'ACCOUNT', ok: true, code: 'MAIN_NOT_SET_UP' }, connection).line, /^Not another MC’s account\.$/);
-    assert.match(mcStepWords({ key: 'ACCOUNT', ok: false, code: 'OTHER_MC', mcName: 'Cedar Line Carriers' }, connection).line, /^These credentials are for Cedar Line Carriers’ account\./);
+    assert.deepEqual(mcStepWords({ key: 'ACCOUNT', ok: false, code: 'OTHER_MC', mcName: 'Cedar Line Carriers' }, connection), { title: 'Another account', line: 'These credentials are for Cedar Line Carriers’ account. Make the app in Ridgeline Freight’s own account, then replace the credentials with the new app’s.', step: 'step 1' });
+    // A test kept from before the main company's account was removed names it in its code: the words don't.
+    for (const code of [undefined, 'MAIN_NOT_SET_UP']) assert.equal(mcStepWords({ key: 'ACCOUNT', ok: true, code }, connection).line, 'Not another MC’s account.');
     assert.deepEqual(mcStepWords({ key: 'ACCOUNT', ok: false, code: 'TIMEOUT' }, connection), { title: 'Couldn’t check whose account it is', line: 'RingCentral didn’t answer within 10 seconds. Try again in a few minutes.', step: null });
     assert.equal(mcStepWords({ key: 'ACCOUNT', ok: true }, connection).title, 'Ridgeline Freight’s own account');
   });
@@ -42,7 +41,7 @@ describe('An MC’s RingCentral connection in words (section 89)', () => {
     // Another app's Client ID never works with the stored secret, whatever refused the old one.
     for (const code of [null, 'RC_TOKEN_400', 'RC_TOKEN_401', 'KEY_UNREADABLE']) assert.deepEqual(field(code, 'another-client-12'), { optional: false, hint: 'That app’s own secret, from its Credentials tab (step 4).' });
     assert.equal(field(null, ` ${stored} `).optional, true);
-    assert.deepEqual(['MAIN_ACCOUNT', 'OTHER_MC', 'MAIN_UNKNOWN', undefined].map(wrongAccount), [true, true, false, false]);
+    assert.deepEqual(['OTHER_MC', 'TIMEOUT', undefined].map(wrongAccount), [true, false, false]);
   });
   it('warns about the JWT from 14 days before its date, by one rule, and leaves a refusal to its own words', () => {
     const now = Date.parse('2026-12-23T12:00:00Z'), of = (jwtExpiresAt: string | null, state: 'CONNECTED' | 'NOT_TESTED' | 'REFUSED' = 'CONNECTED') => jwtEnding({ jwtExpiresAt, state }, now);
@@ -68,7 +67,7 @@ describe('An MC’s RingCentral connection in words (section 89)', () => {
   });
   it('keeps on the page what the last test found, and says when a JWT is over', () => {
     const test = (steps: { key: string; ok: boolean; code?: string; warning?: boolean }[], state: 'NOT_TESTED' | 'CONNECTED' | 'REFUSED' = 'CONNECTED') => lastTestStep({ state, lastTest: { at: '2026-12-23T12:00:00Z', passed: false, steps } });
-    assert.deepEqual(test([{ key: 'SIGN_IN', ok: true }, { key: 'ACCOUNT', ok: false, code: 'MAIN_ACCOUNT' }], 'NOT_TESTED'), { step: { key: 'ACCOUNT', ok: false, code: 'MAIN_ACCOUNT' }, failed: true });
+    assert.deepEqual(test([{ key: 'SIGN_IN', ok: true }, { key: 'ACCOUNT', ok: false, code: 'OTHER_MC' }], 'NOT_TESTED'), { step: { key: 'ACCOUNT', ok: false, code: 'OTHER_MC' }, failed: true });
     assert.equal(test([{ key: 'ROLE', ok: false, code: 'MORE_THAN_READ', warning: true }])?.failed, false);
     assert.equal(test([{ key: 'SIGN_IN', ok: true }]), null); assert.equal(test([{ key: 'SIGN_IN', ok: false, code: 'RC_TOKEN_400' }], 'REFUSED'), null);
     const now = Date.parse('2027-01-02T00:00:00Z'); assert.deepEqual([jwtOver('2027-01-01T00:00:00Z', now), jwtOver('2027-01-03T00:00:00Z', now), jwtOver(null, now)], [true, false, false]);
@@ -80,10 +79,4 @@ describe('An MC’s RingCentral connection in words (section 89)', () => {
     assert.equal(credentialProblem(form, true)?.field, 'EMAILS'); assert.equal(credentialProblem({ ...form, emails: 'workspace.test@example.test' }, true), null);
     assert.deepEqual(emailsOf(' a@example.test, b@example.test;\nc@example.test '), ['a@example.test', 'b@example.test', 'c@example.test']);
   });
-});
-
-it('a main company account shows only with credentials, or while its checks are still on', () => {
-  assert.equal(showsMain({ configured: false, checksOn: false }), false);
-  assert.equal(showsMain({ configured: true, checksOn: false }), true);
-  assert.equal(showsMain({ configured: false, checksOn: true }), true);
 });

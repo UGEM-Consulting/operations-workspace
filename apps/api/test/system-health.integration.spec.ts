@@ -21,7 +21,6 @@ import { InsuranceRemindersService } from '../src/modules/insurance/reminders';
 import { RetentionModule } from '../src/modules/retention/retention.module';
 import { RetentionService } from '../src/modules/retention/retention.service';
 import { RingCentralAccounts } from '../src/modules/ringcentral/ringcentral-accounts';
-import { RingCentralService } from '../src/modules/ringcentral/ringcentral.service';
 import { ReminderService } from '../src/modules/safety/reminders';
 import { SafetyModule } from '../src/modules/safety/safety.module';
 import { ScanSweeper } from '../src/modules/safety/scan-sweeper';
@@ -40,16 +39,15 @@ const ago = (ms: number) => new Date(now.getTime() - ms);
 integration('System health’s job states (disposable PostgreSQL)', () => {
   let app: INestApplication, db: DataSource, health: SystemHealthService;
   const ALL_SET = { STORAGE_DRIVER: 'gcs', EMAIL_DELIVERY: 'smtp', STAFF_EMAIL_FROM: 'staff@example.test', TELEGRAM_DELIVERY: 'bot', GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: 'set', GOOGLE_WORKSPACE_DOMAIN: 'example.test', GOOGLE_DRIVE_TRANSFER: true };
-  let settings: Record<string, unknown>, rcConfigured: boolean, keyOpens: boolean;
+  let settings: Record<string, unknown>, keyOpens: boolean;
   const lines = async (at = now) => { const service = health as unknown as { setup(): Promise<never> }; return health.jobs(await service.setup(), at); };
   const job = async (name: JobName, at = now) => (await lines(at)).find(line => line.job === name && !line.domain)!;
   const ran = (name: JobName, at: Date, how: 'ok' | 'failed' | 'nothing' = 'ok', code = 'NETWORK') => db.query(`INSERT INTO job_runs (job, "lastRunAt", "lastFinishedAt", "lastOkAt", "lastFailedAt", "failureCode", runs) VALUES ($1, $2::timestamptz, $2, CASE WHEN $3 = 'ok' THEN $2::timestamptz END, CASE WHEN $3 = 'failed' THEN $2::timestamptz END, CASE WHEN $3 = 'failed' THEN $4 END, 1)
     ON CONFLICT (job) DO UPDATE SET "lastRunAt" = $2, "lastFinishedAt" = $2, "lastOkAt" = CASE WHEN $3 = 'ok' THEN $2 ELSE job_runs."lastOkAt" END, "lastFailedAt" = CASE WHEN $3 = 'failed' THEN $2 ELSE job_runs."lastFailedAt" END, "failureCode" = EXCLUDED."failureCode"`, [name, at, how, code]);
   const allOn = async () => {
-    settings = { ...ALL_SET }; rcConfigured = true; keyOpens = true; health.startedAt = ago(10 * DAY);
+    settings = { ...ALL_SET }; keyOpens = true; health.startedAt = ago(10 * DAY);
     await db.query('DELETE FROM job_runs'); await db.query('DELETE FROM retention_runs'); await db.query('DELETE FROM google_connections');
     await db.query(`UPDATE google_settings SET "checksOn" = true, "actionsOn" = true, "updatedAt" = $1`, [ago(9 * DAY)]);
-    await db.query(`UPDATE rc_settings SET "checksOn" = true, "testPassedAt" = $1, "refusedAt" = NULL, "updatedAt" = $1`, [ago(9 * DAY)]);
     await db.query(`UPDATE retention_settings SET deleting = true, "updatedAt" = $1`, [ago(60 * DAY)]);
     for (const name of JOBS) await ran(name, ago(5 * MIN));
   };
@@ -66,15 +64,15 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
     expect(app.get(SystemHealthService)).toBeInstanceOf(SystemHealthService);
     // The real rule for why an MC isn't read, with only the opening of its key made up.
     const mcSources = Object.assign(Object.create(GoogleSources.prototype), { source: () => (keyOpens ? {} : null) });
-    rcMcs = Object.assign(new RingCentralAccounts(db, { configured: false } as never, { get: () => undefined } as never), { account: () => (rcOpens ? {} : null) }) as never;
+    rcMcs = Object.assign(new RingCentralAccounts(db, {} as never, { get: () => undefined } as never), { account: () => (rcOpens ? {} : null) }) as never;
     health = new SystemHealthService(db, { get: (name: string) => settings[name] } as never, {} as never, {} as never, {} as never, {} as never,
-      mcSources as never, new RingCentralService(db, { get configured() { return rcConfigured; } } as never), rcMcs);
+      mcSources as never, rcMcs);
     await db.query(`INSERT INTO retention_settings (id) VALUES (1) ON CONFLICT DO NOTHING`);
   }, 60000);
   beforeEach(allOn);
   afterAll(async () => {
     await db.query('DELETE FROM job_runs'); await db.query('DELETE FROM retention_runs'); await db.query('DELETE FROM google_connections'); await db.query(`DELETE FROM mcs WHERE "nameKey" LIKE 'health test%'`);
-    await db.query(`UPDATE google_settings SET "checksOn" = false, "actionsOn" = false, "updatedAt" = NULL`); await db.query(`UPDATE rc_settings SET "checksOn" = false, "testPassedAt" = NULL, "refusedAt" = NULL, "updatedAt" = NULL`);
+    await db.query(`UPDATE google_settings SET "checksOn" = false, "actionsOn" = false, "updatedAt" = NULL`);
     await db.query(`UPDATE retention_settings SET deleting = false, "updatedAt" = NULL`);
     await app?.close(); await db?.destroy();
   });
@@ -89,9 +87,9 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
     expect((await lines()).map(line => [line.job, line.state])).toEqual(JOBS.map(name => [name, 'FAILING']));
   });
   it('says No longer set up, then Not set up, for every job that needs something the server lost', async () => {
-    settings = {}; rcConfigured = false; settings.GOOGLE_DRIVE_TRANSFER = true;
+    settings = {}; settings.GOOGLE_DRIVE_TRANSFER = true;
     const needs = JOBS.filter(name => JOB_RULES[name].needs);
-    expect(needs).toHaveLength(14);
+    expect(needs).toHaveLength(13);
     for (const line of await lines()) expect([line.job, line.state]).toEqual([line.job, JOB_RULES[line.job as JobName].needs ? 'LOST_SETUP' : 'WORKING']);
     for (const name of needs) await ran(name, ago(31 * DAY));
     for (const line of await lines()) if (JOB_RULES[line.job as JobName].needs) expect([line.job, line.state, line.needsLook]).toEqual([line.job, 'NOT_SET_UP', false]);
@@ -101,18 +99,17 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
     expect((await job('TELEGRAM_READ')).state).toBe('NOT_SET_UP');
   });
   it('says Off with where, for each switch', async () => {
-    for (const name of ['GOOGLE_READ', 'GOOGLE_TRANSFERS', 'RC_READ', 'RETENTION'] as const) await ran(name, ago(2 * DAY), 'failed');
-    await db.query(`UPDATE google_settings SET "checksOn" = false, "actionsOn" = false`); await db.query(`UPDATE rc_settings SET "checksOn" = false`); await db.query(`UPDATE retention_settings SET deleting = false`);
+    for (const name of ['GOOGLE_READ', 'GOOGLE_TRANSFERS', 'RETENTION'] as const) await ran(name, ago(2 * DAY), 'failed');
+    await db.query(`UPDATE google_settings SET "checksOn" = false, "actionsOn" = false`); await db.query(`UPDATE retention_settings SET deleting = false`);
     const off = async () => (await lines()).filter(line => line.state === 'OFF').map(line => [line.job, line.off]);
-    expect(await off()).toEqual([['RETENTION', 'RETENTION'], ['GOOGLE_READ', 'GOOGLE_CHECKS'], ['RC_READ', 'RC_CHECKS'], ['GOOGLE_TRANSFERS', 'GOOGLE_ACTIONS']]);
+    expect(await off()).toEqual([['RETENTION', 'RETENTION'], ['GOOGLE_READ', 'GOOGLE_CHECKS'], ['GOOGLE_TRANSFERS', 'GOOGLE_ACTIONS']]);
     settings.GOOGLE_DRIVE_TRANSFER = false;
     expect(await job('GOOGLE_TRANSFERS')).toMatchObject({ state: 'OFF', off: 'SERVER', needsLook: false });
   });
-  it('says RingCentral refused the sign-in, until a new test passes', async () => {
-    await db.query(`UPDATE rc_settings SET "refusedAt" = $1`, [ago(DAY)]); await ran('RC_READ', ago(DAY), 'failed', 'RC_HTTP_401');
-    expect(await job('RC_READ')).toMatchObject({ state: 'FAILING', reason: 'RC_REFUSED' });
-    await db.query(`UPDATE rc_settings SET "refusedAt" = NULL, "testPassedAt" = $1`, [ago(10 * MIN)]);
-    expect((await job('RC_READ')).state).toBe('WORKING');
+  it('has no RingCentral line but the MCs’ own, whatever an earlier version left in the runs', async () => {
+    await ran('RC_READ', ago(3 * DAY), 'failed', 'RC_HTTP_401');
+    expect((await lines()).filter(line => line.job === 'RC_READ')).toEqual([]);
+    expect((await health.forNeedsYou()).jobs.filter(line => line.job === 'RC_READ')).toEqual([]);
   });
 
   it('gives each connected MC its own line: off, why its reads are paused, failing and late', async () => {

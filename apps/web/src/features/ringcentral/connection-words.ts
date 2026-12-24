@@ -1,5 +1,5 @@
 import { guideStepFor } from './connect-guide-steps.ts';
-import { rcFailureWords, type RcConnection, type RcTestStep } from './types.ts';
+import { type RcConnection, type RcTestStep } from './types.ts';
 
 /** Section 89: an MC's RingCentral connection in words, apart from the page so it can be tested. Never a code on the page. */
 export const possessive = (name: string) => /s$/i.test(name) ? `${name}’` : `${name}’s`;
@@ -22,17 +22,21 @@ export function secretField(connection: Pick<RcConnection, 'refusedCode' | 'clie
   return { optional: true, hint: connection.refusedCode === 'RC_TOKEN_401' ? 'Copy it again from the app’s Credentials tab (step 4). Empty keeps the stored one.' : 'Leave empty to keep the stored one.' };
 }
 /** A test that found another account: only new credentials fix it. */
-export const wrongAccount = (code: string | null | undefined) => code === 'MAIN_ACCOUNT' || code === 'OTHER_MC';
-/** Where an MC's words differ from the main company's (its credentials aren't in the server's settings); the rest are rcFailureWords'. */
+export const wrongAccount = (code: string | null | undefined) => code === 'OTHER_MC';
+/** RingCentral's safe codes in words (never the code itself on a page, as the rules sheet asks). */
 const FAILED: Record<string, string> = {
   RC_TOKEN_400: 'RingCentral refused the JWT. It may be for another app, copied wrong, expired or revoked.', RC_TOKEN_401: 'RingCentral refused the client ID or secret. Check both against the app’s Credentials tab.',
-  RC_404: 'RingCentral couldn’t find the account’s users.', FILTER_IGNORED: 'RingCentral sent more than the listed test users, so staging stopped reading. Tell the workspace’s developer.',
-  MAIN_UNKNOWN: 'The main company’s RingCentral didn’t answer, so the two accounts couldn’t be compared. Run the main company’s Test connection first.',
+  RC_TOKEN_429: 'RingCentral asked us to wait. Try again in a minute.', RC_429: 'RingCentral asked us to wait. Try again in a minute.',
+  RC_401: 'RingCentral refused the sign-in. Run Test connection again; if it fails again, make a new JWT.', RC_403: 'The app or the integration user’s role isn’t allowed to read this. The app needs Read Accounts, and the role must be able to view users.',
+  RC_404: 'RingCentral couldn’t find the account’s users.', RC_5XX: 'RingCentral had a problem on its side. Try again later.', RC_TOKEN_5XX: 'RingCentral had a problem on its side. Try again later.',
+  TIMEOUT: 'RingCentral didn’t answer within 10 seconds. Try again in a few minutes.', NETWORK: 'RingCentral couldn’t be reached. Try again in a few minutes.',
+  BAD_ANSWER: 'RingCentral answered in an unexpected form. Try again later; if it keeps happening, tell the workspace’s developer.', TOO_MANY_PAGES: 'RingCentral has more users than the workspace reads at once. Tell the workspace’s developer.',
+  FILTER_IGNORED: 'RingCentral sent more than the listed test users, so staging stopped reading. Tell the workspace’s developer.',
   KEY_UNREADABLE: 'The stored credentials can’t be opened with this server’s RINGCENTRAL_KEYS_ENCRYPTION_KEY.', NOT_LISTED: 'No test user is listed for this connection, so staging asked RingCentral nothing.',
 };
-const failureWords = (code: string | null | undefined) => FAILED[code ?? ''] ?? rcFailureWords(code) ?? 'The test failed. Try again in a few minutes.';
+const failureWords = (code: string | null | undefined) => FAILED[code ?? ''] ?? 'The test failed. Try again in a few minutes.';
 /** Why a read of an MC's account failed, in words. */
-export const readFailureWords = (code: string | null | undefined) => FAILED[code ?? ''] ?? rcFailureWords(code, 'read') ?? 'The read failed. Try again in a few minutes.';
+export const readFailureWords = (code: string | null | undefined) => FAILED[code ?? ''] ?? 'The read failed. Try again in a few minutes.';
 /** Connected with its checks on, but the last read failed: a warning in the list, above those that work. */
 export const readFailing = (connection: Pick<RcConnection, 'state' | 'checksOn' | 'lastFailureCode'>) => connection.state === 'CONNECTED' && connection.checksOn && !!connection.lastFailureCode;
 /** A read that failed with one of these pauses the checks. */
@@ -43,7 +47,7 @@ export const n = (count: number | null | undefined, one: string) => `${count ?? 
 
 /** The JWT's date, once it is over too: with the checks off nothing asks RingCentral, so the state can't say so. */
 export const jwtOver = (expiresAt: string | null, now = Date.now()) => !!expiresAt && Date.parse(expiresAt) <= now;
-/** From 14 days before the JWT's date, and after it: the list, the MC's page and the Overview (the main company's too) all warn by this. A refusal already says more. */
+/** From 14 days before the JWT's date, and after it: the list, the MC's page and the Overview all warn by this. A refusal already says more. */
 export const jwtEnding = (connection: { jwtExpiresAt: string | null; state: string }, now = Date.now()): 'SOON' | 'OVER' | null => !connection.jwtExpiresAt || connection.state === 'REFUSED' || connection.state === 'REMOVED' ? null
   : jwtOver(connection.jwtExpiresAt, now) ? 'OVER' : Date.parse(connection.jwtExpiresAt) - now < 14 * 86_400_000 ? 'SOON' : null;
 /** What the last test left to say on the page when its dialog is closed: what failed, or the role's warning. A refusal has its own words. */
@@ -61,11 +65,10 @@ export function mcStepWords(step: RcTestStep, connection: Pick<RcConnection, 'mc
       : { title: 'Couldn’t check the integration user’s role', line: `Check in ${mc} Admin Portal that it has only the role “Workspace read”; the connection works either way.`, step: null };
   const [passed, failed] = TITLES[step.key] ?? ['Another check passed', 'Another check failed'];
   if (!step.ok) {
-    const line = step.code === 'MAIN_ACCOUNT' ? `These credentials are for the main company’s account. Make the app in ${mc} own account, then replace the credentials with the new app’s.`
-      : step.code === 'OTHER_MC' ? `These credentials are for ${step.mcName ? possessive(step.mcName) : 'another MC’s'} account. Make the app in ${mc} own account, then replace the credentials with the new app’s.` : failureWords(step.code);
+    const line = step.code === 'OTHER_MC' ? `These credentials are for ${step.mcName ? possessive(step.mcName) : 'another MC’s'} account. Make the app in ${mc} own account, then replace the credentials with the new app’s.` : failureWords(step.code);
     return { title: step.key === 'ACCOUNT' && !wrongAccount(step.code) ? 'Couldn’t check whose account it is' : failed, line, step: guideStepFor(step.key, step.code) };
   }
-  const line = step.key === 'SIGN_IN' ? `JWT accepted for ${mc} own app.` : step.key === 'ACCOUNT' ? step.code === 'MAIN_NOT_SET_UP' ? 'Not another MC’s account.' : 'Not the main company’s account, nor another MC’s.'
+  const line = step.key === 'SIGN_IN' ? `JWT accepted for ${mc} own app.` : step.key === 'ACCOUNT' ? 'Not another MC’s account.'
     : step.key === 'READ_USERS' ? connection.onlyTestUsers ? `${step.count ?? 0} of the ${n(connection.onlyTestUsers, 'test user')} listed for staging.` : `${n(step.count, 'user')} (call queues and other kinds are skipped).`
       : step.key === 'READ_NUMBERS' ? `${n(step.count, 'number')} on users${connection.onlyTestUsers ? '' : ` · ${n(step.companyCount, 'company number')}`}.`
         : step.key === 'FIELDS' ? 'Contact details RingCentral sends are dropped; calls, messages and recordings are never asked for.' : '';
@@ -86,5 +89,3 @@ export function credentialProblem(form: { clientId: string; secret: string; jwt:
   return null;
 }
 export const emailsOf = (text: string) => text.split(/[\s,;]+/).filter(Boolean);
-/** Whether the page shows a main company account: its credentials are in the server's settings, or its checks are still on (the switch that empties its copy must stay reachable). */
-export const showsMain = (settings: { configured: boolean; checksOn: boolean }) => settings.configured || settings.checksOn;

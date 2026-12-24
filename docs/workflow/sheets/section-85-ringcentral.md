@@ -1,5 +1,7 @@
 ## Section 85: RingCentral, read-only checks first (drawn Dec 21, 2026; revised after its design review the same day; option A with C approved by the user Dec 21, 2026, starting with the main company's account)
 
+> **Dec 24, 2026: the main company's account was removed from the workspace** (the user: only MCs have RingCentral). Where this sheet speaks of the main company's account, its settings, page, routes or row, that part no longer exists; see docs/areas/ringcentral.md.
+
 **Why:** the user asked on Dec 21, 2026: "can we integrate RingCentral as well?"
 
 Today RingCentral is recorded by hand: the number and extension sit on the Accounts card, and IT's checklist steps ask IT to set up, disable or re-enable the user in the Admin Portal. Nobody sees when the records and RingCentral drift apart, for example a leaver who is still enabled, a typo, or a number on the wrong user.
