@@ -17,6 +17,7 @@ import { seedDemo } from '../src/database/seed';
 import { attemptKey } from '../src/modules/auth/attempts';
 import { StaffPasswordChange1792760000000 } from '../src/database/migrations/1792760000000-StaffPasswordChange';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { clearTables } from './clear-tables';
 
 @Controller('unclassified')
 class UnclassifiedController { @Get() get() { return {}; } }
@@ -48,7 +49,7 @@ integration('Identity integration (isolated PostgreSQL database only)', () => {
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('TEST_DATABASE_URL must name a dedicated database ending in _test');
     db = await new DataSource(databaseOptions(env)).initialize();
     await db.runMigrations();
-    await db.query('TRUNCATE staff_sessions, login_attempts, users CASCADE');
+    await clearTables(db, 'TRUNCATE staff_sessions, login_attempts, users CASCADE');
     const encoded = await hashPassword(password);
     for (const role of Object.values(Role)) {
       const user = await db.getRepository(User).save(db.getRepository(User).create({ firstName: 'Fictional', lastName: 'Tester', email: `${role.toLowerCase()}@example.test`, role, status: UserStatus.ACTIVE, passwordHash: encoded }));
@@ -281,9 +282,10 @@ integration('Identity integration (isolated PostgreSQL database only)', () => {
     expect((await request(app.getHttpServer()).post('/api/auth/login').set(headers).send({ email: 'forced@example.test', password: chosen }).expect(200)).body.user.id).toBe(created.body.id);
     const audit = await events(created.body.id);
     expect(audit.map(({ type, actorId }) => [type, actorId])).toEqual([['USER_CREATED', accounts.get(Role.SYSTEM_ADMIN)!.id], ['PASSWORD_CHANGED', created.body.id]]);
-    expect(audit[0].metadata).toEqual({ fields: ['firstName', 'lastName', 'email', 'role', 'password'] });
+    // The role is kept (section 92); no other value is.
+    expect(audit[0].metadata).toEqual({ fields: ['firstName', 'lastName', 'email', 'role', 'password'], role: 'IT_SPECIALIST' });
     expect(audit[1].metadata).toEqual({ forced: true });
-    expect(JSON.stringify(audit)).not.toMatch(new RegExp(`${initial}|${chosen}|forced@|Fictional|IT_SPECIALIST`));
+    expect(JSON.stringify(audit)).not.toMatch(new RegExp(`${initial}|${chosen}|forced@|Fictional`));
   }, 30000);
   it('continues a forced password change with the authenticator step', async () => {
     const id = accounts.get(Role.SYSTEM_ADMIN)!.id;

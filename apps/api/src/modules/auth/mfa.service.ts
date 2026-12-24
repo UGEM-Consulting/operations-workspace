@@ -6,19 +6,22 @@ import { NotificationsService } from '../updates/notifications.service';
 import { toString as qrSvg } from 'qrcode';
 import { DataSource, EntityManager } from 'typeorm';
 import { EnvironmentError } from '../../config/environment';
-import { updatedRows } from '../../common/changed-rows';
+
 import { Role, User, UserStatus, publicUser } from '../users/user.entity';
+import { lockAdministration, refuseIfOff } from './administration';
+import { endPasswordLimits, wrongPasswords } from './login-limits';
 import { attemptKey, clearAttempts, countAttempt, countSliding, lockKey, readAttempts } from './attempts';
 import { EmailService } from '../email/email.service';
 import { consumeEmailCode, EMAIL_SENDS_PER_WINDOW, type EmailCodePurpose, generateEmailCode, hasEmailCode, maskEmail, resendAfter, storeEmailCode } from './mfa-email';
 import { RECOVERY_CODE_COUNT, SecretBox, formatManualKey, matchTotp, newRecoveryCode, newTotpSecret, normalizeRecoveryCode, totpUri } from './mfa-crypto';
 import { MfaMethod, MfaPolicy, SecurityEventType, StaffMfa, StaffRecoveryCode, StaffSecurityEvent, StaffSecuritySettings } from './mfa.entity';
-import { clearSavedSignature } from '../documents/saved-signature';
+
 import { hashPassword, verifyPassword } from './password';
 import { accessFor } from './policy';
-import { GOOGLE_SETUP_PAGE, googleSetupOffered } from './google-setup';
+import { domainOf, GOOGLE_SETUP_PAGE, googleSetupOffered } from './google-setup';
 import { GoogleOidc } from './google-oidc';
 import { revokeUserSessions } from './revoke';
+import { historyRows } from './security-history';
 import { AuthRequest, MfaStage, regenerateSession, saveSession } from './session';
 import { deviceToken, trustDevice, trustedDevices, TRUSTED_DAYS, trustFailureCode, useTrustedDevice } from './trusted-devices';
 import { ownDepartments, viewGrants } from '../users/view-access';
@@ -44,10 +47,17 @@ const PENDING_PAGES: Record<MfaStage, string> = { password: '/login/password', v
 /** Every per-user code counter (hashed keys); an administrator reset clears them all. */
 export const codeKeys = (userId: string) => ({ failures: attemptKey('mfa', userId), lock: attemptKey('mfa-lock', userId), lockouts: attemptKey('mfa-lockouts', userId),
   sends: attemptKey('mfa-email-send', userId) });
+export const enrolKey = (userId: string) => attemptKey('mfa-enrol', userId);
 export const mfaRequired = (role: Role, policy: MfaPolicy) => role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER || role === Role.INSURANCE_CLAIMS_MANAGER || policy === MfaPolicy.ALL_STAFF;
 /** Administrators keep an authenticator app: their account can change everyone else's. */
 export const emailCodesAllowed = (role: Role) => role !== Role.SYSTEM_ADMIN;
 type CodeKind = 'totp' | 'email' | 'recovery';
+/** Everything their two-step verification is made of, a setup never finished included. True when it was there. */
+export async function removeTwoStep(manager: EntityManager, userId: string) {
+  await manager.delete(StaffRecoveryCode, { userId });
+  await manager.query('DELETE FROM staff_mfa_email_codes WHERE "userId" = $1', [userId]);
+  return !!(await manager.delete(StaffMfa, { userId })).affected;
+}
 /**
  * Removes an email-code enrolment when the user becomes an administrator; they set up an authenticator at the next
  * sign-in. Also run at sign-in (no actor) for an administrator an older API or a manual role change left on email codes.
@@ -55,8 +65,7 @@ type CodeKind = 'totp' | 'email' | 'recovery';
 export async function removeEmailEnrolment(manager: EntityManager, userId: string, actorId: string | null, reason = 'administrator-role') {
   const removed = await manager.delete(StaffMfa, { userId, method: MfaMethod.EMAIL });
   if (!removed.affected) return false;
-  await manager.delete(StaffRecoveryCode, { userId });
-  await manager.query('DELETE FROM staff_mfa_email_codes WHERE "userId" = $1', [userId]);
+  await removeTwoStep(manager, userId);
   await manager.insert(StaffSecurityEvent, { userId, actorId, type: SecurityEventType.MFA_RESET_BY_ADMIN, metadata: { reason, method: MfaMethod.EMAIL } });
   return true;
 }
@@ -169,7 +178,7 @@ export class MfaService {
     if (!recovered && !code) throw new BadRequestException('Enter a code from your authenticator or a recovery code.');
     const box = this.requireBox();
     // Refused before the code is checked, so a recovery code is never used up for nothing.
-    if (await countAttempt(this.db, attemptKey('mfa-enrol', user.id), LOCKOUT_SECONDS) > 10) throw new HttpException('Too many setup attempts. Try again later.', 429);
+    if (await countAttempt(this.db, enrolKey(user.id), LOCKOUT_SECONDS) > 10) throw new HttpException('Too many setup attempts. Try again later.', 429);
     if (!recovered) await this.checkCode(user, code!, true, 'manage');
     const secret = newTotpSecret(), sealed = box.seal(secret, user.id);
     const rows: unknown[] = await this.db.query(`UPDATE staff_mfa SET "pendingSecretCiphertext" = $2, "pendingCreatedAt" = now()
@@ -196,13 +205,13 @@ export class MfaService {
     const step = matchTotp(this.requireBox().open(row.pendingSecretCiphertext, user.id), code.trim());
     if (step === null) throw new UnauthorizedException('Invalid verification code');
     const updated = await this.db.transaction(async manager => {
-      const current = await this.lockUser(manager, user.id);
+      const current = await this.lockSignedIn(manager, user);
       // Only the secret that was shown: a second setup started meanwhile makes this one stale.
       const replaced = await manager.query(`UPDATE staff_mfa SET "secretCiphertext" = "pendingSecretCiphertext", "pendingSecretCiphertext" = NULL, "pendingCreatedAt" = NULL,
         "lastUsedStep" = $3, "updatedAt" = now() WHERE "userId" = $1 AND "pendingSecretCiphertext" = $2 RETURNING "userId"`, [user.id, row.pendingSecretCiphertext, String(step)]) as [unknown[], number];
       if (!replaced[0].length) throw new ConflictException('Start setting up the new authenticator again.');
       await revokeUserSessions(manager, current);
-      await this.audit(manager, user.id, null, SecurityEventType.MFA_AUTHENTICATOR_REPLACED, {});
+      await this.audit(manager, user.id, user.id, SecurityEventType.MFA_AUTHENTICATOR_REPLACED, {});
       return current;
     });
     await clearAttempts(this.db, codeKeys(user.id).failures);
@@ -270,7 +279,7 @@ export class MfaService {
       return { method, sentTo: maskEmail(user.email), resendAfter: await resendAfter(this.db, user.id, 'enrol') };
     }
     const box = this.requireBox();
-    if (await countAttempt(this.db, attemptKey('mfa-enrol', user.id), LOCKOUT_SECONDS) > 10) throw new HttpException('Too many setup attempts. Try again later.', 429);
+    if (await countAttempt(this.db, enrolKey(user.id), LOCKOUT_SECONDS) > 10) throw new HttpException('Too many setup attempts. Try again later.', 429);
     const secret = newTotpSecret();
     const rows: unknown[] = await this.db.query(`INSERT INTO staff_mfa ("userId", method, "secretCiphertext") VALUES ($1, 'TOTP', $2)
       ON CONFLICT ("userId") DO UPDATE SET method = 'TOTP', "secretCiphertext" = EXCLUDED."secretCiphertext", "lastUsedStep" = NULL, "updatedAt" = now()
@@ -299,13 +308,13 @@ export class MfaService {
     const codes = Array.from({ length: RECOVERY_CODE_COUNT }, newRecoveryCode);
     const hashes = await this.hashRecoveryCodes(codes);
     const updated = await this.db.transaction(async manager => {
-      const current = await this.lockUser(manager, user.id);
+      const current = await this.lockSignedIn(manager, user);
       const confirmed = await manager.createQueryBuilder().update(StaffMfa).set({ confirmedAt: () => 'now()', lastUsedStep: step === null ? null : String(step) })
         .where('"userId" = :id AND "confirmedAt" IS NULL AND method = :method', { id: user.id, method: row.method }).execute();
       if (!confirmed.affected) throw new ConflictException('Two-step verification is already turned on');
       await this.replaceRecoveryCodes(manager, user.id, hashes);
       await revokeUserSessions(manager, current);
-      await this.audit(manager, user.id, null, SecurityEventType.MFA_ENROLLED, { recoveryCodes: RECOVERY_CODE_COUNT, method: row.method });
+      await this.audit(manager, user.id, user.id, SecurityEventType.MFA_ENROLLED, { recoveryCodes: RECOVERY_CODE_COUNT, method: row.method });
       return current;
     });
     await clearAttempts(this.db, codeKeys(user.id).failures);
@@ -317,10 +326,10 @@ export class MfaService {
     const codes = Array.from({ length: RECOVERY_CODE_COUNT }, newRecoveryCode);
     const hashes = await this.hashRecoveryCodes(codes);
     await this.db.transaction(async manager => {
-      await this.lockUser(manager, user.id);
+      await this.lockSignedIn(manager, user);
       if (!(await this.state(user, manager)).enrolled) throw new ConflictException('Two-step verification is not turned on');
       await this.replaceRecoveryCodes(manager, user.id, hashes);
-      await this.audit(manager, user.id, null, SecurityEventType.MFA_RECOVERY_CODES_REGENERATED, { recoveryCodes: RECOVERY_CODE_COUNT });
+      await this.audit(manager, user.id, user.id, SecurityEventType.MFA_RECOVERY_CODES_REGENERATED, { recoveryCodes: RECOVERY_CODE_COUNT });
     });
     return { recoveryCodes: codes };
   }
@@ -330,89 +339,87 @@ export class MfaService {
     if ((await this.state(user)).required) throw new BadRequestException('Your role requires two-step verification');
     await this.checkCode(user, code, true, 'manage');
     const updated = await this.db.transaction(async manager => {
-      const current = await this.lockUser(manager, user.id);
+      const current = await this.lockSignedIn(manager, user);
       if ((await this.state(current, manager)).required) throw new BadRequestException('Your role requires two-step verification');
       await this.removeEnrolment(manager, current);
-      await this.audit(manager, user.id, null, SecurityEventType.MFA_DISABLED, {});
+      await this.audit(manager, user.id, user.id, SecurityEventType.MFA_DISABLED, {});
       return current;
     });
     return this.establish(req, updated, 'not-required');
   }
 
-  /** For a user who lost their authenticator and recovery codes. Administrators never see secrets. */
-  async adminReset(actor: User, id: string) {
-    if (actor.id === id) throw new BadRequestException('Use Account security to change your own two-step verification');
-    await this.db.transaction(async manager => {
-      // Same lock as user administration so role/status edits and resets serialize.
-      await manager.query('SELECT pg_advisory_xact_lock(42002026)');
-      const currentActor = await manager.getRepository(User).findOneBy({ id: actor.id });
-      if (!currentActor || currentActor.role !== Role.SYSTEM_ADMIN || currentActor.status !== UserStatus.ACTIVE) throw new BadRequestException('Administrator access changed');
-      const user = await this.lockUser(manager, id);
-      if (!await manager.getRepository(StaffMfa).existsBy({ userId: id })) throw new NotFoundException('Two-step verification is not set up for this user');
-      await this.removeEnrolment(manager, user);
-      await this.audit(manager, id, actor.id, SecurityEventType.MFA_RESET_BY_ADMIN, {});
-      await clearSavedSignature(manager, id, actor.id, 'mfa-reset');
-    });
-    // The user enrols again from scratch, so earlier lockouts no longer apply.
-    await clearAttempts(this.db, Object.values(codeKeys(id)));
-    return { mfaEnabled: false };
+  /**
+   * Section 92 slice 4: an administrator's own authenticator code before an administrator account changes (AdministratorChanges). Never
+   * a recovery code. A wrong or used one is a 400, never a 401, which would say their sign-in ended; it counts toward their own code lock.
+   */
+  async checkAdministratorCode(actor: User, code: string) {
+    try { await this.checkCode(actor, code, false, 'manage'); } catch (error) {
+      if (error instanceof UnauthorizedException) throw new BadRequestException({ reason: 'CODE_WRONG', message: 'That code didn’t work. Wait for the next one in your app, then enter it.' });
+      if (!(error instanceof HttpException) || error.getStatus() !== 429) throw error;
+      const [lock] = await this.db.query('SELECT "expiresAt" FROM login_attempts WHERE key = $1 AND "expiresAt" > now()', [codeKeys(actor.id).lock]) as { expiresAt: Date }[];
+      throw new HttpException({ reason: 'CODES_USED_UP', title: 'Too many incorrect codes', message: 'Try again later. Nothing was changed.', ...(lock ? { since: lock.expiresAt.toISOString() } : {}) }, 429);
+    }
   }
 
   /**
    * Section 67: who uses which second step, who is locked out now, trusted devices, last sign-in and the security history.
-   * Never secrets, codes, IPs or device labels; events show their kind, the account, who did it and their metadata (field
-   * names and flags only, as recorded).
+   * Never secrets, codes, IPs or device labels; events show their kind, the account, who did it and the details picked for
+   * that kind (security-history.ts). googleLinked is only yes or no, never the Google account's email (section 94).
    */
   async securityOverview() {
     const { mfaRequiredFor } = await this.policy();
-    const people: { id: string; firstName: string; lastName: string; email: string; role: Role; status: UserStatus; emergency: boolean; lastLoginAt: Date | null; method: MfaMethod | null; devices: number; departments: string[] }[] = await this.db.query(`SELECT u.id, u."firstName", u."lastName", u.email, u.role, u.status, u.emergency, u."lastLoginAt",
+    const people: { id: string; firstName: string; lastName: string; email: string; role: Role; status: UserStatus; emergency: boolean; lastLoginAt: Date | null; method: MfaMethod | null; devices: number; departments: string[]; googleLinked: boolean; googleSameEmail: boolean }[] = await this.db.query(`SELECT u.id, u."firstName", u."lastName", u.email, u.role, u.status, u.emergency, u."lastLoginAt",
       m.method, (SELECT count(*)::integer FROM staff_trusted_devices d WHERE d."userId" = u.id AND d."authVersion" = u."authVersion" AND d."expiresAt" > now()) AS devices,
-      ARRAY(SELECT department FROM staff_view_access v WHERE v."userId" = u.id) AS departments
-      FROM users u LEFT JOIN staff_mfa m ON m."userId" = u.id AND m."confirmedAt" IS NOT NULL ORDER BY u.status, lower(u."firstName"), lower(u."lastName")`);
+      ARRAY(SELECT department FROM staff_view_access v WHERE v."userId" = u.id) AS departments,
+      g."userId" IS NOT NULL AS "googleLinked", COALESCE(g.email = lower(u.email), false) AS "googleSameEmail"
+      FROM users u LEFT JOIN staff_google_links g ON g."userId" = u.id LEFT JOIN staff_mfa m ON m."userId" = u.id AND m."confirmedAt" IS NOT NULL ORDER BY u.status, lower(u."firstName"), lower(u."lastName")`);
     const locks: { key: string; expiresAt: Date }[] = await this.db.query(`SELECT key, "expiresAt" FROM login_attempts WHERE key = ANY($1::text[]) AND "expiresAt" > now()`, [people.map(person => codeKeys(person.id).lock)]);
     const lockedUntil = new Map(locks.map(lock => [lock.key, lock.expiresAt]));
-    const events = await this.db.query(`SELECT e.id, e.type, e.metadata, e."createdAt", u."firstName" || ' ' || u."lastName" AS account, a."firstName" || ' ' || a."lastName" AS actor
-      FROM staff_security_events e LEFT JOIN users u ON u.id = e."userId" LEFT JOIN users a ON a.id = e."actorId" ORDER BY e."createdAt" DESC LIMIT 100`);
+    const passwords = await wrongPasswords(this.db, people.map(person => person.email));
+    // Where Sign in with Google is on, so a password lock can say the person has another way in (section 92 slice 3).
+    const googleDomains = new Set((await this.moduleRef.get(GoogleOidc, { strict: false }).enabled()).map(client => client.domain));
+    // For a web from before section 94, which shows these 100; the page reads GET security/history now. To go in its own change, once that web is in production.
+    const events = await historyRows(this.db, 'true', [], 100);
     // Required as the sign-in check decides (state()): the role and policy, View only, or a grant to another department.
     const required = (person: typeof people[number]) => mfaRequired(person.role, mfaRequiredFor) || person.role === Role.VIEWER
       || person.departments.some(department => !(ownDepartments(person.role) as string[]).includes(department));
-    return { policy: mfaRequiredFor, events, people: people.map(person => {
-      const { departments, ...shown } = person;
-      return { ...shown, required: person.status === UserStatus.ACTIVE && required({ ...person, departments }), lockedUntil: lockedUntil.get(codeKeys(person.id).lock) ?? null };
+    // administratorsTold: whether anyone would get the message about a changed administrator; sending it at all says this API takes a
+    // code for one (section 92 slice 4).
+    const administratorsTold = await this.moduleRef.get(NotificationsService, { strict: false }).administratorsTold();
+    return { policy: mfaRequiredFor, administratorsTold, events, people: people.map(person => {
+      const { departments, googleSameEmail, ...shown } = person;
+      return { ...shown, required: person.status === UserStatus.ACTIVE && required({ ...person, departments }),
+        // Nobody can sign in to an account that is off, so its lock needs nothing (section 92).
+        lockedUntil: person.status === UserStatus.ACTIVE ? lockedUntil.get(codeKeys(person.id).lock) ?? null : null,
+        // 10 or more wrong passwords in 15 minutes (section 92 slice 3).
+        passwords: person.status === UserStatus.ACTIVE ? passwords.get(person.email.toLowerCase()) ?? null : null,
+        // Linked, with the same email still, and on for their domain: Google signs them in now.
+        canUseGoogle: googleSameEmail && googleDomains.has(domainOf(person.email)) };
     }) };
   }
   /**
-   * Section 67: clears a lockout from wrong codes early, after the administrator checked with the person. Never for your own
-   * account. The count of lockouts in the series stays, so the next lock still lasts an hour: unlocking never weakens it.
+   * Ends someone's locks early, after wrong codes and wrong passwords alike (sections 67 and 92), once the administrator checked with
+   * the person that the tries were theirs. Never for your own account. The count of code lockouts in the series stays, so the next one
+   * still lasts an hour: unlocking never weakens it. codes false: the page showed no lock after wrong codes. One that came since is more
+   * serious (whoever typed them had got past the password), so it is refused until they have seen it.
    */
-  async adminUnlock(actor: User, id: string) {
+  async adminUnlock(actor: User, id: string, codes: boolean) {
     if (actor.id === id) throw new BadRequestException('You can’t unlock your own account. Wait until the lock ends, or ask another administrator.');
     const keys = codeKeys(id);
     await this.db.transaction(async manager => {
-      await manager.query('SELECT pg_advisory_xact_lock(42002026)');
-      const currentActor = await manager.getRepository(User).findOneBy({ id: actor.id });
-      if (!currentActor || currentActor.role !== Role.SYSTEM_ADMIN || currentActor.status !== UserStatus.ACTIVE) throw new BadRequestException('Administrator access changed');
-      await this.lockUser(manager, id);
-      if (!await readAttempts(manager, keys.lock)) throw new ConflictException('They aren’t locked out any more.');
-      await clearAttempts(manager, [keys.lock, keys.failures]);
-      await this.audit(manager, id, actor.id, SecurityEventType.MFA_UNLOCKED, {});
+      await lockAdministration(manager, actor);
+      const user = await this.lockUser(manager, id);
+      refuseIfOff(user);
+      const ended = { codes: await readAttempts(manager, keys.lock) > 0, passwords: (await wrongPasswords(manager, [user.email])).size > 0 };
+      if (!ended.codes && !ended.passwords) throw new ConflictException({ reason: 'NOTHING_LOCKED', title: 'There is nothing to unlock any more', message: 'Reload to see the page as it is now.' });
+      if (ended.codes && !codes) throw new ConflictException({ reason: 'CODES_LOCKED', title: `${user.firstName} is now locked out after wrong codes too`, message: 'Nothing was changed. Reload to read about it before you unlock.' });
+      if (ended.codes) await clearAttempts(manager, [keys.lock, keys.failures]);
+      if (ended.passwords) await endPasswordLimits(manager, user.email);
+      await this.audit(manager, id, actor.id, SecurityEventType.MFA_UNLOCKED, ended);
     });
     return { unlocked: true };
   }
-  /** Section 67: forgets every trusted device of someone else (they enter a code at their next sign-in); signs nobody out. */
-  async adminForgetDevices(actor: User, id: string) {
-    if (actor.id === id) throw new BadRequestException('Use Account security for your own devices.');
-    const removed = await this.db.transaction(async manager => {
-      await manager.query('SELECT pg_advisory_xact_lock(42002026)');
-      const currentActor = await manager.getRepository(User).findOneBy({ id: actor.id });
-      if (!currentActor || currentActor.role !== Role.SYSTEM_ADMIN || currentActor.status !== UserStatus.ACTIVE) throw new BadRequestException('Administrator access changed');
-      await this.lockUser(manager, id);
-      const rows = await updatedRows(manager, 'DELETE FROM staff_trusted_devices WHERE "userId" = $1 RETURNING id', [id]);
-      if (rows.length) await this.audit(manager, id, actor.id, SecurityEventType.TRUSTED_DEVICE_FORGOTTEN, { all: true, count: rows.length });
-      return rows.length;
-    });
-    return { forgotten: removed };
-  }
+
 
   async policy() {
     const settings = await this.db.getRepository(StaffSecuritySettings).findOneBy({ id: 1 });
@@ -517,7 +524,7 @@ export class MfaService {
         const used = await this.db.createQueryBuilder().update(StaffRecoveryCode).set({ usedAt: () => 'now()' })
           .where('id = :id AND "usedAt" IS NULL', { id: candidate.id }).execute();
         if (!used.affected) break;
-        await this.audit(this.db.manager, user.id, null, SecurityEventType.MFA_RECOVERY_CODE_USED, { remaining: await this.remainingRecoveryCodes(user.id) });
+        await this.audit(this.db.manager, user.id, user.id, SecurityEventType.MFA_RECOVERY_CODE_USED, { remaining: await this.remainingRecoveryCodes(user.id) });
         return this.accepted(user, 'recovery');
       }
     }
@@ -580,6 +587,16 @@ export class MfaService {
   }
 
   /**
+   * The same, for a change someone makes to their own two-step verification: refused when they were signed out since the request
+   * began, so nobody finishes one while an administrator secures the account (section 92).
+   */
+  private async lockSignedIn(manager: EntityManager, user: User): Promise<User> {
+    const current = await this.lockUser(manager, user.id);
+    if (current.authVersion !== user.authVersion || current.status !== UserStatus.ACTIVE) throw new UnauthorizedException('Your sign-in expired. Sign in again.');
+    return current;
+  }
+
+  /**
    * Removes an administrator's email-code enrolment (with its recovery and outstanding codes) after a correct password
    * and ends their sessions, like any enrolment change. Returns the user as stored now, so the pending sign-in carries
    * the current authVersion even when a concurrent sign-in already removed it or the role changed meanwhile.
@@ -593,9 +610,7 @@ export class MfaService {
   }
 
   private async removeEnrolment(manager: EntityManager, user: User) {
-    await manager.delete(StaffRecoveryCode, { userId: user.id });
-    await manager.query('DELETE FROM staff_mfa_email_codes WHERE "userId" = $1', [user.id]);
-    await manager.delete(StaffMfa, { userId: user.id });
+    await removeTwoStep(manager, user.id);
     await revokeUserSessions(manager, user);
   }
 

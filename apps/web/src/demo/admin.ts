@@ -6,7 +6,7 @@ import type { SeatPerson } from '@/features/load-boards/seats';
 import type { SeatPool } from '@/features/load-boards/seat-count';
 import type { TelegramData } from '@/features/telegram/groups';
 import type { DueList, RetentionOverview, RetentionRun } from '@/features/retention/retention';
-import type { AccountsRegister, ItCover, ItTargets, StaffSecurity, SystemHealth } from '@/lib/api-schemas';
+import type { AccountsRegister, ItCover, ItTargets, StaffSecurity, SystemHealth, WaysIn } from '@/lib/api-schemas';
 import { LOAD_BOARD_ACCOUNTS, LOAD_BOARD_SEATS } from './dispatch.ts';
 import { MCS, PEOPLE, STAFF, TEAMS, at, day, fullName, midday, placeOf, staffName, uid } from './world.ts';
 
@@ -71,11 +71,13 @@ export function users(): (StaffUser & { memberId: string | null; mustChangePassw
     { id: uid(3, 9), firstName: 'Devon', lastName: 'Park', email: 'devon.park@example.test', role: 'SAFETY_STAFF' },
     { id: uid(3, 10), firstName: 'Jesse', lastName: 'Ward', email: 'jesse.ward@example.test', role: 'SAFETY_LEAD' },
     { id: uid(3, 11), firstName: 'Lee', lastName: 'Carter', email: 'lee.carter@example.test', role: 'VIEWER' },
+    // A second administrator (section 92 slice 4): changing them asks for your code.
+    { id: uid(3, 13), firstName: 'Sam', lastName: 'Reed', email: 'sam.reed@example.test', role: 'SYSTEM_ADMIN' },
   ];
   return [...Object.values(STAFF), ...extra].map(user => ({ ...user, status: user.id === uid(3, 11) ? 'INACTIVE' : 'ACTIVE', mfaEnabled: true, mfaMethod: user.role === 'SYSTEM_ADMIN' ? 'TOTP' as const : 'EMAIL' as const,
-    memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, emergency: false, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [],
-    // Section 71 part 1: two people linked Google (one's email changed in Google since).
-    google: user.role === 'SYSTEM_ADMIN' || user.role === 'IT_SPECIALIST' ? { emailDiffers: user.role === 'IT_SPECIALIST', lastSignInAt: at(0, -2) } : null }));
+    memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, emergency: user.id === uid(3, 13), administratorsTold: true, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [],
+    // Section 71 part 1: three people linked Google (one's email changed in Google since).
+    google: ['SYSTEM_ADMIN', 'IT_SPECIALIST', 'SAFETY_LEAD'].includes(user.role) ? { emailDiffers: user.role === 'SAFETY_LEAD', lastSignInAt: at(0, -2) } : null }));
 }
 export const securitySettings = () => ({ mfaRequiredFor: 'ADMINS' });
 
@@ -93,32 +95,53 @@ export const retentionDue = (): DueList => ({ total: 3, page: 1, pageSize: 20, d
 ] });
 export const retentionRuns = (): { items: RetentionRun[] } => ({ items: [] });
 
-/** GET security (section 67): fictional people with their second step, one locked out, and a short history. */
+/** GET security (section 67): fictional people with their second step, one locked out after wrong codes, one after 20 wrong passwords, one with 12 (section 92), one who must set up two-step verification for view-only access to Dispatch (section 94). Its history is in security.ts. */
 export function staffSecurity(): StaffSecurity {
-  const people = users().map((user, index) => ({ id: user.id, firstName: user.firstName, lastName: user.lastName, email: user.email, role: user.role, status: user.status, emergency: false,
-    lastLoginAt: index === 1 ? null : at(-(index % 4)), method: user.mfaEnabled ? user.mfaMethod ?? null : null, devices: user.mfaMethod === 'EMAIL' ? 1 : 0, required: user.role === 'SYSTEM_ADMIN',
-    lockedUntil: index === 2 ? new Date(Date.now() + 40 * 60_000).toISOString() : null }));
-  const named = (n: number) => `${people[n].firstName} ${people[n].lastName}`;
-  return { policy: 'ADMINS', people, events: [
-    { id: uid(30, 1), type: 'MFA_LOCKED_OUT', createdAt: at(0, -1), account: named(2), actor: null },
-    { id: uid(30, 2), type: 'TRUSTED_DEVICE_USED', createdAt: at(-1), account: named(3), actor: named(3) },
-    { id: uid(30, 3), type: 'USER_PASSWORD_SET', createdAt: at(-2), account: named(4), actor: named(0) }] };
+  const minutes = (from: number) => new Date(Date.now() + from * 60_000).toISOString();
+  const people = users().map((user, index) => { const mustSetUp = user.id === uid(3, 9); return { id: user.id, firstName: user.firstName, lastName: user.lastName, email: user.email, role: user.role, status: user.status, emergency: !!user.emergency,
+    lastLoginAt: index === 1 ? null : at(-(index % 4)), method: mustSetUp ? null : user.mfaMethod ?? null, devices: user.mfaMethod === 'EMAIL' && !mustSetUp ? 1 : 0, required: user.role === 'SYSTEM_ADMIN' || mustSetUp,
+    lockedUntil: index === 2 ? minutes(40) : null,
+    passwords: index === 3 ? { count: 20, since: minutes(-6), until: minutes(9), locked: true } : index === 4 ? { count: 12, since: minutes(-3), until: minutes(12), locked: false } : null, canUseGoogle: !!user.google && !user.google.emailDiffers, googleLinked: !!user.google }; });
+  return { policy: 'ADMINS', administratorsTold: true, people };
+}
+
+/** GET users/:id/ways-in (section 92): what is connected to a fictional account. Google and Telegram were connected this week, as a thief would. */
+export function waysIn(id: string): WaysIn | null {
+  const person = staffSecurity().people.find(item => item.id === id);
+  if (!person) return null;
+  const google = users().find(user => user.id === id)?.google ? at(-3) : null, telegram = at(-3, 1);
+  return { status: person.status, google, telegram, twoStep: person.method ? at(-60) : null, twoStepRecent: false, signature: person.role === 'DISPATCHER_MANAGER',
+    changes: [{ type: 'TELEGRAM_CONNECTED', at: telegram }, ...(google ? [{ type: 'GOOGLE_LINKED', at: google }] : [])] };
 }
 
 // Section 67 part 2: System health, the Accounts register and the IT settings, from the fictional world.
 export function systemHealth(): SystemHealth {
-  const jobs = ['TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING', 'SAFETY_REMINDERS', 'INSURANCE_REMINDERS', 'RETENTION', 'SIGNED_COPIES_APPLICANTS', 'SIGNED_COPIES_DRIVERS', 'SCAN_SWEEPER', 'CLAIM_VIDEOS'];
+  // Section 90: a failing Google read, late Safety reminders, two jobs off (one links to Keeping records, off in the demo), one not set up and one with nothing to do yet.
+  type Job = SystemHealth['jobs'][number];
+  const job = (name: string, over: Partial<Job> = {}): Job => { const last = at(0, -0.05); return { job: name, lastRunAt: last, lastOkAt: last, lastFailedAt: null, failureCode: null, state: 'WORKING', needsLook: false, lastFinishedAt: last, off: null, reason: null, dueAt: null, restartedAt: null, ...over }; };
+  const never = { lastRunAt: null, lastOkAt: null, lastFinishedAt: null };
   return {
     messages: [
       { outbox: 'STAFF', id: uid(31, 1), kind: 'IT_SETUP_WAITING', to: 'IT_SPECIALIST', channel: 'TELEGRAM', status: 'FAILED', failureCode: 'FORBIDDEN', attempts: 1, createdAt: at(-1, -3), claimedAt: at(-1, -3), retriedAt: null, canRetry: true },
       { outbox: 'APPLICANT', id: uid(31, 2), kind: 'APPROVED', to: 'APPLICANT', channel: 'EMAIL', status: 'FAILED', failureCode: 'MAX_ATTEMPTS', attempts: 5, createdAt: at(-3), claimedAt: at(-3), retriedAt: null, canRetry: true },
       { outbox: 'GROUPS', id: uid(31, 3), kind: 'IT_REMOVAL_DUE', to: 'GROUP_IT', channel: 'TELEGRAM', status: 'FAILED', failureCode: 'FORBIDDEN', attempts: 1, createdAt: at(-9), claimedAt: at(-9), retriedAt: null, canRetry: false },
     ],
-    counts: { failed: 3, stuck: 0 },
-    jobs: [...jobs.map((job, index) => ({ job, lastRunAt: at(0, -(index % 3)), lastOkAt: job === 'TELEGRAM_GROUPS' ? at(-1) : at(0, -(index % 3)), lastFailedAt: job === 'TELEGRAM_GROUPS' ? at(0) : null, failureCode: job === 'TELEGRAM_GROUPS' ? 'NETWORK' : null })),
+    // Section 93: they wait because Safety reminders is late.
+    waiting: [{ outbox: 'SAFETY', kind: 'DRIVER_REMINDER', to: 'DRIVER', channel: 'EMAIL', count: 4, since: at(0, -3.4) }],
+    // Slice 4: Telegram's setting was lost for a while yesterday, and the claims manager hasn't connected Telegram.
+    reachedNobody: [{ kind: 'IT_REMOVAL_WAITING', to: ['IT_SPECIALIST'], reasons: ['NO_BOT'], count: 3, latest: at(-1, -2) }, { kind: 'CLAIM_DUE', to: ['INSURANCE_CLAIMS_MANAGER'], reasons: ['NOT_CONNECTED'], count: 2, latest: at(0, -5) }],
+    counts: { failed: 3, stuck: 0, recent: { failed: 2, turnedOff: 0, stuck: 0, waiting: 4 } },
+    jobs: [...['SENDING_EMAIL', 'TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING'].map(name => job(name)),
+      job('SAFETY_REMINDERS', { state: 'LATE', needsLook: true, lastOkAt: at(0, -4), lastFinishedAt: at(0, -4), dueAt: at(0, -3.5) }), job('INSURANCE_REMINDERS'),
+      job('RETENTION', { state: 'OFF', off: 'RETENTION', lastOkAt: null }), job('SIGNED_COPIES_DRIVERS', { state: 'NOTHING_YET', lastOkAt: null }), ...['SIGNED_COPIES_APPLICANTS', 'SCAN_SWEEPER', 'CLAIM_VIDEOS', 'HELP_REQUESTS'].map(name => job(name)),
+      job('GOOGLE_READ', { state: 'FAILING', needsLook: true, lastOkAt: at(-1), lastFailedAt: at(0, -0.1), lastFinishedAt: at(0, -0.1), failureCode: 'TOKEN_HTTP_400' }),
+      job('REMOVAL_FOLLOW_UPS'), job('GOOGLE_TRANSFERS', { ...never, state: 'OFF', off: 'SERVER' }),
+      // Section 89: the demo's MCs have RingCentral accounts of their own: Northwind's and Bluebird's reads work, Cedar Line's credentials are refused.
+      job('RC_READ', { mcName: 'Northwind Freight', connectionId: uid(89, 5) }), job('RC_READ', { mcName: 'Bluebird Logistics', connectionId: uid(89, 1) }), job('RC_READ', { mcName: 'Cedar Line Carriers', connectionId: uid(89, 2), state: 'FAILING', needsLook: true, reason: 'RC_REFUSED', lastOkAt: at(-2, -0.8), lastFailedAt: at(-2), lastFinishedAt: at(-2) }),
+      job('RC_READ', { mcName: 'Pinecrest Hauling', connectionId: uid(89, 4), state: 'FAILING', needsLook: true, failureCode: 'RC_403', lastOkAt: at(-1), lastFailedAt: at(0, -0.1), lastFinishedAt: at(0, -0.1) }),
       // Section 75: Bluebird's own read (its checks are on).
-      { job: 'GOOGLE_READ', domain: 'bluebird.example.test', mcName: 'Bluebird Logistics', lastRunAt: at(0, -0.3), lastOkAt: at(0, -0.3), lastFailedAt: null, failureCode: null }],
-    setup: { storage: 'gcs', email: true, telegram: true, claude: true, google: true, googleChecks: true },
+      job('GOOGLE_READ', { domain: 'bluebird.example.test', mcName: 'Bluebird Logistics', connectionId: uid(75, 1) })],
+    setup: { storage: 'gcs', email: true, emailStaffCodes: true, telegram: true, claude: true, google: true, googleChecks: true },
     database: { version: '17.2', migration: 'AdminItPart21793580000000' },
     claude: { on: true, asked: 214, monthlyLimit: 2000 },
   };
@@ -131,20 +154,36 @@ export function accountsRegister(): AccountsRegister {
     const item = PEOPLE.find(entry => entry.id === id)!;
     return { memberId: id, name: fullName(item), status: id === LEAVER ? 'LEFT' : item.status, sources, closed: false, leftOn: id === LEAVER ? day(-3) : item.left ? day(item.left) : null, ...over };
   };
-  const row = (value: string, state: string, over: Partial<Row> = {}): Row => ({ kind: value.includes('@') ? 'EMAIL' : 'NUMBER', value, state, reason: null, removalId: null, mailbox: null, holders: [], users: [], ...over,
+  const row = (value: string, state: string, over: Partial<Row> = {}): Row => ({ kind: value.includes('@') ? 'EMAIL' : 'NUMBER', value, state, reason: null, removalId: null, mailbox: null, heldBy: null, closing: null, closure: null, holders: [], users: [], ...over,
     canRecordMailbox: (state === 'LEFT_OPEN' || state === 'NO_OWNER') && !(over.removalId && over.reason !== 'NOT_ON_REMOVAL') });
   const using = [{ memberId: RILEY, name: fullName(PEOPLE.find(item => item.id === RILEY)!) }];
+  // Section 87, slice 2: what Record as closed asks IT to check; a read covers RingCentral here and Northwind's emails.
+  const closing = (values: [value: string, covered: boolean, seats?: string[]][], companies: { name: string; company: string }[] = []) => ({ seen: '0'.repeat(64), note: !companies.length, companies, values: values.map(([value, covered, seats = []]) => ({ kind: value.includes('@') ? 'EMAIL' : 'NUMBER', value, covered, here: [], seats, closes: true })) });
+  const owen = fullName(PEOPLE.find(item => item.id === OWEN)!), IT = 'Taylor Brooks';
+  const JORDAN = uid(5, 2), AVERY = uid(5, 3), NINA = uid(5, 6), DIEGO = uid(5, 7);
+  const held = (value: string, fix: string, holders: Row['holders'], who: string, { setupId = null, company = null }: { setupId?: string | null; company?: string | null } = {}) => row(value, 'IN_USE', { holders,
+    heldBy: { count: 2, fix, counted: fix !== 'IT', people: holders.filter(item => fix === 'IT' || item.memberId === who).map(item => ({ memberId: item.memberId, name: item.name, company, setupId })) } });
   const accounts = [
     ...PEOPLE.filter(item => item.companyEmail && item.status !== 'LEFT').slice(0, 5).flatMap(item => [item.companyEmail!, item.ringCentral].filter(value => !!value).map(value => item.id === LEAVER
       ? row(value!, 'LEFT_OPEN', { reason: 'ON_REMOVAL', removalId: REMOVAL, holders: [holder(item.id, ['IT'])] }) : row(value!, 'IN_USE', { holders: [holder(item.id, ['IT'])] }))),
-    row('(202) 555-0182', 'LEFT_OPEN', { reason: 'NOT_ON_REMOVAL', removalId: REMOVAL, holders: [holder(LEAVER, ['RECORD'])] }),
-    row('(202) 555-0181', 'LEFT_OPEN', { reason: 'MISSED_BY_REMOVAL', holders: [holder(OWEN, ['RECORD'])] }),
-    row('former.dispatcher@northwind.example.test', 'LEFT_OPEN', { reason: 'NO_REMOVAL', holders: [holder(OWEN, ['OTHER_COMPANY'])] }),
+    row('(202) 555-0182', 'LEFT_OPEN', { reason: 'NOT_ON_REMOVAL', removalId: REMOVAL, holders: [holder(LEAVER, ['RECORD'])], closing: closing([['(202) 555-0182', true]]) }),
+    row('(202) 555-0181', 'LEFT_OPEN', { reason: 'MISSED_BY_REMOVAL', holders: [holder(OWEN, ['RECORD'])], closing: closing([['(202) 555-0181', false]]) }),
+    row('former.dispatcher@northwind.example.test', 'LEFT_OPEN', { reason: 'NO_REMOVAL', holders: [holder(OWEN, ['OTHER_COMPANY'])], closing: closing([['former.dispatcher@northwind.example.test', true, ['Northwind DAT']], ['(202) 555-0177', false]], [{ name: owen, company: 'Northwind Freight' }]) }),
     row('loads.pine@cedar.example.test', 'LEFT_OPEN', { reason: 'USED_HERE', holders: [holder(OWEN, ['RECORD'])], users: using }),
     row('loads.north@northwind.example.test', 'NO_OWNER', { reason: 'NO_OWNER', users: using }),
     row('owen.price@cedar.example.test', 'CLOSED', { reason: 'CLOSED_BY_REMOVAL', holders: [holder(OWEN, ['IT'], { closed: true })] }),
-    row('dispatch.desk@northwind.example.test', 'MAILBOX', { mailbox: { id: uid(32, 2), note: 'Shared dispatch desk' }, users: using }),
-    row('(202) 555-0150', 'MAILBOX', { mailbox: { id: uid(32, 3), note: 'Front desk' } }),
+    // Section 88: at other companies, kept open for someone here, and kept with nobody needing it now.
+    row('loads@harborline.example.test', 'IN_USE', { reason: 'KEPT_FOR', holders: [holder(OWEN, ['OTHER_COMPANY'])], keptFor: using }),
+    row('nights@harborline.example.test', 'LEFT_OPEN', { reason: 'KEPT_OPEN', holders: [holder(OWEN, ['OTHER_COMPANY'])], closing: closing([['nights@harborline.example.test', false]], [{ name: owen, company: 'Harbor Line' }]) }),
+    row('(202) 555-0183', 'CLOSED', { reason: 'CHECKED', holders: [holder(OWEN, ['RECORD'])], closure: { id: uid(32, 4), version: 1, note: 'number released', by: IT, on: day(0) } }),
+    row('owen.price@bluebird.example.test', 'CLOSED', { reason: 'CLOSED_ELSEWHERE', holders: [holder(OWEN, ['OTHER_COMPANY'], { closed: true })], closure: { id: null, version: null, note: null, by: IT, on: day(-1) } }),
+    row('dispatch.desk@northwind.example.test', 'MAILBOX', { mailbox: { id: uid(32, 2), note: 'Shared dispatch desk', without: 'NO_OWNER' }, users: using }),
+    row('(202) 555-0150', 'MAILBOX', { mailbox: { id: uid(32, 3), note: 'Front desk', without: null } }),
+    // Slice 3: a number two people here both have: on an open setup, on a manager's record, at another company, and on finished setups (not counted).
+    held('(202) 555-0163', 'RECORD', [holder(AVERY, ['IT']), holder(JORDAN, ['RECORD'])], JORDAN),
+    held('(202) 555-0164', 'SETUP', [holder(AVERY, ['IT']), holder(NINA, ['IT'])], NINA, { setupId: uid(14, 6) }),
+    held('(202) 555-0165', 'IT', [holder(AVERY, ['IT']), holder(JORDAN, ['IT'])], JORDAN),
+    held('(202) 555-0166', 'OTHER_COMPANY', [holder(AVERY, ['IT']), holder(DIEGO, ['OTHER_COMPANY'])], DIEGO, { company: 'Bluebird Logistics' }),
   ].sort((a, b) => a.kind.localeCompare(b.kind) || a.value.localeCompare(b.value));
   const seats = LOAD_BOARD_ACCOUNTS.flatMap(account => loadBoardAccount(account.id)!.using.map(seat => ({ id: `${account.id}-${seat.id}`, accountId: account.id, signInEmail: seat.signInEmail!, status: seat.status, memberId: seat.memberId, name: seat.name,
     memberStatus: seat.memberId === LEAVER ? 'LEFT' : seat.memberStatus, removalId: seat.memberId === LEAVER ? REMOVAL : null })));

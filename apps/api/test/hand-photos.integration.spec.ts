@@ -22,6 +22,7 @@ import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { DocumentsModule } from '../src/modules/documents/documents.module';
 import { jpeg } from './documents.fixtures';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'it' | 'safety';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -47,7 +48,7 @@ integration('Photos for people added by hand (section 33, disposable PostgreSQL)
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests, staff_mfa CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests, staff_mfa CASCADE');
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['manager', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST], ['safety', Role.SAFETY_STAFF]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: key, email: `photos.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
@@ -60,7 +61,7 @@ integration('Photos for people added by hand (section 33, disposable PostgreSQL)
     await db.query(`INSERT INTO teams (name,"nameKey","mcId") VALUES ('Red team','red team',$1)`, [mc.id]);
     await db.query(`INSERT INTO job_titles (name,"nameKey") VALUES ('Dispatcher','dispatcher')`);
   });
-  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE invitations, mcs, dispatch_events, dispatch_members, it_removal_requests, users CASCADE'); await db.destroy(); } rmSync(storage, { recursive: true, force: true }); });
+  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE invitations, mcs, dispatch_events, dispatch_members, it_removal_requests, users CASCADE'); await db.destroy(); } rmSync(storage, { recursive: true, force: true }); });
 
   it('lets only administrators add the two photos, keeps replaced files and records each ID photo view', async () => {
     const riley = await addOne('Riley');

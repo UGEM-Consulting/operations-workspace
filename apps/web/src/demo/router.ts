@@ -3,16 +3,17 @@
 // doesn't know answers 404, so its page shows the usual empty or older-API state. Only bundled with DEMO_MODE=1 on a
 // development server: every other build replaces this file with disabled.ts (next.config.ts).
 import { demoRole, identityFor } from './access.ts';
-import { dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
+import { bringBack, dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, returning, reviewDetail, reviewQueue, reviewSummary, unsentInvitation } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
 import { accountRequest, coDriverAnswer, coDriverLines, coDriverReply, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson, staffCoDriverAnswer, staffCoDriverPanel, staffCoDriverSend, withEmailsLeft } from './it.ts';
-import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users } from './admin.ts';
+import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users, waysIn } from './admin.ts';
+import { securityHistory } from './security.ts';
 import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
 import { googleCheck, googleCompare, googleConnection, googleConnections, googleSettings, googleStatus } from './google.ts';
-import { rcCheck, rcCompare, rcSettings, rcTest } from './ringcentral.ts';
+import { rcCheck, rcCompare, rcConnection, rcConnections, rcRead, rcReadAll } from './ringcentral.ts';
 import { dispatchReport, insuranceReport, itReport, overviewReport, safetyReport } from './reports.ts';
 
 // As the API, only administrators and the GM can open the dispatcher page the setup and leave steps and the Accounts register link to.
@@ -54,6 +55,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['dispatch/teams/:id', MANAGERS, ({ params }) => teamDetail(params[0])],
   ['dispatch/members', MANAGERS, ({ query }) => memberList(query)],
   ['dispatch/members/suggest', MANAGERS, ({ query }) => memberSuggest(query.get('q') ?? '')],
+  ['dispatch/members/:id/bring-back', MANAGERS, ({ params }) => bringBack(params[0])],
   ['dispatch/members/:id', MANAGERS, ({ params }) => memberProfile(params[0])],
   ['dispatch/paperwork', MANAGERS, () => paperwork()],
   ['dispatch/existing/options', MANAGERS, () => existingOptions()],
@@ -141,13 +143,17 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['claude-settings/co-driver-results', ['SYSTEM_ADMIN'], () => coDriverResults()],
   ['settings/security', ['SYSTEM_ADMIN'], () => securitySettings()],
   ['security', ['SYSTEM_ADMIN'], () => staffSecurity()],
+  ['security/history', ['SYSTEM_ADMIN'], ({ query }) => securityHistory(query) ?? json({ message: 'There is no account like that. Show everyone instead.', reason: 'NO_PERSON' }, 400)],
+  ['users/:id/ways-in', ['SYSTEM_ADMIN'], ({ params }) => waysIn(params[0])],
   ['system-health', ['SYSTEM_ADMIN'], () => systemHealth()],
+  ['system-health/needs-you', ['SYSTEM_ADMIN'], () => ({ jobs: systemHealth().jobs.filter(job => job.needsLook), waiting: [{ outbox: 'SAFETY', waiting: 4, inJobs: true }] })],
   ['accounts-register', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => withMemberLinks(accountsRegister(), role)],
   // Section 71 part 2: Google Workspace read-only checks.
   ['google/settings', ['SYSTEM_ADMIN'], () => googleSettings()],
   ['google/staff', ['SYSTEM_ADMIN'], () => ({ on: true, suspended: [] })],
-  // Section 85: Settings › RingCentral, connected.
-  ['ringcentral/settings', ['SYSTEM_ADMIN'], () => rcSettings()],
+  // Section 89: Settings › RingCentral, MCs' own accounts.
+  ['ringcentral/connections', ['SYSTEM_ADMIN'], () => rcConnections()],
+  ['ringcentral/connections/:id', ['SYSTEM_ADMIN'], ({ params }) => rcConnection(params[0])],
   // Slice 3: Compared with RingCentral, and what the register and IT's home ask of it.
   ['ringcentral/compare', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => rcCompare(role)],
   ['ringcentral/status', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => ({ on: true, leftEnabled: rcCompare(role).rows.filter(row => row.kind === 'LEFT_ENABLED' && !row.known).length })],
@@ -208,7 +214,14 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (path.startsWith('auth/') || path === 'notifications/read-all') return json({ ok: true, marked: 0 });
   if (path === 'claim-reports/keywords/try') return json(tryKeywords(body));
   if (path === 'google/settings/test') return json(googleSettings().lastTest);
-  if (path === 'ringcentral/settings/test') return json(rcTest());
+  // Section 89: adding an MC's account opens the demo's connected one; a test answers as the stored one; nothing is kept.
+  if (path === 'ringcentral/connections') return json(rcConnections().connections[0], 201);
+  const rcMc = match('ringcentral/connections/:id/:id', path);
+  if (rcMc?.[1] === 'test') { const one = rcConnection(rcMc[0]); return one ? json({ ...(one.lastTest ?? rcConnections().connections[0].lastTest), at: at(0) }) : notFound(); }
+  if (rcMc?.[1] === 'credentials') { const one = rcConnection(rcMc[0]); return one ? json({ ...one, version: one.version + 1, state: 'NOT_TESTED', lastTest: null, lastTestAt: null, testPassedAt: null, refusedAt: null, refusedCode: null }) : notFound(); }
+  if (rcMc?.[1] === 'checks') { const one = rcConnection(rcMc[0]); return one ? json({ ...one, version: one.version + 1, checksOn: !!body.checksOn }) : notFound(); }
+  if (rcMc?.[1] === 'read') return json(rcRead(rcMc[0]));
+  if (rcMc?.[1] === 'remove') return json({ removed: true });
   if (path === 'google/read') return json({ read: true, users: 64, members: 23, at: at(0) });
   // Section 75: adding a connection opens the demo's connected one; a test answers as the stored one; nothing is kept.
   if (path === 'google/connections') return json(googleConnections().connections[0], 201);
@@ -260,8 +273,22 @@ function written(path: string, body: Record<string, unknown>, role: string) {
     return json(withEmailsLeft({ ...removal, otherEmails: removal.otherEmails!.map(entry => entry === item ? { ...entry, done: did && { did, by: 'HAND' as const, byName: 'You (demo)', at: at(0) } } : entry),
       tasks: removal.tasks.map(task => task.key === 'GOOGLE_WORKSPACE' ? { ...task, status: 'IN_PROGRESS' as const, updatedAt: at(0) } : task),
       activity: [...removal.activity, { id: `${item.id}-recorded`, event: 'OTHER_EMAIL_CLOSED', createdAt: at(0), metadata: { key: 'GOOGLE_WORKSPACE', accountId: item.id, company: item.company, result: did ? 'DONE' : 'UNDONE', by: 'HAND', did } }], request: { ...removal.request, version: removal.request.version + 1 } })); }
-  if (match('google/actions/removal/:id/accounts/:id/close', path)) return json({ email: 'demo', company: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'ARCHIVED'], emailDone: 'ARCHIVED', skipped: [], recorded: true });
-  if (path === 'ringcentral/read') return json({ read: true });
+  if (match('google/actions/removal/:id/accounts/:id/close', path)) return json({ email: 'demo', company: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'ARCHIVED'], emailDone: 'ARCHIVED', skipped: [], recorded: true, ...(body.group === true ? { group: { done: 'REMOVED', group: 'the Dispatch group (demo)', recorded: true } } : {}) });
+  // Slice 2: the same for an account request, whose task is then completed with its own route below.
+  if (match('google/actions/account/:id/close', path)) return json({ email: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'SUSPENDED'], emailDone: 'SUSPENDED', forward: false, skipped: [], recorded: true });
+  const requestTask = match('it/accounts/:id/tasks/:id', path), requested = requestTask && accountRequest(requestTask[0]);
+  if (requestTask) return requested ? json({ ...requested, request: { ...requested.request, version: requested.request.version + 1, status: 'IN_PROGRESS' }, tasks: requested.tasks.map(task => task.key === requestTask[1] ? { ...task, status: body.status, notes: body.notes ?? task.notes, updatedAt: at(0) } : task) }) : notFound();
+  if (path === 'ringcentral/read') return json(body.account === 'all' ? rcReadAll() : rcRead(String(body.account)));
+  // Section 92 slice 4: the demo takes any 6 digits but 000000, so the refusal can be shown too.
+  if (path.startsWith('users') && body.code === '000000') return json({ message: 'That code didn’t work. Wait for the next one in your app, then enter it.', reason: 'CODE_WRONG' }, 400);
+  if (path === 'users' || (match('users/:id', path) && body.generatePassword === true)) return json({ generatedPassword: 'DEMO-NOTA-REAL-PASS' });
+  // Section 92: Secure account, Sign out everywhere and Reset two-step answer as the API would, with a made-up password; nothing changes.
+  const secured = match('users/:id/secure', path) ?? match('users/:id/sign-out', path) ?? match('users/:id/mfa/reset', path);
+  if (secured) { const person = staffSecurity().people.find(item => item.id === secured[0]), ways = waysIn(secured[0]), keep = (body.keep ?? {}) as Record<string, string>;
+    if (!person || !ways) return notFound();
+    if (path.endsWith('/sign-out')) return json({ devices: person.devices });
+    if (path.endsWith('/mfa/reset')) return json({ mfaEnabled: false, generatedPassword: 'DEMO-NOTA-REAL-PASS', email: person.email, done: { devices: person.devices, twoStep: true, signature: ways.signature } });
+    return json({ generatedPassword: 'DEMO-NOTA-REAL-PASS', email: person.email, done: { devices: person.devices, google: !!ways.google && !keep.google, telegram: !!ways.telegram && !keep.telegram, twoStep: !!ways.twoStep && !keep.twoStep, signature: ways.signature } }); }
   const rcRecheck = match('ringcentral/checks/:id/:id', path);
   if (rcRecheck) return rcCheck(rcRecheck[0], rcRecheck[1]) ? json(rcCheck(rcRecheck[0], rcRecheck[1])) : notFound();
   const recheck = match('google/checks/:id/:id', path);
@@ -308,6 +335,8 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (match('claims/:id/videos/uploads/:id/alive', path)) return json({ alive: true });
   const separated = match('claim-reports/groups/:id/separate', path) ?? match('claim-reports/groups/:id/continue', path) ?? match('claim-reports/groups/:id/not-same', path);
   if (separated) return json({ id: separated[0], version: typeof body.version === 'number' ? body.version + 1 : 1 });
+  // Owen's closed account had an owner before him: opening it again asks for IT's confirmation, as the API does.
+  if (path === `company-accounts/${uid(88, 20)}` && body.status === 'ACTIVE' && !body.previousOwnerConfirmed) return json({ message: 'This company email was Mia Torres’s. Check with IT, then tick “IT confirmed it’s Owen’s now” to save it.', reason: 'PREVIOUS_OWNER' }, 409);
   const version = typeof body.version === 'number' ? body.version + 1 : 1;
   return json({ ...body, id: typeof body.id === 'string' ? body.id : uid(99, Date.now() % 1e8), version, demo: true, createdAt: at(0), updatedAt: at(0) }, 201);
 }

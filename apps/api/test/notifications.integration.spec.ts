@@ -19,6 +19,7 @@ import { ItModule } from '../src/modules/it/it.module';
 import { SystemHealthModule, SystemHealthService } from '../src/modules/health/system-health';
 import { EmailService } from '../src/modules/email/email.service';
 import { Notifications1792800000000 } from '../src/database/migrations/1792800000000-Notifications';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 integration('New-hire and staff notifications (disposable PostgreSQL)', () => {
@@ -79,7 +80,7 @@ integration('New-hire and staff notifications (disposable PostgreSQL)', () => {
   }, 30000);
   beforeEach(async () => {
     await settle(); emails.length = 0; messages.length = 0;
-    await db.query('TRUNCATE users, staff_sessions, applicant_sessions, login_attempts, invitations CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, applicant_sessions, login_attempts, invitations CASCADE');
     await db.query(`UPDATE telegram_poll_state SET "updateOffset" = $1`, [nextUpdate]);
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['manager', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST], ['it2', Role.IT_SPECIALIST]] as const) {
@@ -88,7 +89,7 @@ integration('New-hire and staff notifications (disposable PostgreSQL)', () => {
       await agents[key].post('/api/auth/login').set(headers).send({ email: users[key].email, password }).expect(200);
     }
   });
-  afterAll(async () => { await settle(); if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE invitations CASCADE'); await db.destroy(); } telegram?.close(); });
+  afterAll(async () => { await settle(); if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE invitations CASCADE'); await db.destroy(); } telegram?.close(); });
 
   it('connects a staff member’s Telegram once per link and alerts the assigned manager when an application is submitted', async () => {
     expect((await agents.manager.get('/api/staff/telegram').set(headers).expect(200)).body).toEqual({ available: true, connected: false, username: null, alerts: ['REVIEW_WAITING', 'LB_SEAT_ASKED'] });
@@ -147,6 +148,14 @@ http://localhost:3000/it/tasks/${request.id}` }]);
     const waiting = () => db.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, "createdAt") VALUES ('IT_SETUP_WAITING', $1, $2, 'TELEGRAM', 'PENDING', now() - interval '1 hour')`, [admin.id, request.id]);
     messages.length = 0; await waiting(); await sweep();
     expect(messages).toEqual([{ chat_id: '906', text: expect.stringContaining('A new IT setup checklist is waiting') }]);
+    // Section 93: the setup-complete email, this outbox's only one: refused by the email server it ends at once, and with no connection it waits for its next try.
+    for (const [code, status] of [['EMAIL_REFUSED', 'FAILED'], ['ECONNECTION', 'PENDING']]) {
+      const [{ id: row }] = await db.query(`INSERT INTO notification_deliveries (kind, "applicationId", "referenceId", channel, status, "createdAt") VALUES ('SETUP_COMPLETE', $1, $2, 'EMAIL', 'PENDING', now() - interval '1 hour') RETURNING id`, [id, request.id]);
+      const refused = jest.spyOn(email, 'sendStatusUpdate').mockResolvedValueOnce(code as never);
+      await sweep(); refused.mockRestore();
+      expect(await db.query('SELECT status, attempts, "failureCode" FROM notification_deliveries WHERE id = $1', [row])).toEqual([{ status, attempts: 1, failureCode: code }]);
+      await db.query('DELETE FROM notification_deliveries WHERE id = $1', [row]);
+    }
     // Checked again when sent: once an IT specialist connects Telegram, an alert still waiting for the administrator is skipped.
     await db.query('DELETE FROM notification_deliveries');
     await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId", "linkedAt") VALUES ($1, '907', now())`, [users.it.id]);
@@ -175,6 +184,19 @@ http://localhost:3000/it/tasks/${request.id}` }]);
     expect(messages).toEqual([{ chat_id: '903', text: expect.stringContaining('check your Spam folder') }]);
     // Never the company address, names or phone numbers.
     for (const text of [emails[0].text, messages[0].text]) expect(text).not.toMatch(/alex\.demo|Alex|555|Fictional/);
+  });
+
+  it('makes no connect link for a request that began before they were signed out everywhere (section 92)', async () => {
+    const service = app.get((await import('../src/modules/updates/notifications.service')).NotificationsService);
+    const before = await db.getRepository(User).createQueryBuilder('user').addSelect('user.authVersion').where('user.id = :id', { id: users.it2.id }).getOneOrFail();
+    await service.telegramConnectLink(before);
+    const links = () => db.query('SELECT count(*)::int AS n FROM staff_telegram_link_tokens WHERE "userId" = $1', [users.it2.id]);
+    const made = await links();
+    await db.query('UPDATE users SET "authVersion" = "authVersion" + 1 WHERE id = $1', [users.it2.id]);
+    try {
+      await expect(service.telegramConnectLink(before)).rejects.toMatchObject({ status: 401 });
+      expect(await links()).toEqual(made);
+    } finally { await db.query('UPDATE users SET "authVersion" = "authVersion" - 1 WHERE id = $1', [users.it2.id]); }
   });
 
   it('stops, moves and refuses connections safely, and does not alert someone who left', async () => {

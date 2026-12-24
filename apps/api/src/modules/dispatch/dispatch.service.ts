@@ -1,5 +1,6 @@
 import { businessMorning, overdueRemovals } from '../updates/overdue';
 import { datedDueSql } from '../it/due';
+import { keptAccounts } from '../it/other-emails';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { photoSummary } from '../documents/member-photos';
 import { askForMoveAccounts } from '../company-accounts/account-requests';
@@ -34,6 +35,7 @@ import { memberRowsSql } from './member-list';
 import { checkHandOver, memberSharing, sharingOnLeft } from './shared-accounts';
 import { BringBackService, memberReturns, WITH_LEAVING_MS } from './bring-back';
 import { queueOnboarding } from '../updates/onboarding-group';
+import { unfinishedJobRun } from '../health/job-runs';
 
 const STALE = 'Someone else changed this record. Reload and try again.';
 /**
@@ -316,7 +318,9 @@ export class DispatchService {
   const timeline = await memberHistory(this.db, id);
   // Coming back (section 41): each undone leaving or rehire, and for someone who left whether either is offered now.
   const returns = await memberReturns(this.db, id), bringBack = member.status === 'LEFT' && member.leftAt ? await this.bringBack.summary(member) : null;
-  return { timeline, returns, bringBack, recordChanges, accountRequests, accountsCard, companyAccounts: await memberCompanyAccounts(this.db.manager, id), loadBoardSeats: await memberSeats(this.db.manager, id, true), seatRequests: await memberSeatRequests(this.db.manager, id),
+  // Section 88: who here an email IT kept open is kept for. Never sent to View only (view/dispatch-view.ts).
+  const kept = await keptAccounts(this.db.manager, id), companyAccounts = (await memberCompanyAccounts(this.db.manager, id)).map(account => ({ ...account, keptBy: (kept.get(account.id) ?? []).map(({ id: keeper, name, seats }) => ({ id: keeper, name, seats })) }));
+  return { timeline, returns, bringBack, recordChanges, accountRequests, accountsCard, companyAccounts, loadBoardSeats: await memberSeats(this.db.manager, id, true), seatRequests: await memberSeatRequests(this.db.manager, id),
    seatEmails: (await this.db.query(`SELECT ${seatEmailsSql('d', 'e')} AS emails FROM dispatch_members d LEFT JOIN existing_member_records e ON e."memberId" = d.id WHERE d.id = $1`, [id]))[0]?.emails ?? [], sharedSignIns: await sharedSignIns(this.db, id, signIns), sharing: await memberSharing(this.db, id), id: member.id, firstName: member.firstName, lastName: member.lastName, position: member.position, supportType: member.supportType, supportTypeChanges, status: member.status, version: member.version,
    joinedAt: member.joinedAt, leftAt: member.leftAt, applicationId: member.applicationId, jobTitle: jobTitle ? { id: jobTitle.id, name: jobTitle.name } : null,
    current, history, leadOf: leadOf ? { id: leadOf.id, name: leadOf.name } : null, accounts: it[0] ?? null, itSetup,
@@ -739,7 +743,8 @@ export class DispatchService {
   try {
    await runner.connect();
    const [{ locked }] = await runner.query('SELECT pg_try_advisory_lock($1) AS locked', [LEAVING_LOCK]);
-   if (!locked) return counts;
+   // Another run is still going: System health counts this one as not finished (section 90).
+   if (!locked) { unfinishedJobRun(); return counts; }
    try {
     const due: { id: string }[] = await this.db.query(`SELECT id FROM it_removal_requests WHERE "completedAt" IS NULL AND "cancelledAt" IS NULL AND "dueAlertedAt" IS NULL AND "dueOn" <= $1::date`, [usDay('latest')]);
     for (const { id } of due) {

@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { seatChangeWords, seatLine, seatState, seatWords, type SeatPool } from './seat-count.ts';
+import { requestSeatLines, seatChangeWords, seatLine, seatState, seatWords, type SeatPool } from './seat-count.ts';
+
+const dat = (used: number, seats: number | null, signIns: string[] = []): SeatPool => ({ billing: 'FIXED', seats, used, signIns });
 
 describe('seat numbers (section 86)', () => {
   it('says Full, free or over, and never "paid"', () => {
@@ -19,7 +21,6 @@ describe('seat numbers (section 86)', () => {
 });
 
 describe('what a save does to the seats (section 86, slice 2)', () => {
-  const dat = (used: number, seats: number | null, signIns: string[] = []): SeatPool => ({ billing: 'FIXED', seats, used, signIns });
   const words = (pool: SeatPool | null, change: 'ADD' | 'END', email = 'casey@example.test', account = 'Lakeside DAT') => { const line = seatLine(account, pool, change, email); return line && [line.numbers, line.text, line.warn]; };
   it('uses a free seat, and warns only when none is free', () => {
     assert.deepEqual(words(dat(9, 11), 'ADD'), ['9 of 11 seats used · 2 free', 'Uses 1 of the 2 free seats.', false]);
@@ -50,4 +51,23 @@ describe('what a save does to the seats (section 86, slice 2)', () => {
     assert.equal(words(null, 'ADD'), null);
     assert.equal(words(dat(7, 7), 'END'), null);
   });
+});
+
+describe('what a seat request does to the seats', () => {
+  const pools = { from: dat(7, 7, ['casey@example.test']), to: dat(5, 7) };
+  const lines = (kind: string, left = false, over: Record<string, string | null> = {}, given: Parameters<typeof requestSeatLines>[1] = pools) =>
+    requestSeatLines({ kind, account: 'Harbor DAT', seatAccount: 'Lakeside DAT', signInEmail: null, seatSignIn: 'casey@example.test', ...over }, given, left).map(line => [line.account, line.text]);
+  const ends = ['Lakeside DAT', 'Frees a seat: Lakeside DAT will have 1 free.'], adds = ['Harbor DAT', 'Uses 1 of the 2 free seats.'];
+  it('shows the seat it ends, then the one it adds', () => {
+    assert.deepEqual([lines('ADD', false, { signInEmail: 'casey@example.test', seatAccount: null, seatSignIn: null }), lines('END'), lines('MOVE')], [[adds], [ends], [ends, adds]]);
+  });
+  it('for someone who left, only ending their seat changes anything', () => {
+    assert.deepEqual([lines('ADD', true), lines('MOVE', true), lines('END', true)], [[], [], [ends]]);
+  });
+  it('a move keeps the sign-in unless a new one was asked for', () => {
+    const to = dat(5, 7, ['casey@example.test']);
+    assert.match(lines('MOVE', false, {}, { from: pools.from, to })[1][1], /already has a seat on Harbor DAT/);
+    assert.deepEqual(lines('MOVE', false, { signInEmail: 'new@example.test' }, { from: pools.from, to })[1], adds);
+  });
+  it('says nothing from an API that sends no seats', () => { assert.deepEqual([lines('MOVE', false, {}, null), lines('MOVE', false, {}, {})], [[], []]); });
 });

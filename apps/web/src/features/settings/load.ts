@@ -2,10 +2,10 @@ import 'server-only';
 import { cache } from 'react';
 import { notFound } from 'next/navigation';
 import { apiRequest, getIdentity } from '@/lib/auth';
-import { claudeSettingsSchema, googleConnectionsSchema, googleSettingsSchema, helpSettingsSchema, itCoverSchema, itTargetsSchema, rcSettingsSchema, readResponse, type HelpSettings, type ItCover, type ItTargets } from '@/lib/api-schemas';
+import { claudeSettingsSchema, googleConnectionsSchema, googleSettingsSchema, helpSettingsSchema, itCoverSchema, itTargetsSchema, rcConnectionsSchema, readResponse, type HelpSettings, type ItCover, type ItTargets } from '@/lib/api-schemas';
 import type { ClaudeSettings } from '@/features/insurance/types';
 import type { GoogleConnections, GoogleSettings } from '@/features/google/types';
-import type { RcSettings } from '@/features/ringcentral/types';
+import type { RcConnections } from '@/features/ringcentral/types';
 import { settingsStatus, type SettingsInputs } from './status';
 
 /**
@@ -21,10 +21,10 @@ const SETTINGS = {
   claude: { path: 'claude-settings', label: 'Claude settings', schema: claudeSettingsSchema },
   google: { path: 'google/settings', label: 'Google settings', schema: googleSettingsSchema },
   connections: { path: 'google/connections', label: 'Google connections', schema: googleConnectionsSchema },
-  // Section 85: RingCentral (an older API answers 404, and the page is left out of the list).
-  ringcentral: { path: 'ringcentral/settings', label: 'RingCentral settings', schema: rcSettingsSchema },
+  // Section 89: MCs' own RingCentral accounts (an older API, and the emergency administrator, get 404: the page is left out of the list).
+  rcConnections: { path: 'ringcentral/connections', label: 'RingCentral connections', schema: rcConnectionsSchema },
 } as const;
-interface Shapes { security: { mfaRequiredFor: string }; targets: ItTargets; cover: ItCover; help: HelpSettings; claude: ClaudeSettings; google: GoogleSettings; connections: GoogleConnections; ringcentral: RcSettings }
+interface Shapes { security: { mfaRequiredFor: string }; targets: ItTargets; cover: ItCover; help: HelpSettings; claude: ClaudeSettings; google: GoogleSettings; connections: GoogleConnections; rcConnections: RcConnections }
 type Key = keyof Shapes;
 
 export const readSetting = cache(async <K extends Key>(key: K): Promise<Read<Shapes[K]>> => {
@@ -54,10 +54,10 @@ export async function optionalSetting<K extends Key>(key: K): Promise<Shapes[K] 
 const value = <T,>(read: Read<T>) => read.state === 'ok' ? read.data : null;
 /** What the list and the Overview describe. A failed read leaves that page without a state here; the page itself says it failed. */
 export const loadSettingsInputs = cache(async (): Promise<SettingsInputs> => {
-  const [security, targets, cover, help, claude, google, connections, ringcentral] = await Promise.all([readSetting('security'), readSetting('targets'), readSetting('cover'),
-    readSetting('help'), readSetting('claude'), readSetting('google'), readSetting('connections'), readSetting('ringcentral')]);
-  return { mfaRequiredFor: value(security)?.mfaRequiredFor ?? null, targets: value(targets), cover: value(cover), help: value(help), claude: value(claude), google: value(google), connections: value(connections), ringcentral: value(ringcentral),
-    failedPages: ([[security, 'signin'], [targets, 'it'], [cover, 'it'], [help, 'help'], [claude, 'claude'], [google, 'google'], [connections, 'google'], [ringcentral, 'ringcentral']] as const)
+  const [security, targets, cover, help, claude, google, connections, rcConnections] = await Promise.all([readSetting('security'), readSetting('targets'), readSetting('cover'),
+    readSetting('help'), readSetting('claude'), readSetting('google'), readSetting('connections'), readSetting('rcConnections')]);
+  return { mfaRequiredFor: value(security)?.mfaRequiredFor ?? null, targets: value(targets), cover: value(cover), help: value(help), claude: value(claude), google: value(google), connections: value(connections), rcConnections: value(rcConnections),
+    failedPages: ([[security, 'signin'], [targets, 'it'], [cover, 'it'], [help, 'help'], [claude, 'claude'], [google, 'google'], [connections, 'google'], [rcConnections, 'ringcentral']] as const)
       .filter(([read]) => read.state === 'failed').map(([, page]) => page) };
 });
 

@@ -2,22 +2,23 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Ellipsis, ExternalLink, PenLine, Search } from 'lucide-react';
+import { CircleCheck, Ellipsis, ExternalLink, Mail, PenLine, Phone, Search } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu, type MenuEntry } from '@/components/ui/dropdown-menu';
-import { Input, inputClass, Select } from '@/components/ui/field';
+import { Input, inputClass } from '@/components/ui/field';
 import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
-import { Tabs } from '@/components/ui/tabs';
+import { Tabs, TabsSelect } from '@/components/ui/tabs';
+import { focusRow, rowButton } from '@/components/row-focus';
 import { csvCell } from '@/features/dispatch/existing-csv';
 import { seatState, seatWords } from '@/features/load-boards/seat-count';
 import type { AccountsRegister } from '@/lib/api-schemas';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { cn } from '@/lib/utils';
-import { accountId, accountMatches, boardMatches, flagged, hasSeatNumber, heldWords, isOver, kindWords, offersMailbox, owned, provider, seatMatches, showAccount, stateOf, tabOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words';
+import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagged, hasSeatNumber, heldWords, isOver, kindWords, leavers, nobodyHere, offersMailbox, owned, provider, seatMatches, showAccount, stateOf, tabOf, unchecked, usedWords, whyWords, whose, withoutMailbox, type Account, type Board, type Seat } from './register-words';
 
 /** What an account's seats are (section 86): Truckstop bills per seat; a DAT account has a number of seats, or none recorded yet. */
 const seatsOf = (board: Board) => board.placeholder ? { text: `${board.used} used`, note: 'Not a real account' } : board.billing === 'PER_SEAT' ? { text: `${board.used} used`, note: 'Billed per seat' }
@@ -27,16 +28,12 @@ const LIST = 'register-list', SEARCH = 'register-search', CHANGED = 'This change
 /** On a phone a row's button gets its own line (RegisterPhoneScreen). */
 const wide = 'max-sm:min-h-10 max-sm:flex-1';
 /** row: the row that asked, whose button gets the focus back. menu: it was asked from its menu, whose item is gone by then. */
-type Asking = { row: string; menu?: boolean } & ({ as: 'mailbox' | 'notMailbox'; account: Account } | { as: 'seats'; board: Board });
+type Asking = { row: string; menu?: boolean } & ({ as: 'mailbox' | 'notMailbox' | 'close' | 'notClosed'; account: Account } | { as: 'seats'; board: Board });
 
 /**
  * Section 67 part 2 and section 87: the Accounts register. Each flagged row says why, with one button for what to do next; the API
  * decides the reason. Load board accounts show seats, never "paid" (section 86). The export never includes load board sign-ins.
  */
-/** A row’s first button (or its last, the menu), found again by the row’s id. */
-const rowButton = (id: string, last = false) => { const all = document.getElementById(id)?.querySelectorAll<HTMLElement>('a, button'); return all?.[last ? all.length - 1 : 0]; };
-/** The first of these rows still on the page gets the focus, or the list itself. */
-const focusOne = (ids: string[]) => (ids.map(id => rowButton(id)).find(Boolean) ?? document.getElementById(LIST))?.focus();
 export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
   const router = useRouter();
   const [tab, setTab] = useState('attention'), [search, setSearch] = useState('');
@@ -47,7 +44,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
   // An older API sends neither: its buttons stay as they were, and names stay plain.
   const canChange = data.canChange !== false, canOpenMember = data.canOpenMember === true;
   const boardOf = (seat: Seat) => data.boards.find(board => board.id === seat.accountId);
-  const attention = data.accounts.filter(flagged), over = data.boards.filter(isOver), seatsLeft = data.seats.filter(seat => seat.memberStatus === 'LEFT');
+  const attention = data.accounts.filter(flagged), held = attention.filter(account => account.heldBy), over = data.boards.filter(isOver), seatsLeft = data.seats.filter(seat => seat.memberStatus === 'LEFT');
   const total = attention.length + over.length + seatsLeft.length, blind = unchecked(data.boards);
   const found = { attention: attention.filter(account => accountMatches(account, search)), over: over.filter(board => boardMatches(board, data.seats, search)), seats: seatsLeft.filter(seat => seatMatches(seat, boardOf(seat), search)),
     emails: data.accounts.filter(account => account.kind === 'EMAIL' && accountMatches(account, search)), numbers: data.accounts.filter(account => account.kind === 'NUMBER' && accountMatches(account, search)),
@@ -62,13 +59,15 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
   useEffect(() => {
     const ids = next.current, at = document.activeElement;
     next.current = null;
-    if (ids && (!at || at === document.body)) focusOne(ids);
+    if (ids && (!at || at === document.body)) focusRow(ids, LIST);
   }, [data]);
-  // Refused: the save button is gone, so Close (the dialog's last button) gets the focus.
-  useEffect(() => { if (refused) [...errorBox.current?.closest('dialog')?.querySelectorAll('button') ?? []].pop()?.focus(); }, [refused]);
+  // Refused because an open removal lists it: once the list is fresh, the dialog leads there.
+  const fresh = refused && asking?.as === 'close' ? data.accounts.find(account => accountId(account) === asking.row) : undefined, toRemoval = fresh?.reason === 'ON_REMOVAL' || fresh?.reason === 'USED_HERE' ? fresh.removalId : null;
+  // Refused: the save button is gone, so the dialog's last button gets the focus: Close, or Open removal.
+  useEffect(() => { if (refused) [...errorBox.current?.closest('dialog')?.querySelectorAll<HTMLElement>('a, button') ?? []].pop()?.focus(); }, [refused, toRemoval]);
 
   function ask(what: Asking) { setAsking(what); setValue(what.as === 'seats' && what.board.paidSeats !== null ? String(what.board.paidSeats) : ''); setError(''); setRefused(false); }
-  function close() { const { row, menu } = asking!; setAsking(null); if (refused) requestAnimationFrame(() => focusOne(left.current)); else if (menu) requestAnimationFrame(() => rowButton(row, true)?.focus()); }
+  function close() { const { row, menu } = asking!; setAsking(null); if (refused) requestAnimationFrame(() => focusRow(left.current, LIST)); else if (menu) requestAnimationFrame(() => rowButton(row, true)?.focus()); }
   async function run(path: string, body: unknown, done: string) {
     const { row } = asking!, rows = [...document.querySelectorAll(`#${LIST} [data-row]`)].map(element => element.id), at = rows.indexOf(row);
     next.current = left.current = at < 0 ? [row] : [row, rows[at + 1], rows[at - 1]].filter(Boolean);
@@ -77,14 +76,14 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
     catch (failure) {
       // Someone changed it meanwhile (409), or undid it already (404): the list refreshes behind the dialog, which can only be closed.
       const changed = failure instanceof ApiError && (failure.status === 409 || failure.status === 404);
-      // A mailbox is refused only while an open removal lists it, which the API's words say.
-      setError(changed && asking!.as !== 'mailbox' ? CHANGED : errorMessage(failure, 'That didn’t work. Try again.'));
+      // A mailbox and Record as closed say why they are refused: who holds it now, or the open removal that lists it.
+      setError(changed && asking!.as !== 'mailbox' && asking!.as !== 'close' ? CHANGED : errorMessage(failure, 'That didn’t work. Try again.'));
       if (changed) { setRefused(true); router.refresh(); }
     } finally { setPending(false); }
   }
   function exportCsv() {
     const lines = [['Kind', 'Email or number', 'State', 'Held by', 'Used by'].join(','), ...data.accounts.map(account => [kindWords(account.kind), showAccount(account),
-      stateOf(account).label, account.holders.map(holder => `${holder.name}${holder.status === 'LEFT' ? ' (left)' : ''}`).join('; '), account.users.map(user => user.name).join('; ')].map(csvCell).join(',')),
+      stateOf(account).label, account.holders.map(holder => `${holder.name}${holder.status === 'LEFT' ? ' (left)' : ''}`).join('; '), [...account.users, ...(account.keptFor ?? []).filter(keeper => !account.users.some(user => user.memberId === keeper.memberId))].map(user => user.name).join('; ')].map(csvCell).join(',')),
     '', ['Load board account', 'Provider', 'Company', 'Seats', 'Seats used'].join(','),
     ...data.boards.map(board => [board.name, provider(board), board.company ?? '', board.paidSeats === null ? '' : String(board.paidSeats), String(board.used)].map(csvCell).join(','))];
     const url = URL.createObjectURL(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' })), link = document.createElement('a');
@@ -98,17 +97,24 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
     {menu.length > 0 && <DropdownMenu label={`More for ${about}`} triggerIcon={Ellipsis} className="shrink-0" align="end" items={menu} />}</span>;
   const accountActions = (account: Account) => {
     const row = accountId(account), about = showAccount(account), removal = account.removalId ? `/it/tasks/removals/${account.removalId}` : null;
-    if (offersMailbox(account)) return actions(row, about, canChange ? <Button size="sm" variant="outline" className={wide} aria-label={`Record as ${owned(account.kind)}: ${about}`} onClick={() => ask({ as: 'mailbox', account, row })}>Record as {owned(account.kind)}</Button>
+    const toMailbox = (menu: boolean) => ask({ as: 'mailbox', account, row, menu });
+    if (account.closing && canChange) return actions(row, about, <Button size="sm" variant="outline" className={wide} aria-label={`Record as closed: ${about}`} onClick={() => ask({ as: 'close', account, row })}>Record as closed</Button>,
+      [...(removal ? [{ label: 'Open removal', icon: ExternalLink, onSelect: () => router.push(removal) }] : []), ...(offersMailbox(account) ? [{ label: `Record as ${owned(account.kind)}`, icon: account.kind === 'NUMBER' ? Phone : Mail, onSelect: () => toMailbox(true) }] : [])]);
+    if (offersMailbox(account)) return actions(row, about, canChange ? <Button size="sm" variant="outline" className={wide} aria-label={`Record as ${owned(account.kind)}: ${about}`} onClick={() => toMailbox(false)}>Record as {owned(account.kind)}</Button>
       : removal && open(removal, 'Open removal', about), canChange && removal ? [{ label: 'Open removal', icon: ExternalLink, onSelect: () => router.push(removal) }] : []);
-    if (flagged(account)) return actions(row, about, removal && open(removal, 'Open removal', about));
+    if (nobodyHere(account)) return actions(row, about, removal && open(removal, 'Open removal', about));
+    if (account.closure?.id && canChange) return actions(row, about, <Button size="sm" variant="outline" className={wide} aria-label={`Not closed: ${about}`} onClick={() => ask({ as: 'notClosed', account, row })}>Not closed</Button>);
     const words = account.kind === 'NUMBER' ? 'Not a company line' : 'Not a mailbox';
-    return account.mailbox && canChange ? actions(row, about, <Button size="sm" variant="ghost" className={wide} aria-label={`${words}: ${about}`} onClick={() => ask({ as: 'notMailbox', account, row })}>{words}</Button>) : null;
+    // Two people here have it: an open setup first, since that is where IT corrects it (the others in the menu). A mailbox answer isn't what to do next.
+    const [setup, ...more] = account.heldBy?.people.filter(item => item.setupId) ?? [], setupHref = (item: { setupId: string | null }) => `/it/tasks/${item.setupId}`;
+    if (account.heldBy) return actions(row, about, setup && open(setupHref(setup), 'Open setup', `${setup.name}, ${about}`), [...more.map(item => ({ label: `Open ${whose(item.name)} setup`, icon: ExternalLink, onSelect: () => router.push(setupHref(item)) })), ...(account.mailbox && canChange ? [{ label: words, icon: account.kind === 'NUMBER' ? Phone : Mail, onSelect: () => ask({ as: 'notMailbox', account, row, menu: true }) }] : [])]);
+    return account.mailbox && canChange ? actions(row, about, <Button size="sm" variant="outline" className={wide} aria-label={`${words}: ${about}`} onClick={() => ask({ as: 'notMailbox', account, row })}>{words}</Button>) : null;
   };
   const nothing = q ? <div className="space-y-3 px-5 py-6"><p className="text-sm">Nothing matches “{q}” here.</p><Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => { setSearch(''); document.getElementById(SEARCH)?.focus(); }}>Clear search</Button></div>
     : <p className="px-5 py-6 text-sm text-muted-foreground">Nothing here.</p>;
   const accountTable = (rows: Account[], caption: string, kinds = false) => <Table caption={caption} rows={rows} rowKey={accountId} className="mt-3 border-t border-border" empty={nothing} columns={[
     { key: 'value', label: 'Email or number', primary: true, cell: account => <span className="flex flex-col xl:min-w-72"><span className={account.kind === 'EMAIL' ? 'break-all' : 'whitespace-nowrap'}>{showAccount(account)}</span>{kinds && <span className="text-xs font-normal text-muted-foreground">{kindWords(account.kind)}</span>}</span> },
-    { key: 'holders', label: 'Held by', cell: account => <ul className="space-y-1">{account.holders.map(holder => <li key={holder.memberId}>{person(holder)}<span className="block text-xs text-muted-foreground">{heldWords(holder, account.state)}</span></li>)}
+    { key: 'holders', label: 'Held by', cell: account => <ul className="space-y-1">{account.holders.map(holder => <li key={holder.memberId}>{person(holder)}<span className="block text-xs text-muted-foreground">{heldWords(holder, account)}</span></li>)}
       {!account.holders.length && <li className="text-muted-foreground">Nobody</li>}{account.users.length > 0 && <li className="text-xs text-muted-foreground">{usedWords(account)}</li>}</ul> },
     { key: 'state', label: 'State', cell: account => <span className="flex flex-col items-start gap-1 max-sm:[&>span]:max-w-full max-sm:[&>span]:whitespace-normal"><Badge {...stateOf(account)} />{[whyWords(account), account.mailbox?.note].filter(Boolean).map(line => <span key={line} className="max-w-80 text-xs text-muted-foreground">{line}</span>)}</span> },
     { key: 'action', label: 'Actions', srOnly: true, align: 'right', cell: accountActions },
@@ -119,16 +125,17 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
     {blind.noSeats.length > 0 && <li>{blind.noSeats.length} DAT {blind.noSeats.length === 1 ? 'account has' : 'accounts have'} no number of seats: {blind.noSeats.map((board, index) => <span key={board.id} id={`reg-blank-${board.id}`}>{index > 0 && ', '}{canChange
       ? <button type="button" className="cursor-pointer text-foreground underline underline-offset-4" onClick={() => editSeats(board, `reg-blank-${board.id}`)}><span className="sr-only">Number of seats for </span>{board.name}</button> : <Link className="text-foreground underline underline-offset-4" href={boardHref(board.id)}>{board.name}</Link>}</span>)}</li>}
     {blind.unknown.map(board => <li key={board.id}>{board.used} {board.used === 1 ? 'sign-in is' : 'sign-ins are'} on <Link className="text-foreground underline underline-offset-4" href={boardHref(board.id)}>{board.name}</Link></li>)}</ul></div>;
-  const alertTitle = [data.counts.leftOpen ? `${data.counts.leftOpen} still open for someone who left` : '', data.counts.noOwner ? `${data.counts.noOwner} with no owner` : '',
+  const alertTitle = [data.counts.leftOpen ? `${data.counts.leftOpen} still open for someone who left` : '', data.counts.noOwner ? `${data.counts.noOwner} with no owner` : '', held.length ? `${held.length} held by ${held.some(account => account.heldBy!.count > 2) ? '2 or more' : '2'} people` : '',
     over.length ? `${over.length} load board ${over.length === 1 ? 'account uses more sign-ins than it has seats' : 'accounts use more sign-ins than they have seats'}` : '', seatsLeft.length ? `${seatsLeft.length} ${seatsLeft.length === 1 ? 'seat' : 'seats'} still open for someone who left` : ''].filter(Boolean).join(' · ');
 
   /** One dialog's body: what it says, its field, and an error that stays inside it. */
   const body = (text: ReactNode, field?: ReactNode) => <div ref={errorBox} className="space-y-3"><Notice message={error} error />{!refused && text}{!refused && field}</div>;
   const button = (words: string, onClick: () => void, variant?: 'outline', disabled = false) => refused ? undefined : <Button variant={variant} disabled={pending || disabled} onClick={onClick}>{pending ? 'Saving…' : words}</Button>;
   const dialog = { open: true, size: 'sm' as const, onClose: close, busy: pending, protectChanges: false, closeLabel: refused ? 'Close' : 'Cancel' };
+  const closing = asking?.as === 'close' && asking.account.closing ? { ...closeWords(asking.account, asking.account.closing), saved: closedWords(asking.account, asking.account.closing), seen: asking.account.closing.seen, note: asking.account.closing.note } : null;
   const seatsTyped = value.trim(), seatsValid = seatsTyped === '' || (/^\d{1,4}$/.test(seatsTyped) && Number(seatsTyped) <= 1000);
   return <div className="space-y-6">
-    {total > 0 ? <Alert tone="warning" title={<><span className="sm:hidden">{total} {total === 1 ? 'needs' : 'need'} attention</span><span className="max-sm:hidden">{alertTitle}</span></>}>Each row says why.</Alert>
+    {total > 0 ? <Alert tone="warning" title={<><span className="sm:hidden">{total} {total === 1 ? 'needs' : 'need'} attention</span><span className="max-sm:hidden">{alertTitle}</span></>}>Each row says why, with what to do next.</Alert>
       : <Alert tone="success" title="Nothing flagged">{uncheckedList}</Alert>}
     {/* The same search box as every list's filter bar (UX review of staging, item 13); it filters every tab, so it sits above them. */}
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -138,12 +145,12 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
       </div>
       <Button variant="outline" className="max-sm:w-full" onClick={exportCsv}>Export CSV</Button>
     </div>
-    <div role="status" className={saved ? 'text-sm font-medium' : 'sr-only'}>{saved || (q ? `${count} found under ${tabs.find(item => item.key === tab)?.label}` : '')}</div>
+    <div role="status" className={saved ? 'flex items-start gap-2 text-sm font-medium' : 'sr-only'}>{saved ? <><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" /><span className="min-w-0 [overflow-wrap:anywhere]">{saved}</span></> : (q ? `${count} found under ${tabs.find(item => item.key === tab)?.label}` : '')}</div>
     <div id={LIST} role="group" aria-label="Accounts register lists" tabIndex={-1} className="space-y-5">
       {/* A phone picks the list here; its tabs would scroll out of sight (RegisterPhoneScreen). */}
-      <div className="sm:hidden"><Select id="register-show" label="Show" width="full" value={tab} onChange={event => setTab(event.currentTarget.value)} options={tabs.map(item => ({ value: item.key, label: `${item.label} (${item.count})` }))} /></div>
+      <TabsSelect id="register-show" value={tab} onValueChange={setTab} items={tabs} />
       <Tabs label="Accounts register" value={tab} onValueChange={setTab} className="max-sm:[&_[role=tablist]]:hidden" items={tabs} panels={{
-        attention: <div className="space-y-4"><Card><CardHeader title="Needs attention" description="Still open for someone who left, used with no owner, or more sign-ins than seats." />
+        attention: <div className="space-y-4"><Card><CardHeader title="Needs attention" description="Still open for someone who left, used with no owner, held by 2 or more people, or more sign-ins than seats." />
           {(found.attention.length > 0 || found.over.length + found.seats.length === 0) && accountTable(found.attention, 'Needs attention', true)}
           {found.over.length + found.seats.length > 0 && <ul aria-label="Load boards" className={found.attention.length ? undefined : 'mt-3'}>
             {found.over.map(board => seatRow(board.id, `${board.name} · ${seatWords({ used: board.used, seats: board.paidSeats ?? 0 })}`, 'End a seat nobody needs, or change the number of seats.', actions(`reg-over-${board.id}`, board.name, open(boardHref(board.id), 'Open account', board.name),
@@ -170,6 +177,15 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
     {asking?.as === 'notMailbox' && <Dialog {...dialog} title={`Not a ${owned(asking.account.kind)}?`} description={showAccount(asking.account)}
       actions={button(asking.account.kind === 'NUMBER' ? 'Not a company line' : 'Not a mailbox', () => void run(`accounts-register/mailboxes/${asking.account.mailbox!.id}/remove`, {}, `${showAccount(asking.account)}: no longer a ${owned(asking.account.kind)}. ${withoutMailbox(asking.account).then}`), 'outline')}>
       {body(<p className="text-sm">{withoutMailbox(asking.account).says}{asking.account.mailbox?.note ? ` The note “${asking.account.mailbox.note}” is deleted.` : ''} Nothing changes in {asking.account.kind === 'NUMBER' ? 'RingCentral' : 'Google'}.</p>)}
+    </Dialog>}
+    {asking?.as === 'close' && closing && <Dialog {...dialog} title={closing.title} description={closing.description}
+      actions={toRemoval ? <Button asChild className="w-full sm:w-auto"><Link href={`/it/tasks/removals/${toRemoval}`}>Open removal</Link></Button> : button('Record as closed', () => void run('accounts-register/closures', { kind: asking.account.kind, value: asking.account.value, seen: closing.seen, ...(closing.note ? { note: value.trim() || undefined } : {}) }, closing.saved))}>
+      {body(<div id="close-check" className="space-y-3">{closing.lines.map(line => <p key={line} className="text-sm">{line}</p>)}{closing.signsIn.map(line => <Alert key={line} tone="warning">{line}</Alert>)}{closing.unchecked && <Alert tone="warning" title={closing.unchecked.title}>{closing.unchecked.text}</Alert>}</div>,
+        closing.note && <Input id="closed-note" aria-describedby="close-check closed-note-hint" label="Note" optional hint="For example, where you checked. Never a password." maxLength={200} value={value} onChange={event => setValue(event.currentTarget.value)} />)}
+    </Dialog>}
+    {asking?.as === 'notClosed' && <Dialog {...dialog} title={`${showAccount(asking.account)} isn’t closed?`} description={whyWords({ ...asking.account, closure: { ...asking.account.closure!, note: null } }) ?? undefined}
+      actions={button('Not closed', () => void run(`accounts-register/closures/${asking.account.closure!.id}/remove`, { version: asking.account.closure!.version }, `${showAccount(asking.account)}: no longer recorded as closed. It is under Needs attention.`), 'outline')}>
+      {body(<p className="text-sm">The register flags it again as still open for {new Intl.ListFormat('en-US').format(leavers(asking.account).map(holder => holder.name))}.{asking.account.closure!.note ? ' The note is deleted.' : ''} Nothing changes in {asking.account.kind === 'NUMBER' ? 'RingCentral' : 'Google'}.</p>)}
     </Dialog>}
     {asking?.as === 'seats' && <Dialog {...dialog} title={`Number of seats for ${asking.board.name}`} description="How many seats the company has on this account, from the latest invoice, up to 1,000. Leave it empty if you don’t know."
       actions={button('Save', () => void run('accounts-register/paid-seats', { accountId: asking.board.id, version: asking.board.version, paidSeats: seatsTyped === '' ? null : Number(seatsTyped) }, `${asking.board.name}: number of seats saved.`), undefined, !seatsValid)}>

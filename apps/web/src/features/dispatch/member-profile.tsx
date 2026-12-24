@@ -354,7 +354,7 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
         {!card && existing && (!accounts || support) && <ExistingAccountsCard member={member} open={open} admin={admin} editing={leftDialog === 'record'} onEditing={value => setLeftDialog(value ? 'record' : null)} />}
         {addedLeft && !removal && <Card><CardHeader title="IT access" /><CardBody><p className="text-[13px] leading-5 text-muted-foreground">{itNotAsked(canAskItToClose(member))}</p></CardBody></Card>}
         {/* Accounts at other companies (section 33): an administrator adds and changes them here. */}
-        {member.companyAccounts && <CompanyAccountsCard memberId={member.id} accounts={member.companyAccounts} mcs={mcs} canChange={admin} canAsk={!gone} closingIds={(member.accountRequests ?? []).flatMap(item => item.kind === 'CLOSE' && item.accountId ? [item.accountId] : [])} />}
+        {member.companyAccounts && <CompanyAccountsCard memberId={member.id} firstName={member.firstName} accounts={member.companyAccounts} mcs={mcs} canChange={admin} canAsk={!gone} closingIds={(member.accountRequests ?? []).flatMap(item => item.kind === 'CLOSE' && item.accountId ? [item.accountId] : [])} />}
         {member.accountRequests?.some(item => item.kind === 'MOVE') && <Alert tone="info" title={`IT is setting up their accounts at ${member.accountRequests.find(item => item.kind === 'MOVE')?.toMc ?? 'their new MC'}`}><p>Their record keeps the current accounts until IT finishes. You get a notice then.</p></Alert>}
         {!card && (!existing || accounts) && <Card>
           <CardHeader title={support ? 'Onboarding' : 'IT setup'} />

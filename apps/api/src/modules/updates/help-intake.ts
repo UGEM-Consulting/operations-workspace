@@ -210,8 +210,9 @@ export async function helpIntake(q: Q, message: TelegramMessage, botUsername: st
     // come here too and must not wait on a growing list of tickets.
     const [found]: { id: string }[] = await q.query(`SELECT id FROM help_tickets WHERE "chatId" = $1 AND "botMessageId" = $2
       UNION ALL SELECT "ticketId" FROM help_messages WHERE "telegramChatId" = $1 AND "telegramMessageId" = $2 AND author IN ('BOT','IT') LIMIT 1`, [chatId, replied!.message_id]);
+    // Nor one cut off from this chat (section 92): the bot's old messages are still here, but nothing said to them reaches IT.
     const [ticket]: Ticket[] = found ? await q.query(`SELECT ${COLS}
-      FROM help_tickets WHERE id = $1 FOR UPDATE`, [found.id]) : [];
+      FROM help_tickets WHERE id = $1 AND "chatKind" <> 'NONE' FOR UPDATE`, [found.id]) : [];
     // Not about a request (a reply to the notice or a test message): still read for problem words in a group (section 74).
     if (!ticket) {
       if (isPrivate) return NONE;

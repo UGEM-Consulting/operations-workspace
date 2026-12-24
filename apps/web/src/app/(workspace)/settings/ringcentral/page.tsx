@@ -1,30 +1,21 @@
 import { requirePage } from '@/lib/auth';
 import { PageCrumb } from '@/components/shell-context';
-import { LocalTime } from '@/components/ui/local-time';
 import { requireSetting } from '@/features/settings/load';
 import { SettingsTitle } from '@/features/settings/settings-title';
-import { RcSettingsView } from '@/features/ringcentral/settings';
-import type { RcSettings } from '@/features/ringcentral/types';
+import { AddRcConnectionButton, RcConnectionsCard, WhyOneApp } from '@/features/ringcentral/connections';
+import { loadRcConnection } from '@/features/ringcentral/load-connection';
 export const metadata = { title: 'RingCentral' };
 
-/** The page's one line: where the connection stands. */
-function StateLine({ settings }: { settings: RcSettings }) {
-  if (settings.state === 'REFUSED') return <>{settings.refusedCode === 'RC_TOKEN_401' ? 'RingCentral refused the app’s client ID or secret' : 'RingCentral refused the JWT'}{settings.refusedAt ? <> · since <LocalTime iso={settings.refusedAt}/></> : null}{settings.lastGoodReadAt ? <> · last good read <LocalTime iso={settings.lastGoodReadAt}/></> : null}.</>;
-  if (settings.state === 'CONNECTED') return <>Connected · the main company’s RingCentral account{settings.onlyTestUsers ? ' · test users only (staging)' : ''}{settings.lastTestAt ? <> · last test <LocalTime iso={settings.lastTestAt}/>, {settings.lastTest?.passed ? 'everything passed' : 'something failed'}</> : null}{settings.checksOn && settings.lastGoodReadAt ? <> · last good read <LocalTime iso={settings.lastGoodReadAt}/>, {settings.lastReadUsers ?? 0} {settings.lastReadUsers === 1 ? 'user' : 'users'}</> : null}.</>;
-  return <>Not connected. IT’s RingCentral steps work as today, by hand.</>;
-}
-
 /**
- * Settings › RingCentral (section 85, slice 1): the seventh page in Settings' list, administrators only, with no menu item of
- * its own. An older API answers 404, and so does this page (and the list leaves it out).
+ * Settings › RingCentral (section 89): each MC's own account, everyday administrators only. The API answers the emergency
+ * administrator 404, and so does this page. There is no main company account (the user, Dec 24: only MCs have RingCentral).
  */
-export default async function RcSettingsPage() {
+export default async function RcSettingsPage({ searchParams }: { searchParams: Promise<{ removed?: string }> }) {
   await requirePage('settings');
-  const settings = await requireSetting('ringcentral');
+  const connections = await requireSetting('rcConnections');
+  const { removed } = await searchParams, gone = removed ? await loadRcConnection(removed) : null;
   return <div className="space-y-6"><PageCrumb label="RingCentral"/>
-    <SettingsTitle title="RingCentral" description={<StateLine settings={settings}/>}/>
-    {/* Keyed by version only (as Google's page), so a save shows what is stored while a test that changes the state keeps its
-        result dialog and focus: the three layouts follow the props. */}
-    <RcSettingsView key={settings.version} settings={settings}/>
-  </div>;
+    <SettingsTitle id="rc-title" title="RingCentral" action={<AddRcConnectionButton data={connections}/>} description="One connection per MC, to its own RingCentral account. Read only: nothing here changes RingCentral."/>
+    <RcConnectionsCard data={connections} removed={gone?.state === 'REMOVED' ? { id: gone.id, name: gone.mc.name } : null}/>
+    <WhyOneApp/></div>;
 }

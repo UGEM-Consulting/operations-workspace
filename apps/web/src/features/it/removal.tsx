@@ -3,7 +3,8 @@ import { NoteDrafts } from './note-drafts';
 import { GoogleCheckAlerts, googleLine } from '@/features/google/checks';
 import { RcCheckAlerts, rcLine, useCheckNow } from '@/features/ringcentral/checks';
 import type { RcCheck } from '@/features/ringcentral/types';
-import { GoogleActionButtons, GoogleGroupButton, googleActionTitle } from '@/features/google/actions';
+import { GoogleActionButtons, GoogleGroupButton } from '@/features/google/actions';
+import { googleActionTitle } from '@/features/google/action-words';
 import type { GoogleCheck } from '@/features/google/types';
 import { useRouter } from 'next/navigation';
 import { WhoThisIs } from './who';
@@ -163,7 +164,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
  // The forwarding target changed after IT started on the email task, so what they set up may point at the wrong person.
  const forwardingMoved=!closed&&!cancelled&&request.emailAfter==='FORWARD'&&data.activity.some(event=>event.event==='MANAGER_HANDED_OVER'&&event.metadata.forwardingStarted===true);
  const activityTitle=(event:RemovalDetail['activity'][number])=>event.event==='REMOVAL_REQUEST_CREATED'?`Removal request created${recordedBy?` · recorded by ${recordedBy}`:''}`
-  :event.event==='MANAGER_HANDED_OVER'?'Handed over to another manager':event.event==='IT_REMOVAL_COMPLETED'?'Access removed':event.event==='LAST_DAY_CHANGED'?'Last day changed':event.event==='ACCOUNTS_CORRECTED'?'Manager corrected the recorded accounts':event.event==='REMOVAL_CANCELLED'?'Notice cancelled: the dispatcher is staying':event.event==='ACCESS_REMOVAL_REQUESTED'?'Manager asked to remove access now':event.event==='SEAT_RECORDED'?`Load board seat ended in ${event.metadata.provider==='TRUCKSTOP'?'Truckstop':'DAT'} · ${String(event.metadata.account??'')}`:event.event==='GOOGLE_ACTION'?googleActionTitle(event.metadata):event.event==='OTHER_EMAIL_CLOSED'?otherEmailTitle(event.metadata)
+  :event.event==='MANAGER_HANDED_OVER'?'Handed over to another manager':event.event==='IT_REMOVAL_COMPLETED'?'Access removed':event.event==='LAST_DAY_CHANGED'?'Last day changed':event.event==='ACCOUNTS_CORRECTED'?'Manager corrected the recorded accounts':event.event==='REMOVAL_CANCELLED'?'Notice cancelled: the dispatcher is staying':event.event==='ACCESS_REMOVAL_REQUESTED'?'Manager asked to remove access now':event.event==='SEAT_RECORDED'?`Load board seat ended in ${event.metadata.provider==='TRUCKSTOP'?'Truckstop':'DAT'} · ${String(event.metadata.account??'')}`:event.event==='GOOGLE_ACTION'?googleActionTitle(event.metadata):event.event==='OTHER_EMAIL_CLOSED'?otherEmailTitle(event.metadata):event.event==='OTHER_EMAIL_GROUP'?googleActionTitle({...event.metadata,action:'GROUP_REMOVE'})
   :event.event==='FOLLOW_UP_DONE'?(event.metadata.kind==='DELETE_NOW'?(event.metadata.deleted?'Deleted in Google after the Drive transfer':'Delete now done by hand'):'Forwarding rule removed')
   :event.event==='FOLLOW_UP_CANCELLED'?'They’re back: Delete now cancelled, nothing deleted':event.event==='FOLLOW_UP_DUE_NOW'?'They’re back: removing the forwarding rule is due now':event.event==='FOLLOW_UP_HANDED_OVER'?'Forwarding moved to the new manager: change the rule':`Task updated · ${TASK_NAMES[String(event.metadata.key)]??statusLabel(String(event.metadata.key))}`;
  const activityTone=(event:RemovalDetail['activity'][number])=>event.event==='IT_REMOVAL_COMPLETED'||event.metadata.newStatus==='COMPLETED'?'success' as const:event.metadata.newStatus==='BLOCKED'?'warning' as const:'neutral' as const;

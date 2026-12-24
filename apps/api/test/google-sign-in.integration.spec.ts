@@ -16,8 +16,11 @@ import { hashPassword } from '../src/modules/auth/password';
 import { Role, User, UserStatus } from '../src/modules/users/user.entity';
 import { enrolForTest, totpCode } from './mfa-helpers';
 import { undoTo } from './migrations';
+import { lockKey } from '../src/modules/auth/attempts';
+import { loginEmailKey } from '../src/modules/auth/login-limits';
 import { SecretBox } from '../src/modules/auth/mfa-crypto';
 import { GoogleSources } from '../src/modules/google/google-sources';
+import { clearTables } from './clear-tables';
 
 // Section 71 part 1, Sign in with Google (the user asked to build it Dec 10, 2026), against a local fake of Google's token
 // endpoint and signing keys, in a dedicated *_test database. Fictional people and emails only.
@@ -91,7 +94,7 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     headers = { 'x-workspace-key': env.BFF_SHARED_SECRET, origin: 'http://localhost:3000', 'x-csrf-protection': '1' };
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
-    await db.query('TRUNCATE staff_sessions, login_attempts, users CASCADE');
+    await clearTables(db, 'TRUNCATE staff_sessions, login_attempts, users CASCADE');
     const passwordHash = await hashPassword(password);
     for (const [key, role, status] of [['admin', Role.SYSTEM_ADMIN, UserStatus.ACTIVE], ['manager', Role.DISPATCHER_MANAGER, UserStatus.ACTIVE], ['it', Role.IT_SPECIALIST, UserStatus.ACTIVE], ['off', Role.IT_SPECIALIST, UserStatus.INACTIVE]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'Staff', email: `google.${key}@example.test`, role, status, passwordHash });
@@ -318,11 +321,32 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     await login(admin, users.admin).expect(200);
     await db.query(`UPDATE staff_mfa SET "lastUsedStep" = NULL WHERE "userId" = $1`, [users.admin.id]);
     await admin.post('/api/auth/mfa/verify').set(headers).send({ code: totpCode(adminSecret) }).expect(200);
+    // Section 92: Security says a password lock leaves them Google only while Google really signs them in.
+    const person = async (id = users.it.id) => ((await admin.get('/api/security').set(headers).expect(200)).body.people as { id: string; canUseGoogle: boolean; googleLinked: boolean }[]).find(item => item.id === id)!;
+    const canUseGoogle = async () => (await person()).canUseGoogle;
+    // Section 94: linked or not, for everyone, and nothing else about the link.
+    expect(await person()).toMatchObject({ googleLinked: true }); expect(await person(users.manager.id)).toMatchObject({ googleLinked: false, canUseGoogle: false });
+    expect(Object.keys(await person()).filter(key => /google/i.test(key)).sort()).toEqual(['canUseGoogle', 'googleLinked']);
+    expect(await canUseGoogle()).toBe(true);
+    await db.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`);
+    try { expect(await canUseGoogle()).toBe(false); } finally { await db.query(`UPDATE google_settings SET "signInOn" = true WHERE id = 1`); }
+    await db.query(`UPDATE staff_google_links SET email = 'old.name@example.test' WHERE "userId" = $1`, [users.it.id]);
+    // Still linked, so Unlink Google is still offered.
+    expect(await person()).toMatchObject({ canUseGoogle: false, googleLinked: true });
+    await db.query(`UPDATE staff_google_links SET email = $2 WHERE "userId" = $1`, [users.it.id, users.it.email]);
+    // And it does while 20 wrong passwords lock the password.
+    await lockKey(db, loginEmailKey(users.it.email), 900);
+    await db.query('UPDATE login_attempts SET attempts = 20 WHERE key = $1', [loginEmailKey(users.it.email)]);
+    await login(agent(), users.it).expect(429);
+    await signIn(agent(), { sub: 'sub-it', email: users.it.email }, 200);
+    await db.query('DELETE FROM login_attempts WHERE key = $1', [loginEmailKey(users.it.email)]);
     // Only administrators, never for their own account (Account security does that), and the person's sessions end.
     await it.post(`/api/users/${users.it.id}/google/unlink`).set(headers).send({}).expect(403);
     await admin.post(`/api/users/${users.admin.id}/google/unlink`).set(headers).send({}).expect(400);
     await admin.post(`/api/users/${users.it.id}/google/unlink`).set(headers).send({}).expect(200);
     await it.get('/api/auth/me').set(headers).expect(401);
+    // Again, after a lost answer or in a second tab: nothing is linked any more.
+    expect((await admin.post(`/api/users/${users.it.id}/google/unlink`).set(headers).send({}).expect(409)).body).toMatchObject({ reason: 'NOT_LINKED', title: 'Google isn’t linked any more' });
     expect((await events(users.it.id)).map(event => event.type)).toEqual(['GOOGLE_UNLINKED']);
     // A new email is someone else's account: the Google link made under the old one goes with the change.
     await db.query(`INSERT INTO staff_google_links ("userId", issuer, subject, email) VALUES ($1, $2, 'sub-it-3', $3)`, [users.it.id, base, users.it.email]);

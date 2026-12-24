@@ -36,6 +36,7 @@ import { ReminderService } from '../src/modules/safety/reminders';
 import { askGroupChange } from '../src/modules/safety/road-ready';
 import { UpdatesService } from '../src/modules/updates/updates.service';
 import { newestMigration, undoTo } from './migrations';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'lead' | 'staff' | 'staff2' | 'dispatch';
 const ROLES: Record<Key, Role> = { admin: Role.SYSTEM_ADMIN, manager: Role.SAFETY_MANAGER, lead: Role.SAFETY_LEAD, staff: Role.SAFETY_STAFF, staff2: Role.SAFETY_STAFF, dispatch: Role.DISPATCHER_MANAGER };
@@ -115,7 +116,7 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
   }, 30000);
   beforeEach(async () => {
     await settle(); sent.length = 0; mails.length = 0; telegramSent.length = 0; blockedChats.clear();
-    await db.query('TRUNCATE users, staff_sessions, driver_sessions, driver_challenges, login_attempts, staff_mfa, drivers, safety_reminder_runs CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, driver_sessions, driver_challenges, login_attempts, staff_mfa, drivers, safety_reminder_runs CASCADE');
     // Another suite may have left the stored Telegram offset past this suite's fake updates.
     await db.query('UPDATE telegram_poll_state SET "updateOffset" = 0');
     const passwordHash = await hashPassword(password);
@@ -128,7 +129,7 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
       if (secret) expect((await completeMfa(agents[key], headers, db, users[key].id, secret)).status).toBe(200);
     }
   });
-  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE drivers CASCADE'); await db.query(`DELETE FROM users WHERE role::text LIKE 'SAFETY_%'`); await db.destroy(); } telegram?.close(); rmSync(storage, { recursive: true, force: true }); });
+  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE drivers CASCADE'); await db.query(`DELETE FROM users WHERE role::text LIKE 'SAFETY_%'`); await db.destroy(); } telegram?.close(); rmSync(storage, { recursive: true, force: true }); });
 
   it('shows Drivers to Safety roles and administrators only, landing Safety roles on it', async () => {
     for (const key of ['manager', 'lead', 'staff'] as const) {
@@ -339,7 +340,7 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     await agent.get('/api/driver/application').set(headers).expect(401);
     expect((await driver(one.id))).toMatchObject({ status: 'LEAD', link: null });
     expect((await events(one.id)).filter(row => row.event === 'LINK_CANCELLED').map(row => row.metadata)).toEqual([{}, { emailChanged: true }]);
-    await db.query('TRUNCATE drivers CASCADE');
+    await clearTables(db, 'TRUNCATE drivers CASCADE');
     const two = await applying();
     await agents.lead.post(`/api/safety/drivers/${two.id}/withdraw`).set(headers).send({ version: two.version, reason: 'Took another job' }).expect(201);
     await two.agent.get('/api/driver/application').set(headers).expect(401);
@@ -494,7 +495,7 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
       await agents.lead.patch(`/api/safety/drivers/${id}`).set(headers).send({ version: 3, notes: 'x' }).expect(409);
       expect((await agents.lead.get('/api/safety/drivers?status=CLOSED').set(headers).expect(200)).body.items.map((row: { status: string }) => row.status)).toEqual(['LEFT']);
       await add(agents.lead).expect(201);
-    } finally { await db.query('TRUNCATE drivers, dispatch_members, mcs CASCADE'); void owner; }
+    } finally { await clearTables(db, 'TRUNCATE drivers, dispatch_members, mcs CASCADE'); void owner; }
   });
 
   it('lets the current owner mark their own approved driver as left', async () => {
@@ -784,11 +785,11 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     await agents.lead.post(`/api/safety/drivers/${withdrawn.id}/withdraw`).set(headers).send({ version: withdrawn.version, reason: 'Took another job' }).expect(201);
     await withdrawn.agent.get('/api/driver/application').set(headers).expect(401);
     await withdrawn.agent.get(`/api/driver/documents/${withdrawn.license}/file`).set(headers).expect(401);
-    await db.query('TRUNCATE drivers CASCADE');
+    await clearTables(db, 'TRUNCATE drivers CASCADE');
     const moved = await submitted();
     await agents.lead.patch(`/api/safety/drivers/${moved.id}`).set(headers).send({ version: moved.version, email: 'jordan.w@example.test' }).expect(200);
     await moved.agent.get('/api/driver/application').set(headers).expect(401);
-    await db.query('TRUNCATE drivers CASCADE');
+    await clearTables(db, 'TRUNCATE drivers CASCADE');
     // Even a completed link left unrevoked (an older API withdrew the driver) stops answering once the application is a draft again.
     const reopened = await submitted();
     const out = (await agents.lead.post(`/api/safety/drivers/${reopened.id}/withdraw`).set(headers).send({ version: reopened.version, reason: 'Paused hiring' }).expect(201)).body;
@@ -995,7 +996,7 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     await decide(agents.manager, approved.id, { version: done.version + 1, decision: 'APPROVE' }).expect(409);
     await expect(db.query(`UPDATE driver_reviews SET note = 'changed' WHERE "driverId" = $1`, [approved.id])).rejects.toThrow(/append-only/);
     await expect(db.query(`DELETE FROM driver_reviews WHERE "driverId" = $1`, [approved.id])).rejects.toThrow(/append-only/);
-    await db.query('TRUNCATE drivers CASCADE');
+    await clearTables(db, 'TRUNCATE drivers CASCADE');
 
     // A rejection: the pre-adverse notice first, then the final notice once the waiting period is over.
     const rejected = await awaiting();
@@ -1026,7 +1027,7 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     expect(JSON.stringify(await events(rejected.id))).not.toMatch(/speeding|No response/);
     // A closed record frees the phone and email for a new lead.
     await add(agents.lead).expect(201);
-    await db.query('TRUNCATE drivers CASCADE');
+    await clearTables(db, 'TRUNCATE drivers CASCADE');
 
     // During the waiting period the rejection can't be final; the manager can still approve or withdraw the driver.
     const disputed = await awaiting();
@@ -2269,6 +2270,28 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     expect(mails.filter(mail => mail.to === users.manager.email && mail.subject === 'Documents to renew')).toHaveLength(1);
   });
 
+  it('ends a morning message the email server refused at once, and tries one that could not connect again (section 93)', async () => {
+    await clearedExpiringIn(20);
+    await quietManager();
+    const reminders = app.get(ReminderService), ids = await reminders.run(at(usDay('latest'), 17));
+    const refused = jest.spyOn(email, 'sendStatusUpdate').mockImplementation(async (to: string) => (to === users.staff.email ? 'EMAIL_REFUSED' : 'ECONNECTION') as never);
+    try { await reminders.deliver(ids); } finally { refused.mockRestore(); }
+    expect((await deliveries()).map(row => [row.audience, row.status, row.failureCode])).toEqual([['DRIVER', 'PENDING', 'ECONNECTION'], [null, 'FAILED', 'EMAIL_REFUSED']]);
+  });
+
+  // Section 93 slice 3: only an account that is off is recorded as turned off; one with another role now isn't a failure.
+  it.each([[`role = 'SAFETY_LEAD'`, 'SKIPPED', 'NOT_RECIPIENT'], [`status = 'INACTIVE'`, 'FAILED', 'INACTIVE']])('records a morning message to someone changed to %s as %s, and releases its steps', async (change, status, failureCode) => {
+    await clearedExpiringIn(20);
+    await quietManager();
+    const reminders = app.get(ReminderService), ids = await reminders.run(at(usDay('latest'), 17));
+    await db.query(`UPDATE users SET ${change} WHERE id = $1`, [users.staff.id]);
+    mails.length = 0;
+    await reminders.deliver(ids);
+    expect(mails.filter(mail => mail.to === users.staff.email)).toEqual([]);
+    expect((await deliveries()).filter(row => row.audience === null)).toMatchObject([{ status, failureCode }]);
+    expect(await db.query(`SELECT id FROM safety_reminders WHERE audience = 'STAFF'`)).toEqual([]);
+  });
+
   it('keeps the migrations from discarding driver documents, applications, driver records or Safety accounts', async () => {
     const { id, agent } = await applying();
     await scan(agent, 'license').expect(201);
@@ -2288,7 +2311,7 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     await db.undoLastMigration(); // ClaimHelper, with nothing here
     await db.undoLastMigration(); // TelegramPollBot, with nothing here
     await db.undoLastMigration(); // InsuranceFollowUps, with none here
-    await db.query('TRUNCATE claim_chats CASCADE'); await db.undoLastMigration(); // ClaimReports, with no claim groups here
+    await clearTables(db, 'TRUNCATE claim_chats CASCADE'); await db.undoLastMigration(); // ClaimReports, with no claim groups here
     await db.undoLastMigration(); // InsuranceClaims, with no claims or documents here
     await db.undoLastMigration(); // GeneralManager, with no GM here
     await db.undoLastMigration(); // LoadBoardsConnected, with none here
@@ -2403,7 +2426,7 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
       ALTER TABLE driver_consent_documents ENABLE TRIGGER driver_consent_documents_append_only`);
     await db.undoLastMigration(); // StorageFolders
     await expect(db.undoLastMigration()).rejects.toThrow('Cannot discard driver consent forms or signatures');
-    await db.query('TRUNCATE driver_consent_documents CASCADE');
+    await clearTables(db, 'TRUNCATE driver_consent_documents CASCADE');
     await db.undoLastMigration(); // DriverConsents, with nothing recorded yet
     await db.query(`INSERT INTO driver_screening_checks ("driverId", key, result, "checkedAt") VALUES ($1, 'IDENTITY', 'PASS', now())`, [id]);
     await expect(db.undoLastMigration()).rejects.toThrow('Cannot discard driver screening, reports or decisions');
@@ -2421,7 +2444,7 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     await db.undoLastMigration();
     try {
       await expect(db.undoLastMigration()).rejects.toThrow('Cannot discard driver records or Safety accounts');
-      await db.query('TRUNCATE drivers CASCADE');
+      await clearTables(db, 'TRUNCATE drivers CASCADE');
       await expect(db.undoLastMigration()).rejects.toThrow('Cannot discard driver records or Safety accounts');
       expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('SafetyDrivers1792860000000');
     } finally { await db.runMigrations(); }

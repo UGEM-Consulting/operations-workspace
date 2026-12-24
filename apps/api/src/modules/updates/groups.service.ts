@@ -1,5 +1,5 @@
 import { overdueRemovals } from './overdue';
-import { noteJobFailure, skipJobRun, trackJob } from '../health/job-runs';
+import { JOB_RULES, noteJobFailure, trackJob, unfinishedJobRun } from '../health/job-runs';
 import { randomInt } from 'node:crypto';
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -11,11 +11,12 @@ import { ALERT_ROUTES, codeHash, groupButton, groupLine, itRequestOpen, ONBOARDI
 import { onboardingMessage, type GroupMessage } from './onboarding-group';
 import { TELEGRAM_FINAL, TelegramClient, TelegramError } from './telegram.client';
 import { DELIVERY_RETRY, UpdatesService } from './updates.service';
+import type { MessageReason } from '../../common/delivery-reasons';
 
 const CODE_TTL_MS = 10 * 60000;
 // Alerts that arrive within this long are sent to a group together.
 const COMBINE_AFTER = '45 seconds';
-const SEND_EVERY_MS = 60000;
+const SEND_EVERY_MS = JOB_RULES.TELEGRAM_GROUPS.everyMs;
 type Claimed = { id: string; groupId: string; kind: GroupAlertKind; attempts: number; status: string; referenceId: string | null };
 
 @Injectable()
@@ -95,7 +96,7 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
    * group. Same rules as the other outboxes: claimed atomically, at most five attempts, no text stored.
    */
   async send() {
-    if (this.sending || !this.telegram.enabled) { skipJobRun(); return; }
+    if (this.sending || !this.telegram.enabled) { unfinishedJobRun(); return; }
     this.sending = true;
     try {
       const [rows]: [Claimed[], number] = await this.db.query(`WITH due AS (SELECT id FROM telegram_group_deliveries
@@ -124,7 +125,7 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
         if (result !== true) this.logger.warn(`Telegram group alert failed: ${result}`);
         const final = result === true || result === 'UNLINKED' || TELEGRAM_FINAL.has(result);
         for (const row of mine) await this.db.query(`UPDATE telegram_group_deliveries SET status = $2::varchar, "failureCode" = $3, "sentAt" = CASE WHEN $2::varchar = 'SENT' THEN now() ELSE NULL END WHERE id = $1 AND status = 'SENDING' AND attempts = $4`,
-          [row.id, result === true ? 'SENT' : final || row.attempts >= DELIVERY_RETRY.maxAttempts ? 'FAILED' : 'PENDING', result === true ? null : result.slice(0, 32), row.attempts]);
+          [row.id, result === true ? 'SENT' : final || row.attempts >= DELIVERY_RETRY.maxAttempts ? 'FAILED' : 'PENDING', result === true ? null : result, row.attempts]);
       }
     } catch (error) { noteJobFailure(error); this.logger.warn('Telegram group alerts: the run failed'); }
     finally { this.sending = false; }
@@ -156,7 +157,7 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
     return { text: `UGEM Workspace\n\n${lines.join('\n')}`, html: false, keyboard: [[{ text: button.text, url: `${this.origin()}${button.path}` }]] };
   }
   /** Sends to a group; a bot that was removed marks the group as lost, so nothing more waits for it. */
-  private async deliver(groupId: string, chatId: string, message: GroupMessage): Promise<true | string> {
+  private async deliver(groupId: string, chatId: string, message: GroupMessage): Promise<true | MessageReason> {
     try {
       if (message.html) await this.telegram.sendHtml(chatId, message.text, message.keyboard);
       else await this.telegram.sendMessage(chatId, message.text, message.keyboard[0]?.[0]);

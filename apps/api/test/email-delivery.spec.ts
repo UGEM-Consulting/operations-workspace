@@ -1,17 +1,21 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { validateEnvironment } from '../src/config/environment';
-import { EmailService, deliveryFailureCode } from '../src/modules/email/email.service';
+import type { DataSource } from 'typeorm';
+import { EmailService } from '../src/modules/email/email.service';
+import { deliveryFailureCode } from '../src/modules/email/failures';
+import { MESSAGE_REASONS, NEVER_RETRY } from '../src/common/delivery-reasons';
 import { verificationEmail } from '../src/modules/email/verification-email';
 import { generateVerificationCode, VERIFICATION_CODE_PATTERN } from '../src/modules/onboarding/verification-code';
 const base = { PHONE_HASH_KEY: randomBytes(32).toString('base64'), NODE_ENV: 'production', DATABASE_URL: 'postgresql://localhost/operations', WEB_ORIGIN: 'https://workspace.example.test', CORS_ORIGINS: 'https://workspace.example.test', SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex') };
 const password = randomBytes(12).toString('hex');
 const smtp = { ...base, EMAIL_DELIVERY: 'smtp', SMTP_HOST: 'smtp.gmail.com', SMTP_PORT: '465', SMTP_USER: 'sender@example.test', SMTP_PASSWORD: password, EMAIL_FROM: 'Operations <sender@example.test>' };
 const local = { ...smtp, NODE_ENV: 'development', WEB_ORIGIN: 'http://localhost:3000', CORS_ORIGINS: 'http://localhost:3000', SMTP_HOST: 'localhost', SMTP_PORT: '1025', SMTP_USER: '', SMTP_PASSWORD: '' };
+const noDb = { query: async () => [] } as unknown as DataSource;
 describe('Deployment configuration', () => {
   it('defaults a hosted deployment to production with email delivery off, so verification fails closed', () => {
     expect(validateEnvironment(base)).toMatchObject({ DEPLOYMENT_PURPOSE: 'production', EMAIL_DELIVERY: 'none' });
-    expect(new EmailService(new ConfigService(validateEnvironment(base))).enabled).toBe(false);
+    expect(new EmailService(new ConfigService(validateEnvironment(base)), noDb).enabled).toBe(false);
   });
   it.each([
     { DEPLOYMENT_PURPOSE: 'demo' }, { DEMO_EMAIL_MODE: 'true' }, { DEMO_STARTER_MODE: 'true' }, { DEMO_FICTIONAL_DATA_ONLY: 'true' },
@@ -24,7 +28,7 @@ describe('Deployment configuration', () => {
 describe('SMTP delivery configuration', () => {
   it.each(['465', '587'])('accepts authenticated TLS on port %s in production', port => {
     expect(validateEnvironment({ ...smtp, SMTP_PORT: port })).toMatchObject({ EMAIL_DELIVERY: 'smtp', SMTP_PORT: Number(port) });
-    expect(new EmailService(new ConfigService(validateEnvironment({ ...smtp, SMTP_PORT: port }))).enabled).toBe(true);
+    expect(new EmailService(new ConfigService(validateEnvironment({ ...smtp, SMTP_PORT: port })), noDb).enabled).toBe(true);
   });
   it.each(['sender@example.test', 'UGEM Operations <sender@example.test>', '<sender@example.test>'])('accepts the single sender %s', from => {
     expect(validateEnvironment({ ...smtp, EMAIL_FROM: from }).EMAIL_FROM).toBe(from);
@@ -36,9 +40,9 @@ describe('SMTP delivery configuration', () => {
     { SMTP_HOST: 'localhost', SMTP_PORT: '1025', SMTP_USER: '', SMTP_PASSWORD: '' },
   ])('rejects unsafe or incomplete production SMTP settings %#', override => { expect(() => validateEnvironment({ ...smtp, ...override })).toThrow(); });
   it('sends staff codes only from a separate STAFF_EMAIL_FROM, never the applicant sender', async () => {
-    expect(new EmailService(new ConfigService(validateEnvironment(smtp))).staffCodesEnabled).toBe(false);
+    expect(new EmailService(new ConfigService(validateEnvironment(smtp)), noDb).staffCodesEnabled).toBe(false);
     const staff = validateEnvironment({ ...smtp, STAFF_EMAIL_FROM: 'UGEM Workspace <no-reply@example.test>' });
-    const service = new EmailService(new ConfigService(staff));
+    const service = new EmailService(new ConfigService(staff), noDb);
     expect(service.staffCodesEnabled).toBe(true);
     const sent: { from: string }[] = [];
     (service as unknown as { transport: { sendMail: (message: { from: string }) => Promise<void> } }).transport = { sendMail: async message => { sent.push(message); } };
@@ -75,13 +79,13 @@ describe('Verification codes and email content', () => {
 });
 describe('Delivery attempts', () => {
   const service = (sendMail: jest.Mock) => {
-    const email = new EmailService(new ConfigService(validateEnvironment(smtp)));
+    const email = new EmailService(new ConfigService(validateEnvironment(smtp)), noDb);
     Object.assign(email, { transport: { sendMail } });
     jest.spyOn((email as unknown as { logger: { error: () => void } }).logger, 'error').mockImplementation(() => undefined);
     return email;
   };
   it('reports false instead of throwing when delivery is disabled', async () => {
-    await expect(new EmailService(new ConfigService(validateEnvironment(base))).sendVerificationCode('person@example.test', '01234567')).resolves.toBe(false);
+    await expect(new EmailService(new ConfigService(validateEnvironment(base)), noDb).sendVerificationCode('person@example.test', '01234567')).resolves.toBe(false);
   });
   it('retries a transient failure', async () => {
     const sendMail = jest.fn().mockRejectedValueOnce(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })).mockResolvedValueOnce({});
@@ -93,8 +97,18 @@ describe('Delivery attempts', () => {
     await expect(service(sendMail).sendVerificationCode('person@example.test', '01234567')).resolves.toBe(false);
     expect(sendMail).toHaveBeenCalledTimes(1);
   });
+  it('tells whose fault a refusal is from the email command that failed (section 93)', () => {
+    const code = (code: string, command?: string) => deliveryFailureCode(Object.assign(new Error('550 person@example.test'), { code, command }));
+    // One person's address: refused by the server, or by the mailer before it connects.
+    expect([code('EENVELOPE', 'RCPT TO'), code('EENVELOPE', 'API'), code('EENVELOPE')]).toEqual(['EENVELOPE', 'EENVELOPE', 'EENVELOPE']);
+    // The sender, the content or the message: the server is refusing the workspace.
+    expect([code('EENVELOPE', 'MAIL FROM'), code('EENVELOPE', 'DATA'), code('EMESSAGE', 'DATA'), code('EMESSAGE', 'MAIL FROM')]).toEqual(Array(4).fill('EMAIL_REFUSED'));
+    expect((['EAUTH', 'EENVELOPE', 'EMAIL_REFUSED', 'ETIMEDOUT', 'ECONNECTION', 'SEND_FAILED'] as const).filter(item => NEVER_RETRY.has(item))).toEqual(['EAUTH', 'EENVELOPE', 'EMAIL_REFUSED']);
+    // notification_deliveries.failureCode and job_runs.failureCode hold 32 characters.
+    expect(Math.max(...MESSAGE_REASONS.map(item => item.length))).toBeLessThanOrEqual(32);
+  });
   it('finishes background work before shutdown', async () => {
-    const email = new EmailService(new ConfigService(validateEnvironment(base)));
+    const email = new EmailService(new ConfigService(validateEnvironment(base)), noDb);
     let done = false;
     email.runInBackground(async () => { await new Promise(resolve => setTimeout(resolve, 50)); done = true; });
     await email.onApplicationShutdown();

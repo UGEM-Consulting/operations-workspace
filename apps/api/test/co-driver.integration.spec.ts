@@ -21,6 +21,7 @@ import { TelegramClient } from '../src/modules/updates/telegram.client';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { latestApplied, migrationNames, undoTo } from './migrations';
 import { contract, count, expectRefusalKeeps, expectRefusalSpendsNothing, expectStaleVersion } from './contracts';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'it' | 'gm' | 'manager';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -132,7 +133,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
   beforeEach(async () => {
     claudeAsked.length = 0; claudeEfforts.length = 0; claudePictures.length = 0; claudeAnswer = LOCKED; beforeAnswer = null; claudeUsage = { input_tokens: 5000, output_tokens: 1000 }; claudeStop = 'end_turn'; claudeHold = null;
     jest.restoreAllMocks();
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE');
     await reset();
     // Section 81 slice 3: Quick again for each test (not in reset, which also runs while a rollback test has walked the schema back).
     await db.query(`UPDATE claude_settings SET "coDriverEffort" = 'LOW', "coDriverReplies" = false`);
@@ -150,7 +151,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
   afterAll(async () => {
     if (closeSessions) await closeSessions(); if (app) await app.close();
     // Leaves nothing behind that would stop the migrations' rollback in other suites.
-    if (db?.isInitialized) { await db.query('TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE'); await reset(); /* Any month's usage row stops the Claude migration's rollback in later suites (retire-demo-database). */ await db.query('DELETE FROM claude_usage'); await db.destroy(); }
+    if (db?.isInitialized) { await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE'); await reset(); /* Any month's usage row stops the Claude migration's rollback in later suites (retire-demo-database). */ await db.query('DELETE FROM claude_usage'); await db.destroy(); }
     await new Promise<void>(resolve => claude.close(() => resolve()));
   });
 
@@ -773,7 +774,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
       const { open } = await tickets();
       await db.query(`INSERT INTO help_messages ("ticketId", author, text, "fromCoDriver") VALUES ($1, 'NOTE', 'Saved', true)`, [open.id]);
       await expect(undoTo(db, previous)).rejects.toThrow('a note was saved from a Co-driver answer');
-      await db.query('TRUNCATE help_tickets CASCADE');
+      await clearTables(db, 'TRUNCATE help_tickets CASCADE');
       await undoTo(db, previous);
       expect(await latestApplied(db)).toBe(previous);
     } finally { await db.runMigrations(); expect(await latestApplied(db)).toBe(latest); }

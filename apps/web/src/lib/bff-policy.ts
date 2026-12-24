@@ -57,18 +57,21 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && match(`auth/mfa/devices/${ID}/forget`, path)) ||
     (method === 'GET' && ['auth/mfa', 'auth/mfa/methods', 'auth/mfa/devices', 'settings/security'].includes(path)) || (method === 'PATCH' && ['settings/security', 'settings/it-targets', 'settings/help'].includes(path)) ||
     (method === 'POST' && match(`users/${ID}/mfa/reset`, path)) ||
-    // Section 67: the Security page's Unlock and Forget devices.
-    (method === 'POST' && (match(`users/${ID}/mfa/unlock`, path) || match(`users/${ID}/devices/forget-all`, path))) ||
-    (method === 'POST' && ['system-health/retry', 'accounts-register/mailboxes', 'accounts-register/paid-seats'].includes(path)) ||
+    // Section 92: Secure account (what is connected, then the action) and Sign out everywhere.
+    (method === 'GET' && match(`users/${ID}/ways-in`, path)) || (method === 'POST' && match(`users/${ID}/(secure|sign-out)`, path)) ||
+    // Section 67: the Security page's Unlock.
+    (method === 'POST' && match(`users/${ID}/mfa/unlock`, path)) ||
+    (method === 'POST' && ['system-health/retry', 'accounts-register/mailboxes', 'accounts-register/closures', 'accounts-register/paid-seats'].includes(path)) ||
     // IT help requests from Telegram (section 69).
     (method === 'GET' && match(`it/help/${ID}`, path)) || (method === 'POST' && (match(`it/help/${ID}/(reply|close|kind|urgent|link|move|person)`, path) || match(`it/help`, path) || match(`settings/help/groups/${ID}`, path))) ||
     // Section 74: possible requests from group messages, and Try a message.
     (method === 'GET' && path === 'it/help-possible') || (method === 'POST' && (match(`it/help-possible/${ID}/(create|add|not-it)`, path) || path === 'settings/help/keywords/try')) ||
     // Section 71 part 2: Google read-only checks (settings, Test connection, Read Google now, Mark as known, Check Google now).
     (method === 'PATCH' && path === 'google/settings') || (method === 'POST' && ['google/settings/test', 'google/read', 'google/known', 'google/known/remove', 'google/compare/group'].includes(path)) ||
-    (method === 'POST' && /^google\/checks\/(setup|removal|leave)\/[0-9a-f-]{36}$/.test(path)) ||
-    // Section 85 slice 1: Settings › RingCentral's switch and Test connection (administrators, the API checks).
-    (method === 'PATCH' && path === 'ringcentral/settings') || (method === 'POST' && path === 'ringcentral/settings/test') ||
+    (method === 'POST' && /^google\/checks\/(setup|removal|leave|account)\/[0-9a-f-]{36}$/.test(path)) ||
+    // Section 89: MCs' own RingCentral accounts (add, test, replace credentials, remove; administrators, the API checks).
+    (method === 'POST' && (path === 'ringcentral/connections' || /^ringcentral\/connections\/[0-9a-f-]{36}\/(test|read|credentials|remove)$/.test(path))) ||
+    (method === 'PATCH' && /^ringcentral\/connections\/[0-9a-f-]{36}\/checks$/.test(path)) ||
     // Slice 2: Check now on a checklist's RingCentral step.
     (method === 'POST' && /^ringcentral\/checks\/(setup|removal|leave)\/[0-9a-f-]{36}$/.test(path)) ||
     // Slice 3: Read RingCentral now, Mark as known and Not known any more on Compared with RingCentral.
@@ -76,12 +79,12 @@ export function allowedEndpoint(method: string, path: string): boolean {
     // Section 75: MC Google connections (add, test, replace the key, remove; administrators, the API checks).
     (method === 'POST' && (path === 'google/connections' || /^google\/connections\/[0-9a-f-]{36}\/(test|key|settings|remove)$/.test(path))) ||
     // Section 71 part 3: one-click actions (Create, Restore, Archive or Suspend, Sign out and set a new password).
-    (method === 'POST' && /^google\/actions\/(setup\/[0-9a-f-]{36}\/(create|restore|group)|removal\/[0-9a-f-]{36}\/(close|new-password|delete|delete-now|transfer|transfer-check|group))$/.test(path)) ||
+    (method === 'POST' && /^google\/actions\/(setup\/[0-9a-f-]{36}\/(create|restore|group)|removal\/[0-9a-f-]{36}\/(close|new-password|delete|delete-now|transfer|transfer-check|group)|account\/[0-9a-f-]{36}\/close)$/.test(path)) ||
     // Section 71 part 1, Sign in with Google: start and finish a sign-in, link and unlink their own Google account, and an
     // administrator's unlink in Staff accounts. Google's code arrives on /login/google and is sent here as JSON.
     (method === 'POST' && ['auth/google/start', 'auth/google/callback', 'auth/google/link', 'auth/google/unlink'].includes(path)) ||
     (method === 'POST' && match(`users/${ID}/google/unlink`, path)) ||
-    (method === 'POST' && match(`accounts-register/mailboxes/${ID}/remove`, path)) ||
+    (method === 'POST' && match(`accounts-register/(mailboxes|closures)/${ID}/remove`, path)) ||
     (method === 'PATCH' && /^users\/[0-9a-f-]{36}$/.test(path)) ||
     // The approver's own saved countersigning signature.
     // Own Telegram connection for workspace alerts.

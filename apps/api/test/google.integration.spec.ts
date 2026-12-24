@@ -9,6 +9,7 @@ import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
 import { GoogleModule } from '../src/modules/google/google.module';
 import { GoogleChecksService } from '../src/modules/google/google.service';
+import { AccountsRegisterService } from '../src/modules/it/accounts-register';
 import { Role, type User } from '../src/modules/users/user.entity';
 import { latestApplied, newestMigration, undoTo } from './migrations';
 
@@ -17,7 +18,7 @@ import { latestApplied, newestMigration, undoTo } from './migrations';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 interface FakeUser { id: string; primaryEmail: string; aliases?: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginTime: string; isEnrolledIn2Sv?: boolean }
 integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
-  let db: DataSource, server: Server, checks: GoogleChecksService, close: () => Promise<void>;
+  let db: DataSource, server: Server, checks: GoogleChecksService, register: AccountsRegisterService, close: () => Promise<void>;
   const asked: string[] = [];
   let failing = false, tokenBroken = false, rejectOnce = false, tokens = 0;
   /** In the Dispatch group through a group inside it, not directly. */
@@ -90,7 +91,7 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
     const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), GoogleModule] }).compile();
     const app = module.createNestApplication(); await app.init();
-    checks = app.get(GoogleChecksService);
+    checks = app.get(GoogleChecksService); register = app.get(AccountsRegisterService);
     close = async () => { await app.close(); };
     await db.query(`TRUNCATE google_known, google_group_members, google_directory_users, google_missed, company_mailboxes`);
     await db.query(`UPDATE google_settings SET "checksOn" = false, "dispatchGroup" = NULL, version = 1, "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastFailureCode" = NULL WHERE id = 1`);
@@ -180,9 +181,13 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
   });
 
   it('reads every user page by page, naming only the fields it uses, and the Dispatch group', async () => {
+    // Record as closed (section 87) promises that Compared with Google keeps showing a leaver's account only once there is a good read.
+    const covered = async () => (await register.list({ ...itUser, role: Role.IT_SPECIALIST } as User)).accounts.find(account => account.value === 'casey.google@example.test')!.closing!.values[0].covered;
+    expect(await covered()).toBe(false);
     asked.length = 0;
     const read = await checks.readNow(itUser);
     expect(read).toMatchObject({ read: true, users: 9, members: 2 });
+    expect(await covered()).toBe(true);
     const lists = asked.filter(line => line.startsWith('GET /admin/directory/v1/users?'));
     expect(lists).toHaveLength(2);
     // Only the company domain: other domains in the same Google account are other companies.
@@ -250,7 +255,7 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
 
     // Never Add while their removal is open (on their last day they're still ACTIVE): no row, and the route refuses.
     const [{ id: alexId }] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Alex' AND "lastName" = 'Google'`);
-    const [{ id: leaving }] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'SUSPEND', CURRENT_DATE) RETURNING id`,
+    const [{ id: leaving }] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'SUSPEND', (now() AT TIME ZONE 'America/New_York')::date) RETURNING id`,
       [alexId, manager.id, JSON.stringify({ displayName: 'Alex Google', position: 'DISPATCHER', companyEmail: 'alex.google@example.test' })]);
     expect(find((await checks.compare(itUser)).rows, 'alex.google@example.test')).toBeUndefined();
     await expect(checks.compareGroup(itUser, { kind: 'GROUP_MISSING', email: 'alex.google@example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });
@@ -329,6 +334,15 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail",status,"closedAt","createdBy") VALUES ($1,'Earlier','Old.Temp.Google@example.test','CLOSED',now(),$2)`, [samId, itUser.id]);
     try {
       expect((await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test')).toMatchObject({ kind: 'NOBODY_HERE', here: { memberId: samId, name: 'Sam Google' } });
+      // Once they have left (section 88) their own account still active is theirs; an address that is another account's alias now isn't.
+      const [was] = await db.query(`SELECT status, "leftAt" FROM dispatch_members WHERE id = $1`, [samId]);
+      await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [samId]);
+      expect((await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test')).toMatchObject({ kind: 'LEFT_ACTIVE', here: { memberId: samId } });
+      await db.query(`UPDATE google_directory_users SET "primaryEmail" = 'successor.google@example.test', aliases = '{old.temp.google@example.test}' WHERE "primaryEmail" = 'old.temp.google@example.test'`);
+      const now = (await checks.compare(itUser)).rows;
+      expect([now.find(entry => entry.email === 'old.temp.google@example.test'), now.find(entry => entry.email === 'successor.google@example.test')?.kind]).toEqual([undefined, 'NOBODY_HERE']);
+      await db.query(`UPDATE google_directory_users SET "primaryEmail" = 'old.temp.google@example.test', aliases = '{}' WHERE "primaryEmail" = 'successor.google@example.test'`);
+      await db.query(`UPDATE dispatch_members SET status = $2, "leftAt" = $3 WHERE id = $1`, [samId, was.status, was.leftAt]);
       await db.query(`UPDATE google_directory_users SET suspended = true WHERE "primaryEmail" = 'old.temp.google@example.test'`);
       expect((await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test')).toBeUndefined();
     } finally { await db.query(`UPDATE google_directory_users SET suspended = false WHERE "primaryEmail" = 'old.temp.google@example.test'`); await db.query('DELETE FROM member_company_accounts WHERE "memberId" = $1', [samId]); }
@@ -463,8 +477,12 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
   it('lets one API instance read at a time', async () => {
     await db.query(`UPDATE google_settings SET "readingUntil" = now() + interval '1 minute', "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
     asked.length = 0;
+    const finished = async () => (await db.query(`SELECT "lastFinishedAt" FROM job_runs WHERE job = 'GOOGLE_READ'`))[0]?.lastFinishedAt, before = await finished();
+    expect(before).toBeInstanceOf(Date);
     expect(await checks.readNow(itUser)).toEqual({ read: false, reading: true });
     expect(asked).toHaveLength(0);
+    // Section 90: another instance's read isn't this job finishing, so a lease nobody releases turns it Late.
+    expect(await finished()).toEqual(before);
     await db.query(`UPDATE google_settings SET "readingUntil" = NULL WHERE id = 1`);
   });
 

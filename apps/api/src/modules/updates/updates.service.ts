@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { HelpBot } from './help-bot';
 import { helpIntake, helpStart, helpTap, privateHelpLine, type HelpAction } from './help-intake';
-import { recordRun, trackJob } from '../health/job-runs';
+import { JOB_RULES, recordRun, trackJob } from '../health/job-runs';
 import { updatedRows } from '../../common/changed-rows';
 import { BadRequestException, BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager, IsNull, MoreThan } from 'typeorm';
 import { webOrigins } from '../../config/environment';
 import { EmailService } from '../email/email.service';
+import { type MessageReason, NEVER_RETRY } from '../../common/delivery-reasons';
 import { ApplicationActivity, ApplicationReview, DispatcherApplication, Invitation } from '../onboarding/entities';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { DECISION_STATUSES, type DecisionStatus, statusMessage } from './status-messages';
@@ -23,7 +24,7 @@ const LINK_TTL_MS = 30 * 60000;
 // Claim reports (section 50) come from group messages, so the bot reads its updates by itself as well as on demand. Section 53's
 // buttons must answer at once, so it keeps a waiting read open (waitLoop); with no recorded bot yet, or after failures, it
 // checks every CLAIM_POLL_MS instead.
-export const CLAIM_POLL_MS = 30000;
+export const CLAIM_POLL_MS = JOB_RULES.TELEGRAM_READ.everyMs;
 /** How long shutdown waits for the claims bot's queued messages. */
 const SHUTDOWN_BOT_MS = 10000;
 /** How long one instance keeps the waiting read (renewed every round, at most 25 seconds apart) before another may take it. */
@@ -63,9 +64,7 @@ export function passingFailure(error: unknown): boolean {
 // Outbox recovery: rows still PENDING ten minutes after their decision (or after a failed attempt), longer than an
 // unclaimed send by an older API version can take during an overlapping deploy, and SENDING claims
 // older than ten minutes (a sender that died) are claimed again, up to five attempts in total.
-export const DELIVERY_RETRY = { sweepMs: 120000, pendingAfter: '10 minutes', claimTimeout: '10 minutes', maxAttempts: 5, batch: 50 } as const;
-// Failures a later attempt cannot fix: credentials, address or content, blocked bot, nothing to send to.
-const PERMANENT_FAILURES = new Set(['EAUTH', 'EENVELOPE', 'EMESSAGE', 'FORBIDDEN', 'REJECTED', 'NO_ADDRESS', 'NOT_CONNECTED', 'DISABLED']);
+export const DELIVERY_RETRY = { sweepMs: JOB_RULES.STAFF_ALERTS.everyMs, pendingAfter: '10 minutes', claimTimeout: '10 minutes', maxAttempts: 5, batch: 50 } as const;
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 type Claimed = Pick<ApplicantUpdateDelivery, 'id' | 'reviewId' | 'channel' | 'status' | 'attempts'>;
 
@@ -103,7 +102,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
  onApplicationBootstrap() {
   if (this.timer) clearInterval(this.timer);
   this.sweep();
-  this.timer = setInterval(() => this.sweep(), DELIVERY_RETRY.sweepMs);
+  this.timer = setInterval(() => this.sweep(), JOB_RULES.APPLICANT_UPDATES.everyMs);
   this.timer.unref();
   if (this.pollTimer) clearInterval(this.pollTimer);
   if (this.telegram.enabled && this.config.get('NODE_ENV') !== 'test') void this.waitLoop();
@@ -338,7 +337,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   this.lastPollFailure = shown;
   // System health (section 67 part 2): when Telegram was last read, and why it last failed (a safe code).
   const problem = failure ?? (lasting ? 'CONFLICT' : null);
-  await recordRun(this.db, 'TELEGRAM_READ', problem ? { code: problem } : undefined, refused);
+  await recordRun(this.db, 'TELEGRAM_READ', problem ? { code: problem } : undefined, refused ? 'UNFINISHED' : undefined);
   // Only the claims manager's Check now (wait) hears that group messages couldn't be saved; a connect or link check isn't about them.
   if (failure === 'NOT_SAVED' && wait) throw new ServiceUnavailableException('Some Telegram messages couldn’t be saved. They’ll be tried again in a minute.');
   if (failure === 'NOT_SAVED' || failure === 'FAILED') throw new ServiceUnavailableException('Telegram messages couldn’t be checked just now. Try again in a minute.');
@@ -473,9 +472,9 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
  async queue(em: EntityManager, application: DispatcherApplication, review: ApplicationReview) {
   if (!DECISION_STATUSES.includes(review.newStatus)) return;
   const settings = await this.settingsFor(em, application.id);
-  const telegramSkipped = !this.telegram.enabled ? 'DISABLED' : settings.telegramChatId ? null : 'NOT_CONNECTED';
+  const telegramSkipped: MessageReason | null = !this.telegram.enabled ? 'DISABLED' : settings.telegramChatId ? null : 'NOT_CONNECTED';
   // Telegram chosen but unusable and email off (older records): fall back to email so the decision still arrives.
-  const channels: [UpdateChannel, boolean, string | null][] = [
+  const channels: [UpdateChannel, boolean, MessageReason | null][] = [
    ['EMAIL', settings.email || (settings.telegram && telegramSkipped !== null), this.email.enabled ? null : 'DISABLED'],
    ['TELEGRAM', settings.telegram, telegramSkipped],
   ];
@@ -523,15 +522,18 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
    const settings = await this.settingsFor(this.db.manager, application.id);
    const content = statusMessage(review.newStatus as DecisionStatus, application.id, `${webOrigins({ WEB_ORIGIN: this.config.getOrThrow<string>('WEB_ORIGIN') })[0]}/apply/resume`, application.applicantAccessUntil);
    for (const delivery of claimed.filter(row => row.reviewId === id)) {
-    let result: true | string;
-    if (delivery.channel === 'EMAIL') result = invitation.email ? await this.email.sendStatusUpdate(invitation.email, content) : 'NO_ADDRESS';
+    let result: true | MessageReason;
+    // Checked again when it goes (section 93): after a wait or Try again, the application may have moved on from this decision.
+    if (application.status !== review.newStatus) result = 'NO_LONGER_DUE';
+    else if (delivery.channel === 'EMAIL') result = invitation.email ? await this.email.sendStatusUpdate(invitation.email, content) : 'NO_ADDRESS';
     else if (!settings.telegramChatId) result = 'NOT_CONNECTED';
-    else result = await this.telegram.sendMessage(settings.telegramChatId, content.telegram).then(() => true as const, (error: unknown) => error instanceof TelegramError ? error.code : 'FAILED');
-    if (result !== true) this.logger.warn(`${delivery.channel === 'EMAIL' ? 'Email' : 'Telegram'} status update failed: ${result}`);
+    else result = await this.telegram.sendMessage(settings.telegramChatId, content.telegram).then(() => true as const, (error: unknown): MessageReason => error instanceof TelegramError ? error.code : 'FAILED');
+    const skipped = result === 'NO_LONGER_DUE';
+    if (result !== true && !skipped) this.logger.warn(`${delivery.channel === 'EMAIL' ? 'Email' : 'Telegram'} status update failed: ${result}`);
     // Transient failures return to PENDING for the sweeper until the attempts run out. Only this claim may finish the row.
-    const final = result === true || PERMANENT_FAILURES.has(result) || delivery.attempts >= DELIVERY_RETRY.maxAttempts;
+    const final = result === true || NEVER_RETRY.has(result) || delivery.attempts >= DELIVERY_RETRY.maxAttempts;
     await this.db.getRepository(ApplicantUpdateDelivery).update({ id: delivery.id, status: 'SENDING', attempts: delivery.attempts },
-     result === true ? { status: 'SENT', sentAt: new Date(), failureCode: null } : { status: final ? 'FAILED' : 'PENDING', failureCode: result.slice(0, 32) });
+     result === true ? { status: 'SENT', sentAt: new Date(), failureCode: null } : { status: skipped ? 'SKIPPED' : final ? 'FAILED' : 'PENDING', failureCode: result });
    }
   }
  }

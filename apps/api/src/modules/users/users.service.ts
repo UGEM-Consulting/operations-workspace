@@ -3,6 +3,9 @@ import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import { Role, User, UserStatus, publicUser } from './user.entity';
 import { CreateUserDto, UpdateUserDto } from './users.dto';
 import { generatePassword, hashPassword } from '../auth/password';
+import { AdministratorChanges } from '../auth/administrator-changes';
+import { NotificationsService } from '../updates/notifications.service';
+import { giveNewPassword } from '../auth/admin-password';
 import { revokeUserSessions } from '../auth/revoke';
 import { SecurityEventType, StaffSecurityEvent } from '../auth/mfa.entity';
 import { clearSavedSignature } from '../documents/saved-signature';
@@ -23,8 +26,10 @@ const CHANGE_EVENTS: { type: SecurityEventType; fields: string[]; revokes: boole
 ];
 @Injectable()
 export class UsersService {
-  constructor(private readonly db: DataSource) {}
+  constructor(private readonly db: DataSource, private readonly changes: AdministratorChanges, private readonly notifications: NotificationsService) {}
+  /** administratorsTold on each: whether anyone would get the message about a changed administrator (section 92 slice 4); an older API sends none and takes no code. */
   async list() {
+    const administratorsTold = await this.notifications.administratorsTold();
     const users = await this.db.getRepository(User).find({ order: { createdAt: 'ASC' }, take: 200 });
     const enrolled: { userId: string; method: string }[] = await this.db.query(`SELECT "userId", method FROM staff_mfa WHERE "confirmedAt" IS NOT NULL`);
     const methods = new Map(enrolled.map(row => [row.userId, row.method]));
@@ -34,7 +39,7 @@ export class UsersService {
     // Section 71 part 1: who linked Google, the email it has now and their last sign-in through it.
     const google = new Map((await this.db.query(`SELECT "userId", email, "lastSignInAt" FROM staff_google_links`) as { userId: string; email: string; lastSignInAt: Date | null }[]).map(row => [row.userId, row]));
     const viewAccess = (user: User) => grants.filter(row => row.userId === user.id && !ownsDepartment(user.role, row.department)).map(({ department, withFiles }) => ({ department, withFiles }));
-    return users.map(user => ({ ...publicUser(user), mfaEnabled: methods.has(user.id), mfaMethod: methods.get(user.id) ?? null, mustChangePassword: user.mustChangePassword, memberId: members.get(user.id) ?? null,
+    return users.map(user => ({ ...publicUser(user), mfaEnabled: methods.has(user.id), mfaMethod: methods.get(user.id) ?? null, mustChangePassword: user.mustChangePassword, administratorsTold, memberId: members.get(user.id) ?? null,
       viewAccess: user.role === Role.SYSTEM_ADMIN ? [] : viewAccess(user),
       google: google.has(user.id) ? { emailDiffers: google.get(user.id)!.email !== user.email.toLowerCase(), lastSignInAt: google.get(user.id)!.lastSignInAt } : null }));
   }
@@ -43,13 +48,12 @@ export class UsersService {
    * Either way someone else knows it, so the user must replace it at the first sign-in.
    */
   async create(dto: CreateUserDto, actor: User) {
-    const { password, memberId, viewAccess, ...fields } = dto;
+    const { password, memberId, viewAccess, code, ...fields } = dto;
     const grants = checkedGrants(dto.role, viewAccess ?? []);
     const generatedPassword = password === undefined ? generatePassword() : undefined;
     const passwordHash = await hashPassword(password ?? generatedPassword!);
     try {
-      return await this.db.transaction(async manager => {
-        await this.lockAdministration(manager, actor);
+      return await this.changes.run(actor, code, async manager => {
         const repo = manager.getRepository(User);
         const user = await repo.save(repo.create({ ...fields, passwordHash, mustChangePassword: true }));
         const link = await this.linkMember(manager, user, memberId);
@@ -58,9 +62,9 @@ export class UsersService {
         await syncSignIns(manager, [link.after], actor.id, false);
         const viewed = await saveGrants(manager, user.id, actor.id, grants);
         const provided = [...Object.entries(fields).filter(([, value]) => value !== undefined).map(([key]) => key), ...(link.changed ? ['memberId'] : []), ...(viewed ? ['viewAccess'] : [])];
-        await this.audit(manager, user.id, actor.id, SecurityEventType.USER_CREATED, { fields: [...provided, 'password'] });
+        await this.audit(manager, user.id, actor.id, SecurityEventType.USER_CREATED, { fields: [...provided, 'password'], role: user.role });
         if (viewed) await this.audit(manager, user.id, actor.id, SecurityEventType.USER_VIEW_ACCESS_CHANGED, viewed);
-        return { ...publicUser(user), viewAccess: grants, ...(generatedPassword ? { generatedPassword } : {}) };
+        return { result: { ...publicUser(user), viewAccess: grants, ...(generatedPassword ? { generatedPassword } : {}) }, administrator: user.role === Role.SYSTEM_ADMIN ? user.id : null };
       });
     } catch (error) { return this.handleError(error); }
   }
@@ -104,8 +108,7 @@ export class UsersService {
     const newPassword = generatedPassword ?? dto.password;
     const passwordHash = newPassword ? await hashPassword(newPassword) : undefined;
     try {
-      return await this.db.transaction(async manager => {
-        await this.lockAdministration(manager, actor);
+      return await this.changes.run(actor, dto.code, async manager => {
         const repo = manager.getRepository(User);
         const user = await repo.createQueryBuilder('user').addSelect('user.authVersion').setLock('pessimistic_write').where('user.id = :id', { id }).getOne();
         if (!user) throw new NotFoundException();
@@ -122,6 +125,7 @@ export class UsersService {
         const handedOver = wasResponsible && losesAccess ? await this.handOverFor(manager, id, dto.handOverTo, actor) : 0;
         // The editor submits every field; only real differences count as changes.
         const changed: string[] = EDITABLE.filter(key => dto[key] !== undefined && dto[key] !== user[key]);
+        const roleBefore = user.role, emergencyBefore = user.emergency;
         for (const key of changed) Object.assign(user, { [key]: dto[key as Editable] });
         const link = await this.linkMember(manager, user, dto.memberId);
         if (link.changed) changed.push('memberId');
@@ -129,9 +133,7 @@ export class UsersService {
         if (['email', 'role', 'memberId'].some(field => changed.includes(field)) || (changed.includes('status') && user.status === UserStatus.ACTIVE)) await this.companyEmailOnly(manager, user, link.after);
         if (passwordHash) {
           changed.push('password');
-          user.passwordHash = passwordHash;
-          // Someone else chose it (never the owner, refused above), so it is replaced at the next sign-in.
-          user.mustChangePassword = true;
+          await giveNewPassword(manager, user, actor.id, passwordHash, dto.again === true);
         }
         const events = CHANGE_EVENTS.filter(event => event.fields.some(field => changed.includes(field)));
         const sessionsRevoked = events.some(event => event.revokes);
@@ -177,9 +179,16 @@ export class UsersService {
         // Administrators must use an authenticator app; a new administrator with email codes sets one up at the next sign-in.
         if (changed.includes('role') && user.role === Role.SYSTEM_ADMIN) await removeEmailEnrolment(manager, id, actor.id);
         for (const event of events) {
-          await this.audit(manager, id, actor.id, event.type, { fields: event.fields.filter(field => changed.includes(field)), sessionsRevoked });
+          await this.audit(manager, id, actor.id, event.type, { fields: event.fields.filter(field => changed.includes(field)), sessionsRevoked,
+            // Section 92: which roles, and on or off. Never another value.
+            ...(event.type === SecurityEventType.USER_ROLE_CHANGED && changed.includes('role') ? { from: roleBefore, to: user.role } : {}),
+            ...(event.type === SecurityEventType.USER_STATUS_CHANGED ? { status: user.status } : {}) });
         }
-        return { ...publicUser(user), viewAccess: grants, sessionsRevoked, handedOver, ...(generatedPassword ? { generatedPassword } : {}) };
+        // Section 92 slice 4: anything but the name, of someone who is an administrator before or after.
+        // The web decides the same to show the code field (administratorChange in features/users/administrator-words.ts): keep both in step.
+        const access = events.some(event => event.type !== SecurityEventType.USER_NAME_CHANGED) || user.emergency !== emergencyBefore;
+        return { result: { ...publicUser(user), viewAccess: grants, sessionsRevoked, handedOver, ...(generatedPassword ? { generatedPassword } : {}) },
+          administrator: access && [roleBefore, user.role].includes(Role.SYSTEM_ADMIN) ? id : null };
       });
     } catch (error) { return this.handleError(error); }
   }
@@ -188,12 +197,6 @@ export class UsersService {
     if (!counts.total) return 0;
     if (!to) throw new ConflictException({ message: 'Choose who takes over their open records.', openRecords: counts });
     return handOver(manager, id, to, actor.id);
-  }
-  /** Serializes administrator mutations (preserving the final active administrator) and rechecks the actor in the transaction. */
-  private async lockAdministration(manager: EntityManager, actor: User) {
-    await manager.query('SELECT pg_advisory_xact_lock(42002026)');
-    const current = await manager.getRepository(User).findOneBy({ id: actor.id });
-    if (!current || current.role !== Role.SYSTEM_ADMIN || current.status !== UserStatus.ACTIVE) throw new BadRequestException('Administrator access changed');
   }
   // Metadata only: field names, never values.
   private async audit(manager: EntityManager, userId: string, actorId: string, type: SecurityEventType, metadata: StaffSecurityEvent['metadata']) {

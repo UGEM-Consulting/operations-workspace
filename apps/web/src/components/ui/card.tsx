@@ -8,9 +8,9 @@ export function Card({ className, interactive = false, ...props }: React.Compone
  * Title, description and at most one primary action (small buttons) at the top right. `headingRef` makes the heading a
  * focus target, for returning keyboard focus to the card after an action removes the button that started it.
  */
-export function CardHeader({ title, description, actions, as: Heading = "h2", className, headingRef }: { title: React.ReactNode; description?: React.ReactNode; actions?: React.ReactNode; as?: "h2" | "h3"; className?: string; headingRef?: React.Ref<HTMLHeadingElement> }) {
+export function CardHeader({ title, description, actions, as: Heading = "h2", className, headingRef, headingId }: { title: React.ReactNode; description?: React.ReactNode; actions?: React.ReactNode; as?: "h2" | "h3"; className?: string; headingRef?: React.Ref<HTMLHeadingElement>; /** A link on the page can land on this title, which takes the focus (give it a headingRef too). */ headingId?: string }) {
   return <div className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 pt-4 sm:px-5", className)}>
-    <div className="min-w-0"><Heading ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="text-[15px] font-semibold leading-[22px] focus:outline-none">{title}</Heading>{description && <p className="mt-0.5 text-[13px] leading-5 text-muted-foreground">{description}</p>}</div>
+    <div className="min-w-0"><Heading ref={headingRef} id={headingId} tabIndex={headingRef ? -1 : undefined} className={cn("text-[15px] font-semibold leading-[22px] focus:outline-none", headingId && "scroll-mt-20")}>{title}</Heading>{description && <p className="mt-0.5 text-[13px] leading-5 text-muted-foreground">{description}</p>}</div>
     {actions && <div className="-mt-1 flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
   </div>;
 }

@@ -21,6 +21,7 @@ import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { fileDate } from '../src/modules/dispatch/existing.service';
 import { documentStatus } from '../src/modules/documents/requirements';
 import { openRecords } from '../src/modules/onboarding/hand-over';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'manager' | 'other' | 'it';
 type Row = Record<string, unknown>;
@@ -68,7 +69,7 @@ integration('Existing dispatchers (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, applicant_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, applicant_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests CASCADE');
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['manager', Role.DISPATCHER_MANAGER], ['other', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: key, email: `existing.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
@@ -80,7 +81,7 @@ integration('Existing dispatchers (disposable PostgreSQL)', () => {
     await db.query(`INSERT INTO teams (name,"nameKey","mcId") VALUES ('Red team','red team',$1)`, [mc.id]);
     await db.query(`INSERT INTO job_titles (name,"nameKey") VALUES ('Dispatcher','dispatcher')`);
   });
-  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE invitations, mcs, dispatch_events, it_removal_requests, users CASCADE'); await db.destroy(); } });
+  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE invitations, mcs, dispatch_events, it_removal_requests, users CASCADE'); await db.destroy(); } });
 
   it('keeps this to dispatch managers and administrators', async () => {
     await agents.it.post('/api/dispatch/existing/check').set(headers).send({ rows: [base(2, 'Riley')] }).expect(403);

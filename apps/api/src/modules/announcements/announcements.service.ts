@@ -1,16 +1,17 @@
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
-import { noteJobFailure, skipJobRun, trackJob } from '../health/job-runs';
+import { JOB_RULES, noteJobFailure, trackJob, unfinishedJobRun } from '../health/job-runs';
 import { DataSource, EntityManager } from 'typeorm';
 import { ledTeams } from '../dispatch/create-member';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { TELEGRAM_FINAL, TelegramClient, TelegramError } from '../updates/telegram.client';
 import { DELIVERY_RETRY } from '../updates/updates.service';
 import { Role, type User } from '../users/user.entity';
+import type { MessageReason } from '../../common/delivery-reasons';
 
 export const ANNOUNCEMENT_MAX = 1000;
 // Telegram lets a bot delete its own messages in a group for 48 hours.
 const TAKE_BACK_HOURS = 48;
-const SWEEP_EVERY_MS = 60000;
+const SWEEP_EVERY_MS = JOB_RULES.ANNOUNCEMENTS.everyMs;
 // Work done while a request waits stops claiming after this, so the answer comes well inside the BFF's 90 seconds even with
 // Telegram timing out (10 seconds a call); what's left goes on in the background and the page refreshes until it's done.
 const REQUEST_BUDGET_MS = 20000;
@@ -158,7 +159,7 @@ export class AnnouncementsService implements OnApplicationBootstrap, BeforeAppli
 
   /** The timer: waiting sends, deletes to try again, and claims nobody finished. One run at a time on each instance. */
   async sweep() {
-    if (this.sweeping || !this.telegram.enabled) { skipJobRun(); return; }
+    if (this.sweeping || !this.telegram.enabled) { unfinishedJobRun(); return; }
     this.sweeping = true;
     try {
       await this.track(async () => {
@@ -226,7 +227,7 @@ export class AnnouncementsService implements OnApplicationBootstrap, BeforeAppli
     return false;
   }
   private async deliver(row: Claimed) {
-    const finish = (status: string, failureCode: string | null, messageId: string | null = null) => this.db.query(`UPDATE team_announcement_deliveries SET status = $2::varchar, "failureCode" = $3, "messageId" = $4,
+    const finish = (status: string, failureCode: MessageReason | null, messageId: string | null = null) => this.db.query(`UPDATE team_announcement_deliveries SET status = $2::varchar, "failureCode" = $3, "messageId" = $4,
       "sentAt" = CASE WHEN $2::varchar = 'SENT' THEN now() ELSE NULL END WHERE id = $1 AND status = 'SENDING' AND attempts = $5`, [row.id, status, failureCode, messageId, row.attempts]);
     const [item]: { text: string; authorName: string; authorRole: string; takenBackAt: Date | null }[] = await this.db.query(`SELECT text, "authorName", "authorRole", "takenBackAt" FROM team_announcements WHERE id = $1`, [row.announcementId]);
     if (!item || item.takenBackAt) return finish('SKIPPED', 'TAKEN_BACK');
@@ -243,7 +244,7 @@ export class AnnouncementsService implements OnApplicationBootstrap, BeforeAppli
       if (code === 'FORBIDDEN') await this.db.query(`UPDATE telegram_groups SET "lostAt" = now() WHERE id = $1 AND "lostAt" IS NULL`, [group.id]);
       // A timeout may have been posted anyway, and its copy couldn't be taken back: never sent again.
       if (code === 'TIMEOUT') return finish('FAILED', 'UNCONFIRMED');
-      return finish(TELEGRAM_FINAL.has(code) || row.attempts >= DELIVERY_RETRY.maxAttempts ? 'FAILED' : 'PENDING', code.slice(0, 32));
+      return finish(TELEGRAM_FINAL.has(code) || row.attempts >= DELIVERY_RETRY.maxAttempts ? 'FAILED' : 'PENDING', code);
     }
     // It's in the group now: nothing below may send it again. A failed write is tried once more, then left for the timer (UNCONFIRMED).
     await finish('SENT', null, messageId).catch(() => finish('SENT', null, messageId));

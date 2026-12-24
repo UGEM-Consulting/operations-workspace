@@ -18,6 +18,7 @@ import { SafetyModule } from '../src/modules/safety/safety.module';
 import { SearchModule } from '../src/modules/search/search.module';
 import { ViewModule } from '../src/modules/view/view.module';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'director' | 'viewer';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -48,7 +49,7 @@ integration('View-only access (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, staff_mfa, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, drivers CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, staff_mfa, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, drivers CASCADE');
     await db.query(`INSERT INTO load_board_accounts (provider, name, "nameKey", placeholder) VALUES ('DAT', 'DAT account not recorded', 'dat account not recorded', true), ('TRUCKSTOP', 'Truckstop account not recorded', 'truckstop account not recorded', true) ON CONFLICT DO NOTHING`);
     const passwordHash = await hashPassword(password);
     for (const key of Object.keys(ROLES) as Key[]) {
@@ -64,7 +65,7 @@ integration('View-only access (disposable PostgreSQL)', () => {
     [{ id: driverId }] = await db.query(`INSERT INTO drivers ("firstName","lastName",phone,"phoneKey","driverType","licenseType",status,"clearedAt") VALUES ('Dana','Okafor','+1 469 555 0190','4695550190','COMPANY','CDL_A','APPROVED',NULL) RETURNING id`);
     await db.query(`INSERT INTO driver_clearance_items ("driverId", key, status, result, "doneOn", "updatedAt") VALUES ($1, 'DRUG_TEST', 'COMPLETED', 'NEGATIVE', current_date, now())`, [driverId]);
   });
-  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE invitations, mcs, dispatch_events, drivers, users CASCADE'); await db.destroy(); } });
+  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE invitations, mcs, dispatch_events, drivers, users CASCADE'); await db.destroy(); } });
 
   it('gives and takes view access only as the rules allow, recording each change', async () => {
     await grant('director', [{ department: 'SAFETY', withFiles: false }], 400);

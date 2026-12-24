@@ -20,3 +20,8 @@ export async function completeMfa(agent: ReturnType<typeof request.agent>, heade
   await db.query(`UPDATE staff_mfa SET "lastUsedStep" = NULL WHERE "userId" = $1`, [userId]);
   return agent.post('/api/auth/mfa/verify').set(headers).send({ code: totpCode(secret) });
 }
+/** An administrator's own code for a change to an administrator account (section 92 slice 4), usable again within one 30-second step. */
+export async function ownCode(db: DataSource, userId: string, secret: string): Promise<string> {
+  await db.query(`UPDATE staff_mfa SET "lastUsedStep" = NULL WHERE "userId" = $1`, [userId]);
+  return totpCode(secret);
+}

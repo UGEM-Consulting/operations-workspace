@@ -1,9 +1,16 @@
 import type { StatusTone } from '../../components/ui/status-badge.tsx';
 import { phoneLabel } from '../../lib/phone.ts';
+import { possessive, refusedWhat } from './connection-words.ts';
 import type { RcCheck, RcLine } from './types.ts';
 
+/** Whose RingCentral a check asked: an MC's by name, plain RingCentral when nobody knows whose (section 89). */
+export const whose = (mcName: string | null | undefined) => mcName ? `${possessive(mcName)} RingCentral` : 'RingCentral';
 /** Section 85, slice 2 (RcStatesScreen): the badge on the RingCentral step's line. Red only when IT marked it Completed and RingCentral differs. */
-export function rcLabel(line: RcLine): { tone: StatusTone; label: string } {
+export function rcLabel(line: RcLine, mcName?: string | null): { tone: StatusTone; label: string } {
+  const says = badge(line);
+  return { ...says, label: says.label.replace('RingCentral', whose(mcName)) };
+}
+function badge(line: RcLine): { tone: StatusTone; label: string } {
   const differs = line.verdict === 'DIFFERS';
   if (line.theirs) return { tone: 'warning', label: 'Still on their own user' };
   if (line.byEmail && line.expected === 'ENABLED') return { tone: 'info', label: 'Found in RingCentral' };
@@ -32,19 +39,34 @@ export function rcDetail(check: RcCheck, line: RcLine): string {
     default: return STATUS[line.state] ? `${where}, ${STATUS[line.state]}` : where;
   }
 }
+/** Beside “Checked by hand”: why nothing was looked up. A refusal's day follows it on the page. */
+export function byHandWords(check: RcCheck): string {
+  const mc = check.mcName ? possessive(check.mcName) : 'the MC’s';
+  switch (check.why) {
+    case 'NOT_CONNECTED': return `${mc} RingCentral isn’t connected`;
+    case 'CHECKS_OFF': return `the checks of ${mc} RingCentral are off`;
+    case 'NOT_TESTED': return `the credentials of ${mc} RingCentral haven’t passed a test`;
+    case 'UNREADABLE': return `the credentials of ${mc} RingCentral can’t be opened`;
+    case 'REFUSED': return `RingCentral refused ${mc} ${refusedWhat(check.refusedCode).replace('the ', '')}`;
+    case 'NOT_LISTED': return 'not one of the test users, the only ones staging reads';
+    case 'NO_ACCOUNT': return 'not looked up: we don’t know which company’s RingCentral to check';
+    default: return 'not looked up';
+  }
+}
 /** RingCentral's part of the status line after Check now. */
 export function rcSummary(check: RcCheck): string {
-  if (check.refused) return 'RingCentral refused the workspace’s sign-in. Checks are paused until an administrator fixes it in Settings › RingCentral.';
+  const system = whose(check.mcName);
+  if (check.refused) return `RingCentral refused ${check.mcName ? possessive(check.mcName) : 'the MC’s'} sign-in. Its checks are paused until an administrator replaces the credentials in Settings › RingCentral.`;
   if (!check.on) return 'The RingCentral checks are off now.';
   if (check.byHand) return 'RingCentral is checked by hand for this person.';
   const line = check.lines.RINGCENTRAL;
   if (check.waiting) return line ? 'RingCentral asked us to wait, so this shows the last read. The next one starts by itself.' : 'RingCentral asked us to wait, so nothing was checked. Try again in a few minutes.';
-  if (!check.reachable) return `Couldn’t reach RingCentral${line ? ', so this shows the last read' : ''}. Try again in a few minutes.`;
+  if (!check.reachable) return `Couldn’t reach ${system}${line ? ', so this shows the last read' : ''}. Try again in a few minutes.`;
   if (!line) return '';
-  if (line.verdict === 'MATCHES') return 'RingCentral matches.';
-  if (line.byEmail) return `RingCentral has a user with their company email${STATUS[line.state] ? `, ${STATUS[line.state]}` : ''}.`;
-  if (line.verdict === 'DIFFERS' && line.state === 'ENABLED') return `RingCentral says ${line.extension ? `ext. ${line.extension}` : 'the user'} is still enabled.`;
-  return `${rcLabel(line).label}.`;
+  if (line.verdict === 'MATCHES') return `${system} matches.`;
+  if (line.byEmail) return `${system} has a user with their company email${STATUS[line.state] ? `, ${STATUS[line.state]}` : ''}.`;
+  if (line.verdict === 'DIFFERS' && line.state === 'ENABLED') return `${system} says ${line.extension ? `ext. ${line.extension}` : 'the user'} is still enabled.`;
+  return `${rcLabel(line, check.mcName).label}.`;
 }
 /** Whether RingCentral has something to check on this checklist (an older API, checks off or by hand: nothing). */
 export const rcChecks = (check: RcCheck | null | undefined): check is RcCheck => !!check?.on && !check.byHand && (!!check.lines.RINGCENTRAL || !check.reachable);

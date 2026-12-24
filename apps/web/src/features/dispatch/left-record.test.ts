@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { itNotAsked, lastWorked, recordChangeItems } from './left-record.ts';
+import { itNotAsked, lastWorked, nothingToRestore, recordChangeItems } from './left-record.ts';
 
 const period = (mc: string | null) => ({ id: 'p', mcId: mc ? 'm' : null, mc, teamId: null, team: null, startedAt: '2024-03-04T12:00:00.000Z', endedAt: '2025-06-30T12:00:00.000Z' });
 describe('the page of someone who left', () => {
@@ -14,6 +14,20 @@ describe('the page of someone who left', () => {
   it('tells IT access apart when nothing was recorded', () => {
     assert.match(itNotAsked(true), /Ask only if their accounts might still be open/);
     assert.match(itNotAsked(false), /nothing for IT to close/);
+  });
+});
+describe('Undo leaving with no step to restore', () => {
+  it('never says nothing was removed while an account at another company is closed', () => {
+    for (const open of [true, false]) for (const closed of [1, 2]) {
+      const { title, text } = nothingToRestore(open, closed);
+      assert.doesNotMatch(`${title} ${text}`, /hadn’t removed anything|nothing to restore|Nothing/);
+      assert.match(`${title} ${text}`, /no restore checklist/);
+      assert.match(text, closed === 1 ? /another company/ : /other companies/);
+    }
+  });
+  it('says so when IT really did nothing that needs restoring', () => {
+    assert.match(nothingToRestore(true, 0).text, /hadn’t removed anything yet/);
+    assert.equal(nothingToRestore(false, 0).title, 'Nothing for IT to restore');
   });
 });
 describe('changes to the record in History', () => {

@@ -39,6 +39,7 @@ Same build and start commands as production (`render.yaml`):
 | `PII_ENCRYPTION_KEY` | New value (once driver applications are deployed); never the production key |
 | `PHONE_HASH_KEY` | New value (section 82 slice 2); never the production key. Set it before the API with slice 2 deploys: the API doesn't start without it. |
 | `GOOGLE_KEYS_ENCRYPTION_KEY` | New value (section 75, MC Google connections); never the production key. A key copied from production then can't be opened on staging. |
+| `RINGCENTRAL_KEYS_ENCRYPTION_KEY` | New value (section 89, MCs' RingCentral accounts); never the production key. Without it an MC's account can't be added. The old RINGCENTRAL_CLIENT_ID, _CLIENT_SECRET, _JWT and _ONLY_EMAILS are not used any more (Dec 24, 2026). |
 | `TELEGRAM_*` | Once applicant Telegram updates are deployed: a **separate test bot** (for example *UGEM Hiring Staging*). Staging and production must not share one bot, because each reads the bot's pending messages and would take the other's. |
 
 Generate a random secret locally with:
@@ -62,4 +63,4 @@ Keep Fluid Compute on, as in production. Vercel Deployment Protection may stay o
 
 ## Deploying
 
-Staging deploys itself from `dev`: after a merge into `dev` is pushed, Vercel deploys the staging web (GitHub shows its check on the commit) and Render deploys the staging API (migrations run on start). Nothing needs a manual redeploy; production deploys from `main` only. After each deploy GitHub Actions checks the API health and the sign-in page ([deploys](workflow/deploys.md)).
+Staging deploys itself from `dev`: after a merge into `dev` is pushed, Vercel deploys the staging web (GitHub shows its check on the commit) and Render deploys the staging API (migrations run on start). Nothing needs a manual redeploy; production deploys from `main` only. Vercel builds only `dev` and `main` (`git.deploymentEnabled` in `apps/web/vercel.json`, Dec 23, 2026): previews of every session branch used up its 100 deployments a day, and `dev` was refused. Vercel says so on the commit ("Deployment rate limited") and the staging web stays on the older version until the next deployment of `dev`; the after-deploy check still passes, since it checks only the API's commit. A branch made before this change keeps building until it merges `dev`. After each deploy GitHub Actions checks the API health and the sign-in page ([deploys](workflow/deploys.md)).

@@ -4,7 +4,7 @@ import { readUser } from '../src/modules/google/google.client';
 import { signInDay } from '../src/modules/google/google.service';
 import { GoogleActionsService } from '../src/modules/google/google-actions';
 import { Role, type User } from '../src/modules/users/user.entity';
-import { readingHours } from '../src/modules/google/google.service';
+import { readingHours } from '../src/modules/health/job-runs';
 
 // Section 71 part 2 (read-only Google checks, approved to build Dec 10, 2026): how Google's answers are read, when the
 // hourly read runs, and what the API's environment accepts. Fictional values only.

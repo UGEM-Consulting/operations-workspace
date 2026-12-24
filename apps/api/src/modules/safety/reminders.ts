@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { noteJobFailure, skipJobRun, trackJob } from '../health/job-runs';
+import { JOB_RULES, noteJobFailure, trackJob, unfinishedJobRun } from '../health/job-runs';
 import { alertTargets, queueGroupAlert } from '../updates/groups';
 import { TelegramGroupsService } from '../updates/groups.service';
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, ForbiddenException, Injectable, Logger, OnApplicationBootstrap, UnauthorizedException } from '@nestjs/common';
@@ -8,6 +8,7 @@ import type { Request } from 'express';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { webOrigins } from '../../config/environment';
 import { EmailService } from '../email/email.service';
+import { type MessageReason, NEVER_RETRY } from '../../common/delivery-reasons';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { TelegramClient, TelegramError } from '../updates/telegram.client';
 import { UpdatesService } from '../updates/updates.service';
@@ -29,22 +30,22 @@ export const DRIVER_STEPS = [30, 7, 0] as const;
 // Reminders go out once a US Eastern day, from this hour; the run is serialized across API instances by this lock.
 const SEND_HOUR = 8;
 const RUN_LOCK = 42002038;
-const FIRST_AFTER_MS = 60_000, EVERY_MS = 10 * 60_000;
+const FIRST_AFTER_MS = 60_000, EVERY_MS = JOB_RULES.SAFETY_REMINDERS.everyMs;
 // The same outbox rules as the other notifications: stale PENDING and SENDING rows are claimed again, up to five attempts.
 const RETRY = { pendingAfter: '10 minutes', claimTimeout: '10 minutes', maxAttempts: 5, batch: 50 } as const;
-const PERMANENT_FAILURES = new Set(['EAUTH', 'EENVELOPE', 'EMESSAGE', 'FORBIDDEN', 'REJECTED', 'NO_ADDRESS', 'NOT_CONNECTED', 'DISABLED', 'INACTIVE']);
 // Outcomes that mean there is nothing to send any more, recorded as SKIPPED: the document was renewed, its date was
-// corrected, the driver sent a new scan that waits for its check, or the driver left (or, for staff, nothing is still due).
-const NOTHING_TO_SEND = new Set(['RENEWED', 'CHANGED', 'WAITING', 'CLOSED']);
+// corrected, the driver sent a new scan that waits for its check, or the driver left (or, for staff, nothing is still due,
+// or they no longer work in Safety).
+const NOTHING_TO_SEND: ReadonlySet<MessageReason> = new Set<MessageReason>(['RENEWED', 'CHANGED', 'WAITING', 'CLOSED', 'NOT_RECIPIENT']);
 // Telegram failures after which the same message goes by email instead: the chat is gone or the bot was blocked.
-const TELEGRAM_GONE = new Set(['NOT_CONNECTED', 'FORBIDDEN']);
+const TELEGRAM_GONE: ReadonlySet<MessageReason> = new Set<MessageReason>(['NOT_CONNECTED', 'FORBIDDEN']);
 /** Final outcomes that never reached the staff member: their morning message's steps are released (sendStaff). */
-const UNREACHED = new Set(['INACTIVE', 'NO_ADDRESS', 'NOT_CONNECTED', 'FORBIDDEN']);
+const UNREACHED: ReadonlySet<MessageReason> = new Set<MessageReason>(['INACTIVE', 'NOT_RECIPIENT', 'NO_ADDRESS', 'NOT_CONNECTED', 'FORBIDDEN']);
 const DRIVER_LINK_MS = 7 * 86400_000, OWN_LINK_MS = 30 * 60_000;
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
 type Claimed = { id: string; reminderId: string | null; batchId: string | null; channel: Channel; status: string; attempts: number };
-type Outcome = { result: true | string; channel: Channel };
+type Outcome = { result: true | MessageReason; channel: Channel };
 type Message = { email: { subject: string; text: string; html: string }; telegram: string; button?: { text: string; url: string } };
 interface Subject { subject: 'DOCUMENT' | 'OWNER_DOCUMENT' | 'ANNUAL_REVIEW' | 'UNIT_REGISTRATION' | 'UNIT_INSPECTION' | 'UNIT_PERMIT'; subjectId: string; driverId: string | null; kind: string; dueOn: string;
  // Read with the subjects, so queueing needs no query per driver. A unit's date goes to its responsible Safety Manager.
@@ -80,7 +81,7 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
 
  /** Never throws: the next tick tries again. A failed run never keeps the retries of earlier messages from going out. */
  async tick(now = new Date()) {
-  if (this.running) { skipJobRun(); return; }
+  if (this.running) { unfinishedJobRun(); return; }
   this.running = true;
   let ids: string[] = [];
   try { ids = await this.run(now); } catch (error) { noteJobFailure(error); this.logger.warn('Reminder run failed'); }
@@ -93,13 +94,14 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   * already done (another instance, or an earlier tick) records nothing.
   */
  async run(now = new Date()): Promise<string[]> {
-  if (!this.sending) return [];
+  // Nothing can be sent: not set up, never a run that worked (section 90).
+  if (!this.sending) { unfinishedJobRun(); return []; }
   const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(now));
   if (hour < SEND_HOUR) return [];
   const today = usDay('latest', now);
   return this.db.transaction(async em => {
    const [{ locked }] = await em.query('SELECT pg_try_advisory_xact_lock($1) AS locked', [RUN_LOCK]);
-   if (!locked) { skipJobRun(); return []; }
+   if (!locked) { unfinishedJobRun(); return []; }
    const [started]: { day: string }[] = await em.query(`INSERT INTO safety_reminder_runs (day) VALUES ($1) ON CONFLICT DO NOTHING RETURNING day`, [today]);
    if (!started) return [];
    const subjects = await this.subjects(em, today);
@@ -253,9 +255,9 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   for (const delivery of claimed) {
    const { result, channel } = await this.send(delivery).catch((): Outcome => ({ result: 'FAILED', channel: delivery.channel }));
    if (result !== true && !NOTHING_TO_SEND.has(result)) this.logger.warn(`Reminder ${channel} failed: ${result}`);
-   const final = result === true || NOTHING_TO_SEND.has(result) || PERMANENT_FAILURES.has(result) || delivery.attempts >= RETRY.maxAttempts;
+   const final = result === true || NOTHING_TO_SEND.has(result) || NEVER_RETRY.has(result) || delivery.attempts >= RETRY.maxAttempts;
    await this.db.query(`UPDATE safety_reminder_deliveries SET status = $3, "failureCode" = $4, "sentAt" = $5, channel = $6 WHERE id = $1 AND status = 'SENDING' AND attempts = $2`,
-    [delivery.id, delivery.attempts, result === true ? 'SENT' : NOTHING_TO_SEND.has(result) ? 'SKIPPED' : final ? 'FAILED' : 'PENDING', result === true ? null : result.slice(0, 32), result === true ? new Date() : null, channel]);
+    [delivery.id, delivery.attempts, result === true ? 'SENT' : NOTHING_TO_SEND.has(result) ? 'SKIPPED' : final ? 'FAILED' : 'PENDING', result === true ? null : result, result === true ? new Date() : null, channel]);
   }
  }
  private send(delivery: Claimed): Promise<Outcome> {
@@ -267,7 +269,7 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   */
  private async deliverMessage(channel: Channel, chatId: string | null, address: string | null, message: Message, gone?: () => Promise<void>): Promise<Outcome> {
   if (channel === 'TELEGRAM') {
-   const result = chatId ? await this.telegram.sendMessage(chatId, message.telegram, message.button).then(() => true as const, (error: unknown) => error instanceof TelegramError ? error.code : 'FAILED') : 'NOT_CONNECTED';
+   const result = chatId ? await this.telegram.sendMessage(chatId, message.telegram, message.button).then(() => true as const, (error: unknown): MessageReason => error instanceof TelegramError ? error.code : 'FAILED') : 'NOT_CONNECTED';
    if (result === true || !TELEGRAM_GONE.has(result)) return { result, channel };
    if (result === 'FORBIDDEN' && gone) await gone();
    if (!address || !this.email.enabled) return { result, channel };
@@ -325,13 +327,15 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   // Couldn't reach them (left, changed role, a GM with no email allowed, or their chat is gone): a morning message's steps
   // are released, so the next run records them again for whoever should be told then (the Safety Director, if the driver's
   // Safety Manager became GM), and this person gets them again once they can be reached.
-  if (UNREACHED.has(outcome.result as string)) await this.db.query(`DELETE FROM safety_reminders r USING safety_reminder_batches b WHERE r."batchId" = b.id AND b.id = $1 AND b.kind = 'DAILY'`, [batchId]);
+  if (outcome.result !== true && UNREACHED.has(outcome.result)) await this.db.query(`DELETE FROM safety_reminders r USING safety_reminder_batches b WHERE r."batchId" = b.id AND b.id = $1 AND b.kind = 'DAILY'`, [batchId]);
   return outcome;
  }
  private async sendStaffOnce(batchId: string, channel: Channel): Promise<Outcome> {
   const [batch]: { recipientId: string; kind: 'DAILY' | 'WEEKLY'; day: string }[] = await this.db.query(`SELECT "recipientId", kind, to_char(day, 'YYYY-MM-DD') AS day FROM safety_reminder_batches WHERE id = $1`, [batchId]);
   const user = await this.db.getRepository(User).findOneBy({ id: batch.recipientId });
-  if (!user || user.status !== UserStatus.ACTIVE || ![Role.SAFETY_STAFF, ...SAFETY_LEADERS].includes(user.role)) return { result: 'INACTIVE', channel };
+  if (!user || user.status !== UserStatus.ACTIVE) return { result: 'INACTIVE', channel };
+  // On, with another role now: not for them any more, which isn't a failure (section 93).
+  if (![Role.SAFETY_STAFF, ...SAFETY_LEADERS].includes(user.role)) return { result: 'NOT_RECIPIENT', channel };
   const url = `${this.origin()}/safety/expiring`, today = usDay('latest');
   let message: Message;
   if (batch.kind === 'WEEKLY') message = weeklySummaryMessage(await this.weeklyCounts(today), url);

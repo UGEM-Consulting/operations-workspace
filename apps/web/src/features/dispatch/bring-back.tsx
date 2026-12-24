@@ -16,6 +16,8 @@ import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import { middayIso, dayLabel } from '@/lib/navigation';
 import { EmailAfterFields } from '../it/email-choice';
 import type { EmailChoice } from '../it/email-words';
+import { possessive } from '../google/types';
+import { nothingToRestore } from './left-record';
 import { fullName, type BringBackOptions, type EndedSeat, type Choice, type MemberProfile, type TeamRow } from './types';
 
 /**
@@ -53,6 +55,11 @@ export function UndoWindowAlert({ member }: { member: MemberProfile }) {
   const days = Math.max(0, Math.round((Date.parse(`${easternToday()}T12:00:00Z`) - Date.parse(`${member.leftAt.slice(0, 10)}T12:00:00Z`)) / 86400_000));
   return <Alert tone="info" title={days === 0 ? 'Left today' : `Left ${plural(days, 'day')} ago`}><p>If {member.firstName} didn’t really leave, use Undo leaving in More actions until <Day day={until} />. After that, Rehire brings them back.</p></Alert>;
 }
+
+/** Section 88: an account at another company IT closed when they left. Neither Undo leaving nor Rehire opens it again. */
+const otherEmailWords = (row: NonNullable<BringBackOptions['undo']['notBack']['otherEmails']>[number]) => row.did === 'DELETED' ? `Their email at ${row.company} was deleted. Google restores a deleted account for 20 days only, by hand in ${possessive(row.company)} Admin console.${row.number ? ' Their RingCentral user there is closed too.' : ''}`
+      : row.number ? `Their email and RingCentral user at ${row.company} are closed. IT can restore them by hand. Then an administrator opens them again on their page.` : `Their email at ${row.company} is closed. IT can restore it in ${possessive(row.company)} Admin console. Then an administrator opens it again on their page.`;
+const otherNumberWords = (company: string) => `Their RingCentral user at ${company} is closed. IT can restore it by hand. Then an administrator opens it again on their page.`;
 
 /** Back after leaving (RehiredProfileScreen): the latest rehire, and the stay before it. */
 export function lastRehire(member: MemberProfile) {
@@ -101,7 +108,7 @@ export function UndoLeavingDialog({ member, onClose }: { member: MemberProfile; 
     ...notBack.supports.map(row => `${row.name} (${row.supportType === 'UPDATER' ? 'updater' : 'support'}) ${row.status === 'LEFT' ? 'has left' : `now helps ${row.now ?? 'nobody'}`}: change their dispatcher on ${row.name.split(' ')[0]}’s page.`),
     ...notBack.ledTeams.map(team => `Team lead of ${team}: choose them again on the team page.`),
     ...(options?.endedSeats ? [] : notBack.seats ?? []).map(seat => `Their ${PROVIDERS[seat.provider] ?? seat.provider} seat on ${seat.name} ended: IT or an administrator adds it again from the Load boards card.`),
-    ...(notBack.otherEmails ?? []).map(row => `Their email at ${row.company} is ${row.did.toLowerCase()}: ${row.did === 'DELETED' ? 'Google restores a deleted account for 20 days only, by hand in that company’s Admin console.' : 'IT can restore it by hand in that company’s Admin console.'}`),
+    ...(notBack.otherEmails ?? []).map(otherEmailWords), ...(notBack.otherNumbers ?? []).map(otherNumberWords),
     ...(notBack.sharing ?? []).map(row => row.user ? `${row.user} stopped using their ${KIND_WORDS[row.kind]}: record it again if they still use it.` : `${first} stopped using ${row.owner ?? 'someone'}’s ${KIND_WORDS[row.kind]}: record it again if they still use it.`)] : [];
   // What IT is asked to do, from the steps the API restores (an older API sends none, and the earlier wording shows).
   const restoreWords = undo?.restore ? [
@@ -109,6 +116,7 @@ export function UndoLeavingDialog({ member, onClose }: { member: MemberProfile; 
     undo.restore.includes('RINGCENTRAL') ? (options?.ringCentral?.restorable ? 'enable the RingCentral user with SMS and call recording' : 'set up a new RingCentral number') : null,
     undo.restore.includes('DISPATCH_GROUP') ? 'add back the Dispatch group' : null, undo.restore.includes('BUSINESS_SOFTWARE') ? 'add back business software' : null,
     undo.restore.includes('EQUIPMENT') ? 'give back their equipment' : null].filter((item): item is string => !!item) : null;
+  const nothing = nothingToRestore(!!removal?.open, (notBack?.otherEmails?.length ?? 0) + (notBack?.otherNumbers?.length ?? 0));
   // IT setup the leaving cancelled carries on, so they're Onboarding until IT finishes it.
   const onboarding = undo?.status === 'ONBOARDING';
   return <Dialog open onClose={onClose} size="lg" title={`Undo ${name}’s leaving`} busy={pending}
@@ -128,9 +136,9 @@ export function UndoLeavingDialog({ member, onClose }: { member: MemberProfile; 
         {email?.was === 'DELETED' && email.deletedOn && (email.restorable
           ? <Alert tone="warning" title={<>Their company email was deleted on <Day day={email.deletedOn} /></>}><p>IT can restore it until <Day day={email.restorableUntil!} />. After that IT creates a new email instead.</p></Alert>
           : <Alert tone="warning" title="Their company email can’t be restored"><p>{email.why} IT creates a new one on the restore checklist.</p></Alert>)}
-        {removal && (removal.open ? <Alert tone="info" title="IT stops removing their access"><p>{restoreWords ? (restoreWords.length ? `IT had already started, so undoing asks IT to ${listWords(restoreWords)}.` : 'IT hadn’t removed anything yet, so there is nothing to restore.') : 'Anything IT had already done goes on a restore checklist for IT.'}</p></Alert>
-          : <Alert tone="info" title={restoreWords && !restoreWords.length ? 'Nothing for IT to restore' : 'IT gets a restore checklist'}><p>IT finished removing {first}’s access{removal.completedAt ? <> on <LocalTime iso={removal.completedAt} format="date" /></> : null}.{' '}
-            {restoreWords ? (restoreWords.length ? `Undoing asks IT to ${listWords(restoreWords)}.` : 'Nothing IT did needs restoring.')
+        {removal && (removal.open ? <Alert tone="info" title="IT stops removing their access"><p>{restoreWords ? (restoreWords.length ? `IT had already started, so undoing asks IT to ${listWords(restoreWords)}.` : nothing.text) : 'Anything IT had already done goes on a restore checklist for IT.'}</p></Alert>
+          : <Alert tone="info" title={restoreWords && !restoreWords.length ? nothing.title : 'IT gets a restore checklist'}><p>IT finished removing {first}’s access{removal.completedAt ? <> on <LocalTime iso={removal.completedAt} format="date" /></> : null}.{' '}
+            {restoreWords ? (restoreWords.length ? `Undoing asks IT to ${listWords(restoreWords)}.` : nothing.text)
               : `Undoing asks IT to ${[email && email.restorable ? `restore the ${email.was ? EMAIL_WAS[email.was].toLowerCase() : ''} email`.replace('  ', ' ') : null, options.ringCentral ? 'enable the RingCentral user with SMS and call recording' : null, 'add back the Dispatch group and business software'].filter(Boolean).join(', ')}.`}</p></Alert>)}
         <p className="text-[13px] leading-5 text-muted-foreground">{first} isn’t messaged. History keeps the leaving and shows it was undone.</p>
         <Notice message={error} error /><PendingHint pending={pending} />
@@ -152,6 +160,7 @@ export function RehireDialog(props: RehireProps) {
 /** The form, once their old accounts are known: it starts from where they were before, when that's still active. */
 function RehireForm({ member, mcs, teams, jobTitles, dispatchers, onClose, options }: RehireProps & { options: BringBackOptions }) {
   const router = useRouter(), toast = useToast(), previous = options.rehire.previous;
+  const elsewhere = [...(options.undo.notBack.otherEmails ?? []).map(otherEmailWords), ...(options.undo.notBack.otherNumbers ?? []).map(otherNumberWords)];
   const active = <T extends { id: string; archived: boolean }>(list: T[], id: string | null) => id && list.some(item => item.id === id && !item.archived) ? id : '';
   const [pending, setPending] = useState(false), [error, setError] = useState('');
   const [position, setPosition] = useState<'DISPATCHER' | 'SUPPORT' | 'UPDATER'>(previous.position);
@@ -244,6 +253,8 @@ function RehireForm({ member, mcs, teams, jobTitles, dispatchers, onClose, optio
           <Checkbox label="Equipment" description="Laptop and headset." checked={equipment} onChange={event => setEquipment(event.target.checked)} />
           {dispatcher && <p className="text-[13px] leading-5 text-muted-foreground">IT also adds a dispatcher back to the Dispatch group.</p>}
         </CardBody></Card>
+        {elsewhere.length > 0 && <Card><CardHeader title="Doesn’t come back by itself" description={`Closed when ${first} left. IT isn’t asked to open ${elsewhere.length === 1 ? 'it' : 'them'} again.`} />
+          <CardBody><ul className="list-disc space-y-1 pl-5 text-sm">{elsewhere.map((words, index) => <li key={index}>{words}</li>)}</ul></CardBody></Card>}
         {options.endedSeats && <EndedSeatsPick seats={options.endedSeats} value={seatAdds} onChange={setSeatAdds} />}
         <p className="text-[13px] leading-5 text-muted-foreground">{first} isn’t messaged. Documents they signed stay on file.</p>
         <Notice message={error} error /><PendingHint pending={pending} />

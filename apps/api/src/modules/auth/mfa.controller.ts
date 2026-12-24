@@ -1,14 +1,16 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import { Role } from '../users/user.entity';
-import { ConfirmedDto, MfaChallengeDto, MfaCodeDto, MfaVerifyDto, MfaEnrolmentDto, MfaPolicyDto, MfaReplacementConfirmDto, MfaReplacementDto } from './mfa.dto';
+import { MfaChallengeDto, MfaCodeDto, MfaVerifyDto, MfaEnrolmentDto, MfaPolicyDto, MfaReplacementConfirmDto, MfaReplacementDto, ResetTwoStepDto, UnlockDto } from './mfa.dto';
 import { MfaService } from './mfa.service';
 import { AllowPendingMfa, Roles, STAFF } from './policy';
 import { DataSource } from 'typeorm';
+import { SecureAccountService } from './secure-account';
+import { SecurityHistoryDto, SecurityHistoryService } from './security-history';
 import { AuthRequest } from './session';
 import { forgetDevices } from './trusted-devices';
 @Controller()
 export class MfaController {
-  constructor(private readonly mfa: MfaService, private readonly db: DataSource) {}
+  constructor(private readonly mfa: MfaService, private readonly db: DataSource, private readonly accounts: SecureAccountService, private readonly securityHistory: SecurityHistoryService) {}
   // Second sign-in step: only a pending 'verify' session reaches it; the service re-reads that state.
   @Roles(...STAFF) @AllowPendingMfa('verify') @Post('auth/mfa/verify') @HttpCode(200)
   verify(@Body() input: MfaVerifyDto, @Req() req: AuthRequest) { return this.mfa.verifyLogin(req, input.code, input.trustDevice === true); }
@@ -45,15 +47,20 @@ export class MfaController {
   forgetAll(@Req() req: AuthRequest) { return forgetDevices(this.db, req.currentUser, req, null); }
   @Roles(...STAFF) @Post('auth/mfa/devices/:id/forget') @HttpCode(200)
   forget(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthRequest) { return forgetDevices(this.db, req.currentUser, req, id); }
+  // Section 92 slice 2: with a new password, shown once.
   @Roles(Role.SYSTEM_ADMIN) @Post('users/:id/mfa/reset') @HttpCode(200)
-  reset(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthRequest) { return this.mfa.adminReset(req.currentUser, id); }
-  // Section 67: the Security page (administrators): people, lockouts, devices and the security history; Unlock; Forget devices.
+  reset(@Param('id', ParseUUIDPipe) id: string, @Body() input: ResetTwoStepDto, @Req() req: AuthRequest) {
+    return this.accounts.resetTwoStep(req.currentUser, id, input);
+  }
+  // Section 67: the Security page (administrators): people, lockouts, devices and the security history; Unlock.
   @Roles(Role.SYSTEM_ADMIN) @Get('security')
   security() { return this.mfa.securityOverview(); }
+  // Section 94: every event kept, a page at a time.
+  @Roles(Role.SYSTEM_ADMIN) @Get('security/history')
+  history(@Query() query: SecurityHistoryDto) { return this.securityHistory.page(query); }
   @Roles(Role.SYSTEM_ADMIN) @Post('users/:id/mfa/unlock') @HttpCode(200)
-  unlock(@Param('id', ParseUUIDPipe) id: string, @Body() _input: ConfirmedDto, @Req() req: AuthRequest) { return this.mfa.adminUnlock(req.currentUser, id); }
-  @Roles(Role.SYSTEM_ADMIN) @Post('users/:id/devices/forget-all') @HttpCode(200)
-  forgetFor(@Param('id', ParseUUIDPipe) id: string, @Body() _input: ConfirmedDto, @Req() req: AuthRequest) { return this.mfa.adminForgetDevices(req.currentUser, id); }
+  unlock(@Param('id', ParseUUIDPipe) id: string, @Body() input: UnlockDto, @Req() req: AuthRequest) { return this.mfa.adminUnlock(req.currentUser, id, input.codes); }
+
   @Roles(Role.SYSTEM_ADMIN) @Get('settings/security')
   policy() { return this.mfa.policy(); }
   @Roles(Role.SYSTEM_ADMIN) @Patch('settings/security')

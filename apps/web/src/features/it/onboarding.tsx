@@ -32,7 +32,8 @@ import { RcCheckAlerts, rcLine, RcUseThese, useCheckNow } from '@/features/ringc
 import type { RcCheck, RcLine } from '@/features/ringcentral/types';
 import { phoneLabel } from '@/lib/phone';
 import { fromRingCentral } from '@/features/ringcentral/compare-words';
-import { GoogleActionButtons, GoogleGroupButton, googleActionTitle } from '@/features/google/actions';
+import { GoogleActionButtons, GoogleGroupButton } from '@/features/google/actions';
+import { googleActionTitle } from '@/features/google/action-words';
 import type { GoogleCheck } from '@/features/google/types';
 import { accountLabel } from '@/features/load-boards/requests';
 import { PROVIDER, type LoadBoardAccount } from '@/features/load-boards/seats';

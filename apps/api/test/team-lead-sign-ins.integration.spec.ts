@@ -9,6 +9,8 @@ import { DataSource } from 'typeorm';
 import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
 import { configureApp } from '../src/common/configure-app';
+import { countAttempt, readAttempts } from '../src/modules/auth/attempts';
+import { loginEmailKey } from '../src/modules/auth/login-limits';
 import { AuthModule } from '../src/modules/auth/auth.module';
 import { installSessions } from '../src/modules/auth/session';
 import { hashPassword } from '../src/modules/auth/password';
@@ -16,6 +18,7 @@ import { User, Role, UserStatus } from '../src/modules/users/user.entity';
 import { ItModule } from '../src/modules/it/it.module';
 import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 integration('Team lead sign-ins and team pages (disposable PostgreSQL)', () => {
@@ -49,7 +52,7 @@ integration('Team lead sign-ins and team pages (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, team_lead_sign_ins CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, team_lead_sign_ins CASCADE');
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['manager', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: key, email: `signins.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
@@ -61,7 +64,7 @@ integration('Team lead sign-ins and team pages (disposable PostgreSQL)', () => {
     [{ id: mcId }] = await db.query(`INSERT INTO mcs (name,"nameKey") VALUES ('Test Freight','test freight') RETURNING id`);
     [{ id: teamId }] = await db.query(`INSERT INTO teams (name,"nameKey","mcId") VALUES ('Test Team','test team',$1) RETURNING id`, [mcId]);
   });
-  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE invitations, mcs, dispatch_events, users CASCADE'); await db.destroy(); } });
+  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE invitations, mcs, dispatch_events, users CASCADE'); await db.destroy(); } });
 
   it('asks IT to create a new lead’s sign-in with their company email, and lists it only for pages that know sign-ins', async () => {
     const jordan = await dispatcher('Jordan', 'jordan.work@example.test');
@@ -84,7 +87,7 @@ integration('Team lead sign-ins and team pages (disposable PostgreSQL)', () => {
     expect(account).toMatchObject({ role: Role.TEAM_LEAD, status: UserStatus.ACTIVE, mustChangePassword: true, firstName: 'Jordan' });
     expect((await db.query(`SELECT "accountUserId" FROM dispatch_members WHERE id = $1`, [jordan]))[0].accountUserId).toBe(account.id);
     const events = await db.query(`SELECT type, metadata FROM staff_security_events WHERE "userId" = $1`, [account.id]);
-    expect(events).toEqual([{ type: 'USER_CREATED', metadata: expect.objectContaining({ reason: 'team-lead-sign-in' }) }]);
+    expect(events).toEqual([{ type: 'USER_CREATED', metadata: expect.objectContaining({ role: 'TEAM_LEAD', reason: 'team-lead-sign-in' }) }]);
     expect(JSON.stringify(events)).not.toContain('jordan.work');
     expect(await open()).toEqual([]);
     await complete(request.id).expect(409);
@@ -157,7 +160,10 @@ integration('Team lead sign-ins and team pages (disposable PostgreSQL)', () => {
     const [again] = await open();
     expect(await open()).toHaveLength(1);
     expect(again).toMatchObject({ memberId: jordan, kind: 'TURN_ON' });
+    // They tried the old password while it was off; the new one must not meet that limit.
+    for (let i = 0; i < 20; i++) await countAttempt(db, loginEmailKey('jordan.work@example.test'), 900);
     const back = (await complete(again.id).expect(201)).body;
+    expect(await readAttempts(db, loginEmailKey('jordan.work@example.test'))).toBe(0);
     expect(back.generatedPassword).toMatch(/^[A-Za-z0-9]{4}(-[A-Za-z0-9]{4}){3}$/);
     const account = await db.getRepository(User).findOneByOrFail({ email: 'jordan.work@example.test' });
     expect(account).toMatchObject({ status: UserStatus.ACTIVE, mustChangePassword: true });

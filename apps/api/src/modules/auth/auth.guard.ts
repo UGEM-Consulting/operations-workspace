@@ -17,10 +17,8 @@ export const EMERGENCY_WRITES = ['auth/', 'users', 'security', 'settings/', 'cla
 export const EMERGENCY_READS: RegExp[] = [/\/(files|videos)\/[^/]+\/(link|download-link)$/, /^safety\/drivers\/[^/]+\/ssn$/,
   /^(claims\/import(\/charges)?|dispatch\/existing|safety\/drivers\/existing|safety\/units)\/check$/, /^dispatch\/existing\/account-owners$/,
   /^claim-reports\/keywords\/try$/];
-/** Writes named exactly, never as a prefix: section 85's RingCentral switch and Test connection (its other routes never). */
-export const EMERGENCY_EXACT: RegExp[] = [/^ringcentral\/settings(\/test)?$/];
 /** Whether the emergency administrator may send this request other than a GET (section 67). */
-export const emergencyMay = (path: string) => EMERGENCY_WRITES.some(prefix => path.startsWith(prefix)) || EMERGENCY_READS.some(pattern => pattern.test(path)) || EMERGENCY_EXACT.some(pattern => pattern.test(path));
+export const emergencyMay = (path: string) => EMERGENCY_WRITES.some(prefix => path.startsWith(prefix)) || EMERGENCY_READS.some(pattern => pattern.test(path));
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(private readonly reflector: Reflector, private readonly db: DataSource, private readonly mfa: MfaService) {}

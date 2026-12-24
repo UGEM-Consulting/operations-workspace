@@ -30,7 +30,8 @@ export enum SecurityEventType {
   MFA_ENROLLED = 'MFA_ENROLLED', MFA_DISABLED = 'MFA_DISABLED', MFA_RESET_BY_ADMIN = 'MFA_RESET_BY_ADMIN',
   MFA_RECOVERY_CODE_USED = 'MFA_RECOVERY_CODE_USED', MFA_RECOVERY_CODES_REGENERATED = 'MFA_RECOVERY_CODES_REGENERATED',
   MFA_LOCKED_OUT = 'MFA_LOCKED_OUT', MFA_POLICY_CHANGED = 'MFA_POLICY_CHANGED', MFA_AUTHENTICATOR_REPLACED = 'MFA_AUTHENTICATOR_REPLACED',
-  // Account administration (actor = administrator) and self-service password changes. Field names only, never values.
+  // Account administration (actor = administrator) and self-service password changes. Field names only, never values, but for the
+  // roles (created as, from and to) and on or off (section 92).
   USER_CREATED = 'USER_CREATED', USER_ROLE_CHANGED = 'USER_ROLE_CHANGED', USER_STATUS_CHANGED = 'USER_STATUS_CHANGED',
   USER_EMAIL_CHANGED = 'USER_EMAIL_CHANGED', USER_NAME_CHANGED = 'USER_NAME_CHANGED', USER_PASSWORD_SET = 'USER_PASSWORD_SET',
   PASSWORD_CHANGED = 'PASSWORD_CHANGED',
@@ -52,7 +53,22 @@ export enum SecurityEventType {
   // the one who pressed it, when nobody here holds the email): add or remove, the result, the domain and MC, Google's request
   // number; never the email or the group's address.
   GOOGLE_GROUP_CHANGED = 'GOOGLE_GROUP_CHANGED',
+  // Section 92: an administrator closed every way into someone's account (which ones, and how many trusted devices), or signed
+  // them out everywhere (how many trusted devices).
+  ACCOUNT_SECURED = 'ACCOUNT_SECURED', SIGNED_OUT_EVERYWHERE = 'SIGNED_OUT_EVERYWHERE',
+  // 10 wrong passwords within 15 minutes, at most once a day for an account: never where they were typed.
+  MANY_WRONG_PASSWORDS = 'MANY_WRONG_PASSWORDS',
+  // Settings, on the administrator who changed them (user and actor alike): the main company's Google and RingCentral, and one MC's
+  // connection. Ids, field names, switches, counts and the MC's domain; never a key, a credential or the group's address.
+  GOOGLE_SETTINGS_CHANGED = 'GOOGLE_SETTINGS_CHANGED', RC_SETTINGS_CHANGED = 'RC_SETTINGS_CHANGED',
+  GOOGLE_CONNECTION_ADDED = 'GOOGLE_CONNECTION_ADDED', GOOGLE_CONNECTION_KEY_REPLACED = 'GOOGLE_CONNECTION_KEY_REPLACED',
+  GOOGLE_CONNECTION_CHANGED = 'GOOGLE_CONNECTION_CHANGED', GOOGLE_CONNECTION_REMOVED = 'GOOGLE_CONNECTION_REMOVED',
+  RC_CONNECTION_ADDED = 'RC_CONNECTION_ADDED', RC_CONNECTION_CHANGED = 'RC_CONNECTION_CHANGED',
+  RC_CREDENTIALS_REPLACED = 'RC_CREDENTIALS_REPLACED', RC_CONNECTION_REMOVED = 'RC_CONNECTION_REMOVED',
 }
+/** Only the person themselves can do these: the actor is always them. */
+export const OWN_TWO_STEP = [SecurityEventType.MFA_ENROLLED, SecurityEventType.MFA_AUTHENTICATOR_REPLACED, SecurityEventType.MFA_RECOVERY_CODES_REGENERATED,
+  SecurityEventType.MFA_DISABLED, SecurityEventType.MFA_RECOVERY_CODE_USED];
 // Metadata only: never codes, secrets, session identifiers or addresses.
 @Entity('staff_security_events')
 export class StaffSecurityEvent {

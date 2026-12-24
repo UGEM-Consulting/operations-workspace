@@ -2,17 +2,22 @@
 // a page newly requires fails here (and the records' web types fail typecheck) until the demo records gain it.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import type { z } from 'zod';
 import { announcementDetailSchema, announcementListSchema, announcementOptionsSchema, dispatchDriverListSchema, dispatchDriverOptionsSchema, identitySchema, invitationListSchema, loadBoardAccountsSchema,
   existingOptionsSchema, managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, returningStatusSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
-  itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, systemHealthSchema, accountsRegisterSchema, itTargetsSchema, itCoverSchema,
+  itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, securityHistorySchema, waysInSchema, needsYouJobsSchema, systemHealthSchema, accountsRegisterSchema, itTargetsSchema, itCoverSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
-import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema, rcCheckSchema, rcCompareSchema, rcSettingsSchema, rcStatusSchema } from '../lib/api-schemas.ts';
+import type { SecurityHistory, StaffSecurity } from '../lib/api-schemas.ts';
+import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema, rcCheckSchema, rcCompareSchema, rcConnectionSchema, rcConnectionsSchema, rcStatusSchema } from '../lib/api-schemas.ts';
 import { dispatchReportSchema, insuranceReportSchema, lossRunSchema, itReportSchema, overviewReportSchema, safetyReportSchema } from '../lib/api-schemas.ts';
 import { taskHref } from '../features/it/task-href.ts';
 import { demoResponse } from './router.ts';
+import { DEMO_HISTORY_TABS } from './security.ts';
+import { lockOf } from '../features/users/lock-words.ts';
+import { peopleFilters, peopleShown } from '../features/users/people-list.ts';
 import { HELP_ID } from './it.ts';
 import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
 
@@ -24,6 +29,33 @@ async function read(path: string, role = 'SYSTEM_ADMIN') {
 function valid(schema: z.ZodType, data: unknown, what: string) {
   const result = schema.safeParse(data);
   assert.ok(result.success, `${what}: ${result.success ? '' : JSON.stringify(result.error.issues.slice(0, 3))}`);
+}
+
+/** Section 94: every kind the API knows is there, on the API's own tab, and every page of it reads. */
+async function checkSecurityHistory() {
+  const source = readFileSync(new URL('../../../api/src/modules/auth/security-history.ts', import.meta.url), 'utf8');
+  const api = [...source.matchAll(/\[Kind\.(\w+)\]: row\((\w+)/g)].map(([, kind, tab]) => [kind, tab]).sort();
+  assert.ok(api.length > 40);
+  assert.deepEqual(Object.entries(DEMO_HISTORY_TABS).flatMap(([tab, kinds]) => kinds.map(kind => [kind, tab])).sort(), api);
+  const all: SecurityHistory[] = [];
+  for (let page = 1; page <= (all[0]?.pageCount ?? 1); page++) { const answer = await read(`security/history?devices=true&page=${page}`); valid(securityHistorySchema, answer, 'security history'); all.push(securityHistorySchema.parse(answer)); }
+  const events = all.flatMap(page => page.events);
+  assert.ok(all.length >= 3 && new Set(events.map(event => event.id)).size === all[0].total);
+  for (const [kind] of api) assert.ok(events.some(event => event.type === kind), `no ${kind} in the demo`);
+  // Lee Carter, View only now, was an administrator.
+  const lee = securityHistorySchema.parse(await read(`security/history?person=${uid(3, 11)}`)).person!;
+  assert.deepEqual([lee.role, lee.workedAs], ['VIEWER', 'SYSTEM_ADMIN']);
+  assert.equal((await demoResponse('GET', `security/history?person=${uid(99, 1)}`, 'SYSTEM_ADMIN')).status, 400);
+}
+
+/** Section 94 slice 2: one person for each reason to need attention, both Google states, and no Google column from an older API (never Not linked). */
+function checkSecurityPeople(security: StaffSecurity) {
+  const { shown } = peopleShown(security.people, peopleFilters({ status: 'NEEDS' }, security.people));
+  assert.deepEqual(shown.map(person => lockOf(person, 0)?.kind ?? 'two-step'), ['codes', 'passwords', 'many', 'two-step']);
+  assert.deepEqual(new Set(security.people.map(person => person.googleLinked)), new Set([true, false]));
+  assert.ok(security.people.some(person => person.emergency) && security.people.some(person => person.status === 'INACTIVE'));
+  const older = staffSecuritySchema.parse({ ...security, people: security.people.map(({ googleLinked: _, ...person }) => person) });
+  assert.ok(older.people.every(person => person.googleLinked === undefined));
 }
 
 describe('live demo records', () => {
@@ -210,12 +242,26 @@ describe('live demo records', () => {
     assert.ok(toRecord > 0);
     valid(seatPeopleSchema, await read('load-board-seats/people'), 'seat people');
     valid(staffSecuritySchema, await read('security'), 'security');
+    checkSecurityPeople(staffSecuritySchema.parse(await read('security')));
+    await checkSecurityHistory();
+    for (const person of staffSecuritySchema.parse(await read('security')).people) valid(waysInSchema, await read(`users/${person.id}/ways-in`), 'what is connected to an account');
     valid(systemHealthSchema, await read('system-health'), 'system health');
+    valid(needsYouJobsSchema, await read('system-health/needs-you'), 'the jobs in Needs you');
+    assert.deepEqual(needsYouJobsSchema.parse(await read('system-health/needs-you')).jobs.map(job => [job.job, job.state]), [['SAFETY_REMINDERS', 'LATE'], ['GOOGLE_READ', 'FAILING'], ['RC_READ', 'FAILING'], ['RC_READ', 'FAILING']]);
+    // Section 93: a wrong value here would be dropped, not refused.
+    assert.deepEqual(needsYouJobsSchema.parse(await read('system-health/needs-you')).waiting, [{ outbox: 'SAFETY', waiting: 4, inJobs: true }]);
+    assert.deepEqual(systemHealthSchema.parse(await read('system-health')).counts.recent, { failed: 2, turnedOff: 0, stuck: 0, waiting: 4 });
+    assert.deepEqual(systemHealthSchema.parse(await read('system-health')).reachedNobody?.map(line => [line.kind, line.count]), [['IT_REMOVAL_WAITING', 3], ['CLAIM_DUE', 2]]);
     valid(accountsRegisterSchema, await read('accounts-register'), 'accounts register');
     // Section 87: a row of each reason, each open removal opens, and only administrators can open people's pages.
     const register = async (role: string) => accountsRegisterSchema.parse(await read('accounts-register', role)), { accounts: listed, seats, canOpenMember } = await register('IT_SPECIALIST');
-    for (const reason of ['ON_REMOVAL', 'NOT_ON_REMOVAL', 'MISSED_BY_REMOVAL', 'NO_REMOVAL', 'USED_HERE', 'NO_OWNER', 'CLOSED_BY_REMOVAL']) assert.ok(listed.some(account => account.reason === reason), reason);
+    for (const reason of ['ON_REMOVAL', 'NOT_ON_REMOVAL', 'MISSED_BY_REMOVAL', 'NO_REMOVAL', 'USED_HERE', 'NO_OWNER', 'CLOSED_BY_REMOVAL', 'CHECKED', 'CLOSED_ELSEWHERE', 'KEPT_FOR', 'KEPT_OPEN']) assert.ok(listed.some(account => account.reason === reason), reason);
     for (const { removalId } of [...listed, ...seats]) if (removalId) valid(itRemovalSchema, await read(`it/removals/${removalId}`), 'the open removal');
+    // Record as closed is offered on a leaver's open account that no open removal lists and nobody here uses, as the API does.
+    for (const account of listed) assert.equal(!!account.closing, account.state === 'LEFT_OPEN' && !account.users.length && account.reason !== 'ON_REMOVAL', account.value);
+    // Slice 3: a number two people hold for each place it is corrected, and the setup opens and is that person's.
+    for (const fix of ['SETUP', 'RECORD', 'OTHER_COMPANY', 'IT']) assert.ok(listed.some(account => account.heldBy?.fix === fix && account.heldBy.people.length), fix);
+    for (const item of listed.flatMap(account => account.heldBy?.people ?? [])) if (item.setupId) assert.equal(itDetailSchema.parse(await read(`it/onboarding/${item.setupId}`)).memberId, item.memberId);
     assert.deepEqual([canOpenMember, (await register('SYSTEM_ADMIN')).canOpenMember], [false, true]);
     // Section 71 part 2: Google read-only checks on every demo checklist, Compared with Google and the settings.
     valid(googleSettingsSchema, await read('google/settings'), 'Google settings');
@@ -225,26 +271,31 @@ describe('live demo records', () => {
     const queue = await read('it/tasks?view=all&signIns=1&leave=1&accounts=1&seats=1') as { items: { kind: string; id: string }[] };
     for (const item of queue.items) {
       const kind = item.kind === 'SETUP' ? 'setup' : item.kind === 'REMOVAL' ? 'removal' : item.kind === 'SUSPEND' || item.kind === 'RESTORE' ? 'leave' : null;
+      if (item.kind === 'CLOSE_ACCOUNT') { valid(itAccountRequestSchema, await read(`it/accounts/${item.id}`), `account request ${item.id}`); valid(googleCheckSchema, await read(`google/checks/account/${item.id}`), `Google check account ${item.id}`); }
       if (kind) valid(googleCheckSchema, await read(`google/checks/${kind}/${item.id}`), `Google check ${kind} ${item.id}`);
       if (kind) valid(rcCheckSchema, await read(`ringcentral/checks/${kind}/${item.id}`), `RingCentral check ${kind} ${item.id}`);
     }
     // Section 88, read as the page reads them: a malformed row would only be dropped. Three emails at other companies (one with
-    // its button, one by hand, one kept for a seat), and someone whose only email is at another company.
-    for (const [id, companies, buttons, left] of [['00000000-0000-4000-8000-001900000020', 3, 1, 4], ['00000000-0000-4000-8000-001900000021', 1, 1, 1]] as const) {
+    // its button, one by hand, one kept for a seat), and someone whose emails are all at other companies.
+    for (const [id, companies, buttons, left] of [['00000000-0000-4000-8000-001900000020', 3, 1, 4], ['00000000-0000-4000-8000-001900000021', 2, 1, 1]] as const) {
       const removal = itRemovalSchema.parse(await read(`it/removals/${id}`)), check = googleCheckSchema.parse(await read(`google/checks/removal/${id}`));
       assert.deepEqual([removal.otherEmails?.length, removal.emailsLeft?.count, removal.emailAsked], [companies, left, true], id);
       assert.deepEqual(check.others?.map(other => other.accountId), removal.otherEmails?.map(item => item.id));
-      assert.equal(check.others?.filter(other => other.action === 'ARCHIVE').length, buttons);
+      assert.equal(check.others?.filter(other => other.action === 'ARCHIVE' && other.groupAlso?.group && other.member).length, buttons);
+      // Slice 2: closed in Google, and still in that company's Dispatch group.
+      assert.equal(removal.otherEmails?.filter(item => item.done && item.groupLeft).length, companies === 2 ? 1 : 0);
       assert.deepEqual(removal.otherEmails?.flatMap(item => item.keepers.map(keeper => keeper.why)), companies === 3 ? ['SEAT'] : []);
     }
     assert.equal((await demoResponse('GET', 'google/settings', 'IT_SPECIALIST')).status, 403);
-    // Section 85: Settings › RingCentral, administrators only.
-    valid(rcSettingsSchema, await read('ringcentral/settings'), 'RingCentral settings');
-    assert.equal((await demoResponse('GET', 'ringcentral/settings', 'IT_SPECIALIST')).status, 403);
+    // Section 89: MCs' own accounts, for administrators.
+    const mcAccounts = await read('ringcentral/connections') as { connections: { id: string }[] };
+    valid(rcConnectionsSchema, mcAccounts, 'RingCentral connections');
+    for (const one of mcAccounts.connections) valid(rcConnectionSchema, await read(`ringcentral/connections/${one.id}`), `RingCentral connection ${one.id}`);
+    assert.equal((await demoResponse('GET', 'ringcentral/connections', 'IT_SPECIALIST')).status, 403);
     // Slice 3: a row of every kind, and the count IT's home shows.
     const compared = await read('ringcentral/compare') as { rows: { kind: string }[] };
     valid(rcCompareSchema, compared, 'Compared with RingCentral'); valid(rcStatusSchema, await read('ringcentral/status'), 'RingCentral status');
-    assert.deepEqual([...new Set(compared.rows.map(row => row.kind))].sort(), ['DISABLED_WORKING', 'EXT_DIFFERS', 'LEFT_ENABLED', 'MATCHING', 'NOBODY_HERE', 'NOT_CHECKED', 'NOT_IN_RC', 'NOT_RECORDED', 'ON_OTHER_USER']);
+    assert.deepEqual([...new Set(compared.rows.map(row => row.kind))].sort(), ['DISABLED_WORKING', 'EXT_DIFFERS', 'LEFT_ENABLED', 'MATCHING', 'NOBODY_HERE', 'NOT_CHECKED', 'NOT_IN_RC', 'NOT_RECORDED', 'ON_OTHER_USER', 'TWO_ACCOUNTS']);
     assert.equal((await demoResponse('GET', 'ringcentral/compare', 'GENERAL_MANAGER')).status, 403);
     // Section 75: other MCs' own Google accounts, each with its page.
     const connections = await read('google/connections') as { connections: { id: string }[] };

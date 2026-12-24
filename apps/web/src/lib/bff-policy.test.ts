@@ -137,6 +137,9 @@ describe('offboarding and manager hand-over through the BFF', () => {
     assert.equal(allowedEndpoint('POST', `google/actions/removal/${ID}/accounts/${ID}/close`), true);
     assert.equal(allowedEndpoint('PATCH', `it/removals/${ID}/accounts/${ID}`), true);
     for (const path of [`google/actions/removal/${ID}/accounts/${ID}/delete`, `google/actions/setup/${ID}/accounts/${ID}/close`, `it/removals/${ID}/accounts/${ID}`, `google/actions/removal/${ID}/accounts/someone@example.test/close`]) assert.equal(allowedEndpoint('POST', path), false, path);
+    // Slice 2: an account request's email, by the request's id only, and Check Google now there.
+    for (const path of [`google/actions/account/${ID}/close`, `google/checks/account/${ID}`]) { assert.equal(allowedEndpoint('POST', path), true); assert.equal(allowedEndpoint('GET', path), false); }
+    for (const path of [`google/actions/account/${ID}/delete`, `google/actions/account/${ID}/group`, `google/actions/account/${ID}/accounts/${ID}/close`, 'google/actions/account/someone@example.test/close']) assert.equal(allowedEndpoint('POST', path), false, path);
     // Section 83: the Dispatch group buttons.
     for (const kind of ['setup', 'removal']) assert.equal(allowedEndpoint('POST', `google/actions/${kind}/${ID}/group`), true);
     assert.equal(allowedEndpoint('POST', `google/actions/leave/${ID}/group`), false);
@@ -200,6 +203,15 @@ describe('offboarding and manager hand-over through the BFF', () => {
     assert.equal(allowedEndpoint('GET', `dispatch/members/${ID}/more-time`), false);
     assert.equal(bodyLimit('dispatch/existing/add'), 1_000_000);
     assert.equal(bodyLimit('dispatch/paperwork/links'), 16384);
+  });
+});
+
+describe('stolen accounts through the BFF (section 92)', () => {
+  it('allows Secure account and Sign out everywhere, each with its own method', () => {
+    assert.equal(allowedEndpoint('GET', `users/${ID}/ways-in`), true);
+    for (const action of ['secure', 'sign-out']) { assert.equal(allowedEndpoint('POST', `users/${ID}/${action}`), true, action); assert.equal(allowedEndpoint('GET', `users/${ID}/${action}`), false, action); }
+    assert.equal(allowedEndpoint('POST', `users/${ID}/ways-in`), false);
+    assert.equal(allowedEndpoint('POST', 'users/anyone/secure'), false);
   });
 });
 
@@ -416,12 +428,22 @@ describe('IT guides and the Co-driver settings through the BFF (section 76 slice
   });
 });
 
+describe('Record as closed through the BFF (section 87, slice 2)', () => {
+  it('allows recording and taking back by id, and nothing beside them', () => {
+    for (const path of ['accounts-register/closures', `accounts-register/closures/${ID}/remove`, `accounts-register/mailboxes/${ID}/remove`]) assert.equal(allowedEndpoint('POST', path), true, path);
+    for (const [method, path] of [['GET', 'accounts-register/closures'], ['DELETE', `accounts-register/closures/${ID}`], ['POST', 'accounts-register/closures/1/remove'], ['POST', `accounts-register/closures/${ID}`], ['POST', `accounts-register/other/${ID}/remove`]]) assert.equal(allowedEndpoint(method, path), false, path);
+  });
+});
+
 describe('RingCentral through the BFF (section 85)', () => {
+  it('allows adding, testing, replacing the credentials of and removing an MC’s account (section 89), each path exactly', () => {
+    for (const path of ['ringcentral/connections', `ringcentral/connections/${ID}/test`, `ringcentral/connections/${ID}/credentials`, `ringcentral/connections/${ID}/remove`, `ringcentral/connections/${ID}/read`]) assert.equal(allowedEndpoint('POST', path), true, path);
+    assert.equal(allowedEndpoint('PATCH', `ringcentral/connections/${ID}/checks`), true);
+    for (const [method, path] of [['PATCH', 'ringcentral/connections'], ['DELETE', `ringcentral/connections/${ID}`], ['PATCH', `ringcentral/connections/${ID}`], ['POST', `ringcentral/connections/${ID}`], ['PATCH', `ringcentral/connections/${ID}/credentials`], ['PATCH', `ringcentral/connections/${ID}/read`], ['POST', `ringcentral/connections/${ID}/checks`], ['POST', `ringcentral/connections/${ID}/test/more`], ['POST', 'ringcentral/connections/1/test']]) assert.equal(allowedEndpoint(method, path), false, `${method} ${path}`);
+  });
   it('allows the switch, Test connection and Check now on a checklist, and nothing beside them', () => {
     for (const kind of ['setup', 'removal', 'leave']) assert.equal(allowedEndpoint('POST', `ringcentral/checks/${kind}/${ID}`), true, kind);
-    assert.equal(allowedEndpoint('PATCH', 'ringcentral/settings'), true);
     for (const path of ['ringcentral/read', 'ringcentral/known', 'ringcentral/known/remove']) assert.equal(allowedEndpoint('POST', path), true, path);
-    assert.equal(allowedEndpoint('POST', 'ringcentral/settings/test'), true);
-    for (const [method, path] of [['POST', `ringcentral/checks/other/${ID}`], ['POST', 'ringcentral/checks/setup/1'], ['PATCH', `ringcentral/checks/setup/${ID}`], ['PATCH', 'ringcentral/known'], ['POST', 'ringcentral/compare']]) assert.equal(allowedEndpoint(method, path), false, path);
+    for (const [method, path] of [['POST', `ringcentral/checks/other/${ID}`], ['POST', 'ringcentral/checks/setup/1'], ['PATCH', `ringcentral/checks/setup/${ID}`], ['PATCH', 'ringcentral/known'], ['POST', 'ringcentral/compare'], ['PATCH', 'ringcentral/settings'], ['POST', 'ringcentral/settings/test']]) assert.equal(allowedEndpoint(method, path), false, path);
   });
 });

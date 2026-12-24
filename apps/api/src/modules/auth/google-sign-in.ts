@@ -4,6 +4,9 @@ import { DataSource, type EntityManager } from 'typeorm';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { clientContext } from '../documents/client-context';
 import { attemptKey, clearAttempts, countAttempt, readAttempts } from './attempts';
+import { assertSameSignIn, type SignedIn } from './administration';
+import { AdministratorChanges } from './administrator-changes';
+import { AdministratorCodeDto } from './mfa.dto';
 import { GoogleOidc, GoogleSignInError, type GoogleIdentity, type OidcClient } from './google-oidc';
 import { MfaService } from './mfa.service';
 import { MfaMethod, SecurityEventType, StaffSecurityEvent } from './mfa.entity';
@@ -37,6 +40,7 @@ const WINDOW_S = 900;
 const PER_IP = 100;
 /** Wrong passwords while linking, per person in 15 minutes, as for a password change. */
 const LINK_FAILURES = 5;
+export const googleLinkKey = (userId: string) => attemptKey('google-link', userId);
 const tooMany = () => new HttpException('Too many attempts. Try again later.', 429);
 /** What a refused sign-in says; the page shows it as is. */
 const REFUSED: Record<string, string> = {
@@ -58,7 +62,7 @@ const REFUSED: Record<string, string> = {
 @Injectable()
 export class GoogleSignInService {
   private readonly logger = new Logger('GoogleSignIn');
-  constructor(private readonly db: DataSource, private readonly oidc: GoogleOidc, private readonly mfa: MfaService) {}
+  constructor(private readonly db: DataSource, private readonly oidc: GoogleOidc, private readonly mfa: MfaService, private readonly changes: AdministratorChanges) {}
 
   /**
    * Whether the login page offers the button: some company's sign-in is on. Section 75: with more than one on, the button
@@ -115,7 +119,7 @@ export class GoogleSignInService {
       // reason SETUP_TIME_ENDED: the page switches to the form that asks for the password and code.
       if (!withinSetupLink(at)) throw new BadRequestException({ message: 'It’s been more than 15 minutes. Enter your workspace password.', reason: 'SETUP_TIME_ENDED' });
     } else {
-      const failures = attemptKey('google-link', user.id);
+      const failures = googleLinkKey(user.id);
       if (await readAttempts(this.db, failures) >= LINK_FAILURES) throw tooMany();
       const withHash = await this.db.getRepository(User).createQueryBuilder('user').addSelect('user.passwordHash').where('user.id = :id', { id: user.id }).getOne();
       if (!withHash?.passwordHash || !await verifyPassword(withHash.passwordHash, dto.password!)) {
@@ -262,7 +266,7 @@ export class GoogleSignInService {
   async unlinkOwn(req: AuthRequest) {
     const user = this.mfa.fullSessionUser(req);
     const updated = await this.db.transaction(async manager => {
-      const current = await this.removeLink(manager, user.id, user.id);
+      const current = await this.removeLink(manager, user.id, user.id, user);
       if (!current) throw new NotFoundException();
       return current;
     });
@@ -271,21 +275,21 @@ export class GoogleSignInService {
   }
 
   /** Staff accounts › Unlink Google (administrators): their sessions end; they sign in with their password. */
-  async unlinkFor(actor: User, id: string) {
+  async unlinkFor(actor: User, id: string, code?: string) {
     if (actor.id === id) throw new BadRequestException('Use Account security to unlink your own Google account.');
-    await this.db.transaction(async manager => {
-      // User administration's lock, and the actor checked again under it, as a two-step reset is.
-      await manager.query('SELECT pg_advisory_xact_lock(42002026)');
-      const current = await manager.getRepository(User).findOneBy({ id: actor.id });
-      if (!current || current.role !== Role.SYSTEM_ADMIN || current.status !== UserStatus.ACTIVE) throw new BadRequestException('Administrator access changed');
-      if (!await this.removeLink(manager, id, actor.id)) throw new NotFoundException();
+    return this.changes.run(actor, code, async manager => {
+      const user = await this.removeLink(manager, id, actor.id);
+      // Unlinked meanwhile, or by an earlier try whose answer was lost.
+      if (!user) throw new ConflictException({ reason: 'NOT_LINKED', title: 'Google isn’t linked any more', message: 'Reload to see it as it is now.' });
+      return { result: { linked: false }, administrator: user.role === Role.SYSTEM_ADMIN ? id : null };
     });
-    return { linked: false };
   }
 
-  private async removeLink(manager: EntityManager, id: string, actorId: string) {
+  private async removeLink(manager: EntityManager, id: string, actorId: string, own?: SignedIn) {
     const user = await manager.getRepository(User).createQueryBuilder('user').addSelect('user.authVersion').setLock('pessimistic_write').where('user.id = :id', { id }).getOne();
     if (!user) return null;
+    // Their own request, and they were signed out while it waited: it must not go on with a fresh session.
+    if (own) assertSameSignIn(user, own);
     const [[removed]] = await manager.query(`DELETE FROM staff_google_links WHERE "userId" = $1 RETURNING "userId"`, [id]) as [unknown[], number];
     if (!removed) return null;
     await this.event(manager, id, actorId, SecurityEventType.GOOGLE_UNLINKED, {});
@@ -322,5 +326,5 @@ export class GoogleSignInController {
   @Roles(...STAFF) @Post('auth/google/unlink') @HttpCode(200)
   unlink(@Req() req: AuthRequest) { return this.google.unlinkOwn(req); }
   @Roles(Role.SYSTEM_ADMIN) @Post('users/:id/google/unlink') @HttpCode(200)
-  unlinkFor(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.google.unlinkFor(req.currentUser, id); }
+  unlinkFor(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AdministratorCodeDto) { return this.google.unlinkFor(req.currentUser, id, dto.code); }
 }

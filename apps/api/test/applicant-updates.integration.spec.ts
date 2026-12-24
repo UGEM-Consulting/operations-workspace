@@ -18,8 +18,10 @@ import { OnboardingModule } from '../src/modules/onboarding/onboarding.module';
 import { ApplicationActivity } from '../src/modules/onboarding/entities';
 import { EmailService } from '../src/modules/email/email.service';
 import { ApplicantUpdateDelivery } from '../src/modules/updates/updates.entity';
+import { SystemHealthModule, SystemHealthService } from '../src/modules/health/system-health';
 import { POLL_BATCH, UpdatesService } from '../src/modules/updates/updates.service';
 import { TelegramClient } from '../src/modules/updates/telegram.client';
+import { clearTables } from './clear-tables';
 type Agent=ReturnType<typeof request.agent>;
 const integration=process.env.TEST_DATABASE_URL?describe:describe.skip;
 integration('Applicant status updates by email and Telegram (disposable PostgreSQL)',()=>{
@@ -38,7 +40,7 @@ integration('Applicant status updates by email and Telegram (disposable PostgreS
  const settle=async()=>{while(tasks.length)await Promise.all(tasks.splice(0));};
  // Steps back to a migration; the notifications migration refuses rollback while delivery history exists, so this disposable database's rows are cleared first.
  const latest=async()=>(await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name as string;
- const undoTo=async(name:string)=>{while(await latest()!==name){if(await latest()==='DispatcherOffboarding1792950000000')await db.query(`DELETE FROM portal_notifications WHERE "removalId" IS NOT NULL; DELETE FROM notification_deliveries WHERE kind LIKE 'IT_REMOVAL%'; DELETE FROM member_notices; DELETE FROM it_removal_activity; DELETE FROM it_removal_tasks; DELETE FROM it_removal_requests; DELETE FROM application_manager_changes; UPDATE it_onboarding_requests SET "cancelledAt" = NULL WHERE "cancelledAt" IS NOT NULL; UPDATE dispatch_members SET "leftReason" = NULL WHERE "leftReason" IS NOT NULL`);if(await latest()==='DriverHistory1792940000000')await db.query('TRUNCATE drivers CASCADE');if(await latest()==='DriverClearance1792930000000')await db.query('TRUNCATE drivers CASCADE');if(await latest()==='StorageFolders1792920000000')await db.query('TRUNCATE signed_copies, applicant_photos, company_documents, driver_documents, driver_reports, driver_consent_documents CASCADE');if(await latest()==='DriverDocuments1792880000000')await db.query(`TRUNCATE drivers CASCADE; TRUNCATE driver_sessions, driver_challenges`);if(await latest()==='DriverApplications1792870000000')await db.query(`TRUNCATE drivers CASCADE; TRUNCATE driver_sessions, driver_challenges`);if(await latest()==='SafetyDrivers1792860000000')await db.query(`TRUNCATE drivers CASCADE; DELETE FROM users WHERE role::text LIKE 'SAFETY_%'`);if(await latest()==='TeamLeads1792850000000')await db.query(`UPDATE dispatch_members SET "accountUserId" = NULL; TRUNCATE promotion_requests; DELETE FROM dispatch_events WHERE event LIKE 'PROMOTION_%'; DELETE FROM users WHERE role::text = 'TEAM_LEAD'`);if(await latest()==='SupportMembers1792840000000')await db.query(`TRUNCATE member_support_links; UPDATE invitations SET position = 'DISPATCHER', "supportsMemberId" = NULL WHERE position = 'SUPPORT'; DELETE FROM dispatch_events WHERE event = 'SUPPORT_REASSIGNED'`);if(await latest()==='DispatcherContacts1792830000000')await db.query('TRUNCATE member_contacts');if(await latest()==='DispatchTeams1792820000000')await db.query('TRUNCATE dispatch_events');if(await latest()==='ManagedLists1792810000000')await db.query('TRUNCATE list_events');if(await latest()==='Notifications1792800000000')await db.query('TRUNCATE notification_deliveries,staff_telegram_links,staff_telegram_link_tokens');await db.undoLastMigration();}};
+ const undoTo=async(name:string)=>{while(await latest()!==name){if(await latest()==='DispatcherOffboarding1792950000000')await db.query(`DELETE FROM portal_notifications WHERE "removalId" IS NOT NULL; DELETE FROM notification_deliveries WHERE kind LIKE 'IT_REMOVAL%'; DELETE FROM member_notices; DELETE FROM it_removal_activity; DELETE FROM it_removal_tasks; DELETE FROM it_removal_requests; DELETE FROM application_manager_changes; UPDATE it_onboarding_requests SET "cancelledAt" = NULL WHERE "cancelledAt" IS NOT NULL; UPDATE dispatch_members SET "leftReason" = NULL WHERE "leftReason" IS NOT NULL`);if(await latest()==='DriverHistory1792940000000')await clearTables(db, 'TRUNCATE drivers CASCADE');if(await latest()==='DriverClearance1792930000000')await clearTables(db, 'TRUNCATE drivers CASCADE');if(await latest()==='StorageFolders1792920000000')await clearTables(db, 'TRUNCATE signed_copies, applicant_photos, company_documents, driver_documents, driver_reports, driver_consent_documents CASCADE');if(await latest()==='DriverDocuments1792880000000')await clearTables(db, `TRUNCATE drivers CASCADE; TRUNCATE driver_sessions, driver_challenges`);if(await latest()==='DriverApplications1792870000000')await clearTables(db, `TRUNCATE drivers CASCADE; TRUNCATE driver_sessions, driver_challenges`);if(await latest()==='SafetyDrivers1792860000000')await clearTables(db, `TRUNCATE drivers CASCADE; DELETE FROM users WHERE role::text LIKE 'SAFETY_%'`);if(await latest()==='TeamLeads1792850000000')await db.query(`UPDATE dispatch_members SET "accountUserId" = NULL; TRUNCATE promotion_requests; DELETE FROM dispatch_events WHERE event LIKE 'PROMOTION_%'; DELETE FROM users WHERE role::text = 'TEAM_LEAD'`);if(await latest()==='SupportMembers1792840000000')await db.query(`TRUNCATE member_support_links; UPDATE invitations SET position = 'DISPATCHER', "supportsMemberId" = NULL WHERE position = 'SUPPORT'; DELETE FROM dispatch_events WHERE event = 'SUPPORT_REASSIGNED'`);if(await latest()==='DispatcherContacts1792830000000')await db.query('TRUNCATE member_contacts');if(await latest()==='DispatchTeams1792820000000')await db.query('TRUNCATE dispatch_events');if(await latest()==='ManagedLists1792810000000')await db.query('TRUNCATE list_events');if(await latest()==='Notifications1792800000000')await db.query('TRUNCATE notification_deliveries,staff_telegram_links,staff_telegram_link_tokens');await db.undoLastMigration();}};
  const events=async(invitationId:string)=>(await db.getRepository(ApplicationActivity).findBy({invitationId})).map(row=>row.event);
  const answers={firstName:'Fictional',lastName:'Applicant',personalPhoneNumber:'+1 202 555 0123',preferredAmericanFirstName:'Alex',preferredAmericanLastName:'Demo',telegram:'fictional_demo',mcName:'Not listed',teamLead:'Not listed',jobTitle:'Dispatcher'};
  let nextUpdate=100;
@@ -71,16 +73,16 @@ integration('Applicant status updates by email and Telegram (disposable PostgreS
    TELEGRAM_DELIVERY:'bot',TELEGRAM_BOT_TOKEN:botToken,TELEGRAM_BOT_USERNAME:'ugem_updates_bot',TELEGRAM_API_BASE:`http://127.0.0.1:${(telegram.address() as AddressInfo).port}`});
   headers={'x-workspace-key':env.BFF_SHARED_SECRET,origin:env.WEB_ORIGIN,'x-csrf-protection':'1'};
   if(!new URL(env.DATABASE_URL).pathname.endsWith('_test'))throw new Error('Dedicated _test database required');
-  db=await new DataSource(databaseOptions(env)).initialize();await db.runMigrations();await db.query('TRUNCATE users,staff_sessions,applicant_sessions,login_attempts CASCADE');
+  db=await new DataSource(databaseOptions(env)).initialize();await db.runMigrations();await clearTables(db, 'TRUNCATE users,staff_sessions,applicant_sessions,login_attempts CASCADE');
   await db.query(`UPDATE telegram_poll_state SET "updateOffset"=0`);
   await db.getRepository(User).save({firstName:'Fictional',lastName:'Manager',email:'updates.manager@example.test',role:Role.DISPATCHER_MANAGER,status:UserStatus.ACTIVE,passwordHash:await hashPassword(password)});
-  const module=await Test.createTestingModule({imports:[ConfigModule.forRoot({isGlobal:true,ignoreEnvFile:true,load:[()=>env]}),TypeOrmModule.forRoot(databaseOptions(env)),AuthModule,OnboardingModule]})
+  const module=await Test.createTestingModule({imports:[ConfigModule.forRoot({isGlobal:true,ignoreEnvFile:true,load:[()=>env]}),TypeOrmModule.forRoot(databaseOptions(env)),AuthModule,OnboardingModule,SystemHealthModule]})
    .overrideProvider(EmailService).useValue(email).compile();
   app=module.createNestApplication();closeSessions=installSessions(app,env);configureApp(app,env.CORS_ORIGINS);await app.init();
   manager=request.agent(app.getHttpServer());await manager.post('/api/auth/login').set(headers).send({email:'updates.manager@example.test',password}).expect(200);
  },30000);
- beforeEach(async()=>{await settle();emails.length=0;messages.length=0;failSend=false;drop=false;statusResult=true;await db.query('TRUNCATE invitations,applicant_sessions,login_attempts,telegram_link_tokens CASCADE');});
- afterAll(async()=>{await settle();if(closeSessions)await closeSessions();if(app)await app.close();if(db?.isInitialized){await db.query('TRUNCATE invitations CASCADE');await db.destroy();}telegram?.close();});
+ beforeEach(async()=>{await settle();emails.length=0;messages.length=0;failSend=false;drop=false;statusResult=true;await clearTables(db, 'TRUNCATE invitations,applicant_sessions,login_attempts,telegram_link_tokens CASCADE');});
+ afterAll(async()=>{await settle();if(closeSessions)await closeSessions();if(app)await app.close();if(db?.isInitialized){await clearTables(db, 'TRUNCATE invitations CASCADE');await db.destroy();}telegram?.close();});
 
  it('defaults to email, requires one channel and only reaches this applicant through the applicant session',async()=>{
   const {applicant}=await submitted('first.updates@example.test');
@@ -203,6 +205,32 @@ integration('Applicant status updates by email and Telegram (disposable PostgreS
   statusResult='EAUTH';
   await manager.post(`/api/onboarding/applications/${permanent.id}/reviews`).set(headers).send({version:2,decisionType:'REJECT',reason:'Fictional reason',confirmed:true}).expect(201);await settle();
   expect((await deliveries(permanent.id)).map(row=>[row.status,row.attempts,row.failureCode])).toEqual([['FAILED',1,'EAUTH']]);
+  // Section 93: the email server refusing the message is never tried again either.
+  const refused=await submitted('refused.updates@example.test');
+  statusResult='EMAIL_REFUSED';
+  await manager.post(`/api/onboarding/applications/${refused.id}/reviews`).set(headers).send({version:2,decisionType:'REJECT',reason:'Fictional reason',confirmed:true}).expect(201);await settle();
+  expect((await deliveries(refused.id)).map(row=>[row.status,row.attempts,row.failureCode])).toEqual([['FAILED',1,'EMAIL_REFUSED']]);
+ });
+ // Section 93 slice 3: checked again when it goes, on each channel, after a wait or Try again.
+ it('drops an update whose application has moved on, and still sends one that hasn’t',async()=>{
+  const {id,applicant}=await submitted('moved.updates@example.test');
+  await applicant.patch('/api/applicant/updates').set(headers).send({email:true,telegram:true}).expect(200);await connect(applicant,5151);
+  await rejectAndLose(id);await settle();
+  // As if the decision had been about an earlier state: the application isn't where this update says it is.
+  await db.query(`UPDATE dispatcher_applications SET status='SUBMITTED' WHERE id=$1`,[id]);
+  messages.length=0;emails.length=0;await age(id,'createdAt',11);updatesService().sweep();await settle();
+  expect(emails).toHaveLength(0);expect(messages).toHaveLength(0);
+  expect((await deliveries(id)).map(row=>[row.channel,row.status,row.failureCode]).sort()).toEqual([['EMAIL','SKIPPED','NO_LONGER_DUE'],['TELEGRAM','SKIPPED','NO_LONGER_DUE']]);
+  // System health's Try again: refused while the application has moved on, and sent at once, once, when it hasn't.
+  await db.query(`UPDATE applicant_update_deliveries SET status='FAILED' WHERE "applicationId"=$1`,[id]);
+  const health=app.get(SystemHealthService,{strict:false}),[{id:by}]=await db.query(`SELECT id FROM users WHERE email='updates.manager@example.test'`);
+  const again=async()=>{for(const row of await deliveries(id))await health.retry({id:by},{outbox:'APPLICANT',id:row.id});await settle();};
+  await expect(again()).rejects.toMatchObject({status:409});
+  expect(await db.query('SELECT status,"retriedAt" FROM applicant_update_deliveries WHERE "applicationId"=$1',[id])).toEqual([{status:'FAILED',retriedAt:null},{status:'FAILED',retriedAt:null}]);
+  await db.query(`UPDATE dispatcher_applications SET status='REJECTED' WHERE id=$1`,[id]);
+  await again();
+  expect(emails).toHaveLength(1);expect(messages).toHaveLength(1);expect((await deliveries(id)).map(row=>[row.status,row.attempts])).toEqual([['SENT',1],['SENT',1]]);
+  await expect(again()).rejects.toMatchObject({status:409});
  });
  // Section 50: group messages can outrun one batch, so a check reads batches until one comes back short (within POLL_BUDGET_MS).
  it('reads batches of Telegram updates until it is caught up and replies only after releasing the lock',async()=>{

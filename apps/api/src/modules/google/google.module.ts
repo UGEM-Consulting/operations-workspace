@@ -1,13 +1,13 @@
 import { Body, Controller, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Req, type BeforeApplicationShutdown, type OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
-import { trackJob } from '../health/job-runs';
+import { JOB_RULES, readingHours, trackJob } from '../health/job-runs';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { ItModule } from '../it/it.module';
 import { Role } from '../users/user.entity';
 import { GoogleClient } from './google.client';
-import { GoogleActionsService, GoogleCloseDto, GoogleCloseOtherDto, GoogleCreateDto, GoogleDeleteDto, GoogleDeleteNowDto, GoogleGroupDto } from './google-actions';
+import { GoogleActionsService, GoogleCloseDto, GoogleCloseOtherDto, GoogleCloseRequestDto, GoogleCreateDto, GoogleDeleteDto, GoogleDeleteNowDto, GoogleGroupDto } from './google-actions';
 import { CompareGroupDto, GoogleChecksService, GoogleSettingsDto, KnownDto, ReadNowDto, UnknownDto } from './google.service';
 import { GoogleSources } from './google-sources';
 
@@ -50,6 +50,9 @@ export class GoogleController {
   // Section 88: Archive or Suspend one of the leaver's emails at another company, by its account's id.
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/removal/:id/accounts/:accountId/close') @HttpCode(200)
   closeOther(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('accountId', ParseUUIDPipe) accountId: string, @Body() dto: GoogleCloseOtherDto) { return this.actions.closeOther(req.currentUser, id, accountId, dto); }
+  // Section 88 slice 2: Close the email on an account request (Close one account, or a move).
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/account/:id/close') @HttpCode(200)
+  closeRequest(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: GoogleCloseRequestDto) { return this.actions.closeRequest(req.currentUser, id, dto); }
   // Section 71 part B, slice 2: Delete in Google, with the email typed.
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/removal/:id/delete') @HttpCode(200)
   remove(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: GoogleDeleteDto) { return this.actions.remove(req.currentUser, id, dto); }
@@ -72,11 +75,10 @@ export class GoogleTransfersJob implements OnApplicationBootstrap, BeforeApplica
   onApplicationBootstrap() {
     if (this.config.get('NODE_ENV') === 'test') return;
     const tick = () => {
-      const hour = Number(new Date().toLocaleString('en-US', { timeZone: 'America/New_York', hour: 'numeric', hour12: false }));
-      if (hour < 7 || hour >= 19) return;
+      if (!readingHours(new Date())) return;
       void trackJob(this.db, 'GOOGLE_TRANSFERS', () => this.actions.checkTransfers()).catch(() => undefined);
     };
-    this.timer = setInterval(tick, 15 * 60_000); this.timer.unref();
+    this.timer = setInterval(tick, JOB_RULES.GOOGLE_TRANSFERS.everyMs); this.timer.unref();
   }
   beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); }
 }

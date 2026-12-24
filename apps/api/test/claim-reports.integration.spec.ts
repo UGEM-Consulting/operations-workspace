@@ -32,6 +32,7 @@ import { completeMfa, enrolForTest } from './mfa-helpers';
 import { jpeg } from './documents.fixtures';
 import { PDFDocument } from 'pdf-lib';
 import { newestMigration, undoTo } from './migrations';
+import { clearTables } from './clear-tables';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 
 describe('keywords in every form and masking (sections 60 and 61)', () => {
@@ -175,7 +176,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   const videoBytes = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom', 'latin1'), Buffer.alloc(200, 7)]);
   const video = (unique: string, fields: Record<string, unknown> = {}) => ({ file_id: `vid-${unique}`, file_unique_id: unique, duration: 42, mime_type: 'video/mp4', file_size: 14_000_000, ...fields });
   let pdfBytes = Buffer.alloc(0);
-  const email = { enabled: false, runInBackground: (work: () => Promise<unknown>) => { void work(); } } as unknown as EmailService;
+  // Like the real service, a background task's error stops there: a two-minute sweep caught by the suite closing fails no test.
+  const email = { enabled: false, runInBackground: (work: () => Promise<unknown>) => { void work().catch(() => undefined); } } as unknown as EmailService;
   const driverGroup = { id: -2001, type: 'supergroup', title: 'Truck 112 · Sam Rivera' }, otherGroup = { id: -2002, type: 'supergroup', title: 'Weekend chat' };
   const sam = { id: 501, first_name: 'Sam', last_name: 'Rivera', username: 'samrivera' }, riley = { id: 502, first_name: 'Riley', last_name: 'Santos' };
   const post = (chat: object, fields: Record<string, unknown>, from: object = sam) => { const message = { message_id: messageId++, date: Math.floor(Date.now() / 1000), chat, from, ...fields }; updates.push({ update_id: nextUpdate++, message }); return message; };
@@ -237,7 +239,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, staff_mfa, claims, claim_chats, notification_deliveries, drivers, dispatch_members, telegram_groups CASCADE');
+    await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, staff_mfa, claims, claim_chats, notification_deliveries, drivers, dispatch_members, telegram_groups CASCADE');
     // Section 50's tests run with the helper off (its words, word for word); section 53's turn it on.
     await db.query(`UPDATE claim_settings SET keywords = ARRAY['damage','wet load']::varchar(40)[], "keywordsOn" = true, "autoDriverGroups" = true, "driverPattern" = 'Truck <number> · <driver>', version = 1,
       "askKeyword" = false, "askKind" = false, "askFollowUp" = false, "showStatus" = false, "pinOn" = false, "accidentSteps" = NULL`);
@@ -255,7 +257,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   });
   afterAll(async () => {
     if (closeSessions) await closeSessions(); if (app) await app.close(); telegram?.close(); claude?.close();
-    if (db?.isInitialized) { await db.query('TRUNCATE users, claims, claim_chats, notification_deliveries, drivers, dispatch_members CASCADE');
+    if (db?.isInitialized) { await clearTables(db, 'TRUNCATE users, claims, claim_chats, notification_deliveries, drivers, dispatch_members CASCADE');
       await db.query(`UPDATE claim_settings SET version = 1, "askKeyword" = true, "askKind" = true, "askFollowUp" = true, "showStatus" = true, "pinOn" = true, "accidentSteps" = NULL,
         "pinText" = DEFAULT, "photoLists" = DEFAULT, "languageWords" = DEFAULT`); await db.query(`UPDATE claude_settings SET "on" = false, version = 1, "translateOn" = false, "translateLimit" = 3000, "translateVersion" = 1, "translateOnSince" = NULL`);
       await db.query('TRUNCATE claude_usage'); await db.destroy(); }
@@ -1106,8 +1108,10 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await read();
     await okAgo(CONFLICT_AFTER_MS * 2);
     const before = (await job()).lastOkAt;
+    const finished = async () => (await db.query(`SELECT "lastFinishedAt" FROM job_runs WHERE job = 'TELEGRAM_READ'`))[0].lastFinishedAt, lastFinished = await finished();
     conflicts = 2; await read(); // The first refusal: not a good read, and too soon to call a failure.
     expect(await job()).toEqual({ failureCode: null, lastOkAt: before, lastFailedAt: null });
+    expect(await finished()).toEqual(lastFinished); // Nor a finished one (section 90).
     // Refused for 5 minutes here, but another instance read a moment ago.
     service.conflictSince = Date.now() - CONFLICT_AFTER_MS;
     await okAgo(30_000);

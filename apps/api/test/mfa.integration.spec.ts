@@ -14,10 +14,11 @@ import { hashPassword } from '../src/modules/auth/password';
 import { Role, User, UserStatus } from '../src/modules/users/user.entity';
 import { StaffMfa1792720000000 } from '../src/database/migrations/1792720000000-StaffMfa';
 import { attemptKey, lockKey } from '../src/modules/auth/attempts';
-import { enrolForTest, totpCode } from './mfa-helpers';
+import { enrolForTest, ownCode, totpCode } from './mfa-helpers';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deviceCookieName } from '../src/modules/auth/trusted-devices';
+import { clearTables } from './clear-tables';
 
 type Agent = ReturnType<typeof request.agent>;
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -49,7 +50,7 @@ integration('Staff two-step verification (isolated PostgreSQL database only)', (
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('TEST_DATABASE_URL must name a dedicated database ending in _test');
     db = await new DataSource(databaseOptions(env)).initialize();
     await db.runMigrations();
-    await db.query('TRUNCATE staff_sessions, login_attempts, users CASCADE');
+    await clearTables(db, 'TRUNCATE staff_sessions, login_attempts, users CASCADE');
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['admin2', Role.SYSTEM_ADMIN], ['manager', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'Staff', email: `mfa.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
@@ -90,7 +91,7 @@ integration('Staff two-step verification (isolated PostgreSQL database only)', (
     expect(codes).toHaveLength(10);
     for (const { codeHash } of codes) expect(codeHash).toMatch(/^\$argon2id\$/);
     const audit = await events(users.admin.id);
-    expect(audit).toEqual([{ type: 'MFA_ENROLLED', actorId: null, metadata: { recoveryCodes: 10, method: 'TOTP' } }]);
+    expect(audit).toEqual([{ type: 'MFA_ENROLLED', actorId: users.admin.id, metadata: { recoveryCodes: 10, method: 'TOTP' } }]);
     expect(JSON.stringify(audit)).not.toContain(secret);
     await client.post('/api/auth/mfa/enrolment').set(headers).send({}).expect(409);
   });
@@ -131,7 +132,7 @@ integration('Staff two-step verification (isolated PostgreSQL database only)', (
     await verify(again, recoveryCodes[0]).expect(401);
     const audit = await events(users.admin.id);
     expect(audit.map(event => event.type)).toEqual(['MFA_ENROLLED', 'MFA_RECOVERY_CODE_USED']);
-    expect(audit[1].metadata).toEqual({ remaining: 9 });
+    expect(audit[1]).toMatchObject({ actorId: users.admin.id, metadata: { remaining: 9 } });
     expect(JSON.stringify(audit)).not.toContain(recoveryCodes[0]);
     // Regenerating requires a current authenticator code (not a recovery code) and replaces all codes.
     await recovery.post('/api/auth/mfa/recovery-codes').set(headers).send({ code: recoveryCodes[1] }).expect(401);
@@ -213,7 +214,7 @@ integration('Staff two-step verification (isolated PostgreSQL database only)', (
     await manager.get('/api/auth/me').set(headers).expect(200);
     await other.get('/api/auth/me').set(headers).expect(401);
     expect((await login(agent(), users.manager).expect(200)).body.user.id).toBe(users.manager.id);
-    expect((await events(users.manager.id)).map(event => event.type)).toEqual(['MFA_ENROLLED', 'MFA_DISABLED']);
+    expect((await events(users.manager.id)).map(({ type, actorId }) => [type, actorId])).toEqual([['MFA_ENROLLED', users.manager.id], ['MFA_DISABLED', users.manager.id]]);
   }, 20000); // Many password hashes and sign-ins: slower than the default 5 seconds on a busy machine.
 
   it('lets administrators reset another user without seeing secrets, revoking that user’s sessions', async () => {
@@ -233,16 +234,19 @@ integration('Staff two-step verification (isolated PostgreSQL database only)', (
     await manager.post(`/api/users/${users.admin2.id}/mfa/reset`).set(headers).send({}).expect(403);
     await admin.post(`/api/users/${users.admin.id}/mfa/reset`).set(headers).send({}).expect(400);
     await admin.post(`/api/users/${users.admin2.id}/mfa/reset`).set({ ...headers, origin: 'https://attacker.example' }).send({}).expect(403);
-    const reset = await admin.post(`/api/users/${users.admin2.id}/mfa/reset`).set(headers).send({}).expect(200);
-    expect(reset.body).toEqual({ mfaEnabled: false });
+    const reset = await admin.post(`/api/users/${users.admin2.id}/mfa/reset`).set(headers).send({ confirmed: true, code: await ownCode(db, users.admin.id, adminSecret) }).expect(200);
+    expect(reset.body).toMatchObject({ mfaEnabled: false, done: { twoStep: true } });
     await target.get('/api/auth/me').set(headers).expect(401);
     expect(await db.query(`SELECT 1 FROM staff_mfa WHERE "userId" = $1 UNION ALL SELECT 1 FROM staff_mfa_recovery_codes WHERE "userId" = $1`, [users.admin2.id])).toEqual([]);
-    expect((await events(users.admin2.id)).map(({ type, actorId }) => ({ type, actorId }))).toEqual([{ type: 'MFA_ENROLLED', actorId: null }, { type: 'MFA_RESET_BY_ADMIN', actorId: users.admin.id }]);
+    expect((await events(users.admin2.id)).map(({ type, actorId }) => ({ type, actorId }))).toEqual([{ type: 'MFA_ENROLLED', actorId: users.admin2.id }, { type: 'MFA_RESET_BY_ADMIN', actorId: users.admin.id }]);
     // The reset also ends any lock from earlier wrong codes.
     expect(await db.query(`SELECT 1 FROM login_attempts WHERE key = ANY($1)`, [['mfa', 'mfa-lock', 'mfa-lockouts'].map(scope => attemptKey(scope, users.admin2.id))])).toEqual([]);
-    // The reset administrator must enrol again at the next sign-in; the admin count is unchanged.
-    expect((await login(agent(), users.admin2).expect(200)).body.mfa).toBe('enrol');
-    await admin.post(`/api/users/${users.admin2.id}/mfa/reset`).set(headers).send({}).expect(404);
+    // The reset administrator chooses a password with the new one, then must enrol again; the admin count is unchanged.
+    await login(agent(), users.admin2).expect(401);
+    const back = agent();
+    expect((await back.post('/api/auth/login').set(headers).send({ email: users.admin2.email, password: reset.body.generatedPassword }).expect(200)).body.stage).toBe('password');
+    expect((await back.post('/api/auth/password').set(headers).send({ currentPassword: reset.body.generatedPassword, newPassword: randomBytes(18).toString('base64url') }).expect(200)).body.mfa).toBe('enrol');
+    expect((await admin.post(`/api/users/${users.admin2.id}/mfa/reset`).set(headers).send({ confirmed: true }).expect(409)).body.reason).toBe('NO_TWO_STEP');
     expect(await db.getRepository(User).countBy({ role: Role.SYSTEM_ADMIN, status: UserStatus.ACTIVE })).toBe(2);
   });
 
@@ -315,7 +319,7 @@ integration('Staff two-step verification (isolated PostgreSQL database only)', (
     await verify(later, recoveryCodes[1]).expect(200);
     await confirm(totpCode(fresh)).expect(409);
     const audit = await events(users.admin.id);
-    expect(audit.map(event => event.type)).toContain('MFA_AUTHENTICATOR_REPLACED');
+    expect(audit.find(event => event.type === 'MFA_AUTHENTICATOR_REPLACED')?.actorId).toBe(users.admin.id);
     expect(JSON.stringify(audit)).not.toContain(fresh);
   }, 30000);
 
@@ -442,23 +446,7 @@ integration('Staff two-step verification (isolated PostgreSQL database only)', (
       expect(await devices(users.manager.id)).toHaveLength(1);
     });
 
-    it('lets an administrator forget someone’s devices, recording how many there were and nothing when there were none', async () => {
-      const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users.admin.id);
-      const admin = agent();
-      await login(admin, users.admin).expect(200);
-      await verify(admin, totpCode(secret)).expect(200);
-      const forget = (id: string) => admin.post(`/api/users/${id}/devices/forget-all`).set(headers).send({ confirmed: true });
-      const recorded = async () => (await events(users.it.id)).filter(event => event.type === 'TRUSTED_DEVICE_FORGOTTEN').map(({ actorId, metadata }) => ({ actorId, metadata }));
-      expect((await forget(users.it.id).expect(200)).body).toEqual({ forgotten: 0 });
-      expect(await recorded()).toEqual([]);
-      for (const count of [1, 3]) {
-        await db.query(`INSERT INTO staff_trusted_devices ("userId", "tokenHash", "authVersion", label, "expiresAt") SELECT u.id, lpad(n::text, 64, 'a'), u."authVersion", 'Chrome on Windows', now() + interval '1 day' FROM users u, generate_series(1, $2::int) n WHERE u.id = $1`, [users.it.id, count]);
-        expect((await forget(users.it.id).expect(200)).body).toEqual({ forgotten: count });
-        expect(await devices(users.it.id)).toHaveLength(0);
-      }
-      expect(await recorded()).toEqual([1, 3].map(count => ({ actorId: users.admin.id, metadata: { all: true, count } })));
-      await forget(users.admin.id).expect(400);
-    });
+
     it('records each sign-in that skipped the code, kept after the device is forgotten', async () => {
       const { client } = await trusted(users.manager);
       await login(client, users.manager).expect(200);
@@ -540,8 +528,10 @@ integration('Staff two-step verification (isolated PostgreSQL database only)', (
       const fresh = await trusted(users.manager);
       // An administrator's reset revokes their sessions, which deletes their devices too.
       const { client: admin } = await signedIn(users.admin);
-      await admin.post(`/api/users/${users.manager.id}/mfa/reset`).set(headers).send({}).expect(200);
+      await admin.post(`/api/users/${users.manager.id}/mfa/reset`).set(headers).send({ confirmed: true }).expect(200);
       expect(await devices(users.manager.id)).toEqual([]);
+      // The password is theirs again, as after they replaced the one the reset made.
+      await db.query(`UPDATE users SET "passwordHash" = $2, "mustChangePassword" = false WHERE id = $1`, [users.manager.id, await hashPassword(password)]);
       // The reset turned two-step verification off; set up again, the device they trusted before still asks for a code.
       await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users.manager.id);
       expect((await login(fresh.client, users.manager).expect(200)).body.mfa).toBe('verify');

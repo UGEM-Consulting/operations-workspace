@@ -3,6 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsEmail, IsOptional, MaxLength, ValidateIf } from 'class-validator';
 import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
+import { assertSameSignIn } from '../auth/administration';
+import { giveNewPassword } from '../auth/admin-password';
 import { generatePassword, hashPassword } from '../auth/password';
 import { revokeUserSessions } from '../auth/revoke';
 import { SecurityEventType, StaffSecurityEvent } from '../auth/mfa.entity';
@@ -49,8 +51,9 @@ export class SignInsService {
   try {
    outcome = await this.db.transaction(async em => {
     await em.query('SELECT pg_advisory_xact_lock($1)', [ADMINISTRATION_LOCK]);
-    const actor = await em.getRepository(User).findOneBy({ id: user.id });
+    const actor = await em.getRepository(User).createQueryBuilder('user').addSelect('user.authVersion').where('user.id = :id', { id: user.id }).getOne();
     if (!actor || actor.status !== UserStatus.ACTIVE || ![Role.SYSTEM_ADMIN, Role.IT_SPECIALIST].includes(actor.role)) throw new ForbiddenException();
+    assertSameSignIn(actor, user);
     // An email IT types is saved on their recorded details, under the lock a manager's edit of them takes first.
     if (dto.companyEmail) await em.query('SELECT pg_advisory_xact_lock($1)', [RECORDED_DETAILS_LOCK]);
     // The dispatcher's record before the request, the order every dispatch change takes them in (a request never moves
@@ -68,7 +71,7 @@ export class SignInsService {
      const repo = em.getRepository(User);
      account = await repo.save(repo.create({ firstName: member.firstName, lastName: member.lastName, email, role: Role.TEAM_LEAD, status: UserStatus.ACTIVE, passwordHash: passwordHash!, mustChangePassword: true }));
      await em.query(`UPDATE dispatch_members SET "accountUserId" = $1 WHERE id = $2`, [account.id, member.id]);
-     await this.audit(em, account.id, user.id, SecurityEventType.USER_CREATED, { fields: ['firstName', 'lastName', 'email', 'role', 'memberId', 'password'], reason: 'team-lead-sign-in' });
+     await this.audit(em, account.id, user.id, SecurityEventType.USER_CREATED, { fields: ['firstName', 'lastName', 'email', 'role', 'memberId', 'password'], role: Role.TEAM_LEAD, reason: 'team-lead-sign-in' });
     } else {
      account = await lockAccount(em, member.accountUserId);
      if (!account) throw new ConflictException('Their account no longer exists. Reload IT tasks.');
@@ -79,9 +82,10 @@ export class SignInsService {
       const { email } = await companyEmailOf(em, member.id);
       if (email !== account.email.toLowerCase()) throw new ConflictException(email ? `Their company email is now ${email}. An administrator changes their sign-in email in Staff accounts first.` : 'Their company email isn’t recorded any more. Record it on their dispatcher record first.');
       // An old password may be known to someone else by now, so they get a new first one.
-      await em.getRepository(User).update(account.id, { status: UserStatus.ACTIVE, passwordHash: passwordHash!, mustChangePassword: true });
+      await em.getRepository(User).update(account.id, { status: UserStatus.ACTIVE });
+      await giveNewPassword(em, account, user.id, passwordHash!, true);
       await revokeUserSessions(em, account);
-      await this.audit(em, account.id, user.id, SecurityEventType.USER_STATUS_CHANGED, { fields: ['status'], sessionsRevoked: true, reason: 'team-lead-again' });
+      await this.audit(em, account.id, user.id, SecurityEventType.USER_STATUS_CHANGED, { fields: ['status'], status: UserStatus.ACTIVE, sessionsRevoked: true, reason: 'team-lead-again' });
       await this.audit(em, account.id, user.id, SecurityEventType.USER_PASSWORD_SET, { fields: ['password'], sessionsRevoked: true, reason: 'team-lead-again' });
      } else await turnOffAccount(em, account, user.id, 'no-longer-team-lead');
     }
