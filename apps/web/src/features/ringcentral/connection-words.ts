@@ -27,7 +27,7 @@ export const wrongAccount = (code: string | null | undefined) => code === 'OTHER
 const FAILED: Record<string, string> = {
   RC_TOKEN_400: 'RingCentral refused the JWT. It may be for another app, copied wrong, expired or revoked.', RC_TOKEN_401: 'RingCentral refused the client ID or secret. Check both against the app’s Credentials tab.',
   RC_TOKEN_429: 'RingCentral asked us to wait. Try again in a minute.', RC_429: 'RingCentral asked us to wait. Try again in a minute.',
-  RC_401: 'RingCentral refused the sign-in. Run Test connection again; if it fails again, make a new JWT.', RC_403: 'The app or the integration user’s role isn’t allowed to read this. Check the app’s Read Accounts, and that the integration user has the role Workspace read with its four permissions. Don’t give the role more rights.',
+  RC_401: 'RingCentral refused the sign-in. Run Test connection again; if it fails again, make a new JWT.', RC_403: 'The app or the integration user’s role isn’t allowed to read this. Check that the app has Read Accounts, and that the integration user has the role Workspace read with its four permissions. If all are right, don’t give the role more rights: tell the workspace’s developer.',
   RC_404: 'RingCentral couldn’t find the account’s users.', RC_5XX: 'RingCentral had a problem on its side. Try again later.', RC_TOKEN_5XX: 'RingCentral had a problem on its side. Try again later.',
   TIMEOUT: 'RingCentral didn’t answer within 10 seconds. Try again in a few minutes.', NETWORK: 'RingCentral couldn’t be reached. Try again in a few minutes.',
   BAD_ANSWER: 'RingCentral answered in an unexpected form. Try again later; if it keeps happening, tell the workspace’s developer.', TOO_MANY_PAGES: 'RingCentral has more users than the workspace reads at once. Tell the workspace’s developer.',
@@ -61,7 +61,7 @@ export function lastTestStep(connection: Pick<RcConnection, 'lastTest' | 'state'
 export function mcStepWords(step: RcTestStep, connection: Pick<RcConnection, 'mc' | 'onlyTestUsers'>): { title: string; line: string; step: string | null } {
   const mc = possessive(connection.mc.name);
   if (step.key === 'ROLE') return step.ok ? { title: 'The integration user can only read', line: 'Its role showed no permission to change users.', step: null }
-    : step.code === 'MORE_THAN_READ' ? { title: 'The integration user can do more than read', line: `The JWT was made by someone else than UGEM Workspace, or its role in ${mc} Admin Portal has a permission too many. The connection works either way.`, step: guideStepFor('ROLE') }
+    : step.code === 'MORE_THAN_READ' ? { title: 'The integration user can do more than read', line: `If the JWT wasn’t made as UGEM Workspace, make a new one and replace the credentials. If it was, remove the extra permission from Workspace read in ${mc} Admin Portal. The connection works either way.`, step: guideStepFor('ROLE') }
       : { title: 'Couldn’t check the integration user’s role', line: `Check in ${mc} Admin Portal that it has only the role “Workspace read”; the connection works either way.`, step: null };
   const [passed, failed] = TITLES[step.key] ?? ['Another check passed', 'Another check failed'];
   if (!step.ok) {

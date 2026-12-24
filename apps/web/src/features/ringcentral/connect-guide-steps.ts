@@ -19,7 +19,7 @@ export function guideSteps(mcName?: string, staging = false): Step[] {
       'Keep these four ticked: **Features › Developer Portal Access**, **Apps Access › Third Party Apps**, **User Settings › User Info** and **User Settings › Phones & Numbers**.',
       'Untick everything else: calls, voicemail, SMS, analytics, meetings, the desktop and mobile apps, call logs, recordings and the other User Settings. Leave what RingCentral won’t let you untick.',
       'Leave **User Management › Users** unticked. It has no view-only version, and it opens every user’s settings.',
-      'Check that the name says `Workspace read`, then **Create Role**.',
+      'Check that the name says **Workspace read**, then **Create Role**.',
       '~To change it later, open **Workspace read**, never **Standard**: a change there reaches everyone who has that role.',
       '~The same role in every MC’s account. Test connection warns if it can do more than read.'] },
     { title: 'Add the integration user “UGEM Workspace”', where: 'admin', line: 'Not a person and never a Super Admin. It needs no phone number and no paid license.', clicks: [
@@ -31,22 +31,23 @@ export function guideSteps(mcName?: string, staging = false): Step[] {
       'Open **developers.ringcentral.com** and sign in as yourself, the Super Admin of this account. Not as UGEM Workspace.',
       '**Apps › Create App › REST API App**. Name: `UGEM Workspace read`.',
       'Auth: **JWT auth flow**. Who can use it: **private**, only your own account. Permissions: **Read Accounts** only. If it asks for a platform, choose **Server-only (no UI)**. **Create**.',
-      'Keep the app’s page open: step 5 needs its Client ID, and step 6 the Client ID and Client secret.',
+      'Keep the app’s **Credentials** tab open: step 5 needs its Client ID, and step 6 the Client ID and Client secret.',
       '~**Create App** is greyed out? Your own role needs **Developer Portal Access** too.'] },
     { title: 'Signed in as UGEM Workspace, make a JWT for that app', where: 'devit', line: 'The app acts as the user who made the JWT. Made as yourself, it would have your Super Admin rights.', clicks: [
-      'In the private window, open **developers.ringcentral.com** as UGEM Workspace. Check that the name at the top right is **UGEM Workspace**.',
+      'In a private browser window, open **developers.ringcentral.com** and sign in as UGEM Workspace. Check that the name at the top right is **UGEM Workspace**.',
       'Click that name › **Credentials › Create JWT**. Label: `UGEM Workspace`.',
       'Choose **Only specific apps of my choice**, paste the app’s Client ID and click **Add app**.',
-      'Set an expiry date about 90 days ahead: without one, the JWT works until someone revokes it. **Create**.',
+      'Always set an expiry date, about 90 days ahead. The workspace refuses a JWT that never expires. **Create**.',
       'Copy the whole JWT now. Paste it here yourself the same day, or share it through a password manager. Never by email or Telegram.',
       ...(staging ? ['~On staging: make a separate app and JWT for staging, and add a test user to this account with a made-up name, such as `Workspace Test`. It needs a direct number, so it can’t be the free type. Staging reads only that user.'] : [])] },
     { title: 'Then here: add the credentials and test', where: 'here', line: 'The test says what is missing, and which step fixes it.', clicks: [
       '**Next: the credentials** › Client ID, Client secret, JWT and your authenticator code › **Save and test**. The MC’s page opens with the result.',
       'When the test passes, turn on **Read-only checks** on that page and **Save changes**. Checklists show nothing from RingCentral until then.',
+      '~If a line of the test is marked, find it here:',
       '~**Couldn’t sign in to RingCentral**: the JWT, Client ID or secret was copied wrong, the JWT is for another app, or it expired (steps 4 and 5).',
       '~**Another account**: the app was made in the wrong account (step 1).',
-      '~**Couldn’t read users** or **Couldn’t read direct numbers**: check the role’s four ticks, that UGEM Workspace has that role, and the app’s Read Accounts (steps 2 to 4). If all are right, don’t give the role more rights: show the workspace’s developer the result.',
-      '~**The integration user can do more than read**: the JWT was made as yourself (step 5), or Workspace read has a permission too many (step 2). The connection works either way.'] },
+      '~**Couldn’t read users** or **Couldn’t read direct numbers**: check the role’s four ticks, that UGEM Workspace has that role, and the app’s Read Accounts (steps 2 to 4). If all are right, don’t give the role more rights: tell the workspace’s developer.',
+      '~**The integration user can do more than read**: you made the JWT signed in as yourself, so make a new one (step 5) and use **Replace credentials**; or Workspace read has an extra permission, so remove it (step 2). The connection works either way.'] },
   ];
 }
 /** Who it needs and how long, above the steps. */

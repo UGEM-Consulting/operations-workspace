@@ -67,14 +67,24 @@ describe('An MC’s RingCentral connection in words (section 89)', () => {
   });
   it('names the role’s four permissions, the free user type and who makes what, as they worked on a real account', () => {
     const [, role, user, app, jwt, here] = guideSteps('Ridgeline').map(step => [step.line, ...step.clicks].join('\n'));
-    for (const tick of ['Features › Developer Portal Access', 'Apps Access › Third Party Apps', 'User Settings › User Info', 'User Settings › Phones & Numbers']) assert.ok(role.includes(`**${tick}**`), tick);
+    // These four and no other: the role is the real limit.
+    const ticks = guideSteps('Ridgeline')[1].clicks.find(click => click.startsWith('Keep these four ticked'))!;
+    assert.deepEqual([...ticks.matchAll(/\*\*([^*]+)\*\*/g)].map(match => match[1]), ['Features › Developer Portal Access', 'Apps Access › Third Party Apps', 'User Settings › User Info', 'User Settings › Phones & Numbers']);
     assert.match(role, /Leave \*\*User Management › Users\*\* unticked/); assert.match(role, /never \*\*Standard\*\*/);
-    assert.match(user, /Video Pro User/); assert.match(app, /sign in as yourself/); assert.match(jwt, /as UGEM Workspace.*\n.*Create JWT/); assert.match(jwt, /\*\*Add app\*\*/);
+    assert.match(user, /Video Pro User/); assert.match(app, /sign in as yourself/); assert.match(app, /\*\*Credentials\*\* tab/); assert.match(jwt, /as UGEM Workspace.*\n.*Create JWT/); assert.match(jwt, /\*\*Add app\*\*/);
     assert.match(here, /turn on \*\*Read-only checks\*\*/);
   });
   it('a refused read never sends someone to give the role more rights, and a role warning also points at who made the JWT', () => {
-    assert.match(mcStepWords({ key: 'READ_NUMBERS', ok: false, code: 'RC_403' }, connection).line, /Don’t give the role more rights/);
-    assert.equal(mcStepWords({ key: 'ROLE', ok: false, code: 'MORE_THAN_READ', warning: true }, connection).step, 'steps 2 and 5');
+    assert.match(mcStepWords({ key: 'READ_NUMBERS', ok: false, code: 'RC_403' }, connection).line, /don’t give the role more rights: tell the workspace’s developer/);
+    const role = mcStepWords({ key: 'ROLE', ok: false, code: 'MORE_THAN_READ', warning: true }, connection);
+    assert.equal(role.step, 'steps 2 and 5'); assert.match(role.line, /make a new one and replace the credentials/);
+  });
+  it('explains each marked line of the test in step 6, by the same title and step', () => {
+    const notes = guideSteps('Ridgeline')[5].clicks;
+    for (const [key, code] of [['SIGN_IN', 'RC_TOKEN_400'], ['ACCOUNT', 'OTHER_MC'], ['READ_USERS', 'RC_403'], ['READ_NUMBERS', 'RC_403'], ['ROLE', 'MORE_THAN_READ']] as const) {
+      const { title, step } = mcStepWords({ key, ok: false, code, warning: key === 'ROLE' }, connection), note = notes.find(click => click.includes(`**${title}**`));
+      assert.ok(note, title); if (key !== 'ROLE') assert.ok(note.includes(`(${step})`), title);
+    }
   });
   it('keeps on the page what the last test found, and says when a JWT is over', () => {
     const test = (steps: { key: string; ok: boolean; code?: string; warning?: boolean }[], state: 'NOT_TESTED' | 'CONNECTED' | 'REFUSED' = 'CONNECTED') => lastTestStep({ state, lastTest: { at: '2026-12-23T12:00:00Z', passed: false, steps } });
