@@ -239,8 +239,8 @@ export function problems(data: Pick<SystemHealth, 'jobs' | 'messages' | 'waiting
   });
   // An alert that reached nobody isn't sent later, so its advice stands apart, unless a failed message already says the same.
   const lost = data.reachedNobody ?? [], forLost = Object.keys(LOST_HELP).filter(key => !ofMessages.has(key) && lost.some(line => line.reasons.includes(key))).map(key => {
-    const { todo, ...help } = LOST_HELP[key], applicants = lost.some(line => line.reasons.includes(key) && line.to.includes('APPLICANT'));
-    return { key: `LOST_${key}`, ...help, todo: applicants ? `${todo} ${TELL_APPLICANTS}` : todo };
+    const { todo, ...help } = LOST_HELP[key], people = lost.filter(line => line.reasons.includes(key)).flatMap(line => line.to);
+    return { key: `LOST_${key}`, ...help, todo: [people.some(to => to !== 'APPLICANT') && todo, people.includes('APPLICANT') && TELL_APPLICANTS].filter(Boolean).join(' ') };
   });
   return [...forJobs, ...waits, ...forMessages, ...forLost];
 }

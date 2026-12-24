@@ -133,8 +133,8 @@ export const LOST_HELP: Record<string, { title: string; means: string; todo: str
   NO_ADDRESS: { title: 'No address to send to', means: 'There was no email address to send it to.', todo: 'Add the missing email address, so the next one can go.' },
   UNLINKED: { title: 'The group isn’t linked any more', means: 'The group was unlinked before the alert went, and nobody else gets it.', todo: 'If the group should get alerts, link it again in Admin › Telegram.' },
 };
-/** An applicant whose update was skipped wasn't told anything. */
-export const TELL_APPLICANTS = 'Applicants listed there weren’t told, so contact them.';
+/** An applicant whose update was skipped wasn't told anything, and the advice for staff doesn't fit them. */
+export const TELL_APPLICANTS = 'Applicants under Alerts that reached nobody weren’t told, so contact them.';
 /** Where to look for what an alert was about. */
 export const LOOK_AT: Record<'IT' | 'HELP' | 'REMOVALS' | 'APPLICATIONS' | 'DISPATCHERS' | 'CLAIMS' | 'REPORTS' | 'POLICIES' | 'DRIVERS' | 'EXPIRING' | 'SECURITY', { label: string; href: string }> = {
   IT: { label: 'IT tasks', href: '/it/tasks' }, HELP: { label: 'IT tasks', href: '/it/tasks?view=help' }, REMOVALS: { label: 'IT tasks', href: '/it/tasks?view=removal' },

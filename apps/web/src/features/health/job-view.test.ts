@@ -195,6 +195,9 @@ describe('System health’s jobs (section 90)', () => {
     const line = (reasons: string[], to: string[]): Lost => ({ kind: 'APPROVED', to, reasons, count: 1, latest: T });
     assert.deepEqual(help([line(['NOT_CONNECTED'], ['IT_SPECIALIST']), line(['NO_BOT'], ['IT_SPECIALIST'])]).map(item => item.title), ['Telegram wasn’t set up', 'Not connected to Telegram']);
     assert.match(help([line(['NO_EMAIL'], ['APPLICANT'])])[0].todo, /weren’t told, so contact them\.$/); assert.doesNotMatch(help([line(['NO_BOT'], ['IT_SPECIALIST'])])[0].todo, /pplicants/);
+    // An applicant can't connect Telegram in Account security: only staff are told to.
+    assert.doesNotMatch(help([line(['NOT_CONNECTED'], ['APPLICANT'])])[0].todo, /Account security/);
+    assert.match(help([line(['NOT_CONNECTED'], ['APPLICANT']), line(['NOT_CONNECTED'], ['IT_SPECIALIST'])])[0].todo, /Account security.*contact them\.$/);
     // Said once when a failed message has the same problem; never "Try again" for an alert that isn't sent later.
     assert.equal(help([line(['NOT_CONNECTED'], ['IT_SPECIALIST'])], 'NOT_CONNECTED').length, 1);
     for (const { todo } of Object.values(LOST_HELP)) assert.doesNotMatch(todo, /Try again/);
