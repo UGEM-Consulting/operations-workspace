@@ -85,15 +85,26 @@ export interface RcCheck {
 }
 
 /** Slice 3: Compared with RingCentral (GET ringcentral/compare), for IT and administrators. */
-export type RcCompareKind = 'LEFT_ENABLED' | 'NOT_IN_RC' | 'DISABLED_WORKING' | 'ON_OTHER_USER' | 'EXT_DIFFERS' | 'NOT_RECORDED' | 'NOBODY_HERE';
+export type RcCompareKind = 'LEFT_ENABLED' | 'NOT_IN_RC' | 'DISABLED_WORKING' | 'ON_OTHER_USER' | 'EXT_DIFFERS' | 'NOT_RECORDED' | 'TWO_ACCOUNTS' | 'NOBODY_HERE';
 export interface RcCompareRow {
   kind: RcCompareKind | 'MATCHING' | 'NOT_CHECKED'; /** The number's key, digits only: what a mark is kept under. */ key: string; number: string; extension: string | null;
   here: { memberId?: string; userId?: string; name: string; status: string; leftOn: string | null; removalId: string | null; setupId: string | null } | null;
   rc: { state: RcLineState; extension: string | null; name: string | null; email: string | null } | null;
-  extensionHas: string | null; reason: 'OTHER_COMPANY' | 'NO_EMAIL' | null; companyLine: boolean; usedBy: string[]; seen: string; known: { note: string; by: string | null; at: string } | null;
+  extensionHas: string | null; reason: 'OTHER_COMPANY' | 'NO_EMAIL' | 'NO_ACCOUNT' | null; companyLine: boolean; usedBy: string[]; seen: string; known: { note: string; by: string | null; at: string } | null;
+  /** Section 89 slice 2b: the account the row is of ('main' or an MC's connection; null: checked in none), what each of two says, and the MC expected to have it. An older API sends none. */
+  account?: string | null; sides?: { account: string; rc: RcCompareRow['rc'] }[]; mcName?: string;
 }
+/** One account compared: its checks are on. paused: why it isn't read now, showing its last good read. */
+export interface RcCompareAccount {
+  key: string; mcName: string | null; paused: string | null; refusedCode: string | null; refusedAt?: string | null; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null;
+  users: number | null; numbers: number | null; onlyTestUsers: number;
+}
+/** Read all now: what became of each account. */
+export interface RcReadOne { account: string; mcName: string | null; read: boolean; recent?: boolean; reading?: boolean; failureCode?: string; paused?: string; refusedCode?: string | null }
 export interface RcCompare {
   on: boolean; refusedCode: string | null; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null; users: number | null; numbers: number | null;
   onlyTestUsers: number; canChange: boolean; canOpenMember: boolean; rows: RcCompareRow[];
+  /** Every account whose checks are on, and the MCs connected with them off. An older API sends neither: the main company's only. */
+  accounts?: RcCompareAccount[]; checksOff?: string[];
 }
 export interface RcStatus { on: boolean; leftEnabled: number }
