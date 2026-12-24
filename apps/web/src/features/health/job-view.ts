@@ -1,5 +1,5 @@
 import type { SystemHealth } from '../../lib/api-schemas.ts';
-import { FAILURE_HELP, FIX_FIRST, JOB, JOB_HELP, LOOK_AT, LOST_HELP, MESSAGE_HELP, MISSING, PAGE_OF, REASON, SAME_PROBLEM, STATE, TELL_APPLICANTS, TO, TO_MANY, WAITING_HELP, WHY } from './words.ts';
+import { FAILURE_HELP, FIX_FIRST, JOB, JOB_HELP, LOOK_AT, LOST_HELP, MESSAGE_HELP, MISSING, PAGE_OF, REASON, SAME_PROBLEM, STATE, TELL_APPLICANTS, TELL_DRIVERS, TO, TO_MANY, WAITING_HELP, WHY } from './words.ts';
 
 /** Section 90: what System health says about its jobs. The API decides each job's state; this only puts it into words. */
 export type Job = SystemHealth['jobs'][number];
@@ -156,7 +156,7 @@ export type Lost = NonNullable<SystemHealth['reachedNobody']>[number];
 const NO_SETUP = ['NO_BOT', 'NO_EMAIL'];
 /** Who a line is for: "IT specialists and administrators". Several alerts, or several sorts of people, are named in the plural. */
 export function lostFor({ to, count }: Pick<Lost, 'to' | 'count'>): string {
-  const names = to.map(key => ((count > 1 || to.length > 1) && TO_MANY[key]) || TO[key] || 'Recorded recipients').map((name, index) => index && !/^(IT|View)/.test(name) ? name[0].toLowerCase() + name.slice(1) : name);
+  const names = to.map(key => ((count > 1 || to.length > 1) && TO_MANY[key]) || TO[key] || 'Recorded recipients').map((name, index) => index && !/^(IT|View|Safety)/.test(name) ? name[0].toLowerCase() + name.slice(1) : name);
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? 'Recorded recipients';
 }
 export const lostWhy = ({ reasons }: Pick<Lost, 'reasons'>) => { const order = Object.keys(LOST_HELP); return [...reasons].sort((a, b) => order.indexOf(a) - order.indexOf(b)).map(reason => LOST_HELP[reason]?.title ?? whyWords(reason)).join(' · '); };
@@ -237,10 +237,13 @@ export function problems(data: Pick<SystemHealth, 'jobs' | 'messages' | 'waiting
     const help = key && !ofJobs.has(key) ? Object.hasOwn(MESSAGE_HELP, key) ? MESSAGE_HELP[key] : Object.hasOwn(FAILURE_HELP, key) ? FAILURE_HELP[key] : null : null;
     return key && help ? [{ key, title: whyWords(key), ...help }] : [];
   });
-  // An alert that reached nobody isn't sent later, so its advice stands apart, unless a failed message already says the same.
-  const lost = data.reachedNobody ?? [], forLost = Object.keys(LOST_HELP).filter(key => !ofMessages.has(key) && lost.some(line => line.reasons.includes(key))).map(key => {
-    const { todo, ...help } = LOST_HELP[key], people = lost.filter(line => line.reasons.includes(key)).flatMap(line => line.to);
-    return { key: `LOST_${key}`, ...help, todo: [people.some(to => to !== 'APPLICANT') && todo, people.includes('APPLICANT') && TELL_APPLICANTS].filter(Boolean).join(' ') };
+  // An alert that reached nobody isn't sent later, so its advice stands apart. The advice for staff is left out when a failed message already says the same, or when only applicants
+  // or drivers missed it: they are contacted instead. A driver's missing address is still worth adding.
+  const lost = data.reachedNobody ?? [], forLost = Object.keys(LOST_HELP).flatMap(key => {
+    const { todo, ...help } = LOST_HELP[key], people = new Set(lost.filter(line => line.reasons.includes(key)).flatMap(line => line.to)), drivers = people.has('DRIVER'), applicants = people.has('APPLICANT');
+    const staff = [...people].some(to => to !== 'APPLICANT' && to !== 'DRIVER') || (key === 'NO_ADDRESS' && drivers);
+    const says = [staff && !ofMessages.has(key) && todo, applicants && TELL_APPLICANTS, drivers && TELL_DRIVERS].filter(Boolean);
+    return says.length ? [{ key: `LOST_${key}`, ...help, todo: says.join(' ') }] : [];
   });
   return [...forJobs, ...waits, ...forMessages, ...forLost];
 }

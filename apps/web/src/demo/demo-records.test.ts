@@ -217,6 +217,7 @@ describe('live demo records', () => {
     // Section 93: a wrong value here would be dropped, not refused.
     assert.deepEqual(needsYouJobsSchema.parse(await read('system-health/needs-you')).waiting, [{ outbox: 'SAFETY', waiting: 4, inJobs: true }]);
     assert.deepEqual(systemHealthSchema.parse(await read('system-health')).counts.recent, { failed: 2, turnedOff: 0, stuck: 0, waiting: 4 });
+    assert.deepEqual(systemHealthSchema.parse(await read('system-health')).reachedNobody?.map(line => [line.kind, line.count]), [['IT_REMOVAL_WAITING', 3], ['CLAIM_DUE', 2]]);
     valid(accountsRegisterSchema, await read('accounts-register'), 'accounts register');
     // Section 87: a row of each reason, each open removal opens, and only administrators can open people's pages.
     const register = async (role: string) => accountsRegisterSchema.parse(await read('accounts-register', role)), { accounts: listed, seats, canOpenMember } = await register('IT_SPECIALIST');

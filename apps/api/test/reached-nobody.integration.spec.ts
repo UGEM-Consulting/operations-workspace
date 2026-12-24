@@ -4,8 +4,9 @@ import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
 import { MESSAGE_REASONS } from '../src/common/delivery-reasons';
 import { reachedNobody } from '../src/modules/health/reached-nobody';
-import { notifySafety } from '../src/modules/safety/notices';
+import { notifySafety, type SafetyNoticeKind } from '../src/modules/safety/notices';
 import { askIncident } from '../src/modules/updates/accident-alert';
+import { queueItAlert } from '../src/modules/updates/groups';
 import { clearTables } from './clear-tables';
 
 // Section 93 slice 4 (approved Dec 23, 2026): alerts that reached nobody, over the real outboxes and the bell. Fictional data only.
@@ -42,10 +43,15 @@ integration('Alerts that reached nobody, on System health (disposable PostgreSQL
     const invitation = await one(`INSERT INTO invitations ("managerId", "tokenHash", "mcName", "teamLead", "jobTitle", "expiresAt", "telegramRequired", email) VALUES ($1, 'nobody-test', 'Fictional MC', 'Lee Lead', 'Dispatcher', now() + interval '7 days', false, 'person@example.test') RETURNING id`, [ids.manager]);
     ids.application = await one(`INSERT INTO dispatcher_applications ("invitationId", "assignedManagerId", status, fields, version, "applicantAccessUntil", "submittedAt") VALUES ($1, $2, 'REJECTED', '{}', 3, now() + interval '7 days', now()) RETURNING id`, [invitation, ids.manager]);
     ids.review = await one(`INSERT INTO application_reviews ("applicationId", "reviewerId", "decisionType", reason, "requestedFields", "previousStatus", "newStatus", "applicationVersion") VALUES ($1, $2, 'REJECT', 'Fictional', '[]', 'SUBMITTED', 'REJECTED', 3) RETURNING id`, [ids.application, ids.manager]);
+    const driver = (name: string, phone: string) => one(`INSERT INTO drivers ("firstName", "lastName", phone, "phoneKey", email, "driverType", status) VALUES ('Fictional', $1::varchar, $2, $2, lower($1::varchar) || '.nobody@example.test', 'COMPANY', 'LEAD') RETURNING id`, [name, phone]);
+    ids.driver = await driver('Driver', '2025550193'); ids.driver2 = await driver('Other', '2025550194');
+    ids.member = await one(`INSERT INTO dispatch_members ("firstName", "lastName", position, "joinedAt") VALUES ('Fictional', 'Leaver', 'SUPPORT', now()) RETURNING id`);
+    ids.requestId = await one(`INSERT INTO it_onboarding_requests (purpose, "memberId", "managerId", "requestedBy", profile) VALUES ('SUPPORT', $1, $2, $2, '{}') RETURNING id`, [ids.member, ids.manager]);
+    ids.removalId = await one(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, '{}', 'SUSPEND', 'ARCHIVE', '2026-12-21') RETURNING id`, [ids.member, ids.manager]);
   }, 60000);
   beforeEach(async () => {
     start = Date.now();
-    for (const table of ['notification_deliveries', 'applicant_update_deliveries', 'telegram_group_deliveries', 'safety_reminder_deliveries', 'safety_reminder_batches', 'portal_notifications']) await db.query(`DELETE FROM ${table}`);
+    for (const table of ['notification_deliveries', 'applicant_update_deliveries', 'telegram_group_deliveries', 'safety_reminder_deliveries', 'safety_reminder_batches', 'safety_reminders', 'insurance_reminders', 'portal_notifications']) await db.query(`DELETE FROM ${table}`);
   });
   afterAll(async () => { if (db?.isInitialized) { await clearTables(db, 'TRUNCATE users CASCADE'); await db.destroy(); } });
 
@@ -101,20 +107,55 @@ integration('Alerts that reached nobody, on System health (disposable PostgreSQL
   it('takes each daily Safety message by itself, and the weekly summary with its group’s copy', async () => {
     await safety('DAILY', 'director', 'DISABLED', 'EMAIL'); await safety('DAILY', 'gm', null, 'TELEGRAM', 'SENT');
     await safety('WEEKLY', 'director', 'DISABLED', 'EMAIL'); await safety('WEEKLY', 'gm', 'NOT_CONNECTED');
-    expect(await listed()).toEqual(expect.arrayContaining([['STAFF_BATCH', 'SAFETY_MANAGER', 'NO_EMAIL', 1], ['SAFETY_WEEKLY', 'GENERAL_MANAGER,SAFETY_MANAGER', 'NOT_CONNECTED,NO_EMAIL', 1]]));
+    expect(await listed()).toEqual(expect.arrayContaining([['SAFETY_DAILY', 'SAFETY_MANAGER', 'NO_EMAIL', 1], ['SAFETY_WEEKLY', 'GENERAL_MANAGER,SAFETY_MANAGER', 'NOT_CONNECTED,NO_EMAIL', 1]]));
     await group({ kind: 'SAFETY_WEEKLY', to: 'safetyGroup', status: 'SENT' });
-    expect((await listed()).map(([kind]) => kind)).toEqual(['STAFF_BATCH']);
+    expect((await listed()).map(([kind]) => kind)).toEqual(['SAFETY_DAILY']);
+  });
+  it('counts each reminder a driver didn’t get, and keeps a COI apart from a policy', async () => {
+    const remind = async (dueOn: string, status: string, code: string | null) => {
+      const reminder = await one(`INSERT INTO safety_reminders ("driverId", audience, subject, "subjectId", kind, "dueOn", step) VALUES ($1, 'DRIVER', 'DOCUMENT', $2, 'LICENSE', $3, 30) RETURNING id`, [ids.driver, ids.record, dueOn]);
+      return one(`INSERT INTO safety_reminder_deliveries ("reminderId", channel, status, "failureCode", "createdAt") VALUES ($1, 'EMAIL', $2, $3, $4) RETURNING id`, [reminder, status, code, at(HOUR)]);
+    };
+    await remind('2027-01-20', 'SKIPPED', 'NO_ADDRESS'); const second = await remind('2027-01-21', 'SKIPPED', 'NO_ADDRESS');
+    expect(await listed()).toEqual([['DRIVER_REMINDER', 'DRIVER', 'NO_ADDRESS', 2]]);
+    await db.query(`UPDATE safety_reminder_deliveries SET status = 'SENT', "failureCode" = NULL, "sentAt" = now() WHERE id = $1`, [second]);
+    expect(await listed()).toEqual([['DRIVER_REMINDER', 'DRIVER', 'NO_ADDRESS', 1]]);
+    await db.query('DELETE FROM safety_reminder_deliveries');
+    for (const [index, kind] of ['POLICY', 'COI'].entries())
+      await staff({ kind: 'INSURANCE_EXPIRING', to: 'admin', at: (index + 1) * HOUR, about: await one(`INSERT INTO insurance_reminders (kind, "recordId", "expiresOn", step) VALUES ($1, $2, '2027-01-20', 30) RETURNING id`, [kind, ids.record]) });
+    expect((await listed()).map(([kind]) => kind)).toEqual(['INSURANCE_EXPIRING', 'INSURANCE_EXPIRING_COI']);
+  });
+  it('leaves out an alert dropped because the matter was already done', async () => {
+    for (const code of ['NO_LONGER_DUE', 'NO_LONGER_TRUE']) {
+      await db.query('DELETE FROM notification_deliveries'); await db.query('DELETE FROM telegram_group_deliveries');
+      await staff({ kind: 'IT_HELP_WAITING', code: 'NOT_CONNECTED' }); await group({ kind: 'IT_HELP_WAITING', code });
+      expect([code, await listed()]).toEqual([code, []]);
+    }
+  });
+  it('takes people’s and the group’s copies of a real IT alert as one', async () => {
+    await db.transaction(em => queueItAlert(em, 'IT_ACCOUNT_WAITING', ids.record));
+    expect(await db.query(`SELECT status, count(*)::int AS copies FROM notification_deliveries GROUP BY status`)).toEqual([{ status: 'SKIPPED', copies: 3 }]);
+    expect(await listed()).toEqual([]);
+    await db.query(`UPDATE telegram_group_deliveries SET status = 'SKIPPED', "failureCode" = 'UNLINKED'`);
+    expect(await listed()).toEqual([['IT_ACCOUNT_WAITING', 'GROUP_IT,IT_SPECIALIST,SYSTEM_ADMIN', 'NOT_CONNECTED,UNLINKED', 1]]);
   });
   it('leaves out an alert with a notice in a bell, but not another alert of the same save', async () => {
-    const driver = await one(`INSERT INTO drivers ("firstName", "lastName", phone, "phoneKey", email, "driverType", status) VALUES ('Fictional', 'Driver', '202 555 0193', '2025550193', 'driver.nobody@example.test', 'COMPANY', 'LEAD') RETURNING id`);
-    const save = (bell: boolean) => db.transaction(async em => {
+    const { driver } = ids;
+    const save = (bell: SafetyNoticeKind | null, about = driver) => db.transaction(async em => {
       const skip = (kind: string, about: string, to: string) => em.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, "failureCode") VALUES ($1, $2, $3, 'TELEGRAM', 'SKIPPED', 'DISABLED')`, [kind, to, about]);
       await skip('TRUCK_GROUP_CHANGE', driver, ids.director); await skip('IT_REMOVAL_WAITING', ids.record, ids.it);
-      if (bell) await notifySafety(em, driver, 'DRIVER_DISPATCH_CHANGED');
+      if (bell) await notifySafety(em, about, bell);
     });
-    await save(true);
-    expect(await listed()).toEqual([REMOVAL]);
-    await save(false);
+    for (const kind of ['DRIVER_DISPATCH_CHANGED', 'DRIVER_LEFT_GROUP'] as const) {
+      await db.query('DELETE FROM notification_deliveries'); await save(kind);
+      expect([kind, await listed()]).toEqual([kind, [REMOVAL]]);
+    }
+    // A notice about something else, or another driver, in the same save isn't this alert's.
+    for (const [kind, about] of [['DRIVER_RENEWAL_SENT', driver], ['DRIVER_DISPATCH_CHANGED', ids.driver2]] as const) {
+      await db.query('DELETE FROM notification_deliveries'); await db.query('DELETE FROM portal_notifications'); await save(kind, about);
+      expect((await listed()).map(([listedKind]) => listedKind).sort()).toEqual(['IT_REMOVAL_WAITING', 'TRUCK_GROUP_CHANGE']);
+    }
+    await db.query('DELETE FROM notification_deliveries'); await save('DRIVER_DISPATCH_CHANGED'); await save(null);
     expect((await listed()).map(([kind, , , count]) => [kind, count]).sort()).toEqual([['IT_REMOVAL_WAITING', 2], ['TRUCK_GROUP_CHANGE', 1]]);
     // Insurance's ask is about the claim, its notice about the driver.
     await db.query('DELETE FROM notification_deliveries'); await db.query('DELETE FROM portal_notifications');
@@ -123,5 +164,17 @@ integration('Alerts that reached nobody, on System health (disposable PostgreSQL
     expect(await listed()).toEqual([]);
     await db.query('DELETE FROM portal_notifications');
     expect((await listed()).map(([kind]) => kind)).toEqual(['INCIDENT_ASKED']);
+    // IT finished a setup or a removal: the manager has a notice, though the group's copy never went.
+    await db.query('DELETE FROM notification_deliveries');
+    for (const [kind, notice, column] of [['ONB_SETUP_DONE', 'IT_ONBOARDING_COMPLETED', 'requestId'], ['ONB_REMOVED', 'IT_REMOVAL_COMPLETED', 'removalId']]) {
+      await db.transaction(async em => {
+        await em.query(`INSERT INTO telegram_group_deliveries ("groupId", kind, "referenceId", status, "failureCode") VALUES ($1, $2, $3, 'SKIPPED', 'UNLINKED')`, [ids.group, kind, ids.member]);
+        await em.query(`INSERT INTO portal_notifications ("recipientId", "${column}", kind) VALUES ($1, $2, $3)`, [ids.manager, ids[column], notice]);
+      });
+      expect([kind, await listed()]).toEqual([kind, []]);
+      await db.query('DELETE FROM portal_notifications');
+      expect((await listed()).map(line => line[0])).toEqual([kind]);
+      await db.query('DELETE FROM telegram_group_deliveries');
+    }
   });
 });

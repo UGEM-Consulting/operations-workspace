@@ -52,13 +52,13 @@ function LostRows({ lines, caption }: { lines: Lost[]; caption: string }) {
     { key: 'count', label: 'Alerts', align: 'right', cell: line => line.count },
     { key: 'latest', label: 'Latest', muted: true, cell: line => <LocalTime iso={line.latest} format="dayTime" /> },
     { key: 'why', label: 'Why', cell: lostWhy },
-    { key: 'look', label: 'Look at', cell: line => { const page = lookAt(line); return page ? <Link href={page.href} className="font-medium text-primary underline underline-offset-2">{page.label}</Link> : '—'; } },
+    { key: 'look', label: 'Look at', cell: line => { const page = lookAt(line); return page ? <Link href={page.href} className="font-medium text-primary underline underline-offset-2">{page.label}<span className="sr-only">: {word(KIND, line.kind)}</span></Link> : '—'; } },
   ]} />
     <ul aria-label={caption} className="divide-y divide-border border-t border-border sm:hidden">{lines.map(line => { const page = lookAt(line); return <li key={lostKey(line)} className="flex flex-col items-start gap-1 px-4 py-3">
       <span className="flex w-full items-start justify-between gap-3 text-sm font-medium"><span className="min-w-0">{word(KIND, line.kind)}</span><span className="shrink-0">{line.count} {line.count === 1 ? 'alert' : 'alerts'}</span></span>
       <span className="text-xs text-muted-foreground">{lostWhy(line)}</span>
       <span className="text-xs text-muted-foreground">For: {lostFor(line)} · latest <span className="whitespace-nowrap"><LocalTime iso={line.latest} format="dayTime" /></span></span>
-      {page && <Button asChild size="sm" variant="outline" className="h-11"><Link href={page.href}>Open {page.label}</Link></Button>}
+      {page && <Button asChild size="sm" variant="outline" className="h-11"><Link href={page.href}>Open {page.label}<span className="sr-only">: {word(KIND, line.kind)}</span></Link></Button>}
     </li>; })}</ul></>;
 }
 function ProblemRows({ items }: { items: ReturnType<typeof problems> }) {

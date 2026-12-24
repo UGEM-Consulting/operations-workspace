@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { banner, canPlan, finishedAt, isTurnedOff, type Job, jobEvery, JOBS_ROW, jobsTitle, lookAt, type Lost, lostFor, lostWhy, needsYouJobs, needsYouText, notRetried, placeJobsRow, problems, retryAdvice, rowsToPlan, sortJobs, splitJobs, splitMessages, stateLines, stateOf, stateWords, undeliveredRows, undeliveredTotal, whyFailed, whyWords } from './job-view.ts';
-import { FAILURE_HELP, JOB, JOB_HELP, KIND, LOST_HELP, MESSAGE_HELP, MISSING, PAGE_OF, REASON, SAME_PROBLEM, STATE, WHY } from './words.ts';
+import { FAILURE_HELP, JOB, JOB_HELP, KIND, LOOK_AT, LOST_HELP, MESSAGE_HELP, MISSING, PAGE_OF, REASON, SAME_PROBLEM, STATE, TELL_DRIVERS, WHY } from './words.ts';
 
 // Section 90 slice 1: the words, order and limits of System health's jobs.
 const T = '2026-12-22T15:00:00.000Z', EARLIER = '2026-12-22T11:00:00.000Z';
@@ -180,24 +180,36 @@ describe('System health’s jobs (section 90)', () => {
     assert.match(says([job('LEAVING')], [], {}, false).text, /^Telegram alerts are being skipped\./);
   });
   it('says who an alert that reached nobody was for, why, and where to look (section 93 slice 4)', () => {
-    assert.deepEqual([lostFor({ to: ['IT_SPECIALIST'], count: 3 }), lostFor({ to: ['IT_SPECIALIST'], count: 1 }), lostFor({ to: ['INSURANCE_CLAIMS_MANAGER'], count: 2 }), lostFor({ to: ['GROUP_IT', 'IT_SPECIALIST', 'SYSTEM_ADMIN'], count: 1 }), lostFor({ to: ['NEW_ROLE'], count: 1 })],
-      ['IT specialists', 'An IT specialist', 'The claims manager', 'IT’s group, IT specialists and administrators', 'Recorded recipients']);
+    assert.deepEqual([lostFor({ to: ['IT_SPECIALIST'], count: 3 }), lostFor({ to: ['IT_SPECIALIST'], count: 1 }), lostFor({ to: ['INSURANCE_CLAIMS_MANAGER'], count: 2 }), lostFor({ to: ['GROUP_IT', 'IT_SPECIALIST', 'SYSTEM_ADMIN'], count: 1 }), lostFor({ to: ['NEW_ROLE'], count: 1 }), lostFor({ to: ['GROUP_SAFETY', 'SAFETY_STAFF'], count: 1 })],
+      ['IT specialists', 'An IT specialist', 'The claims manager', 'IT’s group, IT specialists and administrators', 'Recorded recipients', 'Safety’s group and Safety Managers']);
     assert.equal(lostWhy({ reasons: ['UNLINKED', 'NOT_CONNECTED', 'NO_EMAIL'] }), 'Email wasn’t set up · Not connected to Telegram · The group isn’t linked any more');
     assert.equal(lookAt({ kind: 'SOMETHING_NEW' }), null);
     // Every kind the API can list has its name and its page, and every reason its words.
     const source4 = (file: string) => readFileSync(new URL(`../../../../api/src/modules/${file}`, import.meta.url), 'utf8'), quoted = (text: string) => [...text.replace(/\/\/.*/g, '').matchAll(/'([A-Z_]+)'/g)].map(match => match[1]);
     const joining = ['IT_HELP_POSSIBLE', 'IT_HELP_PASSWORD'], kinds = [...quoted(/NOTIFICATION_KINDS = \[([^\]]*)\]/.exec(source4('updates/updates.entity.ts'))![1]), ...quoted(/ONBOARDING_KINDS = \[([^\]]*)\]/.exec(source4('updates/groups.ts'))![1]),
-      ...[...source4('updates/groups.ts').matchAll(/kinds: \[([^\]]*)\]/g)].flatMap(match => quoted(match[1])), 'CHANGES_REQUESTED', 'APPROVED', 'REJECTED', 'STAFF_BATCH', 'DRIVER_REMINDER'].filter(kind => !joining.includes(kind));
+      ...[...source4('updates/groups.ts').matchAll(/kinds: \[([^\]]*)\]/g)].flatMap(match => quoted(match[1])), 'CHANGES_REQUESTED', 'APPROVED', 'REJECTED', 'SAFETY_DAILY', 'DRIVER_REMINDER', 'INSURANCE_EXPIRING_COI'].filter(kind => !joining.includes(kind));
     assert.ok(kinds.length > 40, `${kinds.length} kinds`);
     assert.deepEqual([...new Set(kinds)].filter(kind => !Object.hasOwn(KIND, kind) || !Object.hasOwn(PAGE_OF, kind)), []);
+    // The list opened has the record: its page's usual list leaves out what is decided, scheduled or gone.
+    const page = (kind: string) => lookAt({ kind })?.href;
+    assert.deepEqual(['REVIEW_WAITING', 'APPROVED', 'ONB_APPROVED', 'SETUP_COMPLETE', 'REJECTED', 'CHANGES_REQUESTED'].map(page), ['', '?status=APPROVED', '?status=APPROVED', '?status=APPROVED', '?status=REJECTED', '?status=CHANGES_REQUESTED'].map(query => `/onboarding/applications${query}`));
+    assert.deepEqual(['IT_REMOVAL_WAITING', 'IT_REMOVAL_SCHEDULED', 'ONB_LEAVING', 'ONB_LAST_DAY', 'ONB_REMOVED', 'INSURANCE_EXPIRING', 'INSURANCE_EXPIRING_COI'].map(page),
+      ['/it/tasks?view=removal', '/it/tasks?view=scheduled', ...Array(3).fill('/dispatch/dispatchers?status=ALL'), '/insurance/policies', '/insurance/company-documents']);
+    // Each is called what the menu calls it.
+    const menu = readFileSync(new URL('../../demo/access.ts', import.meta.url), 'utf8');
+    for (const { label, href } of Object.values(LOOK_AT)) assert.match(menu, new RegExp(`href: '${href.split('?')[0]}', label: '${label}'`), label);
     assert.deepEqual(listed(api('reached-nobody.ts'), 'LOST_REASONS').sort(), Object.keys(LOST_HELP).sort());
     const help = (reachedNobody: Lost[], failureCode?: string) => problems({ jobs: [], messages: failureCode ? [{ failureCode, status: 'FAILED' } as never] : [], reachedNobody, setup: both });
     const line = (reasons: string[], to: string[]): Lost => ({ kind: 'APPROVED', to, reasons, count: 1, latest: T });
     assert.deepEqual(help([line(['NOT_CONNECTED'], ['IT_SPECIALIST']), line(['NO_BOT'], ['IT_SPECIALIST'])]).map(item => item.title), ['Telegram wasn’t set up', 'Not connected to Telegram']);
-    assert.match(help([line(['NO_EMAIL'], ['APPLICANT'])])[0].todo, /weren’t told, so contact them\.$/); assert.doesNotMatch(help([line(['NO_BOT'], ['IT_SPECIALIST'])])[0].todo, /pplicants/);
+    assert.match(help([line(['NO_EMAIL'], ['APPLICANT'])])[0].todo, /weren’t told about their application or setup, so contact them\.$/); assert.doesNotMatch(help([line(['NO_BOT'], ['IT_SPECIALIST'])])[0].todo, /pplicants/);
     // An applicant can't connect Telegram in Account security: only staff are told to.
     assert.doesNotMatch(help([line(['NOT_CONNECTED'], ['APPLICANT'])])[0].todo, /Account security/);
     assert.match(help([line(['NOT_CONNECTED'], ['APPLICANT']), line(['NOT_CONNECTED'], ['IT_SPECIALIST'])])[0].todo, /Account security.*contact them\.$/);
+    // Nor is a driver told what staff are; a missing address is still worth adding.
+    assert.deepEqual([help([line(['NO_EMAIL'], ['DRIVER'])])[0].todo, help([line(['NO_ADDRESS'], ['DRIVER'])])[0].todo], [TELL_DRIVERS, `${LOST_HELP.NO_ADDRESS.todo} ${TELL_DRIVERS}`]);
+    // A failed message with the same problem says the rest, not that a driver or an applicant wasn't told.
+    assert.deepEqual(help([line(['NO_ADDRESS'], ['DRIVER', 'SAFETY_STAFF'])], 'NO_ADDRESS').map(item => [item.key, item.todo]).at(-1), ['LOST_NO_ADDRESS', TELL_DRIVERS]);
     // Said once when a failed message has the same problem; never "Try again" for an alert that isn't sent later.
     assert.equal(help([line(['NOT_CONNECTED'], ['IT_SPECIALIST'])], 'NOT_CONNECTED').length, 1);
     for (const { todo } of Object.values(LOST_HELP)) assert.doesNotMatch(todo, /Try again/);
