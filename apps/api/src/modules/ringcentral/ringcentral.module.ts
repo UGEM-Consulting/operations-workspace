@@ -4,7 +4,7 @@ import type { AuthRequest } from '../auth/session';
 import { ItModule } from '../it/it.module';
 import { Role } from '../users/user.entity';
 import { RingCentralClient } from './ringcentral.client';
-import { RcKnownDto, RcUnknownDto, RingCentralCompareService } from './ringcentral-compare';
+import { RcKnownDto, RcReadDto, RcUnknownDto, RingCentralCompareService } from './ringcentral-compare';
 import { RingCentralAccounts } from './ringcentral-accounts';
 import { RingCentralReadService } from './ringcentral-read';
 import { RcSettingsDto, RingCentralService } from './ringcentral.service';
@@ -21,7 +21,7 @@ export class RingCentralController {
   constructor(private readonly service: RingCentralService, private readonly checks: RingCentralReadService, private readonly compared: RingCentralCompareService) {}
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Get('compare') compare(@Req() req: AuthRequest) { return this.compared.compare(req.currentUser); }
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Get('status') status(@Req() req: AuthRequest) { return this.compared.status(req.currentUser); }
-  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('read') @HttpCode(200) read(@Req() req: AuthRequest) { return this.compared.readNow(req.currentUser); }
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('read') @HttpCode(200) read(@Req() req: AuthRequest, @Body() dto: RcReadDto) { return this.compared.readNow(req.currentUser, dto?.account); }
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('known') @HttpCode(200) known(@Req() req: AuthRequest, @Body() dto: RcKnownDto) { return this.compared.markKnown(req.currentUser, dto); }
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('known/remove') @HttpCode(200) unknown(@Req() req: AuthRequest, @Body() dto: RcUnknownDto) { return this.compared.unmarkKnown(req.currentUser, dto); }
   @Roles(Role.SYSTEM_ADMIN) @Get('settings') settings(@Req() req: AuthRequest) { return this.service.settings(req.currentUser); }

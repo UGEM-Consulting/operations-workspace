@@ -31,11 +31,11 @@ export const READING_CONNECTION = `c."removedAt" IS NULL AND c."checksOn" AND c.
 
 /**
  * Whose email domain this is: the MC of the live Google connection for it, whatever its checks or key say (section 89: a person's
- * RingCentral account is that MC's too). Google's own checks use forDomain, which asks whether it may be read.
+ * RingCentral account is that MC's too), by domain. Google's own checks use forDomain, which asks whether it may be read.
  */
-export async function mcOfDomain(db: Pick<DataSource, 'query'>, domain: string): Promise<{ id: string; name: string } | null> {
-  const [mc] = await db.query(`SELECT m.id, m.name FROM google_connections c JOIN mcs m ON m.id = c."mcId" WHERE c.domain = $1 AND c."removedAt" IS NULL`, [domain.toLowerCase()]) as { id: string; name: string }[];
-  return mc ?? null;
+export async function mcDomains(db: Pick<DataSource, 'query'>): Promise<Map<string, { id: string; name: string }>> {
+  const rows = await db.query(`SELECT c.domain, m.id, m.name FROM google_connections c JOIN mcs m ON m.id = c."mcId" WHERE c."removedAt" IS NULL`) as { domain: string; id: string; name: string }[];
+  return new Map(rows.map(({ domain, id, name }) => [domain, { id, name }]));
 }
 
 @Injectable()

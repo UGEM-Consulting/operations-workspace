@@ -9,6 +9,7 @@ import { databaseOptions } from '../src/database/options';
 import { ItService } from '../src/modules/it/it.service';
 import { RingCentralClient } from '../src/modules/ringcentral/ringcentral.client';
 import { RingCentralCompareService, type RcCompareKind } from '../src/modules/ringcentral/ringcentral-compare';
+import { RingCentralAccounts } from '../src/modules/ringcentral/ringcentral-accounts';
 import { RingCentralModule } from '../src/modules/ringcentral/ringcentral.module';
 import { RingCentralReadService } from '../src/modules/ringcentral/ringcentral-read';
 import { RingCentralService } from '../src/modules/ringcentral/ringcentral.service';
@@ -90,7 +91,7 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
       await expect(compare.status(refused)).rejects.toThrow(NotFoundException);
       await expect(compare.markKnown(refused, { kind: 'NOBODY_HERE', key: '5550100142', note: 'x', seen: '' })).rejects.toThrow(NotFoundException);
       await expect(compare.unmarkKnown(refused, { kind: 'NOBODY_HERE', key: '5550100142' })).rejects.toThrow(NotFoundException);
-      expect(() => compare.readNow(refused)).toThrow(NotFoundException);
+      await expect(compare.readNow(refused)).rejects.toThrow(NotFoundException); await expect(compare.readNow(refused, 'all')).rejects.toThrow(NotFoundException);
     }
     await person('Alex');
     expect(await rows()).toHaveLength(1);
@@ -350,7 +351,7 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     expect(await fill(itUser)).toBeUndefined();
   });
 
-  it('compares with the main company’s rows only, and marks only its differences (section 89, slice 1a)', async () => {
+  it('ignores the rows and marks of a connection that isn’t there, and the main company’s clean-up leaves them (section 89, slice 1a)', async () => {
     const MC = '6f1d2c3b-0000-4000-8000-000000000089';
     await person('Alex');
     await rcUser('101', '214', 'alex.rccmp@example.test', 'Enabled', '5550100142'); await rcUser('107', '901', null, 'Enabled', '5550100190');
@@ -362,7 +363,7 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     await mark(itUser, 'NOBODY_HERE', '5550100190', 'Front desk'); await mark(itUser, 'NOBODY_HERE', '5550100190', 'Front desk, checked');
     expect((await rows()).find(row => row.key === '5550100190')!.known).toMatchObject({ note: 'Front desk, checked' });
     // The clean-up after a read and Not known any more leave the MC's mark.
-    await (compare as unknown as { endMarks(): Promise<void> }).endMarks();
+    await (compare as unknown as { endMarks(source: object): Promise<void> }).endMarks({ id: null });
     await compare.unmarkKnown(itUser, { kind: 'NOBODY_HERE', key: '5550100180' });
     expect(await db.query(`SELECT "valueKey", "connectionId" FROM rc_known ORDER BY "valueKey"`)).toEqual([{ valueKey: '5550100180', connectionId: MC }, { valueKey: '5550100190', connectionId: null }]);
     // The same mark, fingerprint and all, in the MC's account hides nothing here.
@@ -384,10 +385,160 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     await rcUser('101', '214', null, 'Enabled', '5550100142');
     await expect(rcUser('101', '215', null)).rejects.toThrow('UQ_rc_directory_users_account');
     await expect(db.query(`INSERT INTO rc_numbers ("numberKey","usageType","readAt") VALUES ('5550100142','DirectNumber',now())`)).rejects.toThrow('UQ_rc_numbers_account');
-    // As an older API writes during the deploy: no conflict target, and the mark's old one.
+    // As an older API writes during the deploy: no conflict target, and the mark's with its account (slice 1a on).
     await db.query(`INSERT INTO rc_numbers ("numberKey","usageType","readAt") VALUES ('5550100142','DirectNumber',now()) ON CONFLICT DO NOTHING`);
-    for (const note of ['One', 'Two']) await db.query(`INSERT INTO rc_known (kind,"valueKey",fingerprint,note,"markedBy") VALUES ('NOBODY_HERE','5550100190','x',$1,$2) ON CONFLICT (kind, "valueKey") DO UPDATE SET note = $1`, [note, admin.id]);
+    for (const note of ['One', 'Two']) await db.query(`INSERT INTO rc_known (kind,"valueKey",fingerprint,note,"markedBy") VALUES ('NOBODY_HERE','5550100190','x',$1,$2) ON CONFLICT (kind, "valueKey", "connectionId") DO UPDATE SET note = $1`, [note, admin.id]);
     expect(await db.query(`SELECT note FROM rc_known`)).toEqual([{ note: 'Two' }]);
+  });
+
+  describe('Each MC’s own account (section 89, slice 2b)', () => {
+    const connected: Record<string, { mc: string; id: string }> = {};
+    /** An MC whose RingCentral is connected, its checks on and read a moment ago, with its Google domain. */
+    const mcAccount = async (name: 'Lakeside' | 'Ridgeline', over: { read?: boolean; checksOn?: boolean } = {}) => {
+      const mc = (await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ($1::varchar, lower($1::varchar)) ON CONFLICT ("nameKey") DO UPDATE SET "archivedAt" = NULL RETURNING id`, [`${name} Rccmp`]))[0].id as string;
+      const id = (await db.query(`INSERT INTO rc_connections ("mcId","clientId","secretCiphertext","jwtCiphertext","checksOn","testPassedAt","lastReadAt","lastGoodReadAt","lastReadUsers","lastReadNumbers") VALUES ($1,$2,'x','x',$3,now(),$4,$4,3,3) RETURNING id`,
+        [mc, `rccmp-${name}-client`, over.checksOn ?? true, over.read === false ? null : new Date(Date.now() - 2000)]))[0].id as string;
+      await db.query(`INSERT INTO google_connections (domain,"mcId","serviceAccount","keyCiphertext") VALUES ($1,$2,$3,'x')`, [`${name.toLowerCase()}.example.test`, mc, `reader@${name.toLowerCase()}.example.test`]);
+      return connected[name] = { mc, id };
+    };
+    const clearMcs = async () => {
+      const mcs = `SELECT id FROM mcs WHERE "nameKey" LIKE '% rccmp'`;
+      await db.query(`DELETE FROM rc_connections WHERE "mcId" IN (${mcs})`); await db.query(`DELETE FROM google_connections WHERE "mcId" IN (${mcs})`);
+      await db.query(`DELETE FROM member_company_accounts WHERE "memberId" IN (SELECT id FROM dispatch_members WHERE "lastName" = 'Rccmp')`);
+      await db.query(`DELETE FROM mcs WHERE "nameKey" LIKE '% rccmp'`);
+    };
+    beforeEach(clearMcs); afterAll(clearMcs);
+    const mcUser = async (connection: string, id: string, extension: string, email: string | null, status: string, ...keys: string[]) => {
+      await db.query(`INSERT INTO rc_directory_users (id, extension, name, email, status, type, "readAt", "connectionId") VALUES ($1,$2,$3,$4,$5,'User',now(),$6)`, [id, extension, `User ${id}`, email, status, connection]);
+      for (const key of keys) await db.query(`INSERT INTO rc_numbers ("numberKey","usageType","userId","readAt","connectionId") VALUES ($1,'DirectNumber',$2,now(),$3)`, [key, id, connection]);
+    };
+    /** Kind and account of each number, by its key. */
+    const placed = async () => Object.fromEntries((await rows()).map(row => [row.key, [row.kind, row.account, row.mcName ?? null]]));
+    const one = async (key: string) => (await rows()).find(row => row.key === key)!;
+    const noMain = () => jest.spyOn(client, 'configured', 'get').mockReturnValue(false);
+    const atCompany = (memberId: string, mc: string, number: string, email: string | null = null) => db.query(`INSERT INTO member_company_accounts ("memberId","mcId","companyEmail","ringCentralNumber","createdBy") VALUES ($1,$2,$3,$4,$5)`, [memberId, mc, email, number, admin.id]);
+    const marked = async () => (await db.query(`SELECT "valueKey" AS key, "connectionId" AS account FROM rc_known ORDER BY 1, 2`)) as { key: string; account: string | null }[];
+
+    it('compares each number with the account it is in, and names every kind of difference there', async () => {
+      const { id } = await mcAccount('Lakeside');
+      // The same extension and user ids in both accounts: nothing of one is taken for the other's.
+      await person('Alex', { number: '(555) 010-0142', extension: '214' }); await rcUser('101', '214', 'alex.rccmp@example.test', 'Enabled', '5550100142');
+      await person('Blake', { number: '(555) 010-0143', extension: '215', email: 'blake@lakeside.example.test' }); await mcUser(id, '101', '299', 'blake@lakeside.example.test', 'Enabled', '5550100143');
+      await person('Casey', { status: 'LEFT', number: '(555) 010-0144', extension: '216', email: 'casey@lakeside.example.test' }); await mcUser(id, '103', '216', 'casey@lakeside.example.test', 'Enabled', '5550100144');
+      await person('Drew', { number: '(555) 010-0145', extension: '217', email: 'drew@lakeside.example.test' }); await mcUser(id, '104', '217', 'drew@lakeside.example.test', 'Disabled', '5550100145');
+      await person('Emery', { number: '(555) 010-0146', extension: '214', email: 'emery@lakeside.example.test' }); await mcUser(id, '105', '214', 'emery@lakeside.example.test', 'Enabled', '5550100148');
+      await person('Finley', { number: '(555) 010-0147', extension: '219', email: 'finley@lakeside.example.test' }); await mcUser(id, '106', '219', 'other@lakeside.example.test', 'Enabled', '5550100147');
+      await mcUser(id, '107', '100', null, 'Enabled', '5550100190');
+      expect(await placed()).toEqual({ 5550100142: ['MATCHING', 'main', null], 5550100143: ['EXT_DIFFERS', id, null], 5550100144: ['LEFT_ENABLED', id, null], 5550100145: ['DISABLED_WORKING', id, null],
+        5550100146: ['NOT_IN_RC', id, null], 5550100147: ['ON_OTHER_USER', id, null], 5550100148: ['NOT_RECORDED', id, null], 5550100190: ['NOBODY_HERE', id, null] });
+      // The recorded extension is looked up in the same account.
+      expect((await one('5550100146')).extensionHas).toBe('5550100148');
+      expect((await compare.status(itUser)).leftEnabled).toBeGreaterThanOrEqual(1);
+      const page = await compare.compare(itUser);
+      expect(page.accounts.map(({ key, mcName, paused, users }) => ({ key, mcName, paused, users }))).toEqual([{ key: 'main', mcName: null, paused: null, users: 1 }, { key: id, mcName: 'Lakeside Rccmp', paused: 'UNREADABLE', users: 3 }]);
+    });
+
+    it('expects a missing number where the person’s account or email says, and calls it missing only in an account that was read', async () => {
+      const lake = await mcAccount('Lakeside'), ridge = await mcAccount('Ridgeline', { read: false });
+      const alex = await person('Alex', { number: null, extension: null, email: 'alex@lakeside.example.test' }); await atCompany(alex, ridge.mc, '(555) 010-0151', 'alex@ridgeline.example.test');
+      await person('Blake', { number: '(555) 010-0152', email: 'blake@lakeside.example.test' });
+      await person('Casey', { number: '(555) 010-0153', email: 'casey@example.test' }); await person('Drew', { number: '(555) 010-0154', email: 'drew@elsewhere.test' }); await person('Emery', { number: '(555) 010-0155', email: null });
+      expect(await placed()).toEqual({ 5550100151: ['NOT_CHECKED', null, 'Ridgeline Rccmp'], 5550100152: ['NOT_IN_RC', lake.id, null], 5550100153: ['NOT_IN_RC', 'main', null], 5550100154: ['NOT_CHECKED', null, null], 5550100155: ['NOT_CHECKED', null, null] });
+      await db.query(`UPDATE rc_connections SET "lastGoodReadAt" = now() WHERE id = $1`, [ridge.id]); expect((await one('5550100151'))).toMatchObject({ kind: 'NOT_IN_RC', account: ridge.id });
+      // Their own number isn't expected at the MC of another account of theirs.
+      await atCompany((await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Casey' AND "lastName" = 'Rccmp'`))[0].id, ridge.mc, '(555) 010-0157', 'casey@ridgeline.example.test');
+      expect(await one('5550100153')).toMatchObject({ kind: 'NOT_IN_RC', account: 'main' });
+      await db.query(`UPDATE rc_connections SET "checksOn" = false WHERE id = $1`, [lake.id]);
+      expect(await one('5550100152')).toMatchObject({ kind: 'NOT_CHECKED', reason: 'OTHER_COMPANY', mcName: 'Lakeside Rccmp' });
+      expect((await compare.compare(admin)).checksOff).toEqual(['Lakeside Rccmp']);
+    });
+
+    it('with no main company account, as production, shows the MCs and says when nobody knows whose a number is', async () => {
+      const { id } = await mcAccount('Lakeside'); noMain();
+      await person('Alex', { number: '(555) 010-0142' }); await person('Blake', { number: '(555) 010-0143', email: 'blake@lakeside.example.test' }); await mcUser(id, '1', '214', 'blake@lakeside.example.test', 'Enabled', '5550100143');
+      await db.query(`INSERT INTO company_mailboxes (kind,"valueKey","createdBy") VALUES ('NUMBER','5550100190',$1)`, [admin.id]);
+      // A main company row left behind shows nowhere.
+      await rcUser('107', '901', null, 'Enabled', '5550100191');
+      expect((await rows()).map(row => [row.key, row.kind, row.reason])).toEqual([['5550100142', 'NOT_CHECKED', 'NO_ACCOUNT'], ['5550100143', 'MATCHING', null]]);
+      const page = await compare.compare(admin); expect(page).toMatchObject({ on: true, users: 3 }); expect(page.accounts.map(account => account.key)).toEqual([id]);
+      await db.query(`UPDATE rc_connections SET "checksOn" = false`); expect(await compare.compare(admin)).toMatchObject({ on: false, accounts: [], rows: [] });
+    });
+
+    it('shows a number two accounts hold once, with what each says, until one drops it; a leaver who can still use it comes first', async () => {
+      const { id } = await mcAccount('Lakeside');
+      await person('Morgan', { number: '(555) 010-0161', extension: '130', email: 'morgan@lakeside.example.test' });
+      await mcUser(id, '5', '130', 'morgan@lakeside.example.test', 'Enabled', '5550100161'); await rcUser('5', '260', null, 'Enabled', '5550100161');
+      const row = await one('5550100161');
+      expect((await rows()).filter(entry => entry.key === '5550100161')).toHaveLength(1);
+      expect(row).toMatchObject({ kind: 'TWO_ACCOUNTS', account: 'main', here: { name: 'Morgan Rccmp' }, sides: [{ account: 'main', rc: { extension: '260' } }, { account: id, rc: { extension: '130', state: 'ENABLED' } }] });
+      await compare.markKnown(itUser, { kind: 'TWO_ACCOUNTS', key: row.key, account: 'main', seen: row.seen, note: 'Moving this week' }); expect((await one('5550100161')).known!.note).toBe('Moving this week');
+      // Either side changing ends the mark.
+      await db.query(`UPDATE rc_directory_users SET extension = '131' WHERE id = '5' AND "connectionId" = $1`, [id]); expect((await one('5550100161')).known).toBeNull();
+      await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE "firstName" = 'Morgan' AND "lastName" = 'Rccmp'`);
+      expect((await rows()).filter(entry => entry.key === '5550100161').map(entry => entry.kind)).toEqual(['LEFT_ENABLED', 'LEFT_ENABLED']);
+      await db.query(`UPDATE dispatch_members SET status = 'ACTIVE', "leftAt" = NULL WHERE "firstName" = 'Morgan' AND "lastName" = 'Rccmp'`);
+      await db.query(`DELETE FROM rc_numbers WHERE "connectionId" IS NULL`); expect(await one('5550100161')).toMatchObject({ kind: 'EXT_DIFFERS', account: id });
+    });
+
+    it('keeps a mark in its own account: another’s same number, Not known any more, clean-up and checks off touch only theirs', async () => {
+      const lake = await mcAccount('Lakeside'), ridge = await mcAccount('Ridgeline');
+      await mcUser(lake.id, '1', '100', null, 'Enabled', '5550100190'); await mcUser(ridge.id, '1', '100', null, 'Enabled', '5550100191');
+      const known = async (key: string, account?: string) => compare.markKnown(itUser, { kind: 'NOBODY_HERE', key, account, seen: (await one(key)).seen, note: 'Front desk' });
+      await expect(known('5550100190', ridge.id)).rejects.toThrow('changed or went away');
+      await known('5550100190', lake.id); await known('5550100191', ridge.id);
+      expect(await marked()).toEqual([{ key: '5550100190', account: lake.id }, { key: '5550100191', account: ridge.id }]); expect((await one('5550100190')).known).not.toBeNull();
+      // An older web names no account: the main company's, which has none.
+      await compare.unmarkKnown(itUser, { kind: 'NOBODY_HERE', key: '5550100190' }); await compare.unmarkKnown(itUser, { kind: 'NOBODY_HERE', key: '5550100190', account: ridge.id }); expect(await marked()).toHaveLength(2);
+      // Both differences go; the read of one account ends only its own mark.
+      await db.query(`UPDATE rc_directory_users SET status = 'Disabled'`);
+      await (compare as unknown as { endMarks(source: object): Promise<void> }).endMarks({ id: lake.id }); expect(await marked()).toEqual([{ key: '5550100191', account: ridge.id }]);
+      await compare.unmarkKnown(itUser, { kind: 'NOBODY_HERE', key: '5550100191', account: ridge.id }); expect(await marked()).toEqual([]);
+    });
+
+    it('leaves no mark when the checks go off, or the connection is removed, while it is being saved', async () => {
+      const { id } = await mcAccount('Lakeside'); await mcUser(id, '1', '100', null, 'Enabled', '5550100190');
+      const { seen } = await one('5550100190'), all = RingCentralAccounts.prototype.all;
+      for (const change of [`"checksOn" = false`, `"checksOn" = false, "removedAt" = now(), "secretCiphertext" = NULL, "jwtCiphertext" = NULL`]) {
+        // Listed as it was, then changed before the mark is written.
+        jest.spyOn(RingCentralAccounts.prototype, 'all').mockImplementationOnce(async function (this: RingCentralAccounts) { const sources = await all.call(this); await db.query(`UPDATE rc_connections SET ${change} WHERE id = $1`, [id]); return sources; });
+        await expect(compare.markKnown(itUser, { kind: 'NOBODY_HERE', key: '5550100190', account: id, seen, note: 'x' })).rejects.toThrow('changed or went away'); expect(await marked()).toEqual([]);
+        await db.query(`UPDATE rc_connections SET "checksOn" = true WHERE id = $1 AND "removedAt" IS NULL`, [id]);
+      }
+    });
+
+    it('shows the emergency administrator the main company’s account only', async () => {
+      const { id } = await mcAccount('Lakeside'); await mcUser(id, '1', '100', null, 'Enabled', '5550100190'); await rcUser('107', '901', null, 'Enabled', '5550100191');
+      const page = await compare.compare({ ...admin, emergency: true } as User);
+      expect(page.accounts.map(account => account.key)).toEqual(['main']); expect(page.rows.map(row => row.key).filter(key => key.startsWith('55501001'))).toEqual(['5550100191']);
+      noMain(); expect(await compare.compare({ ...admin, emergency: true } as User)).toMatchObject({ on: false, accounts: [], checksOff: [] });
+    });
+
+    it('Read all now reads every account that may be read, says which were left out, and one that fails stops no other', async () => {
+      const lake = await mcAccount('Lakeside'), ridge = await mcAccount('Ridgeline'); await mcAccountPaused(ridge.id);
+      const users = [{ id: '1', extension: '100', name: 'Desk', email: null, status: 'Enabled', type: 'User' }], fake = { onlyEmails: [], listUsers: jest.fn().mockResolvedValue(users), listNumbers: jest.fn().mockResolvedValue([{ numberKey: '5550100190', usageType: 'DirectNumber', userId: '1' }]) };
+      jest.spyOn(RingCentralAccounts.prototype, 'account').mockReturnValue(fake as never);
+      jest.spyOn(client, 'listUsers').mockRejectedValue(new Error('down'));
+      await db.query(`UPDATE rc_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`); await db.query(`UPDATE rc_connections SET "lastReadAt" = now() - interval '2 minutes' WHERE id = $1`, [lake.id]);
+      // A mark whose difference this read ends.
+      await db.query(`INSERT INTO rc_known (kind,"valueKey",fingerprint,note,"markedBy","connectionId") VALUES ('NOBODY_HERE','5550100199','x','Fictional',$1,$2)`, [admin.id, lake.id]);
+      expect(await compare.readNow(itUser, 'all')).toEqual({ reads: [{ account: 'main', mcName: null, read: false, failureCode: 'FAILED' }, { account: lake.id, mcName: 'Lakeside Rccmp', read: true },
+        { account: ridge.id, mcName: 'Ridgeline Rccmp', read: false, paused: 'REFUSED', refusedCode: 'RC_TOKEN_400' }] });
+      expect(await one('5550100190')).toMatchObject({ kind: 'NOBODY_HERE', account: lake.id }); expect(await marked()).toEqual([]);
+      // Within the minute, one account's own: the counts of that read.
+      expect(await compare.readNow(itUser, lake.id)).toEqual({ read: false, recent: true, users: 1, numbers: 1 }); expect(fake.listUsers).toHaveBeenCalledTimes(1);
+      await expect(compare.readNow(itUser, ridge.id)).rejects.toThrow('turned off or paused'); await expect(compare.readNow(itUser, '6f1d2c3b-0000-4000-8000-000000000099')).rejects.toThrow('removed');
+    });
+    const mcAccountPaused = (id: string) => db.query(`UPDATE rc_connections SET "refusedAt" = now(), "refusedCode" = 'RC_TOKEN_400' WHERE id = $1`, [id]);
+
+    it('refuses to roll back while an MC’s account has a mark, then takes one mark per number again', async () => {
+      const name = 'RingCentralMarksPerAccount1793980000000', names = migrationNames(db), put = (account: string | null) => db.query(`INSERT INTO rc_known (kind,"valueKey",fingerprint,note,"markedBy","connectionId") VALUES ('NOBODY_HERE','5550100190','x','Front desk',$1,$2)`, [admin.id, account]);
+      await undoTo(db, name); await put(null); await put('6f1d2c3b-0000-4000-8000-000000000089');
+      await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+      await db.query(`DELETE FROM rc_known WHERE "connectionId" IS NOT NULL`);
+      const previous = names[names.indexOf(name) - 1]; await undoTo(db, previous); expect(await latestApplied(db)).toBe(previous);
+      await expect(put('6f1d2c3b-0000-4000-8000-000000000089')).rejects.toThrow('UQ_rc_known'); expect(await marked()).toHaveLength(1);
+      await db.runMigrations(); expect(await latestApplied(db)).toBe(newestMigration(db));
+    });
   });
 
   it('refuses to roll the accounts back while an MC has a row in any table, then rolls back and forward again', async () => {
