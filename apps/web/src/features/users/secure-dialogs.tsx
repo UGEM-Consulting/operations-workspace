@@ -60,7 +60,8 @@ export function SecureAccountDialog({ person, told, onClose, onSecured, onReload
   const made = justMade(error), reload = codeNeeded(error);
   const off = error instanceof ApiError && error.reason?.code === 'ACCOUNT_OFF' ? error.reason : ways && ways.status !== 'ACTIVE' ? { title: 'This account is off, so nobody can sign in to it' } : null;
   // The page behind may be out of date once an answer was lost or someone else made a password: closing reads it again, so the history says whether it worked.
-  const close = again ? onReload : onClose;
+  // Wherever Reload is offered the page is out of date, so closing reloads it too: the same in every dialog here.
+  const close = again || off || reload ? onReload : onClose;
   const who = person.firstName, lost = !!ways && unanswered(error);
   const shown = ways && !off && !reload, first = shown && !lost && !made;
   const actions = code.usedUp ? undefined : off || reload ? <Button type="button" onClick={onReload}>Reload</Button>
@@ -113,7 +114,7 @@ export function SignOutDialog({ person, told, google, onClose, onDone, onSecure,
   }
   const off = error instanceof ApiError && error.reason?.code === 'ACCOUNT_OFF' ? error.reason : null, reload = codeNeeded(error);
   const why = backInWords({ method: person.method, google });
-  return <Dialog open size="sm" onClose={lost ? onReload : onClose} busy={pending} protectChanges={false} focusTitle={code.asked} title={`Sign ${full(person)} out everywhere?`} description="Use this for a lost or stolen computer." closeLabel={code.usedUp ? 'Close' : undefined}
+  return <Dialog open size="sm" onClose={lost || off || reload ? onReload : onClose} busy={pending} protectChanges={false} focusTitle={code.asked} title={`Sign ${full(person)} out everywhere?`} description="Use this for a lost or stolen computer." closeLabel={code.usedUp ? 'Close' : undefined}
     actions={code.usedUp ? undefined : off || reload ? <Button type="button" onClick={onReload}>Reload</Button> : <Button type="button" disabled={pending} onClick={() => void signOut()}>{pending ? 'Signing out…' : 'Sign out everywhere'}</Button>}>
     <div className="space-y-4 text-sm">
       {code.usedUp ? <CodesUsedUp code={code} nothing={lost ? '' : `Nothing was changed for ${full(person)}.`} />
@@ -156,7 +157,7 @@ export function ResetTwoStepDialog({ person, told, onClose, onReset, onReload }:
   }
   const stale = error instanceof ApiError && ['ACCOUNT_OFF', 'NO_TWO_STEP', 'PASSWORD_REPLACED', 'CODE_NEEDED'].includes(error.reason?.code ?? '') ? error : null;
   const who = person.firstName, lost = unanswered(error), made = justMade(error), first = !stale && !lost && !made;
-  return <Dialog open tone="danger" onClose={again ? onReload : onClose} busy={pending} protectChanges={false} focusTitle title={`Reset ${full(person)}’s two-step verification?`}
+  return <Dialog open tone="danger" onClose={again || stale ? onReload : onClose} busy={pending} protectChanges={false} focusTitle title={`Reset ${full(person)}’s two-step verification?`}
     description={resetFor(person.method, first && !code.usedUp)} closeLabel={code.usedUp ? 'Close' : undefined}
     actions={code.usedUp ? undefined : stale ? <Button type="button" onClick={onReload}>Reload</Button>
       : <Button type="button" variant="destructive" disabled={!checked || signature === null || pending} onClick={() => void reset()}>{pending ? 'Resetting…' : again ? 'Reset again' : 'Reset two-step verification'}</Button>}>
@@ -190,7 +191,7 @@ export function UnlinkGoogleDialog({ person, told, onClose, onDone, onReload }: 
     try { await mutate(`users/${person.id}/google/unlink`, 'POST', code.body); onDone(); }
     catch (failure) { if (!code.refused(failure)) setError(failure); setLost(value => value || unanswered(failure)); setPending(false); }
   }
-  return <Dialog open size="sm" tone="danger" onClose={lost ? onReload : onClose} busy={pending} protectChanges={false} focusTitle={code.asked} title="Unlink Google?" closeLabel={code.usedUp ? 'Close' : undefined}
+  return <Dialog open size="sm" tone="danger" onClose={lost || reload ? onReload : onClose} busy={pending} protectChanges={false} focusTitle={code.asked} title="Unlink Google?" closeLabel={code.usedUp ? 'Close' : undefined}
     description={`${full(person)} will be signed out everywhere and sign in with their password until they link Google again.`}
     actions={code.usedUp ? undefined : reload ? <Button type="button" onClick={onReload}>Reload</Button> : <Button type="button" variant="destructive" disabled={pending} onClick={() => void unlink()}>{pending ? 'Unlinking…' : 'Unlink Google'}</Button>}>
     <div className="space-y-4 text-sm">{code.usedUp ? <CodesUsedUp code={code} nothing={lost ? '' : `Nothing was changed for ${full(person)}.`} /> : <>

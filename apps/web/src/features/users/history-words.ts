@@ -11,15 +11,17 @@ type Details = Record<string, unknown>;
 const listed = (parts: (string | null | false)[]) => { const words = parts.filter(Boolean).join(', '); return words ? words[0].toUpperCase() + words.slice(1) : null; };
 const devices = (details: Details) => devicesForgotten(typeof details.devices === 'number' ? details.devices : 0);
 
-// Company-wide settings, and one MC's connection: kept with the administrator who changed them, and nothing happened to their account.
-const WHOLE = ['MFA_POLICY_CHANGED', 'GOOGLE_SETTINGS_CHANGED', 'RC_SETTINGS_CHANGED'];
+// Settings, and one MC's connection: kept with the administrator who changed them, and nothing happened to their account.
+const MAIN = ['GOOGLE_SETTINGS_CHANGED', 'RC_SETTINGS_CHANGED'];
 const ONE_MC = /^(GOOGLE|RC)_CONNECTION_|^RC_CREDENTIALS_/;
 /** Whose account a row is about, or what it is about when it is no one's. */
 export function accountWords(type: string, details: Details | undefined, account: string | null): string {
-  if (WHOLE.includes(type)) return 'Whole workspace';
+  if (type === 'MFA_POLICY_CHANGED') return 'Whole workspace';
+  // The MCs' own connections have their own events.
+  if (MAIN.includes(type)) return 'Main company';
   if (ONE_MC.test(type)) return typeof details?.domain === 'string' ? details.domain : 'One MC';
   // Add or Remove in a Dispatch group for an email nobody here has.
-  if (type === 'GOOGLE_GROUP_CHANGED' && details?.someoneElse === true) return 'No account here';
+  if (type === 'GOOGLE_GROUP_CHANGED' && details?.someoneElse === true) return 'Nobody here';
   return account ?? '—';
 }
 
