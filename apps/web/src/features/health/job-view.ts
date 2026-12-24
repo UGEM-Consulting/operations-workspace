@@ -1,12 +1,12 @@
 import type { SystemHealth } from '../../lib/api-schemas.ts';
-import { FAILURE_HELP, FIX_FIRST, JOB, JOB_HELP, MESSAGE_HELP, MISSING, REASON, SAME_PROBLEM, STATE, WAITING_HELP, WHY } from './words.ts';
+import { FAILURE_HELP, FIX_FIRST, JOB, JOB_HELP, LOOK_AT, LOST_HELP, MESSAGE_HELP, MISSING, PAGE_OF, REASON, SAME_PROBLEM, STATE, TELL_APPLICANTS, TELL_DRIVERS, TO, TO_MANY, WAITING_HELP, WHY } from './words.ts';
 
 /** Section 90: what System health says about its jobs. The API decides each job's state; this only puts it into words. */
 export type Job = SystemHealth['jobs'][number];
 /** One line under a state: words, then a time, a day or the setting it names. */
 export type Line = { text: string; iso?: string; link?: { label: string; href: string } };
 
-export const JOBS_SHOWN = 10, MESSAGES_SHOWN = 10, PROBLEMS_SHOWN = 5;
+export const JOBS_SHOWN = 10, MESSAGES_SHOWN = 10, PROBLEMS_SHOWN = 5, LOST_SHOWN = 5;
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 export const jobName = (job: Job) => { const label = JOB[job.job]?.label ?? job.job; return job.mcName ? `${label}: ${job.mcName}` : label; };
 /** A code nobody wrote words for (a database error's number) stands after the words, for whoever looks into it. */
@@ -151,21 +151,46 @@ export function needsYouText(rows: Keyed[], jobs = 1, loaded = true) {
   return first ? 'Background jobs first, then overdue, due today, blocked, messages that didn’t go and security.' : 'Overdue first, then due today, blocked, messages that didn’t go and security.';
 }
 
-export interface Banner { tone: 'success' | 'info' | 'warning'; title: string; text: string; jobs: boolean }
-export function banner(data: Pick<SystemHealth, 'jobs' | 'counts' | 'setup'>): Banner {
+/** Section 93 slice 4: one line under Alerts that reached nobody. */
+export type Lost = NonNullable<SystemHealth['reachedNobody']>[number];
+const NO_SETUP = ['NO_BOT', 'NO_EMAIL'];
+/** Who a line is for: "IT specialists and administrators". Several alerts, or several sorts of people, are named in the plural. */
+export function lostFor({ to, count }: Pick<Lost, 'to' | 'count'>): string {
+  const names = to.map(key => ((count > 1 || to.length > 1) && TO_MANY[key]) || TO[key] || 'Recorded recipients').map((name, index) => index && !/^(IT|View|Safety)/.test(name) ? name[0].toLowerCase() + name.slice(1) : name);
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? 'Recorded recipients';
+}
+export const lostWhy = ({ reasons }: Pick<Lost, 'reasons'>) => { const order = Object.keys(LOST_HELP); return [...reasons].sort((a, b) => order.indexOf(a) - order.indexOf(b)).map(reason => LOST_HELP[reason]?.title ?? whyWords(reason)).join(' · '); };
+/** The page to look at, for a kind this page knows. */
+export const lookAt = ({ kind }: Pick<Lost, 'kind'>) => (Object.hasOwn(PAGE_OF, kind) ? LOOK_AT[PAGE_OF[kind]] : null);
+/**
+ * What the banner says of alerts that reached nobody: only the ones skipped because Telegram or email wasn't set up. The others
+ * stay in their card, because one person who never connects Telegram would keep the banner blue for good.
+ */
+export function lostWithoutSetup(lines: Lost[] = []): { count: number; words: string } | null {
+  const lost = lines.filter(line => line.reasons.some(reason => NO_SETUP.includes(reason))), count = lost.reduce((total, line) => total + line.count, 0);
+  const has = (reason: string) => lost.some(line => line.reasons.includes(reason));
+  return count ? { count, words: `${plural(count, 'alert')} reached nobody while ${has('NO_BOT') ? has('NO_EMAIL') ? 'Telegram or email' : 'Telegram' : 'email'} wasn’t set up` } : null;
+}
+
+/** jobs, lost: whether the banner names them, so whether it has their button. */
+export interface Banner { tone: 'success' | 'info' | 'warning'; title: string; text: string; jobs: boolean; lost: boolean }
+export function banner(data: Pick<SystemHealth, 'jobs' | 'counts' | 'setup' | 'reachedNobody'>): Banner {
+  const missed = lostWithoutSetup(data.reachedNobody), lost = !!missed;
   const { recent, failed, stuck } = data.counts, known = data.jobs.some(job => job.state);
   // Section 93: the last 7 days, as the home page counts. An older API sends only the list's 30 days, so the words say 30.
   const parts = recent ? undeliveredParts(recent) : [failed ? `${failed} not delivered in the last 30 days` : '', stuck ? `${stuck} stuck sending` : ''].filter(Boolean);
-  const skipped = known && !data.setup.telegram ? 'Telegram alerts are being skipped.' : '';
+  const skipped = missed ? `${missed.words}.` : known && !data.setup.telegram ? 'Telegram alerts are being skipped.' : '';
   const none = skipped || `No undelivered messages in the last ${recent ? '7' : '30'} days${recent?.turnedOff ? ', except to accounts that are turned off' : ''}.`;
-  if (data.jobs.some(needsLook)) return { tone: 'warning', jobs: true, title: jobsTitle(data.jobs), text: parts.length ? [skipped, `${parts.join(', ')}.`].filter(Boolean).join(' ') : none };
-  if (parts.length) return { tone: 'warning', jobs: false, title: parts.join(' · '),
+  if (data.jobs.some(needsLook)) return { tone: 'warning', jobs: true, lost, title: jobsTitle(data.jobs), text: parts.length ? [skipped, `${parts.join(', ')}.`].filter(Boolean).join(' ') : none };
+  if (parts.length) return { tone: 'warning', jobs: false, lost, title: parts.join(' · '),
     text: [skipped, 'Message text isn’t kept, so only what each was, who it was for and why it failed are shown.'].filter(Boolean).join(' ') };
-  if (!known) return { tone: 'success', jobs: false, title: 'Everything is working', text: `${none} Every background job’s last run worked.` };
+  if (!known) return { tone: 'success', jobs: false, lost: false, title: 'Everything is working', text: `${none} Every background job’s last run worked.` };
   const count = (state: string) => data.jobs.filter(job => stateOf(job) === state).length, off = count('OFF'), not = count('NOT_SET_UP');
   const quiet = [off ? `${plural(off, 'job')} ${off === 1 ? 'is' : 'are'} turned off` : '', not ? `${off ? not : plural(not, 'job')} ${not === 1 ? 'isn’t' : 'aren’t'} set up` : ''].filter(Boolean).join(' and ');
-  const text = [none, 'Every job that is on and set up is running on time.', quiet && `${quiet}.`].filter(Boolean).join(' ');
-  return data.setup.telegram ? { tone: 'success', jobs: false, title: 'Everything is working', text } : { tone: 'info', jobs: false, title: 'Telegram isn’t set up', text };
+  const running = ['Every job that is on and set up is running on time.', quiet && `${quiet}.`].filter(Boolean).join(' '), text = `${none} ${running}`;
+  if (!data.setup.telegram) return { tone: 'info', jobs: false, lost, title: 'Telegram isn’t set up', text };
+  return missed ? { tone: 'info', jobs: false, lost, title: missed.words, text: `${missed.count === 1 ? 'It was skipped in the last 7 days and isn’t' : 'They were skipped in the last 7 days and aren’t'} sent later. ${running}` }
+    : { tone: 'success', jobs: false, lost, title: 'Everything is working', text };
 }
 
 /** Why a message failed. For an account that is turned off now, that says it all: nothing else can be done about it. One that was off then may be on again. */
@@ -190,8 +215,8 @@ export function retryAdvice(channel: string, data: Pick<SystemHealth, 'jobs'> & 
   const fix = FIX_FIRST[code], wait = sameProblem(code) === 'NETWORK' || code === 'TIMEOUT' ? FIX_FIRST.NO_CONNECTION : FIX_FIRST.OTHER;
   return { state: 'DOWN', first: `${name} is still failing, so it would fail again.`, title: fix ? 'Fix this first' : 'Wait first', todo: fix ?? wait };
 }
-/** Each problem on the page once, with what to do: the jobs' first, in the order they are listed, then what waits, then the messages'. */
-export function problems(data: Pick<SystemHealth, 'jobs' | 'messages' | 'waiting'> & { setup: Pick<SystemHealth['setup'], 'telegram' | 'email'> }) {
+/** Each problem on the page once, with what to do: the jobs' first, in the order they are listed, then what waits, the messages', and why alerts reached nobody. */
+export function problems(data: Pick<SystemHealth, 'jobs' | 'messages' | 'waiting' | 'reachedNobody'> & { setup: Pick<SystemHealth['setup'], 'telegram' | 'email'> }) {
   const keys = sortJobs(data.jobs.filter(needsLook)).flatMap(job => {
     const state = stateOf(job);
     return state === 'FAILING' ? job.reason ?? job.failureCode ?? [] : state === 'LATE' && job.job === 'TELEGRAM_READ' ? 'LATE_TELEGRAM' : state;
@@ -212,5 +237,13 @@ export function problems(data: Pick<SystemHealth, 'jobs' | 'messages' | 'waiting
     const help = key && !ofJobs.has(key) ? Object.hasOwn(MESSAGE_HELP, key) ? MESSAGE_HELP[key] : Object.hasOwn(FAILURE_HELP, key) ? FAILURE_HELP[key] : null : null;
     return key && help ? [{ key, title: whyWords(key), ...help }] : [];
   });
-  return [...forJobs, ...waits, ...forMessages];
+  // An alert that reached nobody isn't sent later, so its advice stands apart. The advice for staff is left out when a failed message already says the same, or when only applicants
+  // or drivers missed it: they are contacted instead. A driver's missing address is still worth adding.
+  const lost = data.reachedNobody ?? [], forLost = Object.keys(LOST_HELP).flatMap(key => {
+    const { todo, ...help } = LOST_HELP[key], people = new Set(lost.filter(line => line.reasons.includes(key)).flatMap(line => line.to)), drivers = people.has('DRIVER'), applicants = people.has('APPLICANT');
+    const staff = [...people].some(to => to !== 'APPLICANT' && to !== 'DRIVER') || (key === 'NO_ADDRESS' && drivers);
+    const says = [staff && !ofMessages.has(key) && todo, applicants && TELL_APPLICANTS, drivers && TELL_DRIVERS].filter(Boolean);
+    return says.length ? [{ key: `LOST_${key}`, ...help, todo: says.join(' ') }] : [];
+  });
+  return [...forJobs, ...waits, ...forMessages, ...forLost];
 }
