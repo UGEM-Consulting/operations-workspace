@@ -1267,6 +1267,8 @@ From S90 slice 2 (Dec 23):
 | 2026-12-23 | S93 slice 4 | tests | test-gap | Later | Other bell notices, and the real queueItAlert, not tested | fixed |
 | 2026-12-23 | S93 slice 4 | tests | demo-gap | Later | Demo's reachedNobody not checked by value | fixed |
 | 2026-12-23 | S93 slice 4 | architect | test-gap | Later | New alerts with a bell notice, and new outboxes, are added by hand | later |
+| 2026-12-24 | S92 wording | wording | wording | Should fix | The history still said Unlocked by an administrator after Clear wrong passwords | fixed |
+| 2026-12-24 | S92 wording | wording | wording | Later | "leave them to end" on the card of many locks; the sheet's menu line still said Unlock for 10 to 19 | fixed |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.

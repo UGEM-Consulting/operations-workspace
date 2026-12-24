@@ -26,7 +26,7 @@ The built page's other parts stay: the amber alert for someone who must set up t
 
 For your own account the page links to Account security. The one thing you can still change on yourself in Staff accounts is your email (as today), now with your code and the message.
 
-**A person's menu** shows only what applies: Secure account; Unlock, while locked or in the amber case; Sign out everywhere; Reset two-step verification, with two-step on; Unlink Google, with Google linked; Open in Staff accounts (that person's email in the search, All tab). An account that is off has only the last one.
+**A person's menu** shows only what applies: Secure account; Unlock, while locked; Clear wrong passwords, in the amber case; Sign out everywhere; Reset two-step verification, with two-step on; Unlink Google, with Google linked; Open in Staff accounts (that person's email in the search, All tab). An account that is off has only the last one.
 
 ### Secure account
 In every active person's menu, and on the alert after wrong codes. It always does all of this together, in one transaction:

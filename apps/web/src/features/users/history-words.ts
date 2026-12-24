@@ -36,6 +36,8 @@ export function eventWords(type: string, details: Details | undefined, roleLabel
   if (type === 'SIGNED_OUT_EVERYWHERE') return { what, detail: listed([devices(kept)]) };
   if (type === 'MFA_RESET_BY_ADMIN') return { what, detail: kept.password === true ? listed(['new password, signed out everywhere', devices(kept), kept.signature === true && 'saved signature deleted'])
     : kept.method === 'EMAIL' ? 'Emailed codes stopped: administrators use an authenticator app' : null };
+  // Only wrong passwords: true for Clear wrong passwords (10 to 19) and for Unlock after 20 alike; the event doesn't keep which.
+  if (type === 'MFA_UNLOCKED' && kept.passwords === true && kept.codes !== true) return { what: 'Wrong passwords cleared by an administrator', detail: null };
   if (type === 'MFA_UNLOCKED') { const after = [kept.codes === true && 'codes', kept.passwords === true && 'passwords'].filter(Boolean).join(' and wrong '); return { what, detail: after ? `After wrong ${after}` : null }; }
   if (type === 'USER_CREATED') return { what, detail: role(kept.role) };
   // The same event when only a team lead's dispatcher record changed: their role didn't.

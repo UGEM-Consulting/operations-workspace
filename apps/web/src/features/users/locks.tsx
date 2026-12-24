@@ -83,7 +83,7 @@ const noButton = (lock: Lock, yours: boolean) => lock.ended ? 'Nothing to do' : 
 function LocksCard(props: Props) {
   const { people, now, currentUserId, readOnly } = props;
   return <Card>
-    <CardHeader title={`${people.length} people have locks or many wrong passwords`} description="After wrong codes, someone may be in the account: check with the person now. After wrong passwords nobody got in: unlock or clear them if the tries were theirs, or leave them to end." />
+    <CardHeader title={`${people.length} people have locks or many wrong passwords`} description="After wrong codes, someone may be in the account: check with the person now. After wrong passwords nobody got in. If the tries were theirs, unlock or clear the wrong passwords. If not, do nothing: it ends by itself." />
     <Table caption="Locks" rows={people} rowKey={person => person.id} className="mt-3 border-t border-border" columns={[
       { key: 'person', label: 'Person', primary: true, cell: person => <Person name={full(person)} secondary={person.id === currentUserId ? 'You' : person.email} /> },
       { key: 'what', label: 'What happened', cell: person => { const { tone, label, detail } = whatHappened(lockOf(person, now)!, person.canUseGoogle); return <span className="grid grid-cols-1 justify-items-start gap-0.5 max-sm:[&>span]:whitespace-normal"><Badge label={label} tone={tone} /><span className="text-xs text-muted-foreground">{detail}</span></span>; } },
