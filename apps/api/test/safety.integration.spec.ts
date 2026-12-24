@@ -2270,6 +2270,28 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     expect(mails.filter(mail => mail.to === users.manager.email && mail.subject === 'Documents to renew')).toHaveLength(1);
   });
 
+  it('ends a morning message the email server refused at once, and tries one that could not connect again (section 93)', async () => {
+    await clearedExpiringIn(20);
+    await quietManager();
+    const reminders = app.get(ReminderService), ids = await reminders.run(at(usDay('latest'), 17));
+    const refused = jest.spyOn(email, 'sendStatusUpdate').mockImplementation(async (to: string) => (to === users.staff.email ? 'EMAIL_REFUSED' : 'ECONNECTION') as never);
+    try { await reminders.deliver(ids); } finally { refused.mockRestore(); }
+    expect((await deliveries()).map(row => [row.audience, row.status, row.failureCode])).toEqual([['DRIVER', 'PENDING', 'ECONNECTION'], [null, 'FAILED', 'EMAIL_REFUSED']]);
+  });
+
+  // Section 93 slice 3: only an account that is off is recorded as turned off; one with another role now isn't a failure.
+  it.each([[`role = 'SAFETY_LEAD'`, 'SKIPPED', 'NOT_RECIPIENT'], [`status = 'INACTIVE'`, 'FAILED', 'INACTIVE']])('records a morning message to someone changed to %s as %s, and releases its steps', async (change, status, failureCode) => {
+    await clearedExpiringIn(20);
+    await quietManager();
+    const reminders = app.get(ReminderService), ids = await reminders.run(at(usDay('latest'), 17));
+    await db.query(`UPDATE users SET ${change} WHERE id = $1`, [users.staff.id]);
+    mails.length = 0;
+    await reminders.deliver(ids);
+    expect(mails.filter(mail => mail.to === users.staff.email)).toEqual([]);
+    expect((await deliveries()).filter(row => row.audience === null)).toMatchObject([{ status, failureCode }]);
+    expect(await db.query(`SELECT id FROM safety_reminders WHERE audience = 'STAFF'`)).toEqual([]);
+  });
+
   it('keeps the migrations from discarding driver documents, applications, driver records or Safety accounts', async () => {
     const { id, agent } = await applying();
     await scan(agent, 'license').expect(201);

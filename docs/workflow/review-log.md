@@ -860,12 +860,12 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S93 slice 1 | engineer, database | deploy-overlap | Should fix | The hourly wait reads the shared row, so the old server's refused sign-in stops the new one's checks for 55 minutes | fixed |
 | 2026-12-23 | S93 slice 1 | tests | test-gap | Should fix | The "never a code or the server's answer" test sends no code, reads no logs and matches 535 in timestamps | fixed |
 | 2026-12-23 | S93 slice 1 | engineer | missing-state | Later | A temporary 4xx answer from the email server counts as a refusal | later |
-| 2026-12-23 | S93 slice 1 | tests | test-gap | Later | No outbox test uses EMAIL_REFUSED | fixed for applicant updates; staff alerts and Safety reminders later |
+| 2026-12-23 | S93 slice 1 | tests | test-gap | Later | No outbox test uses EMAIL_REFUSED | fixed (slice 3) |
 | 2026-12-23 | S93 slice 1 | architect | duplicated-rule | Later | "Administrators can't use email codes" repeated in System health's SQL | fixed |
-| 2026-12-23 | S93 slice 1 | ux | wording | Later | EMAIL_REFUSED advice points to Try again when no message may offer it (slice 3) | later |
+| 2026-12-23 | S93 slice 1 | ux | wording | Later | EMAIL_REFUSED advice points to Try again when no message may offer it (slice 3) | fixed (slice 3) |
 | 2026-12-23 | S93 slice 1 | tests | test-gap | Later | The timer's checkAgain, and codes counting as a run, untested | later |
 | 2026-12-23 | S93 slice 1 | tests | test-gap | Later | Nodemailer's code and command pairs written by hand | later |
-| 2026-12-23 | S93 slice 1 | architect | scope-value | Later | NEVER_RETRY holds Telegram codes in the email module (slice 3) | later |
+| 2026-12-23 | S93 slice 1 | architect | scope-value | Later | NEVER_RETRY holds Telegram codes in the email module (slice 3) | fixed (slice 3) |
 | 2026-12-23 | S87 leftovers | engineer, architect | duplicated-rule | Should fix | The removal checklist's RingCentral line still put a company line before the open removal | fixed |
 | 2026-12-23 | S87 leftovers | tests, engineer | test-gap | Later | No compare test for a company line whose number is on an open removal | fixed |
 | 2026-12-23 | S89 slice 1b | security, privacy, database, tests, architect, engineer | security-boundary | Should fix | Main account’s id unknown: an app in the main account passed as the MC’s own | fixed |
@@ -916,11 +916,11 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S93 slice 2 | tests | test-gap | Later | Home's message numbers and the tile's sum untested | fixed |
 | 2026-12-23 | S93 slice 2 | wording | wording | Later | "Last 7 days, 8 waiting" can read as 8 more | fixed |
 | 2026-12-23 | S93 slice 2 | architect, ux | scope-value | Later | Home counts the outboxes twice; waiting left out silently if its read fails | later |
-| 2026-12-23 | S93 slice 2 | engineer, privacy, architect, database | wording | Later | A Safety batch refused for a changed role says "Account turned off" (slice 3) | later |
-| 2026-12-23 | S93 slice 2 | wording | wording | Later | "Set up the bot again" doesn't say where (slice 3) | later |
-| 2026-12-23 | S93 slice 2 | accessibility | accessibility | Later | Try again buttons don't name their message (slice 3) | later |
+| 2026-12-23 | S93 slice 2 | engineer, privacy, architect, database | wording | Later | A Safety batch refused for a changed role says "Account turned off" (slice 3) | fixed (slice 3) |
+| 2026-12-23 | S93 slice 2 | wording | wording | Later | "Set up the bot again" doesn't say where (slice 3) | fixed (slice 3) |
+| 2026-12-23 | S93 slice 2 | accessibility | accessibility | Later | Try again buttons don't name their message (slice 3) | fixed (slice 3) |
 | 2026-12-23 | S93 slice 2 | tests | demo-gap | Later | A wrong demo value for waiting or recent is dropped silently | fixed |
-| 2026-12-23 | S93 slice 2 | engineer | wording | Later | Pass 2: a message refused while its account was off, on again now, still says "Account turned off" (slice 3) | later |
+| 2026-12-23 | S93 slice 2 | engineer | wording | Later | Pass 2: a message refused while its account was off, on again now, still says "Account turned off" (slice 3) | fixed (slice 3) |
 | 2026-12-23 | S92 slice 4 | engineer, architect, database, tests | deploy-overlap | Should fix | Security fails on production's older API; Unlock's raw refusal; sheet says any order | fixed |
 | 2026-12-23 | S92 slice 4 | ux, wording, accessibility, engineer | missing-state | Should fix | Reset password: lost answer and CODE_NEEDED have no way out | fixed |
 | 2026-12-23 | S92 slice 4 | ux, accessibility | missing-state | Should fix | Account security link stopped by the editor behind the dialog | fixed |
@@ -1206,11 +1206,28 @@ From S90 slice 2 (Dec 23):
 | 2026-12-23 | S89 slice 1c | Replace isn’t disabled without the encryption key | missing-state |
 | 2026-12-23 | S89 slice 2a | The checks switch repeats pausedReason’s conditions | duplicated-rule |
 | 2026-12-23 | S89 slice 2a | After 2b, ask the user whether to retire the main company’s account | scope-value |
+| 2026-12-23 | S93 slice 3 | ux, wording | missing-state | Should fix | Try again offered when the channel isn't set up and the API always refuses | fixed |
+| 2026-12-23 | S93 slice 3 | privacy, wording | wording | Should fix | Dialog promises a still-needed check some kinds don't have, and 5 tries when a refusal ends on the first | fixed |
+| 2026-12-23 | S93 slice 3 | wording | wording | Should fix | "If you've fixed it" never says what "it" is | fixed |
+| 2026-12-23 | S93 slice 3 | engineer, wording | wording | Should fix | REJECTED advice for a message blames the chat when the bot's token can be the cause | fixed |
+| 2026-12-23 | S93 slice 3 | tests | test-gap | Should fix | Codes built from an HTTP status escape the words test; HTTP_400, TOKEN_HTTP_403 and others have none | fixed |
+| 2026-12-23 | S93 slice 3 | wording, engineer | wording | Later | "Can't reach the service" shown for failures where it was reached | fixed |
+| 2026-12-23 | S93 slice 3 | ux | missing-state | Later | No hint to fix the recipient's own problem before the only try | later |
+| 2026-12-23 | S93 slice 3 | wording | wording | Later | "Fix this first" over text that says to wait | fixed |
+| 2026-12-23 | S93 slice 3 | wording | wording | Later | Joined job and message advice has two colons | fixed |
+| 2026-12-23 | S93 slice 3 | accessibility | accessibility | Later | Messages not delivered title takes focus without room for the top bar | fixed |
+| 2026-12-23 | S93 slice 3 | privacy, architect | wording | Later | safety.md and applicant-updates.md list the old codes | fixed |
+| 2026-12-23 | S93 slice 3 | tests | test-gap | Later | Try again for an applicant update untested through its route | fixed |
+| 2026-12-23 | S93 slice 3 | architect | test-gap | Later | Reasons written in SQL and DELETE_* codes aren't covered by the typed list | fixed |
+| 2026-12-23 | S93 slice 3 | architect | duplicated-rule | Later | FIX_FIRST repeats words from WAITING_HELP and FAILURE_HELP | fixed for WAITING_HELP; the rest later |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
 - **accessibility:** a Dialog with an input and no `focusTitle` fails, whatever its tone (S92 design, slices 1, 2 and 4, S89 slice 1b).
 - **missing-state:** a table test over every dialog that makes a password or changes sign-in: a lost answer says "We don’t know if it worked", and each reload refusal offers Reload (S92 design, S92 slice 4).
+- wording: snapshot the whole Try again dialog (first words, description, box, button) for each channel state × failure code (S93 slice 1, S93 slice 3)
+- accessibility: a script that fails when a CardHeader has headingRef but no headingId, so a focused title always clears the top bar (S93 slice 3)
+- test-gap: API tests that work out "today" with CURRENT_DATE or a UTC date fail from 7 PM Eastern; a check that refuses CURRENT_DATE in apps/api/test (CI on dev, Dec 23)
 
 From S89 slice 2a (Dec 23):
 - **accessibility:** build “Focus after a row’s button removes itself”, with a control that disables itself when pressed (S76 slice 5, S82, S84, S85, S87, S88, S93 design, S89 slice 2a).

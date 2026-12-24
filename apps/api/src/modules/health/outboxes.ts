@@ -16,7 +16,7 @@ const offNow = (id: string) => `EXISTS (SELECT 1 FROM users x WHERE x.id = ${id}
 /**
  * Whether a message (d) is for an account that is turned off, so there is nothing to do about it. It goes by the account now, not
  * by why the message failed then: someone who blocked the bot may have left since, and an account may be on again. A Safety
- * reminder can't be tried again, so one refused for its person (INACTIVE: turned off, or no longer in Safety) stays that way.
+ * reminder can't be tried again, so one refused because the account was off (INACTIVE) stays that way.
  * An applicant, a driver or a group has no account.
  */
 export const TURNED_OFF: Record<Outbox, string> = {

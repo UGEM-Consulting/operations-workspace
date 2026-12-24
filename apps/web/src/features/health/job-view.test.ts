@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { banner, canPlan, finishedAt, isTurnedOff, type Job, jobEvery, JOBS_ROW, jobsTitle, needsYouJobs, needsYouText, notRetried, placeJobsRow, problems, rowsToPlan, sortJobs, splitJobs, splitMessages, stateLines, stateOf, stateWords, undeliveredRows, undeliveredTotal, whyFailed } from './job-view.ts';
-import { FAILURE_HELP, JOB, JOB_HELP, MISSING, REASON, SAME_PROBLEM, STATE, WHY } from './words.ts';
+import { banner, canPlan, finishedAt, isTurnedOff, type Job, jobEvery, JOBS_ROW, jobsTitle, needsYouJobs, needsYouText, notRetried, placeJobsRow, problems, retryAdvice, rowsToPlan, sortJobs, splitJobs, splitMessages, stateLines, stateOf, stateWords, undeliveredRows, undeliveredTotal, whyFailed, whyWords } from './job-view.ts';
+import { FAILURE_HELP, JOB, JOB_HELP, MESSAGE_HELP, MISSING, REASON, SAME_PROBLEM, STATE, WHY } from './words.ts';
 
 // Section 90 slice 1: the words, order and limits of System health's jobs.
 const T = '2026-12-22T15:00:00.000Z', EARLIER = '2026-12-22T11:00:00.000Z';
@@ -105,7 +105,7 @@ describe('System health’s jobs (section 90)', () => {
     const email = (over: Partial<Job> = {}) => failing('SENDING_EMAIL', over), HOURLY = 'Checked every hour while the sign-in is refused';
     // Every code the API can record for an email, read from its own list, has words and advice.
     const source = readFileSync(new URL('../../../../api/src/modules/email/failures.ts', import.meta.url), 'utf8');
-    const safe = [.../SAFE_FAILURE_CODES = new Set\(\[([^\]]*)\]/.exec(source)![1].matchAll(/'([A-Z_]+)'/g)].map(match => match[1]);
+    const safe = [.../SAFE_FAILURE_CODES[^=]*= new Set[^(]*\(\[([^\]]*)\]/.exec(source)![1].matchAll(/'([A-Z_]+)'/g)].map(match => match[1]);
     assert.equal(safe.length, 7);
     for (const code of [...safe, 'EENVELOPE', 'EMAIL_REFUSED', 'EMESSAGE', 'SEND_FAILED']) {
       assert.ok(source.includes(code), code);
@@ -182,10 +182,69 @@ describe('System health’s jobs (section 90)', () => {
     const message = (over: object) => ({ outbox: 'STAFF', status: 'FAILED', failureCode: 'FORBIDDEN', retriedAt: null, ...over });
     const says = (over: object) => { const item = message(over); return [isTurnedOff(item), whyFailed(item), notRetried(item)]; }, OLD = 'Too old, or no longer applies';
     assert.deepEqual(says({ turnedOff: true }), [true, 'INACTIVE', 'Not offered']);
-    assert.deepEqual(says({ turnedOff: false, failureCode: 'INACTIVE' }), [false, 'INACTIVE', OLD]);
+    // Off when its turn came, on again now.
+    assert.deepEqual(says({ turnedOff: false, failureCode: 'INACTIVE' }), [false, 'WAS_INACTIVE', OLD]);
     assert.deepEqual([says({}), says({ failureCode: 'INACTIVE' })], [[false, 'FORBIDDEN', OLD], [true, 'INACTIVE', 'Not offered']]);
     assert.deepEqual([notRetried(message({ status: 'SENDING' })), notRetried(message({ retriedAt: T })), notRetried(message({ outbox: 'GROUPS' }))], [null, 'Tried again already', 'Not offered']);
     assert.deepEqual(problems({ jobs: [], messages: [message({ turnedOff: true })] as never[], setup: both }).map(item => item.key), ['INACTIVE']);
+  });
+  it('has words for every reason a message or a job can record, and shows the code of one it doesn’t know (section 93)', () => {
+    const source = (file: string) => readFileSync(new URL(`../../../../api/src/${file}`, import.meta.url), 'utf8');
+    const reasons = [.../MESSAGE_REASONS = \[([^\]]*)\]/.exec(source('common/delivery-reasons.ts'))![1].replace(/\/\/.*/g, '').matchAll(/'([A-Z_]+)'/g)].map(match => match[1]);
+    assert.ok(reasons.length >= 37 && reasons.includes('TAKEN_BACK'), `${reasons.length} reasons`);
+    // The codes the jobs' own clients name; an HTTP status or a database error's number without words is shown as recorded.
+    const jobs = ['modules/google/google.client.ts', 'modules/google/google.service.ts', 'modules/ringcentral/ringcentral.client.ts', 'modules/ringcentral/ringcentral-read.ts', 'modules/retention/retention.service.ts', 'modules/updates/updates.service.ts']
+      .flatMap(file => [...source(file).matchAll(/(?:new (?:Google|Rc)Error\(|noteJobFailure\(\{ code: |notSaved \? )'([A-Z_0-9]{3,})'/g)].map(match => match[1]));
+    assert.ok(['BAD_KEY', 'TOO_MANY_PAGES', 'UNKNOWN_TABLE', 'NOT_SAVED'].every(code => jobs.includes(code)), jobs.join());
+    // Google's and RingCentral's refusals are built from the HTTP status (their clients' read()).
+    const built = ['HTTP_', 'TOKEN_HTTP_', 'RC_', 'RC_TOKEN_'].flatMap(prefix => ['400', '401', '403', '404', '429', '5XX'].map(status => prefix + status));
+    assert.deepEqual([...new Set([...reasons, ...jobs, ...built])].filter(code => !Object.hasOwn(WHY, code)), []);
+    // Reasons the outboxes write in SQL, where the type can't check them.
+    const inSql = ['updates/updates.service.ts', 'updates/notifications.service.ts', 'updates/groups.service.ts', 'announcements/announcements.service.ts', 'safety/reminders.ts'].flatMap(file => [...source(`modules/${file}`).matchAll(/"failureCode" = (?:CASE [^\n]*? THEN )?'([A-Z_]+)'/g)].map(match => match[1])).filter(code => !code.startsWith('DELETE_'));
+    assert.ok(inSql.includes('MAX_ATTEMPTS') && inSql.includes('UNLINKED'), inSql.join());
+    assert.deepEqual(inSql.filter(code => !reasons.includes(code)), []);
+    // Every reason a message can be listed as failed with says what to do; a skipped one is never listed.
+    const skipped = ['NO_LONGER_TRUE', 'TAKEN_BACK', 'RENEWED', 'CHANGED', 'WAITING', 'CLOSED'], neverSending = ['CONFLICT', 'NOT_FOUND', 'NOT_MODIFIED', 'TOO_LARGE', 'NO_MESSAGE'];
+    const helped = (code: string) => Object.hasOwn(MESSAGE_HELP, SAME_PROBLEM[code] ?? code) || Object.hasOwn(FAILURE_HELP, SAME_PROBLEM[code] ?? code);
+    assert.deepEqual(reasons.filter(code => !skipped.includes(code) && !neverSending.includes(code) && !helped(code)), []);
+    assert.deepEqual([whyWords('57014'), whyWords(null), whyWords('FAILED'), whyWords('constructor')], ['Something went wrong (57014)', 'Something went wrong', 'Something went wrong', 'Something went wrong (constructor)']);
+  });
+  it('never tells anyone that a failed message is tried again by itself', () => {
+    const message = (failureCode: string) => ({ failureCode, status: 'FAILED' }) as never, failed = ['TIMEOUT', 'ETIMEDOUT', 'SERVER', 'EPROTOCOL', 'SEND_FAILED', 'RATE_LIMITED', 'REJECTED', 'MAX_ATTEMPTS'].map(message);
+    const alone = problems({ jobs: [], messages: failed, setup: both });
+    assert.equal(alone.length, 8);
+    for (const item of alone) assert.doesNotMatch(item.todo, /next run|tries again/, item.key);
+    // A job and a message with one problem: one entry, with what to do about each.
+    const [one, ...more] = problems({ jobs: [failing('GOOGLE_READ', { failureCode: 'TIMEOUT' })], messages: [message('TIMEOUT')], setup: both });
+    assert.equal(more.length, 0);
+    assert.match(one.todo, /the next run tries again\..* For messages that failed: it isn’t sent again by itself\. Use Try again/);
+    assert.doesNotMatch(problems({ jobs: [failing('GOOGLE_READ', { failureCode: 'TIMEOUT' })], messages: [], setup: both })[0].todo, /message/);
+    // A wrong bot token refuses every message, so the token comes before the chat.
+    assert.match(problems({ jobs: [], messages: [message('REJECTED')], setup: both })[0].todo, /^If many failed at the same time, it was the token/);
+  });
+  it('says in Try again’s dialog whether the message would fail again', () => {
+    const says = (channel: string, jobs: Job[], setup = both) => { const advice = retryAdvice(channel, { jobs, setup }); return advice && [advice.state, advice.first]; };
+    const EMAIL_DOWN = ['DOWN', 'Email is still failing, so it would fail again.'], BOT_DOWN = ['DOWN', 'Telegram is still failing, so it would fail again.'];
+    const email = (over: Partial<Job>) => [failing('SENDING_EMAIL', over)], bot = (over: Partial<Job>) => [failing('TELEGRAM_READ', over)];
+    assert.deepEqual(says('EMAIL', email({ failureCode: 'EAUTH' })), EMAIL_DOWN);
+    assert.deepEqual(says('EMAIL', email({ failureCode: 'ETIMEDOUT' })), EMAIL_DOWN);
+    assert.deepEqual(says('EMAIL', email({ failureCode: 'EMAIL_REFUSED' })), ['REFUSED', 'The email server refused the last email. If you’ve fixed that, try again: an email that goes clears Failing.']);
+    // It works again, or only the staff codes have no sender: only why it failed.
+    assert.equal(says('EMAIL', [job('SENDING_EMAIL', { failureCode: 'EAUTH' })]), null);
+    assert.equal(says('EMAIL', email({ reason: 'NO_STAFF_SENDER', failureCode: 'EAUTH' })), null);
+    assert.equal(says('EMAIL', []), null);
+    // Each channel by itself, and Reading Telegram can fail while the bot still sends.
+    assert.equal(says('TELEGRAM', email({ failureCode: 'EAUTH' })), null);
+    for (const failureCode of ['REJECTED', 'NETWORK', 'TIMEOUT', 'SERVER']) assert.deepEqual(says('TELEGRAM', bot({ failureCode })), BOT_DOWN);
+    for (const failureCode of ['CONFLICT', 'NOT_SAVED', '57014']) assert.equal(says('TELEGRAM', bot({ failureCode })), null);
+    assert.deepEqual(says('TELEGRAM', [], { telegram: false, email: true }), ['OFF', 'Telegram isn’t set up, so it can’t go. Nothing is sent until it is.']);
+    assert.deepEqual(says('EMAIL', [], { telegram: true, email: false }), ['OFF', 'Email isn’t set up, so it can’t go. Nothing is sent until it is.']);
+    assert.match(retryAdvice('EMAIL', { jobs: email({ failureCode: 'EAUTH' }), setup: both })!.todo, /new app password/);
+    const box = (channel: string, jobs: Job[]) => { const { title, todo } = retryAdvice(channel, { jobs, setup: both })!; return [title, /can’t reach the service/.test(todo)]; };
+    for (const failureCode of ['EDNS', 'ETIMEDOUT', 'ETLS']) assert.deepEqual(box('EMAIL', email({ failureCode })), ['Wait first', true]);
+    // It answered, so it isn't blamed on the connection.
+    for (const failureCode of ['EPROTOCOL', 'SEND_FAILED']) assert.deepEqual(box('EMAIL', email({ failureCode })), ['Wait first', false]);
+    assert.deepEqual(['NETWORK', 'TIMEOUT', 'SERVER', 'REJECTED'].map(failureCode => box('TELEGRAM', bot({ failureCode }))), [['Wait first', true], ['Wait first', true], ['Wait first', false], ['Fix this first', false]]);
   });
   it('counts what waits in the home page’s number, whichever row says it', () => {
     const boxes = [{ failed: 2, stuck: 1 }, { failed: 0, stuck: 0 }];
