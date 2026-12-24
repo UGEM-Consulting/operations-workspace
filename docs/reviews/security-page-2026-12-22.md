@@ -72,7 +72,7 @@ None. Findings 1 and 2 come closest.
 - "Emergency account changed", "Two-step requirement changed", "View-only access changed", "Google sign-in refused" and the settings rows drop details the API already sends: marked or unmarked, from and to, which department, why.
 - Fix: store the new status and role, and show the stored details in words.
 
-**8. Some rows name the wrong account or nobody. Proved for the policy row and two-step set up; the rest read.** MFA:204, 307, 322, 335, 428, 519; `google.service.ts:233`; `google-connections.ts:176`; `ringcentral.service.ts:82`; `google-actions.ts:759`
+**8. (Fixed Dec 23, 2026.) Some rows name the wrong account or nobody. Proved for the policy row and two-step set up; the rest read.** MFA:204, 307, 322, 335, 428, 519; `google.service.ts:233`; `google-connections.ts:176`; `ringcentral.service.ts:82`; `google-actions.ts:759`
 - Company-wide changes show the administrator as the account, as if something happened to them.
 - When people set up, replace or turn off their own two-step, or use a recovery code, By shows "—".
 - Fix: show "Whole workspace" for settings, and store the person as the actor.
@@ -95,13 +95,13 @@ None. Findings 1 and 2 come closest.
 - With 40 people, someone "Required, not set up" sits somewhere in the middle of the list.
 - Fix: the Staff accounts filter bar, and the approved tabs. On phones, leave out Role, Devices and Google unless they need attention.
 
-**13. The confirmations are the wrong way round. Seen.** PAGE:93-108
+**13. (Fixed with section 92: Sign out everywhere replaced Forget devices and has no tick, Reset has one, and Unlock's says the tries were theirs.) The confirmations are the wrong way round. Seen.** PAGE:93-108
 - Forget devices, harmless and urgent, needs a tick that you checked with the person. Reset, the risky one, has only a sentence and no tick.
 - Example: a laptop is stolen and Casey can't be reached. You must tick something untrue to forget it.
 - Unlock's approved tick said the tries were theirs. The built one only says you checked.
 - Fix: drop the tick for Forget, add it to Reset, and use the approved words for Unlock.
 
-**14. A lock that has ended stays on screen. The refusal is proved; the screen is read.** PAGE:62
+**14. (Fixed with section 92, which shows an ended lock as ended; closing the refusal without Reload now reloads too, Dec 23, 2026.) A lock that has ended stays on screen. The refusal is proved; the screen is read.** PAGE:62
 - Example: the lock ends, or another administrator unlocks. Unlock says "They aren't locked out any more", and the red alert stays after you close it.
 - Fix: reload the page's data on that refusal, and hide locks past their end time.
 

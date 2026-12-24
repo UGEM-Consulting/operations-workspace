@@ -945,6 +945,10 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S89 slice 2a (pass 2) | engineer, ux, accessibility, tests | late-response | Should fix | Read now’s line outlives a later save or new credentials | fixed |
 | 2026-12-23 | S89 slice 2a (pass 2) | wording | wording | Should fix | Overview says checks that are off come on by themselves after a test | fixed |
 | 2026-12-23 | S89 slice 2a (CI) | tests | test-gap | Should fix | Google suites count today by UTC and fail after 7 PM Eastern | fixed |
+| 2026-12-23 | Security findings 8 and 14 | review-wording | wording | Should fix | The main company’s Google and RingCentral settings said “Whole workspace”, as if every MC’s changed | fixed (Main company) |
+| 2026-12-23 | Security findings 8 and 14 | review-wording | wording | Should fix | “No account here” was a second name for “Nobody here” | fixed |
+| 2026-12-23 | Security findings 8 and 14 | review-wording | wording | Later | Compared with Google said “In your own security history” for a row that no longer names you as its account | fixed |
+| 2026-12-23 | Security findings 8 and 14 | review-engineer | missing-state | Later | Closing Secure account, Sign out, Reset or Unlink after a refusal that offers Reload left the old page up | fixed, as in Unlock |
 | 2026-12-23 | S89 slice 2b | security, architect, engineer, ux | role-scope | Should fix | Emergency administrator got an MC’s user through an In two accounts row | fixed |
 | 2026-12-23 | S89 slice 2b | wording, architect | wording | Should fix | An MC’s failed read gave the main company’s advice | fixed |
 | 2026-12-23 | S89 slice 2b | engineer, ux, accessibility | late-response | Should fix | A read’s result showed under another account chosen meanwhile | fixed |

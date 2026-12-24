@@ -14,7 +14,7 @@ import { attemptKey, clearAttempts, countAttempt, countSliding, lockKey, readAtt
 import { EmailService } from '../email/email.service';
 import { consumeEmailCode, EMAIL_SENDS_PER_WINDOW, type EmailCodePurpose, generateEmailCode, hasEmailCode, maskEmail, resendAfter, storeEmailCode } from './mfa-email';
 import { RECOVERY_CODE_COUNT, SecretBox, formatManualKey, matchTotp, newRecoveryCode, newTotpSecret, normalizeRecoveryCode, totpUri } from './mfa-crypto';
-import { MfaMethod, MfaPolicy, SecurityEventType, StaffMfa, StaffRecoveryCode, StaffSecurityEvent, StaffSecuritySettings } from './mfa.entity';
+import { MfaMethod, MfaPolicy, OWN_TWO_STEP, SecurityEventType, StaffMfa, StaffRecoveryCode, StaffSecurityEvent, StaffSecuritySettings } from './mfa.entity';
 
 import { hashPassword, verifyPassword } from './password';
 import { accessFor } from './policy';
@@ -210,7 +210,7 @@ export class MfaService {
         "lastUsedStep" = $3, "updatedAt" = now() WHERE "userId" = $1 AND "pendingSecretCiphertext" = $2 RETURNING "userId"`, [user.id, row.pendingSecretCiphertext, String(step)]) as [unknown[], number];
       if (!replaced[0].length) throw new ConflictException('Start setting up the new authenticator again.');
       await revokeUserSessions(manager, current);
-      await this.audit(manager, user.id, null, SecurityEventType.MFA_AUTHENTICATOR_REPLACED, {});
+      await this.audit(manager, user.id, user.id, SecurityEventType.MFA_AUTHENTICATOR_REPLACED, {});
       return current;
     });
     await clearAttempts(this.db, codeKeys(user.id).failures);
@@ -313,7 +313,7 @@ export class MfaService {
       if (!confirmed.affected) throw new ConflictException('Two-step verification is already turned on');
       await this.replaceRecoveryCodes(manager, user.id, hashes);
       await revokeUserSessions(manager, current);
-      await this.audit(manager, user.id, null, SecurityEventType.MFA_ENROLLED, { recoveryCodes: RECOVERY_CODE_COUNT, method: row.method });
+      await this.audit(manager, user.id, user.id, SecurityEventType.MFA_ENROLLED, { recoveryCodes: RECOVERY_CODE_COUNT, method: row.method });
       return current;
     });
     await clearAttempts(this.db, codeKeys(user.id).failures);
@@ -328,7 +328,7 @@ export class MfaService {
       await this.lockSignedIn(manager, user);
       if (!(await this.state(user, manager)).enrolled) throw new ConflictException('Two-step verification is not turned on');
       await this.replaceRecoveryCodes(manager, user.id, hashes);
-      await this.audit(manager, user.id, null, SecurityEventType.MFA_RECOVERY_CODES_REGENERATED, { recoveryCodes: RECOVERY_CODE_COUNT });
+      await this.audit(manager, user.id, user.id, SecurityEventType.MFA_RECOVERY_CODES_REGENERATED, { recoveryCodes: RECOVERY_CODE_COUNT });
     });
     return { recoveryCodes: codes };
   }
@@ -341,7 +341,7 @@ export class MfaService {
       const current = await this.lockSignedIn(manager, user);
       if ((await this.state(current, manager)).required) throw new BadRequestException('Your role requires two-step verification');
       await this.removeEnrolment(manager, current);
-      await this.audit(manager, user.id, null, SecurityEventType.MFA_DISABLED, {});
+      await this.audit(manager, user.id, user.id, SecurityEventType.MFA_DISABLED, {});
       return current;
     });
     return this.establish(req, updated, 'not-required');
@@ -377,8 +377,10 @@ export class MfaService {
     const passwords = await wrongPasswords(this.db, people.map(person => person.email));
     // Where Sign in with Google is on, so a password lock can say the person has another way in (section 92 slice 3).
     const googleDomains = new Set((await this.moduleRef.get(GoogleOidc, { strict: false }).enabled()).map(client => client.domain));
+    // Rows of someone's own two-step from before their actor was kept (Dec 23, 2026) name the person too.
     const events = await this.db.query(`SELECT e.id, e.type, e.metadata, e."createdAt", u."firstName" || ' ' || u."lastName" AS account, a."firstName" || ' ' || a."lastName" AS actor
-      FROM staff_security_events e LEFT JOIN users u ON u.id = e."userId" LEFT JOIN users a ON a.id = e."actorId" ORDER BY e."createdAt" DESC LIMIT 100`);
+      FROM staff_security_events e LEFT JOIN users u ON u.id = e."userId" LEFT JOIN users a ON a.id = COALESCE(e."actorId", CASE WHEN e.type = ANY($1) THEN e."userId" END)
+      ORDER BY e."createdAt" DESC LIMIT 100`, [OWN_TWO_STEP]);
     // Required as the sign-in check decides (state()): the role and policy, View only, or a grant to another department.
     const required = (person: typeof people[number]) => mfaRequired(person.role, mfaRequiredFor) || person.role === Role.VIEWER
       || person.departments.some(department => !(ownDepartments(person.role) as string[]).includes(department));
@@ -523,7 +525,7 @@ export class MfaService {
         const used = await this.db.createQueryBuilder().update(StaffRecoveryCode).set({ usedAt: () => 'now()' })
           .where('id = :id AND "usedAt" IS NULL', { id: candidate.id }).execute();
         if (!used.affected) break;
-        await this.audit(this.db.manager, user.id, null, SecurityEventType.MFA_RECOVERY_CODE_USED, { remaining: await this.remainingRecoveryCodes(user.id) });
+        await this.audit(this.db.manager, user.id, user.id, SecurityEventType.MFA_RECOVERY_CODE_USED, { remaining: await this.remainingRecoveryCodes(user.id) });
         return this.accepted(user, 'recovery');
       }
     }

@@ -1,6 +1,6 @@
 ## Section 92: Stolen accounts, lost laptops and new administrators
 
-**Status:** approved by the user Dec 23, 2026, with all five defaults. Built in the slices below; slice 1 built Dec 23, 2026, on dev and passed the user's staging test the same day; slice 2 built Dec 23, 2026, on dev (b70204b0), passed the user's staging test the same day; slice 3 built Dec 23, 2026, on dev (b5cd2223), its staging test run by Claude the same day (all but the 20 wrong passwords from two connections); slice 4 built Dec 23, 2026, not merged.
+**Status:** approved by the user Dec 23, 2026, with all five defaults. Built in the slices below; slice 1 built Dec 23, 2026, on dev and passed the user's staging test the same day; slice 2 built Dec 23, 2026, on dev (b70204b0), passed the user's staging test the same day; slice 3 built Dec 23, 2026, on dev (b5cd2223), its staging test run by Claude the same day (all but the 20 wrong passwords from two connections); slice 4 built Dec 23, 2026, on dev (293905f3), its staging test run by Claude the same day (all 9 steps; the Telegram messages themselves are for the user to see), staging visual check clean.
 
 **Why:** the review of Admin › Security (docs/reviews/security-page-2026-12-22.md, findings 1, 2, 3, 4 and 11) found that the page can't stop someone who is in another person's account, doesn't show password guessing, and tells nobody about a new administrator. The user asked for this design on Dec 22.
 
