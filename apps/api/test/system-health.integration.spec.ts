@@ -165,7 +165,7 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
       expect(await line()).toMatchObject({ state: 'FAILING', reason: 'RC_UNREADABLE' });
       rcOpens = true; await set(`"testPassedAt" = NULL`);
       expect(await line()).toMatchObject({ state: 'FAILING', reason: 'RC_NOT_TESTED' });
-      await set(`"refusedAt" = now(), "refusedCode" = 'TOKEN_HTTP_401'`);
+      await set(`"refusedAt" = now(), "refusedCode" = 'RC_TOKEN_401'`);
       expect(await line()).toMatchObject({ state: 'FAILING', reason: 'RC_REFUSED' });
       await set(`"checksOn" = false`);
       expect(await line()).toMatchObject({ state: 'OFF', off: 'RC_CHECKS', reason: null, lastFailedAt: null, failureCode: null });

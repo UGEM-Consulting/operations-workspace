@@ -31,7 +31,7 @@ export async function emptyCopy(em: Query, id: string | null = null) {
   await em.query(`SELECT 1 FROM ${state.table} WHERE ${state.where} FOR UPDATE`);
   for (const table of COPY_TABLES) await em.query(`DELETE FROM ${table} WHERE ${accountIs(id)}`);
   await em.query(`UPDATE ${state.table} SET "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadNumbers" = NULL, "lastReadMs" = NULL, "lastFailureCode" = NULL${id ? ', "copyAccountId" = NULL' : ''}
-    WHERE ${state.where} AND ("lastReadAt" IS NOT NULL OR "lastFailureCode" IS NOT NULL)`);
+    WHERE ${state.where} AND ("lastReadAt" IS NOT NULL OR "lastFailureCode" IS NOT NULL${id ? ' OR "copyAccountId" IS NOT NULL' : ''})`);
 }
 
 /** What the checks keep of an account: in rc_settings for the main company's, on its connection for an MC's. */

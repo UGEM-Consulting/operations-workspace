@@ -93,7 +93,7 @@ describe('System health’s jobs (section 90)', () => {
     // Every reason the API can send has its own words, and a code without words is never shown as a code.
     const why = (over: Partial<Job>) => row(failing('RC_READ', over))[2];
     assert.deepEqual(Object.fromEntries(listed(api('job-states.ts'), 'JOB_REASONS').map(reason => [reason, why({ reason, failureCode: null })])), { KEY_REFUSED: 'Google refused the key', KEY_UNREADABLE: 'The key can’t be opened',
-      KEY_NOT_TESTED: 'The new key hasn’t been tested', RC_REFUSED: 'RingCentral refused the sign-in', RC_UNREADABLE: 'The RingCentral credentials can’t be opened', RC_NOT_TESTED: 'The RingCentral credentials haven’t been tested', DIDNT_FINISH: 'Didn’t finish on Monday', NO_STAFF_SENDER: 'Staff sign-in codes have no sender' });
+      KEY_NOT_TESTED: 'The new key hasn’t been tested', RC_REFUSED: 'RingCentral refused the sign-in', RC_UNREADABLE: 'The RingCentral credentials can’t be opened', RC_NOT_TESTED: 'The RingCentral credentials haven’t passed a test', DIDNT_FINISH: 'Didn’t finish on Monday', NO_STAFF_SENDER: 'Staff sign-in codes have no sender' });
     assert.deepEqual(['RC_403', 'RC_TOKEN_5XX', '57014', null].map(failureCode => why({ failureCode })), ['Not allowed by RingCentral', 'RingCentral had an error', 'Something went wrong', 'Something went wrong']);
     // Keeping records alone waits for Monday; with another job the row is urgent.
     const keeping = failing('RETENTION', { reason: 'DIDNT_FINISH', failureCode: null, mondayOn: '2026-12-21', runsAgainOn: '2026-12-28' });

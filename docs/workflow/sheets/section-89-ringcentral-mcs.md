@@ -31,7 +31,7 @@
 |---|---|---|
 | System administrator | Settings › RingCentral: the list of connections, then the main account's settings below it on the same page (as Google's). Each MC's own page | Add an MC's account, Test connection, Read now, the checks switch per connection, Replace credentials, Remove connection. Adding and replacing need a fresh authenticator code. Remove asks for the MC's name to be typed, as Google's Remove asks for the domain |
 | IT specialist | The lines on checklists for numbers at a connected MC, and Compared with RingCentral with an account picker | Check now, Read <MC> now, Mark as known, Not known any more, Record as company line, Use these |
-| Emergency administrator | The main account as today (section 85). **Nothing of MC connections** (default, confirm): their routes answer 404, as Google's MC connections do | The main account as today. No buttons on checklists or the compare page |
+| Emergency administrator | The main account as today (section 85). **Nothing of MC connections** (default, confirm): their routes answer 404, as Google's MC connections do. The lines on checklists and in System health still name the MC, as Google's do | The main account as today. No buttons on checklists or the compare page |
 | GM | The lines on checklists | Nothing |
 
 Everyone else gets nothing, View only included. The connection routes answer 403 to them (the guard, as Google's; the service itself answers 404), and the compare and line routes answer 403, as in section 85.
@@ -171,7 +171,7 @@ The functions that run the main account take a connection, with null meaning the
 - Slice 1a goes alone, API first. It changes nothing visible. After it, every main-account statement keeps to connectionId IS NULL.
 - With slice 1b, an older web shows only the main account's settings, and an older API answers 404 for the connection routes. Adding a connection writes no copy rows, so it is safe during the deploy.
 - **MC checks are turned on only once slice 2a is live on every instance.** No MC mark can exist before 2b, which drops UQ_rc_known.
-- **Turn every MC's checks off before rolling the API back past slice 1a.** An older API's main read would delete MC rows and marks. After 2b, undo 2b's migration first (it refuses while MC marks exist, which turning the checks off empties); otherwise a pre-1a API's Mark as known has no constraint to match and fails.
+- **Turn every MC's checks off before rolling the API back past slice 2a.** An API from before 2a can't turn them off or empty them, so their users would stay stored past 30 days, and one from before 1a would delete MC rows and marks in its main read. After 2b, undo 2b's migration first (it refuses while MC marks exist, which turning the checks off empties); otherwise a pre-1a API's Mark as known has no constraint to match and fails.
 - An older web shows an MC's rows in Compared with RingCentral without the account picker, and their lines without the MC's name. No quiet time is needed.
 
 ### Staging

@@ -110,7 +110,9 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
   private async tickConnections(now: Date) {
     // Rows and marks of a connection that was removed or whose checks are off. The main company's (no connectionId) are never touched here.
     for (const table of COPY_TABLES) await this.db.query(`DELETE FROM ${table} t WHERE t."connectionId" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM rc_connections c WHERE c.id = t."connectionId" AND c."removedAt" IS NULL AND c."checksOn")`);
-    for (const source of await this.accounts.connections()) if (source.checksOn) await this.keep(source, now).catch(error => this.logger.warn(`RingCentral upkeep of an MC failed: ${this.codeOf(error)}`));
+    // Looked at again at its turn: the reads before it take a while, and it may have been read or changed meanwhile.
+    const upkeep = async (id: string) => { const source = await this.accounts.one(id); if (source?.checksOn) await this.keep(source, now); };
+    for (const { id } of await this.accounts.connections()) if (id) await upkeep(id).catch(error => this.logger.warn(`RingCentral upkeep of an MC failed: ${this.codeOf(error)}`));
   }
   /** One account: clears what is past its time, then the hourly read in business hours (15 minutes after a failed one). */
   private async keep(source: RcSource, now: Date) {
@@ -263,7 +265,10 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
       if (ids.length && (await em.query(`SELECT 1 FROM rc_directory_users WHERE ${mine} AND id = ANY($1::varchar[]) AND "readAt" > $2`, [ids, at])).length) return;
       await em.query(`DELETE FROM rc_directory_users WHERE ${mine} AND id = ANY($1::varchar[])`, [ids]);
       await em.query(`DELETE FROM rc_numbers WHERE ${mine} AND ("userId" = ANY($1::varchar[]) OR "numberKey" = ANY($2::varchar[]))`, [ids, live?.numbers.map(number => number.numberKey) ?? []]);
-      if (live) { await this.saveUsers(em, source, [live.user], at); await this.saveNumbers(em, source, live.numbers, at); }
+      if (!live) return;
+      await this.saveUsers(em, source, [live.user], at); await this.saveNumbers(em, source, live.numbers, at);
+      // Whose account these rows are of, also before the first full read: a test that finds another account empties them.
+      if (source.id) await em.query(`UPDATE rc_connections SET "copyAccountId" = "accountId" WHERE ${stateOf(source).where}`);
     });
   }
 
@@ -321,7 +326,7 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
   /** Read now, for one account (the main company's when none is named): a full read, unless one ran within the last minute; why, when it couldn't. */
   async readNow(source?: RcSource): Promise<{ read: boolean; recent?: boolean; reading?: boolean; failureCode?: string }> {
     const from = source ?? await this.accounts.main();
-    if (!from || pausedReason(from)) throw new BadRequestException(from?.mcName ? 'These checks are off, or RingCentral refused the credentials. The page shows which.'
+    if (!from || pausedReason(from)) throw new BadRequestException(from?.mcName ? 'Nothing was read: these checks were turned off or paused.'
       : 'The RingCentral checks are off, or RingCentral refused the workspace’s sign-in. An administrator fixes it in Settings › RingCentral.');
     if (from.lastReadAt && Date.now() - from.lastReadAt.getTime() < FORCE_GAP_MS) return from.lastFailureCode ? { read: false, failureCode: from.lastFailureCode } : { read: false, recent: true };
     try { return await this.trackedRead(from) ? { read: true } : { read: false, reading: true }; }

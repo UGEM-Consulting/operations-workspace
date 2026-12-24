@@ -325,7 +325,7 @@ describe('The emergency administrator and RingCentral (section 85)', () => {
     expect(emergencyMay('ringcentral/settings/read')).toBe(false);
     expect(emergencyMay('ringcentral/read')).toBe(false);
     // MCs' own accounts (section 89): none of them.
-    for (const path of ['', '/6f1d2c3b-0000-4000-8000-000000000089/test', '/6f1d2c3b-0000-4000-8000-000000000089/remove', '/6f1d2c3b-0000-4000-8000-000000000089/credentials']) expect(emergencyMay(`ringcentral/connections${path}`)).toBe(false);
+    for (const path of ['', '/6f1d2c3b-0000-4000-8000-000000000089/test', '/6f1d2c3b-0000-4000-8000-000000000089/remove', '/6f1d2c3b-0000-4000-8000-000000000089/credentials', '/6f1d2c3b-0000-4000-8000-000000000089/checks', '/6f1d2c3b-0000-4000-8000-000000000089/read']) expect(emergencyMay(`ringcentral/connections${path}`)).toBe(false);
   });
 });
 

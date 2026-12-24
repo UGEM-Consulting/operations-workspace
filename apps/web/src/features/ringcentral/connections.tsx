@@ -19,7 +19,7 @@ import { UnsavedMark, useSettingsPart } from '@/features/settings/save-bar';
 import { SettingsTitle } from '@/features/settings/settings-title';
 import { unanswered } from '@/features/users/refusal';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
-import { credentialProblem, emailsOf, jwtEnding, jwtOver, lastTestStep, mcStepWords, n, possessive, RC_FIELDS, readFailureWords, refusedFix, refusedTitle, refusedWhat, secretField, showsMain, wrongAccount, type RcField } from './connection-words';
+import { credentialProblem, emailsOf, jwtEnding, jwtOver, lastTestStep, mcStepWords, n, pausesChecks, possessive, RC_FIELDS, readFailing, readFailureWords, refusedFix, refusedTitle, refusedWhat, secretField, showsMain, wrongAccount, type RcField } from './connection-words';
 import { RcConnectGuide, RcConnectGuideLink } from './connect-guide';
 import type { RcConnection, RcConnections, RcReadNow, RcSettings, RcTest } from './types';
 
@@ -34,6 +34,7 @@ const mcNumber = (mc: { mcNumber: string | null; accountsOnly: boolean }) => [mc
 const ORDER: Record<string, number> = { REFUSED: 0, NOT_TESTED: 1 };
 
 function StateBadge({ connection }: { connection: RcConnection }) {
+  if (readFailing(connection)) return <Badge wrap tone="warning" label={connection.lastGoodReadAt ? <span>Couldn’t read since <LocalTime iso={connection.lastGoodReadAt}/></span> : 'Couldn’t read yet'}/>;
   const [label, tone]: [string, StatusTone] = connection.state === 'REFUSED' ? [connection.refusedCode === 'KEY_UNREADABLE' ? 'Credentials can’t be opened' : `RingCentral refused ${refusedWhat(connection.refusedCode)}`, 'danger']
     : connection.state === 'CONNECTED' ? ['Connected', 'success'] : ['Not tested', 'neutral'];
   return <Badge label={label} tone={tone}/>;
@@ -41,7 +42,7 @@ function StateBadge({ connection }: { connection: RcConnection }) {
 /** Under the state: whether its checks are on and when it was last read, and when the JWT ends. */
 function StateLine({ connection }: { connection: RcConnection }) {
   if (connection.state === 'REFUSED') return <>{connection.checksOn ? 'Checks paused' : 'Checks off'}{connection.refusedAt ? <>{connection.checksOn ? ' since ' : ' · refused since '}<LocalTime iso={connection.refusedAt}/></> : null}</>;
-  const checks = !connection.checksOn ? 'Checks off' : connection.state === 'NOT_TESTED' ? 'Checks paused' : connection.lastFailureCode ? connection.lastGoodReadAt ? <>Checks on · couldn’t read since <LocalTime iso={connection.lastGoodReadAt}/></> : 'Checks on · couldn’t read yet' : connection.lastGoodReadAt ? <>Checks on · read <LocalTime iso={connection.lastGoodReadAt}/></> : 'Checks on · not read yet';
+  const checks = !connection.checksOn ? 'Checks off' : connection.state === 'NOT_TESTED' ? 'Checks paused' : readFailing(connection) ? 'Connected · checks on' : connection.lastGoodReadAt ? <>Checks on · read <LocalTime iso={connection.lastGoodReadAt}/></> : 'Checks on · not read yet';
   const ending = jwtEnding(connection), test = <>{checks}{lastTestStep(connection)?.failed ? ' · last test failed' : ''}</>, when = connection.jwtExpiresAt && <LocalTime iso={connection.jwtExpiresAt} format="date"/>;
   return ending ? <><span className="mb-1 block">{test}</span><Badge label={<span>JWT {ending === 'OVER' ? 'expired' : 'expires'} {when}</span>} tone={ending === 'OVER' ? 'danger' : 'warning'}/></> : <>{test}{when && <> · JWT expires {when}</>}</>;
 }
@@ -107,11 +108,11 @@ function RemoveDialog({ connection, onClose }: { connection: RcConnection; onClo
       if (wasRemoved(failure)) { onClose(); router.push(`${HOME}?removed=${connection.id}`); return; }
       setError(errorMessage(failure, 'Couldn’t remove the connection. Try again.')); if (failure instanceof ApiError && failure.kind === 'conflict') router.refresh(); setBusy(false); }
   }
-  return <Dialog open size="sm" tone="danger" focusTitle onClose={onClose} busy={busy} title={`Remove ${mc} connection?`} description={connection.checksOn ? 'Its numbers go back to checked by hand.' : 'Its numbers stay checked by hand.'}
+  return <Dialog open size="sm" tone="danger" focusTitle onClose={onClose} busy={busy} title={`Remove ${mc} connection?`} description={connection.checksOn && connection.state === 'CONNECTED' ? 'Its numbers go back to checked by hand.' : 'Its numbers stay checked by hand.'}
     actions={<Button variant="destructive" disabled={busy || !matches} onClick={() => void remove()}><Trash2 aria-hidden="true" className="size-4"/>{busy ? 'Removing…' : 'Remove connection'}</Button>}>
     <div className="space-y-4">
       <ul className="list-disc space-y-2 pl-5 text-sm">
-        <li>Deleted now: the client secret, the JWT and the last test’s result{read && `, and the last read of its ${n(connection.lastReadUsers, 'user')} and ${n(connection.lastReadNumbers, 'number')}`}{marks ? `, and ${marks === 1 ? '1 difference' : `${marks} differences`} marked as known` : ''}.</li>
+        <li>Deleted now: the client secret, the JWT and the last test’s result{read && `, and the stored copy of its ${n(connection.lastReadUsers, 'user')} and ${n(connection.lastReadNumbers, 'number')}`}{marks ? `, and ${marks === 1 ? '1 difference' : `${marks} differences`} marked as known` : ''}.</li>
         <li>Kept: the MC, the Client ID, who added and removed this connection, and when.</li>
         <li>Nothing changes in RingCentral: delete the app and the JWT in {mc} developer console too.</li>
       </ul>
@@ -146,13 +147,14 @@ function RemovedLine({ name }: { name: string }) {
 }
 /** Settings › RingCentral's Connections card: the main company first when it has an account of its own in the server's settings, then each MC, the ones that need someone first. */
 export function RcConnectionsCard({ data, main, removed }: { data: RcConnections; main: RcSettings; removed?: { id: string; name: string } | null }) {
-  const order = (one: RcConnection) => ORDER[one.state] ?? (jwtEnding(one) ? 2 : 3);
+  const order = (one: RcConnection) => ORDER[one.state] ?? (readFailing(one) ? 2 : jwtEnding(one) ? 3 : 4);
   const sorted = [...data.connections].sort((a, b) => order(a) - order(b) || a.mc.name.localeCompare(b.mc.name));
   const mainState = main.state === 'REFUSED' ? <Badge label={`RingCentral refused ${refusedWhat(main.refusedCode)}`} tone="danger"/> : main.state === 'CONNECTED' ? <Badge label="Connected" tone="success"/> : <Badge label="Not connected" tone="neutral"/>;
   return <div className="space-y-4">
     {removed && <RemovedLine key={removed.id} name={removed.name}/>}
-    {!data.encryptionReady && <Alert tone="info" title="Adding an MC needs an encryption key">Add RINGCENTRAL_KEYS_ENCRYPTION_KEY in the API’s settings first: 32 random bytes (base64), different from every other key.{showsMain(main) && ' The main company’s account works without it.'}</Alert>}
-    <Card><CardHeader title="Connections" description={`${showsMain(main) ? 'The main company’s account first, then MCs that need you.' : 'MCs that need you come first.'} A number is looked up in the account it is in; at an MC with no connection it is checked by hand.`}/>
+    {!data.encryptionReady && data.connections.length > 0 && <Alert tone="danger" title="The MCs’ credentials can’t be opened">The API’s settings have no RINGCENTRAL_KEYS_ENCRYPTION_KEY. Put back the one they were stored with, and nothing needs replacing.</Alert>}
+    {!data.encryptionReady && !data.connections.length && <Alert tone="info" title="Adding an MC needs an encryption key">Add RINGCENTRAL_KEYS_ENCRYPTION_KEY in the API’s settings first: 32 random bytes (base64), different from every other key.{showsMain(main) && ' The main company’s account works without it.'}</Alert>}
+    <Card><CardHeader title="Connections" description={`${showsMain(main) ? 'The main company’s account first, then MCs that need you.' : 'MCs that need you come first.'} An MC’s numbers are looked up while it is connected and its checks are on; otherwise they are checked by hand.`}/>
       <ul>
         {showsMain(main) && <Row name={<span className="font-medium">Main company</span>} line="From the server’s settings" state={mainState} sub={<>{main.checksOn ? main.state === 'CONNECTED' ? 'Checks on' : 'Checks paused' : 'Checks off'}{main.lastGoodReadAt ? <> · read <LocalTime iso={main.lastGoodReadAt}/></> : null}</>}
           actions={<Button size="sm" variant="outline" asChild><a href="#main-company">Settings below</a></Button>}/>}
@@ -291,41 +293,48 @@ function ReplaceDialog({ connection, onClose, onReplaced }: { connection: RcConn
   </Dialog>;
 }
 
-/**
- * Slice 2a: the MC's Read-only checks switch (part of the page's form, as the main company's) and Read now, whose one line says what
- * it read, or why not, until the next one.
- */
-function ChecksCard({ connection }: { connection: RcConnection }) {
-  const router = useRouter(), mc = possessive(connection.mc.name), connected = connection.state === 'CONNECTED', marks = connection.marks ?? 0;
-  const [checksOn, setChecksOn] = useState(connection.checksOn), [busy, setBusy] = useState(false), [said, setSaid] = useState<ReactNode>(null);
+/** The MC's Read-only checks switch, part of the page's form as the main company's. Keyed by version, so a save (or someone else's change) shows what is stored. */
+function ChecksSwitch({ connection }: { connection: RcConnection }) {
+  const mc = possessive(connection.mc.name), connected = connection.state === 'CONNECTED', marks = connection.marks ?? 0;
+  const [checksOn, setChecksOn] = useState(connection.checksOn);
   const marked = `${marks} ${marks === 1 ? 'difference' : 'differences'} IT marked as known`;
   useSettingsPart({ label: `${mc} checks`, order: 10, changes: +(checksOn !== connection.checksOn), discard: () => setChecksOn(connection.checksOn),
     confirm: !checksOn && connection.checksOn && marks ? `Turning ${mc} checks off also clears ${marked}. Turning them on again doesn’t bring ${marks === 1 ? 'it' : 'them'} back.` : null,
     confirmWords: { title: `Turn off ${mc} checks?`, action: 'Turn off and clear' },
     save: () => mutate(`ringcentral/connections/${connection.id}/checks`, 'PATCH', { version: connection.version, checksOn }).then(() => undefined) });
+  const words = connected ? `Shows what ${mc} RingCentral says on IT’s checklists. Turning it off empties the stored copy of its users${marks ? ', and the marks made on it' : ''}.`
+    : !connection.checksOn ? 'You can turn it on after Test connection passes.' : `Paused ${connection.state === 'NOT_TESTED' ? 'until Test connection passes' : connection.refusedCode === 'KEY_UNREADABLE' ? 'while the stored credentials can’t be opened' : `while RingCentral refuses ${refusedWhat(connection.refusedCode)}`}. It resumes by itself after a passed test.`;
+  return <Switch id="rc-mc-checks" label={<>Read-only checks<UnsavedMark show={checksOn !== connection.checksOn}/></>} description={words} checked={checksOn} disabled={!connection.checksOn && !connected} onCheckedChange={setChecksOn}/>;
+}
+/** Slice 2a: the MC's checks, and Read now, whose one line says what it read, or why not, until the next one. */
+function ChecksCard({ connection }: { connection: RcConnection }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false), [said, setSaid] = useState<ReactNode>(null);
+  const line = useRef<HTMLDivElement>(null);
   async function read() {
     if (busy) return;
     setBusy(true); setSaid(null);
     try {
       const now = await mutate<RcReadNow>(`ringcentral/connections/${connection.id}/read`, 'POST');
       setSaid(now.failureCode ? `Couldn’t read: ${readFailureWords(now.failureCode)}` : now.reading ? 'Another read is running now. Reload this page in a minute to see it.'
-        : <>{now.recent ? 'Read a moment ago, so this shows that read' : 'Read'}{now.readAt && <> <LocalTime iso={now.readAt} format="time"/></>}: {n(now.users, 'user')}, {n(now.numbers, 'number')}.</>);
+        : <>{now.recent ? 'Read a moment ago, at' : 'Read'}{now.readAt && <> <LocalTime iso={now.readAt} format="time"/></>}: {n(now.users, 'user')}, {n(now.numbers, 'number')}.</>);
+      // The button goes with the checks once the credentials are refused: the line that says why takes focus.
+      if (pausesChecks(now.failureCode)) line.current?.focus();
       router.refresh();
     } catch (failure) {
       if (wasRemoved(failure)) { router.push(`${HOME}?removed=${connection.id}`); return; }
-      setSaid(errorMessage(failure, 'Couldn’t read RingCentral. Try again.'));
+      // Turned off or paused by someone else meanwhile: the page shows it, and the button may go.
+      setSaid(errorMessage(failure, 'Couldn’t read RingCentral. Try again.')); line.current?.focus(); router.refresh();
     } finally { setBusy(false); }
   }
-  const words = connected ? `Shows what ${mc} RingCentral says on IT’s checklists. Turning it off empties the stored read of its users${marks ? ', and the marks made on it' : ''}.`
-    : !connection.checksOn ? 'Turns on after Test connection passes.' : `Paused ${connection.state === 'NOT_TESTED' ? 'until Test connection passes' : connection.refusedCode === 'KEY_UNREADABLE' ? 'while the stored credentials can’t be opened' : `while RingCentral refuses ${refusedWhat(connection.refusedCode)}`}. It resumes by itself after a passed test.`;
-  const canRead = connected && connection.checksOn;
-  return <Card><CardHeader title="Checks" description={`Reads ${mc} RingCentral every hour from 7 AM to 7 PM Eastern and when a checklist opens.`}
-    actions={canRead && <Button size="sm" variant="outline" className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60" aria-disabled={busy || undefined} onClick={() => void read()}><RefreshCw aria-hidden="true" className="size-4"/>{busy ? 'Reading…' : 'Read now'}</Button>}/>
+  const canRead = connection.state === 'CONNECTED' && connection.checksOn;
+  return <Card><CardHeader title="Checks" description="Every hour from 7 AM to 7 PM Eastern, and when a checklist opens."
+    actions={canRead && <Button size="sm" variant="outline" className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-sm:min-h-10" aria-disabled={busy || undefined} onClick={() => void read()}><RefreshCw aria-hidden="true" className="size-4"/>{busy ? 'Reading…' : 'Read now'}</Button>}/>
     <CardBody>
-      <Switch id="rc-mc-checks" label={<>Read-only checks<UnsavedMark show={checksOn !== connection.checksOn}/></>} description={words} checked={checksOn} disabled={!checksOn && !connected} onCheckedChange={setChecksOn}/>
+      <ChecksSwitch key={connection.version} connection={connection}/>
       {canRead && connection.lastFailureCode && <Alert className="mt-4" tone="warning" title="The last read failed">{connection.lastReadAt && <><LocalTime iso={connection.lastReadAt}/>: </>}{readFailureWords(connection.lastFailureCode)} The workspace tries again by itself in 15 minutes, from 7 AM to 7 PM Eastern; checklists show the last good read meanwhile.</Alert>}
       {/* Always mounted, so a screen reader hears the result. */}
-      <div role="status">{said && <p className="mt-4 text-sm font-medium">{said}</p>}</div>
+      <div ref={line} tabIndex={-1} role="status" className="focus:outline-none">{said && <p className="mt-4 text-sm font-medium">{said}</p>}</div>
     </CardBody></Card>;
 }
 
@@ -355,10 +364,10 @@ export function RcConnectionView({ connection, tested, openReplace = false }: { 
     {tested === 'NOT_RUN' && !connection.lastTestAt && <NotRunLine saved={`${connection.mc.name} was added`}/>}
     {notRun && <NotRunLine saved="The new credentials were saved"/>}
     {last && lastWords && <Alert tone={last.failed ? 'danger' : 'warning'} title={last.failed ? `The last test failed: ${lastWords.title}` : lastWords.title} actions={wrongAccount(last.step.code) && replaceButton}>{lastWords.line}{lastWords.step && ` See ${lastWords.step} of the guide.`}</Alert>}
-    {connection.state === 'REFUSED' && <Alert tone="danger" title={refusedTitle(connection)} actions={replaceButton}>{connection.checksOn && `${mc} checks are paused, and its numbers show Checked by hand on checklists until new credentials pass the test. `}{refusedFix(connection)}{connection.emptiesAt && <> The stored read is emptied on <LocalTime iso={connection.emptiesAt} format="date"/> if no read works before then.</>}</Alert>}
+    {connection.state === 'REFUSED' && <Alert tone="danger" title={refusedTitle(connection)} actions={replaceButton}>{connection.checksOn && `${mc} checks are paused, and its numbers show Checked by hand on checklists until new credentials pass the test. `}{refusedFix(connection)}{connection.emptiesAt && <> The stored copy of its users is emptied on <LocalTime iso={connection.emptiesAt} format="date"/> if no read works before then.</>}</Alert>}
     {ending && <Alert tone={ending === 'OVER' ? 'danger' : 'warning'} title={<>{mc} JWT {ending === 'OVER' ? 'expired' : 'expires'} <LocalTime iso={connection.jwtExpiresAt!} format="date"/></>} actions={replaceButton}>Make a new one, signed in as UGEM Workspace in {mc} developer console (step 5 of the guide), and replace the credentials{ending === 'OVER' ? '' : ' before then'}.</Alert>}
-    {/* Keyed by version, so a save (or someone else's change) shows what is stored. An older API can't switch them yet. */}
-    {connection.lastReadAt !== undefined && <ChecksCard key={connection.version} connection={connection}/>}
+    {/* An older API can't switch them yet. */}
+    {connection.lastReadAt !== undefined && <ChecksCard connection={connection}/>}
     <Disclosure title="Technical details" summary="The app, the integration user, the credentials, what it keeps">
       <div className="pt-2"><DescriptionList layout="rows" items={[
         { label: 'App', value: <span className="break-all">UGEM Workspace read (private, server only), in {mc} developer console · Client ID {connection.clientId}</span> },
@@ -373,8 +382,8 @@ export function RcConnectionView({ connection, tested, openReplace = false }: { 
       ]}/></div>
     </Disclosure>
     <div className="text-sm"><RcConnectGuideLink mcName={connection.mc.name}/></div>
-    <DangerZone description={`Removing deletes the credentials${connection.lastGoodReadAt ? ` and ${mc} stored read` : ''}. It asks first.`}>
-      <DangerRow title="Remove this connection" state={null} text={`${mc} numbers ${connection.checksOn ? 'go back to' : 'stay'} checked by hand. Who added and removed it stays.`} action="Remove connection…" onAction={actions.remove}/>
+    <DangerZone description={`Removing deletes the credentials${connection.lastGoodReadAt ? ` and the stored copy of ${mc} users` : ''}. It asks first.`}>
+      <DangerRow title="Remove this connection" state={null} text={`${mc} numbers ${connection.checksOn && connection.state === 'CONNECTED' ? 'go back to' : 'stay'} checked by hand. Who added and removed it stays.`} action="Remove connection…" onAction={actions.remove}/>
     </DangerZone>
     {replacing && <ReplaceDialog connection={connection} onClose={() => closeReplace()} onReplaced={replaced}/>}
     {actions.dialogs}

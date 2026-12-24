@@ -10,7 +10,7 @@ const TEST = (): RcTest => ({ at: at(0, -0.2), passed: true, steps: [{ key: 'SIG
 export const rcSettings = (): RcSettings => ({ version: 2, checksOn: true, canTurnOn: true, state: 'CONNECTED', configured: true, jwtExpiresAt: at(91), onlyTestUsers: 0,
   lastTestAt: at(0, -0.2), lastTest: TEST(), testPassedAt: at(0, -0.2), refusedAt: null, lastFailureCode: null, lastReadAt: at(0, -0.1), lastGoodReadAt: at(0, -0.1), lastReadUsers: 58, lastReadNumbers: 60, emptiesAt: at(30, -0.1), marks: 1,
   updatedAt: at(-1), updatedBy: 'Morgan Ellis' });
-/** Section 89: three MCs' own accounts: one connected, one whose JWT RingCentral refused, one not tested yet (its MC is only here, as the rules sheet names it). No secret or JWT is ever in the demo. */
+/** Section 89: four MCs' own accounts: one read every hour, one connected whose reads fail, one whose JWT RingCentral refused, one not tested yet (its MC is only here, as the rules sheet names it). No secret or JWT is ever in the demo. */
 const DEMO_CONNECTIONS = (): RcConnection[] => {
   const mc = (index: number) => ({ id: MCS[index].id, name: MCS[index].name, mcNumber: MCS[index].number, accountsOnly: false });
   return [{ id: uid(89, 1), mc: mc(1), version: 1, state: 'CONNECTED', clientId: 'rT8kQ2-demo-client', jwtExpiresAt: at(10), credentialsAddedAt: at(-20), credentialsAddedBy: 'Morgan Ellis', onlyTestUsers: 0, checksOn: true, lastReadAt: at(0, -0.1), lastGoodReadAt: at(0, -0.1), lastFailureCode: null, lastReadUsers: 23, lastReadNumbers: 23, emptiesAt: at(30, -0.1), marks: 0,
@@ -19,11 +19,14 @@ const DEMO_CONNECTIONS = (): RcConnection[] => {
   { id: uid(89, 2), mc: mc(2), version: 1, state: 'REFUSED', clientId: 'mW4pZ9-demo-client', jwtExpiresAt: at(-2), credentialsAddedAt: at(-92), credentialsAddedBy: 'Morgan Ellis', onlyTestUsers: 0, checksOn: true, lastReadAt: at(-2), lastGoodReadAt: at(-2, -0.8), lastFailureCode: 'RC_TOKEN_400', lastReadUsers: 17, lastReadNumbers: 16, emptiesAt: at(28), marks: 0,
     lastTestAt: at(-2), lastTest: { at: at(-2), passed: false, steps: [{ key: 'SIGN_IN', ok: false, code: 'RC_TOKEN_400' }] }, testPassedAt: at(-92), refusedAt: at(-2), refusedCode: 'RC_TOKEN_400', createdAt: at(-92) },
   { id: uid(89, 3), mc: { id: uid(89, 13), name: 'Ridgeline Freight', mcNumber: '700505', accountsOnly: false }, version: 1, state: 'NOT_TESTED', clientId: 'hB6vN1-demo-client', jwtExpiresAt: at(88), credentialsAddedAt: at(0, -1), credentialsAddedBy: 'Morgan Ellis', onlyTestUsers: 0, checksOn: false, lastReadAt: null, lastGoodReadAt: null, lastFailureCode: null, lastReadUsers: null, lastReadNumbers: null, emptiesAt: null, marks: 0,
-    lastTestAt: null, lastTest: null, testPassedAt: null, refusedAt: null, refusedCode: null, createdAt: at(0, -1) }];
+    lastTestAt: null, lastTest: null, testPassedAt: null, refusedAt: null, refusedCode: null, createdAt: at(0, -1) },
+  { id: uid(89, 4), mc: { id: uid(89, 15), name: 'Pinecrest Hauling', mcNumber: '700707', accountsOnly: false }, version: 2, state: 'CONNECTED', clientId: 'kD3sX7-demo-client', jwtExpiresAt: at(120), credentialsAddedAt: at(-30), credentialsAddedBy: 'Morgan Ellis', onlyTestUsers: 0, checksOn: true, lastReadAt: at(0, -0.1), lastGoodReadAt: at(-1), lastFailureCode: 'RC_403', lastReadUsers: 12, lastReadNumbers: 11, emptiesAt: at(29), marks: 0,
+    lastTestAt: at(-30), lastTest: { at: at(-30), passed: true, steps: [{ key: 'SIGN_IN', ok: true }, { key: 'ACCOUNT', ok: true }, { key: 'READ_USERS', ok: true, count: 12 }, { key: 'READ_NUMBERS', ok: true, count: 11, companyCount: 1 }, { key: 'FIELDS', ok: true }, { key: 'ROLE', ok: true }] },
+    testPassedAt: at(-30), refusedAt: null, refusedCode: null, createdAt: at(-30) }];
 };
 export const rcConnections = (): RcConnections => ({ encryptionReady: true, needsTestUsers: false, connections: DEMO_CONNECTIONS(), mcs: [{ id: uid(89, 14), name: 'Lakeside Carriers', mcNumber: '700606', accountsOnly: false }] });
 export const rcConnection = (id: string) => DEMO_CONNECTIONS().find(one => one.id === id) ?? null;
-export const rcRead = (id: string): RcReadNow => { const one = rcConnection(id); return { read: true, readAt: at(0), users: one?.lastReadUsers ?? 0, numbers: one?.lastReadNumbers ?? 0 }; };
+export const rcRead = (id: string): RcReadNow => { const one = rcConnection(id); if (one?.lastFailureCode) return { read: false, failureCode: one.lastFailureCode, readAt: one.lastGoodReadAt ?? null, users: one.lastReadUsers ?? null, numbers: one.lastReadNumbers ?? null }; return { read: true, readAt: at(0), users: one?.lastReadUsers ?? 0, numbers: one?.lastReadNumbers ?? 0 }; };
 export const rcTest = (): RcTest => ({ ...TEST(), at: at(0) });
 
 /**

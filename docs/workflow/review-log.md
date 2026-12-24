@@ -932,6 +932,16 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S92 slice 4 | accessibility | accessibility | Should fix | Wrong code only selects the field, may not focus it | fixed |
 | 2026-12-23 | S92 slice 4 | ux | design-mismatch | Should fix | Code box unlike the approved one | fixed |
 | 2026-12-23 | S92 slice 4 | tests, architect | several | Later | Hook decisions untested; administratorsTold optional until slice 4 is on main (with the being-updated line, readOnly and two .catch fallbacks); Enter without Reset two-step's tick says nothing; NotificationsService through ModuleRef twice | later |
+| 2026-12-23 | S89 slice 2a | engineer, privacy, database, security | privacy-scope | Should fix | One-person read doesn’t record whose account it is of, so another account’s rows survive Replace | fixed |
+| 2026-12-23 | S89 slice 2a | wording | wording | Should fix | By-hand reasons unclear, or untrue after a failed test | fixed |
+| 2026-12-23 | S89 slice 2a | wording | wording | Should fix | Compared with RingCentral says nothing is connected while MCs are read | fixed |
+| 2026-12-23 | S89 slice 2a | ux | design-mismatch | Should fix | Failing MC keeps a green Connected badge and sorts last; not in the demo | fixed |
+| 2026-12-23 | S89 slice 2a | ux | missing-state | Should fix | Unreadable credentials say Replace, not check the server’s key | fixed |
+| 2026-12-23 | S89 slice 2a | accessibility, ux | accessibility | Should fix | Focus lost when Read now disappears or the paused switch disables itself | fixed |
+| 2026-12-23 | S89 slice 2a | wording | stale-version | Should fix | Read now’s refusal points to a page that didn’t reload | fixed |
+| 2026-12-23 | S89 slice 2a | ux, accessibility | design-mismatch | Should fix | Read now wraps under the text at 1366 and is 32px at 390 | fixed |
+| 2026-12-23 | S89 slice 2a | tests | test-gap | Should fix | Version guard, main account’s test during a read and one-person reads untested | fixed |
+| 2026-12-23 | S89 slice 2a | tests | test-gap | Should fix | Whose-account order and the stored refusal code untested | fixed |
 
 ## Proposed checks
 
@@ -1191,9 +1201,15 @@ From S90 slice 2 (Dec 23):
 | 2026-12-23 | S89 new numbers | Phone: keep the dialog buttons fixed at the bottom with Show 100 | layout |
 | 2026-12-23 | S89 add users | Phone compare tile label touches its arrow | layout |
 | 2026-12-23 | S89 slice 1c | Replace isn’t disabled without the encryption key | missing-state |
-| 2026-12-23 | S89 slice 1c | Slice 2a: empty an MC’s copy and marks when its account changes | privacy-scope |
+| 2026-12-23 | S89 slice 2a | The checks switch repeats pausedReason’s conditions | duplicated-rule |
+| 2026-12-23 | S89 slice 2a | After 2b, ask the user whether to retire the main company’s account | scope-value |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
 - **accessibility:** a Dialog with an input and no `focusTitle` fails, whatever its tone (S92 design, slices 1, 2 and 4, S89 slice 1b).
 - **missing-state:** a table test over every dialog that makes a password or changes sign-in: a lost answer says "We don’t know if it worked", and each reload refusal offers Reload (S92 design, S92 slice 4).
+
+From S89 slice 2a (Dec 23):
+- **accessibility:** build “Focus after a row’s button removes itself”, with a control that disables itself when pressed (S76 slice 5, S82, S84, S85, S87, S88, S93 design, S89 slice 2a).
+- **accessibility:** the visual check fails on a button under 40px at 390px, cards included (S83 slice 2, S92 slice 1, S89 slices 1c and 2a).
+- **wording:** a refusal code gives the same advice on the checklist, System health, the Overview and its own page (S85 slice 1, S90 slice 2, S93, S89 slices 1c and 2a).

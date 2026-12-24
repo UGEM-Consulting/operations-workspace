@@ -66,10 +66,10 @@ export function RcSettingsView({ settings, withConnections = false }: { settings
   // The last test's role warning stays on the page, so it is seen before the checks go on even after the dialog closes.
   const roleWarning = settings.lastTest?.steps.find(step => step.key === 'ROLE' && step.warning) ?? null;
   const checksWords = settings.state === 'REFUSED' ? 'Paused while RingCentral refuses the connection.' : checksOn && !connected ? 'On, but RingCentral isn’t connected. Nothing is read.'
-    : connected ? 'Shows what RingCentral says on IT’s checklists and in Compared with RingCentral. Turning it off empties the stored copy of RingCentral’s users, and the marks made on it.' : 'Turns on after Test connection passes.';
+    : connected ? 'Shows what RingCentral says on IT’s checklists and in Compared with RingCentral. Turning it off empties the stored copy of RingCentral’s users, and the marks made on it.' : 'You can turn it on after Test connection passes.';
   const checksSwitch = <Switch id="rc-checks" label={<>Read-only checks<UnsavedMark show={checksOn !== settings.checksOn}/></>}
     description={!offOnly ? checksWords : settings.checksOn ? `${checksWords} ${oneWay}` : 'Off. Only an everyday administrator can turn the checks on.'}
-    checked={checksOn} disabled={!checksOn && (!connected || (offOnly && !settings.checksOn))} onCheckedChange={setChecksOn}/>;
+    checked={checksOn} disabled={!settings.checksOn && (!connected || offOnly)} onCheckedChange={setChecksOn}/>;
 
   return <div className="space-y-6">
     {settings.state === 'REFUSED' && settings.emptiesAt && <p className="text-sm text-muted-foreground">The stored copy of RingCentral’s users is emptied on <LocalTime iso={settings.emptiesAt} format="date"/> if no read works before then.</p>}

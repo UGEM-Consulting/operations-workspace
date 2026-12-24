@@ -32,7 +32,7 @@ export const MISSING: Record<string, string> = { SENDING_EMAIL: 'Email isn’t',
 /** Why a job is failing when no failure code says it; the setting some of these name follows as a link. */
 export const REASON: Record<string, string> = { KEY_REFUSED: 'Google refused the key. Replace it in', KEY_UNREADABLE: 'Its key can’t be opened on this server. Replace it in',
   KEY_NOT_TESTED: 'The new key hasn’t been tested. Test it in', RC_REFUSED: 'RingCentral refused the workspace’s sign-in. Fix it in', RC_UNREADABLE: 'Its RingCentral credentials can’t be opened on this server. Replace them in',
-  RC_NOT_TESTED: 'The RingCentral credentials haven’t been tested. Test them in', NO_STAFF_SENDER: 'Staff sign-in codes have no sender' };
+  RC_NOT_TESTED: 'The RingCentral credentials haven’t passed a test. Test them in', NO_STAFF_SENDER: 'Staff sign-in codes have no sender' };
 const LATE = { means: 'The job hasn’t finished a run when it should have, so its work is waiting.', todo: 'If the server just restarted, wait 15 minutes. If it doesn’t finish soon, restart the API service on Render, which starts every job again.' };
 /** The problems a job can have that no failure code says, for What these problems mean. */
 export const JOB_HELP: Record<string, { title: string; means: string; todo: string }> = {
@@ -43,7 +43,7 @@ export const JOB_HELP: Record<string, { title: string; means: string; todo: stri
   KEY_NOT_TESTED: { title: 'The new key hasn’t been tested', means: 'Google is read again only once a test of the new key passes.', todo: 'Open the MC’s connection in Settings › Google Workspace and use Test connection.' },
   RC_REFUSED: { title: 'RingCentral refused the sign-in', means: 'RingCentral no longer accepts the workspace’s credential, so reading it is paused.', todo: 'Open Settings › RingCentral, follow what it says about the credential, then use Test connection. For an MC, open its connection there and use Replace credentials.' },
   RC_UNREADABLE: { title: 'The RingCentral credentials can’t be opened', means: 'The MC’s RingCentral credentials are stored locked, and this server can’t unlock them, so its RingCentral isn’t read.', todo: 'If other MCs say the same, check RINGCENTRAL_KEYS_ENCRYPTION_KEY in the API’s secret settings on Render. If it’s only this one, use Replace credentials on its page in Settings › RingCentral.' },
-  RC_NOT_TESTED: { title: 'The RingCentral credentials haven’t been tested', means: 'The MC’s RingCentral is read again only once a test of its credentials passes.', todo: 'Open the MC’s connection in Settings › RingCentral and use Test connection.' },
+  RC_NOT_TESTED: { title: 'The RingCentral credentials haven’t passed a test', means: 'The MC’s RingCentral is read again only once a test of its credentials passes.', todo: 'Open the MC’s connection in Settings › RingCentral and use Test connection.' },
   NO_STAFF_SENDER: { title: 'Staff sign-in codes have no sender', means: 'Email works, but staff who get their sign-in code by email can’t sign in without a recovery code.', todo: 'Add the sender for staff codes (STAFF_EMAIL_FROM) in the API’s secret settings on Render, then restart the API service.' },
   DIDNT_FINISH: { title: 'Didn’t finish on Monday', means: 'The weekly deleting started but didn’t finish, usually because the server stopped. Some records past their time may still be here. Nothing was deleted that shouldn’t be.', todo: 'Nothing: it carries on next Monday. If it happens again, check whether the server restarts early on Mondays.' },
 };

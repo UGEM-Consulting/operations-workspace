@@ -75,7 +75,7 @@ describe('Settings status (section 78)', () => {
       assert.deepEqual(labels(status([])), ['Not connected']); assert.deepEqual(labels(status([], main({ state: 'CONNECTED', configured: true }))), ['Connected', 'Checks off']);
     });
     it('puts each refusal and each JWT near its date under Needs you, by name, with a button that says whose', () => {
-      const result = status([mc('a', 'Bluebird', { jwtExpiresAt: '2026-12-26T12:00:00Z' }), mc('b', 'Cedar Line Carriers', { state: 'REFUSED', refusedCode: 'RC_TOKEN_400', refusedAt: '2026-12-15T12:00:00Z', jwtExpiresAt: '2026-12-15T12:00:00Z' }),
+      const result = status([mc('a', 'Bluebird', { jwtExpiresAt: '2026-12-26T12:00:00Z' }), mc('b', 'Cedar Line Carriers', { checksOn: true, state: 'REFUSED', refusedCode: 'RC_TOKEN_400', refusedAt: '2026-12-15T12:00:00Z', jwtExpiresAt: '2026-12-15T12:00:00Z' }),
         mc('c', 'Lakeside', { state: 'REFUSED', refusedCode: 'RC_TOKEN_401' }), mc('d', 'Ridgeline', { state: 'NOT_TESTED', jwtExpiresAt: '2026-12-01T12:00:00Z' })]);
       assert.deepEqual(rcNeeds(result).map(need => [need.tone, need.title, need.actionLabel ?? need.action, need.href]), [
         ['danger', 'RingCentral refused Cedar Line Carriers’ JWT', 'Replace credentials for Cedar Line Carriers', '/settings/ringcentral/b?replace=1'],

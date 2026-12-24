@@ -45,11 +45,11 @@ export function byHandWords(check: RcCheck): string {
   switch (check.why) {
     case 'NOT_CONNECTED': return `${mc} RingCentral isn’t connected`;
     case 'CHECKS_OFF': return `the checks of ${mc} RingCentral are off`;
-    case 'NOT_TESTED': return `the credentials of ${mc} RingCentral haven’t been tested`;
+    case 'NOT_TESTED': return `the credentials of ${mc} RingCentral haven’t passed a test`;
     case 'UNREADABLE': return `the credentials of ${mc} RingCentral can’t be opened`;
     case 'REFUSED': return `RingCentral refused ${mc} ${refusedWhat(check.refusedCode).replace('the ', '')}`;
     case 'NOT_LISTED': return 'not one of the test users, the only ones staging reads';
-    case 'NO_ACCOUNT': return 'no connected RingCentral account is known to have it';
+    case 'NO_ACCOUNT': return 'not looked up: we don’t know which company’s RingCentral to check';
     default: return 'not looked up: the workspace reads only the main company’s RingCentral';
   }
 }

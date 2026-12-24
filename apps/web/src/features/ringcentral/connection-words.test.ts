@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { credentialProblem, emailsOf, jwtEnding, jwtOver, lastTestStep, mcStepWords, refusedFix, refusedTitle, secretField, showsMain, wrongAccount } from './connection-words.ts';
+import { credentialProblem, emailsOf, jwtEnding, jwtOver, lastTestStep, mcStepWords, pausesChecks, readFailing, refusedFix, refusedTitle, secretField, showsMain, wrongAccount } from './connection-words.ts';
 import { guideStepFor, guideSteps } from './connect-guide-steps.ts';
 
 const connection = { mc: { id: 'x', name: 'Ridgeline Freight', mcNumber: '700505', accountsOnly: false }, onlyTestUsers: 0 };
@@ -28,7 +28,11 @@ describe('An MC’s RingCentral connection in words (section 89)', () => {
     const of = (refusedCode: string) => ({ refusedCode, mc: connection.mc });
     assert.equal(refusedTitle(of('RC_TOKEN_400')), 'RingCentral refused Ridgeline Freight’s JWT'); assert.match(refusedFix(of('RC_TOKEN_400')), /step 5/);
     assert.equal(refusedTitle(of('RC_TOKEN_401')), 'RingCentral refused Ridgeline Freight’s client ID or secret'); assert.match(refusedFix(of('RC_TOKEN_401')), /step 4/);
-    assert.match(refusedTitle(of('KEY_UNREADABLE')), /can’t be opened/);
+    assert.match(refusedTitle(of('KEY_UNREADABLE')), /can’t be opened/); assert.match(refusedFix(of('KEY_UNREADABLE')), /If other MCs say the same, put the old key back .* If it’s only this one, replace/);
+    // A failing read shows only while the checks run.
+    const failing = (over: object) => readFailing({ state: 'CONNECTED', checksOn: true, lastFailureCode: 'RC_403', ...over });
+    assert.deepEqual([failing({}), failing({ checksOn: false }), failing({ state: 'NOT_TESTED' }), failing({ lastFailureCode: null })], [true, false, false, false]);
+    assert.deepEqual(['RC_TOKEN_400', 'RC_TOKEN_401', 'KEY_UNREADABLE', 'RC_403', null].map(pausesChecks), [true, true, true, false, false]);
   });
   it('asks for the same things wherever a refusal is shown: the page’s advice and the secret’s field', () => {
     const stored = 'ridgeline-client', field = (refusedCode: string | null, clientId = stored) => secretField({ refusedCode, clientId: stored }, clientId), fix = (refusedCode: string) => refusedFix({ refusedCode, mc: connection.mc });
