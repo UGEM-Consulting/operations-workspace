@@ -19,9 +19,11 @@ import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { LoadBoardsModule } from '../src/modules/load-boards/load-boards.module';
 import { CompanyAccountsModule } from '../src/modules/company-accounts/company-accounts.module';
 import { clearTables } from './clear-tables';
+import { latestApplied, migrationNames, newestMigration, undoTo } from './migrations';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'manager' | 'it';
 type Row = Record<string, unknown>;
+const OFF = ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'];
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 
 integration('IT requests about company accounts (disposable PostgreSQL)', () => {
@@ -36,7 +38,7 @@ integration('IT requests about company accounts (disposable PostgreSQL)', () => 
   async function finish(id: string, record?: Row) {
     let page = await detail(id);
     if (record) page = (await agents.it.patch(`/api/it/accounts/${id}/contact`).set(headers).send({ version: page.request.version, ...record }).expect(200)).body;
-    for (const task of page.tasks) page = (await agents.it.patch(`/api/it/accounts/${id}/tasks/${task.key}`).set(headers).send({ version: page.request.version, status: 'COMPLETED', ...(task.key === 'CLOSE_EMAIL' ? { emailDone: 'ARCHIVED' } : {}) }).expect(200)).body;
+    for (const task of page.tasks) page = (await agents.it.patch(`/api/it/accounts/${id}/tasks/${task.key}`).set(headers).send({ version: page.request.version, status: 'COMPLETED', ...(task.key === 'CLOSE_EMAIL' ? { emailDone: 'ARCHIVED' } : task.key === 'CLOSE_NUMBER' ? { ringCentralOff: OFF } : {}) }).expect(200)).body;
     return page;
   }
 
@@ -197,6 +199,63 @@ integration('IT requests about company accounts (disposable PostgreSQL)', () => 
     // Given back as their main email later, it's theirs again although the closed account still names it.
     await db.query(`UPDATE it_onboarding_requests SET "companyEmail" = 'pat@example.test' WHERE "memberId" = $1 AND "companyEmail" = 'pat.n@example.test'`, [pat]);
     expect((await register()).get('pat@example.test')).toBe('IN_USE');
+  });
+
+  /** Asked to close an account at another company that has only a number. */
+  const numberToClose = async () => {
+    const riley = await addOne('Riley');
+    const { id } = (await agents.it.post('/api/company-accounts').set(headers).send({ memberId: riley, companyName: 'YouPro', ringCentralNumber: '+1 469 555 0163' }).expect(201)).body;
+    await agents.manager.post(`/api/company-accounts/${id}/close`).set(headers).send({ version: 1, emailAfter: 'SUSPEND' }).expect(201);
+    const [request] = await db.query(`SELECT id FROM it_account_requests WHERE "accountId" = $1`, [id]);
+    // The version is read first: this suite's server isn't listening between requests, so two never overlap.
+    const save = async (body: Row, status: number) => { const { version } = (await detail(request.id)).request; return (await agents.it.patch(`/api/it/accounts/${request.id}/tasks/CLOSE_NUMBER`).set(headers).send({ version, ...body }).expect(status)).body; };
+    return { riley, id: request.id as string, save };
+  };
+  it('completes Close the number only with all four turned off, some saved now and the rest later (section 95)', async () => {
+    const { riley, id, save } = await numberToClose();
+    expect((await detail(id)).request.ringCentralOff).toEqual([]);
+    // A page from before the ticks sends none, and is told to reload; one with some is told which are needed. Neither is kept.
+    expect((await save({ status: 'COMPLETED' }, 400)).message).toBe('Reload the page, then tick each one turned off.');
+    expect((await save({ status: 'COMPLETED', ringCentralOff: OFF.slice(0, 3) }, 400)).message).toBe('Tick each one turned off first: the user, SMS, and inbound and outbound call recording.');
+    await save({ status: 'IN_PROGRESS', ringCentralOff: ['FAX'] }, 400);
+    expect((await detail(id)).request.ringCentralOff).toEqual([]);
+    const some = await save({ status: 'IN_PROGRESS', ringCentralOff: ['SMS', 'USER', 'SMS'] }, 200);
+    expect(some.request).toMatchObject({ ringCentralOff: ['USER', 'SMS'], completedAt: null });
+    // Notes alone keep what was ticked.
+    expect((await save({ status: 'IN_PROGRESS', notes: 'Recording later.' }, 200)).request.ringCentralOff).toEqual(['USER', 'SMS']);
+    // A stale page is told to reload, with a code the page reads.
+    expect((await agents.it.patch(`/api/it/accounts/${id}/tasks/CLOSE_NUMBER`).set(headers).send({ version: 0, status: 'COMPLETED', ringCentralOff: OFF }).expect(409)).body.reason).toBe('RELOAD');
+    const done = await save({ status: 'COMPLETED', ringCentralOff: OFF }, 200);
+    expect(done.request.completedAt).not.toBeNull();
+    expect((await profile(riley)).companyAccounts[0].status).toBe('CLOSED');
+    // The history keeps the parts, never the number.
+    const events = await db.query(`SELECT metadata FROM it_account_activity WHERE "requestId" = $1 AND event = 'TASK_UPDATED' ORDER BY "createdAt"`, [id]);
+    expect(events.map((row: { metadata: Row }) => row.metadata.ringCentralOff)).toEqual(['USER,SMS', undefined, OFF.join(',')]);
+    expect(JSON.stringify(events)).not.toContain('555');
+  });
+  it('keeps a step completed before the ticks as it is, and takes none back while it stays Completed (section 95)', async () => {
+    const { id, save } = await numberToClose();
+    await db.query(`INSERT INTO it_account_tasks ("requestId", key, status) VALUES ($1, 'SHARED_PASSWORDS', 'PENDING')`, [id]);
+    await db.query(`UPDATE it_account_tasks SET status = 'COMPLETED' WHERE "requestId" = $1 AND key = 'CLOSE_NUMBER'`, [id]);
+    expect((await save({ status: 'COMPLETED', notes: 'Checked again.', ringCentralOff: [] }, 200)).request.ringCentralOff).toEqual([]);
+    await save({ status: 'COMPLETED', ringCentralOff: OFF }, 200);
+    await save({ status: 'COMPLETED', ringCentralOff: ['USER'] }, 400);
+    expect((await save({ status: 'IN_PROGRESS', ringCentralOff: ['USER'] }, 200)).request.ringCentralOff).toEqual(['USER']);
+    // Only closing the number takes them.
+    const { version } = (await detail(id)).request;
+    await agents.it.patch(`/api/it/accounts/${id}/tasks/SHARED_PASSWORDS`).set(headers).send({ version, status: 'COMPLETED', ringCentralOff: OFF }).expect(400);
+  });
+  it('refuses to roll the ticks back while a request has one, then rolls back and forward again', async () => {
+    const { id, save } = await numberToClose(), name = 'AccountRequestRingCentralOff1793990000000', names = migrationNames(db);
+    await save({ status: 'IN_PROGRESS', ringCentralOff: ['USER'] }, 200);
+    await undoTo(db, name);
+    await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+    await db.query(`UPDATE it_account_requests SET "ringCentralOff" = '{}'`);
+    const previous = names[names.indexOf(name) - 1]; await undoTo(db, previous); expect(await latestApplied(db)).toBe(previous);
+    await db.runMigrations(); expect(await latestApplied(db)).toBe(newestMigration(db));
+    // A request from before the column has none recorded, and only the four known parts are taken.
+    expect((await detail(id)).request.ringCentralOff).toEqual([]);
+    await expect(db.query(`UPDATE it_account_requests SET "ringCentralOff" = '{FAX}'`)).rejects.toThrow('ringCentralOff');
   });
 
   it('refuses a rollback while account requests exist', async () => {

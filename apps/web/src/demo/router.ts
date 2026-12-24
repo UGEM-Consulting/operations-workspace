@@ -244,7 +244,7 @@ function written(path: string, body: Record<string, unknown>, role: string) {
     if (!detail) return notFound();
     // Section 88: what was done with the main email is kept on the answer, and what is left follows it.
     if (path.startsWith('it/removals/') && typeof body.emailDone === 'string') { const removal = removalDetail(step[0])!; Object.assign(detail, withEmailsLeft({ ...removal, request: { ...removal.request, emailDone: body.emailDone as 'ARCHIVED' } })); }
-    return json({ ...detail, request: { ...detail.request, version: (typeof body.version === 'number' ? body.version : detail.request.version) + 1 },
+    return json({ ...detail, request: { ...detail.request, version: (typeof body.version === 'number' ? body.version : detail.request.version) + 1, ...(Array.isArray(body.ringCentralOff) ? { ringCentralOff: body.ringCentralOff } : {}) },
       tasks: detail.tasks.map(task => task.key === step[1] && typeof body.status === 'string' ? { ...task, status: body.status, updatedAt: at(0) } : task) });
   }
   // Section 83 slice 2: Add or Remove on Compared with Google answers as Google would; nothing changes.
@@ -277,7 +277,7 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   // Slice 2: the same for an account request, whose task is then completed with its own route below.
   if (match('google/actions/account/:id/close', path)) return json({ email: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'SUSPENDED'], emailDone: 'SUSPENDED', forward: false, skipped: [], recorded: true });
   const requestTask = match('it/accounts/:id/tasks/:id', path), requested = requestTask && accountRequest(requestTask[0]);
-  if (requestTask) return requested ? json({ ...requested, request: { ...requested.request, version: requested.request.version + 1, status: 'IN_PROGRESS' }, tasks: requested.tasks.map(task => task.key === requestTask[1] ? { ...task, status: body.status, notes: body.notes ?? task.notes, updatedAt: at(0) } : task) }) : notFound();
+  if (requestTask) return requested ? json({ ...requested, request: { ...requested.request, version: requested.request.version + 1, status: 'IN_PROGRESS', ...(Array.isArray(body.ringCentralOff) ? { ringCentralOff: body.ringCentralOff as [] } : {}) }, tasks: requested.tasks.map(task => task.key === requestTask[1] ? { ...task, status: body.status, notes: body.notes ?? task.notes, updatedAt: at(0) } : task) }) : notFound();
   if (path === 'ringcentral/read') return json(body.account === 'all' ? rcReadAll() : rcRead(String(body.account)));
   // Section 92 slice 4: the demo takes any 6 digits but 000000, so the refusal can be shown too.
   if (path.startsWith('users') && body.code === '000000') return json({ message: 'That code didn’t work. Wait for the next one in your app, then enter it.', reason: 'CODE_WRONG' }, 400);

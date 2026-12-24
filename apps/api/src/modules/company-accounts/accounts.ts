@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { EntityManager, IsNull } from 'typeorm';
-import { ItRemovalActivity, ItRemovalRequest, ItRemovalTask, forgetDone, type RemovalCompanyAccount } from '../it/it.entity';
+import { ItRemovalActivity, ItRemovalRequest, ItRemovalTask, type RemovalCompanyAccount } from '../it/it.entity';
 import { createRemoval, removalTaskKeys } from '../it/removal';
 import { memberPlace } from '../dispatch/create-member';
 import { DispatchEvent, DispatchMember, MemberNotice, positionLabel } from '../dispatch/dispatch.entity';
@@ -84,9 +84,7 @@ export async function refreshRemovalAccounts(em: EntityManager, memberId: string
   if (!task) { await em.getRepository(ItRemovalTask).save({ requestId: removal.id, key, status: 'PENDING', notes: '' }); added = true; }
   else if (task.status === 'COMPLETED') { task.status = 'PENDING'; task.updatedBy = actorId; await em.save(task); reopened = true; }
  }
- // What IT turned off was for the numbers it knew of: it records again for the new one (section 40). Each email at another
- // company has its own record (section 88), so the main email's stands.
- if (forgetDone(removal, steps.filter(key => key !== 'GOOGLE_WORKSPACE'))) await em.save(removal);
+ // What IT recorded for the main email and number stands: this was about an account at another company (sections 88 and 95).
  await em.getRepository(ItRemovalActivity).save({ requestId: removal.id, actorId, event: 'ACCOUNTS_CORRECTED', metadata: { reopened, added, companyAccounts: true } });
  return [];
 }

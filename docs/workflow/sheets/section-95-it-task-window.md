@@ -1,12 +1,12 @@
 ## Section 95: IT tasks in a window, and SMS and call recording when a number is closed
 
-**Status:** drawn Dec 24, 2026 and reviewed the same day (docs/reviews/section-95-it-task-window-design.md), waiting for the user's approval. Nothing is built.
+**Status:** drawn and reviewed Dec 24, 2026 (docs/reviews/section-95-it-task-window-design.md). **Approved by the user the same day with every default below.** Slice 1 built Dec 24, 2026 on claude/it-task-modal.
 
 **Why:** the user (Dec 24): "I want to make the IT task ticket to open on modal. Add SMS, call recording removal should be added for IT remove step."
 
 Screens: Design System section 95 (TaskWindow*Screen and NumberOff*Screen, source docs/it-task-window/pages106.cjs).
 
-**Two readings to confirm:**
+**Two readings, confirmed with the approval:**
 - "IT task ticket" means every kind of IT task, not only help requests **(default, confirm)**.
 - "Removal" of SMS and call recording means IT turns them off by hand in RingCentral and ticks them here **(default, confirm)**. RingCentral stays read only in the workspace (section 91 was archived), so there is no button that turns them off.
 

@@ -20,7 +20,7 @@ const SETUP_TASKS: [string, string, string, boolean?][] = [
 const REMOVAL_TASKS: [string, string, string, boolean?][] = [
   ['GOOGLE_WORKSPACE', 'Google Workspace', 'Archive, suspend or delete the account as the manager chose, and sign it out everywhere. Record what you did.'],
   ['DISPATCH_GROUP', 'Dispatch group membership', 'Remove them from the Dispatch group.'],
-  ['RINGCENTRAL', 'RingCentral', 'Disable the user, with SMS and call recording (inbound and outbound) turned off. Don’t delete it: the number stays with the disabled user.'],
+  ['RINGCENTRAL', 'RingCentral', 'Disable the user and turn off SMS and call recording. Don’t delete it: the number stays with the disabled user.'],
   ['BUSINESS_SOFTWARE', 'Business software', 'Remove their access to every business app they had, including the load board seats below. List the apps in notes; never store credentials.'],
   ['SHARED_PASSWORDS', 'Shared passwords', 'Change any shared password they knew, such as carrier portal logins.'],
   ['EQUIPMENT', 'Equipment', 'Record the laptop and headset as returned, or Not needed when they used their own.', true],
@@ -93,12 +93,12 @@ export const REMOVALS = [
   { id: uid(19, 15), person: uid(5, 4), due: 0, statuses: ['PENDING', 'PENDING', 'COMPLETED', 'PENDING', 'PENDING', 'PENDING'] as TaskOutcome[], scheduled: false, deleting: true },
   // Section 88: a leaver with three emails at other companies (one with a Google button, one by hand, one kept for someone
   // staying), and one whose emails are all at other companies.
-  { id: uid(19, 20), person: uid(5, 14), due: 0, statuses: ['PENDING', 'COMPLETED', 'PENDING', 'COMPLETED', 'COMPLETED', 'PENDING'] as TaskOutcome[], scheduled: false },
+  { id: uid(19, 20), person: uid(5, 14), due: 0, statuses: ['PENDING', 'COMPLETED', 'IN_PROGRESS', 'COMPLETED', 'COMPLETED', 'PENDING'] as TaskOutcome[], scheduled: false },
   { id: uid(19, 21), person: uid(5, 13), due: 0, statuses: ['PENDING', 'NOT_NEEDED', 'NOT_NEEDED', 'PENDING', 'PENDING', 'PENDING'] as TaskOutcome[], scheduled: false },
 ];
 const account = (n: number, company: string, companyEmail: string, more: Partial<RemovalCompanyAccount> = {}): RemovalCompanyAccount => ({ id: uid(88, n), company, nameUsed: null, companyEmail, ringCentralNumber: null, ringCentralExtension: null, status: 'ACTIVE', keptFor: [], ...more });
 const OTHER_ACCOUNTS: Record<string, RemovalCompanyAccount[]> = {
-  [uid(19, 20)]: [account(1, 'Bluebird Logistics', 'eric.banks@bluebird.example.test', { nameUsed: 'Eric Banks' }), account(2, 'Harbor Line', 'ethan.brooks@harborline.example.test', { ringCentralNumber: '+12025550188', ringCentralExtension: '12' }), account(3, 'Ridgeline Freight', 'loads@ridgeline.example.test')],
+  [uid(19, 20)]: [account(1, 'Bluebird Logistics', 'eric.banks@bluebird.example.test', { nameUsed: 'Eric Banks' }), account(2, 'Harbor Line', 'ethan.brooks@harborline.example.test', { ringCentralNumber: '+12025550188', ringCentralExtension: '12' }), account(3, 'Ridgeline Freight', 'loads@ridgeline.example.test', { ringCentralNumber: '+12025550119' })],
   [uid(19, 21)]: [account(4, 'Bluebird Logistics', 'tessa.grant@bluebird.example.test'), account(5, 'Cedar Line Carriers', 'tessa.grant@cedar.example.test')],
 };
 function otherEmailsOf(id: string): Pick<RemovalDetail, 'otherEmails' | 'emailsLeft' | 'emailAsked'> {
@@ -124,9 +124,11 @@ export function removalDetail(id: string): RemovalDetail | null {
   return withEmailsLeft({ drafts: true, photos: { profile: true, id: true }, ...removalSeats(id, done), ...otherEmailsOf(id),
     request: { id, memberId: item.id, version: 3, status: removal.scheduled ? 'PENDING' : statusOf(list), scheduled: removal.scheduled, removeNowAt: null, cancelledAt: null, dueOn: day(removal.due), dueDay: day(removal.due), emailAfter: deleting || OTHER_ACCOUNTS[id] ? 'SUSPEND' : 'FORWARD',
       forwardToName: staffName(done ? (item.managerKey ?? 'manager') : 'manager2'), managerName: staffName(item.managerKey ?? 'manager'), recordedByName: staffName(item.managerKey ?? 'manager'), leftAt: item.left !== undefined ? midday(item.left) : null, note: null,
-      numberOutcome: done ? 'KEPT' : null, completedAt: done ? midday(removal.due + 1) : null, emailAction: deleting ? 'DELETE' : 'ARCHIVE', emailDone: done ? 'ARCHIVED' : null, ringCentralOff: done ? ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'] : [],
-      handedOver: { email: false, number: false },
-      profile: { displayName: fullName(item), position: item.position, companyEmail, ringCentralNumber: item.ringCentral ?? null, ringCentralExtension: item.extension ?? null, mcName: mc?.name ?? null, teamName: team?.name ?? null, setUpAt: midday(item.joined + 3), companyAccounts: OTHER_ACCOUNTS[id] ?? [] } },
+      numberOutcome: done ? 'KEPT' : null, completedAt: done ? midday(removal.due + 1) : null, emailAction: deleting ? 'DELETE' : 'ARCHIVE', emailDone: done ? 'ARCHIVED' : null, ringCentralOff: done ? ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'] : id === uid(19, 20) ? ['USER', 'SMS'] : [],
+      // Section 95: one of their numbers at other companies goes to someone staying; the main one is closed.
+      handedOver: { email: false, number: false, elsewhere: id === uid(19, 20) ? ['Ridgeline Freight'] : [] },
+      profile: { displayName: fullName(item), position: item.position, companyEmail, ringCentralNumber: item.ringCentral ?? null, ringCentralExtension: item.extension ?? null, mcName: mc?.name ?? null, teamName: team?.name ?? null, setUpAt: midday(item.joined + 3), companyAccounts: OTHER_ACCOUNTS[id] ?? [],
+        ...(id === uid(19, 20) ? { shared: { uses: [], usedBy: [{ kind: 'RINGCENTRAL' as const, value: '+12025550119', users: ['Jordan Lee'] }], handOverToId: uid(5, 2), handOverTo: 'Jordan Lee' } } : {}) } },
     tasks: list.map(task => ({ ...task, guide: checkedGuide('REMOVAL', task.key, task.key === 'GOOGLE_WORKSPACE' ? (deleting ? 'DELETE' : 'ARCHIVE') : '') })), activity: [{ id: `${id}-a1`, event: 'REMOVAL_REQUEST_CREATED', createdAt: at(-5), metadata: {} },
       // Section 84: the older DAT sign-in recorded as ended (the timeline names the account, never the sign-in).
       ...(id === uid(19, 15) ? [{ id: `${id}-a2`, event: 'SEAT_RECORDED', createdAt: at(0, -1), metadata: { seatId: uid(22, 13), provider: 'DAT', account: 'DAT account not recorded' } }] : [])],
@@ -153,7 +155,7 @@ export function leaveDetail(id: string): LeaveDetail | null {
         emailWhileAway: 'AUTO_REPLY', callsWhileAway: 'FORWARD', forwardToName: staffName('manager'), datEmail: null, truckstopEmail: null } } };
 }
 
-const ACCOUNT_ID = uid(21, 1), ACCOUNT_GOOGLE_ID = uid(21, 2);
+const ACCOUNT_ID = uid(21, 1), ACCOUNT_GOOGLE_ID = uid(21, 2), ACCOUNT_DONE_ID = uid(21, 3);
 export function accountRequest(id: string): AccountRequestDetail | null {
   // Section 88 slice 2: one whose email is at a company with its own Google connected, so it has the button.
   if (id === ACCOUNT_GOOGLE_ID) return { tasks: [['CLOSE_EMAIL', 'Close the email', 'Suspend the email at Bluebird Logistics as the manager chose.'], ['SHARED_PASSWORDS', 'Shared passwords', 'Change any shared password they knew at Bluebird Logistics.']].map(([key, label, description]) => ({ id: `${id}-${key}`, key, label, description, status: 'PENDING', notes: '', updatedAt: at(-1) })),
@@ -161,12 +163,18 @@ export function accountRequest(id: string): AccountRequestDetail | null {
     request: { id, memberId: uid(5, 1), kind: 'CLOSE', version: 1, status: 'PENDING', note: null, emailAfter: 'SUSPEND', forwardToName: null, managerName: staffName('manager'), emailAction: 'SUSPEND', emailDone: null,
       newCompanyEmail: null, newRingCentralNumber: null, newRingCentralExtension: null, createdAt: at(-1), completedAt: null, cancelledAt: null,
       profile: { displayName: fullName(byId(uid(5, 1))!), fromMc: 'Bluebird Logistics', toMc: null, close: [{ label: 'Company email', value: 'sam.rivera@bluebird.example.test' }], keep: [], create: [] } } };
+  // Section 95: finished, with the four things turned off in RingCentral recorded.
+  if (id === ACCOUNT_DONE_ID) return { tasks: [{ id: `${id}-CLOSE_NUMBER`, key: 'CLOSE_NUMBER', label: 'Close the number', description: 'Disable the RingCentral user and turn off SMS and call recording. Don’t delete it: the number stays with the disabled user.', status: 'COMPLETED', notes: '', updatedAt: at(-1) }],
+    activity: [{ id: `${id}-a1`, event: 'ACCOUNT_REQUEST_CREATED', createdAt: at(-2), metadata: {} }, { id: `${id}-a2`, event: 'TASK_UPDATED', createdAt: at(-1), metadata: { key: 'CLOSE_NUMBER', previousStatus: 'PENDING', newStatus: 'COMPLETED', ringCentralOff: 'USER,SMS,INBOUND_RECORDING,OUTBOUND_RECORDING' } }, { id: `${id}-a3`, event: 'IT_ACCOUNT_COMPLETED', createdAt: at(-1), metadata: {} }],
+    request: { id, memberId: uid(5, 3), kind: 'CLOSE', version: 2, status: 'COMPLETED', note: null, emailAfter: 'SUSPEND', forwardToName: null, managerName: staffName('manager'), emailAction: 'SUSPEND', emailDone: null, ringCentralOff: ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'],
+      newCompanyEmail: null, newRingCentralNumber: null, newRingCentralExtension: null, createdAt: at(-2), completedAt: at(-1), cancelledAt: null,
+      profile: { displayName: fullName(byId(uid(5, 3))!), fromMc: 'Harbor Line', toMc: null, close: [{ label: 'RingCentral number', value: '+12025550163' }], keep: [], create: [] } } };
   if (id !== ACCOUNT_ID) return null;
   const item = byId(uid(5, 8))!;
-  const list = [['CLOSE_EMAIL', 'Close the email', 'Archive the email at Cedar Line Carriers as the manager chose.', 'COMPLETED'], ['CLOSE_NUMBER', 'Close the number', 'Disable the RingCentral user at Cedar Line Carriers.', 'BLOCKED'],
+  const list = [['CLOSE_EMAIL', 'Close the email', 'Archive the email at Cedar Line Carriers as the manager chose.', 'COMPLETED'], ['CLOSE_NUMBER', 'Close the number', 'Disable the RingCentral user and turn off SMS and call recording. Don’t delete it: the number stays with the disabled user.', 'BLOCKED'],
     ['SHARED_PASSWORDS', 'Shared passwords', 'Change any shared password they knew at Cedar Line Carriers.', 'PENDING']].map(([key, label, description, status]) => ({ id: `${id}-${key}`, key, label, description, status, notes: status === 'BLOCKED' ? 'RingCentral admin access for that MC is pending.' : '', updatedAt: at(-1) }));
-  return { tasks: list, activity: [{ id: `${id}-a1`, event: 'ACCOUNT_REQUEST_CREATED', createdAt: at(-2), metadata: {} }],
-    request: { id, memberId: item.id, kind: 'CLOSE', version: 3, status: 'BLOCKED', note: 'She doesn’t work for Cedar Line any more.', emailAfter: 'SUSPEND', forwardToName: null, managerName: staffName('manager'), emailAction: 'ARCHIVE', emailDone: 'ARCHIVED',
+  return { tasks: list, activity: [{ id: `${id}-a1`, event: 'ACCOUNT_REQUEST_CREATED', createdAt: at(-2), metadata: {} }, { id: `${id}-a2`, event: 'TASK_UPDATED', createdAt: at(-1), metadata: { key: 'CLOSE_NUMBER', previousStatus: 'PENDING', newStatus: 'BLOCKED', ringCentralOff: 'USER,SMS' } }],
+    request: { id, memberId: item.id, kind: 'CLOSE', version: 3, status: 'BLOCKED', note: 'She doesn’t work for Cedar Line any more.', emailAfter: 'SUSPEND', forwardToName: null, managerName: staffName('manager'), emailAction: 'ARCHIVE', emailDone: 'ARCHIVED', ringCentralOff: ['USER', 'SMS'],
       newCompanyEmail: null, newRingCentralNumber: null, newRingCentralExtension: null, createdAt: at(-2), completedAt: null, cancelledAt: null,
       profile: { displayName: fullName(item), fromMc: 'Cedar Line Carriers', toMc: null, close: [{ label: 'Company email', value: 'hannah.kim@cedarline.example.test' }, { label: 'RingCentral number', value: '+12025550148' }], keep: [], create: [] } } };
 }
@@ -209,6 +217,7 @@ export function itTasks(query: URLSearchParams): ItTasks {
     { kind: 'SUSPEND', id: LEAVE_ID, name: leave.request.profile.displayName, email: leave.request.profile.companyEmail, mc: leave.request.profile.mcName, status: 'COMPLETED', done: 3, total: 3, dueOn: leave.request.dueOn, scheduled: false, updatedAt: at(-5), completedAt: at(-5), memberId: leave.request.memberId },
     { kind: 'CLOSE_ACCOUNT', id: ACCOUNT_ID, name: account.request.profile.displayName, email: null, mc: 'Cedar Line Carriers', status: 'BLOCKED', done: 1, total: 3, dueOn: null, scheduled: false, updatedAt: at(-1), completedAt: null, memberId: account.request.memberId },
     { kind: 'CLOSE_ACCOUNT', id: ACCOUNT_GOOGLE_ID, name: accountRequest(ACCOUNT_GOOGLE_ID)!.request.profile.displayName, email: null, mc: 'Bluebird Logistics', status: 'PENDING', done: 0, total: 2, dueOn: null, scheduled: false, createdAt: at(-1), updatedAt: at(-1), completedAt: null, memberId: uid(5, 1) },
+    { kind: 'CLOSE_ACCOUNT', id: ACCOUNT_DONE_ID, name: accountRequest(ACCOUNT_DONE_ID)!.request.profile.displayName, email: null, mc: 'Harbor Line', status: 'COMPLETED', done: 1, total: 1, dueOn: null, scheduled: false, createdAt: at(-2), updatedAt: at(-1), completedAt: at(-1), memberId: uid(5, 3) },
     // Section 69: a help request from a department group.
     { kind: 'HELP', id: HELP_ID, signIn: 'EMAIL', name: 'Jordan Lee', email: null, mc: null, status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(0, -1),
       createdAt: at(0, -1), completedAt: null, team: 'H-0012', assists: 'URGENT', purpose: 'DEPARTMENT', outcome: 'WAITING_IT', memberId: null,

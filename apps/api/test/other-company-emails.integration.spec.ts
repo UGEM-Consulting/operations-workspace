@@ -678,6 +678,46 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
   /** Their main email at a connected MC's own domain (the form takes only example.test in tests). */
   const mainEmail = (memberId: string, email: string) => db.query(`UPDATE existing_member_records SET "companyEmail" = $2 WHERE "memberId" = $1`, [memberId, email]);
 
+  it('decides a hand-over number by number, so one at another company never answers for the main one (section 95)', async () => {
+    const OFF = ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'], memberId = await person('Casey', { companyEmail: MAIN, ringCentralNumber: '+1 555 555 0101' }), jordan = await person('Jordan');
+    await account(memberId, null, { name: 'Harbor Line' }, '+15555550102'); await account(memberId, null, { name: 'Ridgeline Freight' }, '+15555550103');
+    // Jordan uses the Harbor Line number, typed another way.
+    await db.query(`INSERT INTO member_shared_accounts ("memberId", "ownerMemberId", kind, value, "createdBy") VALUES ($1, $2, 'RINGCENTRAL', '(555) 555-0102', $3)`, [jordan, memberId, users.it.id]);
+    const id = await leave(memberId, { leftAt: `${addDays(usDay('latest'), 5)}T12:00:00.000Z`, handOverTo: jordan });
+    await db.query(`UPDATE it_removal_requests SET "dueOn" = $2 WHERE id = $1`, [id, usDay('latest')]);
+    const numbers = async (body: Row) => agents.it.patch(`/api/it/removals/${id}/tasks/RINGCENTRAL`).set(headers).send({ version: await version(id), ...body });
+    expect((await detail(id)).request.handedOver).toEqual({ email: false, number: false, elsewhere: ['Harbor Line'] });
+    expect((await agents.manager.get(`/api/dispatch/members/${memberId}`).set(headers).expect(200)).body.removal.numberHandedOver).toBe(false);
+    // The main number is closed, so its four ticks are asked for; before this the hand-over of another number waived them.
+    expect((await numbers({ status: 'COMPLETED', ringCentralOff: ['USER'] })).body.message).toBe('Tick each one turned off first: the user, SMS, and inbound and outbound call recording.');
+    expect((await numbers({ status: 'COMPLETED', ringCentralOff: OFF })).status).toBe(200);
+    expect((await numbers({ status: 'COMPLETED', notes: 'Checked.', ringCentralOff: OFF })).status).toBe(200);
+    expect((await numbers({ status: 'COMPLETED', ringCentralOff: ['SMS'] })).status).toBe(400);
+    // Jordan leaves first: the Harbor Line number closes too, so the step opens again and the main number's ticks stay.
+    await agents.manager.post(`/api/dispatch/members/${jordan}/leave`).set(headers).send({ version: (await db.query(`SELECT version FROM dispatch_members WHERE id = $1`, [jordan]))[0].version, leftAt: usDay('latest'), reason: 'Left.' }).expect(201);
+    const after = await detail(id);
+    expect(after.request).toMatchObject({ ringCentralOff: OFF, handedOver: { number: false, elsewhere: [] } });
+    expect(after.tasks.find((task: Row) => task.key === 'RINGCENTRAL').status).toBe('PENDING');
+    // A new number at another company opens only the step; a stale page is told to reload.
+    expect((await numbers({ status: 'COMPLETED', ringCentralOff: OFF })).status).toBe(200);
+    await agents.it.post('/api/company-accounts').set(headers).send({ memberId, companyName: 'YouPro', ringCentralNumber: '+1 555 555 0104' }).expect(201);
+    const added = await detail(id);
+    expect([added.tasks.find((task: Row) => task.key === 'RINGCENTRAL').status, added.request.ringCentralOff]).toEqual(['PENDING', OFF]);
+    expect((await agents.it.patch(`/api/it/removals/${id}/tasks/RINGCENTRAL`).set(headers).send({ version: 0, status: 'IN_PROGRESS' }).expect(409)).body.reason).toBe('RELOAD');
+  });
+  it('keeps the main number for whoever it is handed to, and forgets its ticks when that ends (section 95)', async () => {
+    const memberId = await person('Casey', { ringCentralNumber: '+1 555 555 0101' }), jordan = await person('Jordan');
+    await db.query(`INSERT INTO member_shared_accounts ("memberId", "ownerMemberId", kind, value, "createdBy") VALUES ($1, $2, 'RINGCENTRAL', '5555550101', $3)`, [jordan, memberId, users.it.id]);
+    const id = await leave(memberId, { leftAt: `${addDays(usDay('latest'), 5)}T12:00:00.000Z`, handOverTo: jordan });
+    await db.query(`UPDATE it_removal_requests SET "dueOn" = $2, "ringCentralOff" = '{USER}' WHERE id = $1`, [id, usDay('latest')]);
+    expect((await agents.manager.get(`/api/dispatch/members/${memberId}`).set(headers).expect(200)).body.removal.numberHandedOver).toBe(true);
+    // Nothing to turn off: completed without ticks.
+    await agents.it.patch(`/api/it/removals/${id}/tasks/RINGCENTRAL`).set(headers).send({ version: await version(id), status: 'COMPLETED' }).expect(200);
+    await agents.manager.post(`/api/dispatch/members/${jordan}/leave`).set(headers).send({ version: (await db.query(`SELECT version FROM dispatch_members WHERE id = $1`, [jordan]))[0].version, leftAt: usDay('latest'), reason: 'Left.' }).expect(201);
+    const after = await detail(id);
+    expect([after.request.handedOver.number, after.request.ringCentralOff, after.tasks.find((task: Row) => task.key === 'RINGCENTRAL').status]).toEqual([false, [], 'PENDING']);
+  });
+
   it('Undo leaving keeps a number that is still on, and closes one IT turned off even beside an email it kept', async () => {
     const memberId = await person('Casey', { companyEmail: MAIN }), jordan = await person('Jordan');
     const lake = await account(memberId, LAKE, { mcId: lakeside }, '+15555550101'), harbor = await account(memberId, HARBOR, { name: 'Harbor Line' }, '+15555550102');

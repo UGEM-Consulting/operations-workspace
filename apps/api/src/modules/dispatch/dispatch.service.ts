@@ -32,7 +32,7 @@ import { applicationDetails, currentDetails, lockForRename, MemberDetailsService
 import { LeaveService } from './leave.service';
 import { PaperScansService } from './paper-scans';
 import { memberRowsSql } from './member-list';
-import { checkHandOver, memberSharing, sharingOnLeft } from './shared-accounts';
+import { checkHandOver, mainNumberHandedOverSql, memberSharing, sharingOnLeft } from './shared-accounts';
 import { BringBackService, memberReturns, WITH_LEAVING_MS } from './bring-back';
 import { queueOnboarding } from '../updates/onboarding-group';
 import { unfinishedJobRun } from '../health/job-runs';
@@ -232,7 +232,7 @@ export class DispatchService {
     -- Handed over to someone staying (section 35): kept open for them, so nothing was archived or turned off.
     CASE WHEN r.profile->'shared'->>'handOverToId' IS NULL THEN NULL ELSE r.profile->'shared'->>'handOverTo' END AS "handedOverTo",
     ${mainEmailHandedOverSql('r.profile')} AS "emailHandedOver",
-    coalesce(r.profile->'shared'->>'handOverToId' IS NOT NULL AND r.profile->'shared'->'usedBy' @> '[{"kind":"RINGCENTRAL"}]', false) AS "numberHandedOver",
+    ${mainNumberHandedOverSql('r.profile')} AS "numberHandedOver",
     CASE WHEN f.id IS NULL THEN NULL ELSE f."firstName" || ' ' || f."lastName" END AS "forwardTo",
     count(t.id) FILTER (WHERE t.status IN ('COMPLETED','NOT_NEEDED'))::integer AS done, count(t.id)::integer AS total,
     coalesce(json_agg(json_build_object('key', t.key, 'status', t.status)) FILTER (WHERE t.id IS NOT NULL), '[]') AS tasks
