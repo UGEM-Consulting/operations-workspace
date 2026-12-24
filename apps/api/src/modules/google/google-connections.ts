@@ -5,6 +5,7 @@ import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min
 import { DataSource, type EntityManager } from 'typeorm';
 import { serviceAccountKey, webOrigins, type ServiceAccountKey } from '../../config/environment';
 import { AuthModule } from '../auth/auth.module';
+import { SecurityEventType } from '../auth/mfa.entity';
 import { MfaService } from '../auth/mfa.service';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
@@ -172,7 +173,7 @@ export class GoogleConnectionsService {
     const [taken] = await em.query(`SELECT 1 FROM google_connections WHERE lower("serviceAccount") = $1 AND "removedAt" IS NULL${except ? ' AND id <> $2' : ''}`, except ? [email, except] : [email]);
     if (taken) throw new BadRequestException('Another MC’s connection uses that service account. Each MC needs its own, so a leaked key reaches one company only.');
   }
-  private event(em: EntityManager, user: User, type: string, metadata: object) {
+  private event(em: EntityManager, user: User, type: SecurityEventType, metadata: object) {
     return em.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $1, $2, $3)`, [user.id, type, JSON.stringify(metadata)]);
   }
 
@@ -195,7 +196,7 @@ export class GoogleConnectionsService {
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $7, $7)`,
       [id, domain, dto.mcId, key.client_email.slice(0, 254), key.private_key_id?.slice(0, 100) ?? null, box.seal(JSON.stringify({ type: 'service_account', ...key }), GoogleSources.aad(id, domain, 'key')), user.id,
         dto.oauthClientId ?? null, dto.oauthClientSecret ? box.seal(dto.oauthClientSecret, GoogleSources.aad(id, domain, 'oauth')) : null]);
-      await this.event(em, user, 'GOOGLE_CONNECTION_ADDED', { connectionId: id, domain, signInClient: !!dto.oauthClientId });
+      await this.event(em, user, SecurityEventType.GOOGLE_CONNECTION_ADDED, { connectionId: id, domain, signInClient: !!dto.oauthClientId });
       const [row] = await this.rows(`c.id = $1`, [id], em);
       return this.view(row);
     }).catch((error: unknown) => {
@@ -234,7 +235,7 @@ export class GoogleConnectionsService {
         "oauthClientId" = coalesce($6, "oauthClientId"), "oauthSecretCiphertext" = coalesce($7, "oauthSecretCiphertext") WHERE id = $1`,
       [id, user.id, key?.client_email.slice(0, 254) ?? null, key?.private_key_id?.slice(0, 100) ?? null, key ? box.seal(JSON.stringify({ type: 'service_account', ...key }), GoogleSources.aad(id, row.domain, 'key')) : null,
         dto.oauthClientId ?? null, dto.oauthClientSecret ? box.seal(dto.oauthClientSecret, GoogleSources.aad(id, row.domain, 'oauth')) : null]);
-      await this.event(em, user, 'GOOGLE_CONNECTION_KEY_REPLACED', { connectionId: id, domain: row.domain, fields: [...(key ? ['key'] : []), ...(dto.oauthClientId ? ['signInClient'] : [])],
+      await this.event(em, user, SecurityEventType.GOOGLE_CONNECTION_KEY_REPLACED, { connectionId: id, domain: row.domain, fields: [...(key ? ['key'] : []), ...(dto.oauthClientId ? ['signInClient'] : [])],
         ...(key?.private_key_id ? { keyId: `…${key.private_key_id.slice(-6)}` } : {}) });
       const [saved] = await this.rows(`c.id = $1`, [id], em);
       return this.view(saved);
@@ -372,7 +373,7 @@ export class GoogleConnectionsService {
         "forwardingOffConfirmedAt" = CASE WHEN NOT $8 THEN NULL ELSE coalesce("forwardingOffConfirmedAt", now()) END, "forwardingOffConfirmedBy" = CASE WHEN NOT $8 THEN NULL WHEN "forwardingOffConfirmedAt" IS NULL THEN $5 ELSE "forwardingOffConfirmedBy" END,
         version = version + 1, "updatedAt" = now(), "updatedBy" = $5 WHERE id = $1`, [id, dto.checksOn, group, fields.includes('dispatchGroup'), user.id, actionsOn, licenses, forwardingOff, signInOn]);
       // Field names and switches only, never the group's address.
-      await this.event(em, user, 'GOOGLE_CONNECTION_CHANGED', { connectionId: id, domain: row.domain, fields, checksOn: dto.checksOn, ...(fields.includes('actionsOn') ? { actionsOn } : {}), ...(fields.includes('signInOn') ? { signInOn } : {}),
+      await this.event(em, user, SecurityEventType.GOOGLE_CONNECTION_CHANGED, { connectionId: id, domain: row.domain, fields, checksOn: dto.checksOn, ...(fields.includes('actionsOn') ? { actionsOn } : {}), ...(fields.includes('signInOn') ? { signInOn } : {}),
         ...(fields.includes('licensesConfirmed') ? { licensesConfirmed: licenses } : {}), ...(fields.includes('forwardingOffConfirmed') ? { forwardingOffConfirmed: forwardingOff } : {}) });
       const [saved] = await this.rows(`c.id = $1`, [id], em);
       return this.view(saved);
@@ -414,7 +415,7 @@ export class GoogleConnectionsService {
         "checksOn" = false, "actionsOn" = false, "signInOn" = false, version = version + 1, "updatedAt" = now(), "updatedBy" = $2,
         "dispatchGroup" = NULL, "readingUntil" = NULL, "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadMs" = NULL, "lastFailureCode" = NULL, "groupReadAt" = NULL, "groupFailureCode" = NULL, "lastTest" = NULL, "groupManagePassedAt" = NULL
         WHERE id = $1`, [id, user.id]);
-      await this.event(em, user, 'GOOGLE_CONNECTION_REMOVED', { connectionId: id, domain: row.domain, readings: counts.google_directory_users, known: counts.google_known, links: counts.staff_google_links });
+      await this.event(em, user, SecurityEventType.GOOGLE_CONNECTION_REMOVED, { connectionId: id, domain: row.domain, readings: counts.google_directory_users, known: counts.google_known, links: counts.staff_google_links });
       return { removed: true, readings: counts.google_directory_users, known: counts.google_known, links: counts.staff_google_links };
     }).finally(() => this.sources.forget(id));
   }

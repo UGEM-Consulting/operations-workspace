@@ -508,9 +508,15 @@ export const staffSecuritySchema = z.looseObject({ policy: text, administratorsT
     passwords: z.looseObject({ count: z.number(), since: text, until: text, locked: z.boolean() }).nullable().catch(null),
     // Whether Sign in with Google works for them now: linked, the same email, and on for their domain.
     canUseGoogle: z.boolean().catch(false) })),
-  events: z.array(z.looseObject({ id: text, type: text, createdAt: text, account: nullableText, actor: nullableText,
-    metadata: z.record(z.string(), z.unknown()).optional().catch(undefined) })) });
+  // The latest 100 events, for a web from before section 94; the API stops sending them later. Nothing here reads them.
+  events: z.array(z.unknown()).optional().catch(undefined) });
 export type StaffSecurity = z.infer<typeof staffSecuritySchema>;
+/** GET security/history (section 94): every event, 50 to a page; person when it is one person's. self: the person did it to their own account. */
+export const securityHistorySchema = z.looseObject({ total: z.number(), page: z.number(), pageCount: z.number(), pageSize: z.number(),
+  person: z.looseObject({ id: text, firstName: text, lastName: text, role: text }).nullable(),
+  events: z.array(z.looseObject({ id: text, type: text, createdAt: text, account: nullableText, actor: nullableText, self: z.boolean().catch(false),
+    metadata: z.record(z.string(), z.unknown()).optional().catch(undefined) })) });
+export type SecurityHistory = z.infer<typeof securityHistorySchema>;
 /** GET users/:id/ways-in (section 92): what is connected to someone's account, each with when it last changed, and this week's changes. */
 export const waysInSchema = z.looseObject({ status: text, google: nullableText, telegram: nullableText, twoStep: nullableText, twoStepRecent: z.boolean(), signature: z.boolean(), changes: z.array(z.looseObject({ type: text, at: text })) });
 export type WaysIn = z.infer<typeof waysInSchema>;

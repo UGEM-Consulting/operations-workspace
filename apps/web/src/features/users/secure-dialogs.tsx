@@ -96,7 +96,7 @@ export function SecureAccountDialog({ person, told, onClose, onSecured, onReload
             : `Tick this if ${who} lost their phone, or someone may have their recovery codes.`} {person.required ? 'They set it up again when they sign in.' : 'They sign in without a code until they turn it on again.'}</>} />}
       </fieldset>}
       {first && <p>This doesn’t change {who}’s Google password. Secure the account now. Then reset their Google password before you give them the new workspace password.</p>}
-      {first && isAdministrator(person) && <p>{who} is an administrator. Check in Security history what they changed.</p>}
+      {first && isAdministrator(person) && <p>{who} is an administrator. Afterwards, check what they changed: See history in their menu, the history of the checklists on IT tasks, and the Claude settings, Telegram and Keeping records pages.</p>}
       {shown && <AdministratorCodeField code={code} leaves={!!ways.telegram && remove.telegram} onEnter={() => void secure()} />}
     </div>}
   </Dialog>;

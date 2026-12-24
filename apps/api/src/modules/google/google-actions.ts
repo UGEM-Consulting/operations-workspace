@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { ConfigService } from '@nestjs/config';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength } from 'class-validator';
 import { DataSource } from 'typeorm';
+import { SecurityEventType } from '../auth/mfa.entity';
 import { generatePassword } from '../auth/password';
 import { noteJobFailure } from '../health/job-runs';
 import { emailHandedOver, ItRemovalRequest, removalScheduled, type EmailAction, type RemovalProfile } from '../it/it.entity';
@@ -899,7 +900,7 @@ export class GoogleActionsService {
       try {
         if (row.here?.memberId) await this.db.query(`INSERT INTO dispatch_events ("memberId", event, "actorId", metadata) VALUES ($1, 'GOOGLE_ACTION', $2, $3)`, [row.here.memberId, user.id, JSON.stringify(entry)]);
         // A staff member's security history keeps no addresses (mfa.entity.ts): the group's address is left out there.
-        else await this.db.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $2, 'GOOGLE_GROUP_CHANGED', $3)`, [row.here?.userId ?? user.id, user.id, JSON.stringify({ ...entry, group: undefined, someoneElse: !row.here?.userId })]);
+        else await this.db.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $2, $3, $4)`, [row.here?.userId ?? user.id, user.id, SecurityEventType.GOOGLE_GROUP_CHANGED, JSON.stringify({ ...entry, group: undefined, someoneElse: !row.here?.userId })]);
         return true;
       } catch (error) { this.logger.error(`Recording a Google action failed: ${(error as { code?: string })?.code ?? 'FAILED'}`); return false; }
     };

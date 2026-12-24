@@ -47,10 +47,12 @@ export function TabsSelect({ id, items, value, onValueChange }: { id: string; it
 /** Views kept in the URL: underline tabs for record sections, `segmented` for queue filters (replaces a status select).
  *  Segmented tabs that don't fit on one line keep their order and put the rest in a More menu with their counts; the chosen
  *  tab always shows, taking the last place on the row (UX review of staging, slice C: Design System section 77). */
-export function TabLinks({ items, value, label, variant = 'underline', className, onWidth }: {
+export function TabLinks({ items, value, label, variant = 'underline', className, onWidth, scroll }: {
   items: (TabItem & { href: string })[]; value: string; label: string; variant?: 'underline' | 'segmented'; className?: string;
   /** Segmented only: the width every tab needs on one line, so a toolbar can put its search below when both don't fit. */
   onWidth?: (width: number) => void;
+  /** false: the page stays where it is scrolled to. */
+  scroll?: boolean;
 }) {
   const segmented = variant === 'segmented', nav = useRef<HTMLElement>(null), box = useRef<HTMLDivElement>(null), ruler = useRef<HTMLDivElement>(null);
   // The number of tabs shown before More; null shows them all (before the first measure, and whenever they fit).
@@ -93,7 +95,7 @@ export function TabLinks({ items, value, label, variant = 'underline', className
   }, [value, fit]);
   const tab = (item: TabItem & { href: string }) => {
     const active = item.key === value;
-    return <Link key={item.key} href={item.href} aria-current={active ? 'page' : undefined} data-active={active} className={segmented ? segmentTab : underlineTab}>
+    return <Link key={item.key} href={item.href} scroll={scroll} aria-current={active ? 'page' : undefined} data-active={active} className={segmented ? segmentTab : underlineTab}>
       {item.label}<Count value={item.count} active={active} segmented={segmented} />
     </Link>;
   };
@@ -107,7 +109,7 @@ export function TabLinks({ items, value, label, variant = 'underline', className
       <Menu.Portal>
         <Menu.Content align="end" sideOffset={6} aria-label={`More ${label.toLowerCase()}`} className="z-50 min-w-48 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
           {hidden.map(item => <Menu.Item key={item.key} asChild>
-            <Link href={item.href} className="flex h-8 cursor-pointer select-none items-center gap-6 rounded-sm px-2 text-sm outline-none data-[highlighted]:bg-accent">
+            <Link href={item.href} scroll={scroll} className="flex h-8 cursor-pointer select-none items-center gap-6 rounded-sm px-2 text-sm outline-none data-[highlighted]:bg-accent">
               <span className="flex-1">{item.label}</span>{item.count !== undefined && <span className="tabular-nums text-muted-foreground">{item.count}</span>}
             </Link>
           </Menu.Item>)}

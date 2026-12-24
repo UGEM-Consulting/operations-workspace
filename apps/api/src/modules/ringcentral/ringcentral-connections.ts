@@ -5,6 +5,7 @@ import { PickType } from '@nestjs/swagger';
 import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min } from 'class-validator';
 import { DataSource, type EntityManager } from 'typeorm';
 import { AuthModule } from '../auth/auth.module';
+import { SecurityEventType } from '../auth/mfa.entity';
 import { MfaService } from '../auth/mfa.service';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
@@ -161,8 +162,8 @@ export class RingCentralConnectionsService {
     try { await this.mfa.checkManageCode(user, code); }
     catch (error) { if (error instanceof UnauthorizedException) throw new ForbiddenException(about('CODE', 'That code didn’t work. Enter the current code from your authenticator app.')); throw error; }
   }
-  /** Ids only (and the client ID, which the page shows, or the names of the fields changed), never a credential. */
-  private event(em: EntityManager, user: User, type: string, row: { id: string; mcId: string }, more: { clientId?: string; fields?: string[] } = {}) {
+  /** Ids only (and the client ID, which the page shows, or the names of the fields changed and whether the checks are on), never a credential. */
+  private event(em: EntityManager, user: User, type: SecurityEventType, row: { id: string; mcId: string }, more: { clientId?: string; fields?: string[]; checksOn?: boolean } = {}) {
     return em.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $1, $2, $3)`, [user.id, type, JSON.stringify({ connectionId: row.id, mcId: row.mcId, ...more })]);
   }
 
@@ -178,7 +179,7 @@ export class RingCentralConnectionsService {
       const [{ id }] = await em.query(`SELECT gen_random_uuid() AS id`) as { id: string }[];
       await em.query(`INSERT INTO rc_connections (id, "mcId", "clientId", "secretCiphertext", "jwtCiphertext", "jwtExpiresAt", "onlyEmails", "credentialsAddedBy", "createdBy", "updatedBy") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $8)`,
         [id, dto.mcId, dto.clientId, box.seal(dto.clientSecret, RingCentralAccounts.aad(id, dto.mcId, 'secret')), box.seal(jwt, RingCentralAccounts.aad(id, dto.mcId, 'jwt')), expiresAt, JSON.stringify(emails), user.id]);
-      await this.event(em, user, 'RC_CONNECTION_ADDED', { id, mcId: dto.mcId });
+      await this.event(em, user, SecurityEventType.RC_CONNECTION_ADDED, { id, mcId: dto.mcId });
       const [row] = await this.rows(`c.id = $1`, [id], em);
       return this.view(row);
     }).catch((error: unknown) => {
@@ -212,7 +213,7 @@ export class RingCentralConnectionsService {
         "accountId" = NULL, "lastTestAt" = NULL, "lastTest" = NULL, "testPassedAt" = NULL, "refusedAt" = NULL, "refusedCode" = NULL, "lastFailureCode" = NULL, "readingUntil" = NULL,
         version = version + 1, "updatedAt" = now(), "updatedBy" = $2 WHERE id = $1`,
       [id, user.id, dto.clientId, dto.clientSecret ? box.seal(dto.clientSecret, aad('secret')) : null, box.seal(jwt, aad('jwt')), expiresAt]);
-      await this.event(em, user, 'RC_CREDENTIALS_REPLACED', row, { clientId: dto.clientId });
+      await this.event(em, user, SecurityEventType.RC_CREDENTIALS_REPLACED, row, { clientId: dto.clientId });
       const [saved] = await this.rows(`c.id = $1`, [id], em);
       return this.view(saved);
     }).catch((error: unknown) => { this.refuseTakenClient(error); throw error; });
@@ -233,7 +234,7 @@ export class RingCentralConnectionsService {
         if (dto.checksOn && (!row.testPassedAt || row.refusedAt || !this.accounts.open(row))) throw new BadRequestException('Run Test connection first.');
         if (!dto.checksOn) await emptyCopy(em, id);
         await em.query(`UPDATE rc_connections SET "checksOn" = $2, "readingUntil" = NULL, version = version + 1, "updatedAt" = now(), "updatedBy" = $3 WHERE id = $1`, [id, dto.checksOn, user.id]);
-        await this.event(em, user, 'RC_CONNECTION_CHANGED', row, { fields: ['checksOn'] });
+        await this.event(em, user, SecurityEventType.RC_CONNECTION_CHANGED, row, { fields: ['checksOn'], checksOn: dto.checksOn });
       }
       const [saved] = await this.rows(`c.id = $1`, [id], em);
       return saved;
@@ -312,7 +313,7 @@ export class RingCentralConnectionsService {
       await em.query(`UPDATE rc_connections SET "removedAt" = now(), "removedBy" = $2, "secretCiphertext" = NULL, "jwtCiphertext" = NULL, "onlyEmails" = '[]', "checksOn" = false, "readingUntil" = NULL,
         "accountId" = NULL, "copyAccountId" = NULL, "jwtExpiresAt" = NULL, "lastTestAt" = NULL, "lastTest" = NULL, "testPassedAt" = NULL, "refusedAt" = NULL, "refusedCode" = NULL, "lastFailureCode" = NULL, "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadNumbers" = NULL, "lastReadMs" = NULL,
         version = version + 1, "updatedAt" = now(), "updatedBy" = $2 WHERE id = $1`, [id, user.id]);
-      await this.event(em, user, 'RC_CONNECTION_REMOVED', row);
+      await this.event(em, user, SecurityEventType.RC_CONNECTION_REMOVED, row);
     });
     this.accounts.forget(id);
     return { removed: true };

@@ -1,4 +1,6 @@
+import { googleActionTitle } from '../google/action-words.ts';
 import { devicesForgotten } from './secure-words.ts';
+import { departmentName, type ViewDepartment } from './view-grants.ts';
 
 // What happened, in words; an event kind this page doesn't know shows as recorded.
 const EVENT: Record<string, string> = { MFA_ENROLLED: 'Two-step verification set up', MFA_DISABLED: 'Two-step verification turned off', MFA_RESET_BY_ADMIN: 'Two-step verification reset',
@@ -14,12 +16,23 @@ const devices = (details: Details) => devicesForgotten(typeof details.devices ==
 // Settings, and one MC's connection: kept with the administrator who changed them, and nothing happened to their account.
 const MAIN = ['GOOGLE_SETTINGS_CHANGED', 'RC_SETTINGS_CHANGED'];
 const ONE_MC = /^(GOOGLE|RC)_CONNECTION_|^RC_CREDENTIALS_/;
+const REFUSED: Record<string, string> = { NOT_LINKED: 'Google isn’t linked to this account', INACTIVE: 'The account is turned off', EMAIL_CHANGED: 'Their Google email changed' };
+const UNLINKED: Record<string, string> = { 'email-changed': 'Their workspace email changed', 'google-email-changed': 'Their Google email changed' };
+const POLICY: Record<string, string> = { ADMINS: 'administrators', ALL_STAFF: 'all staff' };
+const departments = (value: unknown) => Array.isArray(value) ? value.map(item => departmentName(item as ViewDepartment)) : [];
+/** Settings: only what is in the event's list of changed fields (Google's events always keep the state of the checks, changed or not). */
+const SWITCHES: [string, (on: boolean) => string][] = [['checksOn', on => `read-only checks turned ${on ? 'on' : 'off'}`], ['actionsOn', on => `one-click actions turned ${on ? 'on' : 'off'}`], ['signInOn', on => `Sign in with Google turned ${on ? 'on' : 'off'}`],
+  ['licensesConfirmed', on => `${on ? 'confirmed' : 'no longer confirmed'} that licenses are automatic`], ['forwardingOffConfirmed', on => `${on ? 'confirmed' : 'no longer confirmed'} that forwarding is off`]];
+function settingsWords(details: Details) {
+  const fields = Array.isArray(details.fields) ? details.fields : [];
+  return listed([...SWITCHES.map(([field, words]) => fields.includes(field) && typeof details[field] === 'boolean' && words(details[field])), fields.includes('dispatchGroup') && 'Dispatch group’s address changed']);
+}
 /** Whose account a row is about, or what it is about when it is no one's. */
 export function accountWords(type: string, details: Details | undefined, account: string | null): string {
   if (type === 'MFA_POLICY_CHANGED') return 'Whole workspace';
   // The MCs' own connections have their own events.
   if (MAIN.includes(type)) return 'Main company';
-  if (ONE_MC.test(type)) return typeof details?.domain === 'string' ? details.domain : 'One MC';
+  if (ONE_MC.test(type)) return typeof details?.domain === 'string' ? details.domain : typeof details?.mc === 'string' ? details.mc : 'One MC';
   // Add or Remove in a Dispatch group for an email nobody here has.
   if (type === 'GOOGLE_GROUP_CHANGED' && details?.someoneElse === true) return 'Nobody here';
   return account ?? '—';
@@ -44,5 +57,19 @@ export function eventWords(type: string, details: Details | undefined, roleLabel
   if (type === 'USER_ROLE_CHANGED' && Array.isArray(kept.fields) && kept.fields.includes('memberId') && !kept.fields.includes('role')) return { what: 'Team lead’s dispatcher record changed', detail: null };
   if (type === 'USER_ROLE_CHANGED') return { what, detail: role(kept.from) && role(kept.to) ? `From ${role(kept.from)} to ${role(kept.to)}` : null };
   if (type === 'USER_STATUS_CHANGED' && (kept.status === 'ACTIVE' || kept.status === 'INACTIVE')) return { what: kept.status === 'ACTIVE' ? 'Account turned on' : 'Account turned off', detail: null };
+  // Section 94: what changed, from details that were already kept, so older rows say it too.
+  if (type === 'USER_EMERGENCY_CHANGED' && typeof kept.emergency === 'boolean') return { what: kept.emergency ? 'Made the emergency account' : 'No longer the emergency account', detail: null };
+  if (type === 'MFA_POLICY_CHANGED') { const from = POLICY[String(kept.from)], to = POLICY[String(kept.to)]; return { what, detail: from && to ? `From ${from} to ${to}` : null }; }
+  if (type === 'USER_VIEW_ACCESS_CHANGED') {
+    // Company documents has no files choice. A department added with its files isn't in files, which holds only later changes.
+    const withFiles = departments(Array.isArray(kept.withFiles) ? kept.withFiles.filter(item => item !== 'COMPANY_DOCS') : []);
+    return { what, detail: listed([...departments(kept.added).map(name => `${name} added${withFiles.includes(name) ? ' with files' : ''}`), ...departments(kept.removed).map(name => `${name} removed`), ...departments(kept.files).map(name => withFiles.includes(name) ? `files allowed for ${name}` : `files no longer allowed for ${name}`)]) }; }
+  if (type === 'GOOGLE_SIGN_IN_REFUSED' && kept.reason === 'LINK_EMAIL_DIFFERS') return { what: 'Linking Google refused', detail: 'They chose a Google account with a different email' };
+  if (type === 'GOOGLE_SIGN_IN_REFUSED') return { what, detail: REFUSED[String(kept.reason)] ?? null };
+  if (type === 'GOOGLE_UNLINKED') return { what, detail: UNLINKED[String(kept.reason)] ?? null };
+  if (/^(GOOGLE|RC)_(SETTINGS|CONNECTION)_CHANGED$/.test(type)) return { what, detail: settingsWords(kept) };
+  if (type === 'GOOGLE_CONNECTION_REMOVED' && typeof kept.links === 'number' && kept.links > 0) return { what, detail: kept.links === 1 ? '1 person’s Google link removed' : `${kept.links} people’s Google links removed` };
+  // The checklists' own words for the same buttons.
+  if (type === 'GOOGLE_GROUP_CHANGED' && typeof kept.action === 'string') return { what, detail: googleActionTitle(kept) };
   return { what, detail: null };
 }

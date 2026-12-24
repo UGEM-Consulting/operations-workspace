@@ -1,15 +1,16 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import { Role } from '../users/user.entity';
 import { MfaChallengeDto, MfaCodeDto, MfaVerifyDto, MfaEnrolmentDto, MfaPolicyDto, MfaReplacementConfirmDto, MfaReplacementDto, ResetTwoStepDto, UnlockDto } from './mfa.dto';
 import { MfaService } from './mfa.service';
 import { AllowPendingMfa, Roles, STAFF } from './policy';
 import { DataSource } from 'typeorm';
 import { SecureAccountService } from './secure-account';
+import { SecurityHistoryDto, SecurityHistoryService } from './security-history';
 import { AuthRequest } from './session';
 import { forgetDevices } from './trusted-devices';
 @Controller()
 export class MfaController {
-  constructor(private readonly mfa: MfaService, private readonly db: DataSource, private readonly accounts: SecureAccountService) {}
+  constructor(private readonly mfa: MfaService, private readonly db: DataSource, private readonly accounts: SecureAccountService, private readonly securityHistory: SecurityHistoryService) {}
   // Second sign-in step: only a pending 'verify' session reaches it; the service re-reads that state.
   @Roles(...STAFF) @AllowPendingMfa('verify') @Post('auth/mfa/verify') @HttpCode(200)
   verify(@Body() input: MfaVerifyDto, @Req() req: AuthRequest) { return this.mfa.verifyLogin(req, input.code, input.trustDevice === true); }
@@ -54,6 +55,9 @@ export class MfaController {
   // Section 67: the Security page (administrators): people, lockouts, devices and the security history; Unlock.
   @Roles(Role.SYSTEM_ADMIN) @Get('security')
   security() { return this.mfa.securityOverview(); }
+  // Section 94: every event kept, a page at a time.
+  @Roles(Role.SYSTEM_ADMIN) @Get('security/history')
+  history(@Query() query: SecurityHistoryDto) { return this.securityHistory.page(query); }
   @Roles(Role.SYSTEM_ADMIN) @Post('users/:id/mfa/unlock') @HttpCode(200)
   unlock(@Param('id', ParseUUIDPipe) id: string, @Body() input: UnlockDto, @Req() req: AuthRequest) { return this.mfa.adminUnlock(req.currentUser, id, input.codes); }
 

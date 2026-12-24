@@ -4,6 +4,7 @@ import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLengt
 import { DataSource, type EntityManager } from 'typeorm';
 import { JOB_RULES, noteJobFailure, readingHours, trackJob, unfinishedJobRun } from '../health/job-runs';
 import { webOrigins } from '../../config/environment';
+import { SecurityEventType } from '../auth/mfa.entity';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { AccountsRegisterService } from '../it/accounts-register';
 import { openItWork } from '../it/open-work';
@@ -243,8 +244,8 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       const [[saved]] = await em.query(`UPDATE google_settings SET "checksOn" = $1, "dispatchGroup" = $2, "signInOn" = $4, "actionsOn" = $5, version = version + 1, "updatedBy" = $3, "updatedAt" = now()
         ${fields.includes('dispatchGroup') ? ', "groupReadAt" = NULL, "groupManagePassedAt" = NULL' : ''}${confirm('licensesConfirmed', 'licensesConfirmed')}${confirm('forwardingOffConfirmed', 'forwardingOffConfirmed')} WHERE id = 1 RETURNING version`,
       [dto.checksOn, group, user.id, signInOn, actionsOn]);
-      await em.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $1, 'GOOGLE_SETTINGS_CHANGED', $2)`,
-        [user.id, JSON.stringify({ fields, checksOn: dto.checksOn, ...(fields.includes('signInOn') ? { signInOn } : {}), ...(fields.includes('actionsOn') ? { actionsOn } : {}),
+      await em.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $1, $2, $3)`,
+        [user.id, SecurityEventType.GOOGLE_SETTINGS_CHANGED, JSON.stringify({ fields, checksOn: dto.checksOn, ...(fields.includes('signInOn') ? { signInOn } : {}), ...(fields.includes('actionsOn') ? { actionsOn } : {}),
           ...(fields.includes('licensesConfirmed') ? { licensesConfirmed: licenses } : {}), ...(fields.includes('forwardingOffConfirmed') ? { forwardingOffConfirmed: forwardingOff } : {}) })]);
       return { version: saved.version };
     });

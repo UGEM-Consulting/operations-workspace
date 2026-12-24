@@ -2,17 +2,20 @@
 // a page newly requires fails here (and the records' web types fail typecheck) until the demo records gain it.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import type { z } from 'zod';
 import { announcementDetailSchema, announcementListSchema, announcementOptionsSchema, dispatchDriverListSchema, dispatchDriverOptionsSchema, identitySchema, invitationListSchema, loadBoardAccountsSchema,
   existingOptionsSchema, managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, returningStatusSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
-  itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, waysInSchema, needsYouJobsSchema, systemHealthSchema, accountsRegisterSchema, itTargetsSchema, itCoverSchema,
+  itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, securityHistorySchema, waysInSchema, needsYouJobsSchema, systemHealthSchema, accountsRegisterSchema, itTargetsSchema, itCoverSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
+import type { SecurityHistory } from '../lib/api-schemas.ts';
 import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema, rcCheckSchema, rcCompareSchema, rcConnectionSchema, rcConnectionsSchema, rcStatusSchema } from '../lib/api-schemas.ts';
 import { dispatchReportSchema, insuranceReportSchema, lossRunSchema, itReportSchema, overviewReportSchema, safetyReportSchema } from '../lib/api-schemas.ts';
 import { taskHref } from '../features/it/task-href.ts';
 import { demoResponse } from './router.ts';
+import { DEMO_HISTORY_TABS } from './security.ts';
 import { HELP_ID } from './it.ts';
 import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
 
@@ -24,6 +27,20 @@ async function read(path: string, role = 'SYSTEM_ADMIN') {
 function valid(schema: z.ZodType, data: unknown, what: string) {
   const result = schema.safeParse(data);
   assert.ok(result.success, `${what}: ${result.success ? '' : JSON.stringify(result.error.issues.slice(0, 3))}`);
+}
+
+/** Section 94: every kind the API knows is there, on the API's own tab, and every page of it reads. */
+async function checkSecurityHistory() {
+  const source = readFileSync(new URL('../../../api/src/modules/auth/security-history.ts', import.meta.url), 'utf8');
+  const api = [...source.matchAll(/\[Kind\.(\w+)\]: row\((\w+)/g)].map(([, kind, tab]) => [kind, tab]).sort();
+  assert.ok(api.length > 40);
+  assert.deepEqual(Object.entries(DEMO_HISTORY_TABS).flatMap(([tab, kinds]) => kinds.map(kind => [kind, tab])).sort(), api);
+  const all: SecurityHistory[] = [];
+  for (let page = 1; page <= (all[0]?.pageCount ?? 1); page++) { const answer = await read(`security/history?devices=true&page=${page}`); valid(securityHistorySchema, answer, 'security history'); all.push(securityHistorySchema.parse(answer)); }
+  const events = all.flatMap(page => page.events);
+  assert.ok(all.length >= 3 && new Set(events.map(event => event.id)).size === all[0].total);
+  for (const [kind] of api) assert.ok(events.some(event => event.type === kind), `no ${kind} in the demo`);
+  assert.equal((await demoResponse('GET', `security/history?person=${uid(99, 1)}`, 'SYSTEM_ADMIN')).status, 400);
 }
 
 describe('live demo records', () => {
@@ -210,6 +227,7 @@ describe('live demo records', () => {
     assert.ok(toRecord > 0);
     valid(seatPeopleSchema, await read('load-board-seats/people'), 'seat people');
     valid(staffSecuritySchema, await read('security'), 'security');
+    await checkSecurityHistory();
     for (const person of staffSecuritySchema.parse(await read('security')).people) valid(waysInSchema, await read(`users/${person.id}/ways-in`), 'what is connected to an account');
     valid(systemHealthSchema, await read('system-health'), 'system health');
     valid(needsYouJobsSchema, await read('system-health/needs-you'), 'the jobs in Needs you');

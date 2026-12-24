@@ -268,7 +268,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     }
     if (delivery.kind === 'IT_HELP_WAITING' || delivery.kind === 'IT_HELP_URGENT') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/it/tasks/help/${delivery.referenceId}`));
     if (delivery.kind === 'IT_ACCOUNT_WAITING') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/it/tasks/accounts/${delivery.referenceId}`));
-    if (delivery.kind === 'EMERGENCY_SIGN_IN' || delivery.kind === 'ADMIN_CHANGED') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/staff-security`));
+    if (delivery.kind === 'EMERGENCY_SIGN_IN' || delivery.kind === 'ADMIN_CHANGED') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/staff-security?view=history`));
     if (delivery.kind === 'IT_SIGN_IN_WAITING') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/it/tasks?view=signin`));
     return telegram(link.chatId, staffAlertMessage(delivery.kind as Exclude<StaffAlertKind, 'IT_REMOVAL_OVERDUE' | 'IT_OVERDUE_TO_GM'>, `${this.origin()}${path}`));
   }
