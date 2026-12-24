@@ -15,7 +15,7 @@ export default async function RcSettingsPage({ searchParams }: { searchParams: P
   const connections = await requireSetting('rcConnections');
   const { removed } = await searchParams, gone = removed ? await loadRcConnection(removed) : null;
   return <div className="space-y-6"><PageCrumb label="RingCentral"/>
-    <SettingsTitle id="rc-title" title="RingCentral" action={<AddRcConnectionButton data={connections}/>} description="Each MC connects its own RingCentral account. Read only: nothing here changes RingCentral."/>
+    <SettingsTitle id="rc-title" title="RingCentral" action={<AddRcConnectionButton data={connections}/>} description="One connection per MC, to its own RingCentral account. Read only: nothing here changes RingCentral."/>
     <RcConnectionsCard data={connections} removed={gone?.state === 'REMOVED' ? { id: gone.id, name: gone.mc.name } : null}/>
     <WhyOneApp/></div>;
 }

@@ -14,3 +14,5 @@
 **Later, fixed now:** the deploy note says an older web's Settings › RingCentral is a 404 until the new web is live; the emergency administrator is told MCs' accounts aren't shown to them, not that none is read; the area doc's records no longer describe removed parts; the web no longer requires the compare's old single-account fields; the old-settings and account-refusal tests check what they say; the screens' source has a dated note. Also two leftover sentences in Settings, and an account sent with no name reads "Another account" instead of failing the page (both dropped by the judge, harmless).
 
 **Later, left:** a migration that drops rc_settings and makes "connectionId" NOT NULL, once this is on main and no older API can run. The API's old single-account fields in the compare's answer go in the same release.
+
+**Pass 2 (tests, wording; 883d741f):** both Should fix confirmed fixed, nothing broken. One new Later, fixed: the Settings › RingCentral line said the MC connects its account, when an administrator does.
