@@ -26,7 +26,7 @@ const DEMO_CONNECTIONS = (): RcConnection[] => {
 };
 export const rcConnections = (): RcConnections => ({ encryptionReady: true, needsTestUsers: false, connections: DEMO_CONNECTIONS(), mcs: [{ id: uid(89, 14), name: 'Lakeside Carriers', mcNumber: '700606', accountsOnly: false }] });
 export const rcConnection = (id: string) => DEMO_CONNECTIONS().find(one => one.id === id) ?? null;
-export const rcRead = (id: string): RcReadNow => { const one = rcConnection(id); if (one?.lastFailureCode) return { read: false, failureCode: one.lastFailureCode, readAt: one.lastGoodReadAt ?? null, users: one.lastReadUsers ?? null, numbers: one.lastReadNumbers ?? null }; return { read: true, readAt: at(0), users: one?.lastReadUsers ?? 0, numbers: one?.lastReadNumbers ?? 0 }; };
+export const rcRead = (id: string): RcReadNow => { if (id === 'main') return { read: true, readAt: at(0), users: 58, numbers: 60 }; const one = rcConnection(id); if (one?.lastFailureCode) return { read: false, failureCode: one.lastFailureCode, readAt: one.lastGoodReadAt ?? null, users: one.lastReadUsers ?? null, numbers: one.lastReadNumbers ?? null }; return { read: true, readAt: at(0), users: one?.lastReadUsers ?? 0, numbers: one?.lastReadNumbers ?? 0 }; };
 export const rcTest = (): RcTest => ({ ...TEST(), at: at(0) });
 
 /**

@@ -17,9 +17,9 @@ import { focusRow, rowButton } from '@/components/row-focus';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { phoneLabel } from '@/lib/phone';
-import { accountName, compareAccounts, inAccount, pausedWords, RC_KIND, RC_TILES, rcFix, rcHere, rcMatches, rcNumber, rcSays, readAllWords } from './compare-words';
+import { accountName, compareAccounts, inAccount, pausedWords, RC_KIND, RC_TILES, rcFix, rcHere, rcMatches, rcNumber, rcSays, readAllWords, readFailed, readOneWords } from './compare-words';
 import { n, possessive, refusedWhat } from './connection-words';
-import { rcFailureWords, type RcCompare, type RcCompareRow, type RcReadNow, type RcReadOne } from './types';
+import { type RcCompare, type RcCompareRow, type RcReadNow, type RcReadOne } from './types';
 
 const rowId = (row: Pick<RcCompareRow, 'kind' | 'key' | 'account'>) => `rc-row-${row.account ?? 'main'}-${row.kind}-${row.key}`;
 const LIST = 'rc-differences';
@@ -69,17 +69,18 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
     }
     finally { setBusy(false); }
   }
+  const [reading, setReading] = useState<string | null>(null);
   async function readNow() {
     if (busy) return;
-    setBusy(true); setStatus(null);
+    // Another account may be chosen before it answers: with several, the line and the button name the one being read.
+    const named = accounts.length > 1;
+    setBusy(true); setStatus(null); setReading(all ? 'Reading all…' : named ? `Reading ${chosen!.mcName ?? 'the main company'}…` : 'Reading…');
     try {
       const result = await mutate<RcReadNow & { reads?: RcReadOne[] }>('ringcentral/read', 'POST', { account: chosen?.key ?? 'all' }), now = new Date().toISOString();
-      // An older API reads the main company's and says no counts.
-      setStatus(result.reads ? { at: now, text: readAllWords(result.reads) } : result.read ? { at: now, text: typeof result.users === 'number' ? `Read ${n(result.users, 'user')}, ${n(result.numbers, 'number')}.` : 'RingCentral was read. The list below is up to date.' }
-        : { at: null, text: result.recent ? 'Read a moment ago: showing that read.' : result.reading ? 'RingCentral is being read now. Reload in a minute to see it.' : `Couldn’t read RingCentral. ${rcFailureWords(result.failureCode, 'read')}` });
+      setStatus(result.reads ? { at: now, text: readAllWords(result.reads) } : { at: result.read ? now : null, text: readOneWords(result, chosen ?? { mcName: null }, named) });
       router.refresh();
-    } catch (failure) { setStatus({ at: null, text: errorMessage(failure, 'Couldn’t read RingCentral. Try again.') }); }
-    finally { setBusy(false); }
+    } catch (failure) { setStatus({ at: null, text: `${!all && named ? `${accountName(chosen!)}: ` : ''}${errorMessage(failure, 'Couldn’t read RingCentral. Try again.')}` }); }
+    finally { setBusy(false); setReading(null); }
   }
   const ask = (row: RcCompareRow, as: 'known' | 'line') => { setAsking({ row, as }); setNote(''); setError(''); };
   const action = (row: RcCompareRow) => {
@@ -110,7 +111,7 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
     ]}/>;
 
   const header = (action?: React.ReactNode) => <PageHeader title="Accounts register · Compared with RingCentral" description="Every RingCentral number recorded here, against the account it is in. Nothing here changes RingCentral." action={action}/>;
-  if (!data.on || !accounts.length) return <div className="space-y-6">{header()}<Alert tone="info" title="No RingCentral account is read">{data.checksOff?.length ? `Connected, with its checks off: ${data.checksOff.join(', ')}. ` : ''}An administrator connects each account, and turns its checks on, in Settings › RingCentral. Until then RingCentral steps are checked by hand.</Alert></div>;
+  if (!data.on || !accounts.length) return <div className="space-y-6">{header()}<Alert tone="info" title="No RingCentral account is read">{data.checksOff?.length ? `Checks off: ${data.checksOff.join(', ')}. ` : ''}An administrator connects each account, and turns its checks on, in Settings › RingCentral. Until then RingCentral steps are checked by hand.</Alert></div>;
   const shown = chosen ? [chosen] : accounts, readable = shown.some(entry => !entry.paused), lookCount = (key: string) => data.rows.filter(row => inAccount(row, key) && !['MATCHING', 'NOT_CHECKED'].includes(row.kind) && !row.known).length;
   const choices = [{ key: 'all', label: `All · ${lookCount('all')}` }, ...accounts.map(entry => ({ key: entry.key, label: `${accountName(entry)} · ${entry.paused ? 'paused' : lookCount(entry.key)}` }))];
   // Another account's line would read as this one's.
@@ -118,7 +119,7 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
   const whose = chosen?.mcName ? possessive(chosen.mcName) : 'the main company’s';
   return <div className="space-y-6">
     {header(readable && data.canChange && <Button variant="outline" className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-sm:min-h-10" aria-disabled={busy || undefined} onClick={() => void readNow()}><RefreshCw aria-hidden="true" className="size-4"/>
-      {busy && !asking ? 'Reading…' : all ? 'Read all now' : chosen!.mcName ? `Read ${chosen!.mcName} now` : accounts.length > 1 ? 'Read the main company now' : 'Read RingCentral now'}</Button>)}
+      {reading ?? (all ? 'Read all now' : chosen!.mcName ? `Read ${chosen!.mcName} now` : accounts.length > 1 ? 'Read the main company now' : 'Read RingCentral now')}</Button>)}
     {accounts.length > 1 && <div>
       <Select id="rc-account" label="RingCentral account" width="full" className="sm:hidden" value={chosen?.key ?? 'all'} onChange={event => pick(event.currentTarget.value)} options={choices.map(item => ({ value: item.key, label: item.label }))}/>
       <div role="group" aria-label="RingCentral account" className="hidden flex-wrap gap-2 sm:flex">{choices.map(item => <Button key={item.key} size="sm" variant={(chosen?.key ?? 'all') === item.key ? 'secondary' : 'outline'} aria-pressed={(chosen?.key ?? 'all') === item.key} onClick={() => pick(item.key)}>{item.label}</Button>)}</div>
@@ -127,11 +128,11 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
       {all ? <ul className="text-sm text-muted-foreground">{accounts.map(entry => <li key={entry.key}>{accountName(entry)}: {entry.paused ? <>{pausedWords(entry)}{entry.lastGoodReadAt && <>, showing its read of <LocalTime iso={entry.lastGoodReadAt}/></>}</>
           : entry.failureCode ? entry.lastGoodReadAt ? <>couldn’t read since <LocalTime iso={entry.lastGoodReadAt}/>, showing that read</> : 'couldn’t read yet' : entry.lastGoodReadAt ? <>last read <LocalTime iso={entry.lastGoodReadAt}/></> : 'not read yet'}</li>)}</ul>
         : chosen!.lastGoodReadAt && !chosen!.paused && !chosen!.failureCode && <p className="text-sm text-muted-foreground">Last read <LocalTime iso={chosen!.lastGoodReadAt}/> ({n(chosen!.users, 'user')}, {n(chosen!.numbers, 'number')}). Reads every hour from 7 AM to 7 PM Eastern, on Read now, and when a checklist opens.</p>}
-      {(all || accounts.length === 1) && !!data.checksOff?.length && <p className="text-sm text-muted-foreground">Connected, with its checks off: {data.checksOff.join(', ')}</p>}
+      {(all || accounts.length === 1) && !!data.checksOff?.length && <p className="text-sm text-muted-foreground">Checks off: {data.checksOff.join(', ')}</p>}
       <div role="status">{status && <p className="mt-1 text-sm font-medium">{status.at && <><LocalTime iso={status.at} format="time"/>: </>}{status.text}</p>}</div>
     </div>
     {chosen && (chosen.paused ? <Alert tone="danger" title={chosen.paused === 'REFUSED' ? `RingCentral refused ${chosen.mcName ? `${whose} ${refusedWhat(chosen.refusedCode).replace('the ', '')}` : chosen.refusedCode === 'RC_TOKEN_401' ? 'the app’s client ID or secret' : 'the JWT'}` : `Not read now: ${pausedWords(chosen)}`}>{chosen.lastGoodReadAt ? <>Showing the last good read, <LocalTime iso={chosen.lastGoodReadAt}/>. Anything that changed since isn’t here.</> : 'Nothing was read before that.'} An administrator fixes it in Settings › RingCentral.</Alert>
-      : chosen.failureCode ? <Alert tone="warning" title={`Couldn’t read ${chosen.mcName ? `${whose} ` : ''}RingCentral`}>{rcFailureWords(chosen.failureCode, 'read')} {chosen.lastGoodReadAt ? <>Showing the read from <LocalTime iso={chosen.lastGoodReadAt}/>.</> : ''} The workspace tries again in 15 minutes, from 7 AM to 7 PM Eastern.</Alert>
+      : chosen.failureCode ? <Alert tone="warning" title={`Couldn’t read ${chosen.mcName ? `${whose} ` : ''}RingCentral`}>{readFailed(chosen.failureCode, chosen.mcName)} {chosen.lastGoodReadAt ? <>Showing the read from <LocalTime iso={chosen.lastGoodReadAt}/>.</> : ''} The workspace tries again in 15 minutes, from 7 AM to 7 PM Eastern.</Alert>
       : !chosen.lastGoodReadAt && <Alert tone="info" title="Nothing read yet">The first read starts within a few minutes, from 7 AM to 7 PM Eastern. The Read button above starts it at once.</Alert>)}
     {shown.some(entry => entry.onlyTestUsers > 0) && <Alert tone="info" title="Staging reads only its test users">Everyone else’s number shows as Not in RingCentral or Not checked here. Production reads every user.</Alert>}
     {shown.some(entry => entry.lastGoodReadAt) && <>
@@ -151,7 +152,7 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
       </Card>
     </>}
     <div className="grid gap-4 text-sm text-muted-foreground lg:grid-cols-2">
-      <div><h2 className="mb-1 text-sm font-semibold text-foreground">Matching rules</h2><p>Numbers are compared by their digits, each with the account it is in; one in no account, with the MC of their account there or their company email. One that two accounts hold shows once, until one drops it. Who holds a number here comes from the Accounts register: setups, managers’ records, accounts at other companies, hand-overs and company lines. A record is corrected by the person’s manager on their page, or by IT on an open setup. When RingCentral is wrong, IT changes it in the Admin Portal.</p></div>
+      <div><h2 className="mb-1 text-sm font-semibold text-foreground">Matching rules</h2><p>Numbers are compared by their digits, each with the RingCentral account that has it. If no account has it, the person’s company email, or their account at another company, says which one to compare. A number in two accounts shows as In two accounts and goes away by itself when only one has it. If the person left and is still enabled, it shows as Left, still enabled in each account instead. Who holds a number here comes from the Accounts register: setups, managers’ records, accounts at other companies, hand-overs and company lines. A record is corrected by the person’s manager on their page, or by IT on an open setup. When RingCentral is wrong, IT changes it in the Admin Portal.</p></div>
       <div><h2 className="mb-1 text-sm font-semibold text-foreground">What is read, and kept</h2><p>Each user’s name, email, extension and whether it is enabled, and the direct numbers. Never calls, messages, recordings or forwarding. Only each account’s latest read is kept, and it is emptied when its checks are turned off, with the marks made here. A mark is deleted once its difference changes or goes.</p></div>
     </div>
     {asking && (asking.as === 'known'

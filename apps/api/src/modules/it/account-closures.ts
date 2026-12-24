@@ -46,7 +46,7 @@ export async function readCoverage(em: Query, mainDomain: string | null): Promis
   const domains: { domain: string | null }[] = await em.query(`SELECT $1::text AS domain FROM google_settings WHERE id = 1 AND "checksOn" AND "lastGoodReadAt" IS NOT NULL
     UNION SELECT c.domain FROM google_connections c WHERE ${READING_CONNECTION} AND c."lastGoodReadAt" IS NOT NULL`, [mainDomain]);
   const numbers: { key: string }[] = await em.query(`SELECT n."numberKey" AS key FROM rc_numbers n WHERE n."usageType" = 'DirectNumber'
-    AND ((n.${MAIN_ACCOUNT} AND EXISTS(SELECT 1 FROM rc_settings WHERE id = 1 AND "checksOn")) OR EXISTS(SELECT 1 FROM rc_connections c WHERE c.id = n."connectionId" AND c."checksOn" AND c."removedAt" IS NULL))`);
+    AND ((n.${MAIN_ACCOUNT} AND EXISTS(SELECT 1 FROM rc_settings WHERE id = 1 AND "checksOn" AND "lastGoodReadAt" IS NOT NULL)) OR EXISTS(SELECT 1 FROM rc_connections c WHERE c.id = n."connectionId" AND c."checksOn" AND c."removedAt" IS NULL AND c."lastGoodReadAt" IS NOT NULL))`);
   return { domains: new Set(domains.flatMap(row => row.domain ? [row.domain.toLowerCase()] : [])), numbers: new Set(numbers.map(row => row.key)) };
 }
 const covers = (coverage: Coverage, kind: AccountKind, key: string) => kind === 'EMAIL' ? coverage.domains.has(key.slice(key.lastIndexOf('@') + 1)) : coverage.numbers.has(key);

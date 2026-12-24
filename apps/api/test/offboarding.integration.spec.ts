@@ -968,16 +968,18 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
       try {
         // Checks on with nothing read yet, and RingCentral's checks off with a number left in the copy: neither is covered.
         expect(await covered()).toEqual([false, false]);
-        await db.query('UPDATE google_connections SET "lastGoodReadAt" = now() WHERE id = $1', [connection.id]); await db.query('UPDATE rc_settings SET "checksOn" = true');
+        await db.query('UPDATE google_connections SET "lastGoodReadAt" = now() WHERE id = $1', [connection.id]); await db.query('UPDATE rc_settings SET "checksOn" = true, "lastGoodReadAt" = now()');
         expect(await covered()).toEqual([true, true]);
         await db.query('UPDATE google_connections SET "keyRefusedAt" = now() WHERE id = $1', [connection.id]);
         expect(await covered()).toEqual([false, true]);
         // A number in an MC's own RingCentral account (section 89): covered while that MC's checks are on, whatever the main company's say.
         await db.query(`UPDATE rc_numbers SET "connectionId" = gen_random_uuid()`); expect(await covered()).toEqual([false, false]);
         const [own] = await db.query(`INSERT INTO rc_connections ("mcId","clientId","secretCiphertext","jwtCiphertext","checksOn") VALUES ($1,'coverage-client','x','x',true) RETURNING id`, [mc.id]);
-        await db.query('UPDATE rc_numbers SET "connectionId" = $1', [own.id]); await db.query('UPDATE rc_settings SET "checksOn" = false'); expect(await covered()).toEqual([false, true]);
+        // Its checks are on, but nothing was read in full yet: the compare page shows nothing of it.
+        await db.query('UPDATE rc_numbers SET "connectionId" = $1', [own.id]); await db.query('UPDATE rc_settings SET "checksOn" = false'); expect(await covered()).toEqual([false, false]);
+        await db.query('UPDATE rc_connections SET "lastGoodReadAt" = now() WHERE id = $1', [own.id]); expect(await covered()).toEqual([false, true]);
         await db.query('UPDATE rc_connections SET "checksOn" = false WHERE id = $1', [own.id]); expect(await covered()).toEqual([false, false]);
-      } finally { await db.query(`DELETE FROM rc_connections WHERE "clientId" = 'coverage-client'`); await db.query('DELETE FROM google_connections'); await db.query('DELETE FROM rc_numbers'); await db.query('UPDATE rc_settings SET "checksOn" = false'); }
+      } finally { await db.query(`DELETE FROM rc_connections WHERE "clientId" = 'coverage-client'`); await db.query('DELETE FROM google_connections'); await db.query('DELETE FROM rc_numbers'); await db.query('UPDATE rc_settings SET "checksOn" = false, "lastGoodReadAt" = NULL'); }
     });
 
     it('refuses to roll back while an account is recorded as closed, or its history is kept, then rolls back and forward again', async () => {

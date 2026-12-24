@@ -945,6 +945,24 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S89 slice 2a (pass 2) | engineer, ux, accessibility, tests | late-response | Should fix | Read now’s line outlives a later save or new credentials | fixed |
 | 2026-12-23 | S89 slice 2a (pass 2) | wording | wording | Should fix | Overview says checks that are off come on by themselves after a test | fixed |
 | 2026-12-23 | S89 slice 2a (CI) | tests | test-gap | Should fix | Google suites count today by UTC and fail after 7 PM Eastern | fixed |
+| 2026-12-23 | S89 slice 2b | security, architect, engineer, ux | role-scope | Should fix | Emergency administrator got an MC’s user through an In two accounts row | fixed |
+| 2026-12-23 | S89 slice 2b | wording, architect | wording | Should fix | An MC’s failed read gave the main company’s advice | fixed |
+| 2026-12-23 | S89 slice 2b | engineer, ux, accessibility | late-response | Should fix | A read’s result showed under another account chosen meanwhile | fixed |
+| 2026-12-23 | S89 slice 2b | engineer | missing-state | Should fix | Number at a typed company called missing from the person’s own MC | fixed |
+| 2026-12-23 | S89 slice 2b | ux | missing-state | Should fix | Checklist alert still hid the compare link for MCs | fixed |
+| 2026-12-23 | S89 slice 2b | wording | wording | Should fix | “Connected, with its checks off” said of untested or refused MCs | fixed |
+| 2026-12-23 | S89 slice 2b | wording | wording | Should fix | Matching rules unclear, and untrue for a leaver in two accounts | fixed |
+| 2026-12-23 | S89 slice 2b | wording | wording | Should fix | Read now for the main company gave no counts and no name | fixed |
+| 2026-12-23 | S89 slice 2b | tests | test-gap | Should fix | Same number marked in two accounts, leaver enabled in one, Needs you’s sum and the company line rule untested | fixed |
+| 2026-12-23 | S89 slice 2b | architect, engineer | duplicated-rule | Later | Compare matched an open account by number only, the checklist by email too | fixed |
+| 2026-12-23 | S89 slice 2b | tests | test-gap | Later | The account input and the all-checks-off refusal untested | fixed |
+| 2026-12-23 | S89 slice 2b | database | deploy-overlap | Later | Sheet didn’t say 1a to 2b go to production together only with main’s checks off | fixed |
+| 2026-12-23 | S89 slice 2b | database | db-integrity | Later | Coverage counted numbers before the first full read | fixed |
+| 2026-12-23 | S89 slice 2b | tests | wording | Later | Docs said “nobody holds” for a company line whose holders left | fixed |
+| 2026-12-23 | S89 slice 2b | architect, wording | duplicated-rule | Later | Second set of paused words; the alert title names no account | open |
+| 2026-12-23 | S89 slice 2b | ux | missing-state | Later | Chosen account not in the URL (Google’s compare too) | open |
+| 2026-12-23 | S89 slice 2b | accessibility | accessibility | Later | Focus lost when a refused read removes the Read button | open |
+| 2026-12-23 | dev CI #625 | CI | flaky-test | Later | Dispatch team-name backfill test: two spellings tie in 1792820000000’s DISTINCT ON, so either may win | open |
 
 ## Proposed checks
 
@@ -1206,6 +1224,10 @@ From S90 slice 2 (Dec 23):
 | 2026-12-23 | S89 slice 1c | Replace isn’t disabled without the encryption key | missing-state |
 | 2026-12-23 | S89 slice 2a | The checks switch repeats pausedReason’s conditions | duplicated-rule |
 | 2026-12-23 | S89 slice 2a | After 2b, ask the user whether to retire the main company’s account | scope-value |
+| 2026-12-23 | S89 slice 2b | One set of words for why an account is paused; name the account in the alert’s title | duplicated-rule |
+| 2026-12-23 | S89 slice 2b | The chosen account in the URL, with Compared with Google’s | missing-state |
+| 2026-12-23 | S89 slice 2b | Focus when a refused read removes the Read button | accessibility |
+| 2026-12-23 | dev CI #625 | Give the dispatch team-name backfill test one spelling that wins | flaky-test |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
@@ -1217,3 +1239,8 @@ From S89 slice 2a (Dec 23):
 - **accessibility:** the visual check fails on a button under 40px at 390px, cards included (S83 slice 2, S92 slice 1, S89 slices 1c and 2a).
 - **wording:** a refusal code gives the same advice on the checklist, System health, the Overview and its own page (S85 slice 1, S90 slice 2, S93, S89 slices 1c and 2a).
 - **test-gap:** a check that refuses CURRENT_DATE for a due day in API tests, or CI’s database session on another timezone (google-connections and google-actions, Dec 23).
+
+From S89 slice 2b (Dec 23):
+- **role-scope:** each MC fixture gets unique marker values (connection id, user name, email); the test calls every GET the emergency administrator may open and fails if one appears, with a number two accounts hold (S75 slice 1, S89 slice 2b).
+- **late-response:** the “still the same” check for state written after an await, with a page’s account picker as a case (S76 slice 4 twice, S81 slice 5, S89 slices 2a and 2b).
+- **wording:** the refusal-code table test covers the compare page too, and fails when an MC’s words mention the server’s settings or the main company’s account (S85 slice 1, S90 slice 2, S93, S89 slices 1c, 2a and 2b).

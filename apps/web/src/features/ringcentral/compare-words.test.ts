@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compareAccounts, fromRingCentral, inAccount, readAllWords, RC_KIND, RC_TILES, rcFix, rcHere, rcMatches, rcNumber, rcSays } from './compare-words.ts';
+import { accountName, compareAccounts, fromRingCentral, inAccount, readAllWords, readFailed, readOneWords, RC_KIND, RC_TILES, rcFix, rcHere, rcMatches, rcNumber, rcSays } from './compare-words.ts';
 import type { RcCompare, RcCompareRow } from './types.ts';
 
 const row = (over: Partial<RcCompareRow> = {}): RcCompareRow => ({ kind: 'LEFT_ENABLED', key: '2025550177', number: '2025550177', extension: '231', extensionHas: null, reason: null, companyLine: false, usedBy: [], seen: '', known: null,
@@ -42,6 +42,19 @@ test('Read all now says what was read and why each other account was not', () =>
   assert.equal(readAllWords([{ account: 'main', mcName: null, read: true }, { account: 'a', mcName: 'Bluebird', read: true }, { account: 'b', mcName: 'Cedar Line', read: false, paused: 'REFUSED', refusedCode: 'RC_TOKEN_400' }]), 'Read Main company and Bluebird. Cedar Line skipped: RingCentral refused its JWT.');
   assert.equal(readAllWords([{ account: 'a', mcName: 'Bluebird', read: false, recent: true }]), 'Bluebird: read a moment ago, showing that read.');
   assert.match(readAllWords([{ account: 'a', mcName: 'Bluebird', read: false, failureCode: 'FAILED' }]), /^Couldn’t read Bluebird: \S/);
+});
+test('one account’s read names it when there are others, with an MC’s own advice when it failed', () => {
+  const blue = { mcName: 'Bluebird' }, main = { mcName: null };
+  assert.equal(readOneWords({ read: true, users: 23, numbers: 1 }, blue, true), 'Read Bluebird: 23 users, 1 number.');
+  assert.equal(readOneWords({ read: true, users: 23, numbers: 1 }, main, false), 'Read 23 users, 1 number.');
+  // An older API sends no counts.
+  assert.equal(readOneWords({ read: true }, main, false), 'RingCentral was read. The list below is up to date.');
+  assert.equal(readOneWords({ read: false, recent: true }, blue, true), 'Bluebird: read a moment ago, showing that read.');
+  assert.match(readOneWords({ read: false, reading: true }, main, true), /^Main company: being read now/);
+  assert.match(readOneWords({ read: false, failureCode: 'RC_404' }, blue, true), /^Couldn’t read Bluebird: \S/);
+  for (const code of ['RC_404', 'RC_TOKEN_400', 'RC_TOKEN_401', 'FILTER_IGNORED', 'NEW_CODE', undefined]) for (const words of [readFailed(code, 'Bluebird'), readAllWords([{ account: 'a', ...blue, read: false, failureCode: code ?? 'FAILED' }])]) assert.doesNotMatch(words, /server’s settings|main company|null/, String(code));
+  assert.match(readFailed('RC_TOKEN_400', null), /server’s settings/);
+  assert.equal(accountName(undefined), 'Another account');
 });
 test('search finds a number however typed, an extension, and a person here or in RingCentral', () => {
   for (const query of ['(202) 555-0177', '+1 202 555 0177', '0177', '231', 'ext. 231', 'casey', 'CASEY.HART@', '']) assert.equal(rcMatches(row(), query), true, query);

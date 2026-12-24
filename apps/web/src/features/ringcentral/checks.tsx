@@ -39,7 +39,7 @@ export function RcCheckAlerts({ check, compare = false }: { check: RcCheck | nul
   if (line?.verdict !== 'DIFFERS') return null;
   return <Alert tone="danger" title={`${whose(check.mcName)} doesn’t match this checklist`}>{line.expected === 'DISABLED'
     ? <>The RingCentral step is marked Completed, but the user isn’t disabled, so calls and texts{check.number ? <> to {phoneLabel(check.number)}</> : ''} can still reach their RingCentral apps. Disable the user in {portal}.</>
-    : <>The RingCentral step is marked Completed, but RingCentral says otherwise. Nothing was changed: check the user in {portal}, then update the step if it needs it.</>}{/* Compared with RingCentral shows the main company's account until slice 2b. */}{compare && !check.mcName && <> See it in <Link className="underline underline-offset-4" href="/it/accounts-register/ringcentral">Compared with RingCentral</Link>.</>}</Alert>;
+    : <>The RingCentral step is marked Completed, but RingCentral says otherwise. Nothing was changed: check the user in {portal}, then update the step if it needs it.</>}{compare && <> See it in <Link className="underline underline-offset-4" href="/it/accounts-register/ringcentral">Compared with RingCentral</Link>.</>}</Alert>;
 }
 
 /**

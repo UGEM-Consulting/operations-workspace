@@ -97,8 +97,11 @@ export class RingCentralCompareService implements OnModuleInit {
         userBy: new Map(users.map(user => [user.id, user])), numberBy: new Map(numbers.map(number => [number.numberKey, number])), byExtension: new Map(users.filter(user => user.extension).map(user => [user.extension!, user])) };
     }));
   }
-  /** Each number against the account it is in, or, in none of those read, the one it is expected in. One that two hold is one row. */
-  private async rows(sources: RcSource[]): Promise<RcCompareRow[]> {
+  /**
+   * Each number against the account it is in, or, in none of those read, the one it is expected in. One that two hold is one row.
+   * mainOnly, for the emergency administrator: the main company's own rows, taken before that merge, so nothing an MC's account says is in them.
+   */
+  private async rows(sources: RcSource[], mainOnly = false): Promise<RcCompareRow[]> {
     const domains = await mcDomains(this.db), copies = await this.copies(sources, domains);
     if (!copies.length) return [];
     const { accounts } = await this.register.register(), openAt = await openMcAccounts(this.db);
@@ -182,8 +185,9 @@ export class RingCentralCompareService implements OnModuleInit {
         const elsewhere = working.length > 0 && working.every(holder => holder.sources.every(source => source === 'OTHER_COMPANY'));
         let mc: { id: string; name: string } | null = null;
         for (const holder of working.length ? working : account.holders) {
-          const there = (openAt.get(holder.memberId) ?? []).filter(one => one.numberKey === key);
-          for (const email of [null, ...ownEmails.get(holder.memberId) ?? []]) mc ??= expectedMc(there, domains, { numberKey: key, email });
+          // One held only through an account at another company is at that company, whatever their own email's.
+          const own = holder.sources.some(source => source !== 'OTHER_COMPANY') ? ownEmails.get(holder.memberId) ?? [] : [];
+          for (const email of [null, ...own]) mc ??= expectedMc(openAt.get(holder.memberId) ?? [], domains, { numberKey: key, email });
         }
         const main = copies.find(one => !one.mcId), ofMain = !mc && !elsewhere && emails.some(email => !otherCompany(email, mainDomain));
         // A company line says nothing about whose it is: missing only while the main company's is the only account there is.
@@ -247,7 +251,7 @@ export class RingCentralCompareService implements OnModuleInit {
     // still use it comes first, in each account where they can.
     const byKey = new Map<string, RcCompareRow[]>();
     for (const row of rows) byKey.set(row.key, [...byKey.get(row.key) ?? [], row]);
-    const merged = [...byKey].flatMap(([key, found]) => {
+    const merged = mainOnly ? rows.filter(row => row.account === null || row.account === 'main') : [...byKey].flatMap(([key, found]) => {
       const holding = copies.filter(copy => copy.numberBy.has(key));
       if (holding.length < 2) return found;
       const left = found.filter(row => row.kind === 'LEFT_ENABLED');
@@ -277,7 +281,7 @@ export class RingCentralCompareService implements OnModuleInit {
       ...registerAccess(user),
       accounts: shown.map(source => ({ key: keyOf(source), mcName: source.mcName, ...state(source) })),
       checksOff: sources.filter(source => source.id && !source.checksOn && mine(source)).map(source => source.mcName!),
-      rows: (await this.rows(sources)).filter(row => !user.emergency || row.account === null || row.account === 'main') };
+      rows: await this.rows(sources, !!user.emergency) };
   }
   /** For the register's link and Needs you on IT's home: whether any checks are on, and how many leavers are still enabled, in every account. */
   async status(user: User) {
@@ -314,11 +318,11 @@ export class RingCentralCompareService implements OnModuleInit {
    */
   async readNow(user: User, account?: string) {
     if (!READERS.includes(user.role)) throw new NotFoundException();
-    if (!account || account === 'main') return this.reads.readNow();
     if (account !== 'all') {
-      const source = await this.sources.one(account);
-      if (!source) throw new ConflictException('This MC’s RingCentral connection was removed. The list shows the latest.');
-      return { ...await this.reads.readNow(source), ...await this.counts(source) };
+      const source = !account || account === 'main' ? undefined : await this.sources.one(account);
+      if (source === null) throw new ConflictException('This MC’s RingCentral connection was removed. The list shows the latest.');
+      const result = await this.reads.readNow(source), now = source?.id ? await this.sources.one(source.id) : await this.sources.main();
+      return { ...result, users: now?.lastReadUsers ?? null, numbers: now?.lastReadNumbers ?? null };
     }
     const sources = (await this.sources.all()).filter(source => source.checksOn);
     if (!sources.length) throw new BadRequestException('Nothing was read: every RingCentral account’s checks are off.');
@@ -328,9 +332,5 @@ export class RingCentralCompareService implements OnModuleInit {
       // Turned off or paused since it was listed: nothing was read of it, and the others still are.
       return { ...named, ...await this.reads.readNow(source).catch(() => ({ read: false, failureCode: 'FAILED' })) };
     })) };
-  }
-  private async counts({ id }: RcSource) {
-    const now = id ? await this.sources.one(id) : await this.sources.main();
-    return { users: now?.lastReadUsers ?? null, numbers: now?.lastReadNumbers ?? null };
   }
 }
