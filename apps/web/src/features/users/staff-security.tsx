@@ -55,7 +55,8 @@ export function StaffSecurityPage({ data, history, google, currentUserId }: { da
   const moved = useRef(false), [said, setSaid] = useState('');
   const go = (href: string | null) => { moved.current = true; setSaid(''); if (href) router.push(href); else router.refresh(); };
   useEffect(() => {
-    if (!moved.current || !history) return;
+    // Any other move (a tab, a page, a search) leaves nothing old to read.
+    if (!moved.current || !history) { setSaid(''); return; }
     moved.current = false;
     heading.current?.focus();
     setSaid(historySaid(history));
