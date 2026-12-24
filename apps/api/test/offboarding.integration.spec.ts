@@ -968,7 +968,8 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
       try {
         // Checks on with nothing read yet, and RingCentral's checks off with a number left in the copy: neither is covered.
         expect(await covered()).toEqual([false, false]);
-        await db.query('UPDATE google_connections SET "lastGoodReadAt" = now() WHERE id = $1', [connection.id]); await db.query('UPDATE rc_settings SET "checksOn" = true, "lastGoodReadAt" = now()');
+        await db.query('UPDATE google_connections SET "lastGoodReadAt" = now() WHERE id = $1', [connection.id]); await db.query('UPDATE rc_settings SET "checksOn" = true, "lastGoodReadAt" = NULL'); expect((await covered())[1]).toBe(false);
+        await db.query('UPDATE rc_settings SET "lastGoodReadAt" = now()');
         expect(await covered()).toEqual([true, true]);
         await db.query('UPDATE google_connections SET "keyRefusedAt" = now() WHERE id = $1', [connection.id]);
         expect(await covered()).toEqual([false, true]);

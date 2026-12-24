@@ -962,6 +962,8 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S89 slice 2b | architect, wording | duplicated-rule | Later | Second set of paused words; the alert title names no account | open |
 | 2026-12-23 | S89 slice 2b | ux | missing-state | Later | Chosen account not in the URL (Google’s compare too) | open |
 | 2026-12-23 | S89 slice 2b | accessibility | accessibility | Later | Focus lost when a refused read removes the Read button | open |
+| 2026-12-23 | S89 slice 2b (pass 2) | wording | missing-state | Later | A refused Read now said the list shows the latest without reloading it | fixed |
+| 2026-12-23 | S89 slice 2b (pass 2) | tests | test-gap | Later | A finished read’s counts, and coverage before the main company’s first read, untested | fixed |
 | 2026-12-23 | dev CI #625 | CI | flaky-test | Later | Dispatch team-name backfill test: two spellings tie in 1792820000000’s DISTINCT ON, so either may win | open |
 
 ## Proposed checks

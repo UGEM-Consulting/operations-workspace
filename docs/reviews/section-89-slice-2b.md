@@ -24,6 +24,9 @@
 
 **Dropped:** Not checked rows name an MC to the emergency administrator (the name comes from our own records, not RingCentral); the "we don't know which company's" words for a main company email (true while no main account is set up).
 
+## Pass 2 (721e1381)
+Engineer, architect, security, tests, ux, accessibility and wording: every finding fixed, no Blocker or Should fix left. Three Later items, fixed after it: a refused Read now reloads the page it says is the latest; the counts of a read that ran, and the main company's checks on before its first full read, are tested.
+
 ## Staging test list
 Needs one MC connected on staging with its checks on (slices 1b and 2a's lists). A second MC is needed for steps 5 and 6.
 1. Accounts register › Compared with RingCentral: the MC's test user's number is Matching, with "Last read". The staging note about test users shows.

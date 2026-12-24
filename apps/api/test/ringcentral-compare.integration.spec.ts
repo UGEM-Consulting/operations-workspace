@@ -321,7 +321,7 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     const listed = jest.spyOn(client, 'listUsers').mockResolvedValue([]); jest.spyOn(client, 'listNumbers').mockResolvedValue([]);
     expect(await compare.readNow(itUser)).toEqual({ read: false, recent: true, users: 1, numbers: 1 }); expect(listed).not.toHaveBeenCalled();
     await db.query(`UPDATE rc_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
-    expect(await compare.readNow(itUser)).toMatchObject({ read: true }); expect(listed).toHaveBeenCalledTimes(1);
+    expect(await compare.readNow(itUser)).toEqual({ read: true, users: 0, numbers: 0 }); expect(listed).toHaveBeenCalledTimes(1);
     await db.query(`UPDATE rc_settings SET "lastReadAt" = now() - interval '2 minutes', "readingUntil" = now() + interval '1 minute' WHERE id = 1`);
     expect(await compare.readNow(itUser)).toMatchObject({ read: false, reading: true });
     await db.query(`UPDATE rc_settings SET "readingUntil" = NULL WHERE id = 1`); listed.mockRejectedValue(new Error('with a fictional secret'));

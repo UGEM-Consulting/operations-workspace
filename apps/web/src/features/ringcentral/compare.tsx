@@ -79,7 +79,11 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
       const result = await mutate<RcReadNow & { reads?: RcReadOne[] }>('ringcentral/read', 'POST', { account: chosen?.key ?? 'all' }), now = new Date().toISOString();
       setStatus(result.reads ? { at: now, text: readAllWords(result.reads) } : { at: result.read ? now : null, text: readOneWords(result, chosen ?? { mcName: null }, named) });
       router.refresh();
-    } catch (failure) { setStatus({ at: null, text: `${!all && named ? `${accountName(chosen!)}: ` : ''}${errorMessage(failure, 'Couldn’t read RingCentral. Try again.')}` }); }
+    } catch (failure) {
+      // Its connection was removed, or its checks went off meanwhile: the list shows that too.
+      if (failure instanceof ApiError && (failure.status === 409 || failure.status === 400)) router.refresh();
+      setStatus({ at: null, text: `${!all && named ? `${accountName(chosen!)}: ` : ''}${errorMessage(failure, 'Couldn’t read RingCentral. Try again.')}` });
+    }
     finally { setBusy(false); setReading(null); }
   }
   const ask = (row: RcCompareRow, as: 'known' | 'line') => { setAsking({ row, as }); setNote(''); setError(''); };
