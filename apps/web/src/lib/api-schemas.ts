@@ -699,7 +699,11 @@ export const rcCompareSchema = z.looseObject({ on: z.boolean(), refusedCode: nul
   onlyTestUsers: z.number(), canChange: z.boolean(), canOpenMember: z.boolean(), rows: z.array(z.looseObject({ kind: text, key: text, number: text, extension: nullableText,
     here: z.looseObject({ memberId: text.optional(), userId: text.optional(), name: text, status: text, leftOn: nullableText, removalId: nullableText, setupId: nullableText }).nullable(),
     rc: z.looseObject({ state: text, extension: nullableText, name: nullableText, email: nullableText }).nullable(), extensionHas: nullableText, reason: nullableText, companyLine: z.boolean(), usedBy: z.array(text), seen: text,
-    known: z.looseObject({ note: text, by: nullableText, at: text }).nullable() })) });
+    known: z.looseObject({ note: text, by: nullableText, at: text }).nullable(), account: nullableText.optional(), mcName: text.optional().catch(undefined),
+    sides: z.array(z.looseObject({ account: text, rc: z.looseObject({ state: text, extension: nullableText, name: nullableText, email: nullableText }).nullable() })).optional().catch(undefined) })),
+  // Section 89 slice 2b: each account compared.
+  accounts: z.array(z.looseObject({ key: text, mcName: nullableText, paused: nullableText, refusedCode: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText, users: z.number().nullable(), numbers: z.number().nullable(), onlyTestUsers: z.number() })).optional(),
+  checksOff: z.array(text).optional().catch(undefined) });
 export const rcStatusSchema = z.looseObject({ on: z.boolean(), leftEnabled: z.number() });
 /** Section 75: one MC's Google connection (administrators). The API never sends a key or secret, only whether one is stored. */
 const googleParts = z.looseObject({ checks: z.boolean(), actions: z.boolean(), signIn: z.boolean() });

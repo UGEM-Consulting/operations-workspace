@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { AddRcConnectionDto, ReplaceRcCredentialsDto } from '../src/modules/ringcentral/ringcentral-connections';
-import { RcKnownDto } from '../src/modules/ringcentral/ringcentral-compare';
+import { RcKnownDto, RcReadDto, RcUnknownDto } from '../src/modules/ringcentral/ringcentral-compare';
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -348,6 +348,14 @@ describe('Mark as known: what the request may hold', () => {
     expect(errors({})).toEqual([]);
     expect(errors({ note: 'SSN 123-45-6789' })).toEqual(['note']); expect(errors({ note: 'x'.repeat(501) })).toEqual(['note']);
     expect(errors({ kind: 'MATCHING' })).toEqual(['kind']); expect(errors({ key: '(555) 010-0190' })).toEqual(['key']); expect(errors({ seen: undefined })).toEqual(['seen']);
+  });
+  it('names one account, main or a connection; only Read now takes all', () => {
+    const id = '6f1d2c3b-0000-4000-8000-000000000089', bad = ['', 'MAIN', 'all ', `${id}' OR 1=1`, `main\n${id}`, 7, ['main']];
+    const read = (account: unknown) => validateSync(plainToInstance(RcReadDto, { account })).map(error => error.property), unknown = (account: unknown) => validateSync(plainToInstance(RcUnknownDto, { kind: 'NOBODY_HERE', key: '5550100190', account })).map(error => error.property);
+    for (const account of [undefined, 'main', id]) { expect(read(account)).toEqual([]); expect(unknown(account)).toEqual([]); expect(errors({ account })).toEqual([]); }
+    expect(read('all')).toEqual([]);
+    for (const account of bad) expect(read(account)).toEqual(['account']);
+    for (const account of ['all', ...bad]) { expect(unknown(account)).toEqual(['account']); expect(errors({ account })).toEqual(['account']); }
   });
 });
 

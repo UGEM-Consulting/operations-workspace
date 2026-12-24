@@ -1,6 +1,6 @@
 // Section 85 in the live demo: Settings › RingCentral, connected to a fictional main company account, the checks on.
 // Counts only; nothing names a person. Test connection answers the stored test and changes nothing.
-import type { RcCheck, RcCompare, RcCompareRow, RcConnection, RcConnections, RcLine, RcReadNow, RcSettings, RcTest } from '../features/ringcentral/types.ts';
+import type { RcCheck, RcCompare, RcCompareAccount, RcCompareRow, RcConnection, RcConnections, RcLine, RcReadNow, RcReadOne, RcSettings, RcTest } from '../features/ringcentral/types.ts';
 import { accountsRegister } from './admin.ts';
 import { itDetail, leaveDetail, removalDetail } from './it.ts';
 import { at, byId, fullName, MCS, midday, PEOPLE, uid, type Person } from './world.ts';
@@ -26,7 +26,7 @@ const DEMO_CONNECTIONS = (): RcConnection[] => {
 };
 export const rcConnections = (): RcConnections => ({ encryptionReady: true, needsTestUsers: false, connections: DEMO_CONNECTIONS(), mcs: [{ id: uid(89, 14), name: 'Lakeside Carriers', mcNumber: '700606', accountsOnly: false }] });
 export const rcConnection = (id: string) => DEMO_CONNECTIONS().find(one => one.id === id) ?? null;
-export const rcRead = (id: string): RcReadNow => { const one = rcConnection(id); if (one?.lastFailureCode) return { read: false, failureCode: one.lastFailureCode, readAt: one.lastGoodReadAt ?? null, users: one.lastReadUsers ?? null, numbers: one.lastReadNumbers ?? null }; return { read: true, readAt: at(0), users: one?.lastReadUsers ?? 0, numbers: one?.lastReadNumbers ?? 0 }; };
+export const rcRead = (id: string): RcReadNow => { if (id === 'main') return { read: true, readAt: at(0), users: 58, numbers: 60 }; const one = rcConnection(id); if (one?.lastFailureCode) return { read: false, failureCode: one.lastFailureCode, readAt: one.lastGoodReadAt ?? null, users: one.lastReadUsers ?? null, numbers: one.lastReadNumbers ?? null }; return { read: true, readAt: at(0), users: one?.lastReadUsers ?? 0, numbers: one?.lastReadNumbers ?? 0 }; };
 export const rcTest = (): RcTest => ({ ...TEST(), at: at(0) });
 
 /**
@@ -56,16 +56,34 @@ export function rcCheck(kind: string, id: string): RcCheck | null {
   return line('ENABLED', null);
 }
 
-/** Slice 3: Compared with RingCentral. The register's numbers match, except the open removal's; then one row of each other difference. */
+/** Each account compared (section 89 slice 2b): the main company's and the connected MCs' whose checks are on. */
+const compared = (): RcCompareAccount[] => [{ key: 'main', mcName: null, paused: null, refusedCode: null, lastReadAt: at(0, -0.1), lastGoodReadAt: at(0, -0.1), failureCode: null, users: 58, numbers: 60, onlyTestUsers: 0 },
+  ...DEMO_CONNECTIONS().filter(one => one.checksOn).map(one => ({ key: one.id, mcName: one.mc.name, paused: one.state === 'REFUSED' ? 'REFUSED' : null, refusedCode: one.refusedCode ?? null, refusedAt: one.refusedAt ?? null, lastReadAt: one.lastReadAt ?? null, lastGoodReadAt: one.lastGoodReadAt ?? null,
+    failureCode: one.state === 'REFUSED' ? null : one.lastFailureCode ?? null, users: one.lastReadUsers ?? null, numbers: one.lastReadNumbers ?? null, onlyTestUsers: 0 }))];
+/** Read all now: Cedar Line is skipped, Pinecrest fails, the others are read. */
+export const rcReadAll = (): { reads: RcReadOne[] } => ({ reads: compared().map(({ key, mcName, paused, refusedCode, failureCode }) => ({ account: key, mcName, read: !paused && !failureCode, ...(paused ? { paused, refusedCode } : failureCode ? { failureCode } : {}) })) });
+/** Slice 3: Compared with RingCentral. The register's numbers match, except the open removal's; then one row of each other difference; then (section 89) the same in Bluebird's own account, and one number two accounts hold. */
 export function rcCompare(role: string): RcCompare {
   const removal = removalDetail(uid(19, 15))!, leaver = byId(uid(5, 4))!;
   const digits = (value: string) => value.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
-  const row = (kind: RcCompareRow['kind'], number: string, over: Partial<RcCompareRow> = {}): RcCompareRow => ({ kind, key: number, number, extension: null, here: null, rc: null, extensionHas: null, reason: null, companyLine: false, usedBy: [], seen: '0'.repeat(64), known: null, ...over });
+  const row = (kind: RcCompareRow['kind'], number: string, over: Partial<RcCompareRow> = {}): RcCompareRow => ({ kind, key: number, number, extension: null, here: null, rc: null, extensionHas: null, reason: null, companyLine: false, usedBy: [], seen: '0'.repeat(64), known: null, account: 'main', ...over });
   const here = (person: { id: string; name: string }, over: Partial<NonNullable<RcCompareRow['here']>> = {}) => ({ memberId: person.id, name: person.name, status: 'ACTIVE', leftOn: null, removalId: null, setupId: null, ...over });
   // People with a page in the demo, so administrators' links open: someone who left, and those whose number isn't in the register.
   const register = accountsRegister().accounts.filter(account => account.kind === 'NUMBER'), named = (person: Person) => ({ id: person.id, name: fullName(person) });
   const gone = named(PEOPLE.find(person => person.status === 'LEFT')!), others = PEOPLE.filter(person => person.status === 'ACTIVE' && person.id !== leaver.id && !register.some(account => account.holders.some(holder => holder.memberId === person.id))).map(named);
   const rc = (extension: string, name: string, state: 'ENABLED' | 'DISABLED' = 'ENABLED') => ({ state, extension, name, email: `${name.toLowerCase().replace(' ', '.')}@northwind.example.test` });
+  // Bluebird's own account: one of each kind, in its own user names, and a number still in the main company's too.
+  const blue = uid(89, 1), at2 = (index: number) => here(others[index % others.length]), rcAt = (extension: string, name: string, state: 'ENABLED' | 'DISABLED' = 'ENABLED') => ({ ...rc(extension, name, state), email: `${name.toLowerCase().replace(' ', '.')}@bluebird.example.test` });
+  const mine = (kind: RcCompareRow['kind'], number: string, over: Partial<RcCompareRow>) => row(kind, number, { account: blue, ...over }), moving = at2(14);
+  const ofBluebird: RcCompareRow[] = [
+    mine('LEFT_ENABLED', '2025550171', { extension: '119', here: here(gone, { status: 'LEFT', leftOn: midday(-20).slice(0, 10) }), rc: rcAt('119', gone.name) }),
+    mine('NOT_IN_RC', '2025550153', { extension: '121', here: at2(7) }), mine('EXT_DIFFERS', '2025550154', { extension: '122', here: at2(8), rc: rcAt('172', at2(8).name) }),
+    mine('ON_OTHER_USER', '2025550155', { extension: '123', here: at2(9), rc: rcAt('124', 'Avery Pike') }), mine('DISABLED_WORKING', '2025550156', { extension: '125', here: at2(10), rc: rcAt('125', at2(10).name, 'DISABLED') }),
+    mine('NOT_RECORDED', '2025550157', { here: at2(11), rc: rcAt('126', at2(11).name) }), mine('NOBODY_HERE', '2025550158', { rc: { state: 'ENABLED', extension: '100', name: 'Bluebird front desk', email: null } }),
+    mine('MATCHING', '2025550160', { extension: '127', here: at2(12), rc: rcAt('127', at2(12).name) }),
+    row('TWO_ACCOUNTS', '2025550161', { extension: '130', here: moving, rc: rc('260', moving.name), sides: [{ account: 'main', rc: rc('260', moving.name) }, { account: blue, rc: rcAt('130', moving.name) }] }),
+    // Cedar Line's last good read, before its JWT was refused.
+    row('MATCHING', '2025550162', { account: uid(89, 2), extension: '310', here: at2(13), rc: { ...rc('310', at2(13).name), email: 'dispatch@cedar.example.test' } })];
   const leaverKey = digits(leaver.ringCentral ?? '2025550177');
   const rows: RcCompareRow[] = [
     row('LEFT_ENABLED', leaverKey, { extension: '231', here: here(named(leaver), { status: 'LEFT', leftOn: midday(-3).slice(0, 10), removalId: removal.request.id }), rc: rc('231', fullName(leaver)) }),
@@ -78,8 +96,10 @@ export function rcCompare(role: string): RcCompare {
     row('NOT_RECORDED', '2025550185', { here: here(others[4]), rc: rc('238', others[4].name) }),
     row('NOBODY_HERE', '2025550190', { rc: { state: 'ENABLED', extension: '901', name: 'Front desk', email: null } }),
     row('NOBODY_HERE', '2025550191', { rc: { state: 'ENABLED', extension: '905', name: 'Conference room', email: null }, known: { note: 'The meeting room phone, kept for calls with brokers.', by: 'Morgan Ellis', at: at(-12) } }),
-    row('NOT_CHECKED', '2025550150', { here: here(others[5]), reason: 'OTHER_COMPANY' }),
+    row('NOT_CHECKED', '2025550150', { here: here(others[5]), reason: 'OTHER_COMPANY', mcName: 'Lakeside Carriers', account: null }),
+    row('NOT_CHECKED', '2025550151', { here: here(others[6 % others.length]), reason: 'NO_EMAIL', account: null }),
+    ...ofBluebird,
     ...register.filter(account => account.state === 'IN_USE').map((account, index) => row('MATCHING', digits(account.value), { extension: String(240 + index),
       here: here({ id: account.holders[0].memberId, name: account.holders[0].name }), rc: rc(String(240 + index), account.holders[0].name) }))];
-  return { on: true, refusedCode: null, lastReadAt: at(0, -0.1), lastGoodReadAt: at(0, -0.1), failureCode: null, users: 58, numbers: 60, onlyTestUsers: 0, canChange: true, canOpenMember: role === 'SYSTEM_ADMIN', rows };
+  return { on: true, refusedCode: null, lastReadAt: at(0, -0.1), lastGoodReadAt: at(0, -0.1), failureCode: null, users: 58, numbers: 60, onlyTestUsers: 0, canChange: true, canOpenMember: role === 'SYSTEM_ADMIN', rows, accounts: compared(), checksOff: [] };
 }

@@ -1,10 +1,10 @@
 import { BadRequestException, HttpException, Injectable, Logger, NotFoundException, type BeforeApplicationShutdown, type OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, type EntityManager } from 'typeorm';
-import { openAccountMc } from '../company-accounts/accounts';
+import { openAccountMc, openMcAccounts, type OpenMcAccount } from '../company-accounts/accounts';
 import { accountOwners } from '../dispatch/shared-accounts';
 import { CHECK_READERS } from '../google/google.service';
-import { mcOfDomain } from '../google/google-sources';
+import { mcDomains } from '../google/google-sources';
 import { JOB_RULES, readingHours, trackJob, unfinishedJobRun } from '../health/job-runs';
 import { mailboxAnswers } from '../it/accounts-register';
 import { handedOver, type LeaveProfile, type RemovalProfile } from '../it/it.entity';
@@ -33,7 +33,7 @@ export type RcLineState = 'ENABLED' | 'DISABLED' | 'NOT_ACTIVATED' | 'OTHER_EXTE
 /** fill: what Use these puts in the setup's dialog, for IT to check and save: RingCentral's number and extension (others: more numbers on that user). */
 export interface RcFill { number: string; extension: string | null; others: string[] }
 export interface RcLine { verdict: StepVerdict; state: RcLineState; expected: RcLineState | null; extension: string | null; byEmail?: true; companyLine?: true; theirs?: true; keptFor?: string; fill?: RcFill }
-interface Target { numberKey: string | null; email: string | null }
+export interface Target { numberKey: string | null; email: string | null }
 /** Why a checklist's number is checked by hand: its account isn't read (RcPaused), its MC has no connection, no connected account is known to be theirs, or (staging) they aren't a test user. */
 export type RcByHand = RcPaused | 'NOT_CONNECTED' | 'NO_ACCOUNT' | 'NOT_LISTED';
 /** An account that may be read now. */
@@ -45,6 +45,9 @@ interface Found { user: { id: string; extension: string | null; status: string; 
 export const numberOf = (key: string) => key.length === 10 ? key : `+${key}`;
 /** The company's own domain (the Google checks' setting) tells its people from other MCs', who have their own RingCentral. */
 export const otherCompany = (email: string | null, domain: string | undefined) => !!email && !(domain && email.endsWith(`@${domain.toLowerCase()}`));
+/** The MC a number or email is expected to be at: the person's open account there, else the MC with the email's Google domain. The one rule, for a checklist and for Compared with RingCentral. */
+export const expectedMc = (accounts: OpenMcAccount[], domains: Map<string, { id: string; name: string }>, target: Target) =>
+  openAccountMc(accounts, target) ?? (target.email ? domains.get(target.email.slice(target.email.lastIndexOf('@') + 1)) ?? null : null);
 /** A RingCentral status as the lines name it. Frozen can't be used, as Disabled; an unknown word is never judged. */
 export function rcStatus(status: string): RcLineState {
   return status === 'Enabled' ? 'ENABLED' : status === 'Disabled' || status === 'Frozen' ? 'DISABLED' : status === 'NotActivated' ? 'NOT_ACTIVATED' : 'UNKNOWN';
@@ -157,8 +160,8 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
     this.reading.set(key, work);
     try { return await work; } finally { this.reading.delete(key); }
   }
-  /** Set by Compared with RingCentral: runs after each good full read of the main company's account is saved. */
-  afterRead: () => Promise<unknown> = () => Promise.resolve();
+  /** Set by Compared with RingCentral: runs after each good full read of an account is saved. */
+  afterRead: (source: RcSource) => Promise<unknown> = () => Promise.resolve();
   private async readAll(source: RcSource): Promise<boolean> {
     // Rows are stamped with when the listing started, so a person a checklist read after that keeps the newer read.
     const at = await this.clock(), started = Date.now(), { table, where } = stateOf(source);
@@ -176,8 +179,7 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
           [users.length, numbers.length, Date.now() - started]);
         return true;
       });
-      // Marks are made only on the main company's differences until slice 2b.
-      if (saved && !source.id) await this.afterRead();
+      if (saved) await this.afterRead(source);
       return saved;
     } catch (error) { await this.failed(source, error, true).catch(() => undefined); throw error; }
   }
@@ -282,7 +284,7 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
    */
   private async placeOf(checklist: Checklist, sources: RcSource[]): Promise<{ source: RcSource } | { mcName: string | null }> {
     const { numberKey, email, memberId } = checklist, main = sources.find(source => !source.id);
-    const mc = (memberId ? await openAccountMc(this.db, memberId, { numberKey, email }) : null) ?? (email ? await mcOfDomain(this.db, email.slice(email.lastIndexOf('@') + 1)) : null);
+    const mc = expectedMc(memberId ? (await openMcAccounts(this.db, memberId)).get(memberId) ?? [] : [], await mcDomains(this.db), { numberKey, email });
     if (numberKey) {
       const holding = new Set((await this.db.query(`SELECT "connectionId" AS id FROM rc_numbers WHERE "numberKey" = $1 AND "userId" IS NOT NULL`, [numberKey]) as { id: string | null }[]).map(row => row.id));
       // A number moving between two accounts is in both reads for a while: one that can be read now, then the one expected to have it.
