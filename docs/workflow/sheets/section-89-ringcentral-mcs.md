@@ -46,7 +46,8 @@ Everyone else gets nothing, View only included. The connection routes answer 403
 - **Expected** (for Not in RingCentral, and for a checklist line), in this order:
   - the MC that the person's open account at another company names (section 35, member_company_accounts);
   - else the MC whose Google connection (live, whatever its checks or key state) has the person's company email domain (section 75);
-  - else the main company's account, when the email is at the main domain (as today).
+  - else the main company's account, when the email is at the main domain (as today);
+  - else the one MC whose last read has a user with that email (added Dec 23, 2026, the user’s decision: there is no main company account, so an email at the main domain is found this way). Two accounts with it: nobody knows (with no number recorded, the main account’s read still wins, as before).
   - Anything else is Not checked. An accounts-only MC with no Google connection is matched only through accounts at other companies.
   - **One rule, shared:** two exported queries answer this, and nothing else re-derives it: `mcOfDomain(domain)` in the google module beside forDomain (a google_connections row not removed, its checks and key state ignored), and the open account's MC in the company-accounts code. Google's own checks keep using forDomain.
 - **Each number is compared only with its own account.** Someone with numbers at two MCs has a row in each. Mark as known, Record as company line and Use these work as for the main account. Use these offers only a user from the setup's own MC account.

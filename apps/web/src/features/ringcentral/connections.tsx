@@ -378,7 +378,7 @@ export function RcConnectionView({ connection, tested, openReplace = false }: { 
         { label: 'Signs in as', value: `The integration user “UGEM Workspace” in ${mc} account, with the role “Workspace read”` },
         { label: 'Credentials', value: <>Secret and JWT stored encrypted, never shown · added <LocalTime iso={connection.credentialsAddedAt}/>{connection.credentialsAddedBy ? ` by ${connection.credentialsAddedBy}` : ''}{connection.jwtExpiresAt ? <> · JWT {jwtOver(connection.jwtExpiresAt) ? 'expired' : 'expires'} <LocalTime iso={connection.jwtExpiresAt} format="date"/></> : null}</> },
         ...(connection.onlyTestUsers ? [{ label: 'Reads', value: `Only the ${connection.onlyTestUsers} test ${connection.onlyTestUsers === 1 ? 'user' : 'users'} listed for staging, and their own numbers` }] : []),
-        { label: 'Whose numbers', value: `Numbers ${mc} last read has, then people with an account recorded at ${connection.mc.name} or a company email at its Google domain` },
+        { label: 'Whose numbers', value: `Numbers ${mc} last read has, then people with an account recorded at ${connection.mc.name} or a company email at its Google domain, then people whose email only this RingCentral has` },
         { label: 'Keeps', value: 'Each user’s name, email, extension and status, and their direct numbers. The rest of what RingCentral sends is dropped before saving' },
         { label: 'Never reads', value: 'Calls, recordings, voicemail, SMS, contacts, presence, devices, emergency addresses, forwarding' },
         { label: 'Changes in RingCentral', value: 'Nothing' },

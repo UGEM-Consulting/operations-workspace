@@ -471,6 +471,26 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
       await db.query(`UPDATE rc_connections SET "checksOn" = false`); expect(await compare.compare(admin)).toMatchObject({ on: false, accounts: [], rows: [] });
     });
 
+    it('finds whose a missing number is by the email only one MC’s read has, with no main company account', async () => {
+      const lake = await mcAccount('Lakeside'), ridge = await mcAccount('Ridgeline');
+      await person('Alex', { number: '(555) 010-0142', extension: '214', email: 'alex.rccmp@example.test' }); await mcUser(lake.id, '1', '214', 'alex.rccmp@example.test', 'Enabled', '5550100149');
+      const says = () => one('5550100142');
+      // The main company's account, where there is one, is still the one expected for its own domain.
+      expect(await says()).toMatchObject({ kind: 'NOT_IN_RC', account: 'main' });
+      noMain();
+      expect(await says()).toMatchObject({ kind: 'NOT_IN_RC', account: lake.id, reason: null, extensionHas: '5550100149' });
+      // Their account at another company still comes first.
+      const alex = (await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Alex' AND "lastName" = 'Rccmp'`))[0].id;
+      await atCompany(alex, ridge.mc, '(555) 010-0142'); expect(await says()).toMatchObject({ kind: 'NOT_IN_RC', account: ridge.id });
+      await db.query(`DELETE FROM member_company_accounts WHERE "memberId" = $1`, [alex]);
+      // In two accounts' reads nobody knows, and one whose checks are off says nothing.
+      await mcUser(ridge.id, '1', '300', 'alex.rccmp@example.test', 'Enabled'); expect(await says()).toMatchObject({ kind: 'NOT_CHECKED', reason: 'NO_ACCOUNT', account: null });
+      await db.query(`UPDATE rc_connections SET "checksOn" = false WHERE id = $1`, [ridge.id]); expect(await says()).toMatchObject({ kind: 'NOT_IN_RC', account: lake.id });
+      // A number held only at a company typed in isn't expected where their own email is.
+      await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","ringCentralNumber","createdBy") VALUES ($1,'Harbor Rccmp','(555) 010-0156',$2)`, [alex, admin.id]);
+      expect(await one('5550100156')).toMatchObject({ kind: 'NOT_CHECKED', reason: 'OTHER_COMPANY', account: null });
+    });
+
     it('shows a number two accounts hold once, with what each says, until one drops it; a leaver who can still use it comes first', async () => {
       const { id } = await mcAccount('Lakeside');
       await person('Morgan', { number: '(555) 010-0161', extension: '130', email: 'morgan@lakeside.example.test' });

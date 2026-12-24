@@ -964,6 +964,9 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S89 slice 2b | accessibility | accessibility | Later | Focus lost when a refused read removes the Read button | open |
 | 2026-12-23 | S89 slice 2b (pass 2) | wording | missing-state | Later | A refused Read now said the list shows the latest without reloading it | fixed |
 | 2026-12-23 | S89 slice 2b (pass 2) | tests | test-gap | Later | A finished read’s counts, and coverage before the main company’s first read, untested | fixed |
+| 2026-12-23 | S89 email match | engineer | wording | Later | Sheet’s sentence on the main account’s read having the email too was inexact | fixed |
+| 2026-12-23 | S89 email match | architect | missing-state | Later | A user just made in the MC is found only after its next read; a deleted one goes back to by hand | open (in the area doc) |
+| 2026-12-23 | S89 email match | architect | duplicated-rule | Later | Order of the account rule written in both the checklist and the compare | open |
 | 2026-12-23 | dev CI #625 | CI | flaky-test | Later | Dispatch team-name backfill test: two spellings tie in 1792820000000’s DISTINCT ON, so either may win | open |
 
 ## Proposed checks
