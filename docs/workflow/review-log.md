@@ -1276,6 +1276,8 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-24 | S94 slice 2 | Role, Show and Sort show the old value until the server answers, in the shared filter bar | missing-state |
 | 2026-12-24 | S94 slice 2 | Drop `google` from GET users with GET security's `events`, once this web is in production | scope-value |
 | 2026-12-24 | S94 slice 2 | Staff accounts' Role select has 14px text on phones | accessibility |
+| 2026-12-24 | S95 design | Heading levels inside the task window (its title over the cards’) | accessibility |
+| 2026-12-24 | S95 design | 44px on phones for small buttons in content the window shares with the full page | accessibility |
 
 From S90 slice 2 (Dec 23):
 - wording (third case, worth building): every failure code the API can record, RingCentral’s and Google’s included, has words in `WHY` and `FAILURE_HELP` (S85 slice 1, System health 2+3, S90 slice 2).
@@ -1413,5 +1415,3 @@ From S94 slice 2 (Dec 24):
 - **accessibility:** "Focus after a self-removing button" also with a row action that removes its own row.
 - **deploy-overlap:** "Missing isn't null", now also S94 slice 2.
 - **demo-gap:** each list's reasons and states in one table, each needing a demo record (also S88 slice 1).
-| 2026-12-24 | S95 design | Heading levels inside the task window (its title over the cards’) | accessibility |
-| 2026-12-24 | S95 design | 44px on phones for small buttons in content the window shares with the full page | accessibility |
