@@ -1,6 +1,6 @@
 ## Section 94: Security, finding people and older history
 
-**Status:** approved by the user Dec 24, 2026, with all four defaults ("Approve, build slice 1"); reviewed the same day (docs/reviews/section-94-security-search-design.md). Slice 1 is being built.
+**Status:** approved by the user Dec 24, 2026, with all four defaults ("Approve, build slice 1"); reviewed the same day (docs/reviews/section-94-security-search-design.md). Slice 1 is on dev (Dec 24). Slice 2 is built, not merged.
 
 **Why:** the review of Admin › Security (docs/reviews/security-page-2026-12-22.md, findings 6, 7 and 12) found that a role change leaves the page after about 3 days, because every sign-in on a trusted device takes one of the 100 rows; that some rows don't say what changed; and that nobody can search 40 people. The user asked for this design on Dec 24.
 
@@ -110,7 +110,7 @@ None. The table grows by about 11,000 rows a year with 30 people. Measured Dec 2
 ### During the deploy
 - **Older API, new web:** the history tab says "The workspace is being updated. The history will be here in a few minutes. Reload the page then." People works. In slice 2 the Google column is left out until the API sends it, never "Not linked".
 - **Older web, new API:** works as today, because GET security keeps sending its latest 100 events.
-- **Later, its own small change:** the API stops sending those events once a web that doesn't need them is live in production. Slice 1 makes them optional in the web, for the home page too.
+- **Later, its own small change:** the API stops sending those events once a web that doesn't need them is live in production. Slice 1 makes them optional in the web, for the home page too. The same change drops `google` from GET users, which no page reads since slice 2.
 - Any order; no quiet time needed.
 
 ### Live demo

@@ -94,9 +94,10 @@ function LocksCard(props: Props) {
   </Card>;
 }
 
-/** The page's badge for them, in the People table. */
+/** Why they need attention, on their row in People. */
 export function LockBadge({ lock }: { lock: Lock | null }) {
-  if (!lock || lock.kind === 'many') return null;
+  if (!lock) return null;
+  if (lock.kind === 'many') return lock.ended ? <Badge label="Wrong passwords no longer count" tone="neutral" /> : <Badge label={`${lock.passwords!.count} wrong passwords`} tone="warning" />;
   return lock.ended ? <Badge label="Lock ended" tone="neutral" /> : <Badge label="Locked out" tone="danger" />;
 }
 

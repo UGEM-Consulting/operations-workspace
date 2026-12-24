@@ -22,10 +22,11 @@ export function lockOf(person: LockPerson, now: number): Lock | null {
   if (person.lockedUntil) return { kind: 'codes', until: person.lockedUntil, ended: true, passwords: null };
   return passwords && { kind: kindOf(passwords), until: passwords.until, ended: true, passwords };
 }
-const ORDER: LockKind[] = ['codes', 'passwords', 'many'];
+/** The most serious first: the alerts' order and People's. */
+export const LOCK_ORDER: LockKind[] = ['codes', 'passwords', 'many'];
 /** Everyone with a lock or many wrong passwords, the most serious first. The order is the page's as it was read, so nothing moves when one ends. */
 export const lockedPeople = <T extends LockPerson>(people: T[]) => people.filter(person => lockOf(person, 0))
-  .sort((a, b) => ORDER.indexOf(lockOf(a, 0)!.kind) - ORDER.indexOf(lockOf(b, 0)!.kind));
+  .sort((a, b) => LOCK_ORDER.indexOf(lockOf(a, 0)!.kind) - LOCK_ORDER.indexOf(lockOf(b, 0)!.kind));
 /** When the next one ends, or null with none left to wait for. */
 export function nextEnd(people: LockPerson[], now: number): number | null {
   const ends = people.flatMap(person => [person.lockedUntil, person.passwords?.until]).filter(until => !!until).map(until => Date.parse(until!)).filter(until => until > now);

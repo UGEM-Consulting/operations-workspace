@@ -507,7 +507,9 @@ export const staffSecuritySchema = z.looseObject({ policy: text, administratorsT
     // Section 92 slice 3: 10 or more wrong passwords in 15 minutes. This and canUseGoogle: an API from before section 92 sends neither, and the page must still open.
     passwords: z.looseObject({ count: z.number(), since: text, until: text, locked: z.boolean() }).nullable().catch(null),
     // Whether Sign in with Google works for them now: linked, the same email, and on for their domain.
-    canUseGoogle: z.boolean().catch(false) })),
+    canUseGoogle: z.boolean().catch(false),
+    // Whether a Google account is linked (section 94 slice 2); an older API sends nothing, and the page then has no Google column.
+    googleLinked: z.boolean().optional().catch(undefined) })),
   // The latest 100 events, for a web from before section 94; the API stops sending them later. Nothing here reads them.
   events: z.array(z.unknown()).optional().catch(undefined) });
 export type StaffSecurity = z.infer<typeof staffSecuritySchema>;

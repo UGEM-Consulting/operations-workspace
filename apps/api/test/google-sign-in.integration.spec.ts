@@ -322,12 +322,17 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     await db.query(`UPDATE staff_mfa SET "lastUsedStep" = NULL WHERE "userId" = $1`, [users.admin.id]);
     await admin.post('/api/auth/mfa/verify').set(headers).send({ code: totpCode(adminSecret) }).expect(200);
     // Section 92: Security says a password lock leaves them Google only while Google really signs them in.
-    const canUseGoogle = async () => ((await admin.get('/api/security').set(headers).expect(200)).body.people as { id: string; canUseGoogle: boolean }[]).find(person => person.id === users.it.id)!.canUseGoogle;
+    const person = async (id = users.it.id) => ((await admin.get('/api/security').set(headers).expect(200)).body.people as { id: string; canUseGoogle: boolean; googleLinked: boolean }[]).find(item => item.id === id)!;
+    const canUseGoogle = async () => (await person()).canUseGoogle;
+    // Section 94: linked or not, for everyone, and nothing else about the link.
+    expect(await person()).toMatchObject({ googleLinked: true }); expect(await person(users.manager.id)).toMatchObject({ googleLinked: false, canUseGoogle: false });
+    expect(Object.keys(await person()).filter(key => /google/i.test(key)).sort()).toEqual(['canUseGoogle', 'googleLinked']);
     expect(await canUseGoogle()).toBe(true);
     await db.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`);
     try { expect(await canUseGoogle()).toBe(false); } finally { await db.query(`UPDATE google_settings SET "signInOn" = true WHERE id = 1`); }
     await db.query(`UPDATE staff_google_links SET email = 'old.name@example.test' WHERE "userId" = $1`, [users.it.id]);
-    expect(await canUseGoogle()).toBe(false);
+    // Still linked, so Unlink Google is still offered.
+    expect(await person()).toMatchObject({ canUseGoogle: false, googleLinked: true });
     await db.query(`UPDATE staff_google_links SET email = $2 WHERE "userId" = $1`, [users.it.id, users.it.email]);
     // And it does while 20 wrong passwords lock the password.
     await lockKey(db, loginEmailKey(users.it.email), 900);

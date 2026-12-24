@@ -10,12 +10,14 @@ import { announcementDetailSchema, announcementListSchema, announcementOptionsSc
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
-import type { SecurityHistory } from '../lib/api-schemas.ts';
+import type { SecurityHistory, StaffSecurity } from '../lib/api-schemas.ts';
 import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema, rcCheckSchema, rcCompareSchema, rcConnectionSchema, rcConnectionsSchema, rcStatusSchema } from '../lib/api-schemas.ts';
 import { dispatchReportSchema, insuranceReportSchema, lossRunSchema, itReportSchema, overviewReportSchema, safetyReportSchema } from '../lib/api-schemas.ts';
 import { taskHref } from '../features/it/task-href.ts';
 import { demoResponse } from './router.ts';
 import { DEMO_HISTORY_TABS } from './security.ts';
+import { lockOf } from '../features/users/lock-words.ts';
+import { peopleFilters, peopleShown } from '../features/users/people-list.ts';
 import { HELP_ID } from './it.ts';
 import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
 
@@ -41,6 +43,16 @@ async function checkSecurityHistory() {
   assert.ok(all.length >= 3 && new Set(events.map(event => event.id)).size === all[0].total);
   for (const [kind] of api) assert.ok(events.some(event => event.type === kind), `no ${kind} in the demo`);
   assert.equal((await demoResponse('GET', `security/history?person=${uid(99, 1)}`, 'SYSTEM_ADMIN')).status, 400);
+}
+
+/** Section 94 slice 2: one person for each reason to need attention, both Google states, and no Google column from an older API (never Not linked). */
+function checkSecurityPeople(security: StaffSecurity) {
+  const { shown } = peopleShown(security.people, peopleFilters({ status: 'NEEDS' }, security.people));
+  assert.deepEqual(shown.map(person => lockOf(person, 0)?.kind ?? 'two-step'), ['codes', 'passwords', 'many', 'two-step']);
+  assert.deepEqual(new Set(security.people.map(person => person.googleLinked)), new Set([true, false]));
+  assert.ok(security.people.some(person => person.emergency) && security.people.some(person => person.status === 'INACTIVE'));
+  const older = staffSecuritySchema.parse({ ...security, people: security.people.map(({ googleLinked: _, ...person }) => person) });
+  assert.ok(older.people.every(person => person.googleLinked === undefined));
 }
 
 describe('live demo records', () => {
@@ -227,6 +239,7 @@ describe('live demo records', () => {
     assert.ok(toRecord > 0);
     valid(seatPeopleSchema, await read('load-board-seats/people'), 'seat people');
     valid(staffSecuritySchema, await read('security'), 'security');
+    checkSecurityPeople(staffSecuritySchema.parse(await read('security')));
     await checkSecurityHistory();
     for (const person of staffSecuritySchema.parse(await read('security')).people) valid(waysInSchema, await read(`users/${person.id}/ways-in`), 'what is connected to an account');
     valid(systemHealthSchema, await read('system-health'), 'system health');
