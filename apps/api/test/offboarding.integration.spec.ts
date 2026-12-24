@@ -198,6 +198,10 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     const olderRemoval = await removalOf(older.memberId);
     const olderDetail = (await agents.it.patch(`/api/it/removals/${olderRemoval.id}/tasks/RINGCENTRAL`).set(headers).send({ version: olderRemoval.version, status: 'COMPLETED', numberOutcome: 'KEPT' }).expect(200)).body;
     expect(olderDetail.request).toMatchObject({ numberOutcome: 'KEPT', ringCentralOff: [] });
+    // Section 95: its notes can still change with nothing recorded, but it never shows only some turned off.
+    const noted = (await agents.it.patch(`/api/it/removals/${olderRemoval.id}/tasks/RINGCENTRAL`).set(headers).send({ version: olderDetail.request.version, status: 'COMPLETED', notes: 'Checked.', ringCentralOff: [] }).expect(200)).body;
+    expect([noted.request.ringCentralOff, noted.tasks.find((task: { key: string }) => task.key === 'RINGCENTRAL').notes]).toEqual([[], 'Checked.']);
+    await agents.it.patch(`/api/it/removals/${olderRemoval.id}/tasks/RINGCENTRAL`).set(headers).send({ version: noted.request.version, status: 'COMPLETED', ringCentralOff: ['USER'] }).expect(400);
     await leave((await dispatcher('Wrong')).memberId, { emailAction: 'KEEP' }, 400);
     // A deleted account can't forward new email.
     await leave((await dispatcher('Deleted')).memberId, { emailAfter: 'FORWARD', emailAction: 'DELETE' }, 400);

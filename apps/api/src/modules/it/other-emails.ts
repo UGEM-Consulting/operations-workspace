@@ -1,10 +1,9 @@
 import { EntityManager } from 'typeorm';
-import { accountOwners } from '../dispatch/shared-accounts';
+import { accountOwners, numberHandedOver } from '../dispatch/shared-accounts';
 import { DispatchEvent, DispatchMember } from '../dispatch/dispatch.entity';
 import { closeCompanyAccount } from '../company-accounts/accounts';
 import { CompanyAccount } from '../company-accounts/company-accounts.entity';
 import { leavingSince } from '../load-boards/seats';
-import { phoneKey } from '../onboarding/already-here';
 import { emailHandedOver, ItRemovalRequest, type EmailDone, type RemovalProfile } from './it.entity';
 
 /**
@@ -172,8 +171,8 @@ const isClosing = (did: Did | undefined) => did === 'ARCHIVED' || did === 'SUSPE
  * lists) and the number isn't handed over to someone staying.
  */
 async function numbersOff(em: Query, removal: Pick<ItRemovalRequest, 'id' | 'profile'>): Promise<(number: string | null) => boolean> {
- const [step]: { status: string }[] = await em.query(`SELECT status FROM it_removal_tasks WHERE "requestId" = $1 AND key = 'RINGCENTRAL'`, [removal.id]), shared = removal.profile.shared;
- return number => !!number && step?.status === 'COMPLETED' && !(shared?.handOverToId && shared.usedBy.some(item => item.kind === 'RINGCENTRAL' && phoneKey(item.value) === phoneKey(number)));
+ const [step]: { status: string }[] = await em.query(`SELECT status FROM it_removal_tasks WHERE "requestId" = $1 AND key = 'RINGCENTRAL'`, [removal.id]);
+ return number => !!number && step?.status === 'COMPLETED' && !numberHandedOver(removal.profile, number);
 }
 /** What a removal closed at other companies, for Undo leaving and Rehire: it doesn't come back by itself. */
 export async function closedElsewhere(em: Query, removal: ItRemovalRequest): Promise<{ otherEmails: { company: string; did: EmailDone; number: boolean }[]; /** Companies where only the number was turned off: the email there is still open. */ otherNumbers: string[] }> {

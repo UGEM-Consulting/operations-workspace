@@ -12,10 +12,10 @@ import { askToCloseAccount, mainAccounts, seatsUsing } from '../company-accounts
 import { CompanyAccount } from '../company-accounts/company-accounts.entity';
 import { createReturnSetup } from '../it/support-setup';
 import { closedElsewhere, lockCompanyAccounts, OTHER_EMAIL_EVENT, settleOtherAccounts } from '../it/other-emails';
-import { EmailDone, emailHandedOver, handedOver, ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, RemovalProfile } from '../it/it.entity';
+import { EmailDone, emailHandedOver, ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, RemovalProfile } from '../it/it.entity';
 import { DispatchEvent, DispatchEventType, DispatchMember, ExistingMemberRecord, MemberAssignment, MemberSupportLink, Team } from './dispatch.entity';
 import { lockCatchUpLinks, lockTeam, onLeave, onNotice, supportedDispatcher, supportedTeam } from './create-member';
-import { accountOwners } from './shared-accounts';
+import { accountOwners, numberHandedOver } from './shared-accounts';
 import { syncSignIns } from './lead-sign-in';
 import { phoneSqlOf } from '../onboarding/already-here';
 import { RehireDto, UndoLeavingDto } from './dispatch.dto';
@@ -374,7 +374,7 @@ export class BringBackService {
     ?? (restorableUntil && usDay('latest') > restorableUntil ? `${profile.companyEmail} was deleted on ${deletedOn}, so IT can no longer restore it.` : null);
    email = { value: profile.companyEmail, was: done, deletedOn, restorableUntil, restorable: !why, why };
   }
-  if (profile.ringCentralNumber && !handedOver(profile, 'RINGCENTRAL')) {
+  if (profile.ringCentralNumber && !numberHandedOver(profile, profile.ringCentralNumber)) {
    const why = await this.takenWhy(em, member, 'RINGCENTRAL', profile.ringCentralNumber);
    ringCentral = { number: profile.ringCentralNumber, extension: profile.ringCentralExtension ?? null, restorable: !why, why };
   }

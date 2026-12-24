@@ -21,14 +21,14 @@ import { ItContactDto, ItQueueDto, ItTasksDto, OtherEmailDto, RemovalTaskDto, Se
 import { FORWARDING_NOT_DELETED } from './removal';
 import { addressChanges, emailsLeft, keptMessage, lockCompanyAccounts, lockOtherEmail, mayCloseShared, otherEmails, RECORD_EMAILS_FIRST, saveOtherEmail, settleOtherAccounts } from './other-emails';
 import { dueFollowUpCount, dueFollowUps, markFollowUpDone, openFollowUps, removalFollowUps, returnFollowUps } from './follow-ups';
-import { accountOwners, formerOwners, previousOwnerConflict, sharedKey } from '../dispatch/shared-accounts';
+import { accountOwners, formerOwners, numberHandedOver, previousOwnerConflict, sharedKey } from '../dispatch/shared-accounts';
 import { checkEmailFree } from '../company-accounts/accounts';
 import { usDay } from '../safety/screening-rules';
 import { NotificationsService } from '../updates/notifications.service';
 import { ItLeaveActivity, ItLeaveRequest, ItLeaveTask, LEAVE_CHECKLIST, leaveTaskDone } from './it.entity';
 import { memberSetup, RESTORE_TASKS, RESTORE_UNCLOSED } from './it.entity';
 import { nameBefore } from '../dispatch/corrections';
-import { emailHandedOver, handedOver, IT_CHECKLIST, isOptionalTask, ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, itStatus, itStatusSql, PortalNotification, REMOVAL_CHECKLIST, RINGCENTRAL_OFF, removalScheduled, removalTaskDone, taskDone } from './it.entity';
+import { emailHandedOver, IT_CHECKLIST, isOptionalTask, ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, itStatus, itStatusSql, PortalNotification, REMOVAL_CHECKLIST, ringCentralParts, ringCentralRefusal, removalScheduled, removalTaskDone, taskDone } from './it.entity';
 import { queueOnboarding } from '../updates/onboarding-group';
 import { checkedGuides } from './guides';
 import { canOpenMemberPage } from '../auth/policy';
@@ -425,7 +425,9 @@ export class ItService {
   // Section 68 part 3: the checked IT guide for each step; the email step's is the one for the manager's choice.
   const guide=await checkedGuides(em,'REMOVAL');
   const drafts=(await itAdminState(em)).draftsOn;
-  return {drafts,photos,sharedSignIns:shared,seats,seatsLeft,otherEmails:others.map(item=>({...item,mayClose:!item.keepers.length||mayCloseShared(item.keepers)})),emailsLeft:emailsLeft(removal,others),emailAsked,followUps,request:{...removal,status:itStatus(removal,tasks),scheduled:removalScheduled(removal,usDay('latest')),dueDay:removalDueDay(removal,at=>usDay('latest',at)),handedOver:{email:!!removal.profile.companyEmail&&emailHandedOver(removal.profile,removal.profile.companyEmail),number:handedOver(removal.profile,'RINGCENTRAL')},managerName:names.manager as string|null,recordedByName:names.recordedBy as string|null,forwardToName:names.forwardTo as string|null,leftAt:names.leftAt as Date|null},
+  return {drafts,photos,sharedSignIns:shared,seats,seatsLeft,otherEmails:others.map(item=>({...item,mayClose:!item.keepers.length||mayCloseShared(item.keepers)})),emailsLeft:emailsLeft(removal,others),emailAsked,followUps,request:{...removal,status:itStatus(removal,tasks),scheduled:removalScheduled(removal,usDay('latest')),dueDay:removalDueDay(removal,at=>usDay('latest',at)),handedOver:{email:!!removal.profile.companyEmail&&emailHandedOver(removal.profile,removal.profile.companyEmail),number:numberHandedOver(removal.profile,removal.profile.ringCentralNumber),
+   // Section 95: the accounts at other companies whose number goes to that person too, by its digits; IT keeps those.
+   elsewhere:(removal.profile.companyAccounts??[]).filter(account=>numberHandedOver(removal.profile,account.ringCentralNumber)).map(account=>account.id)},managerName:names.manager as string|null,recordedByName:names.recordedBy as string|null,forwardToName:names.forwardTo as string|null,leftAt:names.leftAt as Date|null},
    tasks:REMOVAL_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);return task?[{...task,label:template.label,description:template.description,optional:!!template.optional,guide:guide(template.key,template.key==='GOOGLE_WORKSPACE'?removal.emailAction:'')}]:[];}),activity};
  }
  /** Section 71 part B: a follow-up after a removal marked done (IT and administrators; the controller checks the role). */
@@ -438,6 +440,8 @@ export class ItService {
   return this.removalDetail(this.db.manager,removal,seesSeats(user));
  }
  async removalTask(user:User,id:string,key:string,input:RemovalTaskDto){
+  // What the page shows is out of date, so it offers Reload (section 95).
+  const reload=(message:string)=>new ConflictException({message,reason:'RELOAD'});
   this.allowIt(user);await onboardingLimit(this.db,'it-task:'+user.id,120,60);
   const template=REMOVAL_CHECKLIST.find(item=>item.key===key);if(!template)throw new NotFoundException();
   if(input.status==='NOT_NEEDED'&&!template.optional)throw new BadRequestException('Only optional tasks can be marked not needed.');
@@ -450,14 +454,14 @@ export class ItService {
    // Their accounts at other companies next (section 88): finishing the removal closes or keeps them.
    await lockCompanyAccounts(em,found.memberId);
    const removal=await em.getRepository(ItRemovalRequest).findOne({where:{id},lock:{mode:'pessimistic_write'}});if(!removal)throw new NotFoundException();
-   if(removal.completedAt)throw new ConflictException('This removal is finished and cannot be changed.');
-   if(removal.cancelledAt)throw new ConflictException('This removal was cancelled: the dispatcher is staying.');
+   if(removal.completedAt)throw reload('This removal is finished and cannot be changed.');
+   if(removal.cancelledAt)throw reload('This removal was cancelled: the dispatcher is staying.');
    // Planning is fine while it is scheduled; nothing is removed before the last day unless a manager asked for it now.
    const scheduled=removalScheduled(removal,usDay('latest'));
    if(scheduled&&(input.status==='COMPLETED'||input.status==='NOT_NEEDED'))throw new BadRequestException('They’re still working: tasks can be marked completed from their last day.');
    // Nothing is archived or turned off while they work, so nothing is recorded as done before then either.
    if(scheduled&&(input.emailDone||input.ringCentralOff?.length))throw new BadRequestException('They’re still working: record what you did from their last day.');
-   if(removal.version!==input.version)throw new ConflictException('This request changed. Reload before saving.');
+   if(removal.version!==input.version)throw reload('This request changed. Reload before saving.');
    const task=await em.getRepository(ItRemovalTask).findOneBy({requestId:id,key});if(!task)throw new NotFoundException();
    // Section 84: Business software completes, and the removal finishes, only once IT recorded each seat it must end.
    const seatsLeft=await seatsLeftToRecord(em,id,await removalSeatViews(em,removal.memberId));
@@ -469,14 +473,17 @@ export class ItService {
    // Checks what's saved too, so a removal recorded Deleted earlier can't be finished by a page that doesn't send it.
    if(key==='GOOGLE_WORKSPACE'&&(input.emailDone??removal.emailDone)==='DELETED'&&removal.emailAfter==='FORWARD')throw new BadRequestException(FORWARDING_NOT_DELETED);
    if(input.emailDone)removal.emailDone=input.emailDone;
-   if(input.ringCentralOff)removal.ringCentralOff=RINGCENTRAL_OFF.filter(item=>input.ringCentralOff!.includes(item));
+   const ticked=removal.ringCentralOff;
+   if(input.ringCentralOff)removal.ringCentralOff=ringCentralParts(input.ringCentralOff);
    // An older page (before section 40) completes RingCentral by saying what happened to the number, as it did then.
    const olderPage=key==='RINGCENTRAL'&&!!input.numberOutcome&&!input.ringCentralOff;
    if(olderPage&&input.status==='COMPLETED')removal.numberOutcome=input.numberOutcome!;
    if(key==='GOOGLE_WORKSPACE'&&input.status==='COMPLETED'&&removal.profile.companyEmail&&!emailHandedOver(removal.profile,removal.profile.companyEmail)&&!removal.emailDone)throw new BadRequestException('Choose what you did with the account first.');
    // Section 88: completed only once each email at another company is recorded. A step completed before stays so when its notes change.
    if(key==='GOOGLE_WORKSPACE'&&input.status==='COMPLETED'&&task.status!=='COMPLETED'&&emailsLeft(removal,await otherEmails(em,removal)).others.length)throw new BadRequestException(RECORD_EMAILS_FIRST);
-   if(key==='RINGCENTRAL'&&input.status==='COMPLETED'&&removal.profile.ringCentralNumber&&!handedOver(removal.profile,'RINGCENTRAL')&&!olderPage&&RINGCENTRAL_OFF.some(item=>!removal.ringCentralOff.includes(item)))throw new BadRequestException('Tick each one turned off first: the user, SMS, and inbound and outbound call recording.');
+   // Section 95: asked for when the step becomes Completed; one completed before stays so when its notes change.
+   const refusal=key==='RINGCENTRAL'&&removal.profile.ringCentralNumber&&!numberHandedOver(removal.profile,removal.profile.ringCentralNumber)&&!olderPage?ringCentralRefusal({was:task.status,now:input.status},ticked,removal.ringCentralOff):null;
+   if(refusal)throw new BadRequestException(refusal);
    const previous=task.status;task.status=input.status;task.notes=notes;task.updatedBy=user.id;await em.save(task);
    await em.getRepository(ItRemovalActivity).save({requestId:id,actorId:user.id,event:'TASK_UPDATED',metadata:{key,previousStatus:previous,newStatus:input.status,...(input.emailDone?{emailDone:input.emailDone}:{}),...(input.ringCentralOff?{ringCentralOff:removal.ringCentralOff.join(',')}:{})}});
    const tasks=await em.getRepository(ItRemovalTask).findBy({requestId:id});

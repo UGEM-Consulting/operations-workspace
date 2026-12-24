@@ -44,9 +44,10 @@ export class ItQueueDto {
  @IsIn(['ALL',...REQUEST_STATUSES]) status:RequestStatus|'ALL'='ALL';
  @trim() @IsString() @MaxLength(100) search='';
 }
-/** A task on a request about company accounts. Closing an email records what IT did with it (section 40). */
+/** A task on a request about company accounts. Closing an email records what IT did with it (section 40), closing a number what it turned off (section 95). */
 export class AccountTaskDto extends TaskUpdateDto {
  @IsOptional() @IsIn(EMAIL_DONE) emailDone?:EmailDone;
+ @IsOptional() @IsArray() @ArrayMaxSize(4) @IsIn(RINGCENTRAL_OFF,{each:true}) ringCentralOff?:RingCentralOff[];
 }
 /** A removal task. Google Workspace records what IT did with the account; RingCentral what was turned off (section 40). */
 /** Section 71 part B: ticking a follow-up after a removal, against the version the page showed. */

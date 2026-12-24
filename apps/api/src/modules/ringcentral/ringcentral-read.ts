@@ -2,12 +2,12 @@ import { BadRequestException, HttpException, Injectable, Logger, NotFoundExcepti
 import { ConfigService } from '@nestjs/config';
 import { DataSource, type EntityManager } from 'typeorm';
 import { openAccountMc, openMcAccounts, type OpenMcAccount } from '../company-accounts/accounts';
-import { accountOwners } from '../dispatch/shared-accounts';
+import { accountOwners, numberHandedOver } from '../dispatch/shared-accounts';
 import { CHECK_READERS } from '../google/google.service';
 import { mcDomains } from '../google/google-sources';
 import { JOB_RULES, readingHours } from '../health/job-runs';
 import { mailboxAnswers } from '../it/accounts-register';
-import { handedOver, type LeaveProfile, type RemovalProfile } from '../it/it.entity';
+import { type LeaveProfile, type RemovalProfile } from '../it/it.entity';
 import { stepVerdict, type StepVerdict } from '../it/step-verdict';
 import { phoneKey } from '../onboarding/already-here';
 import { countAttempt } from '../onboarding/rate-limit';
@@ -332,7 +332,7 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
       const profile = row.profile as RemovalProfile, target = make(row.memberId, profile.ringCentralNumber, profile.ringCentralExtension, profile.companyEmail);
       // The number stays on for whoever it was handed over to (section 40), or for someone working here who holds it now.
       const [holder] = target.number ? await accountOwners(this.db, 'RINGCENTRAL', target.number, row.memberId) : [];
-      const kept = handedOver(profile, 'RINGCENTRAL') || !!holder;
+      const kept = numberHandedOver(profile, profile.ringCentralNumber) || !!holder;
       // A number IT recorded as the company's own, no person's, may well stay on: said, never judged. One recorded before they left doesn't count, nor while this removal is open: IT finishes the number here first, as the register says.
       const companyLine = !row.open && !kept && !!target.numberKey && await mailboxAnswers(this.db, 'NUMBER', target.numberKey, row.memberId);
       return { ...target, companyLine, ...await step('it_removal_tasks'), open: row.open, expected: companyLine ? null : kept ? 'ENABLED' : 'DISABLED', keptFor: kept ? holder?.name ?? profile.shared?.handOverTo ?? null : null };

@@ -24,7 +24,7 @@ import { lockCatchUpLinks, lockTeam, memberPlace, paperworkTimeEnded, supportedD
 import { readLeaving } from './leaving-reasons';
 import { DispatchEvent, DispatchMember, ExistingMemberRecord, MemberAssignment, MemberNotice, MemberOtherName, MemberPaperDocument, MemberSharedAccount, MemberSupportLink, NO_MC, Position, positionLabel, type SharedKind, SupportType, Team } from './dispatch.entity';
 import { AccountOwnersDto, CloseAccountsDto, ExistingRowDto, LeftDayDto, MemberNamesDto, type SharedAction, UpdateExistingDto } from './dispatch.dto';
-import { accountOwners, formerOwners, formerOwnersOf, previousOwnerConflict, shareAccount, sharedKey, stopSharing, type FormerOwner } from './shared-accounts';
+import { accountOwners, followNumber, formerOwners, formerOwnersOf, previousOwnerConflict, shareAccount, sharedKey, stopSharing, type FormerOwner } from './shared-accounts';
 
 export const IMPORT_LOCK = 42002037;
 const LINK_DAYS = 14, NOT_LISTED_TEAM = 'No team yet', INDEPENDENT = 'Independent';
@@ -941,6 +941,7 @@ export class ExistingDispatchersService {
     set(field, value);
    }
    if (dto.personalPhone && usedByCurrent('personalPhone')) throw new ConflictException('Someone in the workspace already has this personal phone.');
+   const earlierNumber = record.ringCentralNumber;
    if (!handled.has('ringCentralNumber')) set('ringCentralNumber', dto.ringCentralNumber);
    set('personalPhone', dto.personalPhone);
    if (dto.telegram && !telegramUsername(dto.telegram)) throw new BadRequestException('Telegram should be a username, like @alexmoreno.');
@@ -974,6 +975,7 @@ export class ExistingDispatchersService {
    if (changed.includes('datEmail') || changed.includes('truckstopEmail')) { await syncRecordedSeats(em, id, user.id); await refreshRemovalSeats(em, id, user.id); }
    const accounts = changed.filter(field => ['companyEmail', 'ringCentralNumber', 'ringCentralExtension', 'datEmail', 'truckstopEmail'].includes(field));
    if (accounts.length) alerts = await this.correctRemoval(em, user, member, record, accounts, dto);
+   if (changed.includes('ringCentralNumber')) await followNumber(em, id, earlierNumber, record.ringCentralNumber, user.id);
    await em.getRepository(DispatchEvent).save({ memberId: id, teamId: null, event: 'EXISTING_UPDATED', actorId: user.id, metadata: { fields: changed, ...(confirmedPrevious.length ? { previousOwnerConfirmed: confirmedPrevious } : {}) } });
    return { id, version: member.version };
   });

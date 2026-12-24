@@ -155,7 +155,7 @@ export function itStatusSql(alias:string,tasks:'it_onboarding_tasks'|'it_removal
 export const REMOVAL_CHECKLIST: readonly {key:string;label:string;description:string;optional?:boolean}[] = [
  {key:'GOOGLE_WORKSPACE',label:'Google Workspace',description:'Archive, suspend or delete the account as the manager chose, and sign it out everywhere. Record what you did.'},
  {key:'DISPATCH_GROUP',label:'Dispatch group membership',description:'Remove them from the Dispatch group.'},
- {key:'RINGCENTRAL',label:'RingCentral',description:'Disable the user, with SMS and call recording (inbound and outbound) turned off. Don’t delete it: the number stays with the disabled user.'},
+ {key:'RINGCENTRAL',label:'RingCentral',description:'Disable the user and turn off SMS and call recording. Don’t delete it: the number stays with the disabled user.'},
  {key:'BUSINESS_SOFTWARE',label:'Business software',description:'Remove their access to every business app they had, including the load board seats below. List the apps in notes; never store credentials.'},
  {key:'SHARED_PASSWORDS',label:'Shared passwords',description:'Change any shared password they knew, such as carrier portal logins.'},
  {key:'EQUIPMENT',label:'Equipment',description:'Record the laptop and headset as returned, or Not needed when they used their own.',optional:true},
@@ -172,7 +172,18 @@ export const EMAIL_DONE=['ARCHIVED','SUSPENDED','DELETED'] as const;
 export type EmailDone=typeof EMAIL_DONE[number];
 export const RINGCENTRAL_OFF=['USER','SMS','INBOUND_RECORDING','OUTBOUND_RECORDING'] as const;
 export type RingCentralOff=typeof RINGCENTRAL_OFF[number];
-/** Their email or number goes to someone staying (section 35): IT keeps it open, so there's nothing to archive or turn off. */
+/**
+ * Whether a step may be saved with these parts (sections 40 and 95): all four to become Completed. One that stays Completed keeps
+ * what it has, or records all four: one completed before the parts were asked for never shows some of them done.
+ */
+export function ringCentralRefusal(step:{was:TaskStatus;now:TaskStatus},before:readonly RingCentralOff[],after:readonly RingCentralOff[]):string|null{
+ if(step.now!=='COMPLETED')return null;
+ const same=before.length===after.length&&before.every(item=>after.includes(item)),short=!(step.was==='COMPLETED'&&same)&&RINGCENTRAL_OFF.some(item=>!after.includes(item));
+ return short?'Tick each one turned off first: the user, SMS, and inbound and outbound call recording.':null;
+}
+/** The parts sent, each once and in the order they're listed. */
+export const ringCentralParts=(sent:readonly RingCentralOff[])=>RINGCENTRAL_OFF.filter(item=>sent.includes(item));
+/** Any email, or any number, of theirs goes to someone staying (section 35). Which one: emailHandedOver, and numberHandedOver in dispatch/shared-accounts. */
 export function handedOver(profile:Pick<RemovalProfile,'shared'>,kind:'EMAIL'|'RINGCENTRAL'){return !!profile.shared?.handOverToId&&profile.shared.usedBy.some(item=>item.kind===kind);}
 /** The same for one address (section 88): a hand-over of an email at another company says nothing about the main one. */
 export function emailHandedOver(profile:Pick<RemovalProfile,'shared'>,email:string){return !!profile.shared?.handOverToId&&profile.shared.usedBy.some(item=>item.kind==='EMAIL'&&item.value.toLowerCase()===email.toLowerCase());}

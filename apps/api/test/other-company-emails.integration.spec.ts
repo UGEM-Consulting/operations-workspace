@@ -678,6 +678,79 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
   /** Their main email at a connected MC's own domain (the form takes only example.test in tests). */
   const mainEmail = (memberId: string, email: string) => db.query(`UPDATE existing_member_records SET "companyEmail" = $2 WHERE "memberId" = $1`, [memberId, email]);
 
+  it('decides a hand-over number by number, so one at another company never answers for the main one (section 95)', async () => {
+    const OFF = ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'], memberId = await person('Casey', { companyEmail: MAIN, ringCentralNumber: '+1 555 555 0101' }), jordan = await person('Jordan');
+    // Two numbers at one company: only the one Jordan uses is kept.
+    const harbor = await account(memberId, null, { name: 'Harbor Line' }, '+15555550102'); await account(memberId, null, { name: 'Harbor Line' }, '+15555550103');
+    // Jordan uses the Harbor Line number, typed another way.
+    await db.query(`INSERT INTO member_shared_accounts ("memberId", "ownerMemberId", kind, value, "createdBy") VALUES ($1, $2, 'RINGCENTRAL', '(555) 555-0102', $3)`, [jordan, memberId, users.it.id]);
+    const id = await leave(memberId, { leftAt: `${addDays(usDay('latest'), 5)}T12:00:00.000Z`, handOverTo: jordan });
+    await db.query(`UPDATE it_removal_requests SET "dueOn" = $2 WHERE id = $1`, [id, usDay('latest')]);
+    const numbers = async (body: Row) => agents.it.patch(`/api/it/removals/${id}/tasks/RINGCENTRAL`).set(headers).send({ version: await version(id), ...body });
+    expect((await detail(id)).request.handedOver).toEqual({ email: false, number: false, elsewhere: [harbor] });
+    // That number is corrected: Jordan uses the corrected one, so it is still handed over.
+    const [{ version: at }] = await db.query(`SELECT version FROM member_company_accounts WHERE id = $1`, [harbor]);
+    await agents.it.patch(`/api/company-accounts/${harbor}`).set(headers).send({ version: at, ringCentralNumber: '+1 555 555 0112' }).expect(200);
+    expect((await detail(id)).request.handedOver).toEqual({ email: false, number: false, elsewhere: [harbor] });
+    expect((await agents.manager.get(`/api/dispatch/members/${memberId}`).set(headers).expect(200)).body.removal.numberHandedOver).toBe(false);
+    // The main number is closed, so its four ticks are asked for; before this the hand-over of another number waived them.
+    expect((await numbers({ status: 'COMPLETED', ringCentralOff: ['USER'] })).body.message).toBe('Tick each one turned off first: the user, SMS, and inbound and outbound call recording.');
+    expect((await numbers({ status: 'COMPLETED', ringCentralOff: OFF })).status).toBe(200);
+    expect((await numbers({ status: 'COMPLETED', notes: 'Checked.', ringCentralOff: OFF })).status).toBe(200);
+    expect((await numbers({ status: 'COMPLETED', ringCentralOff: ['SMS'] })).status).toBe(400);
+    // Jordan leaves first: the Harbor Line number closes too, so the step opens again and the main number's ticks stay.
+    await agents.manager.post(`/api/dispatch/members/${jordan}/leave`).set(headers).send({ version: (await db.query(`SELECT version FROM dispatch_members WHERE id = $1`, [jordan]))[0].version, leftAt: usDay('latest'), reason: 'Left.' }).expect(201);
+    const after = await detail(id);
+    expect(after.request).toMatchObject({ ringCentralOff: OFF, handedOver: { number: false, elsewhere: [] } });
+    expect(after.tasks.find((task: Row) => task.key === 'RINGCENTRAL').status).toBe('PENDING');
+    // A new number at another company opens only the step; a stale page is told to reload.
+    expect((await numbers({ status: 'COMPLETED', ringCentralOff: OFF })).status).toBe(200);
+    await agents.it.post('/api/company-accounts').set(headers).send({ memberId, companyName: 'YouPro', ringCentralNumber: '+1 555 555 0104' }).expect(201);
+    const added = await detail(id);
+    expect([added.tasks.find((task: Row) => task.key === 'RINGCENTRAL').status, added.request.ringCentralOff]).toEqual(['PENDING', OFF]);
+    expect((await agents.it.patch(`/api/it/removals/${id}/tasks/RINGCENTRAL`).set(headers).send({ version: 0, status: 'IN_PROGRESS' }).expect(409)).body.reason).toBe('RELOAD');
+  });
+  it('keeps the main number for whoever it is handed to, and forgets its ticks when that ends (section 95)', async () => {
+    const memberId = await person('Casey', { ringCentralNumber: '+1 555 555 0101' }), jordan = await person('Jordan');
+    await db.query(`INSERT INTO member_shared_accounts ("memberId", "ownerMemberId", kind, value, "createdBy") VALUES ($1, $2, 'RINGCENTRAL', '5555550101', $3)`, [jordan, memberId, users.it.id]);
+    const id = await leave(memberId, { leftAt: `${addDays(usDay('latest'), 5)}T12:00:00.000Z`, handOverTo: jordan });
+    await db.query(`UPDATE it_removal_requests SET "dueOn" = $2, "ringCentralOff" = '{USER}' WHERE id = $1`, [id, usDay('latest')]);
+    expect((await agents.manager.get(`/api/dispatch/members/${memberId}`).set(headers).expect(200)).body.removal.numberHandedOver).toBe(true);
+    // A typo corrected during the notice: still handed over, and Jordan's record follows.
+    const [{ version: at }] = await db.query(`SELECT version FROM dispatch_members WHERE id = $1`, [memberId]);
+    await agents.manager.patch(`/api/dispatch/members/${memberId}/existing`).set(headers).send({ version: at, ringCentralNumber: '+1 555 555 0111' }).expect(200);
+    expect((await detail(id)).request).toMatchObject({ handedOver: { number: true }, profile: { ringCentralNumber: '+1 555 555 0111', shared: { handOverToId: jordan, usedBy: [{ kind: 'RINGCENTRAL', value: '+1 555 555 0111' }] } } });
+    expect(await db.query(`SELECT value FROM member_shared_accounts WHERE "memberId" = $1 AND "endedAt" IS NULL`, [jordan])).toEqual([{ value: '+1 555 555 0111' }]);
+    // Nothing to turn off: completed without ticks.
+    await agents.it.patch(`/api/it/removals/${id}/tasks/RINGCENTRAL`).set(headers).send({ version: await version(id), status: 'COMPLETED' }).expect(200);
+    await agents.manager.post(`/api/dispatch/members/${jordan}/leave`).set(headers).send({ version: (await db.query(`SELECT version FROM dispatch_members WHERE id = $1`, [jordan]))[0].version, leftAt: usDay('latest'), reason: 'Left.' }).expect(201);
+    const after = await detail(id);
+    expect([after.request.handedOver.number, after.request.ringCentralOff, after.tasks.find((task: Row) => task.key === 'RINGCENTRAL').status]).toEqual([false, [], 'PENDING']);
+  });
+
+  it('a corrected number takes everyone who uses it along, unless IT’s setup still holds the earlier one (section 95)', async () => {
+    const uses = (memberId: string, ownerId: string) => db.query(`INSERT INTO member_shared_accounts ("memberId", "ownerMemberId", kind, value, "createdBy") VALUES ($1, $2, 'RINGCENTRAL', '(555) 555-0101', $3)`, [memberId, ownerId, users.it.id]);
+    const correct = async (memberId: string, ringCentralNumber: string) => { const [{ version: at }] = await db.query(`SELECT version FROM dispatch_members WHERE id = $1`, [memberId]);
+      await agents.manager.patch(`/api/dispatch/members/${memberId}/existing`).set(headers).send({ version: at, ringCentralNumber }).expect(200); };
+    const values = async () => (await db.query(`SELECT d."firstName", s.value, s."handedOverAt" IS NOT NULL AS handed FROM member_shared_accounts s JOIN dispatch_members d ON d.id = s."memberId" WHERE s."endedAt" IS NULL ORDER BY 1`)).map((row: Row) => [row.firstName, row.value, row.handed]);
+    const casey = await person('Casey', { ringCentralNumber: '+1 555 555 0101' }), jordan = await person('Jordan'), riley = await person('Riley');
+    await uses(jordan, casey); await uses(riley, casey);
+    // Their last day has come: Jordan has the number, and Riley uses it as Jordan's.
+    const id = await leave(casey, { handOverTo: jordan });
+    expect(await values()).toEqual([['Jordan', '(555) 555-0101', true], ['Riley', '(555) 555-0101', false]]);
+    const [setup] = await db.query(`INSERT INTO it_onboarding_requests ("memberId", purpose, "managerId", "requestedBy", profile, "assignedRingCentralPhoneNumber", "completedAt") VALUES ($1, 'SUPPORT', $2, $2, '{}', '+15555550101', now()) RETURNING id`, [casey, users.manager.id]);
+    // IT's setup says the earlier number is right, so the record alone changes.
+    await correct(casey, '+1 555 555 0109');
+    expect(await values()).toEqual([['Jordan', '(555) 555-0101', true], ['Riley', '(555) 555-0101', false]]);
+    expect((await detail(id)).request).toMatchObject({ handedOver: { number: true }, profile: { ringCentralNumber: '+15555550101' } });
+    // With no setup, the removal and both of them follow.
+    await db.query(`DELETE FROM it_onboarding_requests WHERE id = $1`, [setup.id]);
+    await db.query(`UPDATE existing_member_records SET "ringCentralNumber" = '+15555550101' WHERE "memberId" = $1`, [casey]);
+    await correct(casey, '+1 555 555 0111');
+    expect(await values()).toEqual([['Jordan', '+1 555 555 0111', true], ['Riley', '+1 555 555 0111', false]]);
+    expect((await detail(id)).request).toMatchObject({ handedOver: { number: true }, profile: { ringCentralNumber: '+1 555 555 0111' } });
+  });
+
   it('Undo leaving keeps a number that is still on, and closes one IT turned off even beside an email it kept', async () => {
     const memberId = await person('Casey', { companyEmail: MAIN }), jordan = await person('Jordan');
     const lake = await account(memberId, LAKE, { mcId: lakeside }, '+15555550101'), harbor = await account(memberId, HARBOR, { name: 'Harbor Line' }, '+15555550102');

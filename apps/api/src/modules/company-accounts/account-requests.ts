@@ -3,7 +3,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager, IsNull } from 'typeorm';
 import { DispatchEvent, DispatchMember, ExistingMemberRecord } from '../dispatch/dispatch.entity';
-import { ItOnboardingActivity, ItOnboardingRequest, PortalNotification, itStatus, type EmailAction, type EmailDone } from '../it/it.entity';
+import { ItOnboardingActivity, ItOnboardingRequest, PortalNotification, itStatus, ringCentralParts, ringCentralRefusal, type EmailAction, type EmailDone, type RingCentralOff, type TaskStatus } from '../it/it.entity';
 import { checkEmailChoice, FORWARDING_NOT_DELETED, lockSetupRequests, memberSetups, retireAccounts, setupAccounts } from '../it/removal';
 import { emailKeepers, lockCompanyAccounts } from '../it/other-emails';
 import { phoneKey } from '../onboarding/already-here';
@@ -14,6 +14,8 @@ import { ACCOUNT_TASKS, ItAccountActivity, ItAccountRequest, ItAccountTask, type
 import { CompanyAccount } from './company-accounts.entity';
 import { nameBefore } from '../dispatch/corrections';
 
+/** What the page shows is out of date, so it offers Reload. */
+const reload = (message: string) => new ConflictException({ message, reason: 'RELOAD' });
 const done = (task: Pick<ItAccountTask, 'status'>) => task.status === 'COMPLETED';
 /**
  * Someone's main accounts: what IT recorded on their setups (newest first), else what a manager recorded by hand. The
@@ -163,11 +165,12 @@ export class AccountRequestsService {
   });
  }
 
- async task(user: User, id: string, key: string, dto: { version: number; status: string; notes?: string; emailDone?: EmailDone }) {
+ async task(user: User, id: string, key: string, dto: { version: number; status: TaskStatus; notes?: string; emailDone?: EmailDone; ringCentralOff?: RingCentralOff[] }) {
   this.allowIt(user); await onboardingLimit(this.db, 'it-task:' + user.id, 120, 60);
   if (!ACCOUNT_TASKS.some(task => task.key === key)) throw new NotFoundException();
   if (dto.status === 'NOT_NEEDED') throw new BadRequestException('Each of these tasks is needed.');
   if (dto.emailDone && key !== 'CLOSE_EMAIL') throw new BadRequestException('Only closing the email records what was done with it.');
+  if (dto.ringCentralOff && key !== 'CLOSE_NUMBER') throw new BadRequestException('Only closing the number records what was turned off.');
   return this.db.transaction(async em => {
    // The order every writer takes (section 88): their setups for a move, the person, their company accounts, then the request.
    const found = await em.getRepository(ItAccountRequest).findOneBy({ id });
@@ -186,8 +189,14 @@ export class AccountRequestsService {
    if (key === 'CLOSE_EMAIL' && (dto.emailDone ?? request.emailDone) === 'DELETED' && request.emailAfter === 'FORWARD') throw new BadRequestException(FORWARDING_NOT_DELETED);
    if (dto.emailDone) request.emailDone = dto.emailDone;
    if (dto.status === 'COMPLETED' && key === 'CLOSE_EMAIL' && !request.emailDone) throw new BadRequestException('Choose what you did with the email first.');
+   if (key === 'CLOSE_NUMBER') {
+    // Section 95: the four parts, as a removal's RingCentral step. A page from before it sends none, so it is told to reload.
+    const parts = dto.ringCentralOff ? ringCentralParts(dto.ringCentralOff) : request.ringCentralOff, refusal = ringCentralRefusal({ was: task.status, now: dto.status }, request.ringCentralOff, parts);
+    if (refusal) throw new BadRequestException(dto.ringCentralOff ? refusal : 'Reload the page, then tick each one turned off.');
+    request.ringCentralOff = parts;
+   }
    const previous = task.status; Object.assign(task, { status: dto.status, notes, updatedBy: user.id }); await em.save(task);
-   await em.getRepository(ItAccountActivity).save({ requestId: id, actorId: user.id, event: 'TASK_UPDATED', metadata: { key, previousStatus: previous, newStatus: dto.status, ...(dto.emailDone ? { emailDone: dto.emailDone } : {}) } });
+   await em.getRepository(ItAccountActivity).save({ requestId: id, actorId: user.id, event: 'TASK_UPDATED', metadata: { key, previousStatus: previous, newStatus: dto.status, ...(dto.emailDone ? { emailDone: dto.emailDone } : {}), ...(dto.ringCentralOff ? { ringCentralOff: request.ringCentralOff.join(',') } : {}) } });
    const tasks = await em.getRepository(ItAccountTask).findBy({ requestId: id });
    if (tasks.every(done)) await this.finish(em, user, request);
    request.version += 1; await em.save(request);
@@ -198,9 +207,9 @@ export class AccountRequestsService {
  private async locked(em: EntityManager, id: string, version: number) {
   const request = await em.getRepository(ItAccountRequest).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
   if (!request) throw new NotFoundException();
-  if (request.completedAt) throw new ConflictException('This request is finished and cannot be changed.');
-  if (request.cancelledAt) throw new ConflictException('This request was cancelled.');
-  if (request.version !== version) throw new ConflictException('This request changed. Reload before saving.');
+  if (request.completedAt) throw reload('This request is finished and cannot be changed.');
+  if (request.cancelledAt) throw reload('This request was cancelled.');
+  if (request.version !== version) throw reload('This request changed. Reload before saving.');
   return request;
  }
 

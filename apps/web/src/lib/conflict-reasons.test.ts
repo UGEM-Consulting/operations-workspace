@@ -40,6 +40,8 @@ const REASON_CODES: Record<string, string[]> = {
   'api/src/modules/insurance/claims.ts': ['ON_HOLD'],
   // Section 81 slice 6: Co-driver for staff is off (also DAILY and MONTH, written in a ternary the scan doesn't see); all read by
   // features/co-driver/staff-co-driver.tsx, which checks the code first.
+  // Section 95: read by features/it/accounts.tsx (Update offers Reload).
+  'api/src/modules/company-accounts/account-requests.ts': ['RELOAD'],
   'api/src/modules/it/co-driver-staff.ts': ['OFF'],
   'api/src/modules/it/it.service.ts': ['RELOAD'],
   'api/src/modules/onboarding/onboarding.service.ts': ['ALREADY_HERE', 'ALREADY_HERE_EXPECTED', 'PHONE_ON_FILE', 'SUBMIT_LOCKED'],
