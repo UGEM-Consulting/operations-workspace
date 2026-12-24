@@ -147,6 +147,8 @@ export function systemHealth(): SystemHealth {
       job('RETENTION', { state: 'OFF', off: 'RETENTION', lastOkAt: null }), job('SIGNED_COPIES_DRIVERS', { state: 'NOTHING_YET', lastOkAt: null }), ...['SIGNED_COPIES_APPLICANTS', 'SCAN_SWEEPER', 'CLAIM_VIDEOS', 'HELP_REQUESTS'].map(name => job(name)),
       job('GOOGLE_READ', { state: 'FAILING', needsLook: true, lastOkAt: at(-1), lastFailedAt: at(0, -0.1), lastFinishedAt: at(0, -0.1), failureCode: 'TOKEN_HTTP_400' }),
       job('RC_READ', { ...never, state: 'NOT_SET_UP' }), job('REMOVAL_FOLLOW_UPS'), job('GOOGLE_TRANSFERS', { ...never, state: 'OFF', off: 'SERVER' }),
+      // Section 89: the demo's MCs have RingCentral accounts of their own: Bluebird's read works, Cedar Line's credentials are refused.
+      job('RC_READ', { mcName: 'Bluebird Logistics', connectionId: uid(89, 1) }), job('RC_READ', { mcName: 'Cedar Line Carriers', connectionId: uid(89, 2), state: 'FAILING', needsLook: true, reason: 'RC_REFUSED', lastOkAt: at(-2, -0.8), lastFailedAt: at(-2), lastFinishedAt: at(-2) }),
       // Section 75: Bluebird's own read (its checks are on).
       job('GOOGLE_READ', { domain: 'bluebird.example.test', mcName: 'Bluebird Logistics', connectionId: uid(75, 1) })],
     setup: { storage: 'gcs', email: true, emailStaffCodes: true, telegram: true, claude: true, google: true, googleChecks: true },

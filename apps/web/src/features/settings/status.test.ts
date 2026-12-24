@@ -69,8 +69,9 @@ describe('Settings status (section 78)', () => {
 
     it('counts the accounts that work and those that need new credentials, the main one only while it is set up', () => {
       const connections = [mc('a', 'Bluebird'), mc('b', 'Cedar', { state: 'REFUSED', refusedCode: 'RC_TOKEN_400' }), mc('c', 'Ridgeline', { state: 'NOT_TESTED' })];
-      assert.deepEqual(labels(status(connections)), ['1 connected', '1 needs new credentials']);
-      assert.deepEqual(labels(status(connections, main({ state: 'CONNECTED', configured: true, checksOn: true }))), ['2 connected', '1 needs new credentials', 'Main company: checks on']);
+      assert.deepEqual(labels(status(connections)), ['1 connected', '1 needs new credentials', 'Checks off']);
+      assert.deepEqual(labels(status([mc('a', 'Bluebird', { checksOn: true }), mc('b', 'Cedar', { state: 'REFUSED', checksOn: true }), mc('d', 'Harbor')])), ['2 connected', '1 needs new credentials', 'Checks on for 1']);
+      assert.deepEqual(labels(status(connections, main({ state: 'CONNECTED', configured: true, checksOn: true }))), ['2 connected', '1 needs new credentials', 'Checks on for 1']);
       assert.deepEqual(labels(status([])), ['Not connected']); assert.deepEqual(labels(status([], main({ state: 'CONNECTED', configured: true }))), ['Connected', 'Checks off']);
     });
     it('puts each refusal and each JWT near its date under Needs you, by name, with a button that says whose', () => {

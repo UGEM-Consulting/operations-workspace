@@ -1,6 +1,6 @@
 // Section 85 in the live demo: Settings › RingCentral, connected to a fictional main company account, the checks on.
 // Counts only; nothing names a person. Test connection answers the stored test and changes nothing.
-import type { RcCheck, RcCompare, RcCompareRow, RcConnection, RcConnections, RcLine, RcSettings, RcTest } from '../features/ringcentral/types.ts';
+import type { RcCheck, RcCompare, RcCompareRow, RcConnection, RcConnections, RcLine, RcReadNow, RcSettings, RcTest } from '../features/ringcentral/types.ts';
 import { accountsRegister } from './admin.ts';
 import { itDetail, leaveDetail, removalDetail } from './it.ts';
 import { at, byId, fullName, MCS, midday, PEOPLE, uid, type Person } from './world.ts';
@@ -13,16 +13,17 @@ export const rcSettings = (): RcSettings => ({ version: 2, checksOn: true, canTu
 /** Section 89: three MCs' own accounts: one connected, one whose JWT RingCentral refused, one not tested yet (its MC is only here, as the rules sheet names it). No secret or JWT is ever in the demo. */
 const DEMO_CONNECTIONS = (): RcConnection[] => {
   const mc = (index: number) => ({ id: MCS[index].id, name: MCS[index].name, mcNumber: MCS[index].number, accountsOnly: false });
-  return [{ id: uid(89, 1), mc: mc(1), version: 1, state: 'CONNECTED', clientId: 'rT8kQ2-demo-client', jwtExpiresAt: at(10), credentialsAddedAt: at(-20), credentialsAddedBy: 'Morgan Ellis', onlyTestUsers: 0, checksOn: false,
+  return [{ id: uid(89, 1), mc: mc(1), version: 1, state: 'CONNECTED', clientId: 'rT8kQ2-demo-client', jwtExpiresAt: at(10), credentialsAddedAt: at(-20), credentialsAddedBy: 'Morgan Ellis', onlyTestUsers: 0, checksOn: true, lastReadAt: at(0, -0.1), lastGoodReadAt: at(0, -0.1), lastFailureCode: null, lastReadUsers: 23, lastReadNumbers: 23, emptiesAt: at(30, -0.1), marks: 0,
     lastTestAt: at(-1), lastTest: { at: at(-1), passed: true, steps: [{ key: 'SIGN_IN', ok: true }, { key: 'ACCOUNT', ok: true }, { key: 'READ_USERS', ok: true, count: 23 }, { key: 'READ_NUMBERS', ok: true, count: 21, companyCount: 2 }, { key: 'FIELDS', ok: true }, { key: 'ROLE', ok: false, code: 'MORE_THAN_READ', warning: true, extension: '990' }] },
     testPassedAt: at(-1), refusedAt: null, refusedCode: null, createdAt: at(-20) },
-  { id: uid(89, 2), mc: mc(2), version: 1, state: 'REFUSED', clientId: 'mW4pZ9-demo-client', jwtExpiresAt: at(-2), credentialsAddedAt: at(-92), credentialsAddedBy: 'Morgan Ellis', onlyTestUsers: 0, checksOn: false,
+  { id: uid(89, 2), mc: mc(2), version: 1, state: 'REFUSED', clientId: 'mW4pZ9-demo-client', jwtExpiresAt: at(-2), credentialsAddedAt: at(-92), credentialsAddedBy: 'Morgan Ellis', onlyTestUsers: 0, checksOn: true, lastReadAt: at(-2), lastGoodReadAt: at(-2, -0.8), lastFailureCode: 'RC_TOKEN_400', lastReadUsers: 17, lastReadNumbers: 16, emptiesAt: at(28), marks: 0,
     lastTestAt: at(-2), lastTest: { at: at(-2), passed: false, steps: [{ key: 'SIGN_IN', ok: false, code: 'RC_TOKEN_400' }] }, testPassedAt: at(-92), refusedAt: at(-2), refusedCode: 'RC_TOKEN_400', createdAt: at(-92) },
-  { id: uid(89, 3), mc: { id: uid(89, 13), name: 'Ridgeline Freight', mcNumber: '700505', accountsOnly: false }, version: 1, state: 'NOT_TESTED', clientId: 'hB6vN1-demo-client', jwtExpiresAt: at(88), credentialsAddedAt: at(0, -1), credentialsAddedBy: 'Morgan Ellis', onlyTestUsers: 0, checksOn: false,
+  { id: uid(89, 3), mc: { id: uid(89, 13), name: 'Ridgeline Freight', mcNumber: '700505', accountsOnly: false }, version: 1, state: 'NOT_TESTED', clientId: 'hB6vN1-demo-client', jwtExpiresAt: at(88), credentialsAddedAt: at(0, -1), credentialsAddedBy: 'Morgan Ellis', onlyTestUsers: 0, checksOn: false, lastReadAt: null, lastGoodReadAt: null, lastFailureCode: null, lastReadUsers: null, lastReadNumbers: null, emptiesAt: null, marks: 0,
     lastTestAt: null, lastTest: null, testPassedAt: null, refusedAt: null, refusedCode: null, createdAt: at(0, -1) }];
 };
 export const rcConnections = (): RcConnections => ({ encryptionReady: true, needsTestUsers: false, connections: DEMO_CONNECTIONS(), mcs: [{ id: uid(89, 14), name: 'Lakeside Carriers', mcNumber: '700606', accountsOnly: false }] });
 export const rcConnection = (id: string) => DEMO_CONNECTIONS().find(one => one.id === id) ?? null;
+export const rcRead = (id: string): RcReadNow => { const one = rcConnection(id); return { read: true, readAt: at(0), users: one?.lastReadUsers ?? 0, numbers: one?.lastReadNumbers ?? 0 }; };
 export const rcTest = (): RcTest => ({ ...TEST(), at: at(0) });
 
 /**
@@ -36,15 +37,18 @@ export function rcCheck(kind: string, id: string): RcCheck | null {
   const status = detail.tasks.find(task => task.key === 'RINGCENTRAL')?.status;
   const number = setup ? setup.request.assignedRingCentralPhoneNumber ?? null : (removal ?? leave)!.request.profile.ringCentralNumber;
   const email = setup ? setup.request.companyEmail ?? null : (removal ?? leave)!.request.profile.companyEmail;
-  const base = { on: true, refused: false, byHand: false, reachable: true, waiting: false, checkedAt: at(0, -0.1), number };
+  // Whose account (slice 2a): Bluebird's own by its Google domain, Cedar Line's refused; any other company's isn't connected.
+  const bluebird = !!email?.endsWith('@bluebird.example.test');
+  const base = { on: true, refused: false, byHand: false, mcName: bluebird ? MCS[1].name : null, reachable: true, waiting: false, checkedAt: at(0, -0.1), number };
   if (!status || (!number && !email)) return { ...base, checkedAt: null, lines: {} };
-  if (email && !email.endsWith('@northwind.example.test')) return { ...base, byHand: true, checkedAt: null, lines: {} };
-  const closed = !!detail.request.completedAt, extension = setup?.request.ringCentralExtension ?? removal?.request.profile.ringCentralExtension ?? '214';
+  if (email?.endsWith('@cedar.example.test')) return { ...base, byHand: true, why: 'REFUSED', mcName: MCS[2].name, refused: true, refusedAt: at(-2), refusedCode: 'RC_TOKEN_400', checkedAt: null, lines: {} };
+  if (email && !bluebird && !email.endsWith('@northwind.example.test')) return { ...base, byHand: true, why: 'NO_ACCOUNT', checkedAt: null, lines: {} };
+  const closed = !!detail.request.completedAt, extension = setup?.request.ringCentralExtension ?? removal?.request.profile.ringCentralExtension ?? (bluebird ? '118' : '214');
   const line = (state: RcLine['state'], expected: RcLine['expected'], judged = true): RcCheck => ({ ...base, lines: { RINGCENTRAL: { state, expected, extension: state === 'NOT_FOUND' ? null : extension,
     verdict: closed || !judged || expected === null ? 'INFO' : state === expected ? 'MATCHES' : status === 'COMPLETED' ? 'DIFFERS' : 'INFO' } } });
   if (setup) return number ? line('ENABLED', 'ENABLED') : { ...line('ENABLED', 'ENABLED', false), lines: { RINGCENTRAL: { ...line('ENABLED', 'ENABLED', false).lines.RINGCENTRAL!, byEmail: true,
     // Slice 3: Use these fills in the step's dialog.
-    ...(closed ? {} : { fill: { number: '2025550142', extension: '214', others: [] } }) } } };
+    ...(closed ? {} : { fill: { number: bluebird ? '2025550152' : '2025550142', extension, others: [] } }) } } };
   if (removal) return line(closed ? 'DISABLED' : 'ENABLED', 'DISABLED');
   return line('ENABLED', null);
 }

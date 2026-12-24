@@ -75,8 +75,8 @@ export function RcSettingsView({ settings, withConnections = false }: { settings
     {settings.state === 'REFUSED' && settings.emptiesAt && <p className="text-sm text-muted-foreground">The stored copy of RingCentral’s users is emptied on <LocalTime iso={settings.emptiesAt} format="date"/> if no read works before then.</p>}
     {/* A wrong client ID or secret (RC_TOKEN_401) is told apart from a refused JWT, since its fix is different. */}
     {settings.state === 'REFUSED' && (settings.refusedCode === 'RC_TOKEN_401'
-      ? <Alert tone="danger" title="RingCentral refused the app’s client ID or secret">Checks are paused, and checklists show no RingCentral line until Test connection passes. Check the client ID and secret in the server’s settings against the app in the developer console.</Alert>
-      : <Alert tone="danger" title="RingCentral refused the JWT">Checks are paused, and checklists show no RingCentral line until a new JWT passes Test connection. Make a new JWT for the integration user in the developer console and put it in the server’s settings.</Alert>)}
+      ? <Alert tone="danger" title="RingCentral refused the app’s client ID or secret">Checks are paused, and the main company’s numbers show Checked by hand on checklists until Test connection passes. Check the client ID and secret in the server’s settings against the app in the developer console.</Alert>
+      : <Alert tone="danger" title="RingCentral refused the JWT">Checks are paused, and the main company’s numbers show Checked by hand on checklists until a new JWT passes Test connection. Make a new JWT for the integration user in the developer console and put it in the server’s settings.</Alert>)}
 
     {settings.state === 'NOT_CONFIGURED' ? <>
       <Card><CardHeader title="Before you connect" description="Done once, in RingCentral, by a Super Admin." actions={testAction}/>
@@ -116,7 +116,7 @@ export function RcSettingsView({ settings, withConnections = false }: { settings
       ]}/></div>
     </Disclosure>}
 
-    {connected && !withConnections && <Alert tone="info" title="Only the main company’s account">A number at an MC with its own RingCentral account shows as Checked by hand on IT’s checklists.</Alert>}
+    {connected && !withConnections && <Alert tone="info" title="Only the main company’s account is here">MCs’ own RingCentral accounts are set up by an everyday administrator.</Alert>}
     <p className="text-sm text-muted-foreground">Each change is recorded under Security. Nothing here changes RingCentral.</p>
 
     {test && <Dialog open size="sm" onClose={() => { setTest(null); testButton.current?.focus(); }} protectChanges={false} title="Test connection"

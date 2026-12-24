@@ -31,11 +31,13 @@ const FAILED: Record<string, string> = {
   KEY_UNREADABLE: 'The stored credentials can’t be opened with this server’s RINGCENTRAL_KEYS_ENCRYPTION_KEY.', NOT_LISTED: 'No test user is listed for this connection, so staging asked RingCentral nothing.',
 };
 const failureWords = (code: string | null | undefined) => FAILED[code ?? ''] ?? rcFailureWords(code) ?? 'The test failed. Try again in a few minutes.';
+/** Why a read of an MC's account failed, in words. */
+export const readFailureWords = (code: string | null | undefined) => FAILED[code ?? ''] ?? rcFailureWords(code, 'read') ?? 'The read failed. Try again in a few minutes.';
 const TITLES: Record<string, [passed: string, failed: string]> = { SIGN_IN: ['Signed in to RingCentral', 'Couldn’t sign in to RingCentral'], ACCOUNT: ['', 'Another account'], READ_USERS: ['Read users', 'Couldn’t read users'],
   READ_NUMBERS: ['Read direct numbers', 'Couldn’t read direct numbers'], FIELDS: ['Only the fields we keep', 'A step failed'] };
-const n = (count: number | undefined, one: string) => `${count ?? 0} ${one}${count === 1 ? '' : 's'}`;
+export const n = (count: number | null | undefined, one: string) => `${count ?? 0} ${one}${count === 1 ? '' : 's'}`;
 
-/** The JWT's date, once it is over too: nothing reads an MC's account by itself yet, so its state can't say so. */
+/** The JWT's date, once it is over too: with the checks off nothing asks RingCentral, so the state can't say so. */
 export const jwtOver = (expiresAt: string | null, now = Date.now()) => !!expiresAt && Date.parse(expiresAt) <= now;
 /** From 14 days before the JWT's date, and after it: the list, the MC's page and the Overview (the main company's too) all warn by this. A refusal already says more. */
 export const jwtEnding = (connection: { jwtExpiresAt: string | null; state: string }, now = Date.now()): 'SOON' | 'OVER' | null => !connection.jwtExpiresAt || connection.state === 'REFUSED' || connection.state === 'REMOVED' ? null
