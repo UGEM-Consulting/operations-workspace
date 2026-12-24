@@ -36,7 +36,7 @@ export function PasswordReadyDialog({ ready, onClose }: { ready: ReadyPassword; 
       <CopyRow label={ready.emailLabel ?? 'Email'} value={ready.email} />
       <CopyRow label={label} value={ready.password} onCopied={() => setCopied(true)} />
       {!byHand && <CopyButton text={`Sign-in page: ${signIn}\n${ready.emailLabel ?? 'Email'}: ${ready.email}\n${label}: ${ready.password}`} label="Copy all three" onCopied={() => setCopied(true)} />}
-      <Alert tone="warning" title="You won’t see this password again"><p>{secured ? 'Don’t send it to their email or Telegram: those may be taken too. They choose their own password when they sign in.' : twoStep ? 'They choose their own password when they sign in.' : 'Send it to them privately, not in a group chat. They choose their own password when they first sign in.'}</p></Alert>
+      <Alert tone="warning" title="You won’t see this password again"><p>{secured ? 'Don’t send it to their email or Telegram: those may be taken too. They choose their own password when they sign in.' : twoStep ? 'Don’t send it to their email or Telegram. They choose their own password when they sign in.' : 'Send it to them privately, not in a group chat. They choose their own password when they first sign in.'}</p></Alert>
       {ready.done && <p className="text-xs leading-5 text-muted-foreground">{ready.done}</p>}
     </div>
   </Dialog>;

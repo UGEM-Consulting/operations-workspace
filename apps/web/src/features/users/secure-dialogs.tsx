@@ -170,7 +170,8 @@ export function ResetTwoStepDialog({ person, told, onClose, onReset, onReload }:
         <Box title="What happens">
           <li>A new password is made. You see it once, and give it to {who} by phone or in person.</li>
           <li>{who} is signed out everywhere, and trusted devices are forgotten.</li>
-          <li>{person.required ? `${who} sets it up again when they sign in.` : `It’s optional for ${who}, so they sign in without a code until they turn it on again.`}</li>
+          <li>{person.required ? `${who} sets it up again when they sign in.` : `Two-step verification is optional for ${who}, so they sign in without a code until they turn it on again.`}</li>
+          <li>If Google or Telegram is connected, it stays connected.</li>
           {signature === true ? <li>Their saved signature is deleted. They can save it again.</li> : signature === 'unknown' && <li>Their saved signature, if they have one, is deleted. They can save it again.</li>}
         </Box>
         {/* In the signature line's place, and why the button is off meanwhile. */}

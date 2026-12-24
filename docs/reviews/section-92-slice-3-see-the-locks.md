@@ -17,7 +17,7 @@ SHOULD FIX (all fixed)
 LATER
 - Fixed with the above: your own row says "Another administrator can clear them" for 10 to 19 (wording); a password lock stays out of what Claude gets, tested in the API (tests); slice 4's cleanup list names this slice's temporary code (architect); Unlock may be refused once while both APIs run, in the sheet (database); the checks of the history row wait for it instead of a fixed time (tests).
 - Left: a computer where many wrong passwords were typed can stay refused a little after the page says they ended, now written in docs/areas/it.md (engineer, security); a browser clock running fast hides a live lock (engineer, architect, UX); Needs you says "Check with them now" about your own lock (UX, wording); a lock ending isn't announced (accessibility); focus after Unlock goes to the first alert, not the next (accessibility); the refusal for an account that is off is written twice, to share with slice 4 (architect).
-- The user's word: for 10 to 19 wrong passwords the button says Unlock and the dialog asks "Clear…?", as drawn (wording).
+- The user's word: for 10 to 19 wrong passwords the button says Unlock and the dialog asks "Clear…?", as drawn (wording). **Changed Dec 24, 2026** on the user's yes: the button, the row's menu and the dialog say Clear wrong passwords.
 
 DROPPED: a 403 test for Unlock (every route's roles are already checked in CI against docs/workflow/route-roles.json); added anyway, since it is one line in the refusal test.
 

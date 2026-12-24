@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { lockOf, lockRows, lockedPeople, nextEnd, type LockPerson } from './lock-words.ts';
+import { lockOf, lockRows, lockedPeople, nextEnd, unlockLabel, type LockPerson } from './lock-words.ts';
 
 const at = (minutes: number) => new Date(Date.UTC(2026, 11, 22, 15, minutes)).toISOString();
 const person = (firstName: string, lockedUntil: string | null, passwords?: [number, number]): LockPerson => ({ id: firstName, firstName, lastName: 'Example', lockedUntil,
@@ -10,6 +10,9 @@ const casey = person('Casey', at(42), [14, 30]), lee = person('Lee', null, [20, 
 describe('locks on Security (section 92 slice 3)', () => {
   it('puts the most serious first and leaves out who has none', () => {
     assert.deepEqual(lockedPeople([riley, avery, lee, casey]).map(item => item.firstName), ['Casey', 'Lee', 'Avery']);
+  });
+  it('names the button for what it does', () => {
+    assert.deepEqual([lockOf(casey, 0), lockOf(lee, 0), lockOf(avery, 0)].map(lock => unlockLabel(lock!.kind)), ['Unlock', 'Unlock', 'Clear wrong passwords']);
   });
   it('gives one lock for each person, wrong passwords beside wrong codes', () => {
     assert.deepEqual(lockOf(casey, 0), { kind: 'codes', until: at(42), ended: false, passwords: casey.passwords });
