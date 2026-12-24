@@ -860,12 +860,12 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S93 slice 1 | engineer, database | deploy-overlap | Should fix | The hourly wait reads the shared row, so the old server's refused sign-in stops the new one's checks for 55 minutes | fixed |
 | 2026-12-23 | S93 slice 1 | tests | test-gap | Should fix | The "never a code or the server's answer" test sends no code, reads no logs and matches 535 in timestamps | fixed |
 | 2026-12-23 | S93 slice 1 | engineer | missing-state | Later | A temporary 4xx answer from the email server counts as a refusal | later |
-| 2026-12-23 | S93 slice 1 | tests | test-gap | Later | No outbox test uses EMAIL_REFUSED | fixed for applicant updates; staff alerts and Safety reminders later |
+| 2026-12-23 | S93 slice 1 | tests | test-gap | Later | No outbox test uses EMAIL_REFUSED | fixed (slice 3) |
 | 2026-12-23 | S93 slice 1 | architect | duplicated-rule | Later | "Administrators can't use email codes" repeated in System health's SQL | fixed |
-| 2026-12-23 | S93 slice 1 | ux | wording | Later | EMAIL_REFUSED advice points to Try again when no message may offer it (slice 3) | later |
+| 2026-12-23 | S93 slice 1 | ux | wording | Later | EMAIL_REFUSED advice points to Try again when no message may offer it (slice 3) | fixed (slice 3) |
 | 2026-12-23 | S93 slice 1 | tests | test-gap | Later | The timer's checkAgain, and codes counting as a run, untested | later |
 | 2026-12-23 | S93 slice 1 | tests | test-gap | Later | Nodemailer's code and command pairs written by hand | later |
-| 2026-12-23 | S93 slice 1 | architect | scope-value | Later | NEVER_RETRY holds Telegram codes in the email module (slice 3) | later |
+| 2026-12-23 | S93 slice 1 | architect | scope-value | Later | NEVER_RETRY holds Telegram codes in the email module (slice 3) | fixed (slice 3) |
 | 2026-12-23 | S87 leftovers | engineer, architect | duplicated-rule | Should fix | The removal checklist's RingCentral line still put a company line before the open removal | fixed |
 | 2026-12-23 | S87 leftovers | tests, engineer | test-gap | Later | No compare test for a company line whose number is on an open removal | fixed |
 | 2026-12-23 | S89 slice 1b | security, privacy, database, tests, architect, engineer | security-boundary | Should fix | Main account’s id unknown: an app in the main account passed as the MC’s own | fixed |
@@ -916,11 +916,11 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S93 slice 2 | tests | test-gap | Later | Home's message numbers and the tile's sum untested | fixed |
 | 2026-12-23 | S93 slice 2 | wording | wording | Later | "Last 7 days, 8 waiting" can read as 8 more | fixed |
 | 2026-12-23 | S93 slice 2 | architect, ux | scope-value | Later | Home counts the outboxes twice; waiting left out silently if its read fails | later |
-| 2026-12-23 | S93 slice 2 | engineer, privacy, architect, database | wording | Later | A Safety batch refused for a changed role says "Account turned off" (slice 3) | later |
-| 2026-12-23 | S93 slice 2 | wording | wording | Later | "Set up the bot again" doesn't say where (slice 3) | later |
-| 2026-12-23 | S93 slice 2 | accessibility | accessibility | Later | Try again buttons don't name their message (slice 3) | later |
+| 2026-12-23 | S93 slice 2 | engineer, privacy, architect, database | wording | Later | A Safety batch refused for a changed role says "Account turned off" (slice 3) | fixed (slice 3) |
+| 2026-12-23 | S93 slice 2 | wording | wording | Later | "Set up the bot again" doesn't say where (slice 3) | fixed (slice 3) |
+| 2026-12-23 | S93 slice 2 | accessibility | accessibility | Later | Try again buttons don't name their message (slice 3) | fixed (slice 3) |
 | 2026-12-23 | S93 slice 2 | tests | demo-gap | Later | A wrong demo value for waiting or recent is dropped silently | fixed |
-| 2026-12-23 | S93 slice 2 | engineer | wording | Later | Pass 2: a message refused while its account was off, on again now, still says "Account turned off" (slice 3) | later |
+| 2026-12-23 | S93 slice 2 | engineer | wording | Later | Pass 2: a message refused while its account was off, on again now, still says "Account turned off" (slice 3) | fixed (slice 3) |
 | 2026-12-23 | S92 slice 4 | engineer, architect, database, tests | deploy-overlap | Should fix | Security fails on production's older API; Unlock's raw refusal; sheet says any order | fixed |
 | 2026-12-23 | S92 slice 4 | ux, wording, accessibility, engineer | missing-state | Should fix | Reset password: lost answer and CODE_NEEDED have no way out | fixed |
 | 2026-12-23 | S92 slice 4 | ux, accessibility | missing-state | Should fix | Account security link stopped by the editor behind the dialog | fixed |

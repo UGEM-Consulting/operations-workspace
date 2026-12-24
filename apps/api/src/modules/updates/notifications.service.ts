@@ -5,7 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
 import { webOrigins } from '../../config/environment';
 import { EmailService } from '../email/email.service';
-import { NEVER_RETRY } from '../email/failures';
+import { type MessageReason, NEVER_RETRY } from '../../common/delivery-reasons';
 import { DispatcherApplication, Invitation } from '../onboarding/entities';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { CLAIMS_ALERT_RECIPIENTS_SQL, EMERGENCY_ALERT_RECIPIENTS_SQL, GM_ESCALATION_SQL, IT_ALERT_RECIPIENTS_SQL, Role, SAFETY_LEADERS, User, UserStatus } from '../users/user.entity';
@@ -152,7 +152,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     return this.telegramView(user);
   }
 
-  private row(kind: NotificationKind, recipient: { applicationId?: string; recipientId?: string }, referenceId: string, channel: UpdateChannel, skipped: string | null): Row {
+  private row(kind: NotificationKind, recipient: { applicationId?: string; recipientId?: string }, referenceId: string, channel: UpdateChannel, skipped: MessageReason | null): Row {
     return { kind, applicationId: recipient.applicationId ?? null, recipientId: recipient.recipientId ?? null, referenceId, channel, status: skipped ? 'SKIPPED' : 'PENDING', failureCode: skipped };
   }
   /** People, the department's group or both, as Admin › Telegram says (section 34). Returns the person rows to send now. */
@@ -187,19 +187,19 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
   }
   private async deliver(ids: string[] | null) {
     for (const delivery of await this.claim(ids)) {
-      const result = await this.send(delivery).catch(() => 'FAILED');
+      const result = await this.send(delivery).catch((): MessageReason => 'FAILED');
       // Nothing went wrong when the alert no longer applies, or they no longer get this kind: recorded as skipped, not failed.
       const skipped = result === 'NO_LONGER_DUE' || result === 'NOT_RECIPIENT';
       if (result !== true && !skipped) this.logger.warn(`${delivery.kind} ${delivery.channel} notification failed: ${result}`);
       const final = result === true || NEVER_RETRY.has(result) || delivery.attempts >= DELIVERY_RETRY.maxAttempts;
       // Only this claim may finish the row.
       await this.db.getRepository(NotificationDelivery).update({ id: delivery.id, status: 'SENDING', attempts: delivery.attempts },
-        result === true ? { status: 'SENT', sentAt: new Date(), failureCode: null } : { status: skipped ? 'SKIPPED' : final ? 'FAILED' : 'PENDING', failureCode: result.slice(0, 32) });
+        result === true ? { status: 'SENT', sentAt: new Date(), failureCode: null } : { status: skipped ? 'SKIPPED' : final ? 'FAILED' : 'PENDING', failureCode: result });
     }
   }
   /** Resolves the recipient at send time (current email, connected chat, active account) and sends one message. */
-  private async send(delivery: Claimed): Promise<true | string> {
-    const telegram = (chatId: string, text: string) => this.telegram.sendMessage(chatId, text).then(() => true as const, (error: unknown) => error instanceof TelegramError ? error.code : 'FAILED');
+  private async send(delivery: Claimed): Promise<true | MessageReason> {
+    const telegram = (chatId: string, text: string) => this.telegram.sendMessage(chatId, text).then(() => true as const, (error: unknown): MessageReason => error instanceof TelegramError ? error.code : 'FAILED');
     if (delivery.kind === 'SETUP_COMPLETE') {
       const content = setupCompleteMessage();
       if (delivery.channel === 'EMAIL') {

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { MessageReason } from '../../common/delivery-reasons';
 
 /** A group or private message as the bot reads it. Section 50 reads claim reports from groups: captions, photos, replies and albums. */
 /** The largest PDF from Telegram kept for a claim report: what the BFF can pass so it can be opened (section 50). */
@@ -53,7 +54,7 @@ export const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replac
 /** A failure reduced to a safe code. Bot tokens appear in request URLs, so raw errors are never logged or returned. */
 export class TelegramError extends Error {
  /** retryAfter: the seconds Telegram asks to wait after a rate limit (its parameters.retry_after), when it says. */
- constructor(readonly code: string, readonly retryAfter?: number) { super(code); }
+ constructor(readonly code: MessageReason, readonly retryAfter?: number) { super(code); }
 }
 const REQUEST_TIMEOUT_MS = 10000;
 /** How long a waiting read asks Telegram to hold the request open when nothing is new (section 53: taps answered at once). */

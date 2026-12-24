@@ -210,6 +210,21 @@ integration('Applicant status updates by email and Telegram (disposable PostgreS
   await manager.post(`/api/onboarding/applications/${refused.id}/reviews`).set(headers).send({version:2,decisionType:'REJECT',reason:'Fictional reason',confirmed:true}).expect(201);await settle();
   expect((await deliveries(refused.id)).map(row=>[row.status,row.attempts,row.failureCode])).toEqual([['FAILED',1,'EMAIL_REFUSED']]);
  });
+ // Section 93 slice 3: checked again when it goes, on each channel, after a wait or Try again.
+ it('drops an update whose application has moved on, and still sends one that hasn’t',async()=>{
+  const {id,applicant}=await submitted('moved.updates@example.test');
+  await applicant.patch('/api/applicant/updates').set(headers).send({email:true,telegram:true}).expect(200);await connect(applicant,5151);
+  await rejectAndLose(id);await settle();
+  // As if the decision had been about an earlier state: the application isn't where this update says it is.
+  await db.query(`UPDATE dispatcher_applications SET status='SUBMITTED' WHERE id=$1`,[id]);
+  messages.length=0;emails.length=0;await age(id,'createdAt',11);updatesService().sweep();await settle();
+  expect(emails).toHaveLength(0);expect(messages).toHaveLength(0);
+  expect((await deliveries(id)).map(row=>[row.channel,row.status,row.failureCode]).sort()).toEqual([['EMAIL','SKIPPED','NO_LONGER_DUE'],['TELEGRAM','SKIPPED','NO_LONGER_DUE']]);
+  await db.query(`UPDATE dispatcher_applications SET status='REJECTED' WHERE id=$1`,[id]);
+  await db.query(`UPDATE applicant_update_deliveries SET status='PENDING',attempts=0,"failureCode"=NULL WHERE "applicationId"=$1`,[id]);await age(id,'claimedAt',11);
+  updatesService().sweep();await settle();
+  expect(emails).toHaveLength(1);expect(messages).toHaveLength(1);expect((await deliveries(id)).map(row=>row.status)).toEqual(['SENT','SENT']);
+ });
  // Section 50: group messages can outrun one batch, so a check reads batches until one comes back short (within POLL_BUDGET_MS).
  it('reads batches of Telegram updates until it is caught up and replies only after releasing the lock',async()=>{
   const {applicant}=await submitted('batch.updates@example.test');

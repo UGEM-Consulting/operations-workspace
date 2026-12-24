@@ -3,7 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { validateEnvironment } from '../src/config/environment';
 import type { DataSource } from 'typeorm';
 import { EmailService } from '../src/modules/email/email.service';
-import { deliveryFailureCode, NEVER_RETRY } from '../src/modules/email/failures';
+import { deliveryFailureCode } from '../src/modules/email/failures';
+import { MESSAGE_REASONS, NEVER_RETRY } from '../src/common/delivery-reasons';
 import { verificationEmail } from '../src/modules/email/verification-email';
 import { generateVerificationCode, VERIFICATION_CODE_PATTERN } from '../src/modules/onboarding/verification-code';
 const base = { PHONE_HASH_KEY: randomBytes(32).toString('base64'), NODE_ENV: 'production', DATABASE_URL: 'postgresql://localhost/operations', WEB_ORIGIN: 'https://workspace.example.test', CORS_ORIGINS: 'https://workspace.example.test', SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex') };
@@ -102,9 +103,9 @@ describe('Delivery attempts', () => {
     expect([code('EENVELOPE', 'RCPT TO'), code('EENVELOPE', 'API'), code('EENVELOPE')]).toEqual(['EENVELOPE', 'EENVELOPE', 'EENVELOPE']);
     // The sender, the content or the message: the server is refusing the workspace.
     expect([code('EENVELOPE', 'MAIL FROM'), code('EENVELOPE', 'DATA'), code('EMESSAGE', 'DATA'), code('EMESSAGE', 'MAIL FROM')]).toEqual(Array(4).fill('EMAIL_REFUSED'));
-    expect(['EAUTH', 'EENVELOPE', 'EMAIL_REFUSED', 'ETIMEDOUT', 'ECONNECTION', 'SEND_FAILED'].filter(item => NEVER_RETRY.has(item))).toEqual(['EAUTH', 'EENVELOPE', 'EMAIL_REFUSED']);
+    expect((['EAUTH', 'EENVELOPE', 'EMAIL_REFUSED', 'ETIMEDOUT', 'ECONNECTION', 'SEND_FAILED'] as const).filter(item => NEVER_RETRY.has(item))).toEqual(['EAUTH', 'EENVELOPE', 'EMAIL_REFUSED']);
     // notification_deliveries.failureCode and job_runs.failureCode hold 32 characters.
-    expect(Math.max(...[...NEVER_RETRY].map(item => item.length))).toBeLessThanOrEqual(32);
+    expect(Math.max(...MESSAGE_REASONS.map(item => item.length))).toBeLessThanOrEqual(32);
   });
   it('finishes background work before shutdown', async () => {
     const email = new EmailService(new ConfigService(validateEnvironment(base)), noDb);

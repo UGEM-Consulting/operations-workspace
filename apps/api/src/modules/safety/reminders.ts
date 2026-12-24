@@ -8,7 +8,7 @@ import type { Request } from 'express';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { webOrigins } from '../../config/environment';
 import { EmailService } from '../email/email.service';
-import { NEVER_RETRY } from '../email/failures';
+import { type MessageReason, NEVER_RETRY } from '../../common/delivery-reasons';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { TelegramClient, TelegramError } from '../updates/telegram.client';
 import { UpdatesService } from '../updates/updates.service';
@@ -34,17 +34,18 @@ const FIRST_AFTER_MS = 60_000, EVERY_MS = JOB_RULES.SAFETY_REMINDERS.everyMs;
 // The same outbox rules as the other notifications: stale PENDING and SENDING rows are claimed again, up to five attempts.
 const RETRY = { pendingAfter: '10 minutes', claimTimeout: '10 minutes', maxAttempts: 5, batch: 50 } as const;
 // Outcomes that mean there is nothing to send any more, recorded as SKIPPED: the document was renewed, its date was
-// corrected, the driver sent a new scan that waits for its check, or the driver left (or, for staff, nothing is still due).
-const NOTHING_TO_SEND = new Set(['RENEWED', 'CHANGED', 'WAITING', 'CLOSED']);
+// corrected, the driver sent a new scan that waits for its check, or the driver left (or, for staff, nothing is still due,
+// or they no longer work in Safety).
+const NOTHING_TO_SEND: ReadonlySet<MessageReason> = new Set<MessageReason>(['RENEWED', 'CHANGED', 'WAITING', 'CLOSED', 'NOT_RECIPIENT']);
 // Telegram failures after which the same message goes by email instead: the chat is gone or the bot was blocked.
-const TELEGRAM_GONE = new Set(['NOT_CONNECTED', 'FORBIDDEN']);
+const TELEGRAM_GONE: ReadonlySet<MessageReason> = new Set<MessageReason>(['NOT_CONNECTED', 'FORBIDDEN']);
 /** Final outcomes that never reached the staff member: their morning message's steps are released (sendStaff). */
-const UNREACHED = new Set(['INACTIVE', 'NO_ADDRESS', 'NOT_CONNECTED', 'FORBIDDEN']);
+const UNREACHED: ReadonlySet<MessageReason> = new Set<MessageReason>(['INACTIVE', 'NOT_RECIPIENT', 'NO_ADDRESS', 'NOT_CONNECTED', 'FORBIDDEN']);
 const DRIVER_LINK_MS = 7 * 86400_000, OWN_LINK_MS = 30 * 60_000;
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
 type Claimed = { id: string; reminderId: string | null; batchId: string | null; channel: Channel; status: string; attempts: number };
-type Outcome = { result: true | string; channel: Channel };
+type Outcome = { result: true | MessageReason; channel: Channel };
 type Message = { email: { subject: string; text: string; html: string }; telegram: string; button?: { text: string; url: string } };
 interface Subject { subject: 'DOCUMENT' | 'OWNER_DOCUMENT' | 'ANNUAL_REVIEW' | 'UNIT_REGISTRATION' | 'UNIT_INSPECTION' | 'UNIT_PERMIT'; subjectId: string; driverId: string | null; kind: string; dueOn: string;
  // Read with the subjects, so queueing needs no query per driver. A unit's date goes to its responsible Safety Manager.
@@ -256,7 +257,7 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
    if (result !== true && !NOTHING_TO_SEND.has(result)) this.logger.warn(`Reminder ${channel} failed: ${result}`);
    const final = result === true || NOTHING_TO_SEND.has(result) || NEVER_RETRY.has(result) || delivery.attempts >= RETRY.maxAttempts;
    await this.db.query(`UPDATE safety_reminder_deliveries SET status = $3, "failureCode" = $4, "sentAt" = $5, channel = $6 WHERE id = $1 AND status = 'SENDING' AND attempts = $2`,
-    [delivery.id, delivery.attempts, result === true ? 'SENT' : NOTHING_TO_SEND.has(result) ? 'SKIPPED' : final ? 'FAILED' : 'PENDING', result === true ? null : result.slice(0, 32), result === true ? new Date() : null, channel]);
+    [delivery.id, delivery.attempts, result === true ? 'SENT' : NOTHING_TO_SEND.has(result) ? 'SKIPPED' : final ? 'FAILED' : 'PENDING', result === true ? null : result, result === true ? new Date() : null, channel]);
   }
  }
  private send(delivery: Claimed): Promise<Outcome> {
@@ -268,7 +269,7 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   */
  private async deliverMessage(channel: Channel, chatId: string | null, address: string | null, message: Message, gone?: () => Promise<void>): Promise<Outcome> {
   if (channel === 'TELEGRAM') {
-   const result = chatId ? await this.telegram.sendMessage(chatId, message.telegram, message.button).then(() => true as const, (error: unknown) => error instanceof TelegramError ? error.code : 'FAILED') : 'NOT_CONNECTED';
+   const result = chatId ? await this.telegram.sendMessage(chatId, message.telegram, message.button).then(() => true as const, (error: unknown): MessageReason => error instanceof TelegramError ? error.code : 'FAILED') : 'NOT_CONNECTED';
    if (result === true || !TELEGRAM_GONE.has(result)) return { result, channel };
    if (result === 'FORBIDDEN' && gone) await gone();
    if (!address || !this.email.enabled) return { result, channel };
@@ -326,13 +327,15 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   // Couldn't reach them (left, changed role, a GM with no email allowed, or their chat is gone): a morning message's steps
   // are released, so the next run records them again for whoever should be told then (the Safety Director, if the driver's
   // Safety Manager became GM), and this person gets them again once they can be reached.
-  if (UNREACHED.has(outcome.result as string)) await this.db.query(`DELETE FROM safety_reminders r USING safety_reminder_batches b WHERE r."batchId" = b.id AND b.id = $1 AND b.kind = 'DAILY'`, [batchId]);
+  if (outcome.result !== true && UNREACHED.has(outcome.result)) await this.db.query(`DELETE FROM safety_reminders r USING safety_reminder_batches b WHERE r."batchId" = b.id AND b.id = $1 AND b.kind = 'DAILY'`, [batchId]);
   return outcome;
  }
  private async sendStaffOnce(batchId: string, channel: Channel): Promise<Outcome> {
   const [batch]: { recipientId: string; kind: 'DAILY' | 'WEEKLY'; day: string }[] = await this.db.query(`SELECT "recipientId", kind, to_char(day, 'YYYY-MM-DD') AS day FROM safety_reminder_batches WHERE id = $1`, [batchId]);
   const user = await this.db.getRepository(User).findOneBy({ id: batch.recipientId });
-  if (!user || user.status !== UserStatus.ACTIVE || ![Role.SAFETY_STAFF, ...SAFETY_LEADERS].includes(user.role)) return { result: 'INACTIVE', channel };
+  if (!user || user.status !== UserStatus.ACTIVE) return { result: 'INACTIVE', channel };
+  // On, with another role now: not for them any more, which isn't a failure (section 93).
+  if (![Role.SAFETY_STAFF, ...SAFETY_LEADERS].includes(user.role)) return { result: 'NOT_RECIPIENT', channel };
   const url = `${this.origin()}/safety/expiring`, today = usDay('latest');
   let message: Message;
   if (batch.kind === 'WEEKLY') message = weeklySummaryMessage(await this.weeklyCounts(today), url);

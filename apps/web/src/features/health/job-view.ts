@@ -1,5 +1,5 @@
 import type { SystemHealth } from '../../lib/api-schemas.ts';
-import { FAILURE_HELP, JOB, JOB_HELP, MISSING, REASON, SAME_PROBLEM, STATE, WAITING_HELP, WHY } from './words.ts';
+import { FAILURE_HELP, FIX_FIRST, JOB, JOB_HELP, MESSAGE_HELP, MISSING, REASON, SAME_PROBLEM, STATE, WAITING_HELP, WHY } from './words.ts';
 
 /** Section 90: what System health says about its jobs. The API decides each job's state; this only puts it into words. */
 export type Job = SystemHealth['jobs'][number];
@@ -9,7 +9,8 @@ export type Line = { text: string; iso?: string; link?: { label: string; href: s
 export const JOBS_SHOWN = 10, MESSAGES_SHOWN = 10, PROBLEMS_SHOWN = 5;
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 export const jobName = (job: Job) => { const label = JOB[job.job]?.label ?? job.job; return job.mcName ? `${label}: ${job.mcName}` : label; };
-export const whyWords = (code: string | null | undefined) => (code ? WHY[code] ?? code.replace(/_/g, ' ').toLowerCase() : 'Something went wrong');
+/** A code nobody wrote words for (a database error's number) stands after the words, for whoever looks into it. */
+export const whyWords = (code: string | null | undefined) => (code && Object.hasOwn(WHY, code) ? WHY[code] : `Something went wrong${code ? ` (${code})` : ''}`);
 
 const sameProblem = (key: string) => (Object.hasOwn(SAME_PROBLEM, key) ? SAME_PROBLEM[key] : key);
 /** How often the job runs. After a refused sign-in, email is checked less often (section 93). */
@@ -167,12 +168,26 @@ export function banner(data: Pick<SystemHealth, 'jobs' | 'counts' | 'setup'>): B
   return data.setup.telegram ? { tone: 'success', jobs: false, title: 'Everything is working', text } : { tone: 'info', jobs: false, title: 'Telegram isn’t set up', text };
 }
 
-/** Why a message failed. For an account that is turned off now, that says it all: nothing else can be done about it. */
-export const whyFailed = (message: Pick<Message, 'failureCode' | 'turnedOff'>) => (message.turnedOff ? 'INACTIVE' : message.failureCode);
+/** Why a message failed. For an account that is turned off now, that says it all: nothing else can be done about it. One that was off then may be on again. */
+export const whyFailed = (message: Pick<Message, 'failureCode' | 'turnedOff'>) => (message.turnedOff ? 'INACTIVE' : message.turnedOff === false && message.failureCode === 'INACTIVE' ? 'WAS_INACTIVE' : message.failureCode);
 export const isTurnedOff = (message: Pick<Message, 'failureCode' | 'turnedOff'>) => message.turnedOff ?? message.failureCode === 'INACTIVE';
 /** What stands where Try again would be, for a message that can't be tried again; nothing for one being sent. */
 export const notRetried = (message: Pick<Message, 'outbox' | 'status' | 'failureCode' | 'turnedOff' | 'retriedAt'>) => message.retriedAt ? 'Tried again already' : !['STAFF', 'APPLICANT'].includes(message.outbox) ? 'Not offered'
   : message.status !== 'FAILED' ? null : isTurnedOff(message) ? 'Not offered' : 'Too old, or no longer applies';
+/** Reading Telegram can fail while the bot still sends (another reader, or a message that couldn't be saved); these stop both. */
+const BOT_DOWN = ['REJECTED', 'NETWORK', 'TIMEOUT', 'SERVER'];
+/**
+ * Section 93: what Try again's dialog says first about the message's channel as it is now. DOWN: it would fail again. REFUSED:
+ * only an email that goes shows whether it is fixed. Nothing while it works, or while only staff codes have no sender.
+ */
+export function retryAdvice(channel: string, data: Pick<SystemHealth, 'jobs'> & { setup: Pick<SystemHealth['setup'], 'telegram' | 'email'> }): { state: 'DOWN' | 'REFUSED'; first: string; title: string; todo: string } | null {
+  const email = channel === 'EMAIL', name = email ? 'Email' : 'Telegram', down = (first: string, key: string) => ({ state: 'DOWN' as const, first, title: 'Fix this first', todo: FIX_FIRST[key] ?? FIX_FIRST.NO_CONNECTION });
+  if (email ? !data.setup.email : !data.setup.telegram) return down(`${name} isn’t set up, so it can’t go.`, email ? 'EMAIL' : 'TELEGRAM');
+  const job = data.jobs.find(item => item.job === (email ? 'SENDING_EMAIL' : 'TELEGRAM_READ')), code = job?.failureCode ?? '';
+  if (!job || stateOf(job) !== 'FAILING' || fromSetting(job) || (!email && !BOT_DOWN.includes(code))) return null;
+  if (sameProblem(code) === 'EMAIL_REFUSED') return { state: 'REFUSED', first: 'If you’ve fixed it, try again: an email that goes clears Failing.', title: 'Not fixed yet?', todo: FIX_FIRST.EMAIL_REFUSED };
+  return down(`${name} is still failing, so it would fail again.`, code);
+}
 /** Each problem on the page once, with what to do: the jobs' first, in the order they are listed, then what waits, then the messages'. */
 export function problems(data: Pick<SystemHealth, 'jobs' | 'messages' | 'waiting'> & { setup: Pick<SystemHealth['setup'], 'telegram' | 'email'> }) {
   const keys = sortJobs(data.jobs.filter(needsLook)).flatMap(job => {
@@ -183,10 +198,17 @@ export function problems(data: Pick<SystemHealth, 'jobs' | 'messages' | 'waiting
   const ofJobs = new Set<string | null>(keys.map(key => sameProblem(key === 'LATE' && keys.includes('LATE_TELEGRAM') ? 'LATE_TELEGRAM' : key)));
   const ofMessages = new Set(data.messages.filter(row => row.status !== 'SENDING').map(whyFailed).map(code => code && sameProblem(code)));
   const waits = [...new Set((data.waiting ?? []).map(line => waitsForSetup(line, data.setup) || 'WAITING' as const))].map(key => ({ key, ...WAITING_HELP[key] }));
-  const words = (list: Iterable<string | null | undefined>) => [...list].flatMap(key => {
+  // A job runs again by itself and a message that failed doesn't, so a problem both have says what to do about each.
+  const forJobs = [...ofJobs].flatMap(key => {
     if (!key) return [];
     if (Object.hasOwn(JOB_HELP, key)) return [{ key, ...JOB_HELP[key] }];
-    return Object.hasOwn(FAILURE_HELP, key) ? [{ key, title: whyWords(key), ...FAILURE_HELP[key] }] : [];
+    if (!Object.hasOwn(FAILURE_HELP, key)) return [];
+    const { means, todo } = FAILURE_HELP[key], message = ofMessages.has(key) && Object.hasOwn(MESSAGE_HELP, key) ? ` For a message: ${MESSAGE_HELP[key].todo.replace(/^./, first => first.toLowerCase())}` : '';
+    return [{ key, title: whyWords(key), means, todo: todo + message }];
   });
-  return [...words(ofJobs), ...waits, ...words([...ofMessages].filter(key => !ofJobs.has(key)))];
+  const forMessages = [...ofMessages].flatMap(key => {
+    const help = key && !ofJobs.has(key) ? Object.hasOwn(MESSAGE_HELP, key) ? MESSAGE_HELP[key] : Object.hasOwn(FAILURE_HELP, key) ? FAILURE_HELP[key] : null : null;
+    return key && help ? [{ key, title: whyWords(key), ...help }] : [];
+  });
+  return [...forJobs, ...waits, ...forMessages];
 }

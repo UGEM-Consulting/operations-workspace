@@ -9,7 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager, IsNull, MoreThan } from 'typeorm';
 import { webOrigins } from '../../config/environment';
 import { EmailService } from '../email/email.service';
-import { NEVER_RETRY } from '../email/failures';
+import { type MessageReason, NEVER_RETRY } from '../../common/delivery-reasons';
 import { ApplicationActivity, ApplicationReview, DispatcherApplication, Invitation } from '../onboarding/entities';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { DECISION_STATUSES, type DecisionStatus, statusMessage } from './status-messages';
@@ -472,9 +472,9 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
  async queue(em: EntityManager, application: DispatcherApplication, review: ApplicationReview) {
   if (!DECISION_STATUSES.includes(review.newStatus)) return;
   const settings = await this.settingsFor(em, application.id);
-  const telegramSkipped = !this.telegram.enabled ? 'DISABLED' : settings.telegramChatId ? null : 'NOT_CONNECTED';
+  const telegramSkipped: MessageReason | null = !this.telegram.enabled ? 'DISABLED' : settings.telegramChatId ? null : 'NOT_CONNECTED';
   // Telegram chosen but unusable and email off (older records): fall back to email so the decision still arrives.
-  const channels: [UpdateChannel, boolean, string | null][] = [
+  const channels: [UpdateChannel, boolean, MessageReason | null][] = [
    ['EMAIL', settings.email || (settings.telegram && telegramSkipped !== null), this.email.enabled ? null : 'DISABLED'],
    ['TELEGRAM', settings.telegram, telegramSkipped],
   ];
@@ -522,15 +522,18 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
    const settings = await this.settingsFor(this.db.manager, application.id);
    const content = statusMessage(review.newStatus as DecisionStatus, application.id, `${webOrigins({ WEB_ORIGIN: this.config.getOrThrow<string>('WEB_ORIGIN') })[0]}/apply/resume`, application.applicantAccessUntil);
    for (const delivery of claimed.filter(row => row.reviewId === id)) {
-    let result: true | string;
-    if (delivery.channel === 'EMAIL') result = invitation.email ? await this.email.sendStatusUpdate(invitation.email, content) : 'NO_ADDRESS';
+    let result: true | MessageReason;
+    // Checked again when it goes (section 93): after a wait or Try again, the application may have moved on from this decision.
+    if (application.status !== review.newStatus) result = 'NO_LONGER_DUE';
+    else if (delivery.channel === 'EMAIL') result = invitation.email ? await this.email.sendStatusUpdate(invitation.email, content) : 'NO_ADDRESS';
     else if (!settings.telegramChatId) result = 'NOT_CONNECTED';
-    else result = await this.telegram.sendMessage(settings.telegramChatId, content.telegram).then(() => true as const, (error: unknown) => error instanceof TelegramError ? error.code : 'FAILED');
-    if (result !== true) this.logger.warn(`${delivery.channel === 'EMAIL' ? 'Email' : 'Telegram'} status update failed: ${result}`);
+    else result = await this.telegram.sendMessage(settings.telegramChatId, content.telegram).then(() => true as const, (error: unknown): MessageReason => error instanceof TelegramError ? error.code : 'FAILED');
+    const skipped = result === 'NO_LONGER_DUE';
+    if (result !== true && !skipped) this.logger.warn(`${delivery.channel === 'EMAIL' ? 'Email' : 'Telegram'} status update failed: ${result}`);
     // Transient failures return to PENDING for the sweeper until the attempts run out. Only this claim may finish the row.
     const final = result === true || NEVER_RETRY.has(result) || delivery.attempts >= DELIVERY_RETRY.maxAttempts;
     await this.db.getRepository(ApplicantUpdateDelivery).update({ id: delivery.id, status: 'SENDING', attempts: delivery.attempts },
-     result === true ? { status: 'SENT', sentAt: new Date(), failureCode: null } : { status: final ? 'FAILED' : 'PENDING', failureCode: result.slice(0, 32) });
+     result === true ? { status: 'SENT', sentAt: new Date(), failureCode: null } : { status: skipped ? 'SKIPPED' : final ? 'FAILED' : 'PENDING', failureCode: result });
    }
   }
  }
