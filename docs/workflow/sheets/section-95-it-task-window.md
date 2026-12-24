@@ -31,7 +31,7 @@ Screens: Design System section 95 (TaskWindow*Screen and NumberOff*Screen, sourc
 - **A number handed over to someone staying** has no ticks: "Keep open", then "Handed over to …. Keep the number: remove their user and give the number to …'s." This is decided number by number, for the main one too. One rule (`numberHandedOver`, digits compared) is used everywhere the hand-over is read.
 - **A number someone staying also uses, not handed over,** shows the page's warning on its row.
 - **A record belongs to the number it was made for.** If the number is corrected, its row is open again. A change to another company's number, or its hand-over, opens only that row and the step; the main number's ticks stay.
-- **When the removal finishes,** a number counts as off when all four were recorded, or when its step was Completed before this with no record for it. An account at another company with only a number then becomes Closed on their page; today it stays Active. "Nothing to close" on an account's email doesn't keep its recorded number open.
+- **When the removal finishes,** a number counts as off when all four were recorded, or when its step was Completed before this with no record for it. A handed-over number never counts as off, so its account stays as it is. An account at another company with only a number then becomes Closed on their page; today it stays Active. "Nothing to close" on an account's email doesn't keep its recorded number open.
 - **Already Completed** steps and finished requests stay as they are and say "Completed before the workspace asked for each part." Editing only the notes of a Completed step is allowed. The four are asked for when a step becomes Completed, and can't be unticked while it stays Completed.
 - **Accounts at other companies** (the side card) stays, and says "Their numbers are in the RingCentral step" in place of "Remove each RingCentral user by hand".
 - **Step texts** become "Disable the (RingCentral) user and turn off SMS and call recording. Don't delete it: the number stays with the disabled user." In a removal with other numbers: "Do the same for each number below, except one marked Keep open."
@@ -68,9 +68,9 @@ Until its slice is built, a kind opens as a page, as today. Links from anywhere 
 - **Same content:** the window shows the task's own page: the same steps, buttons, refusals and View only note. There is one copy to maintain, and one page header that knows how to draw itself in the window.
 - **Address:** the address becomes the task's own, as today. Copying it, opening it in a new tab (Ctrl or middle click) or following a Telegram link shows the full page.
 - **Refresh** shows the same task as a full page **(default, confirm)**. **Open as a page** in the window does the same. On a phone that button is left out: the window already fills the screen.
-- **Close:** the X, Esc and browser Back all do the same: back to the list or board, with the same filter, page and scroll. A click outside doesn't close it, like every dialog here.
+- **Close:** the X, Esc and browser Back all do the same: back to the list or board, with the same filter, page and scroll. X and Esc ask about unsaved text first, then go back. A click outside doesn't close it, like every dialog here.
 - **A link to another IT task** (from a task or Co-driver) shows that task in the window, and closing it goes back to the one before. Pressed on a task's full page, it opens a window over that page.
-- **How it is built:** a fixed panel over the page, with the page behind it switched off (inert). It is not a browser dialog, because those would switch off Co-driver, messages and menus. They stay where they are and keep working over the window.
+- **How it is built:** a fixed panel over the page, with the page behind it switched off (inert: the sidebar, top bar and content, not Co-driver or messages). For screen readers it is a dialog named by its title, without aria-modal, which would hide Co-driver and messages from them. It is not a browser dialog, because those would switch off Co-driver, messages and menus. They stay where they are and keep working over the window.
 - **Never a window on a window:** Update, Archive in Google and the other dialogs take the task window's place while open, so each names the person or task under its title. Closing or saving brings the task back at the same spot, with anything typed in it still there. Only the photo and PDF viewers open over it, as they fill the screen.
 - **Unsaved changes:** a typed answer or note on a help request asks "Leave without sending what you typed?" on every way out: X, Esc, Back, Open as a page and links. It is the browser's own question, as on other pages, so Cancel returns to the same place. Today the page loses the text without asking; the full page gets the same question. Dialogs ask as today. Steps already saved never ask. While something saves, the window stays open.
 - **The list behind** updates after each save and when the window closes, so a finished task leaves its tab and a card changes column.
@@ -112,7 +112,7 @@ A close request with two parts ticked, a removal with a number at another compan
 - Next and Previous task in the window, and windows for other departments.
 
 ### Slices
-1. **Close the number** gets the four ticks, the removal's step shows its own, and hand-over is decided by number (1–2 days).
+1. **Close the number** gets the four ticks, the removal's step shows its own, and hand-over is decided by number (1–2 days). Until slice 2, the sentence about other companies' numbers leaves out a handed-over one and says to keep it.
 2. **Numbers at other companies** in a removal, with Undo leaving (2 days).
 3. **The window**, with Co-driver, messages, the session alert and menus working over it, and account and seat requests (3 days). The visual check in CI also opens a task from the list.
 4. **Setups, removals and leave** in the window (1–2 days).

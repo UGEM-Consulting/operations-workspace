@@ -60,7 +60,7 @@ const TICKS = (on, legend = 'Turned off', help = 'Completed needs all four ticke
 
 // The window: the task's own page, with its title in the header.
 const COD = "h('button', { type: 'button', className: 'cod', 'aria-label': 'Co-driver' }, h(U.Icon, { name: 'co-driver' }), h('span', null, 'Co-driver'))";
-const WIN = ({ title, badge, meta, tools = [], body, close = true, cod }) => `h('div', { className: 'twin', role: 'dialog', 'aria-modal': 'true', 'aria-label': ${T(title)} },
+const WIN = ({ title, badge, meta, tools = [], body, close = true, cod }) => `h('div', { className: 'twin', role: 'dialog', 'aria-label': ${T(title)} },
   h('header', null, h('div', null, h('div', { className: 'ttl' }, h('h2', null, ${T(title)}), ${badge || 'null'}), ${meta ? P(meta, 'meta') : 'null'}),
     h('div', { className: 'hacts' }, h('div', { className: 'hacts onlywide' }, ${tools.length ? tools.join(', ') : 'null'}), ${close === 'only' ? 'null' : `h('span', { className: 'onlywide' }, ${ICONB('maximize', 'Open as a page')})`}, ${ICONB('x', 'Close')})),
   h('div', { className: 'tbody' }, ${tools.length ? `h('div', { className: 'tools onlyphone' }, ${tools.join(', ')}), ` : ''}${body}))${cod ? `, ${COD}` : ''}`;

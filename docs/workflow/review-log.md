@@ -981,6 +981,30 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-24 | RingCentral without a main account | architect | scope-value | Later | Compare’s old single-account fields still required by the web; the API drops them in the same later release | fixed (web) |
 | 2026-12-24 | RingCentral without a main account | tests | test-gap | Later | Old-settings and account-refusal tests claimed more than they checked | fixed |
 | 2026-12-24 | RingCentral without a main account | ux | design-mismatch | Later | pages100.cjs still draws the main company | fixed (note) |
+| 2026-12-24 | S95 design | architect | duplicated-rule | Should fix | Handing over any number excuses the main one | fixed |
+| 2026-12-24 | S95 design | database, architect, ux | deploy-overlap | Should fix | Steps completed before slice 2 leave their numbers Active | fixed |
+| 2026-12-24 | S95 design | database, architect | missing-state | Should fix | Undo, Rehire and Cancel notice ignore number records | fixed |
+| 2026-12-24 | S95 design | database, architect | db-integrity | Should fix | A record survives a corrected number | fixed |
+| 2026-12-24 | S95 design | database, architect | db-integrity | Should fix | Another company’s number wipes the main ticks | fixed |
+| 2026-12-24 | S95 design | database, wording | db-integrity | Should fix | What one history entry holds isn’t stated | fixed |
+| 2026-12-24 | S95 design | database | deploy-overlap | Should fix | Notes on a Completed step refused | fixed |
+| 2026-12-24 | S95 design | wording | role-scope | Should fix | Emergency administrator said to tick and complete | fixed |
+| 2026-12-24 | S95 design | wording | wording | Should fix | Step says to disable a kept number | fixed |
+| 2026-12-24 | S95 design | ux, wording | missing-state | Should fix | Update doesn’t name the person or main number | fixed |
+| 2026-12-24 | S95 design | ux, wording | missing-state | Should fix | No words once every number is recorded | fixed |
+| 2026-12-24 | S95 design | ux, wording | design-mismatch | Should fix | Other companies card missing; says remove the user | fixed |
+| 2026-12-24 | S95 design | wording | wording | Should fix | Older-page refusal misleads on a removal | fixed |
+| 2026-12-24 | S95 design | architect, ux, accessibility | scope-value | Should fix | A native modal makes Co-driver, messages and menus inert | fixed |
+| 2026-12-24 | S95 design | architect | missing-state | Should fix | Links on a task’s full page open the window | fixed |
+| 2026-12-24 | S95 design | ux, accessibility, architect, wording | missing-state | Should fix | Typed text lost by other ways out | fixed |
+| 2026-12-24 | S95 design | accessibility, ux | accessibility | Should fix | Focus after dialogs and content changes unstated | fixed |
+| 2026-12-24 | S95 design | accessibility, ux | accessibility | Should fix | Co-driver open over the window: Esc, focus, not drawn | fixed |
+| 2026-12-24 | S95 design | architect, database, wording, ux | scope-value | Later | X same as Back, column definition, clearer words, no Open as a page on phones, the visual check opens the window | fixed |
+| 2026-12-24 | S95 design | accessibility | accessibility | Later | Heading levels in the window; whether 44px covers content shared with the full page | open |
+| 2026-12-24 | S95 design (pass 2) | database | db-integrity | Should fix | A handed-over number would count as off once its step is Completed | fixed |
+| 2026-12-24 | S95 design (pass 2) | architect | missing-state | Should fix | Between slices 1 and 2 the step names a handed-over number to disable | fixed |
+| 2026-12-24 | S95 design (pass 2) | architect | missing-state | Should fix | A second Esc can’t be stopped by the Back guard | fixed |
+| 2026-12-24 | S95 design (pass 2) | accessibility | accessibility | Should fix | aria-modal hides Co-driver and messages from screen readers | fixed |
 
 ## Proposed checks
 
@@ -1171,6 +1195,12 @@ From the section 89 slice 1c code review (Dec 23)
 From RingCentral without a main account (Dec 24):
 - **test-gap:** one shared test helper for MC Google connections that throws when the domain is the suite’s GOOGLE_WORKSPACE_DOMAIN, so a fixture can’t hold a state the service refuses.
 - **deploy-overlap:** a script that lists the API paths the web on dev and main reads, and fails when a branch removes one its sheet’s “During the deploy” doesn’t name (S89 slice 2b, S92 slice 4).
+
+From the S95 design (Dec 24):
+- **duplicated-rule:** the proposed script that fails on kind-only EMAIL hand-over tests also covers RINGCENTRAL (S84, S85, S86, S88 slice 1, S95 design).
+- **db-integrity:** one test over each recorded field (email, number): correct the value and expect the row open with the main record kept (S88 design, S95 design).
+- **missing-state:** one test that Undo leaving and Cancel notice handle every removal event that records work (S88 design, S95 design).
+- **accessibility:** build "Focus after a row's button removes itself", with a dialog opened from the window (now also S95 design).
 
 ## Built checks
 
@@ -1383,3 +1413,5 @@ From S94 slice 2 (Dec 24):
 - **accessibility:** "Focus after a self-removing button" also with a row action that removes its own row.
 - **deploy-overlap:** "Missing isn't null", now also S94 slice 2.
 - **demo-gap:** each list's reasons and states in one table, each needing a demo record (also S88 slice 1).
+| 2026-12-24 | S95 design | Heading levels inside the task window (its title over the cards’) | accessibility |
+| 2026-12-24 | S95 design | 44px on phones for small buttons in content the window shares with the full page | accessibility |
