@@ -1,3 +1,4 @@
+import { phoneKeyOf } from '../../lib/phone.ts';
 /**
  * The four things IT turns off by hand in RingCentral when a number is closed (sections 40 and 95: NumberOffUpdateScreen,
  * NumberOffStatesScreen), and the words for them on the step, in Update and in the history.
@@ -21,4 +22,11 @@ export function offWords(recorded: unknown): string | null {
   if (!parts.length) return null;
   const words = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
   return `${words[0].toUpperCase()}${words.slice(1)} off`;
+}
+
+/** Whose email or number others use too: the main one, or the company it is at, so one never reads as the other (section 95). */
+export function usedByLabel(item: { kind: 'EMAIL' | 'RINGCENTRAL'; value: string }, profile: { companyEmail?: string | null; ringCentralNumber?: string | null; companyAccounts?: { company: string; companyEmail: string | null; ringCentralNumber: string | null }[] }) {
+  const email = item.kind === 'EMAIL', key = (value: string | null | undefined) => !value ? '' : email ? value.trim().toLowerCase() : phoneKeyOf(value), own = key(item.value);
+  const at = key(email ? profile.companyEmail : profile.ringCentralNumber) === own ? undefined : profile.companyAccounts?.find(account => key(email ? account.companyEmail : account.ringCentralNumber) === own)?.company;
+  return at ? `${at} ${email ? 'email' : 'number'} also used by` : `${email ? 'Email' : 'Number'} also used by`;
 }

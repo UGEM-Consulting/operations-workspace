@@ -36,7 +36,7 @@ import { seatLine } from '@/features/load-boards/seat-count';
 import { SeatLines } from '@/features/load-boards/seat-lines';
 import { type ItTask, type NumberOutcome, type RemovalDetail, type RemovalSeat, taskDone, taskOutcomes, type TaskOutcome } from './types';
 import { OffBefore, OffParts, OffTicks } from './ringcentral-off';
-import { allOff, offWords, TICK_FIRST, type RingCentralOff } from './ringcentral-words';
+import { allOff, offWords, TICK_FIRST, usedByLabel, type RingCentralOff } from './ringcentral-words';
 import { TaskGuide } from './guides';
 import { actionWord, allEmailsStepText, doneWord, emailDoneOptions, startDone, emailAfterText, emailStepText, type EmailDone } from './email-words';
 
@@ -222,7 +222,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
      ...(profile.companyEmail&&!emailHanded?[{label:request.emailDone?'Email':'Email afterwards',value:current?emailAfterText(request.emailAction,request.emailAfter==='FORWARD',request.forwardToName,request.emailDone):request.emailAfter==='FORWARD'?`Forward to ${request.forwardToName??'the manager'}, 30 days`:'Suspend only'}]:!profile.companyEmail&&others.length&&request.emailAction?[{label:'Email afterwards',value:actionWord(request.emailAction)}]:[]),
      {label:'RingCentral number',value:profile.ringCentralNumber,mono:true,emptyLabel:profile.noSetupRecord?'Not recorded':'None recorded'},
      ...(sharing?.uses??[]).map(item=>({label:item.kind==='EMAIL'?'Uses company email':'Uses RingCentral number',value:<><span className="block break-all">{item.value}</span><span className="block text-[13px] text-muted-foreground">{item.handedOver?'Handed over to them':`${item.owner??'Someone else'}’s, shared`}</span></>})),
-     ...(sharing?.usedBy??[]).map(item=>({label:item.kind==='EMAIL'?'Email also used by':'Number also used by',value:`${item.users.join(', ')}${handOver?` · handed over to ${handOver}`:''}`})),
+     ...(sharing?.usedBy??[]).map(item=>({label:usedByLabel(item,profile),value:`${item.users.join(', ')}${handOver?` · handed over to ${handOver}`:''}`})),
      ...(profile.ringCentralExtension?[{label:'Extension',value:profile.ringCentralExtension,mono:true}]:[]),
      ...(profile.ringCentralNumber&&!current?[{label:'The number',value:outcomeLabel(request.numberOutcome),emptyLabel:'Chosen in the RingCentral task'}]:[]),
      ...(profile.ringCentralNumber&&current&&request.numberOutcome?[{label:'The number',value:outcomeLabel(request.numberOutcome)}]:[]),
