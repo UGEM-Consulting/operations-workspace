@@ -46,3 +46,7 @@ Making an existing person an administrator, changing your own email, the open-re
 | 7 | You | Secure account on them, then on someone who isn’t an administrator | A code for the first only | Computer |
 | 8 | You | Edit the fictional administrator to Dispatch manager and tick Safety | "What changes" lists both, and says other administrators get a message, if there are any | Computer |
 | 9 | You | Turn the fictional account off | No code is asked: they are no administrator any more | Computer |
+
+**Result (Dec 23, 2026, run by Claude with new fictional administrators, all turned off afterwards):** all 9 steps passed on staging's pages. Also checked: the API refuses each change with no code; a signed-in administrator is signed out by Sign out everywhere and keeps their password; Secure account ends the old password and its new one works; turning off someone who still is an administrator needs a code. Not checked: the text of the Telegram messages (the user's), the lock after 6 wrong codes (it would lock the shared staging administrator; the API suite covers it), Safari.
+
+**Staging visual check (Dec 23, 2026, 10:22–10:45 PM, every role, 274 page loads):** nothing new; the 3 problems it found are the 3 already in the baseline.
