@@ -162,3 +162,5 @@ On dev 06e09dac, run by Claude with new fictional accounts, turned off after.
 - **Passed:** after a refusal, Cancel reads the page again in Unlock (unlocked by someone else first; the alert goes), Sign out everywhere, Secure account and Reset two-step (the account turned off meanwhile). An ordinary Cancel doesn't.
 - **Not tested there:** Unlink Google's dialog (needs a linked account), and "Whole workspace", "One MC" and "Nobody here" (no such rows on staging; unit tests cover the words).
 - **Staging visual check:** 274 page loads, 3 problems, all 3 in the baseline.
+
+**The clearer words (dev 3f9d6549, Dec 24):** staging test passed (Clear wrong passwords, Reset two-step and the password dialog); staging visual check 274 page loads, 3 problems, all 3 in the baseline.

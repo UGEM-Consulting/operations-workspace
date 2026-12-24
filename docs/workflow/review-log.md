@@ -1217,6 +1217,14 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-23 | S88 slice 2 | Focus lost if the whole request finishes or is cancelled behind an open Google dialog | accessibility |
 | 2026-12-22 | S92 design | Limit how often one account can be unlocked in an hour | security-boundary |
 | 2026-12-22 | S92 design | Record Telegram connected and disconnected in the security history | privacy-scope |
+| 2026-12-24 | S94 design | Add "check what they changed" to the password screen's Next list | scope-value |
+| 2026-12-24 | S94 design | See history link in the lock alert | scope-value |
+| 2026-12-24 | S94 design | MC name on Google rows, the domain under it | wording |
+| 2026-12-24 | S94 design | Removing an MC's Google connection isn't in each person's own history | security-boundary |
+| 2026-12-24 | S94 design | An end date for security history, starting with trusted-device sign-ins | privacy-scope |
+| 2026-12-24 | S94 design | FilterBar tabs are always announced as "Status" | accessibility |
+| 2026-12-24 | S94 design | Shared page buttons are 32px on phones | accessibility |
+| 2026-12-24 | S94 design | Fewer sort choices on Security › People | scope-value |
 
 From S90 slice 2 (Dec 23):
 - wording (third case, worth building): every failure code the API can record, RingCentral’s and Google’s included, has words in `WHY` and `FAILURE_HELP` (S85 slice 1, System health 2+3, S90 slice 2).
@@ -1269,6 +1277,26 @@ From S90 slice 2 (Dec 23):
 | 2026-12-23 | S93 slice 4 | architect | test-gap | Later | New alerts with a bell notice, and new outboxes, are added by hand | later |
 | 2026-12-24 | S92 wording | wording | wording | Should fix | The history still said Unlocked by an administrator after Clear wrong passwords | fixed |
 | 2026-12-24 | S92 wording | wording | wording | Later | "leave them to end" on the card of many locks; the sheet's menu line still said Unlock for 10 to 19 | fixed |
+| 2026-12-24 | S94 design | security, wording | security-boundary | Should fix | History's coverage overstated after a takeover | fixed in the design |
+| 2026-12-24 | S94 design | ux | missing-state | Should fix | Alert links open People, not the history | fixed in the design |
+| 2026-12-24 | S94 design | ux, architect | scope-value | Should fix | See history a slice after the view it opens | fixed in the design |
+| 2026-12-24 | S94 design | architect, database, ux, accessibility | scope-value | Should fix | "Google email differs" can't happen | fixed in the design |
+| 2026-12-24 | S94 design | architect, database, security, privacy | design-mismatch | Should fix | MC RingCentral switch keeps no direction | fixed in the design |
+| 2026-12-24 | S94 design | wording, architect, database | wording | Should fix | Row words incomplete or untrue | fixed in the design |
+| 2026-12-24 | S94 design | privacy, architect | privacy-scope | Should fix | Whole metadata still reaches the browser | fixed in the design |
+| 2026-12-24 | S94 design | database, wording, architect | deploy-overlap | Should fix | Required events, missing Google field, release words | fixed in the design |
+| 2026-12-24 | S94 design | database | db-integrity | Should fix | Page order has no tie-break | fixed in the design |
+| 2026-12-24 | S94 design | ux, wording | missing-state | Should fix | 10 to 19 wrong passwords shows no reason | fixed in the design |
+| 2026-12-24 | S94 design | ux, wording, accessibility | missing-state | Should fix | Clear filters undefined | fixed in the design |
+| 2026-12-24 | S94 design | ux, wording | missing-state | Should fix | Alerts not placed; Show them opens a mixed list | fixed in the design |
+| 2026-12-24 | S94 design | ux, accessibility, wording | missing-state | Should fix | Phone rows lose email, You and the alert | fixed in the design |
+| 2026-12-24 | S94 design | accessibility | missing-state | Should fix | No phone screen for one person | fixed in the design |
+| 2026-12-24 | S94 design | accessibility | accessibility | Should fix | Focus lost after self-removing controls | fixed in the design |
+| 2026-12-24 | S94 design | accessibility | accessibility | Should fix | Trusted-devices tick under 40px | fixed in the design |
+| 2026-12-24 | S94 design | architect, database | duplicated-rule | Should fix | Kind-to-tab map has no home or test | fixed in the design |
+| 2026-12-24 | S94 design | wording, ux | wording | Should fix | Off means account and two-step | fixed in the design |
+| 2026-12-24 | S94 design | privacy, security | privacy-scope | Should fix | "Isn't logged" too strong | fixed in the design |
+| 2026-12-24 | S94 design | wording, privacy, judge | design-mismatch | Should fix | Examples the workspace refuses | fixed in the design |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
@@ -1293,3 +1321,9 @@ From S93 slice 4 (Dec 23):
 - **missing-state:** a table test of alert kind × the record's state after it: the linked list's filter includes that record.
 - **test-gap / demo-gap:** "Demo records keep what they send" also fails when an API answer's optional `.catch()` field is dropped (S81 slices 2 and 6, S86 slice 1, S93 slices 2 and 4).
 - **test-gap:** a typed record over every alert kind saying which bell notice it leaves, or none, so a new kind fails typecheck until answered.
+
+From the S94 design (Dec 24):
+- **deploy-overlap:** "Missing isn't null", now also S94 design: parse a saved answer from main's API with each changed page's schema.
+- **accessibility:** build "Focus after a self-removing button", filter and tab links included (now also S94 design).
+- **accessibility:** the visual check fails on controls under 40px at 390px, checkbox labels included (now also S94 design).
+- **duplicated-rule:** every security event kind has a tab and words; built with S94 slice 1.
