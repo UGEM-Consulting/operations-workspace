@@ -9,6 +9,7 @@ import type { GoogleCheck } from '@/features/google/types';
 import { useRouter } from 'next/navigation';
 import { phoneLabel } from '@/lib/phone';
 import { focusAfterReload } from './reload-focus';
+import { DialogRefusal } from './dialog-refusal';
 import { WhoThisIs } from './who';
 import { RemovalFollowUps } from './follow-ups';
 import { useState } from 'react';
@@ -26,7 +27,7 @@ import { Progress } from '@/components/ui/feedback';
 import { DescriptionList } from '@/components/ui/description-list';
 import { Timeline } from '@/components/ui/timeline';
 import { Dialog } from '@/components/ui/dialog';
-import { Alert, Notice } from '@/components/ui/alert';
+import { Alert } from '@/components/ui/alert';
 import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { useToast } from '@/components/ui/toast';
@@ -85,7 +86,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
  const needsEmailDone=current&&!scheduled&&editing?.key==='GOOGLE_WORKSPACE'&&!!profile.companyEmail&&!emailHanded;
  // One completed before the ticks were asked for shows none while it stays Completed (section 95).
  const closesNumber=current&&!scheduled&&editing?.key==='RINGCENTRAL'&&!!profile.ringCentralNumber&&!numberHanded;
- const beforeTicks=closesNumber&&editing.status==='COMPLETED'&&taskStatus==='COMPLETED'&&!request.ringCentralOff?.length,needsTicks=closesNumber&&!beforeTicks;
+ const beforeTicks=closesNumber&&editing.status==='COMPLETED'&&taskStatus==='COMPLETED'&&!request.ringCentralOff?.length&&!turnedOff.length,needsTicks=closesNumber&&!beforeTicks;
  // The API's due day: a leaving recorded after the last day is due the day IT was asked (an older API sends none).
  const dueDay=request.dueDay??request.dueOn,due=!closed&&!scheduled&&dueDay<=today();
  async function record(){
@@ -126,7 +127,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
   if(taskStatus==='BLOCKED'&&!notes.trim()){setTaskError('Describe what is blocking this task.');return;}
   if(needsOutcome&&taskStatus==='COMPLETED'&&!outcome){setTaskError('Choose what happens to the RingCentral number.');return;}
   if(needsEmailDone&&taskStatus==='COMPLETED'&&!emailDone){setTaskError('Choose what you did with the account.');return;}
-  if(needsTicks&&taskStatus==='COMPLETED'&&editing.status!=='COMPLETED'&&!allOff(turnedOff)){setTaskError(TICK_FIRST);return;}
+  if(needsTicks&&taskStatus==='COMPLETED'&&!allOff(turnedOff)){setTaskError(TICK_FIRST);return;}
   setPending('task');setTaskError('');
   try{
    const updated=await mutate<RemovalDetail>(`it/removals/${request.id}/tasks/${editing.key}`,'PATCH',{version:request.version,status:taskStatus,notes,...(needsOutcome&&outcome?{numberOutcome:outcome}:{}),...(needsEmailDone&&emailDone?{emailDone}:{}),...(needsTicks?{ringCentralOff:turnedOff}:{})});
@@ -256,7 +257,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
   <Textarea id="removal-notes" label={taskStatus==='BLOCKED'?'Blocked reason':'Notes'} optional={taskStatus!=='BLOCKED'} name="notes" defaultValue={editing.notes} required={taskStatus==='BLOCKED'} maxLength={1000} hint="Visible to IT only. Don’t put passwords in notes."/>
   {data.drafts&&!readOnly&&<NoteDrafts checklist="REMOVAL" requestId={request.id} stepKey={editing.key}/>}
   {completing&&<div className="space-y-3 rounded-md bg-warning-background p-4 text-sm text-warning"><p className="font-semibold">This finishes the removal.</p><p>Every task will be completed or marked not needed. The checklist becomes read-only and the manager who marked them as left receives a portal notification.</p><Checkbox name="confirmCompletion" required label="I confirm their access is removed." className="text-foreground"/></div>}
-  <Notice message={stale?`${taskError} Reloading clears what you typed here.`:taskError} error/><PendingHint pending={pending==='task'}/>
+  <DialogRefusal message={taskError} reload={stale}/><PendingHint pending={pending==='task'}/>
  </form>
  </Dialog>}
  {recording&&<Dialog open onClose={()=>setRecording(null)} title={`Record ${profile.displayName}’s seat as ended in ${PROVIDER_NAME[recording.provider]}?`} description={`${recording.account} · ${recording.signInEmail}`} busy={pending==='seat'} protectChanges={false} closeLabel={recordError?'Close':'Cancel'}

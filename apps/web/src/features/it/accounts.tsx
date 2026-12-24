@@ -2,6 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { phoneLabel } from '@/lib/phone';
 import { focusAfterReload } from './reload-focus';
+import { DialogRefusal } from './dialog-refusal';
 import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { PageCrumb } from '@/components/shell-context';
@@ -13,7 +14,7 @@ import { Progress } from '@/components/ui/feedback';
 import { DescriptionList } from '@/components/ui/description-list';
 import { Timeline } from '@/components/ui/timeline';
 import { Dialog } from '@/components/ui/dialog';
-import { Alert, Notice } from '@/components/ui/alert';
+import { Alert } from '@/components/ui/alert';
 import { LocalTime } from '@/components/ui/local-time';
 import { useToast } from '@/components/ui/toast';
 import { Badge, StatusBadge, statusLabel } from '@/components/ui/status-badge';
@@ -63,7 +64,7 @@ export function ItAccountRequestView({ initial, google = null, readOnly = false,
   const closedEmail = profile.close.find(item => item.label === 'Company email')?.value;
   // Closing a number records the four things turned off in RingCentral (section 95), as a removal does.
   // One completed before they were asked for shows no ticks while it stays Completed.
-  const closesNumber = editing?.key === 'CLOSE_NUMBER' && request.ringCentralOff !== undefined, beforeTicks = closesNumber && editing.status === 'COMPLETED' && status === 'COMPLETED' && !request.ringCentralOff?.length;
+  const closesNumber = editing?.key === 'CLOSE_NUMBER' && request.ringCentralOff !== undefined, beforeTicks = closesNumber && editing.status === 'COMPLETED' && status === 'COMPLETED' && !request.ringCentralOff?.length && !turnedOff.length;
   const needsTicks = closesNumber && !beforeTicks, closedNumber = profile.close.find(item => item.label === 'RingCentral number')?.value;
   const field = editing?.key === 'NEW_EMAIL' ? { label: 'New company email', prompt: 'new company email', type: 'email', max: 254, recorded: request.newCompanyEmail ?? '' }
     : editing?.key === 'NEW_NUMBER' ? { label: 'New RingCentral number', prompt: 'new RingCentral number', type: 'tel', max: 40, recorded: request.newRingCentralNumber ?? '' } : null;
@@ -79,7 +80,7 @@ export function ItAccountRequestView({ initial, google = null, readOnly = false,
     const notes = String(new FormData(event.currentTarget).get('notes') ?? '');
     if (status === 'BLOCKED' && !notes.trim()) { setError('Describe what is blocking this task.'); return; }
     if (needsEmailDone && status === 'COMPLETED' && !emailDone) { setError('Choose what you did with the email.'); return; }
-    if (needsTicks && status === 'COMPLETED' && editing.status !== 'COMPLETED' && !allOff(turnedOff)) { setError(TICK_FIRST); return; }
+    if (needsTicks && status === 'COMPLETED' && !allOff(turnedOff)) { setError(TICK_FIRST); return; }
     if (field && status === 'COMPLETED' && !account.trim()) { setError(`Enter the ${field.prompt} first.`); return; }
     const accountChanged = !!field && (account.trim() !== field.recorded || (editing.key === 'NEW_NUMBER' && extension.trim() !== (request.newRingCentralExtension ?? '')));
     const taskChanged = status !== editing.status || notes !== editing.notes;
@@ -148,7 +149,7 @@ export function ItAccountRequestView({ initial, google = null, readOnly = false,
         {beforeTicks && <OffBefore />}
         {needsTicks && <OffTicks value={turnedOff} onChange={setTurnedOff} />}
         <Textarea label="Notes" name="notes" optional defaultValue={editing.notes} rows={3} hint="Never passwords." />
-        <Notice message={stale ? `${error} Reloading clears what you typed here.` : error} error />
+        <DialogRefusal message={error} reload={stale} />
       </form>
     </Dialog>}
   </div>;

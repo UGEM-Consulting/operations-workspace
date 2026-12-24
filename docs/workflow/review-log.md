@@ -1023,6 +1023,11 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-24 | S95 slice 1 | architect | duplicated-rule | Later | handedOver by kind still exported; reload() written twice | open |
 | 2026-12-24 | S95 slice 1 | accessibility | accessibility | Later | The ticks' hint isn't tied to their group | open |
 | 2026-12-24 | S95 slice 1 | wording, ux | wording | Later | "RingCentral afterwards", "keep using", the side card's "Remove each" | open |
+| 2026-12-24 | S95 slice 1 (pass 2) | ux, accessibility | missing-state | Should fix | On phones a dialog’s refusal opens under its buttons | fixed |
+| 2026-12-24 | S95 slice 1 (pass 2) | tests | test-gap | Should fix | followNumber untested with an IT setup and after the last day | fixed |
+| 2026-12-24 | S95 slice 1 (pass 2) | ux | missing-state | Later | Ticks dropped when the status goes back to Completed | fixed |
+| 2026-12-24 | S95 slice 1 (pass 2) | engineer | db-integrity | Later | Correcting a number beside ending its sharing can deadlock | open |
+| 2026-12-24 | S95 slice 1 (pass 2) | engineer | db-integrity | Later | A left person’s finished removal: the setup’s number isn’t counted as still theirs | open |
 
 ## Proposed checks
 

@@ -28,3 +28,11 @@ Dec 24, 2026. Range 2cad2b9b..3aca12d7 on `claude/it-task-modal`. Reviewers: eng
 
 ## Dropped
 - 403 tests for the older route (unchanged); demo records for "0 of 4" and "completed before"; keeping the fields after a 409; a "Not saved" title; a second account at one company (allowed).
+
+## Second pass (the fixes, 7c07b959)
+Engineer, architect, tests, UX, accessibility and wording checked their own findings: all 12 fixed. No Blockers. The judge was not run: the findings below don't overlap and all but two were simply fixed.
+- **Should fix, fixed:** on phones the refusal, with "Reloading clears what you typed here.", opened under the dialog's buttons (UX, accessibility): it is scrolled into view (DialogRefusal).
+- **Should fix, fixed:** followNumber had no test for IT's setup still holding the earlier number, or for a correction after the last day (tests): both added.
+- **Later, fixed:** ticks made on a step completed before them were dropped when the status went back to Completed (UX).
+- **Later, open:** a corrected number and an ended sharing saved at the same moment can deadlock, so one save fails and works on a second try (engineer).
+- **Later, open:** someone who left, with their removal finished and both an IT setup and a manager's record: correcting only the record still moves the number for whoever has it now (engineer).
