@@ -16,7 +16,7 @@ Screens: Design System section 94 (SecurityFind*Screen, source docs/security-his
 | Rows that don't say what changed | "Emergency account changed" | what it was changed to |
 | Long page, history at the bottom | one page | two tabs: **People** and **Security history** |
 
-Every action, dialog and refusal from section 92 stays as it is.
+Every action, dialog and refusal from section 92 stays as it is, except the last line of Secure account for an administrator.
 
 ### Who can see and do what
 | Role | Sees | Can do |
@@ -41,24 +41,24 @@ Every action, dialog and refusal from section 92 stays as it is.
 - **Phone rows:** name, email, badges, then role, two-step and last sign-in in one line. The badge says "Two-step required, not set up". Inactive and Emergency account always show. Trusted devices and Google are left to a computer, as finding 12 asked.
 
 ### Security history
-- **Order:** newest first; events with the same time are ordered by id, so no page skips or repeats one. 50 to a page, back to the first event kept. Pages and filters are in the address.
+- **Order:** newest first; events with the same time are ordered by id, so no page skips one (tested with equal times across a page edge). 50 to a page, back to the first event kept. Pages and filters are in the address.
 - **Tabs:**
 
 | Tab | Events |
 |---|---|
 | All | everything below |
 | Accounts | account created, turned on or off, role, name, email, view-only access, emergency account; Account secured; signed out everywhere; saved signature |
-| Ways to sign in | password set or changed; two-step set up, reset, turned off, new authenticator, new recovery codes; Google linked, unlinked, linking refused |
-| Sign-ins and locks | many wrong passwords, locked out, unlocked or cleared; recovery code used; emergency administrator signed in; Google sign-in refused; device trusted, forgotten |
+| Ways to sign in | password set or changed; two-step set up, reset, turned off, new authenticator, new recovery codes; Google linked or unlinked |
+| Sign-ins and locks | many wrong passwords, locked out, unlocked or cleared; recovery code used; emergency administrator signed in; Google sign-in or linking refused (one kind of event); device trusted, forgotten |
 | Settings | two-step requirement; Google and RingCentral settings and connections; Dispatch group Add or Remove |
 
 - **One map in the API** says which tab each kind is on, and the Google and RingCentral kinds join the list of event types. A test fails when a kind has no tab or no words. The web sends only the tab's name.
 - **Show sign-ins on trusted devices:** off in the full history, on when See history opens one person. It adds them to All and to Sign-ins and locks; the other tabs don't show the tick.
 - **Search by name** finds events where the person is the account or the one who did it.
 - **See history** joins each person's menu after Sign out everywhere, also for an inactive account.
-- **One person:** a line says "Only Riley Stone: what happened to their account and what they did with accounts, sign-in, Google and RingCentral", with **Show everyone**. The search box is hidden meanwhile. The address holds the account's id, never the name, so two people with one name don't mix.
-- **What it can't show:** changes to Claude settings, Telegram and Keeping records aren't kept here, and ordinary sign-ins aren't kept at all. The card says the second; an administrator's own view says the first.
-- **An administrator who was taken over:** the Secure account dialog's last line becomes "Riley is an administrator. Afterwards, check what they changed: See history in their menu, and the Claude settings, Telegram and Keeping records pages."
+- **One person:** a line says "Only Riley Stone: what happened to their account and what they did with accounts, sign-in, and Google and RingCentral settings", with **Show everyone**. The search box is hidden meanwhile. The address holds the account's id, never the name, so two people with one name don't mix.
+- **What it can't show:** ordinary sign-ins aren't kept at all; the card says so. Changes to Claude settings, Telegram and Keeping records aren't kept here. Google actions on a checklist are in that checklist's history, and Dispatch group changes for a dispatcher are in the dispatcher's History. The view of an administrator says all three; the view of an IT specialist says the last two.
+- **An administrator who was taken over:** the Secure account dialog's last line becomes "Riley is an administrator. Afterwards, check what they changed: See history in their menu, the history of the checklists on IT tasks, and the Claude settings, Telegram and Keeping records pages."
 - **Focus:** after See history, Open Needs attention, Show everyone, Clear filters and Try again, the focus goes to the card's heading, and the result is read out ("7 events, only Sam Reed").
 
 ### What the rows say now
@@ -73,7 +73,7 @@ Settings rows word only what is in the event's list of changed fields: Google ev
 | the same, when linking an account with another email | becomes **Linking Google refused**: They chose a Google account with a different email |
 | Google account unlinked | Their workspace email changed, or Their Google email changed; nothing when a person did it |
 | Google, MC Google and RingCentral settings | Read-only checks, One-click actions or Sign in with Google turned on or off; Dispatch group's address changed; Licenses confirmed or no longer; Forwarding off confirmed or no longer |
-| Dispatch group Add or Remove | Added, Removed, or that Google refused it |
+| Dispatch group Add or Remove | the checklist's own words, shared with it: Added or Removed; Already in or Already out; Didn't work, nothing changed; Not confirmed |
 | MC Google account removed | 3 people's Google links removed |
 | MC RingCentral rows | the Account column names the MC, not "One MC" |
 

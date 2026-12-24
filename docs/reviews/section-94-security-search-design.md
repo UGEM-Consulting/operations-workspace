@@ -22,7 +22,9 @@ Rules sheet: docs/workflow/sheets/section-94-security-search-and-history.md. Scr
 2. No period filter.
 
 ## Pass 2: the fixes
-Running.
+Two reviewers: UX (also for accessibility and wording) and architect (also for database, privacy and security). No separate judge; the author checked the findings.
+- No Blockers, 4 Should fix, all fixed: Google actions on checklists and dispatchers aren't in this history either, and the page now says so; the Dispatch group row uses the checklist's own five outcomes; "Linking Google refused" is the same kind of event as "Google sign-in refused", so both are on one tab; two examples that couldn't happen.
+- These last fixes were not reviewed again: a third pass is only for a Blocker.
 
 ## Not checked
 Dark mode, and anything in a running app: nothing is built.

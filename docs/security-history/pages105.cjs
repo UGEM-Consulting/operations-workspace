@@ -67,6 +67,7 @@ const NEEDS_PAGE = shell('security', ['Admin', 'Security'], HEAD + ',\n  ' + LOC
 // 2. History ---------------------------------------------------------------------------------------------------------------------
 const KINDS = [['all', 'All'], ['acc', 'Accounts'], ['way', 'Ways to sign in'], ['lock', 'Sign-ins and locks'], ['set', 'Settings']];
 const EVENTS = [
+  ['Dec 24, 10:24 AM', ['Many wrong passwords'], 'Morgan Hart', '—'],
   ['Dec 24, 9:42 AM', ['Locked out after wrong codes'], 'Casey Morgan', '—'],
   ['Dec 24, 8:20 AM', ['Google sign-in refused', 'Google isn’t linked to this account'], 'Avery Quinn', '—'],
   ['Dec 23, 4:31 PM', ['Account secured', 'New password, signed out everywhere, Google unlinked, Telegram disconnected'], 'Jordan Vale', 'Sam Reed'],
@@ -82,7 +83,7 @@ const LOG = events => "h(U.Table, { caption: 'Security history', columns: [{ key
 const DEVICES = on => "h(U.Checkbox, { label: 'Show sign-ins on trusted devices', checked: " + !!on + " })";
 const PAGES = (page, count, total) => "h('div', { className: 'pagefoot' }, h(U.Pagination, { page: " + page + ", pageCount: " + count + ", pageSize: 50, total: " + total + " }))";
 const DESC = 'What happened, to which account and who did it. Newest first. Ordinary sign-ins aren’t kept here.';
-const ONLY = (who, admin) => "h('div', { className: 'onlywrap' }, h('div', { className: 'only' }, h('span', null, 'Only ', h('strong', null, " + T(who) + "), " + T(': what happened to their account and what they did with accounts, sign-in, Google and RingCentral.' + (admin ? ' Claude settings, Telegram and Keeping records aren’t in this history: check them on their own pages.' : '')) + "), " + BTN('Show everyone') + "))";
+const ONLY = (who, admin) => "h('div', { className: 'onlywrap' }, h('div', { className: 'only' }, h('span', null, 'Only ', h('strong', null, " + T(who) + "), " + T(': what happened to their account and what they did with accounts, sign-in, and Google and RingCentral settings.' + (admin ? ' Not in this history: Claude settings, Telegram, Keeping records, and Google actions on checklists or dispatchers. Check those on their own pages.' : '')) + "), " + BTN('Show everyone') + "))";
 const HISTORY = (on, events, foot, { person, admin, devices, search } = {}) => "h(U.Card, { title: 'Security history', description: " + T(DESC) + ", flush: true },\n    "
   + BAR(KINDS, on, ...(person ? [] : [FIND('Search by name', search)]), ...(on === 'all' || on === 'lock' ? [DEVICES(devices)] : []))
   + (person ? ",\n    " + ONLY(person, admin) : '') + ",\n    " + LOG(events) + ",\n    " + foot + ")";
@@ -117,8 +118,8 @@ const STATES = shell('security', ['Admin', 'Security', 'States'], "h(U.PageHeade
     S('One person’s history: nothing matches', EMPTY('search', 'Nothing for Riley Stone here', 'Choose All to see every event about them.', 'Clear filters')),
     S('The history can’t be read', ALERT('danger', 'The history couldn’t be read', 'The locks above and People still work.', BTN('Try again'))),
     S('During a release: the API isn’t updated yet', ALERT('info', 'The workspace is being updated', 'The history will be here in a few minutes. Reload the page then.')),
-    S('Secure account on an administrator: the new last line', P('Sam is an administrator. Afterwards, check what they changed: See history in their menu, and the Claude settings, Telegram and Keeping records pages.')),
-    S('Your own menu', "h('div', { style: { minHeight: 120, display: 'flex', alignItems: 'flex-start' } }, " + OWN.replace("align: 'end'", "align: 'start', defaultOpen: true") + ")")].join(',\n      ') + ")"].join(',\n    ') + "),\n  " + S('An account that is off, under Inactive', "h(U.Card, { flush: true }, " + TABLE([['Robin Hayes', 'Dispatch manager', BADGE('neutral', 'Inactive'), TWO('neutral', 'Off'), NEVER, 'Dec 15, 5:02 PM']]) + ")"));
+    S('Secure account on an administrator: the new last line', P('Sam is an administrator. Afterwards, check what they changed: See history in their menu, the history of the checklists on IT tasks, and the Claude settings, Telegram and Keeping records pages.')),
+    S('Your own menu', "h('div', { style: { minHeight: 120, display: 'flex', alignItems: 'flex-start' } }, " + OWN.replace("align: 'end'", "align: 'start', defaultOpen: true") + ")")].join(',\n      ') + ")"].join(',\n    ') + "),\n  " + S('An account that is off, under Inactive', "h(U.Card, { flush: true }, " + TABLE([['Robin Hayes', 'Dispatch manager', BADGE('neutral', 'Inactive'), TWO('neutral', 'Off'), LINKED, 'Dec 15, 5:02 PM']]) + ")"));
 // 4. Phones ----------------------------------------------------------------------------------------------------------------------
 const CARDS = rows => "h('ul', { className: 'cards' }, " + rows.map(([n, r, s, m, g, l, k]) => {
   const must = m.includes('Required'), notes = [...(s && s !== 'You' ? [s] : []), ...(must ? [BADGE('danger', 'Two-step required, not set up')] : [])];
