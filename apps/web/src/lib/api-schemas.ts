@@ -677,11 +677,17 @@ export const rcConnectionSchema = z.looseObject({ id: text, mc: z.looseObject({ 
   state: z.enum(['NOT_TESTED', 'CONNECTED', 'REFUSED', 'REMOVED']).catch('NOT_TESTED'), clientId: text, jwtExpiresAt: nullableText, credentialsAddedAt: text, credentialsAddedBy: nullableText, onlyTestUsers: z.number().catch(0), checksOn: z.boolean(),
   lastTestAt: nullableText, lastTest: z.looseObject({ at: text, passed: z.boolean(), steps: z.array(z.looseObject({ key: text, ok: z.boolean(), count: z.number().optional(), companyCount: z.number().optional(),
     extension: nullableText.optional(), code: text.optional(), warning: z.boolean().optional(), mcName: text.optional() })) }).nullable().catch(null),
-  testPassedAt: nullableText, refusedAt: nullableText, refusedCode: nullableText, createdAt: text });
+  testPassedAt: nullableText, refusedAt: nullableText, refusedCode: nullableText, createdAt: text,
+  // Slice 2a: its own checks (an older API sends none).
+  lastReadAt: nullableText.optional().catch(undefined), lastGoodReadAt: nullableText.optional().catch(undefined), lastFailureCode: nullableText.optional().catch(undefined), lastReadUsers: z.number().nullable().optional().catch(undefined),
+  lastReadNumbers: z.number().nullable().optional().catch(undefined), emptiesAt: nullableText.optional().catch(undefined), marks: z.number().optional().catch(undefined) });
 export const rcConnectionsSchema = z.looseObject({ encryptionReady: z.boolean(), needsTestUsers: z.boolean().catch(false), connections: z.array(rcConnectionSchema),
   mcs: z.array(z.looseObject({ id: text, name: text, mcNumber: nullableText, accountsOnly: z.boolean() })) });
 /** Section 85, slice 2: what RingCentral says on a checklist (GET ringcentral/checks/:kind/:id). An unknown verdict or state drops the line. */
 export const rcCheckSchema = z.looseObject({ on: z.boolean(), refused: z.boolean().catch(false), byHand: z.boolean().catch(false), reachable: z.boolean(), waiting: z.boolean().catch(false), checkedAt: nullableText, number: nullableText,
+  // Section 89: whose account, and why it is checked by hand (an older API sends none).
+  mcName: nullableText.optional().catch(undefined), why: z.enum(['CHECKS_OFF', 'UNREADABLE', 'REFUSED', 'NOT_TESTED', 'NOT_CONNECTED', 'NO_ACCOUNT', 'NOT_LISTED']).nullable().optional().catch(undefined),
+  refusedAt: nullableText.optional().catch(undefined), refusedCode: nullableText.optional().catch(undefined),
   lines: z.looseObject({ RINGCENTRAL: z.looseObject({ verdict: z.enum(['MATCHES', 'DIFFERS', 'INFO']), state: z.enum(['ENABLED', 'DISABLED', 'NOT_ACTIVATED', 'OTHER_EXTENSION', 'NOT_FOUND', 'UNKNOWN']),
     expected: text.nullable(), extension: nullableText, byEmail: z.boolean().optional(), companyLine: z.boolean().optional(), theirs: z.boolean().optional(), keptFor: text.optional(),
     // Slice 3: what Use these fills in on a setup.

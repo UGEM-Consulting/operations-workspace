@@ -9,7 +9,7 @@ export const NEEDS_LOOK: readonly JobState[] = ['LOST_SETUP', 'FAILING', 'LATE']
 /** Where a job was turned off: SERVER is a setting on the API's host, the others are pages here. */
 export const OFF_IN = ['GOOGLE_CHECKS', 'GOOGLE_ACTIONS', 'RC_CHECKS', 'RETENTION', 'SERVER'] as const;
 /** Why reads are paused, a Monday run counts as failed or staff get no sign-in codes, when no failure code says it. */
-export const JOB_REASONS = ['KEY_REFUSED', 'KEY_UNREADABLE', 'KEY_NOT_TESTED', 'RC_REFUSED', 'DIDNT_FINISH', 'NO_STAFF_SENDER'] as const;
+export const JOB_REASONS = ['KEY_REFUSED', 'KEY_UNREADABLE', 'KEY_NOT_TESTED', 'RC_REFUSED', 'RC_UNREADABLE', 'RC_NOT_TESTED', 'DIDNT_FINISH', 'NO_STAFF_SENDER'] as const;
 export type OffIn = (typeof OFF_IN)[number];
 export type JobReason = (typeof JOB_REASONS)[number];
 

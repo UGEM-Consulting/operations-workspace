@@ -6,6 +6,7 @@ import { databaseOptions } from '../src/database/options';
 import { JOBS, type JobName, recordRun } from '../src/modules/health/job-runs';
 import { type Outbox, OUTBOX_JOB, outboxCounts } from '../src/modules/health/outboxes';
 import { SystemHealthService } from '../src/modules/health/system-health';
+import { RingCentralAccounts } from '../src/modules/ringcentral/ringcentral-accounts';
 import { RingCentralService } from '../src/modules/ringcentral/ringcentral.service';
 import { clearTables } from './clear-tables';
 
@@ -48,7 +49,7 @@ integration('Messages that wait, on System health (disposable PostgreSQL)', () =
     const invitation = await one(`INSERT INTO invitations ("managerId", "tokenHash", "mcName", "teamLead", "jobTitle", "expiresAt", "telegramRequired", email) VALUES ($1, 'waiting-test', 'Fictional MC', 'Lee Lead', 'Dispatcher', now() + interval '7 days', false, 'person@example.test') RETURNING id`, [ids.manager]);
     ids.application = await one(`INSERT INTO dispatcher_applications ("invitationId", "assignedManagerId", status, fields, version, "applicantAccessUntil", "submittedAt") VALUES ($1, $2, 'REJECTED', '{}', 3, now() + interval '7 days', now()) RETURNING id`, [invitation, ids.manager]);
     ids.review = await one(`INSERT INTO application_reviews ("applicationId", "reviewerId", "decisionType", reason, "requestedFields", "previousStatus", "newStatus", "applicationVersion") VALUES ($1, $2, 'REJECT', 'Fictional', '[]', 'SUBMITTED', 'REJECTED', 3) RETURNING id`, [ids.application, ids.manager]);
-    health = new SystemHealthService(db, { get: (name: string) => settings[name] } as unknown as ConfigService, { enabled: true } as never, { enabled: true } as never, { dispatch: () => undefined } as never, {} as never, {} as never, new RingCentralService(db, { configured: false } as never));
+    health = new SystemHealthService(db, { get: (name: string) => settings[name] } as unknown as ConfigService, { enabled: true } as never, { enabled: true } as never, { dispatch: () => undefined } as never, {} as never, {} as never, new RingCentralService(db, { configured: false } as never), new RingCentralAccounts(db, { configured: false } as never, { get: () => undefined } as never));
   }, 60000);
   beforeEach(async () => {
     settings = { STORAGE_DRIVER: 'gcs', EMAIL_DELIVERY: 'smtp', STAFF_EMAIL_FROM: 'staff@example.test', TELEGRAM_DELIVERY: 'bot' };

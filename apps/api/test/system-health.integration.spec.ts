@@ -20,6 +20,7 @@ import { SystemHealthModule, SystemHealthService } from '../src/modules/health/s
 import { InsuranceRemindersService } from '../src/modules/insurance/reminders';
 import { RetentionModule } from '../src/modules/retention/retention.module';
 import { RetentionService } from '../src/modules/retention/retention.service';
+import { RingCentralAccounts } from '../src/modules/ringcentral/ringcentral-accounts';
 import { RingCentralService } from '../src/modules/ringcentral/ringcentral.service';
 import { ReminderService } from '../src/modules/safety/reminders';
 import { SafetyModule } from '../src/modules/safety/safety.module';
@@ -53,6 +54,8 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
     for (const name of JOBS) await ran(name, ago(5 * MIN));
   };
 
+  /** MCs' own RingCentral accounts, with only the opening of their credentials made up. */
+  let rcMcs: RingCentralAccounts, rcOpens = true;
   beforeAll(async () => {
     const env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000',
       WEB_ORIGIN: 'http://localhost:3000', SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600, MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64') });
@@ -63,8 +66,9 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
     expect(app.get(SystemHealthService)).toBeInstanceOf(SystemHealthService);
     // The real rule for why an MC isn't read, with only the opening of its key made up.
     const mcSources = Object.assign(Object.create(GoogleSources.prototype), { source: () => (keyOpens ? {} : null) });
+    rcMcs = Object.assign(new RingCentralAccounts(db, { configured: false } as never, { get: () => undefined } as never), { account: () => (rcOpens ? {} : null) }) as never;
     health = new SystemHealthService(db, { get: (name: string) => settings[name] } as never, {} as never, {} as never, {} as never, {} as never,
-      mcSources as never, new RingCentralService(db, { get configured() { return rcConfigured; } } as never));
+      mcSources as never, new RingCentralService(db, { get configured() { return rcConfigured; } } as never), rcMcs);
     await db.query(`INSERT INTO retention_settings (id) VALUES (1) ON CONFLICT DO NOTHING`);
   }, 60000);
   beforeEach(allOn);
@@ -141,6 +145,33 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
     expect(await line()).toMatchObject({ state: 'OFF', off: 'GOOGLE_CHECKS', reason: null, lastFailedAt: null, failureCode: null });
     await set(`"removedAt" = now(), "keyCiphertext" = NULL`);
     expect(await line()).toBeUndefined();
+  });
+
+  it('gives each MC’s RingCentral its own line: off, why its reads are paused, failing and late (section 89)', async () => {
+    const [mc] = await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Bluebird Carriers', 'health test bluebird') RETURNING id`), { id: staff } = (await db.query('SELECT id FROM users LIMIT 1'))[0] ?? (await db.query(`INSERT INTO users ("firstName","lastName",email,role,status,"passwordHash") VALUES ('Fictional','Staff','health.rc@example.test','SYSTEM_ADMIN','INACTIVE','x') RETURNING id`))[0];
+    await db.query(`INSERT INTO rc_connections ("mcId", "clientId", "secretCiphertext", "jwtCiphertext", "jwtExpiresAt", "checksOn", "testPassedAt", "updatedAt", "lastReadAt", "lastGoodReadAt", "createdBy") VALUES ($1, 'fictional-app', 'sealed-secret', 'sealed-jwt', now(), true, $2, $2, $3, $3, $4)`, [mc.id, ago(9 * DAY), ago(5 * MIN), staff]);
+    try {
+      const line = async () => (await lines()).find(item => item.mcName === 'Bluebird Carriers')!;
+      const set = (sql: string, params: unknown[] = []) => db.query(`UPDATE rc_connections SET ${sql}`, params);
+      expect(await line()).toMatchObject({ job: 'RC_READ', state: 'WORKING', connectionId: expect.any(String) });
+      expect(JSON.stringify(await line())).not.toMatch(/sealed|fictional-app/);
+      const seen = async (emergency: boolean) => (await health.overview({ emergency } as never)).jobs.find(item => item.mcName === 'Bluebird Carriers') as { connectionId?: string };
+      expect([(await seen(false)).connectionId, (await seen(true)).connectionId]).toEqual([expect.any(String), undefined]);
+      await set(`"lastReadAt" = $1, "lastGoodReadAt" = $1`, [ago(DAY)]);
+      expect((await line()).state).toBe('LATE');
+      await set(`"lastReadAt" = $1, "lastFailureCode" = 'HTTP_503'`, [ago(5 * MIN)]);
+      expect(await line()).toMatchObject({ state: 'FAILING', reason: null, failureCode: 'HTTP_503' });
+      rcOpens = false;
+      expect(await line()).toMatchObject({ state: 'FAILING', reason: 'RC_UNREADABLE' });
+      rcOpens = true; await set(`"testPassedAt" = NULL`);
+      expect(await line()).toMatchObject({ state: 'FAILING', reason: 'RC_NOT_TESTED' });
+      await set(`"refusedAt" = now(), "refusedCode" = 'RC_TOKEN_401'`);
+      expect(await line()).toMatchObject({ state: 'FAILING', reason: 'RC_REFUSED' });
+      await set(`"checksOn" = false`);
+      expect(await line()).toMatchObject({ state: 'OFF', off: 'RC_CHECKS', reason: null, lastFailedAt: null, failureCode: null });
+      await set(`"removedAt" = now(), "secretCiphertext" = NULL, "jwtCiphertext" = NULL, "jwtExpiresAt" = NULL`);
+      expect(await line()).toBeUndefined();
+    } finally { rcOpens = true; await db.query('DELETE FROM rc_connections'); }
   });
 
   it('gives administrators’ Needs you only the jobs that stopped, and leaves out an MC whose key Google refused unless nobody else says so (slice 2)', async () => {

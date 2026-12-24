@@ -34,7 +34,7 @@ export function googleLine(check: GoogleCheck | null | undefined, key: string) {
   // An account request's page is about that one company, so its line doesn't name it again (section 88).
   const label = check.account?.mcName && key !== 'CLOSE_EMAIL' ? words.replace(/\bGoogle\b/, `${possessive(check.account.mcName)} Google`) : words;
   return <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-    <Badge tone={tone} label={label}/>
+    <Badge wrap tone={tone} label={label}/>
     <span>{detail(check, line)} · {check.reachable ? 'checked' : 'as of'} <LocalTime iso={check.checkedAt} format="datetime"/>{check.reachable ? '' : ' (couldn’t check again)'}</span>
   </span>;
 }
@@ -47,7 +47,7 @@ export function OtherGoogleLine({ check, company }: { check: GoogleOtherCheck | 
   const label = !whose || check.alias ? words : words.replace(/\bGoogle\b/, whose);
   const what = check.alias ? null : line.state === 'NOT_FOUND' ? 'no such user' : `${line.verdict === 'MATCHES' ? `${STATE[line.state].replace(' in Google', '').toLowerCase()} ` : ''}${check.orgUnitPath ? `in ${check.orgUnitPath}` : ''}`.trim();
   return <>
-    <Badge tone={tone} label={label}/>
+    <Badge wrap tone={tone} label={label}/>
     <span>{what ? `${what} · ` : ''}{check.reachable ? 'checked' : 'as of'} <LocalTime iso={check.checkedAt} format="datetime"/>{check.reachable ? '' : ' (couldn’t check again)'}</span>
   </>;
 }

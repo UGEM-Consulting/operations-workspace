@@ -437,8 +437,9 @@ describe('Record as closed through the BFF (section 87, slice 2)', () => {
 
 describe('RingCentral through the BFF (section 85)', () => {
   it('allows adding, testing, replacing the credentials of and removing an MC’s account (section 89), each path exactly', () => {
-    for (const path of ['ringcentral/connections', `ringcentral/connections/${ID}/test`, `ringcentral/connections/${ID}/credentials`, `ringcentral/connections/${ID}/remove`]) assert.equal(allowedEndpoint('POST', path), true, path);
-    for (const [method, path] of [['PATCH', 'ringcentral/connections'], ['DELETE', `ringcentral/connections/${ID}`], ['PATCH', `ringcentral/connections/${ID}`], ['POST', `ringcentral/connections/${ID}`], ['PATCH', `ringcentral/connections/${ID}/credentials`], ['POST', `ringcentral/connections/${ID}/read`], ['POST', `ringcentral/connections/${ID}/test/more`], ['POST', 'ringcentral/connections/1/test']]) assert.equal(allowedEndpoint(method, path), false, `${method} ${path}`);
+    for (const path of ['ringcentral/connections', `ringcentral/connections/${ID}/test`, `ringcentral/connections/${ID}/credentials`, `ringcentral/connections/${ID}/remove`, `ringcentral/connections/${ID}/read`]) assert.equal(allowedEndpoint('POST', path), true, path);
+    assert.equal(allowedEndpoint('PATCH', `ringcentral/connections/${ID}/checks`), true);
+    for (const [method, path] of [['PATCH', 'ringcentral/connections'], ['DELETE', `ringcentral/connections/${ID}`], ['PATCH', `ringcentral/connections/${ID}`], ['POST', `ringcentral/connections/${ID}`], ['PATCH', `ringcentral/connections/${ID}/credentials`], ['PATCH', `ringcentral/connections/${ID}/read`], ['POST', `ringcentral/connections/${ID}/checks`], ['POST', `ringcentral/connections/${ID}/test/more`], ['POST', 'ringcentral/connections/1/test']]) assert.equal(allowedEndpoint(method, path), false, `${method} ${path}`);
   });
   it('allows the switch, Test connection and Check now on a checklist, and nothing beside them', () => {
     for (const kind of ['setup', 'removal', 'leave']) assert.equal(allowedEndpoint('POST', `ringcentral/checks/${kind}/${ID}`), true, kind);
