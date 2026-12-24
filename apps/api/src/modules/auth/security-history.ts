@@ -53,6 +53,24 @@ export async function historyRows(db: Pick<DataSource, 'query'>, where: string, 
   return rows.map(({ metadata, mcName, ...event }) => ({ ...event, metadata: { ...historyDetails(event.type, metadata), ...(mcName ? { mc: mcName } : {}) } }));
 }
 
+/**
+ * Whether someone is or has been an administrator, else an IT specialist: the page says what their history leaves out. Their role at
+ * each change is what it says, else what the change before or the new account says. Changes from before Dec 23, 2026 don't say, so a
+ * role nobody can know counts as an administrator's: saying too much beats a history that looks complete.
+ */
+export function everWorkedAs(role: Role, events: { type: string; metadata: Record<string, unknown> | null }[]): Role.SYSTEM_ADMIN | Role.IT_SPECIALIST | null {
+  const held = new Set<unknown>([role]);
+  let known: unknown = null;
+  for (const { type, metadata } of events) {
+    if (type === Kind.USER_CREATED) { known = metadata?.role ?? null; continue; }
+    // The team lead's team changed, not the role.
+    if (Array.isArray(metadata?.fields) && !metadata.fields.includes('role')) continue;
+    held.add(metadata?.from ?? known);
+    known = metadata?.to ?? null;
+  }
+  return held.has(Role.SYSTEM_ADMIN) || held.has(null) ? Role.SYSTEM_ADMIN : held.has(Role.IT_SPECIALIST) ? Role.IT_SPECIALIST : null;
+}
+
 export class SecurityHistoryDto {
   @IsOptional() @IsEnum(HistoryTab) tab?: HistoryTab;
   @IsOptional() @IsString() @MaxLength(100) search?: string;
@@ -69,10 +87,12 @@ export class SecurityHistoryService {
 
   async page({ tab = HistoryTab.ALL, search, person: id, devices = false, page = 1 }: SecurityHistoryDto) {
     const where = ['true'], params: unknown[] = [], param = (value: unknown) => `$${params.push(value)}`;
-    let person: { id: string; firstName: string; lastName: string; role: Role } | null = null;
+    let person: { id: string; firstName: string; lastName: string; role: Role; workedAs?: Role | null } | null = null;
     if (id) {
       [person = null] = await this.db.query('SELECT id, "firstName", "lastName", role FROM users WHERE id = $1', [id]) as { id: string; firstName: string; lastName: string; role: Role }[];
       if (!person) throw new BadRequestException({ reason: 'NO_PERSON', message: 'There is no account like that. Show everyone instead.' });
+      person.workedAs = everWorkedAs(person.role, await this.db.query('SELECT type, metadata FROM staff_security_events WHERE "userId" = $1 AND type = ANY($2) ORDER BY "createdAt", id',
+        [id, [Kind.USER_CREATED, Kind.USER_ROLE_CHANGED]]) as { type: string; metadata: Record<string, unknown> | null }[]);
       const them = param(id);
       where.push(`(e."userId" = ${them} OR e."actorId" = ${them})`);
     }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { accountWords, eventWords } from './history-words.ts';
+import { accountWords, eventWords, notInHistory } from './history-words.ts';
 
 const words = (type: string, details?: Record<string, unknown>) => eventWords(type, details, role => `<${role}>`);
 test('says what was done, and only that', () => {
@@ -77,4 +77,9 @@ test('a Dispatch group row uses the checklists’ words', () => {
   assert.equal(group({ result: 'FAILED' }), 'Adding to the Dispatch group in Google didn’t work, nothing changed');
   assert.match(group({ result: 'UNKNOWN', domain: 'mc.example.test' })!, /mc\.example\.test.*not confirmed/);
   assert.equal(words('GOOGLE_GROUP_CHANGED', {}).detail, null);
+});
+test('what a history leaves out follows every role someone had, or the role now from an older API', () => {
+  const says = (role: string, workedAs?: string | null) => { const words = notInHistory({ role, workedAs }); return words.includes('Claude settings') ? 'administrator' : words.includes('Google actions') ? 'IT' : words; };
+  assert.deepEqual([says('VIEWER', 'SYSTEM_ADMIN'), says('IT_SPECIALIST', 'SYSTEM_ADMIN'), says('VIEWER', 'IT_SPECIALIST'), says('VIEWER', null)], ['administrator', 'administrator', 'IT', '']);
+  assert.deepEqual([says('SYSTEM_ADMIN'), says('IT_SPECIALIST'), says('VIEWER')], ['administrator', 'IT', '']);
 });

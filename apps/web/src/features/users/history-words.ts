@@ -73,3 +73,9 @@ export function eventWords(type: string, details: Details | undefined, roleLabel
   if (type === 'GOOGLE_GROUP_CHANGED' && typeof kept.action === 'string') return { what, detail: googleActionTitle(kept) };
   return { what, detail: null };
 }
+
+/** What the workspace keeps elsewhere, by what the role can reach. */
+const ELSEWHERE: Record<string, string> = { SYSTEM_ADMIN: ' Not in this history: Claude settings, Telegram, Keeping records, and Google actions on checklists or dispatchers. Check those on their own pages.',
+  IT_SPECIALIST: ' Not in this history: Google actions on checklists or dispatchers. Check those on their own pages.' };
+/** For someone who is or has been an administrator or IT specialist (workedAs); an older API says only their role now. */
+export const notInHistory = (person: { role: string; workedAs?: string | null }) => ELSEWHERE[person.workedAs ?? person.role] ?? '';

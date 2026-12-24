@@ -20,7 +20,7 @@ const ROWS: Row[] = [
   [0.09, 'GOOGLE_SIGN_IN_REFUSED', JAMIE, null, { reason: 'NOT_LINKED' }], [0.13, 'ACCOUNT_SECURED', TAYLOR, ALEX, { devices: 1, google: true, telegram: true, twoStep: false, signature: false }],
   [0.2, 'SIGNED_OUT_EVERYWHERE', ROBIN, REED, { devices: 2 }], [0.25, 'MFA_UNLOCKED', ROBIN, ALEX, { codes: false, passwords: true }], [0.8, 'USER_EMERGENCY_CHANGED', REED, ALEX, { emergency: true }],
   [2, 'USER_PASSWORD_SET', TAYLOR, ALEX], [2.1, 'MFA_RESET_BY_ADMIN', ROBIN, REED, { password: true, devices: 1, signature: true }], [3, 'USER_ROLE_CHANGED', ROBIN, ALEX, { fields: ['role'], from: 'TEAM_LEAD', to: 'DISPATCHER_MANAGER' }],
-  [3.1, 'USER_VIEW_ACCESS_CHANGED', ROBIN, ALEX, { added: ['SAFETY'], removed: [], files: [], withFiles: [] }], [4, 'USER_STATUS_CHANGED', LEE, ALEX, { status: 'INACTIVE' }],
+  [3.1, 'USER_VIEW_ACCESS_CHANGED', ROBIN, ALEX, { added: ['SAFETY'], removed: [], files: [], withFiles: [] }], [4, 'USER_STATUS_CHANGED', LEE, ALEX, { status: 'INACTIVE' }], [4.1, 'USER_ROLE_CHANGED', LEE, ALEX, { fields: ['role'], from: 'SYSTEM_ADMIN', to: 'VIEWER' }],
   [5, 'MFA_POLICY_CHANGED', ALEX, ALEX, { from: 'ALL_STAFF', to: 'ADMINS' }], [6, 'GOOGLE_CONNECTION_CHANGED', REED, REED, { domain, fields: ['signInOn'], checksOn: true, signInOn: true }],
   [7, 'RC_CONNECTION_CHANGED', REED, REED, { mc, fields: ['checksOn'], checksOn: true }], [7.1, 'RC_CONNECTION_ADDED', REED, REED, { mc }], [9, 'GOOGLE_UNLINKED', DREW, null, { reason: 'google-email-changed' }], [9.01, 'GOOGLE_SIGN_IN_REFUSED', DREW, null, { reason: 'EMAIL_CHANGED' }],
   [11, 'GOOGLE_SIGN_IN_REFUSED', JESSE, JESSE, { reason: 'LINK_EMAIL_DIFFERS' }], [12, 'GOOGLE_GROUP_CHANGED', TAYLOR, TAYLOR, { action: 'GROUP_REMOVE', result: 'DONE', already: false, domain, mc, someoneElse: true }],
@@ -31,7 +31,7 @@ const ROWS: Row[] = [
   [70, 'GOOGLE_CONNECTION_ADDED', REED, REED, { domain }], [75, 'PASSWORD_CHANGED', QUINN, QUINN], [80, 'MFA_DISABLED', QUINN, QUINN], [90, 'GOOGLE_CONNECTION_REMOVED', ALEX, ALEX, { domain: 'cedar.example.test', links: 3 }], [95, 'RC_CONNECTION_REMOVED', ALEX, ALEX, { mc: 'Cedar Line Carriers' }],
   [110, 'STAFF_SIGNATURE_DELETED', CASEY, CASEY], [120, 'GOOGLE_LINKED', REED, REED], [121, 'MFA_ENROLLED', REED, REED], [121.1, 'USER_ROLE_CHANGED', REED, ALEX, { fields: ['role'], from: 'DISPATCHER_MANAGER', to: 'SYSTEM_ADMIN' }], [130, 'USER_ROLE_CHANGED', LEAD, ALEX, { fields: ['memberId'] }],
   [140, 'TRUSTED_DEVICE_ADDED', ROBIN, ROBIN], [141, 'TRUSTED_DEVICE_ADDED', CASEY, CASEY],
-  ...[JAMIE, CASEY, ROBIN, TAYLOR, DIRECTOR, QUINN, DREW, LEAD, DEVON, JESSE, LEE, REED].flatMap((who, index): Row[] => [[200 + index * 13, 'USER_CREATED', who, ALEX, { role: who === REED ? 'DISPATCHER_MANAGER' : users()[who].role }], [199.9 + index * 13, 'PASSWORD_CHANGED', who, who]]),
+  ...[JAMIE, CASEY, ROBIN, TAYLOR, DIRECTOR, QUINN, DREW, LEAD, DEVON, JESSE, LEE, REED].flatMap((who, index): Row[] => [[200 + index * 13, 'USER_CREATED', who, ALEX, { role: who === REED ? 'DISPATCHER_MANAGER' : who === LEE ? 'SYSTEM_ADMIN' : users()[who].role }], [199.9 + index * 13, 'PASSWORD_CHANGED', who, who]]),
   // Sign-ins on trusted devices: most of a real history.
   ...Array.from({ length: 56 }, (_, index): Row => { const who = [ROBIN, CASEY, LEAD, QUINN][index % 4]; return [0.5 + index * 2.4, 'TRUSTED_DEVICE_USED', who, who]; }),
 ];
@@ -45,6 +45,8 @@ export function securityHistory(query: URLSearchParams): SecurityHistory | null 
     .filter(({ row: [, type, account, actor] }) => (tab === 'ALL' || DEMO_HISTORY_TABS[tab]?.includes(type)) && (type !== 'TRUSTED_DEVICE_USED' || query.get('devices') === 'true')
       && (person === null || account === person || actor === person) && (!search || [name(account), name(actor)].some(text => text?.toLowerCase().includes(search))));
   const pageCount = Math.max(1, Math.ceil(events.length / PAGE)), page = Math.min(Number(query.get('page') ?? 1), pageCount), one = person === null ? null : staff[person];
-  return { total: events.length, page, pageCount, pageSize: PAGE, person: one && { id: one.id, firstName: one.firstName, lastName: one.lastName, role: one.role },
+  return { total: events.length, page, pageCount, pageSize: PAGE, person: one && { id: one.id, firstName: one.firstName, lastName: one.lastName, role: one.role,
+      // Lee Carter was an administrator until 4 days ago.
+      workedAs: person === LEE || one.role === 'SYSTEM_ADMIN' ? 'SYSTEM_ADMIN' : one.role === 'IT_SPECIALIST' ? 'IT_SPECIALIST' : null },
     events: events.slice((page - 1) * PAGE, page * PAGE).map(({ row: [days, type, account, actor, metadata], index }) => ({ id: uid(30, index + 1), type, createdAt: at(-days), account: name(account), actor: name(actor), self: actor === account, metadata: metadata ?? {} })) };
 }

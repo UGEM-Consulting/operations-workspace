@@ -13,7 +13,7 @@ import { roleLabel } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { queueHref } from '@/lib/navigation';
 import { devicesShown, emptyHistory, hasDevices, HISTORY_DEFAULTS, HISTORY_TABS, SECURITY_PATH } from './history-address';
-import { accountWords, eventWords } from './history-words';
+import { accountWords, eventWords, notInHistory } from './history-words';
 import type { HistoryRead } from './read-history';
 
 /** What is read out after See history, Show everyone, Clear filters, Try again and a page number. */
@@ -22,9 +22,6 @@ export function historySaid(history: HistoryRead) {
   const { total, person, page, pageCount } = history.data;
   return `${total === 0 ? 'No events' : total === 1 ? '1 event' : `${total} events`}${person ? `, only ${person.firstName} ${person.lastName}` : ''}${page > 1 ? `, page ${page} of ${pageCount}` : ''}`;
 }
-/** What the workspace keeps elsewhere, by what the person's role can reach. */
-const ELSEWHERE: Record<string, string> = { SYSTEM_ADMIN: ' Not in this history: Claude settings, Telegram, Keeping records, and Google actions on checklists or dispatchers. Check those on their own pages.',
-  IT_SPECIALIST: ' Not in this history: Google actions on checklists or dispatchers. Check those on their own pages.' };
 
 /**
  * Section 94: every security event kept, newest first, 50 to a page, by tab and name, or one person's: what happened to their account
@@ -47,7 +44,7 @@ export function SecurityHistoryCard({ history, headingRef, onGo }: { history: Hi
         {hasDevices(filters.kind) && <label className="flex min-h-(--control) items-center gap-2 text-sm max-sm:w-full"><input type="checkbox" className="size-4 accent-primary" checked={devices} onChange={event => showDevices(event.target.checked)} />Show sign-ins on trusted devices</label>}
       </FilterBar>
       {person && <div className="px-4 pb-3 sm:px-5"><div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md bg-muted px-3 py-2 text-sm">
-        <p className="min-w-0 sm:flex-1">Only <strong className="font-semibold">{who}</strong>: what happened to their account and what they did with accounts, sign-in, and Google and RingCentral settings.{ELSEWHERE[person.role]}</p>
+        <p className="min-w-0 sm:flex-1">Only <strong className="font-semibold">{who}</strong>: what happened to their account and what they did with accounts, sign-in, and Google and RingCentral settings.{notInHistory(person)}</p>
         <Button size="sm" variant="outline" className="max-sm:min-h-11 max-sm:w-full" onClick={() => onGo(queueHref(SECURITY_PATH, HISTORY_DEFAULTS, { kind: filters.kind }))}>Show everyone</Button>
       </div></div>}
       <Table caption="Security history" className="border-t border-border" rows={history.data.events} rowKey={event => event.id} columns={[

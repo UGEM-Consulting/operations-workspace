@@ -1,6 +1,6 @@
 ## Section 94: Security, finding people and older history
 
-**Status:** approved by the user Dec 24, 2026, with all four defaults ("Approve, build slice 1"); reviewed the same day (docs/reviews/section-94-security-search-design.md). Slice 1 is on dev (Dec 24). Slice 2 is built, not merged.
+**Status:** approved by the user Dec 24, 2026, with all four defaults ("Approve, build slice 1"); reviewed the same day (docs/reviews/section-94-security-search-design.md). Slice 1 is on dev (Dec 24). Slice 2 is on dev (Dec 24), staging-tested. The note for someone who used to be an administrator or IT specialist (the user, Dec 24) is built, not merged.
 
 **Why:** the review of Admin › Security (docs/reviews/security-page-2026-12-22.md, findings 6, 7 and 12) found that a role change leaves the page after about 3 days, because every sign-in on a trusted device takes one of the 100 rows; that some rows don't say what changed; and that nobody can search 40 people. The user asked for this design on Dec 24.
 
@@ -57,7 +57,7 @@ Every action, dialog and refusal from section 92 stays as it is, except the last
 - **Search by name** finds events where the person is the account or the one who did it.
 - **See history** joins each person's menu after Sign out everywhere, also for an inactive account.
 - **One person:** a line says "Only Riley Stone: what happened to their account and what they did with accounts, sign-in, and Google and RingCentral settings", with **Show everyone**. The search box is hidden meanwhile. The address holds the account's id, never the name, so two people with one name don't mix.
-- **What it can't show:** ordinary sign-ins aren't kept at all; the card says so. Changes to Claude settings, Telegram and Keeping records aren't kept here. Google actions on a checklist are in that checklist's history, and Dispatch group changes for a dispatcher are in the dispatcher's History. The view of an administrator says all three; the view of an IT specialist says the last two.
+- **What it can't show:** ordinary sign-ins aren't kept at all; the card says so. Changes to Claude settings, Telegram and Keeping records aren't kept here. Google actions on a checklist are in that checklist's history, and Dispatch group changes for a dispatcher are in the dispatcher's History. The view of an administrator says all three; the view of an IT specialist says the last two. Someone who used to be either gets the same words (the user, Dec 24): you look hardest right after taking a role away. Role changes from before Dec 23, 2026 don't say which roles; when the role can't be known, the administrator's words show.
 - **An administrator who was taken over:** the Secure account dialog's last line becomes "Riley is an administrator. Afterwards, check what they changed: See history in their menu, the history of the checklists on IT tasks, and the Claude settings, Telegram and Keeping records pages."
 - **Focus:** after See history, Open Needs attention, Show everyone, Clear filters, Try again and a page number, the focus goes to the card's heading, and the result is read out ("7 events, only Sam Reed").
 
