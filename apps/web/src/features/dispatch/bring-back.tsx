@@ -17,6 +17,7 @@ import { middayIso, dayLabel } from '@/lib/navigation';
 import { EmailAfterFields } from '../it/email-choice';
 import type { EmailChoice } from '../it/email-words';
 import { possessive } from '../google/types';
+import { offPhrase } from '@/features/it/ringcentral-words';
 import { nothingToRestore } from './left-record';
 import { fullName, type BringBackOptions, type EndedSeat, type Choice, type MemberProfile, type TeamRow } from './types';
 
@@ -60,6 +61,8 @@ export function UndoWindowAlert({ member }: { member: MemberProfile }) {
 const otherEmailWords = (row: NonNullable<BringBackOptions['undo']['notBack']['otherEmails']>[number]) => row.did === 'DELETED' ? `Their email at ${row.company} was deleted. Google restores a deleted account for 20 days only, by hand in ${possessive(row.company)} Admin console.${row.number ? ' Their RingCentral user there is closed too.' : ''}`
       : row.number ? `Their email and RingCentral user at ${row.company} are closed. IT can restore them by hand. Then an administrator opens them again on their page.` : `Their email at ${row.company} is closed. IT can restore it in ${possessive(row.company)} Admin console. Then an administrator opens it again on their page.`;
 const otherNumberWords = (company: string) => `Their RingCentral user at ${company} is closed. IT can restore it by hand. Then an administrator opens it again on their page.`;
+/** Section 95: turned off only in part, so the account there stays open. */
+const partNumberWords = (row: NonNullable<BringBackOptions['undo']['notBack']['partNumbers']>[number]) => `Their number at ${row.company}: ${offPhrase(row.off.join(',')) ?? 'partly off'}. The account there stays open, and IT turns ${row.off.length > 1 ? 'these' : 'this'} on again by hand.`;
 
 /** Back after leaving (RehiredProfileScreen): the latest rehire, and the stay before it. */
 export function lastRehire(member: MemberProfile) {
@@ -108,7 +111,7 @@ export function UndoLeavingDialog({ member, onClose }: { member: MemberProfile; 
     ...notBack.supports.map(row => `${row.name} (${row.supportType === 'UPDATER' ? 'updater' : 'support'}) ${row.status === 'LEFT' ? 'has left' : `now helps ${row.now ?? 'nobody'}`}: change their dispatcher on ${row.name.split(' ')[0]}’s page.`),
     ...notBack.ledTeams.map(team => `Team lead of ${team}: choose them again on the team page.`),
     ...(options?.endedSeats ? [] : notBack.seats ?? []).map(seat => `Their ${PROVIDERS[seat.provider] ?? seat.provider} seat on ${seat.name} ended: IT or an administrator adds it again from the Load boards card.`),
-    ...(notBack.otherEmails ?? []).map(otherEmailWords), ...(notBack.otherNumbers ?? []).map(otherNumberWords),
+    ...(notBack.otherEmails ?? []).map(otherEmailWords), ...(notBack.otherNumbers ?? []).map(otherNumberWords), ...(notBack.partNumbers ?? []).map(partNumberWords),
     ...(notBack.sharing ?? []).map(row => row.user ? `${row.user} stopped using their ${KIND_WORDS[row.kind]}: record it again if they still use it.` : `${first} stopped using ${row.owner ?? 'someone'}’s ${KIND_WORDS[row.kind]}: record it again if they still use it.`)] : [];
   // What IT is asked to do, from the steps the API restores (an older API sends none, and the earlier wording shows).
   const restoreWords = undo?.restore ? [
@@ -116,7 +119,7 @@ export function UndoLeavingDialog({ member, onClose }: { member: MemberProfile; 
     undo.restore.includes('RINGCENTRAL') ? (options?.ringCentral?.restorable ? 'enable the RingCentral user with SMS and call recording' : 'set up a new RingCentral number') : null,
     undo.restore.includes('DISPATCH_GROUP') ? 'add back the Dispatch group' : null, undo.restore.includes('BUSINESS_SOFTWARE') ? 'add back business software' : null,
     undo.restore.includes('EQUIPMENT') ? 'give back their equipment' : null].filter((item): item is string => !!item) : null;
-  const nothing = nothingToRestore(!!removal?.open, (notBack?.otherEmails?.length ?? 0) + (notBack?.otherNumbers?.length ?? 0));
+  const nothing = nothingToRestore(!!removal?.open, (notBack?.otherEmails?.length ?? 0) + (notBack?.otherNumbers?.length ?? 0), notBack?.partNumbers?.length ?? 0);
   // IT setup the leaving cancelled carries on, so they're Onboarding until IT finishes it.
   const onboarding = undo?.status === 'ONBOARDING';
   return <Dialog open onClose={onClose} size="lg" title={`Undo ${name}’s leaving`} busy={pending}
@@ -160,7 +163,7 @@ export function RehireDialog(props: RehireProps) {
 /** The form, once their old accounts are known: it starts from where they were before, when that's still active. */
 function RehireForm({ member, mcs, teams, jobTitles, dispatchers, onClose, options }: RehireProps & { options: BringBackOptions }) {
   const router = useRouter(), toast = useToast(), previous = options.rehire.previous;
-  const elsewhere = [...(options.undo.notBack.otherEmails ?? []).map(otherEmailWords), ...(options.undo.notBack.otherNumbers ?? []).map(otherNumberWords)];
+  const elsewhere = [...(options.undo.notBack.otherEmails ?? []).map(otherEmailWords), ...(options.undo.notBack.otherNumbers ?? []).map(otherNumberWords), ...(options.undo.notBack.partNumbers ?? []).map(partNumberWords)];
   const active = <T extends { id: string; archived: boolean }>(list: T[], id: string | null) => id && list.some(item => item.id === id && !item.archived) ? id : '';
   const [pending, setPending] = useState(false), [error, setError] = useState('');
   const [position, setPosition] = useState<'DISPATCHER' | 'SUPPORT' | 'UPDATER'>(previous.position);

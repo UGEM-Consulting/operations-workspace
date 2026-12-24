@@ -17,9 +17,10 @@ import { INTERNATIONAL_PHONE_PATTERN } from '../onboarding/application-requireme
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { photoFor } from '../documents/requirements';
 import { Role, User, UserStatus } from '../users/user.entity';
-import { ItContactDto, ItQueueDto, ItTasksDto, OtherEmailDto, RemovalTaskDto, SetupSeatsDto, TaskUpdateDto } from './it.dto';
+import { ItContactDto, ItQueueDto, ItTasksDto, OtherEmailDto, OtherNumberDto, RemovalTaskDto, SetupSeatsDto, TaskUpdateDto } from './it.dto';
 import { FORWARDING_NOT_DELETED } from './removal';
 import { addressChanges, emailsLeft, keptMessage, lockCompanyAccounts, lockOtherEmail, mayCloseShared, otherEmails, RECORD_EMAILS_FIRST, saveOtherEmail, settleOtherAccounts } from './other-emails';
+import { numbersLeft, otherNumbers, RECORD_NUMBERS_FIRST, saveOtherNumber } from './other-numbers';
 import { dueFollowUpCount, dueFollowUps, markFollowUpDone, openFollowUps, removalFollowUps, returnFollowUps } from './follow-ups';
 import { accountOwners, formerOwners, numberHandedOver, previousOwnerConflict, sharedKey } from '../dispatch/shared-accounts';
 import { checkEmailFree } from '../company-accounts/accounts';
@@ -420,12 +421,14 @@ export class ItService {
   const followUps=await removalFollowUps(em,removal.id);
   // Section 88: their emails at other companies, each with its own record, and the one count of what is still to record.
   const others=await otherEmails(em,removal),created=activity.find(event=>event.event==='REMOVAL_REQUEST_CREATED');
+  // Section 95: the same for their numbers at other companies, in the RingCentral step.
+  const numbers=await otherNumbers(em,removal);
   // A removal from before section 88 asked nobody about an email at another company: Suspend is then nobody's choice.
   const emailAsked=!!removal.profile.companyEmail||removal.emailAction!=='SUSPEND'||created?.metadata.emailAsked===true;
   // Section 68 part 3: the checked IT guide for each step; the email step's is the one for the manager's choice.
   const guide=await checkedGuides(em,'REMOVAL');
   const drafts=(await itAdminState(em)).draftsOn;
-  return {drafts,photos,sharedSignIns:shared,seats,seatsLeft,otherEmails:others.map(item=>({...item,mayClose:!item.keepers.length||mayCloseShared(item.keepers)})),emailsLeft:emailsLeft(removal,others),emailAsked,followUps,request:{...removal,status:itStatus(removal,tasks),scheduled:removalScheduled(removal,usDay('latest')),dueDay:removalDueDay(removal,at=>usDay('latest',at)),handedOver:{email:!!removal.profile.companyEmail&&emailHandedOver(removal.profile,removal.profile.companyEmail),number:numberHandedOver(removal.profile,removal.profile.ringCentralNumber),
+  return {drafts,photos,sharedSignIns:shared,seats,seatsLeft,otherEmails:others.map(item=>({...item,mayClose:!item.keepers.length||mayCloseShared(item.keepers)})),emailsLeft:emailsLeft(removal,others),otherNumbers:numbers,numbersLeft:numbersLeft(removal,numbers,tasks.find(task=>task.key==='RINGCENTRAL')?.status),emailAsked,followUps,request:{...removal,status:itStatus(removal,tasks),scheduled:removalScheduled(removal,usDay('latest')),dueDay:removalDueDay(removal,at=>usDay('latest',at)),handedOver:{email:!!removal.profile.companyEmail&&emailHandedOver(removal.profile,removal.profile.companyEmail),number:numberHandedOver(removal.profile,removal.profile.ringCentralNumber),
    // Section 95: the accounts at other companies whose number goes to that person too, by its digits; IT keeps those.
    elsewhere:(removal.profile.companyAccounts??[]).filter(account=>numberHandedOver(removal.profile,account.ringCentralNumber)).map(account=>account.id)},managerName:names.manager as string|null,recordedByName:names.recordedBy as string|null,forwardToName:names.forwardTo as string|null,leftAt:names.leftAt as Date|null},
    tasks:REMOVAL_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);return task?[{...task,label:template.label,description:template.description,optional:!!template.optional,guide:guide(template.key,template.key==='GOOGLE_WORKSPACE'?removal.emailAction:'')}]:[];}),activity};
@@ -484,6 +487,8 @@ export class ItService {
    // Section 95: asked for when the step becomes Completed; one completed before stays so when its notes change.
    const refusal=key==='RINGCENTRAL'&&removal.profile.ringCentralNumber&&!numberHandedOver(removal.profile,removal.profile.ringCentralNumber)&&!olderPage?ringCentralRefusal({was:task.status,now:input.status},ticked,removal.ringCentralOff):null;
    if(refusal)throw new BadRequestException(refusal);
+   // Section 95: and only once each number at another company is recorded. A page that doesn't show them is told to reload.
+   if(key==='RINGCENTRAL'&&input.status==='COMPLETED'&&task.status!=='COMPLETED'&&numbersLeft(removal,await otherNumbers(em,removal),task.status).others.length)throw reload(RECORD_NUMBERS_FIRST);
    const previous=task.status;task.status=input.status;task.notes=notes;task.updatedBy=user.id;await em.save(task);
    await em.getRepository(ItRemovalActivity).save({requestId:id,actorId:user.id,event:'TASK_UPDATED',metadata:{key,previousStatus:previous,newStatus:input.status,...(input.emailDone?{emailDone:input.emailDone}:{}),...(input.ringCentralOff?{ringCentralOff:removal.ringCentralOff.join(',')}:{})}});
    const tasks=await em.getRepository(ItRemovalTask).findBy({requestId:id});
@@ -560,6 +565,25 @@ export class ItService {
    else if(!done&&row.keepers.length&&!mayCloseShared(row.keepers))throw new ConflictException({message:keptMessage(row.keepers),reason:'RELOAD'});
    if(done?.did===outcome)return this.removalDetail(em,removal);
    await saveOtherEmail(em,removal,user.id,{accountId,company:row.company,changes:(await addressChanges(em,removal.memberId)).get(accountId)??0,result:outcome==='PASSWORD_NOT_CHANGED'?'UNDONE':'DONE',by:'HAND',did:outcome==='PASSWORD_NOT_CHANGED'?null:outcome});
+   return this.removalDetail(em,removal);
+  });
+ }
+ /** Section 95: every part IT has turned off by hand for one number at another company. It can be changed until the step is completed. */
+ async recordOtherNumber(user:User,id:string,accountId:string,input:OtherNumberDto){
+  this.allowIt(user);await onboardingLimit(this.db,'it-task:'+user.id,120,60);
+  return this.db.transaction(async em=>{
+   const reload=(message:string)=>new ConflictException({message,reason:'RELOAD'});
+   const removal=await lockOtherEmail(em,id,accountId);if(!removal)throw new NotFoundException();
+   if(removal.completedAt)throw reload('This removal is finished and cannot be changed.');
+   if(removal.cancelledAt)throw reload('This removal was cancelled: the dispatcher is staying.');
+   const row=(await otherNumbers(em,removal)).find(item=>item.id===accountId);if(!row)throw new NotFoundException();
+   if(removalScheduled(removal,usDay('latest')))throw new BadRequestException('They’re still working: record what you did from their last day.');
+   if(removal.version!==input.version)throw reload('This request changed. Reload before saving.');
+   const task=await em.getRepository(ItRemovalTask).findOneBy({requestId:id,key:'RINGCENTRAL'});
+   if(!task||task.status==='COMPLETED')throw reload('This removal has no open RingCentral step.');
+   if(row.kept)throw reload('This number goes to someone staying, so it stays open.');
+   const off=ringCentralParts(input.ringCentralOff);
+   if(off.join()!==row.off.join())await saveOtherNumber(em,removal,user.id,row,off);
    return this.removalDetail(em,removal);
   });
  }

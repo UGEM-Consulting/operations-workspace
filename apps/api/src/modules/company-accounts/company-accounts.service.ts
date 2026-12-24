@@ -6,6 +6,7 @@ import { checkPreviousOwners, followNumber } from '../dispatch/shared-accounts';
 import { usDay } from '../safety/screening-rules';
 import { NotificationsService } from '../updates/notifications.service';
 import type { User } from '../users/user.entity';
+import { correctRequestNumber } from './account-requests';
 import { checkEmailFree, memberCompanyAccounts, refreshRemovalAccounts } from './accounts';
 import { AddCompanyAccountDto, UpdateCompanyAccountDto } from './company-accounts.dto';
 import { CompanyAccount, type AccountPosition } from './company-accounts.entity';
@@ -85,6 +86,7 @@ export class CompanyAccountsService {
    await em.getRepository(DispatchEvent).save({ memberId: member.id, teamId: null, event: 'COMPANY_ACCOUNT_CHANGED', actorId: user.id, metadata: { accountId: account.id, fields, ...(status ? { status } : {}), ...(confirmed.length ? { previousOwnerConfirmed: confirmed } : {}) } });
    // Also one opened again for someone on notice who had nothing to remove (section 88).
    alerts = await refreshRemovalAccounts(em, member.id, user.id, this.alerts);
+   if (fields.includes('ringCentralNumber')) await correctRequestNumber(em, account, user.id);
    if (fields.includes('ringCentralNumber')) await followNumber(em, member.id, earlierNumber, account.ringCentralNumber, user.id);
    return { id, version: account.version };
   });

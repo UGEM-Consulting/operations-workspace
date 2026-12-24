@@ -84,7 +84,11 @@ export interface RemovalDetail {drafts?:boolean;photos?:{profile:boolean;id:bool
  seatsLeft?:number;
  /** Section 88: their emails at other companies, each with its own record; what is still to record (the main email's address and
   * the companies' names); and whether anyone was asked what to do with them. An older API sends none. */
- otherEmails?:OtherEmail[];emailsLeft?:{count:number;main:string|null;others:string[]};emailAsked?:boolean;}
+ otherEmails?:OtherEmail[];emailsLeft?:{count:number;main:string|null;others:string[]};emailAsked?:boolean;
+ /** Section 95: their numbers at other companies, each with its own record, and what is still to record (the main number, and accounts by id). */
+ otherNumbers?:OtherNumber[];numbersLeft?:{main:boolean;others:string[]};}
+/** One of a leaver's numbers at another company, from the API. kept: handed over to someone staying. before: the step was completed before each number had its own record. */
+export interface OtherNumber {id:string;company:string;nameUsed:string|null;number:string;extension:string|null;kept:boolean;usedBy:string[];off:RingCentralOff[];done:{byName:string|null;at:string}|null;before:boolean}
 export type OtherEmailDid='ARCHIVED'|'SUSPENDED'|'DELETED'|'NOTHING'|'PASSWORD_CHANGED';
 /** One of a leaver's emails at another company, from the API: who here still needs it, what counts as recorded, and a close Google did only part of. */
 export interface OtherEmail {id:string;company:string;nameUsed:string|null;email:string;keepers:{id:string;name:string;why:'HANDED_OVER'|'SHARED'|'SEAT'|'OWN';seats:string[]}[];ownSeats:string[];
