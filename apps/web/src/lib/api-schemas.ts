@@ -548,6 +548,8 @@ export const systemHealthSchema = z.looseObject({
     turnedOff: z.boolean().optional().catch(undefined) })),
   // Section 93: one line for each kind of message waiting over an hour, and the last 7 days' counts. An older API sends neither.
   waiting: z.array(z.looseObject({ outbox: text, kind: text, to: text, channel: text, count: z.number(), since: text })).optional().catch(undefined),
+  // Section 93 slice 4: alerts that reached nobody in the last 7 days, one line for each kind, who it was for and why. An older API sends none.
+  reachedNobody: z.array(z.looseObject({ kind: text, to: z.array(text), reasons: z.array(text), count: z.number(), latest: text })).optional().catch(undefined),
   counts: z.looseObject({ failed: z.number(), stuck: z.number(), recent: z.looseObject({ failed: z.number(), turnedOff: z.number(), stuck: z.number(), waiting: z.number() }).optional().catch(undefined) }),
   jobs: z.array(healthJobSchema),
   setup: z.looseObject({ storage: text, email: z.boolean(), emailStaffCodes: z.boolean().optional().catch(undefined), telegram: z.boolean(), claude: z.boolean(), google: z.boolean().optional().catch(undefined), googleChecks: z.boolean().optional().catch(undefined) }),

@@ -1244,6 +1244,22 @@ From S90 slice 2 (Dec 23):
 | 2026-12-23 | S93 slice 3 | tests | test-gap | Later | Try again for an applicant update untested through its route | fixed |
 | 2026-12-23 | S93 slice 3 | architect | test-gap | Later | Reasons written in SQL and DELETE_* codes aren't covered by the typed list | fixed |
 | 2026-12-23 | S93 slice 3 | architect | duplicated-rule | Later | FIX_FIRST repeats words from WAITING_HELP and FAILURE_HELP | fixed for WAITING_HELP; the rest later |
+| 2026-12-23 | S93 slice 4 | ux, architect, engineer | missing-state | Should fix | Look at links open lists that hide the record: decided applications, scheduled removals, people leaving or left, COIs | fixed |
+| 2026-12-23 | S93 slice 4 | engineer | limit-accounting | Should fix | Listed as reaching nobody though another copy was dropped because the matter was done | fixed |
+| 2026-12-23 | S93 slice 4 | wording, ux | wording | Should fix | Drivers' skipped reminders get staff advice; a failed message with the same code can hide it | fixed |
+| 2026-12-23 | S93 slice 4 | wording | wording | Should fix | "What came in that day" for a line that covers 7 days | fixed |
+| 2026-12-23 | S93 slice 4 | wording | wording | Should fix | "Claims from Telegram" for the page called From Telegram | fixed |
+| 2026-12-23 | S93 slice 4 | architect | limit-accounting | Should fix | Setup done and access removed also leave a bell notice, but IN_BELL lacks them | fixed |
+| 2026-12-23 | S93 slice 4 | tests | test-gap | Should fix | No test that system-health sends reachedNobody; the web schema drops it silently | fixed |
+| 2026-12-23 | S93 slice 4 | tests | test-gap | Should fix | The driver's own reminder is never tested | fixed |
+| 2026-12-23 | S93 slice 4 | accessibility | accessibility | Later | Same-named page links in the card | fixed |
+| 2026-12-23 | S93 slice 4 | wording | wording | Later | A daily Safety message is named "Daily or weekly summary" | fixed |
+| 2026-12-23 | S93 slice 4 | engineer | wording | Later | "safety Managers" in lower case | fixed |
+| 2026-12-23 | S93 slice 4 | wording | wording | Later | Applicant advice doesn't say what they weren't told | fixed |
+| 2026-12-23 | S93 slice 4 | engineer | limit-accounting | Later | A truck group change can be listed when its only recipient made it | later |
+| 2026-12-23 | S93 slice 4 | tests | test-gap | Later | Other bell notices, and the real queueItAlert, not tested | fixed |
+| 2026-12-23 | S93 slice 4 | tests | demo-gap | Later | Demo's reachedNobody not checked by value | fixed |
+| 2026-12-23 | S93 slice 4 | architect | test-gap | Later | New alerts with a bell notice, and new outboxes, are added by hand | later |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
@@ -1263,3 +1279,8 @@ From S89 slice 2b (Dec 23):
 - **role-scope:** each MC fixture gets unique marker values (connection id, user name, email); the test calls every GET the emergency administrator may open and fails if one appears, with a number two accounts hold (S75 slice 1, S89 slice 2b).
 - **late-response:** the “still the same” check for state written after an await, with a page’s account picker as a case (S76 slice 4 twice, S81 slice 5, S89 slices 2a and 2b).
 - **wording:** the refusal-code table test covers the compare page too, and fails when an MC’s words mention the server’s settings or the main company’s account (S85 slice 1, S90 slice 2, S93, S89 slices 1c, 2a and 2b).
+
+From S93 slice 4 (Dec 23):
+- **missing-state:** a table test of alert kind × the record's state after it: the linked list's filter includes that record.
+- **test-gap / demo-gap:** "Demo records keep what they send" also fails when an API answer's optional `.catch()` field is dropped (S81 slices 2 and 6, S86 slice 1, S93 slices 2 and 4).
+- **test-gap:** a typed record over every alert kind saying which bell notice it leaves, or none, so a new kind fails typecheck until answered.

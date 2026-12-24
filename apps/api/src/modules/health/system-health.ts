@@ -9,6 +9,7 @@ import type { AuthRequest } from '../auth/session';
 import { Role, type User, UserStatus } from '../users/user.entity';
 import { type JobName, type JobNeed, JOB_RULES, JOBS } from './job-runs';
 import { type JobFacts, jobState, needsYou } from './job-states';
+import { reachedNobody } from './reached-nobody';
 import { OUTBOX_JOB, outboxCounts, STUCK, TURNED_OFF, waitingSql } from './outboxes';
 import { GoogleModule } from '../google/google.module';
 import { GoogleSources } from '../google/google-sources';
@@ -84,6 +85,8 @@ export class SystemHealthService {
     const sum = (key: 'failed' | 'turnedOff' | 'stuck' | 'waiting') => recent.reduce((total, box) => total + box[key], 0);
     return {
       messages, waiting,
+      // Section 93 slice 4: alerts of the last 7 days that no one got, and that aren't sent later.
+      reachedNobody: await reachedNobody(this.db),
       // failed and stuck are the list's 30 days, as before section 93; recent is what the banner says: the last 7 days.
       counts: { ...counts, recent: { failed: sum('failed'), turnedOff: sum('turnedOff'), stuck: sum('stuck'), waiting: sum('waiting') } },
       // An MC's connection page is closed to the emergency administrator, so their lines carry no link to it.
