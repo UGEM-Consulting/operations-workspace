@@ -177,16 +177,18 @@ export const notRetried = (message: Pick<Message, 'outbox' | 'status' | 'failure
 /** Reading Telegram can fail while the bot still sends (another reader, or a message that couldn't be saved); these stop both. */
 const BOT_DOWN = ['REJECTED', 'NETWORK', 'TIMEOUT', 'SERVER'];
 /**
- * Section 93: what Try again's dialog says first about the message's channel as it is now. DOWN: it would fail again. REFUSED:
- * only an email that goes shows whether it is fixed. Nothing while it works, or while only staff codes have no sender.
+ * Section 93: what Try again's dialog says first about the message's channel as it is now. OFF: not set up, so the API refuses
+ * to put it back. DOWN: it would fail again. REFUSED: only an email that goes shows whether it is fixed. Nothing while it works, or while only staff codes have no sender.
  */
-export function retryAdvice(channel: string, data: Pick<SystemHealth, 'jobs'> & { setup: Pick<SystemHealth['setup'], 'telegram' | 'email'> }): { state: 'DOWN' | 'REFUSED'; first: string; title: string; todo: string } | null {
-  const email = channel === 'EMAIL', name = email ? 'Email' : 'Telegram', down = (first: string, key: string) => ({ state: 'DOWN' as const, first, title: 'Fix this first', todo: FIX_FIRST[key] ?? FIX_FIRST.NO_CONNECTION });
-  if (email ? !data.setup.email : !data.setup.telegram) return down(`${name} isn’t set up, so it can’t go.`, email ? 'EMAIL' : 'TELEGRAM');
+export function retryAdvice(channel: string, data: Pick<SystemHealth, 'jobs'> & { setup: Pick<SystemHealth['setup'], 'telegram' | 'email'> }): { state: 'OFF' | 'DOWN' | 'REFUSED'; first: string; title: string; todo: string } | null {
+  const email = channel === 'EMAIL', name = email ? 'Email' : 'Telegram';
+  if (email ? !data.setup.email : !data.setup.telegram) return { state: 'OFF', first: `${name} isn’t set up, so it can’t go. Nothing is sent until it is.`, title: 'Fix this first', todo: FIX_FIRST[email ? 'EMAIL' : 'TELEGRAM'] };
   const job = data.jobs.find(item => item.job === (email ? 'SENDING_EMAIL' : 'TELEGRAM_READ')), code = job?.failureCode ?? '';
   if (!job || stateOf(job) !== 'FAILING' || fromSetting(job) || (!email && !BOT_DOWN.includes(code))) return null;
-  if (sameProblem(code) === 'EMAIL_REFUSED') return { state: 'REFUSED', first: 'If you’ve fixed it, try again: an email that goes clears Failing.', title: 'Not fixed yet?', todo: FIX_FIRST.EMAIL_REFUSED };
-  return down(`${name} is still failing, so it would fail again.`, code);
+  if (sameProblem(code) === 'EMAIL_REFUSED') return { state: 'REFUSED', first: 'The email server refused the last email. If you’ve fixed that, try again: an email that goes clears Failing.', title: 'Not fixed yet?', todo: FIX_FIRST.EMAIL_REFUSED };
+  // Fixed by someone, or usually over by itself; the server is blamed for no connection only when that is what failed.
+  const fix = FIX_FIRST[code], wait = sameProblem(code) === 'NETWORK' || code === 'TIMEOUT' ? FIX_FIRST.NO_CONNECTION : FIX_FIRST.OTHER;
+  return { state: 'DOWN', first: `${name} is still failing, so it would fail again.`, title: fix ? 'Fix this first' : 'Wait first', todo: fix ?? wait };
 }
 /** Each problem on the page once, with what to do: the jobs' first, in the order they are listed, then what waits, then the messages'. */
 export function problems(data: Pick<SystemHealth, 'jobs' | 'messages' | 'waiting'> & { setup: Pick<SystemHealth['setup'], 'telegram' | 'email'> }) {
@@ -203,7 +205,7 @@ export function problems(data: Pick<SystemHealth, 'jobs' | 'messages' | 'waiting
     if (!key) return [];
     if (Object.hasOwn(JOB_HELP, key)) return [{ key, ...JOB_HELP[key] }];
     if (!Object.hasOwn(FAILURE_HELP, key)) return [];
-    const { means, todo } = FAILURE_HELP[key], message = ofMessages.has(key) && Object.hasOwn(MESSAGE_HELP, key) ? ` For a message: ${MESSAGE_HELP[key].todo.replace(/^./, first => first.toLowerCase())}` : '';
+    const { means, todo } = FAILURE_HELP[key], message = ofMessages.has(key) && Object.hasOwn(MESSAGE_HELP, key) ? ` If a message failed: ${MESSAGE_HELP[key].todo.replace(/^./, first => first.toLowerCase())}` : '';
     return [{ key, title: whyWords(key), means, todo: todo + message }];
   });
   const forMessages = [...ofMessages].flatMap(key => {

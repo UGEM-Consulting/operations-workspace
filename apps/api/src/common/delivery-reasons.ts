@@ -1,7 +1,8 @@
 /**
  * Section 93: every reason a message can be recorded with, across the five outboxes, whether it failed, waits for another try or
  * was skipped. Only these safe codes are stored or logged, never a service's own words. The senders are typed with this list, and
- * a web test fails for one System health has no words for (features/health/words.ts).
+ * a web test fails for one System health has no words for (features/health/words.ts), or one written into SQL that isn't here.
+ * Announcements' DELETE_ markers aren't reasons: they are about taking back a message that was sent.
  */
 export const MESSAGE_REASONS = [
   // The email server (modules/email/failures.ts). SEND_FAILED: a failure with no safe code of its own.

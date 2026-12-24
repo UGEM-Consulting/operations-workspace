@@ -192,7 +192,13 @@ describe('System health’s jobs (section 90)', () => {
     const jobs = ['modules/google/google.client.ts', 'modules/google/google.service.ts', 'modules/ringcentral/ringcentral.client.ts', 'modules/ringcentral/ringcentral-read.ts', 'modules/retention/retention.service.ts', 'modules/updates/updates.service.ts']
       .flatMap(file => [...source(file).matchAll(/(?:new (?:Google|Rc)Error\(|noteJobFailure\(\{ code: |notSaved \? )'([A-Z_0-9]{3,})'/g)].map(match => match[1]));
     assert.ok(['BAD_KEY', 'TOO_MANY_PAGES', 'UNKNOWN_TABLE', 'NOT_SAVED'].every(code => jobs.includes(code)), jobs.join());
-    assert.deepEqual([...new Set([...reasons, ...jobs])].filter(code => !Object.hasOwn(WHY, code)), []);
+    // Google's and RingCentral's refusals are built from the HTTP status (their clients' read()).
+    const built = ['HTTP_', 'TOKEN_HTTP_', 'RC_', 'RC_TOKEN_'].flatMap(prefix => ['400', '401', '403', '404', '429', '5XX'].map(status => prefix + status));
+    assert.deepEqual([...new Set([...reasons, ...jobs, ...built])].filter(code => !Object.hasOwn(WHY, code)), []);
+    // Reasons the outboxes write in SQL, where the type can't check them.
+    const inSql = ['updates/updates.service.ts', 'updates/notifications.service.ts', 'updates/groups.service.ts', 'announcements/announcements.service.ts', 'safety/reminders.ts'].flatMap(file => [...source(`modules/${file}`).matchAll(/"failureCode" = (?:CASE [^\n]*? THEN )?'([A-Z_]+)'/g)].map(match => match[1])).filter(code => !code.startsWith('DELETE_'));
+    assert.ok(inSql.includes('MAX_ATTEMPTS') && inSql.includes('UNLINKED'), inSql.join());
+    assert.deepEqual(inSql.filter(code => !reasons.includes(code)), []);
     // Every reason a message can be listed as failed with says what to do; a skipped one is never listed.
     const skipped = ['NO_LONGER_TRUE', 'TAKEN_BACK', 'RENEWED', 'CHANGED', 'WAITING', 'CLOSED'], neverSending = ['CONFLICT', 'NOT_FOUND', 'NOT_MODIFIED', 'TOO_LARGE', 'NO_MESSAGE'];
     const helped = (code: string) => Object.hasOwn(MESSAGE_HELP, SAME_PROBLEM[code] ?? code) || Object.hasOwn(FAILURE_HELP, SAME_PROBLEM[code] ?? code);
@@ -207,8 +213,10 @@ describe('System health’s jobs (section 90)', () => {
     // A job and a message with one problem: one entry, with what to do about each.
     const [one, ...more] = problems({ jobs: [failing('GOOGLE_READ', { failureCode: 'TIMEOUT' })], messages: [message('TIMEOUT')], setup: both });
     assert.equal(more.length, 0);
-    assert.match(one.todo, /the next run tries again\..* For a message: it isn’t sent again by itself: use Try again/);
+    assert.match(one.todo, /the next run tries again\..* If a message failed: it isn’t sent again by itself\. Use Try again/);
     assert.doesNotMatch(problems({ jobs: [failing('GOOGLE_READ', { failureCode: 'TIMEOUT' })], messages: [], setup: both })[0].todo, /message/);
+    // A wrong bot token refuses every message, so the token comes before the chat.
+    assert.match(problems({ jobs: [], messages: [message('REJECTED')], setup: both })[0].todo, /^If many failed at the same time, it was the token/);
   });
   it('says in Try again’s dialog whether the message would fail again', () => {
     const says = (channel: string, jobs: Job[], setup = both) => { const advice = retryAdvice(channel, { jobs, setup }); return advice && [advice.state, advice.first]; };
@@ -216,7 +224,7 @@ describe('System health’s jobs (section 90)', () => {
     const email = (over: Partial<Job>) => [failing('SENDING_EMAIL', over)], bot = (over: Partial<Job>) => [failing('TELEGRAM_READ', over)];
     assert.deepEqual(says('EMAIL', email({ failureCode: 'EAUTH' })), EMAIL_DOWN);
     assert.deepEqual(says('EMAIL', email({ failureCode: 'ETIMEDOUT' })), EMAIL_DOWN);
-    assert.deepEqual(says('EMAIL', email({ failureCode: 'EMAIL_REFUSED' })), ['REFUSED', 'If you’ve fixed it, try again: an email that goes clears Failing.']);
+    assert.deepEqual(says('EMAIL', email({ failureCode: 'EMAIL_REFUSED' })), ['REFUSED', 'The email server refused the last email. If you’ve fixed that, try again: an email that goes clears Failing.']);
     // It works again, or only the staff codes have no sender: only why it failed.
     assert.equal(says('EMAIL', [job('SENDING_EMAIL', { failureCode: 'EAUTH' })]), null);
     assert.equal(says('EMAIL', email({ reason: 'NO_STAFF_SENDER', failureCode: 'EAUTH' })), null);
@@ -225,10 +233,14 @@ describe('System health’s jobs (section 90)', () => {
     assert.equal(says('TELEGRAM', email({ failureCode: 'EAUTH' })), null);
     for (const failureCode of ['REJECTED', 'NETWORK', 'TIMEOUT', 'SERVER']) assert.deepEqual(says('TELEGRAM', bot({ failureCode })), BOT_DOWN);
     for (const failureCode of ['CONFLICT', 'NOT_SAVED', '57014']) assert.equal(says('TELEGRAM', bot({ failureCode })), null);
-    assert.deepEqual(says('TELEGRAM', [], { telegram: false, email: true }), ['DOWN', 'Telegram isn’t set up, so it can’t go.']);
-    assert.deepEqual(says('EMAIL', [], { telegram: true, email: false }), ['DOWN', 'Email isn’t set up, so it can’t go.']);
+    assert.deepEqual(says('TELEGRAM', [], { telegram: false, email: true }), ['OFF', 'Telegram isn’t set up, so it can’t go. Nothing is sent until it is.']);
+    assert.deepEqual(says('EMAIL', [], { telegram: true, email: false }), ['OFF', 'Email isn’t set up, so it can’t go. Nothing is sent until it is.']);
     assert.match(retryAdvice('EMAIL', { jobs: email({ failureCode: 'EAUTH' }), setup: both })!.todo, /new app password/);
-    assert.match(retryAdvice('EMAIL', { jobs: email({ failureCode: 'EDNS' }), setup: both })!.todo, /can’t reach the service/);
+    const box = (channel: string, jobs: Job[]) => { const { title, todo } = retryAdvice(channel, { jobs, setup: both })!; return [title, /can’t reach the service/.test(todo)]; };
+    for (const failureCode of ['EDNS', 'ETIMEDOUT', 'ETLS']) assert.deepEqual(box('EMAIL', email({ failureCode })), ['Wait first', true]);
+    // It answered, so it isn't blamed on the connection.
+    for (const failureCode of ['EPROTOCOL', 'SEND_FAILED']) assert.deepEqual(box('EMAIL', email({ failureCode })), ['Wait first', false]);
+    assert.deepEqual(['NETWORK', 'TIMEOUT', 'SERVER', 'REJECTED'].map(failureCode => box('TELEGRAM', bot({ failureCode }))), [['Wait first', true], ['Wait first', true], ['Wait first', false], ['Fix this first', false]]);
   });
   it('counts what waits in the home page’s number, whichever row says it', () => {
     const boxes = [{ failed: 2, stuck: 1 }, { failed: 0, stuck: 0 }];

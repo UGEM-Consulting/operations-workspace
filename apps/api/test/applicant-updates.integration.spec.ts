@@ -18,6 +18,7 @@ import { OnboardingModule } from '../src/modules/onboarding/onboarding.module';
 import { ApplicationActivity } from '../src/modules/onboarding/entities';
 import { EmailService } from '../src/modules/email/email.service';
 import { ApplicantUpdateDelivery } from '../src/modules/updates/updates.entity';
+import { SystemHealthModule, SystemHealthService } from '../src/modules/health/system-health';
 import { POLL_BATCH, UpdatesService } from '../src/modules/updates/updates.service';
 import { TelegramClient } from '../src/modules/updates/telegram.client';
 import { clearTables } from './clear-tables';
@@ -75,7 +76,7 @@ integration('Applicant status updates by email and Telegram (disposable PostgreS
   db=await new DataSource(databaseOptions(env)).initialize();await db.runMigrations();await clearTables(db, 'TRUNCATE users,staff_sessions,applicant_sessions,login_attempts CASCADE');
   await db.query(`UPDATE telegram_poll_state SET "updateOffset"=0`);
   await db.getRepository(User).save({firstName:'Fictional',lastName:'Manager',email:'updates.manager@example.test',role:Role.DISPATCHER_MANAGER,status:UserStatus.ACTIVE,passwordHash:await hashPassword(password)});
-  const module=await Test.createTestingModule({imports:[ConfigModule.forRoot({isGlobal:true,ignoreEnvFile:true,load:[()=>env]}),TypeOrmModule.forRoot(databaseOptions(env)),AuthModule,OnboardingModule]})
+  const module=await Test.createTestingModule({imports:[ConfigModule.forRoot({isGlobal:true,ignoreEnvFile:true,load:[()=>env]}),TypeOrmModule.forRoot(databaseOptions(env)),AuthModule,OnboardingModule,SystemHealthModule]})
    .overrideProvider(EmailService).useValue(email).compile();
   app=module.createNestApplication();closeSessions=installSessions(app,env);configureApp(app,env.CORS_ORIGINS);await app.init();
   manager=request.agent(app.getHttpServer());await manager.post('/api/auth/login').set(headers).send({email:'updates.manager@example.test',password}).expect(200);
@@ -220,10 +221,16 @@ integration('Applicant status updates by email and Telegram (disposable PostgreS
   messages.length=0;emails.length=0;await age(id,'createdAt',11);updatesService().sweep();await settle();
   expect(emails).toHaveLength(0);expect(messages).toHaveLength(0);
   expect((await deliveries(id)).map(row=>[row.channel,row.status,row.failureCode]).sort()).toEqual([['EMAIL','SKIPPED','NO_LONGER_DUE'],['TELEGRAM','SKIPPED','NO_LONGER_DUE']]);
+  // System health's Try again: refused while the application has moved on, and sent at once, once, when it hasn't.
+  await db.query(`UPDATE applicant_update_deliveries SET status='FAILED' WHERE "applicationId"=$1`,[id]);
+  const health=app.get(SystemHealthService,{strict:false}),[{id:by}]=await db.query(`SELECT id FROM users WHERE email='updates.manager@example.test'`);
+  const again=async()=>{for(const row of await deliveries(id))await health.retry({id:by},{outbox:'APPLICANT',id:row.id});await settle();};
+  await expect(again()).rejects.toMatchObject({status:409});
+  expect(await db.query('SELECT status,"retriedAt" FROM applicant_update_deliveries WHERE "applicationId"=$1',[id])).toEqual([{status:'FAILED',retriedAt:null},{status:'FAILED',retriedAt:null}]);
   await db.query(`UPDATE dispatcher_applications SET status='REJECTED' WHERE id=$1`,[id]);
-  await db.query(`UPDATE applicant_update_deliveries SET status='PENDING',attempts=0,"failureCode"=NULL WHERE "applicationId"=$1`,[id]);await age(id,'claimedAt',11);
-  updatesService().sweep();await settle();
-  expect(emails).toHaveLength(1);expect(messages).toHaveLength(1);expect((await deliveries(id)).map(row=>row.status)).toEqual(['SENT','SENT']);
+  await again();
+  expect(emails).toHaveLength(1);expect(messages).toHaveLength(1);expect((await deliveries(id)).map(row=>[row.status,row.attempts])).toEqual([['SENT',1],['SENT',1]]);
+  await expect(again()).rejects.toMatchObject({status:409});
  });
  // Section 50: group messages can outrun one batch, so a check reads batches until one comes back short (within POLL_BUDGET_MS).
  it('reads batches of Telegram updates until it is caught up and replies only after releasing the lock',async()=>{

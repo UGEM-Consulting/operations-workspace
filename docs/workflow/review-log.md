@@ -1192,8 +1192,25 @@ From S90 slice 2 (Dec 23):
 | 2026-12-23 | S89 add users | Phone compare tile label touches its arrow | layout |
 | 2026-12-23 | S89 slice 1c | Replace isn’t disabled without the encryption key | missing-state |
 | 2026-12-23 | S89 slice 1c | Slice 2a: empty an MC’s copy and marks when its account changes | privacy-scope |
+| 2026-12-23 | S93 slice 3 | ux, wording | missing-state | Should fix | Try again offered when the channel isn't set up and the API always refuses | fixed |
+| 2026-12-23 | S93 slice 3 | privacy, wording | wording | Should fix | Dialog promises a still-needed check some kinds don't have, and 5 tries when a refusal ends on the first | fixed |
+| 2026-12-23 | S93 slice 3 | wording | wording | Should fix | "If you've fixed it" never says what "it" is | fixed |
+| 2026-12-23 | S93 slice 3 | engineer, wording | wording | Should fix | REJECTED advice for a message blames the chat when the bot's token can be the cause | fixed |
+| 2026-12-23 | S93 slice 3 | tests | test-gap | Should fix | Codes built from an HTTP status escape the words test; HTTP_400, TOKEN_HTTP_403 and others have none | fixed |
+| 2026-12-23 | S93 slice 3 | wording, engineer | wording | Later | "Can't reach the service" shown for failures where it was reached | fixed |
+| 2026-12-23 | S93 slice 3 | ux | missing-state | Later | No hint to fix the recipient's own problem before the only try | later |
+| 2026-12-23 | S93 slice 3 | wording | wording | Later | "Fix this first" over text that says to wait | fixed |
+| 2026-12-23 | S93 slice 3 | wording | wording | Later | Joined job and message advice has two colons | fixed |
+| 2026-12-23 | S93 slice 3 | accessibility | accessibility | Later | Messages not delivered title takes focus without room for the top bar | fixed |
+| 2026-12-23 | S93 slice 3 | privacy, architect | wording | Later | safety.md and applicant-updates.md list the old codes | fixed |
+| 2026-12-23 | S93 slice 3 | tests | test-gap | Later | Try again for an applicant update untested through its route | fixed |
+| 2026-12-23 | S93 slice 3 | architect | test-gap | Later | Reasons written in SQL and DELETE_* codes aren't covered by the typed list | fixed |
+| 2026-12-23 | S93 slice 3 | architect | duplicated-rule | Later | FIX_FIRST repeats words from WAITING_HELP and FAILURE_HELP | fixed for WAITING_HELP; the rest later |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
 - **accessibility:** a Dialog with an input and no `focusTitle` fails, whatever its tone (S92 design, slices 1, 2 and 4, S89 slice 1b).
 - **missing-state:** a table test over every dialog that makes a password or changes sign-in: a lost answer says "We don’t know if it worked", and each reload refusal offers Reload (S92 design, S92 slice 4).
+- wording: snapshot the whole Try again dialog (first words, description, box, button) for each channel state × failure code (S93 slice 1, S93 slice 3)
+- accessibility: a script that fails when a CardHeader has headingRef but no headingId, so a focused title always clears the top bar (S93 slice 3)
+- test-gap: API tests that work out "today" with CURRENT_DATE or a UTC date fail from 7 PM Eastern; a check that refuses CURRENT_DATE in apps/api/test (CI on dev, Dec 23)

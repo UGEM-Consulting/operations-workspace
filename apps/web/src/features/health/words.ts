@@ -69,6 +69,7 @@ export const WHY: Record<string, string> = { MAX_ATTEMPTS: 'Gave up after 5 trie
   EAUTH: 'Email sign-in refused', EENVELOPE: 'Email address refused', EMAIL_REFUSED: 'The email server refused the message', EMESSAGE: 'The email server refused the message',
   ECONNECTION: 'Couldn’t reach the service', ETIMEDOUT: 'Couldn’t reach the service', EDNS: 'Couldn’t reach the service', ESOCKET: 'Couldn’t reach the service', ETLS: 'Couldn’t reach the service',
   EPROTOCOL: 'An unexpected answer', SEND_FAILED: 'Something went wrong', UNCONFIRMED: 'May have landed; not sure', NOT_FOUND: 'Chat not found',
+  HTTP_400: 'Google refused the request', TOKEN_HTTP_403: 'Google refused the key', TOKEN_HTTP_404: 'Google refused the key', TOKEN_HTTP_429: 'Google asked us to slow down', RC_400: 'RingCentral refused the request', RC_TOKEN_404: 'RingCentral refused the sign-in',
   HTTP_403: 'Not allowed by Google', TOKEN_HTTP_400: 'Google refused the key', BAD_KEY: 'The key can’t sign in', BAD_ANSWER: 'An unexpected answer', HTTP_5XX: 'The service had an error',
   CONFLICT: 'Something else is reading with this bot', UNKNOWN_TABLE: 'Stopped: a new kind of record it doesn’t know', HTTP_401: 'Google refused the sign-in', HTTP_404: 'Not found in Google', HTTP_429: 'Google asked us to slow down', TOO_MANY_MEMBERS: 'More group members than one read covers', FAILED: 'Something went wrong',
   TOO_MANY_USERS: 'More Google users than one read covers', RC_401: 'RingCentral refused the sign-in', RC_TOKEN_400: 'RingCentral refused the sign-in', RC_TOKEN_401: 'RingCentral refused the sign-in',
@@ -79,7 +80,7 @@ export const WHY: Record<string, string> = { MAX_ATTEMPTS: 'Gave up after 5 trie
   NO_ADDRESS: 'No address to send to', NOT_RECIPIENT: 'No longer someone this goes to', NO_LONGER_DUE: 'No longer needed', NO_LONGER_TRUE: 'No longer true', TAKEN_BACK: 'Taken back', RENEWED: 'Already renewed', CHANGED: 'The date was changed',
   WAITING: 'A new scan is waiting for its check', CLOSED: 'Nothing left to say', NOT_MODIFIED: 'Nothing to change', TOO_LARGE: 'The file is too large', NO_MESSAGE: 'The message is gone' };
 /** Codes that are one problem under another name (section 93): explained once, under the name FAILURE_HELP has. EMESSAGE is from before EMAIL_REFUSED. */
-export const SAME_PROBLEM: Record<string, string> = { KEY_REFUSED: 'TOKEN_HTTP_400', TOKEN_HTTP_401: 'TOKEN_HTTP_400', TOKEN_HTTP_5XX: 'HTTP_5XX', EMESSAGE: 'EMAIL_REFUSED', ECONNECTION: 'NETWORK', ETIMEDOUT: 'NETWORK', EDNS: 'NETWORK', ESOCKET: 'NETWORK', ETLS: 'NETWORK', EPROTOCOL: 'BAD_ANSWER', SEND_FAILED: 'FAILED' };
+export const SAME_PROBLEM: Record<string, string> = { KEY_REFUSED: 'TOKEN_HTTP_400', TOKEN_HTTP_401: 'TOKEN_HTTP_400', TOKEN_HTTP_403: 'TOKEN_HTTP_400', TOKEN_HTTP_404: 'TOKEN_HTTP_400', TOKEN_HTTP_429: 'HTTP_429', TOKEN_HTTP_5XX: 'HTTP_5XX', EMESSAGE: 'EMAIL_REFUSED', ECONNECTION: 'NETWORK', ETIMEDOUT: 'NETWORK', EDNS: 'NETWORK', ESOCKET: 'NETWORK', ETLS: 'NETWORK', EPROTOCOL: 'BAD_ANSWER', SEND_FAILED: 'FAILED' };
 /**
  * Section 68 part 4 (FailureWordsScreen), built as section 76 slice 5: for each failure code, what it means and what to do, written
  * once and kept with the code. No Claude: always right, free, and nothing is sent anywhere. What a message needs that a job
@@ -120,7 +121,7 @@ export const FAILURE_HELP: Record<string, { means: string; todo: string }> = {
   BAD_ANSWER: { means: 'The service answered with something the workspace didn’t expect.', todo: 'Usually brief; the next run tries again. If it keeps happening, check the server’s logs.' },
 };
 /** What to do about a message (section 93), where a job's advice would be wrong: it is never tried again on a next run. */
-const AGAIN = 'It isn’t sent again by itself: use Try again if it’s offered.', LOOK = `${AGAIN} If others fail too, look at Background jobs for a problem with Telegram or email.`;
+const AGAIN = 'It isn’t sent again by itself. Use Try again if it’s offered.', LOOK = `${AGAIN} If others fail too, look at Background jobs for a problem with Telegram or email.`;
 export const MESSAGE_HELP: Record<string, { means: string; todo: string }> = {
   TIMEOUT: { means: FAILURE_HELP.TIMEOUT.means, todo: LOOK },
   NETWORK: { means: FAILURE_HELP.NETWORK.means, todo: LOOK },
@@ -128,14 +129,16 @@ export const MESSAGE_HELP: Record<string, { means: string; todo: string }> = {
   BAD_ANSWER: { means: FAILURE_HELP.BAD_ANSWER.means, todo: LOOK },
   FAILED: { means: FAILURE_HELP.FAILED.means, todo: `${AGAIN} If it keeps happening, check the server’s logs.` },
   RATE_LIMITED: { means: FAILURE_HELP.RATE_LIMITED.means, todo: `${AGAIN} If it’s often, fewer alerts to the same group help.` },
-  REJECTED: { means: 'Telegram refused the message, usually because the chat no longer exists.', todo: 'For a group, link it again in Admin › Telegram. For a person, ask them to connect Telegram again, then use Try again if it’s offered.' },
+  // A wrong token refuses every message, a chat that is gone only its own.
+  REJECTED: { means: 'Telegram refused the message: the bot’s token was wrong then, or the chat no longer exists.', todo: 'If many failed at the same time, it was the token: once Reading Telegram works, use Try again if it’s offered. If only one did, link the group again in Admin › Telegram, or ask the person to connect Telegram again.' },
 };
 /** Try again's box while the channel would still refuse the message: what to fix first, by the job's own failure. */
 export const FIX_FIRST: Record<string, string> = {
   EAUTH: 'Make a new app password for the sending account in Google, put it in the API’s secret settings on Render, then restart the API service.',
   EMAIL_REFUSED: 'Look at the sending account in Google Admin first. A daily limit ends by itself within 24 hours.',
   REJECTED: FAILURE_HELP.REJECTED.todo,
-  EMAIL: 'Check the email settings in the API’s secret settings on Render, then restart the API service.',
+  EMAIL: WAITING_HELP.NO_EMAIL.todo,
   TELEGRAM: 'Check the Telegram settings in the API’s secret settings on Render, then restart the API service.',
   NO_CONNECTION: 'The server can’t reach the service. It is usually brief: wait until Background jobs shows it working again. If it lasts more than an hour, check the service’s status and the server’s logs.',
+  OTHER: 'Look at Background jobs and wait until it shows Working again. If it lasts more than an hour, check the service’s status and the server’s logs.',
 };

@@ -109,7 +109,7 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
     <Alert tone={top.tone} title={top.title}><p>{top.text}</p>
       {top.jobs && <Button asChild size="sm" variant="outline" className="mt-2 max-sm:h-11"><a href="#background-jobs">See background jobs<ArrowDown aria-hidden="true" className="size-4" /></a></Button>}</Alert>
     <Card>
-      <CardHeader headingRef={messagesTitle} title="Messages not delivered" description={`The last 30 days${order}${total > data.messages.length ? ` Only the first ${data.messages.length} of ${total} that failed or are stuck are listed here.` : ''} Try again is offered once, within a week, for staff alerts and applicant updates; never for announcements, Safety reminders or groups.`} />
+      <CardHeader headingRef={messagesTitle} headingId="messages-not-delivered" title="Messages not delivered" description={`The last 30 days${order}${total > data.messages.length ? ` Only the first ${data.messages.length} of ${total} that failed or are stuck are listed here.` : ''} Try again is offered once, within a week, for staff alerts and applicant updates; never for announcements, Safety reminders or groups.`} />
       {lines.first.length ? <div className="mt-3">{messageRows(lines.first, 'Messages not delivered')}
         {lines.rest.length > 0 && <ShowMore more={lines.more} fewer="Show fewer messages">{messageRows(lines.rest, 'More messages not delivered')}</ShowMore>}</div>
         : <p className="px-4 pb-4 pt-3 text-sm text-muted-foreground sm:px-5 sm:pb-5">No message failed or is waiting.</p>}
@@ -141,11 +141,11 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
       </div>
     </div>
     {retry && <Dialog open size="sm" onClose={() => setRetry(null)} busy={pending} protectChanges={false} title="Try this message again?"
-      description={`${advice ? `${advice.first} ` : ''}It is put back to send, with its usual 5 tries. Before it goes, the workspace checks that it is still needed and who gets it. You can do this once.`}
-      actions={<Button disabled={pending} onClick={() => void confirm()}>{pending ? 'Saving…' : 'Try again'}</Button>}>
+      description={advice?.state === 'OFF' ? advice.first : `${advice ? `${advice.first} ` : ''}It is put back to send, with up to 5 tries, to the person’s current email or Telegram. If the workspace sees it is no longer needed, it is dropped. You can do this once.`}
+      closeLabel={advice?.state === 'OFF' ? 'Close' : undefined} actions={advice?.state !== 'OFF' && <Button disabled={pending} onClick={() => void confirm()}>{pending ? 'Saving…' : 'Try again'}</Button>}>
       <div className="space-y-4">
         <DescriptionList layout="rows" items={[{ label: 'What', value: word(KIND, retry.kind) }, { label: 'To', value: TO[retry.to] ?? 'Recorded recipient' }, { label: 'Why it failed', value: whyWords(whyFailed(retry)) }]} />
-        {advice && <Alert tone={advice.state === 'DOWN' ? 'warning' : 'info'} title={advice.title}>{advice.todo}</Alert>}
+        {advice && <Alert tone={advice.state === 'REFUSED' ? 'info' : 'warning'} title={advice.title}>{advice.todo}</Alert>}
         <Notice message={error} error />
       </div>
     </Dialog>}
