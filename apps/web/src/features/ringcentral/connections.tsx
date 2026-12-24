@@ -309,14 +309,18 @@ function ChecksSwitch({ connection }: { connection: RcConnection }) {
 /** Slice 2a: the MC's checks, and Read now, whose one line says what it read, or why not, until the next one. */
 function ChecksCard({ connection }: { connection: RcConnection }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false), [said, setSaid] = useState<ReactNode>(null);
+  const [busy, setBusy] = useState(false), [said, setSaid] = useState<{ text: ReactNode; version: number; changed?: boolean } | null>(null);
   const line = useRef<HTMLDivElement>(null);
+  // The line is about the connection as it was read, so a later save or new credentials clears it. When the read was refused because
+  // someone else had just changed it, the version that brings is the one the line is about.
+  if (said?.changed && said.version !== connection.version) setSaid({ text: said.text, version: connection.version });
+  const say = (text: ReactNode, changed = false) => setSaid({ text, version: connection.version, changed });
   async function read() {
     if (busy) return;
     setBusy(true); setSaid(null);
     try {
       const now = await mutate<RcReadNow>(`ringcentral/connections/${connection.id}/read`, 'POST');
-      setSaid(now.failureCode ? `Couldn’t read: ${readFailureWords(now.failureCode)}` : now.reading ? 'Another read is running now. Reload this page in a minute to see it.'
+      say(now.failureCode ? `Couldn’t read: ${readFailureWords(now.failureCode)}` : now.reading ? 'Another read is running now. Reload this page in a minute to see it.'
         : <>{now.recent ? 'Read a moment ago, at' : 'Read'}{now.readAt && <> <LocalTime iso={now.readAt} format="time"/></>}: {n(now.users, 'user')}, {n(now.numbers, 'number')}.</>);
       // The button goes with the checks once the credentials are refused: the line that says why takes focus.
       if (pausesChecks(now.failureCode)) line.current?.focus();
@@ -324,7 +328,7 @@ function ChecksCard({ connection }: { connection: RcConnection }) {
     } catch (failure) {
       if (wasRemoved(failure)) { router.push(`${HOME}?removed=${connection.id}`); return; }
       // Turned off or paused by someone else meanwhile: the page shows it, and the button may go.
-      setSaid(errorMessage(failure, 'Couldn’t read RingCentral. Try again.')); line.current?.focus(); router.refresh();
+      say(errorMessage(failure, 'Couldn’t read RingCentral. Try again.'), failure instanceof ApiError && failure.status === 400); line.current?.focus(); router.refresh();
     } finally { setBusy(false); }
   }
   const canRead = connection.state === 'CONNECTED' && connection.checksOn;
@@ -334,7 +338,7 @@ function ChecksCard({ connection }: { connection: RcConnection }) {
       <ChecksSwitch key={connection.version} connection={connection}/>
       {canRead && connection.lastFailureCode && <Alert className="mt-4" tone="warning" title="The last read failed">{connection.lastReadAt && <><LocalTime iso={connection.lastReadAt}/>: </>}{readFailureWords(connection.lastFailureCode)} The workspace tries again by itself in 15 minutes, from 7 AM to 7 PM Eastern; checklists show the last good read meanwhile.</Alert>}
       {/* Always mounted, so a screen reader hears the result. */}
-      <div ref={line} tabIndex={-1} role="status" className="focus:outline-none">{said && <p className="mt-4 text-sm font-medium">{said}</p>}</div>
+      <div ref={line} tabIndex={-1} role="status" className="focus:outline-none">{said?.version === connection.version && <p className="mt-4 text-sm font-medium">{said.text}</p>}</div>
     </CardBody></Card>;
 }
 

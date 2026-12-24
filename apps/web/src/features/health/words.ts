@@ -31,7 +31,7 @@ export const MISSING: Record<string, string> = { SENDING_EMAIL: 'Email isn’t',
   SIGNED_COPIES_APPLICANTS: STORAGE, SIGNED_COPIES_DRIVERS: STORAGE, SCAN_SWEEPER: STORAGE, CLAIM_VIDEOS: STORAGE, GOOGLE_READ: GOOGLE_KEY, GOOGLE_TRANSFERS: GOOGLE_KEY, RC_READ: 'The RingCentral credential isn’t' };
 /** Why a job is failing when no failure code says it; the setting some of these name follows as a link. */
 export const REASON: Record<string, string> = { KEY_REFUSED: 'Google refused the key. Replace it in', KEY_UNREADABLE: 'Its key can’t be opened on this server. Replace it in',
-  KEY_NOT_TESTED: 'The new key hasn’t been tested. Test it in', RC_REFUSED: 'RingCentral refused the workspace’s sign-in. Fix it in', RC_UNREADABLE: 'Its RingCentral credentials can’t be opened on this server. Replace them in',
+  KEY_NOT_TESTED: 'The new key hasn’t been tested. Test it in', RC_REFUSED: 'RingCentral refused the workspace’s sign-in. Fix it in', RC_UNREADABLE: 'Its RingCentral credentials can’t be opened on this server. See what to do in',
   RC_NOT_TESTED: 'The RingCentral credentials haven’t passed a test. Test them in', NO_STAFF_SENDER: 'Staff sign-in codes have no sender' };
 const LATE = { means: 'The job hasn’t finished a run when it should have, so its work is waiting.', todo: 'If the server just restarted, wait 15 minutes. If it doesn’t finish soon, restart the API service on Render, which starts every job again.' };
 /** The problems a job can have that no failure code says, for What these problems mean. */

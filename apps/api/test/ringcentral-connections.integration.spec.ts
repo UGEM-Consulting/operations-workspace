@@ -496,7 +496,8 @@ integration('RingCentral connections of other MCs (disposable PostgreSQL)', () =
       apps[LAKE].account = '4004'; expect((await connections.test(admin, id)).passed).toBe(true);
       expect(await held(id)).toEqual([]); expect(await stored(id)).toMatchObject({ copyAccountId: null });
       whileReading = async () => { whileReading = null; await connections.remove(admin, id, { version: 3, name: 'Lakeside Ringtest' }); };
-      await line(checklist, true);
+      // Nor is the person RingCentral just named said to be missing.
+      expect(await line(checklist, true)).toMatchObject({ reachable: false, lines: {} });
       expect(await held(id)).toEqual([]);
     });
 

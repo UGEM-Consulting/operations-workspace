@@ -25,6 +25,11 @@
 
 **For the user:** with no main account, someone whose company email is at the main domain and whose number isn't recorded yet is Checked by hand, even when an MC's read has a user with that email, so Use these isn't offered. That follows the approved order.
 
+## Pass 2 (76a5e076)
+Every finding fixed; no Blockers. New, from the fixes, and fixed after it: Read now's line outlived a later save or new credentials; the Overview said checks that are off come on by themselves after a test. Also fixed: a Check now during which the connection was changed or removed said "Not in RingCentral" for someone with no number; it now says RingCentral couldn't be reached.
+
+CI: three suites counted "today" by the database's UTC date and failed after 7 PM Eastern (google-connections and google-actions, which google.integration then followed). They now use the Eastern day; checked by running them against a UTC database session.
+
 ## Staging test list
 Needs one MC connected on staging (slice 1b's list), with a test user listed, and the settings that were the "main" credentials removed first.
 1. The MC's page before a passed test: Read-only checks can't be turned on. After Test connection passes, turn it on and save.

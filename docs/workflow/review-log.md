@@ -942,6 +942,9 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-23 | S89 slice 2a | ux, accessibility | design-mismatch | Should fix | Read now wraps under the text at 1366 and is 32px at 390 | fixed |
 | 2026-12-23 | S89 slice 2a | tests | test-gap | Should fix | Version guard, main account’s test during a read and one-person reads untested | fixed |
 | 2026-12-23 | S89 slice 2a | tests | test-gap | Should fix | Whose-account order and the stored refusal code untested | fixed |
+| 2026-12-23 | S89 slice 2a (pass 2) | engineer, ux, accessibility, tests | late-response | Should fix | Read now’s line outlives a later save or new credentials | fixed |
+| 2026-12-23 | S89 slice 2a (pass 2) | wording | wording | Should fix | Overview says checks that are off come on by themselves after a test | fixed |
+| 2026-12-23 | S89 slice 2a (CI) | tests | test-gap | Should fix | Google suites count today by UTC and fail after 7 PM Eastern | fixed |
 
 ## Proposed checks
 
@@ -1213,3 +1216,4 @@ From S89 slice 2a (Dec 23):
 - **accessibility:** build “Focus after a row’s button removes itself”, with a control that disables itself when pressed (S76 slice 5, S82, S84, S85, S87, S88, S93 design, S89 slice 2a).
 - **accessibility:** the visual check fails on a button under 40px at 390px, cards included (S83 slice 2, S92 slice 1, S89 slices 1c and 2a).
 - **wording:** a refusal code gives the same advice on the checklist, System health, the Overview and its own page (S85 slice 1, S90 slice 2, S93, S89 slices 1c and 2a).
+- **test-gap:** a check that refuses CURRENT_DATE for a due day in API tests, or CI’s database session on another timezone (google-connections and google-actions, Dec 23).

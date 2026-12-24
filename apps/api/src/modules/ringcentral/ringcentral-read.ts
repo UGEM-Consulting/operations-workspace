@@ -231,7 +231,8 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
     const ask = (async (): Promise<Found> => {
       const at = await this.clock();
       const live = await source.account.person({ userId: last.user?.id ?? null, email: target.email });
-      await this.savePerson(source, last.user?.id ?? null, live, at);
+      // Changed, removed or turned off meanwhile: nothing was kept, so nothing is said to be missing.
+      if (!await this.savePerson(source, last.user?.id ?? null, live, at)) throw new RcError('CHANGED');
       let found = await this.stored(source.id, target);
       if (!found.user && target.numberKey) {
         const now = await this.accounts.again(source), gap = force ? FORCE_GAP_MS : FRESH_MS;
@@ -256,19 +257,21 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
       return { ...last, reachable: false, waiting: code.endsWith('_429'), refused: REFUSED_CODES.includes(code) ? code : null };
     }
   }
-  private savePerson(source: RcSource, storedId: string | null, live: { user: RcUser; numbers: RcNumber[] } | null, at: Date) {
+  /** False when the account changed meanwhile: then nothing is kept. */
+  private savePerson(source: RcSource, storedId: string | null, live: { user: RcUser; numbers: RcNumber[] } | null, at: Date): Promise<boolean> {
     const mine = accountIs(source.id);
     return this.db.transaction(async em => {
-      if (!await this.lockCopy(em, source)) return;
+      if (!await this.lockCopy(em, source)) return false;
       const ids = [...new Set([storedId, live?.user.id].filter((id): id is string => !!id))];
       // A full read that started later already has newer rows for them: those stay.
-      if (ids.length && (await em.query(`SELECT 1 FROM rc_directory_users WHERE ${mine} AND id = ANY($1::varchar[]) AND "readAt" > $2`, [ids, at])).length) return;
+      if (ids.length && (await em.query(`SELECT 1 FROM rc_directory_users WHERE ${mine} AND id = ANY($1::varchar[]) AND "readAt" > $2`, [ids, at])).length) return true;
       await em.query(`DELETE FROM rc_directory_users WHERE ${mine} AND id = ANY($1::varchar[])`, [ids]);
       await em.query(`DELETE FROM rc_numbers WHERE ${mine} AND ("userId" = ANY($1::varchar[]) OR "numberKey" = ANY($2::varchar[]))`, [ids, live?.numbers.map(number => number.numberKey) ?? []]);
-      if (!live) return;
+      if (!live) return true;
       await this.saveUsers(em, source, [live.user], at); await this.saveNumbers(em, source, live.numbers, at);
       // Whose account these rows are of, also before the first full read: a test that finds another account empties them.
       if (source.id) await em.query(`UPDATE rc_connections SET "copyAccountId" = "accountId" WHERE ${stateOf(source).where}`);
+      return true;
     });
   }
 
