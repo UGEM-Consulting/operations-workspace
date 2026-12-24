@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { eventWords } from './history-words.ts';
+import { accountWords, eventWords } from './history-words.ts';
 
 const words = (type: string, details?: Record<string, unknown>) => eventWords(type, details, role => `<${role}>`);
 test('says what was done, and only that', () => {
@@ -29,4 +29,14 @@ test('a row from before the details were kept claims nothing', () => {
   assert.deepEqual(words('USER_CREATED'), { what: 'Account created', detail: null });
   assert.deepEqual(words('MFA_UNLOCKED', {}), { what: 'Unlocked by an administrator', detail: null });
   assert.deepEqual(words('SOMETHING_NEW', { password: 'x' }), { what: 'Recorded', detail: null });
+});
+test('a setting is never shown as something that happened to the administrator', () => {
+  const by = 'Sam Reed';
+  for (const type of ['MFA_POLICY_CHANGED', 'GOOGLE_SETTINGS_CHANGED', 'RC_SETTINGS_CHANGED']) assert.equal(accountWords(type, {}, by), 'Whole workspace');
+  assert.equal(accountWords('GOOGLE_CONNECTION_CHANGED', { domain: 'mc.example.test' }, by), 'mc.example.test');
+  for (const type of ['RC_CONNECTION_ADDED', 'RC_CONNECTION_CHANGED', 'RC_CONNECTION_REMOVED', 'RC_CREDENTIALS_REPLACED']) assert.equal(accountWords(type, { mcId: 'x' }, by), 'One MC');
+  assert.equal(accountWords('GOOGLE_GROUP_CHANGED', { someoneElse: true, domain: 'mc.example.test' }, by), 'No account here');
+  assert.equal(accountWords('GOOGLE_GROUP_CHANGED', { someoneElse: false }, 'Lee Park'), 'Lee Park');
+  assert.equal(accountWords('GOOGLE_LINKED', {}, 'Lee Park'), 'Lee Park');
+  assert.equal(accountWords('MFA_LOCKED_OUT', undefined, null), '—');
 });

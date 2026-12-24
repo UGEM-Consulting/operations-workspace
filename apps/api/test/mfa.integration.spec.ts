@@ -91,7 +91,7 @@ integration('Staff two-step verification (isolated PostgreSQL database only)', (
     expect(codes).toHaveLength(10);
     for (const { codeHash } of codes) expect(codeHash).toMatch(/^\$argon2id\$/);
     const audit = await events(users.admin.id);
-    expect(audit).toEqual([{ type: 'MFA_ENROLLED', actorId: null, metadata: { recoveryCodes: 10, method: 'TOTP' } }]);
+    expect(audit).toEqual([{ type: 'MFA_ENROLLED', actorId: users.admin.id, metadata: { recoveryCodes: 10, method: 'TOTP' } }]);
     expect(JSON.stringify(audit)).not.toContain(secret);
     await client.post('/api/auth/mfa/enrolment').set(headers).send({}).expect(409);
   });
@@ -132,7 +132,7 @@ integration('Staff two-step verification (isolated PostgreSQL database only)', (
     await verify(again, recoveryCodes[0]).expect(401);
     const audit = await events(users.admin.id);
     expect(audit.map(event => event.type)).toEqual(['MFA_ENROLLED', 'MFA_RECOVERY_CODE_USED']);
-    expect(audit[1].metadata).toEqual({ remaining: 9 });
+    expect(audit[1]).toMatchObject({ actorId: users.admin.id, metadata: { remaining: 9 } });
     expect(JSON.stringify(audit)).not.toContain(recoveryCodes[0]);
     // Regenerating requires a current authenticator code (not a recovery code) and replaces all codes.
     await recovery.post('/api/auth/mfa/recovery-codes').set(headers).send({ code: recoveryCodes[1] }).expect(401);
@@ -214,7 +214,7 @@ integration('Staff two-step verification (isolated PostgreSQL database only)', (
     await manager.get('/api/auth/me').set(headers).expect(200);
     await other.get('/api/auth/me').set(headers).expect(401);
     expect((await login(agent(), users.manager).expect(200)).body.user.id).toBe(users.manager.id);
-    expect((await events(users.manager.id)).map(event => event.type)).toEqual(['MFA_ENROLLED', 'MFA_DISABLED']);
+    expect((await events(users.manager.id)).map(({ type, actorId }) => [type, actorId])).toEqual([['MFA_ENROLLED', users.manager.id], ['MFA_DISABLED', users.manager.id]]);
   }, 20000); // Many password hashes and sign-ins: slower than the default 5 seconds on a busy machine.
 
   it('lets administrators reset another user without seeing secrets, revoking that user’s sessions', async () => {
@@ -238,7 +238,7 @@ integration('Staff two-step verification (isolated PostgreSQL database only)', (
     expect(reset.body).toMatchObject({ mfaEnabled: false, done: { twoStep: true } });
     await target.get('/api/auth/me').set(headers).expect(401);
     expect(await db.query(`SELECT 1 FROM staff_mfa WHERE "userId" = $1 UNION ALL SELECT 1 FROM staff_mfa_recovery_codes WHERE "userId" = $1`, [users.admin2.id])).toEqual([]);
-    expect((await events(users.admin2.id)).map(({ type, actorId }) => ({ type, actorId }))).toEqual([{ type: 'MFA_ENROLLED', actorId: null }, { type: 'MFA_RESET_BY_ADMIN', actorId: users.admin.id }]);
+    expect((await events(users.admin2.id)).map(({ type, actorId }) => ({ type, actorId }))).toEqual([{ type: 'MFA_ENROLLED', actorId: users.admin2.id }, { type: 'MFA_RESET_BY_ADMIN', actorId: users.admin.id }]);
     // The reset also ends any lock from earlier wrong codes.
     expect(await db.query(`SELECT 1 FROM login_attempts WHERE key = ANY($1)`, [['mfa', 'mfa-lock', 'mfa-lockouts'].map(scope => attemptKey(scope, users.admin2.id))])).toEqual([]);
     // The reset administrator chooses a password with the new one, then must enrol again; the admin count is unchanged.
@@ -319,7 +319,7 @@ integration('Staff two-step verification (isolated PostgreSQL database only)', (
     await verify(later, recoveryCodes[1]).expect(200);
     await confirm(totpCode(fresh)).expect(409);
     const audit = await events(users.admin.id);
-    expect(audit.map(event => event.type)).toContain('MFA_AUTHENTICATOR_REPLACED');
+    expect(audit.find(event => event.type === 'MFA_AUTHENTICATOR_REPLACED')?.actorId).toBe(users.admin.id);
     expect(JSON.stringify(audit)).not.toContain(fresh);
   }, 30000);
 

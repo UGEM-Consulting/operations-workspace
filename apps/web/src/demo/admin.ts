@@ -115,6 +115,8 @@ export function staffSecurity(): StaffSecurity {
     { id: uid(30, 6), type: 'MFA_RESET_BY_ADMIN', createdAt: at(-2, -1), account: named(3), actor: named(0), metadata: { password: true, devices: 1, twoStep: true, signature: true } },
     { id: uid(30, 7), type: 'USER_ROLE_CHANGED', createdAt: at(-3), account: named(4), actor: named(0), metadata: { from: 'TEAM_LEAD', to: 'DISPATCHER_MANAGER' } },
     { id: uid(30, 8), type: 'USER_STATUS_CHANGED', createdAt: at(-3, -1), account: named(5), actor: named(0), metadata: { status: 'INACTIVE' } },
+    { id: uid(30, 13), type: 'MFA_ENROLLED', createdAt: at(-3, -2), account: named(3), actor: named(3), metadata: { method: 'TOTP' } },
+    { id: uid(30, 14), type: 'MFA_POLICY_CHANGED', createdAt: at(-3, -3), account: named(0), actor: named(0), metadata: { from: 'ALL_STAFF', to: 'ADMINS' } },
     { id: uid(30, 9), type: 'USER_CREATED', createdAt: at(-4), account: named(3), actor: named(0), metadata: { role: 'IT_SPECIALIST' } }] };
 }
 

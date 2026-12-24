@@ -16,7 +16,7 @@ import { useToast } from '@/components/ui/toast';
 
 import type { StaffSecurity } from '@/lib/api-schemas';
 import { PasswordReadyDialog, type ReadyPassword } from './password-ready-dialog';
-import { eventWords } from './history-words';
+import { accountWords, eventWords } from './history-words';
 import { ResetTwoStepDialog, SecureAccountDialog, SignOutDialog, UnlinkGoogleDialog } from './secure-dialogs';
 import { devicesForgotten } from './secure-words';
 import { lockOf, lockedPeople, nextEnd, type Lock } from './lock-words';
@@ -114,7 +114,7 @@ export function StaffSecurityPage({ data, google, currentUserId }: { data: Staff
       <Table caption="Security history" rows={data.events} rowKey={event => event.id} className="mt-3 border-t border-border" columns={[
         { key: 'when', label: 'When', nowrap: true, muted: true, cell: event => <LocalTime iso={event.createdAt} format="datetime" /> },
         { key: 'what', label: 'What', primary: true, cell: event => { const { what, detail } = eventWords(event.type, event.metadata, roleLabel); return <span className="grid gap-0.5">{what}{detail && <span className="max-w-md text-xs font-normal text-muted-foreground">{detail}</span>}</span>; } },
-        { key: 'account', label: 'Account', cell: event => event.account ?? '—' },
+        { key: 'account', label: 'Account', cell: event => accountWords(event.type, event.metadata, event.account) },
         { key: 'by', label: 'By', hideBelow: 'md', muted: true, cell: event => event.actor ?? '—' },
       ]} />
     </Card>

@@ -59,6 +59,9 @@ export enum SecurityEventType {
   // 10 wrong passwords within 15 minutes, at most once a day for an account: never where they were typed.
   MANY_WRONG_PASSWORDS = 'MANY_WRONG_PASSWORDS',
 }
+/** Only the person themselves can do these: the actor is always them. */
+export const OWN_TWO_STEP = [SecurityEventType.MFA_ENROLLED, SecurityEventType.MFA_AUTHENTICATOR_REPLACED, SecurityEventType.MFA_RECOVERY_CODES_REGENERATED,
+  SecurityEventType.MFA_DISABLED, SecurityEventType.MFA_RECOVERY_CODE_USED];
 // Metadata only: never codes, secrets, session identifiers or addresses.
 @Entity('staff_security_events')
 export class StaffSecurityEvent {

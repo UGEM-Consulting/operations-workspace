@@ -505,6 +505,13 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
     await db.query('DELETE FROM users WHERE id = $1', [made]);
   }, 20000);
 
+  it('names the person on rows of their own two-step from before the actor was kept, and nobody on a lock or a reset by the workspace', async () => {
+    await db.query(`INSERT INTO staff_security_events ("userId", type) VALUES ($1, 'MFA_ENROLLED'), ($1, 'MFA_RECOVERY_CODE_USED'), ($1, 'MFA_LOCKED_OUT'), ($1, 'MFA_RESET_BY_ADMIN')`, [users.riley.id]);
+    const { events: shown } = (await agents.admin.get('/api/security').set(headers).expect(200)).body as { events: { type: string; account: string; actor: string | null }[] };
+    const by = (type: string) => { const event = shown.find(row => row.type === type)!; return event.actor === null ? null : event.actor === event.account; };
+    expect(['MFA_ENROLLED', 'MFA_RECOVERY_CODE_USED', 'MFA_LOCKED_OUT', 'MFA_RESET_BY_ADMIN'].map(by)).toEqual([true, true, null, null]);
+  });
+
   it('signs out everywhere, devices and unused connect links included, and keeps the rest', async () => {
     const riley = agent();
     await login(riley).expect(200);

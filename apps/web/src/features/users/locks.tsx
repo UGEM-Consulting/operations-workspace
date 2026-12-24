@@ -111,10 +111,11 @@ export function UnlockDialog({ person, lock, onClose, onDone, onReload }: { pers
     try { await mutate(`users/${person.id}/mfa/unlock`, 'POST', { confirmed: true, codes }); onDone(); }
     catch (failure) { setError(failure); setLost(value => value || unanswered(failure)); setPending(false); }
   }
+  // The page is out of date: closing reloads it too, or a lock that is gone would stay on it.
   const stale = error instanceof ApiError && ['ACCOUNT_OFF', 'NOTHING_LOCKED', 'CODES_LOCKED'].includes(error.reason?.code ?? '') ? error : null;
   // With nothing left to unlock, no time it would end is shown.
   const over = stale?.reason?.code === 'NOTHING_LOCKED';
-  return <Dialog open size="sm" onClose={lost ? onReload : onClose} busy={pending} protectChanges={false}
+  return <Dialog open size="sm" onClose={lost || stale ? onReload : onClose} busy={pending} protectChanges={false}
     title={lock.kind === 'many' ? `Clear ${full(person)}’s wrong passwords?` : `Unlock ${full(person)}?`}
     description={lock.kind === 'many' ? <>{lock.passwords!.count} wrong passwords since <Time iso={lock.passwords!.since} />.{!over && <> The count ends by itself at {ends}.</>}</>
       : <>Locked after {codes ? '6 wrong codes' : `${lock.passwords!.count} wrong passwords`}.{!over && <> The lock ends by itself at {ends}.</>}</>}
