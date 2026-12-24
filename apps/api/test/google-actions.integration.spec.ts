@@ -17,6 +17,8 @@ import { followUpsOnReturn, markFollowUpDone } from '../src/modules/it/follow-up
 
 // Section 71 part 3, one-click actions (approved Dec 11, 2026), against a local fake of Google's token endpoint and
 // Directory API that also accepts writes, in a dedicated *_test database. Fictional people and emails only.
+// Due dates are US Eastern days; the database's own CURRENT_DATE (UTC) is already tomorrow every evening.
+const TODAY = `(now() AT TIME ZONE 'America/New_York')::date`;
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 interface FakeUser { id: string; primaryEmail: string; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginTime: string; password?: string; changePasswordAtNextLogin?: boolean; name?: unknown }
 integration('Google one-click actions (disposable PostgreSQL)', () => {
@@ -159,8 +161,6 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     await db.query(`INSERT INTO it_onboarding_tasks ("requestId", key) VALUES ($1, 'GOOGLE_WORKSPACE')`, [row.id]);
     return row.id as string;
   };
-  /** The day removals are due by, as the API counts it: after 7 PM Eastern, PostgreSQL's own CURRENT_DATE (UTC) is already tomorrow. */
-  const TODAY = `(now() AT TIME ZONE 'America/New_York')::date`;
   const removal = async (memberId: string, email: string, emailAction: string, dueOn = TODAY, shared: unknown = undefined) => {
     const [row] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', $4, ${dueOn}) RETURNING id`,
       [memberId, admin.id, JSON.stringify({ displayName: 'Robin Actions', companyEmail: email, ringCentralNumber: null, mcName: 'Northwind', teamName: null, setUpAt: null, ...(shared ? { shared } : {}) }), emailAction]);

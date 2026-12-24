@@ -18,6 +18,7 @@ import { OnboardingModule } from '../src/modules/onboarding/onboarding.module';
 import { ApplicationActivity } from '../src/modules/onboarding/entities';
 import { EmailService } from '../src/modules/email/email.service';
 import { ApplicantUpdateDelivery } from '../src/modules/updates/updates.entity';
+import { SystemHealthModule, SystemHealthService } from '../src/modules/health/system-health';
 import { POLL_BATCH, UpdatesService } from '../src/modules/updates/updates.service';
 import { TelegramClient } from '../src/modules/updates/telegram.client';
 import { clearTables } from './clear-tables';
@@ -75,7 +76,7 @@ integration('Applicant status updates by email and Telegram (disposable PostgreS
   db=await new DataSource(databaseOptions(env)).initialize();await db.runMigrations();await clearTables(db, 'TRUNCATE users,staff_sessions,applicant_sessions,login_attempts CASCADE');
   await db.query(`UPDATE telegram_poll_state SET "updateOffset"=0`);
   await db.getRepository(User).save({firstName:'Fictional',lastName:'Manager',email:'updates.manager@example.test',role:Role.DISPATCHER_MANAGER,status:UserStatus.ACTIVE,passwordHash:await hashPassword(password)});
-  const module=await Test.createTestingModule({imports:[ConfigModule.forRoot({isGlobal:true,ignoreEnvFile:true,load:[()=>env]}),TypeOrmModule.forRoot(databaseOptions(env)),AuthModule,OnboardingModule]})
+  const module=await Test.createTestingModule({imports:[ConfigModule.forRoot({isGlobal:true,ignoreEnvFile:true,load:[()=>env]}),TypeOrmModule.forRoot(databaseOptions(env)),AuthModule,OnboardingModule,SystemHealthModule]})
    .overrideProvider(EmailService).useValue(email).compile();
   app=module.createNestApplication();closeSessions=installSessions(app,env);configureApp(app,env.CORS_ORIGINS);await app.init();
   manager=request.agent(app.getHttpServer());await manager.post('/api/auth/login').set(headers).send({email:'updates.manager@example.test',password}).expect(200);
@@ -209,6 +210,27 @@ integration('Applicant status updates by email and Telegram (disposable PostgreS
   statusResult='EMAIL_REFUSED';
   await manager.post(`/api/onboarding/applications/${refused.id}/reviews`).set(headers).send({version:2,decisionType:'REJECT',reason:'Fictional reason',confirmed:true}).expect(201);await settle();
   expect((await deliveries(refused.id)).map(row=>[row.status,row.attempts,row.failureCode])).toEqual([['FAILED',1,'EMAIL_REFUSED']]);
+ });
+ // Section 93 slice 3: checked again when it goes, on each channel, after a wait or Try again.
+ it('drops an update whose application has moved on, and still sends one that hasn’t',async()=>{
+  const {id,applicant}=await submitted('moved.updates@example.test');
+  await applicant.patch('/api/applicant/updates').set(headers).send({email:true,telegram:true}).expect(200);await connect(applicant,5151);
+  await rejectAndLose(id);await settle();
+  // As if the decision had been about an earlier state: the application isn't where this update says it is.
+  await db.query(`UPDATE dispatcher_applications SET status='SUBMITTED' WHERE id=$1`,[id]);
+  messages.length=0;emails.length=0;await age(id,'createdAt',11);updatesService().sweep();await settle();
+  expect(emails).toHaveLength(0);expect(messages).toHaveLength(0);
+  expect((await deliveries(id)).map(row=>[row.channel,row.status,row.failureCode]).sort()).toEqual([['EMAIL','SKIPPED','NO_LONGER_DUE'],['TELEGRAM','SKIPPED','NO_LONGER_DUE']]);
+  // System health's Try again: refused while the application has moved on, and sent at once, once, when it hasn't.
+  await db.query(`UPDATE applicant_update_deliveries SET status='FAILED' WHERE "applicationId"=$1`,[id]);
+  const health=app.get(SystemHealthService,{strict:false}),[{id:by}]=await db.query(`SELECT id FROM users WHERE email='updates.manager@example.test'`);
+  const again=async()=>{for(const row of await deliveries(id))await health.retry({id:by},{outbox:'APPLICANT',id:row.id});await settle();};
+  await expect(again()).rejects.toMatchObject({status:409});
+  expect(await db.query('SELECT status,"retriedAt" FROM applicant_update_deliveries WHERE "applicationId"=$1',[id])).toEqual([{status:'FAILED',retriedAt:null},{status:'FAILED',retriedAt:null}]);
+  await db.query(`UPDATE dispatcher_applications SET status='REJECTED' WHERE id=$1`,[id]);
+  await again();
+  expect(emails).toHaveLength(1);expect(messages).toHaveLength(1);expect((await deliveries(id)).map(row=>[row.status,row.attempts])).toEqual([['SENT',1],['SENT',1]]);
+  await expect(again()).rejects.toMatchObject({status:409});
  });
  // Section 50: group messages can outrun one batch, so a check reads batches until one comes back short (within POLL_BUDGET_MS).
  it('reads batches of Telegram updates until it is caught up and replies only after releasing the lock',async()=>{

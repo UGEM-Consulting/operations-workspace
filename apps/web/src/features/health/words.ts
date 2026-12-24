@@ -50,7 +50,7 @@ export const JOB_HELP: Record<string, { title: string; means: string; todo: stri
 /** What waiting messages need, for What these problems mean (section 93). */
 export const WAITING_HELP: Record<'WAITING' | 'NO_BOT' | 'NO_EMAIL', { title: string; means: string; todo: string }> = {
   WAITING: { title: 'Waiting', means: 'The message should have gone within minutes. It isn’t lost: it goes by itself if it is still needed.', todo: 'Look at its job under Background jobs. If it is Failing or Late, follow what this page says about that. If it says Working, wait an hour, then restart the API service on Render.' },
-  NO_BOT: { title: 'Telegram isn’t set up', means: 'Messages to groups wait until it is. Alerts to people are skipped and aren’t sent later.', todo: 'Set up the bot again. If a group shouldn’t get messages any more, unlink it in Admin › Telegram.' },
+  NO_BOT: { title: 'Telegram isn’t set up', means: 'Messages to groups wait until it is. Alerts to people are skipped and aren’t sent later.', todo: 'Check the Telegram settings in the API’s secret settings on Render, then restart the API service. If a group shouldn’t get messages any more, unlink it in Admin › Telegram.' },
   NO_EMAIL: { title: 'Email isn’t set up', means: 'Emails that were already waiting go once it is. New ones are skipped and aren’t sent later.', todo: 'Check the email settings in the API’s secret settings on Render, then restart the API service.' },
 };
 /** Who a line of several waiting messages is for; who isn't here is one group or person, and says so in TO. */
@@ -66,50 +66,82 @@ export const KIND: Record<string, string> = { SETUP_COMPLETE: 'Setup complete', 
   CLAIM_REPORT: 'Claim report', INSURANCE_EXPIRING: 'Insurance expiring', CLAIM_DUE: 'Claim date due', ACCIDENT_REPORTED: 'Accident reported', INCIDENT_ASKED: 'Accident to record', IT_SIGN_IN_WAITING: 'Team lead sign-in waiting', IT_ACCOUNT_WAITING: 'Account request waiting',
   IT_REMOVAL_OVERDUE: 'Removals overdue', IT_HELP_WAITING: 'Help request from Telegram', IT_HELP_URGENT: 'Urgent help request', IT_HELP_POSSIBLE: 'Possible request for IT', IT_HELP_PASSWORD: 'Password seen in a group', IT_OVERDUE_TO_GM: 'Removals overdue (GM)', EMERGENCY_SIGN_IN: 'Emergency administrator signed in', ADMIN_CHANGED: 'Administrator added or changed',
   CHANGES_REQUESTED: 'Changes requested', APPROVED: 'Approved', REJECTED: 'Rejected', STAFF_BATCH: 'Daily or weekly summary', DRIVER_REMINDER: 'Document reminder', ANNOUNCEMENT: 'Announcement' };
-// Safe failure codes, in words.
+// Safe failure codes, in words: every one a message (the API's MESSAGE_REASONS) or a job can record. whyWords adds the code to one that isn't here.
 export const WHY: Record<string, string> = { MAX_ATTEMPTS: 'Gave up after 5 tries', FORBIDDEN: 'The bot was blocked or removed', NOT_CONNECTED: 'Not connected to Telegram',
   INACTIVE: 'Account turned off', TIMEOUT: 'Timed out', NETWORK: 'Couldn’t reach the service', RATE_LIMITED: 'Too many messages at once', SERVER: 'The service had an error',
   EAUTH: 'Email sign-in refused', EENVELOPE: 'Email address refused', EMAIL_REFUSED: 'The email server refused the message', EMESSAGE: 'The email server refused the message',
   ECONNECTION: 'Couldn’t reach the service', ETIMEDOUT: 'Couldn’t reach the service', EDNS: 'Couldn’t reach the service', ESOCKET: 'Couldn’t reach the service', ETLS: 'Couldn’t reach the service',
   EPROTOCOL: 'An unexpected answer', SEND_FAILED: 'Something went wrong', UNCONFIRMED: 'May have landed; not sure', NOT_FOUND: 'Chat not found',
+  HTTP_400: 'Google refused the request', TOKEN_HTTP_403: 'Google refused the key', TOKEN_HTTP_404: 'Google refused the key', TOKEN_HTTP_429: 'Google asked us to slow down', RC_400: 'RingCentral refused the request', RC_TOKEN_404: 'RingCentral refused the sign-in',
   HTTP_403: 'Not allowed by Google', TOKEN_HTTP_400: 'Google refused the key', BAD_KEY: 'The key can’t sign in', BAD_ANSWER: 'An unexpected answer', HTTP_5XX: 'The service had an error',
   CONFLICT: 'Something else is reading with this bot', UNKNOWN_TABLE: 'Stopped: a new kind of record it doesn’t know', HTTP_401: 'Google refused the sign-in', HTTP_404: 'Not found in Google', HTTP_429: 'Google asked us to slow down', TOO_MANY_MEMBERS: 'More group members than one read covers', FAILED: 'Something went wrong',
   TOO_MANY_USERS: 'More Google users than one read covers', RC_401: 'RingCentral refused the sign-in', RC_TOKEN_400: 'RingCentral refused the sign-in', RC_TOKEN_401: 'RingCentral refused the sign-in',
   RC_403: 'Not allowed by RingCentral', RC_TOKEN_403: 'Not allowed by RingCentral', RC_404: 'Not found in RingCentral', RC_429: 'RingCentral asked us to slow down', RC_TOKEN_429: 'RingCentral asked us to slow down',
-  RC_5XX: 'RingCentral had an error', RC_TOKEN_5XX: 'RingCentral had an error', TOO_MANY_PAGES: 'More RingCentral users than one read covers', FILTER_IGNORED: 'RingCentral sent more than the listed test users', NOT_LISTED: 'No test user is listed for staging',
-  NO_ADDRESS: 'No address to send to', NOT_RECIPIENT: 'No longer someone this goes to', NO_LONGER_DUE: 'No longer needed' };
+  RC_5XX: 'RingCentral had an error', RC_TOKEN_5XX: 'RingCentral had an error', TOO_MANY_PAGES: 'More RingCentral users than one read covers', FILTER_IGNORED: 'RingCentral sent more than the listed test users',
+  TOKEN_HTTP_401: 'Google refused the key', TOKEN_HTTP_5XX: 'The service had an error', NO_GROUP: 'The Dispatch group isn’t named', NO_DRIVE_TRANSFER: 'Google offers no Drive transfer', NOT_LISTED: 'No test user is listed for staging', BUSY: 'It was being read already', KEY_UNREADABLE: 'The stored key can’t be opened',
+  NOT_SET_UP: 'Not set up', NOT_SAVED: 'Some messages couldn’t be saved', REJECTED: 'Telegram refused the request', DISABLED: 'Telegram or email wasn’t set up', UNLINKED: 'The group isn’t linked any more', WAS_INACTIVE: 'Account was turned off then',
+  NO_ADDRESS: 'No address to send to', NOT_RECIPIENT: 'No longer someone this goes to', NO_LONGER_DUE: 'No longer needed', NO_LONGER_TRUE: 'No longer true', TAKEN_BACK: 'Taken back', RENEWED: 'Already renewed', CHANGED: 'The date was changed',
+  WAITING: 'A new scan is waiting for its check', CLOSED: 'Nothing left to say', NOT_MODIFIED: 'Nothing to change', TOO_LARGE: 'The file is too large', NO_MESSAGE: 'The message is gone' };
 /** Codes that are one problem under another name (section 93): explained once, under the name FAILURE_HELP has. EMESSAGE is from before EMAIL_REFUSED. */
-export const SAME_PROBLEM: Record<string, string> = { KEY_REFUSED: 'TOKEN_HTTP_400', EMESSAGE: 'EMAIL_REFUSED', ECONNECTION: 'NETWORK', ETIMEDOUT: 'NETWORK', EDNS: 'NETWORK', ESOCKET: 'NETWORK', ETLS: 'NETWORK', EPROTOCOL: 'BAD_ANSWER', SEND_FAILED: 'FAILED' };
+export const SAME_PROBLEM: Record<string, string> = { KEY_REFUSED: 'TOKEN_HTTP_400', TOKEN_HTTP_401: 'TOKEN_HTTP_400', TOKEN_HTTP_403: 'TOKEN_HTTP_400', TOKEN_HTTP_404: 'TOKEN_HTTP_400', TOKEN_HTTP_429: 'HTTP_429', TOKEN_HTTP_5XX: 'HTTP_5XX', EMESSAGE: 'EMAIL_REFUSED', ECONNECTION: 'NETWORK', ETIMEDOUT: 'NETWORK', EDNS: 'NETWORK', ESOCKET: 'NETWORK', ETLS: 'NETWORK', EPROTOCOL: 'BAD_ANSWER', SEND_FAILED: 'FAILED' };
 /**
  * Section 68 part 4 (FailureWordsScreen), built as section 76 slice 5: for each failure code, what it means and what to do, written
- * once and kept with the code. No Claude: always right, free, and nothing is sent anywhere.
+ * once and kept with the code. No Claude: always right, free, and nothing is sent anywhere. What a message needs that a job
+ * doesn't is in MESSAGE_HELP: a job runs again by itself, a message that failed doesn't.
  */
 export const FAILURE_HELP: Record<string, { means: string; todo: string }> = {
   FORBIDDEN: { means: 'Telegram refused the message: the bot is no longer in the group, or the person blocked it. Nothing more is sent there.', todo: 'Add the bot back to the group and link it again in Admin › Telegram, or ask the person to unblock the bot and press Start.' },
-  NOT_CONNECTED: { means: 'The person or group has no Telegram linked to the workspace, so there was nowhere to send it.', todo: 'Ask them to link Telegram from their account page, or link the group in Admin › Telegram.' },
+  NOT_CONNECTED: { means: 'The person or group has no Telegram linked to the workspace, so there was nowhere to send it.', todo: 'Ask them to connect Telegram: staff do it in Account security. Some staff alerts can go to a group instead: see Where each alert goes in Admin › Telegram.' },
   INACTIVE: { means: 'The account it was for is turned off, so nothing is sent to it.', todo: 'Nothing, unless the account should be on: turn it back on in Staff accounts.' },
-  NO_ADDRESS: { means: 'There was no email address or chat to send it to when its turn came.', todo: 'Add the missing email or link their Telegram, then use Try again if it’s offered.' },
+  WAS_INACTIVE: { means: 'The account it was for was turned off when its turn came. It is on again now.', todo: 'Use Try again if it’s offered.' },
+  NO_ADDRESS: { means: 'There was no email address to send it to when its turn came.', todo: 'Add the missing email address, then use Try again if it’s offered.' },
+  REJECTED: { means: 'Telegram refused what the bot asked. For Reading Telegram, that is usually a wrong or changed bot token.', todo: 'Check the bot’s token in the API’s secret settings on Render, then restart the API service.' },
+  DISABLED: { means: 'Telegram or email wasn’t set up when the message’s turn came, so it couldn’t go.', todo: 'Look at Set up on this page. Once it is set up, use Try again if it’s offered.' },
+  UNLINKED: { means: 'The group isn’t linked to the workspace any more, or the bot was removed from it, so there was nowhere to send it.', todo: 'If the group should get messages, link it again in Admin › Telegram.' },
+  NOT_SAVED: { means: 'Telegram was read, but some messages couldn’t be saved, so they are read again.', todo: 'Usually nothing: the next run tries again. If it keeps happening, check the server’s logs.' },
   NOT_RECIPIENT: { means: 'When its turn came, the person was no longer someone this goes to (their role or team changed).', todo: 'Nothing: the right people got their own copy.' },
   NO_LONGER_DUE: { means: 'What it was about was already done or cancelled by the time it was sent, so it was dropped on purpose.', todo: 'Nothing.' },
-  MAX_ATTEMPTS: { means: 'It was tried 5 times over a few minutes and failed each time; the last reason is the one that counts.', todo: 'Check the service’s status (Telegram or email), then use Try again if it’s offered.' },
+  MAX_ATTEMPTS: { means: 'It was tried 5 times and failed each time: over about an hour, or a few minutes for a group.', todo: 'Look at Background jobs for a problem with Telegram or email. Once that is fixed, use Try again if it’s offered.' },
   TIMEOUT: { means: 'The service didn’t answer in time. It may be slow or briefly down.', todo: 'Usually nothing: the next run tries again. If it keeps happening, check the service’s status.' },
   NETWORK: { means: 'The server couldn’t reach the service at all.', todo: 'Usually brief. If it lasts more than an hour, check the service’s status and the server’s logs.' },
   SERVER: { means: 'The service answered with an error of its own.', todo: 'Usually brief; the next run tries again.' },
   HTTP_5XX: { means: 'The service answered with an error of its own.', todo: 'Usually brief; the next run tries again.' },
-  RATE_LIMITED: { means: 'Telegram asked the bot to slow down: too many messages at once.', todo: 'Nothing: the bot waits and sends again. If it’s often, fewer alerts to the same group help.' },
+  RATE_LIMITED: { means: 'Telegram asked the bot to slow down: too many messages at once.', todo: 'Usually nothing: the next run tries again.' },
   UNCONFIRMED: { means: 'The message may have arrived, but Telegram’s answer was lost, so it isn’t sent twice.', todo: 'Ask whether it arrived; send it yourself if not.' },
   NOT_FOUND: { means: 'Telegram doesn’t know that chat any more: the group was deleted or turned into a supergroup.', todo: 'Link the group again in Admin › Telegram.' },
   EAUTH: { means: 'The email server refused the workspace’s sign-in. While it does, no email goes out: sign-in codes, applicants’ and drivers’ codes, updates and reminders.',
     todo: 'If Sending email doesn’t say Email sign-in refused, this is already fixed: use Try again if it’s offered. If it does, make a new app password for the sending account in Google, put it in the API’s secret settings on Render, then restart the API service. Until then, staff who get their code by email can sign in with a recovery code.' },
   EENVELOPE: { means: 'The email server refused the address, usually because it doesn’t exist.', todo: 'Correct the person’s email address, then use Try again if it’s offered.' },
   EMAIL_REFUSED: { means: 'It accepts the sign-in but not the email. Google does this when the account has sent too many emails in a day, or may not send from that address.',
-    todo: 'Look at the sending account in Google Admin. A daily limit ends by itself within 24 hours. If you’ve fixed it, use Try again on a message: an email that goes clears Failing.' },
+    todo: 'Look at the sending account in Google Admin. A daily limit ends by itself within 24 hours. If you’ve fixed it, an email that goes clears Failing: use Try again on a message if one offers it.' },
   HTTP_403: { means: 'Google refused: the service account isn’t allowed to do it. Google can also answer this for a Dispatch group email that doesn’t exist.', todo: 'For Reading Google Workspace, first check the Dispatch group’s email in Settings › Google Workspace. If it’s right, check the service account’s role and domain-wide delegation in Google Admin, as Settings › Google Workspace describes.' },
   TOKEN_HTTP_400: { means: 'Google refused the service account’s key.', todo: 'Make a new key in Google Cloud. For the main company, replace it in the API’s secret settings on Render. For another MC, use Replace key in Settings › Google Workspace.' },
   BAD_KEY: { means: 'The service account’s key can’t be used to sign in.', todo: 'Make a new key in Google Cloud. For the main company, replace it in the API’s secret settings on Render. For another MC, use Replace key in Settings › Google Workspace.' },
   HTTP_404: { means: 'Google couldn’t find what the job asked for: the domain, the Dispatch group, or a transfer of someone’s Drive files.', todo: 'For Reading Google Workspace, check the domain and the Dispatch group’s email in Settings › Google Workspace. For leavers’ Drive files, open the removal and check the transfer in Google Admin.' },
   CONFLICT: { means: 'Only one program at a time can read a bot’s messages, and something else has been reading with this bot for at least 5 minutes. Messages, taps and connect links may be missed.', todo: 'Find the other program using this bot’s token (another copy of the workspace, or a different tool) and stop it, or give it its own bot. A webhook set on this bot does the same: remove it.' },
   UNKNOWN_TABLE: { means: 'The workspace has a new kind of record this job doesn’t know yet, so nothing was deleted, to be safe.', todo: 'Ask whoever maintains the workspace to add the new kind of record to this job. It tries again next Monday.' },
-  FAILED: { means: 'Something went wrong that has no code of its own.', todo: 'A job tries again on its next run. A message isn’t sent again by itself: use Try again if it’s offered. If it keeps happening, check the server’s logs.' },
+  FAILED: { means: 'Something went wrong that has no code of its own.', todo: 'Usually nothing: the next run tries again. If it keeps happening, check the server’s logs.' },
   BAD_ANSWER: { means: 'The service answered with something the workspace didn’t expect.', todo: 'Usually brief; the next run tries again. If it keeps happening, check the server’s logs.' },
+};
+/** What to do about a message (section 93), where a job's advice would be wrong: it is never tried again on a next run. */
+const AGAIN = 'It isn’t sent again by itself. Use Try again if it’s offered.', LOOK = `${AGAIN} If others fail too, look at Background jobs for a problem with Telegram or email.`;
+export const MESSAGE_HELP: Record<string, { means: string; todo: string }> = {
+  TIMEOUT: { means: FAILURE_HELP.TIMEOUT.means, todo: LOOK },
+  NETWORK: { means: FAILURE_HELP.NETWORK.means, todo: LOOK },
+  SERVER: { means: FAILURE_HELP.SERVER.means, todo: LOOK },
+  BAD_ANSWER: { means: FAILURE_HELP.BAD_ANSWER.means, todo: LOOK },
+  FAILED: { means: FAILURE_HELP.FAILED.means, todo: `${AGAIN} If it keeps happening, check the server’s logs.` },
+  RATE_LIMITED: { means: FAILURE_HELP.RATE_LIMITED.means, todo: `${AGAIN} If it’s often, fewer alerts to the same group help.` },
+  // A wrong token refuses every message, a chat that is gone only its own.
+  REJECTED: { means: 'Telegram refused the message: the bot’s token was wrong then, or the chat no longer exists.', todo: 'If many failed at the same time, it was the token: once Reading Telegram works, use Try again if it’s offered. If only one did, link the group again in Admin › Telegram, or ask the person to connect Telegram again.' },
+};
+/** Try again's box while the channel would still refuse the message: what to fix first, by the job's own failure. */
+export const FIX_FIRST: Record<string, string> = {
+  EAUTH: 'Make a new app password for the sending account in Google, put it in the API’s secret settings on Render, then restart the API service.',
+  EMAIL_REFUSED: 'Look at the sending account in Google Admin first. A daily limit ends by itself within 24 hours.',
+  REJECTED: FAILURE_HELP.REJECTED.todo,
+  EMAIL: WAITING_HELP.NO_EMAIL.todo,
+  TELEGRAM: 'Check the Telegram settings in the API’s secret settings on Render, then restart the API service.',
+  NO_CONNECTION: 'The server can’t reach the service. It is usually brief: wait until Background jobs shows it working again. If it lasts more than an hour, check the service’s status and the server’s logs.',
+  OTHER: 'Look at Background jobs and wait until it shows Working again. If it lasts more than an hour, check the service’s status and the server’s logs.',
 };
