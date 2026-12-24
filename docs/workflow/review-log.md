@@ -1397,6 +1397,16 @@ From S90 slice 2 (Dec 23):
 | 2026-12-24 | S94 former administrators note | tests | test-gap | Should fix | The team-change test had one change and couldn’t fail | fixed |
 | 2026-12-24 | S94 former administrators note | tests | test-gap | Later | No created record and one old role change untested | fixed |
 | 2026-12-24 | S94 former administrators note | engineer | scope-value | Later | IT’s old team lead sign-ins count as an unknown role | left, says too much only |
+| 2026-12-24 | S89 guide correction | ux, wording, architect, engineer | wording | Should fix | Step 4 no longer named the app’s Credentials tab that the form’s hints and refusals point to | fixed |
+| 2026-12-24 | S89 guide correction | ux, wording, engineer | missing-state | Should fix | RC_403 words ended at “Don’t give the role more rights” with no next action | fixed |
+| 2026-12-24 | S89 guide correction | ux, wording, engineer | missing-state | Should fix | MORE_THAN_READ gave causes but no action (new JWT, Replace credentials), in unclear English | fixed |
+| 2026-12-24 | S89 guide correction | wording, engineer | wording | Later | Step 5 suggested a JWT with no expiry works; the API refuses it | fixed |
+| 2026-12-24 | S89 guide correction | ux, engineer | wording | Later | Step 5’s “the private window” means nothing when only the JWT is renewed | fixed |
+| 2026-12-24 | S89 guide correction | ux, wording | wording | Later | Step 6’s notes lost their “If the test fails” lead-in | fixed |
+| 2026-12-24 | S89 guide correction | architect, wording | duplicated-rule | Later | Area doc line 10 (and AGENTS.md) said the integration user makes the app; the Super Admin does | area doc fixed, AGENTS.md open |
+| 2026-12-24 | S89 guide correction | ux | design-mismatch | Later | LIST_NOKEY in pages100.cjs kept the old key alert words | fixed |
+| 2026-12-24 | S89 guide correction | tests | test-gap | Later | Guide test didn’t check that the four permissions are the only ones | fixed |
+| 2026-12-24 | S89 guide correction | tests | test-gap | Later | Step 6’s titles and step numbers not tied to mcStepWords and guideStepFor | fixed |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
@@ -1444,3 +1454,6 @@ From S95 slice 1 (Dec 24):
 - **accessibility:** "Focus after a self-removing button" also with a dialog's Reload, which disables the button it came from.
 - **stale-version:** each dialog's Reload says what is lost and returns the focus to where it was opened.
 - **test-gap:** type removal fixtures as RemovalProfile, so a shared number without its value fails typecheck.
+From the S89 guide correction (Dec 24):
+- **missing-state / wording:** the refusal-code table test also checks that every failed or warning line of Test connection names an action (a step, a button or “tell the workspace’s developer”), not only a cause (S85 slice 1, S90 slice 2, S93, S89 slices 1c, 2a and 2b).
+- **wording:** a hint or error saying “<name> tab (step N)” finds that name in step N of guideSteps; build it if it repeats.

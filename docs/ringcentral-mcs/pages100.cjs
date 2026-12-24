@@ -127,7 +127,7 @@ const LIST = LAYOUT(['RingCentral'], 'RingCentral', LIST_DESC, LIST_BODY(TABLE(R
 const LIST_REMOVED = LAYOUT(['RingCentral'], 'RingCentral', LIST_DESC, LIST_BODY(TABLE(ROWS_CONN.filter(row => !row.includes('Bluebird'))), `h('p', { className: 'rcstatus', role: 'status' }, 'Bluebird Logistics’ connection was removed. Delete its app and JWT in Bluebird’s developer console too.'),
     `), true, ADD_BTN(false));
 // The list's own states: no encryption key, no MC yet.
-const LIST_NOKEY = LAYOUT(['RingCentral'], 'RingCentral', LIST_DESC, LIST_BODY(`h('div', null, ${TABLE([ROWS_CONN[0]])}, h('p', { className: 'small muted', style: { margin: 0, padding: '12px 20px' } }, 'No MC accounts yet.'))`, `h(U.Alert, { tone: 'info', title: 'Adding an MC needs an encryption key' }, 'Add RINGCENTRAL_KEYS_ENCRYPTION_KEY in the API’s settings first: 32 random bytes, different from every other key. The main company’s account works without it.'),
+const LIST_NOKEY = LAYOUT(['RingCentral'], 'RingCentral', LIST_DESC, LIST_BODY(`h('div', null, ${TABLE([ROWS_CONN[0]])}, h('p', { className: 'small muted', style: { margin: 0, padding: '12px 20px' } }, 'No MC accounts yet.'))`, `h(U.Alert, { tone: 'info', title: 'Adding an MC needs an encryption key' }, 'Add RINGCENTRAL_KEYS_ENCRYPTION_KEY in the API’s settings on Render before you start the steps: 32 random bytes (base64), different from every other key, and not the same on staging and production. The main company’s account works without it.'),
     `), false, ADD_BTN(true));
 
 // ── 2. Add an MC’s RingCentral account: step 1, the guide (the built main-account guide’s words, per MC) ──────────────────
@@ -142,35 +142,49 @@ const STEP = (n, title, where, line, open, clicks, here = false) => `h('li', ${h
           ${HOW(n, title, open, clicks)}))`;
 const steps = (open, mc) => [
   STEP(1, `Sign in to ${mc}’s own RingCentral account`, 'admin',
-    'Everything below happens in that one account, never the main company’s.', open.includes(1), [
+    'Everything below happens in that one account, never another company’s.', open.includes(1), [
       'Open **service.ringcentral.com** and sign in as a Super Admin of that account.',
       `Check the company name and main number at the top: they must be ${mc}’s. An app made in another account is refused here.`]),
   STEP(2, 'Create the role “Workspace read”', 'admin',
-    'Developer Portal Access and Third Party Apps, nothing that changes users. The app acts with this role, so it is the real limit.', open.includes(2), [
-      '**Users › Roles** › **New role**, or copy **Standard** and remove everything.',
-      'Name: `Workspace read`. Allow **Developer Portal Access** and **Third Party Apps**. Nothing that edits, adds, deletes or manages users, and no access to settings, billing, call logs or recordings.',
-      '~The same role as on the main company’s account. Test connection warns if it can do more than read.']),
+    'Four permissions only, and nothing that changes other users. The app acts with this role, so it is the real limit.', open.includes(2), [
+      '**Users › Roles › New Role**. Start from **Standard (no Premium)**, never an admin role. **Next**.',
+      'Name: `Workspace read`. **Next**.',
+      'Keep these four ticked: **Features › Developer Portal Access**, **Apps Access › Third Party Apps**, **User Settings › User Info** and **User Settings › Phones & Numbers**.',
+      'Untick everything else: calls, voicemail, SMS, analytics, meetings, the desktop and mobile apps, call logs, recordings and the other User Settings. Leave what RingCentral won’t let you untick.',
+      'Leave **User Management › Users** unticked. It has no view-only version, and it opens every user’s settings.',
+      'Check that the name says **Workspace read**, then **Create Role**.',
+      '~To change it later, open **Workspace read**, never **Standard**: a change there reaches everyone who has that role.',
+      '~The same role in every MC’s account. Test connection warns if it can do more than read.']),
   STEP(3, 'Add the integration user “UGEM Workspace”', 'admin',
-    'Not a person and never a Super Admin. It needs no phone number.', open.includes(3), [
-      '**Users › Users with extension › Add user**. Name: `UGEM Workspace`. Email: a mailbox IT reads. If a licence is needed, use a spare one.',
-      'Give it the role **Workspace read** only. Set its password and sign in once, so it is activated.']),
+    'Not a person and never a Super Admin. It needs no phone number and no paid license.', open.includes(3), [
+      '**Users › Users with Extensions › Add User**. Type: **Video Pro User**, the free one.',
+      'Name: `UGEM Workspace`. Email: a mailbox IT reads that no other RingCentral user has, because the activation email goes there.',
+      'Role: **Workspace read** only. If it isn’t offered here, set it on the user’s page afterwards.',
+      'Open the activation email in a private browser window, set the password and sign in once.']),
   STEP(4, 'Create a private app', 'devme',
-    'Server-only, JWT auth, this account only, and the Read Accounts permission only.', open.includes(4), [
-      'Open **developers.ringcentral.com**, signed in as yourself in this account.',
-      '**Console › Apps › Register app › REST API app**. Name: `UGEM Workspace read`.',
-      'Auth: **JWT auth flow**. Platform: **Server-only (no UI)**. Who will use it: **Private: only my own account**. Permissions: **Read Accounts** only. **Create**.',
-      'Keep its **Credentials** tab open: step 6 needs the Client ID and Client secret.']),
+    'This account only, JWT sign-in, and the Read Accounts permission only.', open.includes(4), [
+      'Open **developers.ringcentral.com** and sign in as yourself, the Super Admin of this account. Not as UGEM Workspace.',
+      '**Apps › Create App › REST API App**. Name: `UGEM Workspace read`.',
+      'Auth: **JWT auth flow**. Who can use it: **private**, only your own account. Permissions: **Read Accounts** only. If it asks for a platform, choose **Server-only (no UI)**. **Create**.',
+      'Keep the app’s **Credentials** tab open: step 5 needs its Client ID, and step 6 the Client ID and Client secret.',
+      '~**Create App** is greyed out? Your own role needs **Developer Portal Access** too.']),
   STEP(5, 'Signed in as UGEM Workspace, make a JWT for that app', 'devit',
-    'The app acts as the user who made the JWT, so that user’s role is the real limit. Give it an expiry date: a JWT never expires unless you set one.', open.includes(5), [
-      'Sign in to **developers.ringcentral.com** as UGEM Workspace. **Profile › Credentials › Create JWT**.',
-      'Label: `UGEM Workspace`. Expiry: a date about 90 days ahead. Apps: **Only specific apps of my choice**, and paste the app’s Client ID.',
-      'Copy the JWT now: it isn’t shown again. Paste it here yourself the same day, or share it through a password manager. Never by email or Telegram.',
-      '~On staging: make a separate app and JWT for staging, and add a test user to this account with a made-up name, such as `Workspace Test Ridgeline`. Staging reads only that user.']),
+    'The app acts as the user who made the JWT. Made as yourself, it would have your Super Admin rights.', open.includes(5), [
+      'In a private browser window, open **developers.ringcentral.com** and sign in as UGEM Workspace. Check that the name at the top right is **UGEM Workspace**.',
+      'Click that name › **Credentials › Create JWT**. Label: `UGEM Workspace`.',
+      'Choose **Only specific apps of my choice**, paste the app’s Client ID and click **Add app**.',
+      'Always set an expiry date, about 90 days ahead. The workspace refuses a JWT that never expires. **Create**.',
+      'Copy the whole JWT now. Paste it here yourself the same day, or share it through a password manager. Never by email or Telegram.',
+      '~On staging: make a separate app and JWT for staging, and add a test user to this account with a made-up name, such as `Workspace Test`. It needs a direct number, so it can’t be the free type. Staging reads only that user.']),
   STEP(6, 'Then here: add the credentials and test', 'here',
-    'Each part waits for the one before it, and each says what is missing.', open.includes(6), [
+    'The test says what is missing, and which step fixes it.', open.includes(6), [
       '**Next: the credentials** › Client ID, Client secret, JWT and your authenticator code › **Save and test**. The MC’s page opens with the result.',
-      'The test passes › on that page turn on **Read-only checks** and **Save changes**. Then **Read Ridgeline now**: the number of users should look right.',
-      '~If the test fails: **Signed in** failed → the JWT or client was copied wrong, the JWT is for another app, or it expired (steps 4–5). **Read users** failed → the role can’t view users, or the app lacks Read Accounts (steps 2 and 4). **Another account** → the app was made in the wrong account (step 1). **More than read** → remove the extra permissions from Workspace read (step 2); the checks work either way.'], true)];
+      'When the test passes, turn on **Read-only checks** on that page and **Save changes**. Checklists show nothing from RingCentral until then.',
+      '~If a line of the test is marked, find it here:',
+      '~**Couldn’t sign in to RingCentral**: the JWT, Client ID or secret was copied wrong, the JWT is for another app, or it expired (steps 4 and 5).',
+      '~**Another account**: the app was made in the wrong account (step 1).',
+      '~**Couldn’t read users** or **Couldn’t read direct numbers**: check the role’s four ticks, that UGEM Workspace has that role, and the app’s Read Accounts (steps 2 to 4). If all are right, don’t give the role more rights: tell the workspace’s developer.',
+      '~**The integration user can do more than read**: you made the JWT signed in as yourself, so make a new one (step 5) and use **Replace credentials**; or Workspace read has an extra permission, so remove it (step 2). The connection works either way.'], true)];
 const GUIDE = (open, mc) => `h('ol', { className: 'guide', 'aria-label': ${T(`Steps to connect ${mc}’s RingCentral account`)} },
       ${steps(open, mc).join(',\n      ')})`;
 const ADD = (open) => `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'Add an MC’s RingCentral account', size: 'lg', description: 'Do these in the MC’s RingCentral first, in this order. Nothing here reaches RingCentral yet.', actions: h(U.Button, { iconRight: 'arrow-right' }, 'Next: the credentials') },
@@ -223,7 +237,7 @@ const TEST_OK = `h(U.Dialog, { title: 'Test connection: Bluebird Logistics', des
       ${SCOPE('ok', 'Read users', '23 users (call queues and other kinds are skipped)')},
       ${SCOPE('ok', 'Read direct numbers', '21 numbers on users · 2 company numbers')},
       ${SCOPE('ok', 'Only the fields we keep', 'Contact details are dropped before saving; calls, messages and recordings are never asked for')},
-      ${SCOPE('wa', 'The integration user can do more than read', 'Its role can also edit users. Remove that from Workspace read in Bluebird’s Admin Portal (step 2 of the guide); the checks work either way.')}),
+      ${SCOPE('wa', 'The integration user can do more than read', 'If the JWT wasn’t made as UGEM Workspace, make a new one and replace the credentials. If it was, remove the extra permission from Workspace read in Bluebird’s Admin Portal. The connection works either way. See steps 2 and 5 of the guide.')}),
     h('p', { className: 'small muted', style: { margin: 0 } }, 'Checks are on.'))`;
 // A first test that failed: the connection is saved as Not tested; each failed line names the guide step.
 const RIDGE_PAGE = (dialog) => withDialog(LAYOUT(['RingCentral', 'Ridgeline Freight'], 'Ridgeline Freight · MC 700505', 'RingCentral refused the JWT · credentials added today 9:30 AM by Morgan Ellis.', `h('a', { href: '#', className: 'back' }, h(U.Icon, { name: 'chevron-left' }), 'RingCentral'),
