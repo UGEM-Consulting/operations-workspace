@@ -344,7 +344,7 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     await connections.test(admin, id);
 
     // A removal at the MC's domain: Archive or Suspend there; Delete stays by hand.
-    const [{ id: removalId }] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'DELETE', CURRENT_DATE) RETURNING id`,
+    const [{ id: removalId }] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'DELETE', (now() AT TIME ZONE 'America/New_York')::date) RETURNING id`,
       [memberId, admin.id, JSON.stringify({ displayName: 'Robin SliceThree', position: 'SUPPORT', companyEmail: 'robin.s3@lakeside.example.test' })]);
     await db.query(`INSERT INTO it_removal_tasks ("requestId", key) VALUES ($1, 'GOOGLE_WORKSPACE')`, [removalId]);
     expect((await checks.forChecklist(itUser, 'removal', removalId, true)).actions).toEqual({ waiting: 'DELETE' });
@@ -494,7 +494,7 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
 
     // Google refuses (no longer a Manager): nothing changed, and that MC's pass is cleared, never the main company's.
     await db.query(`UPDATE google_settings SET "groupManagePassedAt" = now() WHERE id = 1`);
-    const [{ id: removalId }] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'SUSPEND', CURRENT_DATE) RETURNING id`,
+    const [{ id: removalId }] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'SUSPEND', (now() AT TIME ZONE 'America/New_York')::date) RETURNING id`,
       [memberId, admin.id, JSON.stringify({ displayName: 'Jess Moreno', position: 'DISPATCHER', companyEmail: 'jess.moreno@lakeside.example.test' })]);
     await db.query(`INSERT INTO it_removal_tasks ("requestId", key) VALUES ($1, 'DISPATCH_GROUP')`, [removalId]);
     mcGroup.set(LAKESIDE_SA, 'MEMBER');
