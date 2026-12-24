@@ -27,7 +27,7 @@ function StateLine({ line }: { line: Line }) {
     {line.link && <> <Link href={line.link.href} className="font-medium text-primary underline underline-offset-2 max-sm:flex max-sm:min-h-10 max-sm:items-center">{line.link.label}</Link></>}</span>;
 }
 function JobRows({ jobs, setup, caption }: { jobs: Job[]; setup: SystemHealth['setup']; caption: string }) {
-  const key = (job: Job) => `${job.job}:${job.domain ?? ''}`, state = (job: Job) => { const { label, tone } = stateWords(stateOf(job)); return <Badge label={label} tone={tone} />; };
+  const key = (job: Job) => `${job.job}:${job.connectionId ?? job.mcName ?? job.domain ?? ''}`, state = (job: Job) => { const { label, tone } = stateWords(stateOf(job)); return <Badge label={label} tone={tone} />; };
   return <>
     <Table caption={caption} rows={jobs} rowKey={key} className={`${FIXED} max-sm:hidden [&_th:first-child]:w-2/5 [&_th:last-child]:w-1/3`} columns={[
       { key: 'job', label: 'Job', primary: true, cell: job => <span className="flex flex-col"><span>{jobName(job)}</span><span className="text-xs text-muted-foreground">{jobEvery(job)}</span></span> },

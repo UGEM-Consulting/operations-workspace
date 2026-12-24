@@ -319,13 +319,13 @@ function ChecksCard({ connection }: { connection: RcConnection }) {
   const words = connected ? `Shows what ${mc} RingCentral says on IT’s checklists. Turning it off empties the stored read of its users${marks ? ', and the marks made on it' : ''}.`
     : !connection.checksOn ? 'Turns on after Test connection passes.' : `Paused ${connection.state === 'NOT_TESTED' ? 'until Test connection passes' : connection.refusedCode === 'KEY_UNREADABLE' ? 'while the stored credentials can’t be opened' : `while RingCentral refuses ${refusedWhat(connection.refusedCode)}`}. It resumes by itself after a passed test.`;
   const canRead = connected && connection.checksOn;
-  return <Card><CardHeader title="Checks" description={`Reads ${mc} RingCentral every hour from 7 AM to 7 PM Eastern and when a checklist opens. Never changes RingCentral.`}
+  return <Card><CardHeader title="Checks" description={`Reads ${mc} RingCentral every hour from 7 AM to 7 PM Eastern and when a checklist opens.`}
     actions={canRead && <Button size="sm" variant="outline" className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60" aria-disabled={busy || undefined} onClick={() => void read()}><RefreshCw aria-hidden="true" className="size-4"/>{busy ? 'Reading…' : 'Read now'}</Button>}/>
-    <CardBody className="space-y-4">
+    <CardBody>
       <Switch id="rc-mc-checks" label={<>Read-only checks<UnsavedMark show={checksOn !== connection.checksOn}/></>} description={words} checked={checksOn} disabled={!checksOn && !connected} onCheckedChange={setChecksOn}/>
-      {canRead && connection.lastFailureCode && <Alert tone="warning" title="The last read failed">{connection.lastReadAt && <><LocalTime iso={connection.lastReadAt}/>: </>}{readFailureWords(connection.lastFailureCode)} The workspace tries again by itself in 15 minutes, from 7 AM to 7 PM Eastern; checklists show the last good read meanwhile.</Alert>}
+      {canRead && connection.lastFailureCode && <Alert className="mt-4" tone="warning" title="The last read failed">{connection.lastReadAt && <><LocalTime iso={connection.lastReadAt}/>: </>}{readFailureWords(connection.lastFailureCode)} The workspace tries again by itself in 15 minutes, from 7 AM to 7 PM Eastern; checklists show the last good read meanwhile.</Alert>}
       {/* Always mounted, so a screen reader hears the result. */}
-      <div role="status">{said && <p className="text-sm font-medium">{said}</p>}</div>
+      <div role="status">{said && <p className="mt-4 text-sm font-medium">{said}</p>}</div>
     </CardBody></Card>;
 }
 

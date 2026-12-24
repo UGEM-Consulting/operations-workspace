@@ -25,7 +25,7 @@ export function rcLine(check: RcCheck | null | undefined, key: string): ReactNod
   if (!line && !check.byHand) return null;
   const { tone, label } = line ? rcLabel(line, check.mcName) : { tone: 'neutral' as const, label: 'Checked by hand' };
   return <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-    <Badge tone={tone} label={label}/>
+    <Badge wrap tone={tone} label={label}/>
     <span>{line ? <>{rcDetail(check, line)} · {check.reachable ? 'checked' : 'as of'} <LocalTime iso={check.checkedAt}/>{check.reachable ? '' : ' (couldn’t check again)'}</>
       : <>{byHandWords(check)}{check.why === 'REFUSED' && check.refusedAt ? <> on <LocalTime iso={check.refusedAt} format="date"/></> : ''}</>}</span>
   </span>;
