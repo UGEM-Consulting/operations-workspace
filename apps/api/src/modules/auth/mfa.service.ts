@@ -509,7 +509,8 @@ export class MfaService {
     const token = code.trim();
     // Never an emailed code for an administrator (recovery codes still work), even if an email enrolment survived.
     if (row.method === MfaMethod.EMAIL && emailCodesAllowed(user.role) && await consumeEmailCode(this.db, user.id, purpose, token)) return this.accepted(user, 'email');
-    const step = row.method === MfaMethod.TOTP ? matchTotp(this.requireBox().open(row.secretCiphertext!, user.id), token) : null;
+    const secret = row.method === MfaMethod.TOTP ? this.authenticatorSecret(row.secretCiphertext!, user.id) : null;
+    const step = secret === null ? null : matchTotp(secret, token);
     if (step !== null) {
       // Each time step is accepted once, even across concurrent requests.
       const accepted = await this.db.createQueryBuilder().update(StaffMfa).set({ lastUsedStep: String(step) })
@@ -632,6 +633,16 @@ export class MfaService {
 
   private async audit(manager: EntityManager, userId: string, actorId: string | null, type: SecurityEventType, metadata: StaffSecurityEvent['metadata']) {
     await manager.insert(StaffSecurityEvent, { userId, actorId, type, metadata });
+  }
+
+  /**
+   * The stored authenticator secret, or null when it can't be opened: MFA_ENCRYPTION_KEY was lost, replaced or is missing (REL-3). No
+   * authenticator code can match then, but a recovery code (a hash, which needs no key) still signs in, and a wrong code gets the
+   * usual refusal instead of a server error. The log line names no one; the key must be put back or everyone sets up again.
+   */
+  private authenticatorSecret(sealed: string, userId: string): string | null {
+    try { return this.requireBox().open(sealed, userId); }
+    catch { Logger.error('A stored authenticator secret can’t be opened: check MFA_ENCRYPTION_KEY. Recovery codes still work', 'Mfa'); return null; }
   }
 
   private requireBox(): SecretBox {

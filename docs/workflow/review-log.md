@@ -1028,6 +1028,50 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-24 | S95 slice 1 (pass 2) | ux | missing-state | Later | Ticks dropped when the status goes back to Completed | fixed |
 | 2026-12-24 | S95 slice 1 (pass 2) | engineer | db-integrity | Later | Correcting a number beside ending its sharing can deadlock | open |
 | 2026-12-24 | S95 slice 1 (pass 2) | engineer | db-integrity | Later | A left person’s finished removal: the setup’s number isn’t counted as still theirs | open |
+| 2026-12-25 | Full review fixes 1–3 | security, privacy | privacy-masking | Should fix | Legal names of hand-added people, corrected details and driver applications aren’t in the known-names list | fixed |
+| 2026-12-25 | Full review fixes 1–3 | wording, privacy | wording | Should fix | Co-driver, staff Co-driver, note drafts and Settings still promise no names, or nothing about a person | fixed |
+| 2026-12-25 | Full review fixes 1–3 | tests | test-gap | Should fix | The sweeper’s more-without-than-with rule is untested when some files have records | fixed |
+| 2026-12-25 | Full review fixes 1–3 | architect, engineer, database, privacy | missing-state | Later | More than 20 real leftovers stop the sweep for good (folder counts and the operator’s steps added; retention noticing failed removals is open) | open |
+| 2026-12-25 | Full review fixes 1–3 | architect | wording | Later | claims.md says an abandoned video goes after a day; now two weeks | fixed |
+| 2026-12-25 | Full review fixes 1–3 | wording | wording | Later | IT help rows don’t say names in a message stay | fixed |
+| 2026-12-25 | Full review fixes 1–3 | privacy | privacy-masking | Later | Bare Telegram usernames from records and applications aren’t masked | fixed |
+| 2026-12-25 | Full review fixes 1–3 | database | missing-state | Later | Files waiting two weeks without a record aren’t logged | fixed |
+| 2026-12-25 | Full review fixes 1–3 | tests | test-gap | Later | A missing (not replaced) MFA key is untested | open |
+| 2026-12-25 | Full review fixes 1–3 | tests | test-gap | Later | Claims Co-driver untested with a driver only in Safety’s table | open |
+| 2026-12-25 | Full review fixes 1–3 | wording | wording | Later | “Many stored files” is untrue for a few files | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | privacy | privacy-masking | Should fix | Free-text middle and other names hid ordinary words everywhere (No middle name, I HAVE NO OTHER NAMES) | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | privacy | privacy-masking | Should fix | A username given as a t.me link stayed readable; one ending in a code (aizada_t9) was half hidden (found by the new test) | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | privacy | privacy-masking | Should fix | Pages promised extensions are hidden, but plain questions and tickets kept ext 204 | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | wording | wording | Should fix | Checklist-step note still said the person is never named | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | tests | wording | Should fix | Operator steps pointed to the day of the run: files keep their upload date | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | tests | test-gap | Later | Folder counts not asserted; two username sources without a fixture | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | wording | wording | Later | Staff Co-driver’s list had no line on names; “first” before what; questions not named | fixed |
+| 2026-12-25 | S96 design | security, privacy, ux, architect, wording | security-boundary | Should fix | Continue it turned a waiting group on from the row, with no warning, under the earlier group’s confirmer | fixed |
+| 2026-12-25 | S96 design | security, privacy, wording, accessibility | security-boundary | Should fix | "Driver found in Safety" vouched for a stranger; the warning showed only with a hint | fixed |
+| 2026-12-25 | S96 design | security, privacy | security-boundary | Should fix | A group on but never checked came back on when the bot was added back | fixed |
+| 2026-12-25 | S96 design | architect, security, database | missing-state | Should fix | The waiting mark had no rule for upgrade, separate, leave off or an older API | fixed |
+| 2026-12-25 | S96 design | security, ux | missing-state | Should fix | Renames and pattern changes had no rule | fixed |
+| 2026-12-25 | S96 design | privacy | privacy-scope | Should fix | Names from a waiting group were saved, linked to Safety and used to hide words from Claude | fixed |
+| 2026-12-25 | S96 design | database, architect, security, ux | limit-accounting | Should fix | A group arriving inside the hour was never told about | fixed |
+| 2026-12-25 | S96 design | database | migration-rollback | Should fix | Rollback forgot which groups wait, and who left a group off | fixed |
+| 2026-12-25 | S96 design | database, architect, security | design-mismatch | Should fix | 409 "bot isn’t in this group" conflicted with Edit on left groups | fixed |
+| 2026-12-25 | S96 design | architect, wording, ux | scope-value | Should fix | The switch had lost its reason and would hide new groups after release | fixed |
+| 2026-12-25 | S96 design | architect | scope-value | Should fix | The security fix waited for the alert slice | fixed |
+| 2026-12-25 | S96 design | ux, architect | design-mismatch | Should fix | The menu count made the GM’s "Reports from Telegram waiting" wrong | fixed |
+| 2026-12-25 | S96 design | ux, wording, architect | design-mismatch | Should fix | Two windows for one decision; rejecting meant pressing Confirm | fixed |
+| 2026-12-25 | S96 design | ux | missing-state | Should fix | Leave off could be refused for a missing driver; the matching-driver window wasn’t drawn | fixed |
+| 2026-12-25 | S96 design | ux, wording | missing-state | Should fix | The pinned message was promised even when pinning is off | fixed |
+| 2026-12-25 | S96 design | wording | wording | Should fix | Bot’s answer, Leave off, singular alert, two names for one card | fixed |
+| 2026-12-25 | S96 design | accessibility | accessibility | Should fix | Focus on opening and after a decision; where refusals show | fixed |
+| 2026-12-25 | S96 design | security | security-boundary | Later | Many groups at once bury the real ones; no bulk Leave off | not included, says the sheet |
+| 2026-12-25 | S96 design | security | limit-accounting | Later | The bot’s /claim answer in groups that are off has no limit (as today) | open |
+| 2026-12-25 | S96 design | security | security-boundary | Later | Show whether a known person added the bot | for the user |
+| 2026-12-25 | S96 design | ux | scope-value | Later | Mark that someone tried /claim in a waiting group | not included, says the sheet |
+| 2026-12-25 | S96 design | privacy | privacy-scope | Later | Names of never-used groups kept with no end | open (Keeping records) |
+| 2026-12-25 | S96 design | privacy, database, accessibility, ux | wording | Later | "Nothing goes to Claude" too broad; alert kind and older API; 44px buttons; tabs not drawn; /claim words in off groups | fixed |
+| 2026-12-25 | S96 design, pass 2 | judge | security-boundary | Should fix | Not the same group? could turn the earlier group on though it was off | fixed |
+| 2026-12-25 | S96 design, pass 2 | judge | deploy-overlap | Should fix | The older web opens a waiting group with its box ticked | fixed |
+| 2026-12-25 | S96 design, pass 2 | judge | missing-state | Should fix | Groups outside the card couldn’t be continued; "Yes" left the fields unclear | fixed |
 
 ## Proposed checks
 
@@ -1224,6 +1268,15 @@ From the S95 design (Dec 24):
 - **db-integrity:** one test over each recorded field (email, number): correct the value and expect the row open with the main record kept (S88 design, S95 design).
 - **missing-state:** one test that Undo leaving and Cancel notice handle every removal event that records work (S88 design, S95 design).
 - **accessibility:** build "Focus after a row's button removes itself", with a dialog opened from the window (now also S95 design).
+
+From the full review's fixes 1–3 (Dec 25):
+- **privacy-masking:** a test that lists every person-name column in the test database, and the name keys of the jsonb fields, and fails unless each is in knownNames or on a short reviewed list with a reason (S76 slices 2, 4 and 5, this review).
+- **wording:** a web test that fails on absolute promises in Claude and Co-driver copy (“No names”, “names left out”, “Nothing about a person”), except on a reviewed list (AIC-1, this review).
+
+From the S96 design (Dec 25):
+- **missing-state / security-boundary:** one table test over every write to `claim_chats` (message, rename, bot out and back, upgrade with and without a record, Yes, No, Not the same, Edit): none turns a group on without a person’s decision. Built with S96 slice 1.
+- **deploy-overlap:** "Missing isn’t null", now also S96 design: the older web reads an empty purpose as "tick the box".
+- **accessibility:** build "Focus after a self-removing button" (now also S96 design).
 
 ## Built checks
 

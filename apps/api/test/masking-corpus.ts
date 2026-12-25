@@ -15,10 +15,12 @@ export type Pattern =
   | 'own-name' | 'own-number' | 'own-email'
   | 'plate' | 'claim-party' | 'claim-number';
 
-/** Names the workspace knows (staff, dispatchers, other names, people who asked IT), as knownNames gives them. */
+/** Names the workspace knows (staff, dispatchers, drivers, applicants, other names, people who asked IT), as knownNames gives them. */
 export const KNOWN_PEOPLE = [
   'Azamat Ozubekov', 'Gulnara Temirkulova', 'Nuriya Sabyrkanova', 'Darya Kenzhebaeva', 'Aidai Duishokeeva', 'Dani Usenkulova',
   'Eli Tashbolotov', 'Will Brenzaro', 'Max Abylkasov', 'Sam Kubatbekov', 'Don Abdyrov', 'Ray Toktogulov', 'Art Usenaliev', 'Guy Mamatkulov', 'Van Sydykov', 'May Sultanbekova', 'Lina Zhumabekova', 'ozubek_az',
+  // A driver (AIC-1): first and last names come as separate values.
+  'Ruslan', 'Kadyrov',
 ];
 /** Telegram group titles and team names. */
 export const KNOWN_GROUPS = ['Dispatch Bishkek 3', 'Ordovan'];
@@ -42,6 +44,8 @@ export const SECRET_CASES: SecretCase[] = [
   { id: 'group-title', pattern: 'group-title', text: 'Someone posted in dispatch bishkek 3 this morning', secrets: ['bishkek'] },
   { id: 'group-title-one-word', pattern: 'group-title-one-word', text: 'They wrote it in Ordovan yesterday', secrets: ['Ordovan'] },
   { id: 'name-latin', pattern: 'name-latin', text: 'Azamat Ozubekov said the laptop is broken', secrets: ['Azamat', 'Ozubekov'] },
+  { id: 'name-driver', pattern: 'name-latin', text: 'driver Ruslan Kadyrov needs a new SIM', secrets: ['Ruslan', 'Kadyrov'] },
+  { id: 'name-driver-cyrillic', pattern: 'name-russian-case', text: 'Водителю Руслану Кадырову нужна сим-карта, позвони Руслану', secrets: ['Руслану', 'Кадырову'] },
   { id: 'name-latin-lower', pattern: 'name-latin-lower', text: 'azamat and gulnara both lost access', secrets: ['azamat', 'gulnara'] },
   { id: 'name-latin-kyrgyz-case', pattern: 'name-kyrgyz-case', text: 'Send it to Azamatka and azamatdan', secrets: ['Azamatka', 'azamatdan'] },
   { id: 'name-cyrillic', pattern: 'name-cyrillic', text: 'Азамат и Гульнара не могут войти', secrets: ['Азамат', 'Гульнара'] },
