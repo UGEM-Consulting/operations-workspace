@@ -34,12 +34,13 @@ Screens: Design System section 96 (NewGroup*Screen, source docs/new-driver-group
 | Turn on / Keep on | on, checked |
 | Leave off / Turn off | off, checked. It moves to the list below, and Edit can turn it on any time, so it doesn't ask first |
 | Edit saved, on or off | checked |
-| It is the earlier group (section 65) | see the window below. Never a button on the row |
-| "Not the same group?" pressed later | off and waiting again |
+| It is the earlier group (section 65) | see the window below. Never a button on the row. Edit asks the same question, with the same warning, for any group that looks like an earlier one, also when its name doesn't look like a driver group |
+| "Not the same group?" pressed later | this group is off and waiting again. The earlier group stays off with no decision, and waits if the bot is in it or is added back. This never turns a group on |
 | The bot is removed | not in the card or the counts |
-| The bot is added back | a waiting group waits again. **A group that was on but never checked now waits too**, instead of coming back on |
+| The bot is added back | a waiting group waits again. **A group that was on but never checked now waits too**, instead of coming back on. So does one that is off and nobody decided about, if its name looks like a driver group |
 | A group is renamed | the name never turns a group on or off. A waiting group shows what its new name says. A group nobody decided about starts waiting when its new name looks like a driver group |
-| Telegram gives the group a new id | if both ids have a record, a person's decision beats waiting, and the later decision wins. It waits only when neither has one |
+| A waiting group's new name, or a changed name pattern, no longer fits | it keeps waiting. The row says "The name doesn't look like a driver group now", and the fields are empty |
+| Telegram gives the group a new id | if both ids have a record, a person's decision beats waiting, and the later decision wins. With no decision, one that is on, not checked stays on, not checked, even if the new id was already waiting. Otherwise it waits |
 | Groups that are off when this ships | stay off and don't start waiting |
 
 ### On the page
@@ -53,7 +54,7 @@ Screens: Design System section 96 (NewGroup*Screen, source docs/new-driver-group
 - The row's only button is **Check**. It opens the group's window:
   - **The warning is always there,** hints or not: a matching name doesn't prove whose group it is; ask the driver's dispatcher; if they don't know it either, leave it off.
   - The fields are filled in from the name. With exactly one driver of that name in Safety, that driver is chosen.
-  - When it looks like an earlier group, the window asks "Is this the earlier group?" and one answer is needed to turn it on. Yes: that group's driver, truck and MC are used and its reports move here. No: it is a new group.
+  - When it looks like an earlier group, the window asks "Is this the earlier group?" and one answer is needed to turn it on. Keep on needs the answer too. Yes: the fields are filled in from that group and locked, and its reports move here. No: it is a new group, and the fields come from its name.
   - A waiting group has **Turn on** and **Leave off**. One already on has **Keep on** and **Turn off**.
   - Leave off and Turn off check no fields and save none.
 - Edit on a group that is off opens with its box unticked and the button Save.
@@ -65,34 +66,36 @@ Screens: Design System section 96 (NewGroup*Screen, source docs/new-driver-group
 |---|---|
 | Someone else changed the group, or it was renamed, while the window was open | 409: "This group changed since you opened it. Reload the page and try again." |
 | Turn on for a driver's group without a driver | 400: "Enter the driver.", as today |
-| Turn on without answering the earlier group question | 400: "Choose whether this is the earlier group." |
+| Turn on or Keep on without answering the earlier group question | 400: "Choose whether this is the earlier group." |
+| Yes, but the earlier group can't be continued any more | 409, with today's words |
 
 If the bot left while the window was open, the decision is still saved and holds if the bot returns, as Edit does today for groups the bot left.
 
 ### Kept, and never kept
 - **Kept:** the group's Telegram id and name, as for every group; since when it waits; who decided and when.
-- **Only shown, not saved, until Turn on:** the driver, truck and MC read from the name. So a stranger's group is never treated as that driver's: a claim linked to Safety doesn't link it, and its name is never used to hide words from Claude.
+- **Only shown, not saved, until Turn on:** the driver, truck and MC read from the name. So a waiting group is never treated as that driver's, and its name is never used to hide words from Claude.
+- **Groups already on that nobody checked** have a saved driver name. Linking a claim to Safety skips them until someone checks them. If one starts waiting, its saved driver, Safety link, truck and MC are cleared; its reports stay.
 - **Not kept while waiting:** messages, senders, photos, files and the driver's language. Nothing is read for claims, and nothing goes to Claude for claims.
 - **Who added the bot isn't kept or shown** (see Not included).
 
 ### Messages and alerts
 - **In the group,** as a reply to /claim or #claim, in English and Russian since the driver's language isn't known: "This group isn't turned on for claims yet, so nothing was saved. Ask your dispatcher to tell the claims team. When the group is on, send it again with the photos." The same answer in any group that is off and named like a driver group; other groups that are off keep today's. The Russian needs a check by someone who writes it, as in section 66.
-- **When turned on:** the pinned message is posted, as today. When pinning is off nothing is posted, and the window says so: tell the driver to send the claim again.
+- **When turned on:** the pinned message is posted, as today. When pinning is off nothing is posted. The window says so before Turn on, and the message after it says so again: tell the driver the group is on and to send the claim again.
 - **Slice 2, to the claims manager, or the GM while there is none** (Telegram only, the same people as for a new report): "A new driver group is waiting. 1 Telegram group named like a driver group is waiting to be turned on for claims. Claims sent there aren't saved until then." Button: Open Groups and keywords.
   - It never repeats the group's name, since a stranger chose it.
   - At once, then at most one an hour for each person. A group that arrives within the hour is told when the hour is up, by a timed check, if it still waits. The count is read when it is sent.
-  - A bot removed and added back isn't a new group. A message that failed doesn't count as the last one.
+  - A group counts as new when it starts waiting: added, renamed, or back after being on and unchecked. One that was already waiting when the bot left doesn't count again. A message that failed doesn't count as the last one.
   - Skipped when nothing waits any more or the person is no longer the one to tell.
 
 ### Migration and rollback
-- **Slice 1:** three empty columns on the claims groups: waiting since, and who left it off and when. Rolling back refuses while any group waits, since those groups would become plain off groups and nobody would be told. Turn each on or leave it off first.
+- **Slice 1:** three empty columns on the claims groups: waiting since, and who left it off and when. Rolling back refuses while any group waits, also one the bot has left, or was left off by a person: their decisions would be lost, and those groups could wait again later. So once people have used it, a fault is fixed with a new version, not by rolling back.
 - **Slice 2:** one new alert kind, CLAIM_GROUP_WAITING, about the newest waiting group. Rolling back refuses while any such alert exists, as for earlier kinds.
 
 ### During the deploy
 - **API first,** at a quiet time, for both slices.
 - **Older API still running:** it can turn a new group on by itself in those minutes. It then shows as on, not checked. If it turns a waiting group on, the mark stays but the group is on, so it isn't shown as waiting.
-- **Older web, new API:** a waiting group shows as Off with Edit. Its box must be ticked to turn it on.
-- **New web, older API:** it sends no waiting groups, so the page shows as today.
+- **Older web, new API:** a waiting group shows as Off with Edit. The old window ticks its box by itself when nothing is saved about the group. So for a waiting or left-off group with nothing saved, the new API answers what the name says in the fields it already has (what the group is for, driver, truck, MC). Nothing is saved, and the old window opens filled in with its box unticked. The new Edit is filled in the same way. The old one-click Continue it still works in those minutes, and records who pressed it and when.
+- **New web, older API:** it sends no waiting groups, so the page shows as today. When someone saves the name pattern it sends the old switch's value back unchanged, because the older API needs it.
 - **The old switch:** the new API still accepts it and ignores it, and leaves its saved value alone for the older API.
 - **Slice 2:** an older API that takes an alert left for 10 minutes would send it with a wrong text and link, so this needs a quiet time too.
 

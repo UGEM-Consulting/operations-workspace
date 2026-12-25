@@ -1039,6 +1039,39 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-25 | Full review fixes 1–3 | tests | test-gap | Later | A missing (not replaced) MFA key is untested | open |
 | 2026-12-25 | Full review fixes 1–3 | tests | test-gap | Later | Claims Co-driver untested with a driver only in Safety’s table | open |
 | 2026-12-25 | Full review fixes 1–3 | wording | wording | Later | “Many stored files” is untrue for a few files | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | privacy | privacy-masking | Should fix | Free-text middle and other names hid ordinary words everywhere (No middle name, I HAVE NO OTHER NAMES) | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | privacy | privacy-masking | Should fix | A username given as a t.me link stayed readable; one ending in a code (aizada_t9) was half hidden (found by the new test) | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | privacy | privacy-masking | Should fix | Pages promised extensions are hidden, but plain questions and tickets kept ext 204 | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | wording | wording | Should fix | Checklist-step note still said the person is never named | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | tests | wording | Should fix | Operator steps pointed to the day of the run: files keep their upload date | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | tests | test-gap | Later | Folder counts not asserted; two username sources without a fixture | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | wording | wording | Later | Staff Co-driver’s list had no line on names; “first” before what; questions not named | fixed |
+| 2026-12-25 | S96 design | security, privacy, ux, architect, wording | security-boundary | Should fix | Continue it turned a waiting group on from the row, with no warning, under the earlier group’s confirmer | fixed |
+| 2026-12-25 | S96 design | security, privacy, wording, accessibility | security-boundary | Should fix | "Driver found in Safety" vouched for a stranger; the warning showed only with a hint | fixed |
+| 2026-12-25 | S96 design | security, privacy | security-boundary | Should fix | A group on but never checked came back on when the bot was added back | fixed |
+| 2026-12-25 | S96 design | architect, security, database | missing-state | Should fix | The waiting mark had no rule for upgrade, separate, leave off or an older API | fixed |
+| 2026-12-25 | S96 design | security, ux | missing-state | Should fix | Renames and pattern changes had no rule | fixed |
+| 2026-12-25 | S96 design | privacy | privacy-scope | Should fix | Names from a waiting group were saved, linked to Safety and used to hide words from Claude | fixed |
+| 2026-12-25 | S96 design | database, architect, security, ux | limit-accounting | Should fix | A group arriving inside the hour was never told about | fixed |
+| 2026-12-25 | S96 design | database | migration-rollback | Should fix | Rollback forgot which groups wait, and who left a group off | fixed |
+| 2026-12-25 | S96 design | database, architect, security | design-mismatch | Should fix | 409 "bot isn’t in this group" conflicted with Edit on left groups | fixed |
+| 2026-12-25 | S96 design | architect, wording, ux | scope-value | Should fix | The switch had lost its reason and would hide new groups after release | fixed |
+| 2026-12-25 | S96 design | architect | scope-value | Should fix | The security fix waited for the alert slice | fixed |
+| 2026-12-25 | S96 design | ux, architect | design-mismatch | Should fix | The menu count made the GM’s "Reports from Telegram waiting" wrong | fixed |
+| 2026-12-25 | S96 design | ux, wording, architect | design-mismatch | Should fix | Two windows for one decision; rejecting meant pressing Confirm | fixed |
+| 2026-12-25 | S96 design | ux | missing-state | Should fix | Leave off could be refused for a missing driver; the matching-driver window wasn’t drawn | fixed |
+| 2026-12-25 | S96 design | ux, wording | missing-state | Should fix | The pinned message was promised even when pinning is off | fixed |
+| 2026-12-25 | S96 design | wording | wording | Should fix | Bot’s answer, Leave off, singular alert, two names for one card | fixed |
+| 2026-12-25 | S96 design | accessibility | accessibility | Should fix | Focus on opening and after a decision; where refusals show | fixed |
+| 2026-12-25 | S96 design | security | security-boundary | Later | Many groups at once bury the real ones; no bulk Leave off | not included, says the sheet |
+| 2026-12-25 | S96 design | security | limit-accounting | Later | The bot’s /claim answer in groups that are off has no limit (as today) | open |
+| 2026-12-25 | S96 design | security | security-boundary | Later | Show whether a known person added the bot | for the user |
+| 2026-12-25 | S96 design | ux | scope-value | Later | Mark that someone tried /claim in a waiting group | not included, says the sheet |
+| 2026-12-25 | S96 design | privacy | privacy-scope | Later | Names of never-used groups kept with no end | open (Keeping records) |
+| 2026-12-25 | S96 design | privacy, database, accessibility, ux | wording | Later | "Nothing goes to Claude" too broad; alert kind and older API; 44px buttons; tabs not drawn; /claim words in off groups | fixed |
+| 2026-12-25 | S96 design, pass 2 | judge | security-boundary | Should fix | Not the same group? could turn the earlier group on though it was off | fixed |
+| 2026-12-25 | S96 design, pass 2 | judge | deploy-overlap | Should fix | The older web opens a waiting group with its box ticked | fixed |
+| 2026-12-25 | S96 design, pass 2 | judge | missing-state | Should fix | Groups outside the card couldn’t be continued; "Yes" left the fields unclear | fixed |
 
 ## Proposed checks
 
@@ -1240,6 +1273,11 @@ From the full review's fixes 1–3 (Dec 25):
 - **privacy-masking:** a test that lists every person-name column in the test database, and the name keys of the jsonb fields, and fails unless each is in knownNames or on a short reviewed list with a reason (S76 slices 2, 4 and 5, this review).
 - **wording:** a web test that fails on absolute promises in Claude and Co-driver copy (“No names”, “names left out”, “Nothing about a person”), except on a reviewed list (AIC-1, this review).
 
+From the S96 design (Dec 25):
+- **missing-state / security-boundary:** one table test over every write to `claim_chats` (message, rename, bot out and back, upgrade with and without a record, Yes, No, Not the same, Edit): none turns a group on without a person’s decision. Built with S96 slice 1.
+- **deploy-overlap:** "Missing isn’t null", now also S96 design: the older web reads an empty purpose as "tick the box".
+- **accessibility:** build "Focus after a self-removing button" (now also S96 design).
+
 ## Built checks
 
 - **1. Masking corpus (built 2026-12-18, the user's word).** `apps/api/test/masking-corpus.ts` holds fictional text with every pattern the rules promise to mask (25 kinds, 34 cases: emails, phones, long numbers, codes, VINs, extensions after "ext", @usernames, group titles, Latin and Cyrillic names with Russian and Kyrgyz case endings, -ия/-ья stems, vowel endings, brackets, short and everyday-word names, the person's own names, numbers and emails, plates, a claim's parties and numbers) and 9 cases of everyday words that must reach Claude as written. `masking-corpus.spec.ts` runs it through `maskText`, `maskForCoDriver`, `maskStepText` (Co-driver step questions, taken out of co-driver.ts for this), `maskNumbered`, `maskPlates` and claims' `Marks.mask`; each function is held only to the patterns its use promises, the rest listed as not promised. Known gaps are in its KNOWN_GAPS list, a ratchet: a gap that gets fixed fails the test until its line is removed. `anthropic-boundary.spec.ts` fails when anything but updates/claude.ts imports the Anthropic SDK, when Anthropic's address or key is named outside the listed files, or when a module not on its list uses ClaudeClient. Both run in CI's API tests. First run: two gaps fixed (the spoken dative Нурие of an -ия name; a Kyrgyz plate 01KG 123ABC, found in review), four left open (rows above: May as a name (Max-style short names were fixed after), Line/Linen over-masked, a plate in four spaced groups, a Kyrgyz plate after bare номер). A new pattern found in review is added to the corpus, not to a rule.
@@ -1422,13 +1460,6 @@ From S90 slice 2 (Dec 23):
 | 2026-12-24 | S89 guide correction | ux | design-mismatch | Later | LIST_NOKEY in pages100.cjs kept the old key alert words | fixed |
 | 2026-12-24 | S89 guide correction | tests | test-gap | Later | Guide test didn’t check that the four permissions are the only ones | fixed |
 | 2026-12-24 | S89 guide correction | tests | test-gap | Later | Step 6’s titles and step numbers not tied to mcStepWords and guideStepFor | fixed |
-| 2026-12-25 | S89 guide correction, pass 2 | privacy | privacy-masking | Should fix | Free-text middle and other names hid ordinary words everywhere (No middle name, I HAVE NO OTHER NAMES) | fixed |
-| 2026-12-25 | S89 guide correction, pass 2 | privacy | privacy-masking | Should fix | A username given as a t.me link stayed readable; one ending in a code (aizada_t9) was half hidden (found by the new test) | fixed |
-| 2026-12-25 | S89 guide correction, pass 2 | privacy | privacy-masking | Should fix | Pages promised extensions are hidden, but plain questions and tickets kept ext 204 | fixed |
-| 2026-12-25 | S89 guide correction, pass 2 | wording | wording | Should fix | Checklist-step note still said the person is never named | fixed |
-| 2026-12-25 | S89 guide correction, pass 2 | tests | wording | Should fix | Operator steps pointed to the day of the run: files keep their upload date | fixed |
-| 2026-12-25 | S89 guide correction, pass 2 | tests | test-gap | Later | Folder counts not asserted; two username sources without a fixture | fixed |
-| 2026-12-25 | S89 guide correction, pass 2 | wording | wording | Later | Staff Co-driver’s list had no line on names; “first” before what; questions not named | fixed |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.

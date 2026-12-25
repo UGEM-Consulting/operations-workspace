@@ -50,21 +50,22 @@ const PAGE = `${SHELL},
     ${SETTING}))`;
 
 // 2. The window: today's group window, filled in from the name, with the warning always first
-const DIALOG = ({ title, ask, hint, earlier, safety, driver, truck, mc = 'Not set', on }) => `h(U.Dialog, { title: ${T(title)}, size: 'md', description: ${T(ask)}, cancelLabel: 'Cancel', actions: [h(U.Button, { key: 'l', variant: 'outline' }, '${on ? 'Turn off' : 'Leave off'}'), h(U.Button, { key: 't' }, '${on ? 'Keep on' : 'Turn on'}')] },
+const DIALOG = ({ title, ask, hint, earlier, safety, driver, truck, mc = 'Not set', on, noPin }) => `h(U.Dialog, { title: ${T(title)}, size: 'md', description: ${T(ask)}, cancelLabel: 'Cancel', actions: [h(U.Button, { key: 'l', variant: 'outline' }, '${on ? 'Turn off' : 'Leave off'}'), h(U.Button, { key: 't' }, '${on ? 'Keep on' : 'Turn on'}')] },
   h('div', { className: 'stack' },
     h(U.Alert, { tone: 'warning', title: 'A matching name doesn’t prove whose group it is' }, h('p', null, ${T(`${hint ? `${hint}. ` : ''}Anyone on Telegram can add the bot to a group and give it a driver’s name. Ask the driver’s dispatcher first. If they don’t know it either, press ${on ? 'Turn off' : 'Leave off'}.`)})),
-    ${earlier ? `h(U.RadioGroup, { label: 'Is this the earlier group, which the bot left Dec 8?', value: '', options: [{ value: 'y', label: 'Yes, continue it', description: 'Its driver, truck and MC are used, and its 7 reports move here.' }, { value: 'n', label: 'No, it’s a new group', description: 'The earlier group keeps its reports.' }] }),` : ''}
+    ${earlier ? `h(U.RadioGroup, { label: 'Is this the earlier group, which the bot left Dec 8?', value: '', options: [{ value: 'y', label: 'Yes, continue it', description: 'Its driver, truck and MC are filled in and can’t be changed here. Its 7 reports move here.' }, { value: 'n', label: 'No, it’s a new group', description: 'The earlier group keeps its reports. The driver and truck come from this group’s name.' }] }),` : ''}
     h(U.RadioGroup, { label: 'This group is for', value: 'd', options: [{ value: 'd', label: 'One driver' }, { value: 'o', label: 'Something else', description: 'A team or office group: reports from it name no driver.' }] }),
     ${safety ? `h(U.Select, { label: 'Driver, from Safety', value: ${T(driver)}, options: [${T(driver)}], hint: 'The only driver in Safety with this name.' }), h(U.Button, { variant: 'link', size: 'sm' }, 'Type a name instead')` : `h(U.Input, { label: 'Driver', value: ${T(driver)}, hint: 'From the group’s name. Not linked to Safety yet.' }), h(U.Button, { variant: 'link', size: 'sm' }, 'Choose from Safety’s drivers instead')`},
     h(U.Input, { label: 'Truck number', value: '${truck}', hint: 'From the group’s name.' }),
     h(U.Select, { label: 'MC (optional)', value: '${mc}', options: ['Not set', 'Stage Freight'] }),
-    h('p', { className: 'small muted' }, ${T(on ? 'Keep on: nothing changes in the group. Turn off: claims sent there aren’t saved any more. Its 2 reports stay.' : 'Turn on: claims sent there from then on are saved, and the bot posts the pinned message there. Leave off: claims sent there aren’t saved. You can turn it on later with Edit.')})))`;
+    h('p', { className: 'small muted' }, ${T(on ? 'Keep on: nothing changes in the group. Turn off: claims sent there aren’t saved any more. Its 2 reports stay.' : noPin ? 'Turn on: claims sent there from then on are saved. The bot posts nothing there, because pinning is off: tell the driver to send the claim again. Leave off: claims sent there aren’t saved. You can turn it on later with Edit.' : 'Turn on: claims sent there from then on are saved, and the bot posts the pinned message there. Leave off: claims sent there aren’t saved. You can turn it on later with Edit.')})))`;
 const NOT_FOUND = { title: 'Truck 77 · Alex Vale', ask: 'Turn this group on for claims?', hint: 'No driver in Safety has this name', driver: 'Alex Vale', truck: 77 };
 const FITS = { title: 'Truck 415 · Sam Stage (Stage Freight)', ask: 'Turn this group on for claims?', safety: true, driver: 'Sam Stage', truck: 415, mc: 'Stage Freight' };
 const BACK = { title: 'Truck 61 · Kai Lund', ask: 'Turn this group on for claims?', earlier: true, safety: true, driver: 'Kai Lund', truck: 61 };
+const NO_PIN = { ...FITS, noPin: true };
 const SELF_ON = { title: 'Truck 88 · Robin Cole', ask: 'This group turned itself on, and nobody checked it. Keep it on for claims?', hint: 'Truck 88 already has a group that is on: Truck 88 · Dana Reed', safety: true, driver: 'Robin Cole', truck: 88, on: true };
 const WINDOW = `h('div', { className: 'dlgbg' }, ${DIALOG(NOT_FOUND)})`;
-const WINDOWS = `h('div', { className: 'st', style: { padding: 24 } }, ${[['The name fits, and the warning is still there', FITS], ['It looks like a group the bot left', BACK], ['A group that turned itself on before this change', SELF_ON]].map(([label, group]) => `h('section', null, h('h3', null, ${T(label)}), h('div', { className: 'dlgbg', style: { padding: 16 } }, ${DIALOG(group)}))`).join(', ')})`;
+const WINDOWS = `h('div', { className: 'st', style: { padding: 24 } }, ${[['The name fits, and the warning is still there', FITS], ['It looks like a group the bot left', BACK], ['A group that turned itself on before this change', SELF_ON], ['The same as the first, while pinning is off', NO_PIN]].map(([label, group]) => `h('section', null, h('h3', null, ${T(label)}), h('div', { className: 'dlgbg', style: { padding: 16 } }, ${DIALOG(group)}))`).join(', ')})`;
 
 // 3. From Telegram: the line that brings them here
 const INBOX = `h(Shell, { active: 'inbox', sections: NAV, user: INS, crumbs: ${crumbs('Insurance', 'From Telegram')} },
@@ -89,9 +90,10 @@ const TELEGRAM = `h('div', { className: 'tg2', style: { padding: 24 } },
 const STATES = `h('div', { className: 'st', style: { padding: 24 } },
   h('section', null, h('h3', null, 'More than 10 to check'), h(U.Card, { title: 'Driver groups to check (14)', flush: true }, h('div', { className: 'more' }, h('span', null, '10 of 14, newest first'), ${BTN('Show all', '', 'ghost')}))),
   h('section', null, h('h3', null, 'Someone else changed it, or it was renamed'), h(U.Alert, { tone: 'danger', title: 'This group changed since you opened it' }, h('p', null, 'Reload the page and try again.')), h('p', { className: 'small muted' }, 'Shown in the window.')),
-  h('section', null, h('h3', null, 'After Turn on'), h(U.Alert, { tone: 'success', title: 'Turned on for claims' }, h('p', null, 'Claims sent there are saved from now on. Ask the driver to send again anything sent before.')), h(U.Alert, { tone: 'success', title: 'Turned on for claims' }, h('p', null, 'The bot posts nothing there, because pinning is off. Tell the driver the group is on.'))),
+  h('section', null, h('h3', null, 'After Turn on'), h(U.Alert, { tone: 'success', title: 'Turned on for claims' }, h('p', null, 'Claims sent there are saved from now on. Ask the driver to send again anything sent before.')), h(U.Alert, { tone: 'success', title: 'Turned on for claims' }, h('p', null, 'The bot posts nothing there, because pinning is off. Tell the driver the group is on and to send again anything sent before.'))),
   h('section', null, h('h3', null, 'After Leave off or Turn off'), h(U.Alert, { tone: 'neutral', title: 'Left off' }, h('p', null, 'It’s in the list below. To turn it on, press Edit and tick Take claim reports in this group.')), h(U.Alert, { tone: 'neutral', title: 'Turned off' }, h('p', null, 'Claims sent there aren’t saved any more.'))),
   h('section', null, h('h3', null, 'The GM’s home, two rows'), h(U.Card, { flush: true, title: 'Insurance' }, h('div', { className: 'more' }, h('span', null, 'Reports from Telegram waiting'), h('b', null, '0')), h('div', { className: 'more' }, h('span', null, 'Driver groups to check'), h('b', null, '4')))),
+  h('section', null, h('h3', null, 'Renamed while it waits, or the name pattern changed'), h('div', null, h('b', null, 'Night shift chat'), ' ', ${WAIT}, ${HINT('The name doesn’t look like a driver group now')})),
   h('section', null, h('h3', null, 'Nothing to check'), h('p', { className: 'small muted' }, 'The card, the line on From Telegram and the GM’s second row aren’t there.')))`;
 
 // 6 and 7. Phones
@@ -104,10 +106,10 @@ const PHONE_WINDOW = `h('div', { className: 'dlgbg' }, ${DIALOG(NOT_FOUND)})`;
 module.exports = [
   page('NewGroupWaitingScreen', 1440, 1160, 'Groups and keywords: driver groups nobody has checked come first, and a new one waits', PAGE),
   page('NewGroupCheckScreen', 1440, 920, 'Check opens the group’s window: the warning, what its name says, Turn on or Leave off', WINDOW),
-  page('NewGroupWindowsScreen', 1440, 1960, 'The same window when the name fits, for an earlier group, and for a group that turned itself on', WINDOWS),
+  page('NewGroupWindowsScreen', 1440, 2160, 'The same window when the name fits, for an earlier group, for a group that turned itself on, and while pinning is off', WINDOWS),
   page('NewGroupInboxScreen', 1440, 720, 'From Telegram says there are driver groups to check, and the menu counts them', INBOX),
   page('NewGroupTelegramScreen', 1200, 900, 'What the bot says in a group that waits, and to the claims manager', TELEGRAM),
-  page('NewGroupStatesScreen', 1440, 760, 'Every other case: a long list, a stale window, what each button says after, the GM’s home', STATES),
+  page('NewGroupStatesScreen', 1440, 860, 'Every other case: a long list, a stale window, what each button says after, the GM’s home', STATES),
   page('NewGroupWaitingPhoneScreen', 390, 1200, 'Driver groups to check on a phone', PHONE),
   page('NewGroupCheckPhoneScreen', 390, 1200, 'The group’s window on a phone', PHONE_WINDOW),
 ];
