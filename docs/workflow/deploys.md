@@ -47,7 +47,10 @@ Source: [Vercel › Deployment Checks](https://vercel.com/docs/deployment-checks
 3. Click **Add Checks**, choose **GitHub**, and select these GitHub Actions checks:
    - `Typecheck, lint, unit tests, build`
    - `API integration tests (PostgreSQL, shard 1/4)`, `… shard 2/4`, `… shard 3/4`, `… shard 4/4`
-   - `Analyze (javascript-typescript)` (CodeQL)
+
+   Don't select `Analyze (javascript-typescript)` (CodeQL): since Dec 25, 2026 it is skipped while the repository is
+   private (see the comment in `.github/workflows/codeql.yml`). If it was selected before, remove it. Select it again only
+   when the scan is back.
 
    Leave out the dependency audit and the unused-code report (reports only) and the after-deploy check.
 
