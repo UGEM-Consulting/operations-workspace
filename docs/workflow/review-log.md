@@ -1028,6 +1028,17 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-24 | S95 slice 1 (pass 2) | ux | missing-state | Later | Ticks dropped when the status goes back to Completed | fixed |
 | 2026-12-24 | S95 slice 1 (pass 2) | engineer | db-integrity | Later | Correcting a number beside ending its sharing can deadlock | open |
 | 2026-12-24 | S95 slice 1 (pass 2) | engineer | db-integrity | Later | A left person’s finished removal: the setup’s number isn’t counted as still theirs | open |
+| 2026-12-25 | Full review fixes 1–3 | security, privacy | privacy-masking | Should fix | Legal names of hand-added people, corrected details and driver applications aren’t in the known-names list | fixed |
+| 2026-12-25 | Full review fixes 1–3 | wording, privacy | wording | Should fix | Co-driver, staff Co-driver, note drafts and Settings still promise no names, or nothing about a person | fixed |
+| 2026-12-25 | Full review fixes 1–3 | tests | test-gap | Should fix | The sweeper’s more-without-than-with rule is untested when some files have records | fixed |
+| 2026-12-25 | Full review fixes 1–3 | architect, engineer, database, privacy | missing-state | Later | More than 20 real leftovers stop the sweep for good (folder counts and the operator’s steps added; retention noticing failed removals is open) | open |
+| 2026-12-25 | Full review fixes 1–3 | architect | wording | Later | claims.md says an abandoned video goes after a day; now two weeks | fixed |
+| 2026-12-25 | Full review fixes 1–3 | wording | wording | Later | IT help rows don’t say names in a message stay | fixed |
+| 2026-12-25 | Full review fixes 1–3 | privacy | privacy-masking | Later | Bare Telegram usernames from records and applications aren’t masked | fixed |
+| 2026-12-25 | Full review fixes 1–3 | database | missing-state | Later | Files waiting two weeks without a record aren’t logged | fixed |
+| 2026-12-25 | Full review fixes 1–3 | tests | test-gap | Later | A missing (not replaced) MFA key is untested | open |
+| 2026-12-25 | Full review fixes 1–3 | tests | test-gap | Later | Claims Co-driver untested with a driver only in Safety’s table | open |
+| 2026-12-25 | Full review fixes 1–3 | wording | wording | Later | “Many stored files” is untrue for a few files | fixed |
 
 ## Proposed checks
 
@@ -1224,6 +1235,10 @@ From the S95 design (Dec 24):
 - **db-integrity:** one test over each recorded field (email, number): correct the value and expect the row open with the main record kept (S88 design, S95 design).
 - **missing-state:** one test that Undo leaving and Cancel notice handle every removal event that records work (S88 design, S95 design).
 - **accessibility:** build "Focus after a row's button removes itself", with a dialog opened from the window (now also S95 design).
+
+From the full review's fixes 1–3 (Dec 25):
+- **privacy-masking:** a test that lists every person-name column in the test database, and the name keys of the jsonb fields, and fails unless each is in knownNames or on a short reviewed list with a reason (S76 slices 2, 4 and 5, this review).
+- **wording:** a web test that fails on absolute promises in Claude and Co-driver copy (“No names”, “names left out”, “Nothing about a person”), except on a reviewed list (AIC-1, this review).
 
 ## Built checks
 

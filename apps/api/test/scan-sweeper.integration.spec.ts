@@ -58,7 +58,7 @@ integration('Clearing leftover files (disposable PostgreSQL)', () => {
     // The log has counts only: a file's key names a driver.
     expect(logged).toHaveBeenCalledTimes(1);
     expect(String(logged.mock.calls[0][0])).toContain(`${count} stored files have no record in this database, 0 have one`);
-    expect(String(logged.mock.calls[0][0])).not.toMatch(/[0-9a-f]{8}-|drivers\//);
+    expect(String(logged.mock.calls[0][0])).not.toMatch(/[0-9a-f]{8}-/);
   });
 
   it('removes nothing on an empty database whose files are all recent, and shows it the next day, not after two weeks', async () => {
@@ -75,11 +75,23 @@ integration('Clearing leftover files (disposable PostgreSQL)', () => {
     expect(files.size).toBe(before);
   });
 
+  it('removes nothing when more files have no record than have one, however few there are, and works when as many do', async () => {
+    for (let i = 0; i < 3; i++) await scan(60 * DAY);
+    const lost = realFiles(4);
+    expect(await run()).toEqual(STOPPED);
+    files.delete(lost[0]);
+    expect(await run()).toEqual({ count: 3, failing: false, code: null });
+  });
+
   it('keeps the few files stored since an older backup for two weeks, too few to stop the clean-up', async () => {
     for (let i = 0; i < 10; i++) await scan(60 * DAY);
     const lost = realFiles(4, NO_ROW_AGE_MS - HOUR);
+    const warned = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     expect(await run()).toEqual({ count: 0, failing: false, code: null });
     expect(lost.every(key => files.has(key))).toBe(true);
+    // They show in the log while they wait, by folder and never by key.
+    expect(String(warned.mock.calls[0][0])).toContain('Stored files with no record in this database: 4 (');
+    expect(String(warned.mock.calls[0][0])).not.toMatch(/[0-9a-f]{8}-/);
   });
 
   it('clears a few real leftovers: a replaced scan after a day, a file no row names after two weeks, never a recorded one', async () => {

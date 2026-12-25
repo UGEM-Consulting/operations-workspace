@@ -108,6 +108,7 @@ export class ScanSweeper implements OnApplicationBootstrap, BeforeApplicationShu
   try {
    const leftovers: string[] = [];
    let known = 0, withoutRow = 0;
+   const byFolder: Record<string, number> = {};
    for (const swept of SWEPT) {
     const files = (await this.storage.list(swept.prefix)).filter(file => now - file.storedAt.getTime() >= LEFTOVER_SCAN_AGE_MS);
     for (const rule of swept.rules) {
@@ -118,16 +119,19 @@ export class ScanSweeper implements OnApplicationBootstrap, BeforeApplicationShu
       const keep = new Map(rows.map(row => [row.id, row.keep !== false]));
       for (const file of batch) {
        if (keep.has(file.id)) { known++; if (!keep.get(file.id)) leftovers.push(file.key); }
-       else { withoutRow++; if (now - file.storedAt.getTime() >= NO_ROW_AGE_MS) leftovers.push(file.key); }
+       else { withoutRow++; byFolder[swept.prefix] = (byFolder[swept.prefix] ?? 0) + 1; if (now - file.storedAt.getTime() >= NO_ROW_AGE_MS) leftovers.push(file.key); }
       }
      }
     }
    }
+   // Counts for each folder kind only: keys name drivers.
+   const where = Object.entries(byFolder).map(([folder, count]) => `${folder} ${count}`).join(', ');
    if (withoutRow > MAX_WITHOUT_ROW || withoutRow > known) {
     noteJobFailure({ code: 'FILES_WITHOUT_RECORDS' });
-    this.logger.error(`Scan sweep stopped and removed nothing: ${withoutRow} stored files have no record in this database, ${known} have one. Check that the API is on the right database and storage`);
+    this.logger.error(`Scan sweep stopped and removed nothing: ${withoutRow} stored files have no record in this database, ${known} have one (${where}). Check that the API is on the right database and storage`);
     return 0;
    }
+   if (withoutRow) this.logger.warn(`Stored files with no record in this database: ${withoutRow} (${where}). Each is removed two weeks after it was stored`);
    for (const key of leftovers) { await this.storage.remove(key); removed++; }
    // A count only: keys name drivers.
    if (removed) this.logger.log(`Removed ${removed} leftover scan files`);

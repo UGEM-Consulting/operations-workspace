@@ -333,8 +333,8 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
     // The step's status as it is now on this page, and Closed once the checklist is finished.
     : (() => { const now = pageStep?.id === reading.id ? pageStep : null, status = now?.steps.find(item => item.key === reading.key)?.status ?? reading.status;
       return `Reading ${subjectName(reading)}${status ? ` (${STATUS_WORDS[status] ?? status})` : ''}${now?.closed ? ' · Closed' : ''}`; })();
-  const chipNote = !reading ? '' : reading.kind === 'TICKET' ? 'Its messages and notes masked, names left out; account states (Google 2-step and last sign-in, no addresses); checked guides; similar closed tickets. Never a message hidden as a password.'
-    : reading.kind === 'HELP_LIST' ? `Up to 60 requests${state?.helpList ? ` (${state.helpList.requests} now)` : ''} as Ticket 1, 2…: what each is about, the kind of group, the time and the first line, masked. No names.`
+  const chipNote = !reading ? '' : reading.kind === 'TICKET' ? 'Its messages and notes masked, with the names the workspace knows hidden; account states (Google 2-step and last sign-in, no addresses); checked guides; similar closed tickets. Never a message hidden as a password.'
+    : reading.kind === 'HELP_LIST' ? `Up to 60 requests${state?.helpList ? ` (${state.helpList.requests} now)` : ''} as Ticket 1, 2…: what each is about, the kind of group, the time and the first line, masked, with the names the workspace knows hidden.`
     : 'The step, the manager’s choice, your notes on it (masked), the checked guide and other open IT tasks as kinds only. The person being set up or removed is never named to Claude.';
   return <section aria-label="Co-driver" className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-card text-card-foreground sm:inset-auto sm:bottom-6 sm:right-6 sm:h-[calc(100dvh-10rem)] sm:max-h-205 sm:w-110 sm:rounded-2xl sm:border sm:border-border sm:shadow-xl">
     <header className="flex items-center gap-2.5 border-b border-border py-3 pl-4 pr-2">
@@ -507,7 +507,7 @@ function TurnView({ turn, subject, onStop, onRetry, onAgain, onReply, canRetry, 
     </div>}
     {what && <Dialog open onClose={() => setWhat(false)} title="What Claude read" description="Exactly what was sent for this answer. Not stored: it is gone when the conversation ends." size="lg" closeLabel="Close" protectChanges={false}>
       <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 font-mono text-xs">{turn.sent}</pre>
-      <p className="mt-3 text-sm text-muted-foreground">No names, usernames, group names, emails, phone numbers or extensions. Names the workspace knows are replaced before sending.</p>
+      <p className="mt-3 text-sm text-muted-foreground">No usernames, group names, emails, phone numbers or extensions. Names the workspace knows are replaced before sending; any other name written in a message or note can still be in it.</p>
     </Dialog>}
     {guiding && guide && turn.answer && <SaveGuide target={guide} steps={turn.answer.steps} onClose={() => setGuiding(false)} />}
     {saving && subject && subject.kind !== 'HELP_LIST' && turn.answer && turn.useId && <SaveNote subject={subject} useId={turn.useId} text={answerText(turn.answer, turn.checkWho)} onClose={() => setSaving(false)} />}

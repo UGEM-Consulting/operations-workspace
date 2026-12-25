@@ -282,22 +282,31 @@ export function maskStepText(text: string, own: string[], person: string[], staf
   const hidden = own.reduce((out, value) => out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(value)}(?![\\p{L}\\p{N}])`, 'giu'), value.includes('@') ? '[email]' : '[number]'), text);
   return maskForCoDriver(hidden.replace(/\b(ext(?:ension)?\.?\s*#?)\d{2,6}\b/gi, '$1[number]'), person, staff, groups);
 }
+/** The names in what a driver typed as other names: its capitalised words, never an answer like None or N/A. */
+export const otherNameWords = (typed: string): string[] => (typed.match(/(?<![\p{L}\p{N}])\p{Lu}[\p{L}'’-]{2,}/gu) ?? []).filter(word => !/^(none|not|never|nothing|same|maiden|names?|other|former|нет|никогда|фамилия|имя|девичья)$/i.test(word));
 /**
  * Every name the workspace knows and the groups' titles and team names, for masking: staff, dispatchers and supports, their other names
  * and names on accounts, people who asked IT, Safety's drivers in every status, the drivers claims groups are named after, and
- * dispatcher applicants with their American names. The one list for IT's uses and Co-driver for claims. A truck owner's name isn't in it:
+ * dispatcher applicants with their American names; legal names on added-by-hand records, corrected details and drivers' applications too.
+ * Other names a driver typed freely give only their capitalised words (otherNameWords). Telegram usernames people gave are in it. Left
+ * out: the name as a file wrote it, which can hold a company's. The one list for IT's uses and Co-driver for claims. A truck owner's name isn't in it:
  * it is often a company's, whose words (Line, Trucking) would hide ordinary ones.
  */
 export async function knownNames(db: DataSource): Promise<{ people: string[]; groups: string[] }> {
-  const [known]: { people: string[]; groups: string[] }[] = await db.query(`SELECT
+  const [known]: { people: string[]; typed: string[]; groups: string[] }[] = await db.query(`SELECT
     coalesce((SELECT array_agg(n) FROM (SELECT "firstName"::text AS n FROM users UNION SELECT "lastName" FROM users UNION SELECT "firstName" FROM dispatch_members
       UNION SELECT "lastName" FROM dispatch_members UNION SELECT name FROM member_other_names UNION SELECT "nameUsed" FROM member_company_accounts WHERE "nameUsed" IS NOT NULL
       UNION SELECT "askerName" FROM help_tickets WHERE "askerName" IS NOT NULL UNION SELECT "askerUsername" FROM help_tickets WHERE "askerUsername" IS NOT NULL
       UNION SELECT "firstName" FROM drivers UNION SELECT "lastName" FROM drivers UNION SELECT "driverName" FROM claim_chats
-      UNION SELECT fields->>key FROM dispatcher_applications, unnest(ARRAY['firstName', 'lastName', 'preferredAmericanFirstName', 'preferredAmericanLastName']) AS key) x WHERE n IS NOT NULL), '{}') AS people,
+      UNION SELECT "legalFirstName" FROM existing_member_records UNION SELECT "legalLastName" FROM existing_member_records
+      UNION SELECT "correctedDetails"->>key FROM dispatch_members, unnest(ARRAY['legalFirstName', 'legalLastName', 'preferredAmericanFirstName', 'preferredAmericanLastName', 'telegram']) AS key
+      UNION SELECT telegram FROM existing_member_records
+      UNION SELECT fields->>key FROM driver_applications, unnest(ARRAY['legalFirstName', 'legalMiddleName', 'legalLastName']) AS key
+      UNION SELECT fields->>key FROM dispatcher_applications, unnest(ARRAY['firstName', 'lastName', 'preferredAmericanFirstName', 'preferredAmericanLastName', 'telegram']) AS key) x WHERE n IS NOT NULL), '{}') AS people,
+    coalesce((SELECT array_agg(fields->>'otherNames') FROM driver_applications WHERE fields->>'otherNames' <> ''), '{}') AS typed,
     -- Group titles and team names (the bot's own lines name the team a message came from: "a message in Stage Red").
     coalesce((SELECT array_agg(g) FROM (SELECT title::text AS g FROM telegram_groups WHERE title IS NOT NULL UNION SELECT name FROM teams) t), '{}') AS groups`);
-  return { people: known?.people ?? [], groups: known?.groups ?? [] };
+  return { people: [...(known?.people ?? []).map(name => name.replace(/^@/, '')), ...(known?.typed ?? []).flatMap(otherNameWords)], groups: known?.groups ?? [] };
 }
 /** The workspace adds Check who it is first above steps that unlock, reset or change a sign-in (section 69's rule), never Claude. Not on a checklist step: nobody is asking there, and on a removal the person has left. */
 export function needsIdentityCheck(answer: CoDriverAnswer): boolean {
