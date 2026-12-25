@@ -342,6 +342,12 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S85 slice 2 fixes | ux | wording | Should fix | Delete now's message names a button that isn't there | fixed |
 | 2026-12-22 | S85 slice 2 fixes | tests | flaky-test | Should fix | Newer-read test waits on itself for 6 seconds | fixed |
 | 2026-12-22 | S85 slice 2 fixes | engineer | missing-state | Later | Half-failed save doesn't refresh the lines; kept number with a handed-over email stays amber | later |
+| 2026-12-25 | Visual check reliability | engineer, architect | test-gap | Should fix | A page that hangs was measured as the page before it and passed; a role could take the previous role's menu | fixed |
+| 2026-12-25 | Visual check reliability | engineer, architect | deploy-overlap | Should fix | The visual check's time limit was on the job, so a slow run could end as a cancelled check on dev or main, or stop before naming the page | fixed |
+| 2026-12-25 | Visual check reliability | architect, engineer | test-gap | Should fix | On staging a page that never drew was only printed, its browser errors dropped, and the run passed | fixed |
+| 2026-12-25 | Visual check reliability | engineer, architect | test-gap | Should fix | Two runs started together could choose the same port and one check the other's demo | fixed |
+| 2026-12-25 | Visual check reliability | architect, engineer | test-gap | Later | Links that recovered on the second asking weren't named, and a server error could be reported as no answer | fixed |
+| 2026-12-25 | Visual check reliability | engineer | test-gap | Later | A lost answer to the dead-page question counted as a live page | fixed |
 
 | 2026-12-21 | S86 design | architect, database | duplicated-rule | Should fix | Register's used and the frees/needs rule disagreed (leavers, capitals, account) | fixed |
 | 2026-12-21 | S86 design | architect, database, ux | stale-version | Should fix | Account version a weak signal; API decides again under the lock; one writer for paid | fixed |
@@ -1141,7 +1147,7 @@ From the claims bot files fix (Dec 22):
 
 From IT dead links (Dec 22):
 - **To check 4 (visual, accessibility: S86 slice 1, IT dead links):** at 390px, fail when a badge’s or button’s text is wider than its box, or text runs under a button; the page’s own overflow stays 0, so today’s check misses it.
-- **To check 7:** fixtures for check-visual’s `probe` (404, refused, 500, no answer, signed out, a crash after the page began to answer), each with its expected answer.
+- **To check 7:** fixtures for check-visual’s `probe` (404, refused, 500, no answer, signed out, a crash after the page began to answer), each with its expected answer; and for its `open` and `check` (visual check reliability, Dec 25): a page that hangs opened straight after a good one, one that crashes with no h1, one that answers only the second time, and the demo ending during the run.
 - **Fields sent only to some roles (test-gap: S86 slice 1, IT dead links):** one table test of `canOpenMember` by role for every IT route that sends it.
 - **Focus after a refused dialog:** extend the dialog focus checks: answer 409 and 404, remove the row, press Close, and fail if the focus is on the page body (S85 slices 1 and 3, S87 design, S87 slice 1).
 - **Can-be-a-mailbox equals the save’s answer:** in "Who holds a number, one fixture", with and without an open removal (S87 slice 1).
