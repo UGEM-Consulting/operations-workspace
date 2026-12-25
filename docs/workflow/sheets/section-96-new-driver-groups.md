@@ -1,6 +1,6 @@
 ## Section 96: New driver groups wait for a person
 
-**Status:** designed Dec 25, 2026, reviewed by the panel (docs/reviews/section-96-new-driver-groups-design.md), for approval. Nothing is built. It changes section 50's approved rule that a group named like a driver group turns on by itself.
+**Status:** designed Dec 25, 2026, reviewed by the panel (docs/reviews/section-96-new-driver-groups-design.md), then **archived by the user the same day: not approved, not to be built unless the user brings it back.** Nothing is built. It changes section 50's approved rule that a group named like a driver group turns on by itself.
 
 **Why:** anyone on Telegram can add the bot to a group and name it "Truck 415 · Sam Stage". Today that group turns on by itself: its messages can become claim reports with files, alert the claims manager, use Claude reads, and the bot pins its how-to there (finding SEC-1 of the Dec 24 review).
 
