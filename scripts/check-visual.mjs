@@ -131,7 +131,7 @@ for (let i = 0; i < 80 && !version; i++) { try { version = await (await fetch(`h
 if (!version) { console.error('The browser did not start.'); stop(2); }
 const ws = new WebSocket(version.webSocketDebuggerUrl);
 await new Promise(r => ws.addEventListener('open', r));
-ws.addEventListener('close', () => { console.error('The browser closed before the check ended.'); stop(2); });
+ws.addEventListener('close', event => { console.error(`The connection to the browser closed before the check ended (code ${event.code}, the browser ${browser.exitCode === null && !browser.signalCode ? 'was still running' : 'had ended'}). Run it again.`); stop(2); });
 let nextId = 0; const waiting = new Map(); const tabs = new Map();
 ws.addEventListener('message', event => {
   const m = JSON.parse(event.data);
