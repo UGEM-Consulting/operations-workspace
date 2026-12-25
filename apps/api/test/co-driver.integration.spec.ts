@@ -232,6 +232,35 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     await ask('it', { question: 'Anything?', ticketId: '00000000-0000-4000-8000-000000000000' }).expect(404);
   });
 
+  it('hides drivers’, applicants’ and driver groups’ names in any status, in Cyrillic and with case endings too (AIC-1)', async () => {
+    await turnOn();
+    await clearTables(db, 'TRUNCATE drivers, dispatcher_applications, claim_chats CASCADE');
+    await db.query(`INSERT INTO drivers ("firstName", "lastName", phone, "phoneKey", "driverType", status, "closedAt", "statusReason") VALUES ('Ruslan', 'Kadyrov', '202 555 0134', '2025550134', 'COMPANY', 'LEAD', NULL, NULL), ('Mark', 'Zholdoshev', '202 555 0135', '2025550135', 'COMPANY', 'REJECTED', now(), 'Fictional')`);
+    await db.query(`INSERT INTO claim_chats ("chatId", title, enabled, purpose, "driverName", "truckNumber") VALUES ('-1012', 'Truck 415 · Bermet Osmonova', true, 'DRIVER', 'Bermet Osmonova', '415'),
+      ('-1013', 'Truck 9 · no email since last week', true, 'DRIVER', 'no email since last week', '9')`); // a stranger can title a group with ordinary words
+    const [invitation] = await db.query(`INSERT INTO invitations ("managerId", "tokenHash", "telegramRequired", "expiresAt") VALUES ($1, repeat('c', 64), false, now() + interval '7 days') RETURNING id`, [users.manager.id]);
+    await db.query(`INSERT INTO dispatcher_applications ("invitationId", "assignedManagerId", status, fields, "applicantAccessUntil") VALUES ($1, $2, 'DRAFT', $3, now() + interval '7 days')`,
+      [invitation.id, users.manager.id, JSON.stringify({ firstName: 'Aizada', lastName: 'Toktosunova', preferredAmericanFirstName: 'Tessaly', preferredAmericanLastName: 'Brookmire', telegram: 'https://t.me/aizada_t9', jobTitle: 'Dispatcher' })]);
+    // Legal names kept apart from the name used: an added-by-hand record, a corrected detail and a driver's own application.
+    const [byHand] = await db.query(`INSERT INTO dispatch_members ("firstName", "lastName", "joinedAt", "correctedDetails") VALUES ('Kyle', 'Brown', now(), $1) RETURNING id`, [JSON.stringify({ legalLastName: 'Sydykbaeva', telegram: 'sydyk_88x' })]);
+    await db.query(`INSERT INTO existing_member_records ("memberId", "addedBy", "legalFirstName", "legalLastName", telegram) VALUES ($1, $2, 'Nurzhigit', 'Asanbekov', '@kylebee_77')`, [byHand.id, users.admin.id]);
+    await db.query(`INSERT INTO driver_applications ("driverId", fields) SELECT id, $1 FROM drivers WHERE "firstName" = 'Mark'`, [JSON.stringify({ legalFirstName: 'Markus', legalMiddleName: 'Temirlan', legalLastName: 'Zholdoshev', otherNames: 'Kerimbaeva, None' })]);
+    // Answers that aren't names, typed in the same boxes: their ordinary words stay readable everywhere.
+    await db.query(`INSERT INTO driver_applications ("driverId", fields) SELECT id, $1 FROM drivers WHERE "firstName" = 'Ruslan'`, [JSON.stringify({ legalMiddleName: 'No middle name', otherNames: 'I HAVE NO OTHER NAMES' })]);
+    const { open } = await tickets();
+    await db.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'ASKER', 'Nurzhigit Asanbekov, Sydykbaeva, kylebee_77, sydyk_88x, aizada_t9, Kerimbaeva and Markus Temirlan can’t open email. None of them now. I have no email since last week, no other name, ext 204')`, [open.id]);
+    await db.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'ASKER', 'driver Ruslan Kadyrov needs a new SIM, ruslan is on the road; Руслану Кадырову нужна сим-карта, у Айзады тоже. Mark it as urgent, please mark it')`, [open.id]);
+    const sent: string = (await ask('it', { question: 'What do I do for Kadyrov, Zholdoshev, Бермет, Tessaly Brookmire and Toktosunova as a dispatcher?', ticketId: open.id }).expect(200)).body.sent;
+    expect(sent).toBe(claudeAsked[0]);
+    expect(sent).not.toMatch(/ruslan|kadyrov|zholdoshev|bermet|osmonova|aizada|toktosunova|tessaly|brookmire|руслан|кадыров|айзад|бермет|nurzhigit|asanbekov|sydykbaeva|markus|temirlan|kylebee|sydyk_|aizada_|kerimbaeva|204/i);
+    expect(sent).toContain('None of them now. I have no email since last week, no other name, ext [number]');
+    // What the question is about stays readable: an everyday word that is also a driver's name is hidden only when capitalised.
+    expect(sent).toContain('driver [name] [name] needs a new SIM, [name] is on the road');
+    expect(sent).toContain('please mark it');
+    expect(sent).toContain('as a dispatcher?');
+    await clearTables(db, 'TRUNCATE drivers, dispatcher_applications, invitations, claim_chats CASCADE');
+  });
+
   it('reads the checked guide for the ticket’s kind of request first, never an unchecked one, and says it can save guides', async () => {
     await turnOn();
     const { open } = await tickets();
