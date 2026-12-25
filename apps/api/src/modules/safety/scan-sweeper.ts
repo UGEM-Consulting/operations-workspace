@@ -8,12 +8,20 @@ import { StorageService } from '../storage/storage.service';
  * is never mistaken for a leftover.
  */
 export const LEFTOVER_SCAN_AGE_MS = 24 * 3600_000;
+/**
+ * A file no row names waits this long before it goes (REL-2, Dec 24, 2026): after the database is restored from an older backup, the
+ * files stored since then have no row and look exactly like leftovers, too few to stop the sweep. Longer than any backup the host
+ * keeps (7 days), so there is time to notice.
+ */
+export const NO_ROW_AGE_MS = 14 * 24 * 3600_000;
+/** More files without a row than this and the sweep removes nothing: an upload that never committed is rare, so many mean a database that isn't these files' own. */
+export const MAX_WITHOUT_ROW = 20;
 const SWEEP_MS = JOB_RULES.SCAN_SWEEPER.everyMs, BATCH = 500;
 const U = '[0-9a-f-]{36}', S = '[a-z]+(?:-[a-z]+)*';
 // A replaced scan nobody verified goes, unless it was the current scan when the driver sent their application (a
 // renewal replaced it later): that one is kept like a verified one (sentWithApplication).
-const SCANS = `SELECT d.id FROM driver_documents d LEFT JOIN driver_applications a ON a."driverId" = d."driverId" WHERE d.id = ANY($1::uuid[])
- AND NOT (d."replacedAt" IS NOT NULL AND d."verifiedAt" IS NULL AND NOT (a."submittedAt" IS NOT NULL AND d."createdAt" <= a."submittedAt" AND d."replacedAt" > a."submittedAt"))`;
+const SCANS = `SELECT d.id, NOT (d."replacedAt" IS NOT NULL AND d."verifiedAt" IS NULL AND NOT (a."submittedAt" IS NOT NULL AND d."createdAt" <= a."submittedAt" AND d."replacedAt" > a."submittedAt")) AS keep
+ FROM driver_documents d LEFT JOIN driver_applications a ON a."driverId" = d."driverId" WHERE d.id = ANY($1::uuid[])`;
 // Every MVR row is kept, replaced ones included; only a file no row names (an upload that never committed) is a leftover.
 const REPORTS = `SELECT id FROM driver_reports WHERE id = ANY($1::uuid[])`;
 // An owner-operator document (all versions are kept); only a file no row names is a leftover.
@@ -35,29 +43,31 @@ const OWNER_CONTRACTS = `SELECT id FROM owner_contract_files WHERE id = ANY($1::
 const MC_DOCUMENTS = `SELECT id FROM mc_documents WHERE id = ANY($1::uuid[])`;
 const CLAIM_FILES = `SELECT id FROM claim_files WHERE id = ANY($1::uuid[])`;
 const POLICIES = `SELECT id FROM insurance_policies WHERE id = ANY($1::uuid[])`;
-// Section 54: a report's video fetched into storage, kept while its row says so (a report deleted by Add to moves its rows first).
+// Section 54: a report's video fetched into storage, kept while its row says so (a report deleted by Add to moves its rows first);
+// a row that doesn't say so yet counts as none.
 const REPORT_VIDEOS = `SELECT id FROM claim_report_photos WHERE id = ANY($1::uuid[]) AND "keptAt" IS NOT NULL`;
 /**
  * Each listed prefix, and which file patterns under it are swept against which rows (both storage layouts). The captured
- * group is the record ID. A file matching no pattern, such as a saved signed copy under drivers/<driver>/signed/, is never touched.
+ * group is the record ID; a query answers the rows it knows, with keep false for one that says its file may go. A file matching
+ * no pattern, such as a saved signed copy under drivers/<driver>/signed/, is never touched.
  */
 const SWEPT = [
  { prefix: 'drivers/', rules: [
-  { pattern: new RegExp(`^drivers/${U}/(?:documents/${S}/)?(${U})\\.pdf$`), kept: SCANS },
-  { pattern: new RegExp(`^drivers/${U}/reports/${S}/(${U})\\.pdf$`), kept: REPORTS },
-  { pattern: new RegExp(`^drivers/${U}/owner-operator/${S}/(${U})\\.pdf$`), kept: OWNER_DOCUMENTS },
+  { pattern: new RegExp(`^drivers/${U}/(?:documents/${S}/)?(${U})\\.pdf$`), rows: SCANS },
+  { pattern: new RegExp(`^drivers/${U}/reports/${S}/(${U})\\.pdf$`), rows: REPORTS },
+  { pattern: new RegExp(`^drivers/${U}/owner-operator/${S}/(${U})\\.pdf$`), rows: OWNER_DOCUMENTS },
  ] },
- { prefix: 'driver-reports/', rules: [{ pattern: new RegExp(`^driver-reports/${U}/(${U})\\.pdf$`), kept: REPORTS }] },
- { prefix: 'driver-consents/', rules: [{ pattern: new RegExp(`^driver-consents/(${U})\\.pdf$`), kept: CONSENTS }] },
- { prefix: 'company-documents/driver-consents/', rules: [{ pattern: new RegExp(`^company-documents/driver-consents/${S}/(${U})\\.pdf$`), kept: CONSENTS }] },
- { prefix: 'company-documents/notice-letters/', rules: [{ pattern: new RegExp(`^company-documents/notice-letters/${S}/(${U})\\.pdf$`), kept: LETTERS }] },
- { prefix: 'members/', rules: [{ pattern: new RegExp(`^members/${U}/paper/${S}/(${U})\\.pdf$`), kept: PAPER_SCANS }, { pattern: new RegExp(`^members/${U}/photos/(?:profile|id)/(${U})\\.jpg$`), kept: MEMBER_PHOTOS }] },
- { prefix: 'units/', rules: [{ pattern: new RegExp(`^units/${U}/${S}/(${U})\\.pdf$`), kept: UNIT_FILES }] },
- { prefix: 'company-documents/mcs/', rules: [{ pattern: new RegExp(`^company-documents/mcs/${U}/(?:mc-certificate|w9|coi|noa)/(${U})\\.pdf$`), kept: MC_DOCUMENTS }] },
- { prefix: 'insurance/policies/', rules: [{ pattern: new RegExp(`^insurance/policies/(${U})/${U}\\.pdf$`), kept: POLICIES }] },
- { prefix: 'claims/', rules: [{ pattern: new RegExp(`^claims/${U}/(?:photos|files|videos)/(${U})\\.(?:jpg|pdf|mp4|mov)$`), kept: CLAIM_FILES }] },
- { prefix: 'claim-reports/', rules: [{ pattern: new RegExp(`^claim-reports/videos/(${U})\\.(?:mp4|mov)$`), kept: REPORT_VIDEOS }, { pattern: new RegExp(`^claim-reports/photos/(${U})\\.jpg$`), kept: REPORT_VIDEOS }] },
- { prefix: 'truck-owners/', rules: [{ pattern: new RegExp(`^truck-owners/${U}/contracts/${S}/(${U})\\.pdf$`), kept: OWNER_CONTRACTS }] },
+ { prefix: 'driver-reports/', rules: [{ pattern: new RegExp(`^driver-reports/${U}/(${U})\\.pdf$`), rows: REPORTS }] },
+ { prefix: 'driver-consents/', rules: [{ pattern: new RegExp(`^driver-consents/(${U})\\.pdf$`), rows: CONSENTS }] },
+ { prefix: 'company-documents/driver-consents/', rules: [{ pattern: new RegExp(`^company-documents/driver-consents/${S}/(${U})\\.pdf$`), rows: CONSENTS }] },
+ { prefix: 'company-documents/notice-letters/', rules: [{ pattern: new RegExp(`^company-documents/notice-letters/${S}/(${U})\\.pdf$`), rows: LETTERS }] },
+ { prefix: 'members/', rules: [{ pattern: new RegExp(`^members/${U}/paper/${S}/(${U})\\.pdf$`), rows: PAPER_SCANS }, { pattern: new RegExp(`^members/${U}/photos/(?:profile|id)/(${U})\\.jpg$`), rows: MEMBER_PHOTOS }] },
+ { prefix: 'units/', rules: [{ pattern: new RegExp(`^units/${U}/${S}/(${U})\\.pdf$`), rows: UNIT_FILES }] },
+ { prefix: 'company-documents/mcs/', rules: [{ pattern: new RegExp(`^company-documents/mcs/${U}/(?:mc-certificate|w9|coi|noa)/(${U})\\.pdf$`), rows: MC_DOCUMENTS }] },
+ { prefix: 'insurance/policies/', rules: [{ pattern: new RegExp(`^insurance/policies/(${U})/${U}\\.pdf$`), rows: POLICIES }] },
+ { prefix: 'claims/', rules: [{ pattern: new RegExp(`^claims/${U}/(?:photos|files|videos)/(${U})\\.(?:jpg|pdf|mp4|mov)$`), rows: CLAIM_FILES }] },
+ { prefix: 'claim-reports/', rules: [{ pattern: new RegExp(`^claim-reports/videos/(${U})\\.(?:mp4|mov)$`), rows: REPORT_VIDEOS }, { pattern: new RegExp(`^claim-reports/photos/(${U})\\.jpg$`), rows: REPORT_VIDEOS }] },
+ { prefix: 'truck-owners/', rules: [{ pattern: new RegExp(`^truck-owners/${U}/contracts/${S}/(${U})\\.pdf$`), rows: OWNER_CONTRACTS }] },
 ] as const;
 
 /**
@@ -68,6 +78,11 @@ const SWEPT = [
  * MVR, consent form (in either storage layout) or paper scan that a row names, or any saved signed copy. Runs at startup
  * and every 6 hours; overlapping instances are harmless because removal is idempotent. Each file is checked against its
  * own row, and any failure stops the sweep, so a failed query never reads as "nothing is referenced".
+ *
+ * An empty table is a normal answer, so an empty, older or wrong database would make every real file look like a leftover (REL-2).
+ * So every folder is read before anything is removed, and the sweep removes nothing, not even a replaced scan, when more than
+ * MAX_WITHOUT_ROW files have no row or more files have no row than have one. It then records FILES_WITHOUT_RECORDS, which System
+ * health shows as Failing. Files too few to stop it wait NO_ROW_AGE_MS.
  */
 @Injectable()
 export class ScanSweeper implements OnApplicationBootstrap, BeforeApplicationShutdown {
@@ -91,18 +106,29 @@ export class ScanSweeper implements OnApplicationBootstrap, BeforeApplicationShu
   this.sweeping = true;
   let removed = 0;
   try {
+   const leftovers: string[] = [];
+   let known = 0, withoutRow = 0;
    for (const swept of SWEPT) {
     const files = (await this.storage.list(swept.prefix)).filter(file => now - file.storedAt.getTime() >= LEFTOVER_SCAN_AGE_MS);
     for (const rule of swept.rules) {
-     const matched = files.flatMap(file => { const id = rule.pattern.exec(file.key)?.[1]; return id ? [{ key: file.key, id }] : []; });
+     const matched = files.flatMap(file => { const id = rule.pattern.exec(file.key)?.[1]; return id ? [{ ...file, id }] : []; });
      for (let start = 0; start < matched.length; start += BATCH) {
       const batch = matched.slice(start, start + BATCH);
-      const rows: { id: string }[] = await this.db.query(rule.kept, [batch.map(file => file.id)]);
-      const kept = new Set(rows.map(row => row.id));
-      for (const file of batch) if (!kept.has(file.id)) { await this.storage.remove(file.key); removed++; }
+      const rows: { id: string; keep?: boolean }[] = await this.db.query(rule.rows, [batch.map(file => file.id)]);
+      const keep = new Map(rows.map(row => [row.id, row.keep !== false]));
+      for (const file of batch) {
+       if (keep.has(file.id)) { known++; if (!keep.get(file.id)) leftovers.push(file.key); }
+       else { withoutRow++; if (now - file.storedAt.getTime() >= NO_ROW_AGE_MS) leftovers.push(file.key); }
+      }
      }
     }
    }
+   if (withoutRow > MAX_WITHOUT_ROW || withoutRow > known) {
+    noteJobFailure({ code: 'FILES_WITHOUT_RECORDS' });
+    this.logger.error(`Scan sweep stopped and removed nothing: ${withoutRow} stored files have no record in this database, ${known} have one. Check that the API is on the right database and storage`);
+    return 0;
+   }
+   for (const key of leftovers) { await this.storage.remove(key); removed++; }
    // A count only: keys name drivers.
    if (removed) this.logger.log(`Removed ${removed} leftover scan files`);
   } catch (error) { noteJobFailure(error); this.logger.error('Scan sweep failed; it runs again later'); }

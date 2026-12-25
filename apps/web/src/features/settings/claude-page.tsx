@@ -72,7 +72,7 @@ function TranslatePart({ translate, connected }: { translate: TranslateSettings;
   return <UseRow control={<Switch id="claude-translate" label={<>Translate and draft for claims<UnsavedMark show={changes > 0} /></>} description="English for drivers’ messages on From Telegram, and Draft with Claude for the claims manager’s Russian and Kyrgyz words. Claude never writes in a group."
     checked={form.on} disabled={!connected && !form.on} onCheckedChange={on => setForm(current => ({ ...current, on }))} />}
     month={[count(translate.translated + translate.drafted), 'this month']} cost={[dollars(translate.translated * translate.costPerTranslation + translate.drafted * translate.costPerDraft), `$${translate.costPerTranslation} / $${translate.costPerDraft}`]}
-    sent={<SentList items={['The text of messages kept in a report, masked as for keywords.', 'For a draft, the claims manager’s English words.', 'Never names, photos or files.']} />}>
+    sent={<SentList items={['The text of messages kept in a report, masked as for keywords.', 'For a draft, the claims manager’s English words.', 'Never the sender’s name, photos or files.', 'Names written in a message or in those words aren’t removed.']} />}>
     <Limit id="claude-translate-limit" label="Translations and drafts a month" value={form.limit} onChange={limit => setForm(current => ({ ...current, limit }))} max={100_000} hint="Then messages wait untranslated, and drafts wait, until the 1st." />
   </UseRow>;
 }
@@ -122,7 +122,7 @@ function ItAdminPart({ ia, connected }: { ia: ItAdminSettings; connected: boolea
     {newer && <UseRow control={<Switch id="claude-plan" label="Morning plan" description="Write my plan on the home page orders Needs you with a reason for each, as Person 1, 2… Names are put back here and never sent."
       checked={form.plan} disabled={!connected && !form.plan} onCheckedChange={plan => setForm(current => ({ ...current, plan }))} />}
       month={[count(ia.plansWritten ?? 0), 'this month']} cost={[dollars((ia.plansWritten ?? 0) * (ia.costPerPlan ?? 0.02)), `about $${ia.costPerPlan ?? 0.02} each`]} sent={<SentList items={['Needs you’s rows as their kind, Person 1, 2…, dates and steps left. Never names, emails or numbers.']} />} />}
-    {newer && <UseRow control={<Switch id="claude-drafts" label="Draft notes and vendor messages" description="On a setup or removal step, from what IT typed in Notes, with names and numbers hidden; the workspace puts them back in the draft."
+    {newer && <UseRow control={<Switch id="claude-drafts" label="Draft notes and vendor messages" description="On a setup or removal step, from what IT typed in Notes, with numbers and the names the workspace knows hidden; the workspace puts them back in the draft."
       checked={form.drafts} disabled={!connected && !form.drafts} onCheckedChange={drafts => setForm(current => ({ ...current, drafts }))} />}
       month={[count(ia.notesDrafted ?? 0), 'this month']} cost={[dollars((ia.notesDrafted ?? 0) * (ia.costPerNote ?? 0.01)), `about $${ia.costPerNote ?? 0.01} each`]} sent={<SentList items={['What IT typed in the step’s notes, masked and numbered, and the step’s name.']} />} />}
   </>;
@@ -139,7 +139,7 @@ function CoDriverPart({ cd, connected }: { cd: CoDriverSettings; connected: bool
     <UseRow control={<Switch id="claude-codriver" label={<>Co-driver<UnsavedMark show={changes > 0} /></>} description="Shows the Co-driver button on every page for IT. Off: the button doesn’t show."
       checked={form.on} disabled={!connected && !form.on} onCheckedChange={on => setForm(current => ({ ...current, on }))} />}
       month={[count(cd.used), 'this month']} cost={[dollars(cd.cost ?? cd.used * cd.costPerQuestion), `about $${cd.costPerQuestion} each`]}
-      sent={<SentList items={['The question, masked.', 'On a ticket or checklist step: its messages and notes masked, senders as roles only, the group as a kind, and account states (Google 2-step and last sign-in, no addresses).', 'Checked IT guides, and up to 5 similar closed tickets without names.', 'Never names, usernames, group names, emails, phone numbers, extensions, passwords, codes, SSNs, test results, medical details, ID photos or anything from Dispatch, Safety, Insurance or Onboarding.']} />}>
+      sent={<SentList items={['The question, masked.', 'On a ticket or checklist step: its messages and notes masked, senders as roles only, the group as a kind, and account states (Google 2-step and last sign-in, no addresses).', 'Checked IT guides, and up to 5 similar closed tickets without names.', 'Never usernames, group names, emails, phone numbers, extensions, passwords, codes, SSNs, test results, medical details, ID photos or anything from Dispatch, Safety, Insurance or Onboarding.', 'Names the workspace knows (staff, dispatchers, drivers, applicants) are hidden. Any other name written in a message or note can still be in it. What Claude read shows exactly what was sent.']} />}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Limit id="claude-codriver-limit" label="Questions a month" value={form.limit} onChange={limit => setForm(current => ({ ...current, limit }))} max={100_000} />
         <Limit id="claude-codriver-daily" label="Each person a day" value={form.daily} onChange={daily => setForm(current => ({ ...current, daily }))} max={1000} hint="Resets at midnight Eastern." />
@@ -156,7 +156,7 @@ function CoDriverPart({ cd, connected }: { cd: CoDriverSettings; connected: bool
     {typeof form.replies === 'boolean' && <UseRow control={<Switch id="claude-codriver-replies" label="Reply drafts" description="Draft a reply under an answer on a ticket: in the person’s language, into the Answer box, never sent by itself. It is asked to say only what IT’s own messages and notes show was done, and to stay general in a group; IT checks it before sending."
       checked={form.replies} disabled={!connected && !form.replies} onCheckedChange={replies => setForm(current => ({ ...current, replies }))} />}
       month={[count(cd.repliesDrafted ?? 0), 'this month, counted with questions']} cost={[dollars((cd.repliesDrafted ?? 0) * cd.costPerQuestion), `about $${cd.costPerQuestion} each`]}
-      sent={<SentList items={['Co-driver’s answer, the person’s last 3 messages and IT’s own messages and notes on the ticket, masked and numbered; whether it is a group or a private chat; the language.', 'Never a hidden message. Names and numbers are put back in the draft here, never sent.']} />} />}
+      sent={<SentList items={['Co-driver’s answer, the person’s last 3 messages and IT’s own messages and notes on the ticket, masked and numbered; whether it is a group or a private chat; the language.', 'Never a hidden message. Numbers and the names the workspace knows are hidden, and put back in the draft here. Any other name written there can still be in it.']} />} />}
   </>;
 }
 

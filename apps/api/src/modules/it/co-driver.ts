@@ -238,8 +238,8 @@ const NOT_CONTRACTION = "(?!['’]t(?![\\p{L}\\p{N}_]))";
 const wordPattern = (words: string[], flags: string) => new RegExp(`(?<![\\p{L}\\p{N}_])@?(?:${words.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])${NOT_CONTRACTION}`, flags);
 /**
  * Masks text for Claude: maskText (emails, long numbers, codes), then group titles as [group], then the asker's names as [the person]
- * and every other name the workspace knows as [name] (staff, dispatchers and supports, other names, names on accounts, people who
- * asked IT before), then any word that is one of those names in another script or spelling (Азамат for Azamat, with Russian and
+ * and every other name the workspace knows as [name] (staff, dispatchers and supports, drivers, applicants, other names, names on
+ * accounts, people who asked IT before), then any word that is one of those names in another script or spelling (Азамат for Azamat, with Russian and
  * Kyrgyz case endings: name-variants.ts), and last any @username left as [name]. Whole words only, Unicode-aware; a name that is an
  * everyday word only when capitalised.
  */
@@ -282,12 +282,19 @@ export function maskStepText(text: string, own: string[], person: string[], staf
   const hidden = own.reduce((out, value) => out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(value)}(?![\\p{L}\\p{N}])`, 'giu'), value.includes('@') ? '[email]' : '[number]'), text);
   return maskForCoDriver(hidden.replace(/\b(ext(?:ension)?\.?\s*#?)\d{2,6}\b/gi, '$1[number]'), person, staff, groups);
 }
-/** Every name the workspace knows (staff, dispatchers and supports, their other names and names on accounts, people who asked IT) and the groups' titles and team names, for masking. */
+/**
+ * Every name the workspace knows and the groups' titles and team names, for masking: staff, dispatchers and supports, their other names
+ * and names on accounts, people who asked IT, Safety's drivers in every status, the drivers claims groups are named after, and
+ * dispatcher applicants with their American names. The one list for IT's uses and Co-driver for claims. A truck owner's name isn't in it:
+ * it is often a company's, whose words (Line, Trucking) would hide ordinary ones.
+ */
 export async function knownNames(db: DataSource): Promise<{ people: string[]; groups: string[] }> {
   const [known]: { people: string[]; groups: string[] }[] = await db.query(`SELECT
     coalesce((SELECT array_agg(n) FROM (SELECT "firstName"::text AS n FROM users UNION SELECT "lastName" FROM users UNION SELECT "firstName" FROM dispatch_members
       UNION SELECT "lastName" FROM dispatch_members UNION SELECT name FROM member_other_names UNION SELECT "nameUsed" FROM member_company_accounts WHERE "nameUsed" IS NOT NULL
-      UNION SELECT "askerName" FROM help_tickets WHERE "askerName" IS NOT NULL UNION SELECT "askerUsername" FROM help_tickets WHERE "askerUsername" IS NOT NULL) x WHERE n IS NOT NULL), '{}') AS people,
+      UNION SELECT "askerName" FROM help_tickets WHERE "askerName" IS NOT NULL UNION SELECT "askerUsername" FROM help_tickets WHERE "askerUsername" IS NOT NULL
+      UNION SELECT "firstName" FROM drivers UNION SELECT "lastName" FROM drivers UNION SELECT "driverName" FROM claim_chats
+      UNION SELECT fields->>key FROM dispatcher_applications, unnest(ARRAY['firstName', 'lastName', 'preferredAmericanFirstName', 'preferredAmericanLastName']) AS key) x WHERE n IS NOT NULL), '{}') AS people,
     -- Group titles and team names (the bot's own lines name the team a message came from: "a message in Stage Red").
     coalesce((SELECT array_agg(g) FROM (SELECT title::text AS g FROM telegram_groups WHERE title IS NOT NULL UNION SELECT name FROM teams) t), '{}') AS groups`);
   return { people: known?.people ?? [], groups: known?.groups ?? [] };
@@ -553,10 +560,11 @@ export class CoDriverService {
     const guides = await this.guides(ticket.kind, dto.question);
     for (const guide of guides) lines.push(`Our checked guide “${guide.label}”: ${maskForCoDriver(guide.body, mine, staff, groups)}`);
     if (guides.length) read.push(`${guides.length} guide${guides.length === 1 ? '' : 's'}`);
+    const others = [...staff, ...mine]; // One list for every ticket: its spelling keys are worked out once.
     similar = found.map((row, i) => {
       const own = askers.get(row.id) ?? [];
       return { letter: String.fromCharCode(65 + i), id: row.id, number: ticketNumber(row.number), closedAt: row.closedAt,
-        first: maskForCoDriver((row.first ?? '').slice(0, 300), own, [...staff, ...mine], groups), closed: `${CLOSED_HOW[row.closedHow ?? ''] ?? 'Closed'}${row.last ? `: ${maskForCoDriver(row.last.slice(0, 300), own, [...staff, ...mine], groups)}` : ''}` };
+        first: maskForCoDriver((row.first ?? '').slice(0, 300), own, others, groups), closed: `${CLOSED_HOW[row.closedHow ?? ''] ?? 'Closed'}${row.last ? `: ${maskForCoDriver(row.last.slice(0, 300), own, others, groups)}` : ''}` };
     });
     if (similar.length) {
       lines.push('Similar closed tickets:', ...similar.map(row => `${row.letter} (${day(row.closedAt)}): ${row.first || '(no text)'} · IT closed it: ${row.closed}`));

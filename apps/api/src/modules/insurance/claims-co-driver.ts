@@ -339,15 +339,13 @@ export class ClaimsCoDriverService {
       throw error instanceof HttpException && error.getStatus() === 429 ? new HttpException('Too many questions at once. Wait a few minutes.', 429) : error;
     });
 
-    // Masking: every name the workspace knows, drivers' names, the group's driver and the names written on the report, as whole values.
+    // Masking: every name the workspace knows (drivers included), the group's driver and the names written on the report, as whole values.
     const known = await knownNames(this.db);
-    const [drivers]: { names: string[] }[] = await this.db.query(`SELECT coalesce(array_agg(n), '{}') AS names FROM (SELECT "firstName"::text AS n FROM drivers UNION SELECT "lastName" FROM drivers
-      UNION SELECT "driverName" FROM claim_chats WHERE "driverName" IS NOT NULL) x WHERE n IS NOT NULL`);
     const source = report ?? named;
     const party = [...new Set([source?.chatDriver, source?.reportDriver, source?.senderName, ...messages.map(message => message.senderName), ...nameRows.map(row => row.senderName), ...claimNames.party]
       .flatMap(value => value && value.trim().length >= 3 ? [value.trim()] : []))].sort((a, b) => b.length - a.length);
     // The report's or claim's own names go both as whole values and word by word (with their other spellings), like every name the workspace knows.
-    const marks = new Marks([...known.people, ...(drivers?.names ?? []), ...party], [...known.groups, ...(source?.chatTitle ? [source.chatTitle] : []), ...claimNames.titles], party, numbers);
+    const marks = new Marks([...known.people, ...party], [...known.groups, ...(source?.chatTitle ? [source.chatTitle] : []), ...claimNames.titles], party, numbers);
     const staffIds = new Set((await this.db.query(`SELECT "chatId" FROM staff_telegram_links WHERE "chatId" = ANY($1::text[])`,
       [messages.flatMap(message => message.senderTelegramId ? [message.senderTelegramId] : [])]) as { chatId: string }[]).map(row => row.chatId));
     const role = (message: MessageRow) => message.senderTelegramId && staffIds.has(message.senderTelegramId) ? 'staff' : (message.purpose ?? report?.purpose) === 'DRIVER' ? 'the driver (or someone the bot doesn’t know)' : 'someone in the group';

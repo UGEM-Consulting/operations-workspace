@@ -10,6 +10,7 @@ import { databaseOptions } from '../src/database/options';
 import { configureApp } from '../src/common/configure-app';
 import { AuthModule } from '../src/modules/auth/auth.module';
 import { installSessions } from '../src/modules/auth/session';
+import { SecretBox } from '../src/modules/auth/mfa-crypto';
 import { hashPassword } from '../src/modules/auth/password';
 import { Role, User, UserStatus } from '../src/modules/users/user.entity';
 import { StaffMfa1792720000000 } from '../src/database/migrations/1792720000000-StaffMfa';
@@ -142,6 +143,52 @@ integration('Staff two-step verification (isolated PostgreSQL database only)', (
     const old = agent();
     await login(old, users.admin).expect(200);
     await verify(old, recoveryCodes[1]).expect(401);
+  }, 30000);
+
+  it('takes a recovery code once when the stored authenticator secret can’t be opened, and refuses any other code as usual (REL-3)', async () => {
+    const client = agent();
+    await login(client, users.admin).expect(200);
+    const { recoveryCodes, secret } = await enrolViaApi(client);
+    const wrong = async (code: string) => { const other = agent(); await login(other, users.admin).expect(200); const answer = await verify(other, code).expect(401); await other.get('/api/auth/me').set(headers).expect(401); return answer.body; };
+    const usual = await wrong('ZZZZZ-ZZZZZ');
+    await db.query('TRUNCATE login_attempts');
+    // The key was lost and replaced: the secret is sealed under one this server no longer has.
+    await db.query(`UPDATE staff_mfa SET "secretCiphertext" = $2 WHERE "userId" = $1`, [users.admin.id, new SecretBox(randomBytes(32).toString('base64')).seal(secret, users.admin.id)]);
+    const logged = jest.spyOn(Logger, 'error').mockImplementation(() => undefined);
+    // The right authenticator code can't be checked, and a wrong recovery code is wrong: the same refusal as ever, never a server error.
+    expect([await wrong(totpCode(secret)), await wrong('ZZZZZ-ZZZZZ')]).toEqual([usual, usual]);
+    // The log says what to fix, never who or which code.
+    expect(logged.mock.calls.map(call => String(call[0]))).toEqual(Array(2).fill(expect.stringContaining('check MFA_ENCRYPTION_KEY')));
+    expect(JSON.stringify(logged.mock.calls)).not.toMatch(new RegExp([users.admin.id, users.admin.email, secret].join('|')));
+    const recovery = agent();
+    await login(recovery, users.admin).expect(200);
+    expect((await verify(recovery, recoveryCodes[0]).expect(200)).body.recoveryCodesRemaining).toBe(9);
+    await recovery.get('/api/auth/me').set(headers).expect(200);
+    await wrong(recoveryCodes[0]);
+    // Signed in, they set up a new authenticator under the key the server has now, and its codes work.
+    const started = await recovery.post('/api/auth/mfa/replacement').set(headers).send({}).expect(200), fresh = (started.body.manualKey as string).replace(/\s/g, '');
+    await recovery.post('/api/auth/mfa/replacement/confirm').set(headers).send({ code: totpCode(fresh), replacementId: started.body.replacementId }).expect(200);
+    await clearReplay(users.admin.id);
+    const later = agent();
+    await login(later, users.admin).expect(200);
+    await verify(later, totpCode(fresh)).expect(200);
+    logged.mockRestore();
+  }, 30000);
+
+  it('still locks out after five wrong codes when the secret can’t be opened, even for a right recovery code (REL-3)', async () => {
+    const client = agent();
+    await login(client, users.admin).expect(200);
+    const { recoveryCodes, secret } = await enrolViaApi(client);
+    await db.query(`UPDATE staff_mfa SET "secretCiphertext" = $2 WHERE "userId" = $1`, [users.admin.id, new SecretBox(randomBytes(32).toString('base64')).seal(secret, users.admin.id)]);
+    const logged = jest.spyOn(Logger, 'error').mockImplementation(() => undefined);
+    const guesser = agent();
+    await login(guesser, users.admin).expect(200);
+    for (let i = 0; i < 5; i++) await verify(guesser, '000000');
+    const locked = agent();
+    await login(locked, users.admin);
+    await verify(locked, recoveryCodes[0]).expect(429);
+    expect((await db.query(`SELECT count(*)::int AS used FROM staff_mfa_recovery_codes WHERE "userId" = $1 AND "usedAt" IS NOT NULL`, [users.admin.id]))[0].used).toBe(0);
+    logged.mockRestore();
   }, 30000);
 
   it('locks out after five wrong codes across sessions, even for a correct code', async () => {
