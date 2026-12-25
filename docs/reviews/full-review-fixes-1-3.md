@@ -15,3 +15,10 @@ Fixed with them: folder counts in the log, a log line while files wait two weeks
 Open:
 - Keeping records counts a file as deleted when storage refused to delete it. The clean-up used to remove it a day later; now after two weeks, or by hand when more than 20 are left. Keeping records should notice and try again.
 - Tests: a missing (not replaced) two-step key; Co-driver for claims with a driver known only to Safety.
+
+## Pass 2 (the fix commit 6acfa057): no Blockers, all fixed
+- What drivers type as a middle or other name counts only when it reads as a name, 1 to 3 capitalised words. A sentence is left out whole, so it can't hide ordinary words for everyone. A name typed in small letters or inside a sentence isn't learned.
+- Usernames are read from t.me links too, and hidden before codes, so one like aizada_t9 is hidden whole.
+- Extensions after "ext" are hidden in questions and tickets too, as the pages already said.
+- The leftover-file steps now say to go by the file's id, never its date.
+- The last wording: checklist steps, Co-driver for staff, questions, System health.

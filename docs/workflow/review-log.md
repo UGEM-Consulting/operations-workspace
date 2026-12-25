@@ -1422,6 +1422,13 @@ From S90 slice 2 (Dec 23):
 | 2026-12-24 | S89 guide correction | ux | design-mismatch | Later | LIST_NOKEY in pages100.cjs kept the old key alert words | fixed |
 | 2026-12-24 | S89 guide correction | tests | test-gap | Later | Guide test didn’t check that the four permissions are the only ones | fixed |
 | 2026-12-24 | S89 guide correction | tests | test-gap | Later | Step 6’s titles and step numbers not tied to mcStepWords and guideStepFor | fixed |
+| 2026-12-25 | S89 guide correction, pass 2 | privacy | privacy-masking | Should fix | Free-text middle and other names hid ordinary words everywhere (No middle name, I HAVE NO OTHER NAMES) | fixed |
+| 2026-12-25 | S89 guide correction, pass 2 | privacy | privacy-masking | Should fix | A username given as a t.me link stayed readable; one ending in a code (aizada_t9) was half hidden (found by the new test) | fixed |
+| 2026-12-25 | S89 guide correction, pass 2 | privacy | privacy-masking | Should fix | Pages promised extensions are hidden, but plain questions and tickets kept ext 204 | fixed |
+| 2026-12-25 | S89 guide correction, pass 2 | wording | wording | Should fix | Checklist-step note still said the person is never named | fixed |
+| 2026-12-25 | S89 guide correction, pass 2 | tests | wording | Should fix | Operator steps pointed to the day of the run: files keep their upload date | fixed |
+| 2026-12-25 | S89 guide correction, pass 2 | tests | test-gap | Later | Folder counts not asserted; two username sources without a fixture | fixed |
+| 2026-12-25 | S89 guide correction, pass 2 | wording | wording | Later | Staff Co-driver’s list had no line on names; “first” before what; questions not named | fixed |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.

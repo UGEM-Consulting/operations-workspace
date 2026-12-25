@@ -16,6 +16,7 @@ import { TelegramClient, TelegramError } from '../updates/telegram.client';
 import { ticketNumber } from '../updates/help-intake';
 import { ANSWERS_ARE_NOTES_SQL, KIND_LABEL, secretIn, type HelpKind } from '../updates/help-words';
 import { maskText, type MaskKind } from '../updates/keywords';
+import { telegramUsername } from '../dispatch/account-details';
 import { Role, UserStatus, type User } from '../users/user.entity';
 import { IT_CHECKLIST, REMOVAL_CHECKLIST, RESTORE_TASKS, RESTORE_UNCLOSED } from './it.entity';
 import { guideSteps } from './guides';
@@ -237,14 +238,18 @@ function nameIndex(names: string[], kind: NameEntry['kind']): Map<string, NameEn
 const NOT_CONTRACTION = "(?!['’]t(?![\\p{L}\\p{N}_]))";
 const wordPattern = (words: string[], flags: string) => new RegExp(`(?<![\\p{L}\\p{N}_])@?(?:${words.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])${NOT_CONTRACTION}`, flags);
 /**
- * Masks text for Claude: maskText (emails, long numbers, codes), then group titles as [group], then the asker's names as [the person]
+ * Masks text for Claude: maskText (emails, long numbers, codes) and any extension after "ext", then group titles as [group], then the asker's names as [the person]
  * and every other name the workspace knows as [name] (staff, dispatchers and supports, drivers, applicants, other names, names on
  * accounts, people who asked IT before), then any word that is one of those names in another script or spelling (Азамат for Azamat, with Russian and
  * Kyrgyz case endings: name-variants.ts), and last any @username left as [name]. Whole words only, Unicode-aware; a name that is an
  * everyday word only when capitalised.
  */
 export function maskForCoDriver(text: string, asker: string[], others: string[], groups: string[] = [], mark: (kind: MaskKind, value: string) => string = kind => `[${kind}]`): string {
-  let masked = maskText(text, mark);
+  // Known usernames with an underscore go first: maskText would take only the code at the end of one (aizada_t9).
+  const usernames = (names: string[], kind: MaskKind) => { const known = splitName(names).filter(word => word.includes('_')); if (known.length) text = text.replace(wordPattern(known, 'giu'), value => mark(kind, value)); };
+  usernames(asker, 'the person');
+  usernames(others, 'name');
+  let masked = maskText(text, mark).replace(/\b(ext(?:ension)?\.?\s*#?)(\d{2,6})\b/gi, (_whole, word: string, number: string) => word + mark('number', number));
   const titles = [...new Set(groups.map(title => title.trim()).filter(title => title.length >= 3))].sort((a, b) => b.length - a.length);
   // A title of several words or with a digit ("Dispatch 3") is masked whatever its case; a one-word title ("Safety") only as written.
   const loose = titles.filter(title => /\s|\d/.test(title)), exact = titles.filter(title => !/\s|\d/.test(title));
@@ -280,33 +285,42 @@ export function maskForCoDriver(text: string, asker: string[], others: string[],
  */
 export function maskStepText(text: string, own: string[], person: string[], staff: string[], groups: string[]): string {
   const hidden = own.reduce((out, value) => out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(value)}(?![\\p{L}\\p{N}])`, 'giu'), value.includes('@') ? '[email]' : '[number]'), text);
-  return maskForCoDriver(hidden.replace(/\b(ext(?:ension)?\.?\s*#?)\d{2,6}\b/gi, '$1[number]'), person, staff, groups);
+  return maskForCoDriver(hidden, person, staff, groups);
 }
-/** The names in what a driver typed as other names: its capitalised words, never an answer like None or N/A. */
-export const otherNameWords = (typed: string): string[] => (typed.match(/(?<![\p{L}\p{N}])\p{Lu}[\p{L}'’-]{2,}/gu) ?? []).filter(word => !/^(none|not|never|nothing|same|maiden|names?|other|former|нет|никогда|фамилия|имя|девичья)$/i.test(word));
+/** Answers that aren't names, in boxes where a driver types freely. */
+const NOT_NAMES = /^(no|none|not|never|nothing|n\/?a|applicable|have|had|has|yes|same|only|first|middle|last|maiden|married|previous(ly)?|former(ly)?|before|other|names?|нет|не|никогда|да|нету|фамилия|имя|отчество|девичья|жок)$/i;
+/**
+ * The names in what a driver typed as a middle or other name: each part between commas, only when it is 1 to 3 capitalised words and none
+ * is an answer like None. Anything else (a sentence) is left out whole, since hiding its ordinary words would hide them everywhere.
+ */
+export const typedNames = (typed: string): string[] => typed.split(/[,;/\n()]+/).map(part => part.trim().split(/\s+/)).filter(words => words.length <= 3
+  && words.every(word => /^\p{Lu}[\p{L}'’-]+$/u.test(word) && !NOT_NAMES.test(word))).flat();
 /**
  * Every name the workspace knows and the groups' titles and team names, for masking: staff, dispatchers and supports, their other names
  * and names on accounts, people who asked IT, Safety's drivers in every status, the drivers claims groups are named after, and
  * dispatcher applicants with their American names; legal names on added-by-hand records, corrected details and drivers' applications too.
- * Other names a driver typed freely give only their capitalised words (otherNameWords). Telegram usernames people gave are in it. Left
+ * A middle or other name a driver typed freely counts only when it reads as a name (typedNames). Telegram usernames people gave are in it. Left
  * out: the name as a file wrote it, which can hold a company's. The one list for IT's uses and Co-driver for claims. A truck owner's name isn't in it:
  * it is often a company's, whose words (Line, Trucking) would hide ordinary ones.
  */
 export async function knownNames(db: DataSource): Promise<{ people: string[]; groups: string[] }> {
-  const [known]: { people: string[]; typed: string[]; groups: string[] }[] = await db.query(`SELECT
+  const [known]: { people: string[]; typed: string[]; usernames: string[]; groups: string[] }[] = await db.query(`SELECT
     coalesce((SELECT array_agg(n) FROM (SELECT "firstName"::text AS n FROM users UNION SELECT "lastName" FROM users UNION SELECT "firstName" FROM dispatch_members
       UNION SELECT "lastName" FROM dispatch_members UNION SELECT name FROM member_other_names UNION SELECT "nameUsed" FROM member_company_accounts WHERE "nameUsed" IS NOT NULL
       UNION SELECT "askerName" FROM help_tickets WHERE "askerName" IS NOT NULL UNION SELECT "askerUsername" FROM help_tickets WHERE "askerUsername" IS NOT NULL
       UNION SELECT "firstName" FROM drivers UNION SELECT "lastName" FROM drivers UNION SELECT "driverName" FROM claim_chats
       UNION SELECT "legalFirstName" FROM existing_member_records UNION SELECT "legalLastName" FROM existing_member_records
-      UNION SELECT "correctedDetails"->>key FROM dispatch_members, unnest(ARRAY['legalFirstName', 'legalLastName', 'preferredAmericanFirstName', 'preferredAmericanLastName', 'telegram']) AS key
-      UNION SELECT telegram FROM existing_member_records
-      UNION SELECT fields->>key FROM driver_applications, unnest(ARRAY['legalFirstName', 'legalMiddleName', 'legalLastName']) AS key
-      UNION SELECT fields->>key FROM dispatcher_applications, unnest(ARRAY['firstName', 'lastName', 'preferredAmericanFirstName', 'preferredAmericanLastName', 'telegram']) AS key) x WHERE n IS NOT NULL), '{}') AS people,
-    coalesce((SELECT array_agg(fields->>'otherNames') FROM driver_applications WHERE fields->>'otherNames' <> ''), '{}') AS typed,
+      UNION SELECT "correctedDetails"->>key FROM dispatch_members, unnest(ARRAY['legalFirstName', 'legalLastName', 'preferredAmericanFirstName', 'preferredAmericanLastName']) AS key
+      UNION SELECT fields->>key FROM driver_applications, unnest(ARRAY['legalFirstName', 'legalLastName']) AS key
+      UNION SELECT fields->>key FROM dispatcher_applications, unnest(ARRAY['firstName', 'lastName', 'preferredAmericanFirstName', 'preferredAmericanLastName']) AS key) x WHERE n IS NOT NULL), '{}') AS people,
+    coalesce((SELECT array_agg(fields->>key) FROM driver_applications, unnest(ARRAY['legalMiddleName', 'otherNames']) AS key WHERE fields->>key <> ''), '{}') AS typed,
+    coalesce((SELECT array_agg(t) FROM (SELECT telegram::text AS t FROM existing_member_records UNION SELECT "correctedDetails"->>'telegram' FROM dispatch_members
+      UNION SELECT fields->>'telegram' FROM dispatcher_applications) u WHERE t <> ''), '{}') AS usernames,
     -- Group titles and team names (the bot's own lines name the team a message came from: "a message in Stage Red").
     coalesce((SELECT array_agg(g) FROM (SELECT title::text AS g FROM telegram_groups WHERE title IS NOT NULL UNION SELECT name FROM teams) t), '{}') AS groups`);
-  return { people: [...(known?.people ?? []).map(name => name.replace(/^@/, '')), ...(known?.typed ?? []).flatMap(otherNameWords)], groups: known?.groups ?? [] };
+  return { people: [...(known?.people ?? []), ...(known?.typed ?? []).flatMap(typedNames),
+    // A username only as Telegram allows it (never a phone or a sentence typed there), from @name, name or a t.me link.
+    ...(known?.usernames ?? []).flatMap(value => { const name = telegramUsername(value); return name && !/^\d+$/.test(name) && !NOT_NAMES.test(name) ? [name] : []; })], groups: known?.groups ?? [] };
 }
 /** The workspace adds Check who it is first above steps that unlock, reset or change a sign-in (section 69's rule), never Claude. Not on a checklist step: nobody is asking there, and on a removal the person has left. */
 export function needsIdentityCheck(answer: CoDriverAnswer): boolean {

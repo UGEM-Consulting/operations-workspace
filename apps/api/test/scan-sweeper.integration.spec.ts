@@ -90,7 +90,7 @@ integration('Clearing leftover files (disposable PostgreSQL)', () => {
     expect(await run()).toEqual({ count: 0, failing: false, code: null });
     expect(lost.every(key => files.has(key))).toBe(true);
     // They show in the log while they wait, by folder and never by key.
-    expect(String(warned.mock.calls[0][0])).toContain('Stored files with no record in this database: 4 (');
+    expect(String(warned.mock.calls[0][0])).toContain('Stored files with no record in this database: 4 (drivers/ 1, units/ 1, company-documents/mcs/ 1, claims/ 1)');
     expect(String(warned.mock.calls[0][0])).not.toMatch(/[0-9a-f]{8}-/);
   });
 
