@@ -236,7 +236,8 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     await turnOn();
     await clearTables(db, 'TRUNCATE drivers, dispatcher_applications, claim_chats CASCADE');
     await db.query(`INSERT INTO drivers ("firstName", "lastName", phone, "phoneKey", "driverType", status, "closedAt", "statusReason") VALUES ('Ruslan', 'Kadyrov', '202 555 0134', '2025550134', 'COMPANY', 'LEAD', NULL, NULL), ('Mark', 'Zholdoshev', '202 555 0135', '2025550135', 'COMPANY', 'REJECTED', now(), 'Fictional')`);
-    await db.query(`INSERT INTO claim_chats ("chatId", title, enabled, purpose, "driverName", "truckNumber") VALUES ('-1012', 'Truck 415 · Bermet Osmonova', true, 'DRIVER', 'Bermet Osmonova', '415')`);
+    await db.query(`INSERT INTO claim_chats ("chatId", title, enabled, purpose, "driverName", "truckNumber") VALUES ('-1012', 'Truck 415 · Bermet Osmonova', true, 'DRIVER', 'Bermet Osmonova', '415'),
+      ('-1013', 'Truck 9 · no email since last week', true, 'DRIVER', 'no email since last week', '9')`); // a stranger can title a group with ordinary words
     const [invitation] = await db.query(`INSERT INTO invitations ("managerId", "tokenHash", "telegramRequired", "expiresAt") VALUES ($1, repeat('c', 64), false, now() + interval '7 days') RETURNING id`, [users.manager.id]);
     await db.query(`INSERT INTO dispatcher_applications ("invitationId", "assignedManagerId", status, fields, "applicantAccessUntil") VALUES ($1, $2, 'DRAFT', $3, now() + interval '7 days')`,
       [invitation.id, users.manager.id, JSON.stringify({ firstName: 'Aizada', lastName: 'Toktosunova', preferredAmericanFirstName: 'Tessaly', preferredAmericanLastName: 'Brookmire', telegram: 'https://t.me/aizada_t9', jobTitle: 'Dispatcher' })]);

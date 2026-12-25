@@ -299,7 +299,8 @@ export const typedNames = (typed: string): string[] => typed.split(/[,;/\n()]+/)
  * Every name the workspace knows and the groups' titles and team names, for masking: staff, dispatchers and supports, their other names
  * and names on accounts, people who asked IT, Safety's drivers in every status, the drivers claims groups are named after, and
  * dispatcher applicants with their American names; legal names on added-by-hand records, corrected details and drivers' applications too.
- * A middle or other name a driver typed freely counts only when it reads as a name (typedNames). Telegram usernames people gave are in it. Left
+ * A middle or other name a driver typed freely, or in the title of a Telegram group nobody has
+ * confirmed (anyone can choose it), counts only when it reads as a name (typedNames). Telegram usernames people gave are in it. Left
  * out: the name as a file wrote it, which can hold a company's. The one list for IT's uses and Co-driver for claims. A truck owner's name isn't in it:
  * it is often a company's, whose words (Line, Trucking) would hide ordinary ones.
  */
@@ -308,12 +309,13 @@ export async function knownNames(db: DataSource): Promise<{ people: string[]; gr
     coalesce((SELECT array_agg(n) FROM (SELECT "firstName"::text AS n FROM users UNION SELECT "lastName" FROM users UNION SELECT "firstName" FROM dispatch_members
       UNION SELECT "lastName" FROM dispatch_members UNION SELECT name FROM member_other_names UNION SELECT "nameUsed" FROM member_company_accounts WHERE "nameUsed" IS NOT NULL
       UNION SELECT "askerName" FROM help_tickets WHERE "askerName" IS NOT NULL UNION SELECT "askerUsername" FROM help_tickets WHERE "askerUsername" IS NOT NULL
-      UNION SELECT "firstName" FROM drivers UNION SELECT "lastName" FROM drivers UNION SELECT "driverName" FROM claim_chats
+      UNION SELECT "firstName" FROM drivers UNION SELECT "lastName" FROM drivers UNION SELECT "driverName" FROM claim_chats WHERE "confirmedAt" IS NOT NULL
       UNION SELECT "legalFirstName" FROM existing_member_records UNION SELECT "legalLastName" FROM existing_member_records
       UNION SELECT "correctedDetails"->>key FROM dispatch_members, unnest(ARRAY['legalFirstName', 'legalLastName', 'preferredAmericanFirstName', 'preferredAmericanLastName']) AS key
       UNION SELECT fields->>key FROM driver_applications, unnest(ARRAY['legalFirstName', 'legalLastName']) AS key
       UNION SELECT fields->>key FROM dispatcher_applications, unnest(ARRAY['firstName', 'lastName', 'preferredAmericanFirstName', 'preferredAmericanLastName']) AS key) x WHERE n IS NOT NULL), '{}') AS people,
-    coalesce((SELECT array_agg(fields->>key) FROM driver_applications, unnest(ARRAY['legalMiddleName', 'otherNames']) AS key WHERE fields->>key <> ''), '{}') AS typed,
+    coalesce((SELECT array_agg(n) FROM (SELECT fields->>key AS n FROM driver_applications, unnest(ARRAY['legalMiddleName', 'otherNames']) AS key
+      UNION SELECT "driverName" FROM claim_chats WHERE "confirmedAt" IS NULL) y WHERE n <> ''), '{}') AS typed,
     coalesce((SELECT array_agg(t) FROM (SELECT telegram::text AS t FROM existing_member_records UNION SELECT "correctedDetails"->>'telegram' FROM dispatch_members
       UNION SELECT fields->>'telegram' FROM dispatcher_applications) u WHERE t <> ''), '{}') AS usernames,
     -- Group titles and team names (the bot's own lines name the team a message came from: "a message in Stage Red").
