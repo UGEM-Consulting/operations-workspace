@@ -123,18 +123,21 @@ if (server) console.log(`Demo on port ${port}, ${WORKERS} tabs, ${availableParal
 // Ask for pages at once so the development server compiles them together (the answers are thrown away).
 const warm = (paths, role) => STAGING ? null : Promise.all(paths.map(path => fetch(base + path, { headers: { cookie: `${COOKIE}=${role}` }, redirect: 'manual', signal: AbortSignal.timeout(90000) }).then(r => r.arrayBuffer()).catch(() => null)));
 
-// 2. The browser, one WebSocket, one tab per worker, each in its own context (its own cookie, so its own role).
-const debugPort = 9500 + Math.floor(Math.random() * 400);
-browser = spawn(browserPath(), ['--headless=new', '--disable-gpu', '--no-sandbox', '--hide-scrollbars', `--remote-debugging-port=${debugPort}`, `--user-data-dir=${join(out, '.profile')}`, 'about:blank'], { stdio: 'ignore', detached: process.platform !== 'win32' });
-let version;
-for (let i = 0; i < 80 && !version; i++) { try { version = await (await fetch(`http://127.0.0.1:${debugPort}/json/version`)).json(); } catch { await sleep(250); } }
-if (!version) { console.error('The browser did not start.'); stop(2); }
-const ws = new WebSocket(version.webSocketDebuggerUrl);
-await new Promise(r => ws.addEventListener('open', r));
-ws.addEventListener('close', event => { console.error(`The connection to the browser closed before the check ended (code ${event.code}, the browser ${browser.exitCode === null && !browser.signalCode ? 'was still running' : 'had ended'}). Run it again.`); stop(2); });
+// 2. The browser, one pipe, one tab per worker, each in its own context (its own cookie, so its own role).
+// A pipe, not a WebSocket: in long runs Node's WebSocket dropped (code 1006) while the browser was still running, and the check
+// then waited for answers that could never come. A pipe needs no port either.
+browser = spawn(browserPath(), ['--headless=new', '--disable-gpu', '--no-sandbox', '--hide-scrollbars', '--remote-debugging-pipe', `--user-data-dir=${join(out, '.profile')}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+const [toBrowser, fromBrowser] = [browser.stdio[3], browser.stdio[4]];
+const browserEnded = () => { console.error('The browser closed before the check ended. Run it again.'); stop(2); };
+browser.on('error', browserEnded); toBrowser.on('error', browserEnded); fromBrowser.on('close', browserEnded);
 let nextId = 0; const waiting = new Map(); const tabs = new Map();
-ws.addEventListener('message', event => {
-  const m = JSON.parse(event.data);
+// Each message ends with a zero byte, and may arrive in parts.
+let parts = [];
+fromBrowser.on('data', chunk => {
+  for (let end; (end = chunk.indexOf(0)) >= 0; chunk = chunk.subarray(end + 1)) { const whole = Buffer.concat([...parts, chunk.subarray(0, end)]).toString('utf8'); parts = []; received(JSON.parse(whole)); }
+  if (chunk.length) parts.push(chunk);
+});
+function received(m) {
   if (m.id && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); return; }
   const tab = m.sessionId && tabs.get(m.sessionId);
   if (!tab) return;
@@ -142,12 +145,13 @@ ws.addEventListener('message', event => {
   if (m.method === 'Network.loadingFinished' || m.method === 'Network.loadingFailed') { tab.inflight.delete(m.params.requestId); tab.lastNet = Date.now(); }
   if (m.method === 'Runtime.exceptionThrown') tab.errors.push(m.params.exceptionDetails.exception?.description?.split('\n')[0] ?? m.params.exceptionDetails.text);
   if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') tab.errors.push(m.params.args.map(a => a.value ?? a.description ?? '').join(' ').split('\n')[0]);
-});
+}
 // The browser sometimes never answers a call made while a page is being replaced: without a limit the whole run waited for it.
 const lost = {};
 const call = (method, params = {}, sessionId, seconds = 15) => new Promise(r => { const n = ++nextId;
   const late = setTimeout(() => { waiting.delete(n); lost[method] = (lost[method] ?? 0) + 1; r({}); }, seconds * 1000);
-  waiting.set(n, answer => { clearTimeout(late); r(answer); }); ws.send(JSON.stringify({ id: n, method, params, ...(sessionId ? { sessionId } : {}) })); });
+  waiting.set(n, answer => { clearTimeout(late); r(answer); }); toBrowser.write(JSON.stringify({ id: n, method, params, ...(sessionId ? { sessionId } : {}) }) + '\0'); });
+if (!(await call('Browser.getVersion', {}, undefined, 30)).result) { console.error('The browser did not start.'); stop(2); }
 
 async function newTab() {
   const { result: { browserContextId } } = await call('Target.createBrowserContext');
