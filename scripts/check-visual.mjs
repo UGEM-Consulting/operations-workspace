@@ -6,17 +6,18 @@
 //   - reads something the demo has no record for (the demo router logs it when DEMO_REPORT_MISSING=1);
 //   - has more than one main (primary) button in its page header or in one card;
 //   - has a visible button, link or input with no accessible name;
-//   - is a 404, or lands on Access denied (a menu page, or any link a role's pages show it).
+//   - is a 404, or lands on Access denied (a menu page, or any link a role's pages show it);
+//   - never answers, though the server was given time to come back and the page was asked for again.
 // Each role is asked about one link of every kind it is shown (the same link can open for an administrator and be refused to
 // an IT specialist), and every record linked to is asked for once by some role (up to LINKS_PER_KIND of a kind on staging),
 // since one bad row among good ones is easy to miss. Asking reads the page's HTML in the role's session, without drawing it.
 // Like the style check it is a ratchet: problems already in docs/workflow/visual-baseline.json are tolerated, a new one
 // fails. Fix one, then lower the baseline with --update; never raise it to let a new problem in.
-//   node scripts/check-visual.mjs            check against the baseline (starts the demo on DEMO_PORT, default 3199)
+//   node scripts/check-visual.mjs            check against the baseline (starts the demo on DEMO_PORT, default the first free port from 3199)
 //   node scripts/check-visual.mjs --update   write the current problems as the baseline
 //   CHROME_PATH=… the browser; VISUAL_OUT=dir for screenshots of failing pages (default .visual-check/);
 //   VISUAL_ROLES=SYSTEM_ADMIN,… only those roles (a quick check; never with --update);
-//   VISUAL_WORKERS=4 pages checked at once; VISUAL_WIDTHS=1366,390 (1920 found nothing 1366 didn't in the first runs).
+//   VISUAL_WORKERS=4 pages checked at once (default one per processor, at most 4); VISUAL_WIDTHS=1366,390 (1920 found nothing 1366 didn't in the first runs).
 //   node scripts/check-visual.mjs --target staging [--update]
 //     the same checks on staging (docs/staging.md), signed in as each role's staging test account from the git-ignored
 //     .env.staging-accounts (with STAGE_VERCEL_BYPASS), against docs/workflow/visual-baseline-staging.json. It only opens
@@ -28,6 +29,8 @@
 // own browser context with its own role, and moves on as soon as a page has had no network request for 300ms.
 import { spawn, execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { availableParallelism, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const root = resolve(new URL('..', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'));
@@ -48,9 +51,17 @@ const STAGE_ACCOUNT = { SYSTEM_ADMIN: 'SYSTEM_ADMIN', GENERAL_MANAGER: 'GENERAL_
 const screenshots = !STAGING || process.env.VISUAL_SCREENSHOTS === '1';
 const out = process.env.VISUAL_OUT ?? join(root, '.visual-check');
 const update = process.argv.includes('--update');
-const port = process.env.DEMO_PORT ?? '3199', base = STAGING ? accounts.STAGE_URL.replace(/\/$/, '') : `http://localhost:${port}`;
+// A port nobody else is using: two sessions' runs on one computer would otherwise read each other's demo.
+const portFree = port => new Promise(done => { const probe = createServer(); probe.once('error', () => done(false)); probe.listen(port, () => probe.close(() => done(true))); });
+async function demoPort() {
+  if (process.env.DEMO_PORT) { if (await portFree(Number(process.env.DEMO_PORT))) return process.env.DEMO_PORT; console.error(`Port ${process.env.DEMO_PORT} (DEMO_PORT) is in use. Choose another, or leave DEMO_PORT out.`); process.exit(2); }
+  for (let port = 3199; port < 3239; port++) if (await portFree(port)) return String(port);
+  console.error('No free port from 3199 to 3238 for the demo.'); process.exit(2);
+}
+const port = STAGING ? null : await demoPort(), base = STAGING ? accounts.STAGE_URL.replace(/\/$/, '') : `http://localhost:${port}`;
 const WIDTHS = (process.env.VISUAL_WIDTHS ?? '1366,390').split(',').map(Number);
-const WORKERS = Number(process.env.VISUAL_WORKERS ?? 4);
+// More tabs than processors only makes each page slower (GitHub's machine for a private repository has 2 processors and 8 GB).
+const WORKERS = Number(process.env.VISUAL_WORKERS ?? Math.min(4, availableParallelism()));
 const LINKED_MAX = 25; // linked pages per role, so a run stays short
 const LINKS_PER_KIND = STAGING ? 30 : Infinity; // links of one kind asked for; the demo's records are few
 // Pages no link reaches (a tab that keeps its state in the URL, a view opened by a button), checked as the first role.
@@ -84,12 +95,23 @@ let browser;
 rmSync(out, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); mkdirSync(out, { recursive: true });
 const server = STAGING ? null : spawn(process.execPath, [join(root, 'scripts/web-demo.cjs')], { env: { ...process.env, DEMO_PORT: port, DEMO_REPORT_MISSING: '1' }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
 const missing = new Set();
+// Next's development server restarts itself when its memory is nearly full; what was being asked for then gets no answer.
+let restarts = 0, ended = false, lastLines = [];
+if (server) { server.on('exit', () => { ended = true; });
+  for (const stream of [server.stdout, server.stderr]) stream.on('data', chunk => { restarts += String(chunk).split('memory threshold, restarting').length - 1; lastLines = [...lastLines, ...String(chunk).split('\n').filter(line => line.trim())].slice(-8); }); }
 if (server) for (const stream of [server.stdout, server.stderr]) stream.on('data', chunk => { for (const line of String(chunk).split('\n')) if (line.includes('[demo-missing] GET ') && !line.includes(NOBODY)) missing.add(kind('/' + line.slice(line.indexOf('[demo-missing] GET ') + 19).trim())); });
 // The demo server and the browser each start child processes: end the whole tree, or a leftover holds the port and the folder.
 const killTree = child => { if (!child?.pid) return; try { if (process.platform === 'win32') execSync(`taskkill /pid ${child.pid} /T /F`, { stdio: 'ignore' }); else process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* already gone */ } } };
 const stop = code => { killTree(server); killTree(browser); process.exit(code); };
 process.on('SIGINT', () => stop(130)); process.on('SIGTERM', () => stop(143));
-if (server) for (let i = 0; ; i++) { try { await fetch(`${base}/login`); break; } catch { if (i > 240) { console.error('The demo did not start.'); stop(2); } await sleep(500); } }
+/** Waits until the demo answers (up to 2 minutes): false when it doesn't. Staging is somebody else's server, never waited for. */
+async function answering() {
+  if (STAGING) return true;
+  for (const until = Date.now() + 120000; Date.now() < until && !ended; await sleep(500)) try { if ((await fetch(`${base}/login`, { signal: AbortSignal.timeout(60000) })).ok) return true; } catch { /* starting, or starting again */ }
+  return false;
+}
+if (server && !(await answering())) { console.error(`The demo did not start.\n  ${lastLines.join('\n  ')}`); stop(2); }
+if (server) console.log(`Demo on port ${port}, ${WORKERS} tabs, ${availableParallelism()} processors, ${Math.round(totalmem() / 2 ** 30)} GB of memory.`);
 
 // Ask for pages at once so the development server compiles them together (the answers are thrown away).
 const warm = (paths, role) => STAGING ? null : Promise.all(paths.map(path => fetch(base + path, { headers: { cookie: `${COOKIE}=${role}` }, redirect: 'manual' }).then(r => r.arrayBuffer()).catch(() => null)));
@@ -131,16 +153,22 @@ async function newTab() {
   return tab;
 }
 async function playRole(tab, role) { if (!STAGING && tab.role !== role) { await tab.send('Network.setCookie', { name: COOKIE, value: role, url: base }); tab.role = role; } }
+// The browser's own "can't be reached" page has a heading too, so the address is asked as well.
+const DRAWN = `location.origin === ${JSON.stringify(new URL(base).origin)} && document.readyState === 'complete' && !!document.querySelector('h1')`;
+/** Opens a page and waits until it is drawn and quiet: false when it never was. */
 async function open(tab, role, path, width) {
   await playRole(tab, role);
   await tab.send('Emulation.setDeviceMetricsOverride', { width, height: width < 768 ? 844 : 1000, deviceScaleFactor: 1, mobile: width < 768 });
   tab.errors = []; tab.inflight.clear(); tab.lastNet = Date.now();
   await tab.send('Page.navigate', { url: base + path });
   const deadline = Date.now() + 90000;
-  while (Date.now() < deadline && !(await tab.js(`document.readyState === 'complete' && !!document.querySelector('h1')`))) await sleep(150);
+  let drawn = false;
+  while (Date.now() < deadline && !(drawn = !!(await tab.js(DRAWN))) && !(await tab.js(`location.protocol === 'chrome-error:'`))) await sleep(150);
+  if (!drawn) return false;
   // Quiet: nothing loading for 300ms (at most 10s more), so late cards and their errors are in.
   const quiet = Date.now() + 10000;
   while (Date.now() < quiet && (tab.inflight.size > 0 || Date.now() - tab.lastNet < 300)) await sleep(100);
+  return true;
 }
 
 // What the page shows, measured in the page itself.
@@ -201,19 +229,21 @@ const addDead = (dead, role, path, from) => add(dead === 'denied' ? `access deni
 // own (a 404, a redirect, a part drawn only in the browser) begin with words.
 const CRASHED = '([$]RX[(]"[^"]*","|<template data-dgst="|data-next-error-digest=")[0-9]';
 const unread = []; // links that gave no answer twice on staging, so weren't checked (in the demo that is a problem)
-/** Asks for links in the role's session, 4 at a time (one on staging), twice when needed: 'missing', 'denied', 'broken' (a server error), 'unread' (no answer, or signed out) or null (fine). */
-async function probe(tab, role, paths) {
+/** Asks for links in the role's session, as many at a time as there are tabs (one on staging), twice when needed: 'missing', 'denied', 'broken' (a server error), 'unread' (no answer, or signed out) or null (fine). */
+async function probe(tab, role, paths, seconds = 30) {
+  // Asked from a page of this site: from the browser's own error page every request is refused.
+  if (!(await tab.js(DRAWN))) { await answering(); await open(tab, role, '/login', WIDTHS[0]); }
   await playRole(tab, role);
   return await tab.js(`(async () => {
     const paths = ${JSON.stringify(paths)}, answers = paths.map(() => 'unread'); let next = 0;
     const ask = async path => {
-      const r = await fetch(path, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(30000) }), html = await r.text();
+      const r = await fetch(path, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(${seconds * 1000}) }), html = await r.text();
       if (${JSON.stringify(REFUSED)}.includes(new URL(r.url).pathname) || ${JSON.stringify(REFUSED)}.some(to => html.includes('NEXT_REDIRECT;replace;' + to))) return 'denied';
       if (r.status === 404 || html.includes('NEXT_HTTP_ERROR_FALLBACK;404')) return 'missing';
       if (r.status >= 500 || new RegExp(${JSON.stringify(CRASHED)}).test(html)) return 'broken';
       return new URL(r.url).pathname.startsWith('/login') ? 'unread' : null;
     };
-    await Promise.all(${JSON.stringify(STAGING ? [0] : [0, 1, 2, 3])}.map(async () => { while (next < paths.length) { const at = next++;
+    await Promise.all(${JSON.stringify(STAGING ? [0] : Array.from({ length: WORKERS }, (_, i) => i))}.map(async () => { while (next < paths.length) { const at = next++;
       for (let tries = 0; tries < 2 && ['unread', 'broken'].includes(answers[at]); tries++) try { answers[at] = await ask(paths[at]); } catch { /* asked once more */ } } }));
     return answers;
   })()`) ?? paths.map(() => 'unread');
@@ -261,7 +291,11 @@ async function signIn(tab, role) {
   return `stopped at ${now}${said ? `: ${said}` : ''}`;
 }
 async function check(tab, { role, path, width }) {
-  await open(tab, role, path, width);
+  // A page that never drew has nothing to measure, which must not read as nothing wrong: once more, then it is a problem.
+  if (!(await open(tab, role, path, width)) && !((await answering()) && await open(tab, role, path, width))) {
+    if (STAGING) unread.push(`${role} ${path}`); else add(`no answer: ${kind(path)}`, `${role} @${width}: ${path} never opened`);
+    return [];
+  }
   const m = await tab.js(MEASURE) ?? { overflow: 0, unnamed: [], crowded: [], links: [] };
   loads++;
   const k = kind(path); let failed = false;
@@ -355,13 +389,27 @@ const beforeLinks = Date.now();
 // second limit, so working pages looked broken (and could slow it for staff testing there). There, one link at a time across all roles.
 let turn = Promise.resolve();
 const inTurn = ask => { if (!STAGING) return ask(); const mine = turn.then(ask); turn = mine.catch(() => {}); return mine; };
+const again = [];
+const sort = (role, links, answers) => links.forEach(({ path, from }, i) => { if (answers[i] === 'broken') add(`server error: ${kind(path)}`, `${role}: ${path} linked from ${from}`);
+    else if (answers[i] === 'unread') { if (STAGING) unread.push(`${role} ${path}`); else add(`no answer: ${kind(path)}`, `${role}: ${path} linked from ${from}`); } else if (answers[i]) addDead(answers[i], role, path, from); });
 await runAll(pool, probeJobs, async (tab, { role, links }) => {
   const answers = await inTurn(() => probe(tab, role, links.map(link => link.path)));
-  links.forEach(({ path, from }, i) => { if (answers[i] === 'broken') add(`server error: ${kind(path)}`, `${role}: ${path} linked from ${from}`);
-    else if (answers[i] === 'unread') { if (STAGING) unread.push(`${role} ${path}`); else add(`no answer: ${kind(path)}`, `${role}: ${path} linked from ${from}`); } else if (answers[i]) addDead(answers[i], role, path, from); });
+  const silent = i => !STAGING && ['unread', 'broken'].includes(answers[i]);
+  again.push(...links.filter((_, i) => silent(i)).map(link => ({ role, link })));
+  sort(role, links.filter((_, i) => !silent(i)), answers.filter((_, i) => !silent(i)));
 });
+// A slow or restarting demo isn't a broken link: what gave no answer is asked for again, one at a time and with longer to
+// answer. A link that is really broken still fails here. After 5 of them the demo itself is in trouble: the rest count as they are.
+let failedAgain = 0;
+for (const { role, link } of again) {
+  const answers = failedAgain < 5 && await answering() ? await probe(pool[0], role, [link.path], 90) : ['unread'];
+  if (['unread', 'broken'].includes(answers[0])) failedAgain++;
+  sort(role, [link], answers);
+}
+if (again.length) console.log(`${again.length} links gave no answer or an error at first and were asked for again: ${failedAgain} still do.`);
 console.log(`${asked} more links asked for in ${Math.round((Date.now() - beforeLinks) / 1000)}s.`);
 if (unread.length) console.log(`Not checked, no answer twice: ${unread.length} links\n  ${unread.slice(0, 10).join('\n  ')}`);
+if (restarts) console.log(`The demo restarted ${restarts} times because its memory was nearly full.`);
 for (const read of missing) add(`no demo record: ${read}`, 'read by a page during the run');
 for (const role of roles) console.log(`${role}: ${menus[role].length} menu pages, ${linked[role].length} linked pages`);
 
