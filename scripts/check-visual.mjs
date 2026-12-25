@@ -93,7 +93,7 @@ const kind = href => { const u = new URL(href, base); const tab = u.searchParams
 // 1. The demo server, with missing records logged (a read has no page attached, so it is reported by what was read).
 let browser;
 rmSync(out, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); mkdirSync(out, { recursive: true });
-const server = STAGING ? null : spawn(process.execPath, [join(root, 'scripts/web-demo.cjs')], { env: { ...process.env, DEMO_PORT: port, DEMO_REPORT_MISSING: '1' }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+const server = STAGING ? null : spawn(process.execPath, [join(root, 'scripts/web-demo.cjs')], { env: { ...process.env, DEMO_PORT: port, DEMO_REPORT_MISSING: '1', DEMO_KEEP_PAGES: '1' }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
 const missing = new Set();
 // Next's development server restarts itself when its memory is nearly full; what was being asked for then gets no answer.
 let restarts = 0, ended = false, lastLines = [];
@@ -135,7 +135,11 @@ ws.addEventListener('message', event => {
   if (m.method === 'Runtime.exceptionThrown') tab.errors.push(m.params.exceptionDetails.exception?.description?.split('\n')[0] ?? m.params.exceptionDetails.text);
   if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') tab.errors.push(m.params.args.map(a => a.value ?? a.description ?? '').join(' ').split('\n')[0]);
 });
-const call = (method, params = {}, sessionId) => new Promise(r => { const n = ++nextId; waiting.set(n, r); ws.send(JSON.stringify({ id: n, method, params, ...(sessionId ? { sessionId } : {}) })); });
+// The browser sometimes never answers a call made while a page is being replaced: without a limit the whole run waited for it.
+const lost = {};
+const call = (method, params = {}, sessionId, seconds = 15) => new Promise(r => { const n = ++nextId;
+  const late = setTimeout(() => { waiting.delete(n); lost[method] = (lost[method] ?? 0) + 1; r({}); }, seconds * 1000);
+  waiting.set(n, answer => { clearTimeout(late); r(answer); }); ws.send(JSON.stringify({ id: n, method, params, ...(sessionId ? { sessionId } : {}) })); });
 
 async function newTab() {
   const { result: { browserContextId } } = await call('Target.createBrowserContext');
@@ -143,8 +147,8 @@ async function newTab() {
   const { result: { sessionId } } = await call('Target.attachToTarget', { targetId, flatten: true });
   const tab = { sessionId, inflight: new Set(), lastNet: 0, errors: [], role: null };
   tabs.set(sessionId, tab);
-  tab.send = (method, params) => call(method, params, sessionId);
-  tab.js = async expr => (await tab.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result?.result?.value;
+  tab.send = (method, params, seconds) => call(method, params, sessionId, seconds);
+  tab.js = async (expr, seconds) => (await tab.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }, seconds)).result?.result?.value;
   await tab.send('Runtime.enable'); await tab.send('Network.enable'); await tab.send('Page.enable');
   // Scrollbars that take no room, as on phones and Macs: a desktop scrollbar (14px on Linux) would make every page that is
   // exactly the screen wide look 14px too wide.
@@ -160,7 +164,7 @@ async function open(tab, role, path, width) {
   await playRole(tab, role);
   await tab.send('Emulation.setDeviceMetricsOverride', { width, height: width < 768 ? 844 : 1000, deviceScaleFactor: 1, mobile: width < 768 });
   tab.errors = []; tab.inflight.clear(); tab.lastNet = Date.now();
-  await tab.send('Page.navigate', { url: base + path });
+  await tab.send('Page.navigate', { url: base + path }, 90);
   const deadline = Date.now() + 90000;
   let drawn = false;
   while (Date.now() < deadline && !(drawn = !!(await tab.js(DRAWN))) && !(await tab.js(`location.protocol === 'chrome-error:'`))) await sleep(150);
@@ -246,7 +250,7 @@ async function probe(tab, role, paths, seconds = 30) {
     await Promise.all(${JSON.stringify(STAGING ? [0] : Array.from({ length: WORKERS }, (_, i) => i))}.map(async () => { while (next < paths.length) { const at = next++;
       for (let tries = 0; tries < 2 && ['unread', 'broken'].includes(answers[at]); tries++) try { answers[at] = await ask(paths[at]); } catch { /* asked once more */ } } }));
     return answers;
-  })()`) ?? paths.map(() => 'unread');
+  })()`, 2 * seconds * paths.length + 15) ?? paths.map(() => 'unread');
 }
 let loads = 0;
 // Runs jobs on the tabs, each tab taking the next job as soon as it is free.
@@ -357,9 +361,12 @@ for (const role of roles) {
     seen.add(k); linked[role].push(href);
   }
 }
+console.log(`Menu pages checked at ${Math.round((Date.now() - started) / 1000)}s.`);
 await Promise.all(roles.map(role => warm(linked[role], role)));
 const linkedJobs = roles.flatMap(role => linked[role].flatMap(path => WIDTHS.map(width => ({ role, path, width }))));
 await runAll(pool, linkedJobs, async (tab, job) => { const links = await check(tab, job); if (job.width === WIDTHS[0]) found[`${job.role} ${job.path}`] = links ?? []; });
+
+console.log(`Linked pages checked at ${Math.round((Date.now() - started) / 1000)}s.`);
 
 // Every link each role was shown, except the pages just opened as that role. First, that a dead page is still recognised: a
 // Next.js update could change its words, and this check would then find nothing without saying so.
@@ -409,6 +416,7 @@ for (const { role, link } of again) {
 if (again.length) console.log(`${again.length} links gave no answer or an error at first and were asked for again: ${failedAgain} still do.`);
 console.log(`${asked} more links asked for in ${Math.round((Date.now() - beforeLinks) / 1000)}s.`);
 if (unread.length) console.log(`Not checked, no answer twice: ${unread.length} links\n  ${unread.slice(0, 10).join('\n  ')}`);
+if (Object.keys(lost).length) console.log(`The browser never answered: ${Object.entries(lost).map(([method, n]) => `${method} (${n})`).join(', ')}.`);
 if (restarts) console.log(`The demo restarted ${restarts} times because its memory was nearly full.`);
 for (const read of missing) add(`no demo record: ${read}`, 'read by a page during the run');
 for (const role of roles) console.log(`${role}: ${menus[role].length} menu pages, ${linked[role].length} linked pages`);

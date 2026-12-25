@@ -20,6 +20,9 @@ const securityHeaders = [
 const demoBuild = process.env.DEMO_MODE === '1' && process.env.NODE_ENV !== 'production';
 const config: NextConfig = {
  poweredByHeader: false,
+ // The visual check (scripts/check-visual.mjs) opens every page for several roles: without this the development server drops a
+ // page 60 seconds after its last visit and compiles it again for the next role.
+ ...(demoBuild && process.env.DEMO_KEEP_PAGES === '1' ? { onDemandEntries: { maxInactiveAge: 3600_000, pagesBufferLength: 200 } } : {}),
  webpack(webpackConfig, { webpack }) {
   if (!demoBuild) webpackConfig.plugins.push(new webpack.NormalModuleReplacementPlugin(/[\\/]demo[\\/]router$/, (resource: { request: string }) => { resource.request = resource.request.replace(/router$/, 'disabled'); }));
   return webpackConfig;
