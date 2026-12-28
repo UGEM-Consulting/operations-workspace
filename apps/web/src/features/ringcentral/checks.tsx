@@ -1,10 +1,11 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useRef, useState, type ReactNode } from 'react';
+import { type ReactNode, useContext, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { TaskWindowContext } from '@/components/shell-context';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge } from '@/components/ui/status-badge';
 import { googleChecks, googleSummary } from '@/features/google/checks';
@@ -47,7 +48,7 @@ export function RcCheckAlerts({ check, compare = false }: { check: RcCheck | nul
  * the result, or why not. The line stays until the next check and never clears on a timer.
  */
 export function useCheckNow(google: GoogleCheck | null | undefined, rc: RcCheck | null | undefined, kind: 'setup' | 'removal' | 'leave' | 'account', id: string) {
-  const router = useRouter();
+  const router = useRouter(), inWindow = useContext(TaskWindowContext) !== null;
   const [busy, setBusy] = useState(false), [result, setResult] = useState<{ at: string | null; text: string } | null>(null);
   const statusLine = useRef<HTMLDivElement>(null);
   const withGoogle = googleChecks(google), withRc = rcChecks(rc);
@@ -71,7 +72,7 @@ export function useCheckNow(google: GoogleCheck | null | undefined, rc: RcCheck 
     router.refresh();
   }
   return {
-    button: systems ? <Button variant="outline" className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60" aria-disabled={busy || undefined} onClick={() => void check()}><RefreshCw aria-hidden="true" className="size-4"/>{busy ? 'Checking…'
+    button: systems ? <Button variant="outline" className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60" aria-disabled={busy || undefined} aria-label={inWindow && !busy ? `Check now: ${systems}` : undefined} onClick={() => void check()}><RefreshCw aria-hidden="true" className="size-4"/>{busy ? 'Checking…' : inWindow ? 'Check now'
       : <><span className="sm:hidden">Check now</span><span className="max-sm:hidden">Check {systems} now</span></>}</Button> : null,
     // Always mounted, so a screen reader hears the result.
     status: <div ref={statusLine} role="status" tabIndex={-1}>{result && <p className="mt-3 text-sm font-medium">{result.at && <>Checked <LocalTime iso={result.at} format="time"/>: </>}{result.text}</p>}</div>,

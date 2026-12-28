@@ -4,6 +4,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { Archive, Ellipsis, PauseCircle, PenLine, RefreshCw } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { useKeepWindowOpen } from '@/components/task-window';
 import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu } from '@/components/ui/dropdown-menu';
 import { Checkbox, RadioGroup } from '@/components/ui/field';
@@ -74,6 +75,7 @@ export function OtherEmails({ data, emails, google, readOnly, said, onSaid, onSa
   const router = useRouter(), heading = useId();
   const [asking, setAsking] = useState<Asking | null>(null), [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ title: string; text: string; reload: boolean } | null>(null), [outcome, setOutcome] = useState('');
+  useKeepWindowOpen(busy);
   // Slice 2: Archive or Suspend also takes them out of that company's Dispatch group, ticked by default.
   const [alsoGroup, setAlsoGroup] = useState(true);
   const { request } = data, first = request.profile.displayName.split(' ')[0], action: EmailAction = request.emailAction ?? 'SUSPEND', chose = data.emailAsked !== false;
@@ -187,10 +189,10 @@ export function OtherEmails({ data, emails, google, readOnly, said, onSaid, onSa
   function dialog(kind: Asking['kind'], item: OtherEmail, check?: GoogleOtherCheck) {
     const mc = check?.main ? null : check?.mcName ?? item.company, whose = mc ? `${possessive(mc)} ` : 'the ', chooser = chose ? request.recordedByName ?? request.managerName ?? 'The manager' : null;
     const words = actionWord(action), groupAlso = kind === 'close' ? check?.groupAlso : undefined, names = sharedNames(item.keepers.map(keeper => keeper.name));
-    const [title, description, label] = kind === 'close' ? [`${words} ${item.email}?`, `${chooser ? `What ${chooser} chose. ` : ''}This runs in ${mc ? `${possessive(mc)} Google` : 'Google'} now.`, `${words} ${groupAlso && alsoGroup ? 'and remove from the group' : 'in Google'}`]
-      : kind === 'record' ? ['Record what you did with this email', `${item.company} · ${item.email}`, 'Save']
-      : kind === 'password' ? ['Record the password as changed?', `${item.company} · ${item.email}`, 'Record password changed']
-      : ['Undo password changed?', `${item.company} · ${item.email}`, 'Undo'];
+    const [title, description, label] = kind === 'close' ? [`${words} ${item.email}?`, `${request.profile.displayName} · ${chooser ? `What ${chooser} chose. ` : ''}This runs in ${mc ? `${possessive(mc)} Google` : 'Google'} now.`, `${words} ${groupAlso && alsoGroup ? 'and remove from the group' : 'in Google'}`]
+      : kind === 'record' ? ['Record what you did with this email', `${request.profile.displayName} · ${item.company} · ${item.email}`, 'Save']
+      : kind === 'password' ? ['Record the password as changed?', `${request.profile.displayName} · ${item.company} · ${item.email}`, 'Record password changed']
+      : ['Undo password changed?', `${request.profile.displayName} · ${item.company} · ${item.email}`, 'Undo'];
     return <Dialog open onClose={() => setAsking(null)} busy={busy} title={title} description={description} protectChanges={false} closeLabel={error?.reload ? 'Close' : 'Cancel'}
       actions={error?.reload ? <Button onClick={() => { setAsking(null); void onReload().then(() => requestAnimationFrame(() => { if (document.activeElement === document.body) focusNextEmail(); })); }}><RefreshCw aria-hidden="true" className="size-4"/>Reload</Button>
         : <Button disabled={busy || (kind === 'record' && !outcome)} onClick={() => void run()}>{busy ? kind === 'close' ? 'Working in Google…' : 'Saving…' : error ? 'Try again' : label}</Button>}>

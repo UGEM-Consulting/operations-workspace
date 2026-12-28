@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useId, useState, type FormEvent } from 'react';
 import { PenLine, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useKeepWindowOpen } from '@/components/task-window';
 import { Dialog } from '@/components/ui/dialog';
 import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
@@ -31,6 +32,7 @@ export function OtherNumbers({ data, numbers, readOnly, onSaved, onReload }: { d
   const router = useRouter(), heading = useId(), form = useId();
   const [asking, setAsking] = useState<OtherNumber | null>(null), [off, setOff] = useState<RingCentralOff[]>([]), [busy, setBusy] = useState(false);
   const [error, setError] = useState(''), [stale, setStale] = useState(false), [said, setSaid] = useState<{ words: string; version: number } | null>(null);
+  useKeepWindowOpen(busy);
   const { request } = data, first = request.profile.displayName.split(' ')[0], handOver = request.profile.shared?.handOverTo ?? null;
   const stepDone = data.tasks.find(task => task.key === 'RINGCENTRAL')?.status === 'COMPLETED', finished = !!request.completedAt || !!request.cancelledAt;
   const scheduled = request.scheduled && !request.cancelledAt, open = !finished && !stepDone, may = open && !readOnly && !scheduled;

@@ -148,8 +148,19 @@ function forwardingFollowUp(id: string, email: string, forwardToName: string, du
   return { id: followUpId(id, 1), kind: 'REMOVE_FORWARDING', email, dueOn, due: true, returnedAt: null, handedOverAt: null, forwardToName, doneAt: null, doneByName: null, cancelledAt: null, version: 1 };
 }
 
-const LEAVE_ID = uid(20, 3);
+const LEAVE_ID = uid(20, 3), RESTORE_ID = uid(20, 7);
+/** Back from a week away today: the open checklist, so the leave window has something to update. */
+function restoreDetail(id: string): LeaveDetail {
+  const item = byId(uid(5, 7))!, { mc, team } = placeOf(item);
+  const list: ItTask[] = [['GOOGLE_WORKSPACE', 'Google Workspace', 'Remove the auto-reply.'], ['RINGCENTRAL', 'RingCentral', 'Stop forwarding their calls to the manager.']]
+    .map(([key, label, description]) => ({ id: `${id}-${key}`, key, label, description, optional: false, status: 'PENDING', notes: '', updatedAt: at(0, -3) }));
+  return { photos: { profile: true, id: true }, seats: [], tasks: list, activity: [{ id: `${id}-a1`, event: 'RESTORE_REQUEST_CREATED', createdAt: at(0, -3), metadata: {} }],
+    request: { id, memberId: item.id, kind: 'RESTORE', version: 1, status: 'PENDING', scheduled: false, dueOn: day(0), completedAt: null, cancelledAt: null, managerName: staffName('manager'), suspended: { by: IT, at: at(-7) }, leaveEnded: null,
+      profile: { displayName: fullName(item), position: 'DISPATCHER', companyEmail: item.companyEmail ?? null, ringCentralNumber: item.ringCentral ?? null, mcName: mc?.name ?? null, teamName: team?.name ?? null, firstDay: day(-7), backOn: day(0),
+        emailWhileAway: 'AUTO_REPLY', callsWhileAway: 'FORWARD', forwardToName: staffName('manager'), datEmail: null, truckstopEmail: null } } };
+}
 export function leaveDetail(id: string): LeaveDetail | null {
+  if (id === RESTORE_ID) return restoreDetail(id);
   if (id !== LEAVE_ID) return null;
   const item = byId(uid(5, 3))!, { mc, team } = placeOf(item);
   const list: ItTask[] = [['GOOGLE_WORKSPACE', 'Google Workspace', 'Turn on the auto-reply the manager chose; don’t suspend a shared email.'], ['RINGCENTRAL', 'RingCentral', 'Forward calls to the manager while they’re away.'],
@@ -217,7 +228,7 @@ export function itTasks(query: URLSearchParams): ItTasks {
     createdAt: at(-3), waitingDays: request.completedAt ? null : 3, completedAt: request.completedAt, memberId: SETUPS.find(entry => entry.id === request.id)!.person }));
   const removals: Row[] = REMOVALS.map(entry => removalDetail(entry.id)!).map(({ request, tasks: list }) => ({ kind: 'REMOVAL', id: request.id, name: request.profile.displayName, email: request.profile.companyEmail, mc: request.profile.mcName,
     status: request.status, done: list.filter(task => task.status === 'COMPLETED' || task.status === 'NOT_NEEDED').length, total: list.length, dueOn: request.dueOn, scheduled: request.scheduled, updatedAt: at(-1), completedAt: request.completedAt, memberId: request.memberId }));
-  const leave = leaveDetail(LEAVE_ID)!, account = accountRequest(ACCOUNT_ID)!;
+  const leave = leaveDetail(LEAVE_ID)!, restore = leaveDetail(RESTORE_ID)!, account = accountRequest(ACCOUNT_ID)!;
   const signIns = TEAMS.filter(team => team.leadId).slice(0, 2).map((team, index): Row => { const lead = byId(team.leadId!)!; return { kind: 'SIGN_IN', id: uid(87, index + 1), signIn: index ? 'TURN_ON' : 'CREATE', name: fullName(lead), email: lead.companyEmail ?? null,
     mc: team.mc.name, team: team.name, status: index ? 'COMPLETED' : 'PENDING', done: index, total: 1, dueOn: null, scheduled: false, createdAt: at(-1), updatedAt: at(-1), completedAt: index ? at(-1) : null, memberId: lead.id }; });
   const others: Row[] = [
@@ -247,6 +258,7 @@ export function itTasks(query: URLSearchParams): ItTasks {
     // Team lead sign-ins: a step done from the list, with no page of its own. One waits, one was done this week.
     ...signIns,
     ...SEAT_ASKS.map(ask => ({ ask, seat: seatRequest(ask.id)! })).map(({ ask, seat }): Row => ({ kind: 'SEAT', id: ask.id, signIn: ask.kind, name: seat.person!.name, email: seat.request.signInEmail ?? seat.request.seatSignIn, mc: ask.mc, status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(-1), outcome: 'WAITING', completedAt: null, memberId: seat.request.memberId })),
+    { kind: 'RESTORE', id: RESTORE_ID, name: restore.request.profile.displayName, email: restore.request.profile.companyEmail, mc: restore.request.profile.mcName, status: 'PENDING', done: 0, total: restore.tasks.length, dueOn: restore.request.dueOn, scheduled: false, updatedAt: at(0, -3), completedAt: null, memberId: restore.request.memberId },
   ];
   // Section 67: each open task's due day; the first open one is two days overdue so the badge and tile show.
   const firstOpen = [...setups, ...removals, ...others].find(row => !row.completedAt && !row.scheduled);

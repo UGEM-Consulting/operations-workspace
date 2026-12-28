@@ -23,7 +23,7 @@ const usePhone = () => useSyncExternalStore(watchPhone, () => window.matchMedia(
 export function TaskWindow({ children }: { children: ReactNode }) {
   const router = useRouter(), pathname = usePathname(), phone = usePhone();
   const { windowHost, setWindowOpen, page, closeFirstRef } = useShell();
-  const [title, setTitle] = useState<HTMLElement | null>(null), [tools, setTools] = useState<HTMLElement | null>(null);
+  const [title, setTitle] = useState<HTMLElement | null>(null), [tools, setTools] = useState<HTMLElement | null>(null), [says, setSays] = useState<HTMLElement | null>(null);
   const [saves, setSaves] = useState(0), saving = saves > 0;
   const closing = useRef(false), place = useRef({ task: pathname, page });
   useLayoutEffect(() => { setWindowOpen(true); return () => setWindowOpen(false); }, [setWindowOpen]);
@@ -55,7 +55,7 @@ export function TaskWindow({ children }: { children: ReactNode }) {
     (link ?? heading)?.focus({ preventScroll: true });
     router.refresh();
   }); }, [router]);
-  const value = useMemo(() => ({ title, tools, phone, saving, setSaves }), [title, tools, phone, saving]);
+  const value = useMemo(() => ({ title, tools, says, phone, saving, setSaves }), [title, tools, says, phone, saving]);
   if (!windowHost) return null;
   return createPortal(<div data-task-window className="fixed inset-0 z-30 grid grid-cols-1 place-items-center bg-overlay sm:p-6">
     <div role="dialog" aria-labelledby={TITLE} aria-busy={saving} className="flex h-dvh w-full min-w-0 max-w-6xl flex-col overflow-hidden bg-background shadow-lg sm:h-auto sm:max-h-[90dvh] sm:rounded-lg sm:border">
@@ -68,9 +68,11 @@ export function TaskWindow({ children }: { children: ReactNode }) {
       </div>
       {/* Outside the part that scrolls, so it is seen wherever the task was left. */}
       <div className="shrink-0 px-4 pt-4 empty:hidden sm:px-6 sm:pt-6 [&>div]:mb-0"><SessionEndedAlert /></div>
+      {/* What Check now found, by its button: a long checklist is often scrolled past its start. */}
+      <div ref={setSays} className="shrink-0 bg-card px-4 has-[p]:border-b has-[p]:pb-3 sm:px-6" />
       {/* Room at the end for the Co-driver button, as under a page. */}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-24 pt-4 sm:px-6 sm:pt-6">
-        <TaskWindowContext.Provider value={value}>{title && tools && children}</TaskWindowContext.Provider>
+        <TaskWindowContext.Provider value={value}>{title && tools && says && children}</TaskWindowContext.Provider>
       </div>
     </div>
   </div>, windowHost);
@@ -78,11 +80,12 @@ export function TaskWindow({ children }: { children: ReactNode }) {
 
 /**
  * An IT task's header: the page's own on its full page; in the window, its title and buttons go in the window's header (on a phone the
- * buttons lead the content). noTask: the window shows a task that is loading, failed or gone, so it has no page to open.
+ * buttons lead the content). status: a line that stays in sight under the header (Check now's answer). noTask: the window shows a task that is loading, failed or gone, so it has no page to open.
  */
-export function TaskHeader({ noTask = false, ...props }: Parameters<typeof PageHeader>[0] & { noTask?: boolean }) {
+export function TaskHeader({ noTask = false, status, ...props }: Parameters<typeof PageHeader>[0] & { noTask?: boolean; status?: ReactNode }) {
   const place = useContext(TaskWindowContext);
-  return place?.title && place.tools ? <WindowHeader {...props} title={props.title} noTask={noTask} place={{ ...place, title: place.title, tools: place.tools }} /> : <PageHeader {...props} />;
+  if (place?.title && place.tools && place.says) return <><WindowHeader {...props} title={props.title} noTask={noTask} place={{ ...place, title: place.title, tools: place.tools }} />{createPortal(status, place.says)}</>;
+  return status ? <div><PageHeader {...props} />{status}</div> : <PageHeader {...props} />;
 }
 function WindowHeader({ title, badge, meta, description, action, noTask, place }: Parameters<typeof PageHeader>[0] & { noTask: boolean; place: { title: HTMLElement; tools: HTMLElement; phone: boolean; saving: boolean } }) {
   const heading = useRef<HTMLHeadingElement>(null), pathname = usePathname();

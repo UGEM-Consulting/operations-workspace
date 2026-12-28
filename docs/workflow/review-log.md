@@ -1146,6 +1146,16 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-28 | S95 slice 3 | ux | design-mismatch | Later | On a phone only one step’s Update is full width | fixed |
 | 2026-12-28 | S95 slice 3 (pass 2) | engineer, ux | late-response | Should fix | Open as a page no longer waited for a save | fixed |
 | 2026-12-28 | S95 slice 3 (pass 2) | accessibility | accessibility | Should fix | Focus lost after a refused seat request: both buttons off | fixed |
+| 2026-12-28 | S95 slice 4 | ux | missing-state | Should fix | Check now’s result drawn in the scrolling part, out of sight | fixed |
+| 2026-12-28 | S95 slice 4 | accessibility | accessibility | Should fix | Focus lost after a Google button or follow-up succeeds; success not said | fixed |
+| 2026-12-28 | S95 slice 4 | ux, judge | design-mismatch | Should fix | Google dialogs don’t name the person while the window is hidden | fixed |
+| 2026-12-28 | S95 slice 4 | ux | design-mismatch | Should fix | "Check Google and RingCentral now" squeezes the title; approved "Check now" | fixed |
+| 2026-12-28 | S95 slice 4 | accessibility | accessibility | Should fix | Google buttons 32px on phones, the group button looks disabled | fixed |
+| 2026-12-28 | S95 slice 4 | engineer | missing-state | Later | A new forwarding follow-up doesn’t show until reopened (older code) | fixed |
+| 2026-12-28 | S95 slice 4 | architect | duplicated-rule | Later | useKeepWindowOpen remembered per component; let Dialog call it (slice 5) | open |
+| 2026-12-28 | S95 slice 4 | architect | duplicated-rule | Later | actionBelow set on every step; make it one Checklist prop | open |
+| 2026-12-28 | S95 slice 4 | tests | demo-gap | Later | The demo never finishes a checklist; its leave save was untested (now tested) | open |
+| 2026-12-28 | S95 slice 4 | tests | test-gap | Later | The staging window check skips a kind without saying so | fixed |
 
 ## Proposed checks
 
@@ -1628,3 +1638,7 @@ From the S89 guide correction (Dec 24):
 - **deploy-overlap:** backup-image.yml builds the nightly copy's image, starts its tools, and locks and opens a file with two fresh age keys; built with S97 slice 1.
 - **missing-state:** every hint for a tool's message is tested with the tool's real words; built for the nightly copy with S97 slice 1 (also S97 design).
 - **privacy-scope:** a docs script that fails when `age -d` or `--decrypt` in docs/backups writes to a file or the screen (S97 design, S97 slice 1).
+From S95 slice 4 (Dec 28):
+- **accessibility:** "Focus after a self-removing button" also presses each Google button and follow-up in an open window (S76 slice 5, S82, S84, S85, S87 to S89, S93 to S95).
+- **design-mismatch:** the proposed window-and-dialog check opens each dialog and expects the window's title (the person) in its header (S95 design, S95 slice 4).
+- **missing-state:** with the window scrolled down, press Check now and expect its answer in view (S95 slices 3 and 4).
