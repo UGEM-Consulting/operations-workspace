@@ -260,12 +260,26 @@ integration('A leaver’s numbers at other companies (disposable PostgreSQL)', (
     expect([profile.companyEmail, profile.ringCentralNumber]).toEqual(['jordan.work@example.test', MAIN]);
   });
 
+  it('a removal opened before this, with the step finished, opens it again when the handed-over number becomes the main one', async () => {
+    const casey = await person('Casey', { ringCentralNumber: MAIN }), jordan = await person('Jordan');
+    await share(jordan, casey, MAIN); await leave(casey, { handOverTo: jordan });
+    const id = await leave(jordan);
+    await db.query(`UPDATE it_removal_requests SET profile = jsonb_set(profile, '{ringCentralNumber}', 'null') WHERE id = $1`, [id]);
+    expect((await step(id, { status: 'COMPLETED' })).status).toBe(200);
+    await agents.manager.patch(`/api/dispatch/members/${jordan}/existing`).set(headers).send({ version: await memberVersion(jordan), companyEmail: 'jordan.work@example.test' }).expect(200);
+    const page = await detail(id);
+    expect([statusOf(page), page.request.profile.ringCentralNumber, page.numbersLeft.main]).toEqual(['PENDING', MAIN, true]);
+  });
+
   it('the same leaving sent twice is saved once and answered as saved both times; a different one is refused', async () => {
     const jordan = await person('Jordan', { ringCentralNumber: MAIN }), at = await memberVersion(jordan), body = { version: at, leftAt: usDay('latest'), reason: 'Resigned.' };
     const send = (extra: Row = {}, agent: Agent = agents.manager) => agent.post(`/api/dispatch/members/${jordan}/leave`).set(headers).send({ ...body, ...extra });
     const both = await Promise.all([send(), send()]);
     expect(both.map(answer => [answer.status, answer.body.version])).toEqual([[201, both[0].body.version], [201, both[0].body.version]]);
     expect(await db.query(`SELECT (SELECT count(*)::int FROM it_removal_requests WHERE "memberId" = $1) AS removals, (SELECT count(*)::int FROM dispatch_events WHERE "memberId" = $1 AND event = 'MEMBER_LEFT') AS events`, [jordan])).toEqual([{ removals: 1, events: 1 }]);
+    // Their MC began today, so the day is kept a moment after it: still the same leaving.
+    await db.query(`UPDATE dispatch_members SET "leftAt" = "leftAt" + interval '1 millisecond' WHERE id = $1`, [jordan]);
+    expect((await send()).status).toBe(201);
     expect((await send({ reason: 'Another reason.' })).status).toBe(409);
     expect((await send({ emailAction: 'DELETE' })).status).toBe(409);
     await db.query(`UPDATE dispatch_events SET "createdAt" = now() - interval '3 minutes' WHERE "memberId" = $1`, [jordan]);

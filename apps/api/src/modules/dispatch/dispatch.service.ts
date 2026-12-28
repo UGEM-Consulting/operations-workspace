@@ -594,7 +594,7 @@ export class DispatchService {
   const why = (was: { reason: string | null; decision: string | null; category: string | null }) => was.reason === dto.reason && was.decision === (dto.leftDecision ?? null) && was.category === (dto.leftCategory ?? null);
   if (member.status === 'LEFT') {
    const [left] = await em.getRepository(DispatchEvent).find({ where: { memberId: id, event: 'MEMBER_LEFT' }, order: { createdAt: 'DESC' }, take: 1 });
-   if (left?.actorId !== user.id || left.createdAt < since || member.leftAt?.getTime() !== day(dto.leftAt).getTime() || !why({ reason: member.leftReason, decision: member.leftDecision, category: member.leftCategory })) return null;
+   if (left?.actorId !== user.id || left.createdAt < since || member.leftAt?.toISOString().slice(0, 10) !== day(dto.leftAt).toISOString().slice(0, 10) || !why({ reason: member.leftReason, decision: member.leftDecision, category: member.leftCategory })) return null;
   } else {
    const notice = await em.getRepository(MemberNotice).findOneBy({ memberId: id, cancelledAt: IsNull(), finishedAt: IsNull() });
    if (!notice || notice.recordedBy !== user.id || notice.createdAt < since || notice.changes.length || notice.lastDay !== dto.leftAt.slice(0, 10) || !why(notice)) return null;

@@ -1166,6 +1166,18 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-28 | S95 slice 5 | tests | test-gap | Later | The visual check never sees the unsaved question | fixed |
 | 2026-12-28 | S95 slice 5 | architect | duplicated-rule | Later | helpTask's View only goes by role, the buttons by canWrite | fixed |
 
+### Handed-over accounts and a leaving sent twice (Dec 28)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| 2026-12-28 | Handed-over accounts, leaving sent twice | engineer | db-integrity | Should fix | An older open removal gets the handed-over number as its main one while the step stays Completed | fixed |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | engineer | missing-state | Should fix | Delete in Google is refused for an email handed over to the leaver | fixed |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | architect | duplicated-rule | Should fix | The step says to close an account that goes on to someone staying | fixed |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | architect, engineer | duplicated-rule | Should fix | The form shows a handed-over account as the main one though another company’s account lists it | fixed |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | engineer | missing-state | Later | A repeated leaving is refused when their MC began the same day | fixed |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | architect | scope-value | Later | Why one save reached the API twice isn’t known; other saves have no such answer | open |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | architect | scope-value | Later | On leave and moving to another MC don’t cover handed-over accounts | open |
+
 ## Proposed checks
 
 Proposed, not built: each waits for the user's word. Ordered by how many findings it would have caught.
@@ -1655,3 +1667,5 @@ From S95 slice 4 (Dec 28):
 From S95 slice 5 (Dec 28):
 - **stale-version:** the proposed "every 409 that says Reload has a Reload button" check also accepts a page that refreshes itself and keeps the typed text (S92, S95 slices 1, 3 and 5).
 - **late-response:** the proposed window check also follows a Co-driver ticket link from a scrolled page outside IT tasks and expects the title in view (S95 slices 3 and 5).
+| 2026-12-28 | Handed-over accounts, leaving sent twice | On leave and moving to another MC treat an email or number handed over to someone as theirs, as leaving does | missing-state |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | Find what sends one save twice (a request id logged by the BFF and the API), then one shared answer in place of sameLeaving | scope-value |

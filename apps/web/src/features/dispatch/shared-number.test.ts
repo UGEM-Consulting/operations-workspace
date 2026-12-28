@@ -17,4 +17,7 @@ test('the main number says so only when they have an open number elsewhere', () 
 test('what was handed over to them is theirs, what they only share is not', () => {
   const member = { sharing: { uses: [{ kind: 'EMAIL', value: 'a@example.test', handedOver: false }, { kind: 'RINGCENTRAL', value: '+12025550185', handedOver: true }] } };
   assert.deepEqual([handedOverTo(member, 'EMAIL'), handedOverTo(member, 'RINGCENTRAL'), handedOverTo({}, 'EMAIL')], [null, '+12025550185', null]);
+  const account = { companyEmail: null, ringCentralNumber: '(202) 555-0185', status: 'ACTIVE' };
+  assert.equal(handedOverTo({ ...member, companyAccounts: [account] }, 'RINGCENTRAL'), null);
+  assert.equal(handedOverTo({ ...member, companyAccounts: [{ ...account, status: 'CLOSED' }] }, 'RINGCENTRAL'), '+12025550185');
 });

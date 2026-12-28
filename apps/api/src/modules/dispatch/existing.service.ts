@@ -1018,6 +1018,8 @@ export class ExistingDispatchersService {
   const next: Record<string, string | null> = { companyEmail: fromIt.companyEmail ?? companyEmail ?? handedOverMain(removal.profile, 'EMAIL'), ringCentralNumber: fromIt.ringCentralNumber ?? ringCentralNumber ?? handedOverMain(removal.profile, 'RINGCENTRAL'), ringCentralExtension: fromIt.ringCentralExtension ?? ringCentralExtension, datEmail: fromIt.datEmail ?? datEmail, truckstopEmail: fromIt.truckstopEmail ?? truckstopEmail };
   const profile = removal.profile as unknown as Record<string, string | null | undefined>, changed = fields.filter(field => (profile[field] ?? null) !== next[field]);
   if (!changed.length) return [];
+  // One handed over to them that this removal didn't close as their main one yet: IT records it, so its step opens again too.
+  for (const [field, kind] of [['companyEmail', 'EMAIL'], ['ringCentralNumber', 'RINGCENTRAL']] as const) if (!changed.includes(field) && next[field] && next[field] !== (profile[field] ?? null) && next[field] === handedOverMain(removal.profile, kind)) changed.push(field);
   // Someone who left: once IT finished, the record still takes the account and IT is told directly, as the dialog says.
   if (removal.completedAt) { if (member.status === 'LEFT') return []; throw new ConflictException('IT has already finished removing their access. Tell IT about this account directly.'); }
   removal.profile = { ...removal.profile, ...next };

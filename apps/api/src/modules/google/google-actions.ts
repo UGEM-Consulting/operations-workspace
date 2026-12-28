@@ -234,8 +234,8 @@ export class GoogleActionsService {
   /** Others here use this email (with or without a hand-over): never deleted by a button, since Delete can't be undone after 20 days. */
   private shared(profile: RemovalProfile) {
     const email = profile.companyEmail?.toLowerCase();
-    // Also an email they only used, owned by someone else (never deleted for the person leaving).
-    return !!profile.shared?.usedBy?.some(item => item.kind === 'EMAIL' && item.value.toLowerCase() === email) || !!profile.shared?.uses?.some(item => item.kind === 'EMAIL' && item.value.toLowerCase() === email);
+    // Also an email they only used, owned by someone else (never deleted for the person leaving); one handed over to them is theirs.
+    return !!profile.shared?.usedBy?.some(item => item.kind === 'EMAIL' && item.value.toLowerCase() === email) || !!profile.shared?.uses?.some(item => item.kind === 'EMAIL' && !item.handedOver && item.value.toLowerCase() === email);
   }
 
   /** The emergency administrator changes only what it exists for (AuthGuard refuses these routes), so it gets no buttons. */

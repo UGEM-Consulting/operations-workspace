@@ -167,8 +167,10 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
   if(task.key==='RINGCENTRAL')return `${ringCentralStep({name:profile.displayName,description:task.description,main:number?{number,kept:mainNumberKept}:null,borrowed:borrowed('RINGCENTRAL')??null,handOver,others:numbers})}${unlistedNumbers(unlisted)}${!current&&number&&mainNumberKept?' Record the number as Kept.':''}`;
   return task.key==='GOOGLE_WORKSPACE'&&request.emailAfter==='FORWARD'?`${task.description} Forward new email to ${request.forwardToName??'the manager'} for 30 days.`:task.description;
  };
- const handedToo=(task:ItTask)=>task.key==='GOOGLE_WORKSPACE'?handedOverToo('EMAIL',sharing?.uses,[profile.companyEmail,...(profile.companyAccounts??[]).map(account=>account.companyEmail)])
-  :task.key==='RINGCENTRAL'?handedOverToo('RINGCENTRAL',sharing?.uses,[profile.ringCentralNumber,...(profile.companyAccounts??[]).map(account=>account.ringCentralNumber)]):'';
+ // One that goes on to someone staying is kept, so it isn't named to close.
+ const goesOn=handOver?(sharing?.usedBy??[]).map(item=>item.value):[];
+ const handedToo=(task:ItTask)=>task.key==='GOOGLE_WORKSPACE'?handedOverToo('EMAIL',sharing?.uses,[...goesOn,profile.companyEmail,...(profile.companyAccounts??[]).map(account=>account.companyEmail)])
+  :task.key==='RINGCENTRAL'?handedOverToo('RINGCENTRAL',sharing?.uses,[...goesOn,profile.ringCentralNumber,...(profile.companyAccounts??[]).map(account=>account.ringCentralNumber)]):'';
  // One handed over to them and closed as their main one is already in its own row.
  const uses=(sharing?.uses??[]).filter(item=>!item.handedOver||(item.kind==='EMAIL'?item.value.toLowerCase()!==profile.companyEmail?.toLowerCase():!profile.ringCentralNumber||phoneKeyOf(item.value)!==phoneKeyOf(profile.ringCentralNumber)));
  // What was turned off for their main number, on the step itself (section 95): not for a number IT keeps, nor one recorded the older way.

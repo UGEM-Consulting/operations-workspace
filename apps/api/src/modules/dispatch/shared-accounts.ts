@@ -315,10 +315,12 @@ export async function refreshRemovalSharing(em: EntityManager, memberIds: string
   // Asked by address too: another shared email still handed over doesn't answer for the main one (section 88).
   const mainLost = !!earlier && mainHandedOver({ ...removal.profile, shared: earlier }) && !mainHandedOver(removal.profile);
   const numbersKept = numbersHandedOver(removal.profile), numbersLost = [...numbersHandedOver({ shared: earlier ?? undefined })].filter(key => !numbersKept.has(key));
-  const steps = [...new Set([...fresh.map(item => item.kind === 'EMAIL' ? 'GOOGLE_WORKSPACE' : 'RINGCENTRAL'), ...lost, ...(mainLost ? ['GOOGLE_WORKSPACE'] : []), ...(numbersLost.length ? ['RINGCENTRAL'] : [])])];
+  // A main one filled in now was never recorded, whatever IT saw of it before.
+  const newMain = { email: (removal.profile.companyEmail ?? null) !== (was.companyEmail ?? null), number: (removal.profile.ringCentralNumber ?? null) !== (was.ringCentralNumber ?? null) };
+  const steps = [...new Set([...(newMain.email ? ['GOOGLE_WORKSPACE'] : []), ...(newMain.number ? ['RINGCENTRAL'] : []), ...fresh.map(item => item.kind === 'EMAIL' ? 'GOOGLE_WORKSPACE' : 'RINGCENTRAL'), ...lost, ...(mainLost ? ['GOOGLE_WORKSPACE'] : []), ...(numbersLost.length ? ['RINGCENTRAL'] : [])])];
   const own = removal.profile.companyEmail;
-  const mainEmail = !!own && (fresh.some(item => item.kind === 'EMAIL' && sharedKey('EMAIL', item.value) === sharedKey('EMAIL', own)) || mainLost);
-  const ownNumber = phoneKey(removal.profile.ringCentralNumber), mainNumber = !!ownNumber && (fresh.some(item => item.kind === 'RINGCENTRAL' && sharedKey('RINGCENTRAL', item.value) === ownNumber) || numbersLost.includes(ownNumber));
+  const mainEmail = newMain.email || !!own && (fresh.some(item => item.kind === 'EMAIL' && sharedKey('EMAIL', item.value) === sharedKey('EMAIL', own)) || mainLost);
+  const ownNumber = phoneKey(removal.profile.ringCentralNumber), mainNumber = newMain.number || !!ownNumber && (fresh.some(item => item.kind === 'RINGCENTRAL' && sharedKey('RINGCENTRAL', item.value) === ownNumber) || numbersLost.includes(ownNumber));
   // The same for a number at another company: its own record goes, and only its own (section 95).
   await forgetNumbers(em, removal, actorId, [...numbersLost, ...fresh.filter(item => item.kind === 'RINGCENTRAL').map(item => sharedKey('RINGCENTRAL', item.value))]);
   const { reopened, added } = await reopenSteps(em, removal, steps, actorId, { email: mainEmail, number: mainNumber });
