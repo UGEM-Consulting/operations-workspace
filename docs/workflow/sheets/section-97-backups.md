@@ -1,6 +1,6 @@
 ## Section 97: Backups and a practised restore
 
-**Status:** approved by the user Dec 28, 2026, with all four defaults. Slice 1 is being built; nothing is set up. The approval covers the cloud parts it names (a Google Cloud project for backups with two buckets, and one Render job). The user makes them; Claude doesn't.
+**Status:** approved by the user Dec 28, 2026, with all four defaults. Slice 1 is built (setup.md), in review; nothing is set up. The approval covers the cloud parts it names (a Google Cloud project for backups with two buckets, and one Render job). The user makes them; Claude doesn't.
 
 **Why:** today the only way back from a lost database is Render's own recovery: the last 3 or 7 days, in the same account, and gone if the database is deleted. There is no other copy, no written steps, and nobody has tried a restore (findings REL-1 and REL-7 of the Dec 24 review).
 

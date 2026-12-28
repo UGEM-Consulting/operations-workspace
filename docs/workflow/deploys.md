@@ -93,3 +93,9 @@ sent only to the staging web, as the `x-vercel-protection-bypass` header
 change, and deploy notes. The first record starts from `main`'s previous commit. It uses only the built-in `GITHUB_TOKEN`
 with `contents: write`; a re-run finds the tag already there and stops. It records the release whatever CI's result,
 because `main` moved either way.
+
+## 4. The nightly copy of the database
+
+A separate Render job copies the production database at about 3 AM Eastern (section 97; docs/backups/setup.md). A deploy that
+changes tables while it runs may fail and has to be run again, so don't merge to `main` around 3 AM. **Before upgrading the
+database,** raise `PG_MAJOR` in `apps/api/backup.Dockerfile` and let the job build: its tools refuse a newer database.
