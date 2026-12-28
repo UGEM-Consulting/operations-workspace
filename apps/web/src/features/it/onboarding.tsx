@@ -21,7 +21,8 @@ import { PendingHint } from '@/components/ui/pending-hint';
 import { useToast } from '@/components/ui/toast';
 import { PrivateImage } from '@/components/ui/private-image';
 import { Badge, StatusBadge, statusLabel } from '@/components/ui/status-badge';
-import { PageHeader } from '@/components/workspace-ui';
+import { TaskHeader, useKeepWindowOpen } from '@/components/task-window';
+import { focusAfterReload } from './reload-focus';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { readApi } from '@/features/onboarding/types';
 import { ItDetail, ItTask, taskDone, taskOutcomes, TaskOutcome, type SetupSeat } from './types';
@@ -71,6 +72,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
  const toast=useToast();
  const router=useRouter();
  const [data,setData]=useState(initial),[pending,setPending]=useState<'refresh'|'task'|null>(null);
+ useKeepWindowOpen(pending==='task');
  // A refresh from elsewhere (a Co-driver note, section 76) brings new server data: take it.
  const [loaded,setLoaded]=useState(initial);
  if(loaded!==initial){setLoaded(initial);setData(initial);}
@@ -136,6 +138,8 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
    setEditing(null);
    // The button that opened the dialog goes once a number is recorded: focus stays on the step.
    if(filled)requestAnimationFrame(()=>document.getElementById('it-update-RINGCENTRAL')?.focus());
+   // Finished: the buttons are gone, so the title says it.
+   if(updated?.request.completedAt)focusAfterReload(`it-update-${editing.key}`);
    // Finishing changes the IT tasks count in the sidebar, which comes from the server layout.
    // Google's and RingCentral's lines follow the saved step.
    router.refresh();
@@ -158,6 +162,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
   description:own.length?`${task.description} ${own.map(part=>`${RC_PARTS.find(item=>item.key===part.key)!.label} ${part.status==='COMPLETED'?'on':part.status==='BLOCKED'?'blocked':'not on yet'}`).join(' · ')}.`:task.description,
   meta:(status!=='PENDING'||googleLine(google,task.key)||rcLine(rc,task.key))&&<>{status!=='PENDING'&&<>Updated <LocalTime iso={updatedAt}/></>}{googleLine(google,task.key)}{rcLine(rc,task.key)}{task.key==='RINGCENTRAL'&&!closed&&!readOnly&&!emergency&&!request.assignedRingCentralPhoneNumber&&<RcUseThese line={rc?.lines.RINGCENTRAL} onUse={useThese}/>}{task.key==='GOOGLE_WORKSPACE'&&!closed&&!readOnly&&<GoogleActionButtons<ItDetail> check={google} kind="setup" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE').every(item=>taskDone(item))} onSaved={setData}/>}{task.key==='DISPATCH_GROUP'&&!closed&&!readOnly&&<GoogleGroupButton<ItDetail> check={google} kind="setup" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='DISPATCH_GROUP').every(item=>taskDone(item))} onSaved={setData}/>}</>,
   extra:task.key==='BUSINESS_SOFTWARE'&&setupSeats?<>{setupSeats}{task.guide?<div className="mt-3"><TaskGuide guide={task.guide}/></div>:null}</>:task.guide?<TaskGuide guide={task.guide}/>:undefined,
+  actionBelow:true,
   action:!closed&&!readOnly&&<Button id={`it-update-${task.key}`} variant="outline" size="sm" disabled={busy} onClick={()=>open(task)}>Update<span className="sr-only">: {task.label}</span></Button>};};
  // RingCentral, SMS and call recording are one group, and the company email with the Dispatch group (a Google group) another
  // (section 47); each shows where the first of its tasks falls in the checklist.
@@ -174,7 +179,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
  const activityTone=(event:ItDetail['activity'][number])=>event.event==='IT_ONBOARDING_COMPLETED'||event.metadata.newStatus==='COMPLETED'?'success' as const:event.metadata.newStatus==='BLOCKED'?'warning' as const:'neutral' as const;
  return <div className="space-y-6">
  <PageCrumb label={name}/>
- <div><PageHeader title={name} badge={cancelled?<Badge label="Cancelled" tone="neutral"/>:<StatusBadge status={closed?'COMPLETED':request.status}/>}
+ <div className="has-[>[role=status]:only-child:empty]:mb-0!"><TaskHeader title={name} badge={cancelled?<Badge label="Cancelled" tone="neutral"/>:<StatusBadge status={closed?'COMPLETED':request.status}/>}
   meta={returning?(returning.kind==='REHIRE'?[returning.firstDay&&<>First day back <ReturnDay day={returning.firstDay}/></>,`Rehired by ${returning.by}`]:[created&&<>Asked <LocalTime iso={created} format="date"/></>,'Active again']).filter(Boolean):[created&&<>{supportSetup?'Asked':'Request created'} <LocalTime iso={created} format="date"/>{supportSetup&&request.requestedByName?` by ${request.requestedByName}`:''}</>,supportSetup?[profile.assists,profile.mcName||'No MC yet',profile.teamLead].filter(Boolean).join(' · '):`${profile.mcName} · ${profile.teamLead} · ${profile.jobTitle}`,request.firstDay&&<>First day <ReturnDay day={request.firstDay}/></>].filter(Boolean)}
   action={!closed&&<div className="flex flex-wrap items-start gap-2">{!readOnly&&!emergency&&checkNow.button}<Button variant="outline" disabled={busy} onClick={()=>void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending==='refresh'?'Refreshing…':'Refresh'}</Button></div>}/>{checkNow.status}</div>
  <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
@@ -201,7 +206,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
    {!tasks.some(task=>task.key==='BUSINESS_SOFTWARE')&&seatRows.length>0&&<Card><CardHeader title="Load board seats" description="Not a step on this checklist. Check them anyway."/><CardBody><StepSeats seats={seatRows} memberHref={memberHref} moveHint/></CardBody></Card>}
    <Card><CardHeader title="Activity"/><CardBody><Timeline items={[...data.activity].reverse().map(event=>({id:event.id,tone:activityTone(event),title:event.event==='GOOGLE_ACTION'?googleActionTitle(event.metadata):event.event==='CO_DRIVER_NOTE'?`From the Co-driver, checked by ${String(event.metadata.checkedBy??'IT')} · ${TASK_NAMES[String(event.metadata.key)]??statusLabel(String(event.metadata.key))}`:`${statusLabel(event.event)}${event.metadata.key?` · ${TASK_NAMES[String(event.metadata.key)]??statusLabel(String(event.metadata.key))}`:''}`,meta:<LocalTime iso={event.createdAt}/>,body:event.event==='CO_DRIVER_NOTE'&&event.metadata.text?<p className="whitespace-pre-wrap">{String(event.metadata.text)}</p>:undefined}))}/></CardBody></Card>
   </div>
-  <div className="min-w-0 space-y-6 xl:sticky xl:top-20 xl:-mx-1 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto xl:overscroll-contain xl:px-1 xl:pb-1">
+  <div data-task-rail className="min-w-0 space-y-6 xl:sticky xl:top-20 xl:-mx-1 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto xl:overscroll-contain xl:px-1 xl:pb-1">
    <Card><CardHeader title="Profile"/><CardBody className="space-y-4">
     <div className="flex items-center gap-3">{request.profilePhoto?<PrivateImage src={`/api/backend/it/onboarding/${request.id}/photo`} alt="Profile photo" className="size-14 shrink-0 rounded-full border object-cover"/>:<Avatar name={name} size="lg"/>}
      <div className="min-w-0"><p className="truncate font-medium">{name}</p><p className="text-[13px] text-muted-foreground">Proposed display name</p></div></div>
@@ -222,7 +227,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
    <p className="text-xs leading-5 text-muted-foreground">Checklist updates are records and send no messages. Only Create or Restore in Google changes the account, after you confirm. Don’t put passwords in notes.</p>
   </div>
  </div>
- {editing&&<Dialog open onClose={()=>setEditing(null)} title={`Update ${editing.label}`} description={filled?'Filled in from RingCentral. Check the number and extension, then save: nothing is recorded until you do.':'Record the outcome of your manual setup work.'} busy={pending==='task'} actions={<Button form="it-task-editor" type="submit">{pending==='task'?'Saving…':completing?'Complete onboarding':'Save task'}</Button>}>
+ {editing&&<Dialog open onClose={()=>setEditing(null)} title={`Update ${editing.label}`} description={[name,profile.mcName].filter(Boolean).join(' · ')} busy={pending==='task'} actions={<Button form="it-task-editor" type="submit">{pending==='task'?'Saving…':completing?'Complete onboarding':'Save task'}</Button>}>
  <form id="it-task-editor" onSubmit={update} className="space-y-4">
  {filled&&editing.key==='RINGCENTRAL'&&!taskError&&<Alert tone="info" title="Filled in from RingCentral"><p>Check the number and extension, then save. Nothing is recorded until you do.{filled.others.length>0&&` RingCentral also has ${filled.others.map(number=>phoneLabel(number)).join(', ')} on this user: change the number if it’s that one.`}</p></Alert>}
  {field&&<Input label={field.label} name="account" type={field.type} required={!allowed(taskStatus)||!!recorded(editing.key)} optional={allowed(taskStatus)&&!recorded(editing.key)} maxLength={field.max} value={account}

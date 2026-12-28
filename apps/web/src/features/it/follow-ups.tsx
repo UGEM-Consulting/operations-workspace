@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { MoreHorizontal, RefreshCw, Trash2 } from 'lucide-react';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { useKeepWindowOpen } from '@/components/task-window';
 import { Badge } from '@/components/ui/status-badge';
 import { Alert } from '@/components/ui/alert';
 import { Dialog } from '@/components/ui/dialog';
@@ -46,6 +47,7 @@ export function RemovalFollowUps({ removalId, initial, readOnly, title }: { remo
   const [followUps, setFollowUps] = useState(initial ?? []);
   const [busy, setBusy] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<{ followUp: RemovalFollowUp; withoutFiles: boolean; restoreBy: string } | null>(null), [typed, setTyped] = useState(''), [dialogError, setDialogError] = useState<string | null>(null);
+  useKeepWindowOpen(!!busy);
   if (!followUps.length) return null;
   /** Reads what is saved now, after a refusal (someone else ticked it, or Google's state moved on). */
   async function reload() { const saved = await readApi<RemovalDetail>(`it/removals/${removalId}`).then(detail => detail.followUps ?? null, () => null); if (saved) setFollowUps(saved); return saved; }

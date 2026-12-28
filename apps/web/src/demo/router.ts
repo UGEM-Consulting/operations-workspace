@@ -238,9 +238,9 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   // Part 3: a one-click action answers as Google would; nothing is created or changed, and the password is made up.
   const google = match('google/actions/:id/:id/:id', path);
   // A checklist step saved: the checklist answers with that step as sent (the version moved on), so the page shows it; nothing is kept.
-  const step = match('it/onboarding/:id/tasks/:id', path) ?? match('it/removals/:id/tasks/:id', path);
+  const step = match('it/onboarding/:id/tasks/:id', path) ?? match('it/removals/:id/tasks/:id', path) ?? match('it/leave/:id/tasks/:id', path);
   if (step) {
-    const detail = path.startsWith('it/onboarding/') ? itDetail(step[0]) : removalDetail(step[0]);
+    const detail = path.startsWith('it/onboarding/') ? itDetail(step[0]) : path.startsWith('it/leave/') ? leaveDetail(step[0]) : removalDetail(step[0]);
     if (!detail) return notFound();
     // Section 88: what was done with the main email is kept on the answer, and what is left follows it.
     if (path.startsWith('it/removals/') && typeof body.emailDone === 'string') { const removal = removalDetail(step[0])!; Object.assign(detail, withEmailsLeft({ ...removal, request: { ...removal.request, emailDone: body.emailDone as 'ARCHIVED' } })); }

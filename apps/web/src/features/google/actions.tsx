@@ -207,6 +207,7 @@ export function GoogleGroupButton<T>({ check, kind, requestId, version, lastOpen
   const router = useRouter();
   const offer = check?.actions?.group;
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [note, setNote] = useState<string | null>(null);
+  useKeepWindowOpen(busy);
   const status = note && <span role="status" className="text-xs text-muted-foreground">{note}</span>;
   if (!offer) return status ? <span className="mt-2 flex flex-wrap items-center gap-2">{status}</span> : null;
   const adding = offer.action === 'ADD';

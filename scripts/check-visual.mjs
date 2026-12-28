@@ -357,9 +357,13 @@ async function checkWindow(tab, role, width) {
   let failed = false;
   const until = async (what, ms) => { for (let t = 0; t < ms; t += 150) { if (await tab.js(what)) return true; await sleep(150); } return tab.js(what); };
   for (const kindOf of WINDOW_KINDS) {
-    const link = `[...document.querySelectorAll('main a[href^="/it/tasks/${kindOf}/"]')].find(a => a.checkVisibility())`, k = `/it/tasks window: ${kindOf}`;
+    // A setup is /it/tasks/<id>, the others /it/tasks/<kind>/<id>.
+    const path = kindOf === '[id]' ? '' : `${kindOf}/`;
+    const link = `[...document.querySelectorAll('main a[href^="/it/tasks/${path}"]')].find(a => /^[0-9a-f-]{36}$/.test(a.getAttribute('href').slice(${'/it/tasks/'.length + path.length})) && a.checkVisibility())`, k = `/it/tasks window: ${kindOf}`;
     const wrong = what => { add(`task window: ${kindOf}`, `${role} @${width}: ${what}`); failed = true; };
-    const href = await tab.js(`${link}?.getAttribute('href') ?? ''`);
+    let href = await tab.js(`${link}?.getAttribute('href') ?? ''`);
+    // A phone's board shows one column at a time, so a kind not in it is opened from the list of every task.
+    if (!href && await open(tab, role, '/it/tasks?layout=list&view=all', width)) href = await tab.js(`${link}?.getAttribute('href') ?? ''`);
     // Staging can have none; the demo always has one of each.
     if (!href) { if (!STAGING) wrong('no task of this kind to open on IT tasks'); continue; }
     tab.errors = [];
