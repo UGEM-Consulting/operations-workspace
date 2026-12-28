@@ -50,6 +50,11 @@ const KNOWN_GAPS: Record<string, string> = { ...Object.fromEntries(['maskForCoDr
 const leaks = (masked: string, secrets: string[]) => secrets.filter(secret => masked.toLowerCase().includes(secret.toLowerCase()));
 
 describe('Masking corpus', () => {
+  it('counts their accounts at other companies as their own values: a bare extension there is masked too', () => {
+    const values = ownValues('301', [{ companyAccounts: [{ company: 'Harbor Line', ringCentralNumber: '+15555550101', ringCentralExtension: '204' }] }]);
+    expect(values).toEqual(['+15555550101', '301', '204']);
+    expect(maskStepText('204 at the other company is off, SMS still on', values, [], [], [])).not.toContain('204');
+  });
   for (const masker of MASKERS) {
     describe(`${masker.name} (${masker.uses})`, () => {
       const promised = SECRET_CASES.filter(item => masker.promises.includes(item.pattern));

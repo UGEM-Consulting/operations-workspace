@@ -89,6 +89,19 @@ export async function askToCloseAccount(em: EntityManager, actorId: string, memb
  await em.getRepository(DispatchEvent).save({ memberId: member.id, teamId: null, event: 'COMPANY_ACCOUNT_CHANGED', actorId, metadata: { accountId: account.id, fields: [], closeAsked: true, forward, ...(account.companyEmail && choice.emailAction ? { emailAction: choice.emailAction } : {}), ...(from ? { from } : {}) } });
  return request;
 }
+/**
+ * A number was corrected while IT is asked to close that account (section 95): the request shows the corrected one, and what was
+ * recorded for the earlier one no longer stands. The caller holds the person's and the account's locks.
+ */
+export async function correctRequestNumber(em: EntityManager, account: Pick<CompanyAccount, 'id' | 'ringCentralNumber'>, actorId: string) {
+ const request = await em.getRepository(ItAccountRequest).findOne({ where: { accountId: account.id, kind: 'CLOSE', completedAt: IsNull(), cancelledAt: IsNull() }, lock: { mode: 'pessimistic_write' } });
+ const now = account.ringCentralNumber, listed = request?.profile.close.find(item => item.label === 'RingCentral number');
+ if (!request || !now || !listed || phoneKey(listed.value) === phoneKey(now)) return;
+ request.profile = { ...request.profile, close: request.profile.close.map(item => item === listed ? { ...item, value: now } : item) };
+ request.ringCentralOff = []; request.version += 1; await em.save(request);
+ const { affected } = await em.getRepository(ItAccountTask).update({ requestId: request.id, key: 'CLOSE_NUMBER', status: 'COMPLETED' }, { status: 'PENDING', updatedBy: actorId });
+ await em.getRepository(ItAccountActivity).save({ requestId: request.id, actorId, event: 'NUMBER_CORRECTED', metadata: { reopened: !!affected } });
+}
 async function openRequest(em: EntityManager, actorId: string, input: Pick<ItAccountRequest, 'memberId' | 'kind' | 'accountId' | 'profile' | 'note' | 'emailAfter' | 'forwardTo' | 'emailAction'>, keys: AccountTaskKey[]) {
  const request = await em.getRepository(ItAccountRequest).save({ ...input, managerId: actorId });
  await em.getRepository(ItAccountTask).save(ACCOUNT_TASKS.filter(task => keys.includes(task.key)).map(task => ({ requestId: request.id, key: task.key, status: 'PENDING' as const, notes: '' })));

@@ -1,6 +1,6 @@
 ## Section 95: IT tasks in a window, and SMS and call recording when a number is closed
 
-**Status:** drawn and reviewed Dec 24, 2026 (docs/reviews/section-95-it-task-window-design.md). **Approved by the user the same day with every default below.** Slice 1 built Dec 24, 2026 on claude/it-task-modal.
+**Status:** drawn and reviewed Dec 24, 2026 (docs/reviews/section-95-it-task-window-design.md). **Approved by the user the same day with every default below.** Slice 1 on dev Dec 24, 2026 (8eb3ef4c). Slice 2 built the same day on claude/it-task-modal.
 
 **Why:** the user (Dec 24): "I want to make the IT task ticket to open on modal. Add SMS, call recording removal should be added for IT remove step."
 

@@ -286,6 +286,10 @@ describe('live demo records', () => {
       assert.equal(removal.otherEmails?.filter(item => item.done && item.groupLeft).length, companies === 2 ? 1 : 0);
       assert.deepEqual(removal.otherEmails?.flatMap(item => item.keepers.map(keeper => keeper.why)), companies === 3 ? ['SEAT'] : []);
     }
+    // Section 95: three numbers at other companies: one recorded, one to record, one kept for someone staying.
+    const numbered = itRemovalSchema.parse(await read('it/removals/00000000-0000-4000-8000-001900000020'));
+    assert.deepEqual(numbered.otherNumbers?.map(item => [item.off.length, item.kept]), [[4, false], [0, false], [0, true]]);
+    assert.deepEqual(numbered.numbersLeft, { main: true, others: [numbered.otherNumbers![1].id] });
     assert.equal((await demoResponse('GET', 'google/settings', 'IT_SPECIALIST')).status, 403);
     // Section 89: MCs' own accounts, for administrators.
     const mcAccounts = await read('ringcentral/connections') as { connections: { id: string }[] };

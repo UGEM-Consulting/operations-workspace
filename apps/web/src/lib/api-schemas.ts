@@ -353,6 +353,10 @@ export const itRemovalSchema = z.looseObject({
     done: z.looseObject({ did: z.enum(['ARCHIVED', 'SUSPENDED', 'DELETED', 'NOTHING', 'PASSWORD_CHANGED']), by: z.enum(['GOOGLE', 'HAND']), byName: nullableText, at: text }).nullable(),
     partly: z.looseObject({ parts: z.array(text), failed: z.string(), code: nullableText, reason: nullableText, at: text }).nullable().catch(null) })).optional().catch(undefined),
   emailsLeft: z.looseObject({ count: z.number(), main: nullableText, others: z.array(text) }).optional().catch(undefined), emailAsked: z.boolean().optional().catch(undefined),
+  // Section 95: the same for their numbers at other companies.
+  otherNumbers: z.array(z.looseObject({ id: text, company: text, nameUsed: nullableText, number: text, extension: nullableText, kept: z.boolean(), usedBy: z.array(text).catch([]), off: z.array(z.enum(['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'])),
+    done: z.looseObject({ byName: nullableText, at: text }).nullable(), before: z.boolean().catch(false) })).optional().catch(undefined),
+  numbersLeft: z.looseObject({ main: z.boolean(), others: z.array(text) }).optional().catch(undefined),
 });
 /** GET /it/onboarding/:id */
 export const itDetailSchema = z.looseObject({

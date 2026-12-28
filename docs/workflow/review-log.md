@@ -1017,17 +1017,37 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-24 | S95 slice 1 | wording | wording | Should fix | An email at another company called "company email" | fixed |
 | 2026-12-24 | S95 slice 1 | architect, engineer | duplicated-rule | Should fix | Handed-over numbers matched by company name, wrong when a company repeats | fixed |
 | 2026-12-24 | S95 slice 1 | tests | test-gap | Should fix | Bring back and the group message untested for the number rule | fixed |
-| 2026-12-24 | S95 slice 1 | database | missing-state | Later | A number corrected while its Close request is open | open |
+| 2026-12-24 | S95 slice 1 | database | missing-state | Later | A number corrected while its Close request is open | fixed in slice 2 |
 | 2026-12-24 | S95 slice 1 | tests | test-gap | Later | RELOAD on a finished or cancelled request, dropHandOver's number flag, a refused untick | open |
 | 2026-12-24 | S95 slice 1 | architect | test-gap | Later | The web's four parts and sentence not compared with the API's | open |
 | 2026-12-24 | S95 slice 1 | architect | duplicated-rule | Later | handedOver by kind still exported; reload() written twice | open |
-| 2026-12-24 | S95 slice 1 | accessibility | accessibility | Later | The ticks' hint isn't tied to their group | open |
+| 2026-12-24 | S95 slice 1 | accessibility | accessibility | Later | The ticks' hint isn't tied to their group | fixed in slice 2 |
 | 2026-12-24 | S95 slice 1 | wording, ux | wording | Later | "RingCentral afterwards", "keep using", the side card's "Remove each" | open |
 | 2026-12-24 | S95 slice 1 (pass 2) | ux, accessibility | missing-state | Should fix | On phones a dialog’s refusal opens under its buttons | fixed |
 | 2026-12-24 | S95 slice 1 (pass 2) | tests | test-gap | Should fix | followNumber untested with an IT setup and after the last day | fixed |
 | 2026-12-24 | S95 slice 1 (pass 2) | ux | missing-state | Later | Ticks dropped when the status goes back to Completed | fixed |
 | 2026-12-24 | S95 slice 1 (pass 2) | engineer | db-integrity | Later | Correcting a number beside ending its sharing can deadlock | open |
 | 2026-12-24 | S95 slice 1 (pass 2) | engineer | db-integrity | Later | A left person’s finished removal: the setup’s number isn’t counted as still theirs | open |
+| 2026-12-24 | S95 slice 2 | security, tests | role-scope | Should fix | New numbers route missing from route-roles.json | fixed |
+| 2026-12-24 | S95 slice 2 | engineer, tests | db-integrity | Should fix | Reformatting the same number loses its record | fixed |
+| 2026-12-24 | S95 slice 2 | database, architect, ux | deploy-overlap | Should fix | With an older API the step doesn’t mention other numbers | fixed |
+| 2026-12-24 | S95 slice 2 | ux, wording | missing-state | Should fix | Undo leaving says IT turns parts on again, but nobody asks IT | fixed |
+| 2026-12-24 | S95 slice 2 | engineer | refusal-order | Should fix | A number gone from the removal answers 404 before the version check | fixed |
+| 2026-12-24 | S95 slice 2 | ux | missing-state | Should fix | “Everything is recorded” before the last day or the hand-over | fixed |
+| 2026-12-24 | S95 slice 2 | ux | design-mismatch | Should fix | Who recorded a number missing from Activity and part-saved rows | fixed |
+| 2026-12-24 | S95 slice 2 | ux | design-mismatch | Should fix | Status field in Update narrower than approved | fixed |
+| 2026-12-24 | S95 slice 2 | tests | test-gap | Should fix | Completed refusal untested with no main number or one handed over | fixed |
+| 2026-12-24 | S95 slice 2 | ux | wording | Later | A cleared record gives no reason when sharing ends | fixed |
+| 2026-12-24 | S95 slice 2 | database, engineer | db-integrity | Later | forgetNumbers: old record back after Undo; clears by digits, not account | fixed |
+| 2026-12-24 | S95 slice 2 | architect, tests, judge | missing-state | Later | Number cleared or added while a Close request is open | open |
+| 2026-12-24 | S95 slice 2 | privacy | privacy-masking | Later | Extensions at other companies not in ownValues (older code) | fixed |
+| 2026-12-24 | S95 slice 2 | wording | wording | Later | Rehire’s card says Closed over a part-off number | fixed |
+| 2026-12-24 | S95 slice 2 | wording | wording | Later | NUMBER_CORRECTED doesn’t say the ticks were cleared | fixed |
+| 2026-12-24 | S95 slice 2 | architect | scope-value | Later | handedOver.elsewhere kept only for an older API; import cycle other-numbers and shared-accounts | open |
+| 2026-12-24 | S95 slice 2 | database | db-integrity | Later | No index on dispatch_events memberId | open |
+| 2026-12-24 | S95 slice 2 | tests | test-gap | Later | Blocked step keeping its reason untested | fixed |
+| 2026-12-24 | S95 slice 2 (pass 2) | wording | wording | Should fix | A cleared record reads as the phone number turned on again | fixed |
+| 2026-12-24 | S95 slice 2 (pass 2) | wording | wording | Should fix | “move the number to keep to” is hard to read | fixed |
 | 2026-12-25 | Full review fixes 1–3 | security, privacy | privacy-masking | Should fix | Legal names of hand-added people, corrected details and driver applications aren’t in the known-names list | fixed |
 | 2026-12-25 | Full review fixes 1–3 | wording, privacy | wording | Should fix | Co-driver, staff Co-driver, note drafts and Settings still promise no names, or nothing about a person | fixed |
 | 2026-12-25 | Full review fixes 1–3 | tests | test-gap | Should fix | The sweeper’s more-without-than-with rule is untested when some files have records | fixed |
@@ -1268,6 +1288,10 @@ From the S95 design (Dec 24):
 - **db-integrity:** one test over each recorded field (email, number): correct the value and expect the row open with the main record kept (S88 design, S95 design).
 - **missing-state:** one test that Undo leaving and Cancel notice handle every removal event that records work (S88 design, S95 design).
 - **accessibility:** build "Focus after a row's button removes itself", with a dialog opened from the window (now also S95 design).
+From the S95 slice 2 review (Dec 24):
+- **deploy-overlap:** "Missing isn't null", now also S95 slice 2 (also S86 design, S87 slice 1, S92 design and slice 4, S94 design and slice 2): render each changed page with its new optional fields removed.
+- **db-integrity:** extend the proposed recorded-field test: correct it, reformat it, then cancel the removal (S88 design, S95 design, S95 slice 2).
+- **refusal-order:** the stale-version helper also sends an old version after the row has left its list, expecting 409 RELOAD (S75 slice 1, S76 slice 3, S81 slice 5, S95 slice 2).
 
 From the full review's fixes 1–3 (Dec 25):
 - **privacy-masking:** a test that lists every person-name column in the test database, and the name keys of the jsonb fields, and fails unless each is in knownNames or on a short reviewed list with a reason (S76 slices 2, 4 and 5, this review).

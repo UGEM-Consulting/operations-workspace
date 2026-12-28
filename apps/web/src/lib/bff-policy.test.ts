@@ -136,6 +136,9 @@ describe('offboarding and manager hand-over through the BFF', () => {
     // Section 88: one of a leaver's emails at another company, closed in Google or recorded by hand, by its account's id.
     assert.equal(allowedEndpoint('POST', `google/actions/removal/${ID}/accounts/${ID}/close`), true);
     assert.equal(allowedEndpoint('PATCH', `it/removals/${ID}/accounts/${ID}`), true);
+    // Section 95: one of their numbers at another company, by its account's id, never by the number.
+    assert.equal(allowedEndpoint('PATCH', `it/removals/${ID}/numbers/${ID}`), true);
+    for (const [method, path] of [['POST', `it/removals/${ID}/numbers/${ID}`], ['PATCH', `it/removals/${ID}/numbers/5555550101`], ['PATCH', `it/removals/${ID}/numbers`]] as const) assert.equal(allowedEndpoint(method, path), false, path);
     for (const path of [`google/actions/removal/${ID}/accounts/${ID}/delete`, `google/actions/setup/${ID}/accounts/${ID}/close`, `it/removals/${ID}/accounts/${ID}`, `google/actions/removal/${ID}/accounts/someone@example.test/close`]) assert.equal(allowedEndpoint('POST', path), false, path);
     // Slice 2: an account request's email, by the request's id only, and Check Google now there.
     for (const path of [`google/actions/account/${ID}/close`, `google/checks/account/${ID}`]) { assert.equal(allowedEndpoint('POST', path), true); assert.equal(allowedEndpoint('GET', path), false); }

@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, HttpException } from '@nestjs/c
 import { EntityManager, In, IsNull } from 'typeorm';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
 import { ItRemovalActivity, ItRemovalRequest, ItRemovalTask, emailHandedOver, forgetDone, handedOver, type RemovalProfile } from '../it/it.entity';
+import { forgetNumbers } from '../it/other-numbers';
 import { DispatchEvent, MemberSharedAccount, type SharedKind } from './dispatch.entity';
 
 type Query = Pick<EntityManager, 'query'>;
@@ -251,8 +252,9 @@ async function dropHandOver(em: EntityManager, memberId: string, actorId: string
  const removal = await em.getRepository(ItRemovalRequest).findOne({ where: { memberId, cancelledAt: IsNull(), completedAt: IsNull() }, lock: { mode: 'pessimistic_write' } });
  const earlier = removal?.profile.shared;
  if (!removal || !earlier?.handOverToId) return;
- const steps = handedOverSteps(removal.profile), main = { email: mainHandedOver(removal.profile), number: numberHandedOver(removal.profile, removal.profile.ringCentralNumber) };
+ const numbers = [...numbersHandedOver(removal.profile)], steps = handedOverSteps(removal.profile), main = { email: mainHandedOver(removal.profile), number: numberHandedOver(removal.profile, removal.profile.ringCentralNumber) };
  removal.profile = { ...removal.profile, shared: { ...earlier, handOverToId: null, handOverTo: null } }; removal.version += 1; await em.save(removal);
+ await forgetNumbers(em, removal, actorId, numbers);
  const reopened = await reopenSteps(em, removal, steps, actorId, main);
  if (reopened.reopened) await em.getRepository(ItRemovalActivity).save({ requestId: removal.id, actorId, event: 'ACCOUNTS_CORRECTED', metadata: { ...reopened, shared: true } });
 }
@@ -302,6 +304,8 @@ export async function refreshRemovalSharing(em: EntityManager, memberIds: string
   const own = removal.profile.companyEmail;
   const mainEmail = !!own && (fresh.some(item => item.kind === 'EMAIL' && sharedKey('EMAIL', item.value) === sharedKey('EMAIL', own)) || mainLost);
   const ownNumber = phoneKey(removal.profile.ringCentralNumber), mainNumber = !!ownNumber && (fresh.some(item => item.kind === 'RINGCENTRAL' && sharedKey('RINGCENTRAL', item.value) === ownNumber) || numbersLost.includes(ownNumber));
+  // The same for a number at another company: its own record goes, and only its own (section 95).
+  await forgetNumbers(em, removal, actorId, [...numbersLost, ...fresh.filter(item => item.kind === 'RINGCENTRAL').map(item => sharedKey('RINGCENTRAL', item.value))]);
   const { reopened, added } = await reopenSteps(em, removal, steps, actorId, { email: mainEmail, number: mainNumber });
   if (reopened || added) await em.getRepository(ItRemovalActivity).save({ requestId: removal.id, actorId, event: 'ACCOUNTS_CORRECTED', metadata: { reopened, added, shared: true } });
  }

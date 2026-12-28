@@ -75,7 +75,7 @@ export interface LeaveDetail {canOpenMember?:boolean;seats?:{id:string;account:s
 export interface RemovalFollowUp {id:string;kind:'REMOVE_FORWARDING'|'DELETE_NOW';
  /** DELETE_NOW (slice 3): Google's Drive transfer to the manager. An older API sends none. */
  transferStatus?:'RUNNING'|'DONE'|'FAILED'|null;transferStarted?:boolean;transferToName?:string|null;transferCheckedAt?:string|null;transferDoneAt?:string|null;email:string;dueOn:string;due?:boolean;returnedAt:string|null;handedOverAt:string|null;forwardToName:string|null;doneAt:string|null;doneByName:string|null;cancelledAt:string|null;version:number}
-export interface RemovalDetail {drafts?:boolean;photos?:{profile:boolean;id:boolean};request:RemovalRequest;tasks:ItTask[];activity:ItDetail['activity'];
+export interface RemovalDetail {drafts?:boolean;photos?:{profile:boolean;id:boolean};request:RemovalRequest;tasks:ItTask[];activity:(ItDetail['activity'][number]&{/** Who recorded a number at another company (section 95). */byName?:string|null})[];
  /** Section 71 part B: follow-ups after the removal. An older API sends none. */
  followUps?:RemovalFollowUp[];sharedSignIns?:{dat:{id:string;name:string}[];truckstop:{id:string;name:string}[]};
  /** Their load board seats (section 33): live while open, as they were once finished. An older API sends none. */
@@ -84,7 +84,11 @@ export interface RemovalDetail {drafts?:boolean;photos?:{profile:boolean;id:bool
  seatsLeft?:number;
  /** Section 88: their emails at other companies, each with its own record; what is still to record (the main email's address and
   * the companies' names); and whether anyone was asked what to do with them. An older API sends none. */
- otherEmails?:OtherEmail[];emailsLeft?:{count:number;main:string|null;others:string[]};emailAsked?:boolean;}
+ otherEmails?:OtherEmail[];emailsLeft?:{count:number;main:string|null;others:string[]};emailAsked?:boolean;
+ /** Section 95: their numbers at other companies, each with its own record, and what is still to record (the main number, and accounts by id). */
+ otherNumbers?:OtherNumber[];numbersLeft?:{main:boolean;others:string[]};}
+/** One of a leaver's numbers at another company, from the API. kept: handed over to someone staying. before: the step was completed before each number had its own record. */
+export interface OtherNumber {id:string;company:string;nameUsed:string|null;number:string;extension:string|null;kept:boolean;usedBy:string[];off:RingCentralOff[];done:{byName:string|null;at:string}|null;before:boolean}
 export type OtherEmailDid='ARCHIVED'|'SUSPENDED'|'DELETED'|'NOTHING'|'PASSWORD_CHANGED';
 /** One of a leaver's emails at another company, from the API: who here still needs it, what counts as recorded, and a close Google did only part of. */
 export interface OtherEmail {id:string;company:string;nameUsed:string|null;email:string;keepers:{id:string;name:string;why:'HANDED_OVER'|'SHARED'|'SEAT'|'OWN';seats:string[]}[];ownSeats:string[];
