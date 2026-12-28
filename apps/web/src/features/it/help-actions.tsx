@@ -10,7 +10,7 @@ import { Checkbox, Input, RadioGroup, Select, Textarea } from '@/components/ui/f
 import { Notice } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/status-badge';
 import { useToast } from '@/components/ui/toast';
-import { errorMessage, mutate, readApi } from '@/lib/client-api';
+import { ApiError, errorMessage, mutate, readApi } from '@/lib/client-api';
 import type { HelpTicket } from '@/lib/api-schemas';
 import type { ItTasks } from './types';
 import { taskScroll } from './task-href';
@@ -163,6 +163,17 @@ export function HelpBoard({ cards, readOnly }: { cards: Card[]; readOnly: boolea
     if (!movesFor(card).some(column => column.key === to)) { if (columnOf(card) !== to) setError(columnOf(card) === 'DONE' ? `${card.team} can’t open again from here: only one fixed or closed for no answer can.` : `${card.team} is closed: open it again first.`); return; }
     void move(card, to);
   }
+  /** A dialog's save from the board. Changed meanwhile: the dialog takes the latest version, so trying again works. */
+  async function send(path: string, body: Record<string, unknown>) {
+    if (!asking) return;
+    try { await mutate(`it/help/${asking.card.id}/${path}`, 'POST', { version: asking.ticket.version, ...body }); }
+    catch (failure) {
+      if (!(failure instanceof ApiError) || failure.reason?.code !== 'RELOAD') throw failure;
+      const ticket = await ticketOf(asking.card);
+      setAsking({ ...asking, ticket }); router.refresh();
+      throw new ApiError('This request changed meanwhile, so nothing was saved. Check it, then try again.', 'conflict', 409);
+    }
+  }
   const quiet = (ticket: HelpTicket['ticket']) => !!ticket.quiet || ticket.chatKind === 'NONE';
   // Today in US Eastern, as the API counts due days.
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
@@ -222,8 +233,8 @@ export function HelpBoard({ cards, readOnly }: { cards: Card[]; readOnly: boolea
         </section>; })}
     </div>
     {asking?.to === 'DONE' && <CloseDialog open onClose={() => setAsking(null)} number={asking.card.team ?? 'Request'} quiet={quiet(asking.ticket)}
-      onDone={async (how, tell) => { await mutate(`it/help/${asking.card.id}/close`, 'POST', { version: asking.ticket.version, how, tell }); toast({ title: `${asking.card.team} closed` }); router.refresh(); }} />}
+      onDone={async (how, tell) => { await send('close', { how, tell }); toast({ title: `${asking.card.team} closed` }); router.refresh(); }} />}
     {asking?.to === 'WAITING' && <WaitDialog open onClose={() => setAsking(null)} number={asking.card.team ?? 'Request'} quiet={quiet(asking.ticket)}
-      onDone={async text => { await mutate(`it/help/${asking.card.id}/reply`, 'POST', { version: asking.ticket.version, text, mode: 'WAIT' }); toast({ title: `${asking.card.team}: waiting for them` }); router.refresh(); }} />}
+      onDone={async text => { await send('reply', { text, mode: 'WAIT' }); toast({ title: `${asking.card.team}: waiting for them` }); router.refresh(); }} />}
   </div>;
 }

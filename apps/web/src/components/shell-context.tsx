@@ -1,7 +1,7 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import { usePathname, useSelectedLayoutSegments } from 'next/navigation';
-import { confirmOnce, guardLeaving, leftRecently, mayLeave, wasAsked } from './back-guard';
+import { comesBack, confirmOnce, guardLeaving, leftRecently, mayLeave, wasAsked } from './back-guard';
 
 /** Return false to keep the person on the page (for example to confirm discarding unsaved changes). */
 export type LeaveGuard = (href: string) => boolean;
@@ -80,11 +80,12 @@ export function useLeaveGuard(guard: LeaveGuard | null) {
 }
 /**
  * A full-page form with unsaved changes: closing or reloading the tab (beforeunload), the shell's links and Back or
- * Forward all ask first. Pass active false once the form is saved or sent, so nothing asks after that. own: this page's
- * address, for one that can be behind a window: closing the window comes back to it and loses nothing.
+ * Forward all ask first. Pass active false once the form is saved or sent, so nothing asks after that.
  */
-export function useUnsavedChanges(active: boolean, message = 'Leave without saving your changes?', own?: string) {
-  const guard = useCallback<LeaveGuard>(href => (!!own && new URL(href, window.location.href).pathname === own) || confirmOnce(message), [message, own]);
+export function useUnsavedChanges(active: boolean, message = 'Leave without saving your changes?') {
+  // This page's address: a window opened over it closes back to it and loses nothing. In a window the text goes with it.
+  const shell = useContext(ShellContext)?.page, page = useContext(TaskWindowContext) ? undefined : shell;
+  const guard = useCallback<LeaveGuard>(href => comesBack(href, page, window.location) || confirmOnce(message), [message, page]);
   useLeaveGuard(active ? guard : null);
   useWarnOnUnload(active);
 }

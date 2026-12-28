@@ -320,6 +320,8 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
     }
   }
   // Back to the button it was opened with; over an IT task's window, Esc closes this first.
+  /** A ticket's link followed on a phone, where the chat fills the screen: the chat closes so the ticket is seen. A question answered Cancel stops the click first. */
+  function followed(event: React.MouseEvent) { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && window.matchMedia('(max-width: 639px)').matches) setOpen(false); }
   function close() { setOpen(false); requestAnimationFrame(() => opener.current?.focus()); }
   useCloseBeforeWindow(open, close);
   function submit(event: FormEvent) { event.preventDefault(); void ask(question); }
@@ -381,7 +383,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
         <p className="text-sm">Hi {firstName}, I’m your Co-driver. Ask me {reading ? `about ${reading.kind === 'TICKET' ? reading.number : reading.kind === 'HELP_LIST' ? 'this week’s requests' : 'this step'}, or ` : ''}anything IT. I suggest; you keep the wheel.</p>
         {reading && <div className="flex flex-wrap gap-1.5">{SUGGESTIONS[reading.kind].map(item => <Button key={item} variant="outline" size="sm" className="rounded-full" disabled={boxOff} onClick={() => void ask(item)}>{item}</Button>)}</div>}
       </div>}
-      {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} subject={turn.readSubject ?? null} onStop={() => stop.current?.abort()} onRetry={() => void ask(turn.question)} onAgain={state?.can?.careful && !turn.again && !turn.patterns ? () => void ask(turn.question, { subject: turn.readSubject ?? null, before: turn.key, pictures: turn.pictures }) : undefined} canRetry={!boxOff}
+      {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} onFollow={followed} subject={turn.readSubject ?? null} onStop={() => stop.current?.abort()} onRetry={() => void ask(turn.question)} onAgain={state?.can?.careful && !turn.again && !turn.patterns ? () => void ask(turn.question, { subject: turn.readSubject ?? null, before: turn.key, pictures: turn.pictures }) : undefined} canRetry={!boxOff}
         onReply={state?.can?.drafts && turn.readSubject?.kind === 'TICKET' && pageTicket?.id === turn.readSubject.id && !!pageTicket.replyable && !turn.patterns ? () => void reply(turn) : undefined}
         reasons={!!state?.can?.reasons} onTicks={ticks => update(turn.key, { ticks })} showCost={!!state?.canSettings} guide={state?.can?.guides ? guideTarget(turn.readSubject ?? null, pageTicket) : null}
         onUseful={(useful, more = {}) => {
@@ -445,8 +447,9 @@ function guideTarget(subject: Subject | null, pageTicket: PanelTicket | null): G
   return null;
 }
 
-function TurnView({ turn, subject, onStop, onRetry, onAgain, onReply, canRetry, onUseful, reasons, onTicks, showCost, guide }: { turn: Turn; subject: Subject | null; onStop: () => void; onRetry: () => void; onAgain?: () => void; onReply?: () => void; canRetry: boolean; showCost: boolean; guide: GuideTarget | null;
+function TurnView({ turn, subject, onFollow, onStop, onRetry, onAgain, onReply, canRetry, onUseful, reasons, onTicks, showCost, guide }: { turn: Turn; subject: Subject | null; onFollow: (event: React.MouseEvent) => void; onStop: () => void; onRetry: () => void; onAgain?: () => void; onReply?: () => void; canRetry: boolean; showCost: boolean; guide: GuideTarget | null;
   onUseful: (useful: boolean, more?: { reason?: string; note?: string }) => void; reasons: boolean; onTicks: (ticks: number[]) => void }) {
+  const pathname = usePathname();
   const [what, setWhat] = useState(false), [saving, setSaving] = useState(false), [guiding, setGuiding] = useState(false);
   const shown = turn.status === 'answered' || turn.status === 'partial' ? turn.answer : turn.status === 'thinking' ? turn.partial : undefined;
   return <>
@@ -473,7 +476,7 @@ function TurnView({ turn, subject, onStop, onRetry, onAgain, onReply, canRetry, 
       {turn.status === 'answered' && !!turn.patterns?.length && <div className="grid gap-2">{turn.patterns.map((pattern, i) => <div key={i} className="grid gap-1.5 rounded-md border border-border bg-card p-2.5">
         <div className="flex items-start justify-between gap-2"><span className="font-semibold">{pattern.title}</span><Badge label={pattern.sure === 'LIKELY' ? 'Likely' : 'Possible'} tone={pattern.sure === 'LIKELY' ? 'warning' : 'neutral'} /></div>
         <p>{pattern.text}</p>
-        <div className="flex flex-wrap gap-1">{pattern.tickets.flatMap(item => item ? [item] : []).map(item => <Button key={item.id} asChild variant="outline" size="sm"><Link href={`/it/tasks/help/${item.id}`} scroll={taskScroll(`/it/tasks/help/${item.id}`)}>{item.number}</Link></Button>)}</div>
+        <div className="flex flex-wrap gap-1">{pattern.tickets.flatMap(item => item ? [item] : []).map(item => <Button key={item.id} asChild variant="outline" size="sm"><Link href={`/it/tasks/help/${item.id}`} scroll={taskScroll(`/it/tasks/help/${item.id}`, pathname)} onClick={onFollow}>{item.number}</Link></Button>)}</div>
       </div>)}</div>}
       {shown.causes.length > 0 && <Section title="What might be wrong">
         <ul className="grid gap-1.5">{shown.causes.map((cause, i) => <li key={i} className="flex items-start justify-between gap-2"><span>{cause.text}</span><Badge label={SURE[cause.sure].label} tone={SURE[cause.sure].tone} /></li>)}</ul>
@@ -481,7 +484,7 @@ function TurnView({ turn, subject, onStop, onRetry, onAgain, onReply, canRetry, 
       {shown.steps.length > 0 && <Steps steps={shown.steps} checkWho={!!turn.checkWho} ticks={turn.ticks ?? []} onTicks={onTicks} />}
       {shown.look.length > 0 && <Section title="Where to look"><ul className="grid list-disc gap-1 pl-5">{shown.look.map((where, i) => <li key={i}>{where}</li>)}</ul></Section>}
       {turn.status === 'answered' && !!turn.similar?.length && <Section title="Similar tickets IT closed">
-        <div className="grid gap-1.5">{turn.similar.map(row => <Link key={row.id} href={`/it/tasks/help/${row.id}`} scroll={taskScroll(`/it/tasks/help/${row.id}`)} className="grid gap-0.5 rounded-md border border-border bg-card px-2.5 py-1.5 hover:bg-accent">
+        <div className="grid gap-1.5">{turn.similar.map(row => <Link key={row.id} href={`/it/tasks/help/${row.id}`} scroll={taskScroll(`/it/tasks/help/${row.id}`, pathname)} onClick={onFollow} className="grid gap-0.5 rounded-md border border-border bg-card px-2.5 py-1.5 hover:bg-accent">
           <span className="font-semibold">{row.number} · {new Date(row.closedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</span>
           <span className="text-muted-foreground">{row.first ? `“${row.first}” · ` : ''}{row.closed}</span>
         </Link>)}</div>

@@ -189,7 +189,7 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       -- Section 73: answers are notes when IT forwarded it or added it by hand (IT talks to them directly).
       ${ANSWERS_ARE_NOTES_SQL} AS quiet FROM help_tickets WHERE id = $1 AND status <> 'ASKING' FOR UPDATE`, [id]);
     if (!ticket) throw new NotFoundException();
-    if (ticket.version !== version) throw new ConflictException('This request changed meanwhile. Reload and try again.');
+    if (ticket.version !== version) throw new ConflictException({ message: 'This request changed meanwhile. Reload and try again.', reason: 'RELOAD' });
     return ticket;
   }
   /**

@@ -59,6 +59,9 @@ export function samePage(href: string, here: Place) {
   try { const to = new URL(href, here.href); return to.origin === here.origin && to.pathname === here.pathname; } catch { return false; }
 }
 
+/** Closing an IT task's window comes back to the page behind it, own: that page stays as it was, with what was typed in it. */
+export function comesBack(href: string, own: string | undefined, here: Place) { return !!own && samePage(href, { ...here, pathname: own }); }
+
 export function createLeaveGuard(navigation: NavigationLike | null, options: { later?: (task: () => void) => void; now?: () => number; here?: () => Place } = {}) {
   const later = options.later ?? (task => setTimeout(task, 0)), now = options.now ?? Date.now;
   const here = options.here ?? (() => window.location);
@@ -66,8 +69,9 @@ export function createLeaveGuard(navigation: NavigationLike | null, options: { l
   let listening = false, letThrough: { key: string | null; until: number } | null = null, agreedAt = -Infinity;
   const asked = new WeakSet<object>();
   /** Asks every guard, dialogs first, newest first; one saying stay keeps the person here. */
-  function mayLeave(href: string, retry?: () => void) {
-    if (!entries.length || samePage(href, here())) return true;
+  function mayLeave(href: string, retry?: () => void) { return samePage(href, here()) || ask(href, retry); }
+  function ask(href: string, retry?: () => void) {
+    if (!entries.length) return true;
     const order = [...entries.filter(entry => entry.modal).reverse(), ...entries.filter(entry => !entry.modal).reverse()];
     if (!order.every(entry => entry.guard(href, retry))) return false;
     agreedAt = now();
@@ -100,7 +104,8 @@ export function createLeaveGuard(navigation: NavigationLike | null, options: { l
    * click or key press, and Esc doesn't count as one. False when the person stays.
    */
   function goBack(href: string, back: () => void) {
-    if (!mayLeave(href)) return false;
+    // Always asked: a window can show the same request as the page behind it, at the same address.
+    if (!ask(href)) return false;
     letThrough = { key: null, until: now() + LET_THROUGH_MS };
     back();
     return true;

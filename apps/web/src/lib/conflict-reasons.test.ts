@@ -43,6 +43,8 @@ const REASON_CODES: Record<string, string[]> = {
   // Section 95: read by features/it/accounts.tsx (Update offers Reload).
   'api/src/modules/company-accounts/account-requests.ts': ['RELOAD'],
   'api/src/modules/it/co-driver-staff.ts': ['OFF'],
+  // Section 95: read by features/it/help-ticket.tsx (shows the latest, keeps what was typed) and the board in help-actions.tsx.
+  'api/src/modules/it/help.ts': ['RELOAD'],
   'api/src/modules/it/it.service.ts': ['RELOAD'],
   'api/src/modules/load-boards/requests.ts': ['RELOAD'],
   'api/src/modules/onboarding/onboarding.service.ts': ['ALREADY_HERE', 'ALREADY_HERE_EXPECTED', 'PHONE_ON_FILE', 'SUBMIT_LOCKED'],

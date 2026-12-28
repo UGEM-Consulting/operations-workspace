@@ -59,8 +59,9 @@ export async function seatTask(id: string) {
 }
 /** A help request (section 69). */
 export async function helpTask(id: string) {
-  const identity = await requirePage('it'); if (!isId(id)) return null;
+  await requirePage('it'); if (!isId(id)) return null;
   const response = await apiRequest(`it/help/${id}`);
   if (response.status === 404) return null; if (!response.ok) throw new Error('Unable to load the help request');
-  return <ItReadOnly help on={readsItOnly(identity.user.role)}><HelpTicketPage data={await readResponse<HelpTicket>(response, 'Help request', helpTicketSchema)} /></ItReadOnly>;
+  const data = await readResponse<HelpTicket>(response, 'Help request', helpTicketSchema);
+  return <ItReadOnly help on={!data.canWrite}><HelpTicketPage data={data} /></ItReadOnly>;
 }
