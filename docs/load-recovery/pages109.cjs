@@ -13,7 +13,7 @@ const STYLE = base.style
   + '.st{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-6);align-items:start;padding:var(--space-6)}.st>section{display:grid;gap:var(--space-3);align-content:start}.st h3{margin:0;font:600 14px/20px var(--font-sans)}.st p,.next p{margin:0}.next{display:grid;gap:var(--space-3)}'
   + '.uo-card .sum+p,.uo-card .eg+p,.uo-card .led+p{margin:var(--space-3) 0 0}.two{display:grid;gap:2px;justify-items:start}.led.nar li{grid-template-columns:minmax(0,1fr) auto}.led.nar li>:nth-child(2){display:none}.eg>div:last-child{border-bottom:0;padding-bottom:0}.eg input,.eg select,.grid2 input,.grid3 input{min-width:0;max-width:100%}.grid2,.grid3{align-items:end}.grid2>*,.grid3>*,.eg>div>*{min-width:0}'
   + '.lk{color:var(--primary);text-decoration:underline;text-underline-offset:2px}.drv{min-width:180px}.acts{flex-wrap:nowrap;justify-content:flex-end}.chk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-6)}.stcol{display:grid;gap:var(--space-6);align-content:start;min-width:0}.stcol>section{display:grid;gap:var(--space-3)}.st .dlgbg{padding:var(--space-4);min-height:0;border-radius:var(--radius-md)}.miss{margin-top:var(--space-4)}.miss ul{margin:0;padding-left:20px}.bar{position:sticky;bottom:0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--space-3);margin-top:var(--space-6);padding:var(--space-3) var(--space-4);background:var(--card);border:1px solid var(--border);border-radius:var(--radius-md);font:400 14px/20px var(--font-sans)}'
-  + '.row-actions{align-items:center}.dlgbg>*{width:100%}.uo-btn--sm{white-space:nowrap}'
+  + '.map{position:relative;border:1px solid var(--border);border-radius:var(--radius-md);overflow:hidden;background:var(--muted)}.map svg{display:block;width:100%;height:auto}.map text{font-family:var(--font-sans);font-size:12px}.map .st0{fill:var(--muted-foreground);font-size:11px;letter-spacing:1px}.map .pl0{fill:var(--foreground);font-weight:600;paint-order:stroke;stroke:var(--card);stroke-width:4px;stroke-linejoin:round}.map .zm{position:absolute;top:8px;left:8px;display:flex;gap:4px}.map .zm button{width:32px;height:32px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--card);color:var(--foreground);font:600 18px/1 var(--font-sans)}.lg{display:flex;flex-wrap:wrap;gap:4px var(--space-4);margin:var(--space-2) 0 0;font:400 13px/20px var(--font-sans)}.lg span{display:inline-flex;align-items:center;gap:6px}.lg i{width:22px;border-top:4px solid var(--primary)}.lg .d{border-top-style:dashed;border-color:var(--info)}@media (max-width:640px){.map .zm button{width:44px;height:44px}}.row-actions{align-items:center}.dlgbg>*{width:100%}.uo-btn--sm{white-space:nowrap}'
   + '@media (max-width:1279px){.case{grid-template-columns:minmax(0,1fr)}}@media (max-width:900px){.st{grid-template-columns:minmax(0,1fr)}}@media (max-width:640px){.chk,.grid2,.sum,.eg>div,.eg .three{grid-template-columns:minmax(0,1fr)}.led li{grid-template-columns:minmax(0,1fr) auto}.led li>:nth-child(2){grid-row:2;grid-column:1/-1;font-size:13px;color:var(--muted-foreground)}.led li>:last-child{grid-row:1;grid-column:2}.dlgbg{padding:var(--space-3)}}';
 const PRE = base.pre + `
 var LR_NAV = [{ items: [{ key: 'lr', label: 'Load recovery', icon: 'route', count: 2 }] }];
@@ -48,7 +48,7 @@ const LISTPAGE = (rows, amounts = true, nav, user, actions) => SHELL(nav ? ['Dis
   h(U.PageHeader, { title: 'Load recovery', description: 'Loads whose driver can’t deliver them: another driver, and who pays for what.', actions: ${actions} }),
   h(U.FilterBar, { statuses: [{ key: 'o', label: 'Open', count: 4 }, { key: 'f', label: 'Finished', count: 11 }, { key: 'n', label: 'Not needed', count: 2 }, { key: 'a', label: 'All', count: 17 }], status: 'o', searchLabel: 'Search driver, load or broker', query: '' }),
   h(U.Card, { flush: true }, h(U.Table, { caption: 'Open load recoveries', clickable: true, columns: [{ key: 'n', label: 'Number and load' }, { key: 'b', label: 'MC and broker' }, { key: 'd', label: 'Driver and truck' }, { key: 'w', label: 'Stopped at' }, { key: 'u', label: 'Delivery due' }, { key: 's', label: 'Status' }],
-    rows: [${rows.map(r => `{ n: ${TWO(r[0], LOADS[r[0]][0])}, b: ${TWO(LOADS[r[0]][1], LOADS[r[0]][2])}, d: ${TWO(r[2], r[3])}, w: ${TWO(r[4], r[5])}, u: ${TWO(r[6], r[7])}, s: h('div', { className: 'two' }, ${r[8]}, h('span', { className: 'small muted' }, ${T(!amounts && r[9].includes('$') ? 'Delivered' : r[9])})) }`).join(', ')}] }))`, nav, user);
+    rows: [${rows.map(r => `{ n: ${TWO(r[0], `Load ${LOADS[r[0]][0]}`)}, b: ${TWO(LOADS[r[0]][1], LOADS[r[0]][2])}, d: ${TWO(r[2], r[3])}, w: ${TWO(r[4], r[5])}, u: ${TWO(r[6], r[7])}, s: h('div', { className: 'two' }, ${r[8]}, h('span', { className: 'small muted' }, ${T(!amounts && r[9].includes('$') ? 'Delivered' : r[9])})) }`).join(', ')}] }))`, nav, user);
 const LIST = LISTPAGE(ROWS, true, undefined, undefined, BTN('New load recovery', "icon: 'plus'"));
 const READERS = LISTPAGE(ROWS, false, 'DM_NAV', 'DM', BTN('Report a stopped load', "icon: 'plus'"));
 
@@ -71,7 +71,7 @@ const ROW = (...parts) => `h('div', { className: 'row-actions' }, ${parts.join('
 const META = "'Load 448812 · Denver, CO → Chicago, IL', 'Delivery due Dec 29, 8:00 AM', 'Recovery manager: Riley Stone'";
 const HEAD = (badge, actions, menu, step, meta = META) => `h(U.PageHeader, { title: 'LR-0014 · Sam Rivera, Truck 112', badge: ${badge}, meta: [${meta}], actions: [${actions ? `${actions}, ` : ''}${menu}] }), h(U.Stepper, { steps: ${STEPS}, current: ${step} })`;
 const BECOME = ['Become its recovery manager', 'user-check'];
-const HAPPENED = (reader, extra = []) => `h(U.Card, { title: 'What happened'${reader ? '' : `, actions: ${SM('Edit details', '', 'pen-line')}`} }, ${DL([...(reader ? [] : [['First driver', `h('span', null, 'Sam Rivera · ', ${TEL('555-0119')})`]]), ['Problem', 'Truck or trailer problem'], ['Note', 'Trailer axle failed. The load is fine.'], ['Stopped at', 'Lincoln, NE'], ...(reader ? [] : [['Exact place', 'Truck stop, I-80 exit 401']]), ['Truck and trailer', '112 (semi) · T-14'], ['MC', 'Northwind Freight'], ['Broker', 'Fictional Brokerage'], ['Dispatcher', 'Riley Santos'], ...extra])})`;
+const HAPPENED = (reader, extra = []) => `h(U.Card, { title: 'What happened'${reader ? '' : `, actions: ${SM('Edit details', '', 'pen-line')}`} }, ${DL([...(reader ? [] : [['First driver', `h('span', null, 'Sam Rivera · ', ${TEL('555-0119')})`]]), ['Load number', '448812'], ['Problem', 'Truck or trailer problem'], ['Note', 'Trailer axle failed. The load is fine.'], ['Stopped at', 'Lincoln, NE'], ...(reader ? [] : [['Exact place', 'Truck stop, I-80 exit 401']]), ['Truck and trailer', '112 (semi) · T-14'], ['MC', 'Northwind Freight'], ['Broker', 'Fictional Brokerage'], ['Dispatcher', 'Riley Santos'], ...extra])})`;
 const ASK = [['Jo Kim', 'Truck 207 (semi) · Lakeside Carriers', '80 mi', 'Omaha, NE', '$3,000.00', B('success', 'Wants to go'), 'Give the load', '555-0127'], ['Drew Patel', 'Truck 233 (semi) · Northwind Freight', '190 mi', 'Des Moines, IA', '—', B('neutral', 'No answer yet'), 'Record answer', '555-0133'], ['Robin Cole', 'Truck 77 (semi) · Northwind Freight', '340 mi', 'Kansas City, MO', '—', B('neutral', 'Said no'), '', '555-0151']];
 const ASKMENU = a => `h(U.DropdownMenu, { triggerIcon: 'ellipsis', label: ${T(`More actions: ${a[0]}`)}, align: 'end', items: [{ label: 'Edit answer', icon: 'pen-line' }, { label: 'Remove', icon: 'trash-2', danger: true }] })`;
 const ASKED = `h(U.Card, { title: 'Drivers asked', description: 'Closest first, by empty miles. The workspace doesn’t know where drivers are or who is free.', flush: true },
@@ -80,7 +80,20 @@ const ASKEDPH = `h(U.Card, { title: 'Drivers asked', description: 'Closest first
 const TIMELINE = (items, reader) => `h(U.Card, { title: 'History'${reader ? '' : `, actions: ${SM('Add note', '', 'plus')}`} }, h(U.Timeline, { items: [${items.map(([t, m, b]) => `{ title: ${T(t)}, meta: ${T(m)}${b ? `, body: ${T(b)}` : ''} }`).join(', ')}] }))`;
 const OPENMAP = `h('a', { className: 'lk', href: 'https://www.google.com/maps/dir/?api=1&origin=Denver,CO&waypoints=Lincoln,NE&destination=Chicago,IL', target: '_blank', rel: 'noopener noreferrer' }, 'Open map (new tab)')`;
 const CREDIT = P('© openrouteservice by HeiGIT | Data from OpenStreetMap', 1);
-const OFFER = `h(U.Card, { title: 'What to offer', description: 'An estimate from the price and miles.', actions: ${SM('Edit', 'price and miles')} }, ${DL([['Load’s price', '$5,000.00'], ['Whole trip', '1,000 miles'], ['Driven by Sam', '500 miles'], ['Miles left', '500 miles'], ['Offer by miles', '$2,500.00 ($5.00 a mile)']])}, ${P('Sam Rivera pays anything over the offer, unless you change it.', 1)}, h('p', { className: 'small' }, 'Miles estimated by map · ', ${OPENMAP}), ${CREDIT})`;
+const MAPCREDIT = P('Route: openrouteservice by HeiGIT. Map: OpenFreeMap © OpenMapTiles. Data from OpenStreetMap', 1);
+// The route map: a drawing standing in for the real map (MapLibre with OpenFreeMap). Places are at their true positions, roughly.
+const MAP = (w = 512, hgt = 230) => {
+  const X = lon => Math.round((lon + 106.6) * (w - 30) / 20 + 6), Y = lat => Math.round((43.6 - lat) * hgt / 5.2);
+  const line = pts => pts.map(([a, b], i) => `${i ? 'L' : 'M'}${X(a)} ${Y(b)}`).join(' ');
+  const den = [-105, 39.7], lin = [-96.7, 40.8], chi = [-87.65, 41.9];
+  const driven = [den, [-104, 40.2], [-102.9, 40.8], [-101.7, 41.1], [-100.4, 41.1], [-99.1, 40.7], [-98, 40.8], lin], left = [lin, [-96, 41.2], [-95, 41.45], [-93.6, 41.6], [-92, 41.7], [-90.5, 41.55], [-89, 41.75], chi];
+  const borders = [[[-104, 43.6], [-104, 41]], [[-104, 41], [-102, 41], [-102, 38.4]], [[-102, 40], [-95.3, 40]], [[-95.3, 40], [-95.8, 40.6], [-96, 41.5], [-96.5, 42.5], [-98, 42.9], [-104, 43]], [[-95.8, 40.6], [-91.7, 40.6]], [[-96.5, 43.5], [-91.2, 43.5]], [[-91.2, 43.6], [-90.2, 41.8], [-91.4, 40.5], [-90.5, 38.8], [-90.2, 38.4]], [[-90.6, 42.5], [-87.8, 42.5]], [[-87.5, 41.7], [-87.5, 39]]];
+  const pin = (pt, name, ax, dy, fill) => `h('g', null, h('circle', { cx: ${X(pt[0])}, cy: ${Y(pt[1])}, r: 7, fill: '${fill}', stroke: 'var(--card)', strokeWidth: 3 }), h('text', { className: 'pl0', x: ${X(pt[0]) + (ax === 'start' ? -6 : ax === 'end' ? 6 : 0)}, y: ${Y(pt[1]) + dy}, textAnchor: '${ax}' }, '${name}'))`;
+  const st = [['NEBRASKA', -99.6, 41.9], ['KANSAS', -98.4, 39.1], ['IOWA', -93.5, 42.6], ['MISSOURI', -93, 39.3], ['ILLINOIS', -89.2, 40.2]];
+  return `h('div', null, h('div', { className: 'map' }, h('svg', { viewBox: '0 0 ${w} ${hgt}', role: 'img', 'aria-label': 'Map of the route: Denver, CO to Lincoln, NE, driven, then Lincoln, NE to Chicago, IL, left' }, ${borders.map(b => `h('path', { d: '${line(b)}', fill: 'none', stroke: 'var(--border)', strokeWidth: 1.5 })`).join(', ')}, ${st.map(([n, a, b]) => `h('text', { className: 'st0', x: ${X(a)}, y: ${Y(b)}, textAnchor: 'middle' }, '${n}')`).join(', ')}, h('path', { d: '${line(driven)}', fill: 'none', stroke: 'var(--primary)', strokeWidth: 5, strokeLinejoin: 'round', strokeLinecap: 'round' }), h('path', { d: '${line(left)}', fill: 'none', stroke: 'var(--info)', strokeWidth: 5, strokeDasharray: '9 6', strokeLinejoin: 'round' }), ${pin(den, 'Denver', 'start', 24, 'var(--primary)')}, ${pin(lin, 'Stopped: Lincoln', 'middle', 26, 'var(--danger)')}, ${pin(chi, 'Chicago', 'end', -14, 'var(--info)')}), h('div', { className: 'zm' }, h('button', { type: 'button', 'aria-label': 'Zoom in' }, '+'), h('button', { type: 'button', 'aria-label': 'Zoom out' }, '−'))), h('p', { className: 'lg' }, h('span', null, h('i', { 'aria-hidden': true }), 'Driven, 500 miles'), h('span', null, h('i', { className: 'd', 'aria-hidden': true }), 'Left, 500 miles')))`;
+};
+const ROUTE = `h(U.Card, { title: 'Route' }, ${MAP(300, 210)}, h('p', { className: 'small' }, 'Miles estimated by map · ', ${OPENMAP}), ${MAPCREDIT})`;
+const OFFER = `h(U.Card, { title: 'What to offer', description: 'An estimate from the price and miles.', actions: ${SM('Edit', 'price and miles')} }, ${DL([['Load’s price', '$5,000.00'], ['Whole trip', '1,000 miles'], ['Driven by Sam', '500 miles'], ['Miles left', '500 miles'], ['Offer by miles', '$2,500.00 ($5.00 a mile)']])}, ${P('Sam Rivera pays anything over the offer, unless you change it.', 1)})`;
 const BROKER = (items, action) => `h(U.Card, { title: 'More money from the broker', actions: ${SM(action)} }, h('div', { className: 'next' }, ${items}))`;
 const BASK = BROKER(`h('div', null, ${B('warning', 'Asked, no answer yet')}), ${P('You asked for $800.00 on Dec 28 at 3:20 PM. It isn’t in the estimate until they agree.')}`, 'Record answer');
 const RILEY = time => `Riley Stone · Dec 28, ${time}`;
@@ -91,8 +104,8 @@ const FMENU = MENU([['The broker found a carrier', 'truck'], ['First driver can 
 const ADDB = BTN('Add a driver you asked', "key: 'a', icon: 'user-plus'");
 const FHIST = TIMELINE([ASKEDB, ['Jo Kim wants $3,000.00', RILEY('3:05 PM'), '80 empty miles, from Omaha'], STARTED, REPORTED]);
 const LR14 = ['Load recovery', 'LR-0014'];
-const FINDP = SHELL(LR14, `${HEAD(FIND, ADDB, FMENU, 1)}, ${CASE([ASKED, HAPPENED(), FHIST], [OFFER, BASK])}`);
-const FINDPH = SHELL(LR14, `${HEAD(FIND, ADDB, FMENU, 1).replace("current: 1 }", 'current: 1, compact: true }')}, ${ONE(ASKEDPH, OFFER, BASK, HAPPENED(), FHIST)}`);
+const FINDP = SHELL(LR14, `${HEAD(FIND, ADDB, FMENU, 1)}, ${CASE([ASKED, HAPPENED(), FHIST], [OFFER, ROUTE, BASK])}`);
+const FINDPH = SHELL(LR14, `${HEAD(FIND, ADDB, FMENU, 1).replace("current: 1 }", 'current: 1, compact: true }')}, ${ONE(ASKEDPH, OFFER, ROUTE, BASK, HAPPENED(), FHIST)}`);
 const STARTP = SHELL(LR14, `${HEAD(FIND, ADDB, FMENU, 1)}, ${CASE([`h(U.Card, { title: 'Drivers asked' }, h(U.EmptyState, { icon: 'user-plus', title: 'Nobody asked yet', description: 'Call drivers, then add each one with their answer. The closest comes first.' }))`, HAPPENED(), TIMELINE([STARTED, REPORTED])],
   [`h(U.Card, { title: 'What to offer' }, h('div', { className: 'next' }, ${P('Add the price and the whole trip’s miles from the rate confirmation. The map estimates how far Sam drove.')}, h('div', null, ${SM('Add price and miles')})))`, `h(U.Card, { title: 'More money from the broker' }, h('div', { className: 'next' }, ${P('Not asked yet.')}, h('div', null, ${SM('Record what you asked')})))`])}`);
 
@@ -113,7 +126,7 @@ const AGREE = DLG('Give the load to Jo Kim', 'Give the load', [
   `h(U.Alert, { tone: 'info' }, h('p', null, 'The workspace doesn’t message anyone. Call Jo and the dispatcher yourself.'))`], { description: 'LR-0014 · 500 miles left, from Lincoln, NE to Chicago, IL' });
 
 // 4b. A new report, on the way, and what Dispatch sees ------------------------------------------------------------------------
-const NHAPP = `h(U.Card, { title: 'What happened', actions: ${SM('Edit details', '', 'pen-line')} }, ${DL([['Problem', 'Truck or trailer problem'], ['Note', 'Lost air pressure. Parked at the truck stop, load is fine.'], ['Stopped at', 'Amarillo, TX'], ['Exact place', 'Truck stop, I-40 exit 70'], ['Truck and trailer', '61 (semi) · T-22'], ['MC', 'Northwind Freight'], ['Broker', 'Harbor Brokerage'], ['Dispatcher', 'Riley Santos']])})`;
+const NHAPP = `h(U.Card, { title: 'What happened', actions: ${SM('Edit details', '', 'pen-line')} }, ${DL([['Load number', '551907'], ['Problem', 'Truck or trailer problem'], ['Note', 'Lost air pressure. Parked at the truck stop, load is fine.'], ['Stopped at', 'Amarillo, TX'], ['Exact place', 'Truck stop, I-40 exit 70'], ['Truck and trailer', '61 (semi) · T-22'], ['MC', 'Northwind Freight'], ['Broker', 'Harbor Brokerage'], ['Dispatcher', 'Riley Santos']])})`;
 const CALL = `h(U.Card, { title: 'Call first' }, h('div', { className: 'next' }, h('p', null, h('b', null, 'Kai Lund'), ', the driver · ', ${TEL('555-0148')}), h('p', null, h('b', null, 'Avery Quinn'), ', who reported it'), ${P('Press Start to work on it. If Kai can go on without help, choose Mark as not needed.', 1)}))`;
 const NHIST = TIMELINE([['Reported', 'Avery Quinn, Dispatch manager · Dec 28, 2:50 PM']]);
 const NEWH = compact => `h(U.PageHeader, { title: 'LR-0015 · Kai Lund, Truck 61', badge: ${NEW}, meta: ['Load 551907 · Phoenix, AZ → Memphis, TN', 'Delivery due Dec 29, 4:00 PM', 'No recovery manager yet'], actions: [${BTN('Start', "key: 's'")}, ${MENU([['Mark as not needed', 'ban', 1]])}] }), h(U.Stepper, { steps: ${STEPS}, current: 0${compact ? ', compact: true' : ''} })`;
@@ -124,8 +137,8 @@ const TRIPNOW = `h(U.Card, { title: 'Recovery driver', actions: ${SM('Edit', 're
 const EST = `h(U.Card, { title: 'Estimate so far', description: 'Changes with every cost you add. You approve it after delivery.', actions: ${SM('Edit amounts', '', 'pen-line')} }, ${SUM([['Sam Rivera gets', '$1,600.00', 'First driver'], ['Jo Kim gets', '$3,400.00', 'Recovery driver'], ['Bills', '$0.00', 'None yet'], ['Company pays', '$0.00', 'Nothing yet']])})`;
 const WHEAD = HEAD(WAY, BTN('Mark as delivered', "key: 'd'"), MENU([['Recovery driver stopped too', 'route'], ['Driver didn’t go', 'undo-2'], BECOME, ['Mark as not delivered', 'circle-x', 1]]), 2);
 const WHIST = TIMELINE([GIVEN, ASKEDB, STARTED, REPORTED]);
-const WAYP = SHELL(LR14, `${WHEAD}, ${CASE([EST, HAPPENED(), WHIST], [TRIPNOW, BASK])}`);
-const WAYPH = SHELL(LR14, `${WHEAD.replace('current: 2 }', 'current: 2, compact: true }')}, ${ONE(TRIPNOW, EST, BASK, HAPPENED(), WHIST)}`);
+const WAYP = SHELL(LR14, `${WHEAD}, ${CASE([EST, HAPPENED(), WHIST], [TRIPNOW, ROUTE, BASK])}`);
+const WAYPH = SHELL(LR14, `${WHEAD.replace('current: 2 }', 'current: 2, compact: true }')}, ${ONE(TRIPNOW, EST, ROUTE, BASK, HAPPENED(), WHIST)}`);
 const READCASE = SHELL(['Dispatch', 'Load recovery', 'LR-0014'], `h(U.PageHeader, { title: 'LR-0014 · Sam Rivera, Truck 112', badge: ${WAY}, meta: [${META}], actions: [${BTN('Add note', "key: 'n', icon: 'plus'")}] }), h(U.Stepper, { steps: ['Reported', 'Find a driver', 'On the way', 'Amounts', 'Finished'], current: 2 }),
   ${CASE([HAPPENED(1), TIMELINE([['Load given to Jo Kim', RILEY('3:31 PM')], STARTED, ['Reported', 'You · Dec 28, 2:31 PM']], 1)], [`h(U.Card, { title: 'Recovery driver' }, ${DL([['Driver', 'Jo Kim · Truck 207'], ['Expected', 'Dec 29, 7:00 AM']])})`])}`, 'DM_NAV', 'DM');
 const ANSWER = `h(U.RadioGroup, { label: 'Answer', value: 'y', options: [{ value: 'w', label: 'No answer yet' }, { value: 'y', label: 'Wants to go' }, { value: 'n', label: 'Said no' }] })`;
@@ -181,12 +194,13 @@ const EDIT = SHELL(['Load recovery', 'LR-0014', 'Edit amounts'], `h(U.PageHeader
 
 const MILES = (mid, foot, whole = '1000') => DLG('Price and miles', 'Save', [
   G2(IN('Load’s price', '$5,000.00'), IN('Whole trip, miles', whole, HINT('From the rate confirmation.'))),
-  G2(IN('Origin', 'Denver, CO'), IN('Delivers to', 'Chicago, IL')), IN('Stopped at', mid, HINT('City and state, or ZIP.')), ROW(SM('Estimate miles', '', 'route'), OPENMAP), ...foot], { description: 'LR-0014 · Sam Rivera, Truck 112' });
+  G2(IN('Origin', 'Denver, CO'), IN('Delivers to', 'Chicago, IL')), IN('Stopped at', mid, HINT('City and state, or ZIP.')), ROW(SM('Estimate miles', '', 'route'), OPENMAP), ...foot], { description: 'LR-0014 · Load 448812 · Sam Rivera, Truck 112' });
 const LEFTM = n => `h('div', { className: 'two', role: 'status' }, h('span', { className: 'small' }, 'Miles left'), h('b', null, '${n}'), h('span', { className: 'small muted' }, 'The whole trip less the miles driven.'))`;
 const ESTD = `h('div', { role: 'status' }, h(U.Alert, { tone: 'info', title: 'The map estimates 505 miles driven and 505 left' }, h('p', null, 'Of the 1,000 miles on the rate confirmation, that is 500 and 500. Places found: Denver, Colorado; Lincoln, Nebraska; Chicago, Illinois.')))`;
-const MILESP = MILES('Lincoln, NE', [ESTD,
+const MILESF = map => MILES('Lincoln, NE', [map, ESTD,
   G2(IN('Miles Sam Rivera drove', '500', HINT('Estimated by map. You can change it.')), LEFTM('500')),
-  P('Offer by miles: $2,500.00 ($5.00 a mile).'), P('The map uses the usual truck route, which may not be the road Sam took.', 1), CREDIT]);
+  P('Offer by miles: $2,500.00 ($5.00 a mile).'), P('The map uses the usual truck route, which may not be the road Sam took.', 1), MAPCREDIT]);
+const MILESP = MILESF(MAP()), MILESPH = MILESF(MAP(306, 220));
 const MILES0 = MILES('Lincoln, NE', [G2(IN('Miles Sam Rivera drove', '', HINT('Press Estimate miles, or type them.')), LEFTM('—'))]);
 
 // 7. Every step's dialog ----------------------------------------------------------------------------------------------------
@@ -212,7 +226,7 @@ const STEPSS = COLS([
   S('Record that Sam was told', DLG('Sam Rivera was told', 'Save', [P('Sam gets $2,040.00. Costs taken off: $960.00, of which the broker pays $500.00.'), IN('When', '2026-12-29T09:10', DT()), HOW, `h(U.Checkbox, { label: 'Sam disputes it', checked: true })`, `h(U.Textarea, { label: 'What Sam said', rows: 2, value: 'Says the parking was not theirs.', hint: 'No medical details.' })`], { size: 'sm' })),
   S('Add note', DLG('Add note', 'Add note', [`h(U.Textarea, { label: 'Note', rows: 2, value: 'Receiver opens at 6 AM.', hint: 'No medical details, card numbers or amounts.' })`, `h(U.Checkbox, { label: 'Dispatch, team leads and Safety can see this', description: 'Not ticked, only recovery managers, the GM and administrators see it.' })`], { size: 'sm' })),
   S('Receipts', DLG('Receipts: Tow, $600.00', 'Add receipt', [`h('ul', { className: 'pl' }, h('li', null, h('div', { className: 'top' }, ${LK('Tow receipt 1.pdf')}, ${SM('Clear', 'Tow receipt 1')}), h('span', { className: 'muted' }, 'Riley Stone · Dec 28, 5:00 PM')))`, P('A PDF or photos, up to 5. Clear asks why and can’t be undone.', 1)], { size: 'sm', cancel: 'Close' })),
-  S('New load recovery, without a report', DLG('New load recovery', 'Start load recovery', [`h(U.Select, { label: 'Driver', value: 'Kai Lund', width: 'full', options: ['Kai Lund'], hint: 'The same questions as Report a stopped load come next.' })`, G2(IN('Load’s price', '', 'optional: true'), IN('Whole trip, miles', '', 'optional: true')), P('You become its recovery manager. The recovery group gets a message.', 1)], { size: 'sm' })),
+  S('New load recovery, without a report', DLG('New load recovery', 'Start load recovery', [`h(U.Select, { label: 'Driver', value: 'Kai Lund', width: 'full', options: ['Kai Lund'], hint: 'The other questions of Report a stopped load come next.' })`, G2(IN('Load number', '551907'), IN('Broker', 'Harbor Brokerage', 'optional: true')), G2(IN('Load’s price', '', 'optional: true'), IN('Whole trip, miles', '', 'optional: true')), P('You become its recovery manager. The recovery group gets a message.', 1)], { size: 'sm' })),
   S('A tick is missing', DLG('Give the load to Jo Kim', 'Give the load', [`h(U.Checkbox, { label: 'Jo has enough driving hours left', required: true, error: 'Ask Jo about driving hours, then tick this.' })`, `h(U.Checkbox, { label: 'The broker agreed to the change', required: true, error: 'Ask the broker, then tick this.' })`, `h(U.Checkbox, { label: 'The truck’s owner agreed', required: true, error: 'Ask the owner, then tick this.', description: 'Only when Jo drives a truck owner’s truck.' })`], { size: 'sm' })),
 ]);
 
@@ -222,7 +236,7 @@ const STATES = COLS([
   S('A second recovery driver', `h(U.Card, { title: 'Who gets what' }, ${LED([['Sam Rivera', 'First driver, 500 miles. Pays Jo’s extra $200.00', '', '$2,300.00'], ['Jo Kim', 'Stopped after 200 of 500 miles. $1,200.00 of the $3,000.00 agreed, less a $300.00 repair they pay', '', '$900.00'], ['Drew Patel', 'Took over at Des Moines, IA. 300 miles', '', '$1,500.00']], true)}, ${P('Jo Kim (stopped) can now be chosen under Who pays.', 1)})`),
   S('The load was not delivered', `h(U.Card, { title: 'Not delivered, 500 miles nobody drove' }, ${LED([['The broker’s rate cut', '', '', '$5,000.00'], ['Miles nobody drove', 'Half the trip. Nobody was going to be paid for it', '', '−$2,500.00'], ['Left to pay, by the first driver', '', '', '$2,500.00', 1], ['Sam Rivera gets', '$2,500.00 by miles, less $2,500.00', '', '$0.00', 1]], true)})`),
   S('Some of the broker’s money is left', `h(U.Card, { title: 'More money from the broker, $1,200.00' }, h('div', { className: 'stack' }, ${LED([['Pays Sam Rivera’s costs', '', '', '$960.00'], ['Left', '', '', '$240.00', 1]], true)}, ${G2(`h(U.Select, { label: 'Left: $240.00, goes to', value: 'Company', width: 'full', options: ['Company', 'Sam Rivera', 'Jo Kim'] })`, IN('Why', 'Covers part of the tow'))}))`),
-  S('Before approving, something is missing', `h(U.Card, { title: h('span', null, 'Amounts ', ${B('warning', 'Draft')}) }, ${SUM([['Sam Rivera gets', '—', 'First driver'], ['Jo Kim gets', '$3,400.00', 'Recovery driver']])}, h('div', { className: 'next miss' }, h('b', null, 'Add these before you approve'), h('ul', null, h('li', null, ${LK('The load’s price')}), h('li', null, ${LK('Miles: 500 + 400 is 100 less than the whole trip')}), h('li', null, ${LK('Why the company pays the tow')}))))`),
+  S('Before approving, something is missing', `h(U.Card, { title: h('span', null, 'Amounts ', ${B('warning', 'Draft')}) }, ${SUM([['Sam Rivera gets', '—', 'First driver'], ['Jo Kim gets', '$3,400.00', 'Recovery driver']])}, h('div', { className: 'next miss' }, h('b', null, 'Add these before you approve'), h('ul', null, h('li', null, ${LK('The load number')}), h('li', null, ${LK('The load’s price')}), h('li', null, ${LK('Miles: 500 + 400 is 100 less than the whole trip')}), h('li', null, ${LK('Why the company pays the tow')}))))`),
   S('Less than pay by miles', `h(U.Card, { title: 'Costs' }, ${LED([['Saved on Jo Kim’s pay', 'Agreed $2,200.00, by miles $2,500.00', '', '−$300.00']], true)}, ${P('Sam Rivera gets the $300.00 unless you choose someone else.', 1)})`),
   S('The driver can’t continue', AL('warning', 'Check before taking money from this driver', 'Charging a driver who was sick, out of hours or felt unsafe may break US rules. Ask the company’s lawyer if you aren’t sure.')),
   S('Approve', `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'Approve the amounts?', size: 'sm', cancelLabel: 'Cancel', actions: ${BTN('Approve amounts')} }, h('div', { className: 'next' }, ${P('Sam Rivera gets $2,040.00, Jo Kim gets $3,400.00 and the company pays $600.00.')}, ${P('This finishes the recovery. No money moves. You can still add a late bill with Reopen the amounts.')})))`),
@@ -239,6 +253,7 @@ const STATES = COLS([
   S('Price and miles, before the estimate', MILES0),
   S('While the map answers, and when places change', `h('p', { className: 'small', role: 'status' }, 'Estimating miles…')`, AL('warning', 'The places changed', 'Estimate again, or type the miles.')),
   S('The map and the rate confirmation differ', AL('warning', 'The map’s route is 1,600 miles, but you typed 1,000', 'Check the places and the miles.')),
+  S('The map picture doesn’t load', AL('warning', 'The map can’t be shown right now', 'The miles are not affected. You can still use Open map.')),
   S('No whole trip typed yet', AL('info', 'The map’s whole trip is 1,010 miles', 'Use the miles on the rate confirmation if you have them.', 'Use 1,010 miles')),
   S('A place the map can’t use', AL('warning', 'We couldn’t find Lincon, NE', 'Check the spelling, or type the miles.'), AL('danger', 'Type a city and state, or a ZIP', 'Like Lincoln, NE. Leave out streets and names of places.')),
   S('The map doesn’t answer', AL('warning', 'Miles can’t be estimated right now', 'Type them, or use Open map.')),
@@ -264,27 +279,27 @@ const LISTPH = SHELL(['Load recovery'], `h(U.PageHeader, { title: 'Load recovery
 module.exports = [
   page('LoadRecoveryListScreen', 1366, 760, 'Every open recovery, new reports first, then by when the load is due', LIST),
   page('LoadRecoveryReportScreen', 1024, 1140, 'Dispatch, a team lead or Safety reports a stopped load', REPORT),
-  page('LoadRecoveryNewScreen', 1366, 800, 'A new report, before a recovery manager starts it', NEWP),
-  page('LoadRecoveryStartedScreen', 1366, 1060, 'Just started: nobody asked, no price and miles yet', STARTP),
-  page('LoadRecoveryMilesScreen', 1024, 1000, 'Price and miles: three places, and the map estimates the miles driven and left', MILESP),
-  page('LoadRecoveryFindScreen', 1366, 1480, 'Finding a driver: who was asked, what to offer, and more money asked from the broker', FINDP),
+  page('LoadRecoveryNewScreen', 1366, 850, 'A new report, before a recovery manager starts it', NEWP),
+  page('LoadRecoveryStartedScreen', 1366, 1110, 'Just started: nobody asked, no price and miles yet', STARTP),
+  page('LoadRecoveryMilesScreen', 1024, 1290, 'Price and miles: three places, the route on a map, and the miles driven and left', MILESP),
+  page('LoadRecoveryFindScreen', 1366, 1560, 'Finding a driver: who was asked, what to offer, and more money asked from the broker', FINDP),
   page('LoadRecoveryAddDriverScreen', 1024, 900, 'Writing down a driver you called, and what they said', ADD),
   page('LoadRecoveryAgreeScreen', 1024, 1000, 'Giving the load to a driver: pay, empty miles, hours and the broker', AGREE),
-  page('LoadRecoveryOnTheWayScreen', 1366, 1240, 'Another driver has the load, and the estimate so far', WAYP),
-  page('LoadRecoveryAmountsScreen', 1366, 2250, 'Delivered: the draft of who gets and pays what, to approve', APPROVE),
+  page('LoadRecoveryOnTheWayScreen', 1366, 1420, 'Another driver has the load, and the estimate so far', WAYP),
+  page('LoadRecoveryAmountsScreen', 1366, 2300, 'Delivered: the draft of who gets and pays what, to approve', APPROVE),
   page('LoadRecoveryEditScreen', 1366, 2160, 'Editing the amounts: miles, pay, costs, who pays and the broker’s money, with the result beside them', EDIT),
   page('LoadRecoveryFinishedScreen', 1366, 2150, 'Finished, after a late bill: approved again, with the earlier approval kept', FINP),
-  page('LoadRecoveryStepsScreen', 1366, 5060, 'The question each step asks', STEPSS),
-  page('LoadRecoveryStatesScreen', 1366, 4160, 'Every other case: the driver owes, a second recovery driver, not delivered, what is missing, refusals', STATES),
+  page('LoadRecoveryStepsScreen', 1366, 5150, 'The question each step asks', STEPSS),
+  page('LoadRecoveryStatesScreen', 1366, 4220, 'Every other case: the driver owes, a second recovery driver, not delivered, what is missing, refusals', STATES),
   page('LoadRecoveryReadersScreen', 1366, 760, 'What Dispatch sees: the same list with no amounts', READERS),
   page('LoadRecoveryReaderCaseScreen', 1366, 900, 'A recovery as Dispatch, a team lead or Safety sees it', READCASE),
   page('LoadRecoveryElsewhereScreen', 1366, 970, 'The Telegram group, Claims, the driver’s Safety page and Dispatch', ELSE),
   page('LoadRecoveryListPhoneScreen', 390, 1200, 'The list on a phone', LISTPH),
   page('LoadRecoveryReportPhoneScreen', 390, 1300, 'Reporting on a phone', REPORT),
-  page('LoadRecoveryNewPhoneScreen', 390, 1200, 'A new report on a phone', NEWPH),
-  page('LoadRecoveryFindPhoneScreen', 390, 2500, 'Finding a driver on a phone', FINDPH),
-  page('LoadRecoveryOnTheWayPhoneScreen', 390, 2350, 'On the way, on a phone', WAYPH),
-  page('LoadRecoveryAmountsPhoneScreen', 390, 3300, 'The amounts on a phone', AMTPH),
-  page('LoadRecoveryMilesPhoneScreen', 390, 1380, 'Estimating the miles on a phone', MILESP),
+  page('LoadRecoveryNewPhoneScreen', 390, 1270, 'A new report on a phone', NEWPH),
+  page('LoadRecoveryFindPhoneScreen', 390, 2960, 'Finding a driver on a phone', FINDPH),
+  page('LoadRecoveryOnTheWayPhoneScreen', 390, 2860, 'On the way, on a phone', WAYPH),
+  page('LoadRecoveryAmountsPhoneScreen', 390, 3370, 'The amounts on a phone', AMTPH),
+  page('LoadRecoveryMilesPhoneScreen', 390, 1690, 'Estimating the miles on a phone', MILESPH),
   page('LoadRecoveryEditPhoneScreen', 390, 844, 'Editing the amounts on a phone: the result and Save stay in view', EDIT),
 ];

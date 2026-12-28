@@ -20,6 +20,8 @@
 - **Miles:** the rate confirmation gives the whole trip. Today the manager types the places into a map to find the miles driven and left; the workspace should make that easy.
 - Dispatch managers, team leads and Safety can report. Receipts can be attached (a new upload, authorized). Messages go to the recovery Telegram group.
 
+- **The load number** is on the report (optional there, so an urgent report isn't held up), asked when a recovery manager starts one directly, and needed before the amounts are approved. It shows in the list, at the top of the page and on Copy amounts, and search finds it.
+
 ### Who can see and do what
 | Role | Sees | Can do |
 |---|---|---|
@@ -103,6 +105,7 @@ Calculated by the API in cents, by one function. An estimate shows as soon as th
 The manager types the load's price and the whole trip's miles from the rate confirmation. **Estimate miles** fills in the rest from three places: origin, stopped at, and delivers to.
 1. The API asks openrouteservice (HeiGIT, a German nonprofit; OpenStreetMap data; free up to 2,000 routes a day) for the truck route from the origin to the stop, and from the stop to the delivery.
 2. **The rate confirmation's miles stay the whole trip.** The map only splits them: miles driven = whole trip × the map's driven miles ÷ (its driven + left miles), to a whole mile. The rest is miles left, so the pay always adds up. With no whole trip typed, the map's total is offered. A route of 0 miles is refused.
+   **The route is drawn on a map** in the Price and miles dialog, and in a Route card on the recovery's page from Finding a driver to On the way: driven as a full line, left as a dashed one, with the three places named. It can be zoomed and moved. It shows after an estimate; typed miles have no map. Recovery managers, the GM and administrators see it, Dispatch, team leads and Safety don't. After a second stop it shows each driver's stretch.
 3. The dialog shows the places it found, the map's own miles and the split. When the map's total and the whole trip differ by more than 10%, it says so: a place or a number is probably wrong. Nothing is saved until the manager presses Save, and every number can be changed. The page says "Estimated by map" or "Typed", with who and when.
 4. **The map's miles are kept, so a new whole trip splits them again.** Changing a place marks the estimate out of date: "The places changed. Estimate again, or type the miles." It can't be saved as "Estimated by map" until then.
 5. **Later stops split only the last stretch.** When a recovery driver stops too, or the first driver stops again, the map measures from the previous stop to the new one and on to the delivery, and splits only the miles that were left. Earlier drivers' miles never change. Both dialogs have the same button.
@@ -111,6 +114,7 @@ The manager types the load's price and the whole trip's miles from the rate conf
 8. **Open map** opens Google Maps in a new tab with the three places: an ordinary link, no Google account or contract, to look at the route. Its miles can differ, as it uses car routes.
 
 - **Only a city and state, or a ZIP, can be sent.** The API accepts "City, ST" (one comma, no digits, a real state) or a 5-digit ZIP and refuses anything else before calling. So a street, a hospital or a truck stop never leaves the workspace. The same check covers City and state on the report, which goes to the Telegram group. Never sent: the exact place, a name, a truck, the load number, the broker or an amount. openrouteservice's terms allow no personal data.
+- **The map picture** comes from OpenFreeMap (free, business use allowed, no account or key; drawn with MapLibre, a new web dependency loaded only with the map). The person's browser asks it for the pieces of map on screen, so it can tell which area is looked at and the browser's address, never a name, load or driver. The route line comes from our API. When it doesn't load: "The map can't be shown right now. The miles are not affected." Its credit shows under the map.
 - **Google** gets the three places only when someone presses Open map, from their own browser, where they may be signed in to Google. The link holds only the checked places.
 - **Kept:** the miles, "Estimated by map" and the places. Its terms let us keep results with credit: "© openrouteservice by HeiGIT | Data from OpenStreetMap" shows beside every estimate.
 - **It is an estimate:** the usual truck route, not the road the driver took. The service promises neither accuracy nor being up. Miles are typed as before when it doesn't answer in 10 seconds, isn't set up, or can't find a place.
@@ -137,7 +141,7 @@ The same words on the page and from the API. A refusal shows inside the open dia
 | The driver is busy on another recovery | "Drew Patel is already on LR-0013. Choose another driver." |
 | Giving the load without the ticks | under each tick: "Ask Jo about driving hours, then tick this."; for another MC or truck, "Ask the broker, then tick this."; for a truck owner's truck, "Ask the owner, then tick this." |
 | The first driver is already on an open recovery | "This load is already reported: LR-0014. Open it and add what you know as a note." |
-| Approving while something is missing | the Amounts card lists each missing thing with a link to its field, and "—" for amounts that can't be worked out: price, miles, miles that don't add up, a moved line's reason, money left that goes to nobody (the broker's, or miles nobody drove) |
+| Approving while something is missing | the Amounts card lists each missing thing with a link to its field, and "—" for amounts that can't be worked out: the load number, price, miles, miles that don't add up, a moved line's reason, money left that goes to nobody (the broker's, or miles nobody drove) |
 | Approving while the broker hasn't answered | asks first: approve without it, or wait |
 | Approving before the load is delivered or marked as not delivered | the button isn't there; 409 |
 | Someone changed it meanwhile | 409, "This changed since you opened it. Reload the page and try again." |
@@ -167,7 +171,7 @@ The same words on the page and from the API. A refusal shows inside the open dia
 - **Remove** on a cost or a driver asked hides it and keeps who, when and the amount. A receipt or a note's text that shouldn't be there (medical, a card number) can be cleared for good with a reason, even after approval; it then says "Note cleared by Riley Stone". Clearing a receipt is refused while the linked claim is on hold.
 - **When Keeping records deletes a driver's file,** history and approvals point to the driver's row here and never store the name, so it becomes "A former driver" everywhere. A carrier's phone goes with the first driver's file; its name and price stay, as a company's. For a recovery driver or a driver only asked, their own row and the typed text about them go, nothing else. For the first driver, the recovery's typed reasons, notes, places and receipts go too, approvals' included. The amounts always stay. A linked claim on hold holds the first driver's deletion. An amount owed doesn't.
 - **Asked not to be typed or uploaded:** medical details, bank or card numbers, broker papers. The reason is one word from a list ("Health or family").
-- **Never sent** to Claude or any outside service except the Telegram messages and the checked places above: to openrouteservice for an estimate, and to Google Maps when someone presses Open map. It isn't added to Co-driver.
+- **Never sent** to Claude or any outside service except the Telegram messages and the checked places above: to openrouteservice for an estimate, and to Google Maps when someone presses Open map. OpenFreeMap sees only which area of the map is looked at. It isn't added to Co-driver.
 - **Receipts:** a PDF or photos (JPEG, metadata removed, saved as one PDF), 4.4 MB, up to 5 for a cost and 20 costs for a recovery, in their own private folder that the file sweeper knows. Opening is recorded and limited per person, as on claims.
 
 ### Messages and alerts
@@ -199,7 +203,7 @@ A Recovery manager in the role switcher; one recovery in each state; one with a 
 - It doesn't know hours of service, or the load's price and whole miles. They are typed. The miles driven are estimated from places, not taken from the truck.
 
 ### Not included
-Load management, broker contacts and rates outside a recovery (the broker's name is only a word typed here); writing to the broker (the manager calls or emails them as today); paying anyone, payroll and following what a driver owes; bringing back the truck or the driver; booking tickets or tows; importing the old spreadsheet; messages to drivers; a map drawn inside the workspace; live truck positions; reports. Each needs its own approval.
+Load management, broker contacts and rates outside a recovery (the broker's name is only a word typed here); writing to the broker (the manager calls or emails them as today); paying anyone, payroll and following what a driver owes; bringing back the truck or the driver; booking tickets or tows; importing the old spreadsheet; messages to drivers; live truck positions on the map; reports. Each needs its own approval.
 
 ### Slices
 Staff see nothing until slice 4.
@@ -207,7 +211,7 @@ Staff see nothing until slice 4.
 2. Price and miles, drivers asked, giving the load, a second driver, the first driver going on, a carrier found by the broker. Miles are typed (3 days).
 3. The amounts: costs and who pays, the percent the company keeps, the broker's money, approve, reopen, copy, driver told (3 days).
 4. Reporting, readers' pages and the group messages. **It opens to staff here** (2–3 days).
-5. Miles from the map, with its line in AGENTS.md (1–2 days). It can come before slice 4 if the user wants it from the first day.
+5. Miles from the map and the map itself, with their line in AGENTS.md (2–3 days). It can come before slice 4 if the user wants it from the first day.
 6. Receipts, with their line in AGENTS.md's list of authorized uploads (1–2 days).
 7. The Claims row, linking and the driver's Safety page (2 days). Default: after the first month's use; until then the claim's number is typed on the recovery.
 
@@ -221,5 +225,5 @@ Staff see nothing until slice 4.
 7. **Empty miles** start at the load's price per mile, and can be changed **(default, confirm)**.
 8. **Dispatch, team leads and Safety** see the recovery but no amounts **(default, confirm)**.
 9. **The Claims row and the driver's Safety card** (slice 7). Default: after the first month's use **(default, confirm)**.
-10. **openrouteservice** is a new outside service that gets only cities, states and ZIPs. **Open map** sends the same places to Google when pressed. Default: use both, with typed miles whenever the service doesn't answer **(default, confirm)**.
+10. **openrouteservice** is a new outside service that gets only cities, states and ZIPs. **OpenFreeMap** gives the map picture and sees which area is looked at. **Open map** sends the same places to Google when pressed. Default: use all three, with typed miles whenever the service doesn't answer **(default, confirm)**.
 11. **When the company keeps a percent, who bears it?** Jo agrees $4,000, the company keeps 35%, Jo gets $2,600. By miles it is $2,500. Default: the first driver pays the extra on the whole $4,000, so Sam gets $1,000 and the company gets $1,400. The other way counts only what Jo really gets: Sam gets $2,400 and the company gets nothing **(default, confirm)**. The percent starts empty and is typed for each recovery.
