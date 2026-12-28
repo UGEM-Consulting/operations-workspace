@@ -11,7 +11,7 @@ interface ShellState { pageLabel: string | null; setPageLabel: (label: string | 
   /** Co-driver open over the window: Esc closes it before the window. */ closeFirstRef: RefObject<(() => void) | null> }
 const ShellContext = createContext<ShellState | null>(null);
 /** Set inside an IT task's window (components/task-window.tsx); null on a page. */
-export const TaskWindowContext = createContext<{ title: HTMLElement | null; tools: HTMLElement | null; phone: boolean; saving: boolean; setSaves: Dispatch<SetStateAction<number>> } | null>(null);
+export const TaskWindowContext = createContext<{ title: HTMLElement | null; tools: HTMLElement | null; says: HTMLElement | null; phone: boolean; saving: boolean; setSaves: Dispatch<SetStateAction<number>> } | null>(null);
 
 export function ShellProvider({ children }: { children: ReactNode }) {
   const [label, setLabel] = useState<{ path: string; label: string | null } | null>(null);

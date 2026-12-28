@@ -365,7 +365,7 @@ async function checkWindow(tab, role, width) {
     // A phone's board shows one column at a time, so a kind not in it is opened from the list of every task.
     if (!href && await open(tab, role, '/it/tasks?layout=list&view=all', width)) href = await tab.js(`${link}?.getAttribute('href') ?? ''`);
     // Staging can have none; the demo always has one of each.
-    if (!href) { if (!STAGING) wrong('no task of this kind to open on IT tasks'); continue; }
+    if (!href) { if (STAGING) console.log(`Not opened: no ${kindOf === '[id]' ? 'setup' : kindOf} task for ${role} @${width}.`); else wrong('no task of this kind to open on IT tasks'); continue; }
     tab.errors = [];
     const before = await tab.js('location.href');
     await tab.js(`${link}.click()`);

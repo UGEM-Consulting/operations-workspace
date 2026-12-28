@@ -206,6 +206,11 @@ describe('live demo records', () => {
       for (const item of all.items.filter(item => item.kind !== 'SIGN_IN')) { const [path, schema] = detail[item.kind]; valid(schema, await read(`${path}/${item.id}`, role), `${item.kind} ${item.id} as ${role}`); }
       valid(loadBoardAccountsSchema, await read('lists/load-board-accounts', role), 'load board accounts');
     }
+    // A leave step saved answers the checklist with that step as sent.
+    const back = ((await read('it/tasks?view=leave&leave=1')) as { items: { kind: string; id: string }[] }).items.find(item => item.kind === 'RESTORE')!;
+    const saved = await (await demoResponse('PATCH', `it/leave/${back.id}/tasks/GOOGLE_WORKSPACE`, 'IT_SPECIALIST', JSON.stringify({ version: 1, status: 'COMPLETED', notes: '' }))).json() as { request: { version: number }; tasks: { key: string; status: string }[] };
+    valid(itLeaveSchema, saved, 'a saved leave step');
+    assert.deepEqual([saved.request.version, ...saved.tasks.map(task => `${task.key} ${task.status}`)], [2, 'GOOGLE_WORKSPACE COMPLETED', 'RINGCENTRAL PENDING']);
     const accounts = await read('lists/load-board-accounts') as { items: { id: string }[] };
     for (const account of accounts.items) valid(loadBoardAccountSchema, await read(`lists/load-board-accounts/${account.id}`), `account ${account.id}`);
     // Section 86: read as the page reads them, since a missing or malformed optional field would only be dropped. A DAT account's
