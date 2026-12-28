@@ -30,3 +30,6 @@ Rules sheet: [section-98-load-recovery.md](../workflow/sheets/section-98-load-re
 - Keeping a replaced driver's name only to mask it: it would keep more personal data than the sheet asks.
 - Clearing a Clear reason: not on the sheet's list, and the hint says not to repeat the note.
 - Opening the new recovery after someone left the form: the claims form does the same.
+
+## Pass 2 (fix commit 9fb339ba)
+The eight reviewers who raised something checked their own findings: all 15 Should fix items are fixed, nothing nearby broke, nothing new. IT's DialogRefusal and this section's Refusal can become one helper when either next changes.
