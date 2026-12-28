@@ -1524,6 +1524,9 @@ From S90 slice 2 (Dec 23):
 | 2026-12-28 | S97 slice 1 | engineer, database, ux | missing-state | Later | A copy that never worked can stay out of Needs you while the API restarts often | open |
 | 2026-12-28 | S97 slice 1 | architect | test-gap | Later | Nothing in CI built the image | fixed (backup-image.yml) |
 | 2026-12-28 | S97 slice 1 | security | security-boundary | Later | Inherited access to the backup project wasn't checked | fixed |
+| 2026-12-28 | S97 slice 1 (pass 2) | architect | deploy-overlap | Should fix | The image check on main could hold back the production API | fixed |
+| 2026-12-28 | S97 slice 1 (pass 2) | wording, database | security-boundary | Should fix | Taking the job out left its sign-in and Google key working for 190 days | fixed |
+| 2026-12-28 | S97 slice 1 (pass 2) | wording, security | wording | Should fix | The restore steps use Git Bash, where age may not ask for a passphrase | open (slice 2 practice) |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.

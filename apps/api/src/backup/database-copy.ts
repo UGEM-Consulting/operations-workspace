@@ -90,7 +90,7 @@ export interface CopyParts {
 
 /** Copies, checks, locks and sends. The unlocked copy is on the job's own disk only, and goes in every case. */
 export async function copyDatabase(settings: CopySettings, lastOkAt: Date | null, parts: CopyParts): Promise<string[]> {
-  if (!settings.publicKeys) throw new CopyError('DB_COPY_UNLOCKED', 'BACKUP_PUBLIC_KEYS needs two different public keys with a comma between them.');
+  if (!settings.publicKeys) throw new CopyError('DB_COPY_UNLOCKED', 'BACKUP_PUBLIC_KEYS needs two different public keys that start with age1pq1, with a comma between them.');
   const folder = await mkdtemp(join(tmpdir(), 'copy-')), plain = join(folder, 'copy.dump'), locked = join(folder, 'copy.dump.age');
   const env = toolEnvironment(settings), names = copyNames(parts.now(), lastOkAt);
   try {

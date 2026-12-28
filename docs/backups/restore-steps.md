@@ -31,7 +31,7 @@ On one computer of one of the two people, with an encrypted disk:
 
 A new database on Render refuses other computers. Allow only this one: Render › the new database › Networking › add this computer's address. **Remove it when you finish.**
 
-Type every command in Git Bash, not in PowerShell: PowerShell damages the copy.
+Type every command in Git Bash, not in PowerShell: PowerShell damages the copy. **Not tried yet (slice 2's practice): age may not be able to ask for the passphrase in Git Bash. If so, use `cmd /c "…"` from PowerShell.**
 
 ## A. Render's recovery
 1. Render › the production API › Suspend.
@@ -42,7 +42,7 @@ Type every command in Git Bash, not in PowerShell: PowerShell damages the copy.
 1. Only if the Render account is gone: make a new one. **Don't use render.yaml: it makes an empty database and starts the API on it.**
 2. If the API still runs, suspend it.
 3. On Render, make a new, empty PostgreSQL database, the same version or newer. Nothing else yet.
-4. In Google Cloud, in the backup project, download the copy you need. Choose by the time Google shows for it, at about 3 AM. Two copies for one night, or one at another hour that nobody made by hand: don't use it, call the second person.
+4. In Google Cloud, in the backup project, download the copy you need. Choose by the time Google shows for it, at about 3 AM (4 AM in summer). Two copies for one night, or one at another hour that nobody made by hand: don't use it, call the second person.
 5. Open and restore it in one go, so that the opened copy is never saved on the computer. It asks for your key's passphrase, then the database's password:
    `age --decrypt -i my-key.age the-copy.age | pg_restore --no-owner --no-privileges --exit-on-error --dbname "<the new database's address, without its password>"`
    No error means it worked. If it stops: delete this new database, make another and try once more. If it stops again, use the copy of the night before.

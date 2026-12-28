@@ -26,6 +26,9 @@ Fixed too: more tests (inCopies, tables added later, all four codes, the month's
 
 Open: a copy that has never worked can stay out of Needs you while the API restarts more often than every 36 hours. System health shows Failing at once, and Render emails.
 
+## Pass 2 (c0160055)
+Every finding fixed, no Blockers. New and fixed: the image check doesn't run on main, where a failure would hold back the API; "Taking it out again" turns off the sign-in and the Google key first; what to do with an older age; where the downloaded copy goes in the test. The restore steps (slice 2) carry a note that age's question in Git Bash isn't tried yet.
+
 ## Dropped by the judge
 - System health's advice for a failed copy doesn't mention a deploy: it sends people to the last run, which says so.
 - The 2-hour stop records nothing: it ends with an error, so Render emails, and the line turns Late.

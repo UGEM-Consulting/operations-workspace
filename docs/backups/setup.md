@@ -13,7 +13,7 @@ Each person makes their own, on their own computer. **A key opens everything in 
 
 1. Install age, then close PowerShell and open it again:
    `winget install FiloSottile.age`
-   `age --version` must say v1.4.0 or newer.
+   `age --version` must say v1.4.0 or newer. If it is older, stop and tell Claude.
 2. Go to your own folder, never the code's: `cd $HOME`
 3. Make the private key: `age-keygen | age -p -a -o my-key.age`
    It asks for a passphrase twice. It also prints a very long public key, which you can ignore.
@@ -71,11 +71,11 @@ If the service has no Shell, or it says that psql isn't found, stop and tell Cla
 
 ## Taking it out again
 1. Delete the job on Render.
-2. In the API's Shell, remove its line, or System health keeps saying Late:
+2. In the API's Shell, turn off its sign-in: `psql "$DATABASE_URL" -c "ALTER ROLE workspace_backup NOLOGIN"`. Before a new set-up, turn it on again with `LOGIN` in place of `NOLOGIN`.
+3. Delete the service account's key in Google Cloud.
+4. In the API's Shell, remove its line from System health:
    `psql "$DATABASE_URL" -c "DELETE FROM job_runs WHERE job = 'DATABASE_COPY'"`
-   System health then says Not set up. **On production, do this only when the last copy is gone from the bucket** (up to 190 days): Keeping records stops mentioning copies at that moment.
-3. Remove the sign-in's way in: `psql "$DATABASE_URL" -c "ALTER ROLE workspace_backup NOLOGIN"`. Before a new set-up, turn it on again with `LOGIN` in place of `NOLOGIN`.
-4. Delete the service account's key in Google Cloud.
+   It then says Not set up. **On production, wait until the last copy is gone from the bucket** (up to 190 days), because Keeping records stops mentioning copies at that moment. Until then System health says Late, and that is expected.
 
 ## When the database is upgraded
 Raise `PG_MAJOR` in `apps/api/backup.Dockerfile` first, and let the job build. Its tools refuse a database newer than themselves.
