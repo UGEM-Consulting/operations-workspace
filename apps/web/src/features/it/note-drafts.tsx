@@ -53,7 +53,7 @@ export function NoteDrafts({ checklist, requestId, stepKey }: { checklist: 'SETU
       <Button ref={first} type="button" size="sm" variant="outline" disabled={!!pending} onClick={() => void draft('NOTE')}><PenLine aria-hidden="true" />{pending === 'NOTE' ? 'Drafting…' : 'Draft the note'}</Button>
       <Button type="button" size="sm" variant="ghost" disabled={!!pending} onClick={() => void draft('VENDOR')}><Send aria-hidden="true" />{pending === 'VENDOR' ? 'Drafting…' : 'Draft a message to the vendor'}</Button>
     </div>
-    <p className="text-sm text-muted-foreground">Claude reads what you typed with numbers, emails and names masked and numbered ([number 1], [name 1]); the workspace puts them back in the draft. Never type passwords here.</p>
+    <p className="text-sm text-muted-foreground">Claude reads what you typed with numbers, emails and the names the workspace knows masked and numbered ([number 1], [name 1]); the workspace puts them back in the draft. Never type passwords here.</p>
     <Notice message={error} error />
     <p role="status" className="sr-only">{pending ? 'Drafting…' : drafted ? (drafted.kind === 'NOTE' ? 'Note draft ready, below.' : 'Vendor message draft ready, below.') : ''}</p>
     {drafted && <div className="space-y-3 rounded-md border border-primary/30 bg-primary/5 p-3" role="region" aria-label={drafted.kind === 'NOTE' ? 'Note (draft)' : 'Message to the vendor (draft)'}>

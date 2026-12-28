@@ -242,9 +242,9 @@ describe('System health’s jobs (section 90)', () => {
     const reasons = [.../MESSAGE_REASONS = \[([^\]]*)\]/.exec(source('common/delivery-reasons.ts'))![1].replace(/\/\/.*/g, '').matchAll(/'([A-Z_]+)'/g)].map(match => match[1]);
     assert.ok(reasons.length >= 37 && reasons.includes('TAKEN_BACK'), `${reasons.length} reasons`);
     // The codes the jobs' own clients name; an HTTP status or a database error's number without words is shown as recorded.
-    const jobs = ['modules/google/google.client.ts', 'modules/google/google.service.ts', 'modules/ringcentral/ringcentral.client.ts', 'modules/ringcentral/ringcentral-read.ts', 'modules/retention/retention.service.ts', 'modules/updates/updates.service.ts']
+    const jobs = ['modules/google/google.client.ts', 'modules/google/google.service.ts', 'modules/ringcentral/ringcentral.client.ts', 'modules/ringcentral/ringcentral-read.ts', 'modules/retention/retention.service.ts', 'modules/safety/scan-sweeper.ts', 'modules/updates/updates.service.ts']
       .flatMap(file => [...source(file).matchAll(/(?:new (?:Google|Rc)Error\(|noteJobFailure\(\{ code: |notSaved \? )'([A-Z_0-9]{3,})'/g)].map(match => match[1]));
-    assert.ok(['BAD_KEY', 'TOO_MANY_PAGES', 'UNKNOWN_TABLE', 'NOT_SAVED'].every(code => jobs.includes(code)), jobs.join());
+    assert.ok(['BAD_KEY', 'TOO_MANY_PAGES', 'UNKNOWN_TABLE', 'FILES_WITHOUT_RECORDS', 'NOT_SAVED'].every(code => jobs.includes(code)), jobs.join());
     // Google's and RingCentral's refusals are built from the HTTP status (their clients' read()).
     const built = ['HTTP_', 'TOKEN_HTTP_', 'RC_', 'RC_TOKEN_'].flatMap(prefix => ['400', '401', '403', '404', '429', '5XX'].map(status => prefix + status));
     assert.deepEqual([...new Set([...reasons, ...jobs, ...built])].filter(code => !Object.hasOwn(WHY, code)), []);

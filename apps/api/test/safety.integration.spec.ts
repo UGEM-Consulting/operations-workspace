@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync, readdirSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -21,7 +21,7 @@ import { User, Role, UserStatus } from '../src/modules/users/user.entity';
 import { SafetyModule } from '../src/modules/safety/safety.module';
 import { EmailService } from '../src/modules/email/email.service';
 import { normalSsn, PiiService } from '../src/modules/safety/pii';
-import { LEFTOVER_SCAN_AGE_MS, ScanSweeper } from '../src/modules/safety/scan-sweeper';
+import { LEFTOVER_SCAN_AGE_MS, NO_ROW_AGE_MS, ScanSweeper } from '../src/modules/safety/scan-sweeper';
 import { trackJob } from '../src/modules/health/job-runs';
 import { DriverSignedCopies } from '../src/modules/safety/signed-copies';
 import { RETRY_FIRST_MS } from '../src/modules/storage/signed-copies';
@@ -802,13 +802,13 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     await reopened.agent.get('/api/driver/application').set(headers).expect(401);
   });
 
-  it('sweeps leftover scan files after a day, never current, verified or unrecognised ones', async () => {
+  it('sweeps a replaced scan after a day and files no row names after two weeks, never current, verified or unrecognised ones', async () => {
     // Earlier tests truncate drivers but leave their files; start from an empty folder so the counts are this test's.
     rmSync(join(storage, 'drivers'), { recursive: true, force: true });
     rmSync(join(storage, 'driver-reports'), { recursive: true, force: true });
     rmSync(join(storage, 'driver-consents'), { recursive: true, force: true }); rmSync(join(storage, 'company-documents'), { recursive: true, force: true });
     const { id, agent } = await applying();
-    const sweeper = app.get(ScanSweeper), later = Date.now() + LEFTOVER_SCAN_AGE_MS + 60_000;
+    const sweeper = app.get(ScanSweeper), tomorrow = Date.now() + LEFTOVER_SCAN_AGE_MS + 60_000, later = Date.now() + NO_ROW_AGE_MS + 60_000;
     const file = (documentId: string) => join(storage, 'drivers', id, 'documents', 'license', `${documentId}.pdf`);
     const report = (reportId: string) => join(storage, 'driver-reports', id, `${reportId}.pdf`);
     const replaced = (await scan(agent, 'license').expect(201)).body.documents[0].id as string, pdf = readFileSync(file(replaced));
@@ -823,6 +823,11 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     writeFileSync(report(uncommitted), pdf); writeFileSync(report(recorded), pdf);
     await db.query(`INSERT INTO driver_reports (id, "driverId", kind, "pulledOn", "pageCount", sha256, "byteSize", "createdAt", "replacedAt")
       VALUES ($1, $2, 'MVR', CURRENT_DATE, 1, repeat('0', 64), 1, now(), now())`, [recorded, id]);
+    // More recorded files, as a real bucket has: with fewer files recorded than not, the sweep takes the database for the wrong one and stops.
+    for (const more of [randomUUID(), randomUUID(), randomUUID()]) {
+      writeFileSync(report(more), pdf);
+      await db.query(`INSERT INTO driver_reports (id, "driverId", kind, "pulledOn", "pageCount", sha256, "byteSize", "createdAt", "replacedAt") VALUES ($1, $2, 'MVR', CURRENT_DATE, 1, repeat('0', 64), 1, now(), now())`, [more, id]);
+    }
     // A consent form whose publish never committed is a leftover too.
     mkdirSync(join(storage, 'driver-consents'), { recursive: true });
     const unpublished = join(storage, 'driver-consents', `${randomUUID()}.pdf`); writeFileSync(unpublished, pdf);
@@ -834,7 +839,9 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     const signedCopy = join(storage, 'drivers', id, 'signed', 'background-disclosure-v1.pdf'); writeFileSync(signedCopy, pdf);
     expect(await sweeper.sweep()).toBe(0);
     expect([file(replaced), file(unreferenced), report(uncommitted), unpublished, foldered, formLeftover].every(path => existsSync(path))).toBe(true);
-    expect(await sweeper.sweep(later)).toBe(6);
+    expect(await sweeper.sweep(tomorrow)).toBe(1);
+    expect([existsSync(file(replaced)), existsSync(file(unreferenced))]).toEqual([false, true]);
+    expect(await sweeper.sweep(later)).toBe(5);
     expect([existsSync(unpublished), existsSync(foldered), existsSync(formLeftover), existsSync(signedCopy)]).toEqual([false, false, false, true]);
     expect([existsSync(file(replaced)), existsSync(file(unreferenced)), existsSync(file(current)), existsSync(foreign)]).toEqual([false, false, true, true]);
     expect([existsSync(report(uncommitted)), existsSync(report(recorded))]).toEqual([false, true]);
@@ -1918,6 +1925,8 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
   });
 
   it('keeps a scan the driver sent with their application when a renewal replaces it, and never treats it as a renewal scan', async () => {
+    // Files earlier tests left without rows would stop the sweep below, and it must really run.
+    for (const folder of readdirSync(storage)) rmSync(join(storage, folder), { recursive: true, force: true });
     const one = await submitted(), day = usDay('latest');
     // The medical card from the application is never checked (as for a DL driver, for whom it is optional).
     for (const document of one.documents.filter(row => row.kind !== 'MEDICAL_CARD')) await agents.lead.post(`/api/safety/drivers/${one.id}/documents/${document.id}/verify`).set(headers)
@@ -1932,7 +1941,8 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
       .send({ version, kind: 'MEDICAL_CARD', pages: [page()], expiresOn: addDays(day, 700), confirmed: true }).expect(201);
     // Its file stays, also through the sweep of leftover scans.
     expect(existsSync(medicalFile(one.id, medical))).toBe(true);
-    await app.get(ScanSweeper).sweep(Date.now() + LEFTOVER_SCAN_AGE_MS + 60_000);
+    writeFileSync(medicalFile(one.id, randomUUID()), 'fictional'); // A leftover, so the count shows the sweep wasn't stopped.
+    expect(await app.get(ScanSweeper).sweep(Date.now() + NO_ROW_AGE_MS + 60_000)).toBe(1);
     expect(existsSync(medicalFile(one.id, medical))).toBe(true);
   });
 

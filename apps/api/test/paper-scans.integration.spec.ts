@@ -145,7 +145,8 @@ integration('Paper scans for people added by hand (section 38, disposable Postgr
     await storage.put(paperScanKey(orphan), Buffer.from(await pdf(), 'base64'), 'application/pdf');
     const sweeper = new ScanSweeper(db, storage);
     expect(await sweeper.sweep()).toBe(0); // Too new: it may be an upload still committing.
-    expect(await sweeper.sweep(Date.now() + 2 * 86_400_000)).toBe(1);
+    expect(await sweeper.sweep(Date.now() + 2 * 86_400_000)).toBe(0); // No row names it: it waits two weeks (REL-2).
+    expect(await sweeper.sweep(Date.now() + 15 * 86_400_000)).toBe(1);
     expect(existsSync(join(storageDir, ...paperScanKey(orphan).split('/')))).toBe(false);
     expect(existsSync(join(storageDir, ...paperScanKey({ id: scanId, kind: 'NDA', memberId: id }).split('/')))).toBe(true);
   });

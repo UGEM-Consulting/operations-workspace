@@ -72,7 +72,7 @@ function TranslatePart({ translate, connected }: { translate: TranslateSettings;
   return <UseRow control={<Switch id="claude-translate" label={<>Translate and draft for claims<UnsavedMark show={changes > 0} /></>} description="English for drivers’ messages on From Telegram, and Draft with Claude for the claims manager’s Russian and Kyrgyz words. Claude never writes in a group."
     checked={form.on} disabled={!connected && !form.on} onCheckedChange={on => setForm(current => ({ ...current, on }))} />}
     month={[count(translate.translated + translate.drafted), 'this month']} cost={[dollars(translate.translated * translate.costPerTranslation + translate.drafted * translate.costPerDraft), `$${translate.costPerTranslation} / $${translate.costPerDraft}`]}
-    sent={<SentList items={['The text of messages kept in a report, masked as for keywords.', 'For a draft, the claims manager’s English words.', 'Never names, photos or files.']} />}>
+    sent={<SentList items={['The text of messages kept in a report, masked as for keywords.', 'For a draft, the claims manager’s English words.', 'Never the sender’s name, photos or files.', 'Names written in a message or in those words aren’t removed.']} />}>
     <Limit id="claude-translate-limit" label="Translations and drafts a month" value={form.limit} onChange={limit => setForm(current => ({ ...current, limit }))} max={100_000} hint="Then messages wait untranslated, and drafts wait, until the 1st." />
   </UseRow>;
 }
@@ -94,14 +94,14 @@ function HelpPart({ help, connected }: { help: HelpSettings; connected: boolean 
     <UseRow control={<Switch id="claude-help-sorts" label={<>Sort unclear mentions of IT<UnsavedMark show={changes > 0} /></>} description="When the fixed rules can’t tell, Claude says whether a mention of IT is a request. Off, or without Claude, unclear mentions become ordinary requests."
       checked={form.sorts} disabled={!connected && !form.sorts} onCheckedChange={sorts => setForm(current => ({ ...current, sorts }))} />}
       month={[count(hs.claudeUsed ?? 0), 'this month']} cost={[dollars((hs.claudeUsed ?? 0) * HELP_COST), `about $${HELP_COST} each`]}
-      sent={<SentList items={['The masked text of the one group message, with role-only context lines.', 'Never the sender, the group’s name or anything from the workspace’s records.']} />}>
+      sent={<SentList items={['The masked text of the one group message, with role-only context lines.', 'Never the sender, the group’s name or anything from the workspace’s records. Names written in the message aren’t removed.']} />}>
       {hs.claudeLimit !== undefined && <Limit id="claude-help-sort-limit" label="Unclear mentions a month" value={form.sortLimit} onChange={sortLimit => setForm(current => ({ ...current, sortLimit }))} max={10_000} />}
     </UseRow>
     {keywordsSent && <UseRow control={<div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-sm font-medium">Read group chats for IT problems</p>
       <p className="text-sm text-muted-foreground">Claude checks each group message with a problem word. Turned on and off on <Link href="/settings/help" className="text-foreground underline underline-offset-4">Help requests</Link> (Danger zone); only its limit is set here.</p></div>
       <Badge label={hs.keywordsOn ? 'On' : 'Off'} tone={hs.keywordsOn ? 'success' : 'neutral'} /></div>}
       month={[count(checked), 'this month']} cost={[dollars(checked * HELP_COST), `about $${HELP_COST} each`]}
-      sent={<SentList items={['The masked text of the group message with a problem word, and the claims context lines.', 'Never the sender or the group’s name.']} />}>
+      sent={<SentList items={['The masked text of the group message with a problem word, and the claims context lines.', 'Never the sender or the group’s name. Names written in the message aren’t removed.']} />}>
       <Limit id="claude-help-keyword-limit" label="Group chat checks a month" value={form.keywordLimit} onChange={keywordLimit => setForm(current => ({ ...current, keywordLimit }))} max={10_000} hint="Over the limit, the words alone decide." />
     </UseRow>}
   </>;
@@ -122,9 +122,9 @@ function ItAdminPart({ ia, connected }: { ia: ItAdminSettings; connected: boolea
     {newer && <UseRow control={<Switch id="claude-plan" label="Morning plan" description="Write my plan on the home page orders Needs you with a reason for each, as Person 1, 2… Names are put back here and never sent."
       checked={form.plan} disabled={!connected && !form.plan} onCheckedChange={plan => setForm(current => ({ ...current, plan }))} />}
       month={[count(ia.plansWritten ?? 0), 'this month']} cost={[dollars((ia.plansWritten ?? 0) * (ia.costPerPlan ?? 0.02)), `about $${ia.costPerPlan ?? 0.02} each`]} sent={<SentList items={['Needs you’s rows as their kind, Person 1, 2…, dates and steps left. Never names, emails or numbers.']} />} />}
-    {newer && <UseRow control={<Switch id="claude-drafts" label="Draft notes and vendor messages" description="On a setup or removal step, from what IT typed in Notes, with names and numbers hidden; the workspace puts them back in the draft."
+    {newer && <UseRow control={<Switch id="claude-drafts" label="Draft notes and vendor messages" description="On a setup or removal step, from what IT typed in Notes, with numbers and the names the workspace knows hidden; the workspace puts them back in the draft."
       checked={form.drafts} disabled={!connected && !form.drafts} onCheckedChange={drafts => setForm(current => ({ ...current, drafts }))} />}
-      month={[count(ia.notesDrafted ?? 0), 'this month']} cost={[dollars((ia.notesDrafted ?? 0) * (ia.costPerNote ?? 0.01)), `about $${ia.costPerNote ?? 0.01} each`]} sent={<SentList items={['What IT typed in the step’s notes, masked and numbered, and the step’s name.']} />} />}
+      month={[count(ia.notesDrafted ?? 0), 'this month']} cost={[dollars((ia.notesDrafted ?? 0) * (ia.costPerNote ?? 0.01)), `about $${ia.costPerNote ?? 0.01} each`]} sent={<SentList items={['What IT typed in the step’s notes, masked and numbered, and the step’s name.', 'Numbers and the names the workspace knows are hidden. Any other name written there can still be in it.']} />} />}
   </>;
 }
 function CoDriverPart({ cd, connected }: { cd: CoDriverSettings; connected: boolean }) {
@@ -139,7 +139,7 @@ function CoDriverPart({ cd, connected }: { cd: CoDriverSettings; connected: bool
     <UseRow control={<Switch id="claude-codriver" label={<>Co-driver<UnsavedMark show={changes > 0} /></>} description="Shows the Co-driver button on every page for IT. Off: the button doesn’t show."
       checked={form.on} disabled={!connected && !form.on} onCheckedChange={on => setForm(current => ({ ...current, on }))} />}
       month={[count(cd.used), 'this month']} cost={[dollars(cd.cost ?? cd.used * cd.costPerQuestion), `about $${cd.costPerQuestion} each`]}
-      sent={<SentList items={['The question, masked.', 'On a ticket or checklist step: its messages and notes masked, senders as roles only, the group as a kind, and account states (Google 2-step and last sign-in, no addresses).', 'Checked IT guides, and up to 5 similar closed tickets without names.', 'Never names, usernames, group names, emails, phone numbers, extensions, passwords, codes, SSNs, test results, medical details, ID photos or anything from Dispatch, Safety, Insurance or Onboarding.']} />}>
+      sent={<SentList items={['The question, masked.', 'On a ticket or checklist step: its messages and notes masked, senders as roles only, the group as a kind, and account states (Google 2-step and last sign-in, no addresses).', 'Checked IT guides, and the first and last lines of up to 5 similar closed tickets, masked the same way.', 'Never @usernames, group names, emails, phone numbers, extensions, passwords, codes, SSNs, test results, medical details, ID photos or anything from Dispatch, Safety, Insurance or Onboarding.', 'Names the workspace knows (staff, dispatchers, drivers, applicants) are hidden. Any other name written in a question, message or note can still be in it. What Claude read shows exactly what was sent.']} />}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Limit id="claude-codriver-limit" label="Questions a month" value={form.limit} onChange={limit => setForm(current => ({ ...current, limit }))} max={100_000} />
         <Limit id="claude-codriver-daily" label="Each person a day" value={form.daily} onChange={daily => setForm(current => ({ ...current, daily }))} max={1000} hint="Resets at midnight Eastern." />
@@ -156,7 +156,7 @@ function CoDriverPart({ cd, connected }: { cd: CoDriverSettings; connected: bool
     {typeof form.replies === 'boolean' && <UseRow control={<Switch id="claude-codriver-replies" label="Reply drafts" description="Draft a reply under an answer on a ticket: in the person’s language, into the Answer box, never sent by itself. It is asked to say only what IT’s own messages and notes show was done, and to stay general in a group; IT checks it before sending."
       checked={form.replies} disabled={!connected && !form.replies} onCheckedChange={replies => setForm(current => ({ ...current, replies }))} />}
       month={[count(cd.repliesDrafted ?? 0), 'this month, counted with questions']} cost={[dollars((cd.repliesDrafted ?? 0) * cd.costPerQuestion), `about $${cd.costPerQuestion} each`]}
-      sent={<SentList items={['Co-driver’s answer, the person’s last 3 messages and IT’s own messages and notes on the ticket, masked and numbered; whether it is a group or a private chat; the language.', 'Never a hidden message. Names and numbers are put back in the draft here, never sent.']} />} />}
+      sent={<SentList items={['Co-driver’s answer, the person’s last 3 messages and IT’s own messages and notes on the ticket, masked and numbered; whether it is a group or a private chat; the language.', 'Never a hidden message. Numbers and the names the workspace knows are hidden, and put back in the draft here. Any other name written there can still be in it.']} />} />}
   </>;
 }
 
@@ -192,7 +192,7 @@ function StaffCoDriverPart({ sc, connected }: { sc: StaffCoDriverSettings; conne
   return <UseRow control={<Switch id="claude-staff-codriver" label={<>Co-driver for staff<UnsavedMark show={changes > 0} /></>} description="Sends only the question and earlier ones in the conversation, masked, and the matching checked guides for staff; with no matching guide nothing is sent. Never a record, a ticket, a page or who is asking."
     checked={form.on} disabled={!form.on && (!connected || short)} onCheckedChange={on => setForm(current => ({ ...current, on }))} />}
     month={[count(sc.used), 'this month']} cost={[dollars(sc.cost ?? sc.used * sc.costPerQuestion), `about $${sc.costPerQuestion} each`]}
-    sent={<SentList items={['The question, masked, and this conversation’s earlier questions and answers (up to 10).', 'IT’s checked guides for staff that match the question. With none, nothing is sent and it doesn’t count.', 'Never who is asking, a record, a ticket, the page or a screenshot.']} />}>
+    sent={<SentList items={['The question, masked, and this conversation’s earlier questions and answers (up to 10).', 'IT’s checked guides for staff that match the question. With none, nothing is sent and it doesn’t count.', 'Never who is asking, a record, a ticket, the page or a screenshot.', 'Numbers and the names the workspace knows are hidden. Any other name written in a question can still be in it.']} />}>
     {short && <p className="text-sm text-muted-foreground">Write at least {sc.needed} guides for staff first: {sc.checkedGuides} of {sc.needed} checked. <Link href="/it/guides?tab=staff" className="text-foreground underline underline-offset-4">IT guides › For staff</Link></p>}
     <div className="grid gap-4 sm:grid-cols-2">
       <Limit id="claude-staff-codriver-limit" label="Questions a month" value={form.limit} onChange={limit => setForm(current => ({ ...current, limit }))} max={100_000} hint="Apart from IT’s Co-driver." />
@@ -244,7 +244,7 @@ export function ClaudeSettingsPage({ settings, help, helpFailed, keywords, keywo
         : <li className="px-4 py-4 sm:px-5"><Notice message="The help request settings couldn’t be loaded just now, so this part is hidden. Reload to try again." error /></li>}
     </GroupCard>}
 
-    {ia && <GroupCard title="IT and admin" description="Drafts for IT’s own work. Nothing about a person is sent."><ItAdminPart key={ia.version} ia={ia} connected={connected} /></GroupCard>}
+    {ia && <GroupCard title="IT and admin" description="Drafts for IT’s own work."><ItAdminPart key={ia.version} ia={ia} connected={connected} /></GroupCard>}
 
     {cd && <GroupCard title={<span className="inline-flex items-center gap-2"><span className="grid size-7 place-items-center rounded-full bg-primary text-primary-foreground"><CoDriverIcon /></span>Co-driver</span>}
       description={cc ? 'The floating assistant on IT pages, for IT specialists and administrators. Claims has its own row above.' : 'The floating assistant, for IT specialists and administrators.'}
