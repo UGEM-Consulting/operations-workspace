@@ -551,7 +551,7 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     for (const [accountId, outcome] of [[harbor, 'SUSPENDED'], [ridge, 'PASSWORD_CHANGED'], [mesa, 'PASSWORD_CHANGED'], [wrong, 'NOTHING']] as const) expect((await record(id, accountId, outcome)).status).toBe(200);
     expect((await states(memberId)).every(row => row[2] === 'ACTIVE')).toBe(true);
     await finish(id);
-    expect(await states(memberId)).toEqual([[HARBOR, null, 'CLOSED'], [LAKE, '+15555550101', 'CLOSED'], ['desk@mesa.example.test', null, 'ACTIVE'], [RIDGE, null, 'KEPT_FOR_LOAD_BOARDS'], ['typo@wrong.example.test', '+15555550103', 'ACTIVE'], [null, '+15555550102', 'CLOSED']]);
+    expect(await states(memberId)).toEqual([[HARBOR, null, 'CLOSED'], [LAKE, '+15555550101', 'CLOSED'], ['desk@mesa.example.test', null, 'ACTIVE'], [RIDGE, null, 'KEPT_FOR_LOAD_BOARDS'], ['typo@wrong.example.test', null, 'ACTIVE'], [null, '+15555550102', 'CLOSED'], [null, '+15555550103', 'CLOSED']]);
     const body = await page(memberId), named = Object.fromEntries(body.companyAccounts.filter((row: Row) => row.companyEmail).map((row: Row) => [row.companyEmail, row.keptBy.map((keeper: Row) => [keeper.name, keeper.seats])]));
     expect(named).toEqual({ [LAKE]: [], [HARBOR]: [], [RIDGE]: [['Jordan Hart', ['Northwind Truckstop']]], 'desk@mesa.example.test': [['Blake Hart', []]], 'typo@wrong.example.test': [] });
     // Their History says what closed and when, once each, and never as an address IT changed.
@@ -681,7 +681,7 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
   it('decides a hand-over number by number, so one at another company never answers for the main one (section 95)', async () => {
     const OFF = ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'], memberId = await person('Casey', { companyEmail: MAIN, ringCentralNumber: '+1 555 555 0101' }), jordan = await person('Jordan');
     // Two numbers at one company: only the one Jordan uses is kept.
-    const harbor = await account(memberId, null, { name: 'Harbor Line' }, '+15555550102'); await account(memberId, null, { name: 'Harbor Line' }, '+15555550103');
+    const harbor = await account(memberId, null, { name: 'Harbor Line' }, '+15555550102'); const second = await account(memberId, null, { name: 'Harbor Line' }, '+15555550103');
     // Jordan uses the Harbor Line number, typed another way.
     await db.query(`INSERT INTO member_shared_accounts ("memberId", "ownerMemberId", kind, value, "createdBy") VALUES ($1, $2, 'RINGCENTRAL', '(555) 555-0102', $3)`, [jordan, memberId, users.it.id]);
     const id = await leave(memberId, { leftAt: `${addDays(usDay('latest'), 5)}T12:00:00.000Z`, handOverTo: jordan });
@@ -695,6 +695,8 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     expect((await agents.manager.get(`/api/dispatch/members/${memberId}`).set(headers).expect(200)).body.removal.numberHandedOver).toBe(false);
     // The main number is closed, so its four ticks are asked for; before this the hand-over of another number waived them.
     expect((await numbers({ status: 'COMPLETED', ringCentralOff: ['USER'] })).body.message).toBe('Tick each one turned off first: the user, SMS, and inbound and outbound call recording.');
+    // The second number there closes too, so it is recorded; the one Jordan keeps isn't asked for.
+    await agents.it.patch(`/api/it/removals/${id}/numbers/${second}`).set(headers).send({ version: await version(id), ringCentralOff: OFF }).expect(200);
     expect((await numbers({ status: 'COMPLETED', ringCentralOff: OFF })).status).toBe(200);
     expect((await numbers({ status: 'COMPLETED', notes: 'Checked.', ringCentralOff: OFF })).status).toBe(200);
     expect((await numbers({ status: 'COMPLETED', ringCentralOff: ['SMS'] })).status).toBe(400);
@@ -704,6 +706,7 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     expect(after.request).toMatchObject({ ringCentralOff: OFF, handedOver: { number: false, elsewhere: [] } });
     expect(after.tasks.find((task: Row) => task.key === 'RINGCENTRAL').status).toBe('PENDING');
     // A new number at another company opens only the step; a stale page is told to reload.
+    await agents.it.patch(`/api/it/removals/${id}/numbers/${harbor}`).set(headers).send({ version: await version(id), ringCentralOff: OFF }).expect(200);
     expect((await numbers({ status: 'COMPLETED', ringCentralOff: OFF })).status).toBe(200);
     await agents.it.post('/api/company-accounts').set(headers).send({ memberId, companyName: 'YouPro', ringCentralNumber: '+1 555 555 0104' }).expect(201);
     const added = await detail(id);
@@ -764,7 +767,7 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     expect((await record(again, harbor, 'PASSWORD_CHANGED')).status).toBe(200);
     await db.query(`UPDATE it_removal_tasks SET status = 'COMPLETED' WHERE "requestId" = $1 AND key = 'RINGCENTRAL'`, [again]);
     const options = (await agents.manager.get(`/api/dispatch/members/${memberId}/bring-back`).set(headers).expect(200)).body;
-    expect([options.undo.notBack.otherEmails, options.undo.notBack.otherNumbers]).toEqual([[], ['Harbor Line']]);
+    expect([options.undo.notBack.otherEmails, options.undo.notBack.otherNumbers]).toEqual([[], ['Harbor Line', 'Lakeside Carriers']]);
     // Had it been closed, the number is named with it.
     await db.query(`UPDATE it_removal_activity SET metadata = metadata || '{"did":"ARCHIVED"}' WHERE "requestId" = $1 AND event = 'OTHER_EMAIL_CLOSED'`, [again]);
     expect((await agents.manager.get(`/api/dispatch/members/${memberId}/bring-back`).set(headers).expect(200)).body.undo.notBack.otherEmails).toEqual([{ company: 'Harbor Line', did: 'ARCHIVED', number: true }]);

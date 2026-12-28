@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allOff, handedWords, offWords, ringCentralStep, usedByLabel } from './ringcentral-words.ts';
+import { allOff, handedWords, numberPlaces, offPhrase, offWords, otherNumberTitle, ringCentralStep, unlistedNumbers, usedByLabel } from './ringcentral-words.ts';
 
 test('the history says which parts were turned off, in the order they are listed', () => {
   assert.equal(offWords('USER,SMS'), 'User and SMS off');
@@ -32,15 +32,30 @@ test('names what is handed over by where it is, so another company’s email nev
 
 test('the RingCentral step never says "the same" after a number to keep, and closes nothing that isn’t to be closed', () => {
   const description = 'Disable the user and turn off SMS and call recording.', base = { name: 'Casey Hart', description, borrowed: null, handOver: 'Jordan Lee' }, main = { number: '+12025550124', kept: false };
-  const harbor = { company: 'Harbor Line', number: '+12025550119', kept: false }, close = 'At Harbor Line, disable their user and turn off SMS and call recording. Don’t delete it: the number stays with the disabled user.';
-  const keep = 'Keep the number at Harbor Line for Jordan Lee: remove Casey Hart’s user there and give the number to Jordan Lee’s.';
-  assert.equal(ringCentralStep({ ...base, main, others: [harbor] }), `${description} Do the same for their user at Harbor Line.`);
-  assert.equal(ringCentralStep({ ...base, main, others: [{ ...harbor, kept: true }] }), `${description} ${keep}`);
-  assert.equal(ringCentralStep({ ...base, main: { ...main, kept: true }, others: [harbor] }), `Keep (202) 555-0124 for Jordan Lee: remove Casey Hart’s user and give the number to Jordan Lee’s. ${close}`);
-  assert.equal(ringCentralStep({ ...base, main: null, others: [{ ...harbor, kept: true }] }), keep);
-  assert.equal(ringCentralStep({ ...base, main: null, others: [harbor] }), close);
-  assert.equal(ringCentralStep({ ...base, main: null, borrowed: { owner: 'Sam Reed', value: '+12025550130' }, handOver: null, others: [harbor] }), `Casey Hart used Sam Reed’s number (202) 555-0130. Remove their access to it; don’t release the number. ${close}`);
+  const closed = { kept: false }, kept = { kept: true }, out = 'disable their user and turn off SMS and call recording. Don’t delete it: the number stays with the disabled user.';
+  assert.equal(ringCentralStep({ ...base, main, others: [closed] }), `${description} Do the same for each number below.`);
+  assert.equal(ringCentralStep({ ...base, main, others: [closed, kept] }), `${description} Do the same for each number below, except one marked Keep open.`);
+  assert.equal(ringCentralStep({ ...base, main, others: [kept] }), `${description} Keep the number below open.`);
+  assert.equal(ringCentralStep({ ...base, main: { ...main, kept: true }, others: [closed] }), `Keep (202) 555-0124 for Jordan Lee: remove Casey Hart’s user and give the number to Jordan Lee’s. For each number below, ${out}`);
+  assert.equal(ringCentralStep({ ...base, main: null, others: [kept, kept] }), 'Keep the numbers below open.');
+  assert.equal(ringCentralStep({ ...base, main: null, others: [closed, kept] }), `For each number below, except one marked Keep open, ${out}`);
+  assert.equal(ringCentralStep({ ...base, main: null, borrowed: { owner: 'Sam Reed', value: '+12025550130' }, handOver: null, others: [closed] }), `Casey Hart used Sam Reed’s number (202) 555-0130. Remove their access to it; don’t release the number. For each number below, ${out}`);
   assert.equal(ringCentralStep({ ...base, main: null, others: [] }), description);
-  // Two numbers at one company are told apart.
-  assert.match(ringCentralStep({ ...base, main, others: [harbor, { company: 'Harbor Line', number: '+12025550120', kept: true }] }), /same for their user at Harbor Line \(\(202\) 555-0119\)\. Keep the number at Harbor Line \(\(202\) 555-0120\) for Jordan Lee/);
+});
+
+test('an older API sends no rows, so the step still names the companies', () => {
+  assert.equal(unlistedNumbers([]), '');
+  assert.equal(unlistedNumbers([{ company: 'Harbor Line', kept: false }, { company: 'Ridgeline Freight', kept: true }]), ' Disable their user and turn off SMS and call recording at Harbor Line too. Keep the number at Ridgeline Freight open.');
+});
+
+test('names a number at another company by the company, and never by the number in the history', () => {
+  assert.equal(otherNumberTitle({ company: 'Harbor Line', ringCentralOff: 'USER,SMS' }), 'Number at Harbor Line: user and SMS off');
+  assert.equal(otherNumberTitle({ company: 'Harbor Line', ringCentralOff: 'USER,SMS,INBOUND_RECORDING,OUTBOUND_RECORDING' }), 'Number at Harbor Line: user, SMS and call recording off');
+  assert.equal(otherNumberTitle({ company: 'Harbor Line', ringCentralOff: 'SMS,INBOUND_RECORDING' }), 'Number at Harbor Line: SMS and inbound call recording off');
+  assert.equal(otherNumberTitle({ company: 'Harbor Line', ringCentralOff: '' }), 'Number at Harbor Line: still to record');
+  assert.equal(otherNumberTitle({ company: 'Harbor Line', ringCentralOff: '', reset: 'true' }), 'Number at Harbor Line: to record again, because the number or who uses it changed');
+  assert.equal(offPhrase('USER,SMS,INBOUND_RECORDING,OUTBOUND_RECORDING', true), 'User, SMS and call recording off');
+  // Two at one company are told apart by the number itself, on the page only.
+  const all = [{ company: 'Harbor Line', number: '+12025550119' }, { company: 'Harbor Line', number: '+12025550120' }, { company: 'Ridgeline Freight', number: '+12025550121' }];
+  assert.deepEqual(numberPlaces(all.slice(1), all), ['Harbor Line ((202) 555-0120)', 'Ridgeline Freight']);
 });

@@ -200,7 +200,7 @@ integration('Bringing back someone who left (disposable PostgreSQL)', () => {
     await leave(casey.memberId);
     const removal = await removalOf(casey.memberId);
     await db.query(`UPDATE it_removal_tasks SET status = 'COMPLETED' WHERE "requestId" = $1 AND key = 'DISPATCH_GROUP'`, [removal.id]);
-    expect((await options(casey.memberId)).undo.notBack).toEqual({ drivers: [], supports: [expect.objectContaining({ name: 'Sky Support', now: 'Dana Fictional' })], ledTeams: ['Casey team'], seats: [], sharing: [], otherEmails: [], otherNumbers: [] });
+    expect((await options(casey.memberId)).undo.notBack).toEqual({ drivers: [], supports: [expect.objectContaining({ name: 'Sky Support', now: 'Dana Fictional' })], ledTeams: ['Casey team'], seats: [], sharing: [], otherEmails: [], otherNumbers: [], partNumbers: [] });
     // Rehire waits for IT to finish removing access; Undo leaving doesn't.
     expect((await options(casey.memberId)).rehire).toMatchObject({ allowed: false, why: expect.stringMatching(/still removing/) });
     await act(casey.memberId, 'rehire', { firstDay: usDay('latest'), position: 'SUPPORT', supportsMemberId: dana.memberId, email: 'NONE', ringCentral: 'NONE', businessSoftware: false, equipment: false }, 409);

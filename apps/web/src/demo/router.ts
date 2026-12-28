@@ -273,6 +273,12 @@ function written(path: string, body: Record<string, unknown>, role: string) {
     return json(withEmailsLeft({ ...removal, otherEmails: removal.otherEmails!.map(entry => entry === item ? { ...entry, done: did && { did, by: 'HAND' as const, byName: 'You (demo)', at: at(0) } } : entry),
       tasks: removal.tasks.map(task => task.key === 'GOOGLE_WORKSPACE' ? { ...task, status: 'IN_PROGRESS' as const, updatedAt: at(0) } : task),
       activity: [...removal.activity, { id: `${item.id}-recorded`, event: 'OTHER_EMAIL_CLOSED', createdAt: at(0), metadata: { key: 'GOOGLE_WORKSPACE', accountId: item.id, company: item.company, result: did ? 'DONE' : 'UNDONE', by: 'HAND', did } }], request: { ...removal.request, version: removal.request.version + 1 } })); }
+  // Section 95: the same for a number at another company: every part now off.
+  const numbered = match('it/removals/:id/numbers/:id', path);
+  if (numbered) { const removal = removalDetail(numbered[0]), item = removal?.otherNumbers?.find(entry => entry.id === numbered[1]); if (!removal || !item) return notFound();
+    const off = (Array.isArray(body.ringCentralOff) ? body.ringCentralOff : []) as typeof item.off, numbers = removal.otherNumbers!.map(entry => entry === item ? { ...entry, off, done: off.length ? { byName: 'You (demo)', at: at(0) } : null } : entry);
+    return json({ ...removal, otherNumbers: numbers, numbersLeft: { main: removal.numbersLeft!.main, others: numbers.filter(entry => !entry.kept && entry.off.length < 4).map(entry => entry.id) },
+      activity: [...removal.activity, { id: `${item.id}-number`, event: 'OTHER_NUMBER_OFF', createdAt: at(0), byName: 'You (demo)', metadata: { key: 'RINGCENTRAL', accountId: item.id, company: item.company, ringCentralOff: off.join(',') } }], request: { ...removal.request, version: removal.request.version + 1 } }); }
   if (match('google/actions/removal/:id/accounts/:id/close', path)) return json({ email: 'demo', company: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'ARCHIVED'], emailDone: 'ARCHIVED', skipped: [], recorded: true, ...(body.group === true ? { group: { done: 'REMOVED', group: 'the Dispatch group (demo)', recorded: true } } : {}) });
   // Slice 2: the same for an account request, whose task is then completed with its own route below.
   if (match('google/actions/account/:id/close', path)) return json({ email: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'SUSPENDED'], emailDone: 'SUSPENDED', forward: false, skipped: [], recorded: true });

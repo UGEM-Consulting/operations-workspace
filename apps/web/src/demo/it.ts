@@ -1,5 +1,5 @@
 // IT answers (phase 3): IT tasks (setups, removals, leave, account and seat requests) for the people in world.ts.
-import type { ItDetail, ItQueue, ItRequest, ItTask, ItTasks, LeaveDetail, OtherEmail, RemovalCompanyAccount, RemovalDetail, RemovalFollowUp, TaskOutcome, TaskStatus } from '@/features/it/types';
+import type { ItDetail, ItQueue, ItRequest, ItTask, ItTasks, LeaveDetail, OtherEmail, OtherNumber, RemovalCompanyAccount, RemovalDetail, RemovalFollowUp, TaskOutcome, TaskStatus } from '@/features/it/types';
 import type { AccountRequestDetail } from '@/features/it/accounts';
 import type { HelpPossible, HelpSettings, HelpTicket, NeedsYou } from '@/lib/api-schemas';
 import type { SeatRequestDetail } from '@/features/it/seat-request';
@@ -98,9 +98,15 @@ export const REMOVALS = [
 ];
 const account = (n: number, company: string, companyEmail: string, more: Partial<RemovalCompanyAccount> = {}): RemovalCompanyAccount => ({ id: uid(88, n), company, nameUsed: null, companyEmail, ringCentralNumber: null, ringCentralExtension: null, status: 'ACTIVE', keptFor: [], ...more });
 const OTHER_ACCOUNTS: Record<string, RemovalCompanyAccount[]> = {
-  [uid(19, 20)]: [account(1, 'Bluebird Logistics', 'eric.banks@bluebird.example.test', { nameUsed: 'Eric Banks' }), account(2, 'Harbor Line', 'ethan.brooks@harborline.example.test', { ringCentralNumber: '+12025550188', ringCentralExtension: '12' }), account(3, 'Ridgeline Freight', 'loads@ridgeline.example.test', { ringCentralNumber: '+12025550119' })],
+  [uid(19, 20)]: [account(1, 'Bluebird Logistics', 'eric.banks@bluebird.example.test', { nameUsed: 'Eric Banks', ringCentralNumber: '+12025550163', ringCentralExtension: '14' }), account(2, 'Harbor Line', 'ethan.brooks@harborline.example.test', { ringCentralNumber: '+12025550188', ringCentralExtension: '12' }), account(3, 'Ridgeline Freight', 'loads@ridgeline.example.test', { ringCentralNumber: '+12025550119' })],
   [uid(19, 21)]: [account(4, 'Bluebird Logistics', 'tessa.grant@bluebird.example.test'), account(5, 'Cedar Line Carriers', 'tessa.grant@cedar.example.test')],
 };
+/** Section 95: their numbers at other companies: one recorded, one to record, one handed over. */
+function otherNumbersOf(id: string): Pick<RemovalDetail, 'otherNumbers' | 'numbersLeft'> {
+  const numbers: OtherNumber[] = (OTHER_ACCOUNTS[id] ?? []).flatMap(item => item.ringCentralNumber ? [{ id: item.id, company: item.company, nameUsed: item.nameUsed, number: item.ringCentralNumber, extension: item.ringCentralExtension, kept: item.id === uid(88, 3), usedBy: [], before: false,
+    ...(item.id === uid(88, 1) ? { off: ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'] as const satisfies OtherNumber['off'], done: { byName: IT, at: at(0, -1) } } : { off: [], done: null }) }] : []);
+  return { otherNumbers: numbers, numbersLeft: { main: numbers.length > 0, others: numbers.filter(item => !item.kept && item.off.length < 4).map(item => item.id) } };
+}
 function otherEmailsOf(id: string): Pick<RemovalDetail, 'otherEmails' | 'emailsLeft' | 'emailAsked'> {
   const emails: OtherEmail[] = (OTHER_ACCOUNTS[id] ?? []).map(item => ({ id: item.id, company: item.company, nameUsed: item.nameUsed, email: item.companyEmail!, ownSeats: [], mayClose: item.id !== uid(88, 3), partly: null,
     // Slice 2: archived in Google, but Google refused to take them out of that company's Dispatch group.
@@ -121,7 +127,7 @@ export function removalDetail(id: string): RemovalDetail | null {
   const deleting = 'deleting' in removal;
   // Delete works only on the main company domain, and section 88's example shows the main email's button too, so both use it.
   const companyEmail = deleting || id === uid(19, 20) ? `${item.firstName.toLowerCase()}.${item.lastName.toLowerCase()}@northwind.example.test` : item.companyEmail ?? null;
-  return withEmailsLeft({ drafts: true, photos: { profile: true, id: true }, ...removalSeats(id, done), ...otherEmailsOf(id),
+  return withEmailsLeft({ drafts: true, photos: { profile: true, id: true }, ...removalSeats(id, done), ...otherEmailsOf(id), ...otherNumbersOf(id),
     request: { id, memberId: item.id, version: 3, status: removal.scheduled ? 'PENDING' : statusOf(list), scheduled: removal.scheduled, removeNowAt: null, cancelledAt: null, dueOn: day(removal.due), dueDay: day(removal.due), emailAfter: deleting || OTHER_ACCOUNTS[id] ? 'SUSPEND' : 'FORWARD',
       forwardToName: staffName(done ? (item.managerKey ?? 'manager') : 'manager2'), managerName: staffName(item.managerKey ?? 'manager'), recordedByName: staffName(item.managerKey ?? 'manager'), leftAt: item.left !== undefined ? midday(item.left) : null, note: null,
       numberOutcome: done ? 'KEPT' : null, completedAt: done ? midday(removal.due + 1) : null, emailAction: deleting ? 'DELETE' : 'ARCHIVE', emailDone: done ? 'ARCHIVED' : null, ringCentralOff: done ? ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'] : id === uid(19, 20) ? ['USER', 'SMS'] : [],
@@ -131,7 +137,8 @@ export function removalDetail(id: string): RemovalDetail | null {
         ...(id === uid(19, 20) ? { shared: { uses: [], usedBy: [{ kind: 'RINGCENTRAL' as const, value: '+12025550119', users: ['Jordan Lee'] }], handOverToId: uid(5, 2), handOverTo: 'Jordan Lee' } } : {}) } },
     tasks: list.map(task => ({ ...task, guide: checkedGuide('REMOVAL', task.key, task.key === 'GOOGLE_WORKSPACE' ? (deleting ? 'DELETE' : 'ARCHIVE') : '') })), activity: [{ id: `${id}-a1`, event: 'REMOVAL_REQUEST_CREATED', createdAt: at(-5), metadata: {} },
       // Section 84: the older DAT sign-in recorded as ended (the timeline names the account, never the sign-in).
-      ...(id === uid(19, 15) ? [{ id: `${id}-a2`, event: 'SEAT_RECORDED', createdAt: at(0, -1), metadata: { seatId: uid(22, 13), provider: 'DAT', account: 'DAT account not recorded' } }] : [])],
+      ...(id === uid(19, 15) ? [{ id: `${id}-a2`, event: 'SEAT_RECORDED', createdAt: at(0, -1), metadata: { seatId: uid(22, 13), provider: 'DAT', account: 'DAT account not recorded' } }] : []),
+      ...(id === uid(19, 20) ? [{ id: `${id}-a3`, event: 'OTHER_NUMBER_OFF', createdAt: at(0, -1), byName: IT, metadata: { key: 'RINGCENTRAL', accountId: uid(88, 1), company: 'Bluebird Logistics', ringCentralOff: 'USER,SMS,INBOUND_RECORDING,OUTBOUND_RECORDING' } }] : [])],
     // Section 71 part B: a finished removal whose forwarding rule (30 days after the last day) is due.
     followUps: done && item.companyEmail ? [{ ...forwardingFollowUp(id, item.companyEmail, staffName(item.managerKey ?? 'manager'), day('returned' in removal ? 0 : removal.due + 30)), ...('returned' in removal ? { returnedAt: at(0, -2) } : {}) }] : [] });
 }

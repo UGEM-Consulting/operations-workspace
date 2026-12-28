@@ -63,6 +63,11 @@ export class OtherEmailDto {
  @IsInt() @Min(0) version!:number;
  @IsIn(OTHER_EMAIL_OUTCOMES) outcome!:OtherEmailOutcome;
 }
+/** Section 95: every part IT has turned off for one number at another company; none opens it again. */
+export class OtherNumberDto {
+ @IsInt() @Min(0) version!:number;
+ @IsArray() @ArrayMaxSize(4) @IsIn(RINGCENTRAL_OFF,{each:true}) ringCentralOff!:RingCentralOff[];
+}
 export class RemovalTaskDto extends TaskUpdateDto {
  @IsOptional() @IsIn(EMAIL_DONE) emailDone?:EmailDone;
  @IsOptional() @IsArray() @ArrayMaxSize(4) @IsIn(RINGCENTRAL_OFF,{each:true}) ringCentralOff?:RingCentralOff[];
