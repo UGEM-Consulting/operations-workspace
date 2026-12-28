@@ -304,6 +304,8 @@ export async function refreshRemovalSharing(em: EntityManager, memberIds: string
   // One handed over since is theirs to close now, and a corrected one follows its new value.
   const main = (kind: SharedKind, own: string | null | undefined) => {
    const before = handedOverMain(was, kind), now = handedOverMain(next, kind);
+   // The same one written another way isn't a new one: what IT recorded for it stands.
+   if (own && now && sharedKey(kind, own) === sharedKey(kind, now)) return own;
    return now && (!own || (before && sharedKey(kind, own) === sharedKey(kind, before))) ? now : own ?? null;
   };
   removal.profile = { ...next, companyEmail: main('EMAIL', was.companyEmail), ringCentralNumber: main('RINGCENTRAL', was.ringCentralNumber) }; removal.version += 1; await em.save(removal);

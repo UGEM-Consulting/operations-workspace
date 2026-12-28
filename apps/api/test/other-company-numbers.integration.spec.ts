@@ -260,6 +260,18 @@ integration('A leaver’s numbers at other companies (disposable PostgreSQL)', (
     expect([profile.companyEmail, profile.ringCentralNumber]).toEqual(['jordan.work@example.test', MAIN]);
   });
 
+  it('the same handed-over number written another way is not a new one: a change to who uses another account keeps what IT recorded', async () => {
+    const casey = await person('Casey', { ringCentralNumber: MAIN }), jordan = await person('Jordan'), sam = await person('Sam');
+    await share(jordan, casey, MAIN); await leave(casey, { handOverTo: jordan });
+    const harbor = await account(jordan, 'Harbor Line', HARBOR), id = await leave(jordan, { leftAt: `${addDays(usDay('latest'), 5)}T12:00:00.000Z` }), digits = MAIN.replace(/\D/g, '').slice(-10), other = MAIN.startsWith('+') ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}` : `+1${digits}`;
+    await db.query(`UPDATE it_removal_requests SET "dueOn" = $2, profile = jsonb_set(profile, '{ringCentralNumber}', to_jsonb($3::text)) WHERE id = $1`, [id, usDay('latest'), other]);
+    await record(id, harbor, OFF); expect((await step(id, { status: 'COMPLETED', ringCentralOff: OFF })).status).toBe(200);
+    await share(sam, jordan, HARBOR);
+    await db.transaction(em => refreshRemovalSharing(em, [jordan], users.it.id));
+    const page = await detail(id);
+    expect([page.request.profile.ringCentralNumber, page.request.ringCentralOff, page.numbersLeft]).toEqual([other, OFF, { main: false, others: [harbor] }]);
+  });
+
   it('a removal opened before this, with the step finished, opens it again when the handed-over number becomes the main one', async () => {
     const casey = await person('Casey', { ringCentralNumber: MAIN }), jordan = await person('Jordan');
     await share(jordan, casey, MAIN); await leave(casey, { handOverTo: jordan });
