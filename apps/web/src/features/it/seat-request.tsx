@@ -1,6 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
@@ -10,7 +10,8 @@ import { Textarea } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { PageCrumb } from '@/components/shell-context';
 import { useToast } from '@/components/ui/toast';
-import { PageHeader } from '@/components/workspace-ui';
+import { TaskHeader, useKeepWindowOpen } from '@/components/task-window';
+import { focusAfterReload } from './reload-focus';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { RequestBadge, requestTitle, type SeatRequest } from '@/features/load-boards/requests';
 import { PROVIDER } from '@/features/load-boards/seats';
@@ -28,6 +29,10 @@ export function SeatRequestView({ data, readOnly = false }: { data: SeatRequestD
   const router = useRouter(), toast = useToast();
   const { request, person } = data, open = request.status === 'WAITING';
   const [busy, setBusy] = useState(false), [cant, setCant] = useState(false), [error, setError] = useState('');
+  useKeepWindowOpen(busy);
+  // Done here: its buttons are gone, so the title says it.
+  const wasOpen = useRef(open);
+  useEffect(() => { if (wasOpen.current && !open) focusAfterReload('seat-done'); wasOpen.current = open; }, [open]);
   const verb = request.kind === 'ADD' ? 'Seat added' : request.kind === 'MOVE' ? 'Seat moved' : 'Seat ended';
   async function done() {
     if (busy) return; setBusy(true); setError('');
@@ -45,7 +50,7 @@ export function SeatRequestView({ data, readOnly = false }: { data: SeatRequestD
   const lines = !open || readOnly ? [] : requestSeatLines(request, data.pools, person?.status === 'LEFT');
   return <div className="space-y-6">
     <PageCrumb label={person?.name ?? 'Load board seat'} />
-    <PageHeader title={person?.name ?? 'Load board seat'} badge={<RequestBadge status={request.status} />}
+    <TaskHeader title={person?.name ?? 'Load board seat'} badge={<RequestBadge status={request.status} />}
       meta={[<>Asked <LocalTime iso={request.sentAt ?? request.createdAt} format="date" /> by {request.sentBy ?? request.askedBy}</>, [position(person), person?.mc].filter(Boolean).join(' · ')].filter(Boolean)} />
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
       <div className="min-w-0 space-y-6">
@@ -68,7 +73,7 @@ export function SeatRequestView({ data, readOnly = false }: { data: SeatRequestD
       </div>
       <Card><CardHeader title="Who else uses this sign-in" /><CardBody><p className="text-sm">{data.sharedWith.length ? data.sharedWith.join(', ') : 'Nobody else.'}</p></CardBody></Card>
     </div>
-    {cant && <Dialog open onClose={() => setCant(false)} busy={busy} title="Can’t do this seat request" description={requestTitle(request)} actions={<Button type="submit" form="cant-seat">{busy ? 'Saving…' : 'Save'}</Button>}>
+    {cant && <Dialog open onClose={() => setCant(false)} busy={busy} title="Can’t do this seat request" description={[person?.name, requestTitle(request)].filter(Boolean).join(' · ')} actions={<Button type="submit" form="cant-seat">{busy ? 'Saving…' : 'Save'}</Button>}>
       <form id="cant-seat" onSubmit={refuse} className="space-y-4"><Textarea label="Why" name="note" required maxLength={500} rows={3} hint="Whoever asked reads this. Never a password." /><Notice message={error} error /></form>
     </Dialog>}
   </div>;

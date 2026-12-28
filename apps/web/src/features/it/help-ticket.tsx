@@ -11,6 +11,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/status-badge';
 import { PageCrumb } from '@/components/shell-context';
 import { PageHeader } from '@/components/workspace-ui';
+import { taskScroll } from './task-href';
 import { LocalTime } from '@/components/ui/local-time';
 import { useToast } from '@/components/ui/toast';
 import { errorMessage, mutate } from '@/lib/client-api';
@@ -205,7 +206,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
               {ticket.chatKind === 'TEAM' && <><dt className="text-muted-foreground">Private chat</dt><dd>{ticket.privateChat ? 'Open' : 'Not opened yet'}</dd></>}
               {ticket.mentioned && <><dt className="text-muted-foreground">From</dt><dd>A mention of IT</dd></>}
               {ticket.sortedBy && <><dt className="text-muted-foreground">Sorted by</dt><dd>{ticket.sortedBy === 'CLAUDE' ? 'Claude' : 'Rules'}</dd></>}
-              {ticket.linkedKind && ticket.linkedId && <><dt className="text-muted-foreground">IT task</dt><dd><Link className="underline underline-offset-4" href={LINK_HREF[ticket.linkedKind]?.(ticket.linkedId) ?? '/it/tasks'}>Open the linked task</Link></dd></>}
+              {ticket.linkedKind && ticket.linkedId && <><dt className="text-muted-foreground">IT task</dt><dd><Link className="underline underline-offset-4" href={LINK_HREF[ticket.linkedKind]?.(ticket.linkedId) ?? '/it/tasks'} scroll={taskScroll(LINK_HREF[ticket.linkedKind]?.(ticket.linkedId) ?? '')}>Open the linked task</Link></dd></>}
             </dl>
             {data.canWrite && <div className="mt-4 space-y-2 border-t border-border pt-4">
               {ticket.canRemember && !ticket.remembered && ticket.matchedBy === 'USERNAME' && <Checkbox label="Remember this Telegram account for them" checked={remember} onChange={event => setRemember(event.currentTarget.checked)} />}

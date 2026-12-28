@@ -51,13 +51,12 @@ function Shell({ identity, counts, initiallyCollapsed, children }: { identity: I
   const [open, setOpen] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
   const main = useRef<HTMLElement>(null);
-  const pathname = usePathname();
-  const { pageLabel } = useShell();
+  const { pageLabel, page, windowOpen, setWindowHost } = useShell();
   const guarded = useGuardedLink();
   // The server cannot know a record page's name (its PageCrumb runs in the browser), so until hydration the record
   // crumb is a blank placeholder (see Breadcrumbs) instead of announcing the generic "Details" first.
   const hydrated = useSyncExternalStore(subscribeNothing, () => true, () => false);
-  const crumbs = breadcrumbTrail(identity.navigation, pathname, pageLabel ?? (hydrated ? null : ' '));
+  const crumbs = breadcrumbTrail(identity.navigation, page, pageLabel ?? (hydrated ? null : ' '));
   useEffect(() => {
     const media = window.matchMedia('(min-width: 1024px)');
     const close = () => { if (media.matches) drawer.current?.close(); };
@@ -73,26 +72,28 @@ function Shell({ identity, counts, initiallyCollapsed, children }: { identity: I
   function navigate() { drawer.current?.close(); requestAnimationFrame(() => main.current?.focus()); }
   const navigationCounts = counts?.navigation ?? {};
   return <div data-density="compact" className="min-h-dvh bg-background lg:flex">
-    <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:p-4">Skip to content</a>
-    <aside aria-label="Workspace" className={cn('sticky top-0 hidden h-dvh shrink-0 flex-col overflow-y-auto border-r border-sidebar-border bg-sidebar lg:flex lg:w-16', !collapsed && 'xl:w-64')}>
+    <a href="#main" inert={windowOpen} className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:p-4">Skip to content</a>
+    <aside aria-label="Workspace" inert={windowOpen} className={cn('sticky top-0 hidden h-dvh shrink-0 flex-col overflow-y-auto border-r border-sidebar-border bg-sidebar lg:flex lg:w-16', !collapsed && 'xl:w-64')}>
       <Sidebar identity={identity} counts={navigationCounts} collapsed={collapsed} onToggle={toggleCollapsed} />
     </aside>
     <div className="flex min-w-0 flex-1 flex-col">
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border bg-card px-3 sm:px-6">
+      <header inert={windowOpen} className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border bg-card px-3 sm:px-6">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <Button variant="ghost" size="icon" className="shrink-0 lg:hidden" aria-label="Open navigation" aria-expanded={open} aria-controls="workspace-drawer" onClick={() => { drawer.current?.showModal(); setOpen(true); }}><Menu aria-hidden="true" className="size-5" /></Button>
           <Breadcrumbs items={crumbs} onLinkClick={guarded} />
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {(SEARCHERS.includes(identity.user.role) || identity.navigation.some(item => item.href.startsWith('/view/dispatch/') || item.href.startsWith('/view/safety/'))) && <TopSearch key={pathname} />}
+          {(SEARCHERS.includes(identity.user.role) || identity.navigation.some(item => item.href.startsWith('/view/dispatch/') || item.href.startsWith('/view/safety/'))) && <TopSearch key={page} />}
           {counts && counts.unreadNotifications !== null && <NotificationBell unread={counts.unreadNotifications} allHref={identity.navigation.some(item => item.key === 'safetyhome') ? '/safety#updates' : '/dashboard#updates'} />}
           <AppearanceSelect />
         </div>
       </header>
-      <main ref={main} id="main" tabIndex={-1} className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-6 outline-none sm:px-8 sm:py-8 xl:px-10"><SessionEndedAlert />{children}</main>
+      <main ref={main} id="main" tabIndex={-1} inert={windowOpen} className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-6 outline-none sm:px-8 sm:py-8 xl:px-10"><SessionEndedAlert />{children}</main>
       {/* Room under the page for the Co-driver button, so it never covers a page's own buttons at the bottom. */}
-      <footer className={cn('mx-4 border-t py-5 text-xs text-muted-foreground sm:mx-8 xl:mx-10', (identity.coDriver || identity.claimsCoDriver || identity.staffCoDriver) && 'pb-24')}>{brand.displayName} · Internal workspace</footer>
-      <CoDriverDock identity={identity} />
+      <footer inert={windowOpen} className={cn('mx-4 border-t py-5 text-xs text-muted-foreground sm:mx-8 xl:mx-10', (identity.coDriver || identity.claimsCoDriver || identity.staffCoDriver) && 'pb-24')}>{brand.displayName} · Internal workspace</footer>
+      {/* An IT task's window (section 95): beside the page, which is inert while it is open; Co-driver and messages stay in use over it. */}
+      <div ref={setWindowHost} />
+      <div data-beside-window><CoDriverDock identity={identity} /></div>
     </div>
     <dialog ref={drawer} id="workspace-drawer" aria-label="Workspace navigation" onClose={() => setOpen(false)} className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-dvh w-[min(320px,90vw)] max-w-none border-0 bg-sidebar p-0 backdrop:bg-overlay">
       <div className="relative flex min-h-full flex-col">

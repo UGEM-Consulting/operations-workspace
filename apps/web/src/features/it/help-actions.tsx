@@ -13,6 +13,7 @@ import { useToast } from '@/components/ui/toast';
 import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import type { HelpTicket } from '@/lib/api-schemas';
 import type { ItTasks } from './types';
+import { taskScroll } from './task-href';
 
 /** Section 69 and 73: what a help request is about, and how one is closed (with what the person hears). */
 export const HELP_KIND: Record<string, string> = { EMAIL: 'Email', RINGCENTRAL: 'RingCentral', LOAD_BOARD: 'Load board', DEVICE: 'Computer or phone', SIGN_IN: 'Sign-in or password', OTHER: 'Something else' };
@@ -182,7 +183,7 @@ export function HelpBoard({ cards, readOnly }: { cards: Card[]; readOnly: boolea
                   {help && !readOnly && movesFor(card).length > 0 && <DropdownMenu label={`Actions for ${card.team}`} triggerIcon={MoreHorizontal} triggerVariant="ghost" align="end" items={[{ heading: 'Move to…' },
                     ...movesFor(card).map(column => ({ label: column.label, onSelect: () => void move(card, column.key) }))]} />}</span>
               </div>
-              <Link href={card.href} className="mt-1 block rounded-sm font-semibold hover:underline focus-visible:outline-2">{card.name ?? 'Someone'}</Link>
+              <Link href={card.href} scroll={taskScroll(card.href)} className="mt-1 block rounded-sm font-semibold hover:underline focus-visible:outline-2">{card.name ?? 'Someone'}</Link>
               <p className="mt-0.5 line-clamp-2 text-[13px] text-muted-foreground">{summary(card)}</p>
               {!help && card.total > 1 && <div role="img" aria-label={`${card.done} of ${card.total} done`} className="mt-2 h-1.5 overflow-hidden rounded bg-muted">
                 <span className="block h-full rounded-r bg-primary" style={{ width: `${Math.round(card.done / card.total * 100)}%` }} /></div>}

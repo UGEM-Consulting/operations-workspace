@@ -18,7 +18,7 @@ import { Alert } from '@/components/ui/alert';
 import { LocalTime } from '@/components/ui/local-time';
 import { useToast } from '@/components/ui/toast';
 import { Badge, StatusBadge, statusLabel } from '@/components/ui/status-badge';
-import { PageHeader } from '@/components/workspace-ui';
+import { TaskHeader, useKeepWindowOpen } from '@/components/task-window';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { GoogleActionButtons } from '@/features/google/actions';
 import { googleActionTitle } from '@/features/google/action-words';
@@ -57,6 +57,7 @@ export function ItAccountRequestView({ initial, google = null, readOnly = false,
   const closedInGoogle = (words: string | null) => { if (words) setSaid(words); requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById('account-update-CLOSE_EMAIL')?.focus())); };
   // A move's New tasks take their account in the task itself, as the setup checklist does: completing one needs it.
   const [account, setAccount] = useState(''), [extension, setExtension] = useState('');
+  useKeepWindowOpen(pending === 'task');
   const { request, tasks } = data, profile = request.profile, closed = !!request.completedAt || !!request.cancelledAt, busy = !!pending, move = request.kind === 'MOVE';
   const completed = tasks.filter(task => task.status === 'COMPLETED').length;
   // Closing an email records what IT did with it (section 40), starting at what was asked; an older API doesn't ask.
@@ -92,6 +93,8 @@ export function ItAccountRequestView({ initial, google = null, readOnly = false,
         ...(editing.key === 'NEW_EMAIL' ? { companyEmail: account.trim() } : { ringCentralNumber: account.trim(), ringCentralExtension: extension.trim() }) });
       if (taskChanged || !accountChanged) current = await mutate<AccountRequestDetail>(`it/accounts/${request.id}/tasks/${editing.key}`, 'PATCH', { version: current.request.version, status, notes, ...(needsEmailDone && emailDone ? { emailDone } : {}), ...(needsTicks ? { ringCentralOff: turnedOff } : {}) });
       setData(current); setEditing(null); setSaid('');
+      // Finished: the buttons are gone, so the title says it.
+      if (current.request.completedAt) focusAfterReload(`account-update-${editing.key}`);
       // Google's line and button follow the saved task.
       router.refresh();
       toast(current.request.completedAt ? { title: 'Finished', description: `${request.managerName ?? 'The manager'} has been notified.` } : { title: accountChanged && !taskChanged ? `${field!.label} saved` : 'Checklist task updated' });
@@ -110,7 +113,7 @@ export function ItAccountRequestView({ initial, google = null, readOnly = false,
   const title = move ? `New accounts for ${profile.displayName}` : `Close ${profile.displayName}’s ${profile.fromMc ?? ''} account`.replace('  ', ' ');
   return <div className="space-y-6">
     <PageCrumb label={profile.displayName} />
-    <div><PageHeader title={title} badge={request.cancelledAt ? <Badge label="Cancelled" tone="neutral" /> : <StatusBadge status={request.completedAt ? 'COMPLETED' : request.status} />}
+    <div className="has-[>[role=status]:only-child:empty]:mb-0!"><TaskHeader title={title} badge={request.cancelledAt ? <Badge label="Cancelled" tone="neutral" /> : <StatusBadge status={request.completedAt ? 'COMPLETED' : request.status} />}
       meta={[<>Asked by {request.managerName ?? 'a manager'} on <LocalTime iso={request.createdAt} format="date" /></>, move ? `${profile.fromMc ?? 'No MC'} to ${profile.toMc}` : null].filter(Boolean)}
       action={!closed && <div className="flex flex-wrap items-start gap-2">{!readOnly && !emergency && checkNow.button}<Button variant="outline" disabled={busy} onClick={() => void refresh()}><RefreshCw aria-hidden="true" className="size-4" />{pending === 'refresh' ? 'Refreshing…' : 'Refresh'}</Button></div>} />{checkNow.status}</div>
     {request.cancelledAt && <Alert tone="info" title="Cancelled"><p>They’re leaving, so their removal checklist lists what to close now.</p></Alert>}
@@ -135,7 +138,7 @@ export function ItAccountRequestView({ initial, google = null, readOnly = false,
         <p className="text-xs leading-5 text-muted-foreground">{google?.actions?.close && !closed ? 'Checklist updates are records. Only the Google button changes the account, after you confirm.' : 'Checklist updates are manual records; they don’t change accounts for you.'} Don’t put passwords in notes.</p>
       </div>
     </div>
-    {editing && <Dialog open onClose={() => setEditing(null)} title={`Update ${editing.label}`} description={closesNumber ? [profile.displayName, profile.fromMc, phoneLabel(closedNumber)].filter(Boolean).join(' · ') : 'Record the outcome of your manual work.'} busy={!!pending}
+    {editing && <Dialog open onClose={() => setEditing(null)} title={`Update ${editing.label}`} description={[profile.displayName, field ? profile.toMc : profile.fromMc, closesNumber ? phoneLabel(closedNumber) : null].filter(Boolean).join(' · ')} busy={!!pending}
       actions={stale ? <Button onClick={() => { const id = `account-update-${editing.key}`; setEditing(null); void refresh().then(() => focusAfterReload(id)); }}><RefreshCw aria-hidden="true" className="size-4" />Reload</Button> : <Button form="it-account-editor" type="submit">{pending === 'task' ? 'Saving…' : 'Save task'}</Button>}>
       <form id="it-account-editor" onSubmit={update} className="space-y-4">
         {field && <Input label={field.label} name="account" type={field.type} optional={status !== 'COMPLETED'} maxLength={field.max} value={account} autoComplete="off" width="md"

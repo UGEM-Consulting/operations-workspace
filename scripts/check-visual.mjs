@@ -7,6 +7,7 @@
 //   - has more than one main (primary) button in its page header or in one card;
 //   - has a visible button, link or input with no accessible name;
 //   - is a 404, or lands on Access denied (a menu page, or any link a role's pages show it);
+//   - doesn't open an IT task in its window from IT tasks (section 95), or the window has one of the problems above;
 //   - never answers, though the server was given time to come back and the page was asked for again.
 // Each role is asked about one link of every kind it is shown (the same link can open for an administrator and be refused to
 // an IT specialist), and every record linked to is asked for once by some role (up to LINKS_PER_KIND of a kind on staging),
@@ -201,7 +202,8 @@ const MEASURE = `(() => {
     if (el.matches('input,select,textarea')) return false;
     return !!(el.textContent.trim() || [...el.querySelectorAll('img[alt],svg[aria-label]')].some(i => (i.getAttribute('alt') || i.getAttribute('aria-label') || '').trim()));
   };
-  const scope = document.querySelector('main') || document.body;
+  // An IT task's window (section 95) is over the page, which is inert behind it.
+  const inWindow = document.querySelector('[data-task-window]'), scope = inWindow || document.querySelector('main') || document.body;
   const unnamed = [...scope.querySelectorAll('button,a[href],input:not([type=hidden]),select,textarea,[role=button],[role=tab],[role=checkbox],[role=switch],[role=combobox]')]
     .filter(el => visible(el) && !named(el)).map(el => el.outerHTML.replace(/\\s+/g, ' ').slice(0, 90));
   const primary = el => el.matches('[data-slot=button]') && el.classList.contains('bg-primary') && visible(el);
@@ -233,7 +235,8 @@ const MEASURE = `(() => {
     const word = Math.max(0, ...el.textContent.split(/\\s+/).map(w => w.length)); if (word > (line?.word ?? 0)) line = { el, word }; }
   const culprit = found ? label(found) + ' "' + found.textContent.trim().slice(0, 40) + '"' + (cause ? ' (' + Math.round(cause.past) + 'px past its parent)' : '')
     + (line && line.word > 30 ? ', longest word: ' + line.word + ' characters in ' + label(line.el) : '') : '';
-  return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, unnamed, crowded, links, culprit };
+  const inner = inWindow ? Math.max(0, ...[...inWindow.querySelectorAll('.overflow-y-auto')].map(el => el.scrollWidth - el.clientWidth)) : 0;
+  return { overflow: Math.max(inner, document.documentElement.scrollWidth - document.documentElement.clientWidth), unnamed, crowded, links, culprit };
 })()`;
 
 const add = (key, detail) => { (problems[key] ??= []).push(detail); };
@@ -320,13 +323,24 @@ async function check(tab, { role, path, width }) {
   }
   const { m, dead } = seenPage;
   loads++;
-  const k = kind(path); let failed = false;
+  const k = kind(path); let failed = await report(tab, role, k, width, dead === 'ok' ? m : null);
   if (dead !== 'ok') {
     addDead(dead, role, path);
     const shot = screenshots ? await tab.send('Page.captureScreenshot', { format: 'png' }) : {};
     if (shot.result) writeFileSync(join(out, `${role}_${k}_${width}`.replace(/[^\w@-]+/g, '_') + '.png'), Buffer.from(shot.result.data, 'base64'));
     return [];
   }
+  if (path === '/it/tasks') failed = await checkWindow(tab, role, width) || failed;
+  if (failed) {
+    const shot = screenshots ? await tab.send('Page.captureScreenshot', { format: 'png' }) : {};
+    if (shot.result) writeFileSync(join(out, `${role}_${k}_${width}`.replace(/[^\w@-]+/g, '_') + '.png'), Buffer.from(shot.result.data, 'base64'));
+  }
+  return m.links;
+}
+/** Adds what is wrong with what the tab shows: true when anything is. */
+async function report(tab, role, k, width, m) {
+  if (!m) return false;
+  let failed = false;
   // Count sideways scroll only when it is still there a moment later: something shown for an instant (a loading
   // placeholder, the development overlay) isn't what a person sees.
   if (m.overflow > 1) { await sleep(800); const again = await tab.js(MEASURE); if (again) { m.overflow = again.overflow; m.culprit = again.culprit; } }
@@ -334,11 +348,19 @@ async function check(tab, { role, path, width }) {
   for (const error of new Set(tab.errors)) { add(`error: ${k}`, `${role} @${width}: ${error.slice(0, 160)}`); failed = true; }
   for (const item of m.crowded) { add(`two main buttons: ${k} (${item.split(':')[0]})`, `${role} @${width}: ${item}`); failed = true; }
   for (const item of new Set(m.unnamed)) { add(`no accessible name: ${k} ${item.slice(0, 60)}`, `${role} @${width}`); failed = true; }
-  if (failed) {
-    const shot = screenshots ? await tab.send('Page.captureScreenshot', { format: 'png' }) : {};
-    if (shot.result) writeFileSync(join(out, `${role}_${k}_${width}`.replace(/[^\w@-]+/g, '_') + '.png'), Buffer.from(shot.result.data, 'base64'));
-  }
-  return m.links;
+  return failed;
+}
+/** Section 95: clicks the first task on IT tasks that opens in a window, and measures the window. None on the page (staging can have none): nothing to check. */
+async function checkWindow(tab, role, width) {
+  const link = `[...document.querySelectorAll('main a[href^="/it/tasks/accounts/"], main a[href^="/it/tasks/seats/"]')].find(a => a.checkVisibility())`;
+  if (!(await tab.js(`!!${link}`))) return false;
+  tab.errors = [];
+  await tab.js(`${link}.click()`);
+  const opened = `(() => { const title = document.querySelector('[data-task-window] h2'); return !!title && !/^Loading/.test(title.textContent) && document.querySelector('main').inert; })()`;
+  for (let t = 0; t < 90000 && !(await tab.js(opened)); t += 150) await sleep(150);
+  if (!(await tab.js(opened))) { add('no task window: /it/tasks', `${role} @${width}: a task clicked on IT tasks didn't open over it`); return true; }
+  await sleep(500);
+  return report(tab, role, '/it/tasks task window', width, await tab.js(MEASURE));
 }
 
 // 3. Each role's landing page and menu (one tab per role at a time), then every menu page, then one linked page of each kind.

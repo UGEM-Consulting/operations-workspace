@@ -294,3 +294,9 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 
 /* Settings search (section 78): the field a result opened, marked for two seconds. */
 [data-settings-found] { outline: 2px solid var(--ring); outline-offset: 4px; }
+
+/* An IT task's window (section 95, components/task-window.tsx): the page behind doesn't scroll, and a dialog takes the window's
+   place while it is open. The window keeps its scroll and what was typed in it. */
+html:has([data-task-window]) { overflow: hidden; }
+html:has(dialog[open]) [data-task-window] { visibility: hidden; }
+[data-task-window] dialog[open] { visibility: visible; }
