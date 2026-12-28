@@ -1,6 +1,6 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSelectedLayoutSegments } from 'next/navigation';
 import { confirmOnce, guardLeaving, leftRecently, mayLeave, wasAsked } from './back-guard';
 
 /** Return false to keep the person on the page (for example to confirm discarding unsaved changes). */
@@ -17,10 +17,10 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const [label, setLabel] = useState<{ path: string; label: string | null } | null>(null);
   const pathname = usePathname();
   const [windowOpen, setWindowOpen] = useState(false), [windowHost, setWindowHost] = useState<HTMLElement | null>(null), closeFirstRef = useRef<(() => void) | null>(null);
-  // The page before this address: the one behind a window, also when the window goes on to another task.
-  const [trail, setTrail] = useState({ now: pathname, before: pathname });
-  if (trail.now !== pathname) setTrail({ now: pathname, before: windowOpen ? trail.before : trail.now });
-  const page = windowOpen ? trail.before : pathname;
+  // The router's own answer for the page behind a window, right after Back too. This provider is in the workspace's layout, whose
+  // segments follow the page and never the window's slot; a route group's name isn't part of the address.
+  const behind = '/' + useSelectedLayoutSegments().filter(segment => !segment.startsWith('(')).join('/');
+  const page = windowOpen ? behind : pathname;
   // A label belongs to the page that set it, so it never leaks into the next page's breadcrumbs.
   const pageLabel = label?.path === page ? label.label : null;
   const setPageLabel = useCallback((next: string | null, path = window.location.pathname) => setLabel(previous => {

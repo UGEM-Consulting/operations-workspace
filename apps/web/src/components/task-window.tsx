@@ -62,27 +62,30 @@ export function TaskWindow({ children }: { children: ReactNode }) {
       <div className="flex shrink-0 items-start gap-4 border-b bg-card px-4 py-4 sm:px-6">
         <div ref={setTitle} className="min-w-0 flex-1" />
         <div className="flex shrink-0 items-center gap-2">
-          <div ref={setTools} className="hidden sm:block" />
-          {!phone && <Button asChild variant="ghost" size="icon"><a href={pathname} aria-label="Open as a page" title="Open as a page" onClick={event => { if (saving) event.preventDefault(); }}><Maximize2 aria-hidden="true" className="size-4" /></a></Button>}
+          <div ref={setTools} className="hidden items-center gap-2 sm:flex" />
           <Button variant="ghost" size="icon" className="max-sm:size-11" aria-label="Close" title="Close" disabled={saving} onClick={close}><X aria-hidden="true" className="size-5" /></Button>
         </div>
       </div>
+      {/* Outside the part that scrolls, so it is seen wherever the task was left. */}
+      <div className="shrink-0 px-4 pt-4 empty:hidden sm:px-6 sm:pt-6 [&>div]:mb-0"><SessionEndedAlert /></div>
       {/* Room at the end for the Co-driver button, as under a page. */}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-24 pt-4 sm:px-6 sm:pt-6">
-        <SessionEndedAlert />
         <TaskWindowContext.Provider value={value}>{title && tools && children}</TaskWindowContext.Provider>
       </div>
     </div>
   </div>, windowHost);
 }
 
-/** An IT task's header: the page's own on its full page; in the window, its title and buttons go in the window's header (on a phone the buttons lead the content). */
-export function TaskHeader(props: Parameters<typeof PageHeader>[0]) {
+/**
+ * An IT task's header: the page's own on its full page; in the window, its title and buttons go in the window's header (on a phone the
+ * buttons lead the content). noTask: the window shows a task that is loading, failed or gone, so it has no page to open.
+ */
+export function TaskHeader({ noTask = false, ...props }: Parameters<typeof PageHeader>[0] & { noTask?: boolean }) {
   const place = useContext(TaskWindowContext);
-  return place?.title && place.tools ? <WindowHeader {...props} title={props.title} place={{ ...place, title: place.title, tools: place.tools }} /> : <PageHeader {...props} />;
+  return place?.title && place.tools ? <WindowHeader {...props} title={props.title} noTask={noTask} place={{ ...place, title: place.title, tools: place.tools }} /> : <PageHeader {...props} />;
 }
-function WindowHeader({ title, badge, meta, description, action, place }: Parameters<typeof PageHeader>[0] & { place: { title: HTMLElement; tools: HTMLElement; phone: boolean } }) {
-  const heading = useRef<HTMLHeadingElement>(null);
+function WindowHeader({ title, badge, meta, description, action, noTask, place }: Parameters<typeof PageHeader>[0] & { noTask: boolean; place: { title: HTMLElement; tools: HTMLElement; phone: boolean } }) {
+  const heading = useRef<HTMLHeadingElement>(null), pathname = usePathname();
   // The window opened, or shows another task or state: its title is heard first. Someone typing in Co-driver keeps their place.
   useEffect(() => {
     const now = document.activeElement;
@@ -91,11 +94,12 @@ function WindowHeader({ title, badge, meta, description, action, place }: Parame
   }, []);
   return <>
     {createPortal(<>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><h2 ref={heading} id={TITLE} tabIndex={-1} className="text-lg font-semibold outline-none wrap-anywhere">{title}</h2>{badge}</div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><h2 ref={heading} id={TITLE} data-task={noTask ? undefined : ''} tabIndex={-1} className="text-lg font-semibold outline-none wrap-anywhere">{title}</h2>{badge}</div>
       {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
       {meta && <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">{meta.map((item, index) => <li key={index} className="min-w-0 wrap-anywhere">{item}</li>)}</ul>}
     </>, place.title)}
-    {action && (place.phone ? <div className="[&_button]:min-h-11 [&_button]:flex-1">{action}</div> : createPortal(action, place.tools))}
+    {place.phone ? action && <div className="[&_button]:min-h-11 [&_button]:flex-1">{action}</div> : createPortal(<>{action}
+      {!noTask && <Button asChild variant="ghost" size="icon"><a href={pathname} aria-label="Open as a page" title="Open as a page"><Maximize2 aria-hidden="true" className="size-4" /></a></Button>}</>, place.tools)}
   </>;
 }
 
@@ -111,9 +115,9 @@ export function useKeepWindowOpen(saving: boolean) {
 
 /** The window while its task loads. */
 export function TaskWindowLoading() {
-  return <><TaskHeader title="Loading the task…" /><p role="status" className="text-sm text-muted-foreground">This can take up to a minute if the service is starting up.</p></>;
+  return <><TaskHeader noTask title="Loading the task…" /><p role="status" className="text-sm text-muted-foreground">This can take up to a minute if the service is starting up.</p></>;
 }
 /** The task was removed since the list loaded. */
 export function TaskWindowGone() {
-  return <><TaskHeader title="This task isn’t here" /><p className="text-sm">It may have been removed since the list loaded. Close this and refresh the list.</p></>;
+  return <><TaskHeader noTask title="This task isn’t here" /><p className="text-sm">It may have been removed since the list loaded. Close this and refresh the list.</p></>;
 }

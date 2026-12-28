@@ -31,7 +31,7 @@
 // The check asks for every page at once first so they compile together, then checks them in parallel tabs, each tab its
 // own browser context with its own role, and moves on as soon as a page has had no network request for 300ms.
 import { spawn, execSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { availableParallelism, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -350,17 +350,30 @@ async function report(tab, role, k, width, m) {
   for (const item of new Set(m.unnamed)) { add(`no accessible name: ${k} ${item.slice(0, 60)}`, `${role} @${width}`); failed = true; }
   return failed;
 }
-/** Section 95: clicks the first task on IT tasks that opens in a window, and measures the window. None on the page (staging can have none): nothing to check. */
+// The kinds with a window are its route folders, so a kind added there is checked too.
+const WINDOW_KINDS = readdirSync(new URL('../apps/web/src/app/(workspace)/it/tasks/@task/(window)/', import.meta.url)).filter(name => name.startsWith('(.)')).map(name => name.slice(3));
+/** Section 95: from IT tasks, opens one task of each kind that has a window, measures it and closes it with Esc. True when anything is wrong. */
 async function checkWindow(tab, role, width) {
-  const link = `[...document.querySelectorAll('main a[href^="/it/tasks/accounts/"], main a[href^="/it/tasks/seats/"]')].find(a => a.checkVisibility())`;
-  if (!(await tab.js(`!!${link}`))) return false;
-  tab.errors = [];
-  await tab.js(`${link}.click()`);
-  const opened = `(() => { const title = document.querySelector('[data-task-window] #task-window-title'); return !!title && !/^Loading/.test(title.textContent) && document.querySelector('main').inert; })()`;
-  for (let t = 0; t < 45000 && !(await tab.js(opened)); t += 150) await sleep(150);
-  if (!(await tab.js(opened))) { add('no task window: /it/tasks', `${role} @${width}: a task clicked on IT tasks didn't open over it`); return true; }
-  await sleep(500);
-  return report(tab, role, '/it/tasks task window', width, await tab.js(MEASURE));
+  let failed = false;
+  const until = async (what, ms) => { for (let t = 0; t < ms; t += 150) { if (await tab.js(what)) return true; await sleep(150); } return tab.js(what); };
+  for (const kindOf of WINDOW_KINDS) {
+    const link = `[...document.querySelectorAll('main a[href^="/it/tasks/${kindOf}/"]')].find(a => a.checkVisibility())`, k = `/it/tasks window: ${kindOf}`;
+    const wrong = what => { add(`task window: ${kindOf}`, `${role} @${width}: ${what}`); failed = true; };
+    const href = await tab.js(`${link}?.getAttribute('href') ?? ''`);
+    // Staging can have none; the demo always has one of each.
+    if (!href) { if (!STAGING) wrong('no task of this kind to open on IT tasks'); continue; }
+    tab.errors = [];
+    const before = await tab.js('location.href');
+    await tab.js(`${link}.click()`);
+    // data-task: a task's own title, not Loading, a failed load or "This task isn't here".
+    if (!(await until(`!!document.querySelector('[data-task-window] #task-window-title[data-task]') && document.querySelector('main').inert`, 45000))) { wrong("a task clicked on IT tasks didn't open over it"); return true; }
+    await sleep(500);
+    failed = await report(tab, role, k, width, await tab.js(MEASURE)) || failed;
+    for (const type of ['keyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    if (!(await until(`!document.querySelector('[data-task-window]') && !document.querySelector('main').inert && location.href === ${JSON.stringify(before)}`, 10000))) { wrong("Esc didn't close the window back to the list"); return true; }
+    if (!(await until(`document.activeElement?.getAttribute('href') === ${JSON.stringify(href)}`, 3000))) wrong("after closing, the focus isn't on the task it came from");
+  }
+  return failed;
 }
 
 // 3. Each role's landing page and menu (one tab per role at a time), then every menu page, then one linked page of each kind.

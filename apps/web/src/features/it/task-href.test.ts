@@ -31,3 +31,6 @@ test('a kind opens in a window exactly when the window has its page (section 95)
     assert.equal(taskScroll(href), opensWindow(href) ? false : undefined, kind);
   }
 });
+test('a list that fails to load again leaves a task\'s window open: the segment with the window\'s slot catches its own errors', () => {
+  assert.ok(existsSync(new URL('../../app/(workspace)/it/tasks/error.tsx', import.meta.url)));
+});

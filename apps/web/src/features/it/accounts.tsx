@@ -108,7 +108,7 @@ export function ItAccountRequestView({ initial, google = null, readOnly = false,
       {/* Kept in the page while empty, so a screen reader hears it when it fills. */}<span role="status" className={said ? 'mt-1.5 block text-sm text-foreground' : undefined}>{said}</span></>}</>,
     extra: task.key !== 'CLOSE_NUMBER' || !request.ringCentralOff ? undefined : task.status === 'COMPLETED' && !request.ringCentralOff.length ? <OffBefore />
       : request.cancelledAt && !request.ringCentralOff.length ? undefined : <OffParts off={request.ringCentralOff} title="In RingCentral" />,
-    actionBelow: task.key === 'CLOSE_NUMBER' && !!request.ringCentralOff,
+    actionBelow: true,
     action: !closed && !readOnly && <Button id={`account-update-${task.key}`} variant="outline" size="sm" disabled={busy} onClick={() => open(task)}>Update<span className="sr-only">: {task.label}</span></Button> }));
   const title = move ? `New accounts for ${profile.displayName}` : `Close ${profile.displayName}’s ${profile.fromMc ?? ''} account`.replace('  ', ' ');
   return <div className="space-y-6">

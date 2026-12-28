@@ -79,6 +79,8 @@ integration('Load boards connected (disposable PostgreSQL)', () => {
     expect(page.person).toMatchObject({ name: 'Riley Fictional', mc: 'Northwind Freight' });
     await agents.manager.post(`/api/load-board-requests/${asked.id}/done`).set(headers).send({ version: 1 }).expect(403);
     expect((await agents.it.post(`/api/load-board-requests/${asked.id}/done`).set(headers).send({ version: 1 }).expect(201)).body.status).toBe('DONE');
+    // Someone else had it open: whichever version they hold, their page offers Reload.
+    for (const version of [1, 2]) expect((await agents.it.post(`/api/load-board-requests/${asked.id}/done`).set(headers).send({ version }).expect(409)).body.reason).toBe('RELOAD');
     const seats = (await profile(riley)).loadBoardSeats;
     expect(seats).toEqual([expect.objectContaining({ account: 'Northwind DAT', mc: 'Northwind Freight', accountsOnly: false, signInEmail: 'riley@example.test', status: 'ACTIVE' })]);
     expect((await db.query(`SELECT kind FROM portal_notifications WHERE "seatRequestId" = $1 AND "recipientId" = $2`, [asked.id, users.manager.id])).map((row: Row) => row.kind)).toEqual(['IT_SEAT_DONE']);
@@ -158,7 +160,8 @@ integration('Load boards connected (disposable PostgreSQL)', () => {
     // A request for an account they then get a seat on can't be done twice.
     const asked = (await agents.manager.post('/api/load-board-requests').set(headers).send({ memberId: riley, accountId: lk, signInEmail: 'riley@example.test' }).expect(201)).body;
     const lkSeat = (await agents.it.post('/api/load-board-seats').set(headers).send({ memberId: riley, accountId: lk, signInEmail: 'riley@example.test', startedOn: '2025-02-01' }).expect(201)).body.id;
-    expect((await agents.it.post(`/api/load-board-requests/${asked.id}/done`).set(headers).send({ version: 1 }).expect(409)).body.message).toMatch(/already have a seat on this account/);
+    const has = (await agents.it.post(`/api/load-board-requests/${asked.id}/done`).set(headers).send({ version: 1 }).expect(409)).body;
+    expect(has.message).toMatch(/already have a seat on this account/); expect(has.reason).toBeUndefined(); // Can’t do it stays open to them.
     // A move can't send a seat to an account they already hold.
     const holding = await profile(riley);
     expect((await agents.manager.post(`/api/dispatch/members/${riley}/move`).set(headers).send({ version: holding.version, mcId: lakeside, teamId: null, startedAt: usDay('latest'), reason: 'Lakeside.', seats: [{ seatId: seat, action: 'MOVE', accountId: lk }] }).expect(409)).body.message).toBe('They already have a seat on one of those accounts.');

@@ -1134,6 +1134,16 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-28 | S97 design | ux, wording | wording | Later | Tell departments at the start; “slice 3”, not “step 3” | fixed |
 | 2026-12-28 | S97 design, pass 2 | judge | missing-state | Should fix | After a nightly copy the job’s sign-in, and in a new account the job itself, must be made again; no step said so | fixed |
 | 2026-12-28 | S97 design, pass 2 | judge | security-boundary | Should fix | The practice steps led into “Prepare and start” | fixed |
+| 2026-12-28 | S95 slice 3 | accessibility, ux | missing-state | Should fix | The session-ended alert scrolls out of sight in the window | fixed |
+| 2026-12-28 | S95 slice 3 | ux | design-mismatch | Should fix | Sidebar and top bar vanish behind a dialog when the page is scrolled | fixed |
+| 2026-12-28 | S95 slice 3 | architect, engineer, ux | late-response | Should fix | The page behind is guessed from the last address: wrong breadcrumbs, no refresh or focus after Back | fixed |
+| 2026-12-28 | S95 slice 3 | engineer | missing-state | Should fix | A failed list read removes the task window (no it/tasks/error.tsx) | fixed |
+| 2026-12-28 | S95 slice 3 | tests | test-gap | Should fix | The window check passes on the error and not-found windows, with no link, one kind only, and never closes | fixed |
+| 2026-12-28 | S95 slice 3 | ux | stale-version | Should fix | A changed seat request says Reload with no Reload button | fixed |
+| 2026-12-28 | S95 slice 3 | ux | design-mismatch | Should fix | Open as a page shown while loading, failed or not found | fixed |
+| 2026-12-28 | S95 slice 3 | engineer, judge | late-response | Should fix | Back to a task’s full page may open its window over itself | not a problem in the demo; on the staging test list |
+| 2026-12-28 | S95 slice 3 | architect | duplicated-rule | Later | Windowed kinds also listed in the visual check | fixed |
+| 2026-12-28 | S95 slice 3 | ux | design-mismatch | Later | On a phone only one step’s Update is full width | fixed |
 
 ## Proposed checks
 
@@ -1348,6 +1358,12 @@ From the S97 design (Dec 28):
 - **security-boundary:** an API test that lists the tables named like session, challenge, token, code or link, and fails unless restore:prepare clears each one or names it as kept (also S92 slice 1).
 - **missing-state:** the proposed refusal-code table test also covers the jobs’ failure codes, and RESTORED on every page that shows a message’s state.
 - **migration-rollback:** run restore:prepare twice on a schema walked back with undoTo.
+
+From the S95 slice 3 review (Dec 28):
+- **late-response:** in the visual check, from an open window follow a link to a full page, press Back, then close: the breadcrumbs say IT tasks and the focus is on the row (S76 slice 4, S81 slice 5, S89 slices 2a and 2b, S95 slice 3).
+- **missing-state:** a web test that every folder whose layout has a parallel slot has its own error.tsx; built for it/tasks with S95 slice 3.
+- **design-mismatch:** the visual check scrolls IT tasks, opens a task and a dialog, and the sidebar and top bar are still at the top (S95 slices 2 and 3).
+- **stale-version:** every 409 that says Reload has a Reload button on its page (S92 design and slice 4, S95 slices 1 and 3).
 
 ## Built checks
 
