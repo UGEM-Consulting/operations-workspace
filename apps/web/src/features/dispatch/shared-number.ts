@@ -1,5 +1,8 @@
 import { phoneKeyOf, phoneLabel } from '../../lib/phone.ts';
 
+/** The email or number that was handed over to them (section 35): theirs, though their record doesn't hold it. */
+export const handedOverTo = (member: { sharing?: { uses: { kind: string; value: string; handedOver: boolean }[] } }, kind: 'EMAIL' | 'RINGCENTRAL') => member.sharing?.uses.find(item => item.kind === kind && item.handedOver)?.value ?? null;
+
 interface NumberAccount { mc: string | null; companyName: string | null; ringCentralNumber: string | null; status: string }
 /**
  * A shared RingCentral number, as the leaving form names it. One at another company says which and where, since the form shows

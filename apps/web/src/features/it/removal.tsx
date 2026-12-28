@@ -40,7 +40,7 @@ import { seatLine } from '@/features/load-boards/seat-count';
 import { SeatLines } from '@/features/load-boards/seat-lines';
 import { type ItTask, type NumberOutcome, type RemovalDetail, type RemovalSeat, taskDone, taskOutcomes, type TaskOutcome } from './types';
 import { OffBefore, OffParts, OffTicks } from './ringcentral-off';
-import { allOff, handedWords, numberPlaces, offWords, otherNumberTitle, ringCentralStep, unlistedNumbers, TICK_FIRST, usedByLabel, type RingCentralOff } from './ringcentral-words';
+import {allOff, handedWords, numberPlaces, offWords, otherNumberTitle, ringCentralStep, unlistedNumbers, TICK_FIRST, usedByLabel, type RingCentralOff,handedOverToo} from './ringcentral-words';
 import { TaskGuide } from './guides';
 import { actionWord, allEmailsStepText, doneWord, emailDoneOptions, startDone, emailAfterText, emailStepText, type EmailDone } from './email-words';
 
@@ -167,11 +167,15 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
   if(task.key==='RINGCENTRAL')return `${ringCentralStep({name:profile.displayName,description:task.description,main:number?{number,kept:mainNumberKept}:null,borrowed:borrowed('RINGCENTRAL')??null,handOver,others:numbers})}${unlistedNumbers(unlisted)}${!current&&number&&mainNumberKept?' Record the number as Kept.':''}`;
   return task.key==='GOOGLE_WORKSPACE'&&request.emailAfter==='FORWARD'?`${task.description} Forward new email to ${request.forwardToName??'the manager'} for 30 days.`:task.description;
  };
+ const handedToo=(task:ItTask)=>task.key==='GOOGLE_WORKSPACE'?handedOverToo('EMAIL',sharing?.uses,[profile.companyEmail,...(profile.companyAccounts??[]).map(account=>account.companyEmail)])
+  :task.key==='RINGCENTRAL'?handedOverToo('RINGCENTRAL',sharing?.uses,[profile.ringCentralNumber,...(profile.companyAccounts??[]).map(account=>account.ringCentralNumber)]):'';
+ // One handed over to them and closed as their main one is already in its own row.
+ const uses=(sharing?.uses??[]).filter(item=>!item.handedOver||(item.kind==='EMAIL'?item.value.toLowerCase()!==profile.companyEmail?.toLowerCase():!profile.ringCentralNumber||phoneKeyOf(item.value)!==phoneKeyOf(profile.ringCentralNumber)));
  // What was turned off for their main number, on the step itself (section 95): not for a number IT keeps, nor one recorded the older way.
  const offParts=!current||!profile.ringCentralNumber||numberHanded||!request.ringCentralOff||(cancelled&&!request.ringCentralOff.length)?null
   :tasks.some(task=>task.key==='RINGCENTRAL'&&task.status==='COMPLETED')&&!request.ringCentralOff.length?<OffBefore/>:<OffParts off={request.ringCentralOff} title={numbers.length?`Main number ${mainNumber}`:'In RingCentral'}/>;
  const toChecklist=(task:ItTask):ChecklistItem=>({id:task.key,title:task.label,optional:task.optional,status:task.status,note:task.notes||undefined,
-  description:taskText(task),
+  description:taskText(task)+handedToo(task),
   meta:(task.status!=='PENDING'||googleLine(google,task.key)||rcLine(rc,task.key))&&<>{task.status!=='PENDING'&&<>Updated <LocalTime iso={task.updatedAt}/></>}{googleLine(google,task.key)}{rcLine(rc,task.key)}{task.key==='GOOGLE_WORKSPACE'&&!closed&&!readOnly&&<GoogleActionButtons<RemovalDetail> who={profile.displayName} check={google} kind="removal" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE').every(taskDone)} groupLastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE'&&item.key!=='DISPATCH_GROUP').every(taskDone)} others={others.length?{open:othersLeft.length>0,main:!!data.emailsLeft?.main,onDone:(words,version)=>{if(words)setEmailSaid({words,version});focusNextEmail(true);}}:null} onSaved={setData}/>}{task.key==='DISPATCH_GROUP'&&!closed&&!readOnly&&<GoogleGroupButton<RemovalDetail> who={profile.displayName} check={google} kind="removal" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='DISPATCH_GROUP').every(taskDone)} onSaved={setData}/>}</>,
   actionBelow:true,
   extra:task.key==='GOOGLE_WORKSPACE'&&others.length?<><OtherEmails data={data} emails={others} google={google} readOnly={readOnly} said={emailSaid} onSaid={setEmailSaid} onSaved={setData} onReload={refresh}/>{task.guide?<div className="mt-3"><TaskGuide guide={task.guide}/></div>:null}</>:task.key==='BUSINESS_SOFTWARE'&&seatList?<>{seatList}{task.guide?<div className="mt-3"><TaskGuide guide={task.guide}/></div>:null}</>:task.key==='RINGCENTRAL'&&(offParts||numbers.length)?<>{offParts}{numbers.length>0&&<OtherNumbers data={data} numbers={numbers} readOnly={readOnly} onSaved={setData} onReload={refresh}/>}{task.guide?<div className="mt-3"><TaskGuide guide={task.guide}/></div>:null}</>:task.guide?<TaskGuide guide={task.guide}/>:undefined,
@@ -229,7 +233,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
      {label:'Company email',value:profile.companyEmail&&<><span className="block break-all">{profile.companyEmail}</span><span className="-ml-2.5 mt-1 block"><CopyButton text={profile.companyEmail} label="Copy email" size="sm" variant="ghost"/></span></>,emptyLabel:profile.noSetupRecord?'Not recorded':'None recorded'},
      ...(profile.companyEmail&&!emailHanded?[{label:request.emailDone?'Email':'Email afterwards',value:current?emailAfterText(request.emailAction,request.emailAfter==='FORWARD',request.forwardToName,request.emailDone):request.emailAfter==='FORWARD'?`Forward to ${request.forwardToName??'the manager'}, 30 days`:'Suspend only'}]:!profile.companyEmail&&others.length&&request.emailAction?[{label:'Email afterwards',value:actionWord(request.emailAction)}]:[]),
      {label:'RingCentral number',value:mainNumber,mono:true,emptyLabel:profile.noSetupRecord?'Not recorded':'None recorded'},
-     ...(sharing?.uses??[]).map(item=>({label:item.kind==='EMAIL'?'Uses company email':'Uses RingCentral number',value:<><span className="block break-all">{item.kind==='EMAIL'?item.value:phoneLabel(item.value)}</span><span className="block text-[13px] text-muted-foreground">{item.handedOver?'Handed over to them':`${item.owner??'Someone else'}’s, shared`}</span></>})),
+     ...uses.map(item=>({label:item.kind==='EMAIL'?'Uses company email':'Uses RingCentral number',value:<><span className="block break-all">{item.kind==='EMAIL'?item.value:phoneLabel(item.value)}</span><span className="block text-[13px] text-muted-foreground">{item.handedOver?'Handed over to them':`${item.owner??'Someone else'}’s, shared`}</span></>})),
      ...(sharing?.usedBy??[]).map(item=>({label:usedByLabel(item,profile),value:`${item.users.join(', ')}${handOver?` · handed over to ${handOver}`:''}`})),
      ...(profile.ringCentralExtension?[{label:'Extension',value:profile.ringCentralExtension,mono:true}]:[]),
      ...(profile.ringCentralNumber&&!current?[{label:'The number',value:outcomeLabel(request.numberOutcome),emptyLabel:'Chosen in the RingCentral task'}]:[]),
