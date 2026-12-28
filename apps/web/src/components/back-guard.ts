@@ -59,8 +59,9 @@ export function samePage(href: string, here: Place) {
   try { const to = new URL(href, here.href); return to.origin === here.origin && to.pathname === here.pathname; } catch { return false; }
 }
 
-/** Closing an IT task's window comes back to the page behind it, own: that page stays as it was, with what was typed in it. */
-export function comesBack(href: string, own: string | undefined, here: Place) { return !!own && samePage(href, { ...here, pathname: own }); }
+/** Closing an IT task's window comes back to the page behind it, own: that page stays as it was, with what was typed in it.
+ * Not when the window shows the same address: the browser then has no entry for the page, and closing goes further back. */
+export function comesBack(href: string, own: string | undefined, here: Place) { return !!own && own !== here.pathname && samePage(href, { ...here, pathname: own }); }
 
 export function createLeaveGuard(navigation: NavigationLike | null, options: { later?: (task: () => void) => void; now?: () => number; here?: () => Place } = {}) {
   const later = options.later ?? (task => setTimeout(task, 0)), now = options.now ?? Date.now;

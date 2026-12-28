@@ -42,6 +42,8 @@ describe('back guard', () => {
     // '/' is what a full reload (Open as a page) asks with.
     for (const href of ['/it/tasks', '/', '/it/tasks/help/11', '/it/tasks/help/2', `https://elsewhere.test${own}`]) assert.equal(comesBack(href, own, here), false, href);
     assert.equal(comesBack(own, undefined, here), false);
+    // A window with the page's own address took its place in the history, so closing leaves the page too.
+    assert.equal(comesBack(own, own, { ...here, pathname: own }), false);
   });
   it('a button that goes Back asks even when the page behind has the same address', () => {
     const { guard } = setup();

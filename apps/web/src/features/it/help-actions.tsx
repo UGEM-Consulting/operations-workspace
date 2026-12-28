@@ -18,6 +18,8 @@ import { taskScroll } from './task-href';
 /** Section 69 and 73: what a help request is about, and how one is closed (with what the person hears). */
 export const HELP_KIND: Record<string, string> = { EMAIL: 'Email', RINGCENTRAL: 'RingCentral', LOAD_BOARD: 'Load board', DEVICE: 'Computer or phone', SIGN_IN: 'Sign-in or password', OTHER: 'Something else' };
 export const ASKED_HOW: Record<string, string> = { CALL: 'Phone call', PERSON: 'In person', EMAIL: 'Email', TELEGRAM: 'Telegram message not forwarded', OTHER: 'Another way' };
+/** Refused inside a dialog, which hides the request: where to look first. */
+export const CHANGED = 'This request changed meanwhile, so nothing was saved. Cancel to read the latest first, or try again.';
 const CLOSE_OPTIONS = [
   { value: 'FIXED', label: 'Fixed', description: 'They hear it’s done, and can reply within 3 business days if it breaks again.' },
   { value: 'NOT_IT', label: 'Not IT’s', description: 'They hear it isn’t something IT handles, and to ask their manager who can help.' },
@@ -171,7 +173,7 @@ export function HelpBoard({ cards, readOnly }: { cards: Card[]; readOnly: boolea
       if (!(failure instanceof ApiError) || failure.reason?.code !== 'RELOAD') throw failure;
       const ticket = await ticketOf(asking.card);
       setAsking({ ...asking, ticket }); router.refresh();
-      throw new ApiError('This request changed meanwhile, so nothing was saved. Check it, then try again.', 'conflict', 409);
+      throw new ApiError(CHANGED, 'conflict', 409);
     }
   }
   const quiet = (ticket: HelpTicket['ticket']) => !!ticket.quiet || ticket.chatKind === 'NONE';

@@ -17,5 +17,8 @@ Dec 28, 2026. Range 567e69d5..d5dd3b6a on `claude/it-task-window-5`. Reviewers: 
 - The visual check types an answer, presses Esc, and expects one question and the text kept (tests).
 - The View only note follows the API's canWrite (architect).
 
+## Pass 2 (8b70230d)
+Every finding confirmed fixed. Three small gaps found and fixed: a refusal whose card has gone (closed meanwhile) shows by the box; a page isn't told it stays when the window took its place in the history; in a dialog the message says Cancel to read the latest first.
+
 ## Dropped
 - A link that opens a window over a request's own page asks although nothing is lost: the approved sheet says links ask.

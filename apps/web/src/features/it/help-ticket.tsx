@@ -19,7 +19,7 @@ import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import type { HelpTicket } from '@/lib/api-schemas';
 import { PhotoButton } from '@/features/documents/photo-modal';
 import { ViewDocumentButton } from '@/features/documents/document-modal';
-import { ASKED_HOW, CloseDialog, PersonPicker, WaitDialog } from './help-actions';
+import { ASKED_HOW, CHANGED, CloseDialog, PersonPicker, WaitDialog } from './help-actions';
 import { draftReply, onReplyDraft, REPLY_LANGUAGE, type ReplyDraft, type ReplyLanguage } from '@/features/co-driver/reply-draft';
 
 const KIND: Record<string, string> = { EMAIL: 'Email', RINGCENTRAL: 'RingCentral', LOAD_BOARD: 'Load board', DEVICE: 'Computer or phone', SIGN_IN: 'Sign-in or password', OTHER: 'Something else' };
@@ -71,13 +71,13 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
   // Saving switches the buttons off, which drops the focus: the one pressed takes it back.
   const back = (pressed: Element | null) => requestAnimationFrame(() => requestAnimationFrame(() => { if (pressed instanceof HTMLElement && pressed.isConnected && document.activeElement === document.body) pressed.focus(); }));
   // Changed meanwhile (they answered in Telegram, or a colleague did something): the latest loads by itself, with what was typed kept.
-  function refused(failure: unknown) {
+  function refused(failure: unknown, dialog = false) {
     if (!(failure instanceof ApiError) || failure.kind !== 'conflict') return errorMessage(failure);
     router.refresh();
-    return failure.reason?.code === 'RELOAD' ? 'This request changed meanwhile, so nothing was saved. The latest is shown now. Check it, then try again.' : failure.message;
+    return failure.reason?.code === 'RELOAD' ? dialog ? CHANGED : 'This request changed meanwhile, so nothing was saved. The latest is shown now. Check it, then try again.' : failure.message;
   }
   /** A dialog's save: it says why it was refused, as the page does. */
-  const send = async (path: string, method: 'POST', body: unknown) => { try { await mutate(path, method, body); } catch (failure) { throw failure instanceof ApiError ? new ApiError(refused(failure), failure.kind, failure.status) : failure; } };
+  const send = async (path: string, method: 'POST', body: unknown) => { try { await mutate(path, method, body); } catch (failure) { throw failure instanceof ApiError ? new ApiError(refused(failure, true), failure.kind, failure.status) : failure; } };
   /** clear: the box was sent. gone: the button goes once it worked, so the title takes the focus. */
   async function act(path: string, body: Record<string, unknown>, done: string, { clear = false, gone = false } = {}): Promise<boolean> {
     const pressed = document.activeElement;
@@ -89,9 +89,11 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
       router.refresh();
       if (gone) focusAfterReload(''); else if (clear) focusAfterReload(boxId); else back(pressed);
       return true;
-    } catch (failure) { setError(refused(failure)); back(pressed); return false; }
+    } catch (failure) { setError(refused(failure, path === 'person' && picking)); back(pressed); return false; }
     finally { setPending(''); }
   }
+  // A refusal shows by the button pressed; one whose card has gone (closed meanwhile) shows by the box, which stays.
+  const inBox = errorAt === 'reply' || (errorAt !== 'person' && !open && !reopenable);
   const drafted = !!draft && text === draft.draft;
   // Back to the Answer box after a choice that removes the button pressed, so keyboard and screen reader users aren't left at the top.
   const toBox = useCallback((caretAtEnd = false) => requestAnimationFrame(() => {
@@ -176,7 +178,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
             <Textarea id={boxId} label="Note" rows={4} maxLength={2000} value={text} onChange={event => setText(event.currentTarget.value)}
               hint={ticket.source === 'MANUAL' ? 'Added by IT: nobody is messaged, so answers are notes. Never write passwords or codes.' : ticket.source === 'CODRIVER' ? 'From Co-driver for staff, without Telegram: call them or see them in person; answers are notes. Never write passwords or codes.' : ticket.source === 'KEYWORD' ? 'From a group message: nobody was told in the group, so answer them directly; answers are notes. Never write passwords or codes.' : cutOff ? 'Their Telegram was disconnected, so nobody is messaged: call them or see them in person. Answers are notes. Never write passwords or codes.' : 'You forwarded it, so you’re already talking to them: answers are notes. Never write passwords or codes.'} />
             <Checkbox label="I answered them directly" description="Counts as IT’s first answer." checked={direct} onChange={event => setDirect(event.currentTarget.checked)} />
-            <Notice message={errorAt === 'reply' ? error : ''} error />
+            <Notice message={inBox ? error : ''} error />
             <div className="flex flex-wrap gap-2">
               <Button disabled={!text.trim() || !!pending} onClick={() => void act('reply', { text, mode: 'NOTE', direct }, 'Note saved', { clear: true })}>Save note</Button>
               {ticket.status === 'WAITING_IT' && <Button variant="outline" disabled={!!pending} onClick={() => setWaiting(true)}>Wait for them</Button>}
@@ -192,7 +194,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
               <span className="font-semibold text-foreground">Draft from the Co-driver</span> · {REPLY_LANGUAGE[draft.language]}{draft.chosen ? '' : ', the language of their last message'}{draft.group ? ' · group: asked to stay general' : ''} · not sent</p>}
             <Textarea id={boxId} aria-describedby={drafted && open ? `${boxId}-draft ${boxId}-hint` : `${boxId}-hint`} label={open ? 'Answer' : 'Internal note'} rows={4} maxLength={2000} value={text} onChange={event => setText(event.currentTarget.value)}
               hint={ticket.chatKind === 'TEAM' ? 'Team groups see only the number: your answer goes to them privately. Never send passwords or codes.' : 'Sent in the chat, signed IT. Never send passwords or codes.'} />
-            <Notice message={errorAt === 'reply' ? error : ''} error />
+            <Notice message={inBox ? error : ''} error />
             <div className="flex flex-wrap gap-2">
               {open && <><Button disabled={!text.trim() || !!pending || !!rewriting} onClick={() => void act('reply', { text, mode: 'SEND' }, 'Sent', { clear: true })}>Send</Button>
                 <Button variant="outline" disabled={!text.trim() || !!pending || !!rewriting} onClick={() => void act('reply', { text, mode: 'WAIT' }, 'Sent; waiting for them', { clear: true })}>Send and wait for them</Button></>}
