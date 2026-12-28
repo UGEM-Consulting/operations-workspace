@@ -30,3 +30,60 @@ Rules sheet: docs/workflow/sheets/section-96-new-driver-groups.md. Screens: Desi
 3. The claims manager also gets a Telegram message, at most one an hour.
 4. Not included: leaving many groups off at once, and showing whether a person the workspace knows added the bot. The second would be the best evidence for the person who decides.
 5. The Russian answer needs a check by someone who writes Russian before slice 1 ships.
+
+## Fresh review, Dec 28, 2026 (the user asked for the archived section to be reviewed again)
+
+Nothing is built and the section is still archived. Screens and sheet as revised: `docs/new-driver-groups/pages107.cjs`, `docs/workflow/sheets/section-96-new-driver-groups.md`.
+
+### Pass 1
+- **Reviewers:** UX, accessibility, wording, architect, privacy, security and database, each told what Dec 25 settled, to check the 8 pass-2 fixes no second reviewer had checked, and to check the archive's reason against today's code. Then the judge.
+- **Screens:** 24 screenshots, each screen at 1920, 1366 and 390px in a real frame. No sideways scroll on any page.
+- **No Blockers for the design.** Nothing in Telegram alone turns a waiting group on. 17 Should fix after the judge joined the repeats, all written into the sheet and the screens on Dec 28. 7 Later.
+- **The 8 fixes of Dec 25:** 1 and 7 held. 2 held only while the name fits. 3 existed in words only. 4 said three different things. 5 had holes. 6 was half there. 8's list was incomplete.
+
+### What changed in the design
+1. **The older page can't turn a waiting group on with one click.** The new API refuses the old Continue it, and answers "one driver" for a waiting group so the old window opens unticked. The switch is unticked before the API is deployed.
+2. **Edit shows the same warning** whenever it would turn on a group no person has turned on, and a left-off group says who left it off and when.
+3. **Leave off and Turn off save only who and when.** A stranger's chosen name never becomes a saved driver. Link everywhere takes only groups a person turned on.
+4. **The bot's buttons close** when a group stops being on. A tap answers "This question has closed."
+5. **Reports from a group nobody turned on** say "nobody has checked this group" and fill in no driver.
+6. **Two groups with the same name** both say so. The earlier-group question shows only when a person had checked that earlier group.
+7. **"Nobody decided" now has one meaning,** and the rows for a new id, a changed pattern and "Not the same group?" each have one result.
+8. **Two counts, named:** to check (waiting plus on, not checked) for the card, menu, line and GM's row; waiting only for the Telegram message. Groups to check are their own number, apart from reports.
+9. **Drawn:** the window after Yes, a refusal, two drivers with the name, two groups with the name, Edit on a left-off group, the line after each decision.
+10. **A rename never refuses Leave off or Turn off.**
+11. **The hourly message has a mechanism:** at once when nothing was queued in the last hour, otherwise by the hourly reminders run, under one lock.
+12. **Refusals, focus and the line after a decision** are placed and announced; the warning is read out with the window's title.
+13. **The driver is today's picker,** not a one-option list.
+14. **Words:** "Off, waiting"; "claim reports" throughout; one sentence for pinning off; what Leave off and Cancel each do; "A group's name doesn't prove whose group it is".
+15. **The bot answers /claim in an off group at most once in 10 minutes.**
+16. **Slice 1 is split:** 1a (2 days) closes the hole, 1b (3 days) is the card and the window. The old "2 days" was about a week of work.
+
+One judge's fix was changed: the judge put the Telegram message on the hourly run only. The sheet keeps "at once" for the first message, as the user saw it on Dec 25, and uses the hourly run for the rest.
+
+### The open hole today, while the section stays archived
+Checked in the code on dev 55e9ba39. This is finding SEC-1, accepted on Dec 25.
+- **The archive's reason is true for what the bot posts by itself:** fixed words, that group's own report numbers, and the claims manager's own words.
+- **Three things it leaves out:**
+  1. A claim number can reach a group nobody confirmed. When a claims person presses New claim or Add to a claim on that group's report, the bot's status line there becomes "Claim C-… opened" or "Added to claim C-…" (`claim-bot.ts:53-55`), while the status line setting is on. Only the number goes out.
+  2. The claims manager's own words (pinned message, accident steps, photo lists) go to every group that turns itself on, with any name or phone written in them.
+  3. After Continue it, the continuing group can learn whether moved reports are open and how many files they have.
+- **What comes in unchecked:** a stranger's text, photos and Telegram name saved as a report under a real driver's name (`claim-intake.ts:119-126, 666-711`); alerts to the claims manager, and to Safety on a tap of Accident; Claude reads and translations that spend the month's limit; "Link everywhere" attaching the real Safety driver to that group (`claims.ts:399-400`); more than 200 fake reports pushing real ones off the list.
+- **The switch is on by default** (`1793450000000-ClaimReports.ts:15`). Whether production's is ticked wasn't read.
+- **Without a build, the claims manager can:**
+  1. untick "Turn on new driver groups by themselves";
+  2. confirm or turn off every group marked "from the group name, not confirmed";
+  3. press Continue it only after the dispatcher confirms;
+  4. not press New claim, Add or Link everywhere for a report from an unconfirmed group;
+  5. read the three text boxes for names and phone numbers.
+- With the switch unticked three doors stay: an unconfirmed group that is already on comes back on when the bot is re-added; a same-named group still gets a one-click Continue it; Edit on a group with nothing saved opens with its box ticked.
+
+### Left for the user
+1. **Bring section 96 back, or keep it archived?** Recommended: bring back slice 1a at least (2 days), since the hole is wider than "no data goes out" covered.
+2. **Split slice 1** (in the sheet as default 4). Recommended.
+3. **Keep section 65's earlier-group handling, or drop it?** Keep: about a third of the rules stay. Drop: a returning group simply waits, and its old reports stay with the old record. The judge recommends dropping it, as rare and the riskiest path. The sheet keeps it until the user decides.
+4. **Show the driver's dispatcher in the window** when exactly one Safety driver matches, so "ask the driver's dispatcher" can be done. Recommended; not drawn yet.
+5. **Slice 2, the Telegram message.** Recommended to keep: without it nobody is told about a new group.
+6. **A bot line when it is added to a group.** Recommended no; dispatch is told at release.
+7. The three defaults of Dec 25 and the Russian check stand as before.
+8. **Only production can answer:** is the switch ticked, how many groups are on and never confirmed, how many new driver groups a month, and what the three text boxes say.

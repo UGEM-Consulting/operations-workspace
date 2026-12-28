@@ -1166,6 +1166,32 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-28 | S95 slice 5 | tests | test-gap | Later | The visual check never sees the unsaved question | fixed |
 | 2026-12-28 | S95 slice 5 | architect | duplicated-rule | Later | helpTask's View only goes by role, the buttons by canWrite | fixed |
 
+### Section 96 design, fresh review of the archived section (Dec 28)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| 2026-12-28 | S96 design, fresh review | security, database, architect | deploy-overlap | Should fix | The older web’s Continue it and ticked box still turn a waiting group on | fixed |
+| 2026-12-28 | S96 design, fresh review | ux, security, architect | security-boundary | Should fix | Edit turns a group on with no warning and isn’t drawn | fixed |
+| 2026-12-28 | S96 design, fresh review | architect, privacy | privacy-scope | Should fix | A save that leaves a group off keeps a stranger’s name as checked and linkable | fixed |
+| 2026-12-28 | S96 design, fresh review | privacy, security, architect | privacy-scope | Should fix | Taps still save in a group that is off or waiting | fixed |
+| 2026-12-28 | S96 design, fresh review | privacy | privacy-scope | Should fix | Reports from unchecked groups stay filed under the stranger’s name | fixed |
+| 2026-12-28 | S96 design, fresh review | security | security-boundary | Should fix | Same-named groups and an unchecked earlier group make hints point at a stranger | fixed |
+| 2026-12-28 | S96 design, fresh review | architect, database, security | missing-state | Should fix | "Nobody decided" has no stored meaning; new id, pattern and Not the same group? rows | fixed |
+| 2026-12-28 | S96 design, fresh review | ux, architect, wording | duplicated-rule | Should fix | "One rule" is three; the counts say 4 and 3 | fixed |
+| 2026-12-28 | S96 design, fresh review | accessibility, ux, wording | missing-state | Should fix | The window after Yes, continue it isn’t drawn | fixed |
+| 2026-12-28 | S96 design, fresh review | security | stale-version | Should fix | A rename refuses Turn off and Leave off | fixed |
+| 2026-12-28 | S96 design, fresh review | architect, database, wording | limit-accounting | Should fix | The hourly message has no mechanism, two writers and no bound | fixed |
+| 2026-12-28 | S96 design, fresh review | accessibility | accessibility | Should fix | Where refusals show; Enter; focus after the bottom row | fixed |
+| 2026-12-28 | S96 design, fresh review | accessibility, ux, wording | accessibility | Should fix | After-decision messages would be 5-second toasts; Keep on has none | fixed |
+| 2026-12-28 | S96 design, fresh review | accessibility | accessibility | Should fix | The warning isn’t announced | fixed |
+| 2026-12-28 | S96 design, fresh review | ux | design-mismatch | Should fix | The driver is drawn as a Select, not the picker; no rule for 2 matches | fixed |
+| 2026-12-28 | S96 design, fresh review | wording | wording | Should fix | Waiting badge, claims vs claim reports, Leave off, pinning-off, phone line, title | fixed |
+| 2026-12-28 | S96 design, fresh review | security | limit-accounting | Should fix | The /claim answer in off groups has no limit | fixed |
+| 2026-12-28 | S96 design, fresh review | architect | scope-value | Should fix | Slice 1 is about a week, not 2 days | fixed: split into 1a and 1b, for the user to confirm |
+| 2026-12-28 | S96 design, fresh review | architect, ux | scope-value | Later | For the user: section 65 kept or dropped, the dispatcher’s name in the window, slice 2, a bot line when added | for the user |
+| 2026-12-28 | S96 design, fresh review | accessibility, security, architect, database, ux, wording | scope-value | Later | Warning tone for On, not checked; emergency administrator row; list cost with many groups; phone card as the shared table; link wording; Not the same group? past 7 days | open |
+| 2026-12-28 | S96 archived, today’s code | security, privacy | security-boundary | Should fix | SEC-1 is still open; a claim number can reach an unchecked group through the status line | for the user (archived Dec 25) |
+
 ## Proposed checks
 
 Proposed, not built: each waits for the user's word. Ordered by how many findings it would have caught.
@@ -1386,6 +1412,11 @@ From the S95 slice 3 review (Dec 28):
 - **design-mismatch:** the visual check scrolls IT tasks, opens a task and a dialog, and the sidebar and top bar are still at the top (S95 slices 2 and 3).
 - **stale-version:** every 409 that says Reload has a Reload button on its page (S92 design and slice 4, S95 slices 1 and 3).
 
+From the S96 design, fresh review (Dec 28):
+- **privacy-scope / deploy-overlap:** the proposed `claim_chats` table test (S96 design, Dec 25) also covers every tap and the older web’s requests (Continue, Edit ticked with no answer): in a group that isn’t on nothing is saved, nothing is edited, and none of them turns it on.
+- **duplicated-rule:** one fixture with a group in every state; the list, the menu number, the GM’s row and the Telegram count each equal the two named tests, to check and waiting (S96 design and its fresh review).
+- **db-integrity:** two queuers at once for one person leave one CLAIM_GROUP_WAITING row (S96 design, Dec 25 and Dec 28).
+
 ## Built checks
 
 - **1. Masking corpus (built 2026-12-18, the user's word).** `apps/api/test/masking-corpus.ts` holds fictional text with every pattern the rules promise to mask (25 kinds, 34 cases: emails, phones, long numbers, codes, VINs, extensions after "ext", @usernames, group titles, Latin and Cyrillic names with Russian and Kyrgyz case endings, -ия/-ья stems, vowel endings, brackets, short and everyday-word names, the person's own names, numbers and emails, plates, a claim's parties and numbers) and 9 cases of everyday words that must reach Claude as written. `masking-corpus.spec.ts` runs it through `maskText`, `maskForCoDriver`, `maskStepText` (Co-driver step questions, taken out of co-driver.ts for this), `maskNumbered`, `maskPlates` and claims' `Marks.mask`; each function is held only to the patterns its use promises, the rest listed as not promised. Known gaps are in its KNOWN_GAPS list, a ratchet: a gap that gets fixed fails the test until its line is removed. `anthropic-boundary.spec.ts` fails when anything but updates/claude.ts imports the Anthropic SDK, when Anthropic's address or key is named outside the listed files, or when a module not on its list uses ClaudeClient. Both run in CI's API tests. First run: two gaps fixed (the spoken dative Нурие of an -ия name; a Kyrgyz plate 01KG 123ABC, found in review), four left open (rows above: May as a name (Max-style short names were fixed after), Line/Linen over-masked, a plate in four spaced groups, a Kyrgyz plate after bare номер). A new pattern found in review is added to the corpus, not to a rule.
@@ -1594,6 +1625,7 @@ From S90 slice 2 (Dec 23):
 | 2026-12-28 | S97 slice 1 (pass 2) | architect | deploy-overlap | Should fix | The image check on main could hold back the production API | fixed |
 | 2026-12-28 | S97 slice 1 (pass 2) | wording, database | security-boundary | Should fix | Taking the job out left its sign-in and Google key working for 190 days | fixed |
 | 2026-12-28 | S97 slice 1 (pass 2) | wording, security | wording | Should fix | The restore steps use Git Bash, where age may not ask for a passphrase | open (slice 2 practice) |
+| 2026-12-28 | S96 design, fresh review | "On, not checked" in the warning tone; an emergency administrator row in the roles table; page the groups list and work out hints in one query; the phone card as the shared table and a phone window at a real height; "Type the name instead" in both windows; Not the same group? past 7 days while the earlier row waits | scope-value |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
