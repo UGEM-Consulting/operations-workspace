@@ -27,6 +27,8 @@ The first review, below, read the first design. The map, the percent the company
 
 **Proposed checks** (in the log): a list of what each Telegram group purpose may be read for; name columns against the masking list; a script comparing a sheet's quoted words with the screens; a script listing buttons and states with no screen; names that are English words.
 
+**After the full pass:** the user said the map must be used inside the workspace, not in a new tab. The Open in Google Maps link is gone, Price and miles shows the map from the start, and the picture is built right after the miles (decision 16 is settled). Checked by the design session only.
+
 ## Earlier the same day
 
 **Pass 1:** seven reviewers (UX, accessibility, wording, value and structure, security, privacy, database) and the judge. No Blockers, 31 Should fix, 6 Later. All 31 are fixed in the sheet and screens. The ones that mattered most:
@@ -54,7 +56,7 @@ Each has a default in the sheet's "Decisions for the user".
 | Another driver takes a truck owner's truck | refuse, as Dispatch does, or allow with "The owner agreed" | allow with the tick: a sick owner is a likely case |
 | The Claims row and the driver's Safety card | build now, or after the first month's use | after the first month |
 | When the company keeps a percent, who bears it | the first driver pays the extra on the whole agreed pay, or only on what the recovery driver really gets | the whole agreed pay: otherwise the company keeps nothing |
-| Miles from openrouteservice, and Open map in Google Maps | use both, or keep typing the miles | use both: only a city and state, or a ZIP, is sent |
+| Miles from openrouteservice | use it, or keep typing the miles | use it: only a city and state, or a ZIP, is sent |
 
 **From the full pass.** The sheet's decision number is in brackets.
 | Question | Options | Recommended |
@@ -62,10 +64,9 @@ Each has a default in the sheet's "Decisions for the user".
 | The group message (4) | with the truck, as drawn, or without it ("New load recovery LR-0014. Lincoln, NE…") | without: a truck number points to one driver for anyone who knows the fleet, and the truck is one press away |
 | Drivers with records, slice 8 (14) | keep it in this section, as drawn, or take it out to a section of its own | take it out: it is a second design, larger than a slice, and nothing breaks while it waits |
 | The Claims row and linking, slice 7 (15) | keep it here, or a short sheet after the first month | after the first month, keeping only the typed claim number with its reminder |
-| The map (16) | build the miles and the picture together, or compare 10 known trips first, build the miles, and decide the picture after a month | compare first, then the miles: the picture adds a web dependency and a third outside service that gets staff's IP addresses |
 | A typed driver's details (17) | kept as the company's record, like a claim's typed driver, or removed after 3 years | kept: nothing more to build; the other way is a slice of its own, with nothing due before Dec 2029 |
 | How recovery managers learn of a report (18) | Telegram only, or also a bell notice | Telegram only, with the form saying so |
 | Times (19) | the receiver's time as typed, or each person's own time | the receiver's time: nobody converts a rate confirmation by hand, at the cost of "in 17 hours" |
 | The role's name in role lists (20) | "Recovery manager", as drawn, or "Load recovery manager" | "Load recovery manager" in lists, where it sits beside "Recovery code used" |
 
-For 14 to 16 the screens still show what was drawn, so each can be judged by eye. For 17 to 19 the sheet and screens already follow the recommended way.
+For 14 and 15 the screens still show what was drawn, so each can be judged by eye. For 17 to 19 the sheet and screens already follow the recommended way.
