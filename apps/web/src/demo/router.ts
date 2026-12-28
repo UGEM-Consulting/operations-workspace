@@ -2,7 +2,8 @@
 // the API, as the chosen role. Reads answer from fictional records; writes answer success and save nothing. A path it
 // doesn't know answers 404, so its page shows the usual empty or older-API state. Only bundled with DEMO_MODE=1 on a
 // development server: every other build replaces this file with disabled.ts (next.config.ts).
-import { demoRole, identityFor } from './access.ts';
+import { demoRole, identityFor, LOAD_RECOVERY_ROLES } from './access.ts';
+import { loadRecoveries, loadRecovery, loadRecoveryCheck, loadRecoveryOptions, startedLoadRecovery } from './load-recovery.ts';
 import { bringBack, dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, returning, reviewDetail, reviewQueue, reviewSummary, unsentInvitation } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
@@ -106,6 +107,10 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['it/leave/:id', IT, ({ params, role }) => withMemberLinks(leaveDetail(params[0]), role)],
   ['it/accounts/:id', IT, ({ params }) => accountRequest(params[0])],
   ['load-board-requests/:id', [...IT, 'DISPATCHER_MANAGER'], ({ params, role }) => seatRequest(params[0], role)],
+  // Section 98: load recovery.
+  ['load-recoveries', LOAD_RECOVERY_ROLES, ({ query }) => loadRecoveries(query)],
+  ['load-recoveries/options', LOAD_RECOVERY_ROLES, () => loadRecoveryOptions()],
+  ['load-recoveries/:id', LOAD_RECOVERY_ROLES, ({ params, role }) => loadRecovery(params[0], role)],
   // Insurance (phase 4): the claims manager, the GM and administrators.
   // Reports (section 62): each role's tabs, fictional counts that follow the period asked for.
   ['reports/overview', ['SYSTEM_ADMIN', 'GENERAL_MANAGER'], ({ query }) => overviewReport(query)],
@@ -307,6 +312,9 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (path === 'co-driver/reply') return json(coDriverReply(body));
   if (path === 'co-driver/note') return json(typeof body.ticketId === 'string' ? { version: (typeof body.version === 'number' ? body.version : 1) + 1 } : { saved: true });
   if (match('co-driver/uses/:id/useful', path)) return json({ useful: body.useful === true, reason: body.useful === true ? null : typeof body.reason === 'string' ? body.reason : null, note: body.useful === true ? null : typeof body.note === 'string' ? body.note : null });
+  // Section 98: the form's warnings, and a new one opens a recovery that is there.
+  if (path === 'load-recoveries/check') return json(loadRecoveryCheck(body));
+  if (path === 'load-recoveries') return json(startedLoadRecovery(), 201);
   // Section 80: a claims question answers fixed fictional words; a report already handled is refused as the API does.
   if (path === 'claims-co-driver/ask') {
     const answer = claimsCoDriverAnswer(body, role);
@@ -359,7 +367,7 @@ export async function demoResponse(method: string, pathWithQuery: string, role: 
   }
   // requirePage: the page is open to this role when its menu has the key, as the API decides from the same menu.
   const access = match('access/:id', path);
-  if (access) return identityFor(chosen.role).navigation.some(item => item.key === access[0]) ? json({ ok: true }) : json({ message: 'Forbidden' }, 403);
+  if (access) return (access[0] === 'loadrecovery' && LOAD_RECOVERY_ROLES.includes(chosen.role)) || identityFor(chosen.role).navigation.some(item => item.key === access[0]) ? json({ ok: true }) : json({ message: 'Forbidden' }, 403);
   for (const [pattern, roles, handler] of GETS) {
     const params = match(pattern, path);
     if (!params) continue;

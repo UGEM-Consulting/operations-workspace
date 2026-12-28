@@ -1,5 +1,5 @@
 import { ForbiddenException, SetMetadata } from '@nestjs/common';
-import { CLAIMS_ROLES, Role, User, UserStatus, everyRecord } from '../users/user.entity';
+import { CLAIMS_ROLES, LOAD_RECOVERY_ROLES, Role, User, UserStatus, everyRecord } from '../users/user.entity';
 import type { ViewDepartment, ViewGrant } from '../users/view-access';
 import type { MfaStage } from './session';
 export const PUBLIC = 'auth:public';
@@ -45,6 +45,8 @@ const navigation = [
   { key: 'expiring', href: '/safety/expiring', label: 'Expiring documents', section: 'Safety', roles: [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.GENERAL_MANAGER] },
   // The consent forms drivers sign; the Safety manager publishes them.
   { key: 'consents', href: '/safety/consents', label: 'Forms and letters', section: 'Safety', roles: [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.GENERAL_MANAGER] },
+  // Load recovery (section 98). Nobody can have the role until slice 4, which also adds the item for the others.
+  { key: 'loadrecovery', href: '/load-recovery', label: 'Load recovery', section: null, roles: [Role.RECOVERY_MANAGER] },
   // Insurance (section 50): claims (with Driver charges), policies and each MC's company documents.
   { key: 'claims', href: '/insurance/claims', label: 'Claims', section: 'Insurance', roles: CLAIMS_ROLES },
   // Reports sent in Telegram groups, waiting to become claims (section 50 part 5).
@@ -81,10 +83,12 @@ export function accessFor(user: User, grants: ViewGrant[] = []) {
   // Account security stays last, after the departments they view.
   const items = [...own.filter(item => item.section !== 'Account'), ...views, ...own.filter(item => item.section === 'Account')];
   return { navigation: items, viewAccess: grants,
-    landingPage: user.role === Role.VIEWER ? (views.find(item => item.key === 'viewdispatchers') ?? views[0])?.href ?? '/account/security' : user.role === Role.IT_SPECIALIST ? '/it/tasks' : user.role === Role.INSURANCE_CLAIMS_MANAGER ? '/insurance/claims' : user.role === Role.TEAM_LEAD ? '/team'
+    landingPage: user.role === Role.VIEWER ? (views.find(item => item.key === 'viewdispatchers') ?? views[0])?.href ?? '/account/security' : user.role === Role.IT_SPECIALIST ? '/it/tasks' : user.role === Role.INSURANCE_CLAIMS_MANAGER ? '/insurance/claims' : user.role === Role.TEAM_LEAD ? '/team' : user.role === Role.RECOVERY_MANAGER ? '/load-recovery'
     : [Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF].includes(user.role) ? '/safety' : '/dashboard' };
 }
 export function requirePage(user: User, key: string, grants: ViewGrant[] = []): void {
+  // Section 98: until slice 4 the GM and administrators open Load recovery by its address, with no menu item.
+  if (key === 'loadrecovery' && LOAD_RECOVERY_ROLES.includes(user.role) && !user.emergency) return;
   if (!accessFor(user, grants).navigation.some(item => item.key === key)) throw new ForbiddenException();
 }
 /** Whether this role's menu has Dispatchers, so a link to a dispatcher's page opens for them (it doesn't for IT specialists). */

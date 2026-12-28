@@ -385,6 +385,18 @@ export const dispatchDriverOptionsSchema = z.looseObject({ mcs: z.array(z.looseO
 export const existingDriverOptionsSchema = z.looseObject({ staff: z.array(z.looseObject({ id: text, name: text })), units: z.array(z.looseObject({ id: text, number: text, kind: text, ownerOperator: z.boolean(), owner: text })),
   mcs: z.array(z.looseObject({ id: text, name: text, dispatchers: z.array(z.looseObject({ id: text, name: text, team: nullableText })) })) });
 
+// Section 98: load recovery. Only the fields the pages rely on are checked.
+const loadRecoveryRow = z.looseObject({ id: text, numberLabel: text, status: text, problem: text, stoppedAt: text, mcId: text, mc: text, version: z.number(), createdAt: text, driverName: nullableText, truckNumber: nullableText,
+  loadNumber: nullableText, deliveryDue: nullableText, managerId: nullableText, manager: nullableText });
+/** GET /load-recoveries */
+export const loadRecoveryListSchema = z.looseObject({ items: z.array(loadRecoveryRow), counts: z.record(z.string(), z.number()), page: z.number(), pageCount: z.number(), pageSize: z.number(), total: z.number() });
+/** GET /load-recoveries/options */
+const choice = z.looseObject({ id: text, name: text });
+export const loadRecoveryOptionsSchema = z.looseObject({ mcs: z.array(choice), dispatchers: z.array(choice) });
+/** GET /load-recoveries/:id */
+export const loadRecoveryDetailSchema = z.looseObject({ recovery: loadRecoveryRow, mine: z.boolean(),
+  events: z.array(z.looseObject({ id: text, kind: text, body: nullableText, shared: z.boolean(), metadata: fields, by: nullableText, createdAt: text, clearedAt: nullableText })),
+  warnings: z.looseObject({ reported: z.array(z.looseObject({ id: text, numberLabel: text })), busy: z.array(z.looseObject({ id: text, numberLabel: text, name: text })) }) });
 // Section 50: insurance, claims and company documents. Only the fields the pages rely on are checked.
 const mcDocument = z.looseObject({ id: text, kind: text, createdAt: text, replacedAt: nullableText, pageCount: z.number() });
 const mcDocumentSlot = z.looseObject({ kind: text, state: text, current: mcDocument.nullable(), earlier: z.array(mcDocument).optional() });

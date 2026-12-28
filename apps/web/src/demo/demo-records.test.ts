@@ -9,6 +9,7 @@ import { announcementDetailSchema, announcementListSchema, announcementOptionsSc
   itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, securityHistorySchema, waysInSchema, needsYouJobsSchema, systemHealthSchema, accountsRegisterSchema, itTargetsSchema, itCoverSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
+import { loadRecoveryDetailSchema, loadRecoveryListSchema, loadRecoveryOptionsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
 import type { SecurityHistory, StaffSecurity } from '../lib/api-schemas.ts';
 import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema, rcCheckSchema, rcCompareSchema, rcConnectionSchema, rcConnectionsSchema, rcStatusSchema } from '../lib/api-schemas.ts';
@@ -317,6 +318,18 @@ describe('live demo records', () => {
     valid(helpSettingsSchema, await read('settings/help'), 'help settings');
     for (const path of ['telegram/groups', 'users', 'settings/security', 'retention', 'retention/due', 'retention/runs']) assert.equal((await demoResponse('GET', path, 'SYSTEM_ADMIN')).status, 200, path);
     assert.equal((await demoResponse('GET', 'it/tasks', 'DISPATCHER_MANAGER')).status, 403);
+  });
+  it('reads every Load recovery answer with its page’s schema, for its own roles only', async () => {
+    for (const role of ['RECOVERY_MANAGER', 'SYSTEM_ADMIN', 'GENERAL_MANAGER']) {
+      valid(loadRecoveryOptionsSchema, await read('load-recoveries/options', role), 'options');
+      const list = loadRecoveryListSchema.parse(await read('load-recoveries?status=ALL', role));
+      assert.deepEqual(list.items.map(item => item.status).sort(), ['AMOUNTS', 'FINDING', 'FINISHED', 'NEW', 'NOT_NEEDED', 'ON_THE_WAY']);
+      for (const item of list.items) valid(loadRecoveryDetailSchema, await read(`load-recoveries/${item.id}`, role), item.numberLabel);
+      assert.equal((await demoResponse('GET', 'access/loadrecovery', role)).status, 200, role);
+    }
+    for (const role of ['DISPATCHER_MANAGER', 'SAFETY_MANAGER', 'TEAM_LEAD', 'INSURANCE_CLAIMS_MANAGER']) for (const path of ['load-recoveries', 'access/loadrecovery']) assert.equal((await demoResponse('GET', path, role)).status, 403, `${path} as ${role}`);
+    const check = async (body: object) => await (await demoResponse('POST', 'load-recoveries/check', 'RECOVERY_MANAGER', JSON.stringify(body))).json() as { busy: { numberLabel: string }[] };
+    assert.deepEqual((await check({ truckNumber: '#112' })).busy.map(item => item.numberLabel), ['LR-0014']);
   });
   it('reads every Insurance answer with its page’s schema, for the claims roles only', async () => {
     for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'INSURANCE_CLAIMS_MANAGER']) {

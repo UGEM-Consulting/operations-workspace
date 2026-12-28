@@ -57,10 +57,10 @@ export const WAITING_HELP: Record<'WAITING' | 'NO_BOT' | 'NO_EMAIL', { title: st
 };
 /** Who a line of several waiting messages is for; who isn't here is one group or person, and says so in TO. */
 export const TO_MANY: Record<string, string> = { SYSTEM_ADMIN: 'Administrators', DISPATCHER_MANAGER: 'Dispatch managers', IT_SPECIALIST: 'IT specialists', TEAM_LEAD: 'Team leads', SAFETY_LEAD: 'Safety leads',
-  SAFETY_STAFF: 'Safety Managers', VIEWER: 'View only accounts', GENERAL_MANAGER: 'General managers', APPLICANT: 'Applicants', DRIVER: 'Drivers', TEAM_GROUP: 'Teams’ groups', GROUP_TEAM: 'Teams’ groups' };
+  SAFETY_STAFF: 'Safety Managers', VIEWER: 'View only accounts', RECOVERY_MANAGER: 'Recovery managers', GENERAL_MANAGER: 'General managers', APPLICANT: 'Applicants', DRIVER: 'Drivers', TEAM_GROUP: 'Teams’ groups', GROUP_TEAM: 'Teams’ groups' };
 export const TO: Record<string, string> = { SYSTEM_ADMIN: 'An administrator', DISPATCHER_MANAGER: 'A dispatch manager', IT_SPECIALIST: 'An IT specialist', TEAM_LEAD: 'A team lead',
   SAFETY_MANAGER: 'The Safety Director', SAFETY_LEAD: 'A Safety lead', SAFETY_STAFF: 'A Safety Manager', VIEWER: 'A View only account', GENERAL_MANAGER: 'A general manager',
-  INSURANCE_CLAIMS_MANAGER: 'The claims manager', APPLICANT: 'An applicant', DRIVER: 'A driver', TEAM_GROUP: 'A team’s group', GROUP_IT: 'IT’s group', GROUP_SAFETY: 'Safety’s group',
+  INSURANCE_CLAIMS_MANAGER: 'The claims manager', RECOVERY_MANAGER: 'A recovery manager', APPLICANT: 'An applicant', DRIVER: 'A driver', TEAM_GROUP: 'A team’s group', GROUP_IT: 'IT’s group', GROUP_SAFETY: 'Safety’s group',
   GROUP_DISPATCH_MANAGERS: 'Dispatch managers’ group', GROUP_ONBOARDING: 'Onboarding group', GROUP_TEAM: 'A team’s group' };
 export const KIND: Record<string, string> = { SETUP_COMPLETE: 'Setup complete', REVIEW_WAITING: 'Application waiting for review', IT_SETUP_WAITING: 'IT setup waiting',
   IT_REMOVAL_WAITING: 'Removal waiting', IT_REMOVAL_SCHEDULED: 'Removal scheduled', IT_REMOVAL_DUE: 'Removal due', IT_REMOVAL_NOW: 'Remove access now', IT_LEAVE_SUSPEND: 'Leave: suspend',

@@ -62,6 +62,8 @@ export async function deleteMember(em: Q, memberId: string): Promise<string[]> {
   const keys = [...photos.map(photo => memberPhotoKey({ ...photo, memberId })), ...scans.map(scan => paperScanKey({ ...scan, memberId }))];
   // A claim report from Telegram names the dispatcher who sent it (section 50); the report stays, with the sender's Telegram name.
   await em.query(`UPDATE claim_reports SET "senderMemberId" = NULL WHERE "senderMemberId" = $1`, [memberId]);
+  // A load recovery (section 98) keeps going without its dispatcher's name: it says "A former dispatcher".
+  await em.query(`UPDATE load_recoveries SET "dispatcherId" = NULL, "dispatcherRemoved" = true WHERE "dispatcherId" = $1`, [memberId]);
   // Times they came back (section 41) name the removal and setup they reversed, so they go first.
   await em.query(`DELETE FROM member_returns WHERE "memberId" = $1`, [memberId]);
   await deleteChecklists(em, memberId);
@@ -146,6 +148,8 @@ export const KNOWN_REFERENCES = new Set([
   'safety_reminder_deliveries.reminderId',
   // claims (section 50): the links to Safety's driver and unit are cleared; what was typed stays.
   'claims.driverId', 'claims.unitId', 'claim_chats.driverId', 'claim_reports.senderMemberId', 'help_tickets.askerMemberId', 'help_telegram_people.memberId', 'help_possible.askerMemberId',
+  // A load recovery's dispatcher (section 98): the link is emptied.
+  'load_recoveries.dispatcherId',
   // Co-driver uses (section 76 slice 4) name the checklist a step was read from; ON DELETE SET NULL keeps the count and the step's key only.
   'co_driver_uses.setupId', 'co_driver_uses.removalId',
 ]);

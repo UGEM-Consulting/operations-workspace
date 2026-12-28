@@ -400,6 +400,11 @@ describe('IT guides and the Co-driver settings through the BFF (section 76 slice
     assert.equal(allowedEndpoint('PATCH', 'co-driver'), false);
     assert.deepEqual(forwardedQuery('co-driver'), ['ticketId', 'setupId', 'removalId', 'helpList']);
     assert.equal(bodyLimit('co-driver/ask'), 4_400_000);
+    // Section 98 slice 1a: load recovery; its reads are the server pages' own.
+    for (const path of ['', '/check', `/${ID}/start`, `/${ID}/manager`, `/${ID}/not-needed`, `/${ID}/notes`, `/${ID}/notes/clear`]) assert.equal(allowedEndpoint('POST', `load-recoveries${path}`), true, path);
+    assert.equal(allowedEndpoint('PATCH', `load-recoveries/${ID}`), true);
+    for (const path of ['', '/options', `/${ID}`]) assert.equal(allowedEndpoint('GET', `load-recoveries${path}`), false, path);
+    for (const path of [`/${ID}`, `/${ID}/other`, '/not-an-id/start']) assert.equal(allowedEndpoint('POST', `load-recoveries${path}`), false, path);
     assert.equal(allowedEndpoint('PATCH', 'claude-settings/it-admin'), true);
     assert.equal(allowedEndpoint('PATCH', 'claude-settings/co-driver'), true);
     assert.equal(allowedEndpoint('POST', 'claude-settings/co-driver'), false);

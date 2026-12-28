@@ -302,7 +302,7 @@ export const typedNames = (typed: string): string[] => typed.split(/[,;/\n()]+/)
  * and names on accounts, people who asked IT, Safety's drivers in every status, the drivers claims groups are named after, and
  * dispatcher applicants with their American names; legal names on added-by-hand records, corrected details and drivers' applications too.
  * A middle or other name a driver typed freely, or in the title of a Telegram group nobody has
- * confirmed (anyone can choose it), counts only when it reads as a name (typedNames). Telegram usernames people gave are in it. Left
+ * confirmed (anyone can choose it), or on a load recovery (section 98), counts only when it reads as a name (typedNames). Telegram usernames people gave are in it. Left
  * out: the name as a file wrote it, which can hold a company's. The one list for IT's uses and Co-driver for claims. A truck owner's name isn't in it:
  * it is often a company's, whose words (Line, Trucking) would hide ordinary ones.
  */
@@ -317,7 +317,9 @@ export async function knownNames(db: DataSource): Promise<{ people: string[]; gr
       UNION SELECT fields->>key FROM driver_applications, unnest(ARRAY['legalFirstName', 'legalLastName']) AS key
       UNION SELECT fields->>key FROM dispatcher_applications, unnest(ARRAY['firstName', 'lastName', 'preferredAmericanFirstName', 'preferredAmericanLastName']) AS key) x WHERE n IS NOT NULL), '{}') AS people,
     coalesce((SELECT array_agg(n) FROM (SELECT fields->>key AS n FROM driver_applications, unnest(ARRAY['legalMiddleName', 'otherNames']) AS key
-      UNION SELECT "driverName" FROM claim_chats WHERE "confirmedAt" IS NULL) y WHERE n <> ''), '{}') AS typed,
+      UNION SELECT "driverName" FROM claim_chats WHERE "confirmedAt" IS NULL
+      -- Section 98: drivers typed on load recoveries, a word at a time and capitalised, so a long name or one typed in small letters is masked too.
+      UNION SELECT regexp_split_to_table(initcap(name), '\\s+') FROM load_recovery_drivers WHERE kind <> 'CARRIER') y WHERE n <> ''), '{}') AS typed,
     coalesce((SELECT array_agg(t) FROM (SELECT telegram::text AS t FROM existing_member_records UNION SELECT "correctedDetails"->>'telegram' FROM dispatch_members
       UNION SELECT fields->>'telegram' FROM dispatcher_applications) u WHERE t <> ''), '{}') AS usernames,
     -- Group titles and team names (the bot's own lines name the team a message came from: "a message in Stage Red").

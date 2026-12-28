@@ -32,15 +32,15 @@ integration('Identity integration (isolated PostgreSQL database only)', () => {
     BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600, MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64') });
   const headers = { 'x-workspace-key': env.BFF_SHARED_SECRET, origin: env.WEB_ORIGIN, 'x-csrf-protection': '1' };
   const accounts = new Map<Role, User>();
-  let adminSecret = '', viewerSecret = '', gmSecret = '', claimsSecret = '';
+  let adminSecret = '', viewerSecret = '', gmSecret = '', claimsSecret = '', recoverySecret = '';
   const login = (agent: ReturnType<typeof request.agent>, role = Role.SYSTEM_ADMIN) => agent.post('/api/auth/login').set(headers).send({ email: accounts.get(role)!.email, password });
   // Full sign-in: administrators and View only accounts must complete the authenticator step.
   const signIn = async (agent: ReturnType<typeof request.agent>, role = Role.SYSTEM_ADMIN) => {
     const response = await login(agent, role).expect(200);
     // Two-step verification is required for administrators, View only accounts and GMs (section 51).
-    if (role !== Role.SYSTEM_ADMIN && role !== Role.VIEWER && role !== Role.GENERAL_MANAGER && role !== Role.INSURANCE_CLAIMS_MANAGER) return response;
+    if (role !== Role.SYSTEM_ADMIN && role !== Role.VIEWER && role !== Role.GENERAL_MANAGER && role !== Role.INSURANCE_CLAIMS_MANAGER && role !== Role.RECOVERY_MANAGER) return response;
     expect(response.body).toEqual({ mfa: 'verify', landingPage: '/login/mfa' });
-    const verified = await completeMfa(agent, headers, db, accounts.get(role)!.id, role === Role.VIEWER ? viewerSecret : role === Role.GENERAL_MANAGER ? gmSecret : role === Role.INSURANCE_CLAIMS_MANAGER ? claimsSecret : adminSecret);
+    const verified = await completeMfa(agent, headers, db, accounts.get(role)!.id, role === Role.VIEWER ? viewerSecret : role === Role.GENERAL_MANAGER ? gmSecret : role === Role.INSURANCE_CLAIMS_MANAGER ? claimsSecret : role === Role.RECOVERY_MANAGER ? recoverySecret : adminSecret);
     expect(verified.status).toBe(200);
     return verified;
   };
@@ -59,6 +59,7 @@ integration('Identity integration (isolated PostgreSQL database only)', () => {
     viewerSecret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, accounts.get(Role.VIEWER)!.id);
     gmSecret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, accounts.get(Role.GENERAL_MANAGER)!.id);
     claimsSecret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, accounts.get(Role.INSURANCE_CLAIMS_MANAGER)!.id);
+    recoverySecret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, accounts.get(Role.RECOVERY_MANAGER)!.id);
     const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), AuthModule, HealthModule], controllers: [UnclassifiedController] }).compile();
     app = module.createNestApplication();
     closeSessions = installSessions(app, env);

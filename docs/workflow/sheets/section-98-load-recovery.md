@@ -265,7 +265,7 @@ Load management, broker contacts and rates outside a recovery (the broker's name
 
 ### Slices
 Staff see nothing until slice 4. A card or button that belongs to a later slice is absent until then, not shown and refused: the estimate, Edit amounts, the percent and More money from the broker come with 3a; Estimate miles with 5a; the Route card with 5b; receipts with 6.
-- **1a.** The role (the API refuses giving it until slice 4), the tables with every field the three messages read, the list, New load recovery, the page, typed drivers with the place, truck and phone checks, typed names masked for Claude, Edit details, notes and history (3 days).
+- **1a.** The role (the API refuses giving it until slice 4), the tables with every field the three messages read, the list, New load recovery, the page, typed drivers with the place, truck and phone checks, typed names masked for Claude, Edit details, notes and history (3 days). Built Dec 28, 2026. New load recovery is its own page, and leaves out the load's price and the whole trip's miles until 2a, where they can be seen and changed.
 - **1b.** The group purpose, which can never have IT help or claim reports, and the message kinds with their words (1–2 days).
 - **2a.** Price and miles (typed), drivers asked, giving the load with the Safety question, Mark as delivered and Mark as not delivered (3 days).
 - **2b.** A second stop, the first driver going on, a carrier found by the broker, Put back (2–3 days).
@@ -301,4 +301,4 @@ The user approved every default below, with the answers written in 4, 14 to 16 a
 17. **A typed driver's details.** Default: kept as the company's record, like a claim's typed driver, with Clear for what shouldn't be there; nothing more to build, and a "Health or family" reason stays beside the name. The other way removes them 3 years after the last approval or change, as a slice of its own with a Keeping records kind and hold; nothing would be due before Dec 2029.
 18. **How recovery managers learn of a report.** Default: Telegram only, and the form says so. The other way adds a bell notice for them, a new notice kind.
 19. **Times.** Default: the receiver's local time as typed from the rate confirmation, marked "receiver's time", with no "in 17 hours". The other way keeps each person's own time and names the zone in the group message; the reporter then converts the time by hand.
-20. **The role's name** is "Load recovery manager" in lists of roles (Staff accounts, Security). In the account menu and on a recovery's page, where it is clear, it stays "Recovery manager: Riley Stone", and sentences say "a recovery manager".
+20. **The role's name** is "Recovery manager" everywhere, role lists included (the user, Dec 28, 2026).

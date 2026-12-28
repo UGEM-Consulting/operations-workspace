@@ -57,6 +57,7 @@ export const dayLabel = (day: string, year = true) => new Date(middayIso(day.sli
 export const IT_TASK_DEFAULTS: Record<string, string> = { view: 'open', search: '', finished: '', kind: '', late: '', opened: '', helpKind: '', helpSource: '', helpClosed: '', layout: 'board', only: '' };
 // over (14: at this step over 14 days) and cleared (between two days) come from Reports (section 62).
 export const DRIVER_DEFAULTS: Record<string, string> = { status: 'OPEN', search: '', over: '', cleared: '' };
+export const LOAD_RECOVERY_DEFAULTS: Record<string, string> = { status: 'OPEN', search: '' };
 export const PROMOTION_DEFAULTS: Record<string, string> = { status: 'PENDING', search: '' };
 export const DISPATCH_DRIVER_DEFAULTS: Record<string, string> = { status: 'READY', search: '' };
 export function queueHref(path: string, filters: Record<string, string>, changes: Record<string, string>) {

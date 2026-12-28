@@ -3,8 +3,8 @@
 import { demoChoice } from '../lib/demo-roles.ts';
 import { STAFF, type StaffKey } from './world.ts';
 
-const ADMIN = 'SYSTEM_ADMIN', GM = 'GENERAL_MANAGER', DM = 'DISPATCHER_MANAGER', IT = 'IT_SPECIALIST', SD = 'SAFETY_MANAGER', SL = 'SAFETY_LEAD', SM = 'SAFETY_STAFF', TL = 'TEAM_LEAD', CLAIMS = 'INSURANCE_CLAIMS_MANAGER';
-const STAFF_ROLES = [ADMIN, GM, DM, IT, SD, SL, SM, TL, CLAIMS, 'VIEWER'];
+const ADMIN = 'SYSTEM_ADMIN', GM = 'GENERAL_MANAGER', DM = 'DISPATCHER_MANAGER', IT = 'IT_SPECIALIST', SD = 'SAFETY_MANAGER', SL = 'SAFETY_LEAD', SM = 'SAFETY_STAFF', TL = 'TEAM_LEAD', CLAIMS = 'INSURANCE_CLAIMS_MANAGER', RECOVERY = 'RECOVERY_MANAGER';
+const STAFF_ROLES = [ADMIN, GM, DM, IT, SD, SL, SM, TL, CLAIMS, RECOVERY, 'VIEWER'];
 const CLAIMS_ROLES = [ADMIN, GM, CLAIMS];
 const SAFETY = [ADMIN, SD, SL, SM, GM];
 const NAVIGATION: { key: string; href: string; label: string; section: string | null; roles: string[] }[] = [
@@ -12,6 +12,8 @@ const NAVIGATION: { key: string; href: string; label: string; section: string | 
   { key: 'myteam', href: '/team', label: 'My team', section: null, roles: [TL] },
   { key: 'teamdrivers', href: '/team/drivers', label: 'Drivers', section: null, roles: [TL] },
   { key: 'teamannouncements', href: '/team/announcements', label: 'Announcements', section: null, roles: [TL] },
+  // Until slice 4 the GM and administrators open it by its address (LOAD_RECOVERY_ROLES, below).
+  { key: 'loadrecovery', href: '/load-recovery', label: 'Load recovery', section: null, roles: [RECOVERY] },
   { key: 'invitations', href: '/onboarding/invitations', label: 'Invitations', section: 'Onboarding', roles: [ADMIN, DM, GM] },
   { key: 'applications', href: '/onboarding/applications', label: 'Applications', section: 'Onboarding', roles: [ADMIN, DM, GM] },
   { key: 'documents', href: '/onboarding/documents', label: 'Documents', section: 'Onboarding', roles: [ADMIN, DM, GM] },
@@ -42,8 +44,10 @@ const NAVIGATION: { key: string; href: string; label: string; section: string | 
   { key: 'security', href: '/account/security', label: 'Account security', section: 'Account', roles: STAFF_ROLES },
 ];
 
+export const LOAD_RECOVERY_ROLES = [ADMIN, GM, RECOVERY];
+
 /** The fictional staff account each switcher role signs in as. */
-const STAFF_FOR: Record<string, StaffKey> = { SYSTEM_ADMIN: 'admin', GENERAL_MANAGER: 'gm', DISPATCHER_MANAGER: 'manager', IT_SPECIALIST: 'it', SAFETY_MANAGER: 'safetyDirector', SAFETY_STAFF: 'safetyManager', TEAM_LEAD: 'teamLead', INSURANCE_CLAIMS_MANAGER: 'claims' };
+const STAFF_FOR: Record<string, StaffKey> = { SYSTEM_ADMIN: 'admin', GENERAL_MANAGER: 'gm', DISPATCHER_MANAGER: 'manager', IT_SPECIALIST: 'it', SAFETY_MANAGER: 'safetyDirector', SAFETY_STAFF: 'safetyManager', TEAM_LEAD: 'teamLead', INSURANCE_CLAIMS_MANAGER: 'claims', RECOVERY_MANAGER: 'recovery' };
 /** The chosen role and its account; the administrator when the cookie is missing or names something else. */
 export const demoRole = (role: string | undefined) => { const choice = demoChoice(role); return { role: choice.role as string, label: choice.label, staff: STAFF_FOR[choice.role] }; };
 
@@ -52,7 +56,7 @@ export function identityFor(role: string | undefined) {
   const chosen = demoRole(role), user = STAFF[chosen.staff];
   const own = NAVIGATION.filter(item => item.roles.includes(chosen.role)).map(({ key, href, label, section }) => ({ key, href, label, section }));
   const navigation = [...own.filter(item => item.section !== 'Account'), ...own.filter(item => item.section === 'Account')];
-  const landingPage = chosen.role === IT ? '/it/tasks' : chosen.role === CLAIMS ? '/insurance/claims' : chosen.role === TL ? '/team' : [SD, SL, SM].includes(chosen.role) ? '/safety' : '/dashboard';
+  const landingPage = chosen.role === IT ? '/it/tasks' : chosen.role === CLAIMS ? '/insurance/claims' : chosen.role === RECOVERY ? '/load-recovery' : chosen.role === TL ? '/team' : [SD, SL, SM].includes(chosen.role) ? '/safety' : '/dashboard';
   // Section 76: the Co-driver button, on in the demo for IT and everyday administrators.
   return { user: { ...user, status: 'ACTIVE', mfaEnabled: true, mfaMethod: 'TOTP' as const }, navigation, viewAccess: [], landingPage, coDriver: chosen.role === IT || chosen.role === ADMIN,
     // Section 80: the claims Co-driver for the Claims manager and the administrator (never the GM for now).

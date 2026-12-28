@@ -33,7 +33,7 @@ const KIND: Record<string, [string, StatusTone]> = {
 const STATE: Record<string, string> = { ACTIVE: 'Active', SUSPENDED: 'Suspended', ARCHIVED: 'Archived', NOT_FOUND: 'No user' };
 const STATUS: Record<string, string> = { ACTIVE: 'Active', ONBOARDING: 'Onboarding', LEFT: 'Left', INACTIVE: 'Staff sign-in turned off', SYSTEM_ADMIN: 'Administrator', IT_SPECIALIST: 'IT',
   DISPATCHER_MANAGER: 'Dispatch manager', GENERAL_MANAGER: 'General manager', TEAM_LEAD: 'Team lead', SAFETY_MANAGER: 'Safety Director', SAFETY_STAFF: 'Safety Manager',
-  SAFETY_LEAD: 'Safety lead', VIEWER: 'View only', INSURANCE_CLAIMS_MANAGER: 'Claims manager' };
+  SAFETY_LEAD: 'Safety lead', VIEWER: 'View only', INSURANCE_CLAIMS_MANAGER: 'Claims manager', RECOVERY_MANAGER: 'Recovery manager' };
 const googleSays = (row: CompareRow): ReactNode => {
   if (!row.google) return 'Not read: another company’s Google account';
   const parts = [STATE[row.google.state] ?? 'Checked'];

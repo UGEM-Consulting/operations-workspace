@@ -13,6 +13,8 @@ import { removeEmailEnrolment } from '../auth/mfa.service';
 import { handOver, openRecords, RESPONSIBLE_ROLES } from '../onboarding/hand-over';
 import { companyEmailOf, syncSignIns } from '../dispatch/lead-sign-in';
 import { checkedGrants, ownsDepartment, saveGrants, viewGrants, type ViewGrant } from './view-access';
+/** Section 98: Load recovery isn't open to staff yet. Slice 4 takes this refusal away. */
+const NO_RECOVERY_MANAGER = 'Recovery managers can’t be added yet. Load recovery isn’t open to staff.';
 type Editable = 'firstName' | 'lastName' | 'email' | 'role' | 'status';
 const EDITABLE: Editable[] = ['firstName', 'lastName', 'email', 'role', 'status'];
 // Audit event per kind of change. Names change nothing about access; the others end the user's sessions.
@@ -48,6 +50,7 @@ export class UsersService {
    * Either way someone else knows it, so the user must replace it at the first sign-in.
    */
   async create(dto: CreateUserDto, actor: User) {
+    if (dto.role === Role.RECOVERY_MANAGER) throw new BadRequestException(NO_RECOVERY_MANAGER);
     const { password, memberId, viewAccess, code, ...fields } = dto;
     const grants = checkedGrants(dto.role, viewAccess ?? []);
     const generatedPassword = password === undefined ? generatePassword() : undefined;
@@ -112,6 +115,7 @@ export class UsersService {
         const repo = manager.getRepository(User);
         const user = await repo.createQueryBuilder('user').addSelect('user.authVersion').setLock('pessimistic_write').where('user.id = :id', { id }).getOne();
         if (!user) throw new NotFoundException();
+        if (dto.role === Role.RECOVERY_MANAGER && user.role !== Role.RECOVERY_MANAGER) throw new BadRequestException(NO_RECOVERY_MANAGER);
         if (id === actor.id && ((dto.role && dto.role !== Role.SYSTEM_ADMIN) || dto.status === UserStatus.INACTIVE)) throw new BadRequestException('You cannot remove your own administrator access');
         if (user.role === Role.SYSTEM_ADMIN && user.status === UserStatus.ACTIVE && ((dto.role && dto.role !== Role.SYSTEM_ADMIN) || dto.status === UserStatus.INACTIVE)) {
           if (await repo.countBy({ role: Role.SYSTEM_ADMIN, status: UserStatus.ACTIVE }) <= 1) throw new BadRequestException('At least one active administrator is required');
