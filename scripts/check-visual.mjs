@@ -356,8 +356,8 @@ async function checkWindow(tab, role, width) {
   if (!(await tab.js(`!!${link}`))) return false;
   tab.errors = [];
   await tab.js(`${link}.click()`);
-  const opened = `(() => { const title = document.querySelector('[data-task-window] h2'); return !!title && !/^Loading/.test(title.textContent) && document.querySelector('main').inert; })()`;
-  for (let t = 0; t < 90000 && !(await tab.js(opened)); t += 150) await sleep(150);
+  const opened = `(() => { const title = document.querySelector('[data-task-window] #task-window-title'); return !!title && !/^Loading/.test(title.textContent) && document.querySelector('main').inert; })()`;
+  for (let t = 0; t < 45000 && !(await tab.js(opened)); t += 150) await sleep(150);
   if (!(await tab.js(opened))) { add('no task window: /it/tasks', `${role} @${width}: a task clicked on IT tasks didn't open over it`); return true; }
   await sleep(500);
   return report(tab, role, '/it/tasks task window', width, await tab.js(MEASURE));
