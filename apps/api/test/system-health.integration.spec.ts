@@ -171,6 +171,18 @@ integration('System health’s job states (disposable PostgreSQL)', () => {
     } finally { rcOpens = true; await db.query('DELETE FROM rc_connections'); }
   });
 
+  it('says Not set up for the nightly copy until it has run, and brings a failed night to Needs you once 36 hours have no good copy (section 97)', async () => {
+    await db.query(`DELETE FROM job_runs WHERE job = 'DATABASE_COPY'`);
+    expect(await job('DATABASE_COPY')).toMatchObject({ state: 'NOT_SET_UP', needsLook: false, needsYou: false });
+    await ran('DATABASE_COPY', ago(35 * HOUR));
+    expect((await job('DATABASE_COPY')).state).toBe('WORKING');
+    await ran('DATABASE_COPY', ago(11 * HOUR), 'failed', 'DB_COPY_REFUSED');
+    expect(await job('DATABASE_COPY')).toMatchObject({ state: 'FAILING', failureCode: 'DB_COPY_REFUSED', needsYou: false });
+    expect(await job('DATABASE_COPY', new Date(now.getTime() + HOUR))).toMatchObject({ state: 'FAILING', needsYou: true });
+    await ran('DATABASE_COPY', ago(36 * HOUR)); await db.query(`UPDATE job_runs SET "lastFailedAt" = NULL WHERE job = 'DATABASE_COPY'`);
+    expect(await job('DATABASE_COPY')).toMatchObject({ state: 'LATE', needsYou: true });
+  });
+
   it('gives administrators’ Needs you only the jobs that stopped, and leaves out an MC whose key Google refused unless nobody else says so (slice 2)', async () => {
     const real = new Date(), before = (ms: number) => new Date(real.getTime() - ms);
     const home = async (emergency = false) => (await health.forNeedsYou({ emergency } as never)).jobs.map(line => [line.job, line.mcName ?? null, line.state]);

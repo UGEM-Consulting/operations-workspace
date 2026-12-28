@@ -219,7 +219,7 @@ export function retryAdvice(channel: string, data: Pick<SystemHealth, 'jobs'> & 
 export function problems(data: Pick<SystemHealth, 'jobs' | 'messages' | 'waiting' | 'reachedNobody'> & { setup: Pick<SystemHealth['setup'], 'telegram' | 'email'> }) {
   const keys = sortJobs(data.jobs.filter(needsLook)).flatMap(job => {
     const state = stateOf(job);
-    return state === 'FAILING' ? job.reason ?? job.failureCode ?? [] : state === 'LATE' && job.job === 'TELEGRAM_READ' ? 'LATE_TELEGRAM' : state;
+    return state === 'FAILING' ? job.reason ?? job.failureCode ?? [] : state === 'LATE' && job.job === 'TELEGRAM_READ' ? 'LATE_TELEGRAM' : state === 'LATE' && job.job === 'DATABASE_COPY' ? 'LATE_COPY' : state;
   });
   // Reading Telegram late says what the plain Late says, and more.
   const ofJobs = new Set<string | null>(keys.map(key => sameProblem(key === 'LATE' && keys.includes('LATE_TELEGRAM') ? 'LATE_TELEGRAM' : key)));

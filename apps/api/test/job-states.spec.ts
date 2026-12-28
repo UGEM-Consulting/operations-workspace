@@ -10,10 +10,10 @@ const facts = (over: Partial<JobFacts> = {}): JobFacts => ({ rule: JOB_RULES.SAF
 const state = (over: Partial<JobFacts> = {}, since = started, at = now) => jobState(facts(over), since, at);
 
 describe('a background job’s state (section 90)', () => {
-  it('is Late after 3 of its usual times, never under 15 minutes, for every job', () => {
+  it('is Late after 3 of its usual times, never under 15 minutes, or its own time, for every job', () => {
     const minutes = Object.fromEntries([...JOBS, 'RC_READ' as const].map(job => [job, lateAfter(JOB_RULES[job]) / MIN]));
     expect(minutes).toEqual({ SENDING_EMAIL: 30, TELEGRAM_READ: 15, STAFF_ALERTS: 15, APPLICANT_UPDATES: 15, TELEGRAM_GROUPS: 15, ANNOUNCEMENTS: 15, LEAVING: 30, SAFETY_REMINDERS: 30, INSURANCE_REMINDERS: 180, RETENTION: 180,
-      SIGNED_COPIES_APPLICANTS: 15, SIGNED_COPIES_DRIVERS: 15, SCAN_SWEEPER: 1080, CLAIM_VIDEOS: 15, HELP_REQUESTS: 30, GOOGLE_READ: 180, RC_READ: 180, REMOVAL_FOLLOW_UPS: 180, GOOGLE_TRANSFERS: 45 });
+      SIGNED_COPIES_APPLICANTS: 15, SIGNED_COPIES_DRIVERS: 15, SCAN_SWEEPER: 1080, CLAIM_VIDEOS: 15, DATABASE_COPY: 2160, HELP_REQUESTS: 30, GOOGLE_READ: 180, RC_READ: 180, REMOVAL_FOLLOW_UPS: 180, GOOGLE_TRANSFERS: 45 });
   });
   it('turns Late exactly at its time and says when it should have finished', () => {
     const last = ago(30 * MIN);

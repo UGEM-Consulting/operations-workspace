@@ -82,7 +82,7 @@ export function users(): (StaffUser & { memberId: string | null; mustChangePassw
 export const securitySettings = () => ({ mfaRequiredFor: 'ADMINS' });
 
 /** GET retention, retention/due and retention/runs: the schedule (deleting off), what is due and the log. */
-export const retention = (): RetentionOverview => ({ deleting: false, changedAt: null, changedBy: null, firstDeletion: null, today: day(0), noticeDays: 14,
+export const retention = (): RetentionOverview => ({ deleting: false, changedAt: null, changedBy: null, firstDeletion: null, today: day(0), noticeDays: 14, inCopies: true,
   kinds: [{ kind: 'APPLICATIONS', label: 'Dispatcher applications not approved', period: '2 years after the last change', why: 'Employment records rule (adviser to confirm)', pastIt: 2 },
     { kind: 'DRIVER_APPLICATIONS', label: 'Drivers not cleared', period: '2 years after the decision', why: 'FCRA and EEOC records', pastIt: 1 },
     { kind: 'DRIVER_FILES', label: 'Driver qualification files', period: '3 years after they left', why: '49 CFR 391.51', pastIt: 0 },
@@ -133,7 +133,7 @@ export function systemHealth(): SystemHealth {
     counts: { failed: 3, stuck: 0, recent: { failed: 2, turnedOff: 0, stuck: 0, waiting: 4 } },
     jobs: [...['SENDING_EMAIL', 'TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING'].map(name => job(name)),
       job('SAFETY_REMINDERS', { state: 'LATE', needsLook: true, lastOkAt: at(0, -4), lastFinishedAt: at(0, -4), dueAt: at(0, -3.5) }), job('INSURANCE_REMINDERS'),
-      job('RETENTION', { state: 'OFF', off: 'RETENTION', lastOkAt: null }), job('SIGNED_COPIES_DRIVERS', { state: 'NOTHING_YET', lastOkAt: null }), ...['SIGNED_COPIES_APPLICANTS', 'SCAN_SWEEPER', 'CLAIM_VIDEOS', 'HELP_REQUESTS'].map(name => job(name)),
+      job('RETENTION', { state: 'OFF', off: 'RETENTION', lastOkAt: null }), job('SIGNED_COPIES_DRIVERS', { state: 'NOTHING_YET', lastOkAt: null }), ...['SIGNED_COPIES_APPLICANTS', 'SCAN_SWEEPER', 'CLAIM_VIDEOS', 'DATABASE_COPY', 'HELP_REQUESTS'].map(name => job(name)),
       job('GOOGLE_READ', { state: 'FAILING', needsLook: true, lastOkAt: at(-1), lastFailedAt: at(0, -0.1), lastFinishedAt: at(0, -0.1), failureCode: 'TOKEN_HTTP_400' }),
       job('REMOVAL_FOLLOW_UPS'), job('GOOGLE_TRANSFERS', { ...never, state: 'OFF', off: 'SERVER' }),
       // Section 89: the demo's MCs have RingCentral accounts of their own: Northwind's and Bluebird's reads work, Cedar Line's credentials are refused.

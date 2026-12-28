@@ -7,14 +7,14 @@ import { EMAIL_REFUSED } from '../email/failures';
  * job_runs; the words are the web's (features/health).
  */
 export const JOBS = ['SENDING_EMAIL', 'TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING', 'SAFETY_REMINDERS',
-  'INSURANCE_REMINDERS', 'RETENTION', 'SIGNED_COPIES_APPLICANTS', 'SIGNED_COPIES_DRIVERS', 'SCAN_SWEEPER', 'CLAIM_VIDEOS', 'HELP_REQUESTS', 'GOOGLE_READ', 'REMOVAL_FOLLOW_UPS', 'GOOGLE_TRANSFERS'] as const;
+  'INSURANCE_REMINDERS', 'RETENTION', 'SIGNED_COPIES_APPLICANTS', 'SIGNED_COPIES_DRIVERS', 'SCAN_SWEEPER', 'CLAIM_VIDEOS', 'DATABASE_COPY', 'HELP_REQUESTS', 'GOOGLE_READ', 'REMOVAL_FOLLOW_UPS', 'GOOGLE_TRANSFERS'] as const;
 /** RC_READ isn't one of JOBS: each MC's RingCentral has its own line, from its connection, and nothing else reads it. */
 export type JobName = (typeof JOBS)[number] | 'RC_READ';
 
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE;
 /** What a job can't work without: email, the Telegram bot, either of them, file storage, or its own Google key. */
 export type JobNeed = 'EMAIL' | 'BOT' | 'EMAIL_OR_BOT' | 'STORAGE' | 'GOOGLE_KEY';
-export interface JobRule { everyMs: number; needs?: JobNeed; /** Runs only 7 AM to 7 PM Eastern (readingHours). */ dayHours?: true }
+export interface JobRule { everyMs: number; needs?: JobNeed; /** Runs only 7 AM to 7 PM Eastern (readingHours). */ dayHours?: true; /** Late after this long, instead of 3 of its usual times. */ lateMs?: number }
 /**
  * Section 90: how often each job runs and what it needs, so System health can say Late, Off or Not set up. The jobs' own
  * timers read everyMs from here, and a job can't be added to JOBS without its row.
@@ -35,14 +35,16 @@ export const JOB_RULES: Record<JobName, JobRule> = {
   SIGNED_COPIES_DRIVERS: { everyMs: 2 * MINUTE, needs: 'STORAGE' },
   SCAN_SWEEPER: { everyMs: 6 * HOUR, needs: 'STORAGE' },
   CLAIM_VIDEOS: { everyMs: MINUTE, needs: 'STORAGE' },
+  // Section 97: a separate job on Render (src/backup), not one of the API's timers. A missed night shows that afternoon.
+  DATABASE_COPY: { everyMs: 24 * HOUR, lateMs: 36 * HOUR },
   HELP_REQUESTS: { everyMs: 10 * MINUTE },
   GOOGLE_READ: { everyMs: HOUR, needs: 'GOOGLE_KEY', dayHours: true },
   RC_READ: { everyMs: HOUR, dayHours: true },
   REMOVAL_FOLLOW_UPS: { everyMs: HOUR },
   GOOGLE_TRANSFERS: { everyMs: 15 * MINUTE, needs: 'GOOGLE_KEY', dayHours: true },
 };
-/** A job is Late once it hasn't finished a run for 3 of its usual times, and never under 15 minutes. */
-export const lateAfter = (rule: JobRule) => Math.max(3 * rule.everyMs, 15 * MINUTE);
+/** A job is Late once it hasn't finished a run for 3 of its usual times, and never under 15 minutes, unless its rule says when. */
+export const lateAfter = (rule: JobRule) => rule.lateMs ?? Math.max(3 * rule.everyMs, 15 * MINUTE);
 /** The hours the Google and RingCentral jobs run, US Eastern: from 7 AM to 7 PM. */
 export function readingHours(at: Date) {
   const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(at));
