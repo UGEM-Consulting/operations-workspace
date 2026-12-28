@@ -48,10 +48,13 @@ export function RemovalFollowUps({ who, removalId, initial, readOnly, title }: {
   // A save can open the first one (a finished removal's forwarding), and a refresh can bring a newer list.
   const [loaded, setLoaded] = useState(initial);
   if (loaded !== initial) { setLoaded(initial); setFollowUps(initial ?? []); }
-  const [busy, setBusy] = useState<string | null>(null), list = useRef<HTMLUListElement>(null);
-  /** What was pressed may be gone once it's saved: the next follow-up's button takes the focus, or the list. */
+  const [busy, setBusy] = useState<string | null>(null), list = useRef<HTMLUListElement>(null), pressed = useRef<Element | null>(null);
+  const start = (id: string) => { pressed.current = document.activeElement; setBusy(id); };
+  /** What was pressed keeps the focus (a refusal); gone once it's saved, the next follow-up's button takes it, or the list. */
   const settled = () => { setBusy(null); requestAnimationFrame(() => requestAnimationFrame(() => {
     if (document.activeElement && document.activeElement !== document.body) return;
+    const again = pressed.current;
+    if (again instanceof HTMLButtonElement && again.isConnected && !again.disabled && list.current?.contains(again)) { again.focus(); return; }
     ([...list.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []].find(button => button.checkVisibility()) ?? list.current)?.focus();
   })); };
   const [deleting, setDeleting] = useState<{ followUp: RemovalFollowUp; withoutFiles: boolean; restoreBy: string } | null>(null), [typed, setTyped] = useState(''), [dialogError, setDialogError] = useState<string | null>(null);
@@ -60,7 +63,7 @@ export function RemovalFollowUps({ who, removalId, initial, readOnly, title }: {
   /** Reads what is saved now, after a refusal (someone else ticked it, or Google's state moved on). */
   async function reload() { const saved = await readApi<RemovalDetail>(`it/removals/${removalId}`).then(detail => detail.followUps ?? null, () => null); if (saved) setFollowUps(saved); return saved; }
   async function done(followUp: RemovalFollowUp) {
-    setBusy(followUp.id);
+    start(followUp.id);
     try {
       setFollowUps(await mutate<RemovalFollowUp[]>(`it/removals/${removalId}/follow-ups/${followUp.id}/done`, 'POST', { version: followUp.version }));
       toast({ title: 'Marked as done' });
@@ -76,14 +79,14 @@ export function RemovalFollowUps({ who, removalId, initial, readOnly, title }: {
   }
   /** Slice 3's Google calls: Check Google now on a transfer, Try the transfer again. */
   async function google(followUp: RemovalFollowUp, action: 'transfer-check' | 'transfer', words: { ok: string; failed: string }) {
-    setBusy(followUp.id);
+    start(followUp.id);
     try { setFollowUps(await mutate<RemovalFollowUp[]>(`google/actions/removal/${removalId}/${action}`, 'POST', {})); toast({ title: words.ok }); router.refresh(); }
     catch (error) { toast({ tone: 'danger', title: words.failed, description: errorMessage(error, 'Google didn’t answer.') }); await reload(); }
     finally { settled(); }
   }
   async function deleteNow() {
     if (!deleting) return;
-    setBusy(deleting.followUp.id); setDialogError(null);
+    start(deleting.followUp.id); setDialogError(null);
     try {
       setFollowUps(await mutate<RemovalFollowUp[]>(`google/actions/removal/${removalId}/delete-now`, 'POST', { confirm: typed.trim(), withoutFiles: deleting.withoutFiles }));
       setDeleting(null); toast({ title: 'Deleted in Google' }); router.refresh();
@@ -108,14 +111,14 @@ export function RemovalFollowUps({ who, removalId, initial, readOnly, title }: {
             {transfer === 'RUNNING' && followUp.transferCheckedAt && <> Last checked <LocalTime iso={followUp.transferCheckedAt}/>.</>}</p>
             : followUp.doneAt && <p className="text-[13px] leading-5 text-muted-foreground">Done by {followUp.doneByName ?? 'someone'} <LocalTime iso={followUp.doneAt}/>.</p>}
           {open && !readOnly && <div className="flex flex-wrap gap-2">
-            {transfer === 'RUNNING' && followUp.transferStarted !== false && <Button size="sm" variant="outline" className="w-full sm:w-auto" disabled={!!busy} onClick={() => void google(followUp, 'transfer-check', { ok: 'Checked with Google', failed: 'Google not checked' })}><RefreshCw aria-hidden="true" className="size-4"/>Check Google now{label}</Button>}
+            {transfer === 'RUNNING' && followUp.transferStarted !== false && <Button size="sm" variant="outline" className="w-full max-sm:min-h-11 sm:w-auto" disabled={!!busy} onClick={() => void google(followUp, 'transfer-check', { ok: 'Checked with Google', failed: 'Google not checked' })}><RefreshCw aria-hidden="true" className="size-4"/>Check Google now{label}</Button>}
             {transfer === 'DONE' && <><Button size="sm" variant="destructive" className="hidden md:inline-flex" disabled={!!busy} onClick={() => openDelete(followUp, false)}><Trash2 aria-hidden="true" className="size-4"/>Delete now{label}</Button>
               <span className="text-[13px] text-muted-foreground md:hidden">Open on a computer to delete.</span></>}
             {/* GoogleTransferFailedScreen: one main button and a menu (Delete without the files on a computer only). */}
-            {transfer === 'FAILED' && <><Button size="sm" className="w-full sm:w-auto" disabled={!!busy} onClick={() => void google(followUp, 'transfer', { ok: 'Google is moving the files again', failed: 'The transfer didn’t start' })}><RefreshCw aria-hidden="true" className="size-4"/>Try the transfer again{label}</Button>
+            {transfer === 'FAILED' && <><Button size="sm" className="w-full max-sm:min-h-11 sm:w-auto" disabled={!!busy} onClick={() => void google(followUp, 'transfer', { ok: 'Google is moving the files again', failed: 'The transfer didn’t start' })}><RefreshCw aria-hidden="true" className="size-4"/>Try the transfer again{label}</Button>
               <span className="hidden md:inline-flex"><DropdownMenu label="More" triggerIcon={MoreHorizontal} align="end" items={[{ label: 'Delete without the files', icon: Trash2, danger: true, onSelect: () => openDelete(followUp, true) }, { label: 'I did it by hand', onSelect: () => void done(followUp) }]}/></span>
-              <Button size="sm" variant="outline" className="w-full md:hidden" disabled={!!busy} onClick={() => void done(followUp)}>I did it by hand{label}</Button></>}
-            {(!transfer || (transfer === 'RUNNING' && followUp.transferStarted === false)) && <Button size="sm" variant="outline" className="w-full sm:w-auto" disabled={!!busy} onClick={() => void done(followUp)}>{busy === followUp.id ? 'Saving…' : transfer ? 'I did it by hand' : 'Mark as done'}{label}</Button>}
+              <Button size="sm" variant="outline" className="w-full max-sm:min-h-11 md:hidden" disabled={!!busy} onClick={() => void done(followUp)}>I did it by hand{label}</Button></>}
+            {(!transfer || (transfer === 'RUNNING' && followUp.transferStarted === false)) && <Button size="sm" variant="outline" className="w-full max-sm:min-h-11 sm:w-auto" disabled={!!busy} onClick={() => void done(followUp)}>{busy === followUp.id ? 'Saving…' : transfer ? 'I did it by hand' : 'Mark as done'}{label}</Button>}
           </div>}
         </li>;
       })}</ul>

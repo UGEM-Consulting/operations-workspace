@@ -25,11 +25,11 @@ import { byHandWhy, possessive, type GoogleCheck } from './types';
 type Kind = 'create' | 'restore' | 'close' | 'reset' | 'delete';
 const WARNING = 'Leave without copying this password? It can’t be shown again.';
 
-function PasswordOnce({ email, password, onClose }: { email: string; password: string; onClose: () => void }) {
+function PasswordOnce({ who, email, password, onClose }: { who: string | null; email: string; password: string; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   useUnsavedChanges(!copied, WARNING);
   const close = () => { if (copied || window.confirm(WARNING)) onClose(); };
-  return <Dialog open onClose={close} protectChanges={false} closeLabel="Close" title="Temporary password" description={`For ${email}. They change it the first time they sign in to Google.`}
+  return <Dialog open onClose={close} protectChanges={false} closeLabel="Close" title="Temporary password" description={`${who ? `${who} · ` : ''}For ${email}. They change it the first time they sign in to Google.`}
     actions={<Button type="button" onClick={close}>I’ve copied it</Button>}>
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2"><p className="min-w-0 flex-1 break-all rounded-md bg-muted px-3 py-2 font-mono text-[15px]">{password}</p><CopyButton text={password} label="Copy" size="sm" onCopied={() => setCopied(true)} /></div>
@@ -63,12 +63,12 @@ export function GoogleActionButtons<T>({ who, check, kind, requestId, version, l
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   useKeepWindowOpen(busy);
   const [givenName, setGivenName] = useState(''), [familyName, setFamilyName] = useState(''), [typed, setTyped] = useState(''), [restoreBy, setRestoreBy] = useState(''), [files, setFiles] = useState<'MOVE' | 'DELETE'>('DELETE');
-  const [shown, setShown] = useState<{ email: string; password: string } | null>(null), [note, setNote] = useState<string | null>(null);
+  const [shown, setShown] = useState<{ email: string; password: string; who: string | null } | null>(null), [note, setNote] = useState<string | null>(null);
   // Section 83 (DispatchGroupArchiveTickScreen): Archive or Suspend also removes them from the Dispatch group, ticked by default.
   const [alsoGroup, setAlsoGroup] = useState(true);
   // The one-time password is drawn whatever the step offers now: after Create or Restore the step is completed and the page
   // refreshed, so nothing is offered any more, and the password must not go with the buttons before it is copied.
-  const password = shown && createPortal(<PasswordOnce email={shown.email} password={shown.password} onClose={() => { setShown(null); router.refresh(); focusAfterReload(updateId); }} />, document.body);
+  const password = shown && createPortal(<PasswordOnce who={shown.who} email={shown.email} password={shown.password} onClose={() => { setShown(null); router.refresh(); focusAfterReload(updateId); }} />, document.body);
   const status = note && <span role="status" className="text-xs text-muted-foreground">{note}</span>;
   // Section 75: an MC's email acts in that MC's own Google account, and the dialogs say so.
   const mc = check?.account?.mcName ?? null, google = mc ? `${possessive(mc)} Google` : 'Google';
@@ -117,7 +117,7 @@ export function GoogleActionButtons<T>({ who, check, kind, requestId, version, l
         if (done.unconfirmed) notes.push('Google didn’t confirm it. Check Google again with the button at the top before trying again; if the account is there, the password shown is its password.');
         else saved = await completeStep(undefined, notes, held);
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
-        setShown(done);
+        setShown({ ...done, who });
       } else if (which === 'close') {
         const withGroup = !!offers!.groupAlso && alsoGroup;
         const done = await mutate<{ emailDone: string; forward?: boolean; skipped?: string[]; recorded?: boolean; group?: { done: 'REMOVED' | null; unconfirmed?: boolean; message?: string } }>(`google/actions/${kind}/${requestId}/close`, 'POST', kind === 'account' ? { version } : { action: offers!.close!.action, ...(withGroup ? { group: true } : {}) });
@@ -148,7 +148,8 @@ export function GoogleActionButtons<T>({ who, check, kind, requestId, version, l
         if (done.unconfirmed) notes.push('Signed out. Google didn’t confirm the new password: if it doesn’t work, try again.');
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
         if (others?.open) saved = await saveOnly(undefined, held, notes);
-        setShown(done);
+        // It goes to whoever uses the email now, not to the person who left.
+        setShown({ ...done, who: null });
       }
       if (!saved) await reread();
       setOpen(null);

@@ -19,3 +19,6 @@ Dec 28, 2026. Range adedd1bb..57d2fcc0 on `claude/it-task-window-4`. Reviewers: 
 - `(.)[id]` in a production build: a small production build with the same folders gave the clean id. On the staging test list.
 - "Filled in from RingCentral" left the description: the same words are in the notice inside the dialog.
 - A check that opens a dialog from a window: proposed since slice 3.
+
+## Pass 2 (e7245881)
+Every finding confirmed fixed, nothing broken nearby. Three Later items, all fixed: a refused follow-up keeps the focus on its own button, the temporary password names the person (not after a new password for a handed-over email), and the follow-ups' buttons are 44px on phones.
