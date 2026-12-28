@@ -33,6 +33,9 @@ describe('System health’s jobs (section 90)', () => {
     const late = (name: string) => job(name, { state: 'LATE', needsLook: true });
     const keys = problems({ jobs: [late('DATABASE_COPY'), late('LEAVING')], messages: [], setup: both } as never).map(problem => problem.key);
     assert.deepEqual(keys.sort(), ['LATE', 'LATE_COPY']);
+    // The API's restart explains the API's own late jobs, never this one.
+    const lines = (name: string) => stateLines(job(name, { state: 'LATE', dueAt: T, restartedAt: T }), both).map(line => line.text);
+    assert.deepEqual([lines('LEAVING'), lines('DATABASE_COPY')], [['Should have finished by', 'Server restarted'], ['Should have finished by']]);
     // Every way the job can fail has its words.
     for (const code of ['DB_COPY_FAILED', 'DB_COPY_EMPTY', 'DB_COPY_UNLOCKED', 'DB_COPY_REFUSED']) assert.ok(WHY[code] && FAILURE_HELP[code], code);
   });

@@ -1,4 +1,4 @@
--- Section 97: the nightly copy's own database sign-in. It reads every table and writes only its line on System health.
+-- Section 97: the nightly copy's own database sign-in. It reads every table and writes only System health's job lines (job_runs).
 -- Run it in the API's Shell on Render (docs/backups/setup.md), again after a restore from a nightly copy. Running it twice is safe.
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'workspace_backup') THEN CREATE ROLE workspace_backup LOGIN; END IF;

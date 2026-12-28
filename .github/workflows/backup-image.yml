@@ -1,0 +1,51 @@
+# Builds the image of the nightly copy (section 97, apps/api/backup.Dockerfile) and tries its tools: nobody can build it on
+# the team's computers, and on Render a broken one shows only when the job's build fails. It locks a fictional file for two new
+# keys and opens it with each. It pushes nothing, needs no secrets, and runs only when something the image is built from
+# changes (about 2 minutes).
+name: Backup image
+
+on:
+  push:
+    paths:
+      - apps/api/backup.Dockerfile
+      - apps/api/backup.Dockerfile.dockerignore
+      - apps/api/package.json
+      - apps/api/src/backup/**
+      - apps/web/package.json
+      - package.json
+      - package-lock.json
+      - .github/workflows/backup-image.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f apps/api/backup.Dockerfile -t nightly-copy .
+      - name: Its tools start
+        run: docker run --rm nightly-copy sh -ec 'pg_dump --version; pg_restore --version; age --version'
+      - name: Two people's keys lock a file, and each opens it
+        run: |
+          docker run --rm -i nightly-copy sh -e <<'SH'
+          cd "$(mktemp -d)"
+          echo 'a fictional file' > plain
+          for who in one two; do age-keygen -o "$who" 2>/dev/null; age-keygen -y -o "$who.pub" "$who"; done
+          age --encrypt --recipient "$(cat one.pub)" --recipient "$(cat two.pub)" --output locked plain
+          for who in one two; do age --decrypt --identity "$who" locked | cmp - plain; done
+          export BACKUP_PUBLIC_KEYS="$(cat one.pub),$(cat two.pub)"
+          export DATABASE_URL=postgresql://copier:fictional@localhost/none BACKUP_BUCKET=example
+          export BACKUP_CREDENTIALS_BASE64="$(printf '{"type":"service_account","client_email":"copier@example.test","private_key":"fictional"}' | base64 -w0)"
+          node -e "if (!require('/app/apps/api/dist/backup/copy-settings.js').copySettings(process.env).publicKeys) { console.error('The job refuses the keys age makes'); process.exit(1); }"
+          SH
+      - name: The job starts, and stops with an error without its settings
+        run: |
+          if docker run --rm nightly-copy > out 2>&1; then echo 'It ended as if all was well'; exit 1; fi
+          cat out; grep -q 'BACKUP_BUCKET is missing.' out

@@ -1,6 +1,6 @@
 ## Section 97: Backups and a practised restore
 
-**Status:** approved by the user Dec 28, 2026, with all four defaults. Slice 1 is built (setup.md), in review; nothing is set up. The approval covers the cloud parts it names (a Google Cloud project for backups with two buckets, and one Render job). The user makes them; Claude doesn't.
+**Status:** approved by the user Dec 28, 2026, with all four defaults. Slice 1 is built and reviewed (docs/backups/setup.md, docs/reviews/section-97-slice-1.md); nothing is set up. The approval covers the cloud parts it names (a Google Cloud project for backups with two buckets, and one Render job). The user makes them; Claude doesn't.
 
 **Why:** today the only way back from a lost database is Render's own recovery: the last 3 or 7 days, in the same account, and gone if the database is deleted. There is no other copy, no written steps, and nobody has tried a restore (findings REL-1 and REL-7 of the Dec 24 review).
 
@@ -17,13 +17,13 @@ Restore steps: docs/backups/restore-steps.md. Screens: Design System section 97 
 **What can still be lost:** with layer 1, about the last 10 minutes. With layer 2, up to a day of work. **Until slice 1 is done, a lost Render account stays uncovered.**
 
 ### The nightly copy
-- A separate small job on Render, once a night at about 3 AM Eastern. It isn't inside the API: Render's ready-made servers only have database tools up to version 14, and new databases there are version 18. So the job brings its own tools. When the database is upgraded, the tools must be upgraded with it (docs/workflow/deploys.md says so).
+- A separate small job on Render, once a night at about 3 AM Eastern (4 AM in summer). It isn't inside the API: Render's ready-made servers only have database tools up to version 14, and new databases there are version 18. So the job brings its own tools. When the database is upgraded, the tools must be upgraded with it (docs/workflow/deploys.md says so).
 - In order: copy the database to the job's own temporary disk; check that the copy can be read and has staff accounts in it; lock it; send it; say how it went. The unlocked copy goes when the job ends.
 - **Locked for two people.** The job holds only the two public keys, which lock but can't open. Each of the two people has their own private key with a passphrase, and either one opens a copy (the tool is age, an open standard). Google can't read a copy.
 - **It can only add.** The key the job uses in Google Cloud can create files there, never read, list, replace or delete them.
 - **Nobody can delete a copy for its first 30 days,** an owner of the project included, once that rule is locked (slice 3, within a month of the first good copy). Locking can't be undone. Google's billing must stay active.
 - The copies are in a Google Cloud project of their own, apart from the workspace's files.
-- **The job's settings, and nothing else:** its own database sign-in (reads everything, writes only its own line on System health, if Render allows such a sign-in), the two public keys, the add-only key and the bucket's name. Never the API's encryption keys or secrets.
+- **The job's settings, and nothing else:** its own database sign-in (reads everything, writes only System health's job lines, if Render allows such a sign-in), the two public keys, the add-only key and the bucket's name. Never the API's encryption keys or secrets.
 
 ### Who can see and do what
 | Role | Sees | Can do |
@@ -87,7 +87,7 @@ The steps are in docs/backups/restore-steps.md. The rules behind them:
 - **Left out:** all sign-in sessions (staff, applicants, drivers).
 - **How long:** each night's copy 35 days; the first of the month's 190 days. Google deletes them by itself, and its own undelete is off for that bucket.
 - **The second copy of the files** isn't locked with the two keys. It is in the backup project, never public, and only the two people can read it. A file deleted in the workspace is deleted there at the next daily copy and gone 90 days later.
-- **So something deleted by Keeping records can stay in copies: records for about 6 months, files for about 3.** Keeping records says so, once a nightly copy has run.
+- **So something deleted by Keeping records can stay in copies: records for about 6 months, files for about 3.** Keeping records says so for records once a nightly copy has worked, and for files once slice 4 copies them.
 - **Never:** in a log, email or alert: names, record contents, addresses of databases, keys. The job writes only that it ran, when, and a fixed failure word. Only the restore command shows names, on the screen of the person restoring.
 - **Never:** an opened copy saved on a computer, on staging, or in a development database.
 
@@ -100,7 +100,7 @@ None. The job uses the record every background job already has. Taking it out ag
 ### During the deploy
 - **API and web first, then the job is set up.** Until then the line says Not set up.
 - **Older web, new API:** it shows the job by its code name. **Older API:** it doesn't show the line.
-- **A deploy that changes tables during the copy may fail and has to be run again.** The version before it keeps working, but staff may see errors for up to a minute. So: no such deploys around 3 AM. The job gives up if it has to wait for a table.
+- **A deploy that changes tables during the copy may fail and has to be run again.** The version before it keeps working, but staff may see errors for up to a minute. So: no such deploys around 3 AM (4 AM in summer). The job gives up if it has to wait for a table.
 
 ### Live demo
 The line as Working. The other states only in tests.

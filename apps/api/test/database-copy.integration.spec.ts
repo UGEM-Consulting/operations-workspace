@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { DataSource } from 'typeorm';
 import { copySettings, type CopySettings } from '../src/backup/copy-settings';
@@ -10,7 +11,7 @@ import { type CopyParts, nightlyCopy, type RunTool, runTool } from '../src/backu
 import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
 
-const KEYS = [`age1${'q'.repeat(58)}`, `age1${'p'.repeat(58)}`].join(',');
+const KEYS = ['q', 'p'].map(letter => `age1pq1${letter.repeat(1952)}`).join(',');
 const WINDOWS = 'C:/Program Files/PostgreSQL';
 /** The real pg_dump and pg_restore: on the PATH in CI, and where PostgreSQL installs them on a Windows computer. */
 const tools = process.platform === 'win32' && existsSync(WINDOWS) ? readdirSync(WINDOWS).map(version => join(WINDOWS, version, 'bin')) : [];
@@ -19,7 +20,7 @@ const PATH = [...tools, process.env.PATH].join(delimiter);
 describe('the nightly copy with real PostgreSQL tools (section 97)', () => {
   const kept = join(tmpdir(), `copy-test-${randomBytes(6).toString('hex')}.dump`), password = randomBytes(16).toString('hex');
   let db: DataSource, settings: CopySettings, sent: string[], said: string[], userId: string, limited = false, real = false;
-  // age isn't on every computer, so locking is a plain copy here; the real one is proven by the trial on staging.
+  // age isn't on every computer, so locking is a plain copy here; the image's own check in CI and the trial on staging prove the real one.
   const run: RunTool = (command, args, env, onOutput) => {
     if (command !== 'age') return runTool(command, args, { ...env, PATH }, onOutput);
     copyFileSync(args.at(-1)!, args[args.indexOf('--output') + 1]);
@@ -39,7 +40,8 @@ describe('the nightly copy with real PostgreSQL tools (section 97)', () => {
     limited = (await db.query('SELECT rolsuper OR rolcreaterole AS can FROM pg_roles WHERE rolname = current_user'))[0].can;
     if (process.env.CI && !limited) throw new Error('CI must be able to make the job’s sign-in');
     if (limited) {
-      await db.query(readFileSync(join(__dirname, '../src/backup/job-sign-in.sql'), 'utf8'));
+      // Twice: it is run again after a restore.
+      for (let i = 0; i < 2; i++) await db.query(readFileSync(join(__dirname, '../src/backup/job-sign-in.sql'), 'utf8'));
       await db.query(`ALTER ROLE workspace_backup PASSWORD '${password}'`);
       url.username = 'workspace_backup'; url.password = password;
     } else console.warn('The job’s limited sign-in is tested in CI only: this test sign-in can’t create roles.');
@@ -77,6 +79,32 @@ describe('the nightly copy with real PostgreSQL tools (section 97)', () => {
     await expect(night({ add: () => Promise.reject(Object.assign(new Error(), { code: 403 })) })).resolves.toBe(false);
     expect(await line()).toEqual({ runs: 1, ok: false, failed: true, failureCode: 'DB_COPY_REFUSED' });
   }, 60000);
+  // With tools that only pretend, so every computer checks what is recorded.
+  describe('what it records', () => {
+    const STAFF = 'COPY public.users (id) FROM stdin;\n1\n\\.\n';
+    const pretend = (fail?: string, script = STAFF): RunTool => async (command, args, _env, onOutput) => {
+      if (command === 'pg_dump') await writeFile(args.find(arg => arg.startsWith('--file='))!.slice(7), 'unlocked');
+      if (command === 'age') await writeFile(args[args.indexOf('--output') + 1], 'locked');
+      if (onOutput) await onOutput(Readable.from([script]));
+      return { ok: command !== fail, said: '' };
+    };
+    const refuse = (where: string): CopyParts['add'] => async (_file, name) => { if (name.startsWith(where)) throw Object.assign(new Error(), { code: 503 }); sent.push(name.split('/')[0]); };
+    it.each<[string, Partial<CopyParts>, Partial<CopySettings>]>([
+      ['DB_COPY_FAILED', { run: pretend('pg_dump') }, {}], ['DB_COPY_EMPTY', { run: pretend(undefined, '') }, {}],
+      ['DB_COPY_UNLOCKED', { run: pretend() }, { publicKeys: null }], ['DB_COPY_REFUSED', { run: pretend(), add: refuse('nightly/') }, {}],
+    ])('records %s, sends nothing, and works again the next night', async (failureCode, over, keys) => {
+      await expect(nightlyCopy({ ...settings, ...keys }, parts(over), words => said.push(words))).resolves.toBe(false);
+      expect([sent, await line()]).toEqual([[], { runs: 1, ok: false, failed: true, failureCode }]);
+      await expect(night({ run: pretend() })).resolves.toBe(true);
+      expect(await line()).toMatchObject({ runs: 2, ok: true });
+    });
+    it('tries the month’s copy again the next night when only that one was refused', async () => {
+      await expect(night({ run: pretend(), add: refuse('monthly/') })).resolves.toBe(false);
+      expect([sent, await line()]).toEqual([['nightly'], { runs: 1, ok: false, failed: true, failureCode: 'DB_COPY_REFUSED' }]);
+      await expect(night({ run: pretend() })).resolves.toBe(true);
+      expect(sent).toEqual(['nightly', 'nightly', 'monthly']);
+    });
+  });
   it('gives up on a table a deploy is changing instead of holding it up', async () => {
     if (!real) return;
     const deploy = db.createQueryRunner(); await deploy.connect(); await deploy.startTransaction();
@@ -87,7 +115,15 @@ describe('the nightly copy with real PostgreSQL tools (section 97)', () => {
     } finally { await deploy.rollbackTransaction(); await deploy.release(); }
     expect((await line()).failureCode).toBe('DB_COPY_FAILED'); expect(said.join()).toContain('A table was being changed');
   }, 60000);
-  it('can’t change anything but its own line', async () => {
+  it('can read tables that later versions add', async () => {
+    if (!limited) return;
+    await db.query('CREATE TABLE zz_later_97 (id integer GENERATED ALWAYS AS IDENTITY)');
+    try {
+      const may = `SELECT has_table_privilege('workspace_backup', 'zz_later_97', 'SELECT') AS read, has_sequence_privilege('workspace_backup', 'zz_later_97_id_seq', 'SELECT') AS counter, has_table_privilege('workspace_backup', 'zz_later_97', 'INSERT') AS write`;
+      expect(await db.query(may)).toEqual([{ read: true, counter: true, write: false }]);
+    } finally { await db.query('DROP TABLE zz_later_97'); }
+  });
+  it('can’t change anything but the job lines of System health', async () => {
     if (!limited) return;
     const own = await new DataSource({ type: 'postgres', host: settings.database.host, port: Number(settings.database.port), username: 'workspace_backup', password, database: settings.database.name }).initialize();
     try { for (const sql of [`UPDATE users SET role = 'SYSTEM_ADMIN'`, 'DELETE FROM job_runs', 'CREATE TABLE extra (id integer)', 'TRUNCATE claims CASCADE']) await expect(own.query(sql)).rejects.toMatchObject({ code: '42501' }); }

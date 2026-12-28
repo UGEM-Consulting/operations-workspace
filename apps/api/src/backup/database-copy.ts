@@ -49,8 +49,9 @@ export const runTool: RunTool = async (command, args, env, onOutput) => {
 
 const HINTS: [RegExp, string][] = [
   [/server version mismatch/i, 'The job’s PostgreSQL tools are older than the database. Raise PG_MAJOR in apps/api/backup.Dockerfile.'],
-  [/permission denied/i, 'The job’s database sign-in may not read every table. Run the grants in docs/backups/setup.md again.'],
-  [/lock timeout|canceling statement due to lock/i, 'A table was being changed, probably by a deploy. Run the job again.'],
+  [/permission denied/i, 'The job’s database sign-in may not read every table. Do part 3, step 1 of docs/backups/setup.md again.'],
+  // pg_dump's --lock-wait-timeout sets statement_timeout, and only while it takes its locks.
+  [/lock timeout|canceling statement due to (lock|statement) timeout/i, 'A table was being changed, probably by a deploy. Run the job again.'],
   [/no space left/i, 'The job’s disk is full.'],
   [/password authentication failed/i, 'The database refused the job’s sign-in.'],
   [/could not connect|connection to server|timeout expired/i, 'The connection to the database failed.'],

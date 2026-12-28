@@ -21,8 +21,8 @@ const REST = [...OK, S_OK, G_OK].map(day), QUIETS = QUIET.map((row, i) => i ? ro
 const W = {
   refused: ['Google Cloud refused the copy', 'The database was copied and locked, but Google Cloud didn’t accept it. The workspace can’t see whether the earlier copies are still there.', 'In Google Cloud, check that the copies’ bucket and the earlier copies are there, and that the job’s key still works. Then run the job by hand on Render.'],
   empty: ['The copy came out empty or damaged', 'The copy couldn’t be read back, or had no staff accounts in it, so it wasn’t sent. The earlier copies weren’t changed.', 'First check that the workspace itself opens and its records are there. Then check that the job on Render uses the same database as the API.'],
-  lock: ['The copy can’t be locked', 'The job needs the public keys of two different people and doesn’t have both, so it copied nothing.', 'Check the job’s settings on Render. The public keys are in the password manager.'],
-  late: ['Late: Copying the database', 'No run has finished for 36 hours, so there is no new copy.', 'Open the job on Render and read its last run. Restarting the API doesn’t help: this job runs by itself.'],
+  lock: ['The copy can’t be locked', 'The job needs the public keys of two different people and doesn’t have both, or the locking failed, so nothing was sent.', 'Check the job’s settings on Render. The public keys are in the password manager.'],
+  late: ['Late: Copying the database', 'The job hasn’t recorded a finished run for 36 hours, so there may be no new copy.', 'Open the job on Render and read its last run. Restarting the API doesn’t help: this job runs by itself.'],
   copy: ['The database couldn’t be copied', 'The job reached the database but couldn’t finish the copy, so nothing was sent.', 'Open the job on Render and read its last run. After a database upgrade, the job’s own tools need the same upgrade.'],
   restored: ['The database was restored', 'The nightly job may still copy the old database, so there is no copy of this one yet.', 'On Render, point the job at the new database and run it by hand once.'],
 };

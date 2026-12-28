@@ -1,11 +1,12 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { copySettings, toolEnvironment } from '../src/backup/copy-settings';
 import { copyDatabase, copyNames, hasStaffAccounts, hintFor, type RunTool, runTool } from '../src/backup/database-copy';
 
-const KEY_A = `age1${'q'.repeat(58)}`, KEY_B = `age1${'p'.repeat(58)}`;
+const KEY_A = `age1pq1${'q'.repeat(1952)}`, KEY_B = `age1pq1${'p'.repeat(1952)}`, OLD_KIND = `age1${'q'.repeat(58)}`;
 const google = (key: object) => Buffer.from(JSON.stringify(key)).toString('base64');
 const ENV = { DATABASE_URL: 'postgresql://copier:p%40ss@dpg-fictional-a/operations', BACKUP_PUBLIC_KEYS: `${KEY_A}, ${KEY_B}`, BACKUP_BUCKET: 'copies-example',
   BACKUP_CREDENTIALS_BASE64: google({ type: 'service_account', client_email: 'copier@example.test', private_key: '-----BEGIN PRIVATE KEY-----\nfictional\n-----END PRIVATE KEY-----\n' }) };
@@ -29,17 +30,18 @@ describe('the nightly copy’s settings (section 97)', () => {
     try { copySettings({ ...ENV, [name]: value }); } catch (error) { words = (error as Error).message; }
     expect(words).toContain(name); expect(words).not.toContain('s3cret');
   });
-  it.each(['', KEY_A, `${KEY_A},${KEY_A}`, `${KEY_A},${KEY_B},${KEY_B}`, `${KEY_A},AGE-SECRET-KEY-1ABC`])('needs two different public keys (%#)', keys => {
+  it.each(['', KEY_A, `${KEY_A},${KEY_A}`, `${KEY_A},${KEY_B},${KEY_B}`, `${KEY_A},AGE-SECRET-KEY-PQ-1ABC`, `${KEY_A},${OLD_KIND}`, `Public key: ${KEY_A},${KEY_B}`])('needs two different public keys (%#)', keys => {
     expect(copySettings({ ...ENV, BACKUP_PUBLIC_KEYS: keys }).publicKeys).toBeNull();
   });
 });
 
 describe('the nightly copy (section 97)', () => {
   let calls: { command: string; args: string[]; env: NodeJS.ProcessEnv }[], sent: string[], folder: string;
-  /** Tools that work, except the ones named. */
+  /** Tools that work, except the ones named. They write files as the real ones do, so what is sent and what stays can be seen. */
   const tools = (fail: Record<string, string> = {}, script = STAFF): RunTool => async (command, args, env, onOutput) => {
     calls.push({ command, args, env });
-    if (command === 'pg_dump') folder = dirname(args.find(arg => arg.startsWith('--file='))!.slice(7));
+    if (command === 'pg_dump') { const file = args.find(arg => arg.startsWith('--file='))!.slice(7); folder = dirname(file); await writeFile(file, 'unlocked'); }
+    if (command === 'age') await writeFile(args[args.indexOf('--output') + 1], `locked ${await readFile(args.at(-1)!, 'utf8')}`);
     if (onOutput) await onOutput(Readable.from([script]));
     return command in fail ? { ok: false, said: fail[command] } : { ok: true, said: '' };
   };
@@ -57,6 +59,11 @@ describe('the nightly copy (section 97)', () => {
     expect(JSON.stringify(calls.map(call => call.args))).not.toContain('p@ss');
     expect(JSON.stringify(calls)).not.toContain('BACKUP_CREDENTIALS');
     expect(existsSync(folder)).toBe(false);
+  });
+  it('sends the locked file, once the unlocked one is gone', async () => {
+    const seen: unknown[] = [];
+    await copy(tools(), null, undefined, async (file, name) => { seen.push([name.split('/')[0], await readFile(file, 'utf8'), await readdir(folder)]); });
+    expect(seen).toEqual(['nightly', 'monthly'].map(where => [where, 'locked unlocked', ['copy.dump.age']]));
   });
   it.each([
     ['the database can’t be copied', { pg_dump: 'aborting because of server version mismatch' }, STAFF, 'DB_COPY_FAILED', ['pg_dump']],
@@ -92,15 +99,31 @@ describe('the nightly copy (section 97)', () => {
     await expect(hasStaffAccounts(Readable.from([note + STAFF]))).resolves.toBe(true);
   });
   it('sorts what a tool says into fixed advice and never repeats it', () => {
-    expect(hintFor('pg_dump: error: permission denied for table driver_tests')).toMatch(/grants/);
     expect(hintFor('something about one@example.test')).toBeUndefined();
   });
+  it.each([
+    ['pg_dump: error: query failed: ERROR:  permission denied for table driver_tests', /part 3, step 1/],
+    ['pg_dump: error: query failed: ERROR:  canceling statement due to statement timeout\npg_dump: detail: Query was: LOCK TABLE public.claims IN ACCESS SHARE MODE', /being changed/],
+    ['pg_dump: error: aborting because of server version mismatch\npg_dump: detail: server version: 19.1; pg_dump version: 18.2', /PG_MAJOR/],
+    ['pg_dump: error: could not write to file: No space left on device', /disk is full/],
+    ['pg_dump: error: connection to server at "dpg-fictional-a", port 5432 failed: FATAL:  password authentication failed for user "copier"', /refused the job’s sign-in/],
+    ['pg_dump: error: connection to server at "dpg-fictional-a", port 5432 failed: timeout expired', /connection to the database failed/],
+  ])('has advice for %j', (said, advice) => { expect(hintFor(said)).toMatch(advice); });
+  it.each([
+    ['a missing setting', { BACKUP_BUCKET: '' }, 'BACKUP_BUCKET is missing.'],
+    // Port 1 on this computer: nothing answers there.
+    ['a database it can’t reach', { DATABASE_URL: 'postgresql://copier:s3cret@127.0.0.1:1/operations' }, 'The job can’t reach the database, or can’t read its own line there. Nothing was copied.'],
+  ])('ends with an error on %s, so Render emails, and shows no secret', (_, over, words) => {
+    const { status, stdout, stderr } = spawnSync(process.execPath, ['-r', 'ts-node/register/transpile-only', 'src/backup/database-copy.ts'],
+      { cwd: join(__dirname, '..'), env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...ENV, ...over }, encoding: 'utf8', timeout: 60000 });
+    expect([status, `${stdout}${stderr}`.trim()]).toEqual([1, words]);
+  }, 60000);
   it('says a missing tool is missing', async () => {
     const { ok, said } = await runTool('no-such-tool-97', [], { PATH: process.env.PATH });
     expect([ok, hintFor(said)]).toEqual([false, 'A tool is missing from the job’s image, or may not run there.']);
   });
   it('is built into an image with every tool it runs', async () => {
     const image = await readFile(`${__dirname}/../backup.Dockerfile`, 'utf8');
-    expect(image).toMatch(/postgresql-client-\$\{PG_MAJOR\}/); expect(image).toMatch(/ age /); expect(image).toContain('dist/backup/database-copy.js');
+    expect(image).toMatch(/postgresql-client-\$\{PG_MAJOR\}/); expect(image).toMatch(/age\/age /); expect(image).toContain('dist/backup/database-copy.js');
   });
 });

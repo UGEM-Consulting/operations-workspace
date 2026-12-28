@@ -39,7 +39,7 @@ const LATE = { means: 'The job hasn’t finished a run when it should have, so i
 export const JOB_HELP: Record<string, { title: string; means: string; todo: string }> = {
   LATE: { title: 'Late', ...LATE },
   LATE_TELEGRAM: { title: 'Late', means: LATE.means, todo: `${LATE.todo} For Reading Telegram, don’t wait: Telegram keeps unread messages for about a day.` },
-  LATE_COPY: { title: 'Late: Copying the database', means: 'No run has finished for 36 hours, so there is no new copy.', todo: 'Open the job on Render and read its last run. Restarting the API doesn’t help: this job runs by itself.' },
+  LATE_COPY: { title: 'Late: Copying the database', means: 'The job hasn’t recorded a finished run for 36 hours, so there may be no new copy.', todo: 'Open the job on Render and read its last run. Restarting the API doesn’t help: this job runs by itself.' },
   LOST_SETUP: { title: 'No longer set up', means: 'The server no longer has the setting this job needs, so its work has stopped.', todo: 'Check the API’s secret settings on Render. A deploy may have lost one. Then restart the API service.' },
   KEY_UNREADABLE: { title: 'The key can’t be opened', means: 'The MC’s Google key is stored locked, and this server can’t unlock it, so its Google isn’t read.', todo: 'If other MCs say the same, check GOOGLE_KEYS_ENCRYPTION_KEY in the API’s secret settings on Render. If it’s only this one, use Replace key in Settings › Google Workspace.' },
   KEY_NOT_TESTED: { title: 'The new key hasn’t been tested', means: 'Google is read again only once a test of the new key passes.', todo: 'Open the MC’s connection in Settings › Google Workspace and use Test connection.' },

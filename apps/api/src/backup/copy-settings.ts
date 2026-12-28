@@ -13,7 +13,8 @@ export interface CopySettings {
   credentials: ServiceAccountKey;
 }
 
-const PUBLIC_KEY = /^age1[02-9ac-hj-np-z]{58}$/;
+/** Only the kind age makes since 1.4.0. It warns about the older, short one (age1 and 58 characters) and later versions will refuse to lock with it. */
+const PUBLIC_KEY = /^age1pq1[02-9ac-hj-np-z]{1952}$/;
 
 function twoKeys(value: string | undefined): [string, string] | null {
   const keys = (value ?? '').split(',').map(key => key.trim()).filter(Boolean);

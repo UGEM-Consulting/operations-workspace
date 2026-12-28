@@ -47,7 +47,7 @@ export function RetentionSchedule({ data }: { data: RetentionOverview }) {
     finally { setBusy(false); }
   }
   return <div className="space-y-6">
-    <PageHeader title="Keeping records" description={`Records are kept for the time the law asks, then deleted from the workspace, files included.${data.inCopies ? ' Backup copies can still hold them for about 6 months, and files for about 3.' : ''}`} action={<Button variant="outline" onClick={() => setHolding(true)}><Shield aria-hidden="true" className="size-4" />Hold a person’s records</Button>} />
+    <PageHeader title="Keeping records" description={`Records are kept for the time the law asks, then deleted from the workspace, files included.${data.inCopies ? ' Backup copies can still hold them for about 6 months.' : ''}`} action={<Button variant="outline" onClick={() => setHolding(true)}><Shield aria-hidden="true" className="size-4" />Hold a person’s records</Button>} />
     {data.deleting ? <Alert tone="info" title={data.firstDeletion && data.firstDeletion > data.today ? <>Deleting starts on <Day day={data.firstDeletion} /></> : 'Deleting is on'}><p>What is due is listed {data.noticeDays} days before it’s deleted, and deleted on Mondays. Deleted records can’t be brought back.</p></Alert>
       : <Alert tone="warning" title="Deleting is off"><p>Have your adviser check these periods first. Once it’s on, the workspace lists what is due {data.noticeDays} days before deleting it, and deletes once a week. Deleted records can’t be brought back.</p></Alert>}
     <Notice message={error} error />

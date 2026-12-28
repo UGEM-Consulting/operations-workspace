@@ -1502,6 +1502,28 @@ From S90 slice 2 (Dec 23):
 | 2026-12-24 | S89 guide correction | tests | test-gap | Later | Guide test didn’t check that the four permissions are the only ones | fixed |
 | 2026-12-24 | S89 guide correction | tests | test-gap | Later | Step 6’s titles and step numbers not tied to mcStepWords and guideStepFor | fixed |
 | 2026-12-28 | S97 design | privacy | privacy-scope | Later | Leave other short-lived tables (codes, sign-in attempts, directory reads) out of the nightly copy | later |
+| 2026-12-28 | S97 slice 1 | own, wording | deploy-overlap | Should fix | age 1.4.0's keys were refused, and the image's age couldn't use them | fixed |
+| 2026-12-28 | S97 slice 1 | engineer, architect | deploy-overlap | Should fix | The image couldn't be built: the root postinstall needs scripts/ | fixed |
+| 2026-12-28 | S97 slice 1 | database, engineer | missing-state | Should fix | pg_dump's lock wait reports a statement timeout, which no hint matched | fixed |
+| 2026-12-28 | S97 slice 1 | privacy, security, wording | privacy-scope | Should fix | The test list saved an opened copy of staging | fixed |
+| 2026-12-28 | S97 slice 1 | security | security-boundary | Should fix | The key test printed the private key | fixed |
+| 2026-12-28 | S97 slice 1 | privacy, security | privacy-scope | Should fix | Set-up didn't say whose vault holds a private key | fixed |
+| 2026-12-28 | S97 slice 1 | security, architect, database | security-boundary | Should fix | The job's Auto-Deploy wasn't set to wait for CI | fixed |
+| 2026-12-28 | S97 slice 1 | ux | design-mismatch | Should fix | A late copy also said "Server restarted" | fixed |
+| 2026-12-28 | S97 slice 1 | tests | test-gap | Should fix | Unit tests passed if the unlocked file was sent | fixed |
+| 2026-12-28 | S97 slice 1 | tests | test-gap | Should fix | The exit code Render's email needs was untested | fixed |
+| 2026-12-28 | S97 slice 1 | ux, wording | missing-state | Should fix | No next step for a failed first run | fixed |
+| 2026-12-28 | S97 slice 1 | ux, architect, wording, privacy | missing-state | Should fix | Removing the job left its line Late for good | fixed |
+| 2026-12-28 | S97 slice 1 | wording | wording | Should fix | Set-up steps out of order, repeated or unclear | fixed |
+| 2026-12-28 | S97 slice 1 | tests | test-gap | Later | inCopies, default privileges, all four codes, monthly retry and hints untested | fixed |
+| 2026-12-28 | S97 slice 1 | security, database, tests | security-boundary | Later | The sign-in can write every job's line; the words said only its own | fixed |
+| 2026-12-28 | S97 slice 1 | wording | wording | Later | "Files for about 3" isn't true before slice 4 | fixed (sentence left out until then) |
+| 2026-12-28 | S97 slice 1 | wording | wording | Later | "No new copy" can be untrue; "Run the grants"; my-key.txt in the restore steps | fixed |
+| 2026-12-28 | S97 slice 1 | database | deploy-overlap | Later | The copy runs at 4 AM in summer | fixed |
+| 2026-12-28 | S97 slice 1 | privacy | privacy-scope | Later | *.dump and *.age not ignored by git | fixed |
+| 2026-12-28 | S97 slice 1 | engineer, database, ux | missing-state | Later | A copy that never worked can stay out of Needs you while the API restarts often | open |
+| 2026-12-28 | S97 slice 1 | architect | test-gap | Later | Nothing in CI built the image | fixed (backup-image.yml) |
+| 2026-12-28 | S97 slice 1 | security | security-boundary | Later | Inherited access to the backup project wasn't checked | fixed |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
@@ -1552,3 +1574,6 @@ From S95 slice 1 (Dec 24):
 From the S89 guide correction (Dec 24):
 - **missing-state / wording:** the refusal-code table test also checks that every failed or warning line of Test connection names an action (a step, a button or “tell the workspace’s developer”), not only a cause (S85 slice 1, S90 slice 2, S93, S89 slices 1c, 2a and 2b).
 - **wording:** a hint or error saying “<name> tab (step N)” finds that name in step N of guideSteps; build it if it repeats.
+- **deploy-overlap:** backup-image.yml builds the nightly copy's image, starts its tools, and locks and opens a file with two fresh age keys; built with S97 slice 1.
+- **missing-state:** every hint for a tool's message is tested with the tool's real words; built for the nightly copy with S97 slice 1 (also S97 design).
+- **privacy-scope:** a docs script that fails when `age -d` or `--decrypt` in docs/backups writes to a file or the screen (S97 design, S97 slice 1).

@@ -6,10 +6,12 @@ Before the set-up (right after the merge to dev):
 
 After docs/backups/setup.md, on staging:
 
-3. Press Trigger Run. The log says "The copy was sent: nightly/…, monthly/…", and the bucket has both files.
-4. System health: **Working**, with today's time. Keeping records now ends with "Backup copies can still hold them for about 6 months, and files for about 3."
-5. Press Trigger Run again: only one new file, in nightly/.
-6. Open one: download it, then in Git Bash `age -d -i my-key.age the-file > opened.dump`. It asks for the passphrase and gives no error. Try the other key too. **Then delete both files and empty the recycle bin.**
+3. Look at the run you made at the end of the set-up (don't press Trigger Run again yet). Its log says "The copy was sent: nightly/…, monthly/…", and the bucket has both files.
+4. System health: **Working**, with today's time. Keeping records now ends with "Backup copies can still hold them for about 6 months."
+5. Press Trigger Run: only one new file, in `nightly/`.
+6. Prove that each key opens a copy, **without saving an opened one**. Download one from the bucket to your own folder. In PowerShell there, with the file's real name:
+   `cmd /c "age -d -i my-key.age the-file > NUL && echo It opens"`
+   It asks for the passphrase and says "It opens". Do the same with the other key. Then delete the downloaded file and empty the recycle bin.
 7. On the job, change `BACKUP_BUCKET` to a name that doesn't exist, and run it. The run fails, Render sends an email, and System health says **Failing**, "Google Cloud refused the copy", with what to do. Put the name back and run it: Working again.
-8. Leave the staging job on, or delete it and tell Claude, who has its line removed. Otherwise staging says Late for good.
-9. On this computer, in Git Bash: `"/c/Program Files/PostgreSQL/16/bin/pg_restore.exe" --version`. "Permission denied" means Windows blocks the restore tools here. Tell Claude: slice 2 needs a computer that may run them.
+8. Leave the staging job on, or take it out with "Taking it out again" in setup.md. If only the job is deleted, System health keeps saying Late.
+9. On this computer, in PowerShell: `& "C:\Program Files\PostgreSQL\16\bin\pg_restore.exe" --version`. "An Application Control policy has blocked this file" means Windows blocks the restore tools here. Tell Claude: slice 2 needs a computer that may run them.
