@@ -11,6 +11,7 @@ import type { ItGuides } from '@/lib/api-schemas';
 import { draftReply, offerReplyDraft, REPLY_LANGUAGE, type ReplyLanguage } from './reply-draft';
 import { Badge } from '@/components/ui/status-badge';
 import { useToast } from '@/components/ui/toast';
+import { useCloseBeforeWindow } from '@/components/shell-context';
 import { ApiError, errorMessage, mutate, mutateLines, readApi } from '@/lib/client-api';
 import { cn } from '@/lib/utils';
 
@@ -168,7 +169,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   const pageQuery = pageTicketId ? `?ticketId=${pageTicketId}` : pageSetupId ? `?setupId=${pageSetupId}` : pageRemovalId ? `?removalId=${pageRemovalId}` : pageHelpList ? '?helpList=1' : '';
   // The step IT picked on this checklist page (none: the one it opens on).
   const [picked, setPicked] = useState<{ page: string; key: string } | null>(null);
-  const [open, setOpen] = useState(() => kept(userId).open);
+  const [open, setOpen] = useState(() => kept(userId).open), opener = useRef<HTMLButtonElement>(null);
   const [conversation, setConversation] = useState<Conversation>(() => kept(userId).conversation);
   const [state, setState] = useState<PanelState | null>(null);
   const [problem, setProblem] = useState('');
@@ -317,10 +318,13 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
       if (sentPicture && !keepPicture) URL.revokeObjectURL(sentPicture.url);
     }
   }
+  // Back to the button it was opened with; over an IT task's window, Esc closes this first.
+  function close() { setOpen(false); requestAnimationFrame(() => opener.current?.focus()); }
+  useCloseBeforeWindow(open, close);
   function submit(event: FormEvent) { event.preventDefault(); void ask(question); }
   function keys(event: KeyboardEvent<HTMLTextAreaElement>) { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void ask(question); } }
 
-  if (!open) return <button type="button" onClick={() => setOpen(true)} aria-label={pageTicketId ? 'Co-driver, about this ticket' : pageSetupId || pageRemovalId ? 'Co-driver, about this checklist' : 'Co-driver'}
+  if (!open) return <button ref={opener} type="button" onClick={() => setOpen(true)} aria-label={pageTicketId ? 'Co-driver, about this ticket' : pageSetupId || pageRemovalId ? 'Co-driver, about this checklist' : 'Co-driver'}
     className="fixed bottom-6 right-6 z-40 inline-flex size-14 items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-primary-foreground shadow-lg hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:h-12 sm:w-auto sm:pl-3.5 sm:pr-4.5">
     <CoDriverIcon className="size-6 sm:size-5" /><span className="hidden sm:inline">Co-driver</span>
     {conversation.turns.length > 0 && <span className="hidden font-normal opacity-85 sm:inline">· {conversation.subject ? subjectName(conversation.subject) : 'open'}</span>}
@@ -341,7 +345,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
       <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"><CoDriverIcon className="size-5" /></span>
       <div className="min-w-0 flex-1"><h2 className="text-sm font-semibold">Co-driver</h2><p className="text-xs text-muted-foreground">Claude · suggests, you decide</p></div>
       <Button variant="ghost" size="icon" aria-label="New conversation" title="New conversation" onClick={startOver}><RotateCcw aria-hidden="true" className="size-4" /></Button>
-      <Button variant="ghost" size="icon" aria-label="Close (the conversation stays until New conversation)" title="Close" onClick={() => setOpen(false)}><span className="sm:hidden"><X aria-hidden="true" className="size-4" /></span><ChevronDown aria-hidden="true" className="hidden size-4 sm:block" /></Button>
+      <Button variant="ghost" size="icon" aria-label="Close (the conversation stays until New conversation)" title="Close" onClick={close}><span className="sm:hidden"><X aria-hidden="true" className="size-4" /></span><ChevronDown aria-hidden="true" className="hidden size-4 sm:block" /></Button>
     </header>
 
     {reading && <div className="grid gap-1.5 border-b border-border bg-muted px-4 py-2.5">

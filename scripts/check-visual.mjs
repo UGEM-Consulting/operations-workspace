@@ -7,6 +7,7 @@
 //   - has more than one main (primary) button in its page header or in one card;
 //   - has a visible button, link or input with no accessible name;
 //   - is a 404, or lands on Access denied (a menu page, or any link a role's pages show it);
+//   - doesn't open an IT task in its window from IT tasks (section 95), or the window has one of the problems above;
 //   - never answers, though the server was given time to come back and the page was asked for again.
 // Each role is asked about one link of every kind it is shown (the same link can open for an administrator and be refused to
 // an IT specialist), and every record linked to is asked for once by some role (up to LINKS_PER_KIND of a kind on staging),
@@ -30,7 +31,7 @@
 // The check asks for every page at once first so they compile together, then checks them in parallel tabs, each tab its
 // own browser context with its own role, and moves on as soon as a page has had no network request for 300ms.
 import { spawn, execSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { availableParallelism, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -201,7 +202,8 @@ const MEASURE = `(() => {
     if (el.matches('input,select,textarea')) return false;
     return !!(el.textContent.trim() || [...el.querySelectorAll('img[alt],svg[aria-label]')].some(i => (i.getAttribute('alt') || i.getAttribute('aria-label') || '').trim()));
   };
-  const scope = document.querySelector('main') || document.body;
+  // An IT task's window (section 95) is over the page, which is inert behind it.
+  const inWindow = document.querySelector('[data-task-window]'), scope = inWindow || document.querySelector('main') || document.body;
   const unnamed = [...scope.querySelectorAll('button,a[href],input:not([type=hidden]),select,textarea,[role=button],[role=tab],[role=checkbox],[role=switch],[role=combobox]')]
     .filter(el => visible(el) && !named(el)).map(el => el.outerHTML.replace(/\\s+/g, ' ').slice(0, 90));
   const primary = el => el.matches('[data-slot=button]') && el.classList.contains('bg-primary') && visible(el);
@@ -233,7 +235,8 @@ const MEASURE = `(() => {
     const word = Math.max(0, ...el.textContent.split(/\\s+/).map(w => w.length)); if (word > (line?.word ?? 0)) line = { el, word }; }
   const culprit = found ? label(found) + ' "' + found.textContent.trim().slice(0, 40) + '"' + (cause ? ' (' + Math.round(cause.past) + 'px past its parent)' : '')
     + (line && line.word > 30 ? ', longest word: ' + line.word + ' characters in ' + label(line.el) : '') : '';
-  return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, unnamed, crowded, links, culprit };
+  const inner = inWindow ? Math.max(0, ...[...inWindow.querySelectorAll('.overflow-y-auto')].map(el => el.scrollWidth - el.clientWidth)) : 0;
+  return { overflow: Math.max(inner, document.documentElement.scrollWidth - document.documentElement.clientWidth), unnamed, crowded, links, culprit };
 })()`;
 
 const add = (key, detail) => { (problems[key] ??= []).push(detail); };
@@ -320,13 +323,24 @@ async function check(tab, { role, path, width }) {
   }
   const { m, dead } = seenPage;
   loads++;
-  const k = kind(path); let failed = false;
+  const k = kind(path); let failed = await report(tab, role, k, width, dead === 'ok' ? m : null);
   if (dead !== 'ok') {
     addDead(dead, role, path);
     const shot = screenshots ? await tab.send('Page.captureScreenshot', { format: 'png' }) : {};
     if (shot.result) writeFileSync(join(out, `${role}_${k}_${width}`.replace(/[^\w@-]+/g, '_') + '.png'), Buffer.from(shot.result.data, 'base64'));
     return [];
   }
+  if (path === '/it/tasks') failed = await checkWindow(tab, role, width) || failed;
+  if (failed) {
+    const shot = screenshots ? await tab.send('Page.captureScreenshot', { format: 'png' }) : {};
+    if (shot.result) writeFileSync(join(out, `${role}_${k}_${width}`.replace(/[^\w@-]+/g, '_') + '.png'), Buffer.from(shot.result.data, 'base64'));
+  }
+  return m.links;
+}
+/** Adds what is wrong with what the tab shows: true when anything is. */
+async function report(tab, role, k, width, m) {
+  if (!m) return false;
+  let failed = false;
   // Count sideways scroll only when it is still there a moment later: something shown for an instant (a loading
   // placeholder, the development overlay) isn't what a person sees.
   if (m.overflow > 1) { await sleep(800); const again = await tab.js(MEASURE); if (again) { m.overflow = again.overflow; m.culprit = again.culprit; } }
@@ -334,11 +348,32 @@ async function check(tab, { role, path, width }) {
   for (const error of new Set(tab.errors)) { add(`error: ${k}`, `${role} @${width}: ${error.slice(0, 160)}`); failed = true; }
   for (const item of m.crowded) { add(`two main buttons: ${k} (${item.split(':')[0]})`, `${role} @${width}: ${item}`); failed = true; }
   for (const item of new Set(m.unnamed)) { add(`no accessible name: ${k} ${item.slice(0, 60)}`, `${role} @${width}`); failed = true; }
-  if (failed) {
-    const shot = screenshots ? await tab.send('Page.captureScreenshot', { format: 'png' }) : {};
-    if (shot.result) writeFileSync(join(out, `${role}_${k}_${width}`.replace(/[^\w@-]+/g, '_') + '.png'), Buffer.from(shot.result.data, 'base64'));
+  return failed;
+}
+// The kinds with a window are its route folders, so a kind added there is checked too.
+const WINDOW_KINDS = readdirSync(new URL('../apps/web/src/app/(workspace)/it/tasks/@task/(window)/', import.meta.url)).filter(name => name.startsWith('(.)')).map(name => name.slice(3));
+/** Section 95: from IT tasks, opens one task of each kind that has a window, measures it and closes it with Esc. True when anything is wrong. */
+async function checkWindow(tab, role, width) {
+  let failed = false;
+  const until = async (what, ms) => { for (let t = 0; t < ms; t += 150) { if (await tab.js(what)) return true; await sleep(150); } return tab.js(what); };
+  for (const kindOf of WINDOW_KINDS) {
+    const link = `[...document.querySelectorAll('main a[href^="/it/tasks/${kindOf}/"]')].find(a => a.checkVisibility())`, k = `/it/tasks window: ${kindOf}`;
+    const wrong = what => { add(`task window: ${kindOf}`, `${role} @${width}: ${what}`); failed = true; };
+    const href = await tab.js(`${link}?.getAttribute('href') ?? ''`);
+    // Staging can have none; the demo always has one of each.
+    if (!href) { if (!STAGING) wrong('no task of this kind to open on IT tasks'); continue; }
+    tab.errors = [];
+    const before = await tab.js('location.href');
+    await tab.js(`${link}.click()`);
+    // data-task: a task's own title, not Loading, a failed load or "This task isn't here".
+    if (!(await until(`!!document.querySelector('[data-task-window] #task-window-title[data-task]') && document.querySelector('main').inert`, 45000))) { wrong("a task clicked on IT tasks didn't open over it"); return true; }
+    await sleep(500);
+    failed = await report(tab, role, k, width, await tab.js(MEASURE)) || failed;
+    for (const type of ['keyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    if (!(await until(`!document.querySelector('[data-task-window]') && !document.querySelector('main').inert && location.href === ${JSON.stringify(before)}`, 10000))) { wrong("Esc didn't close the window back to the list"); return true; }
+    if (!(await until(`document.activeElement?.getAttribute('href') === ${JSON.stringify(href)}`, 3000))) wrong("after closing, the focus isn't on the task it came from");
   }
-  return m.links;
+  return failed;
 }
 
 // 3. Each role's landing page and menu (one tab per role at a time), then every menu page, then one linked page of each kind.

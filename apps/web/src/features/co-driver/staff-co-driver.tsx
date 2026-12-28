@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
 import { Check, ChevronDown, CircleCheck, RotateCcw, Send, Square, X } from 'lucide-react';
+import { useCloseBeforeWindow } from '@/components/shell-context';
 import { Button } from '@/components/ui/button';
 import { CoDriverIcon } from '@/components/ui/co-driver-icon';
 import { LocalTime } from '@/components/ui/local-time';
@@ -109,6 +110,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   function update(key: string, change: Partial<Turn>) { setTurns(current => current.map(turn => turn.key === key ? { ...turn, ...change } : turn)); }
   const focusBox = () => requestAnimationFrame(() => box.current?.focus());
   function close() { setOpen(false); requestAnimationFrame(() => opener.current?.focus()); }
+  useCloseBeforeWindow(open, close);
   function startOver() {
     stop.current?.abort();
     setTurns([]); setQuestion('');

@@ -232,8 +232,8 @@ export class SeatRequestsService {
   if (!await em.getRepository(DispatchMember).findOne({ where: { id: found.memberId }, lock: { mode: memberLock } })) throw new NotFoundException('This dispatcher record no longer exists.');
   const request = await em.getRepository(LoadBoardSeatRequest).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
   if (!request) throw new NotFoundException('This request no longer exists.');
-  if (request.version !== version) throw new ConflictException('This request changed. Reload and try again.');
-  if (!states.includes(request.status)) throw new ConflictException('This request was already dealt with.');
+  if (request.version !== version) throw new ConflictException({ message: 'This request changed. Reload and try again.', reason: 'RELOAD' });
+  if (!states.includes(request.status)) throw new ConflictException({ message: 'This request was already dealt with.', reason: 'RELOAD' });
   return request;
  }
  /** The dispatchers in the teams they lead, and supports and updaters assisting one of them or a whole team of theirs. */
