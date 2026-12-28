@@ -14,7 +14,7 @@ import { hashPassword } from '../src/modules/auth/password';
 import { User, Role, UserStatus } from '../src/modules/users/user.entity';
 import { RetentionModule } from '../src/modules/retention/retention.module';
 import { RetentionService } from '../src/modules/retention/retention.service';
-import { trackJob } from '../src/modules/health/job-runs';
+import { recordRun, trackJob } from '../src/modules/health/job-runs';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { clearTables } from './clear-tables';
@@ -98,6 +98,18 @@ integration('Keeping records (disposable PostgreSQL)', () => {
     expect(due).toMatchObject({ total: 4, deletesOn: null });
     // Only administrators.
     await managerAgent.get('/api/retention').set(headers).expect(403);
+  });
+
+  it('mentions backup copies only once a nightly copy has worked (section 97)', async () => {
+    const inCopies = async () => (await agent.get('/api/retention').set(headers).expect(200)).body.inCopies;
+    await db.query(`DELETE FROM job_runs WHERE job = 'DATABASE_COPY'`);
+    try {
+      expect(await inCopies()).toBe(false);
+      await recordRun(db, 'DATABASE_COPY', new Error('fictional')); expect(await inCopies()).toBe(false);
+      await recordRun(db, 'DATABASE_COPY'); expect(await inCopies()).toBe(true);
+      // The copies of better nights are still there after a bad one.
+      await recordRun(db, 'DATABASE_COPY', new Error('fictional')); expect(await inCopies()).toBe(true);
+    } finally { await db.query(`DELETE FROM job_runs WHERE job = 'DATABASE_COPY'`); }
   });
 
   it('deletes nothing while off, nothing in the 14 days after it is turned on, and records each change', async () => {

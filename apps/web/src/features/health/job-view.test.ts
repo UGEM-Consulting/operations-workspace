@@ -18,7 +18,7 @@ const listed = (source: string, name: string) => [...new RegExp(`export const ${
 describe('System health’s jobs (section 90)', () => {
   it('has words for every job, state and reason the API can send', () => {
     const states = api('job-states.ts'), jobs = listed(api('job-runs.ts'), 'JOBS'), reasons = listed(states, 'JOB_REASONS');
-    assert.equal(jobs.length, 18);
+    assert.equal(jobs.length, 19);
     for (const name of [...jobs, 'RC_READ']) assert.ok(JOB[name], `name of ${name}`);
     for (const state of listed(states, 'JOB_STATES')) assert.ok(STATE[state], `words for ${state}`);
     assert.equal(reasons.length, 8);
@@ -28,6 +28,16 @@ describe('System health’s jobs (section 90)', () => {
     const needing = [...api('job-runs.ts').matchAll(/^\s*([A-Z_]+): \{[^}]*needs: '/gm)].map(match => match[1]);
     assert.equal(needing.length, 13);
     for (const name of needing) assert.ok(MISSING[name], `what ${name} needs`);
+  });
+  it('explains a late nightly copy by itself, not with advice for the API’s own jobs (section 97)', () => {
+    const late = (name: string) => job(name, { state: 'LATE', needsLook: true });
+    const keys = problems({ jobs: [late('DATABASE_COPY'), late('LEAVING')], messages: [], setup: both } as never).map(problem => problem.key);
+    assert.deepEqual(keys.sort(), ['LATE', 'LATE_COPY']);
+    // The API's restart explains the API's own late jobs, never this one.
+    const lines = (name: string) => stateLines(job(name, { state: 'LATE', dueAt: T, restartedAt: T }), both).map(line => line.text);
+    assert.deepEqual([lines('LEAVING'), lines('DATABASE_COPY')], [['Should have finished by', 'Server restarted'], ['Should have finished by']]);
+    // Every way the job can fail has its words.
+    for (const code of ['DB_COPY_FAILED', 'DB_COPY_EMPTY', 'DB_COPY_UNLOCKED', 'DB_COPY_REFUSED']) assert.ok(WHY[code] && FAILURE_HELP[code], code);
   });
   it('shows a state it doesn’t know in grey, as recorded', () => {
     assert.deepEqual(stateWords('PAUSED_BY_VENDOR'), { label: 'Paused by vendor', tone: 'neutral' });

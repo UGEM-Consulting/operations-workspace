@@ -21,3 +21,7 @@ apps/web/AGENTS.md
 !.claude/skills/
 # Screenshots from the visual check (scripts/check-visual.mjs).
 .visual-check/
+
+# Copies of the database and the keys that open them (docs/backups/): never in the repository.
+*.dump
+*.age

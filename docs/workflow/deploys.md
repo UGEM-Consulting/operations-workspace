@@ -21,6 +21,7 @@ Source: [Render › Deploys › Automatic deploys](https://render.com/docs/deplo
 
 1. In the Render Dashboard, open the **production** API service and its **Settings** page.
 2. Under **Auto-Deploy**, choose **After CI Checks Pass** (the other choices are *On Commit* and *Off*). Save.
+3. Once it exists, do the same for the **production nightly copy** job (section 4 below): it holds a sign-in that reads the whole database.
 
 What it does, from Render's page: Render waits for the new commit's CI checks to complete and deploys only if *all* of them
 pass (a GitHub check passes when it ends as success, neutral or skipped). It does not deploy when one check fails or when
@@ -93,3 +94,9 @@ sent only to the staging web, as the `x-vercel-protection-bypass` header
 change, and deploy notes. The first record starts from `main`'s previous commit. It uses only the built-in `GITHUB_TOKEN`
 with `contents: write`; a re-run finds the tag already there and stops. It records the release whatever CI's result,
 because `main` moved either way.
+
+## 4. The nightly copy of the database
+
+A separate Render job copies the production database at 08:00 UTC, 3 AM Eastern in winter and 4 AM in summer (section 97; docs/backups/setup.md). A deploy that
+changes tables while it runs may fail and has to be run again, so don't merge to `main` around then. **Before upgrading the
+database,** raise `PG_MAJOR` in `apps/api/backup.Dockerfile` and let the job build: its tools refuse a newer database.

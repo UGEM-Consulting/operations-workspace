@@ -139,6 +139,8 @@ export class SystemHealthService {
     const special: Partial<Record<JobName, Partial<JobFacts>>> = {
       GOOGLE_READ: { off: google?.checksOn ? null : 'GOOGLE_CHECKS', changedAt: google?.updatedAt },
       GOOGLE_TRANSFERS: { off: this.config.get<boolean>('GOOGLE_DRIVE_TRANSFER') !== true ? 'SERVER' : google?.actionsOn ? null : 'GOOGLE_ACTIONS', changedAt: google?.updatedAt },
+      // Section 97: its settings are the separate job's, which this server can't see: it is set up once it has run.
+      DATABASE_COPY: { missing: !byJob.has('DATABASE_COPY') },
       RETENTION: { off: retention?.deleting ? null : 'RETENTION', changedAt: retention?.updatedAt },
     };
     const line = (row: JobLine, facts: Partial<JobFacts>) => {

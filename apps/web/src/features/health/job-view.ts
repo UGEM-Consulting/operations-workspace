@@ -76,7 +76,8 @@ export function stateLines(job: Job, setup: Pick<SystemHealth['setup'], 'telegra
       : job.off === 'SERVER' ? [{ text: 'Turned off in the API’s settings on Render' }] : [];
   if (state === 'LOST_SETUP') return [...(job.lastOkAt ? [{ text: 'Worked until', iso: job.lastOkAt }] : []), { text: `${MISSING[job.job] ?? 'What it needs isn’t'} set up any more` }];
   if (state === 'NOT_SET_UP') return [{ text: `${MISSING[job.job] ?? 'What it needs isn’t'} set up` }];
-  if (state === 'LATE') return [...(job.dueAt ? [{ text: 'Should have finished by', iso: job.dueAt }] : []), ...(job.restartedAt ? [{ text: 'Server restarted', iso: job.restartedAt }] : [])];
+  // The nightly copy isn't one of the API's own jobs, so a restart says nothing about it.
+  if (state === 'LATE') return [...(job.dueAt ? [{ text: 'Should have finished by', iso: job.dueAt }] : []), ...(job.restartedAt && job.job !== 'DATABASE_COPY' ? [{ text: 'Server restarted', iso: job.restartedAt }] : [])];
   if (state === 'FAILING') {
     if (job.reason === 'DIDNT_FINISH') return [{ text: job.mondayOn ? `Didn’t finish on ${day(job.mondayOn)}` : 'Didn’t finish' }, ...again];
     const words = job.reason ? REASON[job.reason] : undefined;
@@ -219,7 +220,7 @@ export function retryAdvice(channel: string, data: Pick<SystemHealth, 'jobs'> & 
 export function problems(data: Pick<SystemHealth, 'jobs' | 'messages' | 'waiting' | 'reachedNobody'> & { setup: Pick<SystemHealth['setup'], 'telegram' | 'email'> }) {
   const keys = sortJobs(data.jobs.filter(needsLook)).flatMap(job => {
     const state = stateOf(job);
-    return state === 'FAILING' ? job.reason ?? job.failureCode ?? [] : state === 'LATE' && job.job === 'TELEGRAM_READ' ? 'LATE_TELEGRAM' : state;
+    return state === 'FAILING' ? job.reason ?? job.failureCode ?? [] : state === 'LATE' && job.job === 'TELEGRAM_READ' ? 'LATE_TELEGRAM' : state === 'LATE' && job.job === 'DATABASE_COPY' ? 'LATE_COPY' : state;
   });
   // Reading Telegram late says what the plain Late says, and more.
   const ofJobs = new Set<string | null>(keys.map(key => sameProblem(key === 'LATE' && keys.includes('LATE_TELEGRAM') ? 'LATE_TELEGRAM' : key)));
