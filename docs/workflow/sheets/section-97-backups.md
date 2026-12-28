@@ -58,7 +58,7 @@ Restore steps: docs/backups/restore-steps.md. Screens: Design System section 97 
 | A public key is missing, or both are the same | Nothing is copied. Failing: "The copy can't be locked" |
 | Two runs at once | Render never runs two together |
 | Preparing a database that an API is using, or the one in DATABASE_URL | The command stops and says so |
-| No administrator would be left who can sign in | The command asks again |
+| No administrator would be left who can sign in | The command asks again. If the only administrator is the one who was secured, it gives that person a new password on the screen |
 
 ### Restoring
 The steps are in docs/backups/restore-steps.md. The rules behind them:
@@ -73,7 +73,7 @@ The steps are in docs/backups/restore-steps.md. The rules behind them:
   - prints the counts and newest dates of each area, the administrators, and the last days and leave that will happen as soon as the API starts.
 - **What the copy can't know, a person puts back.** The list is in "Straight after".
 - Some reminders may arrive twice, and a few claim and help numbers may be used again. The steps have people told; nothing is built for it.
-- **Files uploaded after the copy have no record.** The clean-up deletes such files after 14 days, which is shorter than the copies go back. Slice 2 makes it 200 days. So real leftovers stay longer too. If it stops because there are many, it stays stopped until someone has reviewed them.
+- **Files uploaded after the copy have no record.** The clean-up deletes such files after 14 days, which is shorter than the copies go back. Slice 2 makes it 200 days, after a look at how many leftovers there are now, because more than 20 stop the clean-up. So real leftovers stay longer too. If it stops because there are many, it stays stopped until someone has reviewed them.
 - The encryption keys aren't in the copy. Without them SSNs, authenticator sign-ins and MCs' connections can't be read, so the second person has them too.
 
 ### Practising

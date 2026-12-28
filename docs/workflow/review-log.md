@@ -1106,6 +1106,8 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-28 | S97 design | privacy | privacy-scope | Later | Short-lived tables besides sessions stay in copies | later |
 | 2026-12-28 | S97 design | architect | scope-value | Later | One command with a read-only option; the job’s record on staging | fixed |
 | 2026-12-28 | S97 design | ux, wording | wording | Later | Tell departments at the start; “slice 3”, not “step 3” | fixed |
+| 2026-12-28 | S97 design, pass 2 | judge | missing-state | Should fix | After a nightly copy the job’s sign-in, and in a new account the job itself, must be made again; no step said so | fixed |
+| 2026-12-28 | S97 design, pass 2 | judge | security-boundary | Should fix | The practice steps led into “Prepare and start” | fixed |
 
 ## Proposed checks
 

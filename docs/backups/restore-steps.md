@@ -62,8 +62,12 @@ The API stays stopped until step 5.
 4. It also lists last days and leave that will happen as soon as the API starts. Write down any that were cancelled since, to correct afterwards. Then it asks both of you once more, and does its work.
 5. Start the API on the new database:
    - **Render works:** API › Environment: set DATABASE_URL to the new database. Check that GCS_BUCKET is production's own. Then Resume.
-   - **New Render account:** make the API service by hand with the settings listed below, their old values, and the new database. Then on Vercel set API_BASE_URL to the new API's address and deploy the website again.
-6. Point the nightly job at the new database. System health says Failing, "The database was restored", until its next good copy. Run it by hand once.
+   - **New Render account:** make the API service by hand with the settings listed below, their old values, and the new database. Copy the build and start commands from render.yaml. Only read that file, don't apply it. Then on Vercel set API_BASE_URL to the new API's address and deploy the website again.
+6. Point the nightly job at the new database.
+   - **After a nightly copy (B):** first make the job's own database sign-in again. The copy doesn't bring it.
+   - **New Render account:** make the job again too, with its settings listed below.
+
+   System health says Failing, "The database was restored", until its next good copy. Run it by hand once.
 
 From here, new work goes into the restored database.
 
@@ -86,7 +90,7 @@ From here, new work goes into the restored database.
 ## D. Practising
 **Don't touch the API, the website or DATABASE_URL.** Write down the time you start.
 1. Go through "Get ready".
-2. Do B, steps 3 to 6, with last night's copy, into a throwaway database in the production Render account.
+2. Do B, steps 3 to 5, with last night's copy, into a throwaway database in the production Render account. Then delete the downloaded copy and come back here. **Don't go to "Prepare and start".**
 3. Run `npm run restore:prepare -- --check`. It changes nothing. It shows the counts and the newest dates.
 4. Compare them with the workspace. A day's difference is right.
 5. Write down the time it took and what was unclear. Correct this page.
@@ -121,6 +125,11 @@ Their values are in the password manager. Never make new values for the first fi
 - **Google Workspace:** GOOGLE_WORKSPACE_DOMAIN, GOOGLE_SERVICE_ACCOUNT_KEY_BASE64, GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET, GOOGLE_DRIVE_TRANSFER
 - **Claude:** ANTHROPIC_API_KEY
 - **Server:** NODE_ENV (production), NODE_VERSION, DEPLOYMENT_PURPOSE (production)
+
+## The nightly job's settings
+- Its own database sign-in and the database's address
+- The two public keys
+- The add-only key for Google Cloud, and the copies' bucket
 
 ## The second page, kept outside the code
 - For Render, Vercel, GitHub, Google Cloud (files and backups, and who pays for them), Google Workspace, Telegram's BotFather, Anthropic, RingCentral and the domain: the account, its owner, the second owner, and where its recovery codes are.
