@@ -1,7 +1,10 @@
 /** The kinds built for the window (section 95): opened from IT tasks, the page behind keeps its place. */
-export const opensWindow = (href: string) => /^\/it\/tasks\/((accounts|seats|removals|leave)\/)?[0-9a-f-]{36}$/.test(href);
-/** A link's scroll: a page starts at its top; a window leaves the page behind where it is. */
-export const taskScroll = (href: string) => opensWindow(href) ? false : undefined;
+export const opensWindow = (href: string) => /^\/it\/tasks\/((accounts|seats|removals|leave|help)\/)?[0-9a-f-]{36}$/.test(href);
+/**
+ * A link's scroll: a page starts at its top; a window leaves the page behind where it is. from: the page it is pressed on, for a
+ * link that can be anywhere (Co-driver's): only IT tasks and the tasks' own pages open a window.
+ */
+export const taskScroll = (href: string, from = '/it/tasks') => opensWindow(href) && /^\/it\/tasks(\/|$)/.test(from) ? false : undefined;
 const LEAVE = ['SUSPEND', 'RESTORE'], ACCOUNTS = ['CLOSE_ACCOUNT', 'MOVE_ACCOUNTS'];
 /**
  * Where an IT task opens, for the list, the board and Needs you. A team lead sign-in is one step done from the list and has no

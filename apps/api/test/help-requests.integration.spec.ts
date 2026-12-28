@@ -519,6 +519,21 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     expect((await agents.it.get('/api/it/tasks?view=all&help=1&helpSource=MANUAL&helpKind=EMAIL').set(headers).expect(200)).body.items).toEqual([expect.objectContaining({ team: 'H-0001' })]);
   });
 
+  it('lets the GM read a request and change nothing, and says Reload with its code when it changed meanwhile (section 95)', async () => {
+    const added = (await agents.it.post('/api/it/help').set(headers).send({ name: 'Taylor Brooks', askedHow: 'CALL', kind: 'EMAIL', text: 'Outlook keeps asking to sign in', urgent: false, fixed: false }).expect(200)).body;
+    const user = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'gm', email: 'help.gm@example.test', role: Role.GENERAL_MANAGER, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
+    const gm = request.agent(app.getHttpServer()), secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, user.id);
+    await gm.post('/api/auth/login').set(headers).send({ email: 'help.gm@example.test', password }).expect(200);
+    expect((await completeMfa(gm, headers, db, user.id, secret)).status).toBe(200);
+    const page = (await gm.get(`/api/it/help/${added.id}`).set(headers).expect(200)).body;
+    expect(page.canWrite).toBe(false);
+    const { version } = page.ticket;
+    for (const [path, body] of [['reply', { text: 'Try again', mode: 'NOTE' }], ['close', { how: 'FIXED' }], ['move', { to: 'IN_PROGRESS' }], ['urgent', { urgent: true }]] as const) await gm.post(`/api/it/help/${added.id}/${path}`).set(headers).send({ version, ...body }).expect(403);
+    const after = (await agents.it.get(`/api/it/help/${added.id}`).set(headers).expect(200)).body;
+    expect(after).toMatchObject({ canWrite: true, ticket: { version }, messages: page.messages });
+    await agents.it.post(`/api/it/help/${added.id}/urgent`).set(headers).send({ version, urgent: true }).expect(200);
+    expect((await agents.it.post(`/api/it/help/${added.id}/reply`).set(headers).send({ version, text: 'Call me back', mode: 'NOTE' }).expect(409)).body).toMatchObject({ reason: 'RELOAD' });
+  });
   it('confirms who asked, remembers their Telegram account, and matches it next time', async () => {
     const [member] = await db.query(`INSERT INTO dispatch_members ("firstName", "lastName", position, status, "joinedAt") VALUES ('Casey', 'Morgan', 'DISPATCHER', 'ACTIVE', now()) RETURNING id`);
     say(dispatch, '/it my email is not syncing', casey);

@@ -326,7 +326,7 @@ export const helpPeople = (q: string) => ({ people: [{ type: 'MEMBER', id: '0000
 export function helpTicket(id: string): HelpTicket | null {
   if (id === HELP_FORWARD_ID) return { canWrite: true, ticket: { id, number: 'H-0013', status: 'WAITING_THEM', kind: 'LOAD_BOARD', suggestedKind: 'LOAD_BOARD', language: 'en', urgent: false, mentioned: false, sortedBy: null,
     chatKind: 'PRIVATE', groupPurpose: null, groupTitle: null, teamName: null, askerUsername: 'casey_fictional', askerName: 'Casey Morgan', matchedBy: 'USERNAME', staffName: null, staffRole: null, memberName: 'Casey Morgan',
-    askerMemberId: '00000000-0000-4000-8000-000000073101', dueAt: null, waitingSince: at(0, -3), closedAt: null, closedHow: null, closedByName: null, linkedKind: null, linkedId: null, version: 3, createdAt: at(0, -4), privateChat: true,
+    askerMemberId: '00000000-0000-4000-8000-000000073101', dueAt: null, waitingSince: at(0, -3), closedAt: null, closedHow: null, closedByName: null, linkedKind: 'SEAT', linkedId: SEAT_ASKS[0]!.id, version: 3, createdAt: at(0, -4), privateChat: true,
     source: 'FORWARD', quiet: true, forwardedByName: 'Kai Morgan', forwardedByRole: 'IT_SPECIALIST', flaggedByName: null, askedHow: null, askedAt: at(0, -5), startedAt: null, addedFixed: false,
     confirmedByName: null, confirmedAt: null, canRemember: true, remembered: false, hiddenAccount: false, memberPosition: 'DISPATCHER', memberSupportType: 'SUPPORT' },
     messages: [{ id: '00000000-0000-4000-8000-000000073201', author: 'ASKER', text: 'DAT keeps logging me out', hidden: null, delivery: null, createdAt: at(0, -4), byName: null,

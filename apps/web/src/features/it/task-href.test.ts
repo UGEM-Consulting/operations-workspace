@@ -34,3 +34,8 @@ test('a kind opens in a window exactly when the window has its page (section 95)
 test('a list that fails to load again leaves a task\'s window open: the segment with the window\'s slot catches its own errors', () => {
   assert.ok(existsSync(new URL('../../app/(workspace)/it/tasks/error.tsx', import.meta.url)));
 });
+test('a link pressed anywhere else opens a page, from its top', () => {
+  const href = '/it/tasks/help/00000000-0000-4000-8000-000000069001';
+  for (const from of ['/it/tasks', '/it/tasks/help/x', '/it/tasks/seats/x']) assert.equal(taskScroll(href, from), false, from);
+  for (const from of ['/security', '/it/tasks-old', '/dispatch/dispatchers']) assert.equal(taskScroll(href, from), undefined, from);
+});

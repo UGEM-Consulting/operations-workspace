@@ -1156,6 +1156,15 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-28 | S95 slice 4 | architect | duplicated-rule | Later | actionBelow set on every step; make it one Checklist prop | open |
 | 2026-12-28 | S95 slice 4 | tests | demo-gap | Later | The demo never finishes a checklist; its leave save was untested (now tested) | open |
 | 2026-12-28 | S95 slice 4 | tests | test-gap | Later | The staging window check skips a kind without saying so | fixed |
+| 2026-12-28 | S95 slice 5 | engineer, ux | stale-version | Should fix | A changed help request says Reload with no reload that keeps the answer | fixed |
+| 2026-12-28 | S95 slice 5 | architect, engineer | late-response | Should fix | Co-driver's ticket links keep the old scroll when the full page opens | fixed |
+| 2026-12-28 | S95 slice 5 | tests, architect, judge | late-response | Should fix | X loses typed text unasked when the window is over its own ticket's page | fixed |
+| 2026-12-28 | S95 slice 5 | tests | test-gap | Should fix | The rules for when nothing is asked are untested | fixed |
+| 2026-12-28 | S95 slice 5 | accessibility, ux | missing-state | Later | Side cards' refusals show only by the Answer box (older) | fixed |
+| 2026-12-28 | S95 slice 5 | accessibility | accessibility | Later | On a phone a ticket link in Co-driver opens the window behind the panel | fixed |
+| 2026-12-28 | S95 slice 5 | tests | test-gap | Later | GM's read-only access to help requests untested (older) | fixed |
+| 2026-12-28 | S95 slice 5 | tests | test-gap | Later | The visual check never sees the unsaved question | fixed |
+| 2026-12-28 | S95 slice 5 | architect | duplicated-rule | Later | helpTask's View only goes by role, the buttons by canWrite | fixed |
 
 ## Proposed checks
 
@@ -1642,3 +1651,7 @@ From S95 slice 4 (Dec 28):
 - **accessibility:** "Focus after a self-removing button" also presses each Google button and follow-up in an open window (S76 slice 5, S82, S84, S85, S87 to S89, S93 to S95).
 - **design-mismatch:** the proposed window-and-dialog check opens each dialog and expects the window's title (the person) in its header (S95 design, S95 slice 4).
 - **missing-state:** with the window scrolled down, press Check now and expect its answer in view (S95 slices 3 and 4).
+
+From S95 slice 5 (Dec 28):
+- **stale-version:** the proposed "every 409 that says Reload has a Reload button" check also accepts a page that refreshes itself and keeps the typed text (S92, S95 slices 1, 3 and 5).
+- **late-response:** the proposed window check also follows a Co-driver ticket link from a scrolled page outside IT tasks and expects the title in view (S95 slices 3 and 5).

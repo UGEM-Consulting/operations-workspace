@@ -5,7 +5,6 @@ import { createPortal } from 'react-dom';
 import { Archive, KeyRound, PauseCircle, RotateCcw, Trash2, UserMinus, UserPlus } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { useKeepWindowOpen } from '@/components/task-window';
 import { CopyButton } from '@/components/ui/copy-button';
 import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, Input, RadioGroup } from '@/components/ui/field';
@@ -61,7 +60,6 @@ export function GoogleActionButtons<T>({ who, check, kind, requestId, version, l
   const [open, setShownDialog] = useState<Kind | null>(null), [held, setHeld] = useState(live), offers = open ? held : live;
   const setOpen = (which: Kind | null) => { if (which) setHeld(live); setShownDialog(which); };
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
-  useKeepWindowOpen(busy);
   const [givenName, setGivenName] = useState(''), [familyName, setFamilyName] = useState(''), [typed, setTyped] = useState(''), [restoreBy, setRestoreBy] = useState(''), [files, setFiles] = useState<'MOVE' | 'DELETE'>('DELETE');
   const [shown, setShown] = useState<{ email: string; password: string; who: string | null } | null>(null), [note, setNote] = useState<string | null>(null);
   // Section 83 (DispatchGroupArchiveTickScreen): Archive or Suspend also removes them from the Dispatch group, ticked by default.
@@ -214,7 +212,6 @@ export function GoogleGroupButton<T>({ who, check, kind, requestId, version, las
   const router = useRouter();
   const toast = useToast(), offer = check?.actions?.group;
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [note, setNote] = useState<string | null>(null);
-  useKeepWindowOpen(busy);
   const status = note && <span role="status" className="text-xs text-muted-foreground">{note}</span>;
   if (!offer) return status ? <span className="mt-2 flex flex-wrap items-center gap-2">{status}</span> : null;
   const adding = offer.action === 'ADD';

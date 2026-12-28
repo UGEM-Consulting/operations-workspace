@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { MoreHorizontal, RefreshCw, Trash2 } from 'lucide-react';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { useKeepWindowOpen } from '@/components/task-window';
+import { useKeepWindowOpen } from '@/components/shell-context';
 import { Badge } from '@/components/ui/status-badge';
 import { Alert } from '@/components/ui/alert';
 import { Dialog } from '@/components/ui/dialog';

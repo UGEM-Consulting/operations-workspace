@@ -373,7 +373,17 @@ async function checkWindow(tab, role, width) {
     if (!(await until(`!!document.querySelector('[data-task-window] #task-window-title[data-task]') && document.querySelector('main').inert`, 45000))) { wrong("a task clicked on IT tasks didn't open over it"); return true; }
     await sleep(500);
     failed = await report(tab, role, k, width, await tab.js(MEASURE)) || failed;
-    for (const type of ['keyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    const esc = async () => { for (const type of ['keyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); };
+    // A typed answer is asked about once and kept on Cancel; OK, below, closes the window.
+    const box = `document.querySelector('[data-task-window] textarea')`;
+    if (kindOf === 'help' && !STAGING && await tab.js(`!!${box}`)) {
+      await tab.js(`(() => { window.__asked = 0; window.__leave = false; window.confirm = () => { window.__asked++; return window.__leave; }; ${box}.focus(); })()`);
+      await tab.send('Input.insertText', { text: 'Half an answer' }); await sleep(200);
+      await esc(); await sleep(800);
+      if (!(await tab.js(`window.__asked === 1 && ${box}?.value === 'Half an answer'`))) wrong('Esc with a typed answer must ask once, and Cancel keep it');
+      await tab.js('window.__leave = true');
+    }
+    await esc();
     if (!(await until(`!document.querySelector('[data-task-window]') && !document.querySelector('main').inert && location.href === ${JSON.stringify(before)}`, 10000))) { wrong("Esc didn't close the window back to the list"); return true; }
     if (!(await until(`document.activeElement?.getAttribute('href') === ${JSON.stringify(href)}`, 3000))) wrong("after closing, the focus isn't on the task it came from");
   }

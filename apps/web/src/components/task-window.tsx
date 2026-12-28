@@ -6,7 +6,7 @@ import { Maximize2, X } from 'lucide-react';
 import { Button } from './ui/button';
 import { PageHeader } from './workspace-ui';
 import { SessionEndedAlert } from './session-ended-alert';
-import { guardLeaving } from './back-guard';
+import { guardedBack, guardLeaving, mayReload } from './back-guard';
 import { TaskWindowContext, useShell } from './shell-context';
 
 const TITLE = 'task-window-title';
@@ -33,8 +33,8 @@ export function TaskWindow({ children }: { children: ReactNode }) {
   const close = useCallback(() => {
     // Once per task: a second Esc before Back is done would leave the list as well.
     if (saving || closing.current) return;
+    if (!guardedBack(() => router.back(), place.current.page)) return;
     closing.current = true; setTimeout(() => { closing.current = false; }, 1000);
-    router.back();
   }, [router, saving]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -103,18 +103,8 @@ function WindowHeader({ title, badge, meta, description, action, noTask, place }
     </>, place.title)}
     {place.phone ? action && <div className="[&_button]:min-h-11 [&_button]:flex-1">{action}</div> : createPortal(<>{action}
       {/* The same address, so the saving guard isn't asked about it. */}
-      {!noTask && <Button asChild variant="ghost" size="icon"><a href={pathname} aria-label="Open as a page" title="Open as a page" onClick={event => { if (place.saving) event.preventDefault(); }}><Maximize2 aria-hidden="true" className="size-4" /></a></Button>}</>, place.tools)}
+      {!noTask && <Button asChild variant="ghost" size="icon"><a href={pathname} aria-label="Open as a page" title="Open as a page" onClick={event => { const newTab = event.metaKey || event.ctrlKey || event.shiftKey; if (place.saving || (!newTab && !mayReload())) event.preventDefault(); }}><Maximize2 aria-hidden="true" className="size-4" /></a></Button>}</>, place.tools)}
   </>;
-}
-
-/** Keeps the window open while a task saves; nothing on its full page. */
-export function useKeepWindowOpen(saving: boolean) {
-  const setSaves = useContext(TaskWindowContext)?.setSaves;
-  useEffect(() => {
-    if (!saving || !setSaves) return;
-    setSaves(count => count + 1);
-    return () => setSaves(count => count - 1);
-  }, [saving, setSaves]);
 }
 
 /** The window while its task loads. */

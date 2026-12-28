@@ -1,7 +1,7 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import { usePathname, useSelectedLayoutSegments } from 'next/navigation';
-import { confirmOnce, guardLeaving, leftRecently, mayLeave, wasAsked } from './back-guard';
+import { comesBack, confirmOnce, guardLeaving, leftRecently, mayLeave, wasAsked } from './back-guard';
 
 /** Return false to keep the person on the page (for example to confirm discarding unsaved changes). */
 export type LeaveGuard = (href: string) => boolean;
@@ -47,6 +47,15 @@ export function PageCrumb({ label }: { label: string }) {
   useLayoutEffect(() => { if (inWindow) return; setPageLabel(label, page); return () => setPageLabel(null, page); }, [inWindow, label, page, setPageLabel]);
   return null;
 }
+/** Keeps an IT task's window open while something saves; nothing outside it. A Dialog does it by itself with its busy. */
+export function useKeepWindowOpen(saving: boolean) {
+  const setSaves = useContext(TaskWindowContext)?.setSaves;
+  useEffect(() => {
+    if (!saving || !setSaves) return;
+    setSaves(count => count + 1);
+    return () => setSaves(count => count - 1);
+  }, [saving, setSaves]);
+}
 /** Co-driver, while it is open: over an IT task's window, Esc closes it first and the window next. */
 export function useCloseBeforeWindow(open: boolean, close: () => void) {
   const { closeFirstRef } = useShell(), latest = useRef(close);
@@ -74,7 +83,9 @@ export function useLeaveGuard(guard: LeaveGuard | null) {
  * Forward all ask first. Pass active false once the form is saved or sent, so nothing asks after that.
  */
 export function useUnsavedChanges(active: boolean, message = 'Leave without saving your changes?') {
-  const guard = useCallback<LeaveGuard>(() => confirmOnce(message), [message]);
+  // This page's address: a window opened over it closes back to it and loses nothing. In a window the text goes with it.
+  const shell = useContext(ShellContext)?.page, page = useContext(TaskWindowContext) ? undefined : shell;
+  const guard = useCallback<LeaveGuard>(href => comesBack(href, page, window.location) || confirmOnce(message), [message, page]);
   useLeaveGuard(active ? guard : null);
   useWarnOnUnload(active);
 }
