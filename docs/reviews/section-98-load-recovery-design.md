@@ -15,6 +15,8 @@ Rules sheet: [section-98-load-recovery.md](../workflow/sheets/section-98-load-re
 
 **Checked by eye:** every screen at its own size; the main pages at 390px in a real phone frame; the states in dark. **Not checked:** the other pages in dark. Nothing is built, so no tests were run.
 
+**The map and the spreadsheet (Dec 28):** the user sent a picture of their spreadsheet and asked for the miles from a map. Added: miles from openrouteservice, the percent the company keeps, a carrier found by the broker, and the load, MC and broker on the list. Three reviewers read only this addition (amounts and structure, security and privacy, UX with accessibility and wording). No Blockers; their 17 Should fix and 4 Later points are fixed or in the sheet. The fixes were checked by the design session, not by another pass, and the judge wasn't run. No real name from the spreadsheet is in the design.
+
 ## Judgement calls for the user
 Each has a default in the sheet's "Decisions for the user".
 | Question | Options | Recommended |
@@ -24,3 +26,5 @@ Each has a default in the sheet's "Decisions for the user".
 | The Telegram group's message | truck, city and state, or also the driver's first name and last initial | truck, city and state: department groups get no names today |
 | Another driver takes a truck owner's truck | refuse, as Dispatch does, or allow with "The owner agreed" | allow with the tick: a sick owner is a likely case |
 | The Claims row and the driver's Safety card | build now, or after the first month's use | after the first month |
+| When the company keeps a percent, who bears it | the first driver pays the extra on the whole agreed pay, or only on what the recovery driver really gets | the whole agreed pay: otherwise the company keeps nothing |
+| Miles from openrouteservice, and Open map in Google Maps | use both, or keep typing the miles | use both: only a city and state, or a ZIP, is sent |

@@ -1189,6 +1189,17 @@ Report: [section-98-load-recovery-design.md](../reviews/section-98-load-recovery
 | 2026-12-28 | S98 design, pass 2 | ux | missing-state | Should fix | Driver told offered before any approval; the approved page left out how the amount was worked out | fixed |
 | 2026-12-28 | S98 design, pass 2 | ux | missing-state | Should fix | No control to clear a note | fixed |
 | 2026-12-28 | S98 design, pass 2 | wording | wording | Should fix | “Not delivered yet” beside “Mark as not delivered”; How choices differ from a claim’s | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | security | privacy-scope | Should fix | Free text places could reach the map service | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | security, architect | privacy-scope | Should fix | Open map sends places to Google; the sheet said nothing else was sent | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | security | security-boundary | Should fix | A held driver could be typed as the broker’s carrier | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | architect | scope-value | Should fix | Who bears the company’s percent wasn’t asked | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | architect | scope-value | Should fix | The broker’s carrier could be paid twice | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | architect | db-integrity | Should fix | How a carrier is stored and cleared wasn’t said | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | architect, ux | missing-state | Should fix | No estimate for a second stop, or after the whole trip changes | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | architect | scope-value | Should fix | Slice 2 too big; the percent was in no slice | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | ux | missing-state | Should fix | Map dialog drawn only when it works; a wrong place was hidden; Edit had no places | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | ux | missing-state | Should fix | No result shown for empty miles or the percent; phone list lacked load and search | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | ux | accessibility | Should fix | Miles left was a disabled field | fixed |
 
 ## Proposed checks
 
