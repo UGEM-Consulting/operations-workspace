@@ -1200,6 +1200,14 @@ Report: [section-98-load-recovery-design.md](../reviews/section-98-load-recovery
 | 2026-12-28 | S98 design, map and spreadsheet | ux | missing-state | Should fix | Map dialog drawn only when it works; a wrong place was hidden; Edit had no places | fixed |
 | 2026-12-28 | S98 design, map and spreadsheet | ux | missing-state | Should fix | No result shown for empty miles or the percent; phone list lacked load and search | fixed |
 | 2026-12-28 | S98 design, map and spreadsheet | ux | accessibility | Should fix | Miles left was a disabled field | fixed |
+| 2026-12-28 | S98 design, typed drivers and map | architect | security-boundary | Should fix | A held driver could get a load by being typed: Safety must be asked in all three places | fixed |
+| 2026-12-28 | S98 design, typed drivers and map | architect, ux | role-scope | Should fix | Name and busy warnings leaked or pointed to recoveries a team lead can’t open | fixed |
+| 2026-12-28 | S98 design, typed drivers and map | architect | db-integrity | Should fix | Keeping records would stop on a dispatcher link; typed drivers kept their reasons and places | fixed |
+| 2026-12-28 | S98 design, typed drivers and map | architect | missing-state | Should fix | Typed and recorded drivers weren’t compared for busy; no claims offered for a typed driver | fixed |
+| 2026-12-28 | S98 design, typed drivers and map | architect | missing-state | Should fix | Not said whether the route line is kept | fixed |
+| 2026-12-28 | S98 design, typed drivers and map | architect | demo-gap | Should fix | Typed drivers and carriers not in the demo; its map would reach the network | fixed |
+| 2026-12-28 | S98 design, typed drivers and map | ux | missing-state | Should fix | No phone, wrong required dispatcher, and miles changed by hand weren’t drawn | fixed |
+| 2026-12-28 | S98 design, typed drivers and map | ux | accessibility | Should fix | Moving the map by touch and keyboard, and a second stop told apart by colour | fixed |
 
 ## Proposed checks
 

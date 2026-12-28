@@ -20,12 +20,13 @@
 - **Miles:** the rate confirmation gives the whole trip. Today the manager types the places into a map to find the miles driven and left; the workspace should make that easy.
 - Dispatch managers, team leads and Safety can report. Receipts can be attached (a new upload, authorized). Messages go to the recovery Telegram group.
 
+- **Drivers aren't in the workspace yet** (the user, Dec 28, 2026), so nothing here may depend on a driver's record. Dispatchers, teams and MCs are.
 - **The load number** is on the report (optional there, so an urgent report isn't held up), asked when a recovery manager starts one directly, and needed before the amounts are approved. It shows in the list, at the top of the page and on Copy amounts, and search finds it.
 
 ### Who can see and do what
 | Role | Sees | Can do |
 |---|---|---|
-| Recovery manager (new) | every recovery with its amounts; cleared drivers' name, MC, truck, dispatcher, phone and whether they are on hold (never why); a linked claim's number, status, rate cut and whether it charges the driver | everything here |
+| Recovery manager (new) | every recovery with its amounts; the typed drivers; from slice 8 cleared drivers' name, MC, truck, dispatcher, phone and whether they are on hold (never why); a linked claim's number, status, rate cut and whether it charges the driver | everything here |
 | GM, everyday administrators | the same | the same |
 | Dispatch managers | every recovery, no amounts, no receipts | report one, add a note |
 | Team leads | recoveries of their teams' drivers, no amounts | report one, add a note |
@@ -45,11 +46,29 @@
 |---|---|---|
 | Recovery manager | Load recovery. The number counts New and Amounts to approve | New load recovery, on the list |
 | GM, administrators | Dispatch › Load recovery, the same number | the same |
-| Dispatch managers | Dispatch › Load recovery, no number | on the list, and in a driver's menu on Drivers |
-| Team leads | My team › Load recovery, no number | on the list, and in a driver's menu on Drivers |
-| Safety | Safety › Load recovery, no number | on the list, and in the menu of the driver's page |
+| Dispatch managers | Dispatch › Load recovery, no number | on the list (from slice 8 also in a driver's menu on Drivers) |
+| Team leads | My team › Load recovery, no number | on the list (from slice 8 also in a driver's menu on Drivers) |
+| Safety | Safety › Load recovery, no number | on the list (from slice 8 also in the menu of the driver's page) |
 
 Nothing is added to dashboards or Needs you.
+
+### Drivers are typed first
+Safety hasn't added the drivers yet, so the first driver and every recovery driver are **typed**. This is all that is built until slice 8.
+- **Typed:** name, truck number, truck type (semi or pickup), MC (from the list), phone, and for the first driver the dispatcher (from the list) and trailer. Typing never adds a driver to Safety's or Dispatch's lists.
+- **Dispatcher** is required for team leads, who are offered only their teams' dispatchers, and optional for everyone else. With no dispatcher, no team lead sees the recovery.
+- **Phone** is optional on the report, so it isn't held up. Without one, the page says "No phone given" with "Add phone".
+- **The control is a person asking Safety.** The workspace can't see holds, licenses or a truck out of service for a typed driver. A typed driver gets a load only with who in Safety was asked, and the tick "Safety says Jo can drive this truck". The same is asked when the first driver continues and when a recovery driver changes truck. All are kept in the history.
+- **Busy:** the same name, phone or truck number on a recovery that still keeps its driver busy shows a warning with a link, not a refusal, because two people can share a name. Only recovery managers, the GM and administrators see it; a report by anyone else is always sent and they see the warning on it. The same load number says "already reported"; a team lead who can't open that recovery reads "This load may already be reported. Ask a recovery manager.", with no number.
+- **Link an open claim** offers the open claims of the same MC. Start claim copies the typed name and truck, which claims already accept.
+- **Removed as a driver's file is:** 3 years after the recovery was finished or marked as not needed, and only while Keeping records deletes. For a typed first driver the reasons, notes, places, route and receipts go too; for a recovery driver or one only asked, their own row and the text about them. A linked claim on hold holds it. The amounts stay, and it says "A former driver".
+
+**When drivers have records (slice 8, which must be live before Safety adds the drivers):**
+- The driver field searches the records first and still lets you type someone who isn't there.
+- Choosing a record fills everything in and runs the workspace's own checks: hold, CDL, truck out of service, busy. These replace the Safety question. Wherever this sheet names a refusal for those, it is about drivers with a record.
+- **A typed driver who looks like a record** (name, phone or truck number) asks to choose it. To go on, the manager ticks "This is another person", kept in the history, and the Safety question stays. The match can miss a misspelled name, so the Safety question is the control, not the match.
+- Typed and recorded drivers are compared both ways for busy. The unique index covers records only.
+- **Choose their record** on a typed driver replaces the typed name and phone; miles, amounts and approvals don't change. It is refused when that driver is busy on another recovery. If they are on hold, the page says so and nothing stops by itself.
+- Report a stopped load in a driver's menu and the driver's Safety card come with this slice.
 
 ### States
 | State | Leaves it when |
@@ -105,7 +124,7 @@ Calculated by the API in cents, by one function. An estimate shows as soon as th
 The manager types the load's price and the whole trip's miles from the rate confirmation. **Estimate miles** fills in the rest from three places: origin, stopped at, and delivers to.
 1. The API asks openrouteservice (HeiGIT, a German nonprofit; OpenStreetMap data; free up to 2,000 routes a day) for the truck route from the origin to the stop, and from the stop to the delivery.
 2. **The rate confirmation's miles stay the whole trip.** The map only splits them: miles driven = whole trip × the map's driven miles ÷ (its driven + left miles), to a whole mile. The rest is miles left, so the pay always adds up. With no whole trip typed, the map's total is offered. A route of 0 miles is refused.
-   **The route is drawn on a map** in the Price and miles dialog, and in a Route card on the recovery's page from Finding a driver to On the way: driven as a full line, left as a dashed one, with the three places named. It can be zoomed and moved. It shows after an estimate; typed miles have no map. Recovery managers, the GM and administrators see it, Dispatch, team leads and Safety don't. After a second stop it shows each driver's stretch.
+   **The route is drawn on a map** in the Price and miles dialog, and in a Route card on the recovery's page from Finding a driver to On the way: driven as a full line, left as a dashed one, with the three places named. It can be zoomed and moved. It shows after an estimate; without one there is no map. When a number is changed by hand the route stays, its legend shows the saved miles, and it says "Miles changed by hand". The route line is kept with the estimate, so opening the page asks openrouteservice nothing, and it is removed with the places. On a touch screen one finger scrolls the page and two move the map; with a mouse the wheel scrolls the page and Ctrl + wheel zooms. The arrow keys move it, and "Show whole route" puts it back. Recovery managers, the GM and administrators see it, Dispatch, team leads and Safety don't. After a second stop each driver's stretch is named on the map and in the list under it, not told apart by colour alone.
 3. The dialog shows the places it found, the map's own miles and the split. When the map's total and the whole trip differ by more than 10%, it says so: a place or a number is probably wrong. Nothing is saved until the manager presses Save, and every number can be changed. The page says "Estimated by map" or "Typed", with who and when.
 4. **The map's miles are kept, so a new whole trip splits them again.** Changing a place marks the estimate out of date: "The places changed. Estimate again, or type the miles." It can't be saved as "Estimated by map" until then.
 5. **Later stops split only the last stretch.** When a recovery driver stops too, or the first driver stops again, the map measures from the previous stop to the new one and on to the delivery, and splits only the miles that were left. Earlier drivers' miles never change. Both dialogs have the same button.
@@ -126,7 +145,7 @@ The manager types the load's price and the whole trip's miles from the rate conf
 The manager chooses **The broker found a carrier** instead of a driver of ours: the carrier's name, its price, when it is expected, and a phone (optional).
 - **The broker pays it, not us.** Its price is what the broker takes from the load's pay. It counts in the check like a recovery driver's pay, and what is saved against pay by miles goes to the first driver as in rule 3. Copy amounts says "Granite Haul: $1,600.00, paid by the broker. Nothing to pay." The dialog says not to add it as a rate cut too.
 - No checks for hold, CDL, hours or another recovery, no empty miles, no percent and no Driver told. It can't be chosen under Who pays or get the broker's added money.
-- **It can't be used to get round those checks:** a name that is one of our MCs or current drivers is refused, and a tick says "This isn't one of our drivers or MCs".
+- **It can't be used to get round those checks:** a name that is one of our MCs (from slice 8 also a current driver) is refused, and a tick says "This isn't one of our drivers or MCs".
 - "Carrier stopped too" and "Carrier didn't go" work as for a driver, and the page says "carrier" wherever it would say "driver".
 - **Readers** see the broker's and the carrier's names, never the carrier's phone or price.
 
@@ -134,6 +153,8 @@ The manager chooses **The broker found a carrier** instead of a driver of ours: 
 The same words on the page and from the API. A refusal shows inside the open dialog and says what to do next.
 | When | What the person sees |
 |---|---|
+| Giving the load to a typed driver without asking Safety | under the tick: "Ask Safety if Jo can drive this truck, then tick this." |
+| A typed driver looks like a record (slice 8) | "Jo Kim is in the workspace. Choose their record, so holds and licenses are checked." |
 | The driver is on hold | "Jo Kim is on hold. Ask Safety, or choose another driver." (never why) |
 | A driver without a CDL would take over a semi | "Pat Vale can't drive Truck 112. It is a semi, and Pat has no CDL. Choose another driver." |
 | Taking over a truck that is out of service | "Truck 112 is out of service. Ask Safety, or have the driver bring their own truck." |
@@ -184,19 +205,19 @@ Truck, city and state only: never a name, the exact place, the reason, amounts o
 While no group is linked, or the bot was removed from it, recovery managers get them in Telegram instead **(default, confirm)**. No email. The GM gets nothing by message. The group is linked with IT help off and its purpose is left out of IT keyword reading, so nothing written in it is kept or sent to Claude.
 
 ### Migration and rollback
-Additive, one migration per slice that needs one. Tables: recoveries; their drivers (first, recovery and asked, with when each became busy and free); costs; receipts; approvals; history. A unique index on the driver of a busy row stops double booking; a clash answers "already on LR-…", never 500. A carrier is a row with its name and no driver. The database refuses a row with both, but allows neither, because Keeping records empties a driver later; the unique index covers only busy rows with a driver.
+Additive, one migration per slice that needs one. Tables: recoveries; their drivers (first, recovery and asked, with when each became busy and free); costs; receipts; approvals; history. A unique index on the driver of a busy row stops double booking; a clash answers "already on LR-…", never 500. A carrier is a row with its name and no driver, and a typed driver is a row with the typed details and no driver. The database refuses a row with a driver and either of those, but allows neither, because Keeping records empties a driver later; the unique index covers only busy rows with a driver.
 
 Rollbacks refuse while anything of theirs exists:
 - **Slice 1:** a recovery; anyone with the role, turned-off accounts too; a recovery group, linked or not; a link code for one; a saved alert route; rows of the message kinds in either outbox. The role's enum value stays, as with earlier roles.
 - **Later slices:** any row in the tables and columns that slice added.
 
-Each slice that points at drivers or trucks adds that to Keeping records in the same slice, or the nightly job stops.
+Each slice that points at drivers, trucks or dispatchers adds that to Keeping records in the same slice, or the nightly job stops. Slice 1 points at the first driver's dispatcher: when that dispatcher's record is deleted the link empties, and it says "A former dispatcher".
 
 ### During the deploy
 The API goes first. An older API answers 404, so the page and the Report button hide. The message kinds and their words ship in slice 1 but are first queued in slice 4, so an API that doesn't know them is long gone; slice 4 must not reach production in the same deploy as slice 1. The role can't be given and nobody has a menu item until slice 4.
 
 ### Live demo
-A Recovery manager in the role switcher; one recovery in each state; one with a second recovery driver; one where the first driver owes; one approved again; one accident linked to a claim.
+A Recovery manager in the role switcher; one recovery in each state; one with a second recovery driver; one where the first driver owes; one approved again; one accident linked to a claim; typed drivers throughout, and one carrier found by the broker. The map is a still drawing, so nothing reaches the network.
 
 ### What the workspace can't do here
 - It doesn't know where drivers are or who is free: Samsara and DataTruck aren't connected. The manager calls, and types how far each driver is; the list then sorts by it.
@@ -207,13 +228,14 @@ Load management, broker contacts and rates outside a recovery (the broker's name
 
 ### Slices
 Staff see nothing until slice 4.
-1. The role, the list, the page, states, notes and history; the message kinds and their words (3 days).
+1. The role, the list, the page, typed drivers, states, notes and history; the message kinds and their words (3 days).
 2. Price and miles, drivers asked, giving the load, a second driver, the first driver going on, a carrier found by the broker. Miles are typed (3 days).
 3. The amounts: costs and who pays, the percent the company keeps, the broker's money, approve, reopen, copy, driver told (3 days).
 4. Reporting, readers' pages and the group messages. **It opens to staff here** (2–3 days).
 5. Miles from the map and the map itself, with their line in AGENTS.md (2–3 days). It can come before slice 4 if the user wants it from the first day.
 6. Receipts, with their line in AGENTS.md's list of authorized uploads (1–2 days).
-7. The Claims row, linking and the driver's Safety page (2 days). Default: after the first month's use; until then the claim's number is typed on the recovery.
+7. The Claims row and linking (2 days). Default: after the first month's use; until then the claim's number is typed on the recovery.
+8. Drivers with records: searching them, the workspace's checks, Choose their record, the driver's menu and Safety card (3 days). **It must be live before Safety adds the drivers**, so it moves up if they start sooner.
 
 ### Decisions for the user, with the suggested default
 1. **Company lawyer first.** Taking money from a driver who was sick, out of hours or refused to drive unsafely may break US rules on pay, leases and pressuring drivers. Default: build it as you said, with a reminder on every "Driver can't continue", and don't use the amounts for real until the lawyer agrees **(default, confirm)**.
@@ -224,6 +246,8 @@ Staff see nothing until slice 4.
 6. **Another driver takes a truck owner's truck.** Default: allowed with a tick, "The owner agreed" **(default, confirm)**.
 7. **Empty miles** start at the load's price per mile, and can be changed **(default, confirm)**.
 8. **Dispatch, team leads and Safety** see the recovery but no amounts **(default, confirm)**.
-9. **The Claims row and the driver's Safety card** (slice 7). Default: after the first month's use **(default, confirm)**.
+9. **The Claims row** (slice 7). Default: after the first month's use **(default, confirm)**.
 10. **openrouteservice** is a new outside service that gets only cities, states and ZIPs. **OpenFreeMap** gives the map picture and sees which area is looked at. **Open map** sends the same places to Google when pressed. Default: use all three, with typed miles whenever the service doesn't answer **(default, confirm)**.
 11. **When the company keeps a percent, who bears it?** Jo agrees $4,000, the company keeps 35%, Jo gets $2,600. By miles it is $2,500. Default: the first driver pays the extra on the whole $4,000, so Sam gets $1,000 and the company gets $1,400. The other way counts only what Jo really gets: Sam gets $2,400 and the company gets nothing **(default, confirm)**. The percent starts empty and is typed for each recovery.
+12. **Drivers are typed until Safety adds them.** Default: yes. The other way is to add the drivers first, from a file, in Safety › Drivers › Add existing drivers; then the workspace checks holds and licenses itself **(default, confirm)**.
+13. **A typed driver gets a load only after Safety says yes.** At night, somebody in Safety must answer. Default: no load without it; the GM can't answer instead **(default, confirm)**.
