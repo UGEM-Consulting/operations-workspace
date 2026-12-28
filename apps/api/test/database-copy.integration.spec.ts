@@ -17,7 +17,8 @@ const WINDOWS = 'C:/Program Files/PostgreSQL';
 const tools = process.platform === 'win32' && existsSync(WINDOWS) ? readdirSync(WINDOWS).map(version => join(WINDOWS, version, 'bin')) : [];
 const PATH = [...tools, process.env.PATH].join(delimiter);
 
-describe('the nightly copy with real PostgreSQL tools (section 97)', () => {
+const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
+integration('the nightly copy with real PostgreSQL tools (section 97)', () => {
   const kept = join(tmpdir(), `copy-test-${randomBytes(6).toString('hex')}.dump`), password = randomBytes(16).toString('hex');
   let db: DataSource, settings: CopySettings, sent: string[], said: string[], userId: string, limited = false, real = false;
   // age isn't on every computer, so locking is a plain copy here; the image's own check in CI and the trial on staging prove the real one.
@@ -31,7 +32,7 @@ describe('the nightly copy with real PostgreSQL tools (section 97)', () => {
   const line = async () => (await db.query(`SELECT runs, "lastOkAt" IS NOT NULL AS ok, "lastFailedAt" IS NOT NULL AS failed, "failureCode" FROM job_runs WHERE job = 'DATABASE_COPY'`))[0];
 
   beforeAll(async () => {
-    const env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000',
+    const env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL, CORS_ORIGINS: 'http://localhost:3000',
       WEB_ORIGIN: 'http://localhost:3000', SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600 });
     const url = new URL(env.DATABASE_URL);
     if (!url.pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
