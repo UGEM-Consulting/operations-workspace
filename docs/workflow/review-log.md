@@ -1134,6 +1134,37 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-28 | S97 design | ux, wording | wording | Later | Tell departments at the start; “slice 3”, not “step 3” | fixed |
 | 2026-12-28 | S97 design, pass 2 | judge | missing-state | Should fix | After a nightly copy the job’s sign-in, and in a new account the job itself, must be made again; no step said so | fixed |
 | 2026-12-28 | S97 design, pass 2 | judge | security-boundary | Should fix | The practice steps led into “Prepare and start” | fixed |
+| 2026-12-28 | S95 slice 3 | accessibility, ux | missing-state | Should fix | The session-ended alert scrolls out of sight in the window | fixed |
+| 2026-12-28 | S95 slice 3 | ux | design-mismatch | Should fix | Sidebar and top bar vanish behind a dialog when the page is scrolled | fixed |
+| 2026-12-28 | S95 slice 3 | architect, engineer, ux | late-response | Should fix | The page behind is guessed from the last address: wrong breadcrumbs, no refresh or focus after Back | fixed |
+| 2026-12-28 | S95 slice 3 | engineer | missing-state | Should fix | A failed list read removes the task window (no it/tasks/error.tsx) | fixed |
+| 2026-12-28 | S95 slice 3 | tests | test-gap | Should fix | The window check passes on the error and not-found windows, with no link, one kind only, and never closes | fixed |
+| 2026-12-28 | S95 slice 3 | ux | stale-version | Should fix | A changed seat request says Reload with no Reload button | fixed |
+| 2026-12-28 | S95 slice 3 | ux | design-mismatch | Should fix | Open as a page shown while loading, failed or not found | fixed |
+| 2026-12-28 | S95 slice 3 | engineer, judge | late-response | Should fix | Back to a task’s full page may open its window over itself | not a problem in the demo; on the staging test list |
+| 2026-12-28 | S95 slice 3 | architect | duplicated-rule | Later | Windowed kinds also listed in the visual check | fixed |
+| 2026-12-28 | S95 slice 3 | ux | design-mismatch | Later | On a phone only one step’s Update is full width | fixed |
+| 2026-12-28 | S95 slice 3 (pass 2) | engineer, ux | late-response | Should fix | Open as a page no longer waited for a save | fixed |
+| 2026-12-28 | S95 slice 3 (pass 2) | accessibility | accessibility | Should fix | Focus lost after a refused seat request: both buttons off | fixed |
+| 2026-12-28 | S95 slice 4 | ux | missing-state | Should fix | Check now’s result drawn in the scrolling part, out of sight | fixed |
+| 2026-12-28 | S95 slice 4 | accessibility | accessibility | Should fix | Focus lost after a Google button or follow-up succeeds; success not said | fixed |
+| 2026-12-28 | S95 slice 4 | ux, judge | design-mismatch | Should fix | Google dialogs don’t name the person while the window is hidden | fixed |
+| 2026-12-28 | S95 slice 4 | ux | design-mismatch | Should fix | "Check Google and RingCentral now" squeezes the title; approved "Check now" | fixed |
+| 2026-12-28 | S95 slice 4 | accessibility | accessibility | Should fix | Google buttons 32px on phones, the group button looks disabled | fixed |
+| 2026-12-28 | S95 slice 4 | engineer | missing-state | Later | A new forwarding follow-up doesn’t show until reopened (older code) | fixed |
+| 2026-12-28 | S95 slice 4 | architect | duplicated-rule | Later | useKeepWindowOpen remembered per component; let Dialog call it (slice 5) | open |
+| 2026-12-28 | S95 slice 4 | architect | duplicated-rule | Later | actionBelow set on every step; make it one Checklist prop | open |
+| 2026-12-28 | S95 slice 4 | tests | demo-gap | Later | The demo never finishes a checklist; its leave save was untested (now tested) | open |
+| 2026-12-28 | S95 slice 4 | tests | test-gap | Later | The staging window check skips a kind without saying so | fixed |
+| 2026-12-28 | S95 slice 5 | engineer, ux | stale-version | Should fix | A changed help request says Reload with no reload that keeps the answer | fixed |
+| 2026-12-28 | S95 slice 5 | architect, engineer | late-response | Should fix | Co-driver's ticket links keep the old scroll when the full page opens | fixed |
+| 2026-12-28 | S95 slice 5 | tests, architect, judge | late-response | Should fix | X loses typed text unasked when the window is over its own ticket's page | fixed |
+| 2026-12-28 | S95 slice 5 | tests | test-gap | Should fix | The rules for when nothing is asked are untested | fixed |
+| 2026-12-28 | S95 slice 5 | accessibility, ux | missing-state | Later | Side cards' refusals show only by the Answer box (older) | fixed |
+| 2026-12-28 | S95 slice 5 | accessibility | accessibility | Later | On a phone a ticket link in Co-driver opens the window behind the panel | fixed |
+| 2026-12-28 | S95 slice 5 | tests | test-gap | Later | GM's read-only access to help requests untested (older) | fixed |
+| 2026-12-28 | S95 slice 5 | tests | test-gap | Later | The visual check never sees the unsaved question | fixed |
+| 2026-12-28 | S95 slice 5 | architect | duplicated-rule | Later | helpTask's View only goes by role, the buttons by canWrite | fixed |
 
 ### Section 98 design, load recovery (Dec 28)
 
@@ -1488,6 +1519,11 @@ From the S98 design, full pass (Dec 28):
 - **wording:** a script that compares each quoted line in a sheet's "Refused, and why" and "Messages" with the screens' source, and fails on a near match that differs (also S98 pass 2).
 - **missing-state:** a script that lists every button and menu label in a section's screens with no drawn dialog or page, and every state in the sheet's table with no screen (also S98 pass 1, twice).
 - **test-gap:** a script that checks names in pages*.cjs, demo records and tests against a short list of English words (also S76 slice 2).
+From the S95 slice 3 review (Dec 28):
+- **late-response:** in the visual check, from an open window follow a link to a full page, press Back, then close: the breadcrumbs say IT tasks and the focus is on the row (S76 slice 4, S81 slice 5, S89 slices 2a and 2b, S95 slice 3).
+- **missing-state:** a web test that every folder whose layout has a parallel slot has its own error.tsx; built for it/tasks with S95 slice 3.
+- **design-mismatch:** the visual check scrolls IT tasks, opens a task and a dialog, and the sidebar and top bar are still at the top (S95 slices 2 and 3).
+- **stale-version:** every 409 that says Reload has a Reload button on its page (S92 design and slice 4, S95 slices 1 and 3).
 
 ## Built checks
 
@@ -1754,3 +1790,11 @@ From the S89 guide correction (Dec 24):
 From the S98 design (Dec 28): name the existing rules to reuse (onHoldSql, driverLicenseRules, alertTargets) and put “may drive this unit” in one function; Add a cost from the estimate card; empty miles as miles × rate on Edit amounts.
 
 From the S98 design, full pass (Dec 28): a recovery's own hold (reason, who, when) for disputes and before a claim is linked; empty the phone and place of drivers who were only asked, at Finished; final-step dialogs read their warning on opening; the Amounts card's headings as h3 and hidden words for “—”; the page's source order is the phone's, with both forms of Drivers asked rendered; “Clear” and “Cleared” clash with Safety's status; six small wordings (Give the load's "doesn't message anyone", Start saying you become its recovery manager, "Whoever pays the drivers does", the Safety card's "Couldn't deliver", "Driver didn't go", "Took over at"); name the helpers to reuse, for the second time (alertTargets, TOLD_HOW, uploadedPdf, ledTeams, mfaRequired); the screens' surnames are English words, and the invented company names should be checked against real carriers; if the map picture stays, bundle MapLibre and its style, allow only OpenFreeMap's host, a quiet style for each theme, labels always shown; one exported "who reads a recovery" helper for counts, search, the Claims row and the Safety card; an options route of its own for the MC and dispatcher pickers; receipts: the sweeper removes a cleared file, a page limit, an upload limit; integer cents with a cap, FOR NO KEY UPDATE, the recovery locked before drivers and before a claim; a group message when a reported load is marked as not needed.
+From S95 slice 4 (Dec 28):
+- **accessibility:** "Focus after a self-removing button" also presses each Google button and follow-up in an open window (S76 slice 5, S82, S84, S85, S87 to S89, S93 to S95).
+- **design-mismatch:** the proposed window-and-dialog check opens each dialog and expects the window's title (the person) in its header (S95 design, S95 slice 4).
+- **missing-state:** with the window scrolled down, press Check now and expect its answer in view (S95 slices 3 and 4).
+
+From S95 slice 5 (Dec 28):
+- **stale-version:** the proposed "every 409 that says Reload has a Reload button" check also accepts a page that refreshes itself and keeps the typed text (S92, S95 slices 1, 3 and 5).
+- **late-response:** the proposed window check also follows a Co-driver ticket link from a scrolled page outside IT tasks and expects the title in view (S95 slices 3 and 5).

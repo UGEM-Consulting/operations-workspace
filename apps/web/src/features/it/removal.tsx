@@ -33,7 +33,7 @@ import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { useToast } from '@/components/ui/toast';
 import { Badge, StatusBadge, statusLabel } from '@/components/ui/status-badge';
-import { PageHeader } from '@/components/workspace-ui';
+import { TaskHeader } from '@/components/task-window';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { readApi } from '@/features/onboarding/types';
 import { seatLine } from '@/features/load-boards/seat-count';
@@ -108,7 +108,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
   if(request.completedAt)return <SeatNote>Ended when the removal finished · <LocalTime iso={request.completedAt} format="date"/></SeatNote>;
   if(readOnly||!seat.record)return null;
   if(scheduled)return <SeatNote>Record from <LocalTime iso={`${request.dueOn}T12:00:00Z`} format="date"/>, their last day</SeatNote>;
-  return <Button variant="outline" size="sm" data-seat-record={seat.id} disabled={busy} aria-label={`Record ended in ${provider}: ${seat.account}`} onClick={()=>{setRecording(seat);setRecordError('');}}>Record ended in {provider}</Button>;
+  return <Button variant="outline" size="sm" className="max-sm:min-h-11" data-seat-record={seat.id} disabled={busy} aria-label={`Record ended in ${provider}: ${seat.account}`} onClick={()=>{setRecording(seat);setRecordError('');}}>Record ended in {provider}</Button>;
  };
  const toRecord=seats.filter(seat=>seat.record==='ENDED').length,left=data.seatsLeft,alreadyEnded=seats.some(seat=>seat.record==='ENDED'&&!seat.done&&seat.status==='ENDED');
  const seatCaption=closed||left===undefined||!toRecord?undefined:left>0?`Do it in DAT or Truckstop first, then record it here. Recording ends the seat on their page${alreadyEnded?' (one that already ended changes only the record)':''}. ${left} of ${toRecord} still to record.${seats.some(seat=>seat.record==='NONE')?' A shared sign-in stays as it is.':''}`:'All seats recorded. Complete the step when their other apps are done.';
@@ -136,6 +136,8 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
   try{
    const updated=await mutate<RemovalDetail>(`it/removals/${request.id}/tasks/${editing.key}`,'PATCH',{version:request.version,status:taskStatus,notes,...(needsOutcome&&outcome?{numberOutcome:outcome}:{}),...(needsEmailDone&&emailDone?{emailDone}:{}),...(needsTicks?{ringCentralOff:turnedOff}:{})});
    setData(updated);setEditing(null);
+   // Finished: the buttons are gone, so the title says it.
+   if(updated.request.completedAt)focusAfterReload(`removal-update-${editing.key}`);
    // Google's and RingCentral's lines follow the saved step.
    router.refresh();
    toast(updated.request.completedAt?{title:'Access removed',description:'The manager who marked them as left has been notified.'}:{title:'Checklist task updated'});
@@ -170,8 +172,8 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
   :tasks.some(task=>task.key==='RINGCENTRAL'&&task.status==='COMPLETED')&&!request.ringCentralOff.length?<OffBefore/>:<OffParts off={request.ringCentralOff} title={numbers.length?`Main number ${mainNumber}`:'In RingCentral'}/>;
  const toChecklist=(task:ItTask):ChecklistItem=>({id:task.key,title:task.label,optional:task.optional,status:task.status,note:task.notes||undefined,
   description:taskText(task),
-  meta:(task.status!=='PENDING'||googleLine(google,task.key)||rcLine(rc,task.key))&&<>{task.status!=='PENDING'&&<>Updated <LocalTime iso={task.updatedAt}/></>}{googleLine(google,task.key)}{rcLine(rc,task.key)}{task.key==='GOOGLE_WORKSPACE'&&!closed&&!readOnly&&<GoogleActionButtons<RemovalDetail> check={google} kind="removal" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE').every(taskDone)} groupLastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE'&&item.key!=='DISPATCH_GROUP').every(taskDone)} others={others.length?{open:othersLeft.length>0,main:!!data.emailsLeft?.main,onDone:(words,version)=>{if(words)setEmailSaid({words,version});focusNextEmail(true);}}:null} onSaved={setData}/>}{task.key==='DISPATCH_GROUP'&&!closed&&!readOnly&&<GoogleGroupButton<RemovalDetail> check={google} kind="removal" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='DISPATCH_GROUP').every(taskDone)} onSaved={setData}/>}</>,
-  actionBelow:task.key==='GOOGLE_WORKSPACE'?others.length>0:task.key==='RINGCENTRAL'&&(!!offParts||numbers.length>0),
+  meta:(task.status!=='PENDING'||googleLine(google,task.key)||rcLine(rc,task.key))&&<>{task.status!=='PENDING'&&<>Updated <LocalTime iso={task.updatedAt}/></>}{googleLine(google,task.key)}{rcLine(rc,task.key)}{task.key==='GOOGLE_WORKSPACE'&&!closed&&!readOnly&&<GoogleActionButtons<RemovalDetail> who={profile.displayName} check={google} kind="removal" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE').every(taskDone)} groupLastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE'&&item.key!=='DISPATCH_GROUP').every(taskDone)} others={others.length?{open:othersLeft.length>0,main:!!data.emailsLeft?.main,onDone:(words,version)=>{if(words)setEmailSaid({words,version});focusNextEmail(true);}}:null} onSaved={setData}/>}{task.key==='DISPATCH_GROUP'&&!closed&&!readOnly&&<GoogleGroupButton<RemovalDetail> who={profile.displayName} check={google} kind="removal" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='DISPATCH_GROUP').every(taskDone)} onSaved={setData}/>}</>,
+  actionBelow:true,
   extra:task.key==='GOOGLE_WORKSPACE'&&others.length?<><OtherEmails data={data} emails={others} google={google} readOnly={readOnly} said={emailSaid} onSaid={setEmailSaid} onSaved={setData} onReload={refresh}/>{task.guide?<div className="mt-3"><TaskGuide guide={task.guide}/></div>:null}</>:task.key==='BUSINESS_SOFTWARE'&&seatList?<>{seatList}{task.guide?<div className="mt-3"><TaskGuide guide={task.guide}/></div>:null}</>:task.key==='RINGCENTRAL'&&(offParts||numbers.length)?<>{offParts}{numbers.length>0&&<OtherNumbers data={data} numbers={numbers} readOnly={readOnly} onSaved={setData} onReload={refresh}/>}{task.guide?<div className="mt-3"><TaskGuide guide={task.guide}/></div>:null}</>:task.guide?<TaskGuide guide={task.guide}/>:undefined,
   action:!closed&&!readOnly&&<Button id={`removal-update-${task.key}`} variant="outline" size="sm" disabled={busy} onClick={()=>open(task)}>{scheduled?'Add note':'Update'}<span className="sr-only">: {task.label}</span></Button>});
  const ringCentral=tasks.filter(task=>task.key==='RINGCENTRAL'),before=tasks.filter(task=>['GOOGLE_WORKSPACE','DISPATCH_GROUP'].includes(task.key)),after=tasks.filter(task=>!['GOOGLE_WORKSPACE','DISPATCH_GROUP','RINGCENTRAL'].includes(task.key));
@@ -184,9 +186,9 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
  const activityTone=(event:RemovalDetail['activity'][number])=>event.event==='IT_REMOVAL_COMPLETED'||event.metadata.newStatus==='COMPLETED'?'success' as const:event.metadata.newStatus==='BLOCKED'?'warning' as const:'neutral' as const;
  return <div className="space-y-6">
  <PageCrumb label={profile.displayName}/>
- <div><PageHeader title={profile.displayName} badge={cancelled?<Badge label="Cancelled" tone="neutral"/>:closed?<StatusBadge status="COMPLETED"/>:scheduled?<Badge label="Scheduled" tone="info"/>:<Badge label="Remove access" tone="danger"/>}
+ <TaskHeader status={checkNow.status} title={profile.displayName} badge={cancelled?<Badge label="Cancelled" tone="neutral"/>:closed?<StatusBadge status="COMPLETED"/>:scheduled?<Badge label="Scheduled" tone="info"/>:<Badge label="Remove access" tone="danger"/>}
   meta={[request.leftAt&&<>Left <LocalTime iso={request.leftAt} format="date"/></>,scheduled?<>Last day <LocalTime iso={`${request.dueOn}T12:00:00Z`} format="date"/></>:null,scheduled?'Remove at the end of that day':<>Remove by end of <LocalTime iso={`${dueDay}T12:00:00Z`} format="date"/></>,recordedBy&&`Recorded by ${recordedBy}`].filter(Boolean)}
-  action={!closed&&<div className="flex flex-wrap items-start gap-2">{!readOnly&&!emergency&&checkNow.button}<Button variant="outline" disabled={busy} onClick={()=>void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending==='refresh'?'Refreshing…':'Refresh'}</Button></div>}/>{checkNow.status}</div>
+  action={!closed&&<div className="flex flex-wrap items-start gap-2">{!readOnly&&!emergency&&checkNow.button}<Button variant="outline" disabled={busy} onClick={()=>void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending==='refresh'?'Refreshing…':'Refresh'}</Button></div>}/>
  <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
   <div className="min-w-0 space-y-6">
    {forwardingMoved&&<Alert tone="warning" title="Email forwarding changed"><p>The manager’s records were handed over, so new email now goes to {request.forwardToName??'the new manager'}. If you’ve already set up forwarding, change it.</p></Alert>}
@@ -206,7 +208,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
    <GoogleCheckAlerts check={google}/>
    <RcCheckAlerts check={rc} compare={!readOnly&&!emergency}/>
    {/* Section 71 part B: above the checklist, so a phone shows it near the top. */}
-   <RemovalFollowUps removalId={request.id} initial={data.followUps} readOnly={readOnly}/>
+   <RemovalFollowUps who={profile.displayName} removalId={request.id} initial={data.followUps} readOnly={readOnly}/>
    <Card>
     <CardHeader title="Removal checklist" description={closed?'Every task is finished.':'Finishing the last task closes the request and lets the manager know.'}
      actions={<Progress className="w-44" label="Progress" value={completed} max={tasks.length}/>}/>
@@ -218,7 +220,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
    </Card>
    <Card><CardHeader title="Activity"/><CardBody><Timeline items={[...data.activity].reverse().map(event=>({id:event.id,tone:activityTone(event),title:event.event==='CO_DRIVER_NOTE'?`From the Co-driver, checked by ${String(event.metadata.checkedBy??'IT')} · ${TASK_NAMES[String(event.metadata.key)]??statusLabel(String(event.metadata.key))}`:activityTitle(event),meta:<>{event.byName?`${event.byName} · `:''}{event.event!=='OTHER_NUMBER_OFF'&&offWords(event.metadata.ringCentralOff)&&<>{offWords(event.metadata.ringCentralOff)} · </>}<LocalTime iso={event.createdAt}/></>,body:event.event==='CO_DRIVER_NOTE'&&event.metadata.text?<p className="whitespace-pre-wrap">{String(event.metadata.text)}</p>:undefined}))}/></CardBody></Card>
   </div>
-  <div className="min-w-0 space-y-6 xl:sticky xl:top-20">
+  <div data-task-rail className="min-w-0 space-y-6 xl:sticky xl:top-20">
    <WhoThisIs memberId={request.memberId} name={profile.displayName} photos={data.photos}/>
    <Card><CardHeader title="Accounts to remove"/><CardBody className="space-y-4">
     <div className="flex items-center gap-3"><Avatar name={profile.displayName} size="lg"/>
@@ -244,7 +246,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
    <p className="text-xs leading-5 text-muted-foreground">Checklist updates are records. Only the Google buttons change the account, after you confirm. Don’t put passwords in notes.</p>
   </div>
  </div>
- {editing&&<Dialog open onClose={()=>setEditing(null)} title={`Update ${editing.label}`} description={scheduled?'Plan ahead. This can be marked completed from their last day.':closesNumber?`${profile.displayName} · ${numbers.length?'main number ':''}${mainNumber}`:'Record the outcome of your manual removal work.'} busy={busy} actions={stale?<Button onClick={()=>{const id=`removal-update-${editing.key}`;setEditing(null);void refresh().then(()=>focusAfterReload(id));}}><RefreshCw aria-hidden="true" className="size-4"/>Reload</Button>:<Button form="it-removal-editor" type="submit">{pending==='task'?'Saving…':completing?'Finish removal':'Save task'}</Button>}>
+ {editing&&<Dialog open onClose={()=>setEditing(null)} title={`Update ${editing.label}`} description={scheduled?`${profile.displayName} · Can be marked completed from their last day.`:closesNumber?`${profile.displayName} · ${numbers.length?'main number ':''}${mainNumber}`:[profile.displayName,profile.mcName].filter(Boolean).join(' · ')} busy={busy} actions={stale?<Button onClick={()=>{const id=`removal-update-${editing.key}`;setEditing(null);void refresh().then(()=>focusAfterReload(id));}}><RefreshCw aria-hidden="true" className="size-4"/>Reload</Button>:<Button form="it-removal-editor" type="submit">{pending==='task'?'Saving…':completing?'Finish removal':'Save task'}</Button>}>
  <form id="it-removal-editor" onSubmit={update} className="space-y-4">
   <Select id="removal-status" label="Status" name="status" value={taskStatus} onChange={event=>setTaskStatus(event.target.value as TaskOutcome)} width="md"
    options={taskOutcomes.filter(status=>(status!=='NOT_NEEDED'||editing.optional)&&(!scheduled||PLANNING.includes(status))&&(status!=='COMPLETED'||editing.status==='COMPLETED'||!(seatsHold||emailsHold||numbersHold))).map(status=>({value:status,label:statusLabel(status)}))}

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { confirmOnce, createLeaveGuard, samePage, type NavigationLike } from './back-guard.ts';
+import { comesBack, confirmOnce, createLeaveGuard, samePage, type NavigationLike } from './back-guard.ts';
 
 type Listener = Parameters<NavigationLike['addEventListener']>[1];
 type Outcome = 'ok' | 'aborted' | 'nothing' | 'throws';
@@ -36,6 +36,38 @@ function setup(outcome: Outcome = 'ok') {
 const settled = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('back guard', () => {
+  it('a page behind a window is not asked when the window closes back to it, and is for anything else', () => {
+    const own = '/it/tasks/help/1', here = { href: 'http://localhost/it/tasks/help/2', origin: 'http://localhost', pathname: '/it/tasks/help/2' };
+    for (const href of [own, `http://localhost${own}`, `${own}?from=list`]) assert.equal(comesBack(href, own, here), true, href);
+    // '/' is what a full reload (Open as a page) asks with.
+    for (const href of ['/it/tasks', '/', '/it/tasks/help/11', '/it/tasks/help/2', `https://elsewhere.test${own}`]) assert.equal(comesBack(href, own, here), false, href);
+    assert.equal(comesBack(own, undefined, here), false);
+    // A window with the page's own address took its place in the history, so closing leaves the page too.
+    assert.equal(comesBack(own, own, { ...here, pathname: own }), false);
+  });
+  it('a button that goes Back asks even when the page behind has the same address', () => {
+    const { guard } = setup();
+    let asked = 0, went = 0;
+    guard.add(() => { asked++; return false; });
+    assert.equal(guard.goBack('http://localhost/insurance/claims/new', () => { went++; }), false);
+    assert.deepEqual([asked, went], [1, 0]);
+  });
+  it('a button that goes Back asks first, once, and stays when the person says no', () => {
+    const { guard, back, flush, traversed, tick } = setup();
+    let asked = 0, answer = false, went = 0;
+    guard.add(() => { asked++; return answer; });
+    const press = () => guard.goBack('http://localhost/it/tasks', () => { went++; });
+    assert.equal(press(), false); assert.equal(press(), false);
+    assert.deepEqual([asked, went], [2, 0]);
+    answer = true;
+    assert.equal(press(), true); assert.equal(went, 1);
+    // Its own Back goes through without a second question; a later one is asked again.
+    assert.equal(back(), false); flush();
+    assert.deepEqual([asked, traversed.length], [3, 0]);
+    assert.equal(back(), true);
+    assert.equal(press(), true); tick(2000);
+    assert.equal(back(), true);
+  });
   it('lets Back through when nothing is changed', () => {
     const { guard, back } = setup();
     guard.add(() => false)();
