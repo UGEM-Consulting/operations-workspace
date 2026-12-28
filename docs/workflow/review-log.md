@@ -1073,6 +1073,40 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-25 | S96 design, pass 2 | judge | deploy-overlap | Should fix | The older web opens a waiting group with its box ticked | fixed |
 | 2026-12-25 | S96 design, pass 2 | judge | missing-state | Should fix | Groups outside the card couldn’t be continued; "Yes" left the fields unclear | fixed |
 
+### Section 97 design, backups and a practised restore (Dec 28)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| 2026-12-28 | S97 design | security, ux, privacy, database, wording | security-boundary | Blocker | Ended or stolen access works again when the API starts after a restore | fixed |
+| 2026-12-28 | S97 design | privacy, database | privacy-scope | Blocker | Keeping records comes back on, without the holds made since the copy | fixed |
+| 2026-12-28 | S97 design | ux, wording, security | security-boundary | Blocker | The render.yaml step starts an API before the database is prepared | fixed |
+| 2026-12-28 | S97 design | ux, database, architect | missing-state | Should fix | The nightly job reads Working after a restore | fixed |
+| 2026-12-28 | S97 design | ux, security | security-boundary | Should fix | The prepare command can run on the old database | fixed |
+| 2026-12-28 | S97 design | ux, wording, architect, database, privacy | missing-state | Should fix | The steps name no place or tools, and leave an unlocked copy on disk | fixed |
+| 2026-12-28 | S97 design | architect, database | migration-rollback | Should fix | Prepare runs before the migrations an older copy needs | fixed |
+| 2026-12-28 | S97 design | architect, database, ux, wording | missing-state | Should fix | What happens to waiting messages wasn’t defined | fixed |
+| 2026-12-28 | S97 design | privacy, security | privacy-scope | Should fix | An unlocked export by hand in slice 0 | fixed |
+| 2026-12-28 | S97 design | architect, database | db-integrity | Should fix | The clean-up’s 14 days are shorter than the copies go back | fixed |
+| 2026-12-28 | S97 design | security | security-boundary | Should fix | The sign-in tables to clear weren’t named | fixed |
+| 2026-12-28 | S97 design | architect | duplicated-rule | Should fix | Late after 36 hours, but the shared rule gives 72 | fixed |
+| 2026-12-28 | S97 design | security, architect, ux | security-boundary | Should fix | The job’s settings, tools and a failed copy weren’t settled | fixed |
+| 2026-12-28 | S97 design | ux | missing-state | Should fix | No way out of a restore that goes wrong, and no practice steps | fixed |
+| 2026-12-28 | S97 design | privacy, security | privacy-scope | Should fix | Nothing for a key holder who leaves or a stolen key | fixed |
+| 2026-12-28 | S97 design | security, privacy, wording | privacy-scope | Should fix | The files’ second copy wasn’t described, and Keeping records’ sentence was untrue | fixed |
+| 2026-12-28 | S97 design | privacy | privacy-scope | Should fix | “SSNs stay encrypted” hides that the last 4 digits can be read | fixed |
+| 2026-12-28 | S97 design | privacy | privacy-scope | Should fix | The old database had no end date | fixed |
+| 2026-12-28 | S97 design | wording | wording | Should fix | The printed steps used project words and listed no settings | fixed |
+| 2026-12-28 | S97 design | wording | wording | Should fix | “The earlier copies are safe” and “or tried” can be untrue | fixed |
+| 2026-12-28 | S97 design | database, architect | deploy-overlap | Later | A deploy that changes tables during the copy can fail; the sheet said it never blocks | said in the sheet |
+| 2026-12-28 | S97 design | database, architect | db-integrity | Later | Reminders since the copy may go out again | said in the steps |
+| 2026-12-28 | S97 design | database | db-integrity | Later | Last days and leave cancelled since the copy happen when the API starts | printed by the command |
+| 2026-12-28 | S97 design | database | db-integrity | Later | Claim, report and ticket numbers can be used again | said in the steps |
+| 2026-12-28 | S97 design | security | security-boundary | Later | A planted copy could be restored | choose by Google’s time, in the steps |
+| 2026-12-28 | S97 design | security, architect | security-boundary | Later | The 30-day rule is unlocked until slice 3 | dated; “once locked” on the map |
+| 2026-12-28 | S97 design | privacy | privacy-scope | Later | Short-lived tables besides sessions stay in copies | later |
+| 2026-12-28 | S97 design | architect | scope-value | Later | One command with a read-only option; the job’s record on staging | fixed |
+| 2026-12-28 | S97 design | ux, wording | wording | Later | Tell departments at the start; “slice 3”, not “step 3” | fixed |
+
 ## Proposed checks
 
 Proposed, not built: each waits for the user's word. Ordered by how many findings it would have caught.
@@ -1278,6 +1312,11 @@ From the S96 design (Dec 25):
 - **deploy-overlap:** "Missing isn’t null", now also S96 design: the older web reads an empty purpose as "tick the box".
 - **accessibility:** build "Focus after a self-removing button" (now also S96 design).
 
+From the S97 design (Dec 28):
+- **security-boundary:** an API test that lists the tables named like session, challenge, token, code or link, and fails unless restore:prepare clears each one or names it as kept (also S92 slice 1).
+- **missing-state:** the proposed refusal-code table test also covers the jobs’ failure codes, and RESTORED on every page that shows a message’s state.
+- **migration-rollback:** run restore:prepare twice on a schema walked back with undoTo.
+
 ## Built checks
 
 - **1. Masking corpus (built 2026-12-18, the user's word).** `apps/api/test/masking-corpus.ts` holds fictional text with every pattern the rules promise to mask (25 kinds, 34 cases: emails, phones, long numbers, codes, VINs, extensions after "ext", @usernames, group titles, Latin and Cyrillic names with Russian and Kyrgyz case endings, -ия/-ья stems, vowel endings, brackets, short and everyday-word names, the person's own names, numbers and emails, plates, a claim's parties and numbers) and 9 cases of everyday words that must reach Claude as written. `masking-corpus.spec.ts` runs it through `maskText`, `maskForCoDriver`, `maskStepText` (Co-driver step questions, taken out of co-driver.ts for this), `maskNumbered`, `maskPlates` and claims' `Marks.mask`; each function is held only to the patterns its use promises, the rest listed as not promised. Known gaps are in its KNOWN_GAPS list, a ratchet: a gap that gets fixed fails the test until its line is removed. `anthropic-boundary.spec.ts` fails when anything but updates/claude.ts imports the Anthropic SDK, when Anthropic's address or key is named outside the listed files, or when a module not on its list uses ClaudeClient. Both run in CI's API tests. First run: two gaps fixed (the spoken dative Нурие of an -ия name; a Kyrgyz plate 01KG 123ABC, found in review), four left open (rows above: May as a name (Max-style short names were fixed after), Line/Linen over-masked, a plate in four spaced groups, a Kyrgyz plate after bare номер). A new pattern found in review is added to the corpus, not to a rule.
@@ -1460,6 +1499,7 @@ From S90 slice 2 (Dec 23):
 | 2026-12-24 | S89 guide correction | ux | design-mismatch | Later | LIST_NOKEY in pages100.cjs kept the old key alert words | fixed |
 | 2026-12-24 | S89 guide correction | tests | test-gap | Later | Guide test didn’t check that the four permissions are the only ones | fixed |
 | 2026-12-24 | S89 guide correction | tests | test-gap | Later | Step 6’s titles and step numbers not tied to mcStepWords and guideStepFor | fixed |
+| 2026-12-28 | S97 design | privacy | privacy-scope | Later | Leave other short-lived tables (codes, sign-in attempts, directory reads) out of the nightly copy | later |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
