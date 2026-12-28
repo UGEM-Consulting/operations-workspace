@@ -113,7 +113,8 @@ integration('A leaver’s numbers at other companies (disposable PostgreSQL)', (
     await record(id, harbor, []);
     const events = await db.query(`SELECT metadata FROM it_removal_activity WHERE "requestId" = $1 AND event = 'OTHER_NUMBER_OFF' ORDER BY "createdAt"`, [id]) as { metadata: Row }[];
     expect(events.map(row => [row.metadata.company, row.metadata.ringCentralOff])).toEqual([['Harbor Line', 'USER,SMS'], ['Harbor Line', OFF.join(',')], ['Ridgeline Haulage', OFF.join(',')], ['Harbor Line', '']]);
-    expect(JSON.stringify(events)).not.toContain('555');
+    // Without the account ids: a random id can hold 555 too.
+    expect(JSON.stringify(events, (key, value) => key === 'accountId' ? undefined : value)).not.toContain('555');
   });
 
   it('refuses who may not, what isn’t on this removal, and what isn’t due, open or up to date', async () => {
