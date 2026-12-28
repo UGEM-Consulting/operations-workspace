@@ -1208,6 +1208,58 @@ Report: [section-98-load-recovery-design.md](../reviews/section-98-load-recovery
 | 2026-12-28 | S98 design, typed drivers and map | architect | demo-gap | Should fix | Typed drivers and carriers not in the demo; its map would reach the network | fixed |
 | 2026-12-28 | S98 design, typed drivers and map | ux | missing-state | Should fix | No phone, wrong required dispatcher, and miles changed by hand weren’t drawn | fixed |
 | 2026-12-28 | S98 design, typed drivers and map | ux | accessibility | Should fix | Moving the map by touch and keyboard, and a second stop told apart by colour | fixed |
+| 2026-12-28 | S98 design, full pass | privacy, security, database | privacy-scope | Should fix | Recovery group still readable for IT help and claims | fixed |
+| 2026-12-28 | S98 design, full pass | privacy, security | privacy-scope | Should fix | Places checked by shape, truck number not at all, before leaving the workspace | fixed; the sheet says what the check can’t tell |
+| 2026-12-28 | S98 design, full pass | privacy | privacy-masking | Should fix | Typed drivers’ names not in knownNames | fixed |
+| 2026-12-28 | S98 design, full pass | security, ux, wording, privacy | security-boundary | Should fix | Safety question is a typed name Safety never sees | fixed |
+| 2026-12-28 | S98 design, full pass | privacy, security, database | security-boundary | Should fix | Clearing after approval: what, by whom, what stays | fixed |
+| 2026-12-28 | S98 design, full pass | ux, wording, architect, privacy, security, database | role-scope | Should fix | Claim link: two offer rules, nobody named, no way back | fixed (one rule, claims roles only); decision 15 |
+| 2026-12-28 | S98 design, full pass | architect, database, privacy | privacy-scope | Should fix | Typed drivers’ removal stated three ways, built by no slice | said once; decision 17 |
+| 2026-12-28 | S98 design, full pass | privacy, wording | privacy-scope | Should fix | Group message’s truck points to a driver; screen and sheet differ | screen and sheet agree; decision 4 |
+| 2026-12-28 | S98 design, full pass | privacy, architect | privacy-scope | Should fix | Receipt opens “recorded as on claims”, which record nothing | fixed |
+| 2026-12-28 | S98 design, full pass | database | role-scope | Should fix | Role can be given through the API before slice 4 | fixed |
+| 2026-12-28 | S98 design, full pass | architect, database | scope-value | Should fix | Slices 1–3 too big; parts in no slice | fixed |
+| 2026-12-28 | S98 design, full pass | architect, wording, privacy | scope-value | Should fix | Slice 8 is a second design with a “must” that can’t be kept | sentence and words fixed; decision 14 |
+| 2026-12-28 | S98 design, full pass | architect, privacy | scope-value | Should fix | Map tested after the build; OpenFreeMap gets more than the area | fixed, 5a and 5b; decision 16 |
+| 2026-12-28 | S98 design, full pass | security, database, ux | security-boundary | Should fix | Map answers unchecked; no workspace limit | fixed |
+| 2026-12-28 | S98 design, full pass | architect, database | duplicated-rule | Should fix | “Already reported” has three keys; busy warning has no comparison | fixed |
+| 2026-12-28 | S98 design, full pass | architect | missing-state | Should fix | Not delivered mid-way, Put back after approval, Not needed after driving | fixed |
+| 2026-12-28 | S98 design, full pass | database, security, ux, wording, architect | stale-version | Should fix | Driver told doesn’t name its approval or driver | fixed |
+| 2026-12-28 | S98 design, full pass | ux, database | stale-version | Should fix | Receipts inside the unsaved Edit amounts form | fixed |
+| 2026-12-28 | S98 design, full pass | architect | duplicated-rule | Should fix | Dialog amounts not promised from the API’s calculation | fixed |
+| 2026-12-28 | S98 design, full pass | architect, database | test-gap | Should fix | Rounding unset; examples all round numbers | fixed |
+| 2026-12-28 | S98 design, full pass | ux, architect | design-mismatch | Should fix | The check drawn only for the plain case; leftover choices differ from rule 6 | fixed; the carrier’s card is in words only |
+| 2026-12-28 | S98 design, full pass | database, wording | missing-state | Should fix | Group messages decided when queued, not when sent | fixed |
+| 2026-12-28 | S98 design, full pass | database | migration-rollback | Should fix | Later rollbacks miss rows written into slice 1’s tables | fixed |
+| 2026-12-28 | S98 design, full pass | ux, architect | missing-state | Should fix | “See it at once” untrue without Telegram | the form says Telegram; decision 18 |
+| 2026-12-28 | S98 design, full pass | wording, database | wording | Should fix | Typed times have no time zone | receiver’s time; decision 19 |
+| 2026-12-28 | S98 design, full pass | wording, ux | missing-state | Should fix | Copy amounts’ text not written; costs could come off twice | fixed |
+| 2026-12-28 | S98 design, full pass | ux, wording | missing-state | Should fix | Reason list for “Driver can’t continue” written nowhere | fixed |
+| 2026-12-28 | S98 design, full pass | ux, architect | missing-state | Should fix | Edit details has no rule or screen | ruled in the sheet, not drawn |
+| 2026-12-28 | S98 design, full pass | ux | missing-state | Should fix | Giving the load with no price and miles | fixed |
+| 2026-12-28 | S98 design, full pass | ux | missing-state | Should fix | No way to add a cost while Finding a driver | fixed |
+| 2026-12-28 | S98 design, full pass | ux | design-mismatch | Should fix | Finished has no What happened card | fixed |
+| 2026-12-28 | S98 design, full pass | ux, security | scope-value | Should fix | New load recovery is a second, half-drawn form | fixed |
+| 2026-12-28 | S98 design, full pass | wording, accessibility, ux | missing-state | Should fix | Stepper names, phone form and three undrawn pages | fixed |
+| 2026-12-28 | S98 design, full pass | ux, privacy | missing-state | Should fix | The list: no order, pagination or search scope | fixed |
+| 2026-12-28 | S98 design, full pass | accessibility | accessibility | Should fix | Phone call targets, field-less place refusal, save bar under Co-driver, Show whole route | fixed |
+| 2026-12-28 | S98 design, full pass | wording | wording | Should fix | Wording batch: Open map, carrier, load’s pay, extra pay, Left, The check, sheet against screens | fixed; the role’s name is decision 20 |
+| 2026-12-28 | S98 design, full pass | privacy | privacy-scope | Later | A recovery’s own hold | later |
+| 2026-12-28 | S98 design, full pass | privacy | privacy-scope | Later | Asked-only drivers’ phone and place kept after Finished | later |
+| 2026-12-28 | S98 design, full pass | accessibility | accessibility | Later | Final-step warnings not read on opening | later |
+| 2026-12-28 | S98 design, full pass | accessibility | accessibility | Later | h4 under h2; bare “—” | later |
+| 2026-12-28 | S98 design, full pass | accessibility | accessibility | Later | Source order and both forms of Drivers asked | later |
+| 2026-12-28 | S98 design, full pass | wording | wording | Later | “Clear” and “Cleared” clash with Safety’s status | later |
+| 2026-12-28 | S98 design, full pass | wording | wording | Later | Six small wordings | later |
+| 2026-12-28 | S98 design, full pass | architect | scope-value | Later | Whole design large for 20 a month | later; decisions 14 to 16 |
+| 2026-12-28 | S98 design, full pass | architect | duplicated-rule | Later | Helpers to reuse still not named (second time) | later |
+| 2026-12-28 | S98 design, full pass | privacy | test-gap | Later | Screens’ surnames are English words; company names unconfirmed | later |
+| 2026-12-28 | S98 design, full pass | security, accessibility | security-boundary | Later | Map style source, theme, labels, one-finger moving | later |
+| 2026-12-28 | S98 design, full pass | security | role-scope | Later | One read helper for counts, search, Claims row, Safety card | later |
+| 2026-12-28 | S98 design, full pass | security | role-scope | Later | Own options route for MC and dispatcher pickers | later |
+| 2026-12-28 | S98 design, full pass | security | security-boundary | Later | Receipts: sweeper, page and upload limits, reader rows | later |
+| 2026-12-28 | S98 design, full pass | database | db-integrity | Later | Column types, lock strength and order | later |
+| 2026-12-28 | S98 design, full pass | wording | missing-state | Later | No group message when a reported load is not needed | later |
 
 ## Proposed checks
 
@@ -1429,6 +1481,13 @@ From the S98 design (Dec 28):
 - **deploy-overlap:** build the waiting rule that a sender claims only kinds it knows (sheets/deploy-overlap.md).
 - **accessibility:** check 9 also covers header buttons that change the state (also S94, S95 slice 1).
 - **privacy-scope:** a typed list of every group purpose saying whether keyword reading may read it, so a new purpose fails typecheck until answered.
+
+From the S98 design, full pass (Dec 28):
+- **privacy-scope:** the list above also answers IT help and claims reading for every group purpose, with a test that fails until a new purpose is listed (second finding of this kind on S98).
+- **privacy-masking:** a test listing every column that holds a person's name against knownNames' sources and an exempt list, as KNOWN_REFERENCES does for Keeping records (also S76 slices 2 and 4).
+- **wording:** a script that compares each quoted line in a sheet's "Refused, and why" and "Messages" with the screens' source, and fails on a near match that differs (also S98 pass 2).
+- **missing-state:** a script that lists every button and menu label in a section's screens with no drawn dialog or page, and every state in the sheet's table with no screen (also S98 pass 1, twice).
+- **test-gap:** a script that checks names in pages*.cjs, demo records and tests against a short list of English words (also S76 slice 2).
 
 ## Built checks
 
@@ -1693,3 +1752,5 @@ From the S89 guide correction (Dec 24):
 - **privacy-scope:** a docs script that fails when `age -d` or `--decrypt` in docs/backups writes to a file or the screen (S97 design, S97 slice 1).
 
 From the S98 design (Dec 28): name the existing rules to reuse (onHoldSql, driverLicenseRules, alertTargets) and put “may drive this unit” in one function; Add a cost from the estimate card; empty miles as miles × rate on Edit amounts.
+
+From the S98 design, full pass (Dec 28): a recovery's own hold (reason, who, when) for disputes and before a claim is linked; empty the phone and place of drivers who were only asked, at Finished; final-step dialogs read their warning on opening; the Amounts card's headings as h3 and hidden words for “—”; the page's source order is the phone's, with both forms of Drivers asked rendered; “Clear” and “Cleared” clash with Safety's status; six small wordings (Give the load's "doesn't message anyone", Start saying you become its recovery manager, "Whoever pays the drivers does", the Safety card's "Couldn't deliver", "Driver didn't go", "Took over at"); name the helpers to reuse, for the second time (alertTargets, TOLD_HOW, uploadedPdf, ledTeams, mfaRequired); the screens' surnames are English words, and the invented company names should be checked against real carriers; if the map picture stays, bundle MapLibre and its style, allow only OpenFreeMap's host, a quiet style for each theme, labels always shown; one exported "who reads a recovery" helper for counts, search, the Claims row and the Safety card; an options route of its own for the MC and dispatcher pickers; receipts: the sweeper removes a cleared file, a page limit, an upload limit; integer cents with a cap, FOR NO KEY UPDATE, the recovery locked before drivers and before a claim; a group message when a reported load is marked as not needed.
