@@ -1135,6 +1135,61 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-28 | S97 design, pass 2 | judge | missing-state | Should fix | After a nightly copy the job’s sign-in, and in a new account the job itself, must be made again; no step said so | fixed |
 | 2026-12-28 | S97 design, pass 2 | judge | security-boundary | Should fix | The practice steps led into “Prepare and start” | fixed |
 
+### Section 98 design, load recovery (Dec 28)
+
+Report: [section-98-load-recovery-design.md](../reviews/section-98-load-recovery-design.md).
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| 2026-12-28 | S98 design | architect | scope-value | Should fix | Undelivered load charges the first driver for miles nobody drove | fixed |
+| 2026-12-28 | S98 design | architect, ux, wording | scope-value | Should fix | “It adds up” fails when someone else pays | fixed |
+| 2026-12-28 | S98 design | architect, ux | design-mismatch | Should fix | Rules and Edit can’t hold promised payers and splits | fixed |
+| 2026-12-28 | S98 design | architect | missing-state | Should fix | No rule for pay agreed below pay by miles | fixed |
+| 2026-12-28 | S98 design | privacy, security, wording | privacy-scope | Should fix | Notes and history can show readers pay or health details | fixed |
+| 2026-12-28 | S98 design | database, security, ux | db-integrity | Should fix | Reopening blurs what was approved and told | fixed |
+| 2026-12-28 | S98 design | security, privacy | security-boundary | Should fix | Finished not locked; Remove contradicts never deleted | fixed |
+| 2026-12-28 | S98 design | security, wording, privacy | security-boundary | Should fix | Copy amounts offered on a draft | fixed |
+| 2026-12-28 | S98 design | database, architect | db-integrity | Should fix | Busy-driver rule too long and not enforced | fixed |
+| 2026-12-28 | S98 design | architect, ux, privacy | missing-state | Should fix | States with no way out or undo | fixed |
+| 2026-12-28 | S98 design | architect | duplicated-rule | Should fix | Rate cut counted on claim and recovery | fixed |
+| 2026-12-28 | S98 design | security, ux, wording, database | role-scope | Should fix | Claims access and linking unbounded | fixed |
+| 2026-12-28 | S98 design | security | role-scope | Should fix | Emergency administrator could read everything | fixed |
+| 2026-12-28 | S98 design | security, privacy, architect | role-scope | Should fix | Team lead scope covers viewing only | fixed |
+| 2026-12-28 | S98 design | privacy | privacy-scope | Should fix | Free-text place reaches Telegram | fixed |
+| 2026-12-28 | S98 design | database | privacy-scope | Should fix | Recovery group read for IT keywords and Claude | fixed |
+| 2026-12-28 | S98 design | privacy, database | privacy-scope | Should fix | Names survive a driver’s deletion | fixed |
+| 2026-12-28 | S98 design | architect, database | scope-value | Should fix | Slices can’t go live alone; message kinds ship late | fixed |
+| 2026-12-28 | S98 design | database | stale-version | Should fix | What the version covers isn’t stated | fixed |
+| 2026-12-28 | S98 design | database | migration-rollback | Should fix | Rollback refusals miss codes, routes and outbox rows | fixed |
+| 2026-12-28 | S98 design | ux, wording | missing-state | Should fix | Step dialogs and just-started page not drawn | fixed |
+| 2026-12-28 | S98 design | ux, wording | missing-state | Should fix | Driver rows can’t record answers; phone numbers missing | fixed |
+| 2026-12-28 | S98 design | accessibility, ux | missing-state | Should fix | Phones lose cards and actions | fixed |
+| 2026-12-28 | S98 design | accessibility, ux, architect | accessibility | Should fix | Edit on phones: Save and result far apart | fixed |
+| 2026-12-28 | S98 design | accessibility | accessibility | Should fix | Cost lines share the same labels | fixed |
+| 2026-12-28 | S98 design | accessibility, ux, wording | accessibility | Should fix | Focus, refusals and incomplete draft undefined | fixed |
+| 2026-12-28 | S98 design | wording | wording | Should fix | Broker and “extra” wording misleads | fixed |
+| 2026-12-28 | S98 design | wording | wording | Should fix | “Take over” has three meanings; “Recovery” alone | fixed |
+| 2026-12-28 | S98 design | ux, accessibility | missing-state | Should fix | Receipts hidden and not openable | fixed |
+| 2026-12-28 | S98 design | ux | missing-state | Should fix | Where each role finds it not written | fixed |
+| 2026-12-28 | S98 design | wording | wording | Should fix | “Started” message is sent on report | fixed |
+| 2026-12-28 | S98 design | architect | scope-value | Later | Fewer tables: asked and recovery drivers together, approval as a snapshot | one drivers table, said in the sheet |
+| 2026-12-28 | S98 design | architect | duplicated-rule | Later | Name the existing rules to reuse: onHoldSql, driverLicenseRules, alertTargets | later |
+| 2026-12-28 | S98 design | ux | missing-state | Later | Add a cost from the estimate card | later |
+| 2026-12-28 | S98 design | ux | design-mismatch | Later | Empty miles as miles × rate in Edit too | later |
+| 2026-12-28 | S98 design | security, database | security-boundary | Later | Receipts: caps, open limits, own folder and sweeper rule; AGENTS.md entry | said in the sheet; AGENTS.md with its slice |
+| 2026-12-28 | S98 design | privacy | privacy-scope | Later | What Start claim copies follows the claim’s Claude rules | said in the sheet |
+| 2026-12-28 | S98 design, pass 2 | database, ux | missing-state | Should fix | Undoing a wrong “not delivered” put a load nobody has On the way, and could book a driver twice | fixed |
+| 2026-12-28 | S98 design, pass 2 | database, security | privacy-scope | Should fix | Deleting the file of a driver only asked removed the whole recovery’s notes and receipts | fixed |
+| 2026-12-28 | S98 design, pass 2 | security, ux | missing-state | Should fix | A finished recovery refused clearing, the claim link and its own menu item | fixed |
+| 2026-12-28 | S98 design, pass 2 | security | privacy-scope | Should fix | The Note under What happened is seen by readers, and its field didn’t say so | fixed |
+| 2026-12-28 | S98 design, pass 2 | architect | scope-value | Should fix | The check counted a driver’s cost twice | fixed |
+| 2026-12-28 | S98 design, pass 2 | architect, ux | design-mismatch | Should fix | Part of the broker’s money promised, with no field | fixed |
+| 2026-12-28 | S98 design, pass 2 | architect | missing-state | Should fix | What is left after a small rate cut had no field | fixed |
+| 2026-12-28 | S98 design, pass 2 | ux | missing-state | Should fix | No step for a first driver who stops again | fixed |
+| 2026-12-28 | S98 design, pass 2 | ux | missing-state | Should fix | Driver told offered before any approval; the approved page left out how the amount was worked out | fixed |
+| 2026-12-28 | S98 design, pass 2 | ux | missing-state | Should fix | No control to clear a note | fixed |
+| 2026-12-28 | S98 design, pass 2 | wording | wording | Should fix | “Not delivered yet” beside “Mark as not delivered”; How choices differ from a claim’s | fixed |
+
 ## Proposed checks
 
 Proposed, not built: each waits for the user's word. Ordered by how many findings it would have caught.
@@ -1348,6 +1403,13 @@ From the S97 design (Dec 28):
 - **security-boundary:** an API test that lists the tables named like session, challenge, token, code or link, and fails unless restore:prepare clears each one or names it as kept (also S92 slice 1).
 - **missing-state:** the proposed refusal-code table test also covers the jobs’ failure codes, and RESTORED on every page that shows a message’s state.
 - **migration-rollback:** run restore:prepare twice on a schema walked back with undoTo.
+
+From the S98 design (Dec 28):
+- **scope-value (amounts), with its slice 3:** a table test runs the one check over every payer, delivered or not, one or two recovery drivers, and each broker choice.
+- **role-scope:** every load recovery GET as the emergency administrator answers 403 (also S75 slices 1 and 2).
+- **deploy-overlap:** build the waiting rule that a sender claims only kinds it knows (sheets/deploy-overlap.md).
+- **accessibility:** check 9 also covers header buttons that change the state (also S94, S95 slice 1).
+- **privacy-scope:** a typed list of every group purpose saying whether keyword reading may read it, so a new purpose fails typecheck until answered.
 
 ## Built checks
 
@@ -1610,3 +1672,5 @@ From the S89 guide correction (Dec 24):
 - **deploy-overlap:** backup-image.yml builds the nightly copy's image, starts its tools, and locks and opens a file with two fresh age keys; built with S97 slice 1.
 - **missing-state:** every hint for a tool's message is tested with the tool's real words; built for the nightly copy with S97 slice 1 (also S97 design).
 - **privacy-scope:** a docs script that fails when `age -d` or `--decrypt` in docs/backups writes to a file or the screen (S97 design, S97 slice 1).
+
+From the S98 design (Dec 28): name the existing rules to reuse (onHoldSql, driverLicenseRules, alertTargets) and put “may drive this unit” in one function; Add a cost from the estimate card; empty miles as miles × rate on Edit amounts.
