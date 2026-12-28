@@ -6,6 +6,7 @@ import { Alert } from '@/components/ui/alert';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Checkbox, RadioGroup } from '@/components/ui/field';
 import { mutate } from '@/lib/client-api';
+import { sharedNumberName } from './shared-number';
 import type { MemberProfile, SharedKind, SharedUse, SharedUsedBy } from './types';
 
 // Shared company email and RingCentral number (designed as SharedRecordScreen, SharedProfileScreen, SharedOwnerPhoneScreen
@@ -110,7 +111,7 @@ export function HandOverChoice({ member, value, onChange }: { member: Pick<Membe
   if (!usedBy.length) return null;
   const people = (items: SharedUsedBy[]) => [...new Map(items.flatMap(item => item.users).map(user => [user.id, user])).values()];
   const users = people(usedBy), stops = people(closes);
-  const named = (item: SharedUsedBy) => item.kind !== 'EMAIL' ? 'the number' : at(item) ? `the email at ${at(item)!.mc ?? at(item)!.companyName}` : kept.length ? 'the main email' : 'the email';
+  const named = (item: SharedUsedBy) => item.kind !== 'EMAIL' ? sharedNumberName(item.value, member.companyAccounts) : at(item) ? `the email at ${at(item)!.mc ?? at(item)!.companyName}` : kept.length ? 'the main email' : 'the email';
   const kinds = (id: string) => usedBy.filter(item => item.users.some(user => user.id === id)).map(named);
   const emails = usedBy.filter(item => item.kind === 'EMAIL').length, numbers = usedBy.length - emails;
   const what = [emails > 1 ? 'emails' : emails ? 'email' : '', numbers > 1 ? 'numbers' : numbers ? 'number' : ''].filter(Boolean).join(' and ');
