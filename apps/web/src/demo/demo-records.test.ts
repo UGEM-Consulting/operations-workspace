@@ -167,6 +167,7 @@ describe('live demo records', () => {
     assert.equal(guides.help?.length, 6);
     assert.ok(guides.help?.some(step => step.guide?.body.includes('[the person]') && !step.guide.checked), 'a kept guide with a mark');
     assert.equal(itGuidesSchema.parse(await (await demoResponse('GET', 'it/guides', 'GENERAL_MANAGER')).json()).canEdit, false);
+    for (const [role, can] of [['GENERAL_MANAGER', false], ['IT_SPECIALIST', true]] as const) assert.equal(helpTicketSchema.parse(await (await demoResponse('GET', 'it/help/00000000-0000-4000-8000-000000069001', role)).json()).canWrite, can);
     assert.equal((await demoResponse('GET', 'it/guides', 'DISPATCHER_MANAGER')).status, 403);
     // Section 81 slice 6: five checked guides for staff and what staff asked with no guide; Co-driver for staff for the Dispatch manager only,
     // one question answered from a guide, one with no guide, and Send to IT answering H-0031.

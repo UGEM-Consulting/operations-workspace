@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 import { Button } from './button';
 import { useRouter } from 'next/navigation';
 import { guardedPush, guardLeaving, leftRecently } from '../back-guard';
+import { useKeepWindowOpen } from '../shell-context';
 
 // sm for confirmations, md for forms, lg for document review and signing. Under 640px every dialog is a full-height sheet.
 const sizes = { sm: 'sm:max-w-[440px]', md: 'sm:max-w-[560px]', lg: 'sm:max-w-[720px]' };
@@ -14,6 +15,7 @@ export function Dialog({ open, onClose, title, description, size = 'md', tone, b
   open: boolean; onClose: () => void; title: string; description?: ReactNode; size?: keyof typeof sizes; tone?: 'danger' | 'warning';
   busy?: boolean; protectChanges?: boolean; /** Holds changes made before it opened (an earlier step of the same form), so closing asks from the start. */ changed?: boolean; closeLabel?: string; /** Opens with focus on the title, not the first field, when what the dialog says must be heard first. */ focusTitle?: boolean; actions?: ReactNode; children: ReactNode;
 }) {
+  useKeepWindowOpen(open && busy);
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const keep = useRef<HTMLButtonElement>(null);

@@ -18,7 +18,7 @@ import { Alert } from '@/components/ui/alert';
 import { LocalTime } from '@/components/ui/local-time';
 import { useToast } from '@/components/ui/toast';
 import { Badge, StatusBadge, statusLabel } from '@/components/ui/status-badge';
-import { TaskHeader, useKeepWindowOpen } from '@/components/task-window';
+import { TaskHeader } from '@/components/task-window';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { GoogleActionButtons } from '@/features/google/actions';
 import { googleActionTitle } from '@/features/google/action-words';
@@ -57,7 +57,6 @@ export function ItAccountRequestView({ initial, google = null, readOnly = false,
   const closedInGoogle = (words: string | null) => { if (words) setSaid(words); requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById('account-update-CLOSE_EMAIL')?.focus())); };
   // A move's New tasks take their account in the task itself, as the setup checklist does: completing one needs it.
   const [account, setAccount] = useState(''), [extension, setExtension] = useState('');
-  useKeepWindowOpen(pending === 'task');
   const { request, tasks } = data, profile = request.profile, closed = !!request.completedAt || !!request.cancelledAt, busy = !!pending, move = request.kind === 'MOVE';
   const completed = tasks.filter(task => task.status === 'COMPLETED').length;
   // Closing an email records what IT did with it (section 40), starting at what was asked; an older API doesn't ask.

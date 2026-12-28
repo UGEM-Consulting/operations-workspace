@@ -4,7 +4,6 @@ import { useId, useState, type ReactNode } from 'react';
 import { Archive, Ellipsis, PauseCircle, PenLine, RefreshCw } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { useKeepWindowOpen } from '@/components/task-window';
 import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu } from '@/components/ui/dropdown-menu';
 import { Checkbox, RadioGroup } from '@/components/ui/field';
@@ -75,7 +74,6 @@ export function OtherEmails({ data, emails, google, readOnly, said, onSaid, onSa
   const router = useRouter(), heading = useId();
   const [asking, setAsking] = useState<Asking | null>(null), [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ title: string; text: string; reload: boolean } | null>(null), [outcome, setOutcome] = useState('');
-  useKeepWindowOpen(busy);
   // Slice 2: Archive or Suspend also takes them out of that company's Dispatch group, ticked by default.
   const [alsoGroup, setAlsoGroup] = useState(true);
   const { request } = data, first = request.profile.displayName.split(' ')[0], action: EmailAction = request.emailAction ?? 'SUSPEND', chose = data.emailAsked !== false;

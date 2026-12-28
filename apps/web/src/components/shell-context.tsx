@@ -47,6 +47,15 @@ export function PageCrumb({ label }: { label: string }) {
   useLayoutEffect(() => { if (inWindow) return; setPageLabel(label, page); return () => setPageLabel(null, page); }, [inWindow, label, page, setPageLabel]);
   return null;
 }
+/** Keeps an IT task's window open while something saves; nothing outside it. A Dialog does it by itself with its busy. */
+export function useKeepWindowOpen(saving: boolean) {
+  const setSaves = useContext(TaskWindowContext)?.setSaves;
+  useEffect(() => {
+    if (!saving || !setSaves) return;
+    setSaves(count => count + 1);
+    return () => setSaves(count => count - 1);
+  }, [saving, setSaves]);
+}
 /** Co-driver, while it is open: over an IT task's window, Esc closes it first and the window next. */
 export function useCloseBeforeWindow(open: boolean, close: () => void) {
   const { closeFirstRef } = useShell(), latest = useRef(close);
@@ -71,10 +80,11 @@ export function useLeaveGuard(guard: LeaveGuard | null) {
 }
 /**
  * A full-page form with unsaved changes: closing or reloading the tab (beforeunload), the shell's links and Back or
- * Forward all ask first. Pass active false once the form is saved or sent, so nothing asks after that.
+ * Forward all ask first. Pass active false once the form is saved or sent, so nothing asks after that. own: this page's
+ * address, for one that can be behind a window: closing the window comes back to it and loses nothing.
  */
-export function useUnsavedChanges(active: boolean, message = 'Leave without saving your changes?') {
-  const guard = useCallback<LeaveGuard>(() => confirmOnce(message), [message]);
+export function useUnsavedChanges(active: boolean, message = 'Leave without saving your changes?', own?: string) {
+  const guard = useCallback<LeaveGuard>(href => (!!own && new URL(href, window.location.href).pathname === own) || confirmOnce(message), [message, own]);
   useLeaveGuard(active ? guard : null);
   useWarnOnUnload(active);
 }

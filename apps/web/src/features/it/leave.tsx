@@ -23,7 +23,7 @@ import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { useToast } from '@/components/ui/toast';
 import { Badge, StatusBadge, statusLabel } from '@/components/ui/status-badge';
-import { TaskHeader, useKeepWindowOpen } from '@/components/task-window';
+import { TaskHeader } from '@/components/task-window';
 import { focusAfterReload } from './reload-focus';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { SignIn } from '@/features/dispatch/sign-in';
@@ -48,7 +48,6 @@ export function ItLeave({ initial, readOnly = false, google = null, rc = null, e
  const checkNow = useCheckNow(google, rc, 'leave', initial.request.id);
  const toast = useToast(), router = useRouter();
  const [data, setData] = useState(initial), [pending, setPending] = useState<'refresh' | 'task' | null>(null);
- useKeepWindowOpen(pending === 'task');
  const [editing, setEditing] = useState<ItTask | null>(null), [taskStatus, setTaskStatus] = useState<TaskOutcome>('PENDING'), [taskError, setTaskError] = useState('');
  const { request, tasks } = data, profile = request.profile, suspend = request.kind === 'SUSPEND', cancelled = !!request.cancelledAt, closed = !!request.completedAt || cancelled, scheduled = request.scheduled && !cancelled, busy = !!pending;
  const shared = data.sharedSignIns ?? { dat: [], truckstop: [] }, completed = tasks.filter(taskDone).length;

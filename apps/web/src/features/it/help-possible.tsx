@@ -44,7 +44,7 @@ function PossibleCard({ item, canWrite }: { item: Item; canWrite: boolean }) {
     try {
       const result = await mutate<{ id?: string; number?: string }>(`it/help-possible/${item.id}/${path}`, 'POST', { version: item.version });
       toast({ title: path === 'not-it' ? 'Marked not IT’s' : path === 'add' ? `Added to ${result.number}` : `${result.number} created` });
-      if (path === 'create' && result.id) router.push(`/it/tasks/help/${result.id}`); else router.refresh();
+      if (path === 'create' && result.id) router.push(`/it/tasks/help/${result.id}`, { scroll: false }); else router.refresh();
     } catch (failure) { setError(errorMessage(failure)); }
     finally { setBusy(''); }
   }

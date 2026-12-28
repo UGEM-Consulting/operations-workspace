@@ -21,7 +21,7 @@ import { PendingHint } from '@/components/ui/pending-hint';
 import { useToast } from '@/components/ui/toast';
 import { PrivateImage } from '@/components/ui/private-image';
 import { Badge, StatusBadge, statusLabel } from '@/components/ui/status-badge';
-import { TaskHeader, useKeepWindowOpen } from '@/components/task-window';
+import { TaskHeader } from '@/components/task-window';
 import { focusAfterReload } from './reload-focus';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { readApi } from '@/features/onboarding/types';
@@ -72,7 +72,6 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
  const toast=useToast();
  const router=useRouter();
  const [data,setData]=useState(initial),[pending,setPending]=useState<'refresh'|'task'|null>(null);
- useKeepWindowOpen(pending==='task');
  // A refresh from elsewhere (a Co-driver note, section 76) brings new server data: take it.
  const [loaded,setLoaded]=useState(initial);
  if(loaded!==initial){setLoaded(initial);setData(initial);}

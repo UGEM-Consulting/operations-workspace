@@ -33,7 +33,7 @@ import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { useToast } from '@/components/ui/toast';
 import { Badge, StatusBadge, statusLabel } from '@/components/ui/status-badge';
-import { TaskHeader, useKeepWindowOpen } from '@/components/task-window';
+import { TaskHeader } from '@/components/task-window';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { readApi } from '@/features/onboarding/types';
 import { seatLine } from '@/features/load-boards/seat-count';
@@ -65,7 +65,6 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
  const toast=useToast();
  const router=useRouter();
  const [data,setData]=useState(initial),[pending,setPending]=useState<'refresh'|'task'|'seat'|null>(null);
- useKeepWindowOpen(pending==='task'||pending==='seat');
  // A refresh from elsewhere (a Co-driver note, section 76) brings new server data: take it.
  const [loaded,setLoaded]=useState(initial);
  if(loaded!==initial){setLoaded(initial);setData(initial);}

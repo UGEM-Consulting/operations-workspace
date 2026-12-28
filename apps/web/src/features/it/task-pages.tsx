@@ -1,10 +1,11 @@
 import { ItReadOnly, readsItOnly } from '@/features/it/read-only';
 import { apiRequest, requirePage } from '@/lib/auth';
-import { itAccountRequestSchema, itDetailSchema, itLeaveSchema, itRemovalSchema, loadBoardAccountsSchema, readResponse, seatRequestDetailSchema } from '@/lib/api-schemas';
+import { helpTicketSchema, itAccountRequestSchema, itDetailSchema, itLeaveSchema, itRemovalSchema, loadBoardAccountsSchema, readResponse, seatRequestDetailSchema, type HelpTicket } from '@/lib/api-schemas';
 import { googleCheckFor } from '@/features/google/load';
 import { rcCheckFor } from '@/features/ringcentral/load';
 import type { LoadBoardAccount } from '@/features/load-boards/seats';
 import { ItAccountRequestView, type AccountRequestDetail } from '@/features/it/accounts';
+import { HelpTicketPage } from '@/features/it/help-ticket';
 import { ItLeave } from '@/features/it/leave';
 import { ItOnboarding } from '@/features/it/onboarding';
 import { ItRemoval } from '@/features/it/removal';
@@ -55,4 +56,11 @@ export async function seatTask(id: string) {
   if (response.status === 404) return null; if (!response.ok) throw new Error('Unable to load the request');
   const readOnly = readsItOnly(identity.user.role);
   return <ItReadOnly on={readOnly}><SeatRequestView readOnly={readOnly} data={await readResponse<SeatRequestDetail>(response, 'load board seat request', seatRequestDetailSchema)} /></ItReadOnly>;
+}
+/** A help request (section 69). */
+export async function helpTask(id: string) {
+  const identity = await requirePage('it'); if (!isId(id)) return null;
+  const response = await apiRequest(`it/help/${id}`);
+  if (response.status === 404) return null; if (!response.ok) throw new Error('Unable to load the help request');
+  return <ItReadOnly help on={readsItOnly(identity.user.role)}><HelpTicketPage data={await readResponse<HelpTicket>(response, 'Help request', helpTicketSchema)} /></ItReadOnly>;
 }

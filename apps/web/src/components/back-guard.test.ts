@@ -36,6 +36,22 @@ function setup(outcome: Outcome = 'ok') {
 const settled = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('back guard', () => {
+  it('a button that goes Back asks first, once, and stays when the person says no', () => {
+    const { guard, back, flush, traversed, tick } = setup();
+    let asked = 0, answer = false, went = 0;
+    guard.add(() => { asked++; return answer; });
+    const press = () => guard.goBack('http://localhost/it/tasks', () => { went++; });
+    assert.equal(press(), false); assert.equal(press(), false);
+    assert.deepEqual([asked, went], [2, 0]);
+    answer = true;
+    assert.equal(press(), true); assert.equal(went, 1);
+    // Its own Back goes through without a second question; a later one is asked again.
+    assert.equal(back(), false); flush();
+    assert.deepEqual([asked, traversed.length], [3, 0]);
+    assert.equal(back(), true);
+    assert.equal(press(), true); tick(2000);
+    assert.equal(back(), true);
+  });
   it('lets Back through when nothing is changed', () => {
     const { guard, back } = setup();
     guard.add(() => false)();

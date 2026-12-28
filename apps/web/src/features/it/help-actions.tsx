@@ -69,7 +69,7 @@ export function NewHelpRequest() {
         ...(typed ? { name: name.trim() } : person?.type === 'MEMBER' ? { memberId: person.id } : { userId: person?.id }),
         askedHow, ...(earlier && askedAt ? { askedAt: new Date(askedAt).toISOString() } : {}), kind, text: text.trim(), urgent, fixed });
       toast({ title: `${result.number} added`, description: fixed ? 'Recorded as done.' : 'Nobody was messaged; answers on it are notes.' });
-      setOpen(false); reset(); router.push(`/it/tasks/help/${result.id}`);
+      setOpen(false); reset(); router.push(`/it/tasks/help/${result.id}`, { scroll: false });
     } catch (failure) { setError(errorMessage(failure)); } finally { setBusy(false); }
   }
   return <>

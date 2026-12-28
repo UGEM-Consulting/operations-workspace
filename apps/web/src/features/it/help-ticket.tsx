@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Check, FileText, ShieldAlert } from 'lucide-react';
@@ -9,8 +9,9 @@ import { Alert, Notice } from '@/components/ui/alert';
 import { Checkbox, Select, Textarea } from '@/components/ui/field';
 import { Dialog } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/status-badge';
-import { PageCrumb } from '@/components/shell-context';
-import { PageHeader } from '@/components/workspace-ui';
+import { PageCrumb, useKeepWindowOpen, useUnsavedChanges } from '@/components/shell-context';
+import { TaskHeader } from '@/components/task-window';
+import { focusAfterReload } from './reload-focus';
 import { taskScroll } from './task-href';
 import { LocalTime } from '@/components/ui/local-time';
 import { useToast } from '@/components/ui/toast';
@@ -41,6 +42,11 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
   const { ticket } = data;
   const [text, setText] = useState(''), [pending, setPending] = useState(''), [error, setError] = useState('');
   const [direct, setDirect] = useState(true), [closing, setClosing] = useState(false), [waiting, setWaiting] = useState(false);
+  // The answer or note is asked about on every way out; while something saves, a window stays open.
+  useUnsavedChanges(!!text.trim(), 'Leave without sending what you typed?', `/it/tasks/help/${ticket.id}`);
+  useKeepWindowOpen(!!pending);
+  // Two tickets can be on the page (one in a window over the other), so each box has its ticket's id.
+  const boxId = `help-reply-${ticket.id}`, offerId = `help-offer-${ticket.id}`;
   // Section 81 slice 5: a draft from the Co-driver in the reply box (marked until IT edits it), or one waiting while the box has IT's words.
   const [announce, setAnnounce] = useState(''), textRef = useRef(text);
   useEffect(() => { textRef.current = text; }, [text]);
@@ -62,32 +68,37 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
     : ticket.source === 'CODRIVER' ? 'From Co-driver for staff'
     : ticket.source === 'PRIVATE' || ticket.chatKind === 'PRIVATE' ? 'Private chat with the bot' : group;
   const who = ticket.staffName ?? ticket.memberName ?? ticket.askerName ?? (ticket.askerUsername ? `@${ticket.askerUsername}` : 'Someone in Telegram');
-  async function act(path: string, body: Record<string, unknown>, done: string, clear = false): Promise<boolean> {
+  // Saving switches the buttons off, which drops the focus: the one pressed takes it back.
+  const back = (pressed: Element | null) => requestAnimationFrame(() => requestAnimationFrame(() => { if (pressed instanceof HTMLElement && pressed.isConnected && document.activeElement === document.body) pressed.focus(); }));
+  /** clear: the box was sent. gone: the button goes once it worked, so the title takes the focus. */
+  async function act(path: string, body: Record<string, unknown>, done: string, { clear = false, gone = false } = {}): Promise<boolean> {
+    const pressed = document.activeElement;
     setPending(path); setError('');
     try {
       const result = await mutate<{ delivered?: string }>(`it/help/${ticket.id}/${path}`, 'POST', { version: ticket.version, ...body });
       toast({ title: done, description: result?.delivered === 'WAITING' ? 'It waits until they open a private chat with the bot; the group sees only the number.' : undefined });
       if (clear) setText('');
       router.refresh();
+      if (gone) focusAfterReload(''); else if (clear) focusAfterReload(boxId); else back(pressed);
       return true;
-    } catch (failure) { setError(errorMessage(failure)); return false; }
+    } catch (failure) { setError(errorMessage(failure)); back(pressed); return false; }
     finally { setPending(''); }
   }
   const drafted = !!draft && text === draft.draft;
   // Back to the Answer box after a choice that removes the button pressed, so keyboard and screen reader users aren't left at the top.
-  const toBox = (caretAtEnd = false) => requestAnimationFrame(() => {
-    const box = document.getElementById('help-reply') as HTMLTextAreaElement | null;
+  const toBox = useCallback((caretAtEnd = false) => requestAnimationFrame(() => {
+    const box = document.getElementById(boxId) as HTMLTextAreaElement | null;
     if (!box) return;
     box.scrollIntoView({ block: 'center', behavior: 'smooth' }); box.focus({ preventScroll: true });
     if (caretAtEnd) box.setSelectionRange(box.value.length, box.value.length);
-  });
+  }), [boxId]);
   useEffect(() => onReplyDraft(incoming => {
     if (incoming.ticketId !== ticket.id || !open || quiet || !data.canWrite) return null;
     // The box already has IT's own words: ask first (Add below, or Replace). A draft still unedited is simply replaced.
-    if (text.trim() && !drafted) { setOffered(incoming); requestAnimationFrame(() => document.getElementById('help-reply-offer-below')?.focus()); return 'offered'; }
+    if (text.trim() && !drafted) { setOffered(incoming); requestAnimationFrame(() => document.getElementById(offerId)?.focus()); return 'offered'; }
     setOffered(null); setDraft(incoming); setText(incoming.draft); setAnnounce(''); toBox();
     return 'placed';
-  }), [ticket.id, text, drafted, open, quiet, data.canWrite]);
+  }), [ticket.id, text, drafted, open, quiet, data.canWrite, offerId, toBox]);
   function takeDraft(how: 'below' | 'replace' | 'keep') {
     if (offered && how !== 'keep') {
       setText(how === 'below' && text.trim() ? `${text.trimEnd()}\n\n${offered.draft}` : offered.draft);
@@ -117,7 +128,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
   return <div className="space-y-6">
     {/* The shared record header (UX review of staging, item 7): the number as title, its badges beside it, the breadcrumb back to IT tasks. */}
     <PageCrumb label={ticket.number} />
-    <PageHeader title={ticket.number} badge={<span className="flex flex-wrap items-center gap-2">
+    <TaskHeader title={ticket.number} badge={<span className="flex flex-wrap items-center gap-2">
         <Badge label={STATUS[ticket.status]?.label ?? 'Recorded'} tone={STATUS[ticket.status]?.tone ?? 'neutral'} />
         {ticket.urgent && <Badge label="Urgent" tone="danger" />}
         {ticket.kind ? <Badge label={KIND[ticket.kind] ?? 'Something else'} tone="info" /> : ticket.suggestedKind && <Badge label={`Looks like: ${KIND[ticket.suggestedKind] ?? 'Something else'}`} tone="neutral" />}
@@ -154,30 +165,30 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
             </li>)}
           </ol>
           {data.canWrite && quiet && <div className="space-y-3 border-t border-border pt-4">
-            <Textarea id="help-note" label="Note" rows={4} maxLength={2000} value={text} onChange={event => setText(event.currentTarget.value)}
+            <Textarea id={boxId} label="Note" rows={4} maxLength={2000} value={text} onChange={event => setText(event.currentTarget.value)}
               hint={ticket.source === 'MANUAL' ? 'Added by IT: nobody is messaged, so answers are notes. Never write passwords or codes.' : ticket.source === 'CODRIVER' ? 'From Co-driver for staff, without Telegram: call them or see them in person; answers are notes. Never write passwords or codes.' : ticket.source === 'KEYWORD' ? 'From a group message: nobody was told in the group, so answer them directly; answers are notes. Never write passwords or codes.' : cutOff ? 'Their Telegram was disconnected, so nobody is messaged: call them or see them in person. Answers are notes. Never write passwords or codes.' : 'You forwarded it, so you’re already talking to them: answers are notes. Never write passwords or codes.'} />
             <Checkbox label="I answered them directly" description="Counts as IT’s first answer." checked={direct} onChange={event => setDirect(event.currentTarget.checked)} />
             <Notice message={error} error />
             <div className="flex flex-wrap gap-2">
-              <Button disabled={!text.trim() || !!pending} onClick={() => void act('reply', { text, mode: 'NOTE', direct }, 'Note saved', true)}>Save note</Button>
+              <Button disabled={!text.trim() || !!pending} onClick={() => void act('reply', { text, mode: 'NOTE', direct }, 'Note saved', { clear: true })}>Save note</Button>
               {ticket.status === 'WAITING_IT' && <Button variant="outline" disabled={!!pending} onClick={() => setWaiting(true)}>Wait for them</Button>}
             </div>
           </div>}
           {data.canWrite && !quiet && <div className="space-y-3 border-t border-border pt-4">
             {offered && open && <Alert tone="info" role="status" title="Co-driver drafted a reply">
               <p>The Answer box already has your words. Add the draft below them, or replace them?</p>
-              <div className="mt-2 flex flex-wrap gap-2"><Button id="help-reply-offer-below" variant="outline" className="max-sm:min-h-10" onClick={() => takeDraft('below')}>Add below</Button><Button variant="outline" className="max-sm:min-h-10" onClick={() => takeDraft('replace')}>Replace</Button>
+              <div className="mt-2 flex flex-wrap gap-2"><Button id={offerId} variant="outline" className="max-sm:min-h-10" onClick={() => takeDraft('below')}>Add below</Button><Button variant="outline" className="max-sm:min-h-10" onClick={() => takeDraft('replace')}>Replace</Button>
                 <Button variant="ghost" className="max-sm:min-h-10" onClick={() => takeDraft('keep')}>Keep mine</Button></div>
             </Alert>}
-            {drafted && open && <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" id="help-reply-draft">
+            {drafted && open && <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" id={`${boxId}-draft`}>
               <span className="font-semibold text-foreground">Draft from the Co-driver</span> · {REPLY_LANGUAGE[draft.language]}{draft.chosen ? '' : ', the language of their last message'}{draft.group ? ' · group: asked to stay general' : ''} · not sent</p>}
-            <Textarea id="help-reply" aria-describedby={drafted && open ? 'help-reply-draft help-reply-hint' : 'help-reply-hint'} label={open ? 'Answer' : 'Internal note'} rows={4} maxLength={2000} value={text} onChange={event => setText(event.currentTarget.value)}
+            <Textarea id={boxId} aria-describedby={drafted && open ? `${boxId}-draft ${boxId}-hint` : `${boxId}-hint`} label={open ? 'Answer' : 'Internal note'} rows={4} maxLength={2000} value={text} onChange={event => setText(event.currentTarget.value)}
               hint={ticket.chatKind === 'TEAM' ? 'Team groups see only the number: your answer goes to them privately. Never send passwords or codes.' : 'Sent in the chat, signed IT. Never send passwords or codes.'} />
             <Notice message={error} error />
             <div className="flex flex-wrap gap-2">
-              {open && <><Button disabled={!text.trim() || !!pending || !!rewriting} onClick={() => void act('reply', { text, mode: 'SEND' }, 'Sent', true)}>Send</Button>
-                <Button variant="outline" disabled={!text.trim() || !!pending || !!rewriting} onClick={() => void act('reply', { text, mode: 'WAIT' }, 'Sent; waiting for them', true)}>Send and wait for them</Button></>}
-              <Button variant="ghost" disabled={!text.trim() || !!pending || !!rewriting} onClick={() => void act('reply', { text, mode: 'NOTE' }, 'Note saved', true)}>Internal note</Button>
+              {open && <><Button disabled={!text.trim() || !!pending || !!rewriting} onClick={() => void act('reply', { text, mode: 'SEND' }, 'Sent', { clear: true })}>Send</Button>
+                <Button variant="outline" disabled={!text.trim() || !!pending || !!rewriting} onClick={() => void act('reply', { text, mode: 'WAIT' }, 'Sent; waiting for them', { clear: true })}>Send and wait for them</Button></>}
+              <Button variant="ghost" disabled={!text.trim() || !!pending || !!rewriting} onClick={() => void act('reply', { text, mode: 'NOTE' }, 'Note saved', { clear: true })}>Internal note</Button>
             </div>
             <p role="status" className="sr-only">{announce}</p>
             {drafted && open && <div className="flex flex-wrap items-center gap-2 border-t border-dashed border-border pt-3">
@@ -211,7 +222,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
             {data.canWrite && <div className="mt-4 space-y-2 border-t border-border pt-4">
               {ticket.canRemember && !ticket.remembered && ticket.matchedBy === 'USERNAME' && <Checkbox label="Remember this Telegram account for them" checked={remember} onChange={event => setRemember(event.currentTarget.checked)} />}
               <div className="flex flex-wrap gap-2">
-                {ticket.matchedBy === 'USERNAME' && <Button disabled={!!pending} onClick={() => void act('person', { confirm: true, remember }, 'Confirmed')}><Check aria-hidden="true" className="size-4" />This is them</Button>}
+                {ticket.matchedBy === 'USERNAME' && <Button variant="outline" disabled={!!pending} onClick={() => void act('person', { confirm: true, remember }, 'Confirmed', { gone: true })}><Check aria-hidden="true" className="size-4" />This is them</Button>}
                 <Button variant="outline" disabled={!!pending} onClick={() => { setPicked(null); setRememberPicked(false); setPicking(true); }}>{ticket.matchedBy === 'CONFIRMED' ? 'Change' : 'Pick someone else'}</Button>
               </div>
               <p className="text-[13px] text-muted-foreground">Confirming never replaces checking who it is before a password reset, unlock or two-step reset.</p>
@@ -219,29 +230,29 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
           </CardBody>
         </Card>
         {data.canWrite && !open && reopenable && <Card><CardBody className="space-y-2">
-          <Button variant="outline" className="w-full" disabled={!!pending} onClick={() => void act('move', { to: 'TODO' }, 'Opened again')}>Open again</Button>
+          <Button variant="outline" className="w-full" disabled={!!pending} onClick={() => void act('move', { to: 'TODO' }, 'Opened again', { gone: true })}>Open again</Button>
           <p className="text-[13px] text-muted-foreground">When they call back about it. Nobody is messaged.</p></CardBody></Card>}
         {data.canWrite && open && <Card>
           <CardHeader title="Sort and close" />
           <CardBody className="space-y-4">
-            <Select id="help-kind" label="What it’s about" width="full" value={ticket.kind ?? ''} placeholder="Not chosen" options={Object.entries(KIND).map(([value, label]) => ({ value, label }))}
+            <Select id={`help-kind-${ticket.id}`} label="What it’s about" width="full" value={ticket.kind ?? ''} placeholder="Not chosen" options={Object.entries(KIND).map(([value, label]) => ({ value, label }))}
               onChange={event => { const kind = event.currentTarget.value; if (kind) void act('kind', { kind }, 'Saved'); }} disabled={!!pending} />
             <Button variant="outline" className="w-full" disabled={!!pending} onClick={() => void act('urgent', { urgent: !ticket.urgent }, ticket.urgent ? 'Marked not urgent' : 'Marked urgent')}>
               {ticket.urgent ? 'Mark not urgent' : 'Mark urgent'}</Button>
             {ticket.status === 'WAITING_IT' && <Button variant="outline" className="w-full" disabled={!!pending} onClick={() => void act('move', { to: ticket.startedAt ? 'TODO' : 'IN_PROGRESS' }, ticket.startedAt ? 'Back to To do' : 'Marked in progress')}>
               {ticket.startedAt ? 'Back to To do' : 'Mark in progress'}</Button>}
-            {ticket.status === 'WAITING_THEM' && <Button variant="outline" className="w-full" disabled={!!pending} onClick={() => void act('move', { to: 'TODO' }, 'Back with IT')}>Back to IT</Button>}
-            <Button className="w-full" disabled={!!pending} onClick={() => setClosing(true)}>Close request</Button>
+            {ticket.status === 'WAITING_THEM' && <Button variant="outline" className="w-full" disabled={!!pending} onClick={() => void act('move', { to: 'TODO' }, 'Back with IT', { gone: true })}>Back to IT</Button>}
+            <Button variant="outline" className="w-full" disabled={!!pending} onClick={() => setClosing(true)}>Close request</Button>
             <p className="text-[13px] text-muted-foreground">New seats and accounts start with the person’s manager, not a ticket.</p>
           </CardBody>
         </Card>}
       </div>
     </div>
     <CloseDialog open={closing} onClose={() => setClosing(false)} number={ticket.number} quiet={quiet}
-      onDone={async (how, tell) => { await mutate(`it/help/${ticket.id}/close`, 'POST', { version: ticket.version, how, tell }); toast({ title: `${ticket.number} closed` }); router.refresh(); }} />
+      onDone={async (how, tell) => { await mutate(`it/help/${ticket.id}/close`, 'POST', { version: ticket.version, how, tell }); toast({ title: `${ticket.number} closed` }); router.refresh(); focusAfterReload(''); }} />
     <WaitDialog open={waiting} onClose={() => setWaiting(false)} number={ticket.number} quiet={quiet}
-      onDone={async words => { await mutate(`it/help/${ticket.id}/reply`, 'POST', { version: ticket.version, text: words, mode: 'WAIT' }); toast({ title: 'Waiting for them' }); router.refresh(); }} />
-    <Dialog open={picking} onClose={() => setPicking(false)} title="Pick who asked" description="Someone who works here now. Their record is linked to this request."
+      onDone={async words => { await mutate(`it/help/${ticket.id}/reply`, 'POST', { version: ticket.version, text: words, mode: 'WAIT' }); toast({ title: 'Waiting for them' }); router.refresh(); focusAfterReload(''); }} />
+    <Dialog open={picking} onClose={() => setPicking(false)} busy={pending === 'person'} title="Pick who asked" description={`${ticket.number} · Someone who works here now. Their record is linked to this request.`}
       actions={<Button disabled={!picked || !!pending} onClick={async () => { if (await act('person', { ...(picked?.type === 'MEMBER' ? { memberId: picked.id } : { userId: picked?.id }), remember: rememberPicked }, 'Saved')) setPicking(false); }}>Save</Button>}>
       <div className="space-y-3">
         <PersonPicker id="help-pick-person" value={picked} onChange={setPicked} />

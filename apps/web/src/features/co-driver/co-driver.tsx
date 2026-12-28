@@ -9,6 +9,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, RadioGroup, Select, Textarea } from '@/components/ui/field';
 import type { ItGuides } from '@/lib/api-schemas';
 import { draftReply, offerReplyDraft, REPLY_LANGUAGE, type ReplyLanguage } from './reply-draft';
+import { taskScroll } from '@/features/it/task-href';
 import { Badge } from '@/components/ui/status-badge';
 import { useToast } from '@/components/ui/toast';
 import { useCloseBeforeWindow } from '@/components/shell-context';
@@ -472,7 +473,7 @@ function TurnView({ turn, subject, onStop, onRetry, onAgain, onReply, canRetry, 
       {turn.status === 'answered' && !!turn.patterns?.length && <div className="grid gap-2">{turn.patterns.map((pattern, i) => <div key={i} className="grid gap-1.5 rounded-md border border-border bg-card p-2.5">
         <div className="flex items-start justify-between gap-2"><span className="font-semibold">{pattern.title}</span><Badge label={pattern.sure === 'LIKELY' ? 'Likely' : 'Possible'} tone={pattern.sure === 'LIKELY' ? 'warning' : 'neutral'} /></div>
         <p>{pattern.text}</p>
-        <div className="flex flex-wrap gap-1">{pattern.tickets.flatMap(item => item ? [item] : []).map(item => <Button key={item.id} asChild variant="outline" size="sm"><Link href={`/it/tasks/help/${item.id}`}>{item.number}</Link></Button>)}</div>
+        <div className="flex flex-wrap gap-1">{pattern.tickets.flatMap(item => item ? [item] : []).map(item => <Button key={item.id} asChild variant="outline" size="sm"><Link href={`/it/tasks/help/${item.id}`} scroll={taskScroll(`/it/tasks/help/${item.id}`)}>{item.number}</Link></Button>)}</div>
       </div>)}</div>}
       {shown.causes.length > 0 && <Section title="What might be wrong">
         <ul className="grid gap-1.5">{shown.causes.map((cause, i) => <li key={i} className="flex items-start justify-between gap-2"><span>{cause.text}</span><Badge label={SURE[cause.sure].label} tone={SURE[cause.sure].tone} /></li>)}</ul>
@@ -480,7 +481,7 @@ function TurnView({ turn, subject, onStop, onRetry, onAgain, onReply, canRetry, 
       {shown.steps.length > 0 && <Steps steps={shown.steps} checkWho={!!turn.checkWho} ticks={turn.ticks ?? []} onTicks={onTicks} />}
       {shown.look.length > 0 && <Section title="Where to look"><ul className="grid list-disc gap-1 pl-5">{shown.look.map((where, i) => <li key={i}>{where}</li>)}</ul></Section>}
       {turn.status === 'answered' && !!turn.similar?.length && <Section title="Similar tickets IT closed">
-        <div className="grid gap-1.5">{turn.similar.map(row => <Link key={row.id} href={`/it/tasks/help/${row.id}`} className="grid gap-0.5 rounded-md border border-border bg-card px-2.5 py-1.5 hover:bg-accent">
+        <div className="grid gap-1.5">{turn.similar.map(row => <Link key={row.id} href={`/it/tasks/help/${row.id}`} scroll={taskScroll(`/it/tasks/help/${row.id}`)} className="grid gap-0.5 rounded-md border border-border bg-card px-2.5 py-1.5 hover:bg-accent">
           <span className="font-semibold">{row.number} · {new Date(row.closedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</span>
           <span className="text-muted-foreground">{row.first ? `“${row.first}” · ` : ''}{row.closed}</span>
         </Link>)}</div>
