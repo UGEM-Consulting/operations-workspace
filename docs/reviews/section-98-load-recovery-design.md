@@ -29,6 +29,8 @@ The first review, below, read the first design. The map, the percent the company
 
 **After the full pass:** the user said the map must be used inside the workspace, not in a new tab. The Open in Google Maps link is gone, Price and miles shows the map from the start, and the picture is built right after the miles (decision 16 is settled). Checked by the design session only.
 
+**Approved by the user Dec 28, 2026.** The answers are in the sheet under "What was decided". Drivers with records and the Claims row left this section, and the group message no longer names the truck.
+
 ## Earlier the same day
 
 **Pass 1:** seven reviewers (UX, accessibility, wording, value and structure, security, privacy, database) and the judge. No Blockers, 31 Should fix, 6 Later. All 31 are fixed in the sheet and screens. The ones that mattered most:

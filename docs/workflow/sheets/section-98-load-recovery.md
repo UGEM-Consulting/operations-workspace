@@ -1,10 +1,12 @@
 ## Section 98: Load recovery
 
-**Status:** drawn Dec 28, 2026, for approval. Nothing is built. Screens: Design System section 98 (27 LoadRecovery*Screen, source docs/load-recovery/pages109.cjs). Design review: docs/reviews/section-98-load-recovery-design.md (the whole panel read it again on Dec 28; its eight questions are decisions 4 and 14 to 20). It replaces the October drawing (RecoveryCaseScreen, flows section 7), which had Finance approving and drivers sorted by live distance; neither exists.
+**Status:** approved by the user Dec 28, 2026, with the answers under "What was decided". Nothing is built. Screens: Design System section 98 (27 LoadRecovery*Screen, source docs/load-recovery/pages109.cjs). Design review: docs/reviews/section-98-load-recovery-design.md (the whole panel read it again on Dec 28). It replaces the October drawing (RecoveryCaseScreen, flows section 7), which had Finance approving and drivers sorted by live distance; neither exists.
 
 **Why:** when a driver can't deliver a load, a recovery manager finds another driver, agrees their pay and works out what is left for the first driver, today in a spreadsheet. The user asked for one place that follows the load and drafts the amounts for the manager to change and approve.
 
 **The name:** "Load recovery" everywhere, numbered LR-0001. Never "Recovery" alone: that word is already used for sign-in recovery codes and for the database.
+
+**Slices 7 and 8 are taken out of this section** (decisions 14 and 15). What this sheet says about "slice 7" (the Claims row and linking) and "slice 8" (drivers with records) is kept only as notes for their own later sheets, and isn't approved to build. Until then an accident's claim number is typed, every driver is typed, and Safety is asked. Their drawings are in pages109.cjs at commit 31683dbd.
 
 ### What the user decided (Dec 28, 2026)
 - It covers truck or trailer problems, accidents, a driver who can't continue (sick, out of hours, quit, a document problem) and stops by police or inspection. It recovers **the load only**.
@@ -58,7 +60,7 @@ Nothing is added to dashboards or Needs you.
 
 ### Drivers are typed first
 Safety hasn't added the drivers yet, so the first driver and every recovery driver are **typed**. This is all that is built until slice 8.
-- **Typed:** name, truck number, truck type (semi or pickup), MC (from the list), phone, and for the first driver the dispatcher (from the list) and trailer. Typing never adds a driver to Safety's or Dispatch's lists. Truck and trailer numbers are up to 10 letters, digits and hyphens, and the phone goes through the workspace's phone check, because the truck number is sent to the group and the phone becomes a link that calls.
+- **Typed:** name, truck number, truck type (semi or pickup), MC (from the list), phone, and for the first driver the dispatcher (from the list) and trailer. Typing never adds a driver to Safety's or Dispatch's lists. Truck and trailer numbers are up to 10 letters, digits and hyphens, and the phone goes through the workspace's phone check, because the truck number is compared for busy drivers and the phone becomes a link that calls.
 - **Typed names are masked for Claude.** No recovery is sent to Claude, but slice 1 adds the typed names (first driver, recovery drivers, drivers asked) to the list every Claude use masks with (knownNames, through typedNames), with a line in the masking fixture, so a question elsewhere that names a typed driver is masked.
 - **Dispatcher** is required for team leads, who are offered only their teams' dispatchers, and optional for everyone else. With no dispatcher, no team lead sees the recovery, and the field says so.
 - **Phone** is optional on the report, so it isn't held up. Without one, the page says "No phone given" with "Add phone".
@@ -103,7 +105,7 @@ Calculated by the API in cents, by one function. An estimate shows as soon as th
 1. **Pay by miles** = the load's price × the miles a driver drove ÷ the whole trip's miles. The whole trip is its own field. When the load is delivered, the drivers' miles must add up to it. The last driver takes the rounding cent.
    **Rounding:** half up to the cent. A price per mile is rounded to cents before it is multiplied. The last driver, or the share nobody drove when the load isn't delivered, takes what is left. The percent is a whole number from 1 to 99; what the company keeps is rounded half up and the driver gets the rest.
 2. **Every driver gets** their pay, minus the percent the company keeps, minus the costs they pay, plus the broker's money given to them. The first driver's pay is by miles; a recovery driver's is what was agreed plus their empty miles. Below zero it says "Owes", for any driver.
-3. **Extra pay** is a recovery driver's agreed pay minus their pay by miles. It is a cost line with one payer. When they agree to less, the line is "Saved on Jo Kim's pay" and goes to the first driver, unless the manager moves it **(default, confirm)**.
+3. **Extra pay** is a recovery driver's agreed pay minus their pay by miles. It is a cost line with one payer. When they agree to less, the line is "Saved on Jo Kim's pay" and goes to the first driver, unless the manager moves it.
    **Company keeps, %** is optional, empty to begin with, typed for each recovery driver, and only on their agreed pay, never on empty miles. Extra pay is still worked out from the whole agreed pay. What the company keeps counts as money the company gets. The form shows it at once: "Company keeps $1,400.00. Jo Kim gets $2,600.00, plus empty miles." When a driver stopped, the percent is taken from the part they are paid **(decision 11)**.
 4. **Costs:** tow, parking, plane or bus ticket, hotel, repair, the broker's rate cut, or other with its name. Each has an amount, who pays and receipts.
 5. **Who pays:** the first driver to begin with; or the company, the truck owner, or a recovery driver who stopped, with a reason. Two payers of one bill are two lines. Extra pay and empty miles have one payer each.
@@ -208,7 +210,7 @@ The same words on the page and from the API. A refusal shows inside the open dia
 
 ### Accidents, claims and Safety
 - **A recovery gets the load to the receiver. A claim deals with the damage and the insurer.** An accident often needs both, linked, so nothing is typed twice.
-- **Each amount has one home:** a rate cut for damage goes on the claim; one for a late or undelivered load goes on the recovery **(default, confirm)**. The recovery shows the claim's rate cut and driver charge beside its own, so the driver isn't charged twice.
+- **Each amount has one home:** a rate cut for damage goes on the claim; one for a late or undelivered load goes on the recovery. The recovery shows the claim's rate cut and driver charge beside its own, so the driver isn't charged twice.
 - An accident here shows on Claims as "1 accident has no claim yet". Start claim fills in the driver, truck, load number, day and place. "Link an open claim" offers the open claims of the same MC, each naming its driver and truck (from slice 8, for a driver with a record, that driver's own). A wrong link is removed by the claims roles, with a reason. "No claim needed" asks why. One claim has at most one recovery that isn't Not needed, and one recovery one claim. Both modules lock the recovery first, then the claim.
 - **Until slice 7** the claim's number is an optional field in Edit details for an accident. The page shows it with "Check the claim's rate cut and driver charge before adding one here." Slice 7 turns it into the link **(decision 15)**.
 - Starting a claim for an accident sends Safety its usual accident alert. The recovery itself sends Safety nothing.
@@ -226,14 +228,14 @@ The same words on the page and from the API. A refusal shows inside the open dia
 
 ### Messages and alerts
 To the recovery group (a new group purpose, linked by an administrator like the others):
-- **Reported** (or started directly): "New load recovery LR-0014. Truck 112, Lincoln, NE. Delivery due Dec 29, 8:00 AM, receiver's time."
-- **Delivered:** "LR-0014: the load was delivered. Truck 112." **Not delivered:** "LR-0014: the load was not delivered. Truck 112."
+- **Reported** (or started directly): "New load recovery LR-0014. Lincoln, NE. Delivery due Dec 29, 8:00 AM, receiver's time."
+- **Delivered:** "LR-0014: the load was delivered." **Not delivered:** "LR-0014: the load was not delivered."
 
-Truck, city and state only: never a name, the exact place, the reason, amounts or phones. No name is sent, but a truck number points to one driver for anyone who knows the fleet, which no department group gets today **(decision 4)**. "City and state" is its own field on the report; "Exact place" stays inside. The outbox holds only the recovery's id and the kind. This group has its own reply when it is linked (the usual one promises "never who it's about"), and the group should hold recovery managers only: the workspace can't see who is in a Telegram group.
+The number, city, state and due time only: never a name, the truck, the exact place, the reason, amounts or phones. A truck number points to one driver for anyone who knows the fleet; it is one press away, on the recovery's page **(decision 4)**. "City and state" is its own field on the report; "Exact place" stays inside. The outbox holds only the recovery's id and the kind. This group has its own reply when it is linked (the usual one promises "never who it's about"), and the group should hold recovery managers only: the workspace can't see who is in a Telegram group.
 
 **Decided when sent, not when queued.** Each kind checks it is still true: a report isn't sent once the recovery is Not needed, and Delivered or Not delivered isn't sent once it was put back. A send that fails because the bot was removed, or the group unlinked, queues the recovery managers' own messages in the same step.
 
-While no group is linked, or the bot was removed from it, recovery managers get them in Telegram instead **(default, confirm)**. No email, and no bell notice: the report's form says "Recovery managers are told in Telegram. In an emergency, call them." With no group and no recovery manager on Telegram, nobody is messaged **(decision 18)**. The GM gets nothing by message.
+While no group is linked, or the bot was removed from it, recovery managers get them in Telegram instead. No email, and no bell notice: the report's form says "Recovery managers are told in Telegram. In an emergency, call them." With no group and no recovery manager on Telegram, nobody is messaged **(decision 18)**. The GM gets nothing by message.
 
 **The Load recovery group can never have IT help or claim reports,** so nothing written in it is kept or sent to Claude. Linking sets help off. Settings › Help requests leaves the group out and refuses turning it on. Tags of IT and IT keyword reading take a list of allowed purposes, not "every group but IT's". Claims reading skips a chat linked as this group, by hand or by its title, and linking turns it off. Link codes for this purpose are refused until slice 4. One test posts a tag of IT, an IT word and a claim word there and expects nothing kept.
 
@@ -259,7 +261,7 @@ A Recovery manager in the role switcher; one recovery in each state; one with a 
 - It doesn't know hours of service, or the load's price and whole miles. They are typed. The miles driven are estimated from places, not taken from the truck.
 
 ### Not included
-Load management, broker contacts and rates outside a recovery (the broker's name is only a word typed here); writing to the broker (the manager calls or emails them as today); paying anyone, payroll and following what a driver owes; bringing back the truck or the driver; booking tickets or tows; importing the old spreadsheet; messages to drivers; live truck positions on the map; reports. Each needs its own approval.
+Load management, broker contacts and rates outside a recovery (the broker's name is only a word typed here); writing to the broker (the manager calls or emails them as today); paying anyone, payroll and following what a driver owes; bringing back the truck or the driver; booking tickets or tows; importing the old spreadsheet; messages to drivers; live truck positions on the map; reports; the Claims row and linking a claim; searching drivers' records and their checks. Each needs its own approval.
 
 ### Slices
 Staff see nothing until slice 4. A card or button that belongs to a later slice is absent until then, not shown and refused: the estimate, Edit amounts, the percent and More money from the broker come with 3a; Estimate miles with 5a; the Route card with 5b; receipts with 6.
@@ -273,29 +275,30 @@ Staff see nothing until slice 4. A card or button that belongs to a later slice 
 - **5a.** Estimate miles as numbers, after the 10 trips were compared, with its line in AGENTS.md (2–3 days).
 - **5b.** The drawn map, with OpenFreeMap's line in AGENTS.md (2–3 days), right after 5a **(decision 16)**.
 - **6.** Receipts, with their line in AGENTS.md's list of authorized uploads (1–2 days).
-- **7.** The Claims row and linking (2 days). Default: after the first month's use; until then the claim's number is typed in Edit details **(decision 15)**.
-- **8.** Drivers with records: searching them, the workspace's checks, Choose their record, the driver's menu and Safety card. It is more than one slice of 3 days, and is cut again when it is built **(decision 14)**.
 
-### Decisions for the user, with the suggested default
-1. **Company lawyer first.** Taking money from a driver who was sick, out of hours or refused to drive unsafely may break US rules on pay, leases and pressuring drivers. Default: build it as you said, with a reminder on every "Driver can't continue" (at the top of the Amounts card and in the Approve dialog), and don't use the amounts for real until the lawyer agrees **(default, confirm)**.
-2. **A recovery driver agrees to less than pay by miles.** Default: the saving goes to the first driver, who also pays any extra; the manager can move it **(default, confirm)**.
-3. **A broker's rate cut after an accident.** Default: damage on the claim, lateness or non-delivery on the recovery **(default, confirm)**.
-4. **The group message.** Drawn: truck, city and state, no driver names. A truck number points to one driver for anyone who knows the fleet, and department groups get nothing like that today. The review recommends leaving the truck out ("New load recovery LR-0014. Lincoln, NE. Delivery due…"), with the truck one press away **(your choice)**.
-5. **While the group isn't linked,** recovery managers get the messages themselves **(default, confirm)**.
-6. **Another driver takes a truck owner's truck.** Default: allowed with a tick, "The owner agreed" **(default, confirm)**.
-7. **Empty miles** start at the load's price per mile, and can be changed **(default, confirm)**.
-8. **Dispatch, team leads and Safety** see the recovery but no amounts **(default, confirm)**.
-9. **The Claims row** (slice 7). Default: after the first month's use **(default, confirm)**.
-10. **openrouteservice** is a new outside service that gets only cities, states and ZIPs. **OpenFreeMap** gives the map picture and gets the browser's IP address, the workspace's web address, the area looked at and the time, on every open of a map. Nothing goes to Google. Default: use both, with typed miles whenever the service doesn't answer **(default, confirm)**.
-11. **When the company keeps a percent, who bears it?** Jo agrees $4,000, the company keeps 35%, Jo gets $2,600. By miles it is $2,500. Default: the first driver pays the extra on the whole $4,000, so Sam gets $1,000 and the company gets $1,400. The other way counts only what Jo really gets: Sam gets $2,400 and the company gets nothing **(default, confirm)**. The percent starts empty and is typed for each recovery driver.
-12. **Drivers are typed until Safety adds them.** Default: yes. The other way is to add the drivers first, from a file, in Safety › Drivers › Add existing drivers; then the workspace checks holds and licenses itself **(default, confirm)**.
-13. **A typed driver gets a load only after Safety says yes.** At night, somebody in Safety must answer. Default: no load without it; the GM can't answer instead **(default, confirm)**.
+Not in this section any more: the Claims row and linking (its own short sheet after the first month's use), and drivers with records (its own section once Safety has added drivers).
 
-**From the full review (Dec 28).** Each says what is drawn now and what the review recommends.
-14. **Drivers with records (slice 8).** Drawn: kept here, as the "Later" screens. Recommended: take it out, with one line under Not included ("its own section when Safety has added drivers; until then every driver is typed and Safety is asked"). It is a second design, larger than a slice, and nothing breaks while it waits.
-15. **The Claims row and linking (slice 7).** Drawn: kept here, with one rule for which claims are offered and only the claims roles linking. Recommended: take it out to a short sheet after the first month, and keep only the typed claim number with its reminder.
+### What was decided (approved by the user, Dec 28, 2026)
+The user approved every default below, with the answers written in 4, 14 to 16 and 20.
+1. **Company lawyer first.** Taking money from a driver who was sick, out of hours or refused to drive unsafely may break US rules on pay, leases and pressuring drivers. Default: build it as you said, with a reminder on every "Driver can't continue" (at the top of the Amounts card and in the Approve dialog), and don't use the amounts for real until the lawyer agrees.
+2. **A recovery driver agrees to less than pay by miles.** Default: the saving goes to the first driver, who also pays any extra; the manager can move it.
+3. **A broker's rate cut after an accident.** Default: damage on the claim, lateness or non-delivery on the recovery.
+4. **The group message.** Without the truck: the recovery's number, city, state and due time.
+5. **While the group isn't linked,** recovery managers get the messages themselves.
+6. **Another driver takes a truck owner's truck.** Default: allowed with a tick, "The owner agreed".
+7. **Empty miles** start at the load's price per mile, and can be changed.
+8. **Dispatch, team leads and Safety** see the recovery but no amounts.
+9. **The Claims row:** see 15.
+10. **openrouteservice** is a new outside service that gets only cities, states and ZIPs. **OpenFreeMap** gives the map picture and gets the browser's IP address, the workspace's web address, the area looked at and the time, on every open of a map. Nothing goes to Google. Default: use both, with typed miles whenever the service doesn't answer.
+11. **When the company keeps a percent, who bears it?** Jo agrees $4,000, the company keeps 35%, Jo gets $2,600. By miles it is $2,500. Default: the first driver pays the extra on the whole $4,000, so Sam gets $1,000 and the company gets $1,400. The other way counts only what Jo really gets: Sam gets $2,400 and the company gets nothing. The percent starts empty and is typed for each recovery driver.
+12. **Drivers are typed until Safety adds them.** Default: yes. The other way is to add the drivers first, from a file, in Safety › Drivers › Add existing drivers; then the workspace checks holds and licenses itself.
+13. **A typed driver gets a load only after Safety says yes.** At night, somebody in Safety must answer. Default: no load without it; the GM can't answer instead.
+
+**From the full review (Dec 28).**
+14. **Drivers with records.** Taken out: its own section once Safety has added drivers. Until then every driver is typed and Safety is asked.
+15. **The Claims row and linking.** Taken out: a short sheet after the first month's use. Until then only the typed claim number, with its reminder.
 16. **The map. Decided by the user (Dec 28, 2026):** the manager types the places in the workspace and sees the route there, not in a new tab, so the picture (5b) is built right after the miles (5a), not decided later. The 10 known trips are still compared first, with no code. If the miles are off, tell the user before building either.
-17. **A typed driver's details.** Default: kept as the company's record, like a claim's typed driver, with Clear for what shouldn't be there; nothing more to build, and a "Health or family" reason stays beside the name **(default, confirm)**. The other way removes them 3 years after the last approval or change, as a slice of its own with a Keeping records kind and hold; nothing would be due before Dec 2029.
-18. **How recovery managers learn of a report.** Default: Telegram only, and the form says so **(default, confirm)**. The other way adds a bell notice for them, a new notice kind.
-19. **Times.** Default: the receiver's local time as typed from the rate confirmation, marked "receiver's time", with no "in 17 hours" **(default, confirm)**. The other way keeps each person's own time and names the zone in the group message; the reporter then converts the time by hand.
-20. **The role's name in role lists.** Drawn: "Recovery manager", as you called it. It sits beside "Recovery code used" in Staff accounts and Security, the mix-up the name rule is there to avoid; the other way is "Load recovery manager" in those lists **(your choice)**.
+17. **A typed driver's details.** Default: kept as the company's record, like a claim's typed driver, with Clear for what shouldn't be there; nothing more to build, and a "Health or family" reason stays beside the name. The other way removes them 3 years after the last approval or change, as a slice of its own with a Keeping records kind and hold; nothing would be due before Dec 2029.
+18. **How recovery managers learn of a report.** Default: Telegram only, and the form says so. The other way adds a bell notice for them, a new notice kind.
+19. **Times.** Default: the receiver's local time as typed from the rate confirmation, marked "receiver's time", with no "in 17 hours". The other way keeps each person's own time and names the zone in the group message; the reporter then converts the time by hand.
+20. **The role's name** is "Load recovery manager" in lists of roles (Staff accounts, Security). In the account menu and on a recovery's page, where it is clear, it stays "Recovery manager: Riley Stone", and sentences say "a recovery manager".
