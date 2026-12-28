@@ -80,12 +80,12 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   it('starts one directly: numbered, in Finding a driver, with whoever started it as its recovery manager', async () => {
     const { id, numberLabel } = await start({ truckNumber: 'Truck #112', stoppedAt: ' lincoln ,ne', deliversTo: '60601' });
     expect(numberLabel).toMatch(/^LR-\d{4,}$/);
-    expect((await get(`/${(await start({ stoppedAt: 'McAllen, tx', deliversTo: 'coeur d’alene, id' })).id}`)).recovery).toMatchObject({ stoppedAt: 'McAllen, TX', deliversTo: "Coeur D'alene, ID" });
     const page = await get(`/${id}`);
     expect(page.recovery).toMatchObject({ numberLabel, status: 'FINDING', driverName: 'Sam Rivera', truckNumber: '112', truckType: 'SEMI', trailerNumber: 'T-14', stoppedAt: 'Lincoln, NE', origin: 'Denver, CO', deliversTo: '60601',
       mc: 'Northwind Freight', dispatcher: 'Riley Santos', manager: 'Riley Stone', loadNumber: '448812', deliveryDue: '2026-12-29T08:00', problemReason: null, version: 1 });
     expect(page).toMatchObject({ mine: true, warnings: { reported: [], busy: [] } });
     expect(page.events).toEqual([expect.objectContaining({ kind: 'STARTED_DIRECT', by: 'Riley Stone', body: null })]);
+    expect((await get(`/${(await start({ stoppedAt: 'McAllen, tx', deliversTo: 'coeur d’alene, id' })).id}`)).recovery).toMatchObject({ stoppedAt: 'McAllen, TX', deliversTo: "Coeur D'alene, ID" });
   });
 
   it('keeps the due time as it was typed, whatever the time zone of the server or the database', async () => {

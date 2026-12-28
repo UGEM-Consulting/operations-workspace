@@ -42,7 +42,7 @@ export function RecoveryWarningList({ warnings, truck, sending = false }: { warn
 
 /** The report's fields, in two columns from 640px. Places are asked once, when it starts. */
 function Fields({ options, row, errors, problem, setProblem }: { options: RecoveryOptions; row?: RecoveryRow; errors: Record<string, string>; problem: string; setProblem: (value: string) => void }) {
-  const pair = 'grid gap-4 sm:grid-cols-2 sm:items-end', isNew = !row;
+  const pair = 'grid gap-4 sm:grid-cols-2', isNew = !row;
   return <>
     <Input name="driverName" label="Driver" width="full" hint="First and last name." defaultValue={row?.driverName ?? ''} error={errors.driverName} maxLength={120} autoComplete="off" required />
     <div className={pair}>
@@ -55,7 +55,7 @@ function Fields({ options, row, errors, problem, setProblem }: { options: Recove
     </div>
     <div className={pair}>
       <Input name="phone" label="Phone" type="tel" optional width="full" hint="The recovery manager calls it." defaultValue={row?.phone ?? ''} error={errors.phone} maxLength={40} autoComplete="off" />
-      <Input name="trailerNumber" label="Trailer" optional width="full" defaultValue={row?.trailerNumber ?? ''} error={errors.trailerNumber} maxLength={20} autoComplete="off" />
+      <Input name="trailerNumber" label="Trailer" optional width="full" hint="If one is attached." defaultValue={row?.trailerNumber ?? ''} error={errors.trailerNumber} maxLength={20} autoComplete="off" />
     </div>
     <RadioGroup name="problem" label="What happened?" options={PROBLEMS} value={problem} onChange={setProblem} />
     {problem === 'DRIVER' && <Select name="problemReason" label="Reason" width="full" placeholder="Choose the reason" defaultValue={row?.problemReason ?? ''} options={REASONS} error={errors.problemReason} required
@@ -91,7 +91,12 @@ function useRecoveryForm(form: React.RefObject<HTMLFormElement | null>, row?: Re
       if (ask === asked.current) { setWarnings(found); setTruck(truckNumber); }
     } catch { /* Only a warning: the form goes on without it, and the page checks again. */ }
   }
-  function typed() { clearTimeout(timer.current); timer.current = setTimeout(() => void look(), 500); }
+  /** A field just changed: it no longer says what was wrong, and the warnings are asked again. */
+  function typed(event: React.FormEvent<HTMLFormElement>) {
+    const name = (event.target as HTMLInputElement).name;
+    if (errors[name]) setErrors(now => Object.fromEntries(Object.entries(now).filter(([field]) => field !== name)));
+    clearTimeout(timer.current); timer.current = setTimeout(() => void look(), 500);
+  }
   /** The values to send, or null with the first field to fix in focus. */
   function check(): Values | null {
     if (!form.current) return null;
@@ -133,7 +138,7 @@ export function NewLoadRecovery({ options }: { options: RecoveryOptions }) {
     <PageCrumb label="New load recovery" />
     <PageHeader title="New load recovery" description="You become its recovery manager." />
     <Card className="max-w-2xl p-4 sm:p-5">
-      <form ref={form} noValidate className="space-y-5" onSubmit={submit} onChange={() => { setChanged(true); state.typed(); }}>
+      <form ref={form} noValidate className="space-y-5" onSubmit={submit} onChange={event => { setChanged(true); state.typed(event); }}>
         <Fields options={options} errors={state.errors} problem={state.problem} setProblem={state.setProblem} />
         <div role="status" className="space-y-3 empty:hidden"><RecoveryWarningList warnings={state.warnings} truck={state.truck} sending /></div>
         <Refusal message={error} />
