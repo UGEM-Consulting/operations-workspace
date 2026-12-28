@@ -55,7 +55,7 @@ export function TaskWindow({ children }: { children: ReactNode }) {
     (link ?? heading)?.focus({ preventScroll: true });
     router.refresh();
   }); }, [router]);
-  const value = useMemo(() => ({ title, tools, phone, setSaves }), [title, tools, phone]);
+  const value = useMemo(() => ({ title, tools, phone, saving, setSaves }), [title, tools, phone, saving]);
   if (!windowHost) return null;
   return createPortal(<div data-task-window className="fixed inset-0 z-30 grid grid-cols-1 place-items-center bg-overlay sm:p-6">
     <div role="dialog" aria-labelledby={TITLE} aria-busy={saving} className="flex h-dvh w-full min-w-0 max-w-6xl flex-col overflow-hidden bg-background shadow-lg sm:h-auto sm:max-h-[90dvh] sm:rounded-lg sm:border">
@@ -84,7 +84,7 @@ export function TaskHeader({ noTask = false, ...props }: Parameters<typeof PageH
   const place = useContext(TaskWindowContext);
   return place?.title && place.tools ? <WindowHeader {...props} title={props.title} noTask={noTask} place={{ ...place, title: place.title, tools: place.tools }} /> : <PageHeader {...props} />;
 }
-function WindowHeader({ title, badge, meta, description, action, noTask, place }: Parameters<typeof PageHeader>[0] & { noTask: boolean; place: { title: HTMLElement; tools: HTMLElement; phone: boolean } }) {
+function WindowHeader({ title, badge, meta, description, action, noTask, place }: Parameters<typeof PageHeader>[0] & { noTask: boolean; place: { title: HTMLElement; tools: HTMLElement; phone: boolean; saving: boolean } }) {
   const heading = useRef<HTMLHeadingElement>(null), pathname = usePathname();
   // The window opened, or shows another task or state: its title is heard first. Someone typing in Co-driver keeps their place.
   useEffect(() => {
@@ -99,7 +99,8 @@ function WindowHeader({ title, badge, meta, description, action, noTask, place }
       {meta && <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">{meta.map((item, index) => <li key={index} className="min-w-0 wrap-anywhere">{item}</li>)}</ul>}
     </>, place.title)}
     {place.phone ? action && <div className="[&_button]:min-h-11 [&_button]:flex-1">{action}</div> : createPortal(<>{action}
-      {!noTask && <Button asChild variant="ghost" size="icon"><a href={pathname} aria-label="Open as a page" title="Open as a page"><Maximize2 aria-hidden="true" className="size-4" /></a></Button>}</>, place.tools)}
+      {/* The same address, so the saving guard isn't asked about it. */}
+      {!noTask && <Button asChild variant="ghost" size="icon"><a href={pathname} aria-label="Open as a page" title="Open as a page" onClick={event => { if (place.saving) event.preventDefault(); }}><Maximize2 aria-hidden="true" className="size-4" /></a></Button>}</>, place.tools)}
   </>;
 }
 

@@ -19,3 +19,8 @@ Dec 28, 2026. Range c37ec4ff..c85dec9b on `claude/it-task-window-3`. Reviewers: 
 
 ## Dropped
 - A unit test for the page-behind rule: that code is gone (3). Back refused in silence while saving: X is off and the button says Saving, as the sheet says.
+
+## Pass 2 (4366df0a)
+Every finding confirmed fixed. Two new ones from the fixes, both fixed: Open as a page waits for a save again (engineer, UX), and the focus goes to Reload after a refused seat request (accessibility).
+
+For slice 4: setups live at /it/tasks/[id], so the visual check needs their links by another rule than the folder's name.

@@ -39,7 +39,10 @@ export function SeatRequestView({ data, readOnly = false }: { data: SeatRequestD
   const refused = (failure: unknown, words: string) => { setError(errorMessage(failure, words)); setStale(failure instanceof ApiError && failure.reason?.code === 'RELOAD'); };
   // Someone else changed or finished it: the window stays, with the request as it is now.
   function reload() { setCant(false); setError(''); setStale(false); router.refresh(); focusAfterReload('seat-done'); }
-  const reloadButton = <Button variant={cant ? 'default' : 'outline'} onClick={reload}><RefreshCw aria-hidden="true" className="size-4" />Reload</Button>;
+  // Its buttons are off after such a refusal, so the focus goes to Reload, also when the dialog closes.
+  const askReload = stale && !cant;
+  useEffect(() => { if (askReload) focusAfterReload('seat-reload'); }, [askReload]);
+  const reloadButton = <Button id={cant ? undefined : 'seat-reload'} variant={cant ? 'default' : 'outline'} onClick={reload}><RefreshCw aria-hidden="true" className="size-4" />Reload</Button>;
   async function done() {
     if (busy) return; setBusy(true); setError(''); setStale(false);
     try { await mutate(`load-board-requests/${request.id}/done`, 'POST', { version: request.version }); toast({ title: verb }); router.refresh(); }

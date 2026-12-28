@@ -1144,6 +1144,8 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-28 | S95 slice 3 | engineer, judge | late-response | Should fix | Back to a task’s full page may open its window over itself | not a problem in the demo; on the staging test list |
 | 2026-12-28 | S95 slice 3 | architect | duplicated-rule | Later | Windowed kinds also listed in the visual check | fixed |
 | 2026-12-28 | S95 slice 3 | ux | design-mismatch | Later | On a phone only one step’s Update is full width | fixed |
+| 2026-12-28 | S95 slice 3 (pass 2) | engineer, ux | late-response | Should fix | Open as a page no longer waited for a save | fixed |
+| 2026-12-28 | S95 slice 3 (pass 2) | accessibility | accessibility | Should fix | Focus lost after a refused seat request: both buttons off | fixed |
 
 ## Proposed checks
 
