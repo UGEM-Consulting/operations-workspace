@@ -58,19 +58,24 @@ const PAGE = `${SHELL},
 const TYPE_INSTEAD = `h(U.Button, { variant: 'link', size: 'sm' }, 'Not in Safety yet? Type the name instead')`;
 const PICKED = (driver, unit) => `h('div', { className: 'pick' }, h('span', null, h('b', null, ${T(driver)}), ${SUB(`Linked to Safety · Truck ${unit}`)}), h(U.Button, { variant: 'ghost', size: 'sm', 'aria-label': ${T(`Change the driver, ${driver}`)} }, 'Change')), ${TYPE_INSTEAD}`;
 const FOUND = (driver, trucks) => `h(U.Input, { label: 'Driver', value: ${T(driver)}, hint: 'From Safety’s approved and cleared drivers. Reports from this group start with this driver, truck and MC.' }), h('ul', { className: 'found' }, ${trucks.map(([truck, status]) => `h('li', null, ${T(driver)}, ${SUB(`Truck ${truck} · ${status}`)})`).join(', ')}), ${TYPE_INSTEAD}`;
-const DIALOG = ({ title, ask, hint, extra, earlier, answer = '', refused, safety, two, driver, truck, unit, mc = 'Not set', on, noPin, edit }) => {
+const DIALOG = ({ title, ask, hint, extra, earlier, answer = '', refused, safety, two, driver, truck, unit, mc = 'Not set', on, noPin, edit, blank, from }) => {
   const off = on ? 'Turn off' : 'Leave off';
   const warning = `${hint ? `${hint}. ` : ''}Anyone on Telegram can add the bot to a group and give it a driver’s name. Ask the driver’s dispatcher first${extra ? `, and ${extra}` : ''}. If they don’t know it either, ${edit ? 'leave the box unticked' : `press ${off}`}.`;
   const question = earlier ? `h(U.RadioGroup, { label: 'Is this the earlier group, which the bot left Dec 8?', value: '${answer}', options: [{ value: 'y', label: 'Yes, continue it', description: 'Its driver, truck and MC come from that group. Its 7 reports move here.' }, { value: 'n', label: 'No, it’s a new group', description: 'The earlier group keeps its reports. The driver and truck come from this group’s name.' }] }),
     ${refused ? `h('p', { className: 'err', role: 'alert' }, 'Choose whether this is the earlier group.'),` : ''}` : '';
-  const fields = answer === 'y' ? `h('p', { className: 'plain' }, h('b', null, 'From the earlier group: '), ${T(`${driver} · Truck ${truck} · MC not set. Change them later with Edit.`)})`
+  const BOX = `h(U.Checkbox, { label: 'Take claim reports in this group', checked: false })`;
+  const fields = answer === 'y' ? `h('p', { className: 'plain' }, h('b', null, 'From the earlier group: '), ${T(`${from || `${driver} · Truck ${truck} · MC not set`}. Change them later with Edit.`)})${edit ? `,
+    ${BOX}` : ''}`
+    : blank ? `h(U.RadioGroup, { label: 'This group is for', value: '', options: [{ value: 'd', label: 'One driver' }, { value: 'o', label: 'Something else', description: 'A team or office group: reports from it name no driver.' }] }),
+    h(U.Select, { label: 'MC (optional)', value: 'Not set', options: ['Not set', 'Stage Freight'] }),
+    ${BOX}`
     : `h(U.RadioGroup, { label: 'This group is for', value: 'd', options: [{ value: 'd', label: 'One driver' }, { value: 'o', label: 'Something else', description: 'A team or office group: reports from it name no driver.' }] }),
     ${two ? FOUND(driver, two) : safety ? PICKED(driver, unit || truck) : `h(U.Input, { label: 'Driver', value: ${T(driver)}, hint: 'From the group’s name. Not linked to Safety yet.' }), h(U.Button, { variant: 'link', size: 'sm' }, 'Choose from Safety’s drivers instead')`},
     h(U.Input, { label: 'Truck number', value: '${truck}', hint: ${T(unit && unit !== truck ? `From the group’s name. Safety has this driver on truck ${unit}.` : 'From the group’s name.')} }),
     h(U.Select, { label: 'MC (optional)', value: '${mc}', options: ['Not set', 'Stage Freight'] })${edit ? `,
-    h(U.Checkbox, { label: 'Take claim reports in this group', checked: false })` : ''}`;
+    ${BOX}` : ''}`;
   const LEAVE = 'Leave off: it stays off and moves to the list below. You can turn it on later with Edit. Cancel: it keeps waiting here.';
-  const after = edit ? 'Ticked and saved: claim reports sent there from then on are saved, and the bot posts the pinned message there. Saved unticked: it stays off.'
+  const after = edit ? `Ticked and saved: claim reports sent there from then on are saved, and the bot posts the pinned message there. Saved unticked: it stays off${earlier ? ', nothing moves, and the question needs no answer' : ''}.`
     : on ? 'Keep on: nothing changes in the group. Turn off: claim reports sent there aren’t saved any more. Its 2 reports stay, and it moves to the list below.'
     : noPin ? `Turn on: claim reports sent there from then on are saved. The bot posts nothing there, because pinning is off: tell the driver the group is on and to send again anything sent before. ${LEAVE}`
     : `Turn on: claim reports sent there from then on are saved, and the bot posts the pinned message there. ${LEAVE}`;
@@ -92,12 +97,15 @@ const SELF_ON = { title: 'Truck 88 · Robin Cole', ask: 'This group turned itsel
 const TWO = { title: 'Truck 502 · Jo Park', ask: ASK, hint: '2 drivers in Safety have this name', two: [[502, 'Cleared'], [318, 'Approved']], driver: 'Jo Park', truck: 502 };
 const TWIN = { ...FITS, title: 'Truck 415 · Sam Stage', mc: 'Not set', hint: 'Another group to check has this name', extra: 'ask when they added the bot' };
 const EDIT_OFF = { title: 'Truck 230 · Pat Novak', ask: 'This group is off. Dana Brooks left it off on Dec 22.', hint: 'No driver in Safety has this name', driver: 'Pat Novak', truck: 230, edit: true };
+const EDIT_BACK = { title: 'Yard chat', ask: 'This group is off. Nobody has decided about it.', earlier: true, edit: true, blank: true };
+const EDIT_BACK_YES = { ...EDIT_BACK, answer: 'y', from: 'Something else, a team or office group · MC not set' };
 const WINDOW = `h('div', { className: 'dlgbg' }, ${DIALOG(NOT_FOUND)})`;
 const WINDOWS = `h('div', { className: 'st', style: { padding: 24 } }, ${[['The name fits, and the warning is still there', FITS], ['The same, while pinning is off', NO_PIN],
   ['It looks like a group the bot left', BACK], ['Turn on pressed without an answer: the refusal shows under the question', BACK_REFUSED],
   ['After Yes, continue it: the earlier group’s driver, truck and MC as plain words', BACK_YES], ['A group that turned itself on before this change', SELF_ON],
   ['Two drivers in Safety have the name: nobody is picked', TWO], ['Another group to check has the same name', TWIN],
-  ['Edit on a group a person left off: the same warning, the box unticked, Save', EDIT_OFF]].map(([label, group]) => `h('section', null, h('h3', null, ${T(label)}), h('div', { className: 'dlgbg', style: { padding: 16 } }, ${DIALOG(group)}))`).join(', ')})`;
+  ['Edit on a group a person left off: the same warning, the box unticked, Save', EDIT_OFF], ['Edit on a group in the list that looks like an earlier one: the question comes first', EDIT_BACK],
+  ['The same after Yes: the tick box stays, and reports move only when it is saved ticked', EDIT_BACK_YES]].map(([label, group]) => `h('section', null, h('h3', null, ${T(label)}), h('div', { className: 'dlgbg', style: { padding: 16 } }, ${DIALOG(group)}))`).join(', ')})`;
 
 // 3. From Telegram: the line that brings them here
 const INBOX = `h(Shell, { active: 'inbox', sections: NAV, user: INS, crumbs: ${crumbs('Insurance', 'From Telegram')} },
@@ -117,13 +125,13 @@ const TELEGRAM = `h('div', { className: 'tg2', style: { padding: 24 } },
   h('div', null, ${CHAT('Truck 415 · Sam Stage', 'Telegram group · preview', [SYS('Lee Marsh added UGEM Workspace'), MSG('Sam Stage', ['Pallet is crushed on the left side'], '9:20 AM'), MSG('Sam Stage', ['/claim pallet crushed at the receiver'], '9:21 AM'), MSG('UGEM Workspace', ANSWER, '9:21 AM'), SYS('The claims manager turns the group on'), MSG('UGEM Workspace', ['📸 Damage, accident or a claim?', 'Write /claim and what happened, with the photos in the same message.'], '9:34 AM'), SYS('UGEM Workspace pinned a message')])},
     ${NOTE('In the group', 'While it waits the bot says nothing and saves nothing. Only /claim and #claim get an answer, at most once in 10 minutes for each group. Buttons under the bot’s earlier messages there answer “This question has closed.” The pinned message shows the driver that the group is on. When pinning is off nothing is posted, and the window tells the manager to tell the driver. The Russian is to be checked by someone who writes it.')}),
   h('div', null, ${CHAT('UGEM Workspace', 'To the claims manager, or the GM while there is none', [MSG('UGEM Workspace', ['A new driver group is waiting', `1 Telegram group named like a driver group is waiting to be turned on for claims. ${UNTIL}`], '9:12 AM', 'Open Groups and keywords'), MSG('UGEM Workspace', ['Driver groups are waiting', `3 Telegram groups named like driver groups are waiting to be turned on for claims. ${UNTIL}`], '10:12 AM', 'Open Groups and keywords')])},
-    ${NOTE('To the claims manager (slice 2)', 'The first message goes at once. A group that starts waiting within the hour is told by the hourly reminders run, if it still waits. It counts waiting groups only, and never repeats a group’s name, because a stranger can choose it.')}))`;
+    ${NOTE('To the claims manager (slice 2)', 'The first message goes at once. A group that starts waiting within the hour is told by a later hourly run, if it still waits: never two within an hour. It counts waiting groups only, and never repeats a group’s name, because a stranger can choose it.')}))`;
 
 // 5. Every other case
 const DONE = (tone, title, text) => `h(U.Alert, { tone: '${tone}', title: ${T(title)} }, h('p', null, ${T(text)}))`;
 const STATES = `h('div', { className: 'st', style: { padding: 24 } },
   h('section', null, h('h3', null, 'More than 10 to check'), h(U.Card, { title: 'Driver groups to check (14)', flush: true }, h('div', { className: 'more' }, h('span', null, '10 of 14, newest first'), ${BTN('Show all', '', 'ghost')}))),
-  h('section', null, h('h3', null, 'Someone else changed it, or it was renamed'), ${DONE('danger', 'This group changed since you opened it', 'Reload the page and try again.')}, h('p', { className: 'small muted' }, 'Shown at the top of the window. Leave off and Turn off are never refused for a rename.')),
+  h('section', null, h('h3', null, 'Someone else changed it, or it was renamed'), ${DONE('danger', 'This group changed since you opened it', 'Reload the page and try again.')}, h('p', { className: 'small muted' }, 'Shown under the window’s title, outside the part that scrolls, so it is in view on a phone too. A save that turns a group off or leaves it off is never refused for a rename.')),
   h('section', null, h('h3', null, 'After Turn on'), h('p', { className: 'small muted' }, 'A line above the cards. It stays until the next decision, and is never the short pop-up message.'),
     ${DONE('success', 'Turned on for claims', 'Claim reports sent there are saved from now on. Tell the driver to send again anything sent before.')},
     ${DONE('success', 'Turned on for claims', 'The bot posts nothing there, because pinning is off. Tell the driver the group is on and to send again anything sent before.')},
@@ -135,7 +143,8 @@ const STATES = `h('div', { className: 'st', style: { padding: 24 } },
   h('section', null, h('h3', null, 'The GM’s home, two rows'), h(U.Card, { flush: true, title: 'Insurance' }, h('div', { className: 'more' }, h('span', null, 'Reports from Telegram waiting'), h('b', null, '0')), h('div', { className: 'more' }, h('span', null, 'Driver groups to check'), h('b', null, '4'))), h('p', { className: 'small muted' }, 'The second row opens Groups and keywords.')),
   h('section', null, h('h3', null, 'Renamed while it waits'), h('div', null, h('b', null, 'Night shift chat'), ' ', ${WAIT}, ${HINT('The name doesn’t look like a driver group now')})),
   h('section', null, h('h3', null, 'Two groups to check with the same name'), h('div', null, h('b', null, 'Truck 415 · Sam Stage'), ${SUB('Bot added today, 9:12 AM')}, ${HINT('Another group to check has this name')}), h('div', null, h('b', null, 'Truck 415 · Sam Stage'), ${SUB('Bot added today, 11:40 AM')}, ${HINT('Another group to check has this name')})),
-  h('section', null, h('h3', null, 'A report from a group nobody turned on'), h('div', null, h('b', null, 'R-0044'), ${SUB('From the group Truck 88 · Robin Cole · nobody has checked this group')}), h('p', { className: 'small muted' }, 'On From Telegram. New claim from it fills in no driver, truck or MC.')),
+  h('section', null, h('h3', null, 'A report from a group no person turned on'), h('div', null, h('b', null, 'R-0044'), ${SUB('From the group Truck 88 · Robin Cole · nobody has checked this group')}), h('div', null, h('b', null, 'R-0041'), ${SUB('From the group Truck 230 · Pat Novak · Left off by Dana Brooks · Dec 22')}), h('p', { className: 'small muted' }, 'On From Telegram. New claim from either fills in no driver, truck or MC.')),
+  h('section', null, h('h3', null, 'An earlier group is back while another group continues it'), h('div', null, h('b', null, 'Truck 61 · Kai Lund'), ' ', ${WAIT}, ${SUB('Bot added back today, 8:05 AM')}, ${HINT('The bot left this group Dec 8 and is back. Truck 61 · Kai Lund, added Dec 20, continued it: ask the dispatcher which is the driver’s.')}), h('div', null, h('b', null, 'Truck 61 · Kai Lund'), ' ', ${ON}, ${SUB('Bot added Dec 20 · 7 reports')}, ${HINT('The group it continued is back and waiting.')})),
   h('section', null, h('h3', null, 'Nothing to check'), h('p', { className: 'small muted' }, 'The card, the line on From Telegram and the GM’s second row aren’t there.')))`;
 
 // 6 and 7. Phones
@@ -148,10 +157,10 @@ const PHONE_WINDOW = `h('div', { className: 'dlgbg' }, ${DIALOG(NOT_FOUND)})`;
 module.exports = [
   page('NewGroupWaitingScreen', 1440, 1320, 'Groups and keywords: driver groups nobody has checked come first, and a new one waits', PAGE),
   page('NewGroupCheckScreen', 1440, 920, 'Check opens the group’s window: the warning, what its name says, Turn on or Leave off', WINDOW),
-  page('NewGroupWindowsScreen', 1440, 5100, 'The same window in every case: the name fits, pinning off, an earlier group before and after Yes, a refusal, a group that turned itself on, two drivers, two groups, and Edit on a left-off group', WINDOWS),
+  page('NewGroupWindowsScreen', 1440, 5900, 'The same window in every case: the name fits, pinning off, an earlier group before and after Yes, a refusal, a group that turned itself on, two drivers, two groups, and Edit on a left-off group and on one that looks like an earlier group', WINDOWS),
   page('NewGroupInboxScreen', 1440, 720, 'From Telegram says there are driver groups to check, and the menu counts them', INBOX),
   page('NewGroupTelegramScreen', 1200, 1000, 'What the bot says in a group that waits, and to the claims manager', TELEGRAM),
-  page('NewGroupStatesScreen', 1440, 1100, 'Every other case: a long list, a stale window, what each button says after, the GM’s home, same names, a report from a group nobody turned on', STATES),
+  page('NewGroupStatesScreen', 1440, 1260, 'Every other case: a long list, a stale window, what each button says after, the GM’s home, same names, a report from a group nobody turned on', STATES),
   page('NewGroupWaitingPhoneScreen', 390, 1290, 'Driver groups to check on a phone', PHONE),
   page('NewGroupCheckPhoneScreen', 390, 1200, 'The group’s window on a phone', PHONE_WINDOW),
 ];

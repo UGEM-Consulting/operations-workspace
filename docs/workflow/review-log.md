@@ -1191,6 +1191,19 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-28 | S96 design, fresh review | architect, ux | scope-value | Later | For the user: section 65 kept or dropped, the dispatcher’s name in the window, slice 2, a bot line when added | for the user |
 | 2026-12-28 | S96 design, fresh review | accessibility, security, architect, database, ux, wording | scope-value | Later | Warning tone for On, not checked; emergency administrator row; list cost with many groups; phone card as the shared table; link wording; Not the same group? past 7 days | open |
 | 2026-12-28 | S96 archived, today’s code | security, privacy | security-boundary | Should fix | SEC-1 is still open; a claim number can reach an unchecked group through the status line | for the user (archived Dec 25) |
+| 2026-12-28 | S96 design, fresh review, pass 2 | security | stale-version | Should fix | Edit saved unticked could still be refused for a rename | fixed |
+| 2026-12-28 | S96 design, fresh review, pass 2 | security | missing-state | Should fix | "Both rows then say so" had no words; the only hint pointed at the stranger’s group | fixed |
+| 2026-12-28 | S96 design, fresh review, pass 2 | security, architect, database | deploy-overlap | Should fix | Slice 1a refused Continue it and made left-off groups, but Edit’s warning and the question were only in 1b | fixed |
+| 2026-12-28 | S96 design, fresh review, pass 2 | ux | missing-state | Should fix | Edit with the earlier group question wasn’t drawn; the tick box after Yes had no rule | fixed |
+| 2026-12-28 | S96 design, fresh review, pass 2 | ux | design-mismatch | Should fix | What the From Telegram number shows was unstated: 3, 4 or 7 | fixed |
+| 2026-12-28 | S96 design, fresh review, pass 2 | architect | missing-state | Should fix | No row for Edit saved off on a group a person turned on; a clause the cleared links can’t keep | fixed |
+| 2026-12-28 | S96 design, fresh review, pass 2 | database | limit-accounting | Should fix | The one-hour test was only on the first message; the run and restarts could send more | fixed |
+| 2026-12-28 | S96 design, fresh review, pass 2 | database | deploy-overlap | Should fix | Groups added while the switch is unticked are off without the mark, and the look-through line was gone | fixed |
+| 2026-12-28 | S96 design, fresh review, pass 2 | database | deploy-overlap | Should fix | The old window’s Confirm on an unticked box recorded a waiting group as left off | fixed |
+| 2026-12-28 | S96 design, fresh review, pass 2 | wording | wording | Should fix | "nobody has checked this group" on a report after a person turned the group off | fixed |
+| 2026-12-28 | S96 design, fresh review, pass 2 | accessibility | accessibility | Should fix | A 409 at the top of the scrolling part is out of view on a phone | fixed |
+| 2026-12-28 | S96 design, fresh review, pass 2 | privacy | privacy-scope | Should fix | Leave off and Turn off didn’t clear the learned language and its Telegram account | fixed |
+| 2026-12-28 | S96 design, fresh review, pass 2 | privacy | privacy-scope | Should fix | The report’s no-build steps named a Link everywhere button that doesn’t exist, and a turn-off that keeps the name | fixed |
 
 ## Proposed checks
 
