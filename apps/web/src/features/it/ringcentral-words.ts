@@ -74,3 +74,13 @@ export function ringCentralStep({ name, description, main, borrowed, handOver, o
     closing ? closes ? `Do the same for each number below${except}.` : `For each number below${except}, disable their user and turn off SMS and call recording. Don’t delete it: the number stays with the disabled user.`
       : kept ? `Keep the ${kept > 1 ? 'numbers' : 'number'} below open.` : ''].filter(Boolean).join(' ');
 }
+/**
+ * An email or number handed over to the leaver that the step doesn't close as their main one (they have another, or the removal
+ * was opened before Dec 28, 2026) or list as another company's: the step says it, so it isn't left open.
+ */
+export function handedOverToo(kind: 'EMAIL' | 'RINGCENTRAL', uses: readonly { kind: string; value: string; handedOver: boolean }[] | undefined, listed: readonly (string | null | undefined)[]): string {
+  const key = (value: string) => kind === 'EMAIL' ? value.trim().toLowerCase() : phoneKeyOf(value), known = new Set(listed.flatMap(value => value ? [key(value)] : []));
+  const more = (uses ?? []).filter(item => item.kind === kind && item.handedOver && !known.has(key(item.value))).map(item => kind === 'EMAIL' ? item.value : phoneLabel(item.value));
+  if (!more.length) return '';
+  return kind === 'EMAIL' ? ` Also close ${more.join(' and ')}, which was handed over to them.` : ` Also disable the user of ${more.join(' and ')}, which was handed over to them, and turn off SMS and call recording there.`;
+}

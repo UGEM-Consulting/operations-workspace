@@ -223,6 +223,88 @@ integration('A leaver’s numbers at other companies (disposable PostgreSQL)', (
     expect([statusOf(after), rowOf(after, harbor).kept, rowOf(after, ridge).off, after.request.ringCentralOff, after.numbersLeft]).toEqual(['PENDING', false, OFF, OFF, { main: false, others: [harbor] }]);
   });
 
+  it('a number handed over to them earlier is theirs to turn off when they leave: ticked before the step completes, beside one at another company', async () => {
+    const casey = await person('Casey', { ringCentralNumber: MAIN }), jordan = await person('Jordan');
+    await share(jordan, casey, MAIN); await leave(casey, { handOverTo: jordan });
+    const harbor = await account(jordan, 'Harbor Line', HARBOR), id = await leave(jordan), page = await detail(id);
+    expect([page.request.profile.ringCentralNumber, page.numbersLeft]).toEqual([MAIN, { main: true, others: [harbor] }]);
+    await record(id, harbor, OFF);
+    const early = await step(id, { status: 'COMPLETED', ringCentralOff: [] });
+    expect([early.status, early.body.message]).toEqual([400, FIRST]);
+    expect((await step(id, { status: 'COMPLETED', ringCentralOff: OFF })).status).toBe(200);
+  });
+
+  it('a number of their own stays the main one, and one handed over that is also their account elsewhere is listed once', async () => {
+    const casey = await person('Casey', { ringCentralNumber: MAIN }), jordan = await person('Jordan', { ringCentralNumber: RIDGE });
+    await share(jordan, casey, MAIN); await leave(casey, { handOverTo: jordan });
+    expect((await detail(await leave(jordan))).request.profile.ringCentralNumber).toBe(RIDGE);
+    const sam = await person('Sam', { ringCentralNumber: HARBOR }), lee = await person('Lee');
+    await share(lee, sam, HARBOR); await leave(sam, { handOverTo: lee });
+    await account(lee, 'Harbor Line', '(555) 555-0101');
+    const page = await detail(await leave(lee));
+    expect([page.request.profile.ringCentralNumber, page.otherNumbers.length]).toEqual([null, 1]);
+  });
+
+  it('a number handed over while their own removal is open opens the finished step again, and correcting another detail keeps it', async () => {
+    const casey = await person('Casey', { ringCentralNumber: MAIN }), jordan = await person('Jordan');
+    await share(jordan, casey, MAIN);
+    const id = await leave(jordan, { leftAt: `${addDays(usDay('latest'), 5)}T12:00:00.000Z` });
+    await db.query(`UPDATE it_removal_requests SET "dueOn" = $2 WHERE id = $1`, [id, usDay('latest')]);
+    expect((await step(id, { status: 'COMPLETED' })).status).toBe(200);
+    await leave(casey, { handOverTo: jordan });
+    const page = await detail(id);
+    expect([statusOf(page), page.request.profile.ringCentralNumber, page.numbersLeft.main]).toEqual(['PENDING', MAIN, true]);
+    const [{ version: at }] = await db.query(`SELECT version FROM dispatch_members WHERE id = $1`, [jordan]);
+    await agents.manager.patch(`/api/dispatch/members/${jordan}/existing`).set(headers).send({ version: at, companyEmail: 'jordan.work@example.test' }).expect(200);
+    const { profile } = (await detail(id)).request;
+    expect([profile.companyEmail, profile.ringCentralNumber]).toEqual(['jordan.work@example.test', MAIN]);
+  });
+
+  it('the same handed-over number written another way is not a new one: a change to who uses another account keeps what IT recorded', async () => {
+    const casey = await person('Casey', { ringCentralNumber: MAIN }), jordan = await person('Jordan'), sam = await person('Sam');
+    await share(jordan, casey, MAIN); await leave(casey, { handOverTo: jordan });
+    const harbor = await account(jordan, 'Harbor Line', HARBOR), id = await leave(jordan, { leftAt: `${addDays(usDay('latest'), 5)}T12:00:00.000Z` }), digits = MAIN.replace(/\D/g, '').slice(-10), other = MAIN.startsWith('+') ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}` : `+1${digits}`;
+    await db.query(`UPDATE it_removal_requests SET "dueOn" = $2, profile = jsonb_set(profile, '{ringCentralNumber}', to_jsonb($3::text)) WHERE id = $1`, [id, usDay('latest'), other]);
+    await record(id, harbor, OFF); expect((await step(id, { status: 'COMPLETED', ringCentralOff: OFF })).status).toBe(200);
+    await share(sam, jordan, HARBOR);
+    await db.transaction(em => refreshRemovalSharing(em, [jordan], users.it.id));
+    const page = await detail(id);
+    expect([page.request.profile.ringCentralNumber, page.request.ringCentralOff, page.numbersLeft]).toEqual([other, OFF, { main: false, others: [harbor] }]);
+  });
+
+  it('a removal opened before this, with the step finished, opens it again when the handed-over number becomes the main one', async () => {
+    const casey = await person('Casey', { ringCentralNumber: MAIN }), jordan = await person('Jordan');
+    await share(jordan, casey, MAIN); await leave(casey, { handOverTo: jordan });
+    const id = await leave(jordan);
+    await db.query(`UPDATE it_removal_requests SET profile = jsonb_set(profile, '{ringCentralNumber}', 'null') WHERE id = $1`, [id]);
+    expect((await step(id, { status: 'COMPLETED' })).status).toBe(200);
+    await agents.manager.patch(`/api/dispatch/members/${jordan}/existing`).set(headers).send({ version: await memberVersion(jordan), companyEmail: 'jordan.work@example.test' }).expect(200);
+    const page = await detail(id);
+    expect([statusOf(page), page.request.profile.ringCentralNumber, page.numbersLeft.main]).toEqual(['PENDING', MAIN, true]);
+  });
+
+  it('the same leaving sent twice is saved once and answered as saved both times; a different one is refused', async () => {
+    const jordan = await person('Jordan', { ringCentralNumber: MAIN }), at = await memberVersion(jordan), body = { version: at, leftAt: usDay('latest'), reason: 'Resigned.' };
+    const send = (extra: Row = {}, agent: Agent = agents.manager) => agent.post(`/api/dispatch/members/${jordan}/leave`).set(headers).send({ ...body, ...extra });
+    const both = await Promise.all([send(), send()]);
+    expect(both.map(answer => [answer.status, answer.body.version])).toEqual([[201, both[0].body.version], [201, both[0].body.version]]);
+    expect(await db.query(`SELECT (SELECT count(*)::int FROM it_removal_requests WHERE "memberId" = $1) AS removals, (SELECT count(*)::int FROM dispatch_events WHERE "memberId" = $1 AND event = 'MEMBER_LEFT') AS events`, [jordan])).toEqual([{ removals: 1, events: 1 }]);
+    // Their MC began today, so the day is kept a moment after it: still the same leaving.
+    await db.query(`UPDATE dispatch_members SET "leftAt" = "leftAt" + interval '1 millisecond' WHERE id = $1`, [jordan]);
+    expect((await send()).status).toBe(201);
+    expect((await send({ reason: 'Another reason.' })).status).toBe(409);
+    expect((await send({ emailAction: 'DELETE' })).status).toBe(409);
+    await db.query(`UPDATE dispatch_events SET "createdAt" = now() - interval '3 minutes' WHERE "memberId" = $1`, [jordan]);
+    expect((await send()).status).toBe(409);
+  });
+
+  it('the same for a last day ahead', async () => {
+    const jordan = await person('Jordan', { ringCentralNumber: MAIN }), body = { version: await memberVersion(jordan), leftAt: `${addDays(usDay('latest'), 5)}T12:00:00.000Z`, reason: 'Resigned.' };
+    const send = (extra: Row = {}) => agents.manager.post(`/api/dispatch/members/${jordan}/leave`).set(headers).send({ ...body, ...extra });
+    expect([(await send()).status, (await send()).status, (await send({ leftAt: `${addDays(usDay('latest'), 6)}T12:00:00.000Z` })).status]).toEqual([201, 201, 409]);
+    expect(await db.query(`SELECT count(*)::int AS n FROM member_notices WHERE "memberId" = $1`, [jordan])).toEqual([{ n: 1 }]);
+  });
+
   it('forgets a record made before someone began to use that number, for that number only, and says they use it', async () => {
     const memberId = await person('Casey', { ringCentralNumber: MAIN }), harbor = await account(memberId, 'Harbor Line', HARBOR), ridge = await account(memberId, 'Ridgeline Haulage', RIDGE), jordan = await person('Jordan');
     const id = await leave(memberId, { leftAt: `${addDays(usDay('latest'), 5)}T12:00:00.000Z` });

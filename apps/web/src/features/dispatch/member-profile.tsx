@@ -40,6 +40,7 @@ import { SignIn } from './sign-in';
 import { ChangeCoversDialog, CoveredDriversCard, LeavingCoveredAlert } from './leave-covers';
 import { LeavingReasonDialog, LeavingReasonFields, leavingReasonText, readLeavingReason } from './leaving-reason';
 import { HandOverChoice, usersOf } from './shared-accounts';
+import { handedOverTo } from './shared-number';
 import { canCancelLeave, canPutOnLeave, Day, helperWords, LeaveAlert, LeaveCard, LeaveDialog, LeaveHistory, LeaveItCard, leaveBadge, shortDay, WorkingWithCard, type LeaveAction } from './leave';
 import { Corrected, CorrectDetailsDialog, correctionItems } from './correct-details';
 import { ChangeNameDialog, lastNameChange, NewNameQuestion, newNamePayload, newNameProblem, noNewName, type NewName } from './change-name';
@@ -186,9 +187,11 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
   const recordedAccounts = existing && (!support || existing.companyEmail || existing.ringCentralNumber || existing.datEmail || existing.truckstopEmail) ? { companyEmail: existing.companyEmail, ringCentralNumber: existing.ringCentralNumber } : null;
   // With seats (section 33) the Load boards card shows the sign-ins, so the IT setup card doesn't repeat them.
   const signIns = member.loadBoardSeats ? { dat: null, truckstop: null } : { dat: accounts?.datEmail ?? existing?.datEmail ?? null, truckstop: accounts?.truckstopEmail ?? existing?.truckstopEmail ?? null }, telegram = details?.telegram ? null : existing?.telegram ?? null;
-  const removesAccess = !!accounts || !!recordedAccounts || !!member.companyAccounts?.some(account => account.status !== 'CLOSED'), removal = member.removal ?? null;
+  const removesAccess = !!accounts || !!recordedAccounts || !!member.companyAccounts?.some(account => account.status !== 'CLOSED') || !!member.sharing?.uses.length || !!member.sharing?.usedBy.length, removal = member.removal ?? null;
+  // What IT closes as their main email and number: one handed over to them counts when they have no other.
+  const leavingEmail = accounts?.companyEmail || recordedAccounts?.companyEmail || handedOverTo(member, 'EMAIL'), leavingNumber = accounts?.workPhone || recordedAccounts?.ringCentralNumber || handedOverTo(member, 'RINGCENTRAL');
   // Section 88: one choice covers the main email and those at other companies.
-  const closingEmails = emailsToClose(member, accounts?.companyEmail || recordedAccounts?.companyEmail, !!handOverTo);
+  const closingEmails = emailsToClose(member, leavingEmail, !!handOverTo);
   // The recorded extension belongs to the recorded number: never shown beside a different number IT assigned.
   const digits = (value: string | null | undefined) => value?.replace(/\D/g, '') ?? '';
   const extension = accounts?.ringCentralExtension ?? (!accounts?.workPhone || digits(accounts.workPhone) === digits(existing?.ringCentralNumber) ? existing?.ringCentralExtension ?? null : null);
@@ -537,15 +540,15 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
           {noticeDay && anyoneLeft && <Alert tone="warning" title={<>{reassign} to reassign by <LastDay day={lastDay} /></>}><p>You can do this during the notice. They can’t be marked as left until it’s done.</p></Alert>}
           {removesAccess && <Card><CardHeader title="IT removes their access" description={noticeDay ? 'IT gets the removal checklist and a Telegram alert now, so it can prepare.' : 'Mark as left starts an IT removal checklist and alerts the IT team on Telegram.'} />
             <CardBody className="space-y-4"><DescriptionList layout="rows" items={[
-              { label: 'Company email', value: accounts?.companyEmail ?? recordedAccounts?.companyEmail, emptyLabel: recordedAccounts ? 'Not recorded' : 'None recorded' },
-              { label: 'RingCentral number', value: phoneLabel(accounts?.workPhone ?? recordedAccounts?.ringCentralNumber), mono: true, emptyLabel: recordedAccounts ? 'Not recorded' : 'None recorded' },
+              { label: 'Company email', value: leavingEmail, emptyLabel: recordedAccounts ? 'Not recorded' : 'None recorded' },
+              { label: 'RingCentral number', value: phoneLabel(leavingNumber), mono: true, emptyLabel: recordedAccounts ? 'Not recorded' : 'None recorded' },
               ...(signIns.dat ? [{ label: 'DAT sign-in', value: <SignIn email={signIns.dat} others={member.sharedSignIns?.dat} /> }] : []), ...(signIns.truckstop ? [{ label: 'Truckstop sign-in', value: <SignIn email={signIns.truckstop} others={member.sharedSignIns?.truckstop} /> }] : []),
               { label: noticeDay ? 'Remove' : 'Remove by', value: noticeDay ? <>At the end of <LastDay day={lastDay} />, not before</> : 'End of their last day' }]} />
               {(closingEmails.main || closingEmails.others.length > 0) && <EmailAfterFields email={closingEmails.main ?? ''} forwarding={!!closingEmails.main} also={closingEmails.main ? closingEmails.others : []} others={closingEmails.main ? 0 : closingEmails.others.length} label={closingEmails.main ? undefined : `${otherEmailsLabel(closingEmails.others)} after the last day`} value={emailChoice} onChange={setEmailChoice} />}
-              {(accounts?.workPhone || recordedAccounts?.ringCentralNumber) && <p className="text-[13px] leading-5 text-muted-foreground">IT disables their RingCentral user. The number stays with it and isn’t given to anyone else.</p>}
+              {leavingNumber && <p className="text-[13px] leading-5 text-muted-foreground">IT disables their RingCentral user. The number stays with it and isn’t given to anyone else.</p>}
             </CardBody></Card>}
           <HandOverChoice member={member} value={handOverTo} onChange={setHandOverTo} />
-          {handOverTo && member.sharing?.usedBy.some(item => item.kind === 'EMAIL' && item.value.toLowerCase() === (accounts?.companyEmail || recordedAccounts?.companyEmail)?.toLowerCase()) && <p className="text-[13px] leading-5 text-muted-foreground">Their email goes to {member.sharing.usedBy.flatMap(item => item.users).find(user => user.id === handOverTo)?.name} with the mailbox, so there’s nothing to forward.</p>}
+          {handOverTo && member.sharing?.usedBy.some(item => item.kind === 'EMAIL' && item.value.toLowerCase() === leavingEmail?.toLowerCase()) && <p className="text-[13px] leading-5 text-muted-foreground">Their email goes to {member.sharing.usedBy.flatMap(item => item.users).find(user => user.id === handOverTo)?.name} with the mailbox, so there’s nothing to forward.</p>}
           {!noticeDay && <p className="text-[13px] leading-5 text-muted-foreground">A dispatcher with drivers, supports or updaters can’t be marked as left: reassign them first, or choose a later last day.</p>}
         </>}
         {action === 'lastDay' && <>

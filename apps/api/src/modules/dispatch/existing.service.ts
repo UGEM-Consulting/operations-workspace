@@ -24,7 +24,7 @@ import { lockCatchUpLinks, lockTeam, memberPlace, paperworkTimeEnded, supportedD
 import { readLeaving } from './leaving-reasons';
 import { DispatchEvent, DispatchMember, ExistingMemberRecord, MemberAssignment, MemberNotice, MemberOtherName, MemberPaperDocument, MemberSharedAccount, MemberSupportLink, NO_MC, Position, positionLabel, type SharedKind, SupportType, Team } from './dispatch.entity';
 import { AccountOwnersDto, CloseAccountsDto, ExistingRowDto, LeftDayDto, MemberNamesDto, type SharedAction, UpdateExistingDto } from './dispatch.dto';
-import { accountOwners, followNumber, formerOwners, formerOwnersOf, previousOwnerConflict, shareAccount, sharedKey, stopSharing, type FormerOwner } from './shared-accounts';
+import { accountOwners, followNumber, formerOwners, formerOwnersOf, handedOverMain, previousOwnerConflict, shareAccount, sharedKey, stopSharing, type FormerOwner } from './shared-accounts';
 
 export const IMPORT_LOCK = 42002037;
 const LINK_DAYS = 14, NOT_LISTED_TEAM = 'No team yet', INDEPENDENT = 'Independent';
@@ -1015,9 +1015,11 @@ export class ExistingDispatchersService {
   }
   // Someone with IT setup: what IT recorded on any of their setups comes first, so a correction only reaches IT where IT recorded nothing.
   const setups = await memberSetups(em, member.id, removal.setupRequestId), fromIt = setupAccounts(setups);
-  const next: Record<string, string | null> = { companyEmail: fromIt.companyEmail ?? companyEmail, ringCentralNumber: fromIt.ringCentralNumber ?? ringCentralNumber, ringCentralExtension: fromIt.ringCentralExtension ?? ringCentralExtension, datEmail: fromIt.datEmail ?? datEmail, truckstopEmail: fromIt.truckstopEmail ?? truckstopEmail };
+  const next: Record<string, string | null> = { companyEmail: fromIt.companyEmail ?? companyEmail ?? handedOverMain(removal.profile, 'EMAIL'), ringCentralNumber: fromIt.ringCentralNumber ?? ringCentralNumber ?? handedOverMain(removal.profile, 'RINGCENTRAL'), ringCentralExtension: fromIt.ringCentralExtension ?? ringCentralExtension, datEmail: fromIt.datEmail ?? datEmail, truckstopEmail: fromIt.truckstopEmail ?? truckstopEmail };
   const profile = removal.profile as unknown as Record<string, string | null | undefined>, changed = fields.filter(field => (profile[field] ?? null) !== next[field]);
   if (!changed.length) return [];
+  // One handed over to them that this removal didn't close as their main one yet: IT records it, so its step opens again too.
+  for (const [field, kind] of [['companyEmail', 'EMAIL'], ['ringCentralNumber', 'RINGCENTRAL']] as const) if (!changed.includes(field) && next[field] && next[field] !== (profile[field] ?? null) && next[field] === handedOverMain(removal.profile, kind)) changed.push(field);
   // Someone who left: once IT finished, the record still takes the account and IT is told directly, as the dialog says.
   if (removal.completedAt) { if (member.status === 'LEFT') return []; throw new ConflictException('IT has already finished removing their access. Tell IT about this account directly.'); }
   removal.profile = { ...removal.profile, ...next };

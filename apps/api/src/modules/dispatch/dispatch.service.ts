@@ -536,6 +536,8 @@ export class DispatchService {
    // The newest setup is the one an unfinished request is cancelled from; accounts come from all of them, then what a manager recorded.
    const setups = await lockSetupRequests(em, id), setup = setups[0] ?? null;
    await lockCatchUpLinks(em, id);
+   const repeated = await this.sameLeaving(em, user, id, dto);
+   if (repeated) return repeated;
    const member = await this.lockMember(em, id, dto.version);
    await sameSetups(em, id, setups);
    if (await onNotice(em, id)) throw new ConflictException('This dispatcher is already leaving. Change their last day instead.');
@@ -579,6 +581,28 @@ export class DispatchService {
   });
   this.alerts.dispatch(alerts);
   return result;
+ }
+ /**
+  * The same leaving, arriving again within two minutes: something between the browser and here can send one save twice (seen on
+  * staging Dec 28, 2026), and the second would answer "changed since" for a leaving that was saved. Answered as done only when
+  * the same person sent exactly what is recorded; anything else is refused as before.
+  */
+ private async sameLeaving(em: EntityManager, user: User, id: string, dto: LeaveMemberDto) {
+  const member = await em.getRepository(DispatchMember).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+  if (!member || member.version <= dto.version) return null;
+  const since = new Date(Date.now() - 2 * 60 * 1000);
+  const why = (was: { reason: string | null; decision: string | null; category: string | null }) => was.reason === dto.reason && was.decision === (dto.leftDecision ?? null) && was.category === (dto.leftCategory ?? null);
+  if (member.status === 'LEFT') {
+   const [left] = await em.getRepository(DispatchEvent).find({ where: { memberId: id, event: 'MEMBER_LEFT' }, order: { createdAt: 'DESC' }, take: 1 });
+   if (left?.actorId !== user.id || left.createdAt < since || member.leftAt?.toISOString().slice(0, 10) !== day(dto.leftAt).toISOString().slice(0, 10) || !why({ reason: member.leftReason, decision: member.leftDecision, category: member.leftCategory })) return null;
+  } else {
+   const notice = await em.getRepository(MemberNotice).findOneBy({ memberId: id, cancelledAt: IsNull(), finishedAt: IsNull() });
+   if (!notice || notice.recordedBy !== user.id || notice.createdAt < since || notice.changes.length || notice.lastDay !== dto.leftAt.slice(0, 10) || !why(notice)) return null;
+  }
+  const removal = await em.getRepository(ItRemovalRequest).findOneBy({ memberId: id, cancelledAt: IsNull() });
+  if (removal ? removal.emailAction !== (dto.emailAction ?? 'SUSPEND') || removal.emailAfter !== (dto.emailAfter ?? 'SUSPEND') || (removal.profile.shared?.handOverToId ?? null) !== (dto.handOverTo ?? null) : !!dto.handOverTo) return null;
+  Logger.warn('A leaving arrived twice and was answered as saved', 'Dispatch');
+  return { id, version: member.version };
  }
  /** Where they work now, for what IT sees on the removal. */
  private async stillAssigned(em: EntityManager, member: DispatchMember) {
