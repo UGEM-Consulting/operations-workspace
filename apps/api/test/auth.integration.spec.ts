@@ -67,7 +67,9 @@ integration('Identity integration (isolated PostgreSQL database only)', () => {
     await app.init();
   }, 30000);
   beforeEach(async () => { await db.query('TRUNCATE login_attempts'); });
-  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) await db.destroy(); });
+  afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close();
+    // An account of every role: a recovery manager's would stop the next suite's rollback (section 98).
+    if (db?.isInitialized) { await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts CASCADE'); await db.destroy(); } });
 
   it.each(Object.values(Role))('authenticates %s and persists identity across requests', async role => {
     const agent = request.agent(app.getHttpServer());

@@ -251,7 +251,7 @@ Rollbacks refuse while anything of theirs exists:
 Each slice that points at drivers, trucks or dispatchers adds that to Keeping records in the same slice, or the nightly job stops. Slice 1 points at the first driver's dispatcher: when that dispatcher's record is deleted the link empties, and it says "A former dispatcher".
 
 ### During the deploy
-The API goes first. An older API answers 404, so the page and the Report button hide. The message kinds and their words ship in slice 1b but are first queued in slice 4, so an API that doesn't know them is long gone; slice 4 must not reach production in the same deploy as slice 1b, and the release list carries that note. The role can't be given and nobody has a menu item until slice 4: until then the API itself refuses creating or changing an account to this role (400, with a test), since the web's list alone wouldn't stop it.
+The API goes first. Don't deploy slice 1a around the start of a Monday (US day): an older API still running then would stop Keeping records' weekly run at the new link to dispatchers, until the next Monday. An older API answers 404, so the page and the Report button hide. The message kinds and their words ship in slice 1b but are first queued in slice 4, so an API that doesn't know them is long gone; slice 4 must not reach production in the same deploy as slice 1b, and the release list carries that note. The role can't be given and nobody has a menu item until slice 4: until then the API itself refuses creating or changing an account to this role (400, with a test), since the web's list alone wouldn't stop it.
 
 ### Live demo
 A Recovery manager in the role switcher; one recovery in each state; one with a second recovery driver; one where the first driver owes; one approved again; one accident linked to a claim; typed drivers throughout, and one carrier found by the broker. The map is a still drawing, so nothing reaches the network. The demo answers fixed numbers for its drawn records and calculates nothing.
@@ -271,7 +271,7 @@ Staff see nothing until slice 4. A card or button that belongs to a later slice 
 - **2b.** A second stop, the first driver going on, a carrier found by the broker, Put back (2–3 days).
 - **3a.** The calculation with the examples as its tests, costs and who pays, the percent the company keeps, the broker's money, Edit amounts (3 days).
 - **3b.** Approve, reopen, Copy amounts, Driver told (2–3 days).
-- **4.** Reporting, readers' pages and the group messages. **It opens to staff here** (2–3 days).
+- **4.** Reporting, readers' pages and the group messages; the menu item for the GM and administrators, and its number (New plus Amounts to approve). **It opens to staff here** (2–3 days).
 - **5a.** Estimate miles as numbers, after the 10 trips were compared, with its line in AGENTS.md (2–3 days).
 - **5b.** The drawn map, with OpenFreeMap's line in AGENTS.md (2–3 days), right after 5a **(decision 16)**.
 - **6.** Receipts, with their line in AGENTS.md's list of authorized uploads (1–2 days).

@@ -16,7 +16,7 @@ import { LoadRecoveryModule } from '../src/modules/load-recovery/load-recovery.m
 import { deleteMember, KNOWN_REFERENCES } from '../src/modules/retention/delete';
 import { Role, User, UserStatus } from '../src/modules/users/user.entity';
 import { clearTables } from './clear-tables';
-import { expectStaleVersion } from './contracts';
+import { expectRefusalSpendsNothing, expectStaleVersion } from './contracts';
 import { completeMfa, enrolForTest, ownCode } from './mfa-helpers';
 import { latestApplied, migrationNames, newestMigration, undoTo } from './migrations';
 type Agent = ReturnType<typeof request.agent>;
@@ -43,6 +43,9 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   const start = async (over: Row = {}, key: Key = 'riley') => (await send('post', '', { ...form(), ...places, ...over }, 201, key)).body as { id: string; numberLabel: string };
   /** A report nobody started, as slice 4 will make: New, with no recovery manager. */
   const reported = async (over: Row = {}) => { const { id, numberLabel } = await start(over); await db.query(`UPDATE load_recoveries SET status = 'NEW', "managerId" = NULL WHERE id = $1`, [id]); return { id, numberLabel }; };
+  /** A 409 that leaves the page and its drivers as they were. */
+  const refused = (id: string, method: 'post' | 'patch', path: string, body: Row, key: Key = 'riley') => expectRefusalSpendsNothing(() => agents[key][method](`/api/load-recoveries/${id}${path}`).set(headers).send(body), 409,
+    { page: () => get(`/${id}`), drivers: () => db.query(`SELECT * FROM load_recovery_drivers WHERE "recoveryId" = $1 ORDER BY id`, [id]) });
   const version = async (id: string) => (await get(`/${id}`)).recovery.version as number;
 
   beforeAll(async () => {
@@ -115,14 +118,32 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   it('takes only an MC and a dispatcher from the lists', async () => {
     const [archived] = await db.query(`INSERT INTO mcs (name, "nameKey", "archivedAt") VALUES ('Old Example Freight', $1, now()) RETURNING id`, [randomUUID()]);
     const [support] = await db.query(`INSERT INTO dispatch_members ("firstName", "lastName", "joinedAt", position) VALUES ('Sky', 'Example', now(), 'SUPPORT') RETURNING id`);
-    await send('post', '', { ...form({ mcId: archived.id }), ...places }, 400);
-    await send('post', '', { ...form({ dispatcherId: support.id }), ...places }, 400);
+    const [accounts] = await db.query(`INSERT INTO mcs (name, "nameKey", "accountsOnly") VALUES ('Accounts Example Freight', $1, true) RETURNING id`, [randomUUID()]);
+    const [left] = await db.query(`INSERT INTO dispatch_members ("firstName", "lastName", "joinedAt", status, "leftAt") VALUES ('Lou', 'Example', now(), 'LEFT', now()) RETURNING id`);
+    const { id: kept } = await start();
+    for (const over of [{ mcId: archived.id }, { mcId: accounts.id }, { dispatcherId: support.id }, { dispatcherId: left.id }]) {
+      await send('post', '', { ...form(over), ...places }, 400);
+      await send('patch', `/${kept}`, { ...form(over), version: 1 }, 400);
+    }
+    expect((await get('?status=ALL')).total).toBe(1);
     const options = await get('/options');
     expect(options.mcs.map((mc: Row) => mc.name)).toEqual(['Lakeside Carriers', 'Northwind Freight']);
     expect(options.dispatchers).toEqual([{ id: dispatcher, name: 'Riley Santos' }]);
-    // A recovery keeps its own MC after the MC was archived.
-    const { id } = await start(); await db.query(`UPDATE mcs SET "archivedAt" = now() WHERE id = $1`, [northwind]);
+    // A recovery keeps its own MC after the MC was archived, and its dispatcher after they left.
+    const id = kept; await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [dispatcher]); await db.query(`UPDATE mcs SET "archivedAt" = now() WHERE id = $1`, [northwind]);
     try { await send('patch', `/${id}`, { ...form({ broker: 'Harbor Brokerage' }), version: 1 }, 200); } finally { await db.query(`UPDATE mcs SET "archivedAt" = NULL WHERE id = $1`, [northwind]); }
+  });
+
+  it('refuses an SSN in every typed text, and answers 404 for a recovery that isn’t there', async () => {
+    const { id } = await start(); await send('post', `/${id}/notes`, { note: 'Fictional' }, 200);
+    const before = await get(`/${id}`), ssn = 'Fictional 123-45-6789';
+    for (const [path, body] of [['notes', { note: ssn, shared: true }], ['not-needed', { version: 1, reason: ssn }], ['notes/clear', { eventId: before.events[0].id, reason: ssn }]] as [string, Row][]) await send('post', `/${id}/${path}`, body, 400);
+    for (const field of ['exactPlace', 'broker', 'loadNumber', 'note']) await send('patch', `/${id}`, { ...form({ [field]: ssn }), version: 1 }, 400);
+    expect(await get(`/${id}`)).toEqual(before);
+    const missing = randomUUID();
+    await agents.riley.get(`/api/load-recoveries/${missing}`).set(headers).expect(404);
+    await send('patch', `/${missing}`, { ...form(), version: 1 }, 404);
+    for (const [path, body] of [['start', { version: 1 }], ['manager', { version: 1 }], ['not-needed', { version: 1, reason: 'Fixed' }], ['notes', { note: 'Fictional' }], ['notes/clear', { reason: 'Wrong' }]] as [string, Row][]) await send('post', `/${missing}/${path}`, body, 404);
   });
 
   it('lets recovery managers, the GM and administrators in, and refuses everyone else and the emergency administrator on every read and change', async () => {
@@ -211,18 +232,18 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     await send('post', `/${id}/not-needed`, { version: 1, reason: 'Air line fixed' }, 200);
     expect((await get(`/${id}`)).events[0]).toMatchObject({ kind: 'NOT_NEEDED', body: 'Air line fixed', by: 'Riley Stone' });
     expect((await send('post', '/check', { driverName: 'Sam Rivera' }, 200)).body.busy).toEqual([]);
-    for (const [method, path, body] of [['patch', '', form()], ['post', '/not-needed', { reason: 'Again' }], ['post', '/start', {}], ['post', '/manager', {}]] as ['post' | 'patch', string, Row][]) await send(method, `/${id}${path}`, { ...body, version: 2 }, 409, 'gm');
+    for (const [method, path, body] of [['patch', '', form()], ['post', '/not-needed', { reason: 'Again' }], ['post', '/start', {}], ['post', '/manager', {}]] as ['post' | 'patch', string, Row][]) await refused(id, method, path, { ...body, version: 2 }, 'gm');
     await send('post', `/${id}/notes`, { note: 'Kai is driving again' }, 200);
   });
 
   it.each(['RECOVERY', 'CARRIER'])('can’t mark one as not needed once a %s had the load, or after Finding a driver', async kind => {
     const { id } = await start();
     await db.query(`INSERT INTO load_recovery_drivers ("recoveryId", kind, name) VALUES ($1, $2, 'Jo Kim')`, [id, kind]);
-    await send('post', `/${id}/not-needed`, { version: 1, reason: 'Fixed' }, 409);
+    await refused(id, 'post', '/not-needed', { version: 1, reason: 'Fixed' });
     await db.query(`DELETE FROM load_recovery_drivers WHERE kind = $1`, [kind]);
-    for (const status of ['ON_THE_WAY', 'AMOUNTS', 'FINISHED']) { await db.query(`UPDATE load_recoveries SET status = $2 WHERE id = $1`, [id, status]); await send('post', `/${id}/not-needed`, { version: 1, reason: 'Fixed' }, 409); }
+    for (const status of ['ON_THE_WAY', 'AMOUNTS', 'FINISHED']) { await db.query(`UPDATE load_recoveries SET status = $2 WHERE id = $1`, [id, status]); await refused(id, 'post', '/not-needed', { version: 1, reason: 'Fixed' }); }
     // Finished keeps its details; a note and its recovery manager can still change.
-    await send('patch', `/${id}`, { ...form({ broker: 'Harbor Brokerage' }), version: 1 }, 409);
+    await refused(id, 'patch', '', { ...form({ broker: 'Harbor Brokerage' }), version: 1 });
     await send('post', `/${id}/manager`, { version: 1 }, 200, 'gm');
   });
 
@@ -283,6 +304,8 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     expect((await get('?search=l-sooner')).counts).toEqual({ OPEN: 1, FINISHED: 0, NOT_NEEDED: 0, ALL: 1 });
     expect(await names('?status=ALL&search=done%20ex')).toEqual(['Done']);
     expect(await names('?search=%25')).toEqual([]);
+    const sooner = await get(`/${made.Sooner}`); await send('patch', `/${made.Sooner}`, { ...form({ driverName: 'Sooner Example', loadNumber: 'L-Sooner', broker: 'Pinewood Logistics', truckNumber: 'ZX-77' }), version: 1 }, 200);
+    for (const search of [sooner.recovery.numberLabel, 'pinewood', 'zx-77']) expect(await names(`?search=${search}`)).toEqual(['Sooner']);
     await db.query(`INSERT INTO load_recoveries (status, problem, "stoppedAt", "mcId") SELECT 'FINISHED', 'TRUCK', 'Lincoln, NE', $1 FROM generate_series(1, 30)`, [northwind]);
     const page = await get('?status=FINISHED&page=2');
     expect(page).toMatchObject({ total: 31, page: 2, pageCount: 2, pageSize: 25 }); expect(page.items).toHaveLength(6);
@@ -290,11 +313,22 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   });
 
   it('empties the dispatcher when Keeping records deletes them, and gives typed drivers’ names to the masking list', async () => {
-    const { id } = await start({ driverName: 'nurbek Ashyrkulov' });
-    expect((await knownNames(db)).people).toEqual(expect.arrayContaining(['Nurbek', 'Ashyrkulov']));
+    const { id } = await start({ driverName: 'nurbek Ashyrkulov.' });
+    // Any typed driver but a carrier; a period or small letters hide nothing from the list.
+    for (const [kind, name] of [['ASKED', 'Azamat St.Toktobek'], ['RECOVERY', 'бакыт сыдыков'], ['CARRIER', 'Granite Haulworks']]) await db.query(`INSERT INTO load_recovery_drivers ("recoveryId", kind, name) VALUES ($1, $2, $3)`, [id, kind, name]);
+    const { people } = await knownNames(db);
+    expect(people).toEqual(expect.arrayContaining(['Nurbek', 'Ashyrkulov', 'Azamat', 'Toktobek', 'Бакыт', 'Сыдыков']));
+    expect(people).not.toEqual(expect.arrayContaining(['Haulworks'])); expect(people).not.toEqual(expect.arrayContaining(['Granite']));
     expect(KNOWN_REFERENCES.has('load_recoveries.dispatcherId')).toBe(true);
     await db.transaction(em => deleteMember(em, dispatcher));
-    expect((await get(`/${id}`)).recovery).toMatchObject({ dispatcherId: null, dispatcher: null, dispatcherRemoved: true });
+    expect((await get(`/${id}`)).recovery).toMatchObject({ dispatcherId: null, dispatcher: null, dispatcherRemoved: true, version: 2 });
+    // Another change keeps "A former dispatcher"; a new dispatcher ends it.
+    const typed = { driverName: 'Nurbek Ashyrkulov', dispatcherId: null };
+    await send('patch', `/${id}`, { ...form({ ...typed, broker: 'Harbor Brokerage' }), version: 2 }, 200);
+    expect((await get(`/${id}`)).recovery.dispatcherRemoved).toBe(true);
+    const [next] = await db.query(`INSERT INTO dispatch_members ("firstName", "lastName", "joinedAt") VALUES ('Noa', 'Example', now()) RETURNING id`);
+    await send('patch', `/${id}`, { ...form({ ...typed, dispatcherId: next.id }), version: 3 }, 200);
+    expect((await get(`/${id}`)).recovery).toMatchObject({ dispatcherRemoved: false, dispatcher: 'Noa Example' });
   });
 
   it('refuses to roll back while a recovery or a recovery manager exists, turned off too, then rolls back and forward again', async () => {

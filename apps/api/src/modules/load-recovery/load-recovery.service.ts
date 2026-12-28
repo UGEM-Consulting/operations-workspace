@@ -77,10 +77,10 @@ export class LoadRecoveryService {
   */
  private async matches(typed: { [K in 'driverName' | 'phone' | 'truckNumber' | 'loadNumber' | 'mcId']?: string | null }, excludeId: string | null) {
   const load = same(typed.loadNumber), name = same(typed.driverName), truck = same(typed.truckNumber), digits = phoneKey(typed.phone), phone = digits && digits.length >= 7 ? digits : null;
-  const [reported, busy]: [{ id: string; number: number }[], { id: string; number: number; name: string; sameName: boolean; samePhone: boolean; sameTruck: boolean }[]] = await Promise.all([
+  const [reported, busy]: [{ id: string; number: number }[], { id: string; number: number; name: string; truckNumber: string | null; sameName: boolean; samePhone: boolean; sameTruck: boolean }[]] = await Promise.all([
    load && typed.mcId ? this.db.query(`SELECT r.id, r.number FROM load_recoveries r WHERE r.status IN ${OPEN} AND r."mcId" = $1 AND ${sameSql('r."loadNumber"')} = $2 AND r.id IS DISTINCT FROM $3::uuid ORDER BY r.number LIMIT 5`,
     [typed.mcId, load, excludeId]) : [],
-   name || truck || phone ? this.db.query(`SELECT * FROM (SELECT r.id, r.number, d.name, coalesce(${sameSql('d.name')} = $1::text, false) AS "sameName", coalesce(${phoneSqlOf('d.phone')} = $2::text, false) AS "samePhone",
+   name || truck || phone ? this.db.query(`SELECT * FROM (SELECT r.id, r.number, d.name, d."truckNumber", coalesce(${sameSql('d.name')} = $1::text, false) AS "sameName", coalesce(${phoneSqlOf('d.phone')} = $2::text, false) AS "samePhone",
      coalesce(${sameSql('d."truckNumber"')} = $3::text, false) AS "sameTruck" FROM load_recovery_drivers d JOIN load_recoveries r ON r.id = d."recoveryId"
      WHERE d."busyAt" IS NOT NULL AND d."freeAt" IS NULL AND r.id IS DISTINCT FROM $4::uuid) b WHERE "sameName" OR "samePhone" OR "sameTruck" ORDER BY number LIMIT 5`, [name, phone, truck, excludeId]) : []]);
   return { reported: reported.map(row => ({ id: row.id, numberLabel: loadRecoveryNumber(row.number) })), busy: busy.map(({ number, ...row }) => ({ ...row, numberLabel: loadRecoveryNumber(number) })) };

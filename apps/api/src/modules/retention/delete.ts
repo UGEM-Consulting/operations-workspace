@@ -63,7 +63,7 @@ export async function deleteMember(em: Q, memberId: string): Promise<string[]> {
   // A claim report from Telegram names the dispatcher who sent it (section 50); the report stays, with the sender's Telegram name.
   await em.query(`UPDATE claim_reports SET "senderMemberId" = NULL WHERE "senderMemberId" = $1`, [memberId]);
   // A load recovery (section 98) keeps going without its dispatcher's name: it says "A former dispatcher".
-  await em.query(`UPDATE load_recoveries SET "dispatcherId" = NULL, "dispatcherRemoved" = true WHERE "dispatcherId" = $1`, [memberId]);
+  await em.query(`UPDATE load_recoveries SET "dispatcherId" = NULL, "dispatcherRemoved" = true, version = version + 1, "updatedAt" = now() WHERE "dispatcherId" = $1`, [memberId]);
   // Times they came back (section 41) name the removal and setup they reversed, so they go first.
   await em.query(`DELETE FROM member_returns WHERE "memberId" = $1`, [memberId]);
   await deleteChecklists(em, memberId);

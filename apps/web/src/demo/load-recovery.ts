@@ -52,7 +52,7 @@ export function loadRecoveryCheck(body: Record<string, unknown>): RecoveryWarnin
   const same = (value: unknown) => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '', digits = (value: unknown) => same(value).replace(/\D/g, '');
   const others = ROWS.filter(item => OPEN.includes(item.status) && item.id !== body.excludeId), name = same(body.driverName), truck = same(body.truckNumber).replace(/^(truck\b)?\s*#?\s*/, ''), phone = digits(body.phone);
   return { reported: others.filter(item => same(body.loadNumber) && item.mcId === body.mcId && same(item.loadNumber) === same(body.loadNumber)).map(({ id, numberLabel }) => ({ id, numberLabel })),
-    busy: others.filter(item => item.status !== 'AMOUNTS').map(item => ({ id: item.id, numberLabel: item.numberLabel, name: item.driverName ?? '', sameName: !!name && same(item.driverName) === name, samePhone: phone.length >= 7 && digits(item.phone) === phone,
+    busy: others.filter(item => item.status !== 'AMOUNTS').map(item => ({ id: item.id, numberLabel: item.numberLabel, name: item.driverName ?? '', truckNumber: item.truckNumber, sameName: !!name && same(item.driverName) === name, samePhone: phone.length >= 7 && digits(item.phone) === phone,
       sameTruck: !!truck && same(item.truckNumber) === truck })).filter(item => item.sameName || item.samePhone || item.sameTruck) };
 }
 /** POST load-recoveries: nothing is kept, so it opens the one already being worked on. */

@@ -1292,6 +1292,35 @@ Report: [section-98-load-recovery-design.md](../reviews/section-98-load-recovery
 | 2026-12-28 | S98 design, full pass | database | db-integrity | Later | Column types, lock strength and order | later |
 | 2026-12-28 | S98 design, full pass | wording | missing-state | Later | No group message when a reported load is not needed | later |
 
+### Section 98 slice 1a, load recovery (Dec 28)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| 2026-12-28 | S98 slice 1a | engineer, ux | stale-version | Should fix | A refresh behind Edit details lets old values overwrite new ones; Start enabled before the refresh lands | fixed |
+| 2026-12-28 | S98 slice 1a | accessibility | missing-state | Should fix | A half-typed Delivery due is dropped, or erases the stored one | fixed |
+| 2026-12-28 | S98 slice 1a | privacy, engineer | privacy-masking | Should fix | A typed name’s word with a period isn’t in knownNames | fixed |
+| 2026-12-28 | S98 slice 1a | architect, wording | duplicated-rule | Should fix | Web form checks looser than the API’s; two place messages | fixed |
+| 2026-12-28 | S98 slice 1a | ux, architect | stale-version | Should fix | A 409 says Reload with no Reload button | fixed |
+| 2026-12-28 | S98 slice 1a | accessibility | accessibility | Should fix | Danger dialogs open past their warning | fixed |
+| 2026-12-28 | S98 slice 1a | accessibility | accessibility | Should fix | Cancelling a dialog opened from the menu loses the focus | fixed |
+| 2026-12-28 | S98 slice 1a | accessibility | accessibility | Should fix | Call link under 44px and small buttons 32px on phones | fixed |
+| 2026-12-28 | S98 slice 1a | ux, accessibility | design-mismatch | Should fix | Phone list hides who reported or runs it | fixed |
+| 2026-12-28 | S98 slice 1a | ux | design-mismatch | Should fix | Call first has no Add phone | fixed |
+| 2026-12-28 | S98 slice 1a | wording, ux | design-mismatch | Should fix | Dispatcher hint missing | fixed |
+| 2026-12-28 | S98 slice 1a | wording | wording | Should fix | Edit details’ warning says “start this one” | fixed |
+| 2026-12-28 | S98 slice 1a | accessibility | accessibility | Should fix | Warnings’ live region is display:none until filled | fixed |
+| 2026-12-28 | S98 slice 1a | database | test-gap | Should fix | Auth suite leaves an account that blocks other suites’ rollbacks | fixed |
+| 2026-12-28 | S98 slice 1a | tests | test-gap | Should fix | SSN refusal tested on one field only | fixed |
+| 2026-12-28 | S98 slice 1a | tests | test-gap | Later | List rules, 404s, unchanged on 409, search, dispatcherRemoved, masking kinds and Cyrillic untested | fixed |
+| 2026-12-28 | S98 slice 1a | ux | design-mismatch | Later | Menu number is in no slice | fixed: named in slice 4 |
+| 2026-12-28 | S98 slice 1a | wording, accessibility | wording | Later | Semi or Semi truck; empty All tab; Clear note for a reason, and which note | fixed |
+| 2026-12-28 | S98 slice 1a | ux | missing-state | Later | Edit details’ warnings appear out of view | open |
+| 2026-12-28 | S98 slice 1a | accessibility | accessibility | Later | Focused title can stop under the top bar | fixed |
+| 2026-12-28 | S98 slice 1a | database | stale-version | Later | Keeping records empties the dispatcher without moving the version | fixed |
+| 2026-12-28 | S98 slice 1a | database | deploy-overlap | Later | Monday deploy can skip a week’s deletion | fixed: in the sheet’s deploy note |
+| 2026-12-28 | S98 slice 1a | architect | duplicated-rule | Later | Not-needed rule, name comparison and telHref repeated (the truck clean-up in the warning is gone) | open |
+| 2026-12-28 | S98 slice 1a | privacy | privacy-scope | Later | Exact place can’t be cleared once over | open: ask the user before slice 4 |
+
 ## Proposed checks
 
 Proposed, not built: each waits for the user's word. Ordered by how many findings it would have caught.
@@ -1798,3 +1827,10 @@ From S95 slice 4 (Dec 28):
 From S95 slice 5 (Dec 28):
 - **stale-version:** the proposed "every 409 that says Reload has a Reload button" check also accepts a page that refreshes itself and keeps the typed text (S92, S95 slices 1, 3 and 5).
 - **late-response:** the proposed window check also follows a Co-driver ticket link from a scrolled page outside IT tasks and expects the title in view (S95 slices 3 and 5).
+
+From S98 slice 1a (Dec 28):
+- **accessibility:** four proposed checks were met again: a Dialog with an input and no focusTitle; focus after cancelling a dialog opened from a menu; controls under 40px at 390px; `empty:hidden` on a live region.
+- **stale-version:** every 409 that says Reload has a Reload button (also S92, S95 slices 1, 3 and 5).
+- **privacy-masking:** every name shape a DTO accepts, periods included, comes out of knownNames whole (also S98 design, full pass).
+- **test-gap:** the API test run fails when a suite leaves rows in users.
+- **duplicated-rule:** one table of good and bad form values run through both formProblems and the DTO; build it before slice 2a adds fields.

@@ -1,4 +1,5 @@
 import type { StatusTone } from '@/components/ui/status-badge';
+import { US_STATES } from '../../lib/us-states.ts';
 
 // Load recovery (section 98, slice 1a): a load whose driver can't deliver it. The API owns every rule; the checks here only save a trip.
 export type RecoveryStatus = 'NEW' | 'FINDING' | 'ON_THE_WAY' | 'AMOUNTS' | 'FINISHED' | 'NOT_NEEDED';
@@ -11,7 +12,7 @@ export interface RecoveryRow {
 export interface RecoveryEvent { id: string; kind: string; body: string | null; shared: boolean; metadata: Record<string, unknown>; by: string | null; createdAt: string; clearedAt: string | null; clearedBy: string | null; clearReason: string | null }
 export interface RecoveryWarnings {
   reported: { id: string; numberLabel: string }[];
-  busy: { id: string; numberLabel: string; name: string; sameName: boolean; samePhone: boolean; sameTruck: boolean }[];
+  busy: { id: string; numberLabel: string; name: string; truckNumber?: string | null; sameName: boolean; samePhone: boolean; sameTruck: boolean }[];
 }
 export interface RecoveryDetail { recovery: RecoveryRow; events: RecoveryEvent[]; warnings: RecoveryWarnings; /** The person reading is its recovery manager. */ mine: boolean }
 export interface RecoveryList { items: RecoveryRow[]; counts: Record<string, number>; page: number; pageCount: number; pageSize: number; total: number }
@@ -36,8 +37,8 @@ export const problemWords = (row: Pick<RecoveryRow, 'problem' | 'problemReason'>
   const problem = labelOf(PROBLEMS, row.problem) ?? 'Something else', reason = row.problemReason && labelOf(REASONS, row.problemReason);
   return reason ? `${problem}: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}` : problem;
 };
-/** "112 (semi) · T-14" */
-export const truckWords = (row: Pick<RecoveryRow, 'truckNumber' | 'truckType' | 'trailerNumber'>) => [row.truckNumber && `${row.truckNumber}${row.truckType ? ` (${row.truckType === 'PICKUP' ? 'pickup' : 'semi'})` : ''}`, row.trailerNumber].filter(Boolean).join(' · ');
+/** "112 (semi truck) · T-14" */
+export const truckWords = (row: Pick<RecoveryRow, 'truckNumber' | 'truckType' | 'trailerNumber'>) => [row.truckNumber && `${row.truckNumber}${row.truckType ? ` (${row.truckType === 'PICKUP' ? 'pickup' : 'semi truck'})` : ''}`, row.trailerNumber].filter(Boolean).join(' · ');
 /** "Dec 29, 4:00 PM": the time as it was typed, never moved to the viewer's time zone; the year when it isn't this one. */
 export function dueWords(due: string | null, now = new Date()): string | null {
   const time = due && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(due) ? new Date(`${due}:00Z`) : null;
@@ -62,20 +63,22 @@ export function eventTitle(event: RecoveryEvent): string {
 export const isClearable = (event: RecoveryEvent) => (event.kind === 'NOTE' || event.kind === 'NOT_NEEDED') && event.body !== null;
 
 /** Why a possibly busy driver is named: "Truck 112" or the driver, whichever is the same. */
-export function busyWords(busy: RecoveryWarnings['busy'][number], truck: string | null | undefined): string {
+export function busyWords(busy: RecoveryWarnings['busy'][number]): string {
   if (busy.sameName) return `${busy.name} is already on ${busy.numberLabel}`;
   if (busy.samePhone) return `This phone number is already on ${busy.numberLabel}, for ${busy.name}`;
-  return `A Truck ${(truck ?? '').replace(/^\s*(truck\b)?\s*#?\s*/i, '')} is already on ${busy.numberLabel}`;
+  return busy.truckNumber ? `A Truck ${busy.truckNumber} is already on ${busy.numberLabel}` : `This truck number is already on ${busy.numberLabel}`;
 }
 
-const PLACE = /^(\d{5}|\p{L}[\p{L} .'’-]{0,39} ?, ?[A-Za-z]{2})$/u, UNIT = /^[A-Za-z0-9-]{1,10}$/;
+// The API's own patterns (load-recovery.dto.ts), so what it refuses is said beside its field.
+const NAME = /^\p{L}[\p{L}'’.-]*(?:\s+\p{L}[\p{L}'’.-]*){1,4}$/u, UNIT = /^(?=.*[A-Za-z0-9])[A-Za-z0-9-]{1,10}$/;
+const isPlace = (value: string) => { const [, state] = value.match(/^\p{L}[\p{L} .'’‘-]{0,39}?\s*,\s*([A-Za-z]{2})$/u) ?? []; return /^\d{5}$/.test(value) || (US_STATES as readonly string[]).includes((state ?? '').toUpperCase()); };
 const bare = (value: string, word: string) => value.replace(new RegExp(`^(?:${word}\\b)?\\s*#?\\s*`, 'i'), '');
 /** The form's fields in reading order, for the first one to fix. */
-export const FORM_ORDER = ['driverName', 'truckNumber', 'mcId', 'phone', 'trailerNumber', 'problemReason', 'claimNumber', 'stoppedAt', 'loadNumber', 'origin', 'deliversTo'];
+export const FORM_ORDER = ['driverName', 'truckNumber', 'mcId', 'phone', 'trailerNumber', 'problemReason', 'claimNumber', 'stoppedAt', 'loadNumber', 'origin', 'deliversTo', 'deliveryDue'];
 /** What the form says beside a field before anything is sent; the API checks again. */
 export function formProblems(value: Record<string, string>, isNew: boolean): Record<string, string> {
-  const wrong: Record<string, string> = {}, place = 'Type a city and state, like Lincoln, NE, or a ZIP.';
-  if (!/^\S*\p{L}\S*(\s+\S*\p{L}\S*)+$/u.test(value.driverName)) wrong.driverName = 'Type the driver’s first and last name.';
+  const wrong: Record<string, string> = {}, place = 'Type a city and state, or a ZIP. Like Lincoln, NE. Leave out streets and names of places.';
+  if (!NAME.test(value.driverName)) wrong.driverName = 'Type the driver’s first and last name.';
   if (!UNIT.test(bare(value.truckNumber, 'truck'))) wrong.truckNumber = 'Type the truck number: up to 10 letters, digits and hyphens.';
   if (!value.mcId) wrong.mcId = 'Choose the MC.';
   if (value.phone && !/^\+?[\d\s().-]*$/.test(value.phone) || value.phone && ![7, 8, 9, 10, 11, 12, 13, 14, 15].includes(value.phone.replace(/\D/g, '').length)) wrong.phone = 'Enter a phone number with 7 to 15 digits.';
@@ -83,9 +86,9 @@ export function formProblems(value: Record<string, string>, isNew: boolean): Rec
   if (value.problem === 'DRIVER' && !value.problemReason) wrong.problemReason = 'Choose why the driver can’t continue.';
   if (value.problem === 'ACCIDENT' && value.claimNumber && !/^C-\d{4,8}$/i.test(value.claimNumber)) wrong.claimNumber = 'A claim number looks like C-0013.';
   if (!isNew) return wrong;
-  if (!PLACE.test(value.stoppedAt)) wrong.stoppedAt = place;
+  if (!isPlace(value.stoppedAt)) wrong.stoppedAt = place;
   if (!value.loadNumber) wrong.loadNumber = 'Type the load number.';
-  if (value.origin && !PLACE.test(value.origin)) wrong.origin = place;
-  if (value.deliversTo && !PLACE.test(value.deliversTo)) wrong.deliversTo = place;
+  if (value.origin && !isPlace(value.origin)) wrong.origin = place;
+  if (value.deliversTo && !isPlace(value.deliversTo)) wrong.deliversTo = place;
   return wrong;
 }
