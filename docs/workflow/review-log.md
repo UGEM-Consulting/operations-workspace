@@ -1609,6 +1609,35 @@ From S90 slice 2 (Dec 23):
 | 2026-12-28 | S97 slice 1 (pass 2) | architect | deploy-overlap | Should fix | The image check on main could hold back the production API | fixed |
 | 2026-12-28 | S97 slice 1 (pass 2) | wording, database | security-boundary | Should fix | Taking the job out left its sign-in and Google key working for 190 days | fixed |
 | 2026-12-28 | S97 slice 1 (pass 2) | wording, security | wording | Should fix | The restore steps use Git Bash, where age may not ask for a passphrase | open (slice 2 practice) |
+| 2026-12-29 | S99 design | architect, security | security-boundary | Should fix | Not in RingCentral can't be told from can't check | fixed |
+| 2026-12-29 | S99 design | architect, security | security-boundary | Should fix | Alias rule hides a leaver's renamed account | fixed |
+| 2026-12-29 | S99 design | security, architect, ux | role-scope | Should fix | Emergency administrator: numbers undefined | fixed |
+| 2026-12-29 | S99 design | security, wording, ux | missing-state | Should fix | Green all-off text can be untrue | fixed |
+| 2026-12-29 | S99 design | architect, security, ux, accessibility | design-mismatch | Should fix | Home counts don't match what they open | fixed |
+| 2026-12-29 | S99 design | architect, security | missing-state | Should fix | Rows that fit no list | fixed |
+| 2026-12-29 | S99 design | architect | scope-value | Should fix | No module owns the route; the shared function needs its own slice | fixed |
+| 2026-12-29 | S99 design | architect | missing-state | Should fix | Newer answer rule has no dates or scope | fixed |
+| 2026-12-29 | S99 design | architect | missing-state | Should fix | Refused key drops known-active rows | fixed |
+| 2026-12-29 | S99 design | ux, wording | scope-value | Should fix | The main button hides a still-on row | fixed |
+| 2026-12-29 | S99 design | ux | missing-state | Should fix | Not closed lost | fixed |
+| 2026-12-29 | S99 design | ux | missing-state | Should fix | Known rows keep the red alert | fixed |
+| 2026-12-29 | S99 design | ux, wording | missing-state | Should fix | Several accounts and not-checked reasons | fixed |
+| 2026-12-29 | S99 design | wording | wording | Should fix | "Off" and "had no account" untrue in some states | fixed |
+| 2026-12-29 | S99 design | ux, wording, accessibility | missing-state | Should fix | Empty search, unchecked block, alert titles | fixed |
+| 2026-12-29 | S99 design | security | missing-state | Should fix | New home rows offer an empty morning plan | fixed |
+| 2026-12-29 | S99 design | accessibility | accessibility | Should fix | Actions column too narrow | fixed |
+| 2026-12-29 | S99 design | architect | scope-value | Later | A line for people working here repeats the compare pages | fixed |
+| 2026-12-29 | S99 design | security | privacy-scope | Later | The route picks its fields | fixed |
+| 2026-12-29 | S99 design | accessibility | missing-state | Later | The page loads both answers together | fixed |
+| 2026-12-29 | S99 design | wording | wording | Later | Singular home row and the Needs you text in the sheet | fixed |
+| 2026-12-29 | S99 design (pass 2) | security | security-boundary | Should fix | A leaver's shared account that is on left the warnings | fixed |
+| 2026-12-29 | S99 design (pass 2) | architect | duplicated-rule | Should fix | Compared with Google drops a refused account the register keeps | fixed |
+| 2026-12-29 | S99 design (pass 2) | architect | missing-state | Should fix | A staff sign-in kept from dispatch could be listed as still on | fixed |
+| 2026-12-29 | S99 design (pass 2) | ux, wording | missing-state | Should fix | No alert for the emergency administrator's numbers list | fixed |
+| 2026-12-29 | S99 design (pass 2) | ux | missing-state | Should fix | The link from a marked row opened the wrong tab | fixed |
+| 2026-12-29 | S99 design (pass 2) | wording | missing-state | Should fix | No dialog words for three Already off cases | fixed |
+| 2026-12-29 | S99 design (pass 2) | wording | wording | Should fix | The blue alert called someone else's account off | fixed |
+| 2026-12-29 | S99 design (pass 2) | accessibility | accessibility | Should fix | The badge ran into the button below 720px | fixed |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
@@ -1670,3 +1699,8 @@ From S95 slice 4 (Dec 28):
 From S95 slice 5 (Dec 28):
 - **stale-version:** the proposed "every 409 that says Reload has a Reload button" check also accepts a page that refreshes itself and keeps the typed text (S92, S95 slices 1, 3 and 5).
 - **late-response:** the proposed window check also follows a Co-driver ticket link from a scrolled page outside IT tasks and expects the title in view (S95 slices 3 and 5).
+
+From S99 design (Dec 29):
+- **role-scope:** the proposed "unique marker values per MC" test also covers the register's new route, read as the emergency administrator (S75 slice 1, S89 slice 2b).
+- **duplicated-rule:** a table test of register state × read state: the compare kind, the register's list and the home count agree (S85 slice 2, S87 slice 2); part of S99 slice 1.
+- **missing-state:** a typed list of the Needs you row keys that says whether each goes to the plan; build it if it repeats.
