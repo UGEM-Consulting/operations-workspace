@@ -1,0 +1,27 @@
+# Testing section 98, slices 1a to 4 (Load recovery) on staging
+
+**Deployed:** dev at the merge commit; it needs the API (Render, migrations 1794000000000 to 1794050000000) and the web (Vercel).
+**Before you start:** give a staging account the Recovery manager role (Staff accounts), make a new Telegram group with the staging bot in it, and have a team lead whose team has one dispatcher. Use made-up drivers, loads and brokers.
+
+| # | Sign in as | Do | You should see | Where |
+|---|---|---|---|---|
+| 1 | Administrator | Admin › Telegram › Link a group, choose Load recovery, send the code in the new group | The group under Linked groups, and a reply in it | Computer |
+| 2 | Dispatch manager | Dispatch › Load recovery › Report a stopped load, for the team's dispatcher | "LR-… reported", its page with no phone or exact place, and one message in the group: number, city, when it is due | Phone |
+| 3 | Team lead | Open Load recovery | That load. Once a recovery manager chooses another team’s dispatcher in Edit details, it is gone | Computer |
+| 4 | Recovery manager | Press the button in the group's message, then Start | The recovery in Finding a driver with you as its manager; the menu's number goes down | Phone |
+| 5 | Recovery manager | Price and miles: $5,000, 1,000, 500. Add a driver you asked, then Give the load | $2,500 to offer; On the way | Computer |
+| 6 | Safety Director | Open it | Who in Safety was asked, and no amounts | Computer |
+| 7 | Recovery manager | Add a cost, Mark as delivered, choose who pays, Approve amounts, Copy amounts | A "delivered" message in the group; Finished; the amounts as text | Computer |
+| 8 | Dispatch manager | Open it again | Finished and delivered, with no amounts | Phone |
+
+**Edge cases from the rules sheet**
+- [ ] Dispatch manager opens the address ending in /amounts → back on the load's own page
+- [ ] Team lead opens another team's load by its address → "Page not found"
+- [ ] Report the same load number and MC again → "This load may already be reported"
+- [ ] Mark a load as not needed before the group's message is read → no second message
+- [ ] Remove the bot from the group, report another → the recovery manager gets it in their own Telegram
+- [ ] IT specialist and claims manager → no Load recovery in the menu, and its address is refused
+
+**Not on staging:** the map (slice 5) and receipts (slice 6) aren't built.
+
+**Send back:** the step number and what you saw, one line each.

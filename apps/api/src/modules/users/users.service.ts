@@ -13,7 +13,6 @@ import { removeEmailEnrolment } from '../auth/mfa.service';
 import { handOver, openRecords, RESPONSIBLE_ROLES } from '../onboarding/hand-over';
 import { companyEmailOf, syncSignIns } from '../dispatch/lead-sign-in';
 import { checkedGrants, ownsDepartment, saveGrants, viewGrants, type ViewGrant } from './view-access';
-/** Section 98: Load recovery isn't open to staff yet. Slice 4 takes this refusal away. */
 type Editable = 'firstName' | 'lastName' | 'email' | 'role' | 'status';
 const EDITABLE: Editable[] = ['firstName', 'lastName', 'email', 'role', 'status'];
 // Audit event per kind of change. Names change nothing about access; the others end the user's sessions.
