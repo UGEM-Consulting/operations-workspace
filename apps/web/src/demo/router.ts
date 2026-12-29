@@ -40,7 +40,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   // The last step of setting up an account (/login/link-google), as someone who just set theirs up.
   ['auth/google/setup', null, ({ role }) => ({ state: 'OFFER', email: STAFF[demoRole(role).staff].email, twoStep: true, viaEmail: false, landingPage: '/dashboard' })],
   ['auth/google', null, ({ role }) => googleStatus(role)],
-  ['staff/telegram', null, ({ role }) => ({ available: true, connected: true, username: 'demo_' + demoRole(role).staff.toLowerCase(), alerts: ['REVIEW_WAITING', 'IT_SETUP_WAITING'] })],
+  ['staff/telegram', null, ({ role }) => ({ available: true, connected: true, username: 'demo_' + demoRole(role).staff.toLowerCase(), alerts: role === 'RECOVERY_MANAGER' ? ['LOAD_RECOVERY'] : ['REVIEW_WAITING', 'IT_SETUP_WAITING'] })],
   ['onboarding/summary', MANAGERS, ({ role, userId }) => reviewSummary(role, userId)],
   ['onboarding/review-queue', MANAGERS, ({ query, role, userId }) => reviewQueue(query, role, userId)],
   ['onboarding/invitations', MANAGERS, ({ role, userId }) => invitations(role, userId)],

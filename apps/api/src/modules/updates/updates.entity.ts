@@ -79,7 +79,9 @@ export const NOTIFICATION_KINDS = ['SETUP_COMPLETE', 'REVIEW_WAITING', 'IT_SETUP
   // Section 92: an administrator account was added or changed (to every active everyday administrator).
   'ADMIN_CHANGED',
   // Section 56: a claim date close or due (to the claims manager), an accident reported, and Insurance asking Safety to record one.
-  'CLAIM_DUE', 'ACCIDENT_REPORTED', 'INCIDENT_ASKED'] as const;
+  'CLAIM_DUE', 'ACCIDENT_REPORTED', 'INCIDENT_ASKED',
+  // Section 98: a load recovery starts, or its load is delivered or not (to recovery managers, while their group can't get it).
+  'LR_NEW', 'LR_DELIVERED', 'LR_NOT_DELIVERED'] as const;
 export type NotificationKind = typeof NOTIFICATION_KINDS[number];
 /**
  * Outbox for notifications other than applicant decisions: written in the transaction that causes them, sent after it

@@ -266,7 +266,7 @@ Load management, broker contacts and rates outside a recovery (the broker's name
 ### Slices
 Staff see nothing until slice 4. A card or button that belongs to a later slice is absent until then, not shown and refused: the estimate, Edit amounts, the percent and More money from the broker come with 3a; Estimate miles with 5a; the Route card with 5b; receipts with 6.
 - **1a.** The role (the API refuses giving it until slice 4), the tables with every field the three messages read, the list, New load recovery, the page, typed drivers with the place, truck and phone checks, typed names masked for Claude, Edit details, notes and history (3 days). Built Dec 28, 2026. New load recovery is its own page, and leaves out the load's price and the whole trip's miles until 2a, where they can be seen and changed.
-- **1b.** The group purpose, which can never have IT help or claim reports, and the message kinds with their words (1–2 days).
+- **1b.** The group purpose, which can never have IT help or claim reports, and the message kinds with their words (1–2 days). Built Dec 29, 2026. A new recovery's message is also left out once the load is delivered or not delivered, and recovery managers get their own after five failed tries too. Admin › Telegram shows the group and its alert from slice 4.
 - **2a.** Price and miles (typed), drivers asked, giving the load with the Safety question, Mark as delivered and Mark as not delivered (3 days).
 - **2b.** A second stop, the first driver going on, a carrier found by the broker, Put back (2–3 days).
 - **3a.** The calculation with the examples as its tests, costs and who pays, the percent the company keeps, the broker's money, Edit amounts (3 days).

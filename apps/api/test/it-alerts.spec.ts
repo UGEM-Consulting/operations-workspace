@@ -20,6 +20,9 @@ describe('IT alerts reach IT people', () => {
     expect(await alertTargets(em(null, false), 'IT_SIGN_IN_WAITING')).toEqual({ people: true, groupId: null });
     expect(await alertTargets(em('GROUP', false), 'IT_ACCOUNT_WAITING')).toEqual({ people: true, groupId: null });
     expect(await alertTargets(em(null, true), 'IT_ACCOUNT_WAITING')).toEqual({ people: true, groupId: 'group-1' });
+    // Section 98: the Load recovery group, else every recovery manager.
+    expect(await alertTargets(em(null, true), 'LR_NEW')).toEqual({ people: false, groupId: 'group-1' });
+    expect(await alertTargets(em(null, false), 'LR_NEW')).toEqual({ people: true, groupId: null });
     // Onboarding updates name people, so they have nobody else to go to.
     expect(await alertTargets(em(null, false), 'ONB_REVIEW')).toEqual({ people: false, groupId: null });
   });
@@ -33,6 +36,9 @@ describe('IT alerts reach IT people', () => {
     // The emergency account is never told about its own sign-ins, nor about a changed administrator (section 92).
     expect(alertsFor(Role.SYSTEM_ADMIN, false, false, true)).toEqual([]);
     expect(alertsFor(Role.DISPATCHER_MANAGER, false)).not.toContain('IT_OVERDUE_TO_GM');
+    // Section 98: load recoveries are told to recovery managers only, never the GM.
+    expect(alertsFor(Role.RECOVERY_MANAGER, false)).toEqual(['LOAD_RECOVERY']);
+    expect(alertsFor(Role.GENERAL_MANAGER, false)).not.toContain('LOAD_RECOVERY');
   });
 
   it('words the new alerts without names, with a link to the work', () => {

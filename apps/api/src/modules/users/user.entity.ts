@@ -42,6 +42,8 @@ export const IT_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND (u.role::text = 
 export const EMERGENCY_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND u.role::text = 'SYSTEM_ADMIN' AND NOT u.emergency`;
 /** Overdue IT removals are escalated to every active GM (the user's agreement 2026-12-09, as cover while IT is away). */
 export const GM_ESCALATION_SQL = `u.status = 'ACTIVE' AND u.role::text = 'GENERAL_MANAGER'`;
+/** Section 98: who gets Load recovery's messages while their Telegram group can't: every active recovery manager. */
+export const RECOVERY_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND u.role::text = 'RECOVERY_MANAGER'`;
 export enum UserStatus { ACTIVE = 'ACTIVE', INACTIVE = 'INACTIVE' }
 @Entity('users')
 @Index('users_email_lower_unique', { synchronize: false })

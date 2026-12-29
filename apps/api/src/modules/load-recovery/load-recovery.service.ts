@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { loadRecoveryNumber } from './number';
 import { DataSource, EntityManager } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
@@ -14,7 +15,6 @@ const OPEN = `('NEW','FINDING','ON_THE_WAY','AMOUNTS')`;
 const TAB_SQL = { OPEN: `r.status IN ${OPEN}`, FINISHED: `r.status = 'FINISHED'`, NOT_NEEDED: `r.status = 'NOT_NEEDED'`, ALL: 'true' };
 // Open: new reports first, then loads not delivered yet by when they are due, then amounts to approve, the oldest first.
 const OPEN_ORDER = `CASE r.status WHEN 'NEW' THEN 0 WHEN 'AMOUNTS' THEN 2 ELSE 1 END, CASE WHEN r.status IN ('FINDING','ON_THE_WAY') THEN r."deliveryDue" END NULLS LAST, r.number`;
-export const loadRecoveryNumber = (n: number) => `LR-${String(n).padStart(4, '0')}`;
 /** Names, trucks and load numbers are compared as claims' duplicates are: trimmed, single spaces, small letters. */
 const same = (value: string | null | undefined) => value?.trim().replace(/\s+/g, ' ').toLowerCase() || null;
 const sameSql = (column: string) => `regexp_replace(lower(btrim(${column})), '\\s+', ' ', 'g')`;

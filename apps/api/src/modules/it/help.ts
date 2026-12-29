@@ -16,6 +16,7 @@ import { NoSsn } from '../safety/pii';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { HelpBot } from '../updates/help-bot';
 import { addBusinessHours, businessDaysPassed } from '../updates/help-hours';
+import { HELP_PURPOSES, HELP_PURPOSES_SQL, type GroupPurpose } from '../updates/groups';
 import { decideMention, forwardText, privateHelpLine, privateLink, queueHelpAlert, statusKeyboard, ticketNumber, ticketText, type HelpAction } from '../updates/help-intake';
 import { ANSWERS_ARE_NOTES_SQL, HELP_KINDS, secretIn } from '../updates/help-words';
 import { checkedProblemWords } from '../updates/help-keywords';
@@ -420,7 +421,7 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
     const [row] = await this.db.query(`SELECT "answerHours", "privateOn", "perHour", "mentionsOn", "claudeSorts", "claudeLimit", "keywordsOn", "problemWords", "keywordLimit", version, "updatedAt",
       coalesce((SELECT "helpSorted" FROM claude_usage WHERE month = date_trunc('month', now() AT TIME ZONE 'America/New_York')::date), 0)::integer AS "claudeUsed" FROM help_settings WHERE id = 1`);
     const groups = await this.db.query(`SELECT g.id, g.purpose, g.title, g."helpOn", t.name AS team FROM telegram_groups g LEFT JOIN teams t ON t.id = g."teamId"
-      WHERE g."unlinkedAt" IS NULL ORDER BY g.purpose, lower(coalesce(t.name, g.title, ''))`);
+      WHERE g."unlinkedAt" IS NULL AND g.purpose IN ${HELP_PURPOSES_SQL} ORDER BY g.purpose, lower(coalesce(t.name, g.title, ''))`);
     return { settings: row ?? { answerHours: 4, privateOn: true, perHour: 5, mentionsOn: true, claudeSorts: true, claudeLimit: 300, claudeUsed: 0, keywordsOn: false, problemWords: [], keywordLimit: 300, version: 0, updatedAt: null }, groups,
       claudeConnected: this.bot.claudeConnected, keywords: await this.possible.month(this.db) };
   }
@@ -443,6 +444,8 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
   }
   async groupHelp(user: User, id: string, dto: HelpGroupDto) {
     this.allow(user, [Role.SYSTEM_ADMIN]);
+    const [group]: { purpose: GroupPurpose }[] = await this.db.query(`SELECT purpose FROM telegram_groups WHERE id = $1 AND "unlinkedAt" IS NULL`, [id]);
+    if (group && !HELP_PURPOSES.includes(group.purpose)) throw new BadRequestException('IT help can’t be turned on in the Load recovery group: nothing written there is read.');
     const [rows] = await this.db.query(`UPDATE telegram_groups SET "helpOn" = $2 WHERE id = $1 AND "unlinkedAt" IS NULL RETURNING id`, [id, dto.helpOn]);
     if (!rows.length) throw new NotFoundException();
     // Section 74: a group whose help is turned on while keyword reading is on gets the notice too, once.
