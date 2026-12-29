@@ -66,3 +66,6 @@ Security, the architect and the judge. No Blockers. Nine new Should fix, seven d
 - security-15: turning checks off could turn an account that was on into "Off". It goes to Check by hand.
 - architect-19: a leaver's email passed to someone here could blame that person's phone user. Those emails are left out.
 - judge: the sample people contradicted each other between screens; Show in Needs attention could lead to a row a filter hides; "no new action" was untrue. Fixed.
+
+### Added after the reviews (Dec 29): accounts that aren't in the workspace
+The user asked for a message when an account's holder isn't in the workspace. A card below the lists, the same words in the search, and former office staff still active in Google by name. Read against the compare rules in google.service.ts and ringcentral-compare.ts and checked at 1366 and 390px by the design session only; the reviewers haven't seen it.

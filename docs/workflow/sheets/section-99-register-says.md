@@ -66,6 +66,15 @@ The cases that need a rule of their own:
 | The number is in two RingCentral accounts | Still on if it is on in either |
 | Anything else flagged that fits nothing above | Check by hand |
 
+### Accounts that aren't in the workspace
+Google or RingCentral has them, but no person's record, active staff sign-in, company mailbox or line in the workspace does: an old test email, or an office worker with no sign-in here. Today only the compare pages show them.
+- **A card below the lists,** "Not in the workspace (6)": "Google or RingCentral has these accounts, but nobody in the workspace does. Some are fine, such as a shared mailbox. Check any you don't know." Buttons: See 4 in Google, See 2 in RingCentral. They open the list on that compare page, where Record as company mailbox, or line, already is. No card when there are none, or on the other tabs.
+- **Former office staff come first in the card,** in amber and by name: "Robin Cole's sign-in here is turned off, but robin.cole@example.test is still active in Google." The compare page already finds them, among Nobody here. They are part of the count of 6. More than 3: "4 former office staff are still active in Google."
+- **They aren't in Needs attention,** its count, the alert or the home page: many are normal, and red for them would hide the leavers. When nothing is flagged, the card still shows.
+- **A search says it too.** When no row matches but one of these does: "sam.old@example.test isn't in the workspace", "It is active in Google, but nobody in the workspace has it." (or suspended, or archived). A former office worker's says the amber line instead. Button: See in Google. A number: "It is enabled in RingCentral, …". It works like the rest of the search, in the browser, with the whole email or number or a part of it.
+- **The counts are the compare pages' own,** by the same rule, so the number on a button is always the number in the list it opens, and follow the Company filter. Only what was read counts: with a connection missing or its checks off, the card can't know. The emergency administrator gets Google's only.
+- **One word:** the badge on both compare pages becomes "Not in the workspace" instead of "Nobody here", and the tiles "In Google, not in the workspace" and "In RingCentral, not in the workspace". A number closed when someone moved keeps its own words.
+
 ### What a row says
 Only on leavers' rows and replaced accounts, on Needs attention, Company emails and RingCentral numbers. For people working here the compare pages say it already.
 - **The badge is the state, in the service's own word.** Red "Still on". Grey "Suspended in Google", "Archived in Google", "Not in Google", "Disabled in RingCentral", "In RingCentral with no user" or "Not in RingCentral" when it is off. Grey "Someone else's now". Grey "Off" when no read says it: "On IT's finished removal.", "Confirmed off by Taylor Brooks, Dec 22, 2026.", or for an account at another company "Closed on Noa Birch's page, Dec 22, 2026." Today's badges everywhere else. "Closed" is no longer used on the register.
@@ -178,7 +187,7 @@ An account at another company is one record on the person's page. While it is op
 Two new refusals. Confirm it's off keeps every one Record as closed has, with "confirmed as off" for "recorded as closed", and is refused when a newer read can check the account: "Google checks this account now. Reload to see what it says." Both buttons are refused when the last read says any part of the account is on: "RingCentral says its number is still on. Turn that off first." Close the record is also refused when a part can't be checked: "The workspace can't check its number. Use Confirm it's off." An older web, whose button is on every open account, gets that answer too.
 
 ### Kept, and never kept
-Nothing new is stored. The new routes answer only these, picked field by field: the list, the line, the button, the company, the extension, the counts; for a person their name, position, company, open setup or removal, last day and accounts; the day of the last Google sign-in; the email a load board seat signs in with; and a mark's note with who wrote it. They answer never two-step status, org unit, exact sign-in time, or RingCentral names and emails. The CSV gains Extension, Company and "Google or RingCentral says" (the state only). Still no load board sign-in emails, notes or row explanations, and no People part. History keeps its entries; their words become "Confirmed off" and "Taken back".
+Nothing new is stored. The new routes answer only these, picked field by field: the list, the line, the button, the company, the extension, the counts; for an account that isn't in the workspace its email or number and its state, never the name Google or RingCentral has; for a person their name, position, company, open setup or removal, last day and accounts; the day of the last Google sign-in; the email a load board seat signs in with; and a mark's note with who wrote it. They answer never two-step status, org unit, exact sign-in time, or RingCentral names and emails. The CSV gains Extension, Company and "Google or RingCentral says" (the state only). Still no load board sign-in emails, notes or row explanations, and no People part. History keeps its entries; their words become "Confirmed off" and "Taken back".
 
 ### Messages and alerts
 None. No Telegram, email or bell.
@@ -213,7 +222,7 @@ Each goes through review, dev, staging and main on its own.
 2. **The register's states** (2 to 3 days): the states, the three lists, the alerts and the emergency administrator's view. Record as closed stays where a read can't check, and on an account at another company that is off while its record is open (slice 3 turns that into Close the record).
 3. **Confirm it's off** (1 to 2 days): the new names and windows, Close the record, the refusal and the CSV.
 4. **The home page** (about 1 day): the two new rows.
-5. **Extensions and Company** (1 to 2 days).
+5. **Extensions, Company and Not in the workspace** (2 to 3 days).
 6. **One person's accounts** (1 to 2 days): the window, opened from a name.
 7. **People** (1 to 2 days): the tab, and No email or number.
 8. **Records it now catches** (1 to 2 days): sign-ins with the email of someone who left, replaced accounts, turned off early. The compare pages list an account that is on although a finished removal lists it, before the last day too.
@@ -227,3 +236,4 @@ Each goes through review, dev, staging and main on its own.
 6. What Google or RingCentral says shows only for people who left and replaced accounts, not for people working here **(default, confirm)**.
 7. IT specialists see one person's accounts in a window on the register, not the person's page. It shows the email each load board seat signs in with, which can be a personal one, as the Load boards tab does today **(default, confirm)**.
 8. No email or number lists people here with no email or no number for a dispatcher, and no email for a support or updater. A support without a number is fine **(default, confirm)**.
+9. Accounts that aren't in the workspace show in a card below the lists and in the search, not in Needs attention or on the home page **(default, confirm)**.

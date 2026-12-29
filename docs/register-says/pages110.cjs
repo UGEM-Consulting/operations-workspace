@@ -68,13 +68,18 @@ const LINES = (...lines) => `h('div', { className: 'reads' }, ${lines.map(line =
 const READS = LINES('Last read today: Google 2:05 PM, RingCentral 2:10 PM (the oldest of each). A change made there since then shows after the next read.');
 // Today's list of what the register can't check (section 86), kept below the lists and inside the green alert.
 const UNCHECKED = `h('div', { className: 'reads' }, 'Not checked by the register:', h('ul', { className: 'plain' }, h('li', null, '1 DAT account has no number of seats: ', h('a', { href: '#' }, 'Cedar DAT')), h('li', null, '2 sign-ins are on ', h('a', { href: '#' }, 'DAT account not recorded'))))`;
+// In Google or RingCentral, and on nobody's record here: below the lists, never counted in Needs attention.
+const OUTTEXT = 'Google or RingCentral has these accounts, but nobody in the workspace does. Some are fine, such as a shared mailbox. Check any you don’t know.';
+const FORMER = SAYS(['w', 'Robin Cole’s sign-in here is turned off, but robin.cole@example.test is still active in Google.']);
+const OUTBTN = block => `h('div', { className: '${block ? 'phoneacts' : 'row'}' }, h(U.Button, { ${block ? 'block: true' : "size: 'sm'"}, variant: 'outline' }, 'See 4 in Google'), h(U.Button, { ${block ? 'block: true' : "size: 'sm'"}, variant: 'outline' }, 'See 2 in RingCentral'))`;
+const OUTSIDE = `h(U.Card, { title: 'Not in the workspace (6)', description: ${T(OUTTEXT)} }, h('div', { className: 'stack' }, ${FORMER}, ${OUTBTN(false)}))`;
 const N = [10, 42, 39, 6, 31];
 const ATTENTION = shell(`${HEADER},
   ${ALERT},
   ${BAR},
   ${TABS('n', N)},
   ${READS},
-  h('div', { className: 'lists' }, ${LISTS.map(([title, text, rows]) => `h(U.Card, { title: ${T(`${title} (${rows.length})`)}, description: ${T(text)}, flush: true }, ${TABLE(title, rows)})`).join(',\n    ')}, ${UNCHECKED})`);
+  h('div', { className: 'lists' }, ${LISTS.map(([title, text, rows]) => `h(U.Card, { title: ${T(`${title} (${rows.length})`)}, description: ${T(text)}, flush: true }, ${TABLE(title, rows)})`).join(',\n    ')}, ${OUTSIDE}, ${UNCHECKED})`);
 
 // ── Confirm it's off ───────────────────────────────────────────────────────────────────────────────────────────────────────
 const DLG = (title, description, action, body) => `h(U.Dialog, { title: ${T(title)}, description: ${T(description)}, cancelLabel: 'Cancel', actions: [h(U.Button, { key: 'a' }, ${T(action)})] },
@@ -158,6 +163,8 @@ const ALERTS = shell(`h(U.PageHeader, { title: 'Section 99: alerts, reads and se
     ${STATE('The line above the lists: one MC’s read failed, one MC’s checks are off, one not read yet', LINES('Last read today: Google 2:05 PM, RingCentral 9:05 AM (the oldest of each). A change made there since then shows after the next read.', 'Couldn’t read Bluebird’s RingCentral since 9:05 AM today, showing that read.', 'Bluebird’s Google checks are off.', 'Cedar’s Google hasn’t been read yet.'))},
     ${STATE('Couldn’t load what they say: today’s one list stays', WARN('Couldn’t load what Google and RingCentral say', 'The rows below go by the workspace’s records only. Reload to try again.'))},
     ${STATE('A search with no match in any list', `h(U.Card, null, h('div', { className: 'stack' }, h('p', { style: { margin: 0 } }, 'Nothing matches “harper” here.'), h('div', null, h(U.Button, { size: 'sm', variant: 'outline' }, 'Clear search'))))`)},
+    ${STATE('A search for an email that Google has and the workspace doesn’t', `h(U.Card, null, h('div', { className: 'stack' }, h('p', { style: { margin: 0, fontWeight: 600, overflowWrap: 'anywhere' } }, 'sam.old@example.test isn’t in the workspace'), h('p', { style: { margin: 0 } }, 'It is active in Google, but nobody in the workspace has it.'), h('div', null, h(U.Button, { size: 'sm', variant: 'outline' }, 'See in Google'))))`)},
+    ${STATE('The same for a number', `h(U.Card, null, h('div', { className: 'stack' }, h('p', { style: { margin: 0, fontWeight: 600, overflowWrap: 'anywhere' } }, '(202) 555-0149 isn’t in the workspace'), h('p', { style: { margin: 0 } }, 'It is enabled in RingCentral, but nobody in the workspace has it.'), h('div', null, h(U.Button, { size: 'sm', variant: 'outline' }, 'See in RingCentral'))))`)},
     ${STATE('A company with nothing flagged', `h(U.Card, null, h('div', { className: 'stack' }, h('p', { style: { margin: 0 } }, 'Nothing needs attention at Bluebird.'), h('div', null, h(U.Button, { size: 'sm', variant: 'outline' }, 'Show all companies'))))`)},
     ${STATE('A search and a company with no match', `h(U.Card, null, h('div', { className: 'stack' }, h('p', { style: { margin: 0 } }, 'Nothing matches “harper” at Bluebird.'), h('div', { className: 'row' }, h(U.Button, { size: 'sm', variant: 'outline' }, 'Clear search'), h(U.Button, { size: 'sm', variant: 'outline' }, 'Show all companies'))))`)},
     ${STATE('People: nobody without an email or number', `h(U.Card, null, h('p', { style: { margin: 0 } }, 'Nobody is missing an email or number.'))`)},
@@ -214,6 +221,7 @@ const PHONE = shell(`h(U.PageHeader, { title: 'Accounts register', description: 
   ${SHOW},
   ${READS},
   ${LISTS.map(([title, text, rows]) => `h('section', { className: 'stack' }, h('div', { className: 'lh' }, h('h2', null, ${T(`${title} (${rows.length})`)}), h('p', null, ${T(text)})), h('ul', { className: 'regcards' }, ${rows.map(CARD).join(', ')}))`).join(',\n  ')},
+  h('section', { className: 'stack' }, h('div', { className: 'lh' }, h('h2', null, 'Not in the workspace (6)'), h('p', null, ${T(OUTTEXT)})), ${FORMER}, ${OUTBTN(true)}),
   ${UNCHECKED}`);
 
 const PEOPLEPHONE = shell(`h(U.PageHeader, { title: 'Accounts register' }),
@@ -240,16 +248,16 @@ const HOME = home(`${TILES('tiles4')},
 const PHONEHOME = home(`${TILES('tiles2')}, ${NEEDS}`);
 
 module.exports = [
-  page('RegisterSaysAttentionScreen', 1440, 1700, 'Slice 2 · Needs attention in three lists, the most urgent first; each row says what Google or RingCentral said at the last read', ATTENTION),
+  page('RegisterSaysAttentionScreen', 1440, 2300, 'Slice 2 · Needs attention in three lists, the most urgent first; each row says what Google or RingCentral said at the last read', ATTENTION),
   page('RegisterSaysConfirmScreen', 1440, 1700, 'Slice 3 · Confirm it’s off (today: Record as closed), only for an account the workspace can’t check', over(ATTENTION, CONFIRM_DLG)),
   page('RegisterSaysEmailsScreen', 1440, 1100, 'Slice 2 · Company emails: the state in Google’s own words for people who left; nothing to press when it is off', EMAILS),
   page('RegisterSaysNumbersScreen', 1440, 1000, 'Slice 5 · RingCentral numbers: search by extension, and the filter by company', NUMBERS),
   page('RegisterSaysPeopleScreen', 1440, 1300, 'Slice 7 · People: who has what, and what is not recorded', PEOPLETAB),
   page('RegisterSaysPersonScreen', 1440, 1300, 'Slice 6 · One person’s accounts, as an administrator sees it (IT specialists have no Open their page)', over(PEOPLETAB, RILEY)),
   page('RegisterSaysStatesScreen', 1440, 3300, 'Rarer rows: confirmed off but on, not recorded, marked as known, renamed, someone else’s now, still used here, old reads, checks off, replaced and turned off early', STATES),
-  page('RegisterSaysAlertsScreen', 1440, 1900, 'The alert on top when nothing is still on, the reads line, a search with no match, and what the emergency administrator sees', ALERTS),
+  page('RegisterSaysAlertsScreen', 1440, 2150, 'The alert on top when nothing is still on, the reads line, a search with no match, and what the emergency administrator sees', ALERTS),
   page('RegisterSaysHomeScreen', 1440, 800, 'Slice 4 · Home: Google accounts still active for people who left, and accounts to check by hand', HOME, true),
-  page('RegisterSaysPhoneScreen', 390, 3200, 'Phone: the three lists as cards, what the read says under each account', PHONE),
+  page('RegisterSaysPhoneScreen', 390, 4000, 'Phone: the three lists as cards, what the read says under each account', PHONE),
   page('RegisterSaysPeoplePhoneScreen', 390, 2100, 'Phone: People as cards', PEOPLEPHONE),
   page('RegisterSaysPersonPhoneScreen', 390, 900, 'Phone: one leaver’s accounts, as an IT specialist sees them', over(PEOPLEPHONE, CASEY)),
   page('RegisterSaysHomePhoneScreen', 390, 1300, 'Phone: the home rows', PHONEHOME, true),
