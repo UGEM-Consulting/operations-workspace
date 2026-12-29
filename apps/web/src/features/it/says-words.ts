@@ -1,0 +1,142 @@
+import type { AccountsRegister, RegisterSays } from '../../lib/api-schemas.ts';
+import type { StatusTone } from '../../components/ui/status-badge.tsx';
+import { dayLabel } from '../../lib/navigation.ts';
+import { phoneKeyOf, phoneLabel } from '../../lib/phone.ts';
+import { accountId, showAccount, stateOf, whose, whyWords, type Account, type Board, type Seat } from './register-words.ts';
+
+// Section 99, slice 2: the words of what Google and RingCentral say on the Accounts register. The API decides each row's list, state
+// and button; this only words them, in the service's own words.
+export type Line = RegisterSays['lines'][number];
+export type Extra = RegisterSays['extras'][number];
+/** Text with the times in it, which show in the reader's own time. */
+export type Words = (string | { at: string })[];
+/** One row of a list on Needs attention: an account with its line, a leaver's RingCentral user with no row of its own, a load board seat or account. */
+export type ListRow = { id: string } & ({ type: 'ACCOUNT'; account: Account; line?: Line } | { type: 'EXTRA'; extra: Extra } | { type: 'SEAT'; seat: Seat; board?: Board } | { type: 'BOARD'; board: Board });
+export interface RegisterListRows { key: string; rows: ListRow[] }
+
+const list = (items: string[]) => new Intl.ListFormat('en-US').format(items), first = (name: string) => name.split(' ')[0];
+const NAME: Record<string, string> = { GOOGLE: 'Google', RINGCENTRAL: 'RingCentral' };
+const nameOf = (service: string) => NAME[service] ?? 'It';
+/** "Bluebird's Google"; the main company's is only "Google". */
+const ofMc = (service: string, mcName: string | null) => mcName ? `${whose(mcName)} ${nameOf(service)}` : nameOf(service);
+const ON: Record<string, string> = { ACTIVE: 'Active in Google', ENABLED: 'Enabled in RingCentral', NOT_ACTIVATED: 'Not activated in RingCentral', UNKNOWN: 'In RingCentral, with a status the workspace doesn’t know' };
+const OFF: Record<string, string> = { SUSPENDED: 'Suspended in Google', ARCHIVED: 'Archived in Google', DISABLED: 'Disabled in RingCentral', NO_USER: 'In RingCentral with no user', OFF: 'Off', SOMEONE_ELSE: 'Someone else’s now' };
+const LEFT_OPEN: { label: string; tone: StatusTone } = { label: 'Still open for someone who left', tone: 'danger' };
+
+/** As the API names a row: its kind, and the email in lower case or the number's digits. */
+export const saysId = (account: { kind: string; value: string }) => `${account.kind}:${account.kind === 'EMAIL' ? account.value.trim().toLowerCase() : phoneKeyOf(account.value)}`;
+
+export function badgeOf(account: Account, line?: Line): { label: string; tone: StatusTone } {
+  if (line?.state === 'ON') return { label: 'Still on', tone: 'danger' };
+  if (line?.state) return { label: line.state === 'NOT_FOUND' ? account.kind === 'EMAIL' ? 'Not in Google' : 'Not in RingCentral' : OFF[line.state] ?? 'Off', tone: 'neutral' };
+  return line?.list === 'BY_HAND' || line?.list === 'NUMBERS_OPEN' ? LEFT_OPEN : stateOf(account);
+}
+/** What the read says of a row that is on, or why none does: the line under its badge. */
+export function readWords(account: Account, line?: Line): { on: boolean; words: Words } | null {
+  const { read, unread } = line ?? {};
+  if (line?.state === 'ON' && read) {
+    if (read.ownUser) return { on: true, words: [ownUserWords(account.holders.find(holder => holder.status === 'LEFT')?.name ?? null, read.state, read.ownUser.extension), ...(read.since ? [' on ', { at: read.since }, ', the last read'] : [])] };
+    return { on: true, words: [...onWords(read.state, read.main, read.since), ...(read.signedIn ? [`. Signed in ${dayLabel(read.signedIn, !read.signedIn.startsWith(String(new Date().getFullYear())))}${read.signedInAfter ? ', after their last day' : ''}`] : [])] };
+  }
+  if (!unread) return null;
+  const where = ofMc(unread.service, unread.mcName);
+  switch (unread.why) {
+    case 'CHECKS_OFF': return { on: false, words: [`Not checked: ${where} checks are off`] };
+    case 'NOT_READ': return { on: false, words: [`Not checked: ${where} hasn’t been read yet`] };
+    case 'OLD': return { on: false, words: [`Not checked: ${where} hasn’t been read since `, { at: unread.since ?? '' }] };
+    case 'TEST_USERS': return { on: false, words: [`Not checked: only the test users of ${where} are read`] };
+    default: return { on: false, words: [`Not checked: no connected ${nameOf(unread.service)} account covers this ${account.kind === 'EMAIL' ? 'email' : 'number'}`] };
+  }
+}
+const onWords = (state: string, main: string | null, since: string | null): Words => [`${ON[state] ?? 'On'}${main ? ` as ${main}` : ''}`, ...(since ? [' on ', { at: since }, ', the last read'] : [])];
+const ownUserWords = (name: string | null, state: string, extension: string | null) => `The number is off, but ${name ? whose(first(name)) : 'their'} RingCentral user is ${state === 'ENABLED' ? 'still enabled' : state === 'NOT_ACTIVATED' ? 'not activated, so not off' : 'still there'}${extension ? ` (ext. ${extension})` : ''}`;
+
+/** People here who use an account whose owner left: turning it off would stop their work. */
+function stillUsed(users: { name: string }[]) {
+  const one = users.length === 1;
+  return `${list(users.map(user => user.name))} still ${one ? 'uses' : 'use'} it, so don’t turn it off. Change its password and sign out its other devices, then ask ${one ? `${whose(first(users[0].name))} manager to record it` : 'the manager of whoever it belongs to now to record it'}.`;
+}
+const answered = (what: string, closure: Account['closure']) => `${what}${closure?.by ? ` by ${closure.by}` : ''}${closure?.on ? `${closure.by ? ',' : ''} ${dayLabel(closure.on)}` : ''}`;
+const knownWords = (known: Line['known']) => known ? ` Marked as known${known.by ? ` by ${known.by}` : ''}: ${known.note}` : '';
+/** Why a row is where it is, and what to do about it. */
+export function lineWords(account: Account, line?: Line): Words | null {
+  if (!line) return only(whyWords(account));
+  const { read } = line, on = line.state === 'ON', leaver = account.holders.find(holder => holder.status === 'LEFT');
+  if (line.state === 'SOMEONE_ELSE') {
+    const { now } = read ?? {};
+    return [!now ? 'Its user is someone else’s now.' : now.by === 'SIGN_IN' ? `Now ${whose(now.name)} staff sign-in.` : now.by === 'ALIAS' ? `Now another address of ${whose(now.name)} Google account.` : `Now on ${whose(now.name)} RingCentral user.`];
+  }
+  if (line.usedOff) return [`${list(account.users.map(user => user.name))} ${account.users.length === 1 ? 'is' : 'are'} recorded as using it, but it is off. Ask ${account.users.length === 1 ? `${whose(first(account.users[0].name))} manager` : 'their managers'} to correct the record.`];
+  const reason = account.reason === 'CLOSED_BY_REMOVAL' ? on && !read?.ownUser ? 'IT’s finished removal lists it, but it is still on.' : line.list === 'BY_HAND' ? 'IT’s finished removal lists it, but it was still on when it was last read.' : on ? 'IT’s finished removal lists it.' : 'On IT’s finished removal.'
+    : account.reason === 'CHECKED' ? `${answered('Confirmed off', account.closure)}${on ? ', but it is on' : line.list === 'BY_HAND' ? ', but it was still on when it was last read' : ''}.${account.closure?.note ? ` ${account.closure.note}` : ''}`
+      : account.reason === 'CLOSED_ELSEWHERE' ? `${answered(leaver ? `Closed on ${whose(leaver.name)} page` : 'Closed', account.closure)}${on ? ', but it is on' : line.list === 'BY_HAND' ? ', but it was still on when it was last read' : ''}.${on || line.list ? '' : ' Only an administrator can open it again, there.'}`
+        : whyWords(account);
+  if (on) return [[account.users.length ? stillUsed(account.users) : reason, ...line.signsIn.map(seat => `${seat.name} signs in to ${seat.board} with it. Move that sign-in first.`)].filter(Boolean).join(' ') + knownWords(line.known)];
+  if (line.half) return [`Its ${line.half === 'EMAIL' ? 'email is still on in Google' : 'number is still on in RingCentral'}. Turn that off first, then record this one as closed.`];
+  if (line.list === 'BY_HAND' && account.users.length) return [stillUsed(account.users)];
+  if (line.list || !read) return only(reason);
+  // Off by a read: why nothing is asked, and its date once it is old.
+  const dated: Words = read.since ? ['On ', { at: read.since }, ', the last read.'] : [];
+  const said = line.openAt ? `Their account at ${line.openAt} is still open in the workspace.` : ['ON_REMOVAL', 'CLOSED_BY_REMOVAL', 'CHECKED', 'CLOSED_ELSEWHERE'].includes(account.reason ?? '') ? reason : null;
+  return said ? dated.length ? [`${said} `, ...dated] : [said] : dated.length ? dated : ['Last read ', { at: read.at }, '.'];
+}
+const only = (text: string | null): Words | null => text ? [text] : null;
+/** A leaver's RingCentral user with no row of its own. */
+export function extraWords(extra: Extra): { read: Words; why: string } {
+  const people = list(extra.names);
+  const read: Words = extra.why === 'MOVED' ? [ownUserWords(extra.name, extra.state, extra.extension), ...(extra.since ? [' on ', { at: extra.since }, ', the last read'] : [])] : onWords(extra.state, null, extra.since);
+  return { read, why: `${extra.why === 'NO_RECORD' ? 'The workspace has no record of this number.' : extra.why === 'RECORDED_HERE' ? `The number is recorded for ${people} now, but it is still on ${whose(first(extra.name))} user.` : people ? `The number is recorded for ${people} now.` : 'The number recorded for them isn’t on this user.'}${knownWords(extra.known)}` };
+}
+
+const n = (count: number, one: string, many: string) => count === 1 ? `1 ${one}` : `${count} ${many}`;
+/** The alert on top: the first that fits, and what else there is. emergency: RingCentral isn't theirs to see, so it isn't named. */
+export function alertOf(says: RegisterSays, emergency: boolean): { tone: 'danger' | 'warning' | 'info' | 'success'; title: string; words: Words } {
+  const { stillOn, marked, numbersOpen, byHand, fix } = says.counts;
+  const rest = [{ key: 'numbersOpen', words: numbersOpen ? n(numbersOpen, 'number still open', 'numbers still open') : '' }, { key: 'byHand', words: byHand ? `${byHand} to check by hand` : '' }, { key: 'fix', words: fix ? n(fix, 'record to correct', 'records to correct') : '' }, { key: 'marked', words: marked ? `${marked} marked as known` : '' }];
+  const also = (key: string) => { const others = rest.filter(item => item.words && item.key !== key).map(item => item.words); return others.length ? `Also: ${list(others)}.` : ''; };
+  // "a, b and c", as the design writes it.
+  const text = (key: string, before = '') => [[before, also(key).replace(/, and /, ' and ')].filter(Boolean).join(' ')].filter(Boolean);
+  if (stillOn) return { tone: 'danger', title: n(stillOn, 'account is still on for someone who left', 'accounts are still on for people who left'), words: text('stillOn') };
+  if (numbersOpen) return { tone: 'warning', title: n(numbersOpen, 'number still open for someone who left', 'numbers still open for people who left'), words: text('numbersOpen', 'This goes by the workspace’s records only.') };
+  if (byHand) return { tone: 'warning', title: n(byHand, 'account of someone who left to check by hand', 'accounts of people who left to check by hand'), words: text('byHand') };
+  if (fix) return { tone: 'warning', title: n(fix, 'record to correct', 'records to correct'), words: text('fix', 'A record is missing, wrong or out of date.') };
+  if (marked) return { tone: 'info', title: n(marked, 'account is still on, marked as known', 'accounts are still on, marked as known'), words: ['Its row says who marked it, and why.'] };
+  if (says.oldReads.length) return { tone: 'warning', title: 'Nothing flagged, but not everything was read', words: says.oldReads.flatMap((old, index) => [`${index ? ' ' : ''}${ofMc(old.service, old.mcName)} hasn’t been read since `, { at: old.since }, '.']) };
+  const read = ['GOOGLE', ...(emergency ? [] : ['RINGCENTRAL'])], done = read.filter(service => says.reads.some(one => one.service === service)).map(nameOf), not = read.map(nameOf).filter(name => !done.includes(name));
+  return { tone: 'success', title: 'Nothing flagged', words: [done.length ? `Nothing needs attention at the last read of ${list(done)}.${not.length ? ` ${not[0]} hasn’t been read.` : ''}` : `Nothing needs attention in the workspace’s records. ${list(not)} ${not.length > 1 ? 'haven’t' : 'hasn’t'} been read.`] };
+}
+/** When both were last read, with a line of its own for each account that isn't as it should be. */
+export function readsLines(says: RegisterSays): Words[] {
+  const several = says.reads.some(read => read.several);
+  const last: Words = says.reads.length ? ['Last read: ', ...says.reads.flatMap((read, index): Words => [`${index ? ', ' : ''}${nameOf(read.service)} `, { at: read.at }]), `${several ? says.reads.length > 1 ? ' (the oldest of each)' : ' (the oldest)' : ''}. A change made there since then shows after the next read.`] : [];
+  return [...(last.length ? [last] : []), ...says.exceptions.map(({ service, mcName, why, since }): Words => why === 'FAILING' ? [`Couldn’t read ${ofMc(service, mcName)} since `, { at: since ?? '' }, ', showing that read.'] : [`${ofMc(service, mcName)} ${why === 'CHECKS_OFF' ? 'checks are off' : 'hasn’t been read yet'}.`])];
+}
+
+const LISTS: Record<string, [string, string]> = {
+  STILL_ON: ['Still on for people who left', 'They may still be able to sign in or call. Turn each one off in Google or RingCentral, unless its row says people here still use it. It leaves this list after the next read.'],
+  NUMBERS_OPEN: ['Numbers still open for people who left', 'These go by the workspace’s records only. RingCentral isn’t shown to the emergency administrator.'],
+  BY_HAND: ['Check by hand', 'The workspace can’t see whether these are off. Check each one in Google, RingCentral or the load board.'],
+  FIX: ['Records to correct', 'A record is missing, wrong or out of date.'] };
+export const listTitle = (key: string) => LISTS[key]?.[0] ?? 'More to check';
+/** What a list is; Still on says how many of each it holds. */
+export function listText({ key, rows }: RegisterListRows, emergency: boolean): string {
+  const text = LISTS[key]?.[1] ?? '';
+  if (key !== 'STILL_ON') return text;
+  const emails = rows.filter(row => row.type === 'ACCOUNT' && row.account.kind === 'EMAIL').length, numbers = rows.length - emails;
+  return `${list([emails ? n(emails, 'email', 'emails') : '', numbers ? n(numbers, 'number', 'numbers') : ''].filter(Boolean))}. ${emergency ? text.replace(' or call', '').replace('Google or RingCentral', 'Google') : text}`;
+}
+/** The API's lists, each row found; one the page doesn't have (a newer kind) is left out. */
+export function listsOf(data: AccountsRegister, says: RegisterSays): RegisterListRows[] {
+  const accounts = new Map(data.accounts.map(account => [saysId(account), account])), lines = new Map(says.lines.map(line => [line.id, line]));
+  return says.lists.map(({ key, rows }) => ({ key, rows: rows.flatMap(({ type, id }): ListRow[] => {
+    const account = accounts.get(id), extra = says.extras.find(item => item.id === id), seat = data.seats.find(item => item.id === id), board = data.boards.find(item => item.id === id);
+    if (type === 'ACCOUNT') return account ? [{ id: accountId(account), type, account, line: lines.get(id) }] : [];
+    if (type === 'EXTRA') return extra ? [{ id: `reg-${id}`, type, extra }] : [];
+    if (type === 'SEAT') return seat ? [{ id: `reg-seat-${id}`, type, seat, board: data.boards.find(item => item.id === seat.accountId) }] : [];
+    return type === 'BOARD' && board ? [{ id: `reg-over-${id}`, type, board }] : [];
+  }) })).filter(entry => entry.rows.length);
+}
+/** The compare page, at the account and the list that hold this row; never the email or number in the address. */
+export const compareHref = (kind: string, account: string | null, known: boolean) => `/it/accounts-register/${kind === 'EMAIL' ? 'google' : 'ringcentral'}?list=${known ? 'known' : 'left'}${account ? `&account=${encodeURIComponent(account)}` : ''}`;
+export const showNumber = (extra: Extra) => `${phoneLabel(extra.number)}${extra.extension && extra.why !== 'MOVED' ? `, ext. ${extra.extension}` : ''}`;
+export const rowName = (row: ListRow) => row.type === 'ACCOUNT' ? showAccount(row.account) : row.type === 'EXTRA' ? showNumber(row.extra) : row.type === 'SEAT' ? `${whose(row.seat.name)} seat on ${row.board?.name ?? 'a load board account'}` : row.board.name;

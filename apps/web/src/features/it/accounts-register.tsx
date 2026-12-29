@@ -2,23 +2,26 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { CircleCheck, Ellipsis, ExternalLink, Mail, PenLine, Phone, Search } from 'lucide-react';
+import { CircleCheck, CircleHelp, Ellipsis, ExternalLink, Mail, PenLine, Phone, Search, TriangleAlert, Undo2 } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu, type MenuEntry } from '@/components/ui/dropdown-menu';
 import { Input, inputClass } from '@/components/ui/field';
-import { Badge } from '@/components/ui/status-badge';
+import { LocalTime } from '@/components/ui/local-time';
+import { Badge, type StatusTone } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { Tabs, TabsSelect } from '@/components/ui/tabs';
 import { focusRow, rowButton } from '@/components/row-focus';
 import { csvCell } from '@/features/dispatch/existing-csv';
 import { seatState, seatWords } from '@/features/load-boards/seat-count';
-import type { AccountsRegister } from '@/lib/api-schemas';
+import type { AccountsRegister, RegisterSays } from '@/lib/api-schemas';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
+import { dayLabel } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
-import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagged, hasSeatNumber, heldWords, isOver, kindWords, leavers, nobodyHere, offersMailbox, owned, provider, seatMatches, showAccount, stateOf, tabOf, unchecked, usedWords, whyWords, whose, withoutMailbox, type Account, type Board, type Seat } from './register-words';
+import { alertOf, badgeOf, compareHref, extraWords, lineWords, listsOf, listText, listTitle, readsLines, readWords, rowName, saysId, showNumber, type Extra, type Line, type ListRow, type Words } from './says-words';
+import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagged, hasSeatNumber, heldWords, isOver, kindWords, leavers, nobodyHere, offersMailbox, owned, provider, seatMatches, showAccount, tabOf, unchecked, usedWords, whyWords, whose, withoutMailbox, type Account, type Board, type Seat } from './register-words';
 
 /** What an account's seats are (section 86): Truckstop bills per seat; a DAT account has a number of seats, or none recorded yet. */
 const seatsOf = (board: Board) => board.placeholder ? { text: `${board.used} used`, note: 'Not a real account' } : board.billing === 'PER_SEAT' ? { text: `${board.used} used`, note: 'Billed per seat' }
@@ -30,11 +33,17 @@ const wide = 'max-sm:min-h-10 max-sm:flex-1';
 /** row: the row that asked, whose button gets the focus back. menu: it was asked from its menu, whose item is gone by then. */
 type Asking = { row: string; menu?: boolean } & ({ as: 'mailbox' | 'notMailbox' | 'close' | 'notClosed'; account: Account } | { as: 'seats'; board: Board });
 
+const Said = ({ words }: { words: Words }) => <>{words.map((word, index) => typeof word === 'string' ? word : <LocalTime key={index} iso={word.at} format="when" />)}</>;
+/** What the read says under a badge: red while it is on, grey when nothing was read. */
+const ReadLine = ({ on, words }: { on: boolean; words: Words }) => { const Icon = on ? TriangleAlert : CircleHelp; return <span className={cn('flex max-w-80 items-start gap-1.5 text-sm', on ? 'font-medium' : 'text-muted-foreground')}><Icon aria-hidden="true" className={cn('mt-0.5 size-4 shrink-0', on && 'text-danger')} /><span className="min-w-0 [overflow-wrap:anywhere]"><Said words={words} /></span></span>; };
+
 /**
  * Section 67 part 2 and section 87: the Accounts register. Each flagged row says why, with one button for what to do next; the API
  * decides the reason. Load board accounts show seats, never "paid" (section 86). The export never includes load board sign-ins.
+ * Section 99: with says, what the last read of Google and RingCentral says decides each leaver's list, state and button, the most
+ * urgent first; without it (an older API, or a failed answer) the page is as it was.
  */
-export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
+export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says?: RegisterSays } }) {
   const router = useRouter();
   const [tab, setTab] = useState('attention'), [search, setSearch] = useState('');
   const [asking, setAsking] = useState<Asking | null>(null), [value, setValue] = useState('');
@@ -46,10 +55,14 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
   const boardOf = (seat: Seat) => data.boards.find(board => board.id === seat.accountId);
   const attention = data.accounts.filter(flagged), held = attention.filter(account => account.heldBy), over = data.boards.filter(isOver), seatsLeft = data.seats.filter(seat => seat.memberStatus === 'LEFT');
   const total = attention.length + over.length + seatsLeft.length, blind = unchecked(data.boards);
+  const says = data.says, lines = new Map(says?.lines.map(line => [line.id, line])), lineOf = (account: Account) => lines.get(saysId(account));
+  const matches = (row: ListRow) => row.type === 'ACCOUNT' ? accountMatches(row.account, search) : row.type === 'SEAT' ? seatMatches(row.seat, row.board, search) : row.type === 'BOARD' ? boardMatches(row.board, data.seats, search)
+    : accountMatches({ value: row.extra.number, holders: [row.extra], users: [] }, search);
+  const lists = says ? listsOf(data, says).map(entry => ({ ...entry, found: entry.rows.filter(matches) })).filter(entry => entry.found.length) : [];
   const found = { attention: attention.filter(account => accountMatches(account, search)), over: over.filter(board => boardMatches(board, data.seats, search)), seats: seatsLeft.filter(seat => seatMatches(seat, boardOf(seat), search)),
     emails: data.accounts.filter(account => account.kind === 'EMAIL' && accountMatches(account, search)), numbers: data.accounts.filter(account => account.kind === 'NUMBER' && accountMatches(account, search)),
     boards: data.boards.filter(board => boardMatches(board, data.seats, search)) };
-  const tabs = [{ key: 'attention', label: 'Needs attention', count: found.attention.length + found.over.length + found.seats.length }, { key: 'emails', label: 'Company emails', count: found.emails.length },
+  const tabs = [{ key: 'attention', label: 'Needs attention', count: says ? lists.reduce((sum, entry) => sum + entry.found.length, 0) : found.attention.length + found.over.length + found.seats.length }, { key: 'emails', label: 'Company emails', count: found.emails.length },
     { key: 'numbers', label: 'RingCentral numbers', count: found.numbers.length }, { key: 'boards', label: 'Load boards', count: found.boards.length }];
   const q = search.trim(), count = tabs.find(item => item.key === tab)?.count ?? 0;
 
@@ -83,7 +96,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
   }
   function exportCsv() {
     const lines = [['Kind', 'Email or number', 'State', 'Held by', 'Used by'].join(','), ...data.accounts.map(account => [kindWords(account.kind), showAccount(account),
-      stateOf(account).label, account.holders.map(holder => `${holder.name}${holder.status === 'LEFT' ? ' (left)' : ''}`).join('; '), [...account.users, ...(account.keptFor ?? []).filter(keeper => !account.users.some(user => user.memberId === keeper.memberId))].map(user => user.name).join('; ')].map(csvCell).join(',')),
+      badgeOf(account, lineOf(account)).label, account.holders.map(holder => `${holder.name}${holder.status === 'LEFT' ? ' (left)' : ''}`).join('; '), [...account.users, ...(account.keptFor ?? []).filter(keeper => !account.users.some(user => user.memberId === keeper.memberId))].map(user => user.name).join('; ')].map(csvCell).join(',')),
     '', ['Load board account', 'Provider', 'Company', 'Seats', 'Seats used'].join(','),
     ...data.boards.map(board => [board.name, provider(board), board.company ?? '', board.paidSeats === null ? '' : String(board.paidSeats), String(board.used)].map(csvCell).join(','))];
     const url = URL.createObjectURL(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' })), link = document.createElement('a');
@@ -95,8 +108,22 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
   /** One button and, when there is more, a menu; the row is found again by its id. */
   const actions = (id: string, about: string, main: ReactNode, menu: MenuEntry[] = []) => !main && !menu.length ? null : <span id={id} data-row className="flex items-center justify-end gap-2 max-sm:w-full max-sm:justify-start">{main}
     {menu.length > 0 && <DropdownMenu label={`More for ${about}`} triggerIcon={Ellipsis} className="shrink-0" align="end" items={menu} />}</span>;
+  /** A leaver's row: the button and menu the API chose. */
+  const lineActions = (account: Account, line: Line) => {
+    const row = accountId(account), about = showAccount(account);
+    const all: Record<string, { label: string; icon: typeof Mail; href?: string; run: (menu: boolean) => void } | null> = {
+      REMOVAL: account.removalId ? { label: 'Open removal', icon: ExternalLink, href: `/it/tasks/removals/${account.removalId}`, run: () => router.push(`/it/tasks/removals/${account.removalId}`) } : null,
+      COMPARE: { label: `Compared with ${account.kind === 'EMAIL' ? 'Google' : 'RingCentral'}`, icon: ExternalLink, href: compareHref(account.kind, line.account, !!line.known), run: () => router.push(compareHref(account.kind, line.account, !!line.known)) },
+      MAILBOX: { label: `Record as ${owned(account.kind)}`, icon: account.kind === 'NUMBER' ? Phone : Mail, run: menu => ask({ as: 'mailbox', account, row, menu }) },
+      CLOSE: account.closing ? { label: 'Record as closed', icon: CircleCheck, run: menu => ask({ as: 'close', account, row, menu }) } : null,
+      NOT_CLOSED: account.closure?.id ? { label: 'Not closed', icon: Undo2, run: menu => ask({ as: 'notClosed', account, row, menu }) } : null };
+    const main = line.button ? all[line.button] : null;
+    return actions(row, about, main && (main.href ? open(main.href, main.label, about) : <Button size="sm" variant="outline" className={wide} aria-label={`${main.label}: ${about}`} onClick={() => main.run(false)}>{main.label}</Button>),
+      line.menu.flatMap(key => { const item = all[key]; return item ? [{ label: item.label, icon: item.icon, onSelect: () => item.run(true) }] : []; }));
+  };
   const accountActions = (account: Account) => {
-    const row = accountId(account), about = showAccount(account), removal = account.removalId ? `/it/tasks/removals/${account.removalId}` : null;
+    const row = accountId(account), about = showAccount(account), removal = account.removalId ? `/it/tasks/removals/${account.removalId}` : null, line = lineOf(account);
+    if (line) return lineActions(account, line);
     const toMailbox = (menu: boolean) => ask({ as: 'mailbox', account, row, menu });
     if (account.closing && canChange) return actions(row, about, <Button size="sm" variant="outline" className={wide} aria-label={`Record as closed: ${about}`} onClick={() => ask({ as: 'close', account, row })}>Record as closed</Button>,
       [...(removal ? [{ label: 'Open removal', icon: ExternalLink, onSelect: () => router.push(removal) }] : []), ...(offersMailbox(account) ? [{ label: `Record as ${owned(account.kind)}`, icon: account.kind === 'NUMBER' ? Phone : Mail, onSelect: () => toMailbox(true) }] : [])]);
@@ -112,13 +139,37 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
   };
   const nothing = q ? <div className="space-y-3 px-5 py-6"><p className="text-sm">Nothing matches “{q}” here.</p><Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => { setSearch(''); document.getElementById(SEARCH)?.focus(); }}>Clear search</Button></div>
     : <p className="px-5 py-6 text-sm text-muted-foreground">Nothing here.</p>;
+  const state = (badge: { label: string; tone: StatusTone }, read: { on: boolean; words: Words } | null, why: (Words | string | null | undefined)[]) => <span className="flex flex-col items-start gap-1 max-sm:[&>span]:max-w-full max-sm:[&>span]:whitespace-normal"><Badge {...badge} />{read && <ReadLine {...read} />}
+    {why.map((words, index) => words && words.length > 0 && <span key={index} className="max-w-80 text-xs text-muted-foreground [overflow-wrap:anywhere]"><Said words={typeof words === 'string' ? [words] : words} /></span>)}</span>;
+  const valueCell = (account: Account, kinds: boolean) => <span className="flex flex-col xl:min-w-72"><span className={account.kind === 'EMAIL' ? 'break-all' : 'whitespace-nowrap'}>{showAccount(account)}</span>{kinds && <span className="text-xs font-normal text-muted-foreground">{kindWords(account.kind)}</span>}</span>;
+  const holdersCell = (account: Account) => <ul className="space-y-1">{account.holders.map(holder => <li key={holder.memberId}>{person(holder)}<span className="block text-xs text-muted-foreground">{heldWords(holder, account)}</span></li>)}
+    {!account.holders.length && <li className="text-muted-foreground">Nobody</li>}{account.users.length > 0 && <li className="text-xs text-muted-foreground">{usedWords(account)}</li>}</ul>;
+  const stateCell = (account: Account) => { const line = lineOf(account); return state(badgeOf(account, line), readWords(account, line), [lineWords(account, line), account.mailbox?.note]); };
   const accountTable = (rows: Account[], caption: string, kinds = false) => <Table caption={caption} rows={rows} rowKey={accountId} className="mt-3 border-t border-border" empty={nothing} columns={[
-    { key: 'value', label: 'Email or number', primary: true, cell: account => <span className="flex flex-col xl:min-w-72"><span className={account.kind === 'EMAIL' ? 'break-all' : 'whitespace-nowrap'}>{showAccount(account)}</span>{kinds && <span className="text-xs font-normal text-muted-foreground">{kindWords(account.kind)}</span>}</span> },
-    { key: 'holders', label: 'Held by', cell: account => <ul className="space-y-1">{account.holders.map(holder => <li key={holder.memberId}>{person(holder)}<span className="block text-xs text-muted-foreground">{heldWords(holder, account)}</span></li>)}
-      {!account.holders.length && <li className="text-muted-foreground">Nobody</li>}{account.users.length > 0 && <li className="text-xs text-muted-foreground">{usedWords(account)}</li>}</ul> },
-    { key: 'state', label: 'State', cell: account => <span className="flex flex-col items-start gap-1 max-sm:[&>span]:max-w-full max-sm:[&>span]:whitespace-normal"><Badge {...stateOf(account)} />{[whyWords(account), account.mailbox?.note].filter(Boolean).map(line => <span key={line} className="max-w-80 text-xs text-muted-foreground">{line}</span>)}</span> },
+    { key: 'value', label: 'Email or number', primary: true, cell: account => valueCell(account, kinds) },
+    { key: 'holders', label: 'Held by', cell: holdersCell },
+    { key: 'state', label: 'State', cell: stateCell },
     { key: 'action', label: 'Actions', srOnly: true, align: 'right', cell: accountActions },
   ]} />;
+  /** Section 99: one list of Needs attention. Load board seats and accounts are rows like the rest. */
+  const plain = (title: string, kind: string) => <span className="flex flex-col xl:min-w-72"><span className="[overflow-wrap:anywhere]">{title}</span><span className="text-xs font-normal text-muted-foreground">{kind}</span></span>;
+  const gone = (item: { name: string; memberId?: string; leftOn?: string | null }) => <span>{item.memberId ? person({ memberId: item.memberId, name: item.name }) : item.name}<span className="block text-xs text-muted-foreground">Left{item.leftOn ? ` ${dayLabel(item.leftOn, !item.leftOn.startsWith(String(new Date().getFullYear())))}` : ''}</span></span>;
+  const seatActions = (seat: Seat, row: ListRow) => actions(row.id, rowName(row), seat.removalId ? open(`/it/tasks/removals/${seat.removalId}`, 'Open removal', rowName(row)) : open(boardHref(seat.accountId), 'Open account', rowName(row)));
+  const boardActions = (board: Board, row: string) => actions(row, board.name, open(boardHref(board.id), 'Open account', board.name), canChange ? [{ label: 'Edit number of seats', icon: PenLine, onSelect: () => editSeats(board, row, true) }] : []);
+  const extraActions = (extra: Extra, row: ListRow) => actions(row.id, rowName(row), extra.removalId ? open(`/it/tasks/removals/${extra.removalId}`, 'Open removal', rowName(row)) : open(compareHref('NUMBER', extra.account, !!extra.known), 'Compared with RingCentral', rowName(row)));
+  const LEFT_OPEN = { label: 'Still open for someone who left', tone: 'danger' as const };
+  const listTable = (rows: ListRow[], caption: string) => <Table caption={caption} rows={rows} rowKey={row => row.id} className="mt-3 border-t border-border" columns={[
+    { key: 'value', label: 'Account', primary: true, cell: row => row.type === 'ACCOUNT' ? valueCell(row.account, true) : row.type === 'EXTRA' ? plain(showNumber(row.extra), 'RingCentral number') : row.type === 'SEAT' ? plain(`Seat on ${row.board?.name ?? 'a load board account'}`, 'Load board seat') : plain(row.board.name, 'Load board account') },
+    { key: 'holders', label: 'Held by', cell: row => row.type === 'ACCOUNT' ? holdersCell(row.account) : row.type === 'EXTRA' ? gone(row.extra) : row.type === 'SEAT' ? gone({ ...row.seat, leftOn: leftOn.get(row.seat.memberId) }) : seatWords({ used: row.board.used, seats: row.board.paidSeats ?? 0 }) },
+    { key: 'state', label: 'State', cell: row => {
+      if (row.type === 'ACCOUNT') return stateCell(row.account);
+      if (row.type === 'EXTRA') { const { read, why } = extraWords(row.extra); return state({ label: 'Still on', tone: 'danger' }, { on: true, words: read }, [why]); }
+      if (row.type === 'SEAT') return state(LEFT_OPEN, { on: false, words: [`Not checked: the workspace isn’t connected to ${row.board ? provider(row.board) : 'load boards'}`] }, [row.seat.removalId ? 'On their open removal.' : 'No open removal lists it.']);
+      return state({ label: `Over by ${row.board.used - (row.board.paidSeats ?? 0)}`, tone: 'warning' }, null, ['End a seat nobody needs, or change the number of seats.']);
+    } },
+    { key: 'action', label: 'Actions', srOnly: true, align: 'right', cell: row => row.type === 'ACCOUNT' ? accountActions(row.account) : row.type === 'EXTRA' ? extraActions(row.extra, row) : row.type === 'SEAT' ? seatActions(row.seat, row) : boardActions(row.board, row.id) },
+  ]} />;
+  const leftOn = new Map(data.accounts.flatMap(account => account.holders.map(holder => [holder.memberId, holder.leftOn])));
   const editSeats = (board: Board, row: string, menu = false) => ask({ as: 'seats', board, row, menu });
   const seatRow = (key: string, title: ReactNode, why: string | null, buttons: ReactNode) => <li key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border px-4 py-3 text-sm sm:px-5"><span className="min-w-0"><span className="block">{title}</span>{why && <span className="block text-xs text-muted-foreground">{why}</span>}</span>{buttons}</li>;
   const uncheckedList = (blind.noSeats.length > 0 || blind.unknown.length > 0) && <div className="text-sm text-muted-foreground"><p>Not checked by the register:</p><ul className="list-disc space-y-1 pl-5">
@@ -134,8 +185,9 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
   const dialog = { open: true, size: 'sm' as const, onClose: close, busy: pending, protectChanges: false, closeLabel: refused ? 'Close' : 'Cancel' };
   const closing = asking?.as === 'close' && asking.account.closing ? { ...closeWords(asking.account, asking.account.closing), saved: closedWords(asking.account, asking.account.closing), seen: asking.account.closing.seen, note: asking.account.closing.note } : null;
   const seatsTyped = value.trim(), seatsValid = seatsTyped === '' || (/^\d{1,4}$/.test(seatsTyped) && Number(seatsTyped) <= 1000);
+  const alert = says && alertOf(says, !canChange);
   return <div className="space-y-6">
-    {total > 0 ? <Alert tone="warning" title={<><span className="sm:hidden">{total} {total === 1 ? 'needs' : 'need'} attention</span><span className="max-sm:hidden">{alertTitle}</span></>}>Each row says why, with what to do next.</Alert>
+    {alert ? <Alert tone={alert.tone} title={alert.title}>{alert.words.length > 0 && <p><Said words={alert.words} /></p>}{alert.tone === 'success' && uncheckedList}</Alert> : total > 0 ? <Alert tone="warning" title={<><span className="sm:hidden">{total} {total === 1 ? 'needs' : 'need'} attention</span><span className="max-sm:hidden">{alertTitle}</span></>}>Each row says why, with what to do next.</Alert>
       : <Alert tone="success" title="Nothing flagged">{uncheckedList}</Alert>}
     {/* The same search box as every list's filter bar (UX review of staging, item 13); it filters every tab, so it sits above them. */}
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -149,8 +201,10 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
     <div id={LIST} role="group" aria-label="Accounts register lists" tabIndex={-1} className="space-y-5">
       {/* A phone picks the list here; its tabs would scroll out of sight (RegisterPhoneScreen). */}
       <TabsSelect id="register-show" value={tab} onValueChange={setTab} items={tabs} />
+      {says && tab !== 'boards' && <div className="space-y-0.5 text-sm text-muted-foreground">{readsLines(says).map((words, index) => <p key={index}><Said words={words} /></p>)}</div>}
       <Tabs label="Accounts register" value={tab} onValueChange={setTab} className="max-sm:[&_[role=tablist]]:hidden" items={tabs} panels={{
-        attention: <div className="space-y-4"><Card><CardHeader title="Needs attention" description="Still open for someone who left, used with no owner, held by 2 or more people, or more sign-ins than seats." />
+        attention: says ? <div className="space-y-5">{lists.map(entry => <Card key={entry.key}><CardHeader title={`${listTitle(entry.key)} (${entry.found.length})`} description={listText({ key: entry.key, rows: entry.found }, !canChange)} />{listTable(entry.found, listTitle(entry.key))}</Card>)}
+          {!lists.length && <Card>{nothing}</Card>}{alert?.tone !== 'success' && uncheckedList}</div> : <div className="space-y-4"><Card><CardHeader title="Needs attention" description="Still open for someone who left, used with no owner, held by 2 or more people, or more sign-ins than seats." />
           {(found.attention.length > 0 || found.over.length + found.seats.length === 0) && accountTable(found.attention, 'Needs attention', true)}
           {found.over.length + found.seats.length > 0 && <ul aria-label="Load boards" className={found.attention.length ? undefined : 'mt-3'}>
             {found.over.map(board => seatRow(board.id, `${board.name} · ${seatWords({ used: board.used, seats: board.paidSeats ?? 0 })}`, 'End a seat nobody needs, or change the number of seats.', actions(`reg-over-${board.id}`, board.name, open(boardHref(board.id), 'Open account', board.name),
@@ -158,8 +212,8 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
             {found.seats.map(seat => { const name = boardOf(seat)?.name ?? 'a load board account', about = `${seat.name}’s seat on ${name}`; return seatRow(seat.id, <>{person(seat)} left and still holds a seat on {name}</>, seat.removalId ? 'On their open removal.' : seat.removalId === null ? 'No open removal lists it.' : null,
               actions(`reg-seat-${seat.id}`, about, seat.removalId ? open(`/it/tasks/removals/${seat.removalId}`, 'Open removal', about) : open(boardHref(seat.accountId), 'Open account', about))); })}</ul>}</Card>
           {total > 0 && uncheckedList}</div>,
-        emails: <Card><CardHeader title="Company emails" description="Each with who holds it and where it is recorded." />{accountTable(found.emails, 'Company emails')}</Card>,
-        numbers: <Card><CardHeader title="RingCentral numbers" description="Each with who holds it and where it is recorded." />{accountTable(found.numbers, 'RingCentral numbers')}</Card>,
+        emails: <Card><CardHeader title="Company emails" description={`Each with who holds it and where it is recorded.${says ? ' For someone who left, also what Google says.' : ''}`} />{accountTable(found.emails, 'Company emails')}</Card>,
+        numbers: <Card><CardHeader title="RingCentral numbers" description={`Each with who holds it and where it is recorded.${says && canChange ? ' For someone who left, also what RingCentral says.' : ''}`} />{accountTable(found.numbers, 'RingCentral numbers')}</Card>,
         boards: <Card><CardHeader title="Load board accounts" description="People sharing one sign-in count as one seat. A DAT account has a fixed number of seats: copy it from the invoice with Edit, and change it when the company gets more or fewer. Truckstop bills per seat, so it has no fixed number." />
           <Table caption="Load board accounts" rows={found.boards} rowKey={board => board.id} className="mt-3 border-t border-border" empty={nothing} columns={[
             { key: 'name', label: 'Account', primary: true, cell: board => <span className="flex flex-col"><Link className="underline underline-offset-4" href={boardHref(board.id)}>{board.name}</Link><span className="text-xs text-muted-foreground">{provider(board)}{board.company ? ` · ${board.company}` : ''}{board.archived ? ' · archived' : ''}</span></span> },
@@ -172,7 +226,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
     {asking?.as === 'mailbox' && <Dialog {...dialog} title={`Record as a ${owned(asking.account.kind)}?`}
       description={`${showAccount(asking.account)} belongs to no person (${asking.account.kind === 'NUMBER' ? 'a front desk' : 'a shared desk address'} and the like). The register stops flagging it; nothing changes in Google or RingCentral.`}
       actions={button('Record', () => void run('accounts-register/mailboxes', { kind: asking.account.kind, value: asking.account.value, note: value.trim() || undefined }, `${showAccount(asking.account)}: recorded as a ${owned(asking.account.kind)}. It is under ${tabOf(asking.account)}.`))}>
-      {body(null, <Input id="mailbox-note" label="What it is for" optional maxLength={200} value={value} onChange={event => setValue(event.currentTarget.value)} />)}
+      {body(lineOf(asking.account)?.state === 'ON' && <Alert tone="warning">It stays on. Change its password first, so the person who left can’t sign in.</Alert>, <Input id="mailbox-note" label="What it is for" optional maxLength={200} value={value} onChange={event => setValue(event.currentTarget.value)} />)}
     </Dialog>}
     {asking?.as === 'notMailbox' && <Dialog {...dialog} title={`Not a ${owned(asking.account.kind)}?`} description={showAccount(asking.account)}
       actions={button(asking.account.kind === 'NUMBER' ? 'Not a company line' : 'Not a mailbox', () => void run(`accounts-register/mailboxes/${asking.account.mailbox!.id}/remove`, {}, `${showAccount(asking.account)}: no longer a ${owned(asking.account.kind)}. ${withoutMailbox(asking.account).then}`), 'outline')}>

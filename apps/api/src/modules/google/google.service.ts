@@ -7,7 +7,7 @@ import { webOrigins } from '../../config/environment';
 import { SecurityEventType } from '../auth/mfa.entity';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { AccountsRegisterService } from '../it/accounts-register';
-import { answeredSince, type WorkingHere } from '../it/last-read';
+import { answeredSince, latest, leaversOnly, putSaid, type Said, type ServiceRead, type ServiceSays, type WorkingHere } from '../it/last-read';
 import { openItWork } from '../it/open-work';
 import { emailHandedOver, ItRemovalRequest, removalScheduled, type RemovalProfile } from '../it/it.entity';
 import { ItAccountRequest } from '../company-accounts/account-requests.entity';
@@ -96,6 +96,7 @@ export const CHECK_READERS = [Role.IT_SPECIALIST, Role.SYSTEM_ADMIN, Role.GENERA
 const emailKey = (email: string) => email.trim().toLowerCase();
 const stateOf = (user: Pick<DirectoryUser, 'suspended' | 'archived'> | null): UserState => !user ? 'NOT_FOUND' : user.archived ? 'ARCHIVED' : user.suspended ? 'SUSPENDED' : 'ACTIVE';
 
+type RegisterRead = Awaited<ReturnType<AccountsRegisterService['register']>>;
 /** reading: another instance has the read; gone: the MC's connection was removed or its key replaced meanwhile (nothing saved). */
 type FullRead = { read: true; users: number; members: number | null; at: Date } | { read: false; reading: true } | { read: false; gone: true };
 /**
@@ -603,8 +604,19 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
    * with its own read time and counts; emails at any other domain are listed as Not checked. Section 99: one whose key can't be
    * used now (paused: refused, not tested, or unreadable) still shows its last good read, as Compared with RingCentral does.
    */
-  async compare(user: User) {
+  async compare(user: User) { return (await this.compared(user)).page; }
+  /** Section 99, slice 2: the same pass for the Accounts register, which has read itself already: what Google says of each leaver's email. */
+  async registerSays(user: User, read: RegisterRead): Promise<ServiceSays> {
+    const { page: { rows }, said, seenOn, reads } = await this.compared(user, read);
+    for (const row of rows) if (row.kind === 'LEFT_ACTIVE' && row.known) { const entry = said.get(row.email); if (entry) entry.known = { note: row.known.note, by: row.known.by }; }
+    return { said, seenOn, reads: reads.map(({ mcName, on, goodAt, failing }) => ({ mcName, on, goodAt, failing })), unread: email => {
+      const one = reads.find(entry => entry.domain === this.domainOf(email));
+      return { why: !one ? 'NO_ACCOUNT' : !one.on ? 'CHECKS_OFF' : 'NOT_READ', mcName: one?.mcName ?? null };
+    } };
+  }
+  private async compared(user: User, read?: RegisterRead) {
     if (!READERS.includes(user.role)) throw new NotFoundException();
+    const said = new Map<string, Said>(), seenOn = new Set<string>();
     const settings = await this.settingsRow();
     const main = this.sources.main();
     const mainOn = settings.checksOn && !!main;
@@ -624,8 +636,11 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     // MC connections that aren't read now: Google refused the key, not tested yet, or the checks are off. One still showing its last read is among the accounts too.
     const notChecked = connections.flatMap(({ state, paused }) => paused ? [{ connectionId: state.id, mcName: state.mcName, domain: state.domain, reason: paused }] : []);
     const none = { needsLook: 0, known: 0, matching: 0, otherDomain: 0 };
-    if (!accounts.length) return { ...head, rows: [], counts: none, accounts: [], notChecked };
-    const { accounts: recordedAccounts } = await this.register.register();
+    // Each Google account and its last good read, also one whose checks are off: the register names them all.
+    const reads: (ServiceRead & { domain: string })[] = [...(main ? [{ mcName: null, domain: main.domain, on: settings.checksOn, goodAt: settings.lastGoodReadAt, failing: !!settings.lastFailureCode }] : []),
+      ...connections.map(({ state, paused }) => ({ mcName: state.mcName, domain: state.domain, on: state.checksOn, goodAt: state.lastGoodReadAt, failing: state.checksOn && (!!paused || !!state.lastFailureCode) }))];
+    if (!accounts.length && !read) return { page: { ...head, rows: [] as CompareRow[], counts: none, accounts: [], notChecked }, said, seenOn, reads };
+    const { accounts: recordedAccounts } = read ?? await this.register.register();
     const staff: { id: string; email: string; name: string; role: string; status: string }[] = await this.db.query(`SELECT id, lower(email) AS email, "firstName" || ' ' || "lastName" AS name, role::text AS role, status::text AS status FROM users`);
     const staffBy = new Map(staff.map(person => [person.email, person]));
     const known: { connectionId: string | null; kind: string; valueKey: string; fingerprint: string; note: string; markedAt: Date; by: string | null }[] = await this.db.query(`SELECT k."connectionId", k.kind, k."valueKey", k.fingerprint, k.note, k."markedAt",
@@ -663,6 +678,12 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     const heldHere = new Map(recordedAccounts.filter(account => account.kind === 'EMAIL').map(account => [emailKey(account.value), account.holders.find(holder => holder.status !== 'LEFT')]));
     const workNow: WorkingHere = { staff: email => staffBy.get(email)?.status === 'ACTIVE', holds: email => !!heldHere.get(email) };
     const summaries = [];
+    // An account whose checks are off keeps its last read, never shown as current: it only says who was still on then (section 99).
+    const off = [...(main && !settings.checksOn ? [{ id: null as string | null, domain: main.domain }] : []), ...connections.filter(({ state }) => !state.checksOn).map(({ state }) => ({ id: state.id as string | null, domain: state.domain }))];
+    if (read) for (const { id, domain } of off) for (const entry of await this.db.query(`SELECT * FROM google_directory_users WHERE ${GoogleChecksService.owned(1)}`, [id]) as Stored[]) for (const email of [entry.primaryEmail, ...entry.aliases]) {
+      const account = this.domainOf(email) === domain ? recordedAccounts.find(one => one.kind === 'EMAIL' && emailKey(one.value) === email && leaversOnly(one)) : undefined;
+      if (account && googleSays(email, account.holders, { user: entry, readAt: entry.readAt }, workNow).says === 'ON') seenOn.add(email);
+    }
     for (const { source, settings: state, paused } of accounts) {
       const key = source.id ?? 'main';
       const summary = { key, connectionId: source.id, mcName: source.mcName, domain: source.domain, paused, ...headOf(state) };
@@ -685,7 +706,10 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       const recorded = new Set<string>(mailboxes);
       // The rows say when the read of them began; an email in none was missing from the last full read, which is stamped when it ended.
       const readFrom = new Date(state.lastGoodReadAt.getTime() - (state.lastReadMs ?? 0));
-      const saysOf = (account: (typeof recordedAccounts)[number]) => { const user = byEmail.get(emailKey(account.value)) ?? null; return googleSays(emailKey(account.value), account.holders, { user, readAt: user?.readAt ?? readFrom }, workNow); };
+      // One a checklist looked for since, and Google didn't have, was read then.
+      const missed = new Map((await this.db.query(`SELECT email, "missedAt" FROM google_missed WHERE ${GoogleChecksService.owned(1)}`, [source.id]) as { email: string; missedAt: Date }[]).map(row => [row.email, row.missedAt]));
+      const readOf = (email: string) => byEmail.get(email)?.readAt ?? latest([readFrom, missed.get(email)])!;
+      const saysOf = (account: (typeof recordedAccounts)[number]) => { const email = emailKey(account.value); return googleSays(email, account.holders, { user: byEmail.get(email) ?? null, readAt: readOf(email) }, workNow); };
       const workingHere = new Set<string>();
       for (const account of recordedAccounts.filter(entry => entry.kind === 'EMAIL')) {
         const email = emailKey(account.value);
@@ -700,8 +724,10 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
         // A company mailbox nobody here holds or uses is listed only while Google has it active: it may be a Google group.
         if (account.state === 'MAILBOX' && !account.holders.length && !account.users.length && !active) continue;
         const fingerprint = account.state;
-        if (!holders.length && (account.state === 'LEFT_OPEN' || account.state === 'CLOSED')) {
-          const { says, now } = saysOf(account);
+        if (leaversOnly(account)) {
+          const { says, now } = saysOf(account), who = now ? heldHere.get(now)?.name ?? staffBy.get(now)?.name : undefined;
+          putSaid(said, email, { says, state: entry ? stateOf(entry) : 'NOT_FOUND', readAt: readOf(email), mcName: source.mcName, account: key, main: entry && entry.primaryEmail !== email ? entry.primaryEmail : null,
+            signedIn: signInDay(entry?.lastLoginDay), ...(who ? { now: { name: who, by: now === email ? 'SIGN_IN' : 'ALIAS' } } : {}) });
           // Theirs who work here now: named, and nothing to do. A staff sign-in that is suspended has its own row below.
           if (now && active) { const owner = heldHere.get(now), person = staffBy.get(now); if (open) put('MATCHING', email, owner ? hereOf([owner], [], []) : person ? { userId: person.id, name: person.name, status: person.role } : here, entry, fingerprint); }
           else if (says === 'ON') put('LEFT_ACTIVE', email, here, entry, fingerprint);
@@ -782,7 +808,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       return { needsLook: differs.filter(row => !row.known).length, known: differs.filter(row => row.known).length,
         matching: list.filter(row => row.kind === 'MATCHING').length, otherDomain: list.filter(row => row.kind === 'OTHER_DOMAIN').length };
     };
-    return { ...head, rows, counts: countsOf(rows), accounts: summaries.map(summary => ({ ...summary, counts: countsOf(rows.filter(row => row.account === summary.key)) })), notChecked };
+    return { page: { ...head, rows, counts: countsOf(rows), accounts: summaries.map(summary => ({ ...summary, counts: countsOf(rows.filter(row => row.account === summary.key)) })), notChecked }, said, seenOn, reads };
   }
 
   /** Mark as known: keeps a difference out of Needs a look, with why, until Google or the record changes. */

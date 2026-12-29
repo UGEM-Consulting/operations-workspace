@@ -227,7 +227,13 @@ Each goes through review, dev, staging and main on its own.
    - First step of slice 2: the RingCentral lookups still inside the compare page (which MC a number is expected in, whether every user was read, the leaver's own user) move out, so the register asks the same ones. Then a leaver's user that is on while their number is recorded for someone here (S99-1-7).
    - Left to slice 2: users behind a "Still on" row kept past the 30-day clearing, and a checklist’s newer "not in Google".
 2. **The register's states** (2 to 3 days): the states, the three lists, the alerts and the emergency administrator's view. Record as closed stays where a read can't check, and on an account at another company that is off while its record is open (slice 3 turns that into Close the record).
-3. **Confirm it's off** (1 to 2 days): the new names and windows, Close the record, the refusal and the CSV.
+   As built (Dec 29, 2026), where the sheet left a choice:
+   - A leaver's RingCentral user that is on with no leaver's row for its number (never recorded, recorded for someone here now, or their number moved off it) has a row of its own in Still on, so every red row on Compared with RingCentral is here too.
+   - The window for turning checks off or removing a connection doesn't yet say how many accounts come back: it isn't drawn. It moves to slice 3, with the other windows.
+   - Turning RingCentral's checks off keeps a leaver's user that was still on (its number, email and status, no name or extension) until a good read, or until IT answers for it. Removing the connection keeps nothing.
+   - Google's stored copy has no end date while its key stays refused: its state keeps the date of that read.
+   - A leaver's address that is now another address of a company mailbox's account still counts as on, as slice 1 has it: nothing proves whose it is. Marking it as known on Compared with Google keeps it out of the count.
+3. **Confirm it's off** (1 to 2 days): the window for turning checks off (how many come back, those still on by name), the new names and windows, Close the record, the refusal and the CSV.
 4. **The home page** (about 1 day): the two new rows.
 5. **Extensions, Company and Not in the workspace** (2 to 3 days).
 6. **One person's accounts** (1 to 2 days): the window, opened from a name.

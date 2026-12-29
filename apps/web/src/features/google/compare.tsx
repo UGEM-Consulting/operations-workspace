@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useFocusList, type CompareFrom } from '@/features/it/compare-from';
 import { Check, Ellipsis, ExternalLink, Mail, RefreshCw, Undo2, UserMinus, UserPlus } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -56,12 +57,13 @@ const PAUSED: Record<string, string> = { NEEDS_KEY: 'Google refused its key', NO
 const pausedWords = (account: CompareAccount) => PAUSED[account.paused ?? ''] ?? 'can’t be read';
 const hereWords = (row: CompareRow) => row.here ? `${row.here.name} · ${STATUS[row.here.status] ?? 'Recorded'}` : 'No record here';
 
-export function GoogleComparePage({ data }: { data: GoogleCompare }) {
+export function GoogleComparePage({ data, from }: { data: GoogleCompare; from?: CompareFrom }) {
   const router = useRouter(), toast = useToast();
-  const [tab, setTab] = useState('look'), [search, setSearch] = useState('');
+  const [tab, setTab] = useState(from?.list === 'known' ? 'known' : 'look'), [search, setSearch] = useState('');
   // Section 75: one comparison per Google account (the main company's and each MC's whose checks are on); All shows every one.
   const accounts = data.accounts ?? [];
-  const [account, setAccount] = useState(accounts.length === 1 ? accounts[0].key : 'all');
+  const [account, setAccount] = useState(accounts.length === 1 ? accounts[0].key : accounts.find(entry => entry.key === from?.account)?.key ?? 'all');
+  useFocusList(from, 'google-differences');
   const chosen = accounts.find(entry => entry.key === account) ?? null;
   // The read shown at the top: the chosen account's, or the main company's (an older API, or All with the main company only).
   const head = chosen ?? (accounts.length ? null : { ...data, connectionId: null, mcName: null });

@@ -83,9 +83,12 @@ export function googleCompare(): GoogleCompare {
     const holder = account.holders[0];
     const here = holder ? { memberId: holder.memberId, name: holder.name, status: holder.status, removalId: null, setupId: null } : null;
     const google = { state: 'ACTIVE' as const, orgUnitPath: '/Dispatch', lastLoginDay: at(-1).slice(0, 10), member: true, twoStepOn: true, lastLoginAt: at(-1) };
-    if (account.value.endsWith('@bluebird.example.test')) rows.push({ account: uid(75, 1), kind: 'MATCHING', email: account.value, here, google: { ...google, member: null }, known: null });
+    // Section 99: closed on their page, and still on under a new name; and what Cedar's last good read says, before its key was refused.
+    if (account.value === 'owen.price@bluebird.example.test') rows.push({ account: uid(75, 1), kind: 'LEFT_ACTIVE', email: account.value, here, google: { ...google, lastLoginDay: at(-3).slice(0, 10), lastLoginAt: at(-3), member: null, main: 'owen.p@bluebird.example.test' }, known: null });
+    else if (account.value.endsWith('@cedar.example.test') && account.state === 'LEFT_OPEN') rows.push({ account: uid(75, 2), kind: 'LEFT_ACTIVE', email: account.value, here, google: { ...google, lastLoginDay: at(-3).slice(0, 10), lastLoginAt: at(-3), member: null }, known: null });
+    else if (account.value.endsWith('@bluebird.example.test')) rows.push({ account: uid(75, 1), kind: 'MATCHING', email: account.value, here, google: { ...google, member: null }, known: null });
     else if (!account.value.endsWith(`@${DOMAIN}`)) rows.push({ account: 'other', kind: 'OTHER_DOMAIN', email: account.value, here, google: null, known: null });
-    else if (account.state === 'LEFT_OPEN') rows.push({ kind: 'LEFT_ACTIVE', email: account.value, here, google: { ...google, lastLoginDay: at(-9).slice(0, 10) }, known: null });
+    else if (account.state === 'LEFT_OPEN') rows.push({ kind: 'LEFT_ACTIVE', email: account.value, here, google: { ...google, lastLoginDay: at(-9).slice(0, 10), lastLoginAt: at(-9) }, known: account.value.startsWith('owen.desk@') ? { note: 'Kept until the end of next month for a vendor.', by: 'Morgan Ellis', at: at(-6) } : null });
     else if (account.state === 'MAILBOX') rows.push({ kind: 'MATCHING', email: account.value, here: null, google, known: null });
     else rows.push({ kind: 'MATCHING', email: account.value, here, google, known: null });
   }
@@ -98,8 +101,7 @@ export function googleCompare(): GoogleCompare {
     { kind: 'NOBODY_HERE', email: `old.temp@${DOMAIN}`, here: null, google: { state: 'SUSPENDED', orgUnitPath: '/', lastLoginDay: '2025-03-04', member: false }, known: null },
     { kind: 'GROUP_EXTRA', email: `printer@${DOMAIN}`, here: null, google: { state: 'ACTIVE', orgUnitPath: '/', lastLoginDay: null, member: true },
       known: { note: 'The office printer sends scans to the group.', by: 'Morgan Ellis', at: at(-20) } });
-  // Section 75: Bluebird's own Google account says someone who left is still active there.
-  rows.push({ account: uid(75, 1), kind: 'LEFT_ACTIVE', email: 'taylor.brooks@bluebird.example.test', here: { name: 'Taylor Brooks', status: 'LEFT' }, google: { state: 'ACTIVE', orgUnitPath: '/Dispatch', lastLoginDay: at(-3).slice(0, 10), member: null, main: 'taylor.b@bluebird.example.test' }, known: null });
+
   // Section 99: Google refused Cedar's key, so its last good read shows, with why.
   rows.push({ account: uid(75, 2), kind: 'NOBODY_HERE', email: 'front.desk@cedar.example.test', here: null, google: { state: 'ACTIVE', orgUnitPath: '/', lastLoginDay: at(-4).slice(0, 10), member: null }, known: null });
   for (const row of rows) row.account ??= 'main';

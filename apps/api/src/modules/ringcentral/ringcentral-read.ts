@@ -104,22 +104,36 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
   /** Every 5 minutes, each account on its own: one that fails never stops another's. */
   async tick(now = new Date()) {
     // Rows and marks of a connection that was removed or whose checks are off, and any with none: the main company's account, which the workspace no longer has.
-    for (const table of COPY_TABLES) await this.db.query(`DELETE FROM ${table} t WHERE NOT EXISTS (SELECT 1 FROM rc_connections c WHERE c.id = t."connectionId" AND c."removedAt" IS NULL AND c."checksOn")`);
+    for (const table of COPY_TABLES) await this.db.query(`DELETE FROM ${table} t WHERE NOT EXISTS (SELECT 1 FROM rc_connections c WHERE c.id = t."connectionId" AND c."removedAt" IS NULL${table === 'rc_known' ? ' AND c."checksOn"' : ''})`);
+    // Checks off: only what emptyCopy kept stays (section 99), a leaver's user that was still on, with neither name nor extension.
+    await this.db.query(`DELETE FROM rc_directory_users t USING rc_connections c WHERE c.id = t."connectionId" AND NOT c."checksOn" AND (t.name IS NOT NULL OR t.extension IS NOT NULL)`);
+    await this.db.query(`DELETE FROM rc_numbers t USING rc_connections c WHERE c.id = t."connectionId" AND NOT c."checksOn" AND NOT EXISTS (SELECT 1 FROM rc_directory_users u WHERE u."connectionId" = t."connectionId" AND u.id = t."userId")`);
     // Looked at again at its turn: the reads before it take a while, and it may have been read or changed meanwhile.
-    const upkeep = async (id: string) => { const source = await this.accounts.one(id); if (source?.checksOn) await this.keep(source, now); };
+    const upkeep = async (id: string) => { const source = await this.accounts.one(id); if (source?.checksOn) await this.keep(source, now); else if (source) await this.dropOld(source, now); };
     for (const { id } of await this.accounts.connections()) await upkeep(id).catch(error => this.logger.warn(`RingCentral upkeep of an MC failed: ${this.codeOf(error)}`));
   }
   /** One account: clears what is past its time, then the hourly read in business hours (15 minutes after a failed one). */
   private async keep(source: RcSource, now: Date) {
     // 30 days without a good read: everything goes, IT's marks too. Otherwise a row unread for 30 days goes (a good read replaces every row).
-    if (source.lastGoodReadAt && now.getTime() - source.lastGoodReadAt.getTime() > COPY_DAYS * 86_400_000) { await this.db.transaction(em => emptyCopy(em, source.id)); return; }
-    await this.db.transaction(async em => {
-      await em.query(`SELECT 1 FROM rc_connections WHERE ${rowOf(source)} FOR UPDATE`);
-      for (const copy of ['rc_directory_users', 'rc_numbers']) await em.query(`DELETE FROM ${copy} WHERE ${accountIs(source.id)} AND "readAt" < $1::timestamptz - make_interval(days => $2)`, [now, COPY_DAYS]);
-    });
+    // The leavers' users that were still on stay (section 99): losing the read never turns them off on the Accounts register.
+    if (source.lastGoodReadAt && now.getTime() - source.lastGoodReadAt.getTime() > COPY_DAYS * 86_400_000) { const kept = await this.stillOn(source.id); await this.db.transaction(em => emptyCopy(em, source.id, kept)); return; }
+    await this.dropOld(source, now);
     if (!readingHours(now) || pausedReason(source) || this.reading.has(this.keyOf(source))) return;
     if (now.getTime() - (source.lastReadAt?.getTime() ?? 0) < (source.lastFailureCode ? RETRY_MS : HOURLY_MS)) return;
     await this.read(source).catch(error => this.logger.warn(`RingCentral read failed: ${this.codeOf(error)}`));
+  }
+
+  /** Rows unread for 30 days, but the leavers' users an ended copy keeps, for as long as nobody has answered for them. */
+  private async dropOld(source: RcSource, now: Date) {
+    const old = `${accountIs(source.id)} AND "readAt" < $1::timestamptz - make_interval(days => $2)`;
+    const [{ any }] = await this.db.query(`SELECT EXISTS(SELECT 1 FROM rc_directory_users WHERE ${old}) OR EXISTS(SELECT 1 FROM rc_numbers WHERE ${old}) AS any`, [now, COPY_DAYS]) as { any: boolean }[];
+    if (!any) return;
+    const kept = source.lastGoodReadAt ? [] : await this.stillOn(source.id);
+    await this.db.transaction(async em => {
+      await em.query(`SELECT 1 FROM rc_connections WHERE ${rowOf(source)} FOR UPDATE`);
+      await em.query(`DELETE FROM rc_directory_users WHERE ${old} AND id <> ALL($3::text[])`, [now, COPY_DAYS, kept]);
+      await em.query(`DELETE FROM rc_numbers WHERE ${old} AND ("userId" IS NULL OR "userId" <> ALL($3::text[]))`, [now, COPY_DAYS, kept]);
+    });
   }
 
   private keyOf(source: RcSource) { return `${source.id}:${source.version}`; }
@@ -140,6 +154,8 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
   }
   /** Set by Compared with RingCentral: runs after each good full read of an account is saved. */
   afterRead: (source: RcSource) => Promise<unknown> = () => Promise.resolve();
+  /** Set by Compared with RingCentral (section 99): an account's stored users that are a leaver's and still on. */
+  stillOn: (id: string) => Promise<string[]> = () => Promise.resolve([]);
   private async readAll(source: RcSource): Promise<boolean> {
     // Rows are stamped with when the listing started, so a person a checklist read after that keeps the newer read.
     const at = await this.clock(), started = Date.now();
@@ -259,16 +275,18 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
    */
   private async placeOf(checklist: Checklist, sources: RcSource[]): Promise<{ source: RcSource } | { mcName: string | null }> {
     const { numberKey, email, memberId } = checklist;
+    // An account whose checks are off keeps only leavers' users that were still on (section 99): it says nothing here.
+    const read = sources.filter(source => source.checksOn);
     const mc = expectedMc(memberId ? (await openMcAccounts(this.db, memberId)).get(memberId) ?? [] : [], await mcDomains(this.db), { numberKey, email });
     if (numberKey) {
       const holding = new Set((await this.db.query(`SELECT "connectionId" AS id FROM rc_numbers WHERE "numberKey" = $1 AND "userId" IS NOT NULL`, [numberKey]) as { id: string }[]).map(row => row.id));
       // A number moving between two accounts is in both reads for a while: one that can be read now, then the one expected to have it.
-      const [first] = sources.filter(source => holding.has(source.id)).map(source => ({ source, rank: (pausedReason(source) ? 2 : 0) + (mc && source.mcId === mc.id ? 0 : 1) })).sort((a, b) => a.rank - b.rank);
+      const [first] = read.filter(source => holding.has(source.id)).map(source => ({ source, rank: (pausedReason(source) ? 2 : 0) + (mc && source.mcId === mc.id ? 0 : 1) })).sort((a, b) => a.rank - b.rank);
       if (first) return first;
     }
     if (mc) { const source = sources.find(one => one.mcId === mc.id); return source ? { source } : { mcName: mc.name }; }
     const emailIn = new Set((await this.db.query(`SELECT DISTINCT "connectionId" AS id FROM rc_directory_users WHERE email = $1`, [email]) as { id: string }[]).map(row => row.id));
-    const theirs = mcWithEmail(sources.filter(source => emailIn.has(source.id)));
+    const theirs = mcWithEmail(read.filter(source => emailIn.has(source.id)));
     return theirs ? { source: theirs } : { mcName: null };
   }
   /** What RingCentral says under one checklist's RingCentral step (IT, administrators and the GM); force is Check now. */

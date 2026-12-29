@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import type { z } from 'zod';
 import { announcementDetailSchema, announcementListSchema, announcementOptionsSchema, dispatchDriverListSchema, dispatchDriverOptionsSchema, identitySchema, invitationListSchema, loadBoardAccountsSchema,
   existingOptionsSchema, managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, returningStatusSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
-  itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, securityHistorySchema, waysInSchema, needsYouJobsSchema, systemHealthSchema, accountsRegisterSchema, itTargetsSchema, itCoverSchema,
+  itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, securityHistorySchema, waysInSchema, needsYouJobsSchema, systemHealthSchema, accountsRegisterSchema, registerSaysSchema, itTargetsSchema, itCoverSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
@@ -277,7 +277,20 @@ describe('live demo records', () => {
     // Section 99, read as the page reads it: an account whose key was refused, with its last good read, and an account under another main address.
     const inGoogle = googleCompareSchema.parse(await read('google/compare'));
     assert.deepEqual(inGoogle.accounts?.filter(account => account.paused).map(account => [account.paused, !!account.lastGoodReadAt]), [['NEEDS_KEY', true]]);
-    assert.equal(inGoogle.rows.filter(row => row.google?.main).length, 1);
+    assert.ok(inGoogle.rows.some(row => row.google?.main));
+    // Slice 2: the register with what both say: a row of every kind, each red one also red on its compare page, and the demo's own names for everything it links to.
+    for (const role of ['IT_SPECIALIST', 'SYSTEM_ADMIN']) {
+      const { says, ...list } = registerSaysSchema.parse(await read('accounts-register/says', role)), by = new Map(says.lines.map(line => [line.id, line]));
+      assert.deepEqual(says.lists.map(entry => entry.key), ['STILL_ON', 'BY_HAND', 'FIX']);
+      for (const state of ['ON', 'OFF', 'SUSPENDED', 'DISABLED', 'SOMEONE_ELSE']) assert.ok(says.lines.some(line => line.state === state), state);
+      assert.ok(says.lines.some(line => line.known) && says.lines.some(line => line.openAt) && says.lines.some(line => line.read?.ownUser) && says.lines.some(line => line.read?.signedInAfter) && says.lines.some(line => line.read?.since));
+      const inRc = rcCompareSchema.parse(await read('ringcentral/compare', role)), red = inGoogle.rows.filter(row => row.kind === 'LEFT_ACTIVE').length + inRc.rows.filter(row => row.kind === 'LEFT_ENABLED').length;
+      assert.equal(says.lists[0].rows.length, red); assert.equal(says.counts.stillOn + says.counts.marked, red);
+      const ids = new Set([...list.accounts.map(account => `${account.kind}:${account.kind === 'EMAIL' ? account.value : account.value.replace(/\D/g, '').slice(-10)}`), ...says.extras.map(extra => extra.id), ...list.seats.map(seat => seat.id), ...list.boards.map(board => board.id)]);
+      for (const row of says.lists.flatMap(entry => entry.rows)) assert.ok(ids.has(row.id), row.id);
+      for (const id of says.lists[1].rows.filter(row => row.type === 'ACCOUNT').map(row => row.id)) assert.ok(by.get(id)?.unread, id);
+      assert.equal(list.canOpenMember, role === 'SYSTEM_ADMIN');
+    }
     const queue = await read('it/tasks?view=all&signIns=1&leave=1&accounts=1&seats=1') as { items: { kind: string; id: string }[] };
     for (const item of queue.items) {
       const kind = item.kind === 'SETUP' ? 'setup' : item.kind === 'REMOVAL' ? 'removal' : item.kind === 'SUSPEND' || item.kind === 'RESTORE' ? 'leave' : null;

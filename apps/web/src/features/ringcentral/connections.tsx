@@ -299,7 +299,7 @@ function ChecksSwitch({ connection }: { connection: RcConnection }) {
     confirm: !checksOn && connection.checksOn && marks ? `Turning ${mc} checks off also clears ${marked}. Turning them on again doesn’t bring ${marks === 1 ? 'it' : 'them'} back.` : null,
     confirmWords: { title: `Turn off ${mc} checks?`, action: 'Turn off and clear' },
     save: () => mutate(`ringcentral/connections/${connection.id}/checks`, 'PATCH', { version: connection.version, checksOn }).then(() => undefined) });
-  const words = connected ? `Shows what ${mc} RingCentral says on IT’s checklists and in Compared with RingCentral. Turning it off empties the stored copy of its users${marks ? ', and the marks made on it' : ''}.`
+  const words = connected ? `Shows what ${mc} RingCentral says on IT’s checklists and in Compared with RingCentral. Turning it off empties the stored copy of its users${marks ? ', and the marks made on it' : ''}. Numbers that people who left could still use stay in the Accounts register, to check by hand.`
     : !connection.checksOn ? 'You can turn it on after Test connection passes.' : `Paused ${connection.state === 'NOT_TESTED' ? 'until Test connection passes' : connection.refusedCode === 'KEY_UNREADABLE' ? 'while the stored credentials can’t be opened' : `while RingCentral refuses ${refusedWhat(connection.refusedCode)}`}. It resumes by itself after a passed test.`;
   return <Switch id="rc-mc-checks" label={<>Read-only checks<UnsavedMark show={checksOn !== connection.checksOn}/></>} description={words} checked={checksOn} disabled={!connection.checksOn && !connected} onCheckedChange={setChecksOn}/>;
 }

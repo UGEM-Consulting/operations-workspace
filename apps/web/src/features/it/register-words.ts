@@ -132,7 +132,7 @@ export const unchecked = (boards: Board[]) => ({ noSeats: boards.filter(board =>
 
 const has = (text: string | null | undefined, q: string) => !!text && text.toLowerCase().includes(q);
 /** A search for digits also finds a number however it is written; one with letters never matches a number by its digits alone. */
-export function accountMatches(account: Account, search: string): boolean {
+export function accountMatches(account: { value: string; holders: readonly { name: string }[]; users: readonly { name: string }[] }, search: string): boolean {
   const q = search.trim().toLowerCase(), digits = /^[\d\s()+.-]+$/.test(q) ? phoneKeyOf(q) : '';
   return !q || has(account.value, q) || (!!digits && account.value.replace(/\D/g, '').includes(digits)) || [...account.holders, ...account.users].some(person => has(person.name, q));
 }

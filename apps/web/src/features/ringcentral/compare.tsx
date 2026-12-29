@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { useFocusList, type CompareFrom } from '@/features/it/compare-from';
 import { Check, Ellipsis, RefreshCw, Undo2, User } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -30,9 +31,10 @@ const LIST = 'rc-differences';
  * in, one MC's chosen or All. Nothing here changes RingCentral: each row opens where it is put right (the removal, the setup, the person's page), or is
  * recorded as a company line. Mark as known keeps a row out of Needs a look until RingCentral or the record changes.
  */
-export function RcComparePage({ data, what }: { data: RcCompare; what: string | null }) {
+export function RcComparePage({ data, what, from }: { data: RcCompare; what: string | null; from?: CompareFrom }) {
   const router = useRouter();
-  const [tab, setTab] = useState('look'), [search, setSearch] = useState(''), [account, setAccount] = useState('all');
+  const [tab, setTab] = useState(from?.list === 'known' ? 'known' : 'look'), [search, setSearch] = useState(''), [account, setAccount] = useState(from?.account ?? 'all');
+  useFocusList(from, LIST);
   const accounts = compareAccounts(data), chosen = accounts.length === 1 ? accounts[0] : accounts.find(entry => entry.key === account) ?? null, all = !chosen;
   const mcOf = (row: RcCompareRow) => accounts.find(entry => entry.key === row.account)?.mcName ?? null;
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [note, setNote] = useState('');
@@ -156,7 +158,7 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
     </>}
     <div className="grid gap-4 text-sm text-muted-foreground lg:grid-cols-2">
       <div><h2 className="mb-1 text-sm font-semibold text-foreground">Matching rules</h2><p>Numbers are compared by their digits, each with the RingCentral account that has it. If no account has it, the person’s company email, or their account at another company, says which one to compare. If neither does, it is the one MC whose RingCentral has a user with that email. A number in two accounts shows as In two accounts and goes away by itself when only one has it. If the person left and is still enabled, it shows as Left, still enabled in each account instead. Who holds a number here comes from the Accounts register: setups, managers’ records, accounts at other companies, hand-overs and company lines. A record is corrected by the person’s manager on their page, or by IT on an open setup. When RingCentral is wrong, IT changes it in the Admin Portal. A number of someone who left isn’t listed once IT has answered for it (recorded as closed, or on a finished removal), until the next read.</p></div>
-      <div><h2 className="mb-1 text-sm font-semibold text-foreground">What is read, and kept</h2><p>Each user’s name, email, extension and whether it is enabled, and the direct numbers. Never calls, messages, recordings or forwarding. Only each account’s latest read is kept, and it is emptied when its checks are turned off, with the marks made here. A mark is deleted once its difference changes or goes.</p></div>
+      <div><h2 className="mb-1 text-sm font-semibold text-foreground">What is read, and kept</h2><p>Each user’s name, email, extension and whether it is enabled, and the direct numbers. Never calls, messages, recordings or forwarding. Only each account’s latest read is kept, and it is emptied when its checks are turned off, with the marks made here. Someone who left and could still use their number stays, without a name, until a new read or until IT confirms it is off. A mark is deleted once its difference changes or goes.</p></div>
     </div>
     {asking && (asking.as === 'known'
       ? <Dialog open size="sm" onClose={() => close(asking.row)} busy={busy} title="Mark as known?" description={`${rcNumber(asking.row)} leaves Needs a look until RingCentral or the record changes. Nothing changes in RingCentral or here.`}

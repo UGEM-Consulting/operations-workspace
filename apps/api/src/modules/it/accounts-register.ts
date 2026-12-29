@@ -206,7 +206,7 @@ export class AccountsRegisterService {
     const boards = (await db.query(`SELECT a.id, a.provider, a.name, a.placeholder, ${seatCountSql()} AS "paidSeats", a.version, coalesce(m.name, a."companyName") AS company, a."archivedAt" IS NOT NULL AS archived,
       ${seatsUsedSql()} AS used FROM load_board_accounts a LEFT JOIN mcs m ON m.id = a."mcId"
       WHERE a."archivedAt" IS NULL OR EXISTS(SELECT 1 FROM member_load_board_seats s WHERE s."accountId" = a.id AND s.status <> 'ENDED') ORDER BY a.provider, lower(a.name)`) as Board[]).map(board => ({ ...board, billing: billingOf(board.provider) }));
-    const seats: { id: string; accountId: string; signInEmail: string | null; memberId: string; memberStatus: string }[] = await db.query(`SELECT s.id, s."accountId", s."signInEmail", s.status, s."startedAt", d.id AS "memberId", d."firstName" || ' ' || d."lastName" AS name, d.status::text AS "memberStatus"
+    const seats: { id: string; accountId: string; signInEmail: string | null; memberId: string; name: string; memberStatus: string }[] = await db.query(`SELECT s.id, s."accountId", s."signInEmail", s.status, s."startedAt", d.id AS "memberId", d."firstName" || ' ' || d."lastName" AS name, d.status::text AS "memberStatus"
       FROM member_load_board_seats s JOIN dispatch_members d ON d.id = s."memberId" WHERE s.status <> 'ENDED' ORDER BY lower(d."firstName"), lower(d."lastName")`);
     const counts = { leftOpen: accounts.filter(a => a.state === 'LEFT_OPEN').length, noOwner: accounts.filter(a => a.state === 'NO_OWNER').length,
       overPaid: boards.filter(b => b.paidSeats !== null && b.used > b.paidSeats).length,
@@ -214,8 +214,8 @@ export class AccountsRegisterService {
     return { accounts, boards, seats, counts };
   }
   /** The register as its page shows it (section 87): why each row is flagged, the open removal to go to, and what the reader may do. */
-  async list(user: User) {
-    const [{ accounts, seats, ...rest }, work, leftOn, records, elsewhere, coverage] = await Promise.all([this.register(), openItWork(this.db), leftDays(this.db), openCompanyRecords(this.db), closedCompanyRecords(this.db),
+  async list(user: User, read?: Awaited<ReturnType<AccountsRegisterService['register']>>) {
+    const [{ accounts, seats, ...rest }, work, leftOn, records, elsewhere, coverage] = await Promise.all([read ?? this.register(), openItWork(this.db), leftDays(this.db), openCompanyRecords(this.db), closedCompanyRecords(this.db),
       readCoverage(this.db, this.config.get('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64') ? this.config.get<string>('GOOGLE_WORKSPACE_DOMAIN') ?? null : null)]);
     // The load board accounts each email still signs in to (open seats), as the person's page warns before closing one.
     const signsInTo = new Map<string, string[]>();
