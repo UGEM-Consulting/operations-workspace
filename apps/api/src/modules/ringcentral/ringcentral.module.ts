@@ -28,5 +28,5 @@ export class RingCentralController {
   recheck(@Req() req: AuthRequest, @Param('kind') kind: string, @Param('id', ParseUUIDPipe) id: string) { return this.checks.forChecklist(req.currentUser, kind, id, true); }
 }
 
-@Module({ imports: [ItModule], controllers: [RingCentralController], providers: [RingCentralClient, RingCentralAccounts, RingCentralReadService, RingCentralCompareService], exports: [RingCentralClient, RingCentralAccounts, RingCentralReadService] })
+@Module({ imports: [ItModule], controllers: [RingCentralController], providers: [RingCentralClient, RingCentralAccounts, RingCentralReadService, RingCentralCompareService], exports: [RingCentralClient, RingCentralAccounts, RingCentralReadService, RingCentralCompareService] })
 export class RingCentralModule {}

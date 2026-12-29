@@ -24,3 +24,43 @@ export function lastRead(holders: LeftHolder[], { readAt, on, someoneElse }: { r
 }
 /** Who works here now, by email: an active staff sign-in, or the company email someone here holds. */
 export interface WorkingHere { staff: (email: string) => boolean; holds: (email: string) => boolean }
+/** Slice 2: what one service's last read says of a leaver's account, for its row on the Accounts register. */
+export interface Said {
+  says: LastRead;
+  /** The account there. NO_USER: RingCentral has the number, on no user. */
+  state: 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED' | 'ENABLED' | 'NOT_ACTIVATED' | 'UNKNOWN' | 'DISABLED' | 'NO_USER' | 'NOT_FOUND';
+  readAt: Date;
+  /** Whose Google or RingCentral it is (null: the main company's), and its account on the compare page. */
+  mcName: string | null; account: string;
+  /** Google: the account's own address, when this is another one of it, and the day of its last sign-in. */
+  main?: string | null; signedIn?: string | null;
+  /** RingCentral: the number is off, moved or gone, and their own user is on. */
+  ownUser?: { extension: string | null };
+  /** Someone else's now: who, by what the workspace has. SIGN_IN: their staff sign-in; ALIAS: another address of their Google account; USER: on their RingCentral user. */
+  now?: { name: string; by: 'SIGN_IN' | 'ALIAS' | 'USER' };
+  /** The compare page's row it comes from (RingCentral). */
+  row?: string;
+  /** Marked as known on the compare page. */
+  known?: { note: string; by: string | null } | null;
+}
+/** Why no read covers an account. TEST_USERS: only its test users are read, so a missing one proves nothing. */
+/** NOT_AGAIN: its copy has ended, and nothing was read since. */
+export interface Unread { why: 'NO_ACCOUNT' | 'CHECKS_OFF' | 'NOT_READ' | 'NOT_AGAIN' | 'TEST_USERS'; mcName: string | null }
+/** One Google or RingCentral account's last good read. on: its checks. failing: it can't be read since. */
+export interface ServiceRead { mcName: string | null; on: boolean; goodAt: Date | null; failing: boolean }
+/** By keyOf: an email in lower case, a number's digits. seenOn: on when a copy that has ended last saw it, and nobody has answered for it since. */
+export interface ServiceSays { said: Map<string, Said>; reads: ServiceRead[]; unread: (key: string) => Unread; seenOn: Set<string>;
+  /** RingCentral: those of seenOn whose number wasn't on it: only the leaver's own user was. */
+  ownSeen?: Set<string>;
+  /** RingCentral: every leaver's user that is on, as the compare page lists it. key: the number's; the register gives one a row of its own when it has none. ended: only a copy that has ended saw it on, and why nothing is read now. */
+  extra?: { id: string; key: string; number: string; extension: string | null; memberId: string; name: string; leftOn: string | null; ended: Unread | null; state: Said['state']; readAt: Date; known: Said['known'] & {} | null; account: string; ownUser: boolean }[] }
+/** Of two accounts that have it: still on in either is on, and an "off" one of them can't prove isn't off. */
+const ORDER: LastRead[] = ['ON', 'ANSWERED', 'NOT_CHECKED', 'SOMEONE_ELSE', 'OFF'];
+export function putSaid(all: Map<string, Said>, key: string, said: Said) {
+  const has = all.get(key);
+  if (!has || ORDER.indexOf(said.says) < ORDER.indexOf(has.says)) all.set(key, said);
+}
+/** The register's states of an account a read is asked about. */
+export const askedAbout = (state: string) => ['LEFT_OPEN', 'CLOSED', 'NO_OWNER'].includes(state);
+/** A leaver's account nobody working here holds: what a read is asked about. */
+export const leaversOnly = (account: { state: string; holders: { status: string }[] }) => askedAbout(account.state) && account.holders.length > 0 && account.holders.every(holder => holder.status === 'LEFT');

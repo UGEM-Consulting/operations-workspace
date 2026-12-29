@@ -589,6 +589,22 @@ export const accountsRegisterSchema = z.looseObject({
   counts: z.looseObject({ leftOpen: z.number(), noOwner: z.number(), overPaid: z.number(), seatsLeft: z.number() }),
   canChange: z.boolean().optional().catch(undefined), canOpenMember: z.boolean().optional().catch(undefined) });
 export type AccountsRegister = z.infer<typeof accountsRegisterSchema>;
+/** GET accounts-register/says (section 99, slice 2): the same register, with what the last read of Google and RingCentral says of leavers' accounts. */
+const markSchema = z.looseObject({ note: text, by: nullableText }).nullable();
+const registerSaysOnly = z.looseObject({
+  lists: z.array(z.looseObject({ key: text, rows: z.array(z.looseObject({ type: text, id: text })) })),
+  lines: z.array(z.looseObject({ id: text, list: nullableText, state: nullableText,
+    read: z.looseObject({ service: text, state: text, main: nullableText, signedIn: nullableText, signedInAfter: z.boolean(), since: nullableText, at: text, ownUser: z.looseObject({ extension: nullableText }).nullable(), now: z.looseObject({ name: text, by: text }).nullable() }).nullable(),
+    unread: z.looseObject({ service: text, why: text, mcName: nullableText, since: nullableText }).nullable(), known: markSchema, ownSeen: z.boolean().optional(), usedOff: z.boolean(), signsIn: z.array(z.looseObject({ name: text, board: text })), half: nullableText, openAt: nullableText,
+    button: nullableText, menu: z.array(text), account: nullableText })),
+  extras: z.array(z.looseObject({ id: text, number: text, extension: nullableText, name: text, leftOn: nullableText, removalId: nullableText, state: text, since: nullableText, known: markSchema, account: nullableText, why: text, names: z.array(text), unread: z.looseObject({ service: text, why: text, mcName: nullableText, since: nullableText }).nullable().optional() })),
+  counts: z.looseObject({ stillOn: z.number(), marked: z.number(), numbersOpen: z.number(), byHand: z.number(), fix: z.number() }),
+  reads: z.array(z.looseObject({ service: text, at: text, several: z.boolean() })),
+  exceptions: z.array(z.looseObject({ service: text, mcName: nullableText, why: text, since: nullableText })),
+  oldReads: z.array(z.looseObject({ service: text, mcName: nullableText, since: text })) });
+export const registerSaysSchema = accountsRegisterSchema.extend({ says: registerSaysOnly });
+export type RegisterSays = z.infer<typeof registerSaysOnly>;
+export type AccountsRegisterSays = z.infer<typeof registerSaysSchema>;
 
 /** GET settings/it-targets and settings/it-cover (section 67 part 2). */
 export const itTargetsSchema = z.looseObject({ setupDays: z.number(), accountDays: z.number(), signInDays: z.number(), seatDays: z.number(), version: z.number(), updatedAt: nullableText, updatedBy: nullableText });
