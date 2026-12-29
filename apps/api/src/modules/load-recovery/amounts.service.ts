@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import type { User } from '../users/user.entity';
 import { type Amounts, type ChoiceAbout, COMPANY, FIRST, OWNER, type Who } from './calculation';
 import { type DriverRow, first, firstDriver, hadLoad } from './holders';
+import { findEstimate, fromOf, lastStretch, namedEstimate, recordMiles, settleMiles, type Split, splitOf } from './estimates';
 import type { AmountsDto, BrokerDto } from './load-recovery.dto';
 import { addEvent, changeRecovery, type LoadRecoveryRow, type Q, requireLoadRecovery, type Saved } from './store';
 import { type Broker, brokerOf, centsOf, changeLoad, CHOSEN, COSTS, type SavedChoice, type SavedCost, savedState, type State, type Worked, workOut } from './worked';
@@ -30,12 +31,12 @@ export class LoadRecoveryAmountsService {
  }
 
  /** Reads only: Edit amounts as it is typed. */
- async calculate(user: User, id: string, dto: AmountsDto): Promise<Worked> {
+ async calculate(user: User, id: string, dto: AmountsDto): Promise<Worked & { split: Split | null }> {
   requireLoadRecovery(user);
   const [recovery]: LoadRecoveryRow[] = await this.db.query(`SELECT * FROM load_recoveries WHERE id = $1`, [id]);
   if (!recovery) throw new NotFoundException();
   const { next } = this.typed(recovery, dto, await hadLoad(this.db, id));
-  return workOut(recovery, next);
+  return { ...workOut(recovery, next), split: dto.estimateId && await findEstimate(this.db, user, id, dto.estimateId) ? (await this.estimated(this.db, user, recovery, next, dto.estimateId))?.split ?? null : null };
  }
 
  async save(user: User, id: string, dto: AmountsDto): Promise<Saved> {
@@ -51,7 +52,7 @@ export class LoadRecoveryAmountsService {
    if (missing.length) throw new BadRequestException([...new Set(missing)]);
    const saved: Record<'costs' | 'choices', unknown[]> = { costs: await em.query(COSTS, [id]), choices: await em.query(CHOSEN, [id]) };
    const changes = [await this.savePrice(em, user, recovery, sam, next), await this.saveDrivers(em, user, recovery, rows, next.drivers), await this.saveCosts(em, user, id, saved.costs as SavedCost[], dto, next.costs),
-    await this.saveBroker(em, user, recovery, next.broker), await this.saveChoices(em, user, id, saved.choices as SavedChoice[], choices, amounts)];
+    await this.saveBroker(em, user, recovery, next.broker), await this.saveChoices(em, user, id, saved.choices as SavedChoice[], choices, amounts), await this.saveSources(em, user, recovery, sam, rows, next, dto.estimateId)];
    if (!changes.includes(true)) return false;
   });
  }
@@ -126,6 +127,29 @@ export class LoadRecoveryAmountsService {
   await em.query(`UPDATE load_recovery_drivers SET miles = $2 WHERE id = $1`, [sam.id, next.firstMiles]);
   await addEvent(em, user, recovery.id, 'PRICE_MILES_CHANGED', null, { fields });
   return true;
+ }
+ /** The estimate this form names, and its split of the last stretch as it is typed. */
+ private async estimated(q: Q, user: User, recovery: LoadRecoveryRow, next: State, estimateId?: string | null) {
+  if (!estimateId) return null;
+  const last = await lastStretch(q, recovery);
+  if (!last) return null;
+  const { row, ...stretch } = last, estimate = await namedEstimate(q, user, recovery.id, estimateId, stretch);
+  if (!estimate) return null;
+  // Everyone's miles before the stretch, as typed: whoever drives on after it isn't counted.
+  const others = next.drivers.filter(driver => driver.outcome === 'STOPPED' && driver.id !== row.id).reduce((sum, driver) => sum + (driver.miles ?? 0), row.kind === 'FIRST' ? 0 : next.firstMiles ?? 0);
+  return { row, estimate, split: splitOf(estimate, next.wholeMiles, { startMiles: stretch.startMiles, beforeMiles: others + stretch.startMiles }) };
+ }
+ /** Where each driver's miles come from now (slice 5a): the estimate on the last driver's, an estimate changed by hand, or typed. */
+ private async saveSources(em: Q, user: User, recovery: LoadRecoveryRow, sam: DriverRow, rows: DriverRow[], next: State, estimateId?: string | null) {
+  const made = await this.estimated(em, user, recovery, next, estimateId);
+  let changed = false;
+  for (const [row, miles] of [[sam, next.firstMiles], ...rows.map((row, index) => [row, next.drivers[index].miles])] as [DriverRow, number | null][]) {
+   const own = made?.row.id === row.id ? made : null, from = own ? fromOf(miles, own.split) : fromOf(miles, null) && row.milesEstimateId ? 'HAND' : fromOf(miles, null), estimate = own?.estimate.id ?? row.milesEstimateId;
+   if (own ? from === row.milesFrom && estimate === row.milesEstimateId && miles === row.miles : miles === row.miles) continue;
+   await recordMiles(em, user, row.id, from, estimate); changed = true;
+  }
+  await settleMiles(em, user, recovery.id);
+  return changed;
  }
  private async saveDrivers(em: Q, user: User, recovery: LoadRecoveryRow, rows: DriverRow[], next: DriverRow[]) {
   let changed = false;

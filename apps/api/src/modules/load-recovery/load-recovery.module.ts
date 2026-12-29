@@ -6,7 +6,9 @@ import { LOAD_RECOVERY_READERS, LOAD_RECOVERY_ROLES } from '../users/user.entity
 import { LoadRecoveryAmountsService } from './amounts.service';
 import { LoadRecoveryApprovalsService } from './approvals.service';
 import { LoadRecoveryDriversService } from './drivers.service';
-import { AmountsDto, ApproveDto, AskedDriverDto, BrokerDto, CalculateDto, CarrierDto, ChangeDriverDto, ClearCostNameDto, ClearNoteDto, ContinueDto, DeliveredDto, DidNotGoDto, GiveLoadDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, LoadRecoveryVersionDto, NewLoadRecoveryDto, NotDeliveredDto, NotNeededDto, PriceMilesDto, PutBackDto, ReopenDto, ReportLoadDto, StoppedAgainDto, StoppedDto, ToldDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
+import { LoadRecoveryEstimatesService } from './estimates.service';
+import { MapClient } from './map.client';
+import { AmountsDto, ApproveDto, AskedDriverDto, BrokerDto, CalculateDto, CarrierDto, ChangeDriverDto, ClearCostNameDto, ClearNoteDto, ContinueDto, DeliveredDto, DidNotGoDto, EstimateDto, GiveLoadDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, LoadRecoveryVersionDto, NewLoadRecoveryDto, NotDeliveredDto, NotNeededDto, PriceMilesDto, PutBackDto, ReopenDto, ReportLoadDto, StoppedAgainDto, StoppedDto, ToldDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
 import { LoadRecoveryService } from './load-recovery.service';
 import { isReader, LoadRecoveryReadersService } from './readers.service';
 import { LoadRecoveryStopsService } from './stops.service';
@@ -19,7 +21,7 @@ const EVERYONE = [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS];
 @Controller('load-recoveries')
 @Roles(...LOAD_RECOVERY_ROLES)
 class LoadRecoveryController {
- constructor(private readonly recoveries: LoadRecoveryService, private readonly drivers: LoadRecoveryDriversService, private readonly stops: LoadRecoveryStopsService, private readonly amounts: LoadRecoveryAmountsService, private readonly approvals: LoadRecoveryApprovalsService, private readonly readers: LoadRecoveryReadersService) {}
+ constructor(private readonly recoveries: LoadRecoveryService, private readonly drivers: LoadRecoveryDriversService, private readonly stops: LoadRecoveryStopsService, private readonly amounts: LoadRecoveryAmountsService, private readonly approvals: LoadRecoveryApprovalsService, private readonly estimates: LoadRecoveryEstimatesService, private readonly readers: LoadRecoveryReadersService) {}
  private for(req: AuthRequest) { return isReader(req.currentUser) ? this.readers : this.recoveries; }
  @Get() @Roles(...EVERYONE) list(@Req() req: AuthRequest, @Query() query: LoadRecoveryListQuery) { return this.for(req).list(req.currentUser, query); }
  @Get('options') @Roles(...EVERYONE) options(@Req() req: AuthRequest) { return this.for(req).options(req.currentUser); }
@@ -58,11 +60,13 @@ class LoadRecoveryController {
  @Post(':id/amounts/calculate') @HttpCode(200) calculateAmounts(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AmountsDto) { return this.amounts.calculate(req.currentUser, id, dto); }
  @Patch(':id/amounts') saveAmounts(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AmountsDto) { return this.amounts.save(req.currentUser, id, dto); }
  @Patch(':id/broker') broker(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: BrokerDto) { return this.amounts.broker(req.currentUser, id, dto); }
+ // Slice 5a: the map's miles between the places typed. It asks an outside service and keeps the answer; the load doesn't change until something names it.
+ @Post(':id/estimates') @HttpCode(200) estimate(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: EstimateDto) { return this.estimates.make(req.currentUser, id, dto); }
  // Slice 3b: approving. No route changes an approval's amounts.
  @Post(':id/approve') @HttpCode(200) approve(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ApproveDto) { return this.approvals.approve(req.currentUser, id, dto); }
  @Post(':id/reopen') @HttpCode(200) reopen(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReopenDto) { return this.approvals.reopen(req.currentUser, id, dto); }
  @Post(':id/told') @HttpCode(200) told(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ToldDto) { return this.approvals.told(req.currentUser, id, dto); }
  @Post(':id/costs/:costId/clear-name') @HttpCode(200) clearCostName(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('costId', ParseUUIDPipe) costId: string, @Body() dto: ClearCostNameDto) { return this.approvals.clearCostName(req.currentUser, id, costId, dto); }
 }
-@Module({ imports: [UpdatesModule], controllers: [LoadRecoveryController], exports: [LoadRecoveryService], providers: [LoadRecoveryReadersService, LoadRecoveryService, LoadRecoveryDriversService, LoadRecoveryStopsService, LoadRecoveryAmountsService, LoadRecoveryApprovalsService] })
+@Module({ imports: [UpdatesModule], controllers: [LoadRecoveryController], exports: [LoadRecoveryService], providers: [LoadRecoveryReadersService, LoadRecoveryService, LoadRecoveryDriversService, LoadRecoveryStopsService, LoadRecoveryAmountsService, LoadRecoveryApprovalsService, LoadRecoveryEstimatesService, MapClient] })
 export class LoadRecoveryModule {}

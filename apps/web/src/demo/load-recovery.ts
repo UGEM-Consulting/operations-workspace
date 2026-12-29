@@ -1,6 +1,6 @@
 // Load recovery answers (section 98 slices 1a to 3b): one recovery in each state, a carrier, a second stop and a first driver driving again, with drivers who are only typed. Every driver, load and
 // broker here is made up; phones use 555-01xx.
-import type { Approval, Calculation, Missing, Offer, RecoveryDetail, RecoveryDriver, RecoveryEvent, RecoveryList, RecoveryOptions, RecoveryRow, RecoveryWarnings, Worked } from '@/features/load-recovery/types';
+import type { Approval, Calculation, Estimate, Missing, Split, Offer, RecoveryDetail, RecoveryDriver, RecoveryEvent, RecoveryList, RecoveryOptions, RecoveryRow, RecoveryWarnings, Worked } from '@/features/load-recovery/types';
 import { BROKERS, CHANGES, COSTS, FIRST_APPROVED, moneyOf } from './load-recovery-money.ts';
 import { BLUEBIRD, CEDAR, MCS, NORTHWIND, PEOPLE, STAFF, at, day, staffName, uid } from './world.ts';
 
@@ -26,6 +26,13 @@ export const ROWS: RecoveryRow[] = [
   row(8, { status: 'AMOUNTS', driverName: 'Otis Crane', phone: '(202) 555-0116', truckNumber: '149', trailerNumber: 'T-5', stoppedAt: 'Joliet, IL', origin: 'Peoria, IL', deliversTo: 'Detroit, MI', loadNumber: '79912', broker: 'Pinewood Logistics', deliveryDue: `${day(-8)}T12:00`, note: 'Alternator failed.', createdAt: at(-10), priceCents: 180_000, wholeMiles: 600, milesDriven: 300, deliveredAt: `${day(-8)}T11:30`, givenTo: 'Dina Frost', givenTruck: '61', approvals: 1 }, CEDAR, PEOPLE[3]),
   row(10, { status: 'NOT_NEEDED', problem: 'POLICE', driverName: 'Remy Holt', truckNumber: '33', stoppedAt: 'Boise, ID', loadNumber: '80031', createdAt: at(-20) }),
 ];
+// Miles from the map (slice 5a), fixed too: nothing is asked. LR-0014's come from it, LR-0016's second stop was changed by hand, and Drew's empty miles are the map's.
+const FOUND: Record<string, string> = { 'Denver, CO': 'Denver, Colorado', 'Lincoln, NE': 'Lincoln, Nebraska', 'Chicago, IL': 'Chicago, Illinois', 'Des Moines, IA': 'Des Moines, Iowa', 'Omaha, NE': 'Omaha, Nebraska' };
+const mapped = (n: number, from: string, stop: string | null, to: string, drivenMiles: number, leftMiles = 0): Estimate => ({ id: uid(45, n), from, stop, to, found: [from, ...(stop ? [stop] : []), to].map(place => FOUND[place] ?? place), drivenMiles, leftMiles });
+const MAPPED: Record<number, Estimate> = { 14: mapped(1, 'Denver, CO', 'Lincoln, NE', 'Chicago, IL', 505, 505), 16: mapped(2, 'Lincoln, NE', 'Des Moines, IA', 'Chicago, IL', 195, 310) };
+const byMap = (item: RecoveryRow, milesFrom: string) => ({ milesFrom, milesBy: RILEY, milesAt: new Date(new Date(item.createdAt).getTime() + 2.1 * 3_600_000).toISOString() });
+const LR14 = ROWS.find(item => item.number === 14)!, LR16 = ROWS.find(item => item.number === 16)!;
+Object.assign(LR14, byMap(LR14, 'MAP')); Object.assign(LR16, byMap(LR16, 'TYPED'));
 const SAFETY = staffName('safetyManager');
 const driver = (n: number, over: Partial<RecoveryDriver> & Pick<RecoveryDriver, 'name' | 'phone' | 'truckNumber'>, mc = NORTHWIND): RecoveryDriver => ({ id: uid(42, n), kind: 'ASKED', truckType: 'SEMI', mcId: mc.id, mc: mc.name, place: null, emptyMiles: null, emptyRateCents: null, answer: 'WAITING', wantsCents: null,
   agreedCents: null, expectedAt: null, miles: null, payCents: null, safety: null, safetyAskedBy: null, ...over });
@@ -33,7 +40,7 @@ const driver = (n: number, over: Partial<RecoveryDriver> & Pick<RecoveryDriver, 
 const OFFERS: Record<number, Offer> = { 20: { milesLeft: 500, payCents: 250_000, perMileCents: 500 }, 19: { milesLeft: 300, payCents: 150_000, perMileCents: 500 }, 18: { milesLeft: 500, payCents: 250_000, perMileCents: 500 }, 17: { milesLeft: 170, payCents: 51_000, perMileCents: 300 }, 16: { milesLeft: 300, payCents: 150_000, perMileCents: 500 }, 14: { milesLeft: 500, payCents: 250_000, perMileCents: 500 }, 13: { milesLeft: 395, payCents: 124_737, perMileCents: 316 }, 12: { milesLeft: 300, payCents: 90_000, perMileCents: 300 }, 11: { milesLeft: 320, payCents: 80_000, perMileCents: 250 } };
 const ASKED: Record<number, RecoveryDriver[]> = { 14: [
   driver(1, { name: 'Jo Kim', phone: '(202) 555-0127', truckNumber: '207', place: 'Omaha, NE', emptyMiles: 80, answer: 'YES', wantsCents: 300_000 }, CEDAR),
-  driver(2, { name: 'Drew Patel', phone: '(202) 555-0133', truckNumber: '233', place: 'Des Moines, IA', emptyMiles: 190 }),
+  driver(2, { name: 'Drew Patel', phone: '(202) 555-0133', truckNumber: '233', place: 'Des Moines, IA', emptyMiles: 190, emptyEstimate: mapped(3, 'Des Moines, IA', null, 'Lincoln, NE', 190) }),
   driver(3, { name: 'Robin Cole', phone: '(202) 555-0151', truckNumber: '77', place: 'Kansas City, MO', emptyMiles: 340, answer: 'NO' })], 16: [driver(11, { name: 'Ezra Pike', phone: '(202) 555-0195', truckNumber: '91', place: 'Omaha, NE' })] };
 const has = (n: number, over: Parameters<typeof driver>[1], mc = NORTHWIND) => driver(n, { kind: 'RECOVERY', answer: 'YES', safety: SAFETY, safetyAskedBy: RILEY, ...over }, mc);
 export const GIVEN: Record<number, RecoveryDriver> = {
@@ -45,7 +52,7 @@ export const GIVEN: Record<number, RecoveryDriver> = {
   8: has(18, { name: 'Dina Frost', phone: '(202) 555-0128', truckNumber: '61', wantsCents: 100_000, agreedCents: 100_000, expectedAt: `${day(-8)}T11:00`, miles: 300, payCents: 100_000 }),
   11: has(6, { name: 'Drew Patel', phone: '(202) 555-0133', truckNumber: '233', wantsCents: 95_000, agreedCents: 95_000, expectedAt: `${day(-12)}T09:00`, miles: 320, payCents: 95_000 }) };
 // Who stopped after the first driver, and a first driver who drives again.
-const EARLIER: Record<number, RecoveryDriver[]> = { 16: [has(13, { name: 'Milo Grant', phone: '(202) 555-0197', truckNumber: '226', wantsCents: 300_000, agreedCents: 300_000, expectedAt: `${day(1)}T11:00`, outcome: 'STOPPED', stoppedAt: 'Des Moines, IA', stopProblem: 'TRUCK', miles: 200, payCents: 120_000 }, CEDAR)] };
+const EARLIER: Record<number, RecoveryDriver[]> = { 16: [has(13, { name: 'Milo Grant', phone: '(202) 555-0197', truckNumber: '226', wantsCents: 300_000, agreedCents: 300_000, expectedAt: `${day(1)}T11:00`, outcome: 'STOPPED', stoppedAt: 'Des Moines, IA', stopProblem: 'TRUCK', miles: 200, payCents: 120_000, ...byMap(LR16, 'HAND') }, CEDAR)] };
 export const DRIVING: Record<number, RecoveryDriver> = { 17: { ...has(14, { kind: 'FIRST', name: 'Theo Marsh', phone: '(202) 555-0181', truckNumber: '318', answer: null, expectedAt: `${day(1)}T11:30`, miles: 430 }), mcId: null, mc: null } };
 // Approvals (slice 3b): LR-0011 approved once and told; LR-0009 approved again, not told yet; LR-0008 reopened. Hours are from when it was reported.
 const later = (item: RecoveryRow, hours: number) => new Date(new Date(item.createdAt).getTime() + hours * 3_600_000).toISOString();
@@ -100,25 +107,39 @@ export const loadRecoveryOptions = (): RecoveryOptions => ({ mcs: MCS.map(({ id,
 /** GET load-recoveries/:id */
 export function loadRecovery(id: string, role: string): RecoveryDetail | null {
   const recovery = ROWS.find(item => item.id === id), earlier = EARLIER[recovery?.number ?? 0] ?? [], last = earlier.at(-1);
-  return recovery ? { driving: DRIVING[recovery.number] ?? null, earlier, firstPayCents: earlier.length ? 250_000 : null,
+  return recovery ? { stretch: !['FINDING', 'ON_THE_WAY', 'AMOUNTS'].includes(recovery.status) ? null : { driverId: last?.id ?? uid(42, 40 + recovery.number), from: recovery.firstStoppedAt ?? recovery.origin, stop: recovery.stoppedAt, to: recovery.deliversTo, startMiles: 0, beforeMiles: last ? 500 : 0, estimate: MAPPED[recovery.number] ?? null }, driving: DRIVING[recovery.number] ?? null, earlier, firstPayCents: earlier.length ? 250_000 : null,
     stopped: last ? { id: last.id, name: last.name, carrier: false, truckNumber: last.truckNumber, truckType: last.truckType, mcId: last.mcId, mc: last.mc } : { id: uid(42, 40 + recovery.number), name: recovery.driverName, carrier: false, truckNumber: recovery.truckNumber, truckType: recovery.truckType, mcId: recovery.mcId, mc: recovery.mc }, recovery, money: moneyOf(recovery.number), events: history(recovery).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), warnings: { reported: [], busy: [] }, mine: role === 'RECOVERY_MANAGER' && !!recovery.manager,
     asked: ASKED[recovery.number] ?? [], given: GIVEN[recovery.number] ?? null, offer: OFFERS[recovery.number] ?? null, can: { notNeeded: ['NEW', 'FINDING'].includes(recovery.status) && !earlier.length && !COSTS[recovery.number]?.length, putBack: recovery.status === 'AMOUNTS' && !recovery.approvals ? { to: 'ON_THE_WAY', blockedBy: null } : null, editAmounts: ['FINDING', 'ON_THE_WAY', 'AMOUNTS'].includes(recovery.status), approve: recovery.status === 'AMOUNTS', reopen: recovery.status === 'FINISHED' },
     approvals: approvalsOf(recovery), changes: CHANGES[recovery.number] ?? null, missing: MISSING[recovery.number] ?? [], clearNames: [] } : null;
 }
 /** POST load-recoveries/:id/calculate: the amounts of LR-0014's own example, and nothing for other numbers. */
+/** POST load-recoveries/:id/estimates: the same miles whatever is typed, and never a call to the map. */
+export function loadRecoveryEstimate(id: string, body: Record<string, unknown>): Estimate | null {
+  const recovery = ROWS.find(item => item.id === id), typed = (key: string, saved: string | null) => typeof body[key] === 'string' ? body[key] : saved ?? 'Denver, CO';
+  if (!recovery) return null;
+  if (body.about === 'EMPTY') return mapped(4, typed('place', null), null, recovery.stoppedAt, 80);
+  if (body.about === 'STOP') return mapped(5, recovery.stoppedAt, typed('stoppedAt', null), recovery.deliversTo ?? 'Chicago, IL', 195, 310);
+  return body.about === 'AMOUNTS' && MAPPED[recovery.number] ? MAPPED[recovery.number] : mapped(6, typed('origin', recovery.origin), typed('stoppedAt', recovery.stoppedAt), typed('deliversTo', recovery.deliversTo), 505, 505);
+}
+/** The split of those miles: half of the trip, or the second stop of LR-0016. */
+function splitFor(recovery: RecoveryRow, body: Record<string, unknown>): Split | null {
+  if (!body.estimateId) return null;
+  const whole = typeof body.wholeMiles === 'string' ? Number(body.wholeMiles.replace(/,/g, '')) || null : body.wholeMiles === null ? null : recovery.wholeMiles, later = body.estimateId === uid(45, 5) || body.estimateId === MAPPED[16].id;
+  return later ? { miles: 193, driven: 193, left: 307, wholeMiles: whole, total: 500, mapMiles: 505, whole: 1005, far: false } : { miles: whole === null ? 505 : 500, driven: whole === null ? 505 : 500, left: whole === null ? 505 : 500, wholeMiles: whole, total: whole === null ? null : 1000, mapMiles: 1010, whole: 1010, far: false };
+}
 export function loadRecoveryCalculation(id: string, body: Record<string, unknown>): Calculation | null {
   const recovery = ROWS.find(item => item.id === id), is = (key: string, value: number) => typeof body[key] === 'string' && Number(body[key].replace(/[$,]/g, '')) === value;
   if (!recovery) return null;
   const example = recovery.number === 14;
-  return { offer: OFFERS[recovery.number] ?? null, extraCents: example && is('pay', 3000) ? 50_000 : (example || recovery.number === 18) && is('pay', 1600) ? -90_000 : null, emptyCents: example && is('emptyMiles', 80) && is('emptyRate', 5) ? 40_000 : null, partCents: recovery.number === 13 && is('pay', 1400) && is('miles', 200) ? 70_886 : null,
+  return { split: splitFor(recovery, body), offer: body.wholeMiles === null ? null : OFFERS[recovery.number] ?? null, extraCents: example && is('pay', 3000) ? 50_000 : (example || recovery.number === 18) && is('pay', 1600) ? -90_000 : null, emptyCents: example && is('emptyMiles', 80) && is('emptyRate', 5) ? 40_000 : null, partCents: recovery.number === 13 && is('pay', 1400) && is('miles', 200) ? 70_886 : null,
     keepsCents: example && is('pay', 3000) && is('keeps', 35) ? 105_000 : recovery.number === 13 && is('pay', 1400) && is('keeps', 35) ? 49_000 : null, driverCents: example && is('pay', 3000) && is('keeps', 35) ? 195_000 : recovery.number === 13 && is('pay', 1400) && is('keeps', 35) ? 91_000 : null };
 }
 /** POST load-recoveries/:id/amounts/calculate: the amounts as they are saved, whatever is typed. */
-export function loadRecoveryAmounts(id: string): Worked | null {
+export function loadRecoveryAmounts(id: string, body: Record<string, unknown> = {}): Worked | null {
   const recovery = ROWS.find(item => item.id === id);
   if (!recovery) return null;
   const { amounts, milesOff } = moneyOf(recovery.number);
-  return { amounts, milesOff };
+  return { amounts, milesOff, split: splitFor(recovery, body) };
 }
 /** POST load-recoveries/check: the API's warnings, for the made-up loads, drivers and trucks above. */
 export function loadRecoveryCheck(body: Record<string, unknown>): RecoveryWarnings {

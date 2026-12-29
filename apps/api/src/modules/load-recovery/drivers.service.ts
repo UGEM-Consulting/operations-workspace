@@ -4,13 +4,16 @@ import { NotificationsService } from '../updates/notifications.service';
 import type { User } from '../users/user.entity';
 import { emptyPayOf, extraOf, offerOf, partOf, priceMilesOf, share } from './amounts';
 import { checkTicks, type DriverRow, driverRow, first, firstDriver, HAS_LOAD, holder, lastStopped, milesBy, savedMiles, ticksKept } from './holders';
+import { ESTIMATE, estimateView, type EstimateRow, findEstimate, fromOf, lastStretch, namedEstimate, recordMiles, settleMiles, splitOf } from './estimates';
 import type { AskedDriverDto, CalculateDto, ChangeDriverDto, DeliveredDto, GiveLoadDto, NotDeliveredDto, PriceMilesDto } from './load-recovery.dto';
 import { addEvent, freeDrivers, type LoadRecoveryRow, lockRecovery, movedVersion, NAME, type Q, requireLoadRecovery, same, type Saved } from './store';
 import { dropIdleChoices } from './worked';
 
 const DRIVER = `d.id, d.kind, d.name, d.phone, d."truckNumber", d."truckType", d."mcId", m.name AS mc, d.place, d."emptyMiles", d."emptyRateCents", d.answer, d.outcome, d."wantsCents", d."agreedCents",
- to_char(d."expectedAt", 'YYYY-MM-DD"T"HH24:MI') AS "expectedAt", d.miles, d."payCents", d."keepsPercent", d."stoppedAt", d."stopProblem", d."stopReason", ${NAME('s')} AS safety, ${NAME('b')} AS "safetyAskedBy"`;
-const FROM = `load_recovery_drivers d LEFT JOIN mcs m ON m.id = d."mcId" LEFT JOIN users s ON s.id = d."safetyUserId" LEFT JOIN users b ON b.id = d."safetyAskedBy"`;
+ to_char(d."expectedAt", 'YYYY-MM-DD"T"HH24:MI') AS "expectedAt", d.miles, d."payCents", d."keepsPercent", d."stoppedAt", d."stopProblem", d."stopReason", ${NAME('s')} AS safety, ${NAME('b')} AS "safetyAskedBy",
+ d."milesFrom", ${NAME('mb')} AS "milesBy", d."milesAt", d."milesEstimateId",
+ CASE WHEN e."drivenMiles" = d."emptyMiles" AND e."fromPlace" = d.place AND (d.kind <> 'ASKED' OR e."toPlace" = r."stoppedAt") THEN jsonb_build_object('id', e.id, 'from', e."fromPlace", 'stop', NULL, 'to', e."toPlace", 'found', e.found, 'drivenMiles', e."drivenMiles", 'leftMiles', 0) END AS "emptyEstimate"`;
+const FROM = `load_recovery_drivers d LEFT JOIN mcs m ON m.id = d."mcId" LEFT JOIN users s ON s.id = d."safetyUserId" LEFT JOIN users b ON b.id = d."safetyAskedBy" LEFT JOIN users mb ON mb.id = d."milesBy" LEFT JOIN load_recovery_estimates e ON e.id = d."emptyEstimateId" JOIN load_recoveries r ON r.id = d."recoveryId"`;
 const FINDING_ONLY = 'Drivers are asked only while this load recovery is in Finding a driver.';
 
 /**
@@ -32,14 +35,33 @@ export class LoadRecoveryDriversService {
  /** Reads only: what the dialogs show while someone types. Every amount shown anywhere comes from here. */
  async calculate(user: User, id: string, dto: CalculateDto) {
   requireLoadRecovery(user);
-  const [saved]: { priceCents: number | null; wholeMiles: number | null }[] = await this.db.query(`SELECT "priceCents", "wholeMiles" FROM load_recoveries WHERE id = $1`, [id]);
+  const [saved]: LoadRecoveryRow[] = await this.db.query(`SELECT * FROM load_recoveries WHERE id = $1`, [id]);
   if (!saved) throw new NotFoundException();
   const had = await milesBy(this.db, id);
   const typed = (key: 'price' | 'wholeMiles' | 'milesDriven', was: number | null) => dto[key] === undefined ? was : dto[key];
-  const miles = priceMilesOf({ priceCents: typed('price', saved.priceCents), wholeMiles: typed('wholeMiles', saved.wholeMiles), milesDriven: typed('milesDriven', had.milesDriven), others: had.others }), offer = miles && offerOf(miles);
-  return { offer, extraCents: offer && dto.pay != null ? extraOf(offer, dto.pay) : null, emptyCents: dto.emptyMiles != null && dto.emptyRate != null ? emptyPayOf(dto.emptyMiles, dto.emptyRate) : null,
+  // The map's split of what is typed (slice 5a): another stop splits the miles left, Price and miles the last stretch, whose miles follow it unless some are typed.
+  const estimate = dto.estimateId ? await findEstimate(this.db, user, id, dto.estimateId) : null, stop = !!estimate && saved.status === 'ON_THE_WAY' && estimate.fromPlace === saved.stoppedAt && estimate.toPlace === saved.deliversTo;
+  const stretch = estimate && estimate.stopPlace !== null ? stop ? await this.nextStretch(id, had) : await lastStretch(this.db, saved) : null, split = estimate && stretch && splitOf(estimate, typed('wholeMiles', saved.wholeMiles) ?? null, stretch);
+  const driven = split && !stop && !saved.stoppedDriverId && dto.milesDriven === undefined ? split.miles : typed('milesDriven', had.milesDriven);
+  const miles = priceMilesOf({ priceCents: typed('price', saved.priceCents), wholeMiles: typed('wholeMiles', saved.wholeMiles), milesDriven: driven, others: had.others }), offer = miles && offerOf(miles);
+  return { split, offer, extraCents: offer && dto.pay != null ? extraOf(offer, dto.pay) : null, emptyCents: dto.emptyMiles != null && dto.emptyRate != null ? emptyPayOf(dto.emptyMiles, dto.emptyRate) : null,
    partCents: offer && dto.pay != null && dto.miles != null && dto.miles <= offer.milesLeft ? partOf(offer, dto.pay, dto.miles) : null,
    keepsCents: dto.pay != null && dto.keeps ? share(dto.pay, dto.keeps, 100) : null, driverCents: dto.pay != null && dto.keeps ? dto.pay - share(dto.pay, dto.keeps, 100) : null };
+ }
+
+ /** A stop that isn't saved yet begins where the load is now. */
+ private async nextStretch(id: string, had: { milesDriven: number | null; others: number[] }) {
+  const first = !(await holder(this.db, id));
+  return { startMiles: first ? had.milesDriven ?? 0 : 0, beforeMiles: had.others.reduce((sum, miles) => sum + miles, had.milesDriven ?? 0) };
+ }
+ /** For the page: the last stretch and the estimate behind it, which Price and miles and Edit amounts can make again. Null once the first driver drove the rest. */
+ async lastStretch(recovery: LoadRecoveryRow) {
+  if (!['FINDING', 'ON_THE_WAY', 'AMOUNTS'].includes(recovery.status)) return null;
+  const last = await lastStretch(this.db, recovery);
+  if (!last) return null;
+  const { row, ...stretch } = last;
+  const [estimate]: EstimateRow[] = row.milesEstimateId ? await this.db.query(`SELECT ${ESTIMATE} FROM load_recovery_estimates WHERE id = $1`, [row.milesEstimateId]) : [];
+  return { ...stretch, estimate: estimate ? estimateView(estimate) : null };
  }
 
  /** The three places, the price and the miles from the rate confirmation. The history names the fields, never their values. */
@@ -55,12 +77,22 @@ export class LoadRecoveryDriversService {
    if (next.wholeMiles !== null && milesDriven !== null && milesDriven + later >= next.wholeMiles) throw new BadRequestException(`The miles driven must be fewer than the whole trip.${later ? ` Count the ${later.toLocaleString('en-US')} miles driven after ${first(row.name)} too.` : ''}`);
    if ((others.length || await holder(em, id)) && !priceMilesOf({ ...next, milesDriven, others })) throw new BadRequestException('Another driver or a carrier has had the load, so the price and miles can’t be empty.');
    const changed = (Object.keys(next) as (keyof typeof next)[]).filter(field => next[field] !== was[field]);
-   if (!changed.length && driven === milesDriven && last === recovery.stoppedAt) return { id, version: recovery.version };
+   // An estimate is of the last driver's miles: once someone stopped after the first driver, theirs are estimated on Edit amounts.
+   const estimate = recovery.stoppedDriverId || milesDriven === null ? null : await namedEstimate(em, user, id, dto.estimateId, { from: row.fromPlace ?? next.origin, stop: next.stoppedAt, to: next.deliversTo });
+   const split = estimate && splitOf(estimate, next.wholeMiles, { startMiles: row.fromMiles ?? 0, beforeMiles: later + (row.fromMiles ?? 0) });
+   const moved = driven !== milesDriven || !recovery.stoppedDriverId && (estimate?.id ?? null) !== row.milesEstimateId || !!estimate && fromOf(milesDriven, split) !== row.milesFrom;
+   if (!changed.length && !moved && last === recovery.stoppedAt) return { id, version: recovery.version };
    await em.query(`UPDATE load_recoveries SET "priceCents" = $2, "wholeMiles" = $3, origin = $4, "deliversTo" = $5, "stoppedAt" = $6 WHERE id = $1`, [id, next.priceCents, next.wholeMiles, next.origin, next.deliversTo, row.stoppedAt ? last : next.stoppedAt]);
    if (last !== recovery.stoppedAt) await em.query(`UPDATE load_recovery_drivers SET "stoppedAt" = $2 WHERE id = $1`, [recovery.stoppedDriverId, last]);
-   if (row.stoppedAt && changed.includes('stoppedAt')) await em.query(`UPDATE load_recovery_drivers SET "stoppedAt" = $2 WHERE id = $1`, [row.id, next.stoppedAt]);
+   if (row.stoppedAt && changed.includes('stoppedAt')) {
+    await em.query(`UPDATE load_recovery_drivers SET "stoppedAt" = $2 WHERE id = $1`, [row.id, next.stoppedAt]);
+    // The next driver's stretch began there.
+    await em.query(`UPDATE load_recovery_drivers SET "fromPlace" = $2 WHERE "recoveryId" = $1 AND kind <> 'FIRST' AND "fromPlace" = $3`, [id, next.stoppedAt, was.stoppedAt]);
+   }
    if (driven !== milesDriven) await em.query(`UPDATE load_recovery_drivers SET miles = $2 WHERE "recoveryId" = $1 AND kind = 'FIRST'`, [id, milesDriven]);
-   await addEvent(em, user, id, 'PRICE_MILES_CHANGED', null, { fields: [...changed, ...(driven === milesDriven ? [] : ['milesDriven']), ...(last === recovery.stoppedAt ? [] : ['lastStoppedAt'])] });
+   if (moved) await recordMiles(em, user, row.id, fromOf(milesDriven, split), estimate?.id ?? null);
+   await settleMiles(em, user, id);
+   await addEvent(em, user, id, 'PRICE_MILES_CHANGED', null, { fields: [...changed, ...(moved ? ['milesDriven'] : []), ...(last === recovery.stoppedAt ? [] : ['lastStoppedAt'])] });
    await dropIdleChoices(em, id);
    return { id, version: await movedVersion(em, id) };
   });
@@ -69,9 +101,10 @@ export class LoadRecoveryDriversService {
  async ask(user: User, id: string, dto: AskedDriverDto): Promise<Saved & { driverId: string }> {
   requireLoadRecovery(user);
   return this.db.transaction(async em => {
-   await this.finding(em, id, dto.version); await this.checkMc(em, dto.mcId);
-   const [row]: { id: string }[] = await em.query(`INSERT INTO load_recovery_drivers ("recoveryId", kind, name, phone, "truckNumber", "truckType", "mcId", place, "emptyMiles", answer, "wantsCents", "createdBy")
-    VALUES ($1, 'ASKED', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`, [id, ...this.askedValues(dto), user.id]);
+   const recovery = await this.finding(em, id, dto.version); await this.checkMc(em, dto.mcId);
+   const estimate = await this.emptyEstimate(em, user, recovery, dto);
+   const [row]: { id: string }[] = await em.query(`INSERT INTO load_recovery_drivers ("recoveryId", kind, name, phone, "truckNumber", "truckType", "mcId", place, "emptyMiles", answer, "wantsCents", "createdBy", "emptyEstimateId")
+    VALUES ($1, 'ASKED', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`, [id, ...this.askedValues(dto), user.id, estimate]);
    await addEvent(em, user, id, 'DRIVER_ASKED', null, this.askedFacts(row.id, dto));
    return { id, driverId: row.id, version: await movedVersion(em, id) };
   });
@@ -79,14 +112,14 @@ export class LoadRecoveryDriversService {
  async changeAsked(user: User, id: string, driverId: string, dto: AskedDriverDto): Promise<Saved> {
   requireLoadRecovery(user);
   return this.db.transaction(async em => {
-   await this.finding(em, id, dto.version);
-   const row = await driverRow(em, id, driverId, 'ASKED');
+   const recovery = await this.finding(em, id, dto.version);
+   const row = await driverRow(em, id, driverId, 'ASKED'), estimate = await this.emptyEstimate(em, user, recovery, dto);
    const next = { driverName: dto.driverName, phone: dto.phone, truckNumber: dto.truckNumber, truckType: dto.truckType, mcId: dto.mcId, place: dto.place || null, emptyMiles: dto.emptyMiles ?? null, answer: dto.answer, wantsCents: dto.pay ?? null };
    const was = { ...row, driverName: row.name }, fields = (Object.keys(next) as (keyof typeof next)[]).filter(field => next[field] !== was[field]);
-   if (!fields.length) return { id, version: dto.version };
+   if (!fields.length && estimate === row.emptyEstimateId) return { id, version: dto.version };
    if (fields.includes('mcId')) await this.checkMc(em, dto.mcId);
-   await em.query(`UPDATE load_recovery_drivers SET name = $2, phone = $3, "truckNumber" = $4, "truckType" = $5, "mcId" = $6, place = $7, "emptyMiles" = $8, answer = $9, "wantsCents" = $10 WHERE id = $1`, [driverId, ...this.askedValues(dto)]);
-   await addEvent(em, user, id, 'ANSWER_CHANGED', null, { ...this.askedFacts(driverId, dto), fields });
+   await em.query(`UPDATE load_recovery_drivers SET name = $2, phone = $3, "truckNumber" = $4, "truckType" = $5, "mcId" = $6, place = $7, "emptyMiles" = $8, answer = $9, "wantsCents" = $10, "emptyEstimateId" = $11 WHERE id = $1`, [driverId, ...this.askedValues(dto), estimate]);
+   await addEvent(em, user, id, 'ANSWER_CHANGED', null, { ...this.askedFacts(driverId, dto), fields: fields.length ? fields : ['emptyMiles'] });
    return { id, version: await movedVersion(em, id) };
   });
  }
@@ -170,6 +203,7 @@ export class LoadRecoveryDriversService {
     if (dto.miles == null || dto.miles > left) throw new BadRequestException(`Type the miles the ${has.kind === 'CARRIER' ? 'carrier' : 'driver'} drove with the load, up to ${left.toLocaleString('en-US')}.`);
     if (dto.pay == null) throw new BadRequestException(`Type the ${has.kind === 'CARRIER' ? 'carrier' : 'driver'}’s pay for those miles.`);
     await em.query(`UPDATE load_recovery_drivers SET miles = $2, "payCents" = $3 WHERE id = $1`, [has.id, dto.miles, dto.pay]);
+    await recordMiles(em, user, has.id, 'TYPED', null);
    } else if (dto.miles != null || dto.pay != null) throw new BadRequestException('Miles and pay are asked only when a driver has the load.');
    return this.ended(em, user, recovery, 'NOT_DELIVERED', dto.reason, null);
   });
@@ -199,6 +233,11 @@ export class LoadRecoveryDriversService {
   const recovery = await lockRecovery(em, id, version);
   if (recovery.status !== 'FINDING') throw new ConflictException(words);
   return recovery;
+ }
+ /** Their empty miles are the map's only while they are the ones it gave. */
+ private async emptyEstimate(em: Q, user: User, recovery: LoadRecoveryRow, dto: AskedDriverDto) {
+  const estimate = await namedEstimate(em, user, recovery.id, dto.estimateId, { from: dto.place || null, stop: null, to: recovery.stoppedAt });
+  return estimate && estimate.drivenMiles === dto.emptyMiles ? estimate.id : null;
  }
  private async checkMc(em: Q, mcId: string) {
   if (!(await em.query(`SELECT 1 FROM mcs WHERE id = $1 AND "archivedAt" IS NULL AND NOT "accountsOnly"`, [mcId])).length) throw new BadRequestException('Choose an MC from the list.');

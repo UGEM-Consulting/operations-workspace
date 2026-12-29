@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Route, Trash2 } from 'lucide-react';
 import { PageCrumb, useUnsavedChanges } from '@/components/shell-context';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
@@ -13,6 +13,7 @@ import { PageHeader } from '@/components/workspace-ui';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { ANSWERED_AT, ASKED_AT, Balance, CUT_FROM, EXTRA_ONLY, getsWords, Lines, whyNot, workedOut, YOUR_TIME, type LineItem } from './amounts';
 import { fieldId, nameOf } from './approved';
+import { MapCredit, StretchDialog } from './estimate';
 import { isStale, Refusal } from './form';
 import { useAsk } from './parts';
 import { amountsBody, amountsForm, amountsProblems, choiceKey, choiceOf, COST_KINDS, costLabel, hadLoad, holderName, isDriving, isPart, localText, milesWords, money, type About, type AmountsForm, type Broker, type BrokerForm, type CostForm, type DriverAmounts, type RecoveryDetail, type RecoveryDriver, type Who, type Worked } from './types';
@@ -44,6 +45,9 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
   useEffect(() => { if (window.location.hash) document.getElementById(window.location.hash.slice(1))?.focus(); }, []);
   // Try again goes away once it works, so the keyboard moves to what it brought.
   useEffect(() => { if (!failure && retried.current) { retried.current = false; if (document.activeElement === document.body) result.current?.focus(); } }, [failure]);
+  // The estimate behind the last driver's miles: the saved one, or one just used; saving names only a new one.
+  const { stretch } = data, stopped = drivers.find(driver => driver.id === stretch?.driverId), [estimating, setEstimating] = useState(false);
+  const [used, setUsed] = useState({ id: null as string | null, miles: (stopped ?? recovery).milesFrom === 'MAP' ? String(stopped ? stopped.miles : recovery.milesDriven) : null, whole: start.wholeMiles });
   const focusOn = (on: string) => setFocus(now => ({ on, turn: now.turn + 1 }));
 
   /** Every change is worked out again; a field that was wrong is only said to be right once it is. */
@@ -95,13 +99,15 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
     setErrors(wrong); setError('');
     if (Object.keys(wrong).length) { focusOn('[aria-invalid="true"]'); return; }
     setPending(true);
-    try { await mutate(`load-recoveries/${recovery.id}/amounts`, 'PATCH', { version: recovery.version, ...amountsBody(form, saved.broker) }); setDone(true); toast({ title: 'Amounts saved' }); router.push(home); router.refresh(); }
+    try { await mutate(`load-recoveries/${recovery.id}/amounts`, 'PATCH', { version: recovery.version, ...amountsBody(form, saved.broker), estimateId: used.id }); setDone(true); toast({ title: 'Amounts saved' }); router.push(home); router.refresh(); }
     catch (failure) { setStale(isStale(failure)); setError(errorMessage(failure, 'It couldn’t be saved. Your entries are kept. Try again.')); }
     finally { setPending(false); }
   }
   function removeCost(cost: CostForm) { set({ costs: form.costs.filter(other => other.key !== cost.key) }); focusOn('#new-cost'); }
   function newCost() { const key = `new-${++made.current}`; set({ costs: [...form.costs, { key, id: '', kind: 'TOW', name: '', amount: '', who: 'FIRST', reason: '' }] }); focusOn(`[name="kind ${key}"]`); }
 
+  /** Under the last driver's miles, while they are the map's. */
+  const byMap = (value: string) => value !== used.miles ? undefined : form.wholeMiles === used.whole ? 'Estimated by map. You can change it.' : 'The whole trip changed. Estimate miles again to split it.';
   const miles = [form.milesDriven, ...form.drivers.map(driver => driver.miles)], driving = drivers.find(driver => isDriving(recovery, driver)), first = amounts?.people[0];
   const sumHint = worked && worked.milesOff !== null ? whyNot(data, worked, miles) : amounts && !driving && !data.driving && recovery.status === 'AMOUNTS' && recovery.deliveredAt && drivers.length > 0 ? `${miles.join(' + ')} is the whole trip.` : undefined;
   const others: LineItem[] = amounts ? [...amounts.people.slice(1).map(person => ({ key: person.id, label: `${name(person.id)} ${getsWords(person)}`, amount: money(Math.abs(person.getsCents)), total: true })), ...amounts.carriers.map(carrier => ({ key: carrier.id, label: `${name(carrier.id)}, paid by the broker`, amount: money(carrier.priceCents), total: true })),
@@ -117,8 +123,10 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
         <div className="min-w-0 space-y-6">
           <Card><CardHeader title="Price and miles" /><CardBody className="space-y-4">
             <div className={PAIR}><Input label="Load’s price" {...typed('price', form.price, price => set({ price }))} /><Input label="Whole trip, miles" {...typed('wholeMiles', form.wholeMiles, wholeMiles => set({ wholeMiles }), { most: 7 })} /></div>
-            <div className={PAIR}><Input label={data.driving && recovery.status === 'ON_THE_WAY' ? `Miles ${sam} drove before the stop` : `Miles ${sam} drove`} {...typed('milesDriven', form.milesDriven, milesDriven => set({ milesDriven }), { most: 7 })} />
-              {form.drivers.map((driver, index) => !isDriving(recovery, drivers[index]) && <Input key={driver.id} label={`Miles ${name(driver.id)} drove`} {...typed(`miles ${driver.id}`, driver.miles, value => setDriver(driver.id, { miles: value }), { most: 7 })} />)}</div>
+            {/* The hint is above one field of the pair: both stand on one line unless one is wrong. */}
+            <div className={Object.keys(errors).some(field => field === 'milesDriven' || field.startsWith('miles ')) ? PAIR : `${PAIR} sm:items-end`}><Input label={data.driving && recovery.status === 'ON_THE_WAY' ? `Miles ${sam} drove before the stop` : `Miles ${sam} drove`} {...typed('milesDriven', form.milesDriven, milesDriven => set({ milesDriven }), { most: 7 })} hint={stopped ? undefined : byMap(form.milesDriven)} />
+              {form.drivers.map((driver, index) => !isDriving(recovery, drivers[index]) && <Input key={driver.id} label={`Miles ${name(driver.id)} drove`} {...typed(`miles ${driver.id}`, driver.miles, value => setDriver(driver.id, { miles: value }), { most: 7 })} hint={driver.id === stopped?.id ? byMap(driver.miles) : undefined} />)}</div>
+            {stretch && <div className="space-y-3"><Button type="button" size="sm" variant="outline" className="max-sm:min-h-10" aria-label={`Estimate the miles ${stopped ? holderName(stopped) : sam} drove`} onClick={() => setEstimating(true)}><Route aria-hidden="true" className="size-4" />Estimate miles</Button>{used.miles !== null && <MapCredit />}</div>}
             <p role="status" className="text-sm leading-6 text-muted-foreground empty:sr-only">{sumHint}</p>
             {(driving ?? data.driving) && recovery.status === 'ON_THE_WAY' && <p className="text-sm leading-6 text-muted-foreground">{driving ? holderName(driving) : sam} is driving the miles left.</p>}
           </CardBody></Card>
@@ -174,5 +182,9 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
       </div>
       <PendingHint pending={pending} />
     </form>
+    {estimating && stretch && <StretchDialog row={recovery} stretch={stretch} who={stopped ? holderName(stopped) : sam} onClose={() => setEstimating(false)} onReload={() => window.location.reload()}
+      splitOf={async estimate => (await mutate<Worked>(`load-recoveries/${recovery.id}/amounts/calculate`, 'POST', { version: recovery.version, ...amountsBody(form, saved.broker), estimateId: estimate.id }))?.split ?? null}
+      onUse={(estimate, split) => { const now = String(split.miles), wholeMiles = split.total === null ? String(split.whole) : form.wholeMiles; setUsed({ id: estimate.id, miles: now, whole: wholeMiles }); setEstimating(false);
+        set({ wholeMiles, ...(stopped ? { drivers: form.drivers.map(driver => driver.id === stopped.id ? { ...driver, miles: now } : driver) } : { milesDriven: now }) }); }} />}
   </div>;
 }

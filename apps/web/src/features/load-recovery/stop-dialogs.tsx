@@ -4,25 +4,27 @@ import { Alert } from '@/components/ui/alert';
 import { Input, Select } from '@/components/ui/field';
 import { mutate } from '@/lib/client-api';
 import { NeedsPrice, SafetyTicks, ticksBody, useBusy, usePart, Worked, type Ways } from './dialogs';
+import { EstimateMiles, SplitWords, useEstimate, usualRoute } from './estimate';
 import { AskDialog, textBody, Tick, useCalculation } from './parts';
-import { bare, brokerWhy, carrierProblems, continueProblems, dueWords, firstName, holderName, milesWords, money, PROBLEMS, REASON_HINT, REASONS, sameTruck, stopProblems, TRUCK_TYPES, type Offer, type RecoveryDriver, type RecoveryOptions, type StoppedTruck } from './types';
+import { bare, brokerWhy, carrierProblems, continueProblems, dueWords, firstName, holderName, milesWords, money, PROBLEMS, REASON_HINT, REASONS, sameTruck, stopProblems, TRUCK_TYPES, type Offer, type RecoveryDriver, type Calculation, type RecoveryOptions, type Split, type StoppedTruck } from './types';
 
 const PAIR = 'grid gap-4 sm:grid-cols-2';
 
 /** Whoever has the load stops too, or the first driver stops again: what happened, where, and the miles; a recovery driver's or carrier's pay for them as well. */
 export function StoppedDialog({ row, offer, driver, others, onSaved, ...ways }: Ways & { offer: Offer | null; /** Null for the first driver, whose miles are in all and paid by miles. */ driver: RecoveryDriver | null; /** Miles driven by those who stopped after the first driver. */ others: number }) {
   const name = driver ? driver.name ?? 'The driver' : row.driverName ?? 'The driver', who = driver ? holderName(driver) : firstName(name), [problem, setProblem] = useState('TRUCK'), part = usePart(row.id, driver);
+  const estimate = useEstimate(row.id, 'STOP', [{ name: 'stoppedAt', label: 'City and state' }]), [split, setSplit] = useState<Split | null>(null), [miles, setMiles] = useState('');
   const least = driver ? 0 : row.milesDriven ?? 0, most = driver ? (offer?.milesLeft ?? 1) - 1 : (row.wholeMiles === null ? 10_000 : row.wholeMiles - others) - 1;
   return <AskDialog {...ways} title={`${name} stopped ${driver ? 'too' : 'again'}`} size="md" submit="Find another driver" sending="Saving…" check={values => stopProblems(values, who, least, most, !!driver)}
-    onTyped={values => { setProblem(values.problem); part.miles(values.miles); }}
-    onSend={async values => { await mutate(`load-recoveries/${row.id}/${driver ? `drivers/${driver.id}/stopped` : 'first-stopped'}`, 'POST', { version: row.version, ...textBody(values, ['problem', 'problemReason', 'stoppedAt', 'miles', ...(driver ? ['pay'] : [])]) }); onSaved(`${name} stopped. Find another driver`); }}>
+    onTyped={values => { setProblem(values.problem); part.miles(values.miles); estimate.typed(values); }}
+    onSend={async values => { await mutate(`load-recoveries/${row.id}/${driver ? `drivers/${driver.id}/stopped` : 'first-stopped'}`, 'POST', { version: row.version, ...textBody(values, ['problem', 'problemReason', 'stoppedAt', 'miles', ...(driver ? ['pay'] : [])]), estimateId: estimate.live?.id ?? null }); onSaved(`${name} stopped. Find another driver`); }}>
     {errors => <>
       <Select name="problem" label="What happened?" width="full" value={problem} onChange={event => setProblem(event.target.value)} options={PROBLEMS.map(({ value, label }) => ({ value, label }))} />
       {problem === 'DRIVER' && <Select name="problemReason" label="Reason" width="full" placeholder="Choose the reason" options={REASONS} error={errors.problemReason} hint={REASON_HINT} required />}
-      <div className={PAIR}>
-        <Input name="stoppedAt" label="City and state" width="full" hint="City only, like Des Moines, IA, or a ZIP." error={errors.stoppedAt} maxLength={60} autoComplete="off" required />
-        <Input name="miles" label={driver ? `Miles ${who} drove` : `Miles ${who} drove in all`} width="full" hint={driver ? offer ? `Agreed: ${milesWords(offer.milesLeft)} for ${money(driver.agreedCents)}.` : undefined : least ? `Count the ${milesWords(least)} from before too.` : undefined} inputMode="numeric" error={errors.miles} maxLength={7} autoComplete="off" required />
-      </div>
+      <Input name="stoppedAt" label="City and state" width="full" hint="City only, like Des Moines, IA, or a ZIP." error={errors.stoppedAt} maxLength={60} autoComplete="off" required />
+      <EstimateMiles of={estimate} onPress={form => void estimate.run(form, async made => { const found = (await mutate<Calculation>(`load-recoveries/${row.id}/calculate`, 'POST', { estimateId: made.id }))?.split ?? null; setSplit(found); if (found) { setMiles(String(found.miles)); part.miles(String(found.miles)); } })}>
+        {estimate.live && <SplitWords estimate={estimate.live} split={split} />}</EstimateMiles>
+      <Input name="miles" label={driver ? `Miles ${who} drove` : `Miles ${who} drove in all`} width="full" hint={estimate.live && split && miles === String(split.miles) ? `Estimated by map. You can change it. ${usualRoute(who)}` : driver ? offer ? `Agreed: ${milesWords(offer.milesLeft)} for ${money(driver.agreedCents)}.` : undefined : least ? `Count the ${milesWords(least)} from before too.` : undefined} inputMode="numeric" value={miles} onChange={event => setMiles(event.target.value)} error={errors.miles} maxLength={7} autoComplete="off" required />
       {driver && <Input name="pay" label={`${who}’s ${driver.kind === 'CARRIER' ? 'price' : 'pay'} for those miles`} width="full" {...part.field(errors.pay)} />}
       {row.asked > 0 && <p className="text-sm leading-6 text-muted-foreground">The drivers you asked stay on the list, but their answers, the pay they want and their empty miles are removed. Ask them again: the load is in another place now.</p>}
     </>}

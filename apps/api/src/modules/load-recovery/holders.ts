@@ -7,7 +7,8 @@ import { type LoadRecoveryRow, type Q, same } from './store';
 // Who has the load, who had it, and what everyone who takes it is asked (section 98, slices 2a and 2b).
 
 export interface DriverRow { id: string; kind: string; name: string | null; phone: string | null; truckNumber: string | null; truckType: string | null; mcId: string | null; place: string | null; emptyMiles: number | null; emptyRateCents: number | null;
- answer: string | null; wantsCents: number | null; agreedCents: number | null; expectedAt: string | null; miles: number | null; payCents: number | null; keepsPercent: number | null; outcome: string | null; stoppedAt: string | null }
+ answer: string | null; wantsCents: number | null; agreedCents: number | null; expectedAt: string | null; miles: number | null; payCents: number | null; keepsPercent: number | null; outcome: string | null; stoppedAt: string | null;
+ /** Where their miles come from (slice 5a, estimates.ts), and where their last stretch began, after how many miles of their own. */ milesFrom: 'MAP' | 'HAND' | 'TYPED' | null; milesEstimateId: string | null; emptyEstimateId: string | null; fromPlace: string | null; fromMiles: number | null }
 /** A recovery driver or a carrier who still has the load, or had it when it ended. */
 export const HAS_LOAD = `kind IN ('RECOVERY','CARRIER') AND outcome IS NULL`;
 /** One who had it at all: someone who didn't go never did. */

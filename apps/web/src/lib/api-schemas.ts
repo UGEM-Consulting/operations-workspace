@@ -405,8 +405,10 @@ const amounts = z.looseObject({ people: z.array(person).min(1), carriers: z.arra
   undecidedCents: z.number(), driversGetCents: z.number(), driversOweCents: z.number(), outCents: z.number(), inCents: z.number() });
 const recoveryMoney = z.looseObject({ amounts: amounts.nullable(), milesOff: z.number().nullable(), costs: z.array(z.looseObject({ id: text, kind: text, name: nullableText, amountCents: z.number(), who: text, reason: nullableText })), choices: z.array(z.looseObject({ about: text, driverId: nullableText, who: text, reason: nullableText })),
   broker: z.looseObject({ answer: text, askedCents: z.number().nullable(), askedAt: nullableText, agreedCents: z.number().nullable(), agreedBy: nullableText, answeredAt: nullableText }) });
+// Slice 5a: the last stretch and the map's miles behind it.
+const mapEstimate = z.looseObject({ id: text, from: text, stop: nullableText, to: text, found: z.array(text), drivenMiles: z.number(), leftMiles: z.number() });
 /** GET /load-recoveries/:id */
-export const loadRecoveryDetailSchema = z.looseObject({ recovery: loadRecoveryRow, mine: z.boolean(), asked: z.array(recoveryDriver), given: recoveryDriver.nullable(),
+export const loadRecoveryDetailSchema = z.looseObject({ recovery: loadRecoveryRow, stretch: z.looseObject({ driverId: text, from: nullableText, stop: nullableText, to: nullableText, estimate: mapEstimate.nullable() }).nullable(), mine: z.boolean(), asked: z.array(recoveryDriver), given: recoveryDriver.nullable(),
   // Slice 2b.
   driving: recoveryDriver.nullable(), earlier: z.array(recoveryDriver), firstPayCents: z.number().nullable(), money: recoveryMoney, stopped: z.looseObject({ id: text, name: nullableText, carrier: z.boolean(), truckNumber: nullableText, truckType: nullableText, mcId: nullableText, mc: nullableText }),
   can: z.looseObject({ notNeeded: z.boolean(), putBack: z.looseObject({ to: text, blockedBy: z.looseObject({ id: text, numberLabel: text, name: text }).nullable() }).nullable(), editAmounts: z.boolean(), approve: z.boolean(), reopen: z.boolean() }),

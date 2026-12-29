@@ -91,3 +91,17 @@ Section 98, approved by the user on Dec 28, 2026, and built in slices. The rules
 - **Notes** by readers are always shared and work in every state.
 - **The number beside the menu item** (`waitingCount`) is New plus Amounts to approve, for `LOAD_RECOVERY_ROLES` only.
 - **Demo:** demo/load-recovery-readers.ts. The team lead sees Falcon's dispatchers' loads, so not LR-0008 and LR-0012.
+
+### Miles from the map (section 98, slice 5a, built Dec 29, 2026)
+- **API:** `map.client.ts` (the only code that talks to openrouteservice), `estimates.service.ts` (POST load-recoveries/:id/estimates, its limits and words), `estimates.ts` (the last stretch, the split, whose estimate can be saved, where miles come from, the daily clean-up). Migration `1794060000000-LoadRecoveryEstimates`: `load_recovery_estimates`, and on a driver `milesFrom`, `milesBy`, `milesAt`, `milesEstimateId`, `emptyEstimateId`, `fromPlace` and `fromMiles`.
+- **Not compared with known trips** before building: the user's decision, Dec 29, 2026. Watch the first real recoveries; every number can be typed over.
+- **What is sent:** only places that passed `isPlace` when they were typed, one look-up for each and one route for each stretch; the key in a header. Fixed host (`OPENROUTESERVICE_API_BASE` can only be a local stand-in outside production), no redirects, 10 seconds for all of it. A failure is logged as a code.
+- **Finding a place:** its first answer can be a like-named city in another state ("Springfield, NE" gives Georgia first), so only answers in the typed state count, a city before a borough before a township, and never its `fallback` guesses. The names found are shown so a person checks them.
+- **The page never sends the map's miles.** It names an estimate (`estimateId`); the API reads its miles, splits them (`splitOf`, the one place that does) and compares: the same number is MAP, another is HAND, none named is TYPED. An estimate can be named by whoever made it for 12 hours, or by anyone once it is saved on that recovery, and only while its places are the ones being saved.
+- **The last stretch** (`lastStretch`) begins at `fromPlace` (the origin until a second stop) and ends at the last stop; `fromMiles` are a first driver's own miles from before it. Only whoever stopped counts before it, never who drove on after. Correcting the first stop in Price and miles moves where the next stretch began.
+- **`settleMiles` runs after every save of price, places or amounts:** the last driver's MAP becomes HAND once the places or the split no longer give their miles. A page that wants them split again names the estimate.
+- **Empty miles** are "Estimated by map" only while the number, the driver's place and where the load is are those of the estimate; it is worked out when read, so a moved load ends it.
+- **Limits:** 30 an hour for each person, 300 a day for the workspace (`login_attempts`), counted once a call is about to be made. An estimate nobody saved, or that another replaced, is removed after a day by the hourly Keeping records job, whether deleting is on or not.
+- **Readers and approvals** never get any of it: their field lists don't name it.
+- **Web:** `estimate.tsx` (the button, what the map said, the credit its terms ask for beside every estimate, Edit amounts' dialog). In Price and miles the miles follow the split until someone types others. The demo answers fixed miles.
+- **Without the key** the button stays and answers "Miles can't be estimated right now. Type them. Save as usual."

@@ -2,8 +2,16 @@ import type { StatusTone } from '@/components/ui/status-badge';
 import { US_STATES } from '../../lib/us-states.ts';
 
 // Load recovery (section 98): a load whose driver can't deliver it. The API owns every rule; the checks here only save a trip.
+/** Where a driver's miles come from: MAP, HAND (an estimate changed afterwards) or TYPED; who and when. */
+export interface MilesSource { milesFrom?: string | null; milesBy?: string | null; milesAt?: string | null }
+/** One answer of the map (slice 5a). No stop on empty miles: the miles are `drivenMiles`. */
+export interface Estimate { id: string; from: string; stop: string | null; to: string; /** The places it found. */ found: string[]; drivenMiles: number; leftMiles: number }
+/** The API's split of the trip by the map's miles. `miles` go in the field, `total` were split; `far`: the map and what is typed are more than 10% apart. */
+export interface Split { miles: number; driven: number; left: number; wholeMiles: number | null; total: number | null; mapMiles: number; /** The whole trip by the map. */ whole: number; far: boolean }
+/** The part of the trip whoever stopped last drove, and the estimate behind their miles. */
+export interface Stretch { driverId: string; from: string | null; stop: string | null; to: string | null; startMiles: number; beforeMiles: number; estimate: Estimate | null }
 export type RecoveryStatus = 'NEW' | 'FINDING' | 'ON_THE_WAY' | 'AMOUNTS' | 'FINISHED' | 'NOT_NEEDED';
-export interface RecoveryRow {
+export interface RecoveryRow extends MilesSource {
   id: string; number: number; numberLabel: string; status: RecoveryStatus; problem: string; problemReason: string | null; note: string | null; stoppedAt: string; exactPlace: string | null;
   origin: string | null; deliversTo: string | null; loadNumber: string | null; broker: string | null; /** The receiver's local time as typed, "2026-12-29T16:00". */ deliveryDue: string | null; claimNumber: string | null;
   mcId: string; mc: string; dispatcherId: string | null; dispatcherRemoved: boolean; dispatcher: string | null; managerId: string | null; manager: string | null; createdBy: string | null; createdByRole?: string | null; version: number; createdAt: string;
@@ -14,7 +22,7 @@ export interface RecoveryRow {
   /** Why the first driver stopped again, after driving on; problem and problemReason stay those of the first stop. */ firstStopProblem?: string | null; firstStopReason?: string | null;
 }
 /** A driver asked, or the one who has the load. */
-export interface RecoveryDriver { id: string; kind: string; name: string | null; phone: string | null; truckNumber: string | null; truckType: string | null; mcId: string | null; mc: string | null; place: string | null; emptyMiles: number | null; emptyRateCents: number | null;
+export interface RecoveryDriver extends MilesSource { /** Behind their empty miles, while they are still the map's. */ emptyEstimate?: Estimate | null; id: string; kind: string; name: string | null; phone: string | null; truckNumber: string | null; truckType: string | null; mcId: string | null; mc: string | null; place: string | null; emptyMiles: number | null; emptyRateCents: number | null;
   answer: string | null; wantsCents: number | null; agreedCents: number | null; expectedAt: string | null; miles: number | null; payCents: number | null; /** The percent of the pay agreed the company keeps. */ keepsPercent?: number | null; safety: string | null; safetyAskedBy: string | null;
   /** STOPPED with the load, where and why; it isn't theirs any more. */ outcome?: string | null; stoppedAt?: string | null; stopProblem?: string | null; stopReason?: string | null }
 /** Who stopped last, whose truck another driver could drive. A carrier's truck isn't ours. */
@@ -22,7 +30,7 @@ export interface StoppedTruck { id: string; name: string | null; carrier: boolea
 export interface PutBack { to: string; /** Someone it would keep busy is on another recovery by now. */ blockedBy: { id: string; numberLabel: string; name: string } | null }
 /** The miles left and their pay by miles, worked out by the API. */
 export interface Offer { milesLeft: number; payCents: number; perMileCents: number }
-export interface Calculation { offer: Offer | null; /** Below zero is a saving. */ extraCents: number | null; emptyCents: number | null; partCents: number | null; /** What the company keeps of the pay, and what is left for the driver. */ keepsCents?: number | null; driverCents?: number | null }
+export interface Calculation { split?: Split | null; offer: Offer | null; /** Below zero is a saving. */ extraCents: number | null; emptyCents: number | null; partCents: number | null; /** What the company keeps of the pay, and what is left for the driver. */ keepsCents?: number | null; driverCents?: number | null }
 export interface RecoveryEvent { id: string; kind: string; body: string | null; shared: boolean; metadata: Record<string, unknown>; /** Named by the event; empty once a driver's name was removed. */ driver?: string | null; safety?: string | null; /** The recovery driver who pays or gets it. */ payer?: string | null; by: string | null; createdAt: string; clearedAt: string | null; clearedBy: string | null; clearReason: string | null; /** Its typed text can be cleared for good. */ clearable: boolean; /** Only by someone else: an approval of this person holds it. */ someoneElse?: boolean }
 export interface RecoveryWarnings {
   /** The same load is on a recovery this team lead can't open. */ elsewhere?: boolean;
@@ -30,7 +38,7 @@ export interface RecoveryWarnings {
   busy: { id: string; numberLabel: string; name: string; truckNumber?: string | null; sameName: boolean; samePhone: boolean; sameTruck: boolean }[];
 }
 export interface RecoveryDetail { recovery: RecoveryRow; events: RecoveryEvent[]; warnings: RecoveryWarnings; /** The person reading is its recovery manager. */ mine: boolean;
-  asked: RecoveryDriver[]; given: RecoveryDriver | null; /** Null until the price and miles are in. */ offer: Offer | null; /** The first driver, while they drive on themselves. */ driving: RecoveryDriver | null; /** Who stopped after the first driver, in order. */ earlier: RecoveryDriver[];
+  asked: RecoveryDriver[]; given: RecoveryDriver | null; /** Null once the first driver drove the rest, and when it is over. */ stretch: Stretch | null; /** Null until the price and miles are in. */ offer: Offer | null; /** The first driver, while they drive on themselves. */ driving: RecoveryDriver | null; /** Who stopped after the first driver, in order. */ earlier: RecoveryDriver[];
   stopped: StoppedTruck; /** The first driver's pay by miles so far. */ firstPayCents: number | null; money: Money; can: { notNeeded: boolean; /** After it ended by mistake. */ putBack: PutBack | null; editAmounts: boolean; approve: boolean; reopen: boolean };
   /** In order; the newest is what Finished shows. */ approvals: Approval[]; /** Since the approval before. */ changes: { since: number; items: Change[] } | null; /** What stops approving. */ missing: Missing[]; /** Costs whose typed name this person can clear. */ clearNames: string[] }
 // Approving (slice 3b).
@@ -52,7 +60,7 @@ export interface Amounts { people: Person[]; carriers: { id: string; miles: numb
   broker: { addedCents: number; coversCents: number; leftCents: number }; nobodyDrove: { miles: number; payCents: number; offCents: number; leftCents: number } | null; notYet: { miles: number; payCents: number } | null;
   undecidedCents: number; driversGetCents: number; driversOweCents: number; outCents: number; inCents: number }
 /** `milesOff`: how many miles are missing from the whole trip once the load ended; less than zero is too many. */
-export interface Worked { amounts: Amounts | null; milesOff: number | null }
+export interface Worked { split?: Split | null; amounts: Amounts | null; milesOff: number | null }
 export interface Money extends Worked { costs: Cost[]; choices: AmountChoice[]; broker: Broker }
 export interface RecoveryList { items: RecoveryRow[]; counts: Record<string, number>; page: number; pageCount: number; pageSize: number; total: number }
 /** What Dispatch, a team lead or Safety gets of a recovery: the API sends nothing else (slice 4). problemReason and firstStopReason only for Safety. */
@@ -211,6 +219,7 @@ export const bare = (value: string, word: string) => value.replace(new RegExp(`^
 export const FORM_ORDER = ['driverName', 'truckNumber', 'mcId', 'dispatcherId', 'phone', 'trailerNumber', 'problemReason', 'claimNumber', 'stoppedAt', 'loadNumber', 'origin', 'deliversTo', 'price', 'wholeMiles', 'deliveryDue'];
 const PLACE = 'Type a city and state, or a ZIP. Like Lincoln, NE. Leave out streets and names of places.', PRICE = 'Type the price in dollars, like 5000 or 4,870.50.', WHOLE = 'Type the whole trip in whole miles, like 1000.';
 const isPhone = (value: string) => /^\+?[\d\s().-]*$/.test(value) && value.replace(/\D/g, '').length >= 7 && value.replace(/\D/g, '').length <= 15;
+export const placeProblem = (value: string) => isPlace(value) ? null : PLACE;
 const only = (problems: Record<string, string | false>) => Object.fromEntries(Object.entries(problems).filter((entry): entry is [string, string] => !!entry[1]));
 /** Price and miles. Once another driver or a carrier has had the load, none of the three may be empty. `later`: miles driven after the first driver. */
 export function priceMilesProblems(value: Record<string, string>, needed: boolean, later = 0, who = 'them'): Record<string, string> {

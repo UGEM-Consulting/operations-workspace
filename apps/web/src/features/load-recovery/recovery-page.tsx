@@ -160,7 +160,7 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
       </div>
     </div>
     {open?.kind === 'edit' && <EditDetailsDialog row={recovery} options={options} focus={open.focus} onClose={() => setOpen(null)} onReload={reload} onSaved={finish} />}
-    {open?.kind === 'price-miles' && <PriceMilesDialog {...ways} had={!!given || later > 0 || earlier.length > 0} later={later} last={recovery.firstStoppedAt ? stopped.name ?? 'the last driver' : null} />}
+    {open?.kind === 'price-miles' && <PriceMilesDialog {...ways} stretch={data.stretch} had={!!given || later > 0 || earlier.length > 0} later={later} last={recovery.firstStoppedAt ? stopped.name ?? 'the last driver' : null} />}
     {open?.kind === 'ask' && <AskedDriverDialog {...ways} options={options} offer={offer} />}
     {open?.kind === 'answer' && <AskedDriverDialog {...ways} options={options} offer={offer} driver={open.driver} />}
     {open?.kind === 'give' && <GiveLoadDialog {...ways} options={options} offer={offer} driver={open.driver} stopped={stopped} onPriceMiles={() => setOpen({ kind: 'price-miles' })} />}

@@ -95,6 +95,17 @@ export class ReportLoadDto extends LoadRecoveryDetailsDto {
  @IsOptional() @ValidateIf(filled) @Place() deliversTo?: string | null;
 }
 export class LoadRecoveryVersionDto { @IsInt() @Min(1) version!: number; }
+/** An estimate from the map that the miles come from (slice 5a): named, so the page never sends the map's miles. */
+const EstimateId = () => applyDecorators(IsOptional(), IsUUID());
+/** What Estimate miles is about: Price and miles, another stop, the last stretch on Edit amounts, or a driver's empty miles. */
+export const ESTIMATES = ['PRICE_MILES', 'STOP', 'AMOUNTS', 'EMPTY'] as const;
+export class EstimateDto {
+ @IsIn(ESTIMATES) about!: (typeof ESTIMATES)[number];
+ @Maybe() @Place() origin?: string | null;
+ @Maybe() @Place() stoppedAt?: string | null;
+ @Maybe() @Place() deliversTo?: string | null;
+ @Maybe() @Place() place?: string | null;
+}
 /** Price and miles: the three places are changed only here. Each may still be empty while a driver is being found. */
 export class PriceMilesDto extends LoadRecoveryVersionDto {
  @Maybe() @Money(PRICE) price?: number | null;
@@ -105,6 +116,7 @@ export class PriceMilesDto extends LoadRecoveryVersionDto {
  @IsOptional() @Place() lastStoppedAt?: string;
  @Maybe() @Place() origin?: string | null;
  @Maybe() @Place() deliversTo?: string | null;
+ @EstimateId() estimateId?: string | null;
 }
 /** What the company keeps of the pay agreed: a whole number from 1 to 99. */
 const PERCENT = 'Type a whole number from 1 to 99, like 35.';
@@ -120,6 +132,7 @@ export class CalculateDto {
  @IsOptional() @Money(EMPTY_RATE, 0) emptyRate?: number | null;
  @IsOptional() @Miles('Type whole miles, like 200.') miles?: number | null;
  @IsOptional() @Percent() keeps?: number | null;
+ @EstimateId() estimateId?: string | null;
 }
 export const ANSWERS = ['WAITING', 'YES', 'NO'] as const;
 /** A driver the manager called, added after the call, so the phone is asked. */
@@ -133,6 +146,7 @@ export class AskedDriverDto extends LoadRecoveryVersionDto {
  @Maybe() @Miles(EMPTY_MILES) emptyMiles?: number | null;
  @IsIn(ANSWERS, { message: 'Choose their answer.' }) answer!: (typeof ANSWERS)[number];
  @Maybe() @Money(PAY) pay?: number | null;
+ @EstimateId() estimateId?: string | null;
 }
 /** Who in Safety was asked, and the ticks. The service says which ticks are needed and what to do about a missing one. */
 export class SafetyCheckDto extends LoadRecoveryVersionDto {
@@ -164,6 +178,7 @@ export class StopDto extends LoadRecoveryVersionDto {
  @ValidateIf((dto: StopDto) => dto.problem === 'DRIVER') @IsIn(PROBLEM_REASONS, { message: 'Choose why the driver can’t continue.' }) problemReason?: (typeof PROBLEM_REASONS)[number] | null;
  @Place() stoppedAt!: string;
  @Miles('Type whole miles, like 200.') miles!: number;
+ @EstimateId() estimateId?: string | null;
 }
 /** A recovery driver or carrier who stopped too: their pay for those miles as well. */
 export class StoppedDto extends StopDto { @Money(PAY, 0) pay!: number; }
@@ -250,6 +265,8 @@ export class AmountsDto extends LoadRecoveryVersionDto {
  @IsArray() @ArrayMaxSize(20, { message: 'A load recovery has up to 20 costs. Put small ones together.' }) @ValidateNested({ each: true }) @Type(() => CostDto) costs!: CostDto[];
  @IsArray() @ArrayMaxSize(160) @ValidateNested({ each: true }) @Type(() => ChoiceDto) choices!: ChoiceDto[];
  @ValidateNested() @Type(() => BrokerFields) broker!: BrokerFields;
+ /** Of the last stretch, whose driver's miles were estimated on this form. */
+ @EstimateId() estimateId?: string | null;
 }
 export class DeliveredDto extends LoadRecoveryVersionDto { @LocalTime('Type the day and time it was delivered.') deliveredAt!: string; }
 export class NotDeliveredDto extends LoadRecoveryVersionDto {

@@ -385,10 +385,10 @@ integration('Load recovery (disposable PostgreSQL)', () => {
 
   it('works out what a dialog shows while it is typed, and saves nothing', async () => {
     const { id } = await start(), work = async (body: Row) => (await send('post', `/${id}/calculate`, body, 200)).body;
-    expect(await work({ pay: '3000' })).toEqual({ offer: null, extraCents: null, emptyCents: null, partCents: null, keepsCents: null, driverCents: null });
+    expect(await work({ pay: '3000' })).toEqual({ split: null, offer: null, extraCents: null, emptyCents: null, partCents: null, keepsCents: null, driverCents: null });
     expect(await work({ price: '5000', wholeMiles: '1000', milesDriven: '500', pay: '2200' })).toMatchObject({ offer: { milesLeft: 500, payCents: 250000 }, extraCents: -30000 });
     await send('patch', `/${id}/price-miles`, { ...trip(), version: 1 }, 200);
-    expect(await work({ pay: '3000', emptyMiles: '80', emptyRate: '5', miles: '200' })).toEqual({ offer: { milesLeft: 500, payCents: 250000, perMileCents: 500 }, extraCents: 50000, emptyCents: 40000, partCents: 120000, keepsCents: null, driverCents: null });
+    expect(await work({ pay: '3000', emptyMiles: '80', emptyRate: '5', miles: '200' })).toEqual({ split: null, offer: { milesLeft: 500, payCents: 250000, perMileCents: 500 }, extraCents: 50000, emptyCents: 40000, partCents: 120000, keepsCents: null, driverCents: null });
     expect((await work({ pay: '3000', miles: '501' })).partCents).toBeNull(); expect((await work({ price: null })).offer).toBeNull();
     expect(await version(id)).toBe(2);
   });
@@ -759,7 +759,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     expect((await send('post', `/${id}/amounts/calculate`, { ...amounts(driver, { price: null }), version: 1 }, 200)).body.amounts).toBeNull();
     expect(await version(id)).toBe(4); expect((await money(id)).costs).toEqual([]);
     // Every mile given to the first driver leaves none for whoever is driving.
-    expect((await send('post', `/${id}/amounts/calculate`, { ...amounts(driver, { milesDriven: '1000' }), version: 1 }, 200)).body).toEqual({ amounts: null, milesOff: 0 });
+    expect((await send('post', `/${id}/amounts/calculate`, { ...amounts(driver, { milesDriven: '1000' }), version: 1 }, 200)).body).toEqual({ split: null, amounts: null, milesOff: 0 });
     // Finding a driver: the miles left belong to nobody yet.
     const other = await asked(); expect((await money(other.id)).amounts).toMatchObject({ notYet: { miles: 500, payCents: 250000 }, people: [{ getsCents: 250000 }] });
     const none = await start(); expect((await money(none.id)).amounts).toBeNull();

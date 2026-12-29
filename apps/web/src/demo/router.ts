@@ -4,7 +4,7 @@
 // development server: every other build replaces this file with disabled.ts (next.config.ts).
 import { demoRole, identityFor, LOAD_RECOVERY_ROLES } from './access.ts';
 import { LOAD_RECOVERY_READERS, readerLoadRecoveries, readerLoadRecovery, readerLoadRecoveryCheck, readerLoadRecoveryOptions, reportedLoad } from './load-recovery-readers.ts';
-import { loadRecoveries, loadRecovery, loadRecoveryAmounts, loadRecoveryCalculation, loadRecoveryCheck, loadRecoveryOptions, startedLoadRecovery } from './load-recovery.ts';
+import { loadRecoveries, loadRecovery, loadRecoveryAmounts, loadRecoveryCalculation, loadRecoveryEstimate, loadRecoveryCheck, loadRecoveryOptions, startedLoadRecovery } from './load-recovery.ts';
 import { bringBack, dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, returning, reviewDetail, reviewQueue, reviewSummary, unsentInvitation } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
@@ -318,7 +318,9 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (path === 'load-recoveries/report') return json(reportedLoad(), 201);
   if (path === 'load-recoveries') return json(startedLoadRecovery(), 201);
   const typedAmounts = match('load-recoveries/:id/amounts/calculate', path);
-  if (typedAmounts) { const found = loadRecoveryAmounts(typedAmounts[0]); return found ? json(found) : notFound(); }
+  if (typedAmounts) { const found = loadRecoveryAmounts(typedAmounts[0], body); return found ? json(found) : notFound(); }
+  const measured = match('load-recoveries/:id/estimates', path);
+  if (measured) { const found = loadRecoveryEstimate(measured[0], body); return found ? json(found) : notFound(); }
   const worked = match('load-recoveries/:id/calculate', path);
   if (worked) { const found = loadRecoveryCalculation(worked[0], body); return found ? json(found) : notFound(); }
   // Section 80: a claims question answers fixed fictional words; a report already handled is refused as the API does.
