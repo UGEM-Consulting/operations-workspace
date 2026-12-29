@@ -17,7 +17,7 @@ import { Tabs } from '@/components/ui/tabs';
 import { useToast } from '@/components/ui/toast';
 import { StatCard } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
-import { failureWords, type CompareAccount, type CompareKind, type CompareRow, type GoogleCompare } from './types';
+import { failureWords, possessive, type CompareAccount, type CompareKind, type CompareRow, type GoogleCompare } from './types';
 
 /**
  * Accounts register › Compared with Google (section 71 part 2: GoogleMismatchScreen, GoogleMismatchPhoneScreen). Mark as
@@ -51,6 +51,8 @@ const googleSays = (row: CompareRow): ReactNode => {
 const wrapEmail = (email: string) => email.split(/(?<=[.@])/).map((part, index) => <span key={index} className="whitespace-nowrap">{part}<wbr/></span>);
 const accountName = (account: CompareAccount) => account.mcName ?? 'Main company';
 const NOT_CHECKED: Record<string, string> = { NEEDS_KEY: 'needs a new key', NOT_TESTED: 'not tested yet', CHECKS_OFF: 'checks off', KEY_UNREADABLE: 'key can’t be opened' };
+const PAUSED: Record<string, string> = { NEEDS_KEY: 'needs a new key', NOT_TESTED: 'its key hasn’t passed a test', KEY_UNREADABLE: 'its key can’t be opened' };
+const pausedWords = (account: CompareAccount) => PAUSED[account.paused ?? ''] ?? 'can’t be read';
 const hereWords = (row: CompareRow) => row.here ? `${row.here.name} · ${STATUS[row.here.status] ?? 'Recorded'}` : 'No record here';
 
 export function GoogleComparePage({ data }: { data: GoogleCompare }) {
@@ -149,26 +151,29 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
   const shown = head ? [head] : accounts;
   const named = (entry: { mcName: string | null }) => accounts.length > 1 ? `${entry.mcName ?? 'Main company'}: ` : '';
   const read = shown.some(entry => entry.lastGoodReadAt);
-  const notChecked = data.notChecked ?? [];
+  // One still showing its last read says so itself, above.
+  const notChecked = (data.notChecked ?? []).filter(entry => !accounts.some(one => one.connectionId === entry.connectionId));
   // MC connections not read are named where every account shows: All, or the one account there is.
   const overview = account === 'all' || accounts.length <= 1;
+  const choices = [{ key: 'all', label: `All · ${data.counts.needsLook}` }, ...accounts.map(entry => ({ key: entry.key, label: `${accountName(entry)} · ${entry.paused ? 'paused' : entry.counts.needsLook}` }))];
   return <div className="space-y-6">
     {accounts.length > 1 && <div>
       <Select id="google-account" label="Google account" width="full" className="sm:hidden" value={account} onChange={event => setAccount(event.currentTarget.value)}
-        options={[{ value: 'all', label: `All · ${data.counts.needsLook}` }, ...accounts.map(entry => ({ value: entry.key, label: `${accountName(entry)} · ${entry.counts.needsLook}` }))]}/>
+        options={choices.map(item => ({ value: item.key, label: item.label }))}/>
       <div role="group" aria-label="Google account" className="hidden flex-wrap gap-2 sm:flex">
-        {[{ key: 'all', label: 'All', count: data.counts.needsLook }, ...accounts.map(entry => ({ key: entry.key, label: accountName(entry), count: entry.counts.needsLook }))].map(item =>
-          <Button key={item.key} size="sm" variant={account === item.key ? 'secondary' : 'outline'} aria-pressed={account === item.key} onClick={() => setAccount(item.key)}>{item.label} · {item.count}</Button>)}
+        {choices.map(item => <Button key={item.key} size="sm" variant={account === item.key ? 'secondary' : 'outline'} aria-pressed={account === item.key} onClick={() => setAccount(item.key)}>{item.label}</Button>)}
       </div>
     </div>}
-    <div className="flex flex-wrap items-start justify-between gap-3">
+    {/* Section 99: its key can't be used now. The last good read stays, as on Compared with RingCentral. */}
+    {chosen?.paused ? <Alert tone="danger" title={chosen.paused === 'NEEDS_KEY' ? `Google refused ${possessive(accountName(chosen))} key` : `${accountName(chosen)}: ${pausedWords(chosen)}`}>{chosen.lastGoodReadAt ? <>Showing the last good read, <LocalTime iso={chosen.lastGoodReadAt}/>. Anything that changed since isn’t here.</> : null} An administrator fixes it in Settings › Google Workspace.</Alert>
+    : <div className="flex flex-wrap items-start justify-between gap-3">
       <p className="text-sm text-muted-foreground">{head ? <>{accounts.length > 1 ? `${head.domain ?? ''} · ` : ''}{head.lastGoodReadAt ? <>Last read <LocalTime iso={head.lastGoodReadAt}/>{head.users !== null ? ` (${head.users} Google users${head.readMs !== null ? `, ${(head.readMs / 1000).toFixed(1)} seconds` : ''})` : ''}. </> : 'Not read yet. '}</>
-        : accounts.map(entry => <span key={entry.key} className="block">{accountName(entry)} · {entry.domain}: {entry.lastGoodReadAt ? <>read <LocalTime iso={entry.lastGoodReadAt}/></> : 'not read yet'}</span>)}
+        : accounts.map(entry => <span key={entry.key} className="block">{accountName(entry)} · {entry.domain}: {entry.paused ? `${pausedWords(entry)}, showing its ` : ''}{entry.lastGoodReadAt ? <>read <LocalTime iso={entry.lastGoodReadAt}/></> : 'not read yet'}</span>)}
         Reads every hour from 7 AM to 7 PM Eastern, on Read Google now, and when a checklist opens.</p>
       {head && <Button variant="outline" disabled={busy} onClick={() => void readNow()}><RefreshCw aria-hidden="true" className="size-4"/>{busy ? 'Reading…' : accounts.length > 1 ? `Read ${accountName(head as CompareAccount)} now` : 'Read Google now'}</Button>}
-    </div>
+    </div>}
     {shown.filter(entry => entry.groupFailureCode).map(entry => <Alert key={`g-${entry.connectionId ?? 'main'}`} tone="warning" title={`${named(entry)}Couldn’t read the Dispatch group`}>{failureWords(entry.groupFailureCode)}. Users were still read; the group’s differences wait until it can be read. Check the group’s email in Settings › Google Workspace.</Alert>)}
-    {shown.filter(entry => entry.failureCode).map(entry => <Alert key={`f-${entry.connectionId ?? 'main'}`} tone="warning" title={`${named(entry)}The last read failed`}>{failureWords(entry.failureCode)}. {entry.lastGoodReadAt ? 'What’s shown is from the last good read.' : ''} The workspace tries again in 15 minutes.</Alert>)}
+    {shown.filter(entry => entry.failureCode && !('paused' in entry && entry.paused)).map(entry => <Alert key={`f-${entry.connectionId ?? 'main'}`} tone="warning" title={`${named(entry)}The last read failed`}>{failureWords(entry.failureCode)}. {entry.lastGoodReadAt ? 'What’s shown is from the last good read.' : ''} The workspace tries again in 15 minutes.</Alert>)}
     {!read ? <Alert tone="info" title="Nothing read yet">The first read runs within the hour in business hours, or now with Read Google now.</Alert> : <>
       <div className={`grid gap-4 sm:grid-cols-2 ${tiles.length > 4 ? 'lg:grid-cols-3 xl:grid-cols-5' : 'xl:grid-cols-4'}`}>{tiles.map(([label, value, detail, tone]) => <StatCard key={label} label={label} value={value} detail={detail} tone={tone} href="#google-differences"/>)}</div>
       {(lists.other.length > 0 || (overview && notChecked.length > 0)) && <Alert tone="info" title={`Checks ${accounts.length ? accounts.map(entry => entry.domain).join(', ') : data.domain ?? 'the company domain'} only`}>

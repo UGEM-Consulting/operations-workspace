@@ -331,21 +331,63 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     // Not a mailbox but an email closed at a company someone moved from: active names them, suspended is as it should be.
     await db.query('DELETE FROM company_mailboxes');
     const [{ id: samId }] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Sam' AND "lastName" = 'Google'`);
-    await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail",status,"closedAt","createdBy") VALUES ($1,'Earlier','Old.Temp.Google@example.test','CLOSED',now(),$2)`, [samId, itUser.id]);
+    await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail",status,"closedAt","createdBy") VALUES ($1,'Earlier','Old.Temp.Google@example.test','CLOSED',now() - interval '1 day',$2)`, [samId, itUser.id]);
     try {
       expect((await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test')).toMatchObject({ kind: 'NOBODY_HERE', here: { memberId: samId, name: 'Sam Google' } });
-      // Once they have left (section 88) their own account still active is theirs; an address that is another account's alias now isn't.
+      // Once they have left (section 88) their own account still active is theirs, renamed too (section 99): only an address someone working here has now isn't.
       const [was] = await db.query(`SELECT status, "leftAt" FROM dispatch_members WHERE id = $1`, [samId]);
       await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [samId]);
       expect((await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test')).toMatchObject({ kind: 'LEFT_ACTIVE', here: { memberId: samId } });
       await db.query(`UPDATE google_directory_users SET "primaryEmail" = 'successor.google@example.test', aliases = '{old.temp.google@example.test}' WHERE "primaryEmail" = 'old.temp.google@example.test'`);
-      const now = (await checks.compare(itUser)).rows;
-      expect([now.find(entry => entry.email === 'old.temp.google@example.test'), now.find(entry => entry.email === 'successor.google@example.test')?.kind]).toEqual([undefined, 'NOBODY_HERE']);
+      const both = async () => { const { rows } = await checks.compare(itUser); return ['old.temp.google@example.test', 'successor.google@example.test'].map(email => rows.find(entry => entry.email === email)?.kind); };
+      expect(await both()).toEqual(['LEFT_ACTIVE', undefined]);
+      const [{ id: rileyId }] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Riley' AND "lastName" = 'Google'`);
+      await db.query(`UPDATE existing_member_records SET "companyEmail" = 'successor.google@example.test' WHERE "memberId" = $1`, [rileyId]);
+      expect(await both()).toEqual([undefined, 'MATCHING']);
+      await db.query(`UPDATE existing_member_records SET "companyEmail" = 'riley.google@example.test' WHERE "memberId" = $1`, [rileyId]);
       await db.query(`UPDATE google_directory_users SET "primaryEmail" = 'old.temp.google@example.test', aliases = '{}' WHERE "primaryEmail" = 'successor.google@example.test'`);
       await db.query(`UPDATE dispatch_members SET status = $2, "leftAt" = $3 WHERE id = $1`, [samId, was.status, was.leftAt]);
       await db.query(`UPDATE google_directory_users SET suspended = true WHERE "primaryEmail" = 'old.temp.google@example.test'`);
       expect((await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test')).toBeUndefined();
     } finally { await db.query(`UPDATE google_directory_users SET suspended = false WHERE "primaryEmail" = 'old.temp.google@example.test'`); await db.query('DELETE FROM member_company_accounts WHERE "memberId" = $1', [samId]); }
+  });
+
+  it('lists a leaver’s account only while the last read says it is theirs and on, and IT hasn’t answered since (section 99)', async () => {
+    const email = 'casey.google@example.test', row = async (address = email) => (await checks.compare(itUser)).rows.find(entry => entry.email === address);
+    const [{ id: casey }] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Casey' AND "lastName" = 'Google'`), [{ id: riley }] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Riley' AND "lastName" = 'Google'`);
+    const readAt = (minutes: number) => db.query(`UPDATE google_directory_users SET "readAt" = now() + make_interval(mins => $2) WHERE "googleId" = $1`, ['g3', minutes]);
+    const user = (primaryEmail: string, aliases: string[]) => db.query(`UPDATE google_directory_users SET "primaryEmail" = $1, aliases = $2 WHERE "googleId" = 'g3'`, [primaryEmail, aliases]);
+    expect(await row()).toMatchObject({ kind: 'LEFT_ACTIVE', here: { memberId: casey } });
+    try {
+      // IT confirmed it off after the read; the next read says it is still on.
+      await db.query(`INSERT INTO account_closures (kind,"valueKey","checkedBy") VALUES ('EMAIL',$1,$2)`, [email, itUser.id]);
+      await readAt(-5); expect(await row()).toBeUndefined();
+      await readAt(5); expect(await row()).toMatchObject({ kind: 'LEFT_ACTIVE' });
+      await db.query(`DELETE FROM account_closures WHERE "valueKey" = $1`, [email]);
+      // The same for a finished removal that lists it.
+      const [{ id: removal }] = await db.query(`INSERT INTO it_removal_requests ("memberId","managerId","createdBy",profile,"emailAfter","dueOn","completedAt") VALUES ($1,$2,$2,$3,'SUSPEND',current_date,now()) RETURNING id`, [casey, manager.id, JSON.stringify({ companyEmail: email })]);
+      await readAt(-5); expect(await row()).toBeUndefined();
+      await readAt(5); expect(await row()).toMatchObject({ kind: 'LEFT_ACTIVE' });
+      await db.query(`DELETE FROM it_removal_requests WHERE id = $1`, [removal]);
+      // Renamed, it is still theirs. An alias of the account of someone working here is that person's, by name.
+      await user('casey.renamed.google@example.test', [email]); expect(await row()).toMatchObject({ kind: 'LEFT_ACTIVE', here: { memberId: casey } });
+      await db.query(`DELETE FROM google_directory_users WHERE "googleId" = 'g6'`); await user('riley.google@example.test', [email]);
+      expect(await row()).toMatchObject({ kind: 'MATCHING', here: { memberId: riley, name: 'Riley Google' } });
+      // Moved from dispatch to the office with the same email: their staff sign-in.
+      await user(email, []); const [{ id: staffId }] = await db.query(`INSERT INTO users ("firstName","lastName",email,role,status,"passwordHash") VALUES ('Casey','Google',$1,'SAFETY_STAFF','ACTIVE','x') ON CONFLICT DO NOTHING RETURNING id`, [email]);
+      expect(await row()).toMatchObject({ kind: 'MATCHING', here: { userId: staffId } });
+      await db.query(`DELETE FROM users WHERE id = $1`, [staffId]);
+      // Gone from Google is as it should be, unless someone here still uses it.
+      await db.query(`DELETE FROM google_directory_users WHERE "googleId" = 'g3'`); expect(await row()).toBeUndefined();
+      await db.query(`INSERT INTO member_shared_accounts ("memberId",kind,value,"createdBy") VALUES ($1,'EMAIL',$2,$3)`, [riley, email, itUser.id]);
+      expect(await row()).toMatchObject({ kind: 'NOT_IN_GOOGLE' });
+      await db.query(`DELETE FROM member_shared_accounts WHERE "memberId" = $1`, [riley]);
+    } finally {
+      await db.query(`DELETE FROM account_closures WHERE "valueKey" = $1`, [email]); await db.query(`DELETE FROM users WHERE lower(email) = $1`, [email]); await db.query(`DELETE FROM it_removal_requests WHERE "memberId" = $1`, [casey]); await db.query(`DELETE FROM member_shared_accounts WHERE "memberId" = $1`, [riley]);
+      // Google's own directory never changed: read it again.
+      await db.query(`UPDATE google_directory_users SET "readAt" = now() - interval '1 minute'`); await checks.read();
+    }
+    expect([(await row())?.kind, (await row('riley.google@example.test'))?.kind]).toEqual(['LEFT_ACTIVE', 'MATCHING']);
   });
 
   it('reads one person again only when the last read is old or IT asks, and shows the last read when Google is down', async () => {

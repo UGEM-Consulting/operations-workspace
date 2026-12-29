@@ -18,6 +18,10 @@ test('each row says who holds the number here and what RingCentral says', () => 
   assert.match(rcSays(row({ kind: 'NOT_CHECKED', rc: null, reason: 'NO_EMAIL' })), /no company email/);
   assert.match(rcHere(row({ usedBy: ['Blake Ray'] })), /used by Blake Ray$/);
   assert.match(rcHere(row({ usedBy: ['Casey Hart', 'Blake Ray'] })), /also used by Blake Ray$/);
+  // Section 99: a leaver's own user, still on without the number recorded for them; its extension isn't the number's.
+  const own = row({ ownUser: true, key: '62000000241', extension: null, rc: { state: 'ENABLED', extension: '241', name: 'Casey Hart', email: 'casey.hart@example.test' } });
+  assert.equal(rcSays(own), 'Their own user: enabled, ext. 241. This number isn’t on it'); assert.equal(rcNumber(own), '(202) 555-0177');
+  assert.equal(rcMatches(own, '555-0177'), true); assert.equal(rcMatches(own, '620000'), false);
   // Only IT can put RingCentral right; the record is the manager's.
   assert.deepEqual((['LEFT_ENABLED', 'DISABLED_WORKING', 'ON_OTHER_USER', 'EXT_DIFFERS', 'NOT_IN_RC'] as const).map(kind => rcFix(row({ kind })).portal), [true, true, false, false, false]);
   assert.match(rcFix(row({ kind: 'NOBODY_HERE' })).text, /Admin Portal/);

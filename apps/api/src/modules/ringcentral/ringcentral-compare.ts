@@ -6,12 +6,14 @@ import { DataSource } from 'typeorm';
 import { openMcAccounts } from '../company-accounts/accounts';
 import { mcDomains } from '../google/google-sources';
 import { AccountsRegisterService, registerAccess } from '../it/accounts-register';
+import { answeredSince, type LeftHolder, type WorkingHere } from '../it/last-read';
 import { leftDays, openItWork } from '../it/open-work';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
 import { NoSsn } from '../safety/pii';
 import { Role, type User } from '../users/user.entity';
 import { accountIs, pausedReason, RingCentralAccounts, type RcPaused, type RcSource } from './ringcentral-accounts';
 import { expectedMc, mcWithEmail, numberOf, otherCompany, rcStatus, RingCentralReadService, type RcLineState } from './ringcentral-read';
+import { ownUserOn, ringCentralSays } from './ringcentral-says';
 
 export const RC_COMPARE_KINDS = ['LEFT_ENABLED', 'NOT_IN_RC', 'DISABLED_WORKING', 'ON_OTHER_USER', 'EXT_DIFFERS', 'NOT_RECORDED', 'TWO_ACCOUNTS', 'NOBODY_HERE'] as const;
 export type RcCompareKind = (typeof RC_COMPARE_KINDS)[number];
@@ -23,7 +25,7 @@ export class RcReadDto {
 }
 export class RcUnknownDto {
   @IsIn(RC_COMPARE_KINDS) kind!: RcCompareKind;
-  /** The number's key: digits only (phoneKey). */
+  /** The number's key: digits only (phoneKey); for a leaver's own user (ownUser), the user's id, digits too. */
   @Matches(/^\d{4,15}$/) key!: string;
   /** The row's account. */
   @Matches(ACCOUNT, { message: 'Reload the page, then try again.' }) account!: string;
@@ -53,13 +55,15 @@ export interface RcCompareRow {
   companyLine: boolean;
   /** Working people who use the number without holding it (section 35). */
   usedBy: string[];
+  /** Section 99: a leaver's own user that is still on, while the number recorded for them isn't on it. The row is the user's (its key is the user's id); number: the one recorded. */
+  ownUser?: true;
   /** What a mark is kept for: a hash of RingCentral's side and the record's, so it holds no name or email. */
   seen: string;
   known: { note: string; by: string | null; at: Date } | null;
 }
 /** One account's last read, and the domain its people's company emails are at. */
 interface Copy { key: string; mcId: string; domain: string | undefined; userBy: Map<string, CopyUser>; numberBy: Map<string, CopyNumber>; emails: Set<string>; byExtension: Map<string, CopyUser>; numbers: CopyNumber[] }
-interface CopyUser { id: string; extension: string | null; name: string | null; email: string | null; status: string }
+interface CopyUser { id: string; extension: string | null; name: string | null; email: string | null; status: string; readAt: Date }
 interface CopyNumber { numberKey: string; usageType: string; userId: string | null }
 const READERS = [Role.IT_SPECIALIST, Role.SYSTEM_ADMIN];
 
@@ -90,7 +94,7 @@ export class RingCentralCompareService implements OnModuleInit {
   private async copies(sources: RcSource[], domains: Map<string, { id: string }>): Promise<Copy[]> {
     return Promise.all(sources.filter(source => source.checksOn && source.lastGoodReadAt).map(async source => {
       const mine = accountIs(source.id);
-      const users: CopyUser[] = await this.db.query(`SELECT id, extension, name, email, status FROM rc_directory_users WHERE ${mine}`);
+      const users: CopyUser[] = await this.db.query(`SELECT id, extension, name, email, status, "readAt" FROM rc_directory_users WHERE ${mine}`);
       const numbers: CopyNumber[] = await this.db.query(`SELECT "numberKey", "usageType", "userId" FROM rc_numbers WHERE ${mine} ORDER BY "numberKey"`);
       return { key: source.id, mcId: source.mcId, numbers, domain: [...domains].find(([, mc]) => mc.id === source.mcId)?.[0],
         userBy: new Map(users.map(user => [user.id, user])), numberBy: new Map(numbers.map(number => [number.numberKey, number])), emails: new Set(users.flatMap(user => user.email ?? [])), byExtension: new Map(users.filter(user => user.extension).map(user => [user.extension!, user])) };
@@ -135,12 +139,25 @@ export class RingCentralCompareService implements OnModuleInit {
       }
     }
 
+    const workNow: WorkingHere = { staff: email => staff.has(email), holds: email => (holdersOf.get(email) ?? []).some(holder => holder.status !== 'LEFT') };
+    // The numbers recorded for each leaver, one nobody has answered for first.
+    const leftNumbers = new Map<string, { key: string; holder: LeftHolder & { name: string } }[]>();
+    for (const account of accounts) if (account.kind === 'NUMBER') for (const holder of account.holders) {
+      const key = phoneKey(account.value);
+      if (key && holder.status === 'LEFT') leftNumbers.set(holder.memberId, [...leftNumbers.get(holder.memberId) ?? [], { key, holder }].sort((a, b) => Number(b.holder.open) - Number(a.holder.open) || a.key.localeCompare(b.key)));
+    }
+    /** Whether IT answered for every number of a leaver after their user was read: the next read says whether the user is still on. */
+    const userAnswered = (memberId: string, user: CopyUser) => answeredSince((leftNumbers.get(memberId) ?? []).map(({ holder }) => holder), user.readAt);
+
     const rows: RcCompareRow[] = [];
+    // A leaver's users already listed, and the users a company line is on: neither is listed again as someone's own.
+    const listedUsers = new Set<string>();
     const withMark = (row: Omit<RcCompareRow, 'known'>): RcCompareRow => {
       const mark = marks.get(`${row.account}:${row.kind}:${row.key}`);
       return { ...row, known: mark?.fingerprint === row.seen ? { note: mark.note, by: mark.by, at: mark.markedAt } : null };
     };
     const add = (row: Omit<RcCompareRow, 'known' | 'seen'>, hereState: string, userId: string | null) => {
+      if (userId && (row.kind === 'LEFT_ENABLED' || row.companyLine)) listedUsers.add(`${row.account}:${userId}`);
       // A mark holds until RingCentral (its user, or whose user it is) or the record changes.
       const seen = createHash('sha256').update(JSON.stringify([row.kind, userId, row.rc?.state, row.rc?.extension, row.rc?.name, row.rc?.email, hereState, row.here?.memberId ?? row.here?.userId, row.extension])).digest('hex');
       rows.push(withMark({ ...row, seen }));
@@ -171,7 +188,6 @@ export class RingCentralCompareService implements OnModuleInit {
       const row: Omit<RcCompareRow, 'kind' | 'known' | 'seen'> = { account: copy?.key ?? null, key, number: numberOf(key), extension, rc, extensionHas: null, reason: null, companyLine: state === 'MAILBOX', usedBy: account.users.map(user => user.name),
         here: person ? { memberId: person.memberId, name: person.name, status: 'status' in person ? person.status : 'ACTIVE', leftOn: leftOn.get(person.memberId) ?? null, removalId: at?.removalId ?? null, setupId: at?.setupId ?? null } : null };
       const put = (kind: RcCompareRow['kind'], over: Partial<typeof row> = {}) => add({ ...row, ...over, kind }, state, userId);
-      const usable = rc && rc.state !== 'DISABLED';
       if (!held) {
         // Someone who left and no user has their number: nobody can use it, as on their removal (the register still lists it). A company line nobody holds or uses may be a queue's.
         if (!working.length && !account.users.length && (!row.companyLine || !account.holders.length)) return;
@@ -193,11 +209,12 @@ export class RingCentralCompareService implements OnModuleInit {
         const instead = extension ? theirs.byExtension.get(extension) : undefined;
         put('NOT_IN_RC', { account: theirs.key, extensionHas: instead ? theirs.numbers.filter(number => number.userId === instead.id).map(number => numberOf(number.numberKey))[0] ?? null : null });
       } else if (row.companyLine) put('MATCHING');
-      else if (!working.length && usable && (state === 'LEFT_OPEN' || state === 'CLOSED')) {
+      else if (!working.length && rc && rc.state !== 'DISABLED' && (state === 'LEFT_OPEN' || state === 'CLOSED')) {
+        const { says: verdict, now } = ringCentralSays(account.holders, { held: true, user: rc, readAt: copy!.userBy.get(userId!)!.readAt, complete: true }, workNow);
         // The user may be someone else's by now: a staff member's (theirs, nothing to do) or a working dispatcher's (not recorded for them yet).
-        const now = rc.email ? staff.get(rc.email) : undefined;
-        if (now) put('MATCHING', { here: { userId: now.id, name: now.name, status: now.role, leftOn: null, removalId: null, setupId: null } });
-        else put(rc.email && (holdersOf.get(rc.email) ?? []).some(holder => holder.status !== 'LEFT') ? 'ON_OTHER_USER' : 'LEFT_ENABLED');
+        if (now === 'STAFF') { const person = staff.get(rc.email!)!; put('MATCHING', { here: { userId: person.id, name: person.name, status: person.role, leftOn: null, removalId: null, setupId: null } }); }
+        else if (now === 'HERE') put('ON_OTHER_USER');
+        else if (verdict === 'ON') put('LEFT_ENABLED');
       }
       else if (!working.length) { if (state !== 'CLOSED') put('MATCHING'); }
       else if (rc?.state === 'DISABLED') { if (!working.some(holder => { const w = work.get(holder.memberId); return w?.removing || w?.removed || w?.pending.includes('RINGCENTRAL'); })) put('DISABLED_WORKING'); }
@@ -219,7 +236,7 @@ export class RingCentralCompareService implements OnModuleInit {
     for (const copy of copies) for (const number of copy.numbers) {
       if (number.usageType !== 'DirectNumber' || recorded.has(`${copy.key}:${number.numberKey}`)) continue;
       const rc = says(copy, number.userId);
-      if (rc?.state !== 'ENABLED' && rc?.state !== 'NOT_ACTIVATED') continue;
+      if (!rc || rc.state === 'DISABLED') continue;
       // Office staff have a sign-in here and no dispatch record: theirs is known, not nobody's.
       const person = rc.email ? staff.get(rc.email) : undefined;
       // A dispatcher's own user, by its company email, whose number was never recorded: theirs, never offered as a company line
@@ -228,21 +245,32 @@ export class RingCentralCompareService implements OnModuleInit {
       // Only while the user is still theirs: a number given to someone else since is that user's.
       const moved = rc.email ? closed.find(entry => emailIsOf(entry.memberId, rc.email!)) : closed[0];
       const holder = theirs.find(entry => entry.status !== 'LEFT') ?? theirs[0] ?? (moved?.status === 'LEFT' ? moved : undefined);
-      // Not activated yet: listed only for someone who left (they could still sign in).
-      if (rc.state === 'NOT_ACTIVATED' && (person || holder?.status !== 'LEFT')) continue;
+      // Not activated yet, or a status the workspace doesn't know: listed only for someone who left (they could still sign in).
+      if (rc.state !== 'ENABLED' && (person || holder?.status !== 'LEFT')) continue;
       // Closed on their move, while its user keeps an email they still have: IT turns it off, nobody records it again.
       if (!person && holder && !(moved && moved.status !== 'LEFT' && moved.memberId === holder.memberId)) {
         const at = work.get(holder.memberId);
         if (at?.pending.includes('RINGCENTRAL')) continue;
         // Another number of a user whose number is recorded: a record holds one, so there is nothing to put right (a leaver's user is listed once).
         const second = ownUser.has(`${copy.key}:${holder.memberId}:${number.userId}`);
-        if (second && holder.status === 'LEFT') continue;
+        if (holder.status === 'LEFT' && (second || listedUsers.has(`${copy.key}:${number.userId}`) || userAnswered(holder.memberId, copy.userBy.get(number.userId!)!))) continue;
         add({ account: copy.key, kind: holder.status === 'LEFT' ? 'LEFT_ENABLED' : second ? 'MATCHING' : 'NOT_RECORDED', key: number.numberKey, number: numberOf(number.numberKey), extension: null, rc, extensionHas: null, reason: null, companyLine: false, usedBy: [],
           here: { memberId: holder.memberId, name: holder.name, status: holder.status, leftOn: leftOn.get(holder.memberId) ?? null, removalId: moved ? null : at?.removalId ?? null, setupId: at?.setupId ?? null } }, 'NONE', number.userId);
         continue;
       }
       add({ account: copy.key, kind: person ? 'MATCHING' : 'NOBODY_HERE', key: number.numberKey, number: numberOf(number.numberKey), extension: null, rc, extensionHas: null, reason: null, companyLine: false, usedBy: [],
         here: person ? { userId: person.id, name: person.name, status: person.role, leftOn: null, removalId: null, setupId: null } : moved ? { ...moved, leftOn: null, removalId: null, setupId: null } : null }, 'NONE', number.userId);
+    }
+    // A leaver's own user that is still on while the number recorded for them is off, on someone else's user or gone: they can still use it. Once per user.
+    for (const copy of copies) for (const user of copy.userBy.values()) {
+      const rc = says(copy, user.id)!;
+      if (!rc.email || listedUsers.has(`${copy.key}:${user.id}`)) continue;
+      const theirs = [...leftNumbers].filter(([memberId]) => ownUserOn(rc, email => emailIsOf(memberId, email), workNow) && !ownUser.has(`${copy.key}:${memberId}:${user.id}`) && !userAnswered(memberId, user))
+        .sort(([a], [b]) => (leftOn.get(b) ?? '').localeCompare(leftOn.get(a) ?? '') || a.localeCompare(b))[0];
+      if (!theirs) continue;
+      const [memberId, [{ key, holder }]] = theirs, at = work.get(memberId);
+      add({ account: copy.key, kind: 'LEFT_ENABLED', key: user.id, number: numberOf(key), extension: null, rc, extensionHas: null, reason: null, companyLine: false, usedBy: [], ownUser: true,
+        here: { memberId, name: holder.name, status: 'LEFT', leftOn: leftOn.get(memberId) ?? null, removalId: at?.removalId ?? null, setupId: null } }, 'NONE', user.id);
     }
     // A number two accounts hold (moving from one to the other): one row saying what each says, until one drops it. A leaver who can
     // still use it comes first, in each account where they can.

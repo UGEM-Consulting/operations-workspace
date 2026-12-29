@@ -136,6 +136,9 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     const casey = await person('Casey', { status: 'LEFT', number: '(555) 010-0144', extension: '216' });
     await rcUser('103', '216', 'casey.rccmp@example.test', 'Enabled', '5550100144');
     await removal(casey, { done: true });
+    // Finished after the read (section 99): the next read says whether it worked.
+    await db.query(`UPDATE rc_directory_users SET "readAt" = now() - interval '1 minute'`); expect(await kinds()).toEqual({});
+    await db.query(`UPDATE rc_directory_users SET "readAt" = now() + interval '1 minute'`);
     expect(await kinds()).toEqual({ 5550100144: 'LEFT_ENABLED' });
     expect((await compare.status(itUser)).leftEnabled).toBeGreaterThanOrEqual(1);
     // A user not activated yet can still be used; a disabled one is finished and leaves the page.
@@ -265,7 +268,7 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     await line('5550100144'); await person('Casey', { status: 'LEFT', number: '(555) 010-0144' }); await rcUser('103', '216', 'casey.rccmp@example.test', 'Enabled', '5550100144');
     expect((await kinds())['5550100144']).toBe('LEFT_ENABLED');
     // Nor once their removal is finished.
-    await removal((await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Casey' AND "lastName" = 'Rccmp'`))[0].id, { done: true }); expect((await kinds())['5550100144']).toBe('LEFT_ENABLED');
+    await removal((await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Casey' AND "lastName" = 'Rccmp'`))[0].id, { done: true }); await db.query(`UPDATE rc_directory_users SET "readAt" = now() + interval '1 minute'`); expect((await kinds())['5550100144']).toBe('LEFT_ENABLED');
     await db.query(`UPDATE company_mailboxes SET "createdAt" = now() + interval '1 minute' WHERE "valueKey" = '5550100144'`); expect((await kinds())['5550100144']).toBe('MATCHING');
     // While a removal that lists the number is open, it comes first, whenever the line was recorded.
     await db.query('UPDATE it_removal_requests SET "completedAt" = NULL'); expect((await rows()).find(row => row.key === '5550100144')).toMatchObject({ kind: 'LEFT_ENABLED', companyLine: false });
@@ -287,7 +290,46 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     await db.query(`UPDATE rc_directory_users SET email = 'blake.earlier@example.test', status = 'NotActivated' WHERE id = '102'`); expect((await kinds())['5550100143']).toBeUndefined();
     await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [blake]);
     expect((await rows()).find(row => row.key === '5550100143')).toMatchObject({ kind: 'LEFT_ENABLED', here: { memberId: blake, removalId: null } });
+    // Closed there after the read (section 99): not until the next one.
+    await db.query(`UPDATE member_company_accounts SET "closedAt" = now() + interval '1 minute' WHERE "memberId" = $1`, [blake]); expect((await kinds())['5550100143']).toBeUndefined();
+    await db.query(`UPDATE member_company_accounts SET "closedAt" = now() - interval '1 day' WHERE "memberId" = $1`, [blake]);
     await db.query(`UPDATE rc_directory_users SET status = 'Disabled' WHERE id = '102'`); expect((await kinds())['5550100143']).toBeUndefined();
+  });
+
+  it('a leaver’s own user that is still on is listed once, whatever became of the number recorded for them (section 99)', async () => {
+    const casey = await person('Casey', { status: 'LEFT', number: '(555) 010-0144', extension: '216' });
+    const own = async () => (await compare.compare(admin)).rows.filter(row => row.here?.memberId === casey), count = async () => (await compare.status(itUser)).leftEnabled;
+    // Their number is gone; their user has none.
+    await rcUser('62000000103', '216', 'casey.rccmp@example.test'); const before = await count();
+    expect(await own()).toEqual([expect.objectContaining({ kind: 'LEFT_ENABLED', ownUser: true, key: '62000000103', number: '5550100144', account: HOME, here: expect.objectContaining({ name: 'Casey Rccmp', status: 'LEFT' }), rc: expect.objectContaining({ extension: '216', state: 'ENABLED' }) })]);
+    expect(before).toBeGreaterThanOrEqual(1);
+    // A second number recorded for them, and the first now on a user that is off: still one row. A status the workspace doesn't know counts as on.
+    await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","ringCentralNumber",status,"createdBy") VALUES ($1,'Earlier','(555) 010-0145','ACTIVE',$2)`, [casey, admin.id]);
+    await rcUser('104', '299', null, 'Disabled', '5550100144'); await db.query(`UPDATE rc_directory_users SET status = 'Unassigned' WHERE id = '62000000103'`);
+    expect((await own()).filter(row => row.kind === 'LEFT_ENABLED')).toHaveLength(1); expect(await count()).toBe(before);
+    // The number moved to Riley, who works here: Riley's own row, and Casey's user is still on.
+    await person('Riley', { number: null, extension: null }); await db.query(`UPDATE rc_directory_users SET status = 'Enabled', email = 'riley.rccmp@example.test' WHERE id = '104'`);
+    expect((await own()).map(row => [row.kind, row.key]).sort()).toEqual([['LEFT_ENABLED', '62000000103'], ['ON_OTHER_USER', '5550100144']]);
+    await db.query(`DELETE FROM rc_numbers`); await db.query(`DELETE FROM member_company_accounts WHERE "memberId" = $1`, [casey]);
+    // Marked as known under the user's own key, and only until something changes.
+    const [row] = await own(); await compare.markKnown(itUser, { kind: 'LEFT_ENABLED', key: row.key, account: HOME, note: 'Kept for the voicemail.', seen: row.seen });
+    expect((await own())[0].known).toMatchObject({ note: 'Kept for the voicemail.' }); expect(await count()).toBe(before - 1);
+    await compare.unmarkKnown(itUser, { kind: 'LEFT_ENABLED', key: row.key, account: HOME });
+    // With numbers nobody recorded on it, it is listed once by one of them.
+    for (const key of ['5550100187', '5550100188']) await db.query(`INSERT INTO rc_numbers ("numberKey","usageType","userId","readAt","connectionId") VALUES ($1,'DirectNumber','62000000103',now(),$2)`, [key, HOME]);
+    expect((await own()).map(entry => [entry.kind, entry.key, entry.ownUser])).toEqual([['LEFT_ENABLED', '5550100187', undefined]]);
+    await db.query(`DELETE FROM rc_numbers`);
+    // IT answered for the number after the read; the next read brings it back.
+    const answer = (minutes: number) => db.query(`INSERT INTO account_closures (kind,"valueKey","checkedBy","checkedAt") VALUES ('NUMBER','5550100144',$1,now() + make_interval(mins => $2)) ON CONFLICT (kind,"valueKey") DO UPDATE SET "checkedAt" = EXCLUDED."checkedAt"`, [itUser.id, minutes]);
+    try {
+      await answer(5); expect(await own()).toEqual([]);
+      await db.query(`UPDATE rc_directory_users SET "readAt" = now() + interval '10 minutes'`); expect(await own()).toHaveLength(1);
+    } finally { await db.query(`DELETE FROM account_closures WHERE "valueKey" = '5550100144'`); }
+    // Off, or their email is someone's here now, or an active staff sign-in: not theirs.
+    await db.query(`UPDATE rc_directory_users SET status = 'Disabled' WHERE id = '62000000103'`); expect(await own()).toEqual([]);
+    await db.query(`UPDATE rc_directory_users SET status = 'Enabled' WHERE id = '62000000103'`); expect(await own()).toHaveLength(1);
+    await db.query(`UPDATE existing_member_records SET "companyEmail" = 'rccmp.it@example.test' WHERE "memberId" = $1`, [casey]); await db.query(`UPDATE rc_directory_users SET email = 'rccmp.it@example.test' WHERE id = '62000000103'`); expect(await own()).toEqual([]);
+    await db.query(`UPDATE existing_member_records SET "companyEmail" = 'riley.rccmp@example.test' WHERE "memberId" = $1`, [casey]); await db.query(`UPDATE rc_directory_users SET email = 'riley.rccmp@example.test' WHERE id = '62000000103'`); expect(await own()).toEqual([]);
   });
 
   it('names the leaver whose user it is when several held the number', async () => {

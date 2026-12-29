@@ -58,6 +58,8 @@ export interface GoogleCompare {
 export interface CompareAccount {
   key: string; connectionId: string | null; mcName: string | null; domain: string; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null;
   users: number | null; readMs: number | null; groupFailureCode: string | null; hasGroup: boolean; counts: { needsLook: number; known: number; matching: number; otherDomain: number };
+  /** Section 99: why its key can't be used now (NEEDS_KEY, NOT_TESTED, KEY_UNREADABLE), while its last good read shows; an older API sends none. */
+  paused?: string | null;
   /** Section 83 slice 2: this account's Dispatch group, for the Add and Remove dialogs; an older API sends none. */
   dispatchGroup?: string | null;
 }
