@@ -120,8 +120,8 @@ function amountsTitle(event: RecoveryEvent): string {
   if (what === 'CHOICE') return { EXTRA: `Extra pay for ${driver} moved to ${who}${sum}`, EMPTY: `Empty miles of ${driver} moved to ${who}${sum}`, SAVED: `What was saved on ${driver}’s pay goes to ${who}${sum}`, BROKER: `The broker’s added money goes to ${who}${sum}`,
     BROKER_LEFT: `What is left of the broker’s money goes to ${who}${sum}`, NOBODY_DROVE: `What the broker still pays goes to ${who}${sum}` }[about] ?? 'Who pays or gets it changed';
   if (what === 'BROKER_NOT_ASKED') return 'Broker’s answer removed: not asked';
-  const fields = changed(event), pay = cents(event, 'payCents');
-  return `Amounts for ${driver} changed${fields && `: ${fields}`}${pay ? `. The pay is now ${pay}` : ''}`;
+  const carrier = event.metadata.carrier === true, fields = carrier ? changed(event).replace('the pay', 'its price') : changed(event), pay = cents(event, 'payCents');
+  return `Amounts for ${driver} changed${fields && `: ${fields}`}${pay ? `. The ${carrier ? 'price' : 'pay'} is now ${pay}` : ''}`;
 }
 export function eventTitle(event: RecoveryEvent): string {
   if (event.kind === 'AMOUNTS_CHANGED') return amountsTitle(event);
@@ -237,6 +237,9 @@ export const choiceOf = (form: AmountsForm, about: About, driverId: string | nul
 export const hadLoad = (data: Pick<RecoveryDetail, 'earlier' | 'given'>) => [...data.earlier, ...(data.given ? [data.given] : [])];
 /** Still driving, so their miles are the miles left. */
 export const isDriving = (row: Pick<RecoveryRow, 'status'>, driver: RecoveryDriver) => row.status === 'ON_THE_WAY' && !driver.outcome;
+/** Paid for a part of the way, not the pay agreed: they stopped, or the load wasn't delivered. */
+export const isPart = (row: Pick<RecoveryRow, 'status' | 'deliveredAt'>, driver: RecoveryDriver) => !!driver.outcome || row.status === 'AMOUNTS' && !row.deliveredAt;
+const FEWER = 'The miles driven must be fewer than the whole trip.';
 export function amountsForm({ recovery, money: saved, ...data }: Pick<RecoveryDetail, 'recovery' | 'money' | 'earlier' | 'given'>): AmountsForm {
   const count = (value: number | null | undefined) => value === null || value === undefined ? '' : String(value), dollars = (value: number | null | undefined) => money(value) ?? '', { broker } = saved;
   return { price: dollars(recovery.priceCents), wholeMiles: count(recovery.wholeMiles), milesDriven: count(recovery.milesDriven),
@@ -269,6 +272,9 @@ export const brokerProblems = (value: Record<string, string>, now = new Date()):
 export function amountsProblems(form: AmountsForm, data: Pick<RecoveryDetail, 'recovery' | 'money' | 'earlier' | 'given'>, shown: string[], now = new Date()): Record<string, string> {
   const rows = hadLoad(data), needed = rows.length > 0, miss = (value: string) => needed || !!value.trim(), wrong: Record<string, string | false> = {};
   wrong.price = miss(form.price) && !isAmount(form.price.trim(), 0) && PRICE; wrong.wholeMiles = miss(form.wholeMiles) && !isMiles(form.wholeMiles.trim(), 9999, 1) && WHOLE; wrong.milesDriven = miss(form.milesDriven) && !isMiles(form.milesDriven.trim()) && 'Type the miles driven in whole miles, like 500.';
+  // Until the load has ended, some miles are left for whoever drives them.
+  const driven = [form.milesDriven, ...form.drivers.map(driver => driver.miles)].filter(value => isMiles(value.trim())).reduce((sum, value) => sum + Number(value.replace(/,/g, '')), 0);
+  if (!wrong.milesDriven && !wrong.wholeMiles && data.recovery.status !== 'AMOUNTS' && form.wholeMiles.trim() && driven >= Number(form.wholeMiles.replace(/,/g, ''))) wrong.milesDriven = FEWER;
   for (const [index, driver] of form.drivers.entries()) {
     const row = rows[index], empty = !!driver.emptyMiles.trim() && Number(driver.emptyMiles) !== 0;
     wrong[`miles ${driver.id}`] = !isDriving(data.recovery, row) && !isMiles(driver.miles.trim()) && 'Type whole miles, like 200.'; wrong[`pay ${driver.id}`] = !isAmount(driver.pay.trim(), row.outcome || row.payCents !== null ? -1 : 0) && 'Type it in dollars, like 3000 or 2,850.50.';

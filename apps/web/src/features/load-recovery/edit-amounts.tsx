@@ -10,11 +10,11 @@ import { Input, RadioGroup, Select } from '@/components/ui/field';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { useToast } from '@/components/ui/toast';
 import { PageHeader } from '@/components/workspace-ui';
-import { errorMessage, mutate } from '@/lib/client-api';
-import { Balance, getsWords, Lines, nameOf, whyNot, workedOut, type LineItem } from './amounts';
+import { ApiError, errorMessage, mutate } from '@/lib/client-api';
+import { ANSWERED_AT, ASKED_AT, Balance, CUT_FROM, EXTRA_ONLY, getsWords, Lines, nameOf, whyNot, workedOut, YOUR_TIME, type LineItem } from './amounts';
 import { isStale, Refusal } from './form';
 import { useAsk } from './parts';
-import { amountsBody, amountsForm, amountsProblems, choiceKey, choiceOf, COST_KINDS, costLabel, hadLoad, holderName, isDriving, localText, milesWords, money, type About, type AmountsForm, type Broker, type BrokerForm, type CostForm, type DriverAmounts, type RecoveryDetail, type RecoveryDriver, type Who, type Worked } from './types';
+import { amountsBody, amountsForm, amountsProblems, choiceKey, choiceOf, COST_KINDS, costLabel, hadLoad, holderName, isDriving, isPart, localText, milesWords, money, type About, type AmountsForm, type Broker, type BrokerForm, type CostForm, type DriverAmounts, type RecoveryDetail, type RecoveryDriver, type Who, type Worked } from './types';
 
 const PAIR = 'grid gap-4 sm:grid-cols-2', ROW = 'grid gap-4 border-t border-border pt-4 first:border-t-0 first:pt-0 sm:grid-cols-3', MOST_COSTS = 20;
 const SAID = [{ value: 'NOT_ASKED', label: 'Not asked' }, { value: 'ASKED', label: 'Asked, no answer yet', description: 'Not counted in the amounts.' }, { value: 'AGREED', label: 'Agreed' }, { value: 'REFUSED', label: 'Refused' }];
@@ -29,13 +29,15 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
   // As it was opened: a page refreshed behind the form must be refused, not overwritten.
   const [data] = useState(props.data);
   const { recovery, money: saved } = data, drivers = hadLoad(data), home = `/load-recovery/${recovery.id}`;
-  const router = useRouter(), toast = useToast(), page = useRef<HTMLFormElement>(null), made = useRef(0), addCost = useRef<HTMLButtonElement>(null);
+  const router = useRouter(), toast = useToast(), page = useRef<HTMLFormElement>(null), made = useRef(0);
   const [start] = useState(() => amountsForm(data)), [form, setForm] = useState(start), [errors, setErrors] = useState<Record<string, string>>({}), [pending, setPending] = useState(false), [done, setDone] = useState(false), [error, setError] = useState(''), [stale, setStale] = useState(false), [focus, setFocus] = useState({ on: '', turn: 0 });
-  const [worked, ask, failed] = useAsk<Worked>(`load-recoveries/${recovery.id}/amounts/calculate`, { start: saved, keep: true }), amounts = worked?.amounts ?? null;
+  const [worked, ask, failure, again] = useAsk<Worked>(`load-recoveries/${recovery.id}/amounts/calculate`, { start: saved, keep: true }), amounts = worked?.amounts ?? null;
   // The server doesn't know the reader's time zone, so saved times show once the page runs in their browser.
   const here = useSyncExternalStore(noChange, () => true, () => false), moment = (typed: string | null, iso: string | null) => typed ?? (here ? localText(iso) : '');
   const changed = JSON.stringify(form) !== JSON.stringify(start);
-  useUnsavedChanges(changed && !pending && !done && !stale, 'Leave without saving these amounts?');
+  // What is typed can't be read yet; the load changed, which only a reload helps; or the answer never came.
+  const reading = failure instanceof ApiError && failure.status === 400, moved = isStale(failure), outdated = stale || moved;
+  useUnsavedChanges(changed && !pending && !done && !outdated, 'Leave without saving these amounts?');
   useEffect(() => { if (focus.turn) page.current?.querySelector<HTMLElement>(focus.on)?.focus(); }, [focus]);
   const focusOn = (on: string) => setFocus(now => ({ on, turn: now.turn + 1 }));
 
@@ -64,7 +66,7 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
   /** A field by its name: its id, what is wrong with it, and nothing filled in by the browser. */
   const at = (field: string) => ({ name: field, id: `amounts-${field.replaceAll(' ', '-')}`, error: errors[field], width: 'full' as const });
   const typed = (field: string, value: string, onType: (value: string) => void, more: { most?: number; numbers?: boolean } = {}) => ({ ...at(field), value, onChange: (event: React.ChangeEvent<HTMLInputElement>) => onType(event.target.value), maxLength: more.most ?? 20, autoComplete: 'off', inputMode: more.numbers === false ? undefined : more.most === 7 ? 'numeric' as const : 'decimal' as const });
-  const whyField = (field: string, value: string, onType: (value: string) => void, label = 'Why not the first driver?') => <Input label={label} {...typed(field, value, onType, { most: 300, numbers: false })} required />;
+  const whyField = (field: string, value: string, onType: (value: string) => void, label = 'Why not the first driver?') => <Input label={label} {...typed(field, value, onType, { most: 300, numbers: false })} hint="No medical details." required />;
   /** Who pays or gets one worked-out amount, how much, and why when it isn't the first driver. */
   function chooser(about: About, driverId: string, label: string, verb: 'pays' | 'gets') {
     const key = choiceKey(about, driverId), cents = sums[key], now = choiceOf(form, about, driverId);
@@ -81,7 +83,7 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    if (pending || done || stale) return;
+    if (pending || done || outdated) return;
     const wrong = amountsProblems(form, data, shownKeys());
     // A day without a time reads as empty, so only the browser knows something was typed.
     for (const field of page.current?.querySelectorAll<HTMLInputElement>('[type="datetime-local"]') ?? []) if (field.validity.badInput) wrong[field.name] = 'Type both the day and the time.';
@@ -92,16 +94,16 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
     catch (failure) { setStale(isStale(failure)); setError(errorMessage(failure, 'It couldn’t be saved. Your entries are kept. Try again.')); }
     finally { setPending(false); }
   }
-  function removeCost(cost: CostForm) { set({ costs: form.costs.filter(other => other.key !== cost.key) }); addCost.current?.focus(); }
+  function removeCost(cost: CostForm) { set({ costs: form.costs.filter(other => other.key !== cost.key) }); focusOn('#new-cost'); }
   function newCost() { const key = `new-${++made.current}`; set({ costs: [...form.costs, { key, id: '', kind: 'TOW', name: '', amount: '', who: 'FIRST', reason: '' }] }); focusOn(`[name="kind ${key}"]`); }
 
   const miles = [form.milesDriven, ...form.drivers.map(driver => driver.miles)], driving = drivers.find(driver => isDriving(recovery, driver)), first = amounts?.people[0];
-  const sumHint = worked?.milesOff ? whyNot(data, worked, miles) : amounts && !driving && !data.driving && recovery.status === 'AMOUNTS' && recovery.deliveredAt && drivers.length > 0 ? `${miles.join(' + ')} is the whole trip.` : undefined;
+  const sumHint = worked && worked.milesOff !== null ? whyNot(data, worked, miles) : amounts && !driving && !data.driving && recovery.status === 'AMOUNTS' && recovery.deliveredAt && drivers.length > 0 ? `${miles.join(' + ')} is the whole trip.` : undefined;
   const others: LineItem[] = amounts ? [...amounts.people.slice(1).map(person => ({ key: person.id, label: `${name(person.id)} ${getsWords(person)}`, amount: money(Math.abs(person.getsCents)), total: true })), ...amounts.carriers.map(carrier => ({ key: carrier.id, label: `${name(carrier.id)}, paid by the broker`, amount: money(carrier.priceCents), total: true })),
     { label: 'Company pays', amount: money(amounts.companyPaysCents), total: true }, ...(amounts.companyGetsCents ? [{ label: amounts.companyGetsCents === amounts.companyKeepsCents ? 'Company keeps' : 'Company gets', amount: money(amounts.companyGetsCents), total: true }] : []), ...(amounts.ownerPaysCents ? [{ label: 'Truck owner pays', amount: money(amounts.ownerPaysCents), total: true }] : []),
     ...(amounts.notYet ? [{ label: 'Pay for the miles left', detail: `${milesWords(amounts.notYet.miles)}, no driver yet`, amount: money(amounts.notYet.payCents), total: true }] : []), ...(amounts.undecidedCents ? [{ label: 'Nobody chosen yet', amount: money(amounts.undecidedCents), total: true }] : [])] : [];
   const { broker } = form, theirs: Broker = saved.broker, cover = choiceOf(form, 'BROKER'), gone = amounts?.nobodyDrove;
-  const unread = failed ? 'Finish typing to see who gets what.' : null;
+  const unread = !failure ? null : reading ? 'Finish typing to see who gets what.' : moved ? errorMessage(failure) : 'The amounts couldn’t be worked out. Your entries are kept.';
   return <div className="space-y-6">
     <PageCrumb label="Edit amounts" parent={{ label: recovery.numberLabel, href: home }} />
     <PageHeader title="Edit amounts" description={`${recovery.numberLabel} · ${sam}${recovery.truckNumber ? `, Truck ${recovery.truckNumber}` : ''}. Nothing is final until you approve.`} />
@@ -116,16 +118,16 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
             {(driving ?? data.driving) && recovery.status === 'ON_THE_WAY' && <p className="text-sm leading-6 text-muted-foreground">{driving ? holderName(driving) : sam} is driving the miles left.</p>}
           </CardBody></Card>
           {form.drivers.map((driver, index) => {
-            const row = drivers[index], carrier = row.kind === 'CARRIER', part = !!row.outcome || recovery.status === 'AMOUNTS' && !recovery.deliveredAt, result = amounts && [...amounts.people, ...amounts.carriers].find(item => item.id === driver.id);
+            const row = drivers[index], carrier = row.kind === 'CARRIER', part = isPart(recovery, row), title = `${carrier ? 'Price of' : 'Pay for'} ${name(driver.id)}`, result = amounts && [...amounts.people, ...amounts.carriers].find(item => item.id === driver.id);
             const hint = [result && `Pay by miles is ${money(result.byMilesCents)}.`, part && row.agreedCents !== null && `${money(row.agreedCents)} was agreed.`].filter(Boolean).join(' ') || undefined, extra = (result?.extraCents ?? 0) < 0 ? chooser('SAVED', driver.id, 'Who gets what was saved', 'gets') : chooser('EXTRA', driver.id, 'Who pays the extra pay', 'pays');
-            return <Card key={driver.id}><CardHeader title={`${carrier ? 'Price of' : 'Pay for'} ${name(driver.id)}`} description={carrier ? 'The broker pays it from the load’s price.' : undefined} /><CardBody className="space-y-4">
-              <div className={level(errors[`pay ${driver.id}`])}><Input label={part ? `${carrier ? 'Price' : 'Pay'} for those miles` : carrier ? 'Price' : 'Pay agreed'} hint={hint} {...typed(`pay ${driver.id}`, driver.pay, pay => setDriver(driver.id, { pay }))} required />{extra}</div>
+            return <Card key={driver.id} role="group" aria-label={title}><CardHeader title={title} description={carrier ? 'The broker pays it from the load’s price.' : undefined} /><CardBody className="space-y-4">
+              <div className={level(errors[`pay ${driver.id}`])}><Input label={part ? carrier ? 'Price for the miles it drove' : 'Pay for the miles they drove' : carrier ? 'Price' : 'Pay agreed'} hint={hint} {...typed(`pay ${driver.id}`, driver.pay, pay => setDriver(driver.id, { pay }))} required />{extra}</div>
               {!carrier && <><div className={level(errors[`emptyMiles ${driver.id}`] || errors[`emptyRate ${driver.id}`])}>
                 <Input label="Empty miles" optional {...typed(`emptyMiles ${driver.id}`, driver.emptyMiles, emptyMiles => setDriver(driver.id, { emptyMiles }), { most: 7 })} /><Input label="Pay per empty mile" optional {...typed(`emptyRate ${driver.id}`, driver.emptyRate, emptyRate => setDriver(driver.id, { emptyRate }))} />
                 {sums[choiceKey('EMPTY', driver.id)] > 0 && <div className="grid gap-4 sm:col-span-3 sm:grid-cols-3">{chooser('EMPTY', driver.id, 'Who pays the empty miles', 'pays')}</div>}</div>
-                <div className={ROW}><Input label="Company keeps, %" optional hint="Of the pay agreed." {...typed(`keeps ${driver.id}`, driver.keeps, keeps => setDriver(driver.id, { keeps }), { most: 4 })} />{result && 'keptCents' in result && result.keptCents > 0 && <Beside label="Company keeps" cents={result.keptCents} />}</div></>}
+                <div className={ROW}><Input label="Company keeps, %" optional hint={part ? 'Of the pay for the miles they drove.' : 'Of the pay agreed.'} {...typed(`keeps ${driver.id}`, driver.keeps, keeps => setDriver(driver.id, { keeps }), { most: 4 })} />{result && 'keptCents' in result && result.keptCents > 0 && <Beside label="Company keeps" cents={result.keptCents} />}</div></>}
             </CardBody></Card>; })}
-          <Card><CardHeader className="sm:flex-nowrap" title="Costs" description="The first driver pays every cost unless you choose someone else. For two payers, add two lines." actions={<Button ref={addCost} type="button" size="sm" variant="outline" className="max-sm:min-h-10" disabled={form.costs.length >= MOST_COSTS} onClick={newCost}><Plus aria-hidden="true" className="size-4" />Add a cost</Button>} />
+          <Card><CardHeader className="sm:flex-nowrap" title="Costs" description="The first driver pays every cost unless you choose someone else. For two payers, add two lines." actions={<Button id="new-cost" type="button" size="sm" variant="outline" className="max-sm:min-h-10" disabled={form.costs.length >= MOST_COSTS} onClick={newCost}><Plus aria-hidden="true" className="size-4" />Add a cost</Button>} />
             <CardBody className="space-y-4">{form.costs.length === 0 && <p className="text-sm leading-6 text-muted-foreground">No costs yet.</p>}
               {form.costs.map((cost, index) => <div key={cost.key} role="group" aria-label={`Cost ${index + 1}: ${costLabel(cost)}`} className={ROW}>
                 <p className="text-sm font-semibold sm:col-span-3">Cost {index + 1}: {costLabel(cost)}</p>
@@ -138,16 +140,16 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
               </div>)}
               {form.costs.length >= MOST_COSTS && <p className="text-sm leading-6 text-muted-foreground">A load recovery has up to {MOST_COSTS} costs. Put small ones together.</p>}</CardBody></Card>
           {gone && <Card><CardHeader title={`Not delivered, ${milesWords(gone.miles)} nobody drove`} /><CardBody className="space-y-4">
-            <Lines items={[{ label: `Pay for the ${milesWords(gone.miles)} nobody drove`, amount: money(gone.payCents) }, ...(gone.offCents ? [{ label: 'Taken off the broker’s rate cut', amount: `−${money(gone.offCents)}` }] : []), { label: 'The broker still pays', amount: money(gone.leftCents), total: true }]} />
+            <Lines items={[{ label: `Pay for the ${milesWords(gone.miles)} nobody drove`, amount: money(gone.payCents) }, ...(gone.offCents ? [{ label: CUT_FROM, amount: `−${money(gone.offCents)}` }] : []), { label: 'The broker still pays', amount: money(gone.leftCents), total: true }]} />
             {gone.leftCents > 0 ? leftover('NOBODY_DROVE', `The ${money(gone.leftCents)} the broker still pays goes to`) : null}
             <p className="text-sm leading-6 text-muted-foreground">What the broker won’t pay is a cost: Broker’s rate cut.</p></CardBody></Card>}
           <Card><CardHeader title="More money from the broker" /><CardBody className="space-y-4">
             <RadioGroup name="answer" label="What did the broker say?" options={SAID} value={broker.answer} onChange={answer => setBroker({ answer: answer as Broker['answer'] })} />
             {broker.answer !== 'NOT_ASKED' && <div className={PAIR}>
-              <Input label="You asked for" optional={broker.answer !== 'ASKED'} {...typed('asked', broker.asked, asked => setBroker({ asked }))} />
-              {broker.answer === 'AGREED' && <><Input label="They agreed to" {...typed('agreed', broker.agreed, agreed => setBroker({ agreed }))} required /><Input label="Who agreed" {...typed('agreedBy', broker.agreedBy, agreedBy => setBroker({ agreedBy }), { most: 120, numbers: false })} required /></>}
-              {broker.answer === 'ASKED' ? <Input type="datetime-local" label="When" {...at('askedAt')} value={moment(broker.askedAt, theirs.askedAt)} onChange={event => setBroker({ askedAt: event.target.value })} required />
-                : <Input type="datetime-local" label="When" {...at('answeredAt')} value={moment(broker.answeredAt, theirs.answeredAt)} onChange={event => setBroker({ answeredAt: event.target.value })} required />}</div>}
+              <Input label="You asked for" hint={EXTRA_ONLY} optional={broker.answer !== 'ASKED'} {...typed('asked', broker.asked, asked => setBroker({ asked }))} />
+              {broker.answer === 'AGREED' && <><Input label="They agreed to" hint={EXTRA_ONLY} {...typed('agreed', broker.agreed, agreed => setBroker({ agreed }))} required /><Input label="Who agreed" {...typed('agreedBy', broker.agreedBy, agreedBy => setBroker({ agreedBy }), { most: 120, numbers: false })} required /></>}
+              {broker.answer === 'ASKED' ? <Input type="datetime-local" label={ASKED_AT} hint={YOUR_TIME} {...at('askedAt')} value={moment(broker.askedAt, theirs.askedAt)} onChange={event => setBroker({ askedAt: event.target.value })} required />
+                : <Input type="datetime-local" label={ANSWERED_AT} hint={YOUR_TIME} {...at('answeredAt')} value={moment(broker.answeredAt, theirs.answeredAt)} onChange={event => setBroker({ answeredAt: event.target.value })} required />}</div>}
             {broker.answer === 'AGREED' && !!sums.BROKER && <><Select label="Who gets it" {...at('who BROKER')} value={cover.who} options={receivers(undefined, 'Pays the first driver’s costs first')} onChange={event => setChoice('BROKER', cover, { who: event.target.value })}
               hint={cover.who === 'FIRST' && amounts && first ? `Pays ${money(amounts.broker.coversCents)} of ${sam}’s ${money(first.costsCents)} costs. ${amounts.broker.leftCents ? `${money(amounts.broker.leftCents)} is left.` : 'Nothing is left.'}` : undefined} />
               {cover.who !== 'FIRST' && whyField('why BROKER', cover.reason, reason => setChoice('BROKER', cover, { reason }))}
@@ -156,12 +158,13 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
         </div>
         <Card><CardHeader title="With these changes" /><CardBody className="space-y-4">
           {!unread && amounts && first ? <><div><Lines items={workedOut(data, first)} /><Lines items={others} /></div><Balance amounts={amounts} long /></> : <p className="text-sm leading-6 text-muted-foreground">{unread ?? whyNot(data, { milesOff: worked?.milesOff ?? null }, miles)}</p>}
+          {!!unread && !reading && !moved && <Button type="button" size="sm" variant="outline" className="max-sm:min-h-10" onClick={again}>Try again</Button>}
         </CardBody></Card>
       </div>
       <Refusal message={error} reload={stale} />
       <div className="sticky bottom-24 z-20 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-3 shadow-md sm:px-5">
-        <span className="text-sm" role="status">{!unread && first ? <>{sam} {getsWords(first)} <strong className="font-semibold tabular-nums">{money(Math.abs(first.getsCents))}</strong></> : unread ?? 'Nothing worked out yet'}</span>
-        <div className="flex flex-wrap gap-2">{stale ? <Button type="button" onClick={() => window.location.reload()}>Reload</Button> : <><Button asChild variant="outline"><Link href={home}>Cancel</Link></Button>
+        <span className="text-sm" role="status">{!unread && first ? <>{sam} {getsWords(first)} <strong className="font-semibold tabular-nums">{money(Math.abs(first.getsCents))}</strong></> : reading || !unread ? unread ?? 'Nothing worked out yet' : moved ? 'This load changed' : 'Amounts not worked out'}</span>
+        <div className="flex flex-wrap gap-2">{outdated ? <Button type="button" onClick={() => window.location.reload()}>Reload</Button> : <><Button asChild variant="outline"><Link href={home}>Cancel</Link></Button>
           <Button type="submit" disabled={pending || done}>{pending || done ? 'Saving…' : 'Save draft'}</Button></>}</div>
       </div>
       <PendingHint pending={pending} />

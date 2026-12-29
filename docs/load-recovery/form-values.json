@@ -100,6 +100,29 @@
         "phone": { "takes": ["", "202-555-0166"], "refuses": ["555"] },
         "expectedAt": { "takes": ["2026-12-29T07:00"], "refuses": [""] }
       }
+    },
+    "broker": {
+      "good": { "answer": "AGREED", "asked": "$800.00", "agreed": "$500.00", "agreedBy": "Lee Park", "answeredAt": "2026-01-02T08:00" },
+      "fields": {
+        "asked": { "takes": ["", "800.50"], "refuses": ["0", "8h", "1000001"] },
+        "agreed": { "takes": ["500"], "refuses": ["0", "5k", "1000001"] },
+        "agreedBy": { "takes": ["Lee Park", "Lee, night desk"], "refuses": [] },
+        "answeredAt": { "takes": ["2026-01-02T23:59"], "refuses": [] }
+      }
+    },
+    "cost": {
+      "good": { "kind": "TOW", "who": "FIRST", "amount": "$600.00" },
+      "fields": { "amount": { "takes": ["85.50", "1,000"], "refuses": ["0", "6h", "-5", "1000001"] } }
+    },
+    "driverAmounts": {
+      "good": { "miles": "200", "pay": "$1,200.00", "emptyMiles": "80", "emptyRate": "$5.00", "keeps": "35" },
+      "fields": {
+        "miles": { "takes": ["0", "300"], "refuses": ["80.5", "10000"] },
+        "pay": { "takes": ["0", "1200"], "refuses": ["1k", "1000001"] },
+        "emptyMiles": { "takes": ["", "0", "1,000"], "refuses": ["80.5", "10000"] },
+        "emptyRate": { "takes": ["0", "4.28"], "refuses": ["five", "1000001"] },
+        "keeps": { "takes": ["", "1", "35%", "99"], "refuses": ["0", "100", "12.5"] }
+      }
     }
   }
 }

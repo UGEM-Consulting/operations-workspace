@@ -58,7 +58,7 @@ describe('load recovery words', () => {
     assert.equal(says({ ...tow, change: 'ADDED' }), 'Tow added, $600.00. The company pays'); assert.equal(says({ ...tow, change: 'MOVED' }), 'Tow moved to the company, $600.00'); assert.equal(says({ ...tow, change: 'REMOVED' }), 'Tow removed, $600.00');
     assert.equal(says({ ...tow, change: 'CHANGED', wasCents: 50000 }), 'Tow changed: $600.00, before it was $500.00'); assert.equal(says({ ...tow, cost: 'OTHER', change: 'MOVED', who: 'DRIVER' }, { payer: 'Jo Kim' }), 'Other cost moved to Jo Kim, $600.00');
     assert.equal(says({ what: 'CHOICE', about: 'EXTRA', who: 'OWNER', amountCents: 50000 }, { driver: 'Jo Kim' }), 'Extra pay for Jo Kim moved to the truck owner, $500.00'); assert.equal(says({ what: 'CHOICE', about: 'BROKER_LEFT', who: 'FIRST', amountCents: 24000 }), 'What is left of the broker’s money goes to the first driver, $240.00');
-    assert.equal(says({ what: 'DRIVER', fields: ['miles', 'agreedCents'], payCents: 150000 }, { driver: 'Jo Kim' }), 'Amounts for Jo Kim changed: the miles driven, the pay. The pay is now $1,500.00'); assert.equal(says({ what: 'LATER' }), 'Amounts for A former driver changed');
+    assert.equal(says({ what: 'DRIVER', fields: ['miles', 'agreedCents'], payCents: 150000 }, { driver: 'Jo Kim' }), 'Amounts for Jo Kim changed: the miles driven, the pay. The pay is now $1,500.00'); assert.equal(says({ what: 'DRIVER', carrier: true, fields: ['agreedCents'], payCents: 170000 }, { driver: 'Granite Haul' }), 'Amounts for Granite Haul changed: its price. The price is now $1,700.00'); assert.equal(says({ what: 'LATER' }), 'Amounts for A former driver changed');
     assert.equal(says({ askedCents: 80000 }, {}, 'BROKER_ASKED'), 'Asked the broker for $800.00 more'); assert.equal(says({ answer: 'AGREED', agreedCents: 50000 }, {}, 'BROKER_ANSWERED'), 'Broker agreed to $500.00 more'); assert.equal(says({ answer: 'REFUSED' }, {}, 'BROKER_ANSWERED'), 'Broker refused to pay more');
   });
   it('says why the broker is asked: another truck, another MC, or after a carrier', () => {
@@ -83,9 +83,13 @@ describe('load recovery dialogs', () => {
   it('takes and refuses what the API does', () => {
     const { forms } = JSON.parse(readFileSync(new URL('../../../../../docs/load-recovery/form-values.json', import.meta.url), 'utf8')) as { forms: Record<string, { good: Record<string, string>; fields: Record<string, { takes: string[]; refuses: string[] }> }> };
     const blank = { phone: '', trailerNumber: '', problemReason: '', claimNumber: '', origin: '', deliversTo: '', price: '', wholeMiles: '', milesDriven: '', place: '', emptyMiles: '', emptyRate: '', pay: '', keeps: '' };
+    // One line of Edit amounts, for a driver who stopped, with its field names as the table has them.
+    const load = { recovery: { status: 'FINDING', priceCents: 500000, wholeMiles: 1000, milesDriven: 500 }, earlier: [{ id: 'jo', kind: 'RECOVERY', name: 'Jo Kim', outcome: 'STOPPED', miles: 200, payCents: 120000 }], given: null, money: { costs: [], choices: [], broker: { answer: 'NOT_ASKED' } } } as unknown as RecoveryDetail;
+    const line = (key: string, over: Partial<ReturnType<typeof amountsForm>>) => Object.fromEntries(Object.entries(amountsProblems({ ...amountsForm(load), ...over }, load, [])).map(([field, words]) => [field.replace(` ${key}`, ''), words]));
     const checks: Record<string, (value: Record<string, string>) => Record<string, string>> = { new: value => formProblems(value, true), priceMiles: value => priceMilesProblems(value, false), asked: askedProblems, agreed: agreedProblems,
       change: value => ({ ...phoneTruckProblems(value), ...agreedProblems(value) }), delivered: value => deliveredProblems(value), notDelivered: value => notDeliveredProblems(value, 'Jo', 500),
-      stopped: value => stopProblems(value, 'Jo', 0, 499, true), stoppedAgain: value => stopProblems(value, 'Sam', 500, 999, false), continues: value => continueProblems(value, null), carrier: value => carrierProblems(value, true) };
+      stopped: value => stopProblems(value, 'Jo', 0, 499, true), stoppedAgain: value => stopProblems(value, 'Sam', 500, 999, false), continues: value => continueProblems(value, null), carrier: value => carrierProblems(value, true), broker: value => brokerProblems(value),
+      cost: value => line('cost', { costs: [{ key: 'cost', id: '', name: '', reason: '', ...value } as never] }), driverAmounts: value => line('jo', { drivers: [{ id: 'jo', ...value } as never] }) };
     assert.deepEqual(Object.keys(forms), Object.keys(checks));
     for (const [name, { good, fields }] of Object.entries(forms)) for (const [field, { takes, refuses }] of Object.entries(fields)) {
       const wrong = (value: string) => Object.keys(checks[name]({ ...blank, ...good, [field]: value }));
@@ -139,7 +143,7 @@ describe('Edit amounts', () => {
   });
   it('names every field to fix, and asks why only while there is an amount', () => {
     const form = amountsForm(data), wrong = (over: object, shown: string[] = []) => Object.keys(amountsProblems({ ...form, ...over }, data, shown));
-    assert.deepEqual(wrong({ price: '' }), ['price']); assert.deepEqual(wrong({ drivers: [{ ...form.drivers[0], pay: '0', emptyRate: '', keeps: '100' }] }), ['pay jo', 'emptyRate jo', 'keeps jo']);
+    assert.deepEqual(wrong({ price: '' }), ['price']); assert.deepEqual(wrong({ milesDriven: '1,000' }), ['milesDriven']); assert.deepEqual(wrong({ milesDriven: '999' }), []); assert.deepEqual(wrong({ drivers: [{ ...form.drivers[0], pay: '0', emptyRate: '', keeps: '100' }] }), ['pay jo', 'emptyRate jo', 'keeps jo']);
     assert.deepEqual(wrong({ costs: [{ ...form.costs[0], kind: 'OTHER', amount: '0', reason: ' ' }] }), ['name tow', 'amount tow', 'reason tow']);
     const silent = { choices: { 'EXTRA jo': { who: 'COMPANY', reason: '' } } }; assert.deepEqual(wrong(silent), []); assert.deepEqual(wrong(silent, ['EXTRA jo']), ['why EXTRA jo']);
     assert.deepEqual(Object.keys(brokerProblems({ answer: 'AGREED', asked: '', askedAt: '', agreed: '', agreedBy: '', answeredAt: '' })), ['agreed', 'agreedBy', 'answeredAt']); assert.match(brokerProblems({ answer: 'ASKED', asked: '800', askedAt: '2026-01-02T10:00' }, new Date('2026-01-01T00:00:00Z')).askedAt, /hasn’t come yet/);

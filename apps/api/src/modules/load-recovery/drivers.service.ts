@@ -5,6 +5,7 @@ import { emptyPayOf, extraOf, offerOf, partOf, priceMilesOf, share } from './amo
 import { checkTicks, type DriverRow, driverRow, first, firstDriver, HAS_LOAD, holder, lastStopped, milesBy, savedMiles, ticksKept } from './holders';
 import type { AskedDriverDto, CalculateDto, ChangeDriverDto, DeliveredDto, GiveLoadDto, NotDeliveredDto, PriceMilesDto } from './load-recovery.dto';
 import { addEvent, freeDrivers, type LoadRecoveryRow, lockRecovery, movedVersion, NAME, type Q, requireLoadRecovery, same, type Saved } from './store';
+import { dropIdleChoices } from './worked';
 
 const DRIVER = `d.id, d.kind, d.name, d.phone, d."truckNumber", d."truckType", d."mcId", m.name AS mc, d.place, d."emptyMiles", d."emptyRateCents", d.answer, d.outcome, d."wantsCents", d."agreedCents",
  to_char(d."expectedAt", 'YYYY-MM-DD"T"HH24:MI') AS "expectedAt", d.miles, d."payCents", d."keepsPercent", d."stoppedAt", d."stopProblem", d."stopReason", ${NAME('s')} AS safety, ${NAME('b')} AS "safetyAskedBy"`;
@@ -59,6 +60,7 @@ export class LoadRecoveryDriversService {
    if (row.stoppedAt && changed.includes('stoppedAt')) await em.query(`UPDATE load_recovery_drivers SET "stoppedAt" = $2 WHERE id = $1`, [row.id, next.stoppedAt]);
    if (driven !== milesDriven) await em.query(`UPDATE load_recovery_drivers SET miles = $2 WHERE "recoveryId" = $1 AND kind = 'FIRST'`, [id, milesDriven]);
    await addEvent(em, user, id, 'PRICE_MILES_CHANGED', null, { fields: [...changed, ...(driven === milesDriven ? [] : ['milesDriven']), ...(last === recovery.stoppedAt ? [] : ['lastStoppedAt'])] });
+   await dropIdleChoices(em, id);
    return { id, version: await movedVersion(em, id) };
   });
  }
@@ -109,7 +111,7 @@ export class LoadRecoveryDriversService {
    const truck = dto.take === 'STOPPED' ? stopped : { truckNumber: row.truckNumber, truckType: row.truckType };
    await checkTicks(em, dto, row, truck.truckNumber, stopped);
    await em.query(`UPDATE load_recovery_drivers SET kind = 'RECOVERY', "truckNumber" = $2, "truckType" = $3, "agreedCents" = $4, "expectedAt" = $5, "emptyMiles" = $6, "emptyRateCents" = $7, "safetyUserId" = $8, "safetyAskedBy" = $9, "keepsPercent" = $10, "busyAt" = now() WHERE id = $1`,
-    [driverId, truck.truckNumber, truck.truckType, dto.pay, dto.expectedAt, dto.emptyMiles ?? null, dto.emptyMiles ? dto.emptyRate : null, dto.safetyUserId, user.id, dto.keeps ?? null]);
+    [driverId, truck.truckNumber, truck.truckType, dto.pay, dto.expectedAt, dto.emptyMiles || null, dto.emptyMiles ? dto.emptyRate : null, dto.safetyUserId, user.id, dto.keeps ?? null]);
    await em.query(`UPDATE load_recoveries SET status = 'ON_THE_WAY' WHERE id = $1`, [id]);
    await addEvent(em, user, id, 'LOAD_GIVEN', null, { driverId, agreedCents: dto.pay, take: dto.take, ...ticksKept(dto, truck.truckNumber) });
    return { id, version: await movedVersion(em, id) };
@@ -123,12 +125,13 @@ export class LoadRecoveryDriversService {
    const recovery = await lockRecovery(em, id, dto.version);
    if (recovery.status !== 'ON_THE_WAY') throw new ConflictException('The recovery driver can be changed only while the load is on the way.');
    const row = await driverRow(em, id, driverId, 'RECOVERY');
-   const next = { phone: dto.phone, truckNumber: dto.truckNumber, truckType: dto.truckType, agreedCents: dto.pay, expectedAt: dto.expectedAt, emptyMiles: dto.emptyMiles ?? null, emptyRateCents: dto.emptyMiles ? dto.emptyRate! : null, keepsPercent: dto.keeps ?? null };
+   const next = { phone: dto.phone, truckNumber: dto.truckNumber, truckType: dto.truckType, agreedCents: dto.pay, expectedAt: dto.expectedAt, emptyMiles: dto.emptyMiles || null, emptyRateCents: dto.emptyMiles ? dto.emptyRate! : null, keepsPercent: dto.keeps ?? null };
    const fields = (Object.keys(next) as (keyof typeof next)[]).filter(field => next[field] !== row[field]), newTruck = same(next.truckNumber) !== same(row.truckNumber) || fields.includes('truckType');
    if (!fields.length) return { id, version: recovery.version };
    if (newTruck) { await checkTicks(em, dto, row, dto.truckNumber, await lastStopped(em, recovery)); await em.query(`UPDATE load_recovery_drivers SET "safetyUserId" = $2, "safetyAskedBy" = $3 WHERE id = $1`, [driverId, dto.safetyUserId, user.id]); }
    await em.query(`UPDATE load_recovery_drivers SET ${fields.map((field, index) => `"${field}" = $${index + 2}`).join(', ')} WHERE id = $1`, [driverId, ...fields.map(field => next[field])]);
    await addEvent(em, user, id, 'DRIVER_CHANGED', null, { driverId, fields, ...(fields.includes('agreedCents') ? { agreedCents: dto.pay } : {}), ...(newTruck ? ticksKept(dto, dto.truckNumber) : {}) });
+   await dropIdleChoices(em, id);
    return { id, version: await movedVersion(em, id) };
   });
  }
@@ -172,6 +175,7 @@ export class LoadRecoveryDriversService {
  private async ended(em: Q, user: User, recovery: LoadRecoveryRow, kind: 'DELIVERED' | 'NOT_DELIVERED', reason: string | null, at: string | null, milesBefore?: number | null): Promise<Saved> {
   await em.query(`UPDATE load_recoveries SET status = 'AMOUNTS', "deliveredAt" = $2 WHERE id = $1`, [recovery.id, at]);
   await freeDrivers(em, recovery.id);
+  await dropIdleChoices(em, recovery.id);
   // Where it ended from, and the first driver's miles before, so a mistake can be put back (stops.service.ts).
   await addEvent(em, user, recovery.id, kind, reason, { from: recovery.status, ...(milesBefore === undefined ? {} : { milesBefore }) });
   return { id: recovery.id, version: await movedVersion(em, recovery.id) };

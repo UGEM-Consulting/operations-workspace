@@ -110,12 +110,17 @@ describe('Its rules', () => {
  });
  it('makes goes out and comes in equal for any split, payer and percent', () => {
   // A fixed sequence, so a failure repeats.
-  let seed = 7; const next = (most: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % (most + 1); }, pick = <T,>(list: T[]) => list[next(list.length - 1)];
+  let seed = 7; const paid: Record<string, Set<string>> = {};
+  const next = (most: number) => { seed = (seed + 0x6d2b79f5) | 0; let mixed = Math.imul(seed ^ (seed >>> 15), 1 | seed); mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed; return Math.floor((((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296) * (most + 1)); }, pick = <T,>(list: T[]) => list[next(list.length - 1)];
   for (let turn = 0; turn < 500; turn++) {
    const stopped = 1 + next(200), whoever = [FIRST, COMPANY, 'jo'], payers = [...whoever, OWNER], rest = pick(['DRIVEN', 'NOT_YET', 'NOBODY'] as const);
-   const drivers = [driver('jo', next(300000) / 100, { stopped: true, miles: stopped, keepsPercent: next(99) || null, emptyCents: next(50000) }), ...(rest === 'DRIVEN' ? [driver('last', next(300000) / 100, { carrier: next(1) === 1 })] : [])];
-   work({ priceCents: 1 + next(900000), wholeMiles: 700 + next(800), firstMiles: next(400), rest, drivers, brokerCents: next(100000), costs: [cost('TOW', next(90000) / 100, pick(payers)), cost('RATE_CUT', next(300000) / 100, pick(payers))],
-    choices: [{ about: 'EXTRA', driverId: 'jo', who: pick([FIRST, COMPANY, OWNER]) }, { about: 'SAVED', driverId: 'jo', who: pick([FIRST, COMPANY]) }, { about: 'BROKER', driverId: null, who: pick(whoever) }, { about: 'BROKER_LEFT', driverId: null, who: pick(whoever) }, { about: 'NOBODY_DROVE', driverId: null, who: pick(whoever) }] });
+   const drivers = [driver('jo', next(300000) / 100, { stopped: true, miles: stopped, keepsPercent: next(99) || null, emptyCents: next(50000) }), ...(rest === 'DRIVEN' ? [driver('last', next(300000) / 100, next(1) ? { carrier: true } : { emptyCents: next(50000), keepsPercent: next(99) || null })] : [])];
+   const who = (about: string, list: string[]) => { const one = pick(list); (paid[about] ??= new Set()).add(one); return one; }, theirs = (about: 'EXTRA' | 'SAVED' | 'EMPTY', driverId: string, list: string[]) => ({ about, driverId, who: who(about, list) });
+   work({ priceCents: 1 + next(900000), wholeMiles: 700 + next(800), firstMiles: next(400), rest, drivers, brokerCents: next(100000), costs: [cost('TOW', next(90000) / 100, who('TOW', payers)), cost('RATE_CUT', next(300000) / 100, who('RATE_CUT', payers))],
+    choices: [theirs('EXTRA', 'jo', [FIRST, COMPANY, OWNER]), theirs('EMPTY', 'jo', [FIRST, COMPANY, OWNER]), theirs('SAVED', 'jo', [FIRST, COMPANY]), ...(rest === 'DRIVEN' ? [theirs('EXTRA', 'last', payers), theirs('EMPTY', 'last', payers), theirs('SAVED', 'last', whoever)] : []),
+     ...(['BROKER', 'BROKER_LEFT', 'NOBODY_DROVE'] as const).map(about => ({ about, driverId: null, who: who(about, whoever) }))] });
   }
+  // Everyone who can be chosen came up, or the check above proves little.
+  for (const [about, list] of Object.entries({ TOW: 4, RATE_CUT: 4, EXTRA: 4, EMPTY: 4, SAVED: 3, BROKER: 3, BROKER_LEFT: 3, NOBODY_DROVE: 3 })) expect([about, paid[about].size]).toEqual([about, list]);
  });
 });

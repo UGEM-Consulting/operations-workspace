@@ -176,7 +176,8 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     const missing = randomUUID();
     await agents.riley.get(`/api/load-recoveries/${missing}`).set(headers).expect(404);
     await send('patch', `/${missing}`, { ...form(), version: 1 }, 404);
-    for (const [path, body] of [['start', { version: 1 }], ['manager', { version: 1 }], ['not-needed', { version: 1, reason: 'Fixed' }], ['calculate', {}], ['drivers', { ...jo(), version: 1 }], ['delivered', { version: 1, deliveredAt: '2026-01-02T08:00' }], ['not-delivered', { version: 1, reason: 'Lost' }], ['notes', { note: 'Fictional' }], ['notes/clear', { reason: 'Wrong' }], [`drivers/${missing}/stopped`, { ...stop(), version: 1 }], [`drivers/${missing}/did-not-go`, { version: 1, reason: 'No' }], ['first-continues', { ...going(), version: 1 }], ['first-stopped', { ...stop({ pay: undefined }), version: 1 }], ['carrier', { ...carrying(), version: 1 }], ['put-back', { version: 1, reason: 'No' }]] as [string, Row][]) await send('post', `/${missing}/${path}`, body, 404);
+    for (const [path, body] of [['start', { version: 1 }], ['manager', { version: 1 }], ['not-needed', { version: 1, reason: 'Fixed' }], ['calculate', {}], ['drivers', { ...jo(), version: 1 }], ['delivered', { version: 1, deliveredAt: '2026-01-02T08:00' }], ['not-delivered', { version: 1, reason: 'Lost' }], ['notes', { note: 'Fictional' }], ['notes/clear', { reason: 'Wrong' }], [`drivers/${missing}/stopped`, { ...stop(), version: 1 }], [`drivers/${missing}/did-not-go`, { version: 1, reason: 'No' }], ['first-continues', { ...going(), version: 1 }], ['first-stopped', { ...stop({ pay: undefined }), version: 1 }], ['carrier', { ...carrying(), version: 1 }], ['put-back', { version: 1, reason: 'No' }], ['amounts/calculate', { ...amounts(null), version: 1 }]] as [string, Row][]) await send('post', `/${missing}/${path}`, body, 404);
+    await send('patch', `/${missing}/amounts`, { ...amounts(null), version: 1 }, 404); await send('patch', `/${missing}/broker`, { ...AGREED, version: 1 }, 404);
   });
 
   it('lets recovery managers, the GM and administrators in, and refuses everyone else and the emergency administrator on every read and change', async () => {
@@ -754,6 +755,8 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     expect(gets((await send('post', `/${id}/amounts/calculate`, { ...amounts(driver, { costs: [{ kind: 'TOW', amount: null, who: 'FIRST' }] }), version: 1 }, 200)).body)).toEqual([160000, 340000]);
     expect((await send('post', `/${id}/amounts/calculate`, { ...amounts(driver, { price: null }), version: 1 }, 200)).body.amounts).toBeNull();
     expect(await version(id)).toBe(4); expect((await money(id)).costs).toEqual([]);
+    // Every mile given to the first driver leaves none for whoever is driving.
+    expect((await send('post', `/${id}/amounts/calculate`, { ...amounts(driver, { milesDriven: '1000' }), version: 1 }, 200)).body).toEqual({ amounts: null, milesOff: 0 });
     // Finding a driver: the miles left belong to nobody yet.
     const other = await asked(); expect((await money(other.id)).amounts).toMatchObject({ notYet: { miles: 500, payCents: 250000 }, people: [{ getsCents: 250000 }] });
     const none = await start(); expect((await money(none.id)).amounts).toBeNull();
@@ -773,8 +776,13 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     const lines = (await history(id)).slice(0, 3); expect(lines.map((event: Row) => (event.metadata as Row).change)).toEqual(['REMOVED', 'ADDED', 'MOVED']); expect(lines[2].metadata).toMatchObject({ wasCents: 60000, amountCents: 65000, who: 'FIRST' });
     expect(JSON.stringify(await history(id))).not.toContain('Lumper');
     const [gone] = await db.query(`SELECT kind, "amountCents", "removedAt", "removedBy" FROM load_recovery_costs WHERE "removedAt" IS NOT NULL`); expect(gone).toMatchObject({ kind: 'PARKING', amountCents: 6000, removedBy: users.riley.id });
-    // Removed since: it can't be saved again, nor another load's.
+    // Its name and why go with it.
+    await save(id, amounts(driver)); expect(await db.query(`SELECT name, reason FROM load_recovery_costs WHERE kind = 'OTHER'`)).toEqual([{ name: null, reason: null }]);
+    // Removed since: it can't be saved again, nor another load's, nor another load's driver.
     await refused400(id, 'patch', '/amounts', { ...amounts(driver, { costs: [kept[0]] }), version: await version(id) }, 'already removed');
+    const other = await given(); await save(other.id, amounts(other.driver, { costs: [PARKING] })); const [theirs] = (await money(other.id)).costs;
+    await refused400(id, 'patch', '/amounts', { ...amounts(driver, { costs: [{ ...PARKING, id: theirs.id }] }), version: await version(id) }, 'already removed'); await refused(id, 'patch', '/amounts', { ...amounts(other.driver), version: await version(id) });
+    expect((await money(other.id)).costs).toEqual([theirs]);
   });
 
   it('moves the extra pay, a saving and the empty miles with a reason, and forgets a choice once there is nothing to choose about', async () => {
@@ -788,6 +796,38 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     now = await money(id); expect(now.choices).toMatchObject([{ about: 'SAVED', who: 'COMPANY' }]); expect([gets(now), now.amounts.companyGetsCents]).toEqual([[210000, 260000], 30000]);
     await save(id, amounts(driver, {}, { pay: '2200' })); now = await money(id); expect([now.choices, gets(now)[0]]).toEqual([[], 240000]);
     expect((await history(id))[0].metadata).toMatchObject({ about: 'SAVED', who: 'FIRST', amountCents: 30000 });
+  });
+
+  it('moves the empty miles to the company, and keeps zero empty miles as none', async () => {
+    const { id, driver } = await given(), moved = { about: 'EMPTY', driverId: driver, who: 'COMPANY', reason: 'We sent them' };
+    await save(id, amounts(driver, { choices: [moved] })); const now = await money(id); expect([gets(now), now.amounts.companyPaysCents, now.choices]).toEqual([[200000, 340000], 40000, [moved]]);
+    // Zero typed is none, so saving the same again says nothing and moves nothing.
+    const none = await given({ emptyMiles: '0', emptyRate: null }), at = await version(none.id); await save(none.id, amounts(none.driver, {}, { emptyMiles: '', emptyRate: '' })); expect(await version(none.id)).toBe(at);
+  });
+
+  it('forgets a choice as soon as any change leaves nothing to choose about, so it can’t come back with another amount', async () => {
+    const why = 'We asked for a team', extra = (driver: string) => [{ about: 'EXTRA', driverId: driver, who: 'COMPANY', reason: why }], phone = '(202) 555-0127';
+    const change = (over: Row) => ({ ...giving(over), take: undefined, phone, truckNumber: '207', truckType: 'SEMI' });
+    // Jo is paid $3,000, $500 over the pay by miles, and $400 for empty miles.
+    for (const [method, path, body] of [['patch', '/drivers/:id/given', change({ pay: '2400' })], ['patch', '/price-miles', { ...trip(), price: '6000' }], ['post', '/drivers/:id/stopped', stop({ pay: '1000' })], ['post', '/not-delivered', { reason: 'Lost', miles: '200', pay: '1000' }]] as ['post' | 'patch', string, Row][]) {
+      const { id, driver } = await given(); await save(id, amounts(driver, { choices: extra(driver) })); expect((await money(id)).choices).toHaveLength(1);
+      await send(method, `/${id}${path.replace(':id', driver)}`, { ...body, version: await version(id) }, 200); expect([path, (await money(id)).choices]).toEqual([path, []]);
+    }
+    const { id, driver } = await given(); await save(id, amounts(driver, { choices: [...extra(driver), { about: 'EMPTY', driverId: driver, who: 'COMPANY', reason: why }] }));
+    await send('patch', `/${id}/drivers/${driver}/given`, { ...change({ pay: '2400', emptyMiles: '', emptyRate: null }), version: await version(id) }, 200); expect((await money(id)).choices).toEqual([]);
+    await send('patch', `/${id}/drivers/${driver}/given`, { ...change({}), version: await version(id) }, 200); const now = await money(id); expect([gets(now), now.amounts.companyPaysCents]).toEqual([[160000, 340000], 0]);
+    // What is left of the broker's money: $1,200 for $900 of costs, then $900.
+    await save(id, amounts(driver, { broker: { ...AGREED, agreed: '1200' }, choices: [{ about: 'BROKER_LEFT', who: 'COMPANY', reason: why }] })); await send('patch', `/${id}/broker`, { ...AGREED, agreed: '900', version: await version(id) }, 200); expect((await money(id)).choices).toEqual([]);
+  });
+
+  it('works out two recovery drivers, and the first driver driving on, as the rules sheet’s examples', async () => {
+    const { id, driver } = await given(); await send('post', `/${id}/drivers/${driver}/stopped`, { ...stop(), version: 4 }, 200);
+    const drew = (await send('post', `/${id}/drivers`, { ...jo({ driverName: 'Drew Cole', phone: '(202) 555-0128', truckNumber: '209', pay: '1500' }), version: 5 }, 200)).body.driverId as string;
+    await send('post', `/${id}/drivers/${drew}/give`, { ...giving({ pay: '1500', emptyMiles: '', emptyRate: null }), version: 6 }, 200);
+    const lines = [{ id: driver, miles: '200', pay: '1200' }, { id: drew, pay: '1500' }]; await save(id, amounts(null, { drivers: lines, costs: [{ kind: 'REPAIR', amount: '300', who: driver, reason: 'Jo’s own truck' }] }));
+    expect(gets(await money(id))).toEqual([230000, 90000, 150000]);
+    const on = await given(); await send('post', `/${on.id}/drivers/${on.driver}/stopped`, { ...stop(), version: 4 }, 200); await save(on.id, amounts(on.driver, {}, { miles: '200', pay: '1200', emptyMiles: null, emptyRate: null }));
+    await send('post', `/${on.id}/first-continues`, { ...going({ brokerOk: true }), version: await version(on.id) }, 200); expect(gets(await money(on.id))).toEqual([380000, 120000]);
   });
 
   it('keeps a percent of the pay agreed from Give the load on, also for the part a driver is paid', async () => {
@@ -814,7 +854,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     await refused400(id, 'patch', '/amounts', { ...amounts(driver, { choices: [{ about: 'EXTRA', driverId: driver, who: driver, reason: 'No' }] }, terms), version: now.recovery.version }, 'another recovery driver');
     await refused400(id, 'patch', '/amounts', { ...amounts(driver, {}, { ...terms, miles: '500' }), version: now.recovery.version }, 'fewer than the whole trip');
     await refused400(id, 'patch', '/amounts', { ...amounts(driver, { price: null }, terms), version: now.recovery.version }, 'can’t be empty');
-    await refused400(id, 'patch', '/amounts', { ...amounts(null), version: now.recovery.version }, 'Reload the page');
+    await refused(id, 'patch', '/amounts', { ...amounts(null), version: now.recovery.version });
   });
 
   it('records what the broker was asked and answered, counts only what they agreed to, and asks who gets what is left', async () => {
@@ -827,6 +867,8 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     now = await money(id); expect(now.broker).toMatchObject({ answer: 'AGREED', askedAt: at, agreedBy: 'Lee Park' }); expect([gets(now)[0], now.amounts.broker.leftCents, now.amounts.undecidedCents]).toEqual([250000, 30000, 30000]);
     expect((await get(`/${id}`)).events.slice(0, 2)).toMatchObject([{ kind: 'BROKER_ANSWERED', metadata: { answer: 'AGREED', agreedCents: 120000 } }, { kind: 'BROKER_ASKED', metadata: { askedCents: 80000 } }]);
     expect(JSON.stringify((await get(`/${id}`)).events)).not.toContain('Lee Park');
+    await expectStaleVersion(() => agents.gm.patch(`/api/load-recoveries/${id}/broker`).set(headers).send({ ...AGREED, version: 5 }), () => get(`/${id}`));
+    await refused400(id, 'patch', '/broker', { ...AGREED, agreedBy: 'SSN 123-45-6789', version: 6 }, 'Social Security'); await refused400(id, 'patch', '/broker', { ...AGREED, answeredAt: '2026-01-02T10', version: 6 }, 'Type the day and time.');
     const broker = { ...AGREED, agreed: '1200' }, left = (who: string, reason?: string) => ({ broker, choices: [{ about: 'BROKER_LEFT', who, reason }] });
     await save(id, amounts(driver, left('FIRST'))); expect(gets(await money(id))[0]).toBe(280000);
     await save(id, amounts(driver, left(driver, 'Drove all night'))); expect(gets(await money(id))).toEqual([250000, 370000]);
@@ -863,6 +905,10 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     expect(now.given).toMatchObject({ agreedCents: 280000, payCents: 280000, miles: 400 }); expect([gets(now.money), now.money.milesOff]).toEqual([[180000, 320000], null]);
     // Put back, the correction of the pay stays.
     await send('post', `/${id}/put-back`, { reason: 'Wrong load', version: await version(id) }, 200); now = await get(`/${id}`); expect(now.given).toMatchObject({ agreedCents: 280000, payCents: null, miles: null });
+    // Every mile typed for the first driver leaves none for Jo, who would be paid for nothing at the next delivery.
+    await send('post', `/${id}/delivered`, { deliveredAt: '2026-01-02T08:00', version: await version(id) }, 200); await save(id, amounts(driver, { milesDriven: '1000' }, { miles: '0' }));
+    expect((await refused(id, 'post', '/put-back', { reason: 'Wrong load', version: await version(id) }) as unknown as { body: Row }).body.message).toBe('No miles of the whole trip would be left to drive. Correct the miles in Edit amounts first.');
+    await save(id, amounts(driver, {}, { miles: '500' })); await send('post', `/${id}/put-back`, { reason: 'Wrong load', version: await version(id) }, 200);
   });
 
   it('gives the first driver what is saved on a carrier, which has no percent, no empty miles and no part in who pays', async () => {
@@ -872,12 +918,18 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     await refused400(id, 'patch', '/amounts', { ...amounts(carrier, {}, { ...terms, keeps: '10' }), version: v }, 'no percent');
     await refused400(id, 'patch', '/amounts', { ...amounts(carrier, { broker: AGREED, choices: [{ about: 'BROKER', who: carrier, reason: 'No' }] }, terms), version: v }, 'can get it');
     await refused400(id, 'patch', '/amounts', { ...amounts(carrier, { costs: [{ ...TOW, who: carrier }] }, terms), version: v }, 'can pay a cost');
+    // Moved to the company, then the price comes to the pay by miles: nothing is saved, and the choice goes.
+    await save(id, amounts(carrier, { choices: [{ about: 'SAVED', driverId: carrier, who: 'COMPANY', reason: 'Our agreement' }] }, { ...terms, pay: '1700' })); expect((await history(id))[1].metadata).toMatchObject({ what: 'DRIVER', carrier: true, payCents: 170000 });
+    await send('patch', `/${id}/drivers/${carrier}/carrier`, { ...carrying({ price: '2500' }), version: await version(id) }, 200); expect((await money(id)).choices).toEqual([]);
   });
 
   it('refuses the amounts in a state they aren’t for, an older version, an SSN and too many costs, and keeps a load with costs from being not needed', async () => {
     const report = await reported(); for (const path of ['/amounts', '/broker']) await refused(report.id, 'patch', path, { ...(path === '/amounts' ? amounts(null) : NOT_ASKED), version: 1 });
     const { id } = await asked(); await refused(id, 'patch', '/amounts', { ...amounts(null), version: 2 });
     await refused400(id, 'patch', '/amounts', { ...amounts(null, { costs: [{ ...TOW, reason: 'SSN 123-45-6789' }] }), version: 3 }, 'Social Security');
+    await refused400(id, 'patch', '/amounts', { ...amounts(null, { costs: [{ kind: 'OTHER', name: 'SSN 123-45-6789', amount: '5', who: 'FIRST' }] }), version: 3 }, 'Social Security');
+    await db.query(`UPDATE load_recoveries SET status = 'FINISHED' WHERE id = $1`, [id]); for (const [path, body] of [['/amounts', amounts(null)], ['/broker', AGREED]] as [string, Row][]) await refused(id, 'patch', path, { ...body, version: 3 });
+    await db.query(`UPDATE load_recoveries SET status = 'FINDING' WHERE id = $1`, [id]);
     await refused400(id, 'patch', '/amounts', { ...amounts(null, { costs: Array(21).fill(PARKING) }), version: 3 }, 'up to 20 costs');
     await refused400(id, 'patch', '/amounts', { ...amounts(null, { costs: [{ ...PARKING, amount: null }, { kind: 'OTHER', amount: '5', who: 'FIRST' }, { ...TOW, reason: '' }] }), version: 3 }, 'Type the amount of every cost.","Name the other cost.","Say why');
     await save(id, amounts(null, { costs: [PARKING] })); expect((await get(`/${id}`)).can.notNeeded).toBe(false);
@@ -902,9 +954,12 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     await db.query(`INSERT INTO load_recovery_costs ("recoveryId", kind, "amountCents", who) VALUES ($1, 'TOW', 1, 'FIRST')`, [id]); await refuses(); await db.query('DELETE FROM load_recovery_costs');
     await db.query(`INSERT INTO load_recovery_choices ("recoveryId", about, who) VALUES ($1, 'BROKER', 'COMPANY')`, [id]); await refuses(); await db.query('DELETE FROM load_recovery_choices');
     await db.query(`UPDATE load_recovery_drivers SET "keepsPercent" = 35 WHERE id = $1`, [row]); await refuses(); await db.query('UPDATE load_recovery_drivers SET "keepsPercent" = NULL');
-    for (const [column, value] of [['brokerAnswer', 'ASKED'], ['brokerAskedCents', 1], ['brokerAskedAt', '2026-01-02 08:00Z'], ['brokerAgreedCents', 1], ['brokerAgreedBy', 'Lee Park'], ['brokerAnsweredAt', '2026-01-02 08:00Z']] as [string, unknown][]) {
+    for (const [column, value] of [['brokerAnswer', 'ASKED'], ['brokerAskedCents', 1], ['brokerAskedAt', '2026-01-02 08:00Z'], ['brokerAgreedBy', 'Lee Park'], ['brokerAnsweredAt', '2026-01-02 08:00Z']] as [string, unknown][]) {
       await db.query(`UPDATE load_recoveries SET "${column}" = $2 WHERE id = $1`, [id, value]); await refuses(); await db.query(`UPDATE load_recoveries SET "${column}" = NULL WHERE id = $1`, [id]);
     }
+    // An amount they agreed to and the answer go together, and neither is ever zero.
+    for (const wrong of [`"brokerAgreedCents" = 1`, `"brokerAnswer" = 'AGREED'`, `"brokerAskedCents" = 0`]) await expect(db.query(`UPDATE load_recoveries SET ${wrong} WHERE id = $1`, [id])).rejects.toThrow('violates check constraint');
+    await db.query(`UPDATE load_recoveries SET "brokerAnswer" = 'AGREED', "brokerAgreedCents" = 1 WHERE id = $1`, [id]); await refuses(); await db.query(`UPDATE load_recoveries SET "brokerAnswer" = NULL, "brokerAgreedCents" = NULL WHERE id = $1`, [id]);
     for (const kind of ['AMOUNTS_CHANGED', 'BROKER_ASKED', 'BROKER_ANSWERED']) { await db.query(`INSERT INTO load_recovery_events ("recoveryId", kind) VALUES ($1, $2)`, [id, kind]); await refuses(); await db.query('DELETE FROM load_recovery_events WHERE kind = $1', [kind]); }
     await undoTo(db, previous); expect(await latestApplied(db)).toBe(previous);
     await db.runMigrations(); expect(await latestApplied(db)).toBe(newestMigration(db));

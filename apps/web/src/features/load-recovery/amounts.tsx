@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/status-badge';
 import { mutate } from '@/lib/client-api';
 import type { Ways } from './dialogs';
 import { AskDialog } from './parts';
-import { brokerProblems, costLabel, hadLoad, localText, lower, milesWords, momentOf, money, upper, type Amounts, type Broker, type Person, type RecoveryDetail, type Who, type Worked } from './types';
+import { brokerProblems, costLabel, hadLoad, isPart, localText, lower, milesWords, momentOf, money, upper, type Amounts, type Broker, type Person, type RecoveryDetail, type Who, type Worked } from './types';
 
 const small = 'max-sm:min-h-10';
 /** Who pays or gets something, by name; a driver whose name was removed has none. */
@@ -40,8 +40,8 @@ const Part = ({ title, children }: { title: string; children: React.ReactNode })
 
 /** How one driver's amount is worked out, line by line. */
 export function workedOut(data: Pick<RecoveryDetail, 'recovery' | 'earlier' | 'given'>, person: Person, keeps?: string | number | null): LineItem[] {
-  const name = nameOf(data, person.id), isFirst = person.id === 'FIRST', line = (label: string, cents: number) => cents ? [{ label, amount: signed(cents) }] : [];
-  return [{ label: isFirst ? 'Pay by miles' : 'Pay agreed', amount: money(person.payCents) }, ...line('Empty miles', person.emptyCents), ...line(`Company keeps${keeps ? ` ${String(keeps).replace(/ ?%$/, '')}%` : ''}`, -person.keptCents), ...line(`Costs ${name} pays`, -person.costsCents),
+  const name = nameOf(data, person.id), isFirst = person.id === 'FIRST', driver = hadLoad(data).find(one => one.id === person.id), line = (label: string, cents: number) => cents ? [{ label, amount: signed(cents) }] : [];
+  return [{ label: isFirst ? 'Pay by miles' : driver && isPart(data.recovery, driver) ? 'Pay for the miles they drove' : 'Pay agreed', amount: money(person.payCents) }, ...line('Empty miles', person.emptyCents), ...line(`Company keeps${keeps ? ` ${String(keeps).replace(/ ?%$/, '')}%` : ''}`, -person.keptCents), ...line(`Costs ${name} pays`, -person.costsCents),
     ...line('Saved on other drivers’ pay', person.savedCents), ...line(person.id === 'FIRST' ? 'Paid by the broker’s added money' : 'From the broker’s added money', person.brokerCents), ...line('Pay for miles nobody drove', person.nobodyDroveCents),
     { label: `${name} ${getsWords(person)}`, amount: money(Math.abs(person.getsCents)), total: true }];
 }
@@ -54,7 +54,8 @@ function Figures({ data, amounts }: { data: RecoveryDetail; amounts: Amounts }) 
   const { costs } = data.money, drivers = hadLoad(data), bills = costs.filter(cost => cost.kind !== 'RATE_CUT'), kinds = (some: typeof costs) => list(some.map(cost => lower(costLabel(cost)))), keeps = amounts.companyKeepsCents, more = amounts.companyGetsCents - keeps;
   const role = (id: Who) => { const driver = drivers.find(one => one.id === id); return id === 'FIRST' ? 'First driver' : driver?.outcome ? `Stopped at ${driver.stoppedAt ?? 'an unknown place'}` : 'Recovery driver'; };
   // The extra pay and empty miles aren't costs with a kind, so they are named too.
-  const paidBy = (who: Who) => { const about = { EXTRA: 'extra pay', EMPTY: 'empty miles' } as Record<string, string>, words = [...costs.filter(cost => cost.who === who).map(cost => lower(costLabel(cost))), ...data.money.choices.filter(choice => choice.who === who && about[choice.about]).map(choice => about[choice.about])]; return words.length ? upper(list(words)) : 'Nothing yet'; };
+  const some = (choice: { about: string; driverId: string | null }) => { const one = [...amounts.people, ...amounts.carriers].find(item => item.id === choice.driverId); return !!one && (choice.about === 'EXTRA' ? one.extraCents > 0 : 'emptyCents' in one && one.emptyCents > 0); };
+  const paidBy = (who: Who) => { const about = { EXTRA: 'extra pay', EMPTY: 'empty miles' } as Record<string, string>, words = [...costs.filter(cost => cost.who === who).map(cost => lower(costLabel(cost))), ...data.money.choices.filter(choice => choice.who === who && about[choice.about] && some(choice)).map(choice => about[choice.about])]; return words.length ? upper(list(words)) : 'Nothing yet'; };
   const kept = drivers.filter(driver => driver.keepsPercent), received = [...(keeps ? [`${kept.map(driver => `${driver.keepsPercent}% of ${driver.name ?? 'a former driver'}’s pay`).join(', ')}`] : []), ...(more ? ['money left over'] : [])];
   return <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
     {amounts.people.map(person => <Figure key={person.id} label={`${nameOf(data, person.id)} ${getsWords(person)}`} cents={Math.abs(person.getsCents)} detail={role(person.id)} />)}
@@ -68,9 +69,10 @@ function Figures({ data, amounts }: { data: RecoveryDetail; amounts: Amounts }) 
     {amounts.undecidedCents > 0 && <Figure label="Nobody chosen yet" cents={amounts.undecidedCents} detail="Choose who gets it" />}
   </dl>;
 }
-/** Why nothing is worked out: the price or miles are missing, or don't add up. */
+/** Why nothing is worked out: the price or miles are missing, leave none to drive, or don't add up. */
 export function whyNot(data: Pick<RecoveryDetail, 'recovery' | 'earlier' | 'given'>, { milesOff }: Pick<Worked, 'milesOff'>, miles: (number | string | null)[]): string {
   if (milesOff === null) return 'Add the price and miles to see who gets what.';
+  if (data.recovery.status !== 'AMOUNTS') return 'The miles driven must be fewer than the whole trip.';
   const sum = miles.map(one => Number(String(one ?? 0).replace(/,/g, '')).toLocaleString('en-US')).join(' + ');
   return `The miles don’t add up: ${sum} is ${milesOff > 0 ? `${milesOff.toLocaleString('en-US')} less` : `${(-milesOff).toLocaleString('en-US')} more`} than the whole trip.`;
 }
@@ -94,9 +96,9 @@ export function AmountsCard({ data, busy }: { data: RecoveryDetail; busy: boolea
   if (!amounts) return <Card><CardHeader title={title} actions={edit} />
     <CardBody className="space-y-4">{unable && <UnableReminder />}<p className="text-sm leading-6">{whyNot(data, saved, [recovery.milesDriven, ...drivers.map(driver => driver.miles)])}</p></CardBody></Card>;
   const costs: LineItem[] = [...[...amounts.people.slice(1), ...amounts.carriers].flatMap(one => {
-    const driver = drivers.find(item => item.id === one.id), agreed = 'payCents' in one ? one.payCents : one.priceCents, by = `Agreed ${money(agreed)}, by miles ${money(one.byMilesCents)}`;
+    const driver = drivers.find(item => item.id === one.id), agreed = 'payCents' in one ? one.payCents : one.priceCents, carrier = driver?.kind === 'CARRIER', whole = driver && isPart(recovery, driver) && money(driver.agreedCents), by = `${whole ? `${money(agreed)} of the ${whole} ${carrier ? 'price' : 'agreed'}` : `${carrier ? 'Price' : 'Agreed'} ${money(agreed)}`}, by miles ${money(one.byMilesCents)}`;
     return [...(one.extraCents > 0 ? [{ label: `Extra pay for ${name(one.id)}`, detail: words(by, why('EXTRA', one.id)), middle: pays(who('EXTRA', one.id)), amount: money(one.extraCents) }] : []),
-      ...(one.extraCents < 0 ? [{ label: `Saved on ${name(one.id)}’s pay`, detail: words(by, why('SAVED', one.id)), middle: `${who('SAVED', one.id) === 'FIRST' ? 'First driver' : name(who('SAVED', one.id))} gets it`, amount: `−${money(-one.extraCents)}` }] : []),
+      ...(one.extraCents < 0 ? [{ label: `Saved on ${name(one.id)}’s ${carrier ? 'price' : 'pay'}`, detail: words(by, why('SAVED', one.id)), middle: `${who('SAVED', one.id) === 'FIRST' ? 'First driver' : name(who('SAVED', one.id))} gets it`, amount: `−${money(-one.extraCents)}` }] : []),
       ...('emptyCents' in one && one.emptyCents ? [{ label: `Empty miles, ${name(one.id)}`, detail: words(`${milesWords(driver?.emptyMiles ?? 0)} × ${money(driver?.emptyRateCents)}`, why('EMPTY', one.id)), middle: pays(who('EMPTY', one.id)), amount: money(one.emptyCents) }] : [])];
   }), ...saved.costs.map(cost => ({ key: cost.id, label: costLabel(cost), detail: cost.reason ?? undefined, middle: pays(cost.who), amount: money(cost.amountCents) }))];
   const added = amounts.broker, share = (cents: number) => cents === amounts.companyKeepsCents ? 'Company keeps' : 'Company gets', gone = amounts.nobodyDrove, all = chosen('BROKER');
@@ -110,7 +112,7 @@ export function AmountsCard({ data, busy }: { data: RecoveryDetail; busy: boolea
       {missing(amounts) && <Alert tone="warning" title={`Choose who gets ${money(amounts.undecidedCents)}`}><p>{added.leftCents > 0 ? 'Some of the broker’s money isn’t used for costs.' : 'The broker still pays for miles nobody drove.'} Choose in Edit amounts.</p></Alert>}
       {over && <>
         <Part title="Pay by miles"><Lines wide items={[...amounts.people, ...amounts.carriers].map(one => ({ key: one.id, label: name(one.id), detail: stretch(data, one.id), middle: milesWords(one.miles), amount: money(one.byMilesCents) }))} /></Part>
-        {gone && <Part title={`Not delivered, ${milesWords(gone.miles)} nobody drove`}><Lines items={[{ label: `Pay for the ${milesWords(gone.miles)} nobody drove`, detail: 'Nobody was going to be paid for it.', amount: money(gone.payCents) }, ...(gone.offCents ? [{ label: 'Taken off the broker’s rate cut', amount: `−${money(gone.offCents)}` }] : []),
+        {gone && <Part title={`Not delivered, ${milesWords(gone.miles)} nobody drove`}><Lines items={[{ label: `Pay for the ${milesWords(gone.miles)} nobody drove`, detail: 'Nobody was going to be paid for it.', amount: money(gone.payCents) }, ...(gone.offCents ? [{ label: CUT_FROM, amount: `−${money(gone.offCents)}` }] : []),
           { label: 'The broker still pays', detail: gone.leftCents ? words(chosen('NOBODY_DROVE') ? `Goes to ${chosen('NOBODY_DROVE')!.who === 'COMPANY' ? 'the company' : name(chosen('NOBODY_DROVE')!.who)}` : 'Nobody chosen yet', why('NOBODY_DROVE')) : undefined, amount: money(gone.leftCents), total: true }]} /></Part>}
         {costs.length > 0 && <Part title="Costs"><Lines wide items={costs} /></Part>}
         {broker.answer !== 'NOT_ASKED' && <Part title="More money from the broker"><Lines wide items={[{ label: brokerWords(broker), detail: <BrokerWhen broker={broker} at={recovery.broker} />,
@@ -131,6 +133,7 @@ const UnableReminder = () => <Alert tone="warning" title="Check before taking mo
 
 const brokerWords = (broker: Broker) => broker.answer === 'AGREED' ? `Agreed to ${money(broker.agreedCents)}${broker.askedCents ? ` of the ${money(broker.askedCents)} you asked for` : ''}` : broker.answer === 'REFUSED' ? `Refused${broker.askedCents ? ` the ${money(broker.askedCents)} you asked for` : ' to pay more'}` : `Asked for ${money(broker.askedCents)}, no answer yet`;
 const BrokerWhen = ({ broker, at }: { broker: Broker; at: string | null }) => <>{broker.agreedBy && `${broker.agreedBy}${at ? ` at ${at}` : ''}, `}<LocalTime iso={broker.answeredAt ?? broker.askedAt} format="dayTime" /></>;
+export const CUT_FROM = 'Broker’s rate cut, taken from this pay', EXTRA_ONLY = 'Only the extra money, not the whole price. In dollars.', ASKED_AT = 'When you asked', ANSWERED_AT = 'When they answered', YOUR_TIME = 'Your time.';
 /** Beside the load while it is being recovered. Once it ended, Edit amounts has the broker's answer. */
 export function BrokerCard({ broker, at, busy, onOpen }: { broker: Broker; /** The broker's name. */ at: string | null; busy: boolean; onOpen: () => void }) {
   const asked = broker.answer === 'ASKED', [label, tone] = ({ ASKED: ['Asked, no answer yet', 'warning'], AGREED: ['Agreed', 'success'], REFUSED: ['Refused', 'neutral'] } as const)[broker.answer as 'ASKED'] ?? ['', 'neutral'];
@@ -143,19 +146,19 @@ const ANSWERS = [{ value: 'AGREED', label: 'Agreed' }, { value: 'REFUSED', label
 /** Record what you asked, then Record answer. */
 export function BrokerDialog({ row, broker, onSaved, ...ways }: Ways & { broker: Broker }) {
   const answering = broker.answer === 'ASKED', [answer, setAnswer] = useState(answering ? 'AGREED' : 'ASKED'), [now] = useState(() => localText(new Date().toISOString()));
-  return <AskDialog {...ways} title={answering ? 'Record answer' : 'Record what you asked'} submit="Save" sending="Saving…" description={answering ? `You asked for ${money(broker.askedCents)}.` : undefined}
+  return <AskDialog {...ways} title={answering ? 'Record the broker’s answer' : 'Record what you asked'} submit={answering ? 'Save answer' : 'Save'} sending="Saving…" description={answering ? `You asked for ${money(broker.askedCents)}.` : undefined}
     check={values => brokerProblems({ asked: money(broker.askedCents) ?? '', askedAt: '', agreed: '', agreedBy: '', answeredAt: '', ...values, answer })}
     onSend={async values => { await mutate(`load-recoveries/${row.id}/broker`, 'PATCH', { version: row.version, answer, asked: answering ? money(broker.askedCents) : values.asked, askedAt: answering ? broker.askedAt : momentOf(values.askedAt, null),
       agreed: values.agreed || null, agreedBy: values.agreedBy || null, answeredAt: answering ? momentOf(values.answeredAt, null) : null }); onSaved(answering ? 'Broker’s answer saved' : 'Saved what you asked'); }}>
     {errors => <>
       {answering ? <>
         <RadioGroup name="answer" label="What did the broker say?" options={ANSWERS} value={answer} onChange={setAnswer} />
-        {answer === 'AGREED' && <><Input name="agreed" label="They agreed to" width="full" hint="More than the load’s price, in dollars." inputMode="decimal" error={errors.agreed} maxLength={20} autoComplete="off" required />
+        {answer === 'AGREED' && <><Input name="agreed" label="They agreed to" width="full" hint={EXTRA_ONLY} inputMode="decimal" error={errors.agreed} maxLength={20} autoComplete="off" required />
           <Input name="agreedBy" label="Who agreed" width="full" hint="Their name." error={errors.agreedBy} maxLength={120} autoComplete="off" required /></>}
-        <Input name="answeredAt" type="datetime-local" label="When" width="full" hint="Your time." defaultValue={now} error={errors.answeredAt} required />
+        <Input name="answeredAt" type="datetime-local" label={ANSWERED_AT} width="full" hint={YOUR_TIME} defaultValue={now} error={errors.answeredAt} required />
       </> : <>
-        <Input name="asked" label="You asked for" width="full" hint="More than the load’s price, in dollars." inputMode="decimal" error={errors.asked} maxLength={20} autoComplete="off" required />
-        <Input name="askedAt" type="datetime-local" label="When" width="full" hint="Your time." defaultValue={now} error={errors.askedAt} required />
+        <Input name="asked" label="You asked for" width="full" hint={EXTRA_ONLY} inputMode="decimal" error={errors.asked} maxLength={20} autoComplete="off" required />
+        <Input name="askedAt" type="datetime-local" label={ASKED_AT} width="full" hint={YOUR_TIME} defaultValue={now} error={errors.askedAt} required />
         <p className="text-sm leading-6 text-muted-foreground">The workspace doesn’t write to the broker. Call or email them yourself.</p>
       </>}
     </>}

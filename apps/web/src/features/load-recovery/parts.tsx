@@ -58,20 +58,22 @@ export function Tick({ name, label, description, error }: { name: string; label:
   </div>;
 }
 
-/** Asks the API about what is typed, once the typing pauses; only the answer to the last question counts. After a failure the last answer goes, or with
- *  `keep` stays and `failed` says it is about something typed before. `clear` drops it at once, where it would be sent as if it were about what is typed now. */
+/** Asks the API about what is typed, once the typing pauses; only the answer to the last question counts. After a failure `failure` says why and the last answer goes, or with
+ *  `keep` stays, though it is about something typed before. `again` asks the same once more. `clear` drops it at once, where it would be sent as if it were about what is typed now. */
 export function useAsk<T>(path: string, { first, start = null, keep = false }: { /** Asked at once. */ first?: Record<string, unknown>; /** The answer already known. */ start?: T | null; keep?: boolean } = {}) {
-  const [result, setResult] = useState<T | null>(start), [failed, setFailed] = useState(false), asked = useRef(0), timer = useRef<ReturnType<typeof setTimeout>>(undefined), begin = useRef(first);
+  const [result, setResult] = useState<T | null>(start), [failure, setFailure] = useState<unknown>(null), last = useRef(first), asked = useRef(0), timer = useRef<ReturnType<typeof setTimeout>>(undefined), begin = useRef(first);
   const ask = useCallback((body: Record<string, unknown>, wait = 300, clear = false) => {
     if (clear) setResult(null);
     const turn = ++asked.current;
+    last.current = body;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      mutate<T>(path, 'POST', body).then(found => { if (turn === asked.current) { setResult(() => found as T); setFailed(false); } }, () => { if (turn === asked.current) { setFailed(true); if (!keep) setResult(null); } });
+      mutate<T>(path, 'POST', body).then(found => { if (turn === asked.current) { setResult(() => found as T); setFailure(null); } }, (reason: unknown) => { if (turn === asked.current) { setFailure(reason); if (!keep) setResult(null); } });
     }, wait);
   }, [path, keep]);
   useEffect(() => { if (begin.current) ask(begin.current, 0); return () => clearTimeout(timer.current); }, [ask]);
-  return [result, ask, failed] as const;
+  const again = useCallback(() => { if (last.current) ask(last.current, 0); }, [ask]);
+  return [result, ask, failure, again] as const;
 }
 /** The API's own amounts for what is typed in a dialog so far: the pages never multiply. Null until it answers, and when what is typed can't be read. */
 export const useCalculation = (recoveryId: string, first?: Record<string, string | null>) => useAsk<Calculation>(`load-recoveries/${recoveryId}/calculate`, { first });

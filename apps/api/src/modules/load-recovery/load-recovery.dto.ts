@@ -181,7 +181,7 @@ export class CarrierDto extends LoadRecoveryVersionDto {
 const WhoField = () => applyDecorators(ValidateIf((_dto, value) => ![FIRST, COMPANY, OWNER].includes(value as string)), IsUUID(undefined, { message: 'Choose who.' }));
 const Why = () => applyDecorators(oneLine(), IsOptional(), IsString(), MaxLength(300), NoSsn());
 /** A recovery driver or carrier who had the load. What is empty is worked out as nothing, or refused when it is saved. */
-class DriverAmountsDto {
+export class DriverAmountsDto {
  @IsUUID() id!: string;
  @Maybe() @Miles('Type whole miles, like 200.') miles?: number | null;
  @Maybe() @Money(PAY, 0) pay?: number | null;
@@ -189,7 +189,7 @@ class DriverAmountsDto {
  @Maybe() @Money(EMPTY_RATE, 0) emptyRate?: number | null;
  @Maybe() @Percent() keeps?: number | null;
 }
-class CostDto {
+export class CostDto {
  /** A saved cost's own; none on a new one. */
  @IsOptional() @IsUUID() id?: string;
  @IsIn(COST_KINDS, { message: 'Choose the kind of cost.' }) kind!: (typeof COST_KINDS)[number];
@@ -205,14 +205,16 @@ class ChoiceDto {
  @Why() reason?: string | null;
 }
 export const BROKER_ANSWERS = ['NOT_ASKED', 'ASKED', 'AGREED', 'REFUSED'] as const;
+/** A whole moment with its zone, as the page sends it: a part of one passes ISO 8601 and still isn't a time. */
+const Moment = () => applyDecorators(Matches(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/, { message: 'Type the day and time.' }), IsISO8601({ strict: true }, { message: 'Type the day and time.' }));
 class BrokerFields {
  @IsIn(BROKER_ANSWERS, { message: 'Choose what the broker said.' }) answer!: (typeof BROKER_ANSWERS)[number];
  @Maybe() @Money('Type what you asked for in dollars, like 800.') asked?: number | null;
  // Moments in the person's own time zone: the page sends them as such.
- @Maybe() @IsISO8601({ strict: true }, { message: 'Type the day and time.' }) askedAt?: string | null;
+ @Maybe() @Moment() askedAt?: string | null;
  @Maybe() @Money('Type what they agreed to in dollars, like 500.') agreed?: number | null;
  @oneLine() @IsOptional() @IsString() @MaxLength(120) @NoSsn() agreedBy?: string | null;
- @Maybe() @IsISO8601({ strict: true }, { message: 'Type the day and time.' }) answeredAt?: string | null;
+ @Maybe() @Moment() answeredAt?: string | null;
 }
 /** More money from the broker, from its own dialogs. */
 export class BrokerDto extends BrokerFields { @IsInt() @Min(1) version!: number; }

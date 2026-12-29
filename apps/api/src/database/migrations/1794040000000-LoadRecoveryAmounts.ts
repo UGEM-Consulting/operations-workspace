@@ -25,8 +25,9 @@ export class LoadRecoveryAmounts1794040000000 implements MigrationInterface {
   await q.query(`CREATE UNIQUE INDEX "UQ_load_recovery_choices_driver" ON load_recovery_choices ("recoveryId", about, "driverId") WHERE "driverId" IS NOT NULL`);
   await q.query(`CREATE UNIQUE INDEX "UQ_load_recovery_choices_load" ON load_recovery_choices ("recoveryId", about) WHERE "driverId" IS NULL`);
   await q.query(`ALTER TABLE load_recovery_drivers ADD COLUMN "keepsPercent" smallint NULL CHECK ("keepsPercent" BETWEEN 1 AND 99)`);
-  await q.query(`ALTER TABLE load_recoveries ADD COLUMN "brokerAnswer" varchar(10) NULL CHECK ("brokerAnswer" IN ('ASKED','AGREED','REFUSED')), ADD COLUMN "brokerAskedCents" integer NULL, ADD COLUMN "brokerAskedAt" timestamptz NULL,
-   ADD COLUMN "brokerAgreedCents" integer NULL, ADD COLUMN "brokerAgreedBy" varchar(120) NULL, ADD COLUMN "brokerAnsweredAt" timestamptz NULL`);
+  await q.query(`ALTER TABLE load_recoveries ADD COLUMN "brokerAnswer" varchar(10) NULL CHECK ("brokerAnswer" IN ('ASKED','AGREED','REFUSED')), ADD COLUMN "brokerAskedCents" integer NULL CHECK ("brokerAskedCents" > 0), ADD COLUMN "brokerAskedAt" timestamptz NULL,
+   ADD COLUMN "brokerAgreedCents" integer NULL CHECK ("brokerAgreedCents" > 0), ADD COLUMN "brokerAgreedBy" varchar(120) NULL, ADD COLUMN "brokerAnsweredAt" timestamptz NULL,
+   ADD CONSTRAINT "CHK_load_recoveries_broker_agreed" CHECK (("brokerAnswer" IS NOT DISTINCT FROM 'AGREED') = ("brokerAgreedCents" IS NOT NULL))`);
  }
  async down(q: QueryRunner): Promise<void> {
   const [found] = await q.query(`SELECT EXISTS(SELECT 1 FROM load_recovery_costs) OR EXISTS(SELECT 1 FROM load_recovery_choices) OR EXISTS(SELECT 1 FROM load_recovery_drivers WHERE "keepsPercent" IS NOT NULL)

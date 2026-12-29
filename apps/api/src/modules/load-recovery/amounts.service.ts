@@ -1,25 +1,13 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import type { User } from '../users/user.entity';
-import { emptyPayOf } from './amounts';
-import { type Amounts, amountsOf, type AmountsInput, type ChoiceAbout, COMPANY, FIRST, OWNER, type Who } from './calculation';
+import { type Amounts, type ChoiceAbout, COMPANY, FIRST, OWNER, type Who } from './calculation';
 import { type DriverRow, first, firstDriver, hadLoad } from './holders';
 import type { AmountsDto, BrokerDto } from './load-recovery.dto';
 import { addEvent, changeRecovery, type LoadRecoveryRow, type Q, requireLoadRecovery, type Saved } from './store';
+import { type Broker, brokerOf, centsOf, changeLoad, CHOSEN, COSTS, type SavedChoice, type SavedCost, savedState, type State, type Worked, workOut } from './worked';
 
-/** A cost and a choice as they are saved and answered: `who` is FIRST, COMPANY, OWNER or a recovery driver's id. */
-export interface SavedCost { id: string; kind: string; name: string | null; amountCents: number; who: Who; reason: string | null }
-export interface SavedChoice { about: ChoiceAbout; driverId: string | null; who: Who; reason: string | null }
-export interface Broker { answer: 'NOT_ASKED' | 'ASKED' | 'AGREED' | 'REFUSED'; askedCents: number | null; askedAt: Date | null; agreedCents: number | null; agreedBy: string | null; answeredAt: Date | null }
-/** `milesOff`: how many miles are missing from the whole trip once the load was delivered; less than zero is too many. */
-export interface Worked { amounts: Amounts | null; milesOff: number | null }
-interface State { priceCents: number | null; wholeMiles: number | null; firstMiles: number | null; drivers: DriverRow[]; costs: Omit<SavedCost, 'id'>[]; choices: SavedChoice[]; broker: Broker }
-
-const WHO = `coalesce("whoDriverId"::text, who) AS who`;
-const COSTS = `SELECT id, kind, name, "amountCents", ${WHO}, reason FROM load_recovery_costs WHERE "recoveryId" = $1 AND "removedAt" IS NULL ORDER BY seq`;
-const CHOSEN = `SELECT about, "driverId", ${WHO}, reason FROM load_recovery_choices WHERE "recoveryId" = $1 ORDER BY about, "driverId"`;
 const stored = (who: Who) => [FIRST, COMPANY, OWNER].includes(who) ? [who, null] : ['DRIVER', who];
-const brokerOf = (row: LoadRecoveryRow): Broker => ({ answer: row.brokerAnswer ?? 'NOT_ASKED', askedCents: row.brokerAskedCents, askedAt: row.brokerAskedAt, agreedCents: row.brokerAgreedCents, agreedBy: row.brokerAgreedBy, answeredAt: row.brokerAnsweredAt });
 const NOTHING_ASKED: Broker = { answer: 'NOT_ASKED', askedCents: null, askedAt: null, agreedCents: null, agreedBy: null, answeredAt: null };
 /** The usual one for each choice, which isn't kept. What is left of the broker's money and of miles nobody drove has none: it must be answered. */
 const USUAL: Partial<Record<ChoiceAbout, Who>> = { EXTRA: FIRST, SAVED: FIRST, EMPTY: FIRST, BROKER: FIRST };
@@ -37,10 +25,8 @@ export class LoadRecoveryAmountsService {
 
  /** For the page: what was typed, and what comes out of it. */
  async read(id: string) {
-  const [[recovery], sam, drivers, costs, choices] = await Promise.all([this.db.query(`SELECT * FROM load_recoveries WHERE id = $1`, [id]) as Promise<LoadRecoveryRow[]>, firstDriver(this.db, id), hadLoad(this.db, id),
-   this.db.query(COSTS, [id]) as Promise<SavedCost[]>, this.db.query(CHOSEN, [id]) as Promise<SavedChoice[]>]);
-  const broker = brokerOf(recovery);
-  return { costs, choices, broker, ...this.work(recovery, { priceCents: recovery.priceCents, wholeMiles: recovery.wholeMiles, firstMiles: sam.miles, drivers, costs, choices, broker }) };
+  const { recovery, ...state } = await savedState(this.db, id);
+  return { costs: state.costs, choices: state.choices, broker: state.broker, ...workOut(recovery, state) };
  }
 
  /** Reads only: Edit amounts as it is typed. */
@@ -49,7 +35,7 @@ export class LoadRecoveryAmountsService {
   const [recovery]: LoadRecoveryRow[] = await this.db.query(`SELECT * FROM load_recoveries WHERE id = $1`, [id]);
   if (!recovery) throw new NotFoundException();
   const { next } = this.typed(recovery, dto, await hadLoad(this.db, id));
-  return this.work(recovery, next);
+  return workOut(recovery, next);
  }
 
  async save(user: User, id: string, dto: AmountsDto): Promise<Saved> {
@@ -60,7 +46,7 @@ export class LoadRecoveryAmountsService {
    if (recovery.status !== 'AMOUNTS' && next.wholeMiles !== null && next.firstMiles !== null && miles >= next.wholeMiles) missing.push('The miles driven must be fewer than the whole trip.');
    const cut = next.costs.filter(cost => cost.kind === 'RATE_CUT').reduce((sum, cost) => sum + cost.amountCents, 0);
    if (next.priceCents !== null && cut > next.priceCents) missing.push('The broker’s rate cut can’t be more than the load’s price.');
-   const { amounts } = this.work(recovery, next), choices = this.relevant(next.choices, amounts), names = new Map(rows.map(row => [row.id, first(row.name)]));
+   const { amounts } = workOut(recovery, next), choices = this.relevant(next.choices, amounts), names = new Map(rows.map(row => [row.id, first(row.name)]));
    for (const choice of choices) if (choice.who !== FIRST && !choice.reason) missing.push(`Say why ${choice.who === COMPANY ? 'the company' : choice.who === OWNER ? 'the truck owner' : names.get(choice.who)} ${PAYS.includes(choice.about) ? 'pays' : 'gets'} it.`);
    if (missing.length) throw new BadRequestException([...new Set(missing)]);
    const saved: Record<'costs' | 'choices', unknown[]> = { costs: await em.query(COSTS, [id]), choices: await em.query(CHOSEN, [id]) };
@@ -72,7 +58,7 @@ export class LoadRecoveryAmountsService {
 
  /** What the broker was asked, or answered, from its own dialogs. */
  async broker(user: User, id: string, dto: BrokerDto): Promise<Saved> {
-  return changeRecovery(this.db, user, id, dto.version, async (em, recovery) => {
+  return changeLoad(this.db, user, id, dto.version, async (em, recovery) => {
    this.open(recovery);
    const missing: string[] = [], next = this.brokerTyped(recovery, dto, missing);
    if (missing.length) throw new BadRequestException(missing);
@@ -84,20 +70,9 @@ export class LoadRecoveryAmountsService {
   if (!['FINDING', 'ON_THE_WAY', 'AMOUNTS'].includes(recovery.status)) throw new ConflictException(recovery.status === 'NEW' ? 'Press Start to work on it first.' : recovery.status === 'FINISHED' ? 'The amounts were approved, so they can’t be changed here.' : 'This load recovery was marked as not needed.');
  }
 
- private work(recovery: Pick<LoadRecoveryRow, 'status' | 'deliveredAt'>, { priceCents, wholeMiles, firstMiles, drivers, costs, choices, broker }: State): Worked {
-  const way = recovery.status === 'ON_THE_WAY', finding = recovery.status === 'FINDING', driving = way && drivers.every(driver => driver.outcome);
-  if (!priceCents || !wholeMiles || !driving && firstMiles === null || recovery.status === 'NEW' || recovery.status === 'NOT_NEEDED') return { amounts: null, milesOff: null };
-  const input: AmountsInput = { priceCents, wholeMiles, firstMiles: driving ? null : firstMiles, costs: costs.map((cost, index) => ({ ...cost, id: String(index) })), choices, brokerCents: broker.answer === 'AGREED' ? broker.agreedCents ?? 0 : 0,
-   rest: finding ? 'NOT_YET' : way || recovery.deliveredAt ? 'DRIVEN' : 'NOBODY',
-   drivers: drivers.map(row => ({ id: row.id, carrier: row.kind === 'CARRIER', stopped: !!row.outcome, miles: way && !row.outcome ? null : row.miles ?? 0, payCents: row.payCents ?? row.agreedCents ?? 0,
-    emptyCents: row.emptyMiles && row.emptyRateCents ? emptyPayOf(row.emptyMiles, row.emptyRateCents) : 0, keepsPercent: row.keepsPercent })) };
-  const off = wholeMiles - drivers.reduce((sum, row) => sum + (row.miles ?? 0), firstMiles ?? 0);
-  return { amounts: amountsOf(input), milesOff: recovery.status === 'AMOUNTS' && (recovery.deliveredAt ? off !== 0 : off < 0) ? off : null };
- }
-
  /** The form over what is saved: what it would be, and what is missing before it can be saved. */
  private typed(recovery: LoadRecoveryRow, dto: AmountsDto, rows: DriverRow[]): { next: State; missing: string[] } {
-  const missing: string[] = [], reload = () => new BadRequestException('The drivers of this load changed. Reload the page and try again.');
+  const missing: string[] = [], reload = () => new ConflictException('The drivers of this load changed. Reload the page and try again.');
   if (dto.drivers.length !== rows.length || new Set(dto.drivers.map(driver => driver.id)).size !== rows.length) throw reload();
   const drivers = rows.map((row): DriverRow => {
    const typed = dto.drivers.find(driver => driver.id === row.id), carrier = row.kind === 'CARRIER', driving = recovery.status === 'ON_THE_WAY' && !row.outcome, who = carrier ? row.name ?? 'the carrier' : first(row.name);
@@ -143,12 +118,7 @@ export class LoadRecoveryAmountsService {
  }
 
  /** A choice about nothing isn't kept, nor is the usual one, so an old reason can't come back with another amount. */
- private relevant(choices: SavedChoice[], amounts: Amounts | null) { return choices.filter(choice => choice.who !== USUAL[choice.about] && (!amounts || this.centsOf(choice, amounts) > 0)); }
- private centsOf(choice: Pick<SavedChoice, 'about' | 'driverId'>, amounts: Amounts): number {
-  const one = amounts.people.find(person => person.id === choice.driverId) ?? amounts.carriers.find(carrier => carrier.id === choice.driverId), extra = one?.extraCents ?? 0;
-  return { EXTRA: extra, SAVED: -extra, EMPTY: one && 'emptyCents' in one ? one.emptyCents : 0, BROKER: amounts.broker.addedCents, BROKER_LEFT: amounts.broker.leftCents, NOBODY_DROVE: amounts.nobodyDrove?.leftCents ?? 0 }[choice.about];
- }
-
+ private relevant(choices: SavedChoice[], amounts: Amounts | null) { return choices.filter(choice => choice.who !== USUAL[choice.about] && (!amounts || centsOf(choice, amounts) > 0)); }
  private async savePrice(em: Q, user: User, recovery: LoadRecoveryRow, sam: DriverRow, next: State) {
   const fields = [...(next.priceCents !== recovery.priceCents ? ['priceCents'] : []), ...(next.wholeMiles !== recovery.wholeMiles ? ['wholeMiles'] : []), ...(next.firstMiles !== sam.miles ? ['milesDriven'] : [])];
   if (!fields.length) return false;
@@ -164,7 +134,7 @@ export class LoadRecoveryAmountsService {
    if (!fields.length) continue;
    await em.query(`UPDATE load_recovery_drivers SET miles = $2, "agreedCents" = $3, "payCents" = $4, "emptyMiles" = $5, "emptyRateCents" = $6, "keepsPercent" = $7 WHERE id = $1`, [row.id, now.miles, now.agreedCents, now.payCents, now.emptyMiles, now.emptyRateCents, now.keepsPercent]);
    const paid = fields.includes('agreedCents') || fields.includes('payCents');
-   await addEvent(em, user, recovery.id, 'AMOUNTS_CHANGED', null, { what: 'DRIVER', driverId: row.id, fields: [...new Set(fields.map(field => field === 'payCents' ? 'agreedCents' : field))], ...(paid ? { payCents: now.payCents ?? now.agreedCents } : {}) });
+   await addEvent(em, user, recovery.id, 'AMOUNTS_CHANGED', null, { what: 'DRIVER', driverId: row.id, ...(row.kind === 'CARRIER' ? { carrier: true } : {}), fields: [...new Set(fields.map(field => field === 'payCents' ? 'agreedCents' : field))], ...(paid ? { payCents: now.payCents ?? now.agreedCents } : {}) });
    changed = true;
   }
   return changed;
@@ -217,13 +187,13 @@ export class LoadRecoveryAmountsService {
   for (const gone of saved.filter(choice => !next.some(like(choice)))) {
    await em.query(`DELETE FROM load_recovery_choices WHERE "recoveryId" = $1 AND about = $2 AND "driverId" IS NOT DISTINCT FROM $3::uuid`, [id, gone.about, gone.driverId]);
    // Worth a line only while there is still an amount for someone to have.
-   if (USUAL[gone.about] && amounts && this.centsOf(gone, amounts) > 0) await this.sayChoice(em, user, id, { ...gone, who: USUAL[gone.about]! }, null, amounts);
+   if (USUAL[gone.about] && amounts && centsOf(gone, amounts) > 0) await this.sayChoice(em, user, id, { ...gone, who: USUAL[gone.about]! }, null, amounts);
    changed = true;
   }
   return changed;
  }
  private sayChoice(em: Q, user: User, id: string, choice: SavedChoice, reason: string | null, amounts: Amounts | null) {
-  return addEvent(em, user, id, 'AMOUNTS_CHANGED', reason, { what: 'CHOICE', about: choice.about, ...(choice.driverId ? { driverId: choice.driverId } : {}), ...(amounts ? { amountCents: this.centsOf(choice, amounts) } : {}), ...this.payer(choice.who) });
+  return addEvent(em, user, id, 'AMOUNTS_CHANGED', reason, { what: 'CHOICE', about: choice.about, ...(choice.driverId ? { driverId: choice.driverId } : {}), ...(amounts ? { amountCents: centsOf(choice, amounts) } : {}), ...this.payer(choice.who) });
  }
  /** The history keeps a driver's row, never their name. */
  private payer(who: Who) { const [kind, payerId] = stored(who); return { who: kind, ...(payerId ? { payerId } : {}) }; }

@@ -6,7 +6,8 @@ import { offerOf } from './amounts';
 import { checkTicks, type DriverRow, driverRow, first, firstDriver, holder, lastStopped, milesBy, savedMiles, ticksKept } from './holders';
 import type { CarrierDto, ContinueDto, DidNotGoDto, PutBackDto, StoppedAgainDto, StoppedDto, StopDto } from './load-recovery.dto';
 import { loadRecoveryNumber } from './number';
-import { addEvent, BUSY, changeRecovery, type LoadRecoveryRow, type Q, same, sameSql, type Saved } from './store';
+import { addEvent, BUSY, type LoadRecoveryRow, type Q, same, sameSql, type Saved } from './store';
+import { changeLoad } from './worked';
 
 const words = (miles: number) => miles.toLocaleString('en-US');
 /** "Lakeside Carriers, LLC" and "LAKESIDE CARRIERS" are one company. */
@@ -23,7 +24,7 @@ export class LoadRecoveryStopsService {
 
  /** A recovery driver or carrier stops too: their miles and the part of their pay for them, and the load needs someone again. */
  async stopped(user: User, id: string, driverId: string, dto: StoppedDto): Promise<Saved> {
-  return changeRecovery(this.db, user, id, dto.version, async (em, recovery) => {
+  return changeLoad(this.db, user, id, dto.version, async (em, recovery) => {
    const row = await this.has(em, recovery, driverId), miles = await savedMiles(em, recovery), left = miles ? offerOf(miles).milesLeft : 0;
    if (dto.miles >= left) throw new BadRequestException(`Type the miles ${this.who(row)} drove with the load: fewer than ${words(left)}, or mark the load as delivered.`);
    await em.query(`UPDATE load_recovery_drivers SET outcome = 'STOPPED', "stoppedAt" = $2, "stopProblem" = $3, "stopReason" = $4, miles = $5, "payCents" = $6, "freeAt" = now() WHERE id = $1`, [row.id, dto.stoppedAt, ...this.problem(dto), dto.miles, dto.pay]);
@@ -37,7 +38,7 @@ export class LoadRecoveryStopsService {
 
  /** They never drove with the load: no miles, no pay, and what the others answered still holds. */
  async didNotGo(user: User, id: string, driverId: string, dto: DidNotGoDto): Promise<Saved> {
-  return changeRecovery(this.db, user, id, dto.version, async (em, recovery) => {
+  return changeLoad(this.db, user, id, dto.version, async (em, recovery) => {
    const row = await this.has(em, recovery, driverId);
    await em.query(`UPDATE load_recovery_drivers SET outcome = 'DID_NOT_GO', miles = 0, "payCents" = 0, "freeAt" = now() WHERE id = $1`, [row.id]);
    await em.query(`UPDATE load_recoveries SET status = 'FINDING' WHERE id = $1`, [id]);
@@ -49,7 +50,7 @@ export class LoadRecoveryStopsService {
 
  /** The first driver, repaired or rested, drives on. Asked like anyone who takes the load. */
  async firstContinues(user: User, id: string, dto: ContinueDto): Promise<Saved> {
-  return changeRecovery(this.db, user, id, dto.version, async (em, recovery) => {
+  return changeLoad(this.db, user, id, dto.version, async (em, recovery) => {
    if (recovery.status !== 'FINDING') throw new ConflictException(recovery.status === 'NEW' ? 'Press Start to work on it first.' : 'Someone already has this load, or it is over.');
    const row = await firstDriver(em, id);
    await checkTicks(em, dto, { name: row.name, mcId: recovery.mcId }, dto.truckNumber, await lastStopped(em, recovery));
@@ -60,7 +61,7 @@ export class LoadRecoveryStopsService {
  }
  /** Edit while the first driver drives: the time, or another truck, which asks Safety and the rest again. */
  async changeFirst(user: User, id: string, dto: ContinueDto): Promise<Saved> {
-  return changeRecovery(this.db, user, id, dto.version, async (em, recovery) => {
+  return changeLoad(this.db, user, id, dto.version, async (em, recovery) => {
    const row = await this.firstDriving(em, recovery), next = { expectedAt: dto.expectedAt, truckNumber: dto.truckNumber, truckType: dto.truckType };
    const fields = (Object.keys(next) as (keyof typeof next)[]).filter(field => next[field] !== row[field]), newTruck = same(next.truckNumber) !== same(row.truckNumber) || fields.includes('truckType');
    if (!fields.length) return false;
@@ -70,7 +71,7 @@ export class LoadRecoveryStopsService {
   });
  }
  async firstStoppedAgain(user: User, id: string, dto: StoppedAgainDto): Promise<Saved> {
-  return changeRecovery(this.db, user, id, dto.version, async (em, recovery) => {
+  return changeLoad(this.db, user, id, dto.version, async (em, recovery) => {
    const row = await this.firstDriving(em, recovery), who = first(row.name), { milesDriven, others } = await milesBy(em, id), had = milesDriven ?? 0;
    const most = recovery.wholeMiles === null ? 9999 : recovery.wholeMiles - others.reduce((sum, miles) => sum + miles, 0) - 1;
    if (dto.miles < had || dto.miles > most) throw new BadRequestException(`Type all the miles ${who} drove: from ${words(had)} to ${words(most)}. If ${who} drove the rest of the trip, mark the load as delivered.`);
@@ -83,7 +84,7 @@ export class LoadRecoveryStopsService {
 
  /** The broker gave the load to a carrier of theirs and pays it from the load's price: nothing about it is checked but that it isn't one of ours. */
  async carrier(user: User, id: string, dto: CarrierDto): Promise<Saved> {
-  return changeRecovery(this.db, user, id, dto.version, async (em, recovery) => {
+  return changeLoad(this.db, user, id, dto.version, async (em, recovery) => {
    if (recovery.status !== 'FINDING') throw new ConflictException(recovery.status === 'NEW' ? 'Press Start to work on it first.' : 'Someone already has this load, or it is over.');
    if (!(await savedMiles(em, recovery))) throw new ConflictException('Add the price and miles first.');
    await this.notOurs(em, dto);
@@ -94,7 +95,7 @@ export class LoadRecoveryStopsService {
   });
  }
  async changeCarrier(user: User, id: string, driverId: string, dto: CarrierDto): Promise<Saved> {
-  return changeRecovery(this.db, user, id, dto.version, async (em, recovery) => {
+  return changeLoad(this.db, user, id, dto.version, async (em, recovery) => {
    if (recovery.status !== 'ON_THE_WAY') throw new ConflictException('The carrier can be changed only while the load is on the way.');
    const row = await driverRow(em, id, driverId, 'CARRIER'), next = { name: dto.carrier, phone: dto.phone || null, agreedCents: dto.price, expectedAt: dto.expectedAt };
    const fields = (Object.keys(next) as (keyof typeof next)[]).filter(field => next[field] !== row[field]), renamed = fields.includes('name');
@@ -112,7 +113,7 @@ export class LoadRecoveryStopsService {
  }
  /** Before the first approval only. Its drivers are busy again in the same step, and the miles and pay its end filled in go. */
  async putBack(user: User, id: string, dto: PutBackDto): Promise<Saved> {
-  return changeRecovery(this.db, user, id, dto.version, async (em, recovery) => {
+  return changeLoad(this.db, user, id, dto.version, async (em, recovery) => {
    const end = recovery.status === 'AMOUNTS' ? await this.lastEnd(em, id) : null;
    if (!end) throw new ConflictException('Only a load marked as delivered or not delivered can be put back, before its amounts are approved.');
    const other = await this.elsewhere(em, id, end.id);
@@ -120,6 +121,9 @@ export class LoadRecoveryStopsService {
    await em.query(`UPDATE load_recovery_drivers SET "freeAt" = NULL, miles = CASE WHEN kind = 'FIRST' THEN miles END, "payCents" = NULL WHERE "recoveryId" = $1 AND "freeAt" = (SELECT "createdAt" FROM load_recovery_events WHERE id = $2)`, [id, end.id]);
    if (end.milesBefore !== undefined) await em.query(`UPDATE load_recovery_drivers SET miles = $2 WHERE "recoveryId" = $1 AND kind = 'FIRST'`, [id, end.milesBefore]);
    await em.query(`UPDATE load_recoveries SET status = $2, "deliveredAt" = NULL WHERE id = $1`, [id, end.from]);
+   // Edit amounts can leave no miles for whoever drives on, and the next delivery would be worked out from none.
+   const { milesDriven, others } = await milesBy(em, id);
+   if (recovery.wholeMiles !== null && others.reduce((sum, miles) => sum + miles, milesDriven ?? 0) >= recovery.wholeMiles) throw new ConflictException('No miles of the whole trip would be left to drive. Correct the miles in Edit amounts first.');
    // Someone drives those miles after all.
    await em.query(`DELETE FROM load_recovery_choices WHERE "recoveryId" = $1 AND about = 'NOBODY_DROVE'`, [id]);
    await addEvent(em, user, id, 'PUT_BACK', dto.reason, { to: end.from });

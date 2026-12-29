@@ -1405,6 +1405,29 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-29 | S98 slice 2b pass 2 | wording | wording | Should fix | History calls the last stop’s place the first driver’s | fixed |
 | 2026-12-29 | S98 slice 2b pass 2 | ux, wording, tests | wording | Later | Edit details’ labels after stopped again; two sentences for another truck; four small tests | fixed |
 | 2026-12-29 | S98 slice 2b | architect | scope-value | Later | Share `change()` before 3a | open: slice 3a |
+| 2026-12-29 | S98 slice 3a | engineer, architect, database | duplicated-rule | Should fix | An old choice and its reason return with another amount after changes outside Edit amounts | fixed |
+| 2026-12-29 | S98 slice 3a | wording | wording | Should fix | Broker’s extra money reads as the new total; “When” doesn’t say when what | fixed |
+| 2026-12-29 | S98 slice 3a | engineer, ux, wording | missing-state | Should fix | Too many miles says to add the price and miles | fixed |
+| 2026-12-29 | S98 slice 3a | ux | design-mismatch | Should fix | Price and miles card contradicts the amounts once the load ended | fixed |
+| 2026-12-29 | S98 slice 3a | ux | design-mismatch | Should fix | On the way, the estimate comes fourth on a phone | fixed |
+| 2026-12-29 | S98 slice 3a | engineer, wording | wording | Should fix | Pay for a part of the trip is called agreed | fixed |
+| 2026-12-29 | S98 slice 3a | ux, wording | missing-state | Should fix | Every failed calculation says “Finish typing”, with no retry | fixed |
+| 2026-12-29 | S98 slice 3a | privacy | privacy-scope | Should fix | “Why not the first driver?” lacks “No medical details” | fixed |
+| 2026-12-29 | S98 slice 3a | accessibility | accessibility | Should fix | Driver cards’ fields don’t name the driver | fixed |
+| 2026-12-29 | S98 slice 3a | engineer, architect | db-integrity | Should fix | Zero empty miles saved as 0 or null: false history line and 409 | fixed |
+| 2026-12-29 | S98 slice 3a | engineer, database | db-integrity | Should fix | Put back with no miles left, then delivered, gives wrong amounts | fixed |
+| 2026-12-29 | S98 slice 3a | tests | test-gap | Should fix | Balance test’s generator almost always picks the first driver | fixed |
+| 2026-12-29 | S98 slice 3a | tests | test-gap | Should fix | Moved empty miles, another load’s cost, removed text, driving on and two drivers untested | fixed |
+| 2026-12-29 | S98 slice 3a | architect, tests | test-gap | Should fix | Broker and Edit amounts forms not in the form table | fixed |
+| 2026-12-29 | S98 slice 3a | database, privacy, wording, security, accessibility, tests | several | Later | Broker checks in the database, who sees the new history lines, three wordings, body limit, half a date, focus at 20 costs, refusal tests | fixed |
+| 2026-12-29 | S98 slice 3a | architect | duplicated-rule | Later | States, payers and the 20 costs repeated in the web; start with can.editAmounts | open: slice 3b |
+| 2026-12-29 | S98 slice 3a | privacy, wording | missing-state | Later | Clear for an Other cost’s name; the finished refusal says to reopen | open: slice 3b |
+| 2026-12-29 | S98 slice 3a | architect, engineer | duplicated-rule | Later | Two checks of price and miles; Price and miles can go below a saved rate cut | open: before slice 5a |
+| 2026-12-29 | S98 slice 3a | ux | missing-state | Later | An answered broker card has no way to correct it | open |
+| 2026-12-29 | S98 slice 3a | accessibility | accessibility | Later | The phone’s save bar can cover a focused field | open |
+| 2026-12-29 | S98 slice 3a | database | db-integrity | Later | One page open starts many queries on a pool of 10; the amounts now read one after another | open |
+| 2026-12-29 | S98 slice 3a | architect | duplicated-rule | Later | The percent split written twice; transactions outside changeRecovery | open |
+| 2026-12-29 | S98 slice 3a | architect | demo-gap | Later | No moved extra pay or empty miles in the demo | open |
 
 ## Proposed checks
 
@@ -1656,6 +1679,12 @@ From S98 slice 2b (Dec 29):
 - **test-gap:** for each controller, every changing route in route-roles.json appears in its suite’s 403 and older-version tables (also S98 slice 2a).
 - **wording, duplicated-rule:** form-values.json also holds the expected sentence for each bad value, checked on the page and the API (also S98 slices 1a and 2a).
 - **stale-version:** `isStale` accepts only the “changed since you opened it” refusal, with a test that other 409s keep Save (also S98 slice 1a, S92, S95 slices 1, 3 and 5).
+
+From S98 slice 3a (Dec 29):
+- **test-gap:** fail when a load recovery DTO field, nested ones included, has no row in form-values.json or a short allowlist (also S98 slice 2a, twice).
+- **privacy-scope:** every free-text Why or note field in Load recovery has the “No medical details” hint (also S98 slice 2b).
+- **duplicated-rule:** one table test over every route that changes pay, miles, price or the broker’s answer: no saved choice has a zero amount after it; built with the fixes, add a new route to it.
+- **wording:** the proposed expected sentence in form-values.json also catches the miles message that drifted (also S98 slices 1a, 2a and 2b).
 
 From S98 slice 2a (Dec 29):
 - **accessibility:** build the focus check on cancelling a dialog opened from a row’s menu (also S83 slice 2, S85 slice 3, S92 design, S92 slice 1, S98 slice 1a).

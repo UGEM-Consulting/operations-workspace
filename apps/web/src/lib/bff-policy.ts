@@ -227,6 +227,8 @@ export function bodyLimit(path: string): number {
   // Section 81 slice 6: a staff question with up to 10 earlier questions and answers, and Send to IT with the answer as shown (up to 6,000 characters).
   if (path === 'co-driver/staff/ask') return 400_000;
   if (path === 'co-driver/staff/send') return 64_000;
+  // Section 98: Edit amounts whole, with up to 20 costs and their reasons, Cyrillic taking two bytes a letter.
+  if (match(`load-recoveries/${ID}/amounts`, path) || match(`load-recoveries/${ID}/amounts/calculate`, path)) return 64_000;
   return 16384;
 }
 export function validMutation(headers: Headers, origins: string[]): boolean {
