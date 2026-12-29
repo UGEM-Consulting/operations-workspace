@@ -1,6 +1,6 @@
 # Section 99: Accounts register, what Google and RingCentral say
 
-**Status:** drawn Dec 29, 2026, for approval. Nothing is built. The first group (what the reads say, the lists, the home page) was reviewed first; the user then asked for all the groups, and what "Record as closed" means.
+**Status:** approved by the user Dec 29, 2026, with all nine defaults. Slice 1 is being built. The first group (what the reads say, the lists, the home page) was reviewed first; the user then asked for all the groups, and what "Record as closed" means.
 
 **Why:** the user looked for an email the register called "Still open for someone who left" and Google no longer had it. The workspace already knew: its hourly read of Google said so, but only on Compared with Google. The review of the register on Dec 29 gave nine improvements in three groups: make it tell you (what the reads say, the home page, urgent rows first), make it easier to look things up (extensions, a filter by company, one person's accounts), and catch what it misses (nothing recorded, load board sign-ins with a leaver's email, replaced accounts and ones turned off early).
 
@@ -227,13 +227,13 @@ Each goes through review, dev, staging and main on its own.
 7. **People** (1 to 2 days): the tab, and No email or number.
 8. **Records it now catches** (1 to 2 days): sign-ins with the email of someone who left, replaced accounts, turned off early. The compare pages list an account that is on although a finished removal lists it, before the last day too.
 
-### Defaults to confirm
-1. When a read says a leaver's account is off, the register shows that and stops flagging it. Nobody presses anything. If that connection is removed later, those accounts come back to Check by hand **(default, confirm)**.
-2. "Record as closed" becomes "Confirm it's off", and shows only when the workspace can't check the account **(default, confirm)**.
-3. An account confirmed off, or on a finished removal, is flagged again when a read says it is on **(default, confirm)**.
-4. The last good read stands when newer reads fail, with its date **(default, confirm)**.
-5. The home page counts accounts an open removal lists too, so one person can show twice there **(default, confirm)**.
-6. What Google or RingCentral says shows only for people who left and replaced accounts, not for people working here **(default, confirm)**.
-7. IT specialists see one person's accounts in a window on the register, not the person's page. It shows the email each load board seat signs in with, which can be a personal one, as the Load boards tab does today **(default, confirm)**.
-8. No email or number lists people here with no email or no number for a dispatcher, and no email for a support or updater. A support without a number is fine **(default, confirm)**.
-9. Accounts that aren't in the workspace show in a card below the lists and in the search, not in Needs attention or on the home page **(default, confirm)**.
+### Defaults, approved
+1. When a read says a leaver's account is off, the register shows that and stops flagging it. Nobody presses anything. If that connection is removed later, those accounts come back to Check by hand **(approved Dec 29)**.
+2. "Record as closed" becomes "Confirm it's off", and shows only when the workspace can't check the account **(approved Dec 29)**.
+3. An account confirmed off, or on a finished removal, is flagged again when a read says it is on **(approved Dec 29)**.
+4. The last good read stands when newer reads fail, with its date **(approved Dec 29)**.
+5. The home page counts accounts an open removal lists too, so one person can show twice there **(approved Dec 29)**.
+6. What Google or RingCentral says shows only for people who left and replaced accounts, not for people working here **(approved Dec 29)**.
+7. IT specialists see one person's accounts in a window on the register, not the person's page. It shows the email each load board seat signs in with, which can be a personal one, as the Load boards tab does today **(approved Dec 29)**.
+8. No email or number lists people here with no email or no number for a dispatcher, and no email for a support or updater. A support without a number is fine **(approved Dec 29)**.
+9. Accounts that aren't in the workspace show in a card below the lists and in the search, not in Needs attention or on the home page **(approved Dec 29)**.
