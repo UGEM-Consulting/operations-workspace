@@ -43,7 +43,9 @@ export interface CompareRow {
   here: { memberId?: string; userId?: string; name: string; status: string; removalId?: string | null; setupId?: string | null } | null;
   google: { state: GoogleUserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null;
     /** Section 81 slice 4: an older API sends neither. */
-    twoStepOn?: boolean | null; lastLoginAt?: string | null } | null;
+    twoStepOn?: boolean | null; lastLoginAt?: string | null;
+    /** Section 99: the account's main address, when the row's email is only another one of it; an older API sends none. */
+    main?: string | null } | null;
   known: { note: string; by: string | null; at: string } | null;
   /** Section 83 slice 2: the Dispatch group button this row offers now; an older API sends none. */
   group?: 'ADD' | 'REMOVE';
@@ -58,6 +60,8 @@ export interface GoogleCompare {
 export interface CompareAccount {
   key: string; connectionId: string | null; mcName: string | null; domain: string; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null;
   users: number | null; readMs: number | null; groupFailureCode: string | null; hasGroup: boolean; counts: { needsLook: number; known: number; matching: number; otherDomain: number };
+  /** Section 99: why its key can't be used now (NEEDS_KEY, NOT_TESTED, KEY_UNREADABLE), while its last good read shows; an older API sends none. */
+  paused?: string | null;
   /** Section 83 slice 2: this account's Dispatch group, for the Add and Remove dialogs; an older API sends none. */
   dispatchGroup?: string | null;
 }

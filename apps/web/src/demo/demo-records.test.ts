@@ -274,6 +274,10 @@ describe('live demo records', () => {
     valid(googleStatusSchema, await read('auth/google'), 'Sign in with Google status');
     valid(googleSetupSchema, await read('auth/google/setup'), 'Linking Google while setting up');
     valid(googleCompareSchema, await read('google/compare'), 'Compared with Google');
+    // Section 99, read as the page reads it: an account whose key was refused, with its last good read, and an account under another main address.
+    const inGoogle = googleCompareSchema.parse(await read('google/compare'));
+    assert.deepEqual(inGoogle.accounts?.filter(account => account.paused).map(account => [account.paused, !!account.lastGoodReadAt]), [['NEEDS_KEY', true]]);
+    assert.equal(inGoogle.rows.filter(row => row.google?.main).length, 1);
     const queue = await read('it/tasks?view=all&signIns=1&leave=1&accounts=1&seats=1') as { items: { kind: string; id: string }[] };
     for (const item of queue.items) {
       const kind = item.kind === 'SETUP' ? 'setup' : item.kind === 'REMOVAL' ? 'removal' : item.kind === 'SUSPEND' || item.kind === 'RESTORE' ? 'leave' : null;
@@ -305,6 +309,7 @@ describe('live demo records', () => {
     // Slice 3: a row of every kind, and the count IT's home shows.
     const compared = await read('ringcentral/compare') as { rows: { kind: string }[] };
     valid(rcCompareSchema, compared, 'Compared with RingCentral'); valid(rcStatusSchema, await read('ringcentral/status'), 'RingCentral status');
+    assert.equal(rcCompareSchema.parse(compared).rows.filter(row => row.ownUser).length, 1);
     assert.deepEqual([...new Set(compared.rows.map(row => row.kind))].sort(), ['DISABLED_WORKING', 'EXT_DIFFERS', 'LEFT_ENABLED', 'MATCHING', 'NOBODY_HERE', 'NOT_CHECKED', 'NOT_IN_RC', 'NOT_RECORDED', 'ON_OTHER_USER', 'TWO_ACCOUNTS']);
     assert.equal((await demoResponse('GET', 'ringcentral/compare', 'GENERAL_MANAGER')).status, 403);
     // Section 75: other MCs' own Google accounts, each with its page.

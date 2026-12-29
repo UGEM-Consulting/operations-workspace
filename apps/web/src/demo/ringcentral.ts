@@ -85,6 +85,8 @@ export function rcCompare(role: string): RcCompare {
   const leaverKey = digits(leaver.ringCentral ?? '2025550177');
   const rows: RcCompareRow[] = [
     row('LEFT_ENABLED', leaverKey, { extension: '231', here: here(named(leaver), { status: 'LEFT', leftOn: midday(-3).slice(0, 10), removalId: removal.request.id }), rc: rc('231', fullName(leaver)) }),
+    // Section 99: the number recorded for them is gone, and their own user is still on.
+    row('LEFT_ENABLED', '2025550173', { key: '62000000241', ownUser: true, here: here(gone, { status: 'LEFT', leftOn: midday(-20).slice(0, 10) }), rc: rc('241', gone.name) }),
     // Finished removal, still enabled: IT disables the user in the Admin Portal.
     row('LEFT_ENABLED', '2025550170', { extension: '236', here: here(gone, { status: 'LEFT', leftOn: midday(-20).slice(0, 10) }), rc: rc('236', gone.name) }),
     row('NOT_IN_RC', '2025550163', { extension: '218', here: here(others[0]), extensionHas: '2025550136' }),

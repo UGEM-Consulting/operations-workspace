@@ -252,24 +252,37 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     expect(await checks.readNow(itUser, id)).toMatchObject({ read: false, failureCode: 'TOKEN_HTTP_400' });
     expect(await connections.one(admin, id)).toMatchObject({ state: 'NEEDS_KEY', keyRefusedCode: 'TOKEN_HTTP_400', parts: { checks: true } });
     await expect(checks.readNow(itUser, id)).rejects.toMatchObject({ status: 409 });
-    expect((await checks.compare(itUser)).notChecked).toEqual([expect.objectContaining({ connectionId: id, reason: 'NEEDS_KEY' })]);
+    // Section 99: its last good read still shows, with its time and why; the buttons don't.
+    const kept = await checks.compare(itUser), its = kept.rows.filter(row => row.account === id);
+    expect(kept.notChecked).toEqual([expect.objectContaining({ connectionId: id, reason: 'NEEDS_KEY' })]);
+    expect(kept.accounts).toEqual([expect.objectContaining({ key: id, paused: 'NEEDS_KEY', lastGoodReadAt: compared.accounts![0].lastGoodReadAt })]);
+    expect(its.map(row => [row.kind, row.email])).toEqual(mine.map(row => [row.kind, row.email]));
     // A checklist read that Google refuses doesn't wait for the hourly read either (checked on a refused key above via readNow).
     // A replaced key doesn't read until its test passes; then reads resume with the switch still on.
     tokenStatus = 200;
     const replaced = await connections.replaceKey(admin, id, { version: await version(), key: keyFile('ugem@lakeside-ws.iam.gserviceaccount.example.test', 'slice2key001'), code: '123456' });
     expect(replaced).toMatchObject({ state: 'NOT_TESTED', parts: { checks: true } });
     await expect(checks.readNow(itUser, id)).rejects.toMatchObject({ status: 409 });
+    expect((await checks.compare(itUser)).accounts).toEqual([expect.objectContaining({ key: id, paused: 'NOT_TESTED' })]);
     expect(await checks.person('jess.moreno@lakeside.example.test')).toMatchObject({ reachable: false });
     await connections.test(admin, id);
     await db.query(`UPDATE google_connections SET "lastReadAt" = now() - interval '2 hours' WHERE id = $1`, [id]);
     expect(await checks.readNow(itUser, id)).toMatchObject({ read: true });
+    expect((await checks.compare(itUser)).accounts).toEqual([expect.objectContaining({ key: id, paused: null })]);
+    // A stored key that no longer opens here: the last read stays too. Never read: nothing to show.
+    const [{ cipher }] = await db.query(`SELECT "keyCiphertext" AS cipher FROM google_connections WHERE id = $1`, [id]);
+    await db.query(`UPDATE google_connections SET "keyCiphertext" = 'x' WHERE id = $1`, [id]);
+    expect((await checks.compare(itUser)).accounts).toEqual([expect.objectContaining({ paused: 'KEY_UNREADABLE' })]);
+    const [{ good }] = await db.query(`SELECT "lastGoodReadAt" AS good FROM google_connections WHERE id = $1`, [id]);
+    await db.query(`UPDATE google_connections SET "lastGoodReadAt" = NULL WHERE id = $1`, [id]); expect((await checks.compare(itUser)).accounts).toEqual([]);
+    await db.query(`UPDATE google_connections SET "keyCiphertext" = $2, "lastGoodReadAt" = $3 WHERE id = $1`, [id, cipher, good]);
     // The same outside member in the main group and the MC's: each account keeps its own row.
     await db.query(`INSERT INTO google_group_members (email, "readAt") VALUES ('shared@outside.example.test', now())`);
     await db.query(`INSERT INTO google_group_members (email, "readAt", "connectionId") VALUES ('shared@outside.example.test', now(), $1)`, [id]);
     await db.query(`DELETE FROM google_group_members WHERE email = 'shared@outside.example.test' AND "connectionId" IS NULL`);
     // Turning the checks on again needs a new key that passes; turning them off is never refused.
     const off = await connections.update(admin, id, { version: await version(), checksOn: false });
-    expect(off.parts).toEqual({ checks: false, actions: false, signIn: false });
+    expect(off.parts).toEqual({ checks: false, actions: false, signIn: false }); expect((await checks.compare(itUser)).accounts).toEqual([]);
     await connections.test(admin, id);
     // Removing deletes what the reads kept and the marks.
     await connections.remove(admin, id, { version: await version(), domain: 'lakeside.example.test' });
@@ -452,6 +465,13 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     expect(await checks.readNow(itUser, id)).toMatchObject({ read: true });
     const missing = (await checks.compare(itUser)).rows.find(row => row.email === 'jess.moreno@lakeside.example.test' && row.kind === 'GROUP_MISSING');
     expect(missing).toMatchObject({ account: id, group: 'ADD', here: { memberId } });
+    // Section 99: with its key refused the row still shows, by the last read, and offers no button; pressing it changes nothing.
+    await db.query(`UPDATE google_connections SET "keyRefusedAt" = now() WHERE id = $1`, [id]); writes.length = 0;
+    const paused = (await checks.compare(itUser)).rows.find(row => row.email === 'jess.moreno@lakeside.example.test' && row.kind === 'GROUP_MISSING');
+    expect([paused?.account, paused?.group]).toEqual([id, undefined]);
+    await expect(checks.compareGroup(itUser, { kind: 'GROUP_MISSING', email: 'jess.moreno@lakeside.example.test', account: id })).rejects.toMatchObject({ status: 409 });
+    expect(writes).toEqual([]);
+    await db.query(`UPDATE google_connections SET "keyRefusedAt" = NULL WHERE id = $1`, [id]);
     await expect(checks.compareGroup(itUser, { kind: 'GROUP_MISSING', email: 'jess.moreno@lakeside.example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });
     expect(mcGroup.has('jess.moreno@lakeside.example.test')).toBe(false);
     writes.length = 0;
