@@ -244,8 +244,8 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     </Dialog>}
     {asking?.as === 'close' && closing && <Dialog {...dialog} title={closing.title} description={closing.description}
       actions={openRemoval || button('Confirm it’s off', () => void run('accounts-register/closures', { kind: asking.account.kind, value: asking.account.value, seen: closing.seen, ...(closing.note ? { note: value.trim() || undefined } : {}) }, closing.saved))}>
-      {body(<div id="close-check" className="space-y-3">{closing.lines.map(line => <p key={line} className="text-sm">{line}</p>)}{closing.signsIn.map(line => <Alert key={line} tone="warning">{line}</Alert>)}<Alert tone="warning" title={closing.unchecked.title}>{closing.unchecked.text}</Alert></div>,
-        closing.note && <Input id="closed-note" aria-describedby="close-check closed-note-hint" label="Note" optional hint="For example, where you checked. Never a password." maxLength={200} value={value} onChange={event => setValue(event.currentTarget.value)} />)}
+      {body(<div id="close-check" className="space-y-3">{closing.lines.map(line => <p key={line} className="text-sm">{line}</p>)}{closing.signsIn.map(line => <Alert key={line} tone="warning">{line}</Alert>)}</div>,
+        <>{closing.note && <Input id="closed-note" aria-describedby="close-check closed-note-hint close-warning" label="Note" optional hint="For example, where you checked. Never a password." maxLength={200} value={value} onChange={event => setValue(event.currentTarget.value)} />}<div id="close-warning"><Alert tone="warning" title={closing.unchecked.title}>{closing.unchecked.text}</Alert></div></>)}
     </Dialog>}
     {asking?.as === 'record' && record && <Dialog {...dialog} title={record.title} description={record.description}
       actions={openRemoval || button('Close the record', () => void run('accounts-register/closures', { kind: asking.account.kind, value: asking.account.value, seen: record.seen, recordOnly: true }, record.saved))}>
