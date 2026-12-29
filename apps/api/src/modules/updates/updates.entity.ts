@@ -80,7 +80,7 @@ export const NOTIFICATION_KINDS = ['SETUP_COMPLETE', 'REVIEW_WAITING', 'IT_SETUP
   'ADMIN_CHANGED',
   // Section 56: a claim date close or due (to the claims manager), an accident reported, and Insurance asking Safety to record one.
   'CLAIM_DUE', 'ACCIDENT_REPORTED', 'INCIDENT_ASKED',
-  // Section 98: a load recovery starts, or its load is delivered or not (to recovery managers, while their group can't get it).
+  // Section 98: a new load recovery, or its load is delivered or not (to recovery managers, while their group can't get it).
   'LR_NEW', 'LR_DELIVERED', 'LR_NOT_DELIVERED'] as const;
 export type NotificationKind = typeof NOTIFICATION_KINDS[number];
 /**

@@ -13,9 +13,9 @@ export enum Role { SYSTEM_ADMIN = 'SYSTEM_ADMIN', DISPATCHER_MANAGER = 'DISPATCH
 // accounts, Settings or the deleting switch. everyRecord: roles whose scope is every record, not only their own.
 /** Who works claims, policies and company documents (section 50): the manager, the GM and administrators. */
 export const CLAIMS_ROLES = [Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER, Role.INSURANCE_CLAIMS_MANAGER];
-/** Who works on load recoveries (section 98); never the emergency administrator, whom the service refuses. */
 /** Section 98: false until slice 4 opens Load recovery to staff: no account gets the role, no code is made for its Telegram group and its alert isn't on Admin › Telegram. Slice 4 removes it. */
 export const LOAD_RECOVERY_OPEN: boolean = false;
+/** Who works on load recoveries (section 98); never the emergency administrator, whom the service refuses. */
 export const LOAD_RECOVERY_ROLES = [Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER, Role.RECOVERY_MANAGER];
 /** Section 81 slice 6: who gets Co-driver for staff ("Ask IT how"): staff with a sign-in, never IT or administrators (IT's own Co-driver), the GM, View only or the claims manager. */
 export const STAFF_CO_DRIVER_ROLES = [Role.DISPATCHER_MANAGER, Role.TEAM_LEAD, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF];

@@ -18,3 +18,6 @@ Rules sheet: [section-98-load-recovery.md](../workflow/sheets/section-98-load-re
 ## Dropped
 - "Lincoln, NE." without "stopped at", and a bare ZIP: the approved sheet's words.
 - A staging test list for this slice: the group can't be linked before slice 4. The cases with a real Telegram group (the bot removed and added back, a group upgraded, old buttons, /it and /claim) go on slice 4's list.
+
+## Pass 2 (fix commit 70950e56)
+The five reviewers who raised something checked their own findings: all five Should fix items are fixed, nothing nearby broke, nothing new. One comment in the wrong place was moved.

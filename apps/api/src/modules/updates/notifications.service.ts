@@ -114,7 +114,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
   async queueSeatAsked(em: EntityManager, request: { id: string }, managerIds: string[]) {
     return this.routed(em, 'LB_SEAT_ASKED', managerIds, request.id);
   }
-  /** Section 98: a load recovery starts, or its load is delivered or not: the Load recovery group, or every recovery manager while it can't get it. First queued in slice 4. */
+  /** Section 98: a new load recovery, or its load is delivered or not: the Load recovery group, or every recovery manager while it can't get it. First queued in slice 4. */
   async queueLoadRecovery(em: EntityManager, recovery: { id: string }, kind: LoadRecoveryKind) {
     const managers: { id: string }[] = await em.query(`SELECT u.id FROM users u WHERE ${RECOVERY_ALERT_RECIPIENTS_SQL}`);
     return this.routed(em, kind, managers.map(manager => manager.id), recovery.id);
@@ -305,7 +305,7 @@ export function alertsFor(role: Role, claimsRecipient: boolean, itRecipient = ro
   return [...(responsible ? ['REVIEW_WAITING'] : []),
     ...(itRecipient ? ['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_HELP_POSSIBLE', 'IT_HELP_PASSWORD'] : []),
     ...(role === Role.GENERAL_MANAGER ? ['IT_OVERDUE_TO_GM'] : []), ...(role === Role.SYSTEM_ADMIN && !emergency ? ['EMERGENCY_SIGN_IN', 'ADMIN_CHANGED'] : []), ...(responsible ? ['LB_SEAT_ASKED'] : []),
-    // Section 98: a load recovery starts or its load ends, while the Load recovery group can't get it.
+    // Section 98: a new load recovery, or its load ends, while the Load recovery group can't get it.
     ...(role === Role.RECOVERY_MANAGER ? ['LOAD_RECOVERY'] : []),
     // Claims alerts: the claims manager's, and the GM's while there is no claims manager (CLAIMS_ALERT_RECIPIENTS_SQL, read by the caller).
     ...(claimsRecipient ? ['CLAIM_REPORT', 'INSURANCE_EXPIRING', 'CLAIM_DUE'] : []),
