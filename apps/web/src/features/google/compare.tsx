@@ -186,7 +186,7 @@ export function GoogleComparePage({ data, from }: { data: GoogleCompare; from?: 
         {lists.other.length > 0 && <>{lists.other.length} {lists.other.length === 1 ? 'email is' : 'emails are'} at other domains, in Google accounts the workspace doesn’t read. They’re listed under Not checked, never as missing from Google; their steps stay by hand. </>}
         {overview && notChecked.length > 0 && <>Not read now: {notChecked.map(entry => `${entry.mcName} (${NOT_CHECKED[entry.reason] ?? 'not read'})`).join(', ')}.</>}</Alert>}
       <Card>
-        <div id="google-differences" tabIndex={-1} className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
+        <div id="google-differences" role="group" aria-label="The list’s search" tabIndex={-1} className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
           <Input id="google-search" label="Search" placeholder="Email or person" width="md" value={search} onChange={event => setSearch(event.currentTarget.value)}/>
         </div>
         <Tabs label="Compared with Google" value={tab} onValueChange={setTab} className="px-4 sm:px-5" items={[{ key: 'look', label: 'Needs a look', count: lists.look.length },

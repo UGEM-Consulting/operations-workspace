@@ -123,12 +123,28 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
     await this.read(source).catch(error => this.logger.warn(`RingCentral read failed: ${this.codeOf(error)}`));
   }
 
-  /** Rows unread for 30 days, but the leavers' users an ended copy keeps, for as long as nobody has answered for them. */
+  /**
+   * Rows unread for 30 days, but never a leaver's user that was still on: a read's rows are stamped with its start, so they turn 30 days
+   * old before the account's last good read does. A copy that has ended keeps only those (no name, no extension), and each one
+   * goes at the next tick once IT answers for it, or the person is back or deleted.
+   */
   private async dropOld(source: RcSource, now: Date) {
+    if (!source.checksOn || !source.lastGoodReadAt) {
+      const left = 't.name IS NULL AND t.extension IS NULL', [{ any }] = await this.db.query(`SELECT EXISTS(SELECT 1 FROM rc_directory_users t WHERE ${accountIs(source.id)} AND ${left}) AS any`) as { any: boolean }[];
+      if (any) {
+        const still = await this.stillOn(source.id);
+        await this.db.transaction(async em => {
+          // Nothing when a good read or a change of the connection came first.
+          if (!(await em.query(`SELECT 1 FROM rc_connections WHERE ${rowOf(source)} AND (NOT "checksOn" OR "lastGoodReadAt" IS NULL) FOR UPDATE`)).length) return;
+          const [gone] = await em.query(`DELETE FROM rc_directory_users t WHERE ${accountIs(source.id)} AND ${left} AND id <> ALL($1::text[]) RETURNING id`, [still]) as [{ id: string }[], number];
+          await em.query(`DELETE FROM rc_numbers WHERE ${accountIs(source.id)} AND "userId" = ANY($1::text[])`, [gone.map(user => user.id)]);
+        });
+      }
+    }
     const old = `${accountIs(source.id)} AND "readAt" < $1::timestamptz - make_interval(days => $2)`;
     const [{ any }] = await this.db.query(`SELECT EXISTS(SELECT 1 FROM rc_directory_users WHERE ${old}) OR EXISTS(SELECT 1 FROM rc_numbers WHERE ${old}) AS any`, [now, COPY_DAYS]) as { any: boolean }[];
     if (!any) return;
-    const kept = source.lastGoodReadAt ? [] : await this.stillOn(source.id);
+    const kept = await this.stillOn(source.id);
     await this.db.transaction(async em => {
       await em.query(`SELECT 1 FROM rc_connections WHERE ${rowOf(source)} FOR UPDATE`);
       await em.query(`DELETE FROM rc_directory_users WHERE ${old} AND id <> ALL($3::text[])`, [now, COPY_DAYS, kept]);

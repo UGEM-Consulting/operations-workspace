@@ -45,7 +45,7 @@ export function accountsRegisterSays(role: string): AccountsRegisterSays {
   });
   const has = new Set(lines.filter(line => line.list === 'STILL_ON').map(line => line.id));
   const extras = rc.rows.filter(row => row.kind === 'LEFT_ENABLED' && !has.has(`NUMBER:${key(row.number)}`)).map(row => ({ id: `EXTRA:${row.account}:${row.key}`, number: row.number, extension: row.rc!.extension, name: row.here!.name, leftOn: row.here!.leftOn ?? null,
-    removalId: row.here!.removalId ?? null, state: row.rc!.state, since: null, known: row.known ? { note: row.known.note, by: row.known.by } : null, account: row.account ?? null, why: 'NO_RECORD', names: [] }));
+    removalId: null, unread: null, state: row.rc!.state, since: null, known: row.known ? { note: row.known.note, by: row.known.by } : null, account: row.account ?? null, why: 'NO_RECORD', names: [] }));
   const leftOn = new Map(data.accounts.flatMap(account => account.holders.map(holder => [holder.memberId, holder.leftOn ?? ''] as const)));
   const leftOf = (line: Line) => data.accounts.find(account => `${account.kind}:${account.kind === 'EMAIL' ? account.value : key(account.value)}` === line.id)!.holders[0].leftOn ?? '';
   const stillOn = [...lines.filter(line => line.list === 'STILL_ON').map(line => ({ type: 'ACCOUNT', id: line.id, known: !!line.known, after: !!line.read?.signedInAfter, left: leftOf(line) })), ...extras.map(extra => ({ type: 'EXTRA', id: extra.id, known: !!extra.known, after: false, left: extra.leftOn ?? '' }))]

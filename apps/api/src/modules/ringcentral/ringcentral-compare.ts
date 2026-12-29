@@ -106,17 +106,23 @@ export class RingCentralCompareService implements OnModuleInit {
     if (!READERS.includes(user.role) || user.emergency) throw new NotFoundException();
     const sources = await this.sources.connections(), { rows, said, userOf, unread } = await this.look(sources, { read });
     const extra: NonNullable<ServiceSays['extra']> = [], stillOn = rows.filter(row => row.kind === 'LEFT_ENABLED');
+    const extraOf = (row: RcCompareRow, readAt: Date, ended: Unread | null) => ({ id: rowKey(row), key: phoneKey(row.number)!, number: row.number, extension: row.rc!.extension, memberId: row.here!.memberId!, name: row.here!.name, leftOn: row.here!.leftOn, ended,
+      state: row.rc!.state as Said['state'], readAt, known: row.known && { note: row.known.note, by: row.known.by }, account: row.account!, ownUser: !!row.ownUser && !row.onIt });
     for (const row of stillOn) {
       const key = phoneKey(row.number)!, theirs = userOf.get(rowKey(row))!, known = row.known && { note: row.known.note, by: row.known.by }, id = rowKey(row), extension = row.rc!.extension, state = row.rc!.state as Said['state'];
       putSaid(said, key, { says: 'ON', state, readAt: theirs.readAt, mcName: sources.find(source => source.id === row.account)!.mcName, account: row.account!, known, row: id, ...(row.ownUser ? { ownUser: { extension } } : {}) });
       // On in two accounts: known only once both are.
       const has = said.get(key)!;
       if (has.row === id) has.known = stillOn.every(other => other.key !== row.key || other.known) ? known : null;
-      extra.push({ id, key, number: row.number, extension, name: row.here!.name, leftOn: row.here!.leftOn, removalId: row.here!.removalId, state, readAt: theirs.readAt, known, account: row.account!, ownUser: !!row.ownUser && !row.onIt });
+      extra.push(extraOf(row, theirs.readAt, null));
     }
-    // An account whose copy has ended keeps only the leavers' users that were still on.
-    const ended = sources.filter(source => !copyShown(source)), last = ended.length ? (await this.look(ended, { read, stored: true })).rows : [];
-    return { said, extra, unread: key => unread.get(key) ?? { why: 'NO_ACCOUNT', mcName: null }, seenOn: new Set(last.flatMap(row => row.kind === 'LEFT_ENABLED' ? phoneKey(row.number)! : [])),
+    // An account whose copy has ended keeps only the leavers' users that were still on: which account it was says why nothing is read.
+    const ended = sources.filter(source => !copyShown(source)), last = ended.length ? await this.look(ended, { read, stored: true }) : null, lastOn = new Map<string, Unread>();
+    for (const row of last?.rows ?? []) if (row.kind === 'LEFT_ENABLED') {
+      const source = ended.find(one => one.id === row.account)!, why: Unread = { why: source.checksOn ? 'NOT_AGAIN' : 'CHECKS_OFF', mcName: source.mcName };
+      lastOn.set(phoneKey(row.number)!, why); extra.push(extraOf(row, last!.userOf.get(rowKey(row))!.readAt, why));
+    }
+    return { said, extra, unread: key => lastOn.get(key) ?? unread.get(key) ?? { why: 'NO_ACCOUNT', mcName: null }, seenOn: new Set(lastOn.keys()),
       reads: sources.map(source => ({ mcName: source.mcName, on: source.checksOn, goodAt: source.lastGoodReadAt, failing: source.checksOn && (!!pausedReason(source) || !!source.lastFailureCode) })) };
   }
 

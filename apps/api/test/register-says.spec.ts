@@ -40,7 +40,7 @@ describe('A leaver’s row on the Accounts register (section 99)', () => {
   });
   it('a read that has ended and saw it on undoes an earlier answer, but not a later one', () => {
     for (const register of ['closed by a removal', 'confirmed off', 'closed at another company']) {
-      expect(line(register, 'no read', { seenOn: true })).toMatchObject({ list: 'BY_HAND', state: null });
+      expect(line(register, 'no read', { seenOn: true, account: { ...REGISTER[register], closing: { companies: [], values: [] } } })).toMatchObject({ list: 'BY_HAND', state: null, button: 'CLOSE', openAt: null });
       expect(line(register, 'answered', { seenOn: true })).toMatchObject({ list: null, state: 'OFF' });
     }
     expect(line('people here use it', 'no read', { seenOn: true })).toMatchObject({ list: 'BY_HAND', button: 'MAILBOX' });
@@ -49,6 +49,9 @@ describe('A leaver’s row on the Accounts register (section 99)', () => {
     const at = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000);
     expect(line('nothing recorded', '', { said: said('OFF', 'SUSPENDED', { readAt: at(24) }) })!.read!.since).toBeNull();
     expect(line('nothing recorded', '', { said: said('OFF', 'SUSPENDED', { readAt: at(25) }) })!.read!.since).toEqual(at(25));
+  });
+  it('someone else’s account never answers their address or sign-in day', () => {
+    expect(line('nothing recorded', '', { said: said('SOMEONE_ELSE', 'ACTIVE', { main: 'riley@example.test', signedIn: '2026-12-28' }) })!.read).toMatchObject({ main: null, signedIn: null, signedInAfter: false });
   });
   it('a sign-in on their last day is not after it', () => {
     const on = (signedIn: string | null) => line('nothing recorded', '', { said: said('ON', 'ACTIVE', { signedIn }) })!.read!.signedInAfter;

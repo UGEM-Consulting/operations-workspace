@@ -20,12 +20,13 @@ async function load(): Promise<{ response: Response; data: AccountsRegister | Ac
 /** Section 67 part 2: every company email, RingCentral number and load board seat with its holder. IT and administrators. */
 export default async function Page() {
   await requirePage('accountsregister');
-  // Compared with RingCentral shows only while its checks are on (an older API, or a failure, leaves the link out).
-  const [{ response, data, failed }, rc] = await Promise.all([load(),
-    apiRequest('ringcentral/status').then(answer => answer.ok ? readResponse<RcStatus>(answer, 'RingCentral status', rcStatusSchema) : null).catch(() => null)]);
-  const header = <PageHeader title="Accounts register" description="Every company email, RingCentral number and load board seat of dispatchers, supports and updaters, with who holds it. Office staff aren’t in it. Read live from what is recorded."
+  const { response, data, failed } = await load(), says = data && 'says' in data ? (data as AccountsRegisterSays).says : null;
+  // Compared with RingCentral shows only while its checks are on. The answer says so itself; without it the page asks (an older API, or a failure, leaves the link out).
+  const rcOn = says ? says.reads.some(read => read.service === 'RINGCENTRAL') || says.exceptions.some(one => one.service === 'RINGCENTRAL' && one.why !== 'CHECKS_OFF')
+    : !!(await apiRequest('ringcentral/status').then(answer => answer.ok ? readResponse<RcStatus>(answer, 'RingCentral status', rcStatusSchema) : null).catch(() => null))?.on;
+  const header = <PageHeader title="Accounts register" description={`Every company email, RingCentral number and load board seat of dispatchers, supports and updaters, with who holds it. Office staff aren’t in it.${says ? '' : ' Read live from what is recorded.'}`}
     action={<div className="flex flex-wrap gap-2 max-sm:w-full max-sm:flex-col"><Button asChild variant="outline"><Link href="/it/accounts-register/google">Compared with Google</Link></Button>
-      {rc?.on && <Button asChild variant="outline"><Link href="/it/accounts-register/ringcentral">Compared with RingCentral</Link></Button>}</div>} />;
+      {rcOn && <Button asChild variant="outline"><Link href="/it/accounts-register/ringcentral">Compared with RingCentral</Link></Button>}</div>} />;
   if (response.status === 404) return <div className="space-y-6">{header}<Alert tone="info" title="Not available yet"><p>The API hasn’t been updated with this page yet.</p></Alert></div>;
   if (!data) throw new Error('Unable to load the accounts register');
   return <div className="space-y-6">{header}{failed && <Alert tone="warning" title="Couldn’t load what Google and RingCentral say"><p>The rows below go by the workspace’s records only. Reload to try again.</p></Alert>}<AccountsRegisterPage data={data} /></div>;

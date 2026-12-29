@@ -445,6 +445,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     const row = register.accounts.find((account: { value: string }) => account.value === 'gone.desk@example.test');
     expect(row).toMatchObject({ kind: 'EMAIL', state: 'LEFT_OPEN', holders: [expect.objectContaining({ memberId: gone.memberId, status: 'LEFT', sources: ['IT'] })] });
     await agents.manager.get('/api/accounts-register').set(headers).expect(403);
+    await agents.manager.get('/api/accounts-register/says').set(headers).expect(403); expect((await agents.it.get('/api/accounts-register/says').set(headers).expect(200)).body.says.lists).toBeInstanceOf(Array);
     // Names link to the dispatcher's page only for those it opens for: IT specialists are refused there, so the page shows plain names.
     expect(register.canOpenMember).toBe(false); await agents.it.get(`/api/dispatch/members/${gone.memberId}`).set(headers).expect(403); await agents.it.get('/api/access/dispatchers').set(headers).expect(403);
     expect((await agents.admin.get('/api/accounts-register').set(headers).expect(200)).body.canOpenMember).toBe(true); await agents.admin.get('/api/access/dispatchers').set(headers).expect(200);

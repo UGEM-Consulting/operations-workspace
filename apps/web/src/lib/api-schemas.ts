@@ -597,7 +597,7 @@ const registerSaysOnly = z.looseObject({
     read: z.looseObject({ service: text, state: text, main: nullableText, signedIn: nullableText, signedInAfter: z.boolean(), since: nullableText, at: text, ownUser: z.looseObject({ extension: nullableText }).nullable(), now: z.looseObject({ name: text, by: text }).nullable() }).nullable(),
     unread: z.looseObject({ service: text, why: text, mcName: nullableText, since: nullableText }).nullable(), known: markSchema, usedOff: z.boolean(), signsIn: z.array(z.looseObject({ name: text, board: text })), half: nullableText, openAt: nullableText,
     button: nullableText, menu: z.array(text), account: nullableText })),
-  extras: z.array(z.looseObject({ id: text, number: text, extension: nullableText, name: text, leftOn: nullableText, removalId: nullableText, state: text, since: nullableText, known: markSchema, account: nullableText, why: text, names: z.array(text) })),
+  extras: z.array(z.looseObject({ id: text, number: text, extension: nullableText, name: text, leftOn: nullableText, removalId: nullableText, state: text, since: nullableText, known: markSchema, account: nullableText, why: text, names: z.array(text), unread: z.looseObject({ service: text, why: text, mcName: nullableText, since: nullableText }).nullable().optional() })),
   counts: z.looseObject({ stillOn: z.number(), marked: z.number(), numbersOpen: z.number(), byHand: z.number(), fix: z.number() }),
   reads: z.array(z.looseObject({ service: text, at: text, several: z.boolean() })),
   exceptions: z.array(z.looseObject({ service: text, mcName: nullableText, why: text, since: nullableText })),

@@ -1687,6 +1687,31 @@ From S90 slice 2 (Dec 23):
 | 2026-12-29 | S99 slice 1 (fixes) | ux | accessibility | Should fix | Main address in the Google cell can't wrap | fixed |
 | 2026-12-29 | S99 slice 1 (fixes) | tests | test-gap | Should fix | Company line on a leaver's own user: the test can't fail (rows() hides a row keyed by a user's id) | fixed |
 | 2026-12-29 | S99 slice 1 (fixes) | ux | accessibility | Later | Focus jumps to the paused alert after a failed read | fixed |
+| 2026-12-29 | S99 slice 2 | wording | wording | Should fix | S99-2-1 Own-user row told IT not to turn off a leaver's user | fixed |
+| 2026-12-29 | S99 slice 2 | engineer | missing-state | Should fix | S99-2-2 A closed row back in Check by hand had no button and the save refused it | fixed |
+| 2026-12-29 | S99 slice 2 | architect, engineer | missing-state | Should fix | S99-2-3 A leaver's user with no leaver's row vanished when its copy ended | fixed |
+| 2026-12-29 | S99 slice 2 | database, engineer | db-integrity | Should fix | S99-2-4 The 30-day clean-up could delete the users it must keep | fixed |
+| 2026-12-29 | S99 slice 2 | security, privacy | role-scope | Should fix | S99-2-5 The emergency administrator got which numbers RingCentral's read has | fixed |
+| 2026-12-29 | S99 slice 2 | security, tests | role-scope | Should fix | S99-2-6 New route missing from route-roles.json | fixed |
+| 2026-12-29 | S99 slice 2 | privacy, tests | privacy-scope | Should fix | S99-2-7 A kept RingCentral user stayed after IT answered or the person was deleted | fixed |
+| 2026-12-29 | S99 slice 2 | engineer | missing-state | Should fix | S99-2-8 Record as closed never offered when the other half is in use here | fixed |
+| 2026-12-29 | S99 slice 2 | wording | wording | Should fix | S99-2-9 Own-user rows said the number is off, or on, when it isn't | fixed |
+| 2026-12-29 | S99 slice 2 | engineer | missing-state | Should fix | S99-2-10 No connected account shown when checks are off | fixed |
+| 2026-12-29 | S99 slice 2 | architect, engineer | design-mismatch | Should fix | S99-2-11 Extras opened a removal that may not list the number | fixed |
+| 2026-12-29 | S99 slice 2 | privacy | privacy-scope | Should fix | S99-2-12 Retention words named no exception for kept users | fixed |
+| 2026-12-29 | S99 slice 2 | accessibility | accessibility | Should fix | S99-2-13 Mailbox warning not tied to the field | fixed |
+| 2026-12-29 | S99 slice 2 | ux | design-mismatch | Should fix | S99-2-14 Last read lines above the tabs | fixed |
+| 2026-12-29 | S99 slice 2 | tests | test-gap | Should fix | S99-2-15 RingCentral states, other half, lists and answered fields untested | fixed |
+| 2026-12-29 | S99 slice 2 | privacy | privacy-scope | Later | S99-2-16 Someone else's rows sent a colleague's sign-in day and address | fixed |
+| 2026-12-29 | S99 slice 2 | judge | missing-state | Later | S99-2-17 Two different dates ordered Still on | fixed |
+| 2026-12-29 | S99 slice 2 | ux, wording | wording | Later | S99-2-18 Not closed window wrong on a Still on row | fixed |
+| 2026-12-29 | S99 slice 2 | ux | missing-state | Later | S99-2-19 Search missed the main address shown | fixed |
+| 2026-12-29 | S99 slice 2 | accessibility | accessibility | Later | S99-2-20 Google's search area focused with no name | fixed |
+| 2026-12-29 | S99 slice 2 | ux | design-mismatch | Later | S99-2-21 Over by 1 shown twice | fixed |
+| 2026-12-29 | S99 slice 2 | wording | wording | Later | S99-2-22 RingCentral named to the emergency administrator; two hard sentences | fixed |
+| 2026-12-29 | S99 slice 2 | architect | scope-value | Later | S99-2-23 Comparison ran twice per page (fixed); the old Needs attention has no end date | later (slice 3) |
+| 2026-12-29 | S99 slice 2 | architect | duplicated-rule | Later | S99-2-24 Row key written several times | later |
+| 2026-12-29 | S99 slice 2 | tests | test-gap | Later | S99-2-25 listsOf, readCompareFrom, numbersOpen untested; agreement test compared lengths | fixed |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
@@ -1761,3 +1786,9 @@ From S99 slice 1 (Dec 29):
 - **wording:** the refusal-code table test also compares the paused words of the Google and RingCentral compare pages.
 - **duplicated-rule:** last-read.spec.ts is the table of register state and read state for the two shared functions; slice 2 extends it to the compare kind, the register's list and the home count.
 - **test-gap:** a test that stamps an answer now() right after a read stamped now() passes only within the same millisecond; give answers an explicit distance.
+
+From S99 slice 2 (Dec 29):
+- **role-scope:** run route-roles.integration in npm run check:branch by name, since branches have no CI (S95 slice 2, S99 slice 2).
+- **role-scope:** built for the register: the emergency administrator's answers are compared with and without RingCentral's copy (register-says.integration); the same for the other pages they read (S75 slice 1, S89 slice 2b).
+- **missing-state:** every Check by hand row in the lineOf table has a button, a named other half or an instruction, and the save accepts each offered answer (S99 design, S99 slice 2).
+- **wording:** built for own-user rows (says-words.test.ts): reason × own user × people here; no row says both on and off, or both on and don't turn it off (S99 slices 1 and 2).
