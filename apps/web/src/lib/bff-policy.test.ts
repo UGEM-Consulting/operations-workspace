@@ -433,6 +433,9 @@ describe('IT guides and the Co-driver settings through the BFF (section 76 slice
 
 describe('Confirm it’s off through the BFF (section 87, slice 2)', () => {
   it('allows recording and taking back by id, and nothing beside them', () => {
+    for (const path of ['google/main/checks', `google/${ID}/checks`, `google/${ID}/remove`, `ringcentral/${ID}/checks`, `ringcentral/${ID}/remove`]) assert.equal(allowedEndpoint('GET', `accounts-register/turning-off/${path}`), true, path);
+    for (const path of ['google/main/remove', 'ringcentral/main/checks', `google/${ID}/other`, `dat/${ID}/checks`]) assert.equal(allowedEndpoint('GET', `accounts-register/turning-off/${path}`), false, path);
+    assert.equal(allowedEndpoint('POST', 'accounts-register/turning-off/google/main/checks'), false);
     for (const path of ['accounts-register/closures', `accounts-register/closures/${ID}/remove`, `accounts-register/mailboxes/${ID}/remove`]) assert.equal(allowedEndpoint('POST', path), true, path);
     for (const [method, path] of [['GET', 'accounts-register/closures'], ['DELETE', `accounts-register/closures/${ID}`], ['POST', 'accounts-register/closures/1/remove'], ['POST', `accounts-register/closures/${ID}`], ['POST', `accounts-register/other/${ID}/remove`]]) assert.equal(allowedEndpoint(method, path), false, path);
   });

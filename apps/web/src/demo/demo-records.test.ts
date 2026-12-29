@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import type { z } from 'zod';
 import { announcementDetailSchema, announcementListSchema, announcementOptionsSchema, dispatchDriverListSchema, dispatchDriverOptionsSchema, identitySchema, invitationListSchema, loadBoardAccountsSchema,
   existingOptionsSchema, managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, returningStatusSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
-  itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, securityHistorySchema, waysInSchema, needsYouJobsSchema, systemHealthSchema, accountsRegisterSchema, registerSaysSchema, itTargetsSchema, itCoverSchema,
+  itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, securityHistorySchema, waysInSchema, needsYouJobsSchema, systemHealthSchema, accountsRegisterSchema, registerSaysSchema, turningOffSchema, itTargetsSchema, itCoverSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
@@ -294,6 +294,10 @@ describe('live demo records', () => {
       for (const id of says.lists[1].rows.filter(row => row.type === 'ACCOUNT').map(row => row.id)) assert.ok(by.get(id)?.unread, id);
       assert.equal(list.canOpenMember, role === 'SYSTEM_ADMIN');
     }
+    // Slice 3: what the window before checks go off says, for each connection: names, and no count the register doesn't have.
+    const asked = async (path: string) => turningOffSchema.parse(await read(`accounts-register/turning-off/${path}`, 'SYSTEM_ADMIN'));
+    const bluebird = inGoogle.accounts!.find(one => one.mcName?.startsWith('Bluebird'))!.key, northwind = rcCompareSchema.parse(await read('ringcentral/compare', 'SYSTEM_ADMIN')).accounts!.find(one => one.mcName.startsWith('Northwind'))!.key;
+    for (const path of ['google/main/checks', `google/${bluebird}/checks`, `google/${bluebird}/remove`, `ringcentral/${northwind}/checks`, `ringcentral/${northwind}/remove`]) { const told = await asked(path); assert.ok(told.counts.stillOn > 0 && told.stillOn.every(row => row.people[0]?.name), path); assert.ok(told.counts.byHand <= told.counts.stillOn + told.counts.off + told.counts.someoneElse, path); }
     const queue = await read('it/tasks?view=all&signIns=1&leave=1&accounts=1&seats=1') as { items: { kind: string; id: string }[] };
     for (const item of queue.items) {
       const kind = item.kind === 'SETUP' ? 'setup' : item.kind === 'REMOVAL' ? 'removal' : item.kind === 'SUSPEND' || item.kind === 'RESTORE' ? 'leave' : null;

@@ -21,16 +21,20 @@ export interface SettingsPart {
   changes: number;
   /** The id of the first field out of range, if any; Save changes waits and the bar jumps to it. */
   invalidId?: string | null;
-  /** Something saving this does outside the page (a post in a Telegram group), asked about once before saving. */
-  confirm?: string | null;
+  /** Something saving this does outside the page (a post in a Telegram group), asked about once before saving. An element is memoized by its card. */
+  confirm?: ReactNode;
+  /** What to ask is still being read: Save changes waits for it. */
+  waiting?: boolean;
   /** The question's title and button when saving it posts nothing outside the workspace (clearing something kept here). */
-  confirmWords?: { title: string; action: string };
+  confirmWords?: { title: string; action: string; description?: string; describedBy?: string };
   save: () => Promise<void>;
   discard: () => void;
 }
 interface Registry { set: (id: string, part: SettingsPart | null) => void; dirty: boolean; saveNow: () => void }
 /** The question when saving posts something outside the workspace, which most of them do. */
-const POSTS = { title: 'Saving does this outside the workspace', action: 'Save and post' };
+const POSTS: NonNullable<SettingsPart['confirmWords']> = { title: 'Saving does this outside the workspace', action: 'Save and post' };
+/** Several questions at once, not all of them posts. */
+const SEVERAL: NonNullable<SettingsPart['confirmWords']> = { title: 'Check this before saving', action: 'Save changes', description: 'Saving does all of this.' };
 const SettingsFormContext = createContext<Registry | null>(null);
 
 /** A card's part in the page's form; registers while mounted. Returns whether the page has unsaved changes elsewhere too. */
@@ -39,9 +43,9 @@ export function useSettingsPart(part: SettingsPart) {
   const id = useId();
   const latest = useRef(part);
   useEffect(() => { latest.current = part; });
-  const { changes, invalidId, confirm, label, order } = part;
+  const { changes, invalidId, confirm, waiting, label, order } = part;
   useEffect(() => { registry?.set(id, { ...latest.current, save: () => latest.current.save(), discard: () => latest.current.discard() }); },
-    [registry, id, changes, invalidId, confirm, label, order]);
+    [registry, id, changes, invalidId, confirm, waiting, label, order]);
   useEffect(() => () => registry?.set(id, null), [registry, id]);
   return { pageDirty: registry?.dirty ?? false };
 }
@@ -60,7 +64,7 @@ type Failure = { title: string; text: string };
 export function SettingsForm({ children }: { children: ReactNode }) {
   const router = useRouter(), toast = useToast();
   const [parts, setParts] = useState(() => new Map<string, SettingsPart>());
-  const [saving, setSaving] = useState(false), [failure, setFailure] = useState<Failure | null>(null), [asking, setAsking] = useState(false), [said, setSaid] = useState('');
+  const [saving, setSaving] = useState(false), [failure, setFailure] = useState<Failure | null>(null), [asking, setAsking] = useState(false), [wanted, setWanted] = useState(false), [said, setSaid] = useState('');
   // Until the refreshed settings arrive the cards still show their changes; the bar stays busy so a second click can't resend
   // the old version (a 409 against yourself). Each card remounts on its record's new version, so it's clean afterwards.
   const [refreshing, startRefresh] = useTransition();
@@ -68,7 +72,7 @@ export function SettingsForm({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   // A failure or a question from one Settings page doesn't follow you to the next.
   const [shownOn, setShownOn] = useState(pathname);
-  if (shownOn !== pathname) { setShownOn(pathname); setFailure(null); setAsking(false); }
+  if (shownOn !== pathname) { setShownOn(pathname); setFailure(null); setAsking(false); setWanted(false); }
   const set = useCallback((id: string, part: SettingsPart | null) => {
     setParts(current => { const next = new Map(current); if (part) next.set(id, part); else next.delete(id); return next; });
   }, []);
@@ -77,12 +81,15 @@ export function SettingsForm({ children }: { children: ReactNode }) {
   const invalid = changed.find(part => part.invalidId)?.invalidId ?? null;
   const refresh = () => startRefresh(() => router.refresh());
   const confirms = changed.map(part => part.confirm).filter(Boolean);
-  const words = (confirms.length === 1 && changed.find(part => part.confirm)?.confirmWords) || POSTS;
+  const own = changed.filter(part => part.confirm && part.confirmWords), words = confirms.length === 1 ? own[0]?.confirmWords ?? POSTS : own.length ? SEVERAL : POSTS;
+  // Save changes was pressed while what to ask was still being read: it asks, or saves, once that is known.
+  const waiting = changed.some(part => part.waiting), checking = wanted && waiting;
   const dirty = count > 0;
   useUnsavedChanges(dirty);
   // Save changes from elsewhere on the page (a waiting Danger zone row), through the same checks as the bar's button.
   const pressSave = useRef<() => void>(() => {});
-  useEffect(() => { pressSave.current = () => { if (busy) return; if (invalid) { jump(); return; } if (confirms.length) setAsking(true); else void saveAll(); }; });
+  useEffect(() => { pressSave.current = () => { if (busy || checking) return; if (invalid) { jump(); return; } if (waiting) setWanted(true); else if (confirms.length) setAsking(true); else void saveAll(); }; });
+  useEffect(() => { if (!wanted || waiting) return; const next = setTimeout(() => { setWanted(false); if (dirty) pressSave.current(); }, 0); return () => clearTimeout(next); }, [wanted, waiting, dirty]);
   const saveNow = useCallback(() => pressSave.current(), []);
   const registry = useMemo(() => ({ set, dirty, saveNow }), [set, dirty, saveNow]);
 
@@ -120,15 +127,15 @@ export function SettingsForm({ children }: { children: ReactNode }) {
           : <p className="text-sm font-medium">{count === 1 ? '1 change not saved' : `${count} changes not saved`}</p>}</div>
       <div className="flex flex-wrap gap-2">
         {failure ? <><Button variant="ghost" onClick={() => setFailure(null)}>Close</Button><Button onClick={() => window.location.reload()}>Reload</Button></>
-          : <><Button variant="ghost" disabled={busy || asking} onClick={() => { for (const part of changed) part.discard(); }}>Discard</Button>
+          : <><Button variant="ghost" disabled={busy || asking || checking} onClick={() => { for (const part of changed) part.discard(); }}>Discard</Button>
             {invalid ? <Button variant="outline" onClick={jump}>Show me</Button>
-              : <Button disabled={busy} onClick={() => confirms.length ? setAsking(true) : void saveAll()}>{busy ? 'Saving…' : 'Save changes'}</Button>}</>}
+              : <Button disabled={busy || checking} onClick={saveNow}>{busy ? 'Saving…' : checking ? 'Checking…' : 'Save changes'}</Button>}</>}
       </div>
     </div>}
-    {asking && <Dialog open size="md" onClose={() => setAsking(false)} protectChanges={false} title={words.title}
-      description="Check it before saving. It can’t be taken back."
+    {asking && <Dialog open size="md" onClose={() => setAsking(false)} protectChanges={false} title={words.title} describedBy={words.describedBy}
+      description={words.description ?? 'Check it before saving. It can’t be taken back.'}
       actions={<Button onClick={() => void saveAll()}>{words.action}</Button>}>
-      <div className="space-y-4 text-sm">{confirms.map((item, index) => <p key={index} className="whitespace-pre-line">{item}</p>)}</div>
+      <div className="space-y-4 text-sm">{confirms.map((item, index) => typeof item === 'string' ? <p key={index} className="whitespace-pre-line">{item}</p> : <div key={index}>{item}</div>)}</div>
     </Dialog>}
   </SettingsFormContext.Provider>;
 }
