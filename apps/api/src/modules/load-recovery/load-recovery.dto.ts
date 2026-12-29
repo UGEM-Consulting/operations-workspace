@@ -142,6 +142,33 @@ export class ChangeDriverDto extends AgreedDto {
  @TruckNumber() truckNumber!: string;
  @IsIn(TRUCK_TYPES, { message: 'Choose the truck type.' }) truckType!: (typeof TRUCK_TYPES)[number];
 }
+/** What a stop asks, whoever stopped: what happened, where, and the miles. */
+export class StopDto extends LoadRecoveryVersionDto {
+ @IsIn(PROBLEMS, { message: 'Choose what happened.' }) problem!: (typeof PROBLEMS)[number];
+ @ValidateIf((dto: StopDto) => dto.problem === 'DRIVER') @IsIn(PROBLEM_REASONS, { message: 'Choose why the driver can’t continue.' }) problemReason?: (typeof PROBLEM_REASONS)[number] | null;
+ @Place() stoppedAt!: string;
+ @Miles('Type whole miles, like 200.') miles!: number;
+}
+/** A recovery driver or carrier who stopped too: their pay for those miles as well. */
+export class StoppedDto extends StopDto { @Money(PAY, 0) pay!: number; }
+/** The first driver, in all: their pay is by miles. */
+export class StoppedAgainDto extends StopDto {}
+/** Why a driver or carrier didn't go. */
+export class DidNotGoDto extends LoadRecoveryVersionDto { @text() @IsString() @IsNotEmpty({ message: 'Say why.' }) @MaxLength(300) @NoSsn() reason!: string; }
+export class PutBackDto extends LoadRecoveryVersionDto { @text() @IsString() @IsNotEmpty({ message: 'Say why.' }) @MaxLength(300) @NoSsn() reason!: string; }
+export class ContinueDto extends SafetyCheckDto {
+ @LocalTime('Type the day and time the driver is expected at the receiver.') expectedAt!: string;
+ @TruckNumber() truckNumber!: string;
+ @IsIn(TRUCK_TYPES, { message: 'Choose the truck type.' }) truckType!: (typeof TRUCK_TYPES)[number];
+}
+/** A carrier the broker found and pays. */
+export class CarrierDto extends LoadRecoveryVersionDto {
+ @oneLine() @IsString() @IsNotEmpty({ message: 'Type the carrier’s name.' }) @MaxLength(120) @NoSsn() carrier!: string;
+ @Money('Type the carrier’s price in dollars, like 1600.') price!: number;
+ @Maybe() @Phone() phone?: string | null;
+ @LocalTime('Type the day and time the carrier is expected at the receiver.') expectedAt!: string;
+ @IsOptional() @IsBoolean() notOurs?: boolean;
+}
 export class DeliveredDto extends LoadRecoveryVersionDto { @LocalTime('Type the day and time it was delivered.') deliveredAt!: string; }
 export class NotDeliveredDto extends LoadRecoveryVersionDto {
  @text() @IsString() @IsNotEmpty({ message: 'Say what happened to the load.' }) @MaxLength(300) @NoSsn() reason!: string;

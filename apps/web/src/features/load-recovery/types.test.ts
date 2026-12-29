@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { telHref } from '../../lib/phone.ts';
-import { agreedProblems, askedProblems, busyWords, deliveredProblems, deliveredWords, dueWords, eventDetail, eventTitle, formProblems, isAmount, isMiles, milesWords, money, notDeliveredProblems, phoneTruckProblems, priceMilesProblems, problemWords, sameTruck, statusOf, tickProblems, truckWords, type RecoveryEvent } from './types.ts';
+import { agreedProblems, askedProblems, brokerWhy, busyWords, carrierProblems, continueProblems, deliveredProblems, deliveredWords, dueWords, eventDetail, eventTitle, formProblems, isAmount, isMiles, milesWords, money, notDeliveredProblems, phoneTruckProblems, priceMilesProblems, problemWords, sameTruck, statusOf, stopProblems, tickProblems, truckWords, type RecoveryEvent } from './types.ts';
 
 const good = { driverName: 'Sam Rivera', truckNumber: '112', truckType: 'SEMI', mcId: 'mc', dispatcherId: '', phone: '', trailerNumber: '', problem: 'TRUCK', problemReason: '', claimNumber: '', stoppedAt: 'Lincoln, NE', loadNumber: '448812', origin: '', deliversTo: '' };
 const event = (over: Partial<RecoveryEvent>): RecoveryEvent => ({ id: '1', kind: 'NOTE', body: null, shared: false, metadata: {}, by: 'Riley Stone', createdAt: '2026-12-28T10:00:00Z', clearedAt: null, clearedBy: null, clearReason: null, ...over });
@@ -41,6 +41,22 @@ describe('load recovery words', () => {
     assert.equal(deliveredWords(row, now)?.replace(/\s/g, ' '), 'Delivered late, Dec 27, 7:20 AM'); assert.equal(deliveredWords({ ...row, deliveredAt: null }), 'Not delivered'); assert.equal(deliveredWords({ ...row, status: 'ON_THE_WAY' }), null);
     assert.equal(money(176468), '$1,764.68'); assert.equal(money(null), null); assert.equal(milesWords(1), '1 mile'); assert.equal(milesWords(1137), '1,137 miles');
   });
+  it('tells a second stop, a carrier, the first driver going on and a load put back', () => {
+    const jo = { driver: 'Jo Kim', safety: 'Morgan Hale' }, title = (kind: string, metadata: Record<string, unknown> = {}, driver = 'Jo Kim') => eventTitle(event({ ...jo, driver, kind, metadata }));
+    const stopped = { problem: 'DRIVER', reason: 'HOURS', miles: 200, payCents: 120000 };
+    assert.equal(title('DRIVER_STOPPED', stopped), 'Jo Kim stopped too: driver can’t continue: out of driving hours'); assert.equal(eventDetail(event({ ...jo, kind: 'DRIVER_STOPPED', metadata: stopped })), '200 miles, $1,200.00');
+    assert.equal(title('DRIVER_DID_NOT_GO'), 'Jo Kim didn’t go'); assert.equal(title('CARRIER_GIVEN', { agreedCents: 160000 }, 'Granite Haul'), 'The broker gave the load to Granite Haul, $1,600.00');
+    assert.equal(eventDetail(event({ kind: 'CARRIER_GIVEN' })), 'Riley Stone ticked that it isn’t one of our drivers or MCs');
+    assert.equal(title('CARRIER_CHANGED', { fields: ['agreedCents', 'expectedAt'], agreedCents: 170000 }), 'Carrier changed: its price, when it’s expected. The price is now $1,700.00');
+    assert.equal(title('FIRST_CONTINUES', {}, 'Sam Rivera'), 'Sam Rivera is driving again'); assert.equal(title('DRIVER_CHANGED', { first: true, fields: ['expectedAt'] }, 'Sam Rivera'), 'Sam Rivera’s drive changed: when they’re expected');
+    assert.equal(eventDetail(event({ kind: 'FIRST_STOPPED_AGAIN', metadata: { miles: 700 } })), '700 miles in all'); assert.equal(title('PUT_BACK', { to: 'ON_THE_WAY' }), 'Put back to On the way');
+  });
+  it('says why the broker is asked: another truck, another MC, or after a carrier', () => {
+    const last = { id: '1', name: 'Jo Kim', carrier: false, truckNumber: '207', truckType: 'SEMI', mcId: 'a', mc: 'Lakeside Carriers' };
+    assert.equal(brokerWhy('Max', last, { mcId: 'a', mc: 'Lakeside Carriers' }, false), null); assert.equal(brokerWhy('Max', last, { mcId: 'a', mc: 'Lakeside Carriers' }, true), 'Max drives another truck.');
+    assert.equal(brokerWhy('Max', last, { mcId: 'b', mc: 'Northwind Freight' }, true), 'Max drives for Northwind Freight, not Lakeside Carriers, and with another truck.');
+    assert.equal(brokerWhy('Max', { ...last, carrier: true, name: 'Granite Haul', mcId: null, mc: null }, { mcId: 'a', mc: 'Lakeside Carriers' }, true), 'Granite Haul had the load before Max.');
+  });
   it('says why a driver looks busy', () => {
     const busy = { id: '1', numberLabel: 'LR-0013', name: 'Drew Patel', truckNumber: '233', sameName: false, samePhone: false, sameTruck: true };
     assert.equal(busyWords(busy), 'A Truck 233 is already on LR-0013');
@@ -58,7 +74,8 @@ describe('load recovery dialogs', () => {
     const { forms } = JSON.parse(readFileSync(new URL('../../../../../docs/load-recovery/form-values.json', import.meta.url), 'utf8')) as { forms: Record<string, { good: Record<string, string>; fields: Record<string, { takes: string[]; refuses: string[] }> }> };
     const blank = { phone: '', trailerNumber: '', problemReason: '', claimNumber: '', origin: '', deliversTo: '', price: '', wholeMiles: '', milesDriven: '', place: '', emptyMiles: '', emptyRate: '', pay: '' };
     const checks: Record<string, (value: Record<string, string>) => Record<string, string>> = { new: value => formProblems(value, true), priceMiles: value => priceMilesProblems(value, false), asked: askedProblems, agreed: agreedProblems,
-      change: value => ({ ...phoneTruckProblems(value), ...agreedProblems(value) }), delivered: value => deliveredProblems(value), notDelivered: value => notDeliveredProblems(value, 'Jo', 500) };
+      change: value => ({ ...phoneTruckProblems(value), ...agreedProblems(value) }), delivered: value => deliveredProblems(value), notDelivered: value => notDeliveredProblems(value, 'Jo', 500),
+      stopped: value => stopProblems(value, 'Jo', 0, 499, true), stoppedAgain: value => stopProblems(value, 'Sam', 500, 999, false), continues: value => continueProblems(value, null), carrier: value => carrierProblems(value, true) };
     assert.deepEqual(Object.keys(forms), Object.keys(checks));
     for (const [name, { good, fields }] of Object.entries(forms)) for (const [field, { takes, refuses }] of Object.entries(fields)) {
       const wrong = (value: string) => Object.keys(checks[name]({ ...blank, ...good, [field]: value }));

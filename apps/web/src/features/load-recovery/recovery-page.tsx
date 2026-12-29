@@ -1,12 +1,15 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition } from 'react';
-import { Ban, CircleX, Ellipsis, PenLine, Plus, UserCheck, UserPlus } from 'lucide-react';
+import { Ban, CircleX, Ellipsis, PenLine, Play, Plus, TriangleAlert, Truck, Undo2, UserCheck, UserPlus, UserX } from 'lucide-react';
+import Link from 'next/link';
 import { PageCrumb } from '@/components/shell-context';
+import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { DescriptionList, type Description } from '@/components/ui/description-list';
 import { DropdownMenu, type MenuEntry } from '@/components/ui/dropdown-menu';
+import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, Textarea } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge } from '@/components/ui/status-badge';
@@ -15,14 +18,18 @@ import { Timeline } from '@/components/ui/timeline';
 import { useToast } from '@/components/ui/toast';
 import { PageHeader } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
-import { DriversAsked, PriceMilesCard, RecoveryDriverCard } from './cards';
+import { CarrierCard, DriversAsked, DrivingCard, EarlierCard, PriceMilesCard, RecoveryDriverCard } from './cards';
 import { AskedDriverDialog, ChangeDriverDialog, DeliveredDialog, GiveLoadDialog, NotDeliveredDialog, PriceMilesDialog } from './dialogs';
 import { EditDetailsDialog, isStale, RecoveryWarningList, Refusal } from './form';
 import { AskDialog, Tel } from './parts';
-import { deliveredWords, dueWords, eventDetail, eventTitle, firstName, isClearable, isOver, problemWords, statusOf, stepOf, STEPS, truckWords, type RecoveryDetail, type RecoveryDriver, type RecoveryEvent, type RecoveryOptions } from './types';
+import { CarrierDialog, ContinueDialog, StoppedDialog } from './stop-dialogs';
+import { deliveredWords, dueWords, eventDetail, eventTitle, firstName, holderName, isClearable, isOver, problemWords, statusOf, stepOf, STEPS, truckWords, type RecoveryDetail, type RecoveryDriver, type RecoveryEvent, type RecoveryOptions } from './types';
 
 type Open = { kind: 'edit'; focus?: string } | { kind: 'not-needed' } | { kind: 'note' } | { kind: 'clear'; event?: RecoveryEvent }
-  | { kind: 'price-miles' } | { kind: 'ask' } | { kind: 'answer' | 'give' | 'remove'; driver: RecoveryDriver; /** From the row's menu. */ menu?: boolean } | { kind: 'change' } | { kind: 'delivered' } | { kind: 'not-delivered' };
+  | { kind: 'price-miles' } | { kind: 'ask' } | { kind: 'answer' | 'give' | 'remove'; driver: RecoveryDriver; /** From the row's menu. */ menu?: boolean } | { kind: 'change' } | { kind: 'delivered' } | { kind: 'not-delivered' }
+  | { kind: 'stopped' | 'did-not-go' | 'put-back' } | { kind: 'continue' | 'carrier'; edit?: boolean };
+/** Opened from the page's own menu, whose item is gone when they close: the focus goes to the title. */
+const FROM_MENU = ['not-delivered', 'not-needed', 'stopped', 'did-not-go', 'put-back', 'continue', 'carrier'];
 
 /** What was typed on an event: a note, or why it wasn't needed or delivered. */
 const typed = (event?: RecoveryEvent) => event && event.kind !== 'NOTE' ? 'reason' : 'note';
@@ -30,7 +37,8 @@ const typed = (event?: RecoveryEvent) => event && event.kind !== 'NOTE' ? 'reaso
 /** One load recovery (LrNewScreen, LrFindScreen, LrWayScreen): who to call, the drivers asked, who has the load, what happened and its history. Slice 3 adds the amounts. */
 export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; options: RecoveryOptions }) {
   const router = useRouter(), toast = useToast(), title = useRef<HTMLHeadingElement>(null);
-  const { recovery, offer, given } = data, finding = recovery.status === 'FINDING', way = recovery.status === 'ON_THE_WAY', ended = deliveredWords(recovery), [open, setOpenAs] = useState<(Open & { row: RecoveryDetail['recovery'] }) | null>(null), [acting, setActing] = useState(false), [refreshing, startRefresh] = useTransition(), [error, setError] = useState(''), [stale, setStale] = useState(false), [done, setDone] = useState(0);
+  const { recovery, offer, given, driving, earlier, stopped } = data, later = earlier.reduce((sum, one) => sum + (one.miles ?? 0), 0), putBack = data.can.putBack;
+  const finding = recovery.status === 'FINDING', way = recovery.status === 'ON_THE_WAY', ended = deliveredWords(recovery), [open, setOpenAs] = useState<(Open & { row: RecoveryDetail['recovery'] }) | null>(null), [acting, setActing] = useState(false), [refreshing, startRefresh] = useTransition(), [error, setError] = useState(''), [stale, setStale] = useState(false), [done, setDone] = useState(0);
   const over = isOver(recovery.status), driver = recovery.driverName ?? 'The driver', [label, tone] = statusOf(recovery.status), due = dueWords(recovery.deliveryDue);
   // After an action the button that did it may be gone: focus goes to the page's title, and the toast says what happened.
   useEffect(() => { if (done) title.current?.focus(); }, [done]);
@@ -50,16 +58,21 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
   const setOpen = (next: Open | null) => setOpenAs(next && { ...next, row: recovery });
   /** Closed without saving. A dialog from a driver's menu gives the focus back to that menu: the item that opened it is gone. */
   function close() {
-    const from = open && 'driver' in open && open.menu ? open.driver.id : null;
+    const from = open && 'driver' in open && open.menu ? open.driver.id : null, page = open && FROM_MENU.includes(open.kind) && !('edit' in open && open.edit);
     setOpen(null);
+    if (page) requestAnimationFrame(() => title.current?.focus());
     if (from) requestAnimationFrame(() => document.getElementById(`asked-${from}`)?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus());
   }
   const menu: MenuEntry[] = [
     ...(!data.mine && !['NEW', 'NOT_NEEDED'].includes(recovery.status) ? [{ label: 'Become its recovery manager', icon: UserCheck, disabled: busy, onSelect: () => void act('manager', 'You are its recovery manager') }] : []),
+    ...(finding ? [{ label: 'The broker found a carrier', icon: Truck, disabled: busy, onSelect: () => setOpen({ kind: 'carrier' }) }, { label: 'First driver can continue', icon: Play, disabled: busy, onSelect: () => setOpen({ kind: 'continue' }) }] : []),
+    ...(way ? [{ label: driving ? 'First driver stopped again' : given?.kind === 'CARRIER' ? 'Carrier stopped too' : 'Recovery driver stopped too', icon: TriangleAlert, disabled: busy, onSelect: () => setOpen({ kind: 'stopped' }) }] : []),
+    ...(way && given ? [{ label: given.kind === 'CARRIER' ? 'Carrier didn’t go' : 'Driver didn’t go', icon: UserX, disabled: busy, onSelect: () => setOpen({ kind: 'did-not-go' }) }] : []),
+    ...(putBack ? [{ label: `Put back to ${statusOf(putBack.to)[0]}`, icon: Undo2, disabled: busy, onSelect: () => setOpen({ kind: 'put-back' }) }] : []),
     ...(finding || way ? [{ label: 'Mark as not delivered', icon: CircleX, danger: true, disabled: busy, onSelect: () => setOpen({ kind: 'not-delivered' }) }] : []),
     ...(data.can.notNeeded ? [{ label: 'Mark as not needed', icon: Ban, danger: true, disabled: busy, onSelect: () => setOpen({ kind: 'not-needed' }) }] : [])];
   const addPhone = !over && <Button size="sm" variant="outline" className="ml-2 max-sm:min-h-10" disabled={busy} onClick={() => setOpen({ kind: 'edit', focus: 'phone' })}>Add phone</Button>;
-  const stopped = data.events.find(event => event.kind === 'NOT_NEEDED');
+  const notNeeded = data.events.find(event => event.kind === 'NOT_NEEDED');
   const rows: Description[] = [
     { label: 'First driver', value: <>{driver} · {recovery.phone ? <Tel phone={recovery.phone} name={driver} /> : <span className="font-normal text-muted-foreground">No phone given {addPhone}</span>}</> },
     { label: 'Load number', value: recovery.loadNumber, emptyLabel: 'Not given' },
@@ -67,14 +80,15 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
     ...(recovery.problem === 'ACCIDENT' ? [{ label: 'Claim', value: recovery.claimNumber ? <>{recovery.claimNumber}<span className="block text-xs font-normal text-muted-foreground">Check the claim’s rate cut and driver charge before adding one here.</span></> : null, emptyLabel: 'No claim number' }] : []),
     // While its details can change, Edit details empties the note; after that it can only be cleared, for good.
     { label: 'Note', value: recovery.note ? <><span className="whitespace-pre-wrap">{recovery.note}</span>{over && <Button size="sm" variant="ghost" className="ml-2 max-sm:min-h-10" aria-label="Clear the note under What happened" onClick={() => setOpen({ kind: 'clear' })}>Clear note</Button>}</> : null, emptyLabel: 'No note' },
-    { label: 'Stopped at', value: recovery.stoppedAt },
+    { label: 'Stopped at', value: recovery.firstStoppedAt ?? recovery.stoppedAt },
     { label: 'Exact place', value: recovery.exactPlace, emptyLabel: 'Not given' },
     { label: 'Truck and trailer', value: truckWords(recovery) },
     { label: 'MC', value: recovery.mc },
     { label: 'Broker', value: recovery.broker, emptyLabel: 'Not given' },
     { label: 'Dispatcher', value: recovery.dispatcher ?? (recovery.dispatcherRemoved ? 'A former dispatcher' : null), emptyLabel: 'No dispatcher' }];
   const isNew = recovery.status === 'NEW', ways = { row: open?.row ?? recovery, onClose: close, onReload: reload, onSaved: finish };
-  const priceMiles = !isNew && recovery.status !== 'NOT_NEEDED' && <PriceMilesCard row={recovery} offer={offer} busy={busy} onEdit={finding || way ? () => setOpen({ kind: 'price-miles' }) : undefined} className={finding ? 'xl:col-start-2 xl:row-span-2 xl:row-start-1' : undefined} />;
+  const priceMiles = !isNew && recovery.status !== 'NOT_NEEDED' && <PriceMilesCard row={recovery} offer={offer} earlier={earlier} busy={busy} onEdit={finding || way ? () => setOpen({ kind: 'price-miles' }) : undefined} className={finding ? 'xl:col-start-2 xl:row-span-2 xl:row-start-1' : undefined} />;
+  const has = given && holderName(given), before = earlier.length > 0 && <EarlierCard row={recovery} earlier={earlier} firstPayCents={data.firstPayCents} />;
   return <div className="space-y-6">
     <PageCrumb label={recovery.numberLabel} />
     <PageHeader headingRef={title} title={`${recovery.numberLabel} · ${driver}${recovery.truckNumber ? `, Truck ${recovery.truckNumber}` : ''}`} badge={<Badge label={label} tone={tone} />}
@@ -86,20 +100,21 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
         {way && <Button disabled={busy} onClick={() => setOpen({ kind: 'delivered' })}>Mark as delivered</Button>}
         {menu.length > 0 && <DropdownMenu label="More actions" triggerIcon={Ellipsis} align="end" items={menu} />}</div>} />
     {recovery.status === 'NOT_NEEDED'
-      ? <p className="text-sm text-muted-foreground">Marked as not needed{stopped && <> by {stopped.by ?? 'someone'}, <LocalTime iso={stopped.createdAt} format="dayTime" />{stopped.body && <>: {stopped.body}</>}</>}</p>
+      ? <p className="text-sm text-muted-foreground">Marked as not needed{notNeeded && <> by {notNeeded.by ?? 'someone'}, <LocalTime iso={notNeeded.createdAt} format="dayTime" />{notNeeded.body && <>: {notNeeded.body}</>}</>}</p>
       : <Stepper steps={STEPS} current={stepOf(recovery.status)} done={recovery.status === 'FINISHED'} label="Where this load recovery is" />}
     <Refusal message={error} />
     {stale && <Button variant="outline" disabled={busy} onClick={reload}>Reload</Button>}
     <RecoveryWarningList warnings={data.warnings} />
     <div className={isNew || priceMiles ? `grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start${finding ? ' xl:grid-rows-[auto_1fr]' : ''}` : undefined}>
-      {finding && <div className="min-w-0"><DriversAsked asked={data.asked} offer={offer} busy={busy} onGive={driver => setOpen({ kind: 'give', driver })} onAnswer={(driver, menu) => setOpen({ kind: 'answer', driver, menu })} onRemove={driver => setOpen({ kind: 'remove', driver, menu: true })} /></div>}
-      {finding ? priceMiles : priceMiles && <div className="min-w-0 space-y-6 xl:order-last">{given && <RecoveryDriverCard driver={given} busy={busy} onEdit={way ? () => setOpen({ kind: 'change' }) : undefined} />}{priceMiles}</div>}
+      {finding && <div className="min-w-0"><DriversAsked asked={data.asked} offer={offer} busy={busy} onGive={driver => setOpen({ kind: 'give', driver })} onAnswer={(driver, menu) => setOpen({ kind: 'answer', driver, menu })} onRemove={driver => setOpen({ kind: 'remove', driver, menu: true })} />{before && <div className="mt-6">{before}</div>}</div>}
+      {finding ? priceMiles : priceMiles && <div className="min-w-0 space-y-6 xl:order-last">{given && (given.kind === 'CARRIER' ? <CarrierCard carrier={given} busy={busy} onEdit={way ? () => setOpen({ kind: 'carrier', edit: true }) : undefined} /> : <RecoveryDriverCard driver={given} busy={busy} onEdit={way ? () => setOpen({ kind: 'change' }) : undefined} />)}{driving && <DrivingCard row={recovery} driver={driving} busy={busy} onEdit={way ? () => setOpen({ kind: 'continue', edit: true }) : undefined} />}{priceMiles}</div>}
       {isNew && <Card className="xl:order-last"><CardHeader title="Call first" /><CardBody className="space-y-3 text-sm leading-6">
         <p><strong className="font-semibold">{driver}</strong>, the driver · {recovery.phone ? <Tel phone={recovery.phone} name={driver} /> : <>no phone given {addPhone}</>}</p>
         {recovery.createdBy && <><p><strong className="font-semibold">{recovery.createdBy}</strong>, who reported it</p><p className="text-muted-foreground">{firstName(recovery.createdBy)} typed these details.</p></>}
         <p className="text-muted-foreground">Press Start to work on it. If {recovery.driverName ? firstName(recovery.driverName) : 'the driver'} can go on without help, choose Mark as not needed.</p>
       </CardBody></Card>}
       <div className="min-w-0 space-y-6">
+        {!finding && before}
         <Card><CardHeader title="What happened" actions={!over && <Button size="sm" variant="outline" className="max-sm:min-h-10" disabled={busy} onClick={() => setOpen({ kind: 'edit' })}><PenLine aria-hidden="true" className="size-4" />Edit details</Button>} />
           <CardBody><DescriptionList layout="rows" items={rows} /></CardBody></Card>
         <Card><CardHeader title="History" actions={<Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => setOpen({ kind: 'note' })}><Plus aria-hidden="true" className="size-4" />Add note</Button>} />
@@ -111,18 +126,33 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
       </div>
     </div>
     {open?.kind === 'edit' && <EditDetailsDialog row={recovery} options={options} focus={open.focus} onClose={() => setOpen(null)} onReload={reload} onSaved={finish} />}
-    {open?.kind === 'price-miles' && <PriceMilesDialog {...ways} />}
+    {open?.kind === 'price-miles' && <PriceMilesDialog {...ways} had={!!given || later > 0 || earlier.length > 0} later={later} />}
     {open?.kind === 'ask' && <AskedDriverDialog {...ways} options={options} offer={offer} />}
     {open?.kind === 'answer' && <AskedDriverDialog {...ways} options={options} offer={offer} driver={open.driver} />}
-    {open?.kind === 'give' && <GiveLoadDialog {...ways} options={options} offer={offer} driver={open.driver} onPriceMiles={() => setOpen({ kind: 'price-miles' })} />}
-    {open?.kind === 'change' && given && <ChangeDriverDialog {...ways} options={options} offer={offer} driver={given} />}
+    {open?.kind === 'give' && <GiveLoadDialog {...ways} options={options} offer={offer} driver={open.driver} stopped={stopped} onPriceMiles={() => setOpen({ kind: 'price-miles' })} />}
+    {open?.kind === 'change' && given && <ChangeDriverDialog {...ways} options={options} offer={offer} driver={given} stopped={stopped} />}
     {open?.kind === 'delivered' && <DeliveredDialog {...ways} />}
-    {open?.kind === 'not-delivered' && <NotDeliveredDialog {...ways} offer={offer} driver={given} onClose={() => { setOpen(null); requestAnimationFrame(() => title.current?.focus()); }} />}
+    {open?.kind === 'not-delivered' && <NotDeliveredDialog {...ways} offer={offer} driver={given} later={later} />}
+    {open?.kind === 'stopped' && <StoppedDialog {...ways} offer={offer} driver={given} others={later} />}
+    {open?.kind === 'continue' && <ContinueDialog {...ways} options={options} stopped={stopped} driving={open.edit ? driving : null} />}
+    {open?.kind === 'carrier' && <CarrierDialog {...ways} offer={offer} carrier={open.edit ? given : null} onPriceMiles={() => setOpen({ kind: 'price-miles' })} />}
+    {open?.kind === 'did-not-go' && given && <AskDialog title={`${given.name ?? 'The driver'} didn’t go?`} submit="Find another driver" sending="Saving…" onClose={close} onReload={reload}
+      onSend={form => send(`drivers/${given.id}/did-not-go`, { version: ways.row.version, reason: form.reason }, `${given.name ?? 'The driver'} didn’t go. Find another driver`)}
+      description={`Use this only if ${has} never drove with the load. ${has} gets no miles and no ${given.kind === 'CARRIER' ? 'price' : 'pay'} here, and this goes back to Finding a driver.`}>
+      <Textarea name="reason" label="Why" rows={2} required maxLength={300} hint="No medical details." />
+    </AskDialog>}
+    {open?.kind === 'put-back' && putBack?.blockedBy && <Dialog open size="sm" focusTitle title={`Put it back to ${statusOf(putBack.to)[0]}?`} onClose={close} actions={<Button asChild><Link href={`/load-recovery/${putBack.blockedBy.id}`}>Open {putBack.blockedBy.numberLabel}</Link></Button>}>
+      <Alert tone="danger" title={`${putBack.blockedBy.name} is now on ${putBack.blockedBy.numberLabel}`}><p>So this can’t go back to {statusOf(putBack.to)[0]}. Open {putBack.blockedBy.numberLabel} to see who has {firstName(putBack.blockedBy.name)}.</p></Alert></Dialog>}
+    {open?.kind === 'put-back' && putBack && !putBack.blockedBy && <AskDialog title={`Put it back to ${statusOf(putBack.to)[0]}?`} submit="Put it back" sending="Saving…" onClose={close} onReload={reload}
+      onSend={form => send('put-back', { version: ways.row.version, reason: form.reason }, `${recovery.numberLabel} put back`)}
+      description="For a load marked as delivered or not delivered by mistake, before the amounts are approved.">
+      <Textarea name="reason" label="Why" rows={2} required maxLength={300} hint="No medical details." />
+    </AskDialog>}
     {open?.kind === 'remove' && <AskDialog title={`Remove ${open.driver.name ?? 'this driver'}?`} submit="Remove" sending="Removing…" danger onClose={close} onReload={reload}
       onSend={() => send(`drivers/${open.driver.id}/remove`, { version: ways.row.version }, `${open.driver.name ?? 'The driver'} removed`)} description="This driver won’t show under Drivers asked any more. The history keeps who was asked and what they wanted.">{null}</AskDialog>}
-    {open?.kind === 'not-needed' && <AskDialog title={`Mark ${recovery.numberLabel} as not needed?`} submit="Mark as not needed" sending="Marking…" danger onClose={() => { setOpen(null); requestAnimationFrame(() => title.current?.focus()); }} onReload={reload}
+    {open?.kind === 'not-needed' && <AskDialog title={`Mark ${recovery.numberLabel} as not needed?`} submit="Mark as not needed" sending="Marking…" danger onClose={close} onReload={reload}
       onSend={form => send('not-needed', { version: ways.row.version, reason: form.reason }, `${recovery.numberLabel} marked as not needed`)}
-      description="Use this when nobody else was needed and there are no costs. This is final and can’t be undone. If the driver stops again, start a new one.">
+      description="Use this when nobody else was needed and there are no costs. To follow the load until it is delivered, choose First driver can continue. This is final and can’t be undone. If the driver stops again, start a new one.">
       <Textarea name="reason" label="Why" rows={2} required maxLength={300} hint="No medical details." />
     </AskDialog>}
     {open?.kind === 'note' && <AskDialog title="Add note" submit="Add note" sending="Saving…" onClose={() => setOpen(null)} onReload={reload}

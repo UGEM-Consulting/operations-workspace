@@ -8,7 +8,7 @@ import { EmptyState } from '@/components/ui/feedback';
 import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { Tel } from './parts';
-import { answerOf, dueWords, firstName, milesWords, money, truckLabel, type Offer, type RecoveryDriver, type RecoveryRow } from './types';
+import { answerOf, dueWords, firstName, lower, milesWords, money, problemWords, truckLabel, type Offer, type RecoveryDriver, type RecoveryRow } from './types';
 
 const small = 'max-sm:min-h-10';
 /** Drivers asked, the closest first; one button on each row and the rest in its menu. */
@@ -27,19 +27,48 @@ export function DriversAsked({ asked, offer, busy, onGive, onAnswer, onRemove }:
   </Card>;
 }
 
+/** Who had the load before: the first driver, then each one who stopped after them, with the miles they drove. */
+export function EarlierCard({ row, earlier, firstPayCents }: { row: RecoveryRow; earlier: RecoveryDriver[]; firstPayCents: number | null }) {
+  const sam = { id: 'first', name: row.driverName ?? 'A former driver', what: `First driver. Stopped at ${row.firstStoppedAt ?? row.stoppedAt}`, miles: row.milesDriven, pay: firstPayCents ? `${money(firstPayCents)} by miles` : null };
+  const rows = [sam, ...earlier.map(one => ({ id: one.id, name: one.name ?? 'A former driver', what: `${one.kind === 'CARRIER' ? 'Carrier. ' : ''}Stopped at ${one.stoppedAt ?? 'an unknown place'}${one.stopProblem ? `: ${lower(problemWords({ problem: one.stopProblem, problemReason: one.stopReason ?? null }))}` : ''}`, miles: one.miles,
+    pay: one.payCents === null ? null : `${money(one.payCents)}${one.payCents === one.agreedCents ? '' : ` of the ${money(one.agreedCents)} agreed`}` }))];
+  return <Card><CardHeader title="Earlier on this load" /><CardBody><ul className="divide-y divide-border">{rows.map(one => <li key={one.id} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 py-3 text-sm leading-6 first:pt-0 last:pb-0">
+    <span className="min-w-0"><span className="block font-medium">{one.name}</span><span className="block text-xs text-muted-foreground">{one.what}</span></span>
+    <span className="sm:text-right"><span className="block">{one.miles === null ? 'Miles not given' : milesWords(one.miles)}</span>{one.pay && <span className="block text-xs text-muted-foreground">{one.pay}</span>}</span></li>)}</ul></CardBody></Card>;
+}
+
 /** What to offer while a driver is being found; the same price and miles after that. */
-export function PriceMilesCard({ row, offer, busy, onEdit, className }: { row: RecoveryRow; offer: Offer | null; busy: boolean; /** Not once the load has ended. */ onEdit?: () => void; className?: string }) {
+export function PriceMilesCard({ row, offer, earlier, busy, onEdit, className }: { row: RecoveryRow; offer: Offer | null; earlier: RecoveryDriver[]; busy: boolean; /** Not once the load has ended. */ onEdit?: () => void; className?: string }) {
   const finding = row.status === 'FINDING', sam = row.driverName ?? 'the first driver', who = firstName(sam), title = finding ? 'What to offer' : 'Price and miles', none = row.priceCents === null && row.wholeMiles === null && row.milesDriven === null;
   if (none) return <Card className={className}><CardHeader title={title} /><CardBody className="space-y-3 text-sm leading-6"><p>{onEdit ? `Add the price and the whole trip’s miles from the rate confirmation, and how far ${who} drove.` : 'No price or miles were given.'}</p>
     {onEdit && <Button size="sm" variant="outline" className={small} disabled={busy} onClick={onEdit}>Add price and miles</Button>}</CardBody></Card>;
   return <Card className={className}><CardHeader title={title} actions={onEdit && <Button size="sm" variant="outline" className={small} disabled={busy} aria-label="Edit price and miles" onClick={onEdit}>Edit</Button>} />
     <CardBody className="space-y-3"><DescriptionList layout="rows" items={[
       { label: 'Load’s price', value: money(row.priceCents), emptyLabel: 'Not given' }, { label: 'Whole trip', value: row.wholeMiles === null ? null : milesWords(row.wholeMiles), emptyLabel: 'Not given' },
-      { label: `Driven by ${who}`, value: row.milesDriven === null ? null : milesWords(row.milesDriven), emptyLabel: 'Not given' },
-      ...(offer ? [{ label: 'Miles left', value: milesWords(offer.milesLeft) }, { label: 'Pay by miles for the miles left', value: `${money(offer.payCents)} (${money(offer.perMileCents)} a mile)` }] : [])]} />
+      { label: `Driven by ${who}`, value: row.milesDriven === null ? null : milesWords(row.milesDriven), emptyLabel: 'Not given' }, ...earlier.map(one => ({ label: `Driven by ${one.kind === 'CARRIER' ? one.name ?? 'the carrier' : firstName(one.name ?? 'the driver')}`, value: one.miles === null ? null : milesWords(one.miles) })),
+      ...(offer ? [{ label: 'Miles left', value: `${milesWords(offer.milesLeft)}${finding && earlier.length ? `, from ${row.stoppedAt}` : ''}` }, { label: 'Pay by miles for the miles left', value: `${money(offer.payCents)} (${money(offer.perMileCents)} a mile)` }] : [])]} />
       {finding && offer && <p className="text-sm leading-6 text-muted-foreground">An estimate from the price and miles. If you agree to more, {sam} pays the extra pay unless you change it.</p>}</CardBody></Card>;
 }
 
+/** The first driver has the load again, or had it at the end. */
+export function DrivingCard({ row, driver, busy, onEdit }: { row: RecoveryRow; driver: RecoveryDriver; busy: boolean; onEdit?: () => void }) {
+  const name = row.driverName ?? 'A former driver', expected = dueWords(driver.expectedAt);
+  return <Card><CardHeader title={onEdit ? 'First driver is driving again' : 'First driver drove on'} actions={onEdit && <Button size="sm" variant="outline" className={small} disabled={busy} aria-label="Edit the first driver’s drive" onClick={onEdit}>Edit</Button>} />
+    <CardBody><DescriptionList layout="rows" items={[{ label: 'Driver', value: `${name}${row.truckNumber ? ` · Truck ${row.truckNumber}` : ''}` }, { label: 'Phone', value: row.phone && <Tel phone={row.phone} name={name} />, emptyLabel: 'No phone given' },
+      { label: 'Expected', value: expected && `${expected}, receiver’s time` }, SAFETY(driver)]} /></CardBody></Card>;
+}
+
+/** A carrier the broker found and pays. */
+export function CarrierCard({ carrier, busy, onEdit }: { carrier: RecoveryDriver; busy: boolean; onEdit?: () => void }) {
+  const name = carrier.name ?? 'The carrier', expected = dueWords(carrier.expectedAt);
+  return <Card><CardHeader title="Carrier" actions={onEdit && <Button size="sm" variant="outline" className={small} disabled={busy} aria-label="Edit carrier" onClick={onEdit}>Edit</Button>} />
+    <CardBody><DescriptionList layout="rows" items={[{ label: 'Carrier', value: `${name}, found by the broker` }, { label: 'Phone', value: carrier.phone && <Tel phone={carrier.phone} name={name} />, emptyLabel: 'No phone given' },
+      ...(carrier.miles === null ? [{ label: 'Expected', value: expected && `${expected}, receiver’s time` }] : [{ label: 'Drove with the load', value: milesWords(carrier.miles) }]),
+      { label: 'Price', value: `${money(carrier.agreedCents)}, paid by the broker from the load’s price` },
+      ...(carrier.payCents !== null && carrier.payCents !== carrier.agreedCents ? [{ label: 'Price for those miles', value: money(carrier.payCents) }] : [])]} /></CardBody></Card>;
+}
+
+const SAFETY = (driver: RecoveryDriver) => ({ label: 'Safety', value: driver.safety && `${driver.safety} said yes, asked by ${driver.safetyAskedBy ?? 'someone who left'}`, emptyLabel: 'Someone who left said yes' });
 /** Who has, or had, the load. */
 export function RecoveryDriverCard({ driver, busy, onEdit }: { driver: RecoveryDriver; busy: boolean; onEdit?: () => void }) {
   const name = driver.name ?? 'A former driver', expected = dueWords(driver.expectedAt);
@@ -49,5 +78,5 @@ export function RecoveryDriverCard({ driver, busy, onEdit }: { driver: RecoveryD
       ...(driver.miles === null ? [{ label: 'Expected', value: expected && `${expected}, receiver’s time` }] : [{ label: 'Drove with the load', value: milesWords(driver.miles) }]),
       { label: 'Agreed', value: `${money(driver.agreedCents)}${driver.emptyMiles ? `, and ${driver.emptyMiles.toLocaleString('en-US')} empty miles at ${money(driver.emptyRateCents)}` : ''}` },
       ...(driver.payCents !== null && driver.payCents !== driver.agreedCents ? [{ label: 'Pay for those miles', value: money(driver.payCents) }] : []),
-      { label: 'Safety', value: driver.safety && `${driver.safety} said yes, asked by ${driver.safetyAskedBy ?? 'someone who left'}`, emptyLabel: 'Someone who left said yes' }]} /></CardBody></Card>;
+      SAFETY(driver)]} /></CardBody></Card>;
 }

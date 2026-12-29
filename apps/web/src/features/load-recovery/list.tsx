@@ -17,7 +17,7 @@ function Two({ first, second }: { first: React.ReactNode; second?: React.ReactNo
   return <><span className="block">{first}</span>{second && <span className="block text-xs text-muted-foreground">{second}</span>}</>;
 }
 const who = (row: RecoveryRow) => row.status === 'NEW' ? <>Reported <LocalTime iso={row.createdAt} format="when" />{row.createdBy && <> by {row.createdBy}</>}</>
-  : row.status === 'FINDING' && row.asked ? `${row.asked} ${row.asked === 1 ? 'driver' : 'drivers'} asked` : row.status === 'ON_THE_WAY' && row.givenTo ? [row.givenTo, row.givenTruck && `Truck ${row.givenTruck}`].filter(Boolean).join(' · ')
+  : row.status === 'FINDING' && row.asked ? `${row.asked} ${row.asked === 1 ? 'driver' : 'drivers'} asked` : row.status === 'ON_THE_WAY' && !row.givenTo ? 'First driver is driving again' : row.status === 'ON_THE_WAY' && row.givenTo ? [row.givenTo, row.givenTruck && `Truck ${row.givenTruck}`].filter(Boolean).join(' · ')
   : row.status === 'FINISHED' ? deliveredWords(row) : row.manager;
 
 /** Load recovery's list (LrListScreen): open ones in the order they need someone. */

@@ -4,16 +4,19 @@
 /** a × b ÷ c, half up. Prices stay under $10 million and miles under 10,000, far inside what a number holds exactly. */
 const share = (a: number, b: number, c: number) => Math.floor((2 * a * b + c) / (2 * c));
 
-/** The price and miles of a load, once all three are typed. */
-export interface PriceMiles { priceCents: number; wholeMiles: number; milesDriven: number }
-export const priceMilesOf = (row: { [K in keyof PriceMiles]: number | null }): PriceMiles | null =>
- row.priceCents && row.wholeMiles && row.milesDriven !== null && row.milesDriven < row.wholeMiles ? { priceCents: row.priceCents, wholeMiles: row.wholeMiles, milesDriven: row.milesDriven } : null;
+/** The price and miles of a load, once all three are typed: the first driver's miles, and those of each one who stopped after them. */
+export interface PriceMiles { priceCents: number; wholeMiles: number; milesDriven: number; others: number[] }
+const total = (miles: number[]) => miles.reduce((sum, one) => sum + one, 0);
+export const priceMilesOf = ({ priceCents, wholeMiles, milesDriven, others = [] }: { priceCents: number | null; wholeMiles: number | null; milesDriven: number | null; others?: number[] }): PriceMiles | null =>
+ priceCents && wholeMiles && milesDriven !== null && milesDriven + total(others) < wholeMiles ? { priceCents, wholeMiles, milesDriven, others } : null;
 
 /** What to offer: the miles left and their pay by miles. The driver of the last miles takes the rounding cent. */
-export function offerOf({ priceCents, wholeMiles, milesDriven }: PriceMiles) {
- const drivenCents = share(priceCents, milesDriven, wholeMiles);
- return { milesLeft: wholeMiles - milesDriven, payCents: priceCents - drivenCents, perMileCents: share(priceCents, 1, wholeMiles) };
+export function offerOf({ priceCents, wholeMiles, milesDriven, others }: PriceMiles) {
+ const driven = [milesDriven, ...others], drivenCents = total(driven.map(miles => share(priceCents, miles, wholeMiles)));
+ return { milesLeft: wholeMiles - total(driven), payCents: priceCents - drivenCents, perMileCents: share(priceCents, 1, wholeMiles) };
 }
+/** The first driver's pay by miles, for the miles they drove. */
+export const firstPayOf = ({ priceCents, wholeMiles, milesDriven }: PriceMiles) => share(priceCents, milesDriven, wholeMiles);
 export type Offer = ReturnType<typeof offerOf>;
 /** Agreed pay above pay by miles is extra pay; below it, a saving (less than zero). */
 export const extraOf = (offer: Offer, agreedCents: number) => agreedCents - offer.payCents;

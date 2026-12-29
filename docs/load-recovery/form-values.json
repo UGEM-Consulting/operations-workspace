@@ -66,6 +66,38 @@
         "miles": { "takes": ["0", "500"], "refuses": ["80.5", "10000"] },
         "pay": { "takes": ["0", "1200"], "refuses": ["1k", "1000001"] }
       }
+    },
+    "stopped": {
+      "good": { "problem": "TRUCK", "stoppedAt": "Des Moines, IA", "miles": "200", "pay": "$1,200.00" },
+      "fields": {
+        "stoppedAt": { "takes": ["50301"], "refuses": ["", "Des Moines"] },
+        "miles": { "takes": ["0", "499"], "refuses": ["", "80.5", "10000"] },
+        "pay": { "takes": ["0", "1200"], "refuses": ["", "1k", "1000001"] }
+      }
+    },
+    "stoppedAgain": {
+      "good": { "problem": "DRIVER", "problemReason": "HOURS", "stoppedAt": "Des Moines, IA", "miles": "700" },
+      "fields": {
+        "problemReason": { "takes": ["HEALTH"], "refuses": [""] },
+        "stoppedAt": { "takes": ["50301"], "refuses": ["", "Des Moines"] },
+        "miles": { "takes": ["500", "999"], "refuses": ["", "80.5"] }
+      }
+    },
+    "continues": {
+      "good": { "expectedAt": "2026-12-29T07:00", "truckNumber": "112" },
+      "fields": {
+        "expectedAt": { "takes": ["2026-12-29T07:00"], "refuses": [""] },
+        "truckNumber": { "takes": ["Truck 112", "A-7"], "refuses": ["", "1 12"] }
+      }
+    },
+    "carrier": {
+      "good": { "carrier": "Granite Haul", "price": "$1,600.00", "expectedAt": "2026-12-29T07:00", "notOurs": "on" },
+      "fields": {
+        "carrier": { "takes": ["Granite Haul, LLC", "7 Hills Freight"], "refuses": [""] },
+        "price": { "takes": ["1600"], "refuses": ["", "0", "1.6k", "1000001"] },
+        "phone": { "takes": ["", "202-555-0166"], "refuses": ["555"] },
+        "expectedAt": { "takes": ["2026-12-29T07:00"], "refuses": [""] }
+      }
     }
   }
 }

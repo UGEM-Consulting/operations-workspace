@@ -395,7 +395,10 @@ export const loadRecoveryListSchema = z.looseObject({ items: z.array(loadRecover
 const choice = z.looseObject({ id: text, name: text });
 export const loadRecoveryOptionsSchema = z.looseObject({ mcs: z.array(choice), dispatchers: z.array(choice), safety: z.array(z.looseObject({ id: text, name: text, role: text })) });
 /** GET /load-recoveries/:id */
-export const loadRecoveryDetailSchema = z.looseObject({ recovery: loadRecoveryRow, mine: z.boolean(), asked: z.array(recoveryDriver), given: recoveryDriver.nullable(), can: z.looseObject({ notNeeded: z.boolean() }),
+export const loadRecoveryDetailSchema = z.looseObject({ recovery: loadRecoveryRow, mine: z.boolean(), asked: z.array(recoveryDriver), given: recoveryDriver.nullable(),
+  // Slice 2b.
+  driving: recoveryDriver.nullable(), earlier: z.array(recoveryDriver), firstPayCents: z.number().nullable(), stopped: z.looseObject({ id: text, name: nullableText, carrier: z.boolean(), truckNumber: nullableText, truckType: nullableText, mcId: nullableText, mc: nullableText }),
+  can: z.looseObject({ notNeeded: z.boolean(), putBack: z.looseObject({ to: text, blockedBy: z.looseObject({ id: text, numberLabel: text, name: text }).nullable() }).nullable() }),
   offer: z.looseObject({ milesLeft: z.number(), payCents: z.number(), perMileCents: z.number() }).nullable(),
   events: z.array(z.looseObject({ id: text, kind: text, body: nullableText, shared: z.boolean(), metadata: fields, by: nullableText, createdAt: text, clearedAt: nullableText })),
   warnings: z.looseObject({ reported: z.array(z.looseObject({ id: text, numberLabel: text })), busy: z.array(z.looseObject({ id: text, numberLabel: text, name: text })) }) });

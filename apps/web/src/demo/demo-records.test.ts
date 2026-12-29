@@ -323,7 +323,7 @@ describe('live demo records', () => {
     for (const role of ['RECOVERY_MANAGER', 'SYSTEM_ADMIN', 'GENERAL_MANAGER']) {
       valid(loadRecoveryOptionsSchema, await read('load-recoveries/options', role), 'options');
       const list = loadRecoveryListSchema.parse(await read('load-recoveries?status=ALL', role));
-      assert.deepEqual(list.items.map(item => item.status).sort(), ['AMOUNTS', 'FINDING', 'FINISHED', 'NEW', 'NOT_NEEDED', 'ON_THE_WAY']);
+      assert.deepEqual([...new Set(list.items.map(item => item.status))].sort(), ['AMOUNTS', 'FINDING', 'FINISHED', 'NEW', 'NOT_NEEDED', 'ON_THE_WAY']);
       for (const item of list.items) valid(loadRecoveryDetailSchema, await read(`load-recoveries/${item.id}`, role), item.numberLabel);
       assert.equal((await demoResponse('GET', 'access/loadrecovery', role)).status, 200, role);
     }
@@ -332,7 +332,7 @@ describe('live demo records', () => {
     assert.deepEqual((await check({ truckNumber: '#112' })).busy.map(item => item.numberLabel), ['LR-0014']);
     // The driver who has a load is busy too, and a dialog's amounts are the example's own.
     assert.deepEqual((await check({ driverName: 'Drew Patel' })).busy.map(item => item.numberLabel), ['LR-0013']);
-    const finding = loadRecoveryListSchema.parse(await read('load-recoveries', 'RECOVERY_MANAGER')).items.find(item => item.status === 'FINDING');
+    const finding = loadRecoveryListSchema.parse(await read('load-recoveries', 'RECOVERY_MANAGER')).items.find(item => item.numberLabel === 'LR-0014');
     assert.deepEqual(await (await demoResponse('POST', `load-recoveries/${finding?.id}/calculate`, 'RECOVERY_MANAGER', JSON.stringify({ pay: '$3,000.00', emptyMiles: '80', emptyRate: '$5.00' }))).json(), { offer: { milesLeft: 500, payCents: 250_000, perMileCents: 500 }, extraCents: 50_000, emptyCents: 40_000, partCents: null });
   });
   it('reads every Insurance answer with its page’s schema, for the claims roles only', async () => {

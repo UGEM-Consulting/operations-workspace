@@ -3,14 +3,15 @@ import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { LOAD_RECOVERY_ROLES } from '../users/user.entity';
 import { LoadRecoveryDriversService } from './drivers.service';
-import { AskedDriverDto, CalculateDto, ChangeDriverDto, ClearNoteDto, DeliveredDto, GiveLoadDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, LoadRecoveryVersionDto, NewLoadRecoveryDto, NotDeliveredDto, NotNeededDto, PriceMilesDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
+import { AskedDriverDto, CalculateDto, CarrierDto, ChangeDriverDto, ClearNoteDto, ContinueDto, DeliveredDto, DidNotGoDto, GiveLoadDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, LoadRecoveryVersionDto, NewLoadRecoveryDto, NotDeliveredDto, NotNeededDto, PriceMilesDto, PutBackDto, StoppedAgainDto, StoppedDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
 import { LoadRecoveryService } from './load-recovery.service';
+import { LoadRecoveryStopsService } from './stops.service';
 
 /** Load recovery (section 98): recovery managers, the GM and everyday administrators; the service refuses the emergency administrator. */
 @Controller('load-recoveries')
 @Roles(...LOAD_RECOVERY_ROLES)
 class LoadRecoveryController {
- constructor(private readonly recoveries: LoadRecoveryService, private readonly drivers: LoadRecoveryDriversService) {}
+ constructor(private readonly recoveries: LoadRecoveryService, private readonly drivers: LoadRecoveryDriversService, private readonly stops: LoadRecoveryStopsService) {}
  @Get() list(@Req() req: AuthRequest, @Query() query: LoadRecoveryListQuery) { return this.recoveries.list(req.currentUser, query); }
  @Get('options') options(@Req() req: AuthRequest) { return this.recoveries.options(req.currentUser); }
  // A POST that changes nothing: a driver's name and phone never go in an address.
@@ -33,6 +34,15 @@ class LoadRecoveryController {
  @Patch(':id/drivers/:driverId/given') change(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('driverId', ParseUUIDPipe) driverId: string, @Body() dto: ChangeDriverDto) { return this.drivers.change(req.currentUser, id, driverId, dto); }
  @Post(':id/delivered') @HttpCode(200) delivered(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DeliveredDto) { return this.drivers.delivered(req.currentUser, id, dto); }
  @Post(':id/not-delivered') @HttpCode(200) notDelivered(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: NotDeliveredDto) { return this.drivers.notDelivered(req.currentUser, id, dto); }
+ // Slice 2b: when the first plan doesn't hold.
+ @Post(':id/drivers/:driverId/stopped') @HttpCode(200) stopped(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('driverId', ParseUUIDPipe) driverId: string, @Body() dto: StoppedDto) { return this.stops.stopped(req.currentUser, id, driverId, dto); }
+ @Post(':id/drivers/:driverId/did-not-go') @HttpCode(200) didNotGo(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('driverId', ParseUUIDPipe) driverId: string, @Body() dto: DidNotGoDto) { return this.stops.didNotGo(req.currentUser, id, driverId, dto); }
+ @Post(':id/first-continues') @HttpCode(200) firstContinues(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ContinueDto) { return this.stops.firstContinues(req.currentUser, id, dto); }
+ @Patch(':id/first-continues') changeFirst(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ContinueDto) { return this.stops.changeFirst(req.currentUser, id, dto); }
+ @Post(':id/first-stopped') @HttpCode(200) firstStopped(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: StoppedAgainDto) { return this.stops.firstStoppedAgain(req.currentUser, id, dto); }
+ @Post(':id/carrier') @HttpCode(200) carrier(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CarrierDto) { return this.stops.carrier(req.currentUser, id, dto); }
+ @Patch(':id/drivers/:driverId/carrier') changeCarrier(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('driverId', ParseUUIDPipe) driverId: string, @Body() dto: CarrierDto) { return this.stops.changeCarrier(req.currentUser, id, driverId, dto); }
+ @Post(':id/put-back') @HttpCode(200) putBack(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PutBackDto) { return this.stops.putBack(req.currentUser, id, dto); }
 }
-@Module({ controllers: [LoadRecoveryController], providers: [LoadRecoveryService, LoadRecoveryDriversService] })
+@Module({ controllers: [LoadRecoveryController], providers: [LoadRecoveryService, LoadRecoveryDriversService, LoadRecoveryStopsService] })
 export class LoadRecoveryModule {}

@@ -7,9 +7,11 @@ import { LOAD_RECOVERY_ROLES, type User, UserStatus } from '../users/user.entity
 export type Q = Pick<EntityManager, 'query'>;
 export type LoadRecoveryStatus = 'NEW' | 'FINDING' | 'ON_THE_WAY' | 'AMOUNTS' | 'FINISHED' | 'NOT_NEEDED';
 export interface LoadRecoveryRow { id: string; number: number; status: LoadRecoveryStatus; version: number; managerId: string | null; mcId: string; dispatcherId: string | null; dispatcherRemoved: boolean;
- problem: string; note: string | null; stoppedAt: string; origin: string | null; deliversTo: string | null; priceCents: number | null; wholeMiles: number | null }
+ problem: string; note: string | null; stoppedAt: string; origin: string | null; deliversTo: string | null; priceCents: number | null; wholeMiles: number | null; /** Who stopped last; empty means the first driver. */ stoppedDriverId: string | null }
 /** Names, trucks and load numbers are compared as claims' duplicates are: trimmed, single spaces, small letters. */
 export const same = (value: string | null | undefined) => value?.trim().replace(/\s+/g, ' ').toLowerCase() || null;
+/** The same, in SQL. */
+export const sameSql = (column: string) => `regexp_replace(lower(btrim(${column})), '\\s+', ' ', 'g')`;
 /** A person's name in SQL, for the alias of users or dispatch_members. */
 export const NAME = (alias: string) => `nullif(concat_ws(' ', ${alias}."firstName", ${alias}."lastName"), '')`;
 

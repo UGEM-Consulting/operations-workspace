@@ -4,31 +4,31 @@ import { DataSource } from 'typeorm';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
 import { SAFETY_PEOPLE_SQL } from '../safety/driver-records';
 import type { User } from '../users/user.entity';
-import { offerOf, type PriceMiles, priceMilesOf } from './amounts';
+import { firstPayOf, offerOf, priceMilesOf } from './amounts';
 import { LoadRecoveryDriversService } from './drivers.service';
+import { first, HAD_LOAD, HAS_LOAD, lastStopped, milesBy } from './holders';
 import type { ClearNoteDto, LoadRecoveryCheckDto, LoadRecoveryDetailsDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, NewLoadRecoveryDto, NotNeededDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
-import { addEvent, freeDrivers, type LoadRecoveryRow, lockRecovery, movedVersion, NAME, type Q, requireLoadRecovery, same } from './store';
+import { LoadRecoveryStopsService } from './stops.service';
+import { addEvent, freeDrivers, type LoadRecoveryRow, lockRecovery, movedVersion, NAME, type Q, requireLoadRecovery, same, sameSql } from './store';
 
 const PAGE_SIZE = 25;
 const OPEN = `('NEW','FINDING','ON_THE_WAY','AMOUNTS')`;
 const TAB_SQL = { OPEN: `r.status IN ${OPEN}`, FINISHED: `r.status = 'FINISHED'`, NOT_NEEDED: `r.status = 'NOT_NEEDED'`, ALL: 'true' };
 // Open: new reports first, then loads not delivered yet by when they are due, then amounts to approve, the oldest first.
 const OPEN_ORDER = `CASE r.status WHEN 'NEW' THEN 0 WHEN 'AMOUNTS' THEN 2 ELSE 1 END, CASE WHEN r.status IN ('FINDING','ON_THE_WAY') THEN r."deliveryDue" END NULLS LAST, r.number`;
-/** store.ts's `same`, in SQL. */
-const sameSql = (column: string) => `regexp_replace(lower(btrim(${column})), '\\s+', ' ', 'g')`;
 const COLUMNS = `r.id, r.number, r.status, r.problem, r."problemReason", r.note, r."stoppedAt", r."exactPlace", r.origin, r."deliversTo", r."loadNumber", r.broker,
  to_char(r."deliveryDue", 'YYYY-MM-DD"T"HH24:MI') AS "deliveryDue", r."claimNumber", r."mcId", m.name AS mc, r."dispatcherId", r."dispatcherRemoved", ${NAME('x')} AS dispatcher,
  r."managerId", ${NAME('u')} AS manager, ${NAME('c')} AS "createdBy", r.version, r."createdAt",
- d.name AS "driverName", d.phone, d."truckNumber", d."truckType", d."trailerNumber", r."priceCents", r."wholeMiles", d.miles AS "milesDriven",
- to_char(r."deliveredAt", 'YYYY-MM-DD"T"HH24:MI') AS "deliveredAt", coalesce(r."deliveredAt" > r."deliveryDue", false) AS late, g.name AS "givenTo", g."truckNumber" AS "givenTruck",
+ d.name AS "driverName", d.phone, d."truckNumber", d."truckType", d."trailerNumber", r."priceCents", r."wholeMiles", d.miles AS "milesDriven", d."stoppedAt" AS "firstStoppedAt", r."stoppedDriverId",
+ to_char(r."deliveredAt", 'YYYY-MM-DD"T"HH24:MI') AS "deliveredAt", coalesce(r."deliveredAt" > r."deliveryDue", false) AS late, g.name AS "givenTo", g.kind AS "givenKind", g."truckNumber" AS "givenTruck",
  (SELECT count(*)::int FROM load_recovery_drivers a WHERE a."recoveryId" = r.id AND a.kind = 'ASKED' AND a."removedAt" IS NULL) AS asked`;
 const FROM = `load_recoveries r JOIN mcs m ON m.id = r."mcId" LEFT JOIN load_recovery_drivers d ON d."recoveryId" = r.id AND d.kind = 'FIRST'
  LEFT JOIN dispatch_members x ON x.id = r."dispatcherId" LEFT JOIN users u ON u.id = r."managerId" LEFT JOIN users c ON c.id = r."createdBy"
- LEFT JOIN LATERAL (SELECT h.name, h."truckNumber" FROM load_recovery_drivers h WHERE h."recoveryId" = r.id AND h.kind = 'RECOVERY' ORDER BY h."busyAt" DESC LIMIT 1) g ON true`;
+ LEFT JOIN LATERAL (SELECT h.name, h.kind, h."truckNumber" FROM load_recovery_drivers h WHERE h."recoveryId" = r.id AND h.${HAS_LOAD} LIMIT 1) g ON true`;
 const RECOVERY_FIELDS = ['problem', 'problemReason', 'note', 'exactPlace', 'loadNumber', 'broker', 'deliveryDue', 'claimNumber', 'mcId', 'dispatcherId'] as const;
 const DRIVER_FIELDS = { driverName: 'name', phone: 'phone', truckNumber: 'truckNumber', truckType: 'truckType', trailerNumber: 'trailerNumber' } as const;
 /** Kinds of event whose typed text can be cleared. */
-const CLEARABLE = ['NOTE', 'NOT_NEEDED', 'NOT_DELIVERED'];
+const CLEARABLE = ['NOTE', 'NOT_NEEDED', 'NOT_DELIVERED', 'DRIVER_DID_NOT_GO', 'CARRIER_DID_NOT_GO', 'PUT_BACK'];
 
 /**
  * Load recovery (section 98, slice 1a): a load whose driver can't deliver it, who works on it and what happened. Drivers are typed,
@@ -37,7 +37,7 @@ const CLEARABLE = ['NOTE', 'NOT_NEEDED', 'NOT_DELIVERED'];
  */
 @Injectable()
 export class LoadRecoveryService {
- constructor(private readonly db: DataSource, private readonly drivers: LoadRecoveryDriversService) {}
+ constructor(private readonly db: DataSource, private readonly drivers: LoadRecoveryDriversService, private readonly stops: LoadRecoveryStopsService) {}
 
  async list(user: User, query: LoadRecoveryListQuery) {
   requireLoadRecovery(user);
@@ -79,15 +79,15 @@ export class LoadRecoveryService {
    name || truck || phone ? // One line for each recovery: its first driver and its recovery driver can both be busy on one truck.
     this.db.query(`SELECT * FROM (SELECT DISTINCT ON (id) * FROM (SELECT r.id, r.number, d.name, d."truckNumber", coalesce(${sameSql('d.name')} = $1::text, false) AS "sameName", coalesce(${phoneSqlOf('d.phone')} = $2::text, false) AS "samePhone",
      coalesce(${sameSql('d."truckNumber"')} = $3::text, false) AS "sameTruck" FROM load_recovery_drivers d JOIN load_recoveries r ON r.id = d."recoveryId"
-     WHERE d."busyAt" IS NOT NULL AND d."freeAt" IS NULL AND r.id IS DISTINCT FROM $4::uuid) b WHERE "sameName" OR "samePhone" OR "sameTruck" ORDER BY id, "sameName" DESC, "samePhone" DESC) one ORDER BY number LIMIT 5`, [name, phone, truck, excludeId]) : []]);
+     WHERE d.kind <> 'CARRIER' AND d."busyAt" IS NOT NULL AND d."freeAt" IS NULL AND r.id IS DISTINCT FROM $4::uuid) b WHERE "sameName" OR "samePhone" OR "sameTruck" ORDER BY id, "sameName" DESC, "samePhone" DESC) one ORDER BY number LIMIT 5`, [name, phone, truck, excludeId]) : []]);
   return { reported: reported.map(row => ({ id: row.id, numberLabel: loadRecoveryNumber(row.number) })), busy: busy.map(({ number, ...row }) => ({ ...row, numberLabel: loadRecoveryNumber(number) })) };
  }
 
  async detail(user: User, id: string) {
   requireLoadRecovery(user);
-  const [row]: (LoadRecoveryRow & { driverName: string; phone: string | null; truckNumber: string; loadNumber: string | null } & { [K in keyof PriceMiles]: number | null })[] = await this.db.query(`SELECT ${COLUMNS} FROM ${FROM} WHERE r.id = $1`, [id]);
+  const [row]: (LoadRecoveryRow & { driverName: string; phone: string | null; truckNumber: string; loadNumber: string | null; mc: string; milesDriven: number | null })[] = await this.db.query(`SELECT ${COLUMNS} FROM ${FROM} WHERE r.id = $1`, [id]);
   if (!row) throw new NotFoundException();
-  const over = ['FINISHED', 'NOT_NEEDED'].includes(row.status), { asked, given } = await this.drivers.read(id), miles = priceMilesOf(row);
+  const over = ['FINISHED', 'NOT_NEEDED'].includes(row.status), [{ asked, given, earlier, driving }, had, stopped, putBack] = await Promise.all([this.drivers.read(id), milesBy(this.db, id), lastStopped(this.db, row), this.stops.putBackTo(row)]), miles = priceMilesOf({ ...row, others: had.others });
   // The history keeps a driver's and a Safety person's row, never their name, so a name that is emptied goes from it too.
   const [events, own, theirs] = await Promise.all([this.db.query(`SELECT e.id, e.kind, e.body, e.shared, e.metadata, dr.name AS driver, ${NAME('sa')} AS safety, ${NAME('a')} AS "by", e."createdAt", e."clearedAt", ${NAME('b')} AS "clearedBy", e."clearReason"
     FROM load_recovery_events e LEFT JOIN users a ON a.id = e."actorId" LEFT JOIN users b ON b.id = e."clearedBy"
@@ -95,10 +95,12 @@ export class LoadRecoveryService {
    // Once it is finished or not needed, neither warning asks anything of anyone.
    // Waiting for its amounts keeps nobody busy, so only the same load is still worth saying.
    over ? { reported: [], busy: [] } : this.matches(row.status === 'AMOUNTS' ? { loadNumber: row.loadNumber, mcId: row.mcId } : row, id),
-   row.status === 'ON_THE_WAY' && given ? this.matches({ driverName: given.name, phone: given.phone, truckNumber: given.truckNumber }, id) : { busy: [] }]);
+   row.status === 'ON_THE_WAY' && given?.kind === 'RECOVERY' ? this.matches({ driverName: given.name, phone: given.phone, truckNumber: given.truckNumber }, id) : { busy: [] }]);
   const warnings = { reported: own.reported, busy: [...own.busy, ...theirs.busy.filter(item => !own.busy.some(other => other.id === item.id && other.name === item.name))] };
-  return { recovery: { ...row, numberLabel: loadRecoveryNumber(row.number) }, events, warnings, mine: row.managerId === user.id, asked: row.status === 'FINDING' ? asked : [], given, offer: miles && offerOf(miles),
-   can: { notNeeded: ['NEW', 'FINDING'].includes(row.status) && !given } };
+  return { recovery: { ...row, numberLabel: loadRecoveryNumber(row.number) }, events, warnings, mine: row.managerId === user.id, asked: row.status === 'FINDING' ? asked : [], given, driving, earlier, offer: miles && offerOf(miles), firstPayCents: miles && firstPayOf(miles),
+   // Whose truck stopped last: another driver can take the load by driving it, and the broker is asked about any other truck or MC.
+   stopped: { ...stopped, mc: stopped.mcId === row.mcId ? row.mc : earlier.find(one => one.id === stopped.id)?.mc ?? null },
+   can: { notNeeded: ['NEW', 'FINDING'].includes(row.status) && !earlier.length, putBack } };
  }
 
  /** New load recovery: whoever starts it is its recovery manager, and it begins in Finding a driver. */
@@ -130,8 +132,15 @@ export class LoadRecoveryService {
    };
    for (const field of [...RECOVERY_FIELDS, ...Object.keys(DRIVER_FIELDS) as (keyof typeof DRIVER_FIELDS)[]]) if (typed[field] !== before[field]) changed.push(field);
    if (!changed.length) return { id, version: recovery.version };
+   const truck = changed.includes('truckNumber') || changed.includes('truckType');
+   if (truck && recovery.status === 'ON_THE_WAY') {
+    const [driving]: unknown[] = await em.query(`SELECT 1 FROM load_recovery_drivers WHERE "recoveryId" = $1 AND kind = 'FIRST' AND "expectedAt" IS NOT NULL`, [id]);
+    if (driving) throw new ConflictException(`${first(before.driverName as string | null)} is driving again. Change the truck with Edit under First driver is driving again, so Safety is asked.`);
+   }
    await save('load_recoveries', 'id = $1', RECOVERY_FIELDS.map(field => [field, typed[field], before[field]]));
    await save('load_recovery_drivers', `"recoveryId" = $1 AND kind = 'FIRST'`, (Object.entries(DRIVER_FIELDS) as [keyof typeof DRIVER_FIELDS, string][]).map(([field, column]) => [column, typed[field], before[field]]));
+   // The same truck, corrected: whoever took the load by driving it drives the corrected one.
+   if (truck) await em.query(`UPDATE load_recovery_drivers SET "truckNumber" = $2, "truckType" = $3 WHERE "recoveryId" = $1 AND kind = 'RECOVERY' AND ${sameSql('"truckNumber"')} = $4`, [id, typed.truckNumber, typed.truckType, same(before.truckNumber as string | null)]);
    if (changed.includes('dispatcherId')) await em.query(`UPDATE load_recoveries SET "dispatcherRemoved" = false WHERE id = $1`, [id]);
    await addEvent(em, user, id, 'DETAILS_CHANGED', null, { fields: changed });
    return { id, version: await movedVersion(em, id) };
@@ -169,7 +178,7 @@ export class LoadRecoveryService {
   requireLoadRecovery(user);
   return this.db.transaction(async em => {
    const recovery = await lockRecovery(em, id, dto.version);
-   const [{ given }]: { given: boolean }[] = await em.query(`SELECT EXISTS(SELECT 1 FROM load_recovery_drivers WHERE "recoveryId" = $1 AND kind IN ('RECOVERY','CARRIER')) AS given`, [id]);
+   const [{ given }]: { given: boolean }[] = await em.query(`SELECT EXISTS(SELECT 1 FROM load_recovery_drivers WHERE "recoveryId" = $1 AND ${HAD_LOAD}) AS given`, [id]);
    if (!['NEW', 'FINDING'].includes(recovery.status) || given) throw new ConflictException('Only a load nobody else has had can be marked as not needed.');
    await em.query(`UPDATE load_recoveries SET status = 'NOT_NEEDED' WHERE id = $1`, [id]);
    await freeDrivers(em, id);
