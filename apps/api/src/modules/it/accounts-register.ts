@@ -13,7 +13,7 @@ import { NoSsn } from '../safety/pii';
 import { closeCompanyAccount } from '../company-accounts/accounts';
 import { CompanyAccount } from '../company-accounts/company-accounts.entity';
 import { DispatchMember } from '../dispatch/dispatch.entity';
-import { CHANGED, checkCloseable, closedCompanyRecords, closingOf, keyOf, lockAnswer, mainKeySql, onlyElsewhere, openCompanyRecords, readCoverage, recordsOf, removeClosure, saveClosure, type AccountKind } from './account-closures';
+import { CHANGED, checkCloseable, closedCompanyRecords, closingOf, keyOf, lockAnswer, mainKeySql, onlyElsewhere, openCompanyRecords, readCoverage, recordsOf, removeClosure, saveClosure, type AccountKind, type CompanyRecord } from './account-closures';
 import { heldByTwo } from './held-by-two';
 import { billingOf, changeSeatCount, seatCountSql, seatsUsedSql } from '../load-boards/seats';
 
@@ -283,7 +283,7 @@ export class AccountsRegisterService {
    * readRefusal: why the last read of Google or RingCentral refuses it (section 99, RegisterSaysService), after every reason of the records' own.
    * Close the record (dto.recordOnly) closes only those records: a read says it is off, so there is no answer of IT's to keep.
    */
-  async recordClosed(user: { id: string }, dto: ClosureDto, readRefusal: string | null = null) {
+  async recordClosed(user: { id: string }, dto: ClosureDto, readRefusal: (mine: CompanyRecord[]) => string | null) {
     const key = keyOf(dto.kind, dto.value);
     return this.db.transaction(async em => {
       await lockAnswer(em, dto.kind, key);
@@ -292,7 +292,7 @@ export class AccountsRegisterService {
       for (const id of (before?.holders ?? []).map(holder => holder.memberId).sort()) await em.getRepository(DispatchMember).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       for (const id of records.map(record => record.id).sort()) await em.getRepository(CompanyAccount).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       const now = await openCompanyRecords(em), account = checkCloseable(await this.find(em, dto.kind, key), now, dto.seen, !!dto.recordOnly);
-      if (readRefusal) throw new ConflictException(readRefusal);
+      const refusal = readRefusal(recordsOf(account, now)); if (refusal) throw new ConflictException(refusal);
       for (const record of recordsOf(account, now)) await closeCompanyAccount(em, user.id, (await em.getRepository(CompanyAccount).findOneBy({ id: record.id }))!);
       if (dto.recordOnly) return { closed: true };
       const [boxes] = await em.query(`DELETE FROM company_mailboxes WHERE kind = $1 AND "valueKey" = $2 RETURNING id`, [dto.kind, key]) as [{ id: string }[], number];

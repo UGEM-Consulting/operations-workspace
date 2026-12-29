@@ -11,8 +11,8 @@ import { useKeepWindowOpen } from '../shell-context';
 const sizes = { sm: 'sm:max-w-[440px]', md: 'sm:max-w-[560px]', lg: 'sm:max-w-[720px]' };
 
 /** Native modal semantics, focus restoration and one consistent discard guard. A tone makes it an alert dialog with an icon. */
-export function Dialog({ open, onClose, title, description, size = 'md', tone, busy = false, protectChanges = true, changed = false, closeLabel = 'Cancel', focusTitle = false, actions, children }: {
-  open: boolean; onClose: () => void; title: string; description?: ReactNode; size?: keyof typeof sizes; tone?: 'danger' | 'warning';
+export function Dialog({ open, onClose, title, description, describedBy, size = 'md', tone, busy = false, protectChanges = true, changed = false, closeLabel = 'Cancel', focusTitle = false, actions, children }: {
+  open: boolean; onClose: () => void; title: string; description?: ReactNode; /** Ids of the text inside that must be heard as it opens, when no field links it. */ describedBy?: string; size?: keyof typeof sizes; tone?: 'danger' | 'warning';
   busy?: boolean; protectChanges?: boolean; /** Holds changes made before it opened (an earlier step of the same form), so closing asks from the start. */ changed?: boolean; closeLabel?: string; /** Opens with focus on the title, not the first field, when what the dialog says must be heard first. */ focusTitle?: boolean; actions?: ReactNode; children: ReactNode;
 }) {
   useKeepWindowOpen(open && busy);
@@ -78,13 +78,13 @@ export function Dialog({ open, onClose, title, description, size = 'md', tone, b
   }
   if (!open) return null;
   const Icon = tone === 'danger' ? CircleAlert : TriangleAlert;
-  return <dialog ref={ref} role={tone ? 'alertdialog' : undefined} aria-labelledby={`${id}-title`} aria-describedby={description ? `${id}-description` : undefined}
+  return <dialog ref={ref} role={tone ? 'alertdialog' : undefined} aria-labelledby={`${id}-title`} aria-describedby={[description && `${id}-description`, describedBy].filter(Boolean).join(' ') || undefined}
     onCancel={event => { event.preventDefault(); close(); }}
     // text-left: a dialog opened from a right-aligned table cell (row actions) would otherwise inherit that alignment.
     className={cn('fixed inset-0 m-auto h-dvh max-h-dvh w-full max-w-none flex-col border-0 bg-card p-0 text-left text-card-foreground shadow-lg backdrop:bg-overlay open:flex sm:h-fit sm:max-h-[90dvh] sm:w-[calc(100%_-_2rem)] sm:rounded-lg sm:border', sizes[size])}>
     <div className="flex shrink-0 items-start justify-between gap-4 border-b px-4 py-4 sm:px-6">
       {tone && <span aria-hidden="true" className={cn('grid size-9 shrink-0 place-items-center rounded-full', tone === 'danger' ? 'bg-danger-background text-danger' : 'bg-warning-background text-warning')}><Icon className="size-5" /></span>}
-      <div className="min-w-0 flex-1"><h2 ref={heading} tabIndex={-1} id={`${id}-title`} className="text-[17px] font-semibold leading-6 outline-none">{title}</h2>{description && <p id={`${id}-description`} className="mt-1 text-sm leading-6 text-muted-foreground">{description}</p>}</div>
+      <div className="min-w-0 flex-1"><h2 ref={heading} tabIndex={-1} id={`${id}-title`} className="text-[17px] font-semibold leading-6 outline-none [overflow-wrap:anywhere]">{title}</h2>{description && <p id={`${id}-description`} className="mt-1 text-sm leading-6 text-muted-foreground">{description}</p>}</div>
       <Button type="button" variant="ghost" size="icon" className="shrink-0" disabled={busy} aria-label={`Close ${title.toLowerCase()}`} onClick={close}><X aria-hidden="true" className="size-5" /></Button>
     </div>
     <div className="relative min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 [&:has(>fieldset:only-child:empty)]:py-0 [&:has(>fieldset:only-child>.sr-only:only-child)]:py-0" aria-busy={busy}>

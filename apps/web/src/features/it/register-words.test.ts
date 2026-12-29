@@ -60,19 +60,20 @@ const closingOf = (values: Closing['values'], over: Partial<Closing> = {}): Clos
 const PAGE = 'On Casey’s page, the account at Lakeside Logistics then shows as Closed. Only an administrator can undo that, with Open again on that page.';
 test('Confirm it’s off says where to look, and what the answer does', () => {
   const own = part('NUMBER', '+1 202 555 0181');
-  assert.deepEqual(closeWords(account({ reason: 'NO_REMOVAL' }), closingOf([own]), 'Bluebird', 2026), { title: 'Confirm (202) 555-0181 is off?', description: 'RingCentral number · Casey Hart, left Dec 19', signsIn: [],
+  assert.deepEqual(closeWords(account({ reason: 'NO_REMOVAL' }), closingOf([own]), { mcName: 'Bluebird' }, 2026), { title: 'Confirm (202) 555-0181 is off?', description: 'RingCentral number · Casey Hart, left Dec 19', signsIn: [],
     unchecked: { title: 'The workspace can’t check this account', text: 'Nothing flags it again while that is so.' },
-    lines: ['Look in Bluebird’s RingCentral first: the user is disabled or deleted, or the number was released.', 'This saves your answer in the workspace and changes nothing in RingCentral.'] });
-  assert.equal(closeWords(ofEmail(), closingOf([EMAIL]), null, 2026).lines[0], 'Look in Google first: suspended, archived or deleted all count as off.');
+    lines: ['Look in Bluebird’s RingCentral first: it counts as off if the user is disabled or deleted, or the number was released.', 'This saves your answer in the workspace and changes nothing in RingCentral.'] });
+  assert.equal(closeWords(ofEmail(), closingOf([EMAIL]), {}, 2026).lines[0], 'Look in Google first: suspended, archived or deleted all count as off.');
   // An account at another company: one answer for both, naming both, and what it does on their page.
-  const both = closeWords(ofEmail(), closingOf([EMAIL, NUMBER], { note: false, companies: LAKESIDE }), null, 2026);
+  const both = closeWords(ofEmail(), closingOf([EMAIL, NUMBER], { note: false, companies: LAKESIDE }), {}, 2026);
   assert.deepEqual([both.title, both.description, both.unchecked.title], ['Confirm casey@lakeside.example.test and (202) 555-0122 are off?', 'Company email and RingCentral number · Casey Hart, left Dec 19', 'The workspace can’t check these accounts']);
-  assert.deepEqual(both.lines, ['Look in Lakeside Logistics’ Google first: casey@lakeside.example.test is suspended, archived or deleted.', 'Then look in Lakeside Logistics’ RingCentral: the user of (202) 555-0122 is disabled or deleted, or the number was released.',
+  assert.deepEqual(both.lines, ['Look in Lakeside Logistics’ Google first: casey@lakeside.example.test counts as off if it is suspended, archived or deleted.', 'Then look in Lakeside Logistics’ RingCentral: (202) 555-0122 counts as off if its user is disabled or deleted, or the number was released.',
     `This saves your answer in the workspace and changes nothing in Google or RingCentral. ${PAGE}`]);
 });
 test('Confirm it’s off asks only about what no read and nobody here answers', () => {
-  const words = (number: Partial<typeof NUMBER>) => closeWords(ofEmail(), closingOf([EMAIL, { ...NUMBER, ...number }], { companies: LAKESIDE }), null, 2026);
-  for (const [number, line] of [[{ read: 'OFF', state: 'DISABLED' }, 'RingCentral says (202) 555-0122 is off already.'], [{ here: ['Riley Stone'], closes: false }, 'Riley Stone holds or uses (202) 555-0122 now, so leave it on in RingCentral.']] as const) {
+  const words = (number: Partial<typeof NUMBER>) => closeWords(ofEmail(), closingOf([EMAIL, { ...NUMBER, ...number }], { companies: LAKESIDE }), {}, 2026);
+  for (const [number, line] of [[{ read: 'OFF', state: 'DISABLED' }, 'RingCentral says (202) 555-0122 is off already.'], [{ read: 'SOMEONE_ELSE', closes: false }, 'RingCentral says (202) 555-0122 is someone else’s now.'], [{ read: 'MAILBOX', closes: false }, '(202) 555-0122 is recorded as a company line, so leave it on in RingCentral.'],
+    [{ here: ['Riley Stone'], closes: false }, 'Riley Stone holds or uses (202) 555-0122 now, so leave it on in RingCentral.']] as const) {
     const { title, lines } = words(number as Partial<typeof NUMBER>);
     assert.equal(title, 'Confirm casey@lakeside.example.test is off?'); assert.ok(lines.includes(line), line);
     assert.equal(lines.some(text => text.includes('the number was released')), false); assert.ok(lines.at(-1)!.startsWith('This saves your answer in the workspace and changes nothing in Google. '));
@@ -83,6 +84,15 @@ test('Confirm it’s off asks only about what no read and nobody here answers', 
   assert.equal(saved({}), 'casey@lakeside.example.test and (202) 555-0122 are confirmed off. They are under Company emails and RingCentral numbers.');
   for (const number of [{ closes: false }, { read: 'OFF' }]) assert.equal(saved(number), 'casey@lakeside.example.test is confirmed off. It is under Company emails.');
 });
+test('Confirm it’s off: a number released isn’t enough while their own user was still on', () => {
+  const { lines } = closeWords(account({ value: NUMBER.value, reason: 'NO_REMOVAL' }), closingOf([NUMBER]), { mcName: 'Bluebird', ownSeen: true }, 2026);
+  assert.equal(lines[0], 'Look in Bluebird’s RingCentral first: Casey’s own user must be disabled or deleted. It isn’t enough that this number was released.');
+});
+test('Confirm it’s off names every account it closes, on one page or two', () => {
+  const last = (companies: Closing['companies']) => closeWords(ofEmail(), closingOf([EMAIL], { companies }), {}, 2026).lines.at(-1)!;
+  assert.ok(last([...LAKESIDE, { name: 'Casey Hart', company: 'Bluebird' }]).endsWith('On Casey’s page, the accounts at Lakeside Logistics and Bluebird then show as Closed. Only an administrator can undo that, with Open again on that page.'));
+  assert.ok(last([...LAKESIDE, { name: 'Drew Park', company: 'Bluebird' }]).endsWith('On their pages, Casey Hart’s account at Lakeside Logistics and Drew Park’s account at Bluebird then show as Closed. Only an administrator can undo that, with Open again there.'));
+});
 test('Close the record says what the read says, and what closing the record is for', () => {
   const words = (state: string) => recordWords(ofEmail(), closingOf([{ ...EMAIL, read: 'OFF', state }], { companies: LAKESIDE }), 2026);
   assert.deepEqual(words('SUSPENDED'), { title: 'Close the record of casey@lakeside.example.test?', description: 'Casey Hart, left Dec 19 · Account at Lakeside Logistics', signsIn: [],
@@ -90,6 +100,10 @@ test('Close the record says what the read says, and what closing the record is f
   assert.match(words('NOT_FOUND').lines[0], /^Google says it isn’t there\. /);
   // From its number's row, the email is named.
   assert.match(recordWords(account({ value: NUMBER.value }), closingOf([{ ...NUMBER, read: 'OFF', state: 'DISABLED' }, { ...EMAIL, read: 'OFF', state: 'SUSPENDED' }], { companies: LAKESIDE })).lines[0], /^RingCentral says it is disabled\. .* casey@lakeside\.example\.test can then be given to someone else\.$/);
+  // One record holds both; an email that is someone else's now, or the company's own, isn't free to give.
+  const row = (read: string) => recordWords(account({ value: NUMBER.value }), closingOf([{ ...NUMBER, read: 'OFF', state: 'DISABLED' }, { ...EMAIL, read, closes: read === 'OFF' }], { companies: LAKESIDE })).lines;
+  assert.equal(row('OFF')[1], 'Google says casey@lakeside.example.test is off already. The record holds both, so both are closed.'); assert.match(row('OFF')[2], /^It changes nothing in Google or RingCentral\. /);
+  for (const read of ['SOMEONE_ELSE', 'MAILBOX']) assert.equal(row(read).some(line => line.includes('given to someone else') || line.includes('both')), false, read);
   assert.equal(closedWords(ofEmail(), closingOf([{ ...EMAIL, read: 'OFF' }], { companies: LAKESIDE }), true), 'The record of casey@lakeside.example.test is closed. It is under Company emails.');
 });
 test('says when someone left, where it is recorded and who uses it', () => {
@@ -119,7 +133,7 @@ test('a row closed already, recorded as closed again: both windows name who left
   const gone = { memberId: 'm9', name: 'Casey Hart', status: 'LEFT', sources: ['IT'], closed: true, leftOn: '2026-12-20' };
   for (const reason of ['CLOSED_BY_REMOVAL', 'CLOSED_ELSEWHERE', 'CHECKED']) {
     const row = account({ state: 'CLOSED', reason, holders: [gone] } as unknown as Partial<Account>);
-    assert.match(closeWords(row, { seen: 's', note: true, companies: [], values: [{ kind: 'NUMBER', value: '5550100144', covered: false, here: [], seats: [], closes: true }] }, null, 2026).description, /Casey Hart, left Dec 20/);
+    assert.match(closeWords(row, { seen: 's', note: true, companies: [], values: [{ kind: 'NUMBER', value: '5550100144', covered: false, here: [], seats: [], closes: true }] }, {}, 2026).description, /Casey Hart, left Dec 20/);
     assert.equal(olderAnswer(row), true);
   }
   assert.equal(olderAnswer(account({ state: 'CLOSED', reason: 'CHECKED', holders: [{ ...gone, closed: false }] } as unknown as Partial<Account>)), false);

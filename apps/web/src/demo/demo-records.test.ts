@@ -284,6 +284,9 @@ describe('live demo records', () => {
       assert.deepEqual(says.lists.map(entry => entry.key), ['STILL_ON', 'BY_HAND', 'FIX']);
       for (const state of ['ON', 'OFF', 'SUSPENDED', 'DISABLED', 'SOMEONE_ELSE']) assert.ok(says.lines.some(line => line.state === state), state);
       assert.ok(says.lines.some(line => line.known) && says.lines.some(line => line.openAt) && says.lines.some(line => line.read?.ownUser) && says.lines.some(line => line.read?.signedInAfter) && says.lines.some(line => line.read?.since));
+      // Close the record: its window says how the read found it.
+      const closes = says.lines.find(line => line.button === 'CLOSE_RECORD')!, own = list.accounts.find(account => `${account.kind}:${account.value}` === closes.id)!;
+      assert.deepEqual(own.closing!.values.filter(value => value.value === own.value).map(value => [value.read, value.state]), [['OFF', 'SUSPENDED']]);
       const inRc = rcCompareSchema.parse(await read('ringcentral/compare', role)), red = inGoogle.rows.filter(row => row.kind === 'LEFT_ACTIVE').length + inRc.rows.filter(row => row.kind === 'LEFT_ENABLED').length;
       assert.equal(says.lists[0].rows.length, red); assert.equal(says.counts.stillOn + says.counts.marked, red);
       const ids = new Set([...list.accounts.map(account => `${account.kind}:${account.kind === 'EMAIL' ? account.value : account.value.replace(/\D/g, '').slice(-10)}`), ...says.extras.map(extra => extra.id), ...list.seats.map(seat => seat.id), ...list.boards.map(board => board.id)]);

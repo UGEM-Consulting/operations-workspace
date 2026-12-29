@@ -564,13 +564,18 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     expect(await registered(HARBOR)).toMatchObject({ state: 'CLOSED', reason: 'CLOSED_ELSEWHERE' });
     expect(await registered('desk@mesa.example.test')).toMatchObject({ state: 'IN_USE', reason: 'KEPT_FOR', keptFor: [{ memberId: blake, name: 'Blake Hart' }] });
     expect(await registered(RIDGE)).toMatchObject({ state: 'IN_USE', reason: 'KEPT_FOR', keptFor: [{ memberId: jordan, name: 'Jordan Hart' }] });
-    // Record as closed (section 87) never closes one kept for someone; once nobody needs it, it does.
-    const recordClosed = (seen: string) => agents.it.post('/api/accounts-register/closures').set(headers).send({ kind: 'EMAIL', value: 'desk@mesa.example.test', seen });
+    // Confirm it’s off (section 87) never closes one kept for someone; once nobody needs it, it does.
+    const recordClosed = (seen: string, recordOnly?: unknown) => agents.it.post('/api/accounts-register/closures').set(headers).send({ kind: 'EMAIL', value: 'desk@mesa.example.test', seen, recordOnly });
     expect((await registered('desk@mesa.example.test'))!.closing).toBeNull();
     expect((await recordClosed('0'.repeat(64)).expect(409)).body.message).toBe('IT kept desk@mesa.example.test open for Blake Hart, so it can’t be confirmed as off.');
+    expect((await recordClosed('0'.repeat(64), true).expect(409)).body.message).toBe('IT kept desk@mesa.example.test open for Blake Hart, so its record can’t be closed.');
     await db.query(`UPDATE member_shared_accounts SET "endedAt" = now(), "endedHow" = 'STOPPED' WHERE "memberId" = $1`, [blake]);
     const keptOpen = await registered('desk@mesa.example.test');
     expect(keptOpen).toMatchObject({ state: 'LEFT_OPEN', reason: 'KEPT_OPEN', keptFor: [] });
+    // Close the record over HTTP (section 99): only while a read says it is off, and a flag of its own.
+    expect((await recordClosed(keptOpen!.closing.seen, true).expect(409)).body.message).toBe('The workspace can’t check it now. Use Confirm it’s off.');
+    await recordClosed(keptOpen!.closing.seen, 'yes').expect(400);
+    expect(await registered('desk@mesa.example.test')).toMatchObject({ state: 'LEFT_OPEN' });
     await recordClosed(keptOpen!.closing.seen).expect(200);
     expect(await registered('desk@mesa.example.test')).toMatchObject({ state: 'CLOSED', reason: 'CLOSED_ELSEWHERE' });
     expect((await page(memberId)).companyAccounts.find((row: Row) => row.companyEmail === 'desk@mesa.example.test').keptBy).toEqual([]);
