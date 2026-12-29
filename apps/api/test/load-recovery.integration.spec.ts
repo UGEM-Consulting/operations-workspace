@@ -385,10 +385,10 @@ integration('Load recovery (disposable PostgreSQL)', () => {
 
   it('works out what a dialog shows while it is typed, and saves nothing', async () => {
     const { id } = await start(), work = async (body: Row) => (await send('post', `/${id}/calculate`, body, 200)).body;
-    expect(await work({ pay: '3000' })).toEqual({ split: null, offer: null, extraCents: null, emptyCents: null, partCents: null, keepsCents: null, driverCents: null });
+    expect(await work({ pay: '3000' })).toEqual({ split: null, milesLeft: null, offer: null, extraCents: null, emptyCents: null, partCents: null, keepsCents: null, driverCents: null });
     expect(await work({ price: '5000', wholeMiles: '1000', milesDriven: '500', pay: '2200' })).toMatchObject({ offer: { milesLeft: 500, payCents: 250000 }, extraCents: -30000 });
     await send('patch', `/${id}/price-miles`, { ...trip(), version: 1 }, 200);
-    expect(await work({ pay: '3000', emptyMiles: '80', emptyRate: '5', miles: '200' })).toEqual({ split: null, offer: { milesLeft: 500, payCents: 250000, perMileCents: 500 }, extraCents: 50000, emptyCents: 40000, partCents: 120000, keepsCents: null, driverCents: null });
+    expect(await work({ pay: '3000', emptyMiles: '80', emptyRate: '5', miles: '200' })).toEqual({ split: null, milesLeft: 500, offer: { milesLeft: 500, payCents: 250000, perMileCents: 500 }, extraCents: 50000, emptyCents: 40000, partCents: 120000, keepsCents: null, driverCents: null });
     expect((await work({ pay: '3000', miles: '501' })).partCents).toBeNull(); expect((await work({ price: null })).offer).toBeNull();
     expect(await version(id)).toBe(2);
   });
