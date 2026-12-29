@@ -85,8 +85,11 @@ test('Confirm it’s off asks only about what no read and nobody here answers', 
   for (const number of [{ closes: false }, { read: 'OFF' }]) assert.equal(saved(number), 'casey@lakeside.example.test is confirmed off. It is under Company emails.');
 });
 test('Confirm it’s off: a number released isn’t enough while their own user was still on', () => {
-  const { lines } = closeWords(account({ value: NUMBER.value, reason: 'NO_REMOVAL' }), closingOf([NUMBER]), { mcName: 'Bluebird', ownSeen: true }, 2026);
+  const { lines } = closeWords(account({ value: NUMBER.value, reason: 'NO_REMOVAL' }), closingOf([NUMBER]), { mcName: 'Bluebird', ownSeen: () => true }, 2026);
   assert.equal(lines[0], 'Look in Bluebird’s RingCentral first: Casey’s own user must be disabled or deleted. It isn’t enough that this number was released.');
+  // One answer for both halves: said from the email's row too.
+  const both = closeWords(ofEmail(), closingOf([EMAIL, NUMBER], { companies: LAKESIDE }), { ownSeen: value => value.kind === 'NUMBER' }, 2026);
+  assert.equal(both.lines[1], 'Then look in Lakeside Logistics’ RingCentral: Casey’s own user must be disabled or deleted. It isn’t enough that (202) 555-0122 was released.');
 });
 test('Confirm it’s off names every account it closes, on one page or two', () => {
   const last = (companies: Closing['companies']) => closeWords(ofEmail(), closingOf([EMAIL], { companies }), {}, 2026).lines.at(-1)!;
@@ -101,9 +104,10 @@ test('Close the record says what the read says, and what closing the record is f
   // From its number's row, the email is named.
   assert.match(recordWords(account({ value: NUMBER.value }), closingOf([{ ...NUMBER, read: 'OFF', state: 'DISABLED' }, { ...EMAIL, read: 'OFF', state: 'SUSPENDED' }], { companies: LAKESIDE })).lines[0], /^RingCentral says it is disabled\. .* casey@lakeside\.example\.test can then be given to someone else\.$/);
   // One record holds both; an email that is someone else's now, or the company's own, isn't free to give.
-  const row = (read: string) => recordWords(account({ value: NUMBER.value }), closingOf([{ ...NUMBER, read: 'OFF', state: 'DISABLED' }, { ...EMAIL, read, closes: read === 'OFF' }], { companies: LAKESIDE })).lines;
+  const row = (read: string) => recordWords(account({ value: NUMBER.value }), closingOf([{ ...NUMBER, read: 'OFF', state: 'DISABLED' }, { ...EMAIL, read, closes: read !== 'MAILBOX' }], { companies: LAKESIDE })).lines;
   assert.equal(row('OFF')[1], 'Google says casey@lakeside.example.test is off already. The record holds both, so both are closed.'); assert.match(row('OFF')[2], /^It changes nothing in Google or RingCentral\. /);
-  for (const read of ['SOMEONE_ELSE', 'MAILBOX']) assert.equal(row(read).some(line => line.includes('given to someone else') || line.includes('both')), false, read);
+  assert.equal(row('SOMEONE_ELSE')[1], 'Google says casey@lakeside.example.test is someone else’s now. The record holds both, so both are closed.');
+  for (const read of ['SOMEONE_ELSE', 'MAILBOX']) assert.equal(row(read).some(line => line.includes('given to someone else') || line.includes('off already')), false, read);
   assert.equal(closedWords(ofEmail(), closingOf([{ ...EMAIL, read: 'OFF' }], { companies: LAKESIDE }), true), 'The record of casey@lakeside.example.test is closed. It is under Company emails.');
 });
 test('says when someone left, where it is recorded and who uses it', () => {

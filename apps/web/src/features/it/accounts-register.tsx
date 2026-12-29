@@ -55,7 +55,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
   const boardOf = (seat: Seat) => data.boards.find(board => board.id === seat.accountId);
   const attention = data.accounts.filter(flagged), held = attention.filter(account => account.heldBy), over = data.boards.filter(isOver), seatsLeft = data.seats.filter(seat => seat.memberStatus === 'LEFT');
   const total = attention.length + over.length + seatsLeft.length, blind = unchecked(data.boards);
-  const says = data.says, lines = new Map(says?.lines.map(line => [line.id, line])), lineOf = (account: Account) => lines.get(saysId(account));
+  const says = data.says, lines = new Map(says?.lines.map(line => [line.id, line])), lineOf = (account: Pick<Account, 'kind' | 'value'>) => lines.get(saysId(account));
   const hit = (account: Account) => lineMatches(account, lineOf(account), search);
   const matches = (row: ListRow) => row.type === 'ACCOUNT' ? hit(row.account) : row.type === 'SEAT' ? seatMatches(row.seat, row.board, search) : row.type === 'BOARD' ? boardMatches(row.board, data.seats, search)
     : accountMatches({ value: row.extra.number, holders: [row.extra], users: [] }, search);
@@ -128,6 +128,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     if (line) return lineActions(account, line);
     const toMailbox = (menu: boolean) => ask({ as: 'mailbox', account, row, menu });
     // Without what the reads say, Confirm it’s off isn’t offered: its window couldn’t say what they check, and the save asks them too.
+    if (account.closing) return actions(row, about, removal && open(removal, 'Open removal', about), canChange && offersMailbox(account) ? [{ label: `Record as ${owned(account.kind)}`, icon: account.kind === 'NUMBER' ? Phone : Mail, onSelect: () => toMailbox(true) }] : []);
     if (offersMailbox(account)) return actions(row, about, canChange ? <Button size="sm" variant="outline" className={wide} aria-label={`Record as ${owned(account.kind)}: ${about}`} onClick={() => toMailbox(false)}>Record as {owned(account.kind)}</Button>
       : removal && open(removal, 'Open removal', about), canChange && removal ? [{ label: 'Open removal', icon: ExternalLink, onSelect: () => router.push(removal) }] : []);
     if (nobodyHere(account)) return actions(row, about, removal && open(removal, 'Open removal', about));
@@ -185,7 +186,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
   const body = (text: ReactNode, field?: ReactNode) => <div ref={errorBox} className="space-y-3"><Notice message={error} error />{!refused && text}{!refused && field}</div>;
   const button = (words: string, onClick: () => void, variant?: 'outline', disabled = false) => refused ? undefined : <Button variant={variant} disabled={pending || disabled} onClick={onClick}>{pending ? 'Saving…' : words}</Button>;
   const dialog = { open: true, size: 'sm' as const, onClose: close, busy: pending, protectChanges: false, closeLabel: refused ? 'Close' : 'Cancel' };
-  const closing = asking?.as === 'close' && asking.account.closing ? { ...closeWords(asking.account, asking.account.closing, { mcName: lineOf(asking.account)?.unread?.mcName, ownSeen: lineOf(asking.account)?.ownSeen }), saved: closedWords(asking.account, asking.account.closing), seen: asking.account.closing.seen, note: asking.account.closing.note } : null;
+  const closing = asking?.as === 'close' && asking.account.closing ? { ...closeWords(asking.account, asking.account.closing, { mcName: lineOf(asking.account)?.unread?.mcName, ownSeen: value => !!lineOf(value)?.ownSeen }), saved: closedWords(asking.account, asking.account.closing), seen: asking.account.closing.seen, note: asking.account.closing.note } : null;
   const record = asking?.as === 'record' && asking.account.closing ? { ...recordWords(asking.account, asking.account.closing), saved: closedWords(asking.account, asking.account.closing, true), seen: asking.account.closing.seen } : null;
   const openRemoval = toRemoval && <Button asChild className="w-full sm:w-auto"><Link href={`/it/tasks/removals/${toRemoval}`}>Open removal</Link></Button>;
   const staysOn = asking?.as === 'mailbox' && lineOf(asking.account)?.state === 'ON';

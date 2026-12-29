@@ -108,14 +108,14 @@ function pageWords(companies: Closing['companies']): string {
 /** Who left, and when. */
 const whoLeft = (account: Account, year: number) => leavers(account).map(holder => `${holder.name}, ${leftWords(holder, year)}`).join('; ');
 const stillSigns = (closing: Closing) => closing.values.filter(value => !value.here.length && value.seats.length).map(value => `${closing.values.length > 1 ? showAccount(value) : 'It'} still signs in to ${listOf(value.seats)}. Move or end that seat first if someone still needs it.`);
-/** What the Confirm it’s off window says: the API decides what it closes and what the reads say; this only words it. mcName: whose Google or RingCentral the row says wasn’t checked; ownSeen: their own RingCentral user was still on, without this number. */
-export function closeWords(account: Account, closing: Closing, { mcName = null, ownSeen = false }: { mcName?: string | null; ownSeen?: boolean } = {}, year = new Date().getFullYear()): { title: string; description: string; lines: string[]; signsIn: string[]; unchecked: { title: string; text: string } } {
+/** What the Confirm it’s off window says: the API decides what it closes and what the reads say; this only words it. mcName: whose Google or RingCentral the row says wasn’t checked; ownSeen: whether their own RingCentral user was still on, without that number. */
+export function closeWords(account: Account, closing: Closing, { mcName = null, ownSeen = () => false }: { mcName?: string | null; ownSeen?: (value: { kind: string; value: string }) => boolean } = {}, year = new Date().getFullYear()): { title: string; description: string; lines: string[]; signsIn: string[]; unchecked: { title: string; text: string } } {
   const { values, companies } = closing, check = values.filter(value => !value.here.length && !isOff(value)), answered = check.filter(value => value.closes), named = answered.length > 1 ? answered : [account];
   const where = (kind: string) => { const mc = companies.length === 1 ? companies[0].company : mcName; return `${mc ? `${whose(mc)} ` : ''}${service(kind)}`; };
   // What counts as off, never as if a read had said so.
   const many = check.length > 1, theirs = leavers(account).length === 1 ? whose(leavers(account)[0].name.split(' ')[0]) : 'their';
   const off = (value: Closing['values'][number]) => value.kind === 'EMAIL' ? many ? `${showAccount(value)} counts as off if it is suspended, archived or deleted` : 'suspended, archived or deleted all count as off'
-    : ownSeen && account.kind === 'NUMBER' && showAccount(value) === showAccount(account) ? `${theirs} own user must be disabled or deleted. It isn’t enough that this number was released`
+    : ownSeen(value) ? `${theirs} own user must be disabled or deleted. It isn’t enough that ${many ? showAccount(value) : 'this number'} was released`
       : `${many ? showAccount(value) : 'it'} counts as off if ${many ? 'its' : 'the'} user is disabled or deleted, or the number was released`;
   const lines = check.map((value, index) => `${index ? 'Then look' : 'Look'} in ${where(value.kind)}${index ? '' : ' first'}: ${off(value)}.`);
   // The other half of the same account: off by a read already, or someone's here now.
@@ -132,7 +132,7 @@ export function recordWords(account: Account, closing: Closing, year = new Date(
   const at = companies.map(item => companies.length > 1 ? `${whose(item.name)} account at ${item.company}` : `the account at ${item.company}`);
   return { title: `Close the record of ${showAccount(account)}?`, description: `${whoLeft(account, year)} · Account at ${listOf(companies.map(item => item.company))}`,
     lines: [`${service(account.kind)} says ${SAID[own?.state ?? ''] ?? 'it is off'}. This closes the workspace’s record of ${listOf(at)}.${email ? ` ${email === own ? 'Its email' : showAccount(email)} can then be given to someone else.` : ''}`,
-      ...(other ? [`${service(other.kind)} says ${showAccount(other)} is off already. The record holds both, so both are closed.`] : []),
+      ...(other ? [`${service(other.kind)} says ${showAccount(other)} is ${other.read === 'SOMEONE_ELSE' ? 'someone else’s now' : 'off already'}. The record holds both, so both are closed.`] : []),
       `It changes nothing in ${other ? 'Google or RingCentral' : service(account.kind)}. ${pageWords(companies)}`], signsIn: stillSigns(closing) };
 }
 

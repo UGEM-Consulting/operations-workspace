@@ -28,3 +28,11 @@ Pass 1, Dec 29, 2026, range f1d8b157..3c40dd43. Reviewers: engineer, architect, 
 
 ## Dropped
 - Close the record sent by hand for an account that is someone else's now: only a hand-made request reaches it. The save refuses it anyway since the fixes.
+
+## Pass 2 (range 3c40dd43..262cede1)
+Engineer, architect, tests, ux, accessibility and wording, each on its own findings: all fixed, no Blocker. Tests and accessibility had nothing new. The fixes themselves caused two, and one was only partly fixed; all three are fixed since:
+19. S99-3-19 Without the reads, Record as company mailbox was the main button of a leaver's row. It is in the menu again.
+20. S99-3-20 Close the record said "off already" of a half that is someone else's now. It says whose read it is.
+21. S99-3-21 "It isn't enough that this number was released" showed only from the number's row. It shows from the email's too.
+
+Later: S99-3-22, a row a removal closed, whose record was opened again and whose other half can't be checked, has no button. An administrator can close it on the person's page.

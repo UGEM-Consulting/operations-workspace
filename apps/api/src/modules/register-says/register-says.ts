@@ -131,7 +131,7 @@ export function readRefusal(kind: AccountKind, line: Pick<RegisterLine, 'state' 
   if (line?.state === 'ON') return line.read?.ownUser ? ownUser : `${name(kind)} says it is still on. Turn it off there first.`;
   if (other?.on) return other.ownUser ? ownUser : `${name(other.kind)} says its ${word(other.kind)} is still on. Turn that off first.`;
   if (!recordOnly) return line?.read ? `${name(kind)} checks this account now. Close this window to see what it says.` : null;
-  if (!line?.read) return 'The workspace can’t check it now. Use Confirm it’s off.';
+  if (!line?.read) return line?.button === 'CLOSE' ? 'The workspace can’t check it now. Use Confirm it’s off.' : CHANGED;
   return other ? `The workspace can’t check its ${word(other.kind)}. Use Confirm it’s off on the ${word(other.kind)}’s row.` : CHANGED;
 }
 

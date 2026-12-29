@@ -1735,6 +1735,10 @@ From S90 slice 2 (Dec 23):
 | 2026-12-29 | S99 slice 3 | accessibility | accessibility | Later | S99-3-15 A window’s key warning wasn’t linked to it | fixed for these windows |
 | 2026-12-29 | S99 slice 3 | architect | scope-value | Later | S99-3-16 covered was required, with no end date | fixed: optional; it.md says when to remove it |
 | 2026-12-29 | S99 slice 3 | tests | test-gap | Later | S99-3-17 Demo row and three wordings untested | fixed |
+| 2026-12-29 | S99 slice 3 | architect, ux, wording | missing-state | Should fix | S99-3-19 Without the reads, Record as company mailbox became the main button of a leaver’s row (from a fix) | fixed: in the menu |
+| 2026-12-29 | S99 slice 3 | engineer, ux, wording | wording | Should fix | S99-3-20 Close the record said "off already" of a half that is someone else’s now (from a fix) | fixed |
+| 2026-12-29 | S99 slice 3 | wording | wording | Should fix | S99-3-21 The own-user hint showed only from the number’s row | fixed |
+| 2026-12-29 | S99 slice 3 | engineer | missing-state | Later | S99-3-22 A removal-closed row opened again whose other half can’t be checked has no button; the person’s page can close it | later |
 | 2026-12-29 | S99 slice 3 | ux | missing-state | Later | S99-3-18 A typed note is lost on Cancel (since section 87) | later |
 
 From S92 slice 4 (Dec 23):

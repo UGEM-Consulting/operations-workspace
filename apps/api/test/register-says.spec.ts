@@ -105,7 +105,7 @@ describe('What the save refuses, by the row’s own rule (section 99, slice 3)',
     for (const row of [undefined, line('confirmed off', 'no read')!]) {
       expect(readRefusal('EMAIL', row, null, false)).toBeNull();
       expect(readRefusal('EMAIL', row, { kind: 'NUMBER', on: true, ownUser: false }, false)).toBe('RingCentral says its number is still on. Turn that off first.');
-      expect(readRefusal('EMAIL', row, null, true)).toBe('The workspace can’t check it now. Use Confirm it’s off.');
+      expect(readRefusal('EMAIL', row, null, true)).toBe(CHANGED);
     }
   });
   it('Close the record is there too when a finished removal lists it and its record was opened again', () => {
