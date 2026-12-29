@@ -58,3 +58,11 @@ The user asked for all nine improvements, and what "Record as closed" means. Rev
 | privacy-3 | The list of what the API answers was incomplete; "On leave" was new to IT | Listed by name; On leave taken out |
 
 Later points taken too: the badge's words, the CSV's limits, the warning on Record as company mailbox, one label for Who. Left for the user: whether the People tab is worth it beside the person's window and Dispatchers (the architect's Later point). It is a slice of its own, so it can be left out.
+
+### Pass 2 on the fixes (all groups)
+Security, the architect and the judge. No Blockers. Nine new Should fix, seven different points, all fixed; these last fixes were checked by the design session only (a third pass is for Blockers):
+- security-14, architect-18: Close the record was offered while the other half couldn't be checked. Now only when everything on the record reads as off, and the API refuses otherwise.
+- security-13, architect-20: some red rows had nothing to open on the compare pages, and home missed them. Both added.
+- security-15: turning checks off could turn an account that was on into "Off". It goes to Check by hand.
+- architect-19: a leaver's email passed to someone here could blame that person's phone user. Those emails are left out.
+- judge: the sample people contradicted each other between screens; Show in Needs attention could lead to a row a filter hides; "no new action" was untrue. Fixed.

@@ -5,7 +5,7 @@ const base = require('./pages98.cjs').find(x => x.name === 'RegisterAttentionScr
 const homeBase = require('./pages101.cjs').find(x => x.name === 'JobHealthHomeScreen');
 const G = 'Accounts register: what Google and RingCentral say';
 const EXTRA = '.says,.who>span.says{display:flex;gap:6px;align-items:flex-start;font:500 13px/20px var(--font-sans)}.says .uo-icon{width:16px;height:16px;flex:none;margin-top:2px}.says.d .uo-icon{color:var(--danger)}.says.w .uo-icon{color:var(--warning)}.says.o .uo-icon,.says.n .uo-icon{color:var(--muted-foreground)}.says.n{font-weight:400;color:var(--muted-foreground)}'
-  + '.lists{display:grid;gap:var(--space-5)}.bar2{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center}.bar2>:first-child{flex:0 1 400px}.bar2>:last-child{margin-left:auto}.tabsw{min-width:0}.showw{display:none}@media (max-width:1099px){.tabsw{display:none}.showw{display:block;max-width:320px}}.linkname{font:inherit;background:none;border:0;padding:0;color:inherit;text-decoration:underline;text-underline-offset:4px;text-align:left;cursor:pointer}.miss{color:var(--warning);font-weight:500}.acc{list-style:none;margin:0;padding:0;display:grid}.acc li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;padding:10px 0;border-top:1px solid var(--border)}.acc li:first-child{border-top:0}.acc li>.who{flex:1 1 230px}.reads{margin:0;font:400 13px/20px var(--font-sans);color:var(--muted-foreground)}.lh{display:grid;gap:2px}.lh h2{margin:0;font:600 16px/24px var(--font-sans)}.lh p{margin:0;font:400 13px/20px var(--font-sans);color:var(--muted-foreground)}'
+  + '.lists{display:grid;gap:var(--space-5)}.bar2{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center}.bar2>:first-child{flex:1 1 220px;max-width:400px}.bar2>:last-child{margin-left:auto}.tabsw{min-width:0}.showw{display:none}@media (max-width:1099px){.tabsw{display:none}.showw{display:block;max-width:320px}}.linkname{font:inherit;background:none;border:0;padding:0;color:inherit;text-decoration:underline;text-underline-offset:4px;text-align:left;cursor:pointer}.miss{color:var(--warning);font-weight:500}.acc{list-style:none;margin:0;padding:0;display:grid}.acc li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;padding:10px 0;border-top:1px solid var(--border)}.acc li:first-child{border-top:0}.acc li>.who{flex:1 1 230px}.reads{margin:0;font:400 13px/20px var(--font-sans);color:var(--muted-foreground)}.lh{display:grid;gap:2px}.lh h2{margin:0;font:600 16px/24px var(--font-sans)}.lh p{margin:0;font:400 13px/20px var(--font-sans);color:var(--muted-foreground)}'
   // The four lists' tables share one set of column widths, so they line up down the page.
   + '.lists table{table-layout:fixed;width:100%}.lists th:nth-child(2){width:18%}.lists th:nth-child(3){width:30%}.lists th:nth-child(4){width:264px}'
   + '.lists.ptab th:nth-child(1){width:23%}.lists.ptab th:nth-child(2){width:auto}.lists.ptab th:nth-child(3){width:23%}.lists.ptab th:nth-child(4){width:14%}.lists.ptab th:nth-child(5){width:112px}'
@@ -110,8 +110,8 @@ const EMAILS = shell(`${HEADER},
   h('div', { className: 'lists' }, h(U.Card, { title: 'Company emails', description: 'Each with who holds it and where it is recorded. For someone who left, also what Google says.', flush: true },
     ${TABLE('Company emails', EMAILROWS, false)}))`);
 const NUMBERROWS = [
-  ['(202) 555-0123, ext. 1231', ['Avery Cole', 'At another company'], USE, null, '', null, null],
-  ['(202) 555-0163, ext. 231', ['Chris Banks', 'At another company'], USE, null, '', null, null],
+  ['(202) 555-0123, ext. 1231', ['Reese Hale', 'At another company'], USE, null, '', null, null],
+  ['(202) 555-0157, ext. 231', ['Chris Banks', 'At another company'], USE, null, '', null, null],
   ['(202) 555-0126, ext. 2310', ['Nina Okafor', 'Left Dec 3 · At another company'], OFF('Disabled in RingCentral'), null, 'On IT’s finished removal.', null, null]];
 const NUMBERS = shell(`${HEADER},
   ${ALERTALL},
@@ -140,9 +140,9 @@ const STATES = shell(`h(U.PageHeader, { title: 'Section 99: rarer rows', meta: [
     ${STATE('Nothing read for more than 24 hours: still on keeps its date', CARDS(['sam.hill@example.test', ['Sam Hill', 'Left Dec 20 · IT setup'], ON, ['d', 'Active in Google on Dec 27, the last read'], 'No removal lists it.', GOOGLE, MAILBOX]))},
     ${STATE('Nothing read for more than 24 hours: off keeps its date too, and isn’t flagged', CARDS(['robin.shaw@example.test', ['Robin Shaw', 'Left Sep 3 · IT setup'], OFF('Suspended in Google'), null, 'On Dec 27, the last read.', null, null]))},
     ${STATE('Replaced and off; and turned off before the last day', CARDS(['(202) 555-0110, ext. 198', ['Riley Stone', 'IT setup'], REPLACED, null, 'Not Riley’s main number now. Disabled in RingCentral.', null, null], ['kim.lane@example.test', ['Kim Lane', 'IT setup'], OFF('Turned off by IT'), null, 'Their last day is Dec 31.', null, null]))},
-    ${STATE('A leaver’s email that is on, and someone here signs in to a load board with it', CARDS(['casey.hart@example.test', ['Casey Hart', 'Left Dec 19 · IT setup'], ON, ['d', 'Active in Google. Signed in Dec 27, after their last day'], 'Alex Kim signs in to Bluebird DAT with it. Move that sign-in first.', GOOGLE, MAILBOX]))},
+    ${STATE('A leaver’s email that is on, and someone here signs in to a load board with it', CARDS(['casey.hart@example.test', ['Casey Hart', 'Left Dec 19 · IT setup'], ON, ['d', 'Active in Google. Signed in Dec 27, after their last day'], 'IT’s finished removal lists it, but it is still on. Alex Kim signs in to Bluebird DAT with it. Move that sign-in first.', GOOGLE, null]))},
     ${STATE('Checks turned off for that MC', CARDS(['noa.birch@bluebird.example.test', ['Noa Birch', 'Left Dec 2 · At another company'], OPEN, ['n', 'Not checked: Bluebird’s Google checks are off'], 'No removal lists it.', CONFIRM, MAILBOX]))},
-    ${STATE('The number is off, but their RingCentral user is on', CARDS(['(202) 555-0171, ext. 212', ['Casey Hart', 'Left Dec 19 · IT setup'], ON, ['d', 'The number is off, but Casey’s RingCentral user is still enabled (ext. 212)'], 'IT’s finished removal lists it.', RINGCENTRAL, LINE]))},
+    ${STATE('The number is off, but their RingCentral user is on', CARDS(['(202) 555-0138, ext. 217', ['Blake Ross', 'Left Dec 1 · IT setup'], ON, ['d', 'The number is off, but Blake’s RingCentral user is still enabled (ext. 217)'], 'IT’s finished removal lists it.', RINGCENTRAL, null]))},
     ${STATE('An email that can’t be checked, while its number is still on: nothing to confirm yet', CARDS(['kai.moss@bluebird.example.test', ['Kai Moss', 'Left Dec 10 · At another company'], OPEN, ['n', 'Not checked: Bluebird’s Google checks are off'], 'Its number is still on in RingCentral. Turn that off first, then confirm the email.', null, null]))},
     ${STATE('IT’s finished removal lists it before their last day, but it is on', CARDS(['kim.lane@example.test', ['Kim Lane', 'IT setup'], ON, ['d', 'Active in Google. Signed in Dec 28'], 'IT’s finished removal lists it, but it is still on. Their last day is Dec 31.', GOOGLE, null]))},
     ${STATE('Close the record: off already, but its record still holds the email', RECORD_DLG)},
@@ -195,9 +195,9 @@ const OPENPAGE = `h(U.Button, { key: 'p', variant: 'outline' }, 'Open their page
 const RILEY = PERSON_DLG('Riley Stone’s accounts', 'Dispatcher · UGEM Consulting', [
   ACC('riley.stone@example.test', 'Company email · IT setup', USE),
   ACC('(202) 555-0192, ext. 204', 'RingCentral number · IT setup', USE),
-  ACC('(202) 555-0118, ext. 204', 'RingCentral number · IT setup', BADGE('warning', 'Replaced, still on'), 'Enabled in RingCentral. Turn it off if nobody needs it.', true),
+  ACC('(202) 555-0118, ext. 204', 'RingCentral number · IT setup', BADGE('warning', 'Replaced, still on'), 'Enabled in RingCentral. Not Riley’s main number now: (202) 555-0192 is. Turn it off if nobody needs it.', true),
   ACC('riley.stone@lakeside.example.test', 'Email at Lakeside Logistics', USE),
-  ACC('loads.lake@example.test', 'Shared email · Casey Hart’s', ON, 'Active in Google. Riley Stone still uses it, so don’t turn it off. Change its password and sign out its other devices, then ask Riley’s manager to record it.', true),
+  ACC('(202) 555-0163', 'RingCentral number · IT setup', TWO, 'Jordan Vale has it too. Ask Jordan’s manager to remove it from Jordan’s record. If Jordan uses it too, they then add it again as shared.', true),
   ACC('Lakeside Truckstop', 'Load board seat · signs in with riley.stone@lakeside.example.test', USE)], OPENPAGE);
 const CASEY = PERSON_DLG('Casey Hart’s accounts', 'Dispatcher · Left Dec 19', [
   ACC('casey.hart@example.test', 'Company email · IT setup', ON, 'Active in Google. Signed in Dec 27, after their last day. IT’s finished removal lists it, but it is still on.', true),
@@ -229,8 +229,8 @@ const ROWS = [
   ['d', 'user-minus', 'Removal 1 day overdue: Quinn Reed', 'Was due Dec 28', 'Open'],
   ['d', 'mail', '2 Google accounts still active for people who left', 'They may still be able to sign in and read mail. The register says what to do with each.', 'Open'],
   ['d', 'phone', '1 number still enabled in RingCentral for someone who left', 'They may still be able to call and text. Disable the user in the Admin Portal.', 'Open'],
-  ['w', 'calendar-clock', 'Due today: Setup for Alex Kim', 'Due by the end of today', 'Open'],
-  ['w', 'pause', 'Blocked: Setup for Avery Cole', 'Due Dec 31', 'Open'],
+  ['w', 'calendar-clock', 'Due today: Setup for Jesse Wynn', 'Due by the end of today', 'Open'],
+  ['w', 'pause', 'Blocked: Setup for Taylor Lane', 'Due Dec 31', 'Open'],
   ['w', 'key-round', '2 accounts of people who left to check by hand', 'The workspace can’t see whether they are off', 'Open']];
 const NEEDS = `h(U.Card, { title: 'Needs you', description: 'Overdue first, then accounts still on for people who left, due today, blocked, accounts to check by hand, messages that didn’t go and security.', flush: true }, ${URG(ROWS)})`;
 const TILES = cls => `h('div', { className: '${cls}' }, h(U.StatCard, { label: 'Overdue', value: 1, tone: 'danger', href: '#' }), h(U.StatCard, { label: 'Due today', value: 1, tone: 'warning', href: '#' }), h(U.StatCard, { label: 'Blocked', value: 1, tone: 'warning', href: '#' }), h(U.StatCard, { label: 'Alerts not delivered', value: 0, tone: 'neutral', href: '#' }))`;

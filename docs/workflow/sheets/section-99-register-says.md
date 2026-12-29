@@ -26,7 +26,7 @@ The register is where IT sees what is wrong. It never turns anything on or off: 
 |---|---|---|
 | **Confirm it's off** (today: Record as closed) | IT looked in Google or RingCentral, and the account is off | only when the workspace can't check the account |
 | **It isn't off** (today: Not closed) | takes that answer back | on an account confirmed that way |
-| **Close the record** (new) | the workspace's record of an account at another company is closed, so its email can be given to someone else and that MC can be archived | only when Google or RingCentral already says that account is off, and the record is still open |
+| **Close the record** (new) | the workspace's record of an account at another company is closed, so its email can be given to someone else and that MC can be archived | only when Google and RingCentral say everything on that record is off, and the record is still open |
 | **Record as company mailbox**, or line | the address or number belongs to no person | as today |
 | **Edit number of seats** | how many seats a DAT account has | as today |
 
@@ -35,7 +35,7 @@ The register is where IT sees what is wrong. It never turns anything on or off: 
 ### Who can see and do what
 | Role | Sees | Can do |
 |---|---|---|
-| IT specialist, administrator | the register with what the reads say; the home rows | what they can today; no new action |
+| IT specialist, administrator | the register with what the reads say; the home rows | what they can today, and Close the record |
 | Emergency administrator | the register with what Google says, never RingCentral | nothing that saves, as today |
 | Everyone else, the GM and View only included | nothing (403, as today) | nothing |
 
@@ -61,7 +61,7 @@ The cases that need a rule of their own:
 | The address is now another name for the Google account of someone working here, or is an active staff sign-in | not flagged: "Now another address of Riley Stone's Google account", "Now Riley Stone's staff sign-in" |
 | The address is another name for the leaver's own renamed account | Still on: "Active in Google as casey.new@example.test" |
 | The number is on someone else's RingCentral user | not flagged: "Now on Riley Stone's RingCentral user", unless the next line fits |
-| The number is off, moved or gone, but the leaver's own RingCentral user is on | Still on: "The number is off, but Casey's RingCentral user is still enabled (ext. 212)." The workspace looks for a user with any company email recorded for them |
+| The number is off, moved or gone, but the leaver's own RingCentral user is on | Still on: "The number is off, but Casey's RingCentral user is still enabled (ext. 212)." The workspace looks for a user with a company email recorded for them, but not an email someone here holds now, or an active staff sign-in. Each user is counted once, however many numbers it had |
 | RingCentral has the number with no user | not flagged: "In RingCentral with no user" |
 | The number is in two RingCentral accounts | Still on if it is on in either |
 | Anything else flagged that fits nothing above | Check by hand |
@@ -83,7 +83,8 @@ Only on leavers' rows and replaced accounts, on Needs attention, Company emails 
 - **"Not in RingCentral" needs proof.** Only when the workspace knows whose MC the number is in (as the removal checklist works it out), and that MC's account had a complete read, not one of test users only. Otherwise it isn't checked. The same for "Not in Google" and the email's domain.
 - **The last good read stands until a newer one.** After 24 hours without a good read the state keeps its date: "Active in Google on Dec 27, the last read", "Suspended in Google on Dec 27, the last read". A person's own check doesn't expire either, and the line above the lists names the read that fails. 
 - **"On" counts from any read. "Off" needs a newer one.** A state that clears a leaver's account (suspended, archived, disabled, not in Google, not in RingCentral, someone else's) must come from a read taken after they last left, and after the last finished setup or restore that lists it. Otherwise it isn't checked, and goes to Check by hand.
-- **RingCentral's copy ends after 30 days** without a good read, and when its checks are turned off, as today. An "off" that rested on it ends too: the accounts nobody confirmed come back to Check by hand. The window for turning checks off or removing a connection says how many.
+- **RingCentral's copy ends after 30 days** without a good read, and when its checks are turned off, as today. An "off" that rested on it ends too: the accounts nobody confirmed come back to Check by hand. The window for turning checks off or removing a connection says how many, and names first the accounts still on.
+- **An account last seen on never turns "Off" by losing its read.** After its copy ends or its checks are turned off, an older answer (a finished removal, or a confirmation from before that read) no longer counts for it: it goes to Check by hand. For this, RingCentral's 30-day clearing keeps the users behind a Still on row until a good read replaces them.
 - A Google key that is refused, replaced but not yet tested, or unreadable counts as a failed read. Checks turned off, or a connection removed, means not checked.
 - **"Someone else's now" needs proof too.** Either the email, or the RingCentral user's email, is an active staff sign-in (someone who moved from dispatch to the office keeps theirs), or the account's main address is held now by someone working here. Without that it is still the leaver's.
 - **IT's newer answer wins until the next read.** An account IT confirmed off, on a removal finished, or closed at another company, after the last read, leaves the lists, the home page and the compare pages' differences. If the next read still says it is on, it comes back.
@@ -123,7 +124,7 @@ A new tab, after Load boards.
 - **Who is listed:** everyone working here, and people who left while something of theirs is in a list. A search also finds people who left and still have an email, number or open load board seat on the register, and nobody else. They come from the rows the page already has and are searched in the browser, so nothing typed is sent. Someone deleted under Keeping records is gone from here too.
 - **Who:** Everyone, or No email or number with its count. At 0: "Nobody is missing an email or number." ("Missing details" on Dispatchers is something else: no MC or start date.)
 - **No email or number:** a dispatcher with no company email or no RingCentral number recorded anywhere (their own, at another company, or shared), and a support or updater with no company email. Not while their setup is open. It says "Ask Avery Cole's manager to record the number.", or the email, or both. It isn't in Needs attention or on the home page: nobody can get in through it.
-- **Accounts opens a window** titled with the person's name: email, number and extension, accounts at other companies, load board seats and what they share, each with its state and the same advice as on its register row. A flagged one also has Show in Needs attention, which closes the window and puts the focus on that row. Someone with nothing recorded: "Nothing recorded yet." It opens with what the page already has, so there is nothing to wait for. Open setup or Open removal when there is one; administrators also get Open their page. It saves nothing.
+- **Accounts opens a window** titled with the person's name: email, number and extension, accounts at other companies, load board seats and what they share, each with its state and the same advice as on its register row. A flagged one also has Show in Needs attention, which closes the window and puts the focus on that row. If the search or the company would hide the row, they are cleared first, and the status line says so. Someone with nothing recorded: "Nothing recorded yet." It opens with what the page already has, so there is nothing to wait for. Open setup or Open removal when there is one; administrators also get Open their page. It saves nothing.
 - **The name of whoever holds an account opens the same window.** On a phone the name is at least 40px high to press. Today IT specialists see plain names, because the person's page isn't for them. The window shows only what the register already shows them: never the personal email or phone on their record, documents or history. A load board seat shows the email it signs in with, which can be a personal one, as the Load boards tab does today.
 
 ### Records the register now catches
@@ -136,14 +137,14 @@ A new tab, after Load boards.
 | Row | Button | Menu |
 |---|---|---|
 | An open removal lists it | Open removal | none |
-| Still on, no open removal lists it | Compared with Google, or Compared with RingCentral | Record as company mailbox, or line, as today; It isn't off, when IT had confirmed it off |
+| Still on, no open removal lists it | Compared with Google, or Compared with RingCentral | Record as company mailbox, or line, unless a finished removal lists it; It isn't off, when IT had confirmed it off |
 | Still on, and the workspace has no record of the number | Compared with RingCentral | none |
 | Check by hand, and people here still use it | Record as company mailbox, or line | none |
 | Check by hand, but the other half of the same account is still on | none; "Its number is still on in RingCentral. Turn that off first, then confirm the email." | none |
 | Check by hand, the rest | Confirm it's off; Open account for a seat | Record as company mailbox, or line, as today |
 | Off, confirmed here | It isn't off | none |
 | Off, closed on their page (an account at another company) | none; "Only an administrator can open it again, on Noa's page." | none |
-| Off by a read, and its record at another company is still open | Close the record | none |
+| Off by a read, everything on it, and its record at another company is still open | Close the record | none |
 | Off by a read, or someone else's now | none | none |
 
 Nothing in a Still on row hides it by saying it is off. Record as company mailbox does take it off the list, so for an account that is on its window says: "It stays on. Change its password first, so the person who left can't sign in." IT turns the account off in Google or RingCentral, and it leaves after the next read. The compare page opens on the company and the list that hold it, with the focus on that list's heading. The link carries no email, number or code for one. It has Read now to see it at once. Everything else keeps today's button. On a tablet or a zoomed laptop the words of the button and the badge wrap, so the table never scrolls sideways.
@@ -157,13 +158,13 @@ Nothing in a Still on row hides it by saying it is off. Record as company mailbo
 - **It isn't off** asks first, "Take back the answer for (202) 555-0144?": "The register flags it again as still open for Robin Shaw. The note is deleted.", or for a row already in Still on "It stays under Still on. Only the answer and its note are deleted."
 
 ### Close the record
-An account at another company is one record on the person's page. While it is open, its email can't be given to anyone else, and that MC can't be archived. When the read already says it is off, the row says "Suspended in Google" and isn't flagged, and Close the record is there for when IT needs it. Its window: "Google says it is suspended. This closes the workspace's record of the account at Lakeside Logistics. Its email can then be given to someone else.", and the same line about Open again. Not offered while the other half is on.
+An account at another company is one record on the person's page. While it is open, its email can't be given to anyone else, and that MC can't be archived. When the read already says it is off, the row says "Suspended in Google" and isn't flagged, and Close the record is there for when IT needs it. Its window: "Google says it is suspended. This closes the workspace's record of the account at Lakeside Logistics. Its email can then be given to someone else.", and the same line about Open again. Offered only when the reads say everything on the record is off. If one half can't be checked, that half stays under Check by hand, and Confirm it's off there closes the record. Today's refusals stay: an open removal lists it, someone here holds or uses it, or it is kept open.
 
 ### Home page: Needs you
 | Row | Counts | Opens |
 |---|---|---|
 | "2 Google accounts still active for people who left" (red) | emails in Still on, not marked as known | the register, at that list |
-| "1 number still enabled in RingCentral for someone who left" (red) | as today | Compared with RingCentral, as today |
+| "1 number still enabled in RingCentral for someone who left" (red) | as today, and a leaver's user that is on without a number of its own, once per user | Compared with RingCentral, as today |
 | "2 accounts of people who left to check by hand" (amber) | everything in Check by hand, not marked as known | the register, at that list |
 
 - An account an open removal lists is counted too. The home page shows a removal only when it is overdue, due today or blocked, so leaving these out could hide an account that is still on.
@@ -174,7 +175,7 @@ An account at another company is one record on the person's page. While it is op
 - These rows never go to Claude's morning plan, as the RingCentral row doesn't today. When they are the only rows, the plan isn't offered.
 
 ### Refused, and why
-One new refusal. Confirm it's off keeps every one Record as closed has, with "confirmed as off" for "recorded as closed", and is refused when a newer read can check the account: "Google checks this account now. Reload to see what it says." Close the record isn't refused for that. An older web, whose button is on every open account, gets that answer too.
+Two new refusals. Confirm it's off keeps every one Record as closed has, with "confirmed as off" for "recorded as closed", and is refused when a newer read can check the account: "Google checks this account now. Reload to see what it says." Both buttons are refused when the last read says any part of the account is on: "RingCentral says its number is still on. Turn that off first." Close the record is also refused when a part can't be checked: "The workspace can't check its number. Use Confirm it's off." An older web, whose button is on every open account, gets that answer too.
 
 ### Kept, and never kept
 Nothing new is stored. The new routes answer only these, picked field by field: the list, the line, the button, the company, the extension, the counts; for a person their name, position, company, open setup or removal, last day and accounts; the day of the last Google sign-in; the email a load board seat signs in with; and a mark's note with who wrote it. They answer never two-step status, org unit, exact sign-in time, or RingCentral names and emails. The CSV gains Extension, Company and "Google or RingCentral says" (the state only). Still no load board sign-in emails, notes or row explanations, and no People part. History keeps its entries; their words become "Confirmed off" and "Taken back".
@@ -208,14 +209,14 @@ One row of each kind, for the fictional MCs already there, the People tab with t
 
 ### Slices
 Each goes through review, dev, staging and main on its own.
-1. **One rule** (1 to 2 days): the two shared functions, with a table test of every register state against every read state. The register doesn't change yet. The table test includes a staff sign-in kept from dispatch and a number whose user's email was handed on. The compare pages change in four ways: an address that is now someone else's isn't listed as "left, still active"; nor is an account IT answered for after the last read; a leaver's account that isn't in Google is a difference only while someone here uses it, as RingCentral's already is; and Compared with Google keeps showing the last good read, with its time and why, of an account whose checks are on but whose key is refused, untested or unreadable (Compared with RingCentral already does). Reading Google and the Google buttons still need a working key.
-2. **The register's states** (2 to 3 days): the states, the three lists, the alerts and the emergency administrator's view. Record as closed stays, only where a read can't check.
+1. **One rule** (1 to 2 days): the two shared functions, with a table test of every register state against every read state. The register doesn't change yet. The table test includes a staff sign-in kept from dispatch and a number whose user's email was handed on. The compare pages change in five ways: an address that is now someone else's isn't listed as "left, still active"; nor is an account IT answered for after the last read; a leaver's account that isn't in Google is a difference only while someone here uses it, as RingCentral's already is; Compared with RingCentral also lists a leaver's own user that is on while their number is off, moved or gone, so every red row has something to open; and Compared with Google keeps showing the last good read, with its time and why, of an account whose checks are on but whose key is refused, untested or unreadable (Compared with RingCentral already does). Reading Google and the Google buttons still need a working key.
+2. **The register's states** (2 to 3 days): the states, the three lists, the alerts and the emergency administrator's view. Record as closed stays where a read can't check, and on an account at another company that is off while its record is open (slice 3 turns that into Close the record).
 3. **Confirm it's off** (1 to 2 days): the new names and windows, Close the record, the refusal and the CSV.
 4. **The home page** (about 1 day): the two new rows.
 5. **Extensions and Company** (1 to 2 days).
 6. **One person's accounts** (1 to 2 days): the window, opened from a name.
 7. **People** (1 to 2 days): the tab, and No email or number.
-8. **Records it now catches** (1 to 2 days): sign-ins with the email of someone who left, replaced accounts, turned off early.
+8. **Records it now catches** (1 to 2 days): sign-ins with the email of someone who left, replaced accounts, turned off early. The compare pages list an account that is on although a finished removal lists it, before the last day too.
 
 ### Defaults to confirm
 1. When a read says a leaver's account is off, the register shows that and stops flagging it. Nobody presses anything. If that connection is removed later, those accounts come back to Check by hand **(default, confirm)**.

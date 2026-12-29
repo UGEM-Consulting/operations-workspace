@@ -1638,6 +1638,36 @@ From S90 slice 2 (Dec 23):
 | 2026-12-29 | S99 design (pass 2) | wording | missing-state | Should fix | No dialog words for three Already off cases | fixed |
 | 2026-12-29 | S99 design (pass 2) | wording | wording | Should fix | The blue alert called someone else's account off | fixed |
 | 2026-12-29 | S99 design (pass 2) | accessibility | accessibility | Should fix | The badge ran into the button below 720px | fixed |
+| 2026-12-29 | S99 design, all groups | ux, wording | missing-state | Should fix | The person's window showed "Still on" without the row's advice | fixed |
+| 2026-12-29 | S99 design, all groups | ux, architect | design-mismatch | Should fix | Confirm it's off closed a whole record while half of it was on | fixed |
+| 2026-12-29 | S99 design, all groups | ux, wording | missing-state | Should fix | Who can undo it, and where, wasn't said | fixed |
+| 2026-12-29 | S99 design, all groups | wording | wording | Should fix | One act had three names; the undo window was untrue under Still on | fixed |
+| 2026-12-29 | S99 design, all groups | architect | scope-value | Should fix | An account that is off still held its email and blocked archiving its MC | fixed |
+| 2026-12-29 | S99 design, all groups | architect | missing-state | Should fix | A leaver's email not in Google stayed a difference on the compare page | fixed |
+| 2026-12-29 | S99 design, all groups | security | security-boundary | Should fix | A number that is off could hide a RingCentral user that is on | fixed |
+| 2026-12-29 | S99 design, all groups | security | security-boundary | Should fix | An "off" read could be older than their leaving | fixed |
+| 2026-12-29 | S99 design, all groups | security | missing-state | Should fix | Green could rest on an old read | fixed |
+| 2026-12-29 | S99 design, all groups | security, architect, wording | security-boundary | Should fix | "Turned off by IT" while a read said it was on | fixed |
+| 2026-12-29 | S99 design, all groups | security, privacy | privacy-scope | Should fix | The code in the compare link could be worked back to a number | fixed |
+| 2026-12-29 | S99 design, all groups | architect | missing-state | Should fix | "Replaced" could flag a number someone else uses now | fixed |
+| 2026-12-29 | S99 design, all groups | architect | missing-state | Should fix | RingCentral's copy ends after 30 days | fixed |
+| 2026-12-29 | S99 design, all groups | architect | scope-value | Should fix | The route's place, and slices too large | fixed |
+| 2026-12-29 | S99 design, all groups | ux, wording | missing-state | Should fix | A person's company, and empty words | fixed |
+| 2026-12-29 | S99 design, all groups | ux, accessibility | missing-state | Should fix | Missing window states | fixed |
+| 2026-12-29 | S99 design, all groups | ux, accessibility | design-mismatch | Should fix | Five tabs were cut off on a tablet | fixed |
+| 2026-12-29 | S99 design, all groups | accessibility | accessibility | Should fix | Small names on a phone; focus and spoken counts | fixed |
+| 2026-12-29 | S99 design, all groups | wording | wording | Should fix | "Something missing" was close to "Missing details" | fixed |
+| 2026-12-29 | S99 design, all groups | wording | design-mismatch | Should fix | The advice didn't allow for accounts still in use | fixed |
+| 2026-12-29 | S99 design, all groups | privacy | privacy-scope | Should fix | Search could list every former employee | fixed |
+| 2026-12-29 | S99 design, all groups | privacy | privacy-scope | Should fix | "Never a personal email" wasn't true of load board sign-ins | fixed |
+| 2026-12-29 | S99 design, all groups | privacy | privacy-scope | Should fix | The list of what the API answers was incomplete; "On leave" was new to IT | fixed |
+| 2026-12-29 | S99 design, all groups, pass 2 | security, architect | missing-state | Should fix | Close the record offered while half of it is unchecked | fixed |
+| 2026-12-29 | S99 design, all groups, pass 2 | security, architect | duplicated-rule | Should fix | Red rows with nothing to open on the compare pages | fixed |
+| 2026-12-29 | S99 design, all groups, pass 2 | security | security-boundary | Should fix | Turning checks off could make an account that was on read Off | fixed |
+| 2026-12-29 | S99 design, all groups, pass 2 | architect | missing-state | Should fix | A handed-on email could blame a colleague’s phone user | fixed |
+| 2026-12-29 | S99 design, all groups, pass 2 | judge | design-mismatch | Should fix | Sample people contradict each other between screens | fixed |
+| 2026-12-29 | S99 design, all groups, pass 2 | judge | missing-state | Should fix | A link to a row a filter hides | fixed |
+| 2026-12-29 | S99 design, all groups, pass 2 | judge | role-scope | Should fix | "No new action" was untrue | fixed |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
@@ -1704,3 +1734,4 @@ From S99 design (Dec 29):
 - **role-scope:** the proposed "unique marker values per MC" test also covers the register's new route, read as the emergency administrator (S75 slice 1, S89 slice 2b).
 - **duplicated-rule:** a table test of register state × read state: the compare kind, the register's list and the home count agree (S85 slice 2, S87 slice 2); part of S99 slice 1.
 - **missing-state:** a typed list of the Needs you row keys that says whether each goes to the plan; build it if it repeats.
+- **design-mismatch:** a small check that the sample people in one section's screens agree: the same email or number has the same holder on every screen (S99 all groups).
