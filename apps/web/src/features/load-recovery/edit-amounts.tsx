@@ -11,7 +11,8 @@ import { PendingHint } from '@/components/ui/pending-hint';
 import { useToast } from '@/components/ui/toast';
 import { PageHeader } from '@/components/workspace-ui';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
-import { ANSWERED_AT, ASKED_AT, Balance, CUT_FROM, EXTRA_ONLY, getsWords, Lines, nameOf, whyNot, workedOut, YOUR_TIME, type LineItem } from './amounts';
+import { ANSWERED_AT, ASKED_AT, Balance, CUT_FROM, EXTRA_ONLY, getsWords, Lines, whyNot, workedOut, YOUR_TIME, type LineItem } from './amounts';
+import { fieldId, nameOf } from './approved';
 import { isStale, Refusal } from './form';
 import { useAsk } from './parts';
 import { amountsBody, amountsForm, amountsProblems, choiceKey, choiceOf, COST_KINDS, costLabel, hadLoad, holderName, isDriving, isPart, localText, milesWords, money, type About, type AmountsForm, type Broker, type BrokerForm, type CostForm, type DriverAmounts, type RecoveryDetail, type RecoveryDriver, type Who, type Worked } from './types';
@@ -39,6 +40,8 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
   const reading = failure instanceof ApiError && failure.status === 400, moved = isStale(failure), outdated = stale || moved;
   useUnsavedChanges(changed && !pending && !done && !outdated, 'Leave without saving these amounts?');
   useEffect(() => { if (focus.turn) page.current?.querySelector<HTMLElement>(focus.on)?.focus(); }, [focus]);
+  // A link from what is missing before approving opens on its field.
+  useEffect(() => { if (window.location.hash) document.getElementById(window.location.hash.slice(1))?.focus(); }, []);
   // Try again goes away once it works, so the keyboard moves to what it brought.
   useEffect(() => { if (!failure && retried.current) { retried.current = false; if (document.activeElement === document.body) result.current?.focus(); } }, [failure]);
   const focusOn = (on: string) => setFocus(now => ({ on, turn: now.turn + 1 }));
@@ -66,7 +69,7 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
   const payers = (without?: string) => [{ value: 'FIRST', label: 'First driver' }, { value: 'COMPANY', label: 'Company' }, { value: 'OWNER', label: 'Truck owner' }, ...mine.filter(driver => driver.outcome === 'STOPPED' && driver.id !== without).map(one)];
   const receivers = (without?: string, first = 'First driver') => [{ value: 'FIRST', label: first }, { value: 'COMPANY', label: 'Company' }, ...mine.filter(driver => driver.id !== without).map(one)];
   /** A field by its name: its id, what is wrong with it, and nothing filled in by the browser. */
-  const at = (field: string) => ({ name: field, id: `amounts-${field.replaceAll(' ', '-')}`, error: errors[field], width: 'full' as const });
+  const at = (field: string) => ({ name: field, id: fieldId(field), error: errors[field], width: 'full' as const });
   const typed = (field: string, value: string, onType: (value: string) => void, more: { most?: number; numbers?: boolean } = {}) => ({ ...at(field), value, onChange: (event: React.ChangeEvent<HTMLInputElement>) => onType(event.target.value), maxLength: more.most ?? 20, autoComplete: 'off', inputMode: more.numbers === false ? undefined : more.most === 7 ? 'numeric' as const : 'decimal' as const });
   const whyField = (field: string, value: string, onType: (value: string) => void, label = 'Why not the first driver?') => <Input label={label} {...typed(field, value, onType, { most: 300, numbers: false })} hint="No medical details." required />;
   /** Who pays or gets one worked-out amount, how much, and why when it isn't the first driver. */

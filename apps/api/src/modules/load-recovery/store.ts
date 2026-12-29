@@ -7,7 +7,7 @@ import { LOAD_RECOVERY_ROLES, type User, UserStatus } from '../users/user.entity
 export type Q = Pick<EntityManager, 'query'>;
 export type LoadRecoveryStatus = 'NEW' | 'FINDING' | 'ON_THE_WAY' | 'AMOUNTS' | 'FINISHED' | 'NOT_NEEDED';
 export interface LoadRecoveryRow { id: string; number: number; status: LoadRecoveryStatus; version: number; managerId: string | null; mcId: string; dispatcherId: string | null; dispatcherRemoved: boolean;
- problem: string; note: string | null; stoppedAt: string; origin: string | null; deliversTo: string | null; priceCents: number | null; wholeMiles: number | null; /** Who stopped last; empty means the first driver. */ stoppedDriverId: string | null; /** Empty on a load that wasn't delivered. */ deliveredAt: string | null;
+ problem: string; note: string | null; stoppedAt: string; loadNumber: string | null; origin: string | null; deliversTo: string | null; priceCents: number | null; wholeMiles: number | null; /** Who stopped last; empty means the first driver. */ stoppedDriverId: string | null; /** Empty on a load that wasn't delivered. */ deliveredAt: string | null;
  /** What the broker said about more money; empty means not asked. */ brokerAnswer: 'ASKED' | 'AGREED' | 'REFUSED' | null; brokerAskedCents: number | null; brokerAskedAt: Date | null; brokerAgreedCents: number | null; brokerAgreedBy: string | null; brokerAnsweredAt: Date | null }
 /** Names, trucks and load numbers are compared as claims' duplicates are: trimmed, single spaces, small letters. */
 export const same = (value: string | null | undefined) => value?.trim().replace(/\s+/g, ' ').toLowerCase() || null;
@@ -20,10 +20,11 @@ export const NAME = (alias: string) => `nullif(concat_ws(' ', ${alias}."firstNam
 export function requireLoadRecovery(user: User) {
  if (user.status !== UserStatus.ACTIVE || user.emergency || !LOAD_RECOVERY_ROLES.includes(user.role)) throw new ForbiddenException();
 }
+export const CHANGED = 'This changed since you opened it. Reload the page and try again.';
 export async function lockRecovery(em: Q, id: string, version?: number): Promise<LoadRecoveryRow> {
  const [row]: LoadRecoveryRow[] = await em.query(`SELECT * FROM load_recoveries WHERE id = $1 FOR UPDATE`, [id]);
  if (!row) throw new NotFoundException();
- if (version !== undefined && row.version !== version) throw new ConflictException('This changed since you opened it. Reload the page and try again.');
+ if (version !== undefined && row.version !== version) throw new ConflictException(CHANGED);
  return row;
 }
 export async function movedVersion(em: Q, id: string) {

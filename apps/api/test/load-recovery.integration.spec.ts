@@ -100,7 +100,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   }, 30000);
   beforeEach(async () => {
     // Deleted, not truncated: a truncate rewrites every table it reaches, about a second for each of these short tests.
-    await db.query(`UPDATE load_recoveries SET "stoppedDriverId" = NULL`); for (const table of ['load_recovery_events', 'load_recovery_choices', 'load_recovery_costs', 'load_recovery_drivers', 'load_recoveries', 'dispatch_members']) await db.query(`DELETE FROM ${table}`);
+    await db.query(`UPDATE load_recoveries SET "stoppedDriverId" = NULL`); for (const table of ['load_recovery_told', 'load_recovery_approvals', 'load_recovery_events', 'load_recovery_choices', 'load_recovery_costs', 'load_recovery_drivers', 'load_recoveries', 'dispatch_members']) await db.query(`DELETE FROM ${table}`);
     [{ id: dispatcher }] = await db.query(`INSERT INTO dispatch_members ("firstName", "lastName", "joinedAt") VALUES ('Riley', 'Santos', now()) RETURNING id`);
   });
   afterAll(async () => {
@@ -170,13 +170,13 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   it('refuses an SSN in every typed text, and answers 404 for a recovery that isn’t there', async () => {
     const { id } = await start(); await send('post', `/${id}/notes`, { note: 'Fictional' }, 200);
     const before = await get(`/${id}`), ssn = 'Fictional 123-45-6789';
-    for (const [path, body] of [['notes', { note: ssn, shared: true }], ['not-needed', { version: 1, reason: ssn }], ['not-delivered', { version: 1, reason: ssn }], ['notes/clear', { eventId: before.events[0].id, reason: ssn }]] as [string, Row][]) await send('post', `/${id}/${path}`, body, 400);
+    for (const [path, body] of [['notes', { note: ssn, shared: true }], ['not-needed', { version: 1, reason: ssn }], ['not-delivered', { version: 1, reason: ssn }], ['reopen', { version: 1, reason: ssn }], [`costs/${id}/clear-name`, { reason: ssn }], ['notes/clear', { eventId: before.events[0].id, reason: ssn }]] as [string, Row][]) await send('post', `/${id}/${path}`, body, 400);
     for (const field of ['exactPlace', 'broker', 'loadNumber', 'note']) await send('patch', `/${id}`, { ...form({ [field]: ssn }), version: 1 }, 400);
     expect(await get(`/${id}`)).toEqual(before);
     const missing = randomUUID();
     await agents.riley.get(`/api/load-recoveries/${missing}`).set(headers).expect(404);
     await send('patch', `/${missing}`, { ...form(), version: 1 }, 404);
-    for (const [path, body] of [['start', { version: 1 }], ['manager', { version: 1 }], ['not-needed', { version: 1, reason: 'Fixed' }], ['calculate', {}], ['drivers', { ...jo(), version: 1 }], ['delivered', { version: 1, deliveredAt: '2026-01-02T08:00' }], ['not-delivered', { version: 1, reason: 'Lost' }], ['notes', { note: 'Fictional' }], ['notes/clear', { reason: 'Wrong' }], [`drivers/${missing}/stopped`, { ...stop(), version: 1 }], [`drivers/${missing}/did-not-go`, { version: 1, reason: 'No' }], ['first-continues', { ...going(), version: 1 }], ['first-stopped', { ...stop({ pay: undefined }), version: 1 }], ['carrier', { ...carrying(), version: 1 }], ['put-back', { version: 1, reason: 'No' }], ['amounts/calculate', { ...amounts(null), version: 1 }]] as [string, Row][]) await send('post', `/${missing}/${path}`, body, 404);
+    for (const [path, body] of [['start', { version: 1 }], ['manager', { version: 1 }], ['not-needed', { version: 1, reason: 'Fixed' }], ['approve', { version: 1 }], ['reopen', { version: 1, reason: 'Late bill' }], ['told', { approvalId: missing, driverId: missing, toldAt: '2026-01-02T16:10:00.000Z', how: 'PHONE' }], [`costs/${missing}/clear-name`, { reason: 'A name' }], ['calculate', {}], ['drivers', { ...jo(), version: 1 }], ['delivered', { version: 1, deliveredAt: '2026-01-02T08:00' }], ['not-delivered', { version: 1, reason: 'Lost' }], ['notes', { note: 'Fictional' }], ['notes/clear', { reason: 'Wrong' }], [`drivers/${missing}/stopped`, { ...stop(), version: 1 }], [`drivers/${missing}/did-not-go`, { version: 1, reason: 'No' }], ['first-continues', { ...going(), version: 1 }], ['first-stopped', { ...stop({ pay: undefined }), version: 1 }], ['carrier', { ...carrying(), version: 1 }], ['put-back', { version: 1, reason: 'No' }], ['amounts/calculate', { ...amounts(null), version: 1 }]] as [string, Row][]) await send('post', `/${missing}/${path}`, body, 404);
     await send('patch', `/${missing}/amounts`, { ...amounts(null), version: 1 }, 404); await send('patch', `/${missing}/broker`, { ...AGREED, version: 1 }, 404);
   });
 
@@ -191,7 +191,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     for (const key of ['emergency', 'manager', 'safety', 'lead', 'it', 'viewer', 'claims'] as Key[]) {
       for (const path of ['', '/options', `/${id}`]) await agents[key].get(`/api/load-recoveries${path}`).set(headers).expect(403);
       for (const [path, body] of [['', { ...form(), ...places }], ['/check', {}], [`/${id}/start`, { version: 1 }], [`/${id}/manager`, { version: 1 }], [`/${id}/not-needed`, { version: 1, reason: 'No' }], [`/${id}/notes`, { note: 'No' }],
-        [`/${id}/notes/clear`, { reason: 'No' }], [`/${id}/calculate`, {}], [`/${id}/amounts/calculate`, { ...amounts(null), version: 1 }], [`/${id}/drivers`, { ...jo(), version: 1 }], [`/${id}/drivers/${id}/remove`, { version: 1 }], [`/${id}/drivers/${id}/give`, { ...giving(), version: 1 }],
+        [`/${id}/notes/clear`, { reason: 'No' }], [`/${id}/approve`, { version: 1 }], [`/${id}/reopen`, { version: 1, reason: 'No' }], [`/${id}/told`, { approvalId: id, driverId: id, toldAt: '2026-01-02T16:10:00.000Z', how: 'PHONE' }], [`/${id}/costs/${id}/clear-name`, { reason: 'No' }], [`/${id}/calculate`, {}], [`/${id}/amounts/calculate`, { ...amounts(null), version: 1 }], [`/${id}/drivers`, { ...jo(), version: 1 }], [`/${id}/drivers/${id}/remove`, { version: 1 }], [`/${id}/drivers/${id}/give`, { ...giving(), version: 1 }],
         [`/${id}/delivered`, { version: 1, deliveredAt: '2026-01-02T08:00' }], [`/${id}/not-delivered`, { version: 1, reason: 'No' }], [`/${id}/drivers/${id}/stopped`, { ...stop(), version: 1 }], [`/${id}/drivers/${id}/did-not-go`, { version: 1, reason: 'No' }], [`/${id}/first-continues`, { ...going(), version: 1 }], [`/${id}/first-stopped`, { ...stop({ pay: undefined }), version: 1 }], [`/${id}/carrier`, { ...carrying(), version: 1 }], [`/${id}/put-back`, { version: 1, reason: 'No' }]] as [string, Row][]) await send('post', path, body, 403, key);
       for (const [path, body] of [['', form()], ['/price-miles', trip()], [`/drivers/${id}`, jo()], [`/drivers/${id}/given`, { ...giving(), take: undefined, phone: '(202) 555-0127', truckNumber: '207', truckType: 'SEMI' }], ['/first-continues', going()], [`/drivers/${id}/carrier`, carrying()], ['/amounts', amounts(null)], ['/broker', NOT_ASKED]] as [string, Row][]) await send('patch', `/${id}${path}`, { ...body, version: 1 }, 403, key);
       await agents[key].get('/api/access/loadrecovery').set(headers).expect(403);
@@ -949,6 +949,126 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     await refused(id, 'patch', '/amounts', { ...amounts(driver), version: opened });
     expect(JSON.stringify(await db.query('SELECT * FROM load_recovery_costs, load_recovery_choices'))).not.toContain('ill');
   });
+
+  /** Edit amounts once the load ended: Jo's miles are typed too. */
+  const ended = (jo: string, over: Row = {}, terms: Row = {}) => amounts(jo, over, { miles: '500', ...terms });
+  const PAST = '2026-01-02T16:10:00.000Z', delivered = async (over: Row = {}, terms: Row = {}) => { const made = await given(); await send('post', `/${made.id}/delivered`, { deliveredAt: '2026-01-02T08:00', version: 4 }, 200); await save(made.id, ended(made.driver, { costs: [PARKING, TOW], broker: AGREED, ...over }, terms)); return made; };
+  const approve = async (id: string, status = 200, over: Row = {}, key: Key = 'riley') => (await send('post', `/${id}/approve`, { version: await version(id), ...over }, status, key)).body;
+  const reopen = async (id: string, reason = 'Hotel bill came late', key: Key = 'riley') => (await send('post', `/${id}/reopen`, { version: await version(id), reason }, 200, key)).body;
+  const told = async (id: string, over: Row = {}) => { const newest = (await get(`/${id}`)).approvals.at(-1); return { approvalId: newest.id, driverId: newest.tell[0].driverId, toldAt: new Date().toISOString(), how: 'PHONE', ...over }; };
+  const stored = () => db.query('SELECT number, content, "approvedBy" FROM load_recovery_approvals ORDER BY number');
+  const HOTEL = { kind: 'HOTEL', amount: '300', who: 'FIRST' };
+  /** Edit amounts again with the saved costs, and more. */
+  const more = async (id: string, driver: string, costs: Row[], over: Row = {}) => save(id, ended(driver, { broker: AGREED, ...over, costs: [...(await money(id)).costs.map((cost: Row) => ({ id: cost.id, kind: cost.kind, name: cost.name, amount: String(Number(cost.amountCents) / 100), who: cost.who, reason: cost.reason })), ...costs] }));
+
+  it('approves the amounts as a numbered copy, finishes the recovery, and refuses every change of it but reopening', async () => {
+    const { id, driver } = await delivered(), draft = await get(`/${id}`);
+    expect([draft.can, draft.missing, draft.approvals, draft.changes, draft.recovery.approvals]).toEqual([expect.objectContaining({ approve: true, editAmounts: true, reopen: false, putBack: expect.anything() }), [], [], null, 0]);
+    await approve(id); const page = await get(`/${id}`), [approval] = page.approvals;
+    expect(page.recovery).toMatchObject({ status: 'FINISHED', approvals: 1 }); expect(page.can).toMatchObject({ approve: false, editAmounts: false, reopen: true, putBack: null });
+    expect(approval).toMatchObject({ number: 1, by: 'Riley Stone', priceCents: 500000, wholeMiles: 1000, milesDriven: 500, amounts: draft.money.amounts, broker: { answer: 'AGREED', agreedCents: 50000 }, drivers: [{ id: driver, miles: 500, payCents: 300000, emptyMiles: 80, emptyRateCents: 500 }] });
+    expect(approval.costs.map((cost: Row) => [cost.kind, cost.amountCents, cost.who, cost.reason, cost.addedBy])).toEqual([['PARKING', 6000, 'FIRST', null, users.riley.id], ['TOW', 60000, 'COMPANY', TOW.reason, users.riley.id]]);
+    expect(page.money.amounts).toEqual(draft.money.amounts); expect(gets(page.money)).toEqual([204000, 340000]);
+    expect([page.events[0].kind, page.events[0].metadata]).toEqual(['APPROVED', { approval: 1 }]);
+    // No name is kept in it: a driver's row says who they are.
+    expect(JSON.stringify(await stored())).not.toMatch(/Rivera|Kim/);
+    for (const [method, path, body] of [['patch', '/amounts', amounts(driver)], ['patch', '/broker', AGREED], ['patch', '', form()], ['patch', '/price-miles', trip()], ['post', '/put-back', { reason: 'No' }], ['post', '/approve', {}], ['post', '/delivered', { deliveredAt: '2026-01-02T08:00' }], ['post', '/not-delivered', { reason: 'No' }], ['post', '/not-needed', { reason: 'No' }],
+      ['post', '/start', {}], ['post', '/drivers', jo()], ['post', `/drivers/${driver}/stopped`, stop()]] as ['post' | 'patch', string, Row][]) await refused(id, method, path, { ...body, version: page.recovery.version });
+    expect(await stored()).toHaveLength(1);
+    await send('post', `/${id}/notes`, { note: 'Fictional' }, 200); await send('post', `/${id}/manager`, { version: page.recovery.version }, 200, 'gm');
+  });
+
+  it('refuses approving before the load ended, twice, on an older version, and by two people at once', async () => {
+    const { id: way } = await given(); await refused(way, 'post', '/approve', { version: 4 }); expect((await get(`/${way}`)).can.approve).toBe(false);
+    const { id } = await delivered(), v = await version(id); await refused(id, 'post', '/approve', { version: v - 1 }); await refused(id, 'post', '/reopen', { reason: 'No', version: v });
+    const both = await Promise.all((['riley', 'gm'] as Key[]).map(key => agents[key].post(`/api/load-recoveries/${id}/approve`).set(headers).send({ version: v })));
+    expect(both.map(answer => answer.status).sort()).toEqual([200, 409]); expect(await stored()).toHaveLength(1);
+  });
+
+  it('names everything missing before approval, and refuses until it is there', async () => {
+    const { id, driver } = await delivered(); const without = form({ loadNumber: '' }); await send('patch', `/${id}`, { ...without, version: await version(id) }, 200);
+    const missing = async () => (await get(`/${id}`)).missing.map(({ what }: Row) => what);
+    expect(await missing()).toEqual(['LOAD_NUMBER']); await refused400(id, 'post', '/approve', { version: await version(id) }, 'Something is missing');
+    await send('patch', `/${id}`, { ...form(), version: await version(id) }, 200); expect(await missing()).toEqual([]);
+    await save(id, ended(driver, {}, { miles: '400' })); expect(await missing()).toEqual(['MILES_OFF']); await refused400(id, 'post', '/approve', { version: await version(id) }, 'Something is missing');
+    // The broker's money covers the parking and Jo's $900; $40 of it is for nobody yet.
+    await save(id, ended(driver, { costs: [PARKING], broker: { ...AGREED, agreed: '1000' } })); expect((await get(`/${id}`)).missing).toEqual([{ what: 'NOBODY_CHOSEN', about: 'BROKER_LEFT', driverId: null }]); await refused400(id, 'post', '/approve', { version: await version(id) }, 'Something is missing');
+    // A reason that was cleared must be typed again.
+    await save(id, ended(driver, { costs: [TOW], choices: [{ about: 'EXTRA', driverId: driver, who: 'COMPANY', reason: 'We were late' }] })); const written = await history(id), extra = written.find((event: Row) => event.body === 'We were late'), tow = written.find((event: Row) => event.body === TOW.reason);
+    for (const event of [extra, tow]) await send('post', `/${id}/notes/clear`, { eventId: event.id, reason: 'Medical details' }, 200);
+    expect((await get(`/${id}`)).missing).toEqual([{ what: 'COST_REASON', costId: (await money(id)).costs[0].id }, { what: 'CHOICE_REASON', about: 'EXTRA', driverId: driver }]);
+    // Marked as not delivered before anyone typed the price and miles.
+    const { id: bare } = await start(); await send('post', `/${bare}/not-delivered`, { reason: 'Cancelled', version: 1 }, 200); expect((await get(`/${bare}`)).missing.map(({ what }: Row) => what)).toEqual(['PRICE', 'WHOLE_MILES', 'MILES_DRIVEN']);
+  });
+
+  it('asks before approving without the broker’s answer', async () => {
+    const { id } = await delivered({ broker: { answer: 'ASKED', asked: '800', askedAt: PAST } });
+    await refused400(id, 'post', '/approve', { version: await version(id) }, 'hasn’t answered'); await approve(id, 200, { withoutBroker: true }); expect((await get(`/${id}`)).approvals[0].broker).toMatchObject({ answer: 'ASKED', askedCents: 80000 });
+  });
+
+  it('reopens for a late bill, keeps the first approval as it was, and says who gets what now', async () => {
+    const { id, driver } = await delivered(); await approve(id); const [first] = await stored(), busy = () => db.query('SELECT "busyAt", "freeAt" FROM load_recovery_drivers ORDER BY id'), before = await busy();
+    await refused400(id, 'post', '/reopen', { version: await version(id), reason: ' ' }, 'Say why'); await reopen(id); expect(await busy()).toEqual(before);
+    let page = await get(`/${id}`); expect(page.recovery.status).toBe('AMOUNTS'); expect(page.can).toMatchObject({ approve: true, putBack: null }); expect(page.events[0]).toMatchObject({ kind: 'REOPENED', body: 'Hotel bill came late', clearable: true });
+    expect((await refused(id, 'post', '/put-back', { reason: 'No', version: page.recovery.version }) as unknown as { body: Row }).body.message).toContain('approved once');
+    await more(id, driver, [HOTEL]); page = await get(`/${id}`);
+    const by = Object.fromEntries(page.changes.items.map((one: Row) => [one.id, [one.wasCents, one.nowCents, one.byCents]])); expect([page.changes.since, by]).toEqual([1, { FIRST: [204000, 174000, -30000], [driver]: [340000, 340000, 0], COMPANY_PAYS: [60000, 60000, 0], COMPANY_GETS: [0, 0, 0], OWNER_PAYS: [0, 0, 0] }]);
+    await approve(id, 200, {}, 'gm'); page = await get(`/${id}`);
+    expect(page.approvals.map((one: Row) => [one.number, one.by])).toEqual([[1, 'Riley Stone'], [2, 'Gale Marsh']]); expect([page.changes.since, page.changes.items[0].byCents, gets(page.money)]).toEqual([1, -30000, [174000, 340000]]); expect((await stored())[0]).toEqual(first);
+    expect((await get('?status=FINISHED')).items[0].approvals).toBe(2);
+  });
+
+  it('shows a finished recovery’s own amounts, whatever is worked out from its rows later', async () => {
+    const { id } = await delivered(); await approve(id); await db.query(`UPDATE load_recovery_costs SET "amountCents" = 1 WHERE "recoveryId" = $1`, [id]);
+    expect(gets((await get(`/${id}`)).money)).toEqual([204000, 340000]); expect((await money(id)).costs[0].amountCents).toBe(6000);
+  });
+
+  it('records that a driver was told one approval’s amount, and starts again with the next one', async () => {
+    const { id, driver } = await delivered(); await approve(id); const said = await told(id), v = await version(id);
+    // Jo pays nothing and has no percent, so only Sam is told.
+    expect((await get(`/${id}`)).approvals[0].tell).toEqual([{ id: 'FIRST', driverId: said.driverId, told: null }]);
+    for (const [over, words] of [[{ driverId: driver }, 'Choose a driver'], [{ toldAt: '2099-01-02T08:00:00.000Z' }, 'hasn’t come yet'], [{ toldAt: PAST }, 'before these amounts were approved'], [{ how: 'FAX' }, 'Choose how'], [{ said: 'SSN 123-45-6789' }, 'Social Security']] as [Row, string][]) await refused400(id, 'post', '/told', { ...said, ...over }, words);
+    await send('post', `/${id}/told`, { ...said, disputed: true, said: 'Says the parking was not theirs.' }, 200);
+    let page = await get(`/${id}`); expect(page.approvals[0].tell[0].told).toMatchObject({ how: 'PHONE', disputed: true, said: 'Says the parking was not theirs.', by: 'Riley Stone' }); expect(page.recovery.version).toBe(v);
+    expect(page.events[0]).toMatchObject({ kind: 'DRIVER_TOLD', driver: 'Sam Rivera', body: 'Says the parking was not theirs.', metadata: { approval: 1, getsCents: 204000, how: 'PHONE', disputed: true } });
+    // The same again is nothing new; a correction is a line of its own, without the same words twice.
+    const count = page.events.length; await send('post', `/${id}/told`, { ...said, disputed: true, said: 'Says the parking was not theirs.' }, 200); expect((await get(`/${id}`)).events).toHaveLength(count);
+    await send('post', `/${id}/told`, { ...said, how: 'IN_PERSON', disputed: false, said: 'Says the parking was not theirs.' }, 200); expect((await history(id, 'DRIVER_TOLD'))[0]).toMatchObject({ body: null, metadata: { corrected: true, disputed: false } });
+    await reopen(id); await refused(id, 'post', '/told', said); await approve(id); await refused(id, 'post', '/told', said);
+    page = await get(`/${id}`); expect(page.approvals.map((one: { tell: Row[] }) => !!one.tell[0].told)).toEqual([true, false]);
+  });
+
+  it('tells a recovery driver who pays a cost, has a percent kept or owes, too', async () => {
+    const { id, driver } = await delivered({}, { keeps: '35' }); await approve(id); expect((await get(`/${id}`)).approvals[0].tell.map((one: Row) => one.id)).toEqual(['FIRST', driver]);
+    await send('post', `/${id}/told`, await told(id, { driverId: driver }), 200); expect((await history(id, 'DRIVER_TOLD'))[0].driver).toBe('Jo Kim');
+  });
+
+  it('clears a reason, what a driver said and an Other cost’s name inside approvals, never an amount, and never by who approved', async () => {
+    const { id, driver } = await delivered({ costs: [TOW, { kind: 'OTHER', name: 'Taxi for Sam’s wife', amount: '40', who: 'FIRST' }] }); await approve(id); await send('post', `/${id}/told`, await told(id, { said: 'Was in hospital' }), 200);
+    await reopen(id); await more(id, driver, [HOTEL]); await approve(id);
+    const page = await get(`/${id}`), other = page.money.costs.find((cost: Row) => cost.kind === 'OTHER').id, tow = page.events.find((event: Row) => event.body === TOW.reason), said = page.events.find((event: Row) => event.body === 'Was in hospital'), before = await stored();
+    expect([tow.clearable, tow.someoneElse, said.clearable, page.clearNames]).toEqual([false, true, false, []]);
+    for (const event of [tow, said]) expect((await refused(id, 'post', '/notes/clear', { eventId: event.id, reason: 'Medical details' }) as unknown as { body: Row }).body.message).toContain('someone else clears this'); await refused(id, 'post', `/costs/${other}/clear-name`, { reason: 'A name' });
+    const seen = await get(`/${id}`, 'gm'); expect([seen.clearNames, seen.events.find((event: Row) => event.id === tow.id).clearable]).toEqual([[other], true]);
+    for (const event of [tow, said]) await send('post', `/${id}/notes/clear`, { eventId: event.id, reason: 'Medical details' }, 200, 'gm');
+    await send('post', `/${id}/costs/${other}/clear-name`, { reason: 'Names a relative' }, 200, 'gm'); await refused(id, 'post', `/costs/${other}/clear-name`, { reason: 'Again' }, 'gm');
+    const after = await stored(), all = JSON.stringify([after, await db.query('SELECT * FROM load_recovery_costs'), await db.query('SELECT * FROM load_recovery_told'), await db.query('SELECT * FROM load_recovery_events')]); for (const gone of ['axle', 'hospital', 'Taxi']) expect(all).not.toContain(gone);
+    for (const [index, one] of after.entries()) { expect(one.content.amounts).toEqual(before[index].content.amounts); const line = one.content.costs.find((cost: Row) => cost.kind === 'TOW'); expect(line).toMatchObject({ amountCents: 60000, who: 'COMPANY', reason: null, addedBy: users.riley.id, reasonCleared: { by: users.gm.id, why: 'Medical details' } }); expect(one.content.costs.find((cost: Row) => cost.id === other)).toMatchObject({ name: null, nameCleared: { by: users.gm.id, why: 'Names a relative' } }); }
+    // Another recovery manager's own approval isn't Riley's: a reason only the GM's approval names, Riley may clear.
+    const { id: theirs } = await delivered(); await approve(theirs, 200, {}, 'gm'); const reason = (await history(theirs)).find((event: Row) => event.body === TOW.reason); await send('post', `/${theirs}/notes/clear`, { eventId: reason.id, reason: 'Medical details' }, 200);
+  });
+
+  it('refuses to roll slice 3b back while anything of its own exists, then rolls back and forward again', async () => {
+    const names = migrationNames(db), mine = 'LoadRecoveryApprovals1794050000000', previous = names[names.indexOf(mine) - 1], refuses = () => expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+    await undoTo(db, mine);
+    const { id } = await start(); const [{ id: row }] = await db.query(`SELECT id FROM load_recovery_drivers WHERE "recoveryId" = $1`, [id]);
+    const [{ id: approval }] = await db.query(`INSERT INTO load_recovery_approvals ("recoveryId", number, content) VALUES ($1, 1, '{}') RETURNING id`, [id]); await refuses();
+    await db.query(`INSERT INTO load_recovery_told ("approvalId", "driverId", "toldAt", how) VALUES ($1, $2, now(), 'PHONE')`, [approval, row]); await refuses(); await db.query('DELETE FROM load_recovery_told'); await db.query('DELETE FROM load_recovery_approvals');
+    await db.query(`UPDATE load_recoveries SET status = 'FINISHED' WHERE id = $1`, [id]); await refuses(); await db.query(`UPDATE load_recoveries SET status = 'FINDING' WHERE id = $1`, [id]);
+    for (const [kind, metadata] of [['APPROVED', {}], ['REOPENED', {}], ['DRIVER_TOLD', {}], ['NOTE_CLEARED', { what: 'COST_NAME' }]] as [string, Row][]) { await db.query(`INSERT INTO load_recovery_events ("recoveryId", kind, metadata) VALUES ($1, $2, $3)`, [id, kind, metadata]); await refuses(); await db.query('DELETE FROM load_recovery_events WHERE kind = $1', [kind]); }
+    await undoTo(db, previous); expect(await latestApplied(db)).toBe(previous);
+    await db.runMigrations(); expect(await latestApplied(db)).toBe(newestMigration(db));
+  }, 20000);
 
   it('refuses to roll slice 3a back while anything of its own exists, then rolls back and forward again', async () => {
     const names = migrationNames(db), mine = 'LoadRecoveryAmounts1794040000000', previous = names[names.indexOf(mine) - 1], refuses = () => expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');

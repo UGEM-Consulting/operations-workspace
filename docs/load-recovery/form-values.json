@@ -123,6 +123,10 @@
         "emptyRate": { "takes": ["0", "4.28"], "refuses": ["five", "1000001"] },
         "keeps": { "takes": ["", "1", "35%", "99"], "refuses": ["0", "100", "12.5"] }
       }
+    },
+    "told": {
+      "good": { "toldAt": "2026-01-02T16:10", "how": "PHONE", "said": "" },
+      "fields": { "toldAt": { "takes": ["2026-01-02T16:10"], "refuses": [""] } }
     }
   }
 }

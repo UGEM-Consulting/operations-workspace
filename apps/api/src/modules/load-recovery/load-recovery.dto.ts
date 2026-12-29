@@ -164,6 +164,10 @@ export class StoppedAgainDto extends StopDto {}
 /** Why a driver or carrier didn't go. */
 export class DidNotGoDto extends LoadRecoveryVersionDto { @text() @IsString() @IsNotEmpty({ message: 'Say why.' }) @MaxLength(300) @NoSsn() reason!: string; }
 export class PutBackDto extends LoadRecoveryVersionDto { @text() @IsString() @IsNotEmpty({ message: 'Say why.' }) @MaxLength(300) @NoSsn() reason!: string; }
+/** Slice 3b. The broker was asked and hasn't answered: approving anyway is said in words. */
+export class ApproveDto extends LoadRecoveryVersionDto { @IsOptional() @IsBoolean() withoutBroker?: boolean; }
+export class ReopenDto extends LoadRecoveryVersionDto { @text() @IsString() @IsNotEmpty({ message: 'Say why.' }) @MaxLength(300) @NoSsn() reason!: string; }
+export class ClearCostNameDto { @text() @IsString() @IsNotEmpty({ message: 'Say why.' }) @MaxLength(300) @NoSsn() reason!: string; }
 export class ContinueDto extends SafetyCheckDto {
  @LocalTime('Type the day and time the driver is expected at the receiver.') expectedAt!: string;
  @TruckNumber() truckNumber!: string;
@@ -207,6 +211,16 @@ class ChoiceDto {
 export const BROKER_ANSWERS = ['NOT_ASKED', 'ASKED', 'AGREED', 'REFUSED'] as const;
 /** A whole moment with its zone, as the page sends it: a part of one passes ISO 8601 and still isn't a time. */
 const Moment = () => applyDecorators(Matches(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/, { message: 'Type the day and time.' }), IsISO8601({ strict: true }, { message: 'Type the day and time.' }));
+export const TOLD_HOW = ['IN_PERSON', 'PHONE', 'WRITING'] as const;
+/** A driver was told their amount of one approval, which it names instead of a version. */
+export class ToldDto {
+ @IsUUID() approvalId!: string;
+ @IsUUID() driverId!: string;
+ @Moment() toldAt!: string;
+ @IsIn(TOLD_HOW, { message: 'Choose how the driver was told.' }) how!: (typeof TOLD_HOW)[number];
+ @IsOptional() @IsBoolean() disputed?: boolean;
+ @text() @IsOptional() @IsString() @MaxLength(300) @NoSsn() said?: string | null;
+}
 class BrokerFields {
  @IsIn(BROKER_ANSWERS, { message: 'Choose what the broker said.' }) answer!: (typeof BROKER_ANSWERS)[number];
  @Maybe() @Money('Type what you asked for in dollars, like 800.') asked?: number | null;

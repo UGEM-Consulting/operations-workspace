@@ -3,8 +3,9 @@ import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { LOAD_RECOVERY_ROLES } from '../users/user.entity';
 import { LoadRecoveryAmountsService } from './amounts.service';
+import { LoadRecoveryApprovalsService } from './approvals.service';
 import { LoadRecoveryDriversService } from './drivers.service';
-import { AmountsDto, AskedDriverDto, BrokerDto, CalculateDto, CarrierDto, ChangeDriverDto, ClearNoteDto, ContinueDto, DeliveredDto, DidNotGoDto, GiveLoadDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, LoadRecoveryVersionDto, NewLoadRecoveryDto, NotDeliveredDto, NotNeededDto, PriceMilesDto, PutBackDto, StoppedAgainDto, StoppedDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
+import { AmountsDto, ApproveDto, AskedDriverDto, BrokerDto, CalculateDto, CarrierDto, ChangeDriverDto, ClearCostNameDto, ClearNoteDto, ContinueDto, DeliveredDto, DidNotGoDto, GiveLoadDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, LoadRecoveryVersionDto, NewLoadRecoveryDto, NotDeliveredDto, NotNeededDto, PriceMilesDto, PutBackDto, ReopenDto, StoppedAgainDto, StoppedDto, ToldDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
 import { LoadRecoveryService } from './load-recovery.service';
 import { LoadRecoveryStopsService } from './stops.service';
 
@@ -12,7 +13,7 @@ import { LoadRecoveryStopsService } from './stops.service';
 @Controller('load-recoveries')
 @Roles(...LOAD_RECOVERY_ROLES)
 class LoadRecoveryController {
- constructor(private readonly recoveries: LoadRecoveryService, private readonly drivers: LoadRecoveryDriversService, private readonly stops: LoadRecoveryStopsService, private readonly amounts: LoadRecoveryAmountsService) {}
+ constructor(private readonly recoveries: LoadRecoveryService, private readonly drivers: LoadRecoveryDriversService, private readonly stops: LoadRecoveryStopsService, private readonly amounts: LoadRecoveryAmountsService, private readonly approvals: LoadRecoveryApprovalsService) {}
  @Get() list(@Req() req: AuthRequest, @Query() query: LoadRecoveryListQuery) { return this.recoveries.list(req.currentUser, query); }
  @Get('options') options(@Req() req: AuthRequest) { return this.recoveries.options(req.currentUser); }
  // A POST that changes nothing: a driver's name and phone never go in an address.
@@ -48,6 +49,11 @@ class LoadRecoveryController {
  @Post(':id/amounts/calculate') @HttpCode(200) calculateAmounts(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AmountsDto) { return this.amounts.calculate(req.currentUser, id, dto); }
  @Patch(':id/amounts') saveAmounts(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AmountsDto) { return this.amounts.save(req.currentUser, id, dto); }
  @Patch(':id/broker') broker(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: BrokerDto) { return this.amounts.broker(req.currentUser, id, dto); }
+ // Slice 3b: approving. No route changes an approval's amounts.
+ @Post(':id/approve') @HttpCode(200) approve(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ApproveDto) { return this.approvals.approve(req.currentUser, id, dto); }
+ @Post(':id/reopen') @HttpCode(200) reopen(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReopenDto) { return this.approvals.reopen(req.currentUser, id, dto); }
+ @Post(':id/told') @HttpCode(200) told(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ToldDto) { return this.approvals.told(req.currentUser, id, dto); }
+ @Post(':id/costs/:costId/clear-name') @HttpCode(200) clearCostName(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('costId', ParseUUIDPipe) costId: string, @Body() dto: ClearCostNameDto) { return this.approvals.clearCostName(req.currentUser, id, costId, dto); }
 }
-@Module({ controllers: [LoadRecoveryController], providers: [LoadRecoveryService, LoadRecoveryDriversService, LoadRecoveryStopsService, LoadRecoveryAmountsService] })
+@Module({ controllers: [LoadRecoveryController], providers: [LoadRecoveryService, LoadRecoveryDriversService, LoadRecoveryStopsService, LoadRecoveryAmountsService, LoadRecoveryApprovalsService] })
 export class LoadRecoveryModule {}

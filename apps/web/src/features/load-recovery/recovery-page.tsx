@@ -1,7 +1,7 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition } from 'react';
-import { Ban, CircleX, Ellipsis, PenLine, Play, Plus, TriangleAlert, Truck, Undo2, UserCheck, UserPlus, UserX } from 'lucide-react';
+import { Ban, CircleX, Copy, Ellipsis, PenLine, Play, Plus, RotateCcw, TriangleAlert, Truck, Undo2, UserCheck, UserPlus, UserX } from 'lucide-react';
 import Link from 'next/link';
 import { PageCrumb } from '@/components/shell-context';
 import { Alert } from '@/components/ui/alert';
@@ -19,35 +19,46 @@ import { useToast } from '@/components/ui/toast';
 import { PageHeader } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { AmountsCard, BrokerCard, BrokerDialog } from './amounts';
+import { ApprovalAlert, ApprovalDialog, ApproveDialog, DriverToldCard, ReopenDialog, ToldDialog } from './approval';
+import { copyText } from './approved';
 import { CarrierCard, DriversAsked, DrivingCard, EarlierCard, PriceMilesCard, RecoveryDriverCard } from './cards';
 import { AskedDriverDialog, ChangeDriverDialog, DeliveredDialog, GiveLoadDialog, NotDeliveredDialog, PriceMilesDialog } from './dialogs';
 import { EditDetailsDialog, isStale, RecoveryWarningList, Refusal } from './form';
 import { AskDialog, Tel } from './parts';
 import { CarrierDialog, ContinueDialog, StoppedDialog } from './stop-dialogs';
-import { deliveredWords, dueWords, eventDetail, eventTitle, firstName, holderName, isOver, lower, problemWords, statusOf, stepOf, STEPS, truckWords, type RecoveryDetail, type RecoveryDriver, type RecoveryEvent, type RecoveryOptions } from './types';
+import { deliveredWords, dueWords, eventDetail, eventTitle, firstName, holderName, isOver, lower, problemWords, statusOf, stepOf, STEPS, truckWords, type Approval, type RecoveryDetail, type RecoveryDriver, type RecoveryEvent, type RecoveryOptions } from './types';
 
 type Open = { kind: 'edit'; focus?: string } | { kind: 'not-needed' } | { kind: 'note' } | { kind: 'clear'; event?: RecoveryEvent }
   | { kind: 'price-miles'; /** From a dialog the page's menu opened. */ menu?: boolean } | { kind: 'ask' } | { kind: 'answer' | 'give' | 'remove'; driver: RecoveryDriver; /** From the row's menu. */ menu?: boolean } | { kind: 'change' } | { kind: 'delivered' } | { kind: 'broker' } | { kind: 'not-delivered' }
-  | { kind: 'stopped' | 'did-not-go' | 'put-back' } | { kind: 'continue' | 'carrier'; edit?: boolean };
+  | { kind: 'stopped' | 'did-not-go' | 'put-back' } | { kind: 'continue' | 'carrier'; edit?: boolean }
+  | { kind: 'approve' | 'reopen' } | { kind: 'told'; id: string } | { kind: 'approval'; approval: Approval } | { kind: 'clear-name'; costId: string };
 /** Opened from the page's own menu, whose item is gone when they close: the focus goes to the title. */
-const FROM_MENU = ['not-delivered', 'not-needed', 'stopped', 'did-not-go', 'put-back', 'continue', 'carrier'];
+const FROM_MENU = ['not-delivered', 'not-needed', 'stopped', 'did-not-go', 'put-back', 'continue', 'carrier', 'reopen'];
 
-/** What was typed on an event: a note, or why it wasn't needed or delivered. */
-const typed = (event?: RecoveryEvent) => event && event.kind !== 'NOTE' ? 'reason' : 'note';
+/** What was typed on an event: a note, what a driver said, or a reason. */
+const typed = (event?: RecoveryEvent) => event && !['NOTE', 'DRIVER_TOLD'].includes(event.kind) ? 'reason' : 'note';
 
 /** One load recovery (LrNewScreen, LrFindScreen, LrWayScreen): who to call, the drivers asked, who has the load, the amounts, what happened and its history. */
 export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; options: RecoveryOptions }) {
   const router = useRouter(), toast = useToast(), title = useRef<HTMLHeadingElement>(null);
   const { recovery, offer, given, driving, earlier, stopped } = data, later = earlier.reduce((sum, one) => sum + (one.miles ?? 0), 0), putBack = data.can.putBack;
   const finding = recovery.status === 'FINDING', way = recovery.status === 'ON_THE_WAY', ended = deliveredWords(recovery), [open, setOpenAs] = useState<(Open & { row: RecoveryDetail['recovery'] }) | null>(null), [acting, setActing] = useState(false), [refreshing, startRefresh] = useTransition(), [error, setError] = useState(''), [stale, setStale] = useState(false), [done, setDone] = useState(0);
+  const missing = useRef<HTMLHeadingElement>(null), [copied, setCopied] = useState<'yes' | 'no' | null>(null);
   const over = isOver(recovery.status), driver = recovery.driverName ?? 'The driver', [label, tone] = statusOf(recovery.status), due = dueWords(recovery.deliveryDue);
   // After an action the button that did it may be gone: focus goes to the page's title, and the toast says what happened.
   useEffect(() => { if (done) title.current?.focus(); }, [done]);
   // Until the page has the new version, a second action would be refused as someone else's change.
   const busy = acting || refreshing;
-  const reload = () => { setOpen(null); setError(''); setStale(false); startRefresh(() => router.refresh()); setDone(count => count + 1); };
+  const reload = () => { setOpen(null); setCopied(null); setError(''); setStale(false); startRefresh(() => router.refresh()); setDone(count => count + 1); };
   const finish = (says: string) => { toast({ title: says }); reload(); };
   const send = async (path: string, body: Record<string, unknown>, says: string) => { await mutate(`load-recoveries/${recovery.id}/${path}`, 'POST', body); finish(says); };
+  /** Something is missing: the focus goes to the list that names it, instead of a dialog that can't go on. */
+  function approve() { if (data.missing.length) { missing.current?.focus(); missing.current?.scrollIntoView({ block: 'center' }); } else setOpen({ kind: 'approve' }); }
+  async function copy() {
+    setCopied(null);
+    try { await navigator.clipboard.writeText(copyText(data, iso => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)))); setCopied('yes'); }
+    catch { setCopied('no'); }
+  }
   async function act(path: 'start' | 'manager', says: string) {
     if (busy) return;
     setActing(true); setError(''); setStale(false);
@@ -65,7 +76,8 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
     if (from) requestAnimationFrame(() => document.getElementById(`asked-${from}`)?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus());
   }
   const menu: MenuEntry[] = [
-    ...(finding || way || recovery.status === 'AMOUNTS' ? [{ label: 'Edit amounts', icon: PenLine, disabled: busy, onSelect: () => router.push(`/load-recovery/${recovery.id}/amounts`) }] : []),
+    ...(data.can.reopen ? [{ label: 'Reopen the amounts', icon: RotateCcw, disabled: busy, onSelect: () => setOpen({ kind: 'reopen' }) }] : []),
+    ...(data.can.editAmounts ? [{ label: 'Edit amounts', icon: PenLine, disabled: busy, onSelect: () => router.push(`/load-recovery/${recovery.id}/amounts`) }] : []),
     ...(!data.mine && !['NEW', 'NOT_NEEDED'].includes(recovery.status) ? [{ label: 'Become its recovery manager', icon: UserCheck, disabled: busy, onSelect: () => void act('manager', 'You are its recovery manager') }] : []),
     ...(finding ? [{ label: 'The broker found a carrier', icon: Truck, disabled: busy, onSelect: () => setOpen({ kind: 'carrier' }) }, { label: 'First driver can continue', icon: Play, disabled: busy, onSelect: () => setOpen({ kind: 'continue' }) }] : []),
     ...(way ? [{ label: driving ? 'First driver stopped again' : given?.kind === 'CARRIER' ? 'Carrier stopped too' : 'Recovery driver stopped too', icon: TriangleAlert, disabled: busy, onSelect: () => setOpen({ kind: 'stopped' }) }] : []),
@@ -91,11 +103,12 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
     { label: 'Broker', value: recovery.broker, emptyLabel: 'Not given' },
     { label: 'Dispatcher', value: recovery.dispatcher ?? (recovery.dispatcherRemoved ? 'A former dispatcher' : null), emptyLabel: 'No dispatcher' }];
   const isNew = recovery.status === 'NEW', ways = { row: open?.row ?? recovery, onClose: close, onReload: reload, onSaved: finish };
-  const settling = recovery.status === 'AMOUNTS', leads = finding || settling;
+  const finished = recovery.status === 'FINISHED', settling = recovery.status === 'AMOUNTS' || finished, leads = finding || settling;
   // Once the load ended, the amounts say its price and every mile driven; none are left.
   const priceMiles = !isNew && !settling && recovery.status !== 'NOT_NEEDED' && <PriceMilesCard row={recovery} offer={offer} earlier={earlier} busy={busy} onEdit={finding || way ? () => setOpen({ kind: 'price-miles' }) : undefined} />;
   // While a driver is being found, What to offer says it all until there is a cost, the broker's money or an earlier driver.
-  const amounts = (way || recovery.status === 'AMOUNTS' || finding && (earlier.length > 0 || data.money.costs.length > 0 || data.money.broker.answer === 'AGREED')) && <AmountsCard data={data} busy={busy} />;
+  const amounts = (way || settling || finding && (earlier.length > 0 || data.money.costs.length > 0 || data.money.broker.answer === 'AGREED')) && <AmountsCard data={data} busy={busy} missingRef={missing} onLoadNumber={() => setOpen({ kind: 'edit', focus: 'loadNumber' })} onApproval={approval => setOpen({ kind: 'approval', approval })} onClearName={costId => setOpen({ kind: 'clear-name', costId })} />;
+  const told = finished && <DriverToldCard data={data} busy={busy} onOpen={id => setOpen({ kind: 'told', id })} />;
   // Once the load ended, its amounts are what is left to do, so they come first on a phone too.
   const broker = (finding || way) && <BrokerCard broker={data.money.broker} at={recovery.broker} busy={busy} onOpen={() => setOpen({ kind: 'broker' })} />;
   const holder = given ? given.kind === 'CARRIER' ? <CarrierCard carrier={given} busy={busy} onEdit={way ? () => setOpen({ kind: 'carrier', edit: true }) : undefined} /> : <RecoveryDriverCard driver={given} busy={busy} onEdit={way ? () => setOpen({ kind: 'change' }) : undefined} />
@@ -106,23 +119,26 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
     <PageHeader headingRef={title} title={`${recovery.numberLabel} · ${driver}${recovery.truckNumber ? `, Truck ${recovery.truckNumber}` : ''}`} badge={<Badge label={label} tone={tone} />}
       meta={[[recovery.loadNumber ? `Load ${recovery.loadNumber}` : 'No load number', recovery.origin && recovery.deliversTo ? `${recovery.origin} → ${recovery.deliversTo}` : recovery.deliversTo ? `To ${recovery.deliversTo}` : recovery.origin && `From ${recovery.origin}`].filter(Boolean).join(' · '),
         ...(due ? [`Delivery due ${due}, receiver’s time`] : []), ...(ended ? [recovery.deliveredAt ? `${ended}, receiver’s time` : ended] : []), recovery.manager ? `Recovery manager: ${recovery.manager}` : 'No recovery manager yet']}
-      action={(isNew || finding || way || menu.length > 0) && <div className="flex flex-wrap gap-2">
+      action={(isNew || finding || way || finished || menu.length > 0) && <div className="flex flex-wrap gap-2">
         {isNew && <Button disabled={busy} onClick={() => void act('start', 'Started. You are its recovery manager')}>{acting ? 'Starting…' : 'Start'}</Button>}
         {finding && <Button disabled={busy} onClick={() => setOpen({ kind: 'ask' })}><UserPlus aria-hidden="true" className="size-4" />Add a driver you asked</Button>}
         {way && <Button disabled={busy} onClick={() => setOpen({ kind: 'delivered' })}>Mark as delivered</Button>}
+        {data.can.approve && <Button disabled={busy} onClick={approve}>Approve amounts</Button>}
+        {finished && <Button disabled={busy} onClick={() => void copy()}><Copy aria-hidden="true" className="size-4" />Copy amounts</Button>}
         {menu.length > 0 && <DropdownMenu label="More actions" triggerIcon={Ellipsis} align="end" items={menu} />}</div>} />
     {recovery.status === 'NOT_NEEDED'
       ? <p className="text-sm text-muted-foreground">Marked as not needed{notNeeded && <> by {notNeeded.by ?? 'someone'}, <LocalTime iso={notNeeded.createdAt} format="dayTime" />{notNeeded.body && <>: {notNeeded.body}</>}</>}</p>
       : <Stepper steps={STEPS} current={stepOf(recovery.status)} done={recovery.status === 'FINISHED'} label="Where this load recovery is" />}
     <Refusal message={error} />
     {stale && <Button variant="outline" disabled={busy} onClick={reload}>Reload</Button>}
+    <div role="status" className="empty:hidden">{copied === 'yes' && <Alert tone="success" title="Copied"><p>Send it to whoever pays the drivers.</p></Alert>}{copied === 'no' && <Alert tone="danger" title="Not copied"><p>Your browser didn’t allow it. Press Copy amounts again.</p></Alert>}</div>
     <RecoveryWarningList warnings={data.warnings} />
-    <div className={isNew || priceMiles || holder ? `grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start${leads ? ' xl:grid-rows-[auto_1fr]' : ''}` : 'space-y-6'}>
-      {settling && <div className="min-w-0 space-y-6">{amounts}{before}</div>}
+    <div className={isNew || priceMiles || holder || told ? `grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start${leads ? ' xl:grid-rows-[auto_1fr]' : ''}` : 'space-y-6'}>
+      {settling && <div className="min-w-0 space-y-6"><ApprovalAlert data={data} />{told && <div className="xl:hidden">{told}</div>}{amounts}{before}</div>}
       {finding && <div className="min-w-0"><DriversAsked asked={data.asked} offer={offer} busy={busy} onGive={driver => setOpen({ kind: 'give', driver })} onAnswer={(driver, menu) => setOpen({ kind: 'answer', driver, menu })} onRemove={driver => setOpen({ kind: 'remove', driver, menu: true })} />{amounts && <div className="mt-6">{amounts}</div>}{before && <div className="mt-6">{before}</div>}</div>}
       {finding && <div className="min-w-0 space-y-6 xl:col-start-2 xl:row-span-2 xl:row-start-1">{priceMiles}{broker}</div>}
       {/* Narrow, the estimate comes right after who has the load; wide, it leads the left column. Only one of the two is ever shown. */}
-      {!finding && (holder || priceMiles) && <div className={`min-w-0 space-y-6 ${settling ? 'xl:col-start-2 xl:row-span-2 xl:row-start-1' : 'xl:order-last'}`}>{holder}{way && <div className="xl:hidden">{amounts}</div>}{priceMiles}{broker}</div>}
+      {!finding && (holder || priceMiles || told) && <div className={`min-w-0 space-y-6 ${settling ? 'xl:col-start-2 xl:row-span-2 xl:row-start-1' : 'xl:order-last'}`}>{told && <div className="max-xl:hidden">{told}</div>}{holder}{way && <div className="xl:hidden">{amounts}</div>}{priceMiles}{broker}</div>}
       {isNew && <Card className="xl:order-last"><CardHeader title="Call first" /><CardBody className="space-y-3 text-sm leading-6">
         <p><strong className="font-semibold">{driver}</strong>, the driver · {recovery.phone ? <Tel phone={recovery.phone} name={driver} /> : <>no phone given {addPhone}</>}</p>
         {recovery.createdBy && <><p><strong className="font-semibold">{recovery.createdBy}</strong>, who reported it</p><p className="text-muted-foreground">{firstName(recovery.createdBy)} typed these details.</p></>}
@@ -136,7 +152,7 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
         <Card><CardHeader title="History" actions={<Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => setOpen({ kind: 'note' })}><Plus aria-hidden="true" className="size-4" />Add note</Button>} />
           <CardBody><Timeline items={data.events.map(event => ({ id: event.id, title: eventTitle(event),
             meta: <>{event.by ?? 'Someone'} · <LocalTime iso={event.createdAt} format="dayTime" />{event.kind === 'NOTE' && <> · {event.shared ? 'Dispatch, team leads and Safety can see this' : 'Only recovery managers, the GM and administrators'}</>}
-              {event.clearable && <> <Button size="sm" variant="ghost" className="max-sm:min-h-10" aria-label={`Clear ${typed(event)}: ${eventTitle(event)}, ${event.by ?? 'someone'}`} onClick={() => setOpen({ kind: 'clear', event })}>Clear {typed(event)}</Button></>}</>,
+              {event.clearable && <> <Button size="sm" variant="ghost" className="max-sm:min-h-10" aria-label={`Clear ${typed(event)}: ${eventTitle(event)}, ${event.by ?? 'someone'}`} onClick={() => setOpen({ kind: 'clear', event })}>Clear {typed(event)}</Button></>}{event.someoneElse && <> · You approved these amounts, so someone else clears this</>}</>,
             body: event.clearedAt ? <span className="text-muted-foreground">{typed(event) === 'reason' ? 'Reason' : 'Note'} cleared by {event.clearedBy ?? 'someone'}, <LocalTime iso={event.clearedAt} format="dayTime" />{event.clearReason && <span className="block">Why: {event.clearReason}</span>}</span>
               : event.kind === 'NOTE_CLEARED' && event.body ? `Why: ${event.body}` : event.body ?? eventDetail(event) }))} /></CardBody></Card>
       </div>
@@ -162,8 +178,16 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
       <Alert tone="danger" title={`${putBack.blockedBy.name} is now on ${putBack.blockedBy.numberLabel}`}><p>So this can’t go back to {statusOf(putBack.to)[0]}. Open {putBack.blockedBy.numberLabel} to see who has {firstName(putBack.blockedBy.name)}.</p></Alert></Dialog>}
     {open?.kind === 'put-back' && putBack && !putBack.blockedBy && <AskDialog title={`Put it back to ${statusOf(putBack.to)[0]}?`} submit="Put it back" sending="Saving…" onClose={close} onReload={reload}
       onSend={form => send('put-back', { version: ways.row.version, reason: form.reason }, `${recovery.numberLabel} put back`)}
-      description="For a load marked as delivered or not delivered by mistake, before the amounts are approved.">
+      description="For a load marked as delivered or not delivered by mistake, before the amounts are approved. When it ends again, check the miles, the pay and who pays what.">
       <Textarea name="reason" label="Why" rows={2} required maxLength={300} hint="No medical details." />
+    </AskDialog>}
+    {open?.kind === 'approve' && <ApproveDialog {...ways} data={data} />}
+    {open?.kind === 'reopen' && <ReopenDialog {...ways} />}
+    {open?.kind === 'told' && <ToldDialog {...ways} data={data} id={open.id} />}
+    {open?.kind === 'approval' && <ApprovalDialog data={data} approval={open.approval} onClose={close} onClearName={costId => setOpen({ kind: 'clear-name', costId })} />}
+    {open?.kind === 'clear-name' && <AskDialog title="Clear this cost’s name?" submit="Clear name" sending="Clearing…" danger onClose={close} onReload={reload}
+      onSend={form => send(`costs/${open.costId}/clear-name`, { reason: form.reason }, 'Name cleared')} description="The name is removed for good, also in the approvals. The amount and who pays it stay. The history says you cleared it.">
+      <Textarea name="reason" label="Why" rows={2} required maxLength={300} hint="Don’t repeat the name." />
     </AskDialog>}
     {open?.kind === 'remove' && <AskDialog title={`Remove ${open.driver.name ?? 'this driver'}?`} submit="Remove" sending="Removing…" danger onClose={close} onReload={reload}
       onSend={() => send(`drivers/${open.driver.id}/remove`, { version: ways.row.version }, `${open.driver.name ?? 'The driver'} removed`)} description="This driver won’t show under Drivers asked any more. The history keeps who was asked and what they wanted.">{null}</AskDialog>}

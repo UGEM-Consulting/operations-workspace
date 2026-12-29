@@ -20,7 +20,9 @@ export const COSTS = `SELECT id, kind, name, "amountCents", ${WHO}, reason FROM 
 export const CHOSEN = `SELECT about, "driverId", ${WHO}, reason FROM load_recovery_choices WHERE "recoveryId" = $1 ORDER BY about, "driverId"`;
 export const brokerOf = (row: LoadRecoveryRow): Broker => ({ answer: row.brokerAnswer ?? 'NOT_ASKED', askedCents: row.brokerAskedCents, askedAt: row.brokerAskedAt, agreedCents: row.brokerAgreedCents, agreedBy: row.brokerAgreedBy, answeredAt: row.brokerAnsweredAt });
 
-export async function savedState(q: Q, id: string): Promise<State & { recovery: LoadRecoveryRow; costs: SavedCost[] }> {
+/** What is saved, where every cost has its row. */
+export type SavedState = Omit<State, 'costs'> & { costs: SavedCost[] };
+export async function savedState(q: Q, id: string): Promise<SavedState & { recovery: LoadRecoveryRow }> {
  const [recovery]: LoadRecoveryRow[] = await q.query(`SELECT * FROM load_recoveries WHERE id = $1`, [id]), sam = await firstDriver(q, id), drivers = await hadLoad(q, id);
  const costs: SavedCost[] = await q.query(COSTS, [id]), choices: SavedChoice[] = await q.query(CHOSEN, [id]);
  return { recovery, priceCents: recovery.priceCents, wholeMiles: recovery.wholeMiles, firstMiles: sam.miles, drivers, costs, choices, broker: brokerOf(recovery) };

@@ -25,8 +25,8 @@ export class LoadRecoveryAmountsService {
 
  /** For the page: what was typed, and what comes out of it. */
  async read(id: string) {
-  const { recovery, ...state } = await savedState(this.db, id);
-  return { costs: state.costs, choices: state.choices, broker: state.broker, ...workOut(recovery, state) };
+  const { recovery, ...state } = await savedState(this.db, id), worked = workOut(recovery, state);
+  return { state, worked, money: { costs: state.costs, choices: state.choices, broker: state.broker, ...worked } };
  }
 
  /** Reads only: Edit amounts as it is typed. */
@@ -67,7 +67,7 @@ export class LoadRecoveryAmountsService {
  }
 
  private open(recovery: LoadRecoveryRow) {
-  if (!['FINDING', 'ON_THE_WAY', 'AMOUNTS'].includes(recovery.status)) throw new ConflictException(recovery.status === 'NEW' ? 'Press Start to work on it first.' : recovery.status === 'FINISHED' ? 'The amounts were approved, so they can’t be changed here.' : 'This load recovery was marked as not needed.');
+  if (!['FINDING', 'ON_THE_WAY', 'AMOUNTS'].includes(recovery.status)) throw new ConflictException(recovery.status === 'NEW' ? 'Press Start to work on it first.' : recovery.status === 'FINISHED' ? 'These amounts were approved. To change them, choose Reopen the amounts first.' : 'This load recovery was marked as not needed.');
  }
 
  /** The form over what is saved: what it would be, and what is missing before it can be saved. */

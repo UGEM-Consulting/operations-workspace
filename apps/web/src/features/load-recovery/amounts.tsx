@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useState, type Ref } from 'react';
 import { CircleCheck, PenLine } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -9,18 +9,12 @@ import { Input, RadioGroup } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge } from '@/components/ui/status-badge';
 import { mutate } from '@/lib/client-api';
+import { approvalWords, changeLabel, fieldId, missingWords, nameOf } from './approved';
 import type { Ways } from './dialogs';
 import { AskDialog } from './parts';
-import { brokerProblems, costLabel, hadLoad, isPart, localText, lower, milesWords, momentOf, money, upper, type Amounts, type Broker, type Person, type RecoveryDetail, type Who, type Worked } from './types';
+import { brokerProblems, costLabel, hadLoad, isPart, localText, lower, milesWords, momentOf, money, upper, type Amounts, type Approval, type Broker, type Person, type RecoveryDetail, type Who, type Worked } from './types';
 
 const small = 'max-sm:min-h-10';
-/** Who pays or gets something, by name; a driver whose name was removed has none. */
-export function nameOf(data: Pick<RecoveryDetail, 'recovery' | 'earlier' | 'given'>, who: Who): string {
-  if (who === 'FIRST') return data.recovery.driverName ?? 'The first driver';
-  if (who === 'COMPANY') return 'Company';
-  if (who === 'OWNER') return 'Truck owner';
-  return hadLoad(data).find(driver => driver.id === who)?.name ?? 'A former driver';
-}
 const list = (words: string[]) => [...new Set(words)].join(', ').replace(/, ([^,]*)$/, ' and $1');
 const signed = (cents: number) => cents < 0 ? `−${money(-cents)}` : `+${money(cents)}`;
 /** "Sam Rivera gets $2,040.00", or owes it when it is below zero. */
@@ -51,16 +45,16 @@ export const Balance = ({ amounts, long = false }: { amounts: Amounts; long?: bo
 
 /** What each one gets or pays, as figures. */
 function Figures({ data, amounts }: { data: RecoveryDetail; amounts: Amounts }) {
-  const { costs } = data.money, drivers = hadLoad(data), bills = costs.filter(cost => cost.kind !== 'RATE_CUT'), kinds = (some: typeof costs) => list(some.map(cost => lower(costLabel(cost)))), keeps = amounts.companyKeepsCents, more = amounts.companyGetsCents - keeps;
+  const { costs } = data.money, finished = data.recovery.status === 'FINISHED', drivers = hadLoad(data), bills = costs.filter(cost => cost.kind !== 'RATE_CUT'), kinds = (some: typeof costs) => list(some.map(cost => lower(costLabel(cost)))), keeps = amounts.companyKeepsCents, more = amounts.companyGetsCents - keeps;
   const role = (id: Who) => { const driver = drivers.find(one => one.id === id); return id === 'FIRST' ? 'First driver' : driver?.outcome ? `Stopped at ${driver.stoppedAt ?? 'an unknown place'}` : 'Recovery driver'; };
   // The extra pay and empty miles aren't costs with a kind, so they are named too.
   const some = (choice: { about: string; driverId: string | null }) => { const one = [...amounts.people, ...amounts.carriers].find(item => item.id === choice.driverId); return !!one && (choice.about === 'EXTRA' ? one.extraCents > 0 : 'emptyCents' in one && one.emptyCents > 0); };
-  const paidBy = (who: Who) => { const about = { EXTRA: 'extra pay', EMPTY: 'empty miles' } as Record<string, string>, words = [...costs.filter(cost => cost.who === who).map(cost => lower(costLabel(cost))), ...data.money.choices.filter(choice => choice.who === who && about[choice.about] && some(choice)).map(choice => about[choice.about])]; return words.length ? upper(list(words)) : 'Nothing yet'; };
+  const paidBy = (who: Who) => { const about = { EXTRA: 'extra pay', EMPTY: 'empty miles' } as Record<string, string>, words = [...costs.filter(cost => cost.who === who).map(cost => lower(costLabel(cost))), ...data.money.choices.filter(choice => choice.who === who && about[choice.about] && some(choice)).map(choice => about[choice.about])]; return words.length ? upper(list(words)) : finished ? 'Nothing' : 'Nothing yet'; };
   const kept = drivers.filter(driver => driver.keepsPercent), received = [...(keeps ? [`${kept.map(driver => `${driver.keepsPercent}% of ${driver.name ?? 'a former driver'}’s pay`).join(', ')}`] : []), ...(more ? ['money left over'] : [])];
   return <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
     {amounts.people.map(person => <Figure key={person.id} label={`${nameOf(data, person.id)} ${getsWords(person)}`} cents={Math.abs(person.getsCents)} detail={role(person.id)} />)}
     {amounts.carriers.map(one => <Figure key={one.id} label={nameOf(data, one.id)} cents={one.priceCents} detail="Carrier, paid by the broker" />)}
-    <Figure label="Bills" cents={amounts.billsCents} detail={bills.length ? upper(kinds(bills)) : 'None yet'} />
+    <Figure label="Bills" cents={amounts.billsCents} detail={bills.length ? upper(kinds(bills)) : finished ? 'None' : 'None yet'} />
     {amounts.cutCents > 0 && <Figure label="Broker’s rate cut" cents={amounts.cutCents} detail="Taken off the load’s price" />}
     <Figure label="Company pays" cents={amounts.companyPaysCents} detail={paidBy('COMPANY')} />
     {amounts.companyGetsCents > 0 && <Figure label={more ? 'Company gets' : 'Company keeps'} cents={amounts.companyGetsCents} detail={upper(received.join(', '))} />}
@@ -85,31 +79,49 @@ function stretch({ recovery, ...data }: RecoveryDetail, id: Who): string | undef
 }
 const missing = (amounts: Amounts) => amounts.broker.leftCents > 0 && amounts.undecidedCents > 0 || (amounts.nobodyDrove?.leftCents ?? 0) > 0 && amounts.undecidedCents > 0;
 
-/** The estimate while the load is being recovered, and every amount once it ended (LrWayScreen, LrAmountsScreen). A draft until it is approved. */
-export function AmountsCard({ data, busy }: { data: RecoveryDetail; busy: boolean }) {
-  const { recovery, money: saved } = data, { amounts, broker } = saved, over = recovery.status === 'AMOUNTS', drivers = hadLoad(data), name = (who: Who) => nameOf(data, who);
-  const unable = over && [recovery.problem, recovery.firstStopProblem, ...data.earlier.map(driver => driver.stopProblem)].includes('DRIVER');
+/** Someone couldn't go on: before money is taken from them, the page says to check. */
+export const wasUnable = ({ recovery, earlier }: Pick<RecoveryDetail, 'recovery' | 'earlier'>) => [recovery.problem, recovery.firstStopProblem, ...earlier.map(driver => driver.stopProblem)].includes('DRIVER');
+/** The estimate while the load is being recovered, a draft once it ended, and the newest approval once it is finished (LrWayScreen, LrAmountsScreen, LrFinishedScreen). */
+export function AmountsCard({ data, busy, missingRef, onLoadNumber, onApproval, onClearName }: { data: RecoveryDetail; busy: boolean; /** Approve amounts moves here while something is missing. */ missingRef?: Ref<HTMLHeadingElement>; onLoadNumber: () => void; onApproval: (approval: Approval) => void; onClearName: (costId: string) => void }) {
+  const { recovery, money: saved, approvals } = data, { amounts } = saved, finished = recovery.status === 'FINISHED', over = finished || recovery.status === 'AMOUNTS', newest = approvals.at(-1), older = finished ? approvals.slice(0, -1) : approvals;
+  const edit = data.can.editAmounts && <Button asChild={!busy} size="sm" variant="outline" className={small} disabled={busy}>{busy ? <><PenLine aria-hidden="true" className="size-4" />Edit amounts</> : <Link href={`/load-recovery/${recovery.id}/amounts`}><PenLine aria-hidden="true" className="size-4" />Edit amounts</Link>}</Button>;
+  const price = amounts && `The load’s price is ${money(recovery.priceCents)} for ${milesWords(recovery.wholeMiles ?? 0)}. The workspace moves no money.`, moved = data.changes?.items.filter(one => one.byCents) ?? [];
+  return <Card>
+    <CardHeader className="sm:flex-nowrap" title={over ? <span className="inline-flex flex-wrap items-center gap-2">Amounts{finished ? <Badge label="Approved" tone="success" /> : <Badge label="Draft" tone="warning" />}</span> : 'Estimate so far'} actions={edit}
+      description={finished && newest ? <>Approved by {newest.by ?? 'a former user'}, <LocalTime iso={newest.approvedAt} />. {price}</> : over ? price : amounts && 'Changes with every cost you add. You approve it after delivery.'} />
+    <CardBody className="space-y-6">
+      {over && wasUnable(data) && <UnableReminder />}
+      {data.missing.length > 0 && <section className="rounded-md border border-warning-border bg-warning-background px-4 py-3 text-sm leading-6"><h3 ref={missingRef} tabIndex={-1} className="font-semibold">Add these before you approve</h3>
+        <ul className="list-disc pl-5">{data.missing.map((item, index) => { const { words, field } = missingWords(data, item); return <li key={index}>{field ? <Link href={`/load-recovery/${recovery.id}/amounts#${fieldId(field)}`} className="text-primary underline underline-offset-4 max-sm:inline-flex max-sm:min-h-10 max-sm:items-center">{words}</Link> : <Button type="button" variant="link" className={link} disabled={busy} onClick={onLoadNumber}>{words}</Button>}</li>; })}</ul></section>}
+      {amounts ? <AmountsBody data={data} onClearName={onClearName} /> : over ? <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{['FIRST', ...hadLoad(data).map(driver => driver.id)].map(id => <Figure key={id} label={`${nameOf(data, id)} gets`} cents={null} detail="Not worked out yet" />)}</dl>
+        : <p className="text-sm leading-6">{whyNot(data, saved, [recovery.milesDriven, ...hadLoad(data).map(driver => driver.miles)])}</p>}
+      {!finished && data.changes && <Part title={`Changed since approval ${data.changes.since}`}>{moved.length ? <Lines wide items={moved.map(one => ({ key: one.id, label: changeLabel(data, one.id), middle: `${balance(one.wasCents)} before, ${balance(one.nowCents)} now`, amount: signed(one.byCents) }))} /> : <p className="text-sm leading-6 text-muted-foreground">Nothing so far.</p>}</Part>}
+      {older.length > 0 && <Part title="Earlier approvals"><ul className="text-sm leading-6">{older.map(approval => <li key={approval.id} className="border-t border-border py-2.5"><span className="block">{approval.number}. <LocalTime iso={approval.approvedAt} />, by {approval.by ?? 'a former user'}</span>
+        <span className="block text-xs leading-5 text-muted-foreground">{approvalWords(data, approval)} · <Button type="button" variant="link" className={`${link} text-xs`} aria-label={`Open approval ${approval.number}`} onClick={() => onApproval(approval)}>Open</Button></span></li>)}</ul></Part>}
+    </CardBody></Card>;
+}
+/** A link in a line of text, big enough for a thumb on a phone. */
+const link = 'h-auto min-h-0 p-0 underline max-sm:min-h-10';
+const balance = (cents: number) => cents < 0 ? `owed ${money(-cents)}` : money(cents);
+/** Every line behind the amounts: what is worked out now, or one approval's own. */
+export function AmountsBody({ data, onClearName }: { data: RecoveryDetail; onClearName: (costId: string) => void }) {
+  const { recovery, money: saved } = data, { amounts, broker } = saved, over = ['AMOUNTS', 'FINISHED'].includes(recovery.status), drivers = hadLoad(data), name = (who: Who) => nameOf(data, who);
   const pays = (who: Who) => who === 'FIRST' ? 'First driver pays' : `${name(who)} pays`, chosen = (about: string, driverId: string | null = null) => saved.choices.find(choice => choice.about === about && choice.driverId === driverId), who = (about: string, driverId: string) => chosen(about, driverId)?.who ?? 'FIRST';
-  const why = (about: string, driverId: string | null = null) => chosen(about, driverId)?.reason, words = (...all: (string | null | undefined)[]) => all.filter(Boolean).join(' · ') || undefined;
-  const edit = <Button asChild={!busy} size="sm" variant="outline" className={small} disabled={busy}>{busy ? <><PenLine aria-hidden="true" className="size-4" />Edit amounts</> : <Link href={`/load-recovery/${recovery.id}/amounts`}><PenLine aria-hidden="true" className="size-4" />Edit amounts</Link>}</Button>;
-  const title = over ? <span className="inline-flex flex-wrap items-center gap-2">Amounts<Badge label="Draft" tone="warning" /></span> : 'Estimate so far';
-  if (!amounts) return <Card><CardHeader title={title} actions={edit} />
-    <CardBody className="space-y-4">{unable && <UnableReminder />}<p className="text-sm leading-6">{whyNot(data, saved, [recovery.milesDriven, ...drivers.map(driver => driver.miles)])}</p></CardBody></Card>;
+  const cleared = (one?: { reason: string | null; reasonCleared?: object }) => one?.reason ?? (one?.reasonCleared ? 'Reason cleared' : undefined), why = (about: string, driverId: string | null = null) => cleared(chosen(about, driverId)), words = (...all: (string | null | undefined)[]) => all.filter(Boolean).join(' · ') || undefined;
+  if (!amounts) return null;
+  // An Other cost's name is typed text: once approved, Edit amounts can't reach it, so it is cleared here.
+  const costDetail = (cost: typeof saved.costs[number]) => { const says = words(cost.nameCleared && 'Name cleared', cleared(cost)), clear = cost.kind === 'OTHER' && cost.name && data.approvals.length > 0 && data.clearNames.includes(cost.id); return clear ? <>{says}{says && ' · '}<Button type="button" variant="link" className={`${link} text-xs`} aria-label={`Clear the name of ${cost.name}`} onClick={() => onClearName(cost.id)}>Clear name</Button></> : says; };
   const costs: LineItem[] = [...[...amounts.people.slice(1), ...amounts.carriers].flatMap(one => {
     const driver = drivers.find(item => item.id === one.id), agreed = 'payCents' in one ? one.payCents : one.priceCents, carrier = driver?.kind === 'CARRIER', whole = driver && isPart(recovery, driver) && money(driver.agreedCents), by = `${whole ? `${money(agreed)} of the ${whole} ${carrier ? 'price' : 'agreed'}` : `${carrier ? 'Price' : 'Agreed'} ${money(agreed)}`}, by miles ${money(one.byMilesCents)}`;
     return [...(one.extraCents > 0 ? [{ label: `Extra pay for ${name(one.id)}`, detail: words(by, why('EXTRA', one.id)), middle: pays(who('EXTRA', one.id)), amount: money(one.extraCents) }] : []),
       ...(one.extraCents < 0 ? [{ label: `Saved on ${name(one.id)}’s ${carrier ? 'price' : 'pay'}`, detail: words(by, why('SAVED', one.id)), middle: `${who('SAVED', one.id) === 'FIRST' ? 'First driver' : name(who('SAVED', one.id))} gets it`, amount: `−${money(-one.extraCents)}` }] : []),
       ...('emptyCents' in one && one.emptyCents ? [{ label: `Empty miles, ${name(one.id)}`, detail: words(`${milesWords(driver?.emptyMiles ?? 0)} × ${money(driver?.emptyRateCents)}`, why('EMPTY', one.id)), middle: pays(who('EMPTY', one.id)), amount: money(one.emptyCents) }] : [])];
-  }), ...saved.costs.map(cost => ({ key: cost.id, label: costLabel(cost), detail: cost.reason ?? undefined, middle: pays(cost.who), amount: money(cost.amountCents) }))];
+  }), ...saved.costs.map(cost => ({ key: cost.id, label: costLabel(cost), detail: costDetail(cost), middle: pays(cost.who), amount: money(cost.amountCents) }))];
   const added = amounts.broker, share = (cents: number) => cents === amounts.companyKeepsCents ? 'Company keeps' : 'Company gets', gone = amounts.nobodyDrove, all = chosen('BROKER');
   const shown = amounts.people.filter(person => person.id === 'FIRST' || person.keptCents || person.costsCents || person.savedCents || person.brokerCents || person.nobodyDroveCents);
-  return <Card>
-    <CardHeader className="sm:flex-nowrap" title={title} actions={edit}
-      description={over ? `The load’s price is ${money(recovery.priceCents)} for ${milesWords(recovery.wholeMiles ?? 0)}. The workspace moves no money.` : 'Changes with every cost you add. You approve it after delivery.'} />
-    <CardBody className="space-y-6">
-      {unable && <UnableReminder />}
+  return <div className="space-y-6">
       <Figures data={data} amounts={amounts} />
-      {missing(amounts) && <Alert tone="warning" title={`Choose who gets ${money(amounts.undecidedCents)}`}><p>{added.leftCents > 0 ? 'Some of the broker’s money isn’t used for costs.' : 'The broker still pays for miles nobody drove.'} Choose in Edit amounts.</p></Alert>}
+      {!over && missing(amounts) && <Alert tone="warning" title={`Choose who gets ${money(amounts.undecidedCents)}`}><p>{added.leftCents > 0 ? 'Some of the broker’s money isn’t used for costs.' : 'The broker still pays for miles nobody drove.'} Choose in Edit amounts.</p></Alert>}
       {over && <>
         <Part title="Pay by miles"><Lines wide items={[...amounts.people, ...amounts.carriers].map(one => ({ key: one.id, label: name(one.id), detail: stretch(data, one.id), middle: milesWords(one.miles), amount: money(one.byMilesCents) }))} /></Part>
         {gone && <Part title={`Not delivered, ${milesWords(gone.miles)} nobody drove`}><Lines items={[{ label: `Pay for the ${milesWords(gone.miles)} nobody drove`, detail: 'Nobody was going to be paid for it.', amount: money(gone.payCents) }, ...(gone.offCents ? [{ label: CUT_FROM, amount: `−${money(gone.offCents)}` }] : []),
@@ -117,7 +129,7 @@ export function AmountsCard({ data, busy }: { data: RecoveryDetail; busy: boolea
         {costs.length > 0 && <Part title="Costs"><Lines wide items={costs} /></Part>}
         {broker.answer !== 'NOT_ASKED' && <Part title="More money from the broker"><Lines wide items={[{ label: brokerWords(broker), detail: <BrokerWhen broker={broker} at={recovery.broker} />,
           middle: broker.answer !== 'AGREED' ? 'Not counted' : all && all.who !== 'FIRST' ? `${name(all.who)} gets it` : `Pays ${name('FIRST')}’s costs first`, amount: broker.answer === 'AGREED' ? `+${money(broker.agreedCents)}` : null },
-        ...(added.leftCents ? [{ label: 'Not used for costs', detail: why('BROKER_LEFT') ?? undefined, middle: chosen('BROKER_LEFT') ? `${name(chosen('BROKER_LEFT')!.who)} gets it` : 'Nobody chosen yet', amount: money(added.leftCents) }] : [])]} />{all?.reason && <p className="text-xs leading-5 text-muted-foreground">{all.reason}</p>}</Part>}
+        ...(added.leftCents ? [{ label: 'Not used for costs', detail: why('BROKER_LEFT') ?? undefined, middle: chosen('BROKER_LEFT') ? `${name(chosen('BROKER_LEFT')!.who)} gets it` : 'Nobody chosen yet', amount: money(added.leftCents) }] : [])]} />{cleared(all) && <p className="text-xs leading-5 text-muted-foreground">{cleared(all)}</p>}</Part>}
         {shown.map(person => <Part key={person.id} title={`How ${name(person.id)}’s amount is worked out`}><Lines items={workedOut(data, person, drivers.find(driver => driver.id === person.id)?.keepsPercent)} />
           {person.getsCents < 0 && <p className="pt-2 text-xs leading-5 text-muted-foreground">The workspace doesn’t collect it. Whoever pays the drivers does.</p>}</Part>)}
         <Part title="Goes out and comes in"><div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
@@ -127,9 +139,9 @@ export function AmountsCard({ data, busy }: { data: RecoveryDetail; busy: boolea
             ...(amounts.driversOweCents ? [{ label: 'Drivers owe', detail: list(amounts.people.filter(person => person.getsCents < 0).map(person => name(person.id))), amount: money(amounts.driversOweCents) }] : []), { label: 'Comes in', amount: money(amounts.inCents), total: true }]} />
         </div><div className="mt-3"><Balance amounts={amounts} /></div></Part>
       </>}
-    </CardBody></Card>;
+    </div>;
 }
-const UnableReminder = () => <Alert tone="warning" title="Check before taking money from this driver"><p>Charging a driver who was sick, out of hours or felt unsafe may break US rules. Ask the company’s lawyer if you aren’t sure.</p></Alert>;
+export const UnableReminder = () => <Alert tone="warning" title="Check before taking money from this driver"><p>Charging a driver who was sick, out of hours or felt unsafe may break US rules. Ask the company’s lawyer if you aren’t sure.</p></Alert>;
 
 const brokerWords = (broker: Broker) => broker.answer === 'AGREED' ? `Agreed to ${money(broker.agreedCents)}${broker.askedCents ? ` of the ${money(broker.askedCents)} you asked for` : ''}` : broker.answer === 'REFUSED' ? `Refused${broker.askedCents ? ` the ${money(broker.askedCents)} you asked for` : ' to pay more'}` : `Asked for ${money(broker.askedCents)}, no answer yet`;
 const BrokerWhen = ({ broker, at }: { broker: Broker; at: string | null }) => <>{broker.agreedBy && `${broker.agreedBy}${at ? ` at ${at}` : ''}, `}<LocalTime iso={broker.answeredAt ?? broker.askedAt} format="dayTime" /></>;

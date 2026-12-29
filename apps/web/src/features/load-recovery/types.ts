@@ -9,7 +9,7 @@ export interface RecoveryRow {
   mcId: string; mc: string; dispatcherId: string | null; dispatcherRemoved: boolean; dispatcher: string | null; managerId: string | null; manager: string | null; createdBy: string | null; version: number; createdAt: string;
   driverName: string | null; phone: string | null; truckNumber: string | null; truckType: string | null; trailerNumber: string | null;
   /** From the rate confirmation, and how far the first driver came. */ priceCents: number | null; wholeMiles: number | null; milesDriven: number | null;
-  /** The receiver's local time as typed; none on a load that wasn't delivered. */ deliveredAt: string | null; late: boolean; givenTo: string | null; /** RECOVERY, or CARRIER for one the broker found. */ givenKind?: string | null; givenTruck: string | null; /** How many drivers were asked. */ asked: number;
+  /** The receiver's local time as typed; none on a load that wasn't delivered. */ deliveredAt: string | null; late: boolean; givenTo: string | null; /** RECOVERY, or CARRIER for one the broker found. */ givenKind?: string | null; givenTruck: string | null; /** How many drivers were asked. */ asked: number; /** How many times its amounts were approved. */ approvals?: number;
   /** Where the first driver stopped, once someone stopped after them: stoppedAt is always the last stop. */ firstStoppedAt?: string | null;
   /** Why the first driver stopped again, after driving on; problem and problemReason stay those of the first stop. */ firstStopProblem?: string | null; firstStopReason?: string | null;
 }
@@ -23,20 +23,28 @@ export interface PutBack { to: string; /** Someone it would keep busy is on anot
 /** The miles left and their pay by miles, worked out by the API. */
 export interface Offer { milesLeft: number; payCents: number; perMileCents: number }
 export interface Calculation { offer: Offer | null; /** Below zero is a saving. */ extraCents: number | null; emptyCents: number | null; partCents: number | null; /** What the company keeps of the pay, and what is left for the driver. */ keepsCents?: number | null; driverCents?: number | null }
-export interface RecoveryEvent { id: string; kind: string; body: string | null; shared: boolean; metadata: Record<string, unknown>; /** Named by the event; empty once a driver's name was removed. */ driver?: string | null; safety?: string | null; /** The recovery driver who pays or gets it. */ payer?: string | null; by: string | null; createdAt: string; clearedAt: string | null; clearedBy: string | null; clearReason: string | null; /** Its typed text can be cleared for good. */ clearable: boolean }
+export interface RecoveryEvent { id: string; kind: string; body: string | null; shared: boolean; metadata: Record<string, unknown>; /** Named by the event; empty once a driver's name was removed. */ driver?: string | null; safety?: string | null; /** The recovery driver who pays or gets it. */ payer?: string | null; by: string | null; createdAt: string; clearedAt: string | null; clearedBy: string | null; clearReason: string | null; /** Its typed text can be cleared for good. */ clearable: boolean; /** Only by someone else: an approval of this person holds it. */ someoneElse?: boolean }
 export interface RecoveryWarnings {
   reported: { id: string; numberLabel: string }[];
   busy: { id: string; numberLabel: string; name: string; truckNumber?: string | null; sameName: boolean; samePhone: boolean; sameTruck: boolean }[];
 }
 export interface RecoveryDetail { recovery: RecoveryRow; events: RecoveryEvent[]; warnings: RecoveryWarnings; /** The person reading is its recovery manager. */ mine: boolean;
   asked: RecoveryDriver[]; given: RecoveryDriver | null; /** Null until the price and miles are in. */ offer: Offer | null; /** The first driver, while they drive on themselves. */ driving: RecoveryDriver | null; /** Who stopped after the first driver, in order. */ earlier: RecoveryDriver[];
-  stopped: StoppedTruck; /** The first driver's pay by miles so far. */ firstPayCents: number | null; money: Money; can: { notNeeded: boolean; /** After it ended by mistake. */ putBack: PutBack | null } }
+  stopped: StoppedTruck; /** The first driver's pay by miles so far. */ firstPayCents: number | null; money: Money; can: { notNeeded: boolean; /** After it ended by mistake. */ putBack: PutBack | null; editAmounts: boolean; approve: boolean; reopen: boolean };
+  /** In order; the newest is what Finished shows. */ approvals: Approval[]; /** Since the approval before. */ changes: { since: number; items: Change[] } | null; /** What stops approving. */ missing: Missing[]; /** Costs whose typed name this person can clear. */ clearNames: string[] }
+// Approving (slice 3b).
+export interface Told { toldAt: string; how: string; disputed: boolean; said: string | null; by: string | null }
+export interface Approval extends Omit<Money, 'milesOff' | 'amounts'> { id: string; number: number; by: string | null; approvedAt: string; priceCents: number; wholeMiles: number; milesDriven: number; amounts: Amounts;
+  drivers: Pick<RecoveryDriver, 'id' | 'miles' | 'agreedCents' | 'payCents' | 'emptyMiles' | 'emptyRateCents' | 'keepsPercent'>[]; /** Who is told their amount; null until they were. */ tell: { id: Who; driverId: string; told: Told | null }[] }
+/** `id`: a driver, a carrier, COMPANY_PAYS, COMPANY_GETS or OWNER_PAYS. */
+export interface Change { id: string; wasCents: number; nowCents: number; byCents: number }
+export interface Missing { what: string; costId?: string; about?: About; driverId?: string | null }
 // The amounts (slice 3a), all worked out by the API (calculation.ts); the pages only show them.
 /** FIRST, COMPANY, OWNER, or a recovery driver's id. */
 export type Who = string;
-export interface Cost { id: string; kind: string; name: string | null; amountCents: number; who: Who; reason: string | null }
+export interface Cost { id: string; kind: string; name: string | null; amountCents: number; who: Who; reason: string | null; /** In an approval, once they were cleared. */ reasonCleared?: object; nameCleared?: object }
 export type About = 'EXTRA' | 'SAVED' | 'EMPTY' | 'BROKER' | 'BROKER_LEFT' | 'NOBODY_DROVE';
-export interface AmountChoice { about: About; driverId: string | null; who: Who; reason: string | null }
+export interface AmountChoice { about: About; driverId: string | null; who: Who; reason: string | null; reasonCleared?: object }
 export interface Broker { answer: 'NOT_ASKED' | 'ASKED' | 'AGREED' | 'REFUSED'; askedCents: number | null; askedAt: string | null; agreedCents: number | null; agreedBy: string | null; answeredAt: string | null }
 export interface Person { id: Who; miles: number; byMilesCents: number; payCents: number; keptCents: number; emptyCents: number; extraCents: number; costsCents: number; savedCents: number; brokerCents: number; nobodyDroveCents: number; /** Less than zero: they owe it. */ getsCents: number }
 export interface Amounts { people: Person[]; carriers: { id: string; miles: number; byMilesCents: number; priceCents: number; extraCents: number }[]; billsCents: number; cutCents: number; carriersCents: number; companyPaysCents: number; companyGetsCents: number; companyKeepsCents: number; ownerPaysCents: number;
@@ -123,7 +131,15 @@ function amountsTitle(event: RecoveryEvent): string {
   const carrier = event.metadata.carrier === true, fields = carrier ? changed(event).replace('the pay', 'its price') : changed(event), pay = cents(event, 'payCents');
   return `Amounts for ${driver} changed${fields && `: ${fields}`}${pay ? `. The ${carrier ? 'price' : 'pay'} is now ${pay}` : ''}`;
 }
+export const HOW = [{ value: 'IN_PERSON', label: 'In person' }, { value: 'PHONE', label: 'By phone' }, { value: 'WRITING', label: 'In writing' }];
+export const howWords = (how: string) => lower(labelOf(HOW, how) ?? 'another way');
 export function eventTitle(event: RecoveryEvent): string {
+  if (event.kind === 'APPROVED') return Number(event.metadata.approval) > 1 ? 'Amounts approved again' : 'Amounts approved';
+  if (event.kind === 'DRIVER_TOLD') {
+    const who = event.driver ?? 'A former driver', gets = Number(event.metadata.getsCents), sum = gets < 0 ? `they owe ${money(-gets)}` : money(gets);
+    return `${event.metadata.corrected ? `What ${who} was told changed:` : `${who} told`} ${sum}, ${howWords(String(event.metadata.how))}${event.metadata.disputed ? `. ${firstName(who)} disputes it` : ''}`;
+  }
+  if (event.kind === 'NOTE_CLEARED' && event.metadata.what === 'COST_NAME') return 'Name of an Other cost cleared';
   if (event.kind === 'AMOUNTS_CHANGED') return amountsTitle(event);
   if (event.kind === 'BROKER_ASKED') return event.metadata.corrected ? `What the broker was asked for changed: ${cents(event, 'askedCents')}` : `Asked the broker for ${cents(event, 'askedCents') ?? 'money'} more`;
   if (event.kind === 'BROKER_ANSWERED') return event.metadata.answer === 'AGREED' ? `${event.metadata.corrected ? 'Broker’s answer changed: agreed' : 'Broker agreed'} to ${cents(event, 'agreedCents') ?? 'pay'} more` : event.metadata.corrected ? 'Broker’s answer changed: refused to pay more' : 'Broker refused to pay more';
@@ -141,7 +157,7 @@ export function eventTitle(event: RecoveryEvent): string {
   return { PRICE_MILES_CHANGED: `Price and miles changed${what && `: ${what.replace('where it stopped', 'where the first driver stopped')}`}`, DRIVER_ASKED: said(event, who), ASKED_REMOVED: `${who} removed from Drivers asked`,
     LOAD_GIVEN: `Load given to ${who}${agreed ? `, ${agreed}` : ''}`, DRIVER_CHANGED: `Recovery driver changed${what && `: ${what}`}${agreed ? `. The pay is now ${agreed}` : ''}`, DRIVER_STOPPED: `${who} stopped too${happened}`, FIRST_STOPPED_AGAIN: `${who} stopped again${happened}`,
     DRIVER_DID_NOT_GO: `${who} didn’t go`, FIRST_CONTINUES: `${who} is driving again`, CARRIER_GIVEN: `The broker gave the load to ${who}${agreed ? `, ${agreed}` : ''}`,
-    CARRIER_CHANGED: `Carrier changed${what && `: ${what.replace('the pay', 'its price').replace('they’re', 'it’s')}`}${agreed ? `. The price is now ${agreed}` : ''}`, PUT_BACK: `Put back to ${statusOf(String(event.metadata.to ?? ''))[0]}`, DELIVERED: 'Marked as delivered', NOT_DELIVERED: 'Marked as not delivered', REPORTED: 'Reported', STARTED: 'Started', STARTED_DIRECT: 'Started without a report', MANAGER_CHANGED: `${event.by ?? 'Someone'} became its recovery manager`, NOT_NEEDED: 'Marked as not needed', NOTE: 'Note',
+    CARRIER_CHANGED: `Carrier changed${what && `: ${what.replace('the pay', 'its price').replace('they’re', 'it’s')}`}${agreed ? `. The price is now ${agreed}` : ''}`, REOPENED: 'Reopened', PUT_BACK: `Put back to ${statusOf(String(event.metadata.to ?? ''))[0]}`, DELIVERED: 'Marked as delivered', NOT_DELIVERED: 'Marked as not delivered', REPORTED: 'Reported', STARTED: 'Started', STARTED_DIRECT: 'Started without a report', MANAGER_CHANGED: `${event.by ?? 'Someone'} became its recovery manager`, NOT_NEEDED: 'Marked as not needed', NOTE: 'Note',
     NOTE_CLEARED: 'Note under What happened cleared' }[event.kind] ?? 'Changed';
 }
 /** The second line of an event: who in Safety said yes, the miles of a stop, and the empty miles of a driver asked. */
@@ -238,7 +254,7 @@ export const hadLoad = (data: Pick<RecoveryDetail, 'earlier' | 'given'>) => [...
 /** Still driving, so their miles are the miles left. */
 export const isDriving = (row: Pick<RecoveryRow, 'status'>, driver: RecoveryDriver) => row.status === 'ON_THE_WAY' && !driver.outcome;
 /** Paid for a part of the way, not the pay agreed: they stopped, or the load wasn't delivered. */
-export const isPart = (row: Pick<RecoveryRow, 'status' | 'deliveredAt'>, driver: RecoveryDriver) => !!driver.outcome || row.status === 'AMOUNTS' && !row.deliveredAt;
+export const isPart = (row: Pick<RecoveryRow, 'status' | 'deliveredAt'>, driver: RecoveryDriver) => !!driver.outcome || ['AMOUNTS', 'FINISHED'].includes(row.status) && !row.deliveredAt;
 const FEWER = 'The miles driven must be fewer than the whole trip.';
 export function amountsForm({ recovery, money: saved, ...data }: Pick<RecoveryDetail, 'recovery' | 'money' | 'earlier' | 'given'>): AmountsForm {
   const count = (value: number | null | undefined) => value === null || value === undefined ? '' : String(value), dollars = (value: number | null | undefined) => money(value) ?? '', { broker } = saved;
@@ -268,6 +284,8 @@ const WHEN = 'Type the day and time.', WHY = 'Say why it isn’t the first drive
 export const brokerProblems = (value: Record<string, string>, now = new Date()): Record<string, string> => { const asked = value.answer === 'ASKED', agreed = value.answer === 'AGREED', answered = agreed || value.answer === 'REFUSED';
   return only({ asked: value.answer !== 'NOT_ASKED' && (asked || !!value.asked) && !isAmount(value.asked, 0) && 'Type what you asked for in dollars, like 800.', askedAt: asked && (!value.askedAt ? WHEN : later(value.askedAt, now)),
     agreed: agreed && !isAmount(value.agreed, 0) && 'Type what they agreed to in dollars, like 500.', agreedBy: agreed && !value.agreedBy && 'Type who agreed.', answeredAt: answered && (!value.answeredAt ? WHEN : later(value.answeredAt, now)) }); };
+/** That a driver was told: not later than now, and not before the approval it is about. */
+export const toldProblems = (value: Record<string, string>, approvedAt: string, now = new Date()): Record<string, string> => only({ toldAt: !value.toldAt ? WHEN : later(value.toldAt, now) || value.toldAt < localText(approvedAt) && 'That is before these amounts were approved. Type when the driver was told this amount.' });
 /** What is wrong, by field name, in the page's order. `shown`: the choices that have an amount now; only those ask why. */
 export function amountsProblems(form: AmountsForm, data: Pick<RecoveryDetail, 'recovery' | 'money' | 'earlier' | 'given'>, shown: string[], now = new Date()): Record<string, string> {
   const rows = hadLoad(data), needed = rows.length > 0, miss = (value: string) => needed || !!value.trim(), wrong: Record<string, string | false> = {};

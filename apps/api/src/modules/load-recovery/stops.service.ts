@@ -108,12 +108,13 @@ export class LoadRecoveryStopsService {
 
  /** For the page: where a load marked by mistake goes back to, and who stops that. Null when it can't. */
  async putBackTo(recovery: Pick<LoadRecoveryRow, 'id' | 'status'>): Promise<PutBack | null> {
-  const end = recovery.status === 'AMOUNTS' ? await this.lastEnd(this.db, recovery.id) : null;
+  const end = recovery.status === 'AMOUNTS' && !(await this.approved(this.db, recovery.id)) ? await this.lastEnd(this.db, recovery.id) : null;
   return end && { to: end.from, blockedBy: await this.elsewhere(this.db, recovery.id, end.id) };
  }
  /** Before the first approval only. Its drivers are busy again in the same step, and the miles and pay its end filled in go. */
  async putBack(user: User, id: string, dto: PutBackDto): Promise<Saved> {
   return changeLoad(this.db, user, id, dto.version, async (em, recovery) => {
+   if (recovery.status === 'AMOUNTS' && await this.approved(em, id)) throw new ConflictException('These amounts were approved once, so this can’t be put back. Correct them with Edit amounts.');
    const end = recovery.status === 'AMOUNTS' ? await this.lastEnd(em, id) : null;
    if (!end) throw new ConflictException('Only a load marked as delivered or not delivered can be put back, before its amounts are approved.');
    const other = await this.elsewhere(em, id, end.id);
@@ -130,6 +131,7 @@ export class LoadRecoveryStopsService {
   });
  }
  /** Its drivers were freed in the step that wrote this event, so both carry the same time. */
+ private async approved(q: Q, id: string) { return (await q.query(`SELECT 1 FROM load_recovery_approvals WHERE "recoveryId" = $1 LIMIT 1`, [id])).length > 0; }
  private async lastEnd(q: Q, id: string): Promise<{ id: string; from: PutBack['to']; milesBefore?: number | null } | null> {
   const [event]: { id: string; metadata: { from: PutBack['to']; milesBefore?: number | null } }[] = await q.query(`SELECT id, metadata FROM load_recovery_events WHERE "recoveryId" = $1 AND kind IN ('DELIVERED','NOT_DELIVERED') ORDER BY seq DESC LIMIT 1`, [id]);
   return event ? { id: event.id, ...event.metadata } : null;

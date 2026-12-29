@@ -325,6 +325,7 @@ describe('live demo records', () => {
       const list = loadRecoveryListSchema.parse(await read('load-recoveries?status=ALL', role));
       assert.deepEqual([...new Set(list.items.map(item => item.status))].sort(), ['AMOUNTS', 'FINDING', 'FINISHED', 'NEW', 'NOT_NEEDED', 'ON_THE_WAY']);
       for (const item of list.items) valid(loadRecoveryDetailSchema, await read(`load-recoveries/${item.id}`, role), item.numberLabel);
+      for (const item of list.items) assert.equal((await demoResponse('POST', `load-recoveries/${item.id}/amounts/calculate`, role, '{}')).status, 200, item.numberLabel);
       assert.equal((await demoResponse('GET', 'access/loadrecovery', role)).status, 200, role);
     }
     for (const role of ['DISPATCHER_MANAGER', 'SAFETY_MANAGER', 'TEAM_LEAD', 'INSURANCE_CLAIMS_MANAGER']) for (const path of ['load-recoveries', 'access/loadrecovery']) assert.equal((await demoResponse('GET', path, role)).status, 403, `${path} as ${role}`);

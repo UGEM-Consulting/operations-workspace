@@ -405,7 +405,10 @@ const recoveryMoney = z.looseObject({ amounts: amounts.nullable(), milesOff: z.n
 export const loadRecoveryDetailSchema = z.looseObject({ recovery: loadRecoveryRow, mine: z.boolean(), asked: z.array(recoveryDriver), given: recoveryDriver.nullable(),
   // Slice 2b.
   driving: recoveryDriver.nullable(), earlier: z.array(recoveryDriver), firstPayCents: z.number().nullable(), money: recoveryMoney, stopped: z.looseObject({ id: text, name: nullableText, carrier: z.boolean(), truckNumber: nullableText, truckType: nullableText, mcId: nullableText, mc: nullableText }),
-  can: z.looseObject({ notNeeded: z.boolean(), putBack: z.looseObject({ to: text, blockedBy: z.looseObject({ id: text, numberLabel: text, name: text }).nullable() }).nullable() }),
+  can: z.looseObject({ notNeeded: z.boolean(), putBack: z.looseObject({ to: text, blockedBy: z.looseObject({ id: text, numberLabel: text, name: text }).nullable() }).nullable(), editAmounts: z.boolean(), approve: z.boolean(), reopen: z.boolean() }),
+  // Slice 3b.
+  approvals: z.array(recoveryMoney.omit({ milesOff: true }).extend({ id: text, number: z.number(), by: nullableText, approvedAt: text, priceCents: z.number(), wholeMiles: z.number(), milesDriven: z.number(), amounts, drivers: z.array(z.looseObject({ id: text })), tell: z.array(z.looseObject({ id: text, driverId: text, told: z.looseObject({ toldAt: text, how: text, disputed: z.boolean(), said: nullableText, by: nullableText }).nullable() })) })),
+  changes: z.looseObject({ since: z.number(), items: z.array(z.looseObject({ id: text, wasCents: z.number(), nowCents: z.number(), byCents: z.number() })) }).nullable(), missing: z.array(z.looseObject({ what: text })), clearNames: z.array(text),
   offer: z.looseObject({ milesLeft: z.number(), payCents: z.number(), perMileCents: z.number() }).nullable(),
   events: z.array(z.looseObject({ id: text, kind: text, body: nullableText, shared: z.boolean(), metadata: fields, by: nullableText, createdAt: text, clearedAt: nullableText, clearable: z.boolean() })),
   warnings: z.looseObject({ reported: z.array(z.looseObject({ id: text, numberLabel: text })), busy: z.array(z.looseObject({ id: text, numberLabel: text, name: text })) }) });

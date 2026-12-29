@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { telHref } from '../../lib/phone.ts';
-import { agreedProblems, amountsBody, amountsForm, amountsProblems, askedProblems, brokerProblems, localText, momentOf, brokerWhy, busyWords, carrierProblems, continueProblems, deliveredProblems, deliveredWords, dueWords, eventDetail, eventTitle, formProblems, isAmount, isMiles, milesWords, money, notDeliveredProblems, phoneTruckProblems, priceMilesProblems, problemWords, sameTruck, statusOf, stopProblems, tickProblems, truckWords, type RecoveryDetail, type RecoveryEvent } from './types.ts';
+import { agreedProblems, amountsBody, amountsForm, amountsProblems, askedProblems, brokerProblems, localText, momentOf, brokerWhy, busyWords, carrierProblems, continueProblems, deliveredProblems, deliveredWords, dueWords, eventDetail, eventTitle, formProblems, isAmount, isMiles, milesWords, money, notDeliveredProblems, phoneTruckProblems, priceMilesProblems, problemWords, sameTruck, statusOf, stopProblems, tickProblems, toldProblems, truckWords, type RecoveryDetail, type RecoveryEvent } from './types.ts';
 
 const good = { driverName: 'Sam Rivera', truckNumber: '112', truckType: 'SEMI', mcId: 'mc', dispatcherId: '', phone: '', trailerNumber: '', problem: 'TRUCK', problemReason: '', claimNumber: '', stoppedAt: 'Lincoln, NE', loadNumber: '448812', origin: '', deliversTo: '' };
 const event = (over: Partial<RecoveryEvent>): RecoveryEvent => ({ id: '1', kind: 'NOTE', body: null, shared: false, metadata: {}, by: 'Riley Stone', createdAt: '2026-12-28T10:00:00Z', clearedAt: null, clearedBy: null, clearReason: null, clearable: false, ...over });
@@ -89,7 +89,7 @@ describe('load recovery dialogs', () => {
     const checks: Record<string, (value: Record<string, string>) => Record<string, string>> = { new: value => formProblems(value, true), priceMiles: value => priceMilesProblems(value, false), asked: askedProblems, agreed: agreedProblems,
       change: value => ({ ...phoneTruckProblems(value), ...agreedProblems(value) }), delivered: value => deliveredProblems(value), notDelivered: value => notDeliveredProblems(value, 'Jo', 500),
       stopped: value => stopProblems(value, 'Jo', 0, 499, true), stoppedAgain: value => stopProblems(value, 'Sam', 500, 999, false), continues: value => continueProblems(value, null), carrier: value => carrierProblems(value, true), broker: value => brokerProblems(value),
-      cost: value => line('cost', { costs: [{ key: 'cost', id: '', name: '', reason: '', ...value } as never] }), driverAmounts: value => line('jo', { drivers: [{ id: 'jo', ...value } as never] }) };
+      cost: value => line('cost', { costs: [{ key: 'cost', id: '', name: '', reason: '', ...value } as never] }), driverAmounts: value => line('jo', { drivers: [{ id: 'jo', ...value } as never] }), told: value => toldProblems(value, '2026-01-01T12:00:00.000Z') };
     assert.deepEqual(Object.keys(forms), Object.keys(checks));
     for (const [name, { good, fields }] of Object.entries(forms)) for (const [field, { takes, refuses }] of Object.entries(fields)) {
       const wrong = (value: string) => Object.keys(checks[name]({ ...blank, ...good, [field]: value }));

@@ -13,6 +13,6 @@ export default async function EditAmountsPage({ params }: { params: Promise<{ id
   if (response.status === 404) notFound();
   if (!response.ok) throw new Error('Unable to load the amounts');
   const data = await readResponse<RecoveryDetail>(response, 'load recovery', loadRecoveryDetailSchema);
-  if (!['FINDING', 'ON_THE_WAY', 'AMOUNTS'].includes(data.recovery.status)) redirect(`/load-recovery/${id}`);
+  if (!data.can.editAmounts) redirect(`/load-recovery/${id}`);
   return <EditAmounts data={data} />;
 }
