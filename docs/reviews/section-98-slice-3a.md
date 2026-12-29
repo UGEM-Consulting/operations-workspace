@@ -25,6 +25,11 @@ Fixed with the rest: checks in the database on the broker’s amounts; who may s
 
 Open: allowed states, payers and the 20 costs repeated in the web (3b); a Clear for an Other cost’s name and the words when finished (3b); transactions outside `changeRecovery`; two checks of price and miles, and a price below the rate cut (before 5a); no way to correct an answer from the broker’s card; the phone’s save bar over a focused field; how many queries a page opens; the percent split written twice; a demo record with a moved payer.
 
+## Pass 2 (Dec 29)
+All fourteen confirmed fixed. Two small Should fix items were left or caused by the fixes, fixed in the next commit: Give the load kept a choice about nothing (architect, database), and focus was lost after Try again (accessibility). Fixed with them: a saving on a carrier’s price in the history, the reload words after a refused calculation, and which miles to correct when the first driver drove on.
+
+Open: marking a load as not delivered can drop a choice that Put back would need again (say so in its dialog, 3b); the demo’s calculation answer has no assertion.
+
 ## Dropped
 - Keeping a rate cut after Put back: it is a typed cost, visible and removable.
 - Hiding the broker’s person from Claude: no recovery goes to Claude.

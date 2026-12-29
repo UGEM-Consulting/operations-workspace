@@ -193,7 +193,7 @@ export class LoadRecoveryAmountsService {
   return changed;
  }
  private sayChoice(em: Q, user: User, id: string, choice: SavedChoice, reason: string | null, amounts: Amounts | null) {
-  return addEvent(em, user, id, 'AMOUNTS_CHANGED', reason, { what: 'CHOICE', about: choice.about, ...(choice.driverId ? { driverId: choice.driverId } : {}), ...(amounts ? { amountCents: centsOf(choice, amounts) } : {}), ...this.payer(choice.who) });
+  return addEvent(em, user, id, 'AMOUNTS_CHANGED', reason, { what: 'CHOICE', about: choice.about, ...(choice.driverId ? { driverId: choice.driverId } : {}), ...(amounts?.carriers.some(carrier => carrier.id === choice.driverId) ? { carrier: true } : {}), ...(amounts ? { amountCents: centsOf(choice, amounts) } : {}), ...this.payer(choice.who) });
  }
  /** The history keeps a driver's row, never their name. */
  private payer(who: Who) { const [kind, payerId] = stored(who); return { who: kind, ...(payerId ? { payerId } : {}) }; }

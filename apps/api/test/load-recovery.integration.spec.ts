@@ -816,6 +816,9 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     const { id, driver } = await given(); await save(id, amounts(driver, { choices: [...extra(driver), { about: 'EMPTY', driverId: driver, who: 'COMPANY', reason: why }] }));
     await send('patch', `/${id}/drivers/${driver}/given`, { ...change({ pay: '2400', emptyMiles: '', emptyRate: null }), version: await version(id) }, 200); expect((await money(id)).choices).toEqual([]);
     await send('patch', `/${id}/drivers/${driver}/given`, { ...change({}), version: await version(id) }, 200); const now = await money(id); expect([gets(now), now.amounts.companyPaysCents]).toEqual([[160000, 340000], 0]);
+    // $300 is left of the broker's $500 until Jo gets the load with $900 of extra pay and empty miles.
+    const finding = await asked(); await save(finding.id, amounts(null, { costs: [{ ...PARKING, amount: '200' }], broker: AGREED, choices: [{ about: 'BROKER_LEFT', who: 'COMPANY', reason: why }] })); expect((await money(finding.id)).choices).toHaveLength(1);
+    await send('post', `/${finding.id}/drivers/${finding.driver}/give`, { ...giving(), version: await version(finding.id) }, 200); expect((await money(finding.id)).choices).toEqual([]);
     // What is left of the broker's money: $1,200 for $900 of costs, then $900.
     await save(id, amounts(driver, { broker: { ...AGREED, agreed: '1200' }, choices: [{ about: 'BROKER_LEFT', who: 'COMPANY', reason: why }] })); await send('patch', `/${id}/broker`, { ...AGREED, agreed: '900', version: await version(id) }, 200); expect((await money(id)).choices).toEqual([]);
   });
@@ -919,7 +922,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     await refused400(id, 'patch', '/amounts', { ...amounts(carrier, { broker: AGREED, choices: [{ about: 'BROKER', who: carrier, reason: 'No' }] }, terms), version: v }, 'can get it');
     await refused400(id, 'patch', '/amounts', { ...amounts(carrier, { costs: [{ ...TOW, who: carrier }] }, terms), version: v }, 'can pay a cost');
     // Moved to the company, then the price comes to the pay by miles: nothing is saved, and the choice goes.
-    await save(id, amounts(carrier, { choices: [{ about: 'SAVED', driverId: carrier, who: 'COMPANY', reason: 'Our agreement' }] }, { ...terms, pay: '1700' })); expect((await history(id))[1].metadata).toMatchObject({ what: 'DRIVER', carrier: true, payCents: 170000 });
+    await save(id, amounts(carrier, { choices: [{ about: 'SAVED', driverId: carrier, who: 'COMPANY', reason: 'Our agreement' }] }, { ...terms, pay: '1700' })); expect((await history(id))[0].metadata).toMatchObject({ about: 'SAVED', carrier: true }); expect((await history(id))[1].metadata).toMatchObject({ what: 'DRIVER', carrier: true, payCents: 170000 });
     await send('patch', `/${id}/drivers/${carrier}/carrier`, { ...carrying({ price: '2500' }), version: await version(id) }, 200); expect((await money(id)).choices).toEqual([]);
   });
 

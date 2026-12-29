@@ -29,7 +29,7 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
   // As it was opened: a page refreshed behind the form must be refused, not overwritten.
   const [data] = useState(props.data);
   const { recovery, money: saved } = data, drivers = hadLoad(data), home = `/load-recovery/${recovery.id}`;
-  const router = useRouter(), toast = useToast(), page = useRef<HTMLFormElement>(null), made = useRef(0);
+  const router = useRouter(), toast = useToast(), page = useRef<HTMLFormElement>(null), result = useRef<HTMLHeadingElement>(null), retried = useRef(false), made = useRef(0);
   const [start] = useState(() => amountsForm(data)), [form, setForm] = useState(start), [errors, setErrors] = useState<Record<string, string>>({}), [pending, setPending] = useState(false), [done, setDone] = useState(false), [error, setError] = useState(''), [stale, setStale] = useState(false), [focus, setFocus] = useState({ on: '', turn: 0 });
   const [worked, ask, failure, again] = useAsk<Worked>(`load-recoveries/${recovery.id}/amounts/calculate`, { start: saved, keep: true }), amounts = worked?.amounts ?? null;
   // The server doesn't know the reader's time zone, so saved times show once the page runs in their browser.
@@ -39,6 +39,8 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
   const reading = failure instanceof ApiError && failure.status === 400, moved = isStale(failure), outdated = stale || moved;
   useUnsavedChanges(changed && !pending && !done && !outdated, 'Leave without saving these amounts?');
   useEffect(() => { if (focus.turn) page.current?.querySelector<HTMLElement>(focus.on)?.focus(); }, [focus]);
+  // Try again goes away once it works, so the keyboard moves to what it brought.
+  useEffect(() => { if (!failure && retried.current) { retried.current = false; if (document.activeElement === document.body) result.current?.focus(); } }, [failure]);
   const focusOn = (on: string) => setFocus(now => ({ on, turn: now.turn + 1 }));
 
   /** Every change is worked out again; a field that was wrong is only said to be right once it is. */
@@ -103,7 +105,7 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
     { label: 'Company pays', amount: money(amounts.companyPaysCents), total: true }, ...(amounts.companyGetsCents ? [{ label: amounts.companyGetsCents === amounts.companyKeepsCents ? 'Company keeps' : 'Company gets', amount: money(amounts.companyGetsCents), total: true }] : []), ...(amounts.ownerPaysCents ? [{ label: 'Truck owner pays', amount: money(amounts.ownerPaysCents), total: true }] : []),
     ...(amounts.notYet ? [{ label: 'Pay for the miles left', detail: `${milesWords(amounts.notYet.miles)}, no driver yet`, amount: money(amounts.notYet.payCents), total: true }] : []), ...(amounts.undecidedCents ? [{ label: 'Nobody chosen yet', amount: money(amounts.undecidedCents), total: true }] : [])] : [];
   const { broker } = form, theirs: Broker = saved.broker, cover = choiceOf(form, 'BROKER'), gone = amounts?.nobodyDrove;
-  const unread = !failure ? null : reading ? 'Finish typing to see who gets what.' : moved ? errorMessage(failure) : 'The amounts couldn’t be worked out. Your entries are kept.';
+  const unread = !failure ? null : reading ? 'Finish typing to see who gets what.' : moved ? `${errorMessage(failure)} Reloading clears what you typed here.` : 'The amounts couldn’t be worked out. Your entries are kept.';
   return <div className="space-y-6">
     <PageCrumb label="Edit amounts" parent={{ label: recovery.numberLabel, href: home }} />
     <PageHeader title="Edit amounts" description={`${recovery.numberLabel} · ${sam}${recovery.truckNumber ? `, Truck ${recovery.truckNumber}` : ''}. Nothing is final until you approve.`} />
@@ -156,9 +158,9 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
               {!!sums.BROKER_LEFT && leftover('BROKER_LEFT', `The ${money(sums.BROKER_LEFT)} goes to`)}</>}
           </CardBody></Card>
         </div>
-        <Card><CardHeader title="With these changes" /><CardBody className="space-y-4">
+        <Card><CardHeader title="With these changes" headingRef={result} /><CardBody className="space-y-4">
           {!unread && amounts && first ? <><div><Lines items={workedOut(data, first)} /><Lines items={others} /></div><Balance amounts={amounts} long /></> : <p className="text-sm leading-6 text-muted-foreground">{unread ?? whyNot(data, { milesOff: worked?.milesOff ?? null }, miles)}</p>}
-          {!!unread && !reading && !moved && <Button type="button" size="sm" variant="outline" className="max-sm:min-h-10" onClick={again}>Try again</Button>}
+          {!!unread && !reading && !moved && <Button type="button" size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => { retried.current = true; again(); }}>Try again</Button>}
         </CardBody></Card>
       </div>
       <Refusal message={error} reload={stale} />

@@ -114,6 +114,7 @@ export class LoadRecoveryDriversService {
     [driverId, truck.truckNumber, truck.truckType, dto.pay, dto.expectedAt, dto.emptyMiles || null, dto.emptyMiles ? dto.emptyRate : null, dto.safetyUserId, user.id, dto.keeps ?? null]);
    await em.query(`UPDATE load_recoveries SET status = 'ON_THE_WAY' WHERE id = $1`, [id]);
    await addEvent(em, user, id, 'LOAD_GIVEN', null, { driverId, agreedCents: dto.pay, take: dto.take, ...ticksKept(dto, truck.truckNumber) });
+   await dropIdleChoices(em, id);
    return { id, version: await movedVersion(em, id) };
   });
  }

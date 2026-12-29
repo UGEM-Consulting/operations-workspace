@@ -123,7 +123,7 @@ export class LoadRecoveryStopsService {
    await em.query(`UPDATE load_recoveries SET status = $2, "deliveredAt" = NULL WHERE id = $1`, [id, end.from]);
    // Edit amounts can leave no miles for whoever drives on, and the next delivery would be worked out from none.
    const { milesDriven, others } = await milesBy(em, id);
-   if (recovery.wholeMiles !== null && others.reduce((sum, miles) => sum + miles, milesDriven ?? 0) >= recovery.wholeMiles) throw new ConflictException('No miles of the whole trip would be left to drive. Correct the miles in Edit amounts first.');
+   if (recovery.wholeMiles !== null && others.reduce((sum, miles) => sum + miles, milesDriven ?? 0) >= recovery.wholeMiles) throw new ConflictException(`No miles of the whole trip would be left to drive. Correct the ${end.milesBefore === undefined ? 'miles' : 'whole trip’s miles'} in Edit amounts first.`);
    // Someone drives those miles after all.
    await em.query(`DELETE FROM load_recovery_choices WHERE "recoveryId" = $1 AND about = 'NOBODY_DROVE'`, [id]);
    await addEvent(em, user, id, 'PUT_BACK', dto.reason, { to: end.from });

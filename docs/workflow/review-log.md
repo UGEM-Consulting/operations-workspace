@@ -1425,6 +1425,10 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-29 | S98 slice 3a | architect, engineer | duplicated-rule | Later | Two checks of price and miles; Price and miles can go below a saved rate cut | open: before slice 5a |
 | 2026-12-29 | S98 slice 3a | ux | missing-state | Later | An answered broker card has no way to correct it | open |
 | 2026-12-29 | S98 slice 3a | accessibility | accessibility | Later | The phone’s save bar can cover a focused field | open |
+| 2026-12-29 | S98 slice 3a pass 2 | architect, database | duplicated-rule | Should fix | Give the load keeps a choice about nothing | fixed |
+| 2026-12-29 | S98 slice 3a pass 2 | accessibility | accessibility | Should fix | Focus lost after Try again works | fixed |
+| 2026-12-29 | S98 slice 3a pass 2 | wording, accessibility, engineer | wording | Later | A saving on a carrier’s price, the reload words, which miles to correct | fixed |
+| 2026-12-29 | S98 slice 3a pass 2 | engineer | missing-state | Later | Not delivered drops a choice Put back would need again | open: slice 3b |
 | 2026-12-29 | S98 slice 3a | database | db-integrity | Later | One page open starts many queries on a pool of 10; the amounts now read one after another | open |
 | 2026-12-29 | S98 slice 3a | architect | duplicated-rule | Later | The percent split written twice; transactions outside changeRecovery | open |
 | 2026-12-29 | S98 slice 3a | architect | demo-gap | Later | No moved extra pay or empty miles in the demo | open |
