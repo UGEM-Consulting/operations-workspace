@@ -29,3 +29,6 @@ Should “Who agreed” at the broker be clearable inside approvals? The rules s
 - No time zone in the copied time: the sheet’s example has none.
 - “Clear note” on what a driver said: the sheet’s words.
 - Fields the page needs from the API: the API goes first, and staff can’t open the page before slice 4.
+
+## Pass 2 (Dec 29)
+All nine confirmed fixed, except one of the new tests: a recovery driver’s cost was larger than their pay, so it couldn’t tell “pays a cost” from “owes”. Fixed in the next commit, with three Later items: the text to copy is a labelled field a keyboard can select, a rate cut split between two payers has a test, and so has the 300-character limit on what a driver said.

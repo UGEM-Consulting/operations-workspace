@@ -89,7 +89,7 @@ describe('Its rules', () => {
  it('takes the miles nobody drove off the first driver’s part of the rate cut, then off the others’', () => {
   const answer = work({ rest: 'NOBODY', costs: [cost('RATE_CUT', 1000, COMPANY), cost('RATE_CUT', 4000)] });
   expect([gets(answer), answer.companyPaysCents]).toEqual([1000, $(1000)]);
-  expect(work({ rest: 'NOBODY', costs: [cost('RATE_CUT', 1000, COMPANY), cost('RATE_CUT', 2000)] })).toMatchObject({ companyPaysCents: $(500), nobodyDrove: { offCents: $(2500), leftCents: 0 } });
+  expect(work({ rest: 'NOBODY', costs: [cost('RATE_CUT', 1000, COMPANY), cost('RATE_CUT', 2000)] })).toMatchObject({ companyPaysCents: $(500), cuts: [{ paidCents: $(500) }, { paidCents: 0 }], nobodyDrove: { offCents: $(2500), leftCents: 0 } });
  });
  it('charges the whole rate cut on a load that was delivered', () => expect(gets(work({ drivers: [driver('jo', 2500)], costs: [cost('RATE_CUT', 300)] }))).toBe(2200));
  it('leaves the pay for the miles left out while a driver is being found', () => {
