@@ -1,5 +1,5 @@
 import type { LeftHolder } from '../src/modules/it/last-read';
-import { lineOf, type RegisterLine } from '../src/modules/register-says/register-says';
+import { lineOf, readRefusal, type RegisterLine } from '../src/modules/register-says/register-says';
 
 // Section 99, slice 2: every state of the register against every state a read can find: the list, the badge and the button.
 type Ask = Parameters<typeof lineOf>[0];
@@ -36,7 +36,7 @@ describe('A leaver’s row on the Accounts register (section 99)', () => {
   for (const [register, reads] of Object.entries(expected)) for (const [read, words] of Object.entries(reads)) it(`${register}, ${read}`, () => expect(brief(line(register, read))).toBe(words));
 
   it('while it is on, no row offers to say it is off', () => {
-    for (const register of Object.keys(REGISTER)) expect([line(register, 'on')!.button, ...line(register, 'on')!.menu]).not.toContain('CLOSE');
+    for (const register of Object.keys(REGISTER)) expect([line(register, 'on')!.button, ...line(register, 'on')!.menu]).not.toEqual(expect.arrayContaining([expect.stringMatching(/^CLOSE/)]));
   });
   it('a read that has ended and saw it on undoes an earlier answer, but not a later one', () => {
     for (const register of ['closed by a removal', 'confirmed off', 'closed at another company']) {
@@ -62,7 +62,7 @@ describe('A leaver’s row on the Accounts register (section 99)', () => {
     const others = (...says: (string | null)[]) => says.map(one => ({ kind: 'NUMBER', says: one }));
     const of = (read: string, other: string | null) => line('nothing recorded', read, { account: shared, others: others(other) })!;
     expect(of('no read', 'ON')).toMatchObject({ half: 'NUMBER', button: null }); expect(of('no read', 'OFF')).toMatchObject({ half: null, button: 'CLOSE' });
-    expect(of('suspended', 'OFF')).toMatchObject({ list: null, openAt: 'Bluebird Logistics', button: 'CLOSE' });
+    expect(of('suspended', 'OFF')).toMatchObject({ list: null, openAt: 'Bluebird Logistics', button: 'CLOSE_RECORD' });
     for (const other of ['ON', 'NOT_CHECKED', null]) expect(of('suspended', other)).toMatchObject({ list: null, button: null });
   });
   it('the emergency administrator: a number by the records only, and no button that changes anything', () => {
@@ -74,5 +74,41 @@ describe('A leaver’s row on the Accounts register (section 99)', () => {
     expect(line('nothing recorded', 'on', { raw: { holders: [{ status: 'LEFT' }, { status: 'ACTIVE' }] } })).toBeNull(); expect(line('nothing recorded', 'on', { raw: { holders: [] } })).toBeNull();
     // A company mailbox is a leaver's again only when the read, by the compare page's own rule, says so.
     expect(line('nothing recorded', 'suspended', { account: { ...(REGISTER['nothing recorded'] as object), state: 'MAILBOX' } })).toBeNull();
+  });
+});
+describe('What the save refuses, by the row’s own rule (section 99, slice 3)', () => {
+  const there = (state = 'LEFT_OPEN') => ({ ...base, state, holders: [holder({ closed: state === 'CLOSED' })], closing: { companies: [{ name: 'Casey Hart', company: 'Lakeside' }], values: [] } });
+  const at = (read: string, other?: string | null, over: Partial<Record<keyof Ask, unknown>> = {}) => line('nothing recorded', read, { account: there(), others: other === undefined ? [] : [{ kind: 'NUMBER', says: other }], ...over });
+  const refused = (read: string, other: string | null | undefined, recordOnly: boolean, over = {}) => { const row = at(read, other, over)!; return readRefusal('EMAIL', row, row.other, recordOnly); };
+  const SETTLED = [undefined, 'OFF', 'SOMEONE_ELSE', 'MAILBOX'], CHANGED = 'This changed meanwhile. Check the row again.';
+  it('both: while the account, or the other half of it, is on', () => {
+    for (const recordOnly of [false, true]) {
+      expect(refused('on', undefined, recordOnly)).toBe('Google says it is still on. Turn it off there first.');
+      for (const read of ['no read', 'suspended']) expect(refused(read, 'ON', recordOnly)).toBe('RingCentral says its number is still on. Turn that off first.');
+      expect(refused('no read', undefined, recordOnly, { others: [{ kind: 'NUMBER', says: 'ON', ownUser: true }] })).toBe('RingCentral says their own user is still on. Disable it there first.');
+      // Closed by a removal, and its record opened again: asked by hand once a read that has ended saw it on, until the other half is on.
+      expect(refused('no read', 'ON', recordOnly, { account: there('CLOSED'), seenOn: true })).toBe('RingCentral says its number is still on. Turn that off first.');
+    }
+    expect(readRefusal('NUMBER', { state: 'ON', button: 'COMPARE', read: { ownUser: { extension: '201' } } as never }, null, false)).toBe('RingCentral says their own user is still on. Disable it there first.');
+  });
+  it('Confirm it’s off: only where no read can check it', () => {
+    for (const read of ['suspended', 'someone else’s']) expect(refused(read, undefined, false)).toBe('Google checks this account now. Close this window to see what it says.');
+    for (const other of [...SETTLED, 'NOT_CHECKED', null]) expect(refused('no read', other, false)).toBeNull();
+  });
+  it('Close the record: only once the reads say everything on it is off', () => {
+    for (const other of SETTLED) expect(refused('suspended', other, true)).toBeNull();
+    for (const other of ['NOT_CHECKED', null]) expect(refused('suspended', other, true)).toBe('The workspace can’t check its number. Use Confirm it’s off on the number’s row.');
+    expect(refused('no read', 'OFF', true)).toBe('The workspace can’t check it now. Use Confirm it’s off.');
+    expect(refused('someone else’s', undefined, true)).toBe(CHANGED);
+  });
+  it('answered for meanwhile, or a company mailbox since: the last answer counts, unless the other half is on', () => {
+    for (const row of [undefined, line('confirmed off', 'no read')!]) {
+      expect(readRefusal('EMAIL', row, null, false)).toBeNull();
+      expect(readRefusal('EMAIL', row, { kind: 'NUMBER', on: true, ownUser: false }, false)).toBe('RingCentral says its number is still on. Turn that off first.');
+      expect(readRefusal('EMAIL', row, null, true)).toBe(CHANGED);
+    }
+  });
+  it('Close the record is there too when a finished removal lists it and its record was opened again', () => {
+    expect(at('suspended', 'OFF', { account: there('CLOSED') })).toMatchObject({ openAt: 'Lakeside', button: 'CLOSE_RECORD' });
   });
 });

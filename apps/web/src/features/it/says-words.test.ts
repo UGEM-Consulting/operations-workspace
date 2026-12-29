@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readCompareFrom } from './compare-link.ts';
 import type { Account } from './register-words.ts';
-import { alertOf, badgeOf, compareHref, extraWords, lineMatches, lineWords, listsOf, listText, readsLines, readWords, saysId, type Extra, type Line, type Words } from './says-words.ts';
+import { alertOf, badgeOf, compareHref, extraWords, lineMatches, lineWords, listsOf, listText, saysCell, readsLines, readWords, saysId, type Extra, type Line, type Words } from './says-words.ts';
 
 const AT = '2026-12-27T15:00:00.000Z', text = (words: Words | null | undefined) => (words ?? []).map(part => typeof part === 'string' ? part : `<${part.at.slice(0, 10)}>`).join('');
 const account = (over: object = {}) => ({ kind: 'EMAIL', value: 'casey.hart@example.test', state: 'LEFT_OPEN', reason: 'NO_REMOVAL', holders: [{ memberId: 'm1', name: 'Casey Hart', status: 'LEFT', leftOn: '2026-12-20', sources: [], closed: false }], users: [], closure: null, removalId: null, ...over }) as unknown as Account;
@@ -87,4 +87,10 @@ test('the reads: the oldest, and each account that isn’t as it should be', () 
 });
 test('the link to the compare page never holds the email or number', () => {
   assert.equal(compareHref('EMAIL', 'main', false), '/it/accounts-register/google?list=left&account=main'); assert.equal(compareHref('NUMBER', null, true), '/it/accounts-register/ringcentral?list=known');
+});
+test('the CSV’s column: only the state, and nothing for who works here', () => {
+  const at = '2026-12-28T12:00:00Z', read = (service: string, state: string, over = {}) => ({ service, state, main: 'casey.new@example.test', signedIn: '2026-12-27', signedInAfter: true, since: null, at, ownUser: null, now: null, ...over });
+  const cells = [line({ state: 'ON', read: read('GOOGLE', 'ACTIVE') }), line({ state: 'ON', read: read('RINGCENTRAL', 'ENABLED', { ownUser: { extension: '201' } }) }), line({ state: 'SUSPENDED', read: read('GOOGLE', 'SUSPENDED') }), line({ state: 'NOT_FOUND', read: read('RINGCENTRAL', 'NOT_FOUND') }),
+    line({ state: 'SOMEONE_ELSE', read: read('GOOGLE', 'ACTIVE', { now: { name: 'Riley Stone', by: 'ALIAS' } }) }), line({ state: null, read: null, unread: { service: 'GOOGLE', why: 'CHECKS_OFF', mcName: 'Bluebird', since: null } }), line({ state: 'OFF', read: null, unread: null }), undefined];
+  assert.deepEqual(cells.map(saysCell), ['Active in Google', 'Their own RingCentral user is on', 'Suspended in Google', 'Not in RingCentral', 'Someone else’s now', 'Not checked', '', '']);
 });

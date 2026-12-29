@@ -1,10 +1,10 @@
-import { Controller, Get, Injectable, Module, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Injectable, Module, Post, Req } from '@nestjs/common';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { GoogleModule } from '../google/google.module';
 import { GoogleChecksService } from '../google/google.service';
-import { AccountsRegisterService } from '../it/accounts-register';
-import { keyOf, type AccountKind } from '../it/account-closures';
+import { AccountsRegisterService, ClosureDto } from '../it/accounts-register';
+import { CHANGED, keyOf, type AccountKind } from '../it/account-closures';
 import { ItModule } from '../it/it.module';
 import { askedAbout, type Said, type ServiceSays, type Unread } from '../it/last-read';
 import { RingCentralCompareService } from '../ringcentral/ringcentral-compare';
@@ -18,7 +18,8 @@ type RawAccount = Awaited<ReturnType<AccountsRegisterService['register']>>['acco
 export type Service = 'GOOGLE' | 'RINGCENTRAL';
 /** NUMBERS_OPEN: the emergency administrator's own list, leavers' numbers by the workspace's records only. */
 export type RegisterList = 'STILL_ON' | 'NUMBERS_OPEN' | 'BY_HAND' | 'FIX';
-export type RowButton = 'REMOVAL' | 'COMPARE' | 'MAILBOX' | 'CLOSE' | 'NOT_CLOSED';
+/** CLOSE: Confirm it's off, where no read can check. CLOSE_RECORD: Close the record, where the reads say it is off. NOT_CLOSED: It isn't off. */
+export type RowButton = 'REMOVAL' | 'COMPARE' | 'MAILBOX' | 'CLOSE' | 'CLOSE_RECORD' | 'NOT_CLOSED';
 /** What the read says, as the page may show it: no two-step, unit, exact sign-in time, or name or email RingCentral has. */
 interface Read {
   service: Service; state: Said['state']; /** The account's own address, when the row's is another one of it. */ main: string | null;
@@ -38,6 +39,7 @@ export interface RegisterLine {
   /** People here recorded as using an account that is off. */ usedOff: boolean;
   /** Load boards people working here sign in to with this email, while it is on. */ signsIn: { name: string; board: string }[];
   /** The other half of the same account at another company is still on: turn that off first. */ half: AccountKind | null;
+  /** The other half that keeps the account from being closed, whatever the row shows: on (ownUser: only the leaver's own RingCentral user is), or one no read can check. */ other: { kind: AccountKind; on: boolean; ownUser: boolean } | null;
   /** Off, while their account at this company is still open in the workspace. */ openAt: string | null;
   button: RowButton | null; menu: RowButton[];
   /** Which account to open on the compare page: its key there, never the email or number. */ account: string | null;
@@ -53,10 +55,21 @@ type Ref = { type: 'ACCOUNT' | 'EXTRA' | 'SEAT' | 'BOARD'; id: string };
 export const idOf = (account: { kind: AccountKind; value: string }) => `${account.kind}:${keyOf(account.kind, account.value)}`;
 const old = (at: Date, now: Date) => now.getTime() - at.getTime() > DAY_MS;
 
+/** What is known of the other half of an account at another company. MAILBOX: IT recorded it as the company's own, so no read is asked. */
+type HalfSays = Said['says'] | 'MAILBOX' | null;
+/** Nothing of the leaver's left to turn off or look up in that half. */
+const settled = (says: HalfSays) => says === 'OFF' || says === 'SOMEONE_ELSE' || says === 'MAILBOX';
+interface Half { kind: AccountKind; says: HalfSays; ownUser?: boolean }
+/** The half that keeps an account from being closed: one that is on, else one no read can check. */
+const otherOf = (halves: Half[]): RegisterLine['other'] => {
+  const on = halves.find(half => half.says === 'ON'), found = on ?? halves.find(half => !settled(half.says));
+  return found ? { kind: found.kind, on: !!on, ownUser: !!on?.ownUser } : null;
+};
+
 /** What one leaver's row says and offers. Pure, so every register state against every read state is one table in the tests. */
 export function lineOf({ account, raw, said, unread, seenOn, ownSeen = false, others, signsIn, canChange, shown, now }: {
   account: ListedAccount; raw: RawAccount | undefined; said: Said | undefined; unread: Unread; /** A copy that has ended last saw it on. */ seenOn: boolean; ownSeen?: boolean;
-  /** What the reads say of the other values of the same account at another company. */ others: { kind: AccountKind; says: Said['says'] | null }[];
+  /** What the reads say of the other values of the same account at another company. */ others: Half[];
   signsIn: { name: string; board: string }[]; canChange: boolean; /** false: a number, for the emergency administrator. */ shown: boolean; now: Date;
 }): RegisterLine | null {
   const holders = raw?.holders ?? [], left = holders.filter(holder => holder.status === 'LEFT');
@@ -65,7 +78,8 @@ export function lineOf({ account, raw, said, unread, seenOn, ownSeen = false, ot
   // A company mailbox, or one IT kept open for someone here, is only ever a leaver's again when a compare page says so too.
   if (!on && !askedAbout(account.state)) return null;
   const users = account.users.length > 0, lastDay = account.holders.map(holder => holder.leftOn ?? '').sort().at(-1) || null;
-  const line: RegisterLine = { id: idOf(account), list: null, state: null, read: null, unread: null, known: null, ownSeen: false, usedOff: false, signsIn: [], half: null, openAt: null, button: null, menu: [], account: null };
+  const line: RegisterLine = { id: idOf(account), list: null, state: null, read: null, unread: null, known: null, ownSeen: false, usedOff: false, signsIn: [], half: null, other: null, openAt: null, button: null, menu: [], account: null };
+  line.other = otherOf(others);
   // The open removal that lists it: IT finishes it there, whatever the read says.
   const listed = (account.reason === 'ON_REMOVAL' || account.reason === 'USED_HERE') && !!account.removalId, confirmed = !!account.closure?.id, removed = left.some(holder => holder.closed);
   if (said && shown && says !== 'NOT_CHECKED' && says !== 'ANSWERED') // The address and the sign-in day only while it is theirs and on: on someone else's account they are that person's.
@@ -85,9 +99,10 @@ export function lineOf({ account, raw, said, unread, seenOn, ownSeen = false, ot
     line.state = said!.state;
     if (users) { line.list = 'FIX'; line.usedOff = true; if (listed) offer('REMOVAL'); return line; }
     if (listed) { offer('REMOVAL'); return line; }
-    line.openAt = account.state === 'LEFT_OPEN' ? account.closing?.companies[0]?.company ?? null : null;
+    // Also on a row a finished removal closed: an administrator can have opened that record again since.
+    line.openAt = account.closing?.companies[0]?.company ?? null;
     // Its record at another company is still open. Only once the reads say everything on it is off: a half they can't check has its own row and button.
-    if (line.openAt && others.every(other => other.says === 'OFF' || other.says === 'SOMEONE_ELSE')) offer('CLOSE');
+    if (line.openAt && !line.other) offer('CLOSE_RECORD');
     return line;
   }
   // No read says. An answer counts, unless a read that has ended saw it on after that answer.
@@ -99,10 +114,25 @@ export function lineOf({ account, raw, said, unread, seenOn, ownSeen = false, ot
   line.unread = said ? { why: 'OLD', mcName: said.mcName, service, since: said.readAt } : { ...unread, service, since: null };
   if (listed) { offer('REMOVAL'); return line; }
   if (users) { offer(account.canRecordMailbox && 'MAILBOX'); return line; }
-  line.half = others.find(other => other.says === 'ON')?.kind ?? null;
+  line.half = line.other?.on ? line.other.kind : null;
   if (line.half) return line;
   offer(account.closing ? 'CLOSE' : account.canRecordMailbox && 'MAILBOX', !!account.removalId && 'REMOVAL', account.canRecordMailbox && 'MAILBOX', confirmed && 'NOT_CLOSED');
   return line;
+}
+
+/**
+ * Why Confirm it's off or Close the record is refused, in the words of the 409; null when the row offers it: lineOf decides, so the
+ * button and the save can't differ, and this says why a row no longer offers what a window opened earlier asks. other: worked out again
+ * in the save, also for a row with no line (a company mailbox since). An account answered for meanwhile is answered again: the last answer counts (section 87).
+ */
+export function readRefusal(kind: AccountKind, line: Pick<RegisterLine, 'state' | 'read' | 'button'> | undefined, other: RegisterLine['other'], recordOnly: boolean): string | null {
+  const name = (of: AccountKind) => of === 'EMAIL' ? 'Google' : 'RingCentral', word = (of: AccountKind) => of === 'EMAIL' ? 'email' : 'number', ownUser = 'RingCentral says their own user is still on. Disable it there first.';
+  if (line?.button === (recordOnly ? 'CLOSE_RECORD' : 'CLOSE')) return null;
+  if (line?.state === 'ON') return line.read?.ownUser ? ownUser : `${name(kind)} says it is still on. Turn it off there first.`;
+  if (other?.on) return other.ownUser ? ownUser : `${name(other.kind)} says its ${word(other.kind)} is still on. Turn that off first.`;
+  if (!recordOnly) return line?.read ? `${name(kind)} checks this account now. Close this window to see what it says.` : null;
+  if (!line?.read) return line?.button === 'CLOSE' ? 'The workspace can’t check it now. Use Confirm it’s off.' : CHANGED;
+  return other ? `The workspace can’t check its ${word(other.kind)}. Use Confirm it’s off on the ${word(other.kind)}’s row.` : CHANGED;
 }
 
 /**
@@ -113,7 +143,8 @@ export function lineOf({ account, raw, said, unread, seenOn, ownSeen = false, ot
 @Injectable()
 export class RegisterSaysService {
   constructor(private readonly register: AccountsRegisterService, private readonly google: GoogleChecksService, private readonly ringcentral: RingCentralCompareService) {}
-  async says(user: User, now = new Date()) {
+  async says(user: User, now = new Date()) { return (await this.read(user, now)).answer; }
+  private async read(user: User, now = new Date()) {
     const read = await this.register.register();
     // MCs' RingCentral isn't the emergency administrator's to see: nothing of it is asked for, so nothing can be answered.
     const rcShown = !user.emergency;
@@ -123,11 +154,12 @@ export class RegisterSaysService {
     const said = (kind: AccountKind, value: string) => of(kind)?.said.get(keyOf(kind, value));
     const boardName = new Map(list.boards.map(board => [board.id, board.name]));
     // The other half of an account at another company: one someone here holds or uses, or the company's own, stays on, and closing the record leaves it.
-    const half = (value: { kind: AccountKind; value: string; here: string[] }) => value.here.length || raw.get(idOf(value))?.state === 'MAILBOX' ? 'SOMEONE_ELSE' as const : said(value.kind, value.value)?.says ?? null;
+    const half = (value: { kind: AccountKind; value: string }): HalfSays => { const row = raw.get(idOf(value)); return row?.users.length || row?.holders.some(holder => holder.status !== 'LEFT') ? 'SOMEONE_ELSE' : row?.state === 'MAILBOX' ? 'MAILBOX' : said(value.kind, value.value)?.says ?? null; };
+    const others = (own: string, values: { kind: AccountKind; value: string }[]): Half[] => values.filter(value => idOf(value) !== own).map(value => ({ kind: value.kind, says: half(value), ownUser: !!said(value.kind, value.value)?.ownUser }));
     const lines = list.accounts.flatMap(account => {
       const key = keyOf(account.kind, account.value), service = of(account.kind);
       const line = lineOf({ account, raw: raw.get(idOf(account)), said: said(account.kind, account.value), unread: service?.unread(key) ?? { why: 'NO_ACCOUNT', mcName: null }, seenOn: !!service?.seenOn.has(key), ownSeen: !!service?.ownSeen?.has(key),
-        others: (account.closing?.companies.length ? account.closing.values : []).filter(value => idOf(value) !== idOf(account)).map(value => ({ kind: value.kind, says: half(value) })),
+        others: others(idOf(account), account.closing?.companies.length ? account.closing.values : []),
         signsIn: account.kind === 'EMAIL' ? list.seats.filter(seat => seat.memberStatus !== 'LEFT' && seat.signInEmail?.toLowerCase() === key).map(seat => ({ name: seat.name, board: boardName.get(seat.accountId) ?? 'a load board account' })) : [],
         canChange: list.canChange, shown: account.kind === 'EMAIL' || rcShown, now });
       return line ? [line] : [];
@@ -177,15 +209,27 @@ export class RegisterSaysService {
       return answer.reads.filter(one => one.on && one.goodAt && mcs.has(one.mcName) && old(one.goodAt, now)).map(one => ({ service, mcName: one.mcName, since: one.goodAt! }));
     });
     // What the dialog needs says which numbers RingCentral's read has: not the emergency administrator's. A row closed already is confirmed again only where the page offers it.
-    const accounts = list.accounts.map(account => !list.canChange || account.state === 'CLOSED' && lineBy.get(idOf(account))?.button !== 'CLOSE' ? { ...account, closing: null } : account);
-    return { ...list, accounts, says: { lists, lines, extras, counts: { stillOn: stillOn.length - marked, marked, numbersOpen: inList('NUMBERS_OPEN').length, byHand: byHand.length, fix: fix.length }, reads, exceptions, oldReads } };
+    const accounts = list.accounts.map(account => !list.canChange || account.state === 'CLOSED' && !['CLOSE', 'CLOSE_RECORD'].includes(lineBy.get(idOf(account))?.button ?? '') ? { ...account, closing: null }
+      // What the reads say of each email or number a window names: only that it is off, and how.
+      : { ...account, closing: account.closing && { ...account.closing, values: account.closing.values.map(value => { const says = half(value); return { ...value, read: says, state: says === 'OFF' ? said(value.kind, value.value)?.state ?? null : null }; }) } });
+    return { others, answer: { ...list, accounts, says: { lists, lines, extras, counts: { stillOn: stillOn.length - marked, marked, numbersOpen: inList('NUMBERS_OPEN').length, byHand: byHand.length, fix: fix.length }, reads, exceptions, oldReads } } };
+  }
+  /** Confirm it's off and Close the record (slice 3): the records' own refusals first, then what the last read says of every part of the account, whatever page asked. */
+  async close(user: User, dto: ClosureDto) {
+    const { answer, others } = await this.read(user), id = idOf(dto), line = answer.says.lines.find(one => one.id === id);
+    return this.register.recordClosed(user, dto, mine => {
+      const values = mine.flatMap(record => [...(record.email ? [{ kind: 'EMAIL' as const, value: record.email }] : []), ...(record.number ? [{ kind: 'NUMBER' as const, value: record.number }] : [])]);
+      return readRefusal(dto.kind, line, otherOf(others(id, values)), !!dto.recordOnly);
+    });
   }
 }
 
-@Controller('accounts-register/says')
+@Controller('accounts-register')
 export class RegisterSaysController {
   constructor(private readonly service: RegisterSaysService) {}
-  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Get() says(@Req() req: AuthRequest) { return this.service.says(req.currentUser); }
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Get('says') says(@Req() req: AuthRequest) { return this.service.says(req.currentUser); }
+  /** Here, not in ItModule: the refusal needs both reads. */
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('closures') @HttpCode(200) close(@Req() req: AuthRequest, @Body() dto: ClosureDto) { return this.service.close(req.currentUser, dto); }
 }
 
 @Module({ imports: [ItModule, GoogleModule, RingCentralModule], controllers: [RegisterSaysController], providers: [RegisterSaysService] })

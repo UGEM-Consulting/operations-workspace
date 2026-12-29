@@ -26,7 +26,7 @@ export function accountsRegisterSays(role: string): AccountsRegisterSays {
     '(202) 555-0181': byHand('RINGCENTRAL'), 'nights@harborline.example.test': byHand('GOOGLE'),
     '(202) 555-0183': { state: 'OFF', button: 'NOT_CLOSED' },
     'owen.price@cedar.example.test': { state: 'SUSPENDED', read: read('GOOGLE', 'SUSPENDED', cedar) },
-    'owen.nights@bluebird.example.test': { state: 'SUSPENDED', read: read('GOOGLE', 'SUSPENDED', bluebird), openAt: 'Bluebird Logistics', button: 'CLOSE' },
+    'owen.nights@bluebird.example.test': { state: 'SUSPENDED', read: read('GOOGLE', 'SUSPENDED', bluebird), openAt: 'Bluebird Logistics', button: 'CLOSE_RECORD' },
     'owen.loads@bluebird.example.test': { state: 'SOMEONE_ELSE', read: read('GOOGLE', 'ACTIVE', bluebird, { now: { name: 'Diego Alvarez', by: 'ALIAS' } }) } };
   const lines = data.accounts.filter(account => account.holders.length && account.holders.every(holder => holder.status === 'LEFT') && account.state !== 'IN_USE').map((account): Line => {
     const id = `${account.kind}:${account.kind === 'EMAIL' ? account.value : key(account.value)}`, left = account.holders[0].leftOn ?? '';
@@ -55,7 +55,10 @@ export function accountsRegisterSays(role: string): AccountsRegisterSays {
   const fix = [...data.accounts.filter(item => item.state === 'NO_OWNER').map(account), ...data.accounts.filter(item => item.heldBy?.counted).map(account), ...data.boards.filter(board => board.paidSeats !== null && board.used > board.paidSeats).map(board => ({ type: 'BOARD', id: board.id }))];
   const ref = ({ type, id }: { type: string; id: string }) => ({ type, id }), marked = stillOn.filter(row => row.known).length;
   const services = [['GOOGLE', google.accounts!], ['RINGCENTRAL', rc.accounts!]] as const;
-  return { ...data, says: { lines, extras, lists: [{ key: 'STILL_ON', rows: stillOn.map(ref) }, { key: 'BY_HAND', rows: hand.map(ref) }, { key: 'FIX', rows: fix.map(ref) }].filter(entry => entry.rows.length),
+  // What a window is told of each email or number: that a read says it is off, and how.
+  const accounts = data.accounts.map(item => { const line = lines.find(one => one.id === `${item.kind}:${item.kind === 'EMAIL' ? item.value : key(item.value)}`);
+    return !item.closing || !line?.read || line.state === 'ON' ? item : { ...item, closing: { ...item.closing, values: item.closing.values.map(value => value.value === item.value ? { ...value, read: 'OFF', state: line.state } : value) } }; });
+  return { ...data, accounts, says: { lines, extras, lists: [{ key: 'STILL_ON', rows: stillOn.map(ref) }, { key: 'BY_HAND', rows: hand.map(ref) }, { key: 'FIX', rows: fix.map(ref) }].filter(entry => entry.rows.length),
     counts: { stillOn: stillOn.length - marked, marked, numbersOpen: 0, byHand: hand.length, fix: fix.length },
     reads: services.map(([service, accounts]) => { const good = accounts.flatMap(one => one.lastGoodReadAt ?? []); return { service, at: [...good].sort()[0], several: good.length > 1 }; }),
     exceptions: services.flatMap(([service, accounts]) => accounts.flatMap((one): Says['exceptions'] => !one.lastGoodReadAt ? [{ service, mcName: one.mcName, why: 'NOT_READ', since: null }] : one.paused || one.failureCode ? [{ service, mcName: one.mcName, why: 'FAILING', since: one.lastGoodReadAt }] : [])),

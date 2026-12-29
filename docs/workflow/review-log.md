@@ -1718,6 +1718,28 @@ From S90 slice 2 (Dec 23):
 | 2026-12-29 | S99 slice 2 (2nd) | privacy | privacy-scope | Should fix | S99-2-29 Retention words hid a kept user nobody can answer for | fixed |
 | 2026-12-29 | S99 slice 2 (2nd) | tests | test-gap | Should fix | S99-2-30 An assertion added in the fixes could not fail | fixed |
 | 2026-12-29 | S99 slice 2 (2nd) | wording, architect | wording | Later | S99-2-31 Untrue or hard words once a copy has ended | fixed |
+| 2026-12-29 | S99 slice 3 | ux, wording, architect | wording | Should fix | S99-3-1 The window said an account can’t be checked when what the reads say didn’t load | fixed: no Confirm it’s off without that answer |
+| 2026-12-29 | S99 slice 3 | wording | wording | Should fix | S99-3-2 An own-user row could be confirmed because the number was released | fixed |
+| 2026-12-29 | S99 slice 3 | architect, database, security, engineer, tests | duplicated-rule | Should fix | S99-3-3 The save missed that the other half was on, on a row a removal closed or a company mailbox | fixed: worked out inside the save |
+| 2026-12-29 | S99 slice 3 | engineer, ux, wording | wording | Should fix | S99-3-4 A company mailbox or line was worded as someone else’s, or as free to give | fixed |
+| 2026-12-29 | S99 slice 3 | wording | wording | Should fix | S99-3-5 What to check read as a fact | fixed; the sheet’s sentence changed |
+| 2026-12-29 | S99 slice 3 | accessibility | accessibility | Should fix | S99-3-6 A long address in a window’s title couldn’t wrap | fixed in the shared window |
+| 2026-12-29 | S99 slice 3 | tests | test-gap | Should fix | S99-3-7 "Saves no answer" test couldn’t fail | fixed |
+| 2026-12-29 | S99 slice 3 | tests | test-gap | Should fix | S99-3-8 recordOnly over HTTP and the mixed save were untested | fixed: 409 and 400 over HTTP, the save in the service suite |
+| 2026-12-29 | S99 slice 3 | ux | design-mismatch | Should fix | S99-3-9 The approved screen shows a note that record can’t keep | fixed: sheet; the screen is corrected with the checks-off window |
+| 2026-12-29 | S99 slice 3 | engineer | missing-state | Later | S99-3-10 No Close the record on a removal-closed row opened again | fixed |
+| 2026-12-29 | S99 slice 3 | engineer | wording | Later | S99-3-11 The other half’s refusal said number, not own user | fixed |
+| 2026-12-29 | S99 slice 3 | wording, ux | wording | Later | S99-3-12 Two refusals didn’t say where to go | fixed; the sheet’s sentences changed |
+| 2026-12-29 | S99 slice 3 | wording | wording | Later | S99-3-13 Close the record named one half of two | fixed |
+| 2026-12-29 | S99 slice 3 | tests | test-gap | Later | S99-3-14 Three refusals untested with recordOnly | fixed |
+| 2026-12-29 | S99 slice 3 | accessibility | accessibility | Later | S99-3-15 A window’s key warning wasn’t linked to it | fixed for these windows |
+| 2026-12-29 | S99 slice 3 | architect | scope-value | Later | S99-3-16 covered was required, with no end date | fixed: optional; it.md says when to remove it |
+| 2026-12-29 | S99 slice 3 | tests | test-gap | Later | S99-3-17 Demo row and three wordings untested | fixed |
+| 2026-12-29 | S99 slice 3 | architect, ux, wording | missing-state | Should fix | S99-3-19 Without the reads, Record as company mailbox became the main button of a leaver’s row (from a fix) | fixed: in the menu |
+| 2026-12-29 | S99 slice 3 | engineer, ux, wording | wording | Should fix | S99-3-20 Close the record said "off already" of a half that is someone else’s now (from a fix) | fixed |
+| 2026-12-29 | S99 slice 3 | wording | wording | Should fix | S99-3-21 The own-user hint showed only from the number’s row | fixed |
+| 2026-12-29 | S99 slice 3 | engineer | missing-state | Later | S99-3-22 A removal-closed row opened again whose other half can’t be checked has no button; the person’s page can close it | later |
+| 2026-12-29 | S99 slice 3 | ux | missing-state | Later | S99-3-18 A typed note is lost on Cancel (since section 87) | later |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
@@ -1798,3 +1820,6 @@ From S99 slice 2 (Dec 29):
 - **role-scope:** built for the register: the emergency administrator's answers are compared with and without RingCentral's copy (register-says.integration); the same for the other pages they read (S75 slice 1, S89 slice 2b).
 - **missing-state:** every Check by hand row in the lineOf table has a button, a named other half or an instruction, and the save accepts each offered answer (S99 design, S99 slice 2).
 - **wording:** built for own-user rows (says-words.test.ts): reason × own user × people here; no row says both on and off, or both on and don't turn it off (S99 slices 1 and 2).
+- **duplicated-rule:** built for the register: the save refuses while the other half is on, for a leaver’s row, one a removal closed, one answered for and a company mailbox (register-says.spec, S99 slice 3).
+- **accessibility:** the visual check opens windows at 390px with a 45-character address and fails when the title meets the close button (S99 slices 1 and 3).
+- **test-gap:** every optional DTO field the web sends is posted once over HTTP (S90 slices 1 and 2, S99 slice 3).
