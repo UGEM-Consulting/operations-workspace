@@ -223,6 +223,8 @@ Each goes through review, dev, staging and main on its own.
    - Google: a leaver’s address that is now an alias of an account nobody here has counts as their own account, renamed. Section 88 dropped that row.
    - RingCentral: a number held only through a closed account at another company, on a user with an unrelated email, stays that user’s (section 88), as this slice changes five things only.
    - A leaver’s own user is one row by RingCentral’s user id, with the recorded number beside it. It isn’t listed when a company line is on it, or when no number was ever recorded for the person and the user has none.
+   - From the review: a leaver's address that is only another one of their Google account shows the account's main address, "Active as casey.new@example.test". A read from before they left still shows a turned-off account as Matching there; slice 2's register says Not checked.
+   - First step of slice 2: the RingCentral lookups still inside the compare page (which MC a number is expected in, whether every user was read, the leaver's own user) move out, so the register asks the same ones. Then a leaver's user that is on while their number is recorded for someone here (S99-1-7).
    - Left to slice 2: users behind a "Still on" row kept past the 30-day clearing, and a checklist’s newer "not in Google".
 2. **The register's states** (2 to 3 days): the states, the three lists, the alerts and the emergency administrator's view. Record as closed stays where a read can't check, and on an account at another company that is off while its record is open (slice 3 turns that into Close the record).
 3. **Confirm it's off** (1 to 2 days): the new names and windows, Close the record, the refusal and the CSV.

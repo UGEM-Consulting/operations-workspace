@@ -78,7 +78,8 @@ export function rcMatches(row: RcCompareRow, query: string): boolean {
 export function rcFix(row: RcCompareRow, mcName: string | null = null): { text: string; portal: boolean } {
   const portal = mcName ? `${possessive(mcName)} Admin Portal` : 'the Admin Portal';
   switch (row.kind) {
-    case 'LEFT_ENABLED': return { text: `Disable the user in ${portal}`, portal: true };
+    // Their own user isn't found by the row's number, which may be someone else's now.
+    case 'LEFT_ENABLED': return { text: row.ownUser ? `Disable their own user${row.rc?.extension ? ` (ext. ${row.rc.extension})` : ''} in ${portal}, not the one with this number` : `Disable the user in ${portal}`, portal: true };
     case 'DISABLED_WORKING': return { text: `Enable the user in ${portal}, if they still work here`, portal: true };
     case 'ON_OTHER_USER': return { text: `Check ${portal}, or ask their manager to correct the record`, portal: false };
     // Named: closed here when they moved to another company, never offered as a company line.

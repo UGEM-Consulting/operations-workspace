@@ -256,7 +256,7 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     const kept = await checks.compare(itUser), its = kept.rows.filter(row => row.account === id);
     expect(kept.notChecked).toEqual([expect.objectContaining({ connectionId: id, reason: 'NEEDS_KEY' })]);
     expect(kept.accounts).toEqual([expect.objectContaining({ key: id, paused: 'NEEDS_KEY', lastGoodReadAt: compared.accounts![0].lastGoodReadAt })]);
-    expect(its.map(row => [row.kind, row.email])).toEqual(mine.map(row => [row.kind, row.email])); expect(its.some(row => row.group)).toBe(false);
+    expect(its.map(row => [row.kind, row.email])).toEqual(mine.map(row => [row.kind, row.email]));
     // A checklist read that Google refuses doesn't wait for the hourly read either (checked on a refused key above via readNow).
     // A replaced key doesn't read until its test passes; then reads resume with the switch still on.
     tokenStatus = 200;
@@ -465,6 +465,13 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     expect(await checks.readNow(itUser, id)).toMatchObject({ read: true });
     const missing = (await checks.compare(itUser)).rows.find(row => row.email === 'jess.moreno@lakeside.example.test' && row.kind === 'GROUP_MISSING');
     expect(missing).toMatchObject({ account: id, group: 'ADD', here: { memberId } });
+    // Section 99: with its key refused the row still shows, by the last read, and offers no button; pressing it changes nothing.
+    await db.query(`UPDATE google_connections SET "keyRefusedAt" = now() WHERE id = $1`, [id]); writes.length = 0;
+    const paused = (await checks.compare(itUser)).rows.find(row => row.email === 'jess.moreno@lakeside.example.test' && row.kind === 'GROUP_MISSING');
+    expect([paused?.account, paused?.group]).toEqual([id, undefined]);
+    await expect(checks.compareGroup(itUser, { kind: 'GROUP_MISSING', email: 'jess.moreno@lakeside.example.test', account: id })).rejects.toMatchObject({ status: 409 });
+    expect(writes).toEqual([]);
+    await db.query(`UPDATE google_connections SET "keyRefusedAt" = NULL WHERE id = $1`, [id]);
     await expect(checks.compareGroup(itUser, { kind: 'GROUP_MISSING', email: 'jess.moreno@lakeside.example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });
     expect(mcGroup.has('jess.moreno@lakeside.example.test')).toBe(false);
     writes.length = 0;

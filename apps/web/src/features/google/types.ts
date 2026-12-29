@@ -43,7 +43,9 @@ export interface CompareRow {
   here: { memberId?: string; userId?: string; name: string; status: string; removalId?: string | null; setupId?: string | null } | null;
   google: { state: GoogleUserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null;
     /** Section 81 slice 4: an older API sends neither. */
-    twoStepOn?: boolean | null; lastLoginAt?: string | null } | null;
+    twoStepOn?: boolean | null; lastLoginAt?: string | null;
+    /** Section 99: the account's main address, when the row's email is only another one of it; an older API sends none. */
+    main?: string | null } | null;
   known: { note: string; by: string | null; at: string } | null;
   /** Section 83 slice 2: the Dispatch group button this row offers now; an older API sends none. */
   group?: 'ADD' | 'REMOVE';

@@ -99,7 +99,7 @@ export function googleCompare(): GoogleCompare {
     { kind: 'GROUP_EXTRA', email: `printer@${DOMAIN}`, here: null, google: { state: 'ACTIVE', orgUnitPath: '/', lastLoginDay: null, member: true },
       known: { note: 'The office printer sends scans to the group.', by: 'Morgan Ellis', at: at(-20) } });
   // Section 75: Bluebird's own Google account says someone who left is still active there.
-  rows.push({ account: uid(75, 1), kind: 'LEFT_ACTIVE', email: 'taylor.brooks@bluebird.example.test', here: { name: 'Taylor Brooks', status: 'LEFT' }, google: { state: 'ACTIVE', orgUnitPath: '/Dispatch', lastLoginDay: at(-3).slice(0, 10), member: null }, known: null });
+  rows.push({ account: uid(75, 1), kind: 'LEFT_ACTIVE', email: 'taylor.brooks@bluebird.example.test', here: { name: 'Taylor Brooks', status: 'LEFT' }, google: { state: 'ACTIVE', orgUnitPath: '/Dispatch', lastLoginDay: at(-3).slice(0, 10), member: null, main: 'taylor.b@bluebird.example.test' }, known: null });
   // Section 99: Google refused Cedar's key, so its last good read shows, with why.
   rows.push({ account: uid(75, 2), kind: 'NOBODY_HERE', email: 'front.desk@cedar.example.test', here: null, google: { state: 'ACTIVE', orgUnitPath: '/', lastLoginDay: at(-4).slice(0, 10), member: null }, known: null });
   for (const row of rows) row.account ??= 'main';

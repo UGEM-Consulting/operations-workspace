@@ -364,13 +364,23 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
       await readAt(-5); expect(await row()).toBeUndefined();
       await readAt(5); expect(await row()).toMatchObject({ kind: 'LEFT_ACTIVE' });
       await db.query(`DELETE FROM account_closures WHERE "valueKey" = $1`, [email]);
+      // Their Dispatch group row goes by when they were last read as a member, and stays while someone here uses the email.
+      const extra = async () => (await checks.compare(itUser)).rows.some(entry => entry.email === email && entry.kind === 'GROUP_EXTRA');
+      const member = async (minutes: number) => { await db.query(`DELETE FROM google_group_members WHERE email = $1`, [email]); await db.query(`INSERT INTO google_group_members (email, "readAt") VALUES ($1, now() + make_interval(mins => $2))`, [email, minutes]); };
+      try {
+        await db.query(`INSERT INTO account_closures (kind,"valueKey","checkedBy") VALUES ('EMAIL',$1,$2)`, [email, itUser.id]);
+        await member(-5); expect(await extra()).toBe(false);
+        await db.query(`INSERT INTO member_shared_accounts ("memberId",kind,value,"createdBy") VALUES ($1,'EMAIL',$2,$3)`, [riley, email, itUser.id]); expect(await extra()).toBe(true);
+        await db.query(`DELETE FROM member_shared_accounts WHERE "memberId" = $1`, [riley]);
+        await member(5); expect(await extra()).toBe(true);
+      } finally { await db.query(`DELETE FROM google_group_members WHERE email = $1`, [email]); await db.query(`DELETE FROM account_closures WHERE "valueKey" = $1`, [email]); }
       // The same for a finished removal that lists it.
       const [{ id: removal }] = await db.query(`INSERT INTO it_removal_requests ("memberId","managerId","createdBy",profile,"emailAfter","dueOn","completedAt") VALUES ($1,$2,$2,$3,'SUSPEND',current_date,now()) RETURNING id`, [casey, manager.id, JSON.stringify({ companyEmail: email })]);
       await readAt(-5); expect(await row()).toBeUndefined();
       await readAt(5); expect(await row()).toMatchObject({ kind: 'LEFT_ACTIVE' });
       await db.query(`DELETE FROM it_removal_requests WHERE id = $1`, [removal]);
       // Renamed, it is still theirs. An alias of the account of someone working here is that person's, by name.
-      await user('casey.renamed.google@example.test', [email]); expect(await row()).toMatchObject({ kind: 'LEFT_ACTIVE', here: { memberId: casey } });
+      await user('casey.renamed.google@example.test', [email]); expect(await row()).toMatchObject({ kind: 'LEFT_ACTIVE', here: { memberId: casey }, google: { main: 'casey.renamed.google@example.test' } });
       await db.query(`DELETE FROM google_directory_users WHERE "googleId" = 'g6'`); await user('riley.google@example.test', [email]);
       expect(await row()).toMatchObject({ kind: 'MATCHING', here: { memberId: riley, name: 'Riley Google' } });
       // Moved from dispatch to the office with the same email: their staff sign-in.

@@ -22,6 +22,8 @@ test('each row says who holds the number here and what RingCentral says', () => 
   const own = row({ ownUser: true, key: '62000000241', extension: null, rc: { state: 'ENABLED', extension: '241', name: 'Casey Hart', email: 'casey.hart@example.test' } });
   assert.equal(rcSays(own), 'Their own user: enabled, ext. 241. This number isn’t on it'); assert.equal(rcNumber(own), '(202) 555-0177');
   assert.equal(rcMatches(own, '555-0177'), true); assert.equal(rcMatches(own, '620000'), false);
+  assert.equal(rcFix(own, 'Bluebird Logistics').text, 'Disable their own user (ext. 241) in Bluebird Logistics’ Admin Portal, not the one with this number');
+  assert.equal(rcFix({ ...own, rc: { ...own.rc!, extension: null } }).text, 'Disable their own user in the Admin Portal, not the one with this number');
   // Only IT can put RingCentral right; the record is the manager's.
   assert.deepEqual((['LEFT_ENABLED', 'DISABLED_WORKING', 'ON_OTHER_USER', 'EXT_DIFFERS', 'NOT_IN_RC'] as const).map(kind => rcFix(row({ kind })).portal), [true, true, false, false, false]);
   assert.match(rcFix(row({ kind: 'NOBODY_HERE' })).text, /Admin Portal/);

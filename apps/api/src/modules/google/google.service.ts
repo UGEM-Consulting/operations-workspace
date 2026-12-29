@@ -608,10 +608,11 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     const settings = await this.settingsRow();
     const main = this.sources.main();
     const mainOn = settings.checksOn && !!main;
-    const checking = await this.sources.checking();
-    type Connection = Settings & { id: string; mcName: string; domain: string; keyRefusedAt: Date | null; testPassedAt: Date | null };
-    const connections = (await this.db.query(`SELECT c.*, m.name AS "mcName" FROM google_connections c JOIN mcs m ON m.id = c."mcId" WHERE c."removedAt" IS NULL ORDER BY m.name`) as Connection[]).map(state => ({ state,
-      paused: checking.some(source => source.id === state.id) ? null : state.keyRefusedAt ? 'NEEDS_KEY' : !state.testPassedAt ? 'NOT_TESTED' : !state.checksOn ? 'CHECKS_OFF' : 'KEY_UNREADABLE' }));
+    type Connection = Settings & { id: string; mcName: string; domain: string; keyCiphertext: string | null; keyRefusedAt: Date | null; testPassedAt: Date | null };
+    const connections = (await this.db.query(`SELECT c.*, m.name AS "mcName" FROM google_connections c JOIN mcs m ON m.id = c."mcId" WHERE c."removedAt" IS NULL ORDER BY m.name`) as Connection[]).map(state => {
+      const why = this.sources.pausedReason(state);
+      return { state, paused: why === 'KEY_REFUSED' ? 'NEEDS_KEY' : why === 'KEY_NOT_TESTED' ? 'NOT_TESTED' : !state.checksOn ? 'CHECKS_OFF' : why };
+    });
     const accounts: { source: Pick<GoogleSource, 'id' | 'domain' | 'mcName'>; settings: Settings; paused: string | null }[] = [...(mainOn ? [{ source: main!, settings, paused: null }] : []),
       ...connections.filter(({ state, paused }) => state.checksOn && (!paused || state.lastGoodReadAt)).map(({ state, paused }) => ({ source: { id: state.id, domain: state.domain, mcName: state.mcName }, settings: state, paused }))];
     const headOf = (state: Settings) => ({ lastReadAt: state.lastReadAt, lastGoodReadAt: state.lastGoodReadAt, failureCode: state.lastFailureCode, users: state.lastReadUsers,
@@ -673,12 +674,14 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       const directory: Stored[] = await this.db.query(`SELECT * FROM google_directory_users WHERE ${GoogleChecksService.owned(1)}`, [source.id]);
       const byEmail = new Map<string, Stored>();
       for (const entry of directory) for (const email of [entry.primaryEmail, ...entry.aliases]) byEmail.set(email, entry);
-      const groupEmails = new Set<string>((await this.db.query(`SELECT email FROM google_group_members WHERE ${GoogleChecksService.owned(1)}`, [source.id]) as { email: string }[]).map(row => row.email));
+      // Each member with when they were read: a checklist's read of one person is newer than the group's.
+      const groupEmails = new Map((await this.db.query(`SELECT email, "readAt" FROM google_group_members WHERE ${GoogleChecksService.owned(1)}`, [source.id]) as { email: string; readAt: Date }[]).map(row => [row.email, row.readAt]));
       const inGroup = (entry: Stored) => [entry.primaryEmail, ...entry.aliases].some(email => groupEmails.has(email));
       const googleOf = (entry: Stored | undefined) => entry ? { state: stateOf(entry), orgUnitPath: entry.orgUnitPath, lastLoginDay: signInDay(entry.lastLoginDay), member: groupKnown ? inGroup(entry) : null,
         twoStepOn: entry.twoStepOn, lastLoginAt: entry.lastLoginAt }
         : { state: 'NOT_FOUND' as const, orgUnitPath: null, lastLoginDay: null, member: null, twoStepOn: null, lastLoginAt: null };
-      const put = (kind: CompareRow['kind'], email: string, here: Here, entry: Stored | undefined, hereState: string) => add(key, kind, email, here, googleOf(entry), hereState);
+      // main: the account's own address, when the row's email is only another one of it.
+      const put = (kind: CompareRow['kind'], email: string, here: Here, entry: Stored | undefined, hereState: string) => add(key, kind, email, here, { ...googleOf(entry), main: entry && entry.primaryEmail !== email ? entry.primaryEmail : null }, hereState);
       const recorded = new Set<string>(mailboxes);
       // The rows say when the read of them began; an email in none was missing from the last full read, which is stamped when it ended.
       const readFrom = new Date(state.lastGoodReadAt.getTime() - (state.lastReadMs ?? 0));
@@ -736,7 +739,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       if (groupKnown) {
         // Who may be in the Dispatch group: the same rule as Missing, without waiting for IT's setup to finish.
         const wanted = new Set(recordedAccounts.filter(account => account.kind === 'EMAIL' && account.holders.some(belongs)).map(account => emailKey(account.value)));
-        for (const email of groupEmails) {
+        for (const [email, memberReadAt] of groupEmails) {
           const entry = byEmail.get(email);
           const emails = entry ? [entry.primaryEmail, ...entry.aliases] : [email];
           if (emails.some(value => wanted.has(value))) continue;
@@ -747,8 +750,8 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
           const holders = record?.holders.filter(holder => holder.status !== 'LEFT') ?? [], left = record?.holders.filter(holder => holder.status === 'LEFT') ?? [];
           // A dispatcher working here whose account is recorded at another company (that MC's own group may want them): by hand.
           if (holders.some(holder => holder.status !== 'LEFT' && positions.get(holder.memberId) === 'DISPATCHER')) keepByHand.add(`${key}:${entry?.primaryEmail ?? email}`);
-          // IT answered for the leaver's account after the group was read: the next read says whether they are still in it.
-          if (record && !holders.length && !record.users.length && answeredSince(record.holders, state.groupReadAt)) continue;
+          // IT answered for the leaver's account after they were read as a member: the next read says whether they still are.
+          if (record && !holders.length && !record.users.length && answeredSince(record.holders, memberReadAt)) continue;
           const here = holders.length || left.length ? hereOf(holders, left, record?.users ?? []) : staffHere ? { userId: staffHere.id, name: staffHere.name, status: staffHere.role } : null;
           put('GROUP_EXTRA', entry?.primaryEmail ?? email, here, entry, 'NONE');
         }
@@ -824,6 +827,6 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
 export type Here = { memberId?: string; userId?: string; name: string; status: string; removalId?: string | null; setupId?: string | null } | null;
 /** One row of Compared with Google; account: 'main', an MC connection's id, or 'other' (a domain no connection reads). */
 export interface CompareRow { account: string; kind: CompareKind | 'MATCHING' | 'OTHER_DOMAIN'; email: string; here: Here;
-  google: { state: UserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null; twoStepOn: boolean | null; lastLoginAt: Date | string | null } | null; known: { note: string; by: string | null; at: Date } | null; fingerprint: string;
+  google: { state: UserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null; twoStepOn: boolean | null; lastLoginAt: Date | string | null; /** Section 99: the account's main address, when the row's email is another one of it. */ main?: string | null } | null; known: { note: string; by: string | null; at: Date } | null; fingerprint: string;
   /** Section 83 slice 2: the Dispatch group button this row offers now (Add on Not in Dispatch group, Remove on In group, shouldn't be). */
   group?: 'ADD' | 'REMOVE' }

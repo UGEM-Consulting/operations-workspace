@@ -274,7 +274,7 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     await db.query('UPDATE it_removal_requests SET "completedAt" = NULL'); expect((await rows()).find(row => row.key === '5550100144')).toMatchObject({ kind: 'LEFT_ENABLED', companyLine: false });
     await db.query('UPDATE it_removal_requests SET "completedAt" = now()'); expect((await kinds())['5550100144']).toBe('MATCHING');
     const blake = await person('Blake', { number: null }); await rcUser('102', '215', 'blake.earlier@example.test', 'Enabled', '5550100143');
-    await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail","ringCentralNumber",status,"closedAt","createdBy") VALUES ($1,'Earlier','blake.earlier@example.test','(555) 010-0143','CLOSED',now(),$2)`, [blake, admin.id]);
+    await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail","ringCentralNumber",status,"closedAt","createdBy") VALUES ($1,'Earlier','blake.earlier@example.test','(555) 010-0143','CLOSED',now() - interval '1 day',$2)`, [blake, admin.id]);
     expect((await rows()).find(row => row.key === '5550100143')).toMatchObject({ kind: 'NOBODY_HERE', here: { memberId: blake, name: 'Blake Rccmp' } });
     // The user keeps an email Blake still has: still IT's to turn off, never the manager's to record again.
     await db.query(`UPDATE rc_directory_users SET email = 'blake.rccmp@example.test' WHERE id = '102'`);
@@ -330,6 +330,25 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     await db.query(`UPDATE rc_directory_users SET status = 'Enabled' WHERE id = '62000000103'`); expect(await own()).toHaveLength(1);
     await db.query(`UPDATE existing_member_records SET "companyEmail" = 'rccmp.it@example.test' WHERE "memberId" = $1`, [casey]); await db.query(`UPDATE rc_directory_users SET email = 'rccmp.it@example.test' WHERE id = '62000000103'`); expect(await own()).toEqual([]);
     await db.query(`UPDATE existing_member_records SET "companyEmail" = 'riley.rccmp@example.test' WHERE "memberId" = $1`, [casey]); await db.query(`UPDATE rc_directory_users SET email = 'riley.rccmp@example.test' WHERE id = '62000000103'`); expect(await own()).toEqual([]);
+  });
+
+  it('a leaver’s user is found by numbers nobody recorded too, until IT answers, and never while a company line is on it (section 99)', async () => {
+    const casey = await person('Casey', { status: 'LEFT', number: '(555) 010-0144' });
+    const own = async () => (await rows()).filter(row => row.here?.memberId === casey).map(row => [row.kind, row.key]);
+    const answer = (minutes: number) => db.query(`INSERT INTO account_closures (kind,"valueKey","checkedBy","checkedAt") VALUES ('NUMBER','5550100144',$1,now() + make_interval(mins => $2))`, [itUser.id, minutes]);
+    await rcUser('103', '216', 'casey.rccmp@example.test', 'Unassigned', '5550100187');
+    // Someone nobody here knows, with a status the workspace doesn't: only a leaver's is listed.
+    await rcUser('104', '217', 'nobody.rccmp@example.test', 'Unassigned', '5550100189');
+    expect(await kinds()).toEqual({ 5550100187: 'LEFT_ENABLED' }); expect(await own()).toEqual([['LEFT_ENABLED', '5550100187']]);
+    try {
+      await answer(5); expect(await own()).toEqual([]);
+      await db.query(`UPDATE rc_directory_users SET "readAt" = now() + interval '10 minutes'`); expect(await own()).toEqual([['LEFT_ENABLED', '5550100187']]);
+    } finally { await db.query(`DELETE FROM account_closures WHERE "valueKey" = '5550100144'`); }
+    // The recorded number is on the user, and recorded as a company line since they left: one row, the line's.
+    await db.query(`UPDATE rc_numbers SET "numberKey" = '5550100144' WHERE "userId" = '103'`); await db.query(`UPDATE rc_directory_users SET status = 'Enabled' WHERE id = '103'`);
+    expect(await own()).toEqual([['LEFT_ENABLED', '5550100144']]);
+    await db.query(`INSERT INTO company_mailboxes (kind,"valueKey","createdBy","createdAt") VALUES ('NUMBER','5550100144',$1,now() + interval '1 minute')`, [admin.id]);
+    expect((await rows()).filter(row => ['103', '5550100144'].includes(row.key) || row.here?.memberId === casey).map(row => [row.kind, row.key, row.companyLine])).toEqual([['MATCHING', '5550100144', true]]);
   });
 
   it('names the leaver whose user it is when several held the number', async () => {

@@ -659,7 +659,7 @@ export const googleCompareSchema = z.looseObject({ on: z.boolean(), domain: null
   rows: z.array(z.looseObject({ account: text.optional(), kind: text, email: text, here: z.looseObject({ name: text, status: text }).nullable(),
     google: z.looseObject({ state: googleState, orgUnitPath: nullableText, lastLoginDay: nullableText, member: z.boolean().nullable(),
       // Section 81 slice 4: 2-step and the last sign-in time from the same read; an older API sends neither.
-      twoStepOn: z.boolean().nullable().optional().catch(undefined), lastLoginAt: nullableText.optional().catch(undefined) }).nullable(),
+      twoStepOn: z.boolean().nullable().optional().catch(undefined), lastLoginAt: nullableText.optional().catch(undefined), main: nullableText.optional().catch(undefined) }).nullable(),
     known: z.looseObject({ note: text, by: nullableText, at: text }).nullable(),
     // Section 83 slice 2: the Dispatch group button a row offers; an older API sends none, and an unknown value offers none.
     group: z.enum(['ADD', 'REMOVE']).optional().catch(undefined) })),

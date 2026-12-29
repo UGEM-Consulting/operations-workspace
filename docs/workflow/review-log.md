@@ -1668,6 +1668,21 @@ From S90 slice 2 (Dec 23):
 | 2026-12-29 | S99 design, all groups, pass 2 | judge | design-mismatch | Should fix | Sample people contradict each other between screens | fixed |
 | 2026-12-29 | S99 design, all groups, pass 2 | judge | missing-state | Should fix | A link to a row a filter hides | fixed |
 | 2026-12-29 | S99 design, all groups, pass 2 | judge | role-scope | Should fix | "No new action" was untrue | fixed |
+| 2026-12-29 | S99 slice 1 | wording | wording | Should fix | Advice on a leaver's own RingCentral user doesn't say which user to disable | fixed |
+| 2026-12-29 | S99 slice 1 | ux | missing-state | Should fix | A renamed leaver's Google account doesn't show or find its main address | fixed |
+| 2026-12-29 | S99 slice 1 | wording | wording | Should fix | Paused Google account worded differently from RingCentral's | fixed |
+| 2026-12-29 | S99 slice 1 | tests | test-gap | Should fix | "No buttons on a refused key" test can't fail | fixed |
+| 2026-12-29 | S99 slice 1 | tests | test-gap | Should fix | Hiding an answered leaver's Dispatch group row is untested | fixed |
+| 2026-12-29 | S99 slice 1 | tests | test-gap | Should fix | Own user on a company line, answered unrecorded number and unknown status untested | fixed |
+| 2026-12-29 | S99 slice 1 | engineer | missing-state | Later | Leaver's enabled user not counted when their number is recorded for someone here | later (slice 2) |
+| 2026-12-29 | S99 slice 1 | engineer | missing-state | Later | Leaver's address as an alias of a company mailbox reads Left, still active | later (ask the user before slice 2) |
+| 2026-12-29 | S99 slice 1 | engineer | late-response | Later | Group row ignores a newer read of one person | fixed |
+| 2026-12-29 | S99 slice 1 | accessibility | accessibility | Later | Focus lost when Read now finds the key refused | fixed |
+| 2026-12-29 | S99 slice 1 | architect | duplicated-rule | Later | Google's paused repeats pausedReason across two reads | fixed |
+| 2026-12-29 | S99 slice 1 | architect | duplicated-rule | Later | RingCentral rule still inside the private rows() | later (first step of slice 2) |
+| 2026-12-29 | S99 slice 1 | ux | missing-state | Later | Matching rules don't explain answered accounts missing until the next read | fixed |
+| 2026-12-29 | S99 slice 1 | tests | test-gap | Later | register()'s setupAt and leftWhen untested | later (slice 2) |
+| 2026-12-29 | S99 slice 1 | tests | demo-gap | Later | Demo tests pass if paused or ownUser is dropped | fixed |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
@@ -1735,3 +1750,10 @@ From S99 design (Dec 29):
 - **duplicated-rule:** a table test of register state × read state: the compare kind, the register's list and the home count agree (S85 slice 2, S87 slice 2); part of S99 slice 1.
 - **missing-state:** a typed list of the Needs you row keys that says whether each goes to the plan; build it if it repeats.
 - **design-mismatch:** a small check that the sample people in one section's screens agree: the same email or number has the same holder on every screen (S99 all groups).
+
+From S99 slice 1 (Dec 29):
+- **duplicated-rule:** "One condition for a Google connection that is read" also fails when keyRefusedAt and testPassedAt are turned into a reason outside pausedReason (S87 slices 1 and 2, S89 slice 2a, S99 slice 1).
+- **accessibility:** "Focus after a self-removing button" also covers Read now when the answer replaces its block with an alert.
+- **wording:** the refusal-code table test also compares the paused words of the Google and RingCentral compare pages.
+- **duplicated-rule:** last-read.spec.ts is the table of register state and read state for the two shared functions; slice 2 extends it to the compare kind, the register's list and the home count.
+- **test-gap:** a test that stamps an answer now() right after a read stamped now() passes only within the same millisecond; give answers an explicit distance.
