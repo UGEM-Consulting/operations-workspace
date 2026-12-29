@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { telHref } from '../../lib/phone.ts';
-import { agreedProblems, askedProblems, busyWords, deliveredWords, dueWords, eventDetail, eventTitle, formProblems, isAmount, isMiles, milesWords, money, priceMilesProblems, problemWords, statusOf, tickProblems, truckWords, type RecoveryEvent } from './types.ts';
+import { agreedProblems, askedProblems, busyWords, deliveredProblems, deliveredWords, dueWords, eventDetail, eventTitle, formProblems, isAmount, isMiles, milesWords, money, notDeliveredProblems, phoneTruckProblems, priceMilesProblems, problemWords, sameTruck, statusOf, tickProblems, truckWords, type RecoveryEvent } from './types.ts';
 
 const good = { driverName: 'Sam Rivera', truckNumber: '112', truckType: 'SEMI', mcId: 'mc', dispatcherId: '', phone: '', trailerNumber: '', problem: 'TRUCK', problemReason: '', claimNumber: '', stoppedAt: 'Lincoln, NE', loadNumber: '448812', origin: '', deliversTo: '' };
 const event = (over: Partial<RecoveryEvent>): RecoveryEvent => ({ id: '1', kind: 'NOTE', body: null, shared: false, metadata: {}, by: 'Riley Stone', createdAt: '2026-12-28T10:00:00Z', clearedAt: null, clearedBy: null, clearReason: null, ...over });
@@ -30,9 +30,12 @@ describe('load recovery words', () => {
     assert.equal(eventTitle(event({ ...jo, kind: 'DRIVER_ASKED', metadata: { answer: 'YES', wantsCents: 300000, emptyMiles: 80 } })), 'Jo Kim wants $3,000.00');
     assert.equal(eventDetail(event({ ...jo, kind: 'DRIVER_ASKED', metadata: { answer: 'YES', emptyMiles: 1 } })), '1 empty mile');
     assert.equal(eventTitle(event({ kind: 'ANSWER_CHANGED', driver: null, metadata: { answer: 'NO' } })), 'Answer changed: A former driver said no');
+    const edited = (fields: string[]) => eventTitle(event({ ...jo, kind: 'ANSWER_CHANGED', metadata: { answer: 'YES', wantsCents: 300000, fields } }));
+    assert.equal(edited(['wantsCents']), 'Answer changed: Jo Kim wants $3,000.00'); assert.equal(edited(['phone']), 'Jo Kim’s details changed: the phone');
+    assert.equal(edited(['driverName', 'answer']), 'Answer changed: Jo Kim wants $3,000.00. Also changed: the driver’s name');
     const given = event({ ...jo, kind: 'LOAD_GIVEN', metadata: { agreedCents: 300000, truckNumber: '207', safetyOk: true } });
     assert.equal(eventTitle(given), 'Load given to Jo Kim, $3,000.00'); assert.equal(eventDetail(given), 'Morgan Hale said Jo can drive Truck 207');
-    assert.equal(eventTitle(event({ ...jo, kind: 'DRIVER_CHANGED', metadata: { fields: ['agreedCents', 'expectedAt'], agreedCents: 320000 } })), 'Recovery driver changed: the pay, when they’re expected, now $3,200.00');
+    assert.equal(eventTitle(event({ ...jo, kind: 'DRIVER_CHANGED', metadata: { fields: ['agreedCents', 'expectedAt'], agreedCents: 320000 } })), 'Recovery driver changed: the pay, when they’re expected. The pay is now $3,200.00');
     assert.equal(eventTitle(event({ kind: 'PRICE_MILES_CHANGED', metadata: { fields: ['priceCents', 'milesDriven'] } })), 'Price and miles changed: the price, the miles driven');
     const now = new Date('2026-12-28T12:00:00Z'), row = { status: 'AMOUNTS' as const, deliveredAt: '2026-12-27T07:20', late: true };
     assert.equal(deliveredWords(row, now)?.replace(/\s/g, ' '), 'Delivered late, Dec 27, 7:20 AM'); assert.equal(deliveredWords({ ...row, deliveredAt: null }), 'Not delivered'); assert.equal(deliveredWords({ ...row, status: 'ON_THE_WAY' }), null);
@@ -54,13 +57,19 @@ describe('load recovery dialogs', () => {
   it('takes and refuses what the API does', () => {
     const { forms } = JSON.parse(readFileSync(new URL('../../../../../docs/load-recovery/form-values.json', import.meta.url), 'utf8')) as { forms: Record<string, { good: Record<string, string>; fields: Record<string, { takes: string[]; refuses: string[] }> }> };
     const blank = { phone: '', trailerNumber: '', problemReason: '', claimNumber: '', origin: '', deliversTo: '', price: '', wholeMiles: '', milesDriven: '', place: '', emptyMiles: '', emptyRate: '', pay: '' };
-    const checks: Record<string, (value: Record<string, string>) => Record<string, string>> = { new: value => formProblems(value, true), priceMiles: value => priceMilesProblems(value, false), asked: askedProblems, agreed: agreedProblems };
+    const checks: Record<string, (value: Record<string, string>) => Record<string, string>> = { new: value => formProblems(value, true), priceMiles: value => priceMilesProblems(value, false), asked: askedProblems, agreed: agreedProblems,
+      change: value => ({ ...phoneTruckProblems(value), ...agreedProblems(value) }), delivered: value => deliveredProblems(value), notDelivered: value => notDeliveredProblems(value, 'Jo', 500) };
     assert.deepEqual(Object.keys(forms), Object.keys(checks));
     for (const [name, { good, fields }] of Object.entries(forms)) for (const [field, { takes, refuses }] of Object.entries(fields)) {
       const wrong = (value: string) => Object.keys(checks[name]({ ...blank, ...good, [field]: value }));
       for (const value of takes) assert.deepEqual(wrong(value), [], `${name} ${field} ${value}`);
       for (const value of refuses) assert.deepEqual(wrong(value), [field], `${name} ${field} ${value}`);
     }
+  });
+  it('knows one truck however it is typed, a time that hasn’t come, and what nobody is asked', () => {
+    for (const [one, other, same] of [['#A7', 'a7', true], ['Truck 207', '207', true], ['207', '208', false], ['', '207', false]] as const) assert.equal(sameTruck(one, other), same);
+    assert.match(deliveredProblems({ deliveredAt: '2027-01-02T09:00' }, new Date('2026-12-29T12:00:00Z')).deliveredAt, /hasn’t come yet/);
+    assert.deepEqual(notDeliveredProblems({ reason: 'Lost', miles: '', pay: '' }, null, 0), {}); assert.equal(notDeliveredProblems({ reason: 'Lost', miles: '501', pay: '1' }, 'Jo', 500).miles, 'Type the miles Jo drove with the load, up to 500 miles.');
   });
   it('names each field to fix', () => {
     const trip = { price: '5000', wholeMiles: '1000', milesDriven: '500', stoppedAt: 'Lincoln, NE', origin: '', deliversTo: '' }, empty = { ...trip, price: '', wholeMiles: '', milesDriven: '' };

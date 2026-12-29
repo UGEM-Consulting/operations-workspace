@@ -15,14 +15,14 @@ const ROWS: RecoveryRow[] = [
     broker: 'Fictional Brokerage', deliveryDue: `${day(1)}T08:00`, note: 'Trailer axle failed. The load is fine.', priceCents: 500_000, wholeMiles: 1000, milesDriven: 500, asked: 3 }),
   row(13, { status: 'ON_THE_WAY', problem: 'DRIVER', problemReason: 'HOURS', driverName: 'Ali Moss', truckNumber: '88', truckType: 'PICKUP', stoppedAt: 'Tulsa, OK', deliversTo: 'St. Louis, MO', loadNumber: '77310', broker: 'Harbor Brokerage', deliveryDue: `${day(0)}T21:00`, createdAt: at(-1), origin: 'Amarillo, TX', priceCents: 240_000, wholeMiles: 760, milesDriven: 365, givenTo: 'Drew Patel', givenTruck: '233' }, BLUEBIRD, PEOPLE[1]),
   row(12, { status: 'AMOUNTS', problem: 'ACCIDENT', claimNumber: 'C-0002', driverName: 'Lee Marsh', phone: '(202) 555-0166', truckNumber: '415', trailerNumber: 'T-9', stoppedAt: 'Joliet, IL', deliversTo: 'Detroit, MI', loadNumber: '90455', broker: 'Pinewood Logistics', deliveryDue: `${day(-2)}T14:00`, createdAt: at(-4), priceCents: 180_000, wholeMiles: 600, milesDriven: 300, deliveredAt: `${day(-1)}T09:20`, late: true, givenTo: 'Robin Cole', givenTruck: '77' }, CEDAR, PEOPLE[2]),
-  row(11, { status: 'FINISHED', driverName: 'Noor Vance', truckNumber: '207', stoppedAt: 'Omaha, NE', deliversTo: 'Dallas, TX', loadNumber: '88120', broker: 'Pinewood Logistics', deliveryDue: `${day(-12)}T10:00`, note: 'Radiator leak.', createdAt: at(-14), deliveredAt: `${day(-12)}T08:40`, givenTo: 'Drew Patel', givenTruck: '233' }),
+  row(11, { status: 'FINISHED', driverName: 'Noor Vance', truckNumber: '207', stoppedAt: 'Omaha, NE', deliversTo: 'Dallas, TX', loadNumber: '88120', broker: 'Pinewood Logistics', deliveryDue: `${day(-12)}T10:00`, note: 'Radiator leak.', createdAt: at(-14), deliveredAt: `${day(-12)}T08:40`, givenTo: 'Drew Patel', givenTruck: '233', priceCents: 160_000, wholeMiles: 640, milesDriven: 320 }),
   row(10, { status: 'NOT_NEEDED', problem: 'POLICE', driverName: 'Remy Holt', truckNumber: '33', stoppedAt: 'Boise, ID', loadNumber: '80031', createdAt: at(-20) }),
 ];
 const SAFETY = staffName('safetyManager');
 const driver = (n: number, over: Partial<RecoveryDriver> & Pick<RecoveryDriver, 'name' | 'phone' | 'truckNumber'>, mc = NORTHWIND): RecoveryDriver => ({ id: uid(42, n), kind: 'ASKED', truckType: 'SEMI', mcId: mc.id, mc: mc.name, place: null, emptyMiles: null, emptyRateCents: null, answer: 'WAITING', wantsCents: null,
   agreedCents: null, expectedAt: null, miles: null, payCents: null, safety: null, safetyAskedBy: null, ...over });
 // The amounts are fixed, as the API would answer them: the demo works nothing out.
-const OFFERS: Record<number, Offer> = { 14: { milesLeft: 500, payCents: 250_000, perMileCents: 500 }, 13: { milesLeft: 395, payCents: 124_737, perMileCents: 316 }, 12: { milesLeft: 300, payCents: 90_000, perMileCents: 300 } };
+const OFFERS: Record<number, Offer> = { 14: { milesLeft: 500, payCents: 250_000, perMileCents: 500 }, 13: { milesLeft: 395, payCents: 124_737, perMileCents: 316 }, 12: { milesLeft: 300, payCents: 90_000, perMileCents: 300 }, 11: { milesLeft: 320, payCents: 80_000, perMileCents: 250 } };
 const ASKED: Record<number, RecoveryDriver[]> = { 14: [
   driver(1, { name: 'Jo Kim', phone: '(202) 555-0127', truckNumber: '207', place: 'Omaha, NE', emptyMiles: 80, answer: 'YES', wantsCents: 300_000 }, CEDAR),
   driver(2, { name: 'Drew Patel', phone: '(202) 555-0133', truckNumber: '233', place: 'Des Moines, IA', emptyMiles: 190 }),
@@ -31,7 +31,7 @@ const has = (n: number, over: Parameters<typeof driver>[1], mc = NORTHWIND) => d
 const GIVEN: Record<number, RecoveryDriver> = {
   13: has(4, { name: 'Drew Patel', phone: '(202) 555-0133', truckNumber: '233', wantsCents: 140_000, agreedCents: 140_000, emptyMiles: 60, emptyRateCents: 316, expectedAt: `${day(0)}T20:30` }),
   12: has(5, { name: 'Robin Cole', phone: '(202) 555-0151', truckNumber: '77', wantsCents: 110_000, agreedCents: 110_000, expectedAt: `${day(-1)}T08:00`, miles: 300, payCents: 110_000 }),
-  11: has(6, { name: 'Drew Patel', phone: '(202) 555-0133', truckNumber: '233', wantsCents: 95_000, agreedCents: 95_000, expectedAt: `${day(-12)}T09:00` }) };
+  11: has(6, { name: 'Drew Patel', phone: '(202) 555-0133', truckNumber: '233', wantsCents: 95_000, agreedCents: 95_000, expectedAt: `${day(-12)}T09:00`, miles: 320, payCents: 95_000 }) };
 const event = (n: number, kind: string, by: string, when: string, over: Partial<RecoveryEvent> = {}): RecoveryEvent => ({ id: uid(41, n), kind, by, createdAt: when, body: null, shared: false, metadata: {}, clearedAt: null, clearedBy: null, clearReason: null, ...over });
 function history(item: RecoveryRow): RecoveryEvent[] {
   const n = item.number * 10, hours = (h: number) => new Date(new Date(item.createdAt).getTime() + h * 3_600_000).toISOString(), reported = event(n, 'REPORTED', CASEY, item.createdAt);

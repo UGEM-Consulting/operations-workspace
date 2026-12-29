@@ -46,6 +46,26 @@
         "emptyMiles": { "takes": ["", "0", "80"], "refuses": ["80.5"] },
         "emptyRate": { "takes": ["0", "4.28"], "refuses": ["", "five"] }
       }
+    },
+    "change": {
+      "good": { "phone": "(202) 555-0127", "truckNumber": "207", "pay": "$3,000.00", "expectedAt": "2026-12-29T07:00" },
+      "fields": {
+        "phone": { "takes": ["202-555-0127"], "refuses": ["", "555"] },
+        "truckNumber": { "takes": ["Truck 207"], "refuses": ["", "2 07"] },
+        "pay": { "takes": ["3100"], "refuses": ["", "0"] }
+      }
+    },
+    "delivered": {
+      "good": { "deliveredAt": "2026-01-02T08:00" },
+      "fields": { "deliveredAt": { "takes": ["2026-01-02T23:59"], "refuses": [""] } }
+    },
+    "notDelivered": {
+      "good": { "reason": "The broker cancelled it", "miles": "200", "pay": "$1,200.00" },
+      "fields": {
+        "reason": { "takes": ["Lost"], "refuses": [""] },
+        "miles": { "takes": ["0", "500"], "refuses": ["80.5", "10000"] },
+        "pay": { "takes": ["0", "1200"], "refuses": ["1k", "1000001"] }
+      }
     }
   }
 }

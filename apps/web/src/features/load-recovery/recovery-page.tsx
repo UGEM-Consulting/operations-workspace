@@ -22,7 +22,7 @@ import { AskDialog, Tel } from './parts';
 import { deliveredWords, dueWords, eventDetail, eventTitle, firstName, isClearable, isOver, problemWords, statusOf, stepOf, STEPS, truckWords, type RecoveryDetail, type RecoveryDriver, type RecoveryEvent, type RecoveryOptions } from './types';
 
 type Open = { kind: 'edit'; focus?: string } | { kind: 'not-needed' } | { kind: 'note' } | { kind: 'clear'; event?: RecoveryEvent }
-  | { kind: 'price-miles' } | { kind: 'ask' } | { kind: 'answer' | 'give' | 'remove'; driver: RecoveryDriver } | { kind: 'change' } | { kind: 'delivered' } | { kind: 'not-delivered' };
+  | { kind: 'price-miles' } | { kind: 'ask' } | { kind: 'answer' | 'give' | 'remove'; driver: RecoveryDriver; /** From the row's menu. */ menu?: boolean } | { kind: 'change' } | { kind: 'delivered' } | { kind: 'not-delivered' };
 
 /** What was typed on an event: a note, or why it wasn't needed or delivered. */
 const typed = (event?: RecoveryEvent) => event && event.kind !== 'NOTE' ? 'reason' : 'note';
@@ -30,7 +30,7 @@ const typed = (event?: RecoveryEvent) => event && event.kind !== 'NOTE' ? 'reaso
 /** One load recovery (LrNewScreen, LrFindScreen, LrWayScreen): who to call, the drivers asked, who has the load, what happened and its history. Slice 3 adds the amounts. */
 export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; options: RecoveryOptions }) {
   const router = useRouter(), toast = useToast(), title = useRef<HTMLHeadingElement>(null);
-  const { recovery, offer, given } = data, finding = recovery.status === 'FINDING', way = recovery.status === 'ON_THE_WAY', ended = deliveredWords(recovery), [open, setOpen] = useState<Open | null>(null), [acting, setActing] = useState(false), [refreshing, startRefresh] = useTransition(), [error, setError] = useState(''), [stale, setStale] = useState(false), [done, setDone] = useState(0);
+  const { recovery, offer, given } = data, finding = recovery.status === 'FINDING', way = recovery.status === 'ON_THE_WAY', ended = deliveredWords(recovery), [open, setOpenAs] = useState<(Open & { row: RecoveryDetail['recovery'] }) | null>(null), [acting, setActing] = useState(false), [refreshing, startRefresh] = useTransition(), [error, setError] = useState(''), [stale, setStale] = useState(false), [done, setDone] = useState(0);
   const over = isOver(recovery.status), driver = recovery.driverName ?? 'The driver', [label, tone] = statusOf(recovery.status), due = dueWords(recovery.deliveryDue);
   // After an action the button that did it may be gone: focus goes to the page's title, and the toast says what happened.
   useEffect(() => { if (done) title.current?.focus(); }, [done]);
@@ -45,6 +45,14 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
     try { await send(path, { version: recovery.version }, says); }
     catch (failure) { setStale(isStale(failure)); setError(errorMessage(failure, 'It couldn’t be saved. Try again.')); }
     finally { setActing(false); }
+  }
+  // A dialog keeps the recovery it was opened with: a page refreshed behind it must be refused, not overwritten.
+  const setOpen = (next: Open | null) => setOpenAs(next && { ...next, row: recovery });
+  /** Closed without saving. A dialog from a driver's menu gives the focus back to that menu: the item that opened it is gone. */
+  function close() {
+    const from = open && 'driver' in open && open.menu ? open.driver.id : null;
+    setOpen(null);
+    if (from) requestAnimationFrame(() => document.getElementById(`asked-${from}`)?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus());
   }
   const menu: MenuEntry[] = [
     ...(!data.mine && !['NEW', 'NOT_NEEDED'].includes(recovery.status) ? [{ label: 'Become its recovery manager', icon: UserCheck, disabled: busy, onSelect: () => void act('manager', 'You are its recovery manager') }] : []),
@@ -65,7 +73,7 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
     { label: 'MC', value: recovery.mc },
     { label: 'Broker', value: recovery.broker, emptyLabel: 'Not given' },
     { label: 'Dispatcher', value: recovery.dispatcher ?? (recovery.dispatcherRemoved ? 'A former dispatcher' : null), emptyLabel: 'No dispatcher' }];
-  const isNew = recovery.status === 'NEW', ways = { row: recovery, onClose: () => setOpen(null), onReload: reload, onSaved: finish };
+  const isNew = recovery.status === 'NEW', ways = { row: open?.row ?? recovery, onClose: close, onReload: reload, onSaved: finish };
   const priceMiles = !isNew && recovery.status !== 'NOT_NEEDED' && <PriceMilesCard row={recovery} offer={offer} busy={busy} onEdit={finding || way ? () => setOpen({ kind: 'price-miles' }) : undefined} className={finding ? 'xl:col-start-2 xl:row-span-2 xl:row-start-1' : undefined} />;
   return <div className="space-y-6">
     <PageCrumb label={recovery.numberLabel} />
@@ -84,7 +92,7 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
     {stale && <Button variant="outline" disabled={busy} onClick={reload}>Reload</Button>}
     <RecoveryWarningList warnings={data.warnings} />
     <div className={isNew || priceMiles ? `grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start${finding ? ' xl:grid-rows-[auto_1fr]' : ''}` : undefined}>
-      {finding && <div className="min-w-0"><DriversAsked asked={data.asked} offer={offer} busy={busy} onGive={driver => setOpen({ kind: 'give', driver })} onAnswer={driver => setOpen({ kind: 'answer', driver })} onRemove={driver => setOpen({ kind: 'remove', driver })} /></div>}
+      {finding && <div className="min-w-0"><DriversAsked asked={data.asked} offer={offer} busy={busy} onGive={driver => setOpen({ kind: 'give', driver })} onAnswer={(driver, menu) => setOpen({ kind: 'answer', driver, menu })} onRemove={driver => setOpen({ kind: 'remove', driver, menu: true })} /></div>}
       {finding ? priceMiles : priceMiles && <div className="min-w-0 space-y-6 xl:order-last">{given && <RecoveryDriverCard driver={given} busy={busy} onEdit={way ? () => setOpen({ kind: 'change' }) : undefined} />}{priceMiles}</div>}
       {isNew && <Card className="xl:order-last"><CardHeader title="Call first" /><CardBody className="space-y-3 text-sm leading-6">
         <p><strong className="font-semibold">{driver}</strong>, the driver · {recovery.phone ? <Tel phone={recovery.phone} name={driver} /> : <>no phone given {addPhone}</>}</p>
@@ -110,10 +118,10 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
     {open?.kind === 'change' && given && <ChangeDriverDialog {...ways} options={options} offer={offer} driver={given} />}
     {open?.kind === 'delivered' && <DeliveredDialog {...ways} />}
     {open?.kind === 'not-delivered' && <NotDeliveredDialog {...ways} offer={offer} driver={given} onClose={() => { setOpen(null); requestAnimationFrame(() => title.current?.focus()); }} />}
-    {open?.kind === 'remove' && <AskDialog title={`Remove ${open.driver.name ?? 'this driver'}?`} submit="Remove" sending="Removing…" danger onClose={() => setOpen(null)} onReload={reload}
-      onSend={() => send(`drivers/${open.driver.id}/remove`, { version: recovery.version }, `${open.driver.name ?? 'The driver'} removed`)} description="They leave Drivers asked. The history keeps who was asked and what they wanted.">{null}</AskDialog>}
+    {open?.kind === 'remove' && <AskDialog title={`Remove ${open.driver.name ?? 'this driver'}?`} submit="Remove" sending="Removing…" danger onClose={close} onReload={reload}
+      onSend={() => send(`drivers/${open.driver.id}/remove`, { version: ways.row.version }, `${open.driver.name ?? 'The driver'} removed`)} description="This driver won’t show under Drivers asked any more. The history keeps who was asked and what they wanted.">{null}</AskDialog>}
     {open?.kind === 'not-needed' && <AskDialog title={`Mark ${recovery.numberLabel} as not needed?`} submit="Mark as not needed" sending="Marking…" danger onClose={() => { setOpen(null); requestAnimationFrame(() => title.current?.focus()); }} onReload={reload}
-      onSend={form => send('not-needed', { version: recovery.version, reason: form.reason }, `${recovery.numberLabel} marked as not needed`)}
+      onSend={form => send('not-needed', { version: ways.row.version, reason: form.reason }, `${recovery.numberLabel} marked as not needed`)}
       description="Use this when nobody else was needed and there are no costs. This is final and can’t be undone. If the driver stops again, start a new one.">
       <Textarea name="reason" label="Why" rows={2} required maxLength={300} hint="No medical details." />
     </AskDialog>}

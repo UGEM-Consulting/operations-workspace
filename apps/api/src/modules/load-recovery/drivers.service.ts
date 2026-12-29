@@ -1,9 +1,10 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { SAFETY_PEOPLE_SQL } from '../safety/driver-records';
 import type { User } from '../users/user.entity';
 import { emptyPayOf, extraOf, offerOf, partOf, type PriceMiles, priceMilesOf } from './amounts';
 import type { AskedDriverDto, CalculateDto, ChangeDriverDto, DeliveredDto, GiveLoadDto, NotDeliveredDto, PriceMilesDto, SafetyCheckDto } from './load-recovery.dto';
-import { addEvent, freeDrivers, type LoadRecoveryRow, lockRecovery, movedVersion, NAME, type Q, requireLoadRecovery, type Saved } from './store';
+import { addEvent, freeDrivers, type LoadRecoveryRow, lockRecovery, movedVersion, NAME, type Q, requireLoadRecovery, same, type Saved } from './store';
 
 export interface DriverRow { id: string; kind: string; name: string | null; phone: string | null; truckNumber: string | null; truckType: string | null; mcId: string | null; place: string | null; emptyMiles: number | null; emptyRateCents: number | null;
  answer: string | null; wantsCents: number | null; agreedCents: number | null; expectedAt: string | null; miles: number | null }
@@ -11,8 +12,6 @@ const DRIVER = `d.id, d.kind, d.name, d.phone, d."truckNumber", d."truckType", d
  to_char(d."expectedAt", 'YYYY-MM-DD"T"HH24:MI') AS "expectedAt", d.miles, d."payCents", ${NAME('s')} AS safety, ${NAME('b')} AS "safetyAskedBy"`;
 const FROM = `load_recovery_drivers d LEFT JOIN mcs m ON m.id = d."mcId" LEFT JOIN users s ON s.id = d."safetyUserId" LEFT JOIN users b ON b.id = d."safetyAskedBy"`;
 const FINDING_ONLY = 'Drivers are asked only while this load recovery is in Finding a driver.';
-/** Safety's own people, who can say that a driver may drive a truck. The GM can't answer instead (decision 13). */
-export const SAFETY_PEOPLE = `u.status = 'ACTIVE' AND NOT u.emergency AND u.role::text IN ('SAFETY_MANAGER','SAFETY_LEAD','SAFETY_STAFF')`;
 const first = (name: string | null) => name?.split(' ')[0] ?? 'the driver';
 
 /**
@@ -76,9 +75,12 @@ export class LoadRecoveryDriversService {
   return this.db.transaction(async em => {
    await this.finding(em, id, dto.version);
    const row = await this.driver(em, id, driverId, 'ASKED');
-   if (dto.mcId !== row.mcId) await this.checkMc(em, dto.mcId);
+   const next = { driverName: dto.driverName, phone: dto.phone, truckNumber: dto.truckNumber, truckType: dto.truckType, mcId: dto.mcId, place: dto.place || null, emptyMiles: dto.emptyMiles ?? null, answer: dto.answer, wantsCents: dto.pay ?? null };
+   const was = { ...row, driverName: row.name }, fields = (Object.keys(next) as (keyof typeof next)[]).filter(field => next[field] !== was[field]);
+   if (!fields.length) return { id, version: dto.version };
+   if (fields.includes('mcId')) await this.checkMc(em, dto.mcId);
    await em.query(`UPDATE load_recovery_drivers SET name = $2, phone = $3, "truckNumber" = $4, "truckType" = $5, "mcId" = $6, place = $7, "emptyMiles" = $8, answer = $9, "wantsCents" = $10 WHERE id = $1`, [driverId, ...this.askedValues(dto)]);
-   await addEvent(em, user, id, 'ANSWER_CHANGED', null, this.askedFacts(driverId, dto));
+   await addEvent(em, user, id, 'ANSWER_CHANGED', null, { ...this.askedFacts(driverId, dto), fields });
    return { id, version: await movedVersion(em, id) };
   });
  }
@@ -100,7 +102,7 @@ export class LoadRecoveryDriversService {
    if (row.answer !== 'YES') throw new ConflictException(`Record that ${first(row.name)} wants to go first.`);
    if (!(await this.savedMiles(em, recovery))) throw new ConflictException('Add the price and miles first.');
    const stopped = await this.stoppedTruck(em, id), truck = dto.take === 'STOPPED' ? stopped : { truckNumber: row.truckNumber, truckType: row.truckType };
-   await this.checkTicks(em, dto, row, recovery, truck.truckNumber !== stopped.truckNumber);
+   await this.checkTicks(em, dto, row, recovery, same(truck.truckNumber) !== same(stopped.truckNumber));
    await em.query(`UPDATE load_recovery_drivers SET kind = 'RECOVERY', "truckNumber" = $2, "truckType" = $3, "agreedCents" = $4, "expectedAt" = $5, "emptyMiles" = $6, "emptyRateCents" = $7, "safetyUserId" = $8, "safetyAskedBy" = $9, "busyAt" = now() WHERE id = $1`,
     [driverId, truck.truckNumber, truck.truckType, dto.pay, dto.expectedAt, dto.emptyMiles ?? null, dto.emptyMiles ? dto.emptyRate : null, dto.safetyUserId, user.id]);
    await em.query(`UPDATE load_recoveries SET status = 'ON_THE_WAY' WHERE id = $1`, [id]);
@@ -117,9 +119,9 @@ export class LoadRecoveryDriversService {
    if (recovery.status !== 'ON_THE_WAY') throw new ConflictException('The recovery driver can be changed only while the load is on the way.');
    const row = await this.driver(em, id, driverId, 'RECOVERY'), stopped = await this.stoppedTruck(em, id);
    const next = { phone: dto.phone, truckNumber: dto.truckNumber, truckType: dto.truckType, agreedCents: dto.pay, expectedAt: dto.expectedAt, emptyMiles: dto.emptyMiles ?? null, emptyRateCents: dto.emptyMiles ? dto.emptyRate! : null };
-   const fields = (Object.keys(next) as (keyof typeof next)[]).filter(field => next[field] !== row[field]), newTruck = fields.includes('truckNumber') || fields.includes('truckType');
+   const fields = (Object.keys(next) as (keyof typeof next)[]).filter(field => next[field] !== row[field]), newTruck = same(next.truckNumber) !== same(row.truckNumber) || fields.includes('truckType');
    if (!fields.length) return { id, version: recovery.version };
-   if (newTruck) { await this.checkTicks(em, dto, row, recovery, dto.truckNumber !== stopped.truckNumber); await em.query(`UPDATE load_recovery_drivers SET "safetyUserId" = $2, "safetyAskedBy" = $3 WHERE id = $1`, [driverId, dto.safetyUserId, user.id]); }
+   if (newTruck) { await this.checkTicks(em, dto, row, recovery, same(dto.truckNumber) !== same(stopped.truckNumber)); await em.query(`UPDATE load_recovery_drivers SET "safetyUserId" = $2, "safetyAskedBy" = $3 WHERE id = $1`, [driverId, dto.safetyUserId, user.id]); }
    await em.query(`UPDATE load_recovery_drivers SET ${fields.map((field, index) => `"${field}" = $${index + 2}`).join(', ')} WHERE id = $1`, [driverId, ...fields.map(field => next[field])]);
    await addEvent(em, user, id, 'DRIVER_CHANGED', null, { driverId, fields, ...(fields.includes('agreedCents') ? { agreedCents: dto.pay } : {}), ...(newTruck ? this.ticksKept(dto, dto.truckNumber) : {}) });
    return { id, version: await movedVersion(em, id) };
@@ -185,7 +187,8 @@ export class LoadRecoveryDriversService {
  /** Nobody gets the load, or another truck, without someone in Safety and every tick that applies. */
  private async checkTicks(em: Q, dto: SafetyCheckDto, driver: DriverRow, recovery: LoadRecoveryRow, anotherTruck: boolean) {
   const who = first(driver.name), missing: string[] = [];
-  if (!dto.safetyUserId || !(await em.query(`SELECT 1 FROM users u WHERE u.id = $1 AND ${SAFETY_PEOPLE}`, [dto.safetyUserId])).length) missing.push('Choose who in Safety you asked.');
+  // Only Safety's own people: the GM can't answer instead (decision 13).
+  if (!dto.safetyUserId || !(await em.query(`SELECT 1 FROM users WHERE id = $1 AND ${SAFETY_PEOPLE_SQL}`, [dto.safetyUserId])).length) missing.push('Choose who in Safety you asked.');
   if (!dto.safetyOk) missing.push(`Ask Safety if ${who} can drive this truck, then tick this.`);
   if (!dto.hoursOk) missing.push(`Ask ${who} about driving hours, then tick this.`);
   if ((anotherTruck || driver.mcId !== recovery.mcId) && !dto.brokerOk) missing.push('Ask the broker, then tick this.');

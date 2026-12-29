@@ -2,19 +2,19 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { loadRecoveryNumber } from './number';
 import { DataSource } from 'typeorm';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
+import { SAFETY_PEOPLE_SQL } from '../safety/driver-records';
 import type { User } from '../users/user.entity';
 import { offerOf, type PriceMiles, priceMilesOf } from './amounts';
-import { LoadRecoveryDriversService, SAFETY_PEOPLE } from './drivers.service';
+import { LoadRecoveryDriversService } from './drivers.service';
 import type { ClearNoteDto, LoadRecoveryCheckDto, LoadRecoveryDetailsDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, NewLoadRecoveryDto, NotNeededDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
-import { addEvent, freeDrivers, type LoadRecoveryRow, lockRecovery, movedVersion, NAME, type Q, requireLoadRecovery } from './store';
+import { addEvent, freeDrivers, type LoadRecoveryRow, lockRecovery, movedVersion, NAME, type Q, requireLoadRecovery, same } from './store';
 
 const PAGE_SIZE = 25;
 const OPEN = `('NEW','FINDING','ON_THE_WAY','AMOUNTS')`;
 const TAB_SQL = { OPEN: `r.status IN ${OPEN}`, FINISHED: `r.status = 'FINISHED'`, NOT_NEEDED: `r.status = 'NOT_NEEDED'`, ALL: 'true' };
 // Open: new reports first, then loads not delivered yet by when they are due, then amounts to approve, the oldest first.
 const OPEN_ORDER = `CASE r.status WHEN 'NEW' THEN 0 WHEN 'AMOUNTS' THEN 2 ELSE 1 END, CASE WHEN r.status IN ('FINDING','ON_THE_WAY') THEN r."deliveryDue" END NULLS LAST, r.number`;
-/** Names, trucks and load numbers are compared as claims' duplicates are: trimmed, single spaces, small letters. */
-const same = (value: string | null | undefined) => value?.trim().replace(/\s+/g, ' ').toLowerCase() || null;
+/** store.ts's `same`, in SQL. */
 const sameSql = (column: string) => `regexp_replace(lower(btrim(${column})), '\\s+', ' ', 'g')`;
 const COLUMNS = `r.id, r.number, r.status, r.problem, r."problemReason", r.note, r."stoppedAt", r."exactPlace", r.origin, r."deliversTo", r."loadNumber", r.broker,
  to_char(r."deliveryDue", 'YYYY-MM-DD"T"HH24:MI') AS "deliveryDue", r."claimNumber", r."mcId", m.name AS mc, r."dispatcherId", r."dispatcherRemoved", ${NAME('x')} AS dispatcher,
@@ -58,7 +58,7 @@ export class LoadRecoveryService {
   requireLoadRecovery(user);
   const [mcs, dispatchers, safety] = await Promise.all([this.db.query(`SELECT id, name FROM mcs WHERE "archivedAt" IS NULL AND NOT "accountsOnly" ORDER BY lower(name)`),
    this.db.query(`SELECT x.id, ${NAME('x')} AS name FROM dispatch_members x WHERE x.status = 'ACTIVE' AND x.position = 'DISPATCHER' ORDER BY lower(x."firstName"), lower(x."lastName")`),
-   this.db.query(`SELECT u.id, ${NAME('u')} AS name, u.role FROM users u WHERE ${SAFETY_PEOPLE} ORDER BY lower(u."firstName"), lower(u."lastName")`)]);
+   this.db.query(`SELECT u.id, ${NAME('u')} AS name, u.role FROM users u WHERE ${SAFETY_PEOPLE_SQL} ORDER BY lower(u."firstName"), lower(u."lastName")`)]);
   return { mcs, dispatchers, safety };
  }
 
@@ -76,9 +76,10 @@ export class LoadRecoveryService {
   const [reported, busy]: [{ id: string; number: number }[], { id: string; number: number; name: string; truckNumber: string | null; sameName: boolean; samePhone: boolean; sameTruck: boolean }[]] = await Promise.all([
    load && typed.mcId ? this.db.query(`SELECT r.id, r.number FROM load_recoveries r WHERE r.status IN ${OPEN} AND r."mcId" = $1 AND ${sameSql('r."loadNumber"')} = $2 AND r.id IS DISTINCT FROM $3::uuid ORDER BY r.number LIMIT 5`,
     [typed.mcId, load, excludeId]) : [],
-   name || truck || phone ? this.db.query(`SELECT * FROM (SELECT r.id, r.number, d.name, d."truckNumber", coalesce(${sameSql('d.name')} = $1::text, false) AS "sameName", coalesce(${phoneSqlOf('d.phone')} = $2::text, false) AS "samePhone",
+   name || truck || phone ? // One line for each recovery: its first driver and its recovery driver can both be busy on one truck.
+    this.db.query(`SELECT * FROM (SELECT DISTINCT ON (id) * FROM (SELECT r.id, r.number, d.name, d."truckNumber", coalesce(${sameSql('d.name')} = $1::text, false) AS "sameName", coalesce(${phoneSqlOf('d.phone')} = $2::text, false) AS "samePhone",
      coalesce(${sameSql('d."truckNumber"')} = $3::text, false) AS "sameTruck" FROM load_recovery_drivers d JOIN load_recoveries r ON r.id = d."recoveryId"
-     WHERE d."busyAt" IS NOT NULL AND d."freeAt" IS NULL AND r.id IS DISTINCT FROM $4::uuid) b WHERE "sameName" OR "samePhone" OR "sameTruck" ORDER BY number LIMIT 5`, [name, phone, truck, excludeId]) : []]);
+     WHERE d."busyAt" IS NOT NULL AND d."freeAt" IS NULL AND r.id IS DISTINCT FROM $4::uuid) b WHERE "sameName" OR "samePhone" OR "sameTruck" ORDER BY id, "sameName" DESC, "samePhone" DESC) one ORDER BY number LIMIT 5`, [name, phone, truck, excludeId]) : []]);
   return { reported: reported.map(row => ({ id: row.id, numberLabel: loadRecoveryNumber(row.number) })), busy: busy.map(({ number, ...row }) => ({ ...row, numberLabel: loadRecoveryNumber(number) })) };
  }
 
@@ -92,7 +93,8 @@ export class LoadRecoveryService {
     FROM load_recovery_events e LEFT JOIN users a ON a.id = e."actorId" LEFT JOIN users b ON b.id = e."clearedBy"
      LEFT JOIN load_recovery_drivers dr ON dr.id = (e.metadata->>'driverId')::uuid LEFT JOIN users sa ON sa.id = (e.metadata->>'safetyUserId')::uuid WHERE e."recoveryId" = $1 ORDER BY e.seq DESC`, [id]),
    // Once it is finished or not needed, neither warning asks anything of anyone.
-   over ? { reported: [], busy: [] } : this.matches(row, id),
+   // Waiting for its amounts keeps nobody busy, so only the same load is still worth saying.
+   over ? { reported: [], busy: [] } : this.matches(row.status === 'AMOUNTS' ? { loadNumber: row.loadNumber, mcId: row.mcId } : row, id),
    row.status === 'ON_THE_WAY' && given ? this.matches({ driverName: given.name, phone: given.phone, truckNumber: given.truckNumber }, id) : { busy: [] }]);
   const warnings = { reported: own.reported, busy: [...own.busy, ...theirs.busy.filter(item => !own.busy.some(other => other.id === item.id && other.name === item.name))] };
   return { recovery: { ...row, numberLabel: loadRecoveryNumber(row.number) }, events, warnings, mine: row.managerId === user.id, asked: row.status === 'FINDING' ? asked : [], given, offer: miles && offerOf(miles),

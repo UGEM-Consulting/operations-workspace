@@ -8,10 +8,10 @@ import { roleLabel } from '@/components/ui/status-badge';
 import { mutate } from '@/lib/client-api';
 import { RecoveryWarningList, withOwn } from './form';
 import { AskDialog, textBody, Tick, useCalculation, type Values } from './parts';
-import { agreedProblems, ANSWERS, askedProblems, dueWords, firstName, isAmount, isMiles, milesWords, money, phoneTruckProblems, priceMilesProblems, tickProblems, truckLabel, type Offer, type RecoveryDriver, type RecoveryOptions, type RecoveryRow, type RecoveryWarnings } from './types';
+import { agreedProblems, ANSWERS, askedProblems, bare, deliveredProblems, dueWords, firstName, milesWords, money, notDeliveredProblems, phoneTruckProblems, priceMilesProblems, sameTruck, tickProblems, truckLabel, type Offer, type RecoveryDriver, type RecoveryOptions, type RecoveryRow, type RecoveryWarnings } from './types';
 
 interface Ways { row: RecoveryRow; onClose: () => void; onReload: () => void; /** The change is saved: closes, says so and reads the page again. */ onSaved: (says: string) => void }
-const PAIR = 'grid gap-4 sm:grid-cols-2', PLACE = 'City and state, or a ZIP.';
+const PAIR = 'grid gap-4 sm:grid-cols-2', PLACE = 'City only, like Chicago, IL, or a ZIP.';
 const TRUCK_TYPES = [{ value: 'SEMI', label: 'Semi truck' }, { value: 'PICKUP', label: 'Pickup' }];
 const path = (row: RecoveryRow, rest: string) => `load-recoveries/${row.id}/${rest}`;
 /** What was worked out, said once it is known and read out when it changes. */
@@ -48,7 +48,7 @@ export function PriceMilesDialog({ row, onSaved, ...ways }: Ways) {
         <Input name="origin" label="Origin" optional width="full" hint={PLACE} defaultValue={row.origin ?? ''} error={errors.origin} maxLength={60} autoComplete="off" />
         <Input name="deliversTo" label="Delivers to" optional width="full" hint={PLACE} defaultValue={row.deliversTo ?? ''} error={errors.deliversTo} maxLength={60} autoComplete="off" />
       </div>
-      <Input name="stoppedAt" label="Stopped at" width="full" hint="City and state, or a ZIP. City only: no streets or names of places." defaultValue={row.stoppedAt} error={errors.stoppedAt} maxLength={60} autoComplete="off" required />
+      <Input name="stoppedAt" label="Stopped at" width="full" hint="City only, like Lincoln, NE, or a ZIP. No streets or names of places." defaultValue={row.stoppedAt} error={errors.stoppedAt} maxLength={60} autoComplete="off" required />
       <Input name="milesDriven" label={`Miles ${who} drove`} width="full" hint="With the load, from the origin to where they stopped." inputMode="numeric" defaultValue={row.milesDriven ?? ''} error={errors.milesDriven} maxLength={7} autoComplete="off" />
       <Worked>{offer && <><p><strong className="font-semibold">{milesWords(offer.milesLeft)} left:</strong> the whole trip less the miles driven.</p><p>Pay by miles for them: {money(offer.payCents)} ({money(offer.perMileCents)} a mile).</p></>}</Worked>
     </>}
@@ -85,15 +85,16 @@ export function AskedDriverDialog({ row, options, offer, driver, onSaved, ...way
   </AskDialog>;
 }
 
-/** Who in Safety was asked, and the ticks: the workspace can't see holds, licenses or hours for a typed driver. */
-function SafetyTicks({ who, truck, options, broker, ownersTruck, onOwnersTruck, errors }: { who: string; truck: string; options: RecoveryOptions; /** Why the broker is asked; null when nothing changes for them. */ broker: string | null;
+/** Who in Safety was asked, and the ticks: the workspace can't see holds, licenses or hours for a typed driver. What was answered about one truck
+ *  isn't an answer about another, so all but the hours start again when `about` changes. */
+function SafetyTicks({ who, truck, about, options, broker, ownersTruck, onOwnersTruck, errors }: { who: string; truck: string; about: string; options: RecoveryOptions; /** Why the broker is asked; null when nothing changes for them. */ broker: string | null;
   /** Null when the truck isn't the one that stopped. */ ownersTruck: boolean | null; onOwnersTruck: (yes: boolean) => void; errors: Record<string, string> }) {
   return <>
-    <Select name="safetyUserId" label="Who in Safety did you ask?" width="full" placeholder="Choose who you asked" options={options.safety.map(person => ({ value: person.id, label: `${person.name}, ${roleLabel(person.role)}` }))} error={errors.safetyUserId} required
+    <Select key={`who ${about}`} name="safetyUserId" label="Who in Safety did you ask?" width="full" placeholder="Choose who you asked" options={options.safety.map(person => ({ value: person.id, label: `${person.name}, ${roleLabel(person.role)}` }))} error={errors.safetyUserId} required
       hint={options.safety.length ? 'Safety sees this in the history. The workspace can’t check holds or licenses yet.' : 'Nobody in Safety has an account yet. Ask an administrator to add one.'} />
-    <Tick name="safetyOk" label={`Safety says ${who} can drive this truck`} description={`Ask all three: ${who} isn’t on hold, has the license for this truck, and ${truck} isn’t out of service.`} error={errors.safetyOk} />
+    <Tick key={`safety ${about}`} name="safetyOk" label={`Safety says ${who} can drive this truck`} description={`Ask all three: ${who} isn’t on hold, has the license for this truck, and ${truck} isn’t out of service.`} error={errors.safetyOk} />
     <Tick name="hoursOk" label={`${who} has enough driving hours left`} description={`Ask ${who}. The workspace can’t see hours.`} error={errors.hoursOk} />
-    {broker && <Tick name="brokerOk" label="The broker agreed to the change" description={broker} error={errors.brokerOk} />}
+    {broker && <Tick key={`broker ${about}`} name="brokerOk" label="The broker agreed to the change" description={broker} error={errors.brokerOk} />}
     {ownersTruck !== null && <Checkbox name="ownersTruck" label={`${truck} belongs to a truck owner`} checked={ownersTruck} onChange={event => onOwnersTruck(event.target.checked)} />}
     {ownersTruck && <Tick name="ownerOk" label="The truck’s owner agreed" description={`Ask if ${who} may drive it.`} error={errors.ownerOk} />}
   </>;
@@ -130,7 +131,7 @@ function AgreedFields({ row, offer, pay, expectedAt, emptyMiles, emptyRate, foun
 export function GiveLoadDialog({ row, options, offer, driver, onSaved, onPriceMiles, ...ways }: Ways & { options: RecoveryOptions; offer: Offer | null; driver: RecoveryDriver; onPriceMiles: () => void }) {
   const [take, setTake] = useState('OWN'), [ownersTruck, setOwnersTruck] = useState(false), [busy] = useBusy(row.id, driver), who = firstName(driver.name ?? 'The driver');
   const [found, ask] = useCalculation(row.id, { pay: money(driver.wantsCents), emptyMiles: driver.emptyMiles === null ? null : String(driver.emptyMiles), emptyRate: money(offer?.perMileCents) });
-  const own = take === 'OWN', truck = `Truck ${own ? driver.truckNumber : row.truckNumber}`, broker = brokerWhy(who, row, driver, own && driver.truckNumber !== row.truckNumber);
+  const own = take === 'OWN', truck = `Truck ${own ? driver.truckNumber : row.truckNumber}`, broker = brokerWhy(who, row, driver, own && !sameTruck(driver.truckNumber, row.truckNumber));
   if (!offer) return <Dialog open size="sm" focusTitle title={`Give the load to ${driver.name ?? 'this driver'}`} onClose={ways.onClose} actions={<Button type="button" onClick={onPriceMiles}>Add price and miles</Button>}>
     <Alert tone="warning" title="Add the price and miles first"><p>The pay by miles can’t be worked out without them.</p></Alert></Dialog>;
   return <AskDialog {...ways} title={`Give the load to ${driver.name ?? 'this driver'}`} size="md" description={`${row.numberLabel} · ${milesWords(offer.milesLeft)} left, from ${row.stoppedAt}${row.deliversTo ? ` to ${row.deliversTo}` : ''}`} submit="Give the load" sending="Saving…"
@@ -142,7 +143,7 @@ export function GiveLoadDialog({ row, options, offer, driver, onSaved, onPriceMi
         { value: 'OWN', label: 'With their own truck', description: `${truckLabel(driver)} picks up the trailer or the load.` },
         { value: 'STOPPED', label: `By driving Truck ${row.truckNumber}`, description: 'They fly or drive there. Add the ticket under costs.' }]} />
       <AgreedFields row={row} offer={offer} pay={driver.wantsCents} emptyMiles={driver.emptyMiles} emptyRate={offer.perMileCents} found={found} errors={errors} />
-      <SafetyTicks who={who} truck={truck} options={options} broker={broker} ownersTruck={own ? null : ownersTruck} onOwnersTruck={setOwnersTruck} errors={errors} />
+      <SafetyTicks who={who} truck={truck} about={take} options={options} broker={broker} ownersTruck={own ? null : ownersTruck} onOwnersTruck={setOwnersTruck} errors={errors} />
       <Alert tone="info"><p>The workspace doesn’t message anyone. Call {who} and the dispatcher yourself.</p></Alert>
     </>}
   </AskDialog>;
@@ -150,13 +151,13 @@ export function GiveLoadDialog({ row, options, offer, driver, onSaved, onPriceMi
 
 /** Edit on the recovery driver. Another truck asks Safety and the rest again. */
 export function ChangeDriverDialog({ row, options, offer, driver, onSaved, ...ways }: Ways & { options: RecoveryOptions; offer: Offer | null; driver: RecoveryDriver }) {
-  const bare = (value: string) => value.trim().replace(/^(?:truck\b)?\s*#?\s*/i, ''), who = firstName(driver.name ?? 'The driver');
+  const who = firstName(driver.name ?? 'The driver');
   const [typed, setTyped] = useState({ number: driver.truckNumber ?? '', type: driver.truckType ?? 'SEMI' }), [ownersTruck, setOwnersTruck] = useState(false), [busy, look] = useBusy(row.id, driver);
   const [found, ask] = useCalculation(row.id, { pay: money(driver.agreedCents), emptyMiles: driver.emptyMiles === null ? null : String(driver.emptyMiles), emptyRate: money(driver.emptyRateCents) });
-  const newTruck = bare(typed.number) !== driver.truckNumber || typed.type !== driver.truckType, another = bare(typed.number) !== row.truckNumber, broker = brokerWhy(who, row, driver, another);
+  const number = bare(typed.number, 'truck'), newTruck = !sameTruck(number, driver.truckNumber) || typed.type !== driver.truckType, another = !sameTruck(number, row.truckNumber), broker = brokerWhy(who, row, driver, another);
   return <AskDialog {...ways} title={`Edit ${driver.name ?? 'the recovery driver'}`} size="md" description={`${row.numberLabel}${row.loadNumber ? ` · Load ${row.loadNumber}` : ''}`} submit="Save" sending="Saving…"
     check={values => ({ ...phoneTruckProblems(values), ...agreedProblems(values), ...(newTruck ? tickProblems(values, who, !!broker) : {}) })}
-    onTyped={values => { ask(textBody(values, ['pay', 'emptyMiles', 'emptyRate'])); look({ driverName: driver.name, phone: values.phone, truckNumber: values.truckNumber }); setTyped({ number: values.truckNumber, type: values.truckType }); }}
+    onTyped={values => { ask(textBody(values, ['pay', 'emptyMiles', 'emptyRate'])); look({ driverName: driver.name, phone: values.phone, truckNumber: values.truckNumber }); if (values.truckNumber !== typed.number || values.truckType !== typed.type) { setTyped({ number: values.truckNumber, type: values.truckType }); setOwnersTruck(false); } }}
     onSend={async values => { await mutate(path(row, `drivers/${driver.id}/given`), 'PATCH', { version: row.version, ...textBody(values, ['phone', 'truckNumber', 'truckType', ...PAY_FIELDS]), ...(newTruck ? ticksBody(values) : {}) }); onSaved('Recovery driver saved'); }}>
     {errors => <>
       <AgreedFields row={row} offer={offer} pay={driver.agreedCents} expectedAt={driver.expectedAt} emptyMiles={driver.emptyMiles} emptyRate={driver.emptyRateCents ?? offer?.perMileCents} found={found} errors={errors} />
@@ -165,7 +166,7 @@ export function ChangeDriverDialog({ row, options, offer, driver, onSaved, ...wa
         <Input name="truckNumber" label="Truck number" width="full" defaultValue={driver.truckNumber ?? ''} error={errors.truckNumber} maxLength={20} autoComplete="off" required />
         <Select name="truckType" label="Truck type" width="full" defaultValue={driver.truckType ?? 'SEMI'} options={TRUCK_TYPES} />
       </div>
-      {newTruck && <><p role="status" className="text-sm leading-6">Another truck: ask Safety again.</p><SafetyTicks who={who} truck={bare(typed.number) ? `Truck ${bare(typed.number)}` : 'the truck'} options={options} broker={broker} ownersTruck={another ? null : ownersTruck} onOwnersTruck={setOwnersTruck} errors={errors} /></>}
+      {newTruck && <><p role="status" className="text-sm leading-6">Another truck: ask Safety again.</p><SafetyTicks who={who} truck={number ? `Truck ${number}` : 'the truck'} about={`${number.toLowerCase()} ${typed.type}`} options={options} broker={broker} ownersTruck={another ? null : ownersTruck} onOwnersTruck={setOwnersTruck} errors={errors} /></>}
       {busy}
     </>}
   </AskDialog>;
@@ -173,11 +174,11 @@ export function ChangeDriverDialog({ row, options, offer, driver, onSaved, ...wa
 
 export function DeliveredDialog({ row, onSaved, ...ways }: Ways) {
   const [at, setAt] = useState(''), due = dueWords(row.deliveryDue);
-  return <AskDialog {...ways} title="Mark as delivered?" submit="Mark as delivered" sending="Marking…" check={values => values.deliveredAt ? {} : { deliveredAt: 'Type the day and time it was delivered.' } as Record<string, string>} onTyped={values => setAt(values.deliveredAt)}
+  return <AskDialog {...ways} title="Mark as delivered?" submit="Mark as delivered" sending="Marking…" check={values => deliveredProblems(values)} onTyped={values => setAt(values.deliveredAt)}
     onSend={async values => { await mutate(path(row, 'delivered'), 'POST', { version: row.version, deliveredAt: values.deliveredAt }); onSaved(`${row.numberLabel} marked as delivered`); }}>
     {errors => <>
       <Input name="deliveredAt" type="datetime-local" label="When it was delivered" width="full" hint={`Receiver’s time.${due ? ` Due ${due}.` : ''}`} error={errors.deliveredAt} required />
-      <Worked>{at && row.deliveryDue && <p>{at > row.deliveryDue ? 'That is late.' : 'That is on time.'}</p>}</Worked>
+      <Worked>{at && row.deliveryDue && !deliveredProblems({ deliveredAt: at }).deliveredAt && <p>{at > row.deliveryDue ? 'That is late.' : 'That is on time.'}</p>}</Worked>
       <p className="text-sm leading-6 text-muted-foreground">Next, you check and approve the amounts.</p>
     </>}
   </AskDialog>;
@@ -188,15 +189,15 @@ export function NotDeliveredDialog({ row, offer, driver, onSaved, ...ways }: Way
   const has = row.status === 'ON_THE_WAY' ? driver : null, who = firstName(has?.name ?? 'The driver'), [found, ask] = useCalculation(row.id), [miles, setMiles] = useState(''), [pay, setPay] = useState<string | null>(null);
   const part = found?.partCents ?? null, shown = pay ?? money(part) ?? '';
   return <AskDialog {...ways} title="Mark as not delivered?" size={has ? 'md' : 'sm'} danger submit="Mark as not delivered" sending="Marking…"
-    check={values => ({ ...(values.reason ? {} : { reason: 'Say what happened to the load.' }), ...(has && !isMiles(values.miles, offer?.milesLeft) ? { miles: `Type the miles ${who} drove with the load${offer ? `, up to ${milesWords(offer.milesLeft)}` : ''}.` } : {}), ...(has && !isAmount(values.pay) ? { pay: `Type ${who}’s pay for those miles in dollars, like 1200.` } : {}) }) as Record<string, string>}
-    onTyped={values => { if (has && values.miles !== miles) { setMiles(values.miles); ask({ pay: money(has.agreedCents), miles: values.miles || null }); } }}
+    check={values => notDeliveredProblems(values, has && who, offer?.milesLeft ?? 0)}
+    onTyped={values => { if (has && values.miles !== miles) { setMiles(values.miles); ask({ pay: money(has.agreedCents), miles: values.miles || null }, 300, true); } }}
     onSend={async values => { await mutate(path(row, 'not-delivered'), 'POST', { version: row.version, reason: values.reason, ...(has ? textBody(values, ['miles', 'pay']) : {}) }); onSaved(`${row.numberLabel} marked as not delivered`); }}
     description="Use this when the load is lost, or nobody can take it.">
     {errors => <>
       <Textarea name="reason" label="What happened to the load?" rows={2} required maxLength={300} error={errors.reason} hint="No medical details." />
       {has && <div className={PAIR}>
         <Input name="miles" label={`Miles ${who} drove with the load`} width="full" hint={offer ? `Of the ${milesWords(offer.milesLeft)} they agreed to.` : undefined} inputMode="numeric" error={errors.miles} maxLength={7} autoComplete="off" required />
-        <Input name="pay" label={`${who}’s pay for those miles`} width="full" hint={`Agreed ${money(has.agreedCents)}. You can change it.`} inputMode="decimal" value={shown} onChange={event => setPay(event.target.value)} error={errors.pay} maxLength={20} autoComplete="off" required />
+        <Input name="pay" label={`${who}’s pay for those miles`} width="full" hint={pay !== null && part !== null ? `By miles it is ${money(part)}.` : `Type the miles first: this fills in their part of the ${money(has.agreedCents)} agreed. You can change it.`} inputMode="decimal" value={shown} onChange={event => setPay(event.target.value)} error={shown && pay === null ? undefined : errors.pay} maxLength={20} autoComplete="off" required />
       </div>}
       <p className="text-sm leading-6 text-muted-foreground">Next, you check and approve the amounts.</p>
     </>}

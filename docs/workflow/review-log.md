@@ -1350,6 +1350,33 @@ Report: docs/reviews/section-98-slice-1b.md.
 | 2026-12-29 | S98 slice 1b | architect | duplicated-rule | Later | Two switches for “not open until slice 4”; the group’s rule in SQL twice | fixed |
 | 2026-12-29 | S98 slice 1b | wording | wording | Later | “Another group” doesn’t say which; “No delivery time yet”; a refusal without Reload | fixed |
 
+### Section 98 slice 2a, drivers asked and giving the load (Dec 29)
+
+Report: docs/reviews/section-98-slice-2a.md.
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| 2026-12-29 | S98 slice 2a | ux, engineer | missing-state | Should fix | Safety’s answer and the ticks stay when the truck changes | fixed |
+| 2026-12-29 | S98 slice 2a | ux, engineer | late-response | Should fix | Not delivered can save the pay worked out for earlier miles | fixed |
+| 2026-12-29 | S98 slice 2a | wording, engineer, privacy | wording | Should fix | “Answer changed” for any save, and a replaced name isn’t said | fixed |
+| 2026-12-29 | S98 slice 2a | engineer | missing-state | Should fix | Busy warnings on Amounts to approve, when its drivers are free | fixed |
+| 2026-12-29 | S98 slice 2a | engineer | missing-state | Should fix | One recovery warned about twice when both drivers have one truck | fixed |
+| 2026-12-29 | S98 slice 2a | accessibility | accessibility | Should fix | Cancelling a dialog opened from a row’s menu loses the focus | fixed |
+| 2026-12-29 | S98 slice 2a | security | role-scope | Should fix | Nine new routes missing from route-roles.json | fixed |
+| 2026-12-29 | S98 slice 2a | tests | test-gap | Should fix | Stale, archived MC and group message tests don’t check what they say | fixed |
+| 2026-12-29 | S98 slice 2a | tests | test-gap | Should fix | Broker tick for a truck alone, wrong-state refusals and an SSN in the reason untested | fixed |
+| 2026-12-29 | S98 slice 2a | wording | wording | Later | Four small wordings, “City only” included | fixed |
+| 2026-12-29 | S98 slice 2a | ux | missing-state | Later | Delivered says late for a time still to come | fixed |
+| 2026-12-29 | S98 slice 2a | accessibility | accessibility | Later | An error stays after another field makes it right | fixed |
+| 2026-12-29 | S98 slice 2a | architect, engineer | duplicated-rule | Later | Truck numbers compared two ways | fixed |
+| 2026-12-29 | S98 slice 2a | architect | duplicated-rule | Later | Safety’s people in SQL twice | fixed |
+| 2026-12-29 | S98 slice 2a | privacy | privacy-scope | Later | Area doc says history holds no values; 2a’s events do | fixed |
+| 2026-12-29 | S98 slice 2a | engineer | missing-state | Later | Correcting the stopped truck leaves the recovery driver’s copy | open: slice 2b |
+| 2026-12-29 | S98 slice 2a | architect | duplicated-rule | Later | No tick cases in the form table; two debounced callers and error handlers | open: slice 2b |
+| 2026-12-29 | S98 slice 2a | ux | demo-gap | Later | LR-0011 delivered with no price or miles | fixed |
+| 2026-12-29 | S98 slice 2a | engineer, architect, ux | stale-version | Later | Dialogs send the live version; no trigger found | fixed |
+| 2026-12-29 | S98 slice 2a | tests | test-gap | Later | Late never tested false on time; three forms not in the table | fixed |
+
 ## Proposed checks
 
 Proposed, not built: each waits for the user's word. Ordered by how many findings it would have caught.
@@ -1594,6 +1621,14 @@ From S98 slice 1b (Dec 29):
 - **deploy-overlap:** a script that fails when an added docs line says “same deploy” or “must not reach production” and release:list wouldn't print it (also S94 design and S97 slice 1).
 - **missing-state:** one test over every outbox that a row given up while being claimed has the same follow-up as one that fails its fifth try.
 - **test-gap, privacy-scope:** the list of every group purpose (S98 design) also answers what a tap and a captioned command do there.
+
+From S98 slice 2a (Dec 29):
+- **accessibility:** build the focus check on cancelling a dialog opened from a row’s menu (also S83 slice 2, S85 slice 3, S92 design, S92 slice 1, S98 slice 1a).
+- **test-gap:** `expectStaleVersion` also requires the “changed since you opened it” words, so a 409 for the status can’t pass as a stale version (extends built check 2).
+- **test-gap:** a test that lists every free-text DTO field and fails when one lacks `@NoSsn`, with an allowlist (also S98 slice 1a).
+- **role-scope:** check:branch’s quick checks fail when a controller gains a route that route-roles.json lacks, so it shows before the review (also S95 slice 2).
+- **late-response:** a hook that asks while someone types returns the input it answered, with a test that an answer for other input is never shown or sent (also S76 slice 4, S81 slice 5, S89 slices 2a and 2b).
+- **duplicated-rule:** the table of good and bad form values proposed in slice 1a is built (docs/load-recovery/form-values.json); add tick cases, run by both the page’s and the API’s checks.
 
 ## Built checks
 

@@ -12,17 +12,17 @@ import { answerOf, dueWords, firstName, milesWords, money, truckLabel, type Offe
 
 const small = 'max-sm:min-h-10';
 /** Drivers asked, the closest first; one button on each row and the rest in its menu. */
-export function DriversAsked({ asked, offer, busy, onGive, onAnswer, onRemove }: { asked: RecoveryDriver[]; offer: Offer | null; busy: boolean; onGive: (driver: RecoveryDriver) => void; onAnswer: (driver: RecoveryDriver) => void; onRemove: (driver: RecoveryDriver) => void }) {
+export function DriversAsked({ asked, offer, busy, onGive, onAnswer, onRemove }: { asked: RecoveryDriver[]; offer: Offer | null; busy: boolean; onGive: (driver: RecoveryDriver) => void; /** From the row's menu, which takes the focus back. */ onAnswer: (driver: RecoveryDriver, menu: boolean) => void; onRemove: (driver: RecoveryDriver) => void }) {
   return <Card><CardHeader className="pb-4" title="Drivers asked" description="Closest first, by empty miles. The workspace doesn’t know where drivers are or who is free." />
     <Table caption="Drivers asked" className="border-t border-border" rows={asked} rowKey={driver => driver.id} columns={[
       { key: 'driver', label: 'Driver', primary: true, cell: driver => <><span className="font-medium">{driver.name ?? 'A former driver'}</span>{driver.phone && <span className="block font-normal"><Tel phone={driver.phone} name={driver.name ?? 'the driver'} /></span>}
         <span className="block text-xs font-normal text-muted-foreground">{[truckLabel(driver), driver.mc].filter(Boolean).join(' · ')}</span></> },
       { key: 'miles', label: 'Empty miles', cell: driver => <>{driver.emptyMiles === null ? <span className="text-muted-foreground">Not given</span> : milesWords(driver.emptyMiles)}{driver.place && <span className="block text-xs text-muted-foreground">{driver.place}</span>}</> },
       { key: 'answer', label: 'Answer', cell: driver => { const [label, tone] = answerOf(driver.answer); return <><Badge label={label} tone={tone} />{driver.wantsCents !== null && <span className="mt-0.5 block text-xs text-muted-foreground">{money(driver.wantsCents)}{offer && ` for the ${milesWords(offer.milesLeft)} left`}</span>}</>; } },
-      { key: 'actions', label: 'Actions', srOnly: true, align: 'right', cell: driver => { const name = driver.name ?? 'the driver'; return <div className="flex justify-end gap-2 max-sm:justify-start max-sm:pt-1">
+      { key: 'actions', label: 'Actions', srOnly: true, align: 'right', cell: driver => { const name = driver.name ?? 'the driver'; return <div id={`asked-${driver.id}`} className="flex justify-end gap-2 max-sm:justify-start max-sm:pt-1">
         {driver.answer === 'YES' && <Button size="sm" variant="outline" className={small} disabled={busy} aria-label={`Give the load: ${name}`} onClick={() => onGive(driver)}>Give the load</Button>}
-        {driver.answer === 'WAITING' && <Button size="sm" variant="outline" className={small} disabled={busy} aria-label={`Record answer: ${name}`} onClick={() => onAnswer(driver)}>Record answer</Button>}
-        <DropdownMenu label={`More actions: ${name}`} triggerIcon={Ellipsis} align="end" items={[{ label: 'Edit answer', icon: PenLine, disabled: busy, onSelect: () => onAnswer(driver) }, { label: 'Remove', icon: Trash2, danger: true, disabled: busy, onSelect: () => onRemove(driver) }]} /></div>; } },
+        {driver.answer === 'WAITING' && <Button size="sm" variant="outline" className={small} disabled={busy} aria-label={`Record answer: ${name}`} onClick={() => onAnswer(driver, false)}>Record answer</Button>}
+        <DropdownMenu label={`More actions: ${name}`} triggerIcon={Ellipsis} align="end" items={[{ label: 'Edit answer', icon: PenLine, disabled: busy, onSelect: () => onAnswer(driver, true) }, { label: 'Remove', icon: Trash2, danger: true, disabled: busy, onSelect: () => onRemove(driver) }]} /></div>; } },
     ]} empty={<EmptyState compact icon={UserPlus} title="Nobody asked yet" description="Call drivers, then add each one with their answer. The closest comes first." />} />
   </Card>;
 }

@@ -39,8 +39,9 @@ export function AskDialog({ title, description, submit, sending, danger = false,
     finally { setPending(false); }
   }
   function typed(event: React.FormEvent<HTMLFormElement>) {
-    const name = (event.target as HTMLInputElement).name;
-    if (errors[name]) setErrors(now => Object.fromEntries(Object.entries(now).filter(([field]) => field !== name)));
+    const name = (event.target as HTMLInputElement).name, form = event.currentTarget;
+    // One field can put another right (no empty miles, no pay for them), so what is still wrong is checked again.
+    if (Object.keys(errors).length) { const wrong = check?.(valuesOf(form)); setErrors(now => Object.fromEntries(Object.entries(now).filter(([field]) => field !== name && (!wrong || wrong[field] || (form.elements.namedItem(field) as HTMLInputElement | null)?.validity?.badInput)))); }
     onTyped?.(valuesOf(event.currentTarget));
   }
   return <Dialog open onClose={onClose} busy={pending} size={size} focusTitle={danger} title={title} description={description} tone={danger ? 'danger' : undefined}
@@ -57,10 +58,12 @@ export function Tick({ name, label, description, error }: { name: string; label:
   </div>;
 }
 
-/** The API's own amounts for what is typed so far: the pages never multiply. Null until it answers, and when what is typed can't be read. */
+/** The API's own amounts for what is typed so far: the pages never multiply. Null until it answers, and when what is typed can't be read.
+ *  `clear` drops the last answer at once, where it would be sent as if it were about what is typed now. */
 export function useCalculation(recoveryId: string, first?: Record<string, string | null>) {
   const [result, setResult] = useState<Calculation | null>(null), asked = useRef(0), timer = useRef<ReturnType<typeof setTimeout>>(undefined), start = useRef(first);
-  const ask = useCallback((body: Record<string, string | null>, wait = 300) => {
+  const ask = useCallback((body: Record<string, string | null>, wait = 300, clear = false) => {
+    if (clear) setResult(null);
     const turn = ++asked.current;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {

@@ -3,10 +3,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { AskedDriverDto, GiveLoadDto, NewLoadRecoveryDto, PriceMilesDto } from '../src/modules/load-recovery/load-recovery.dto';
+import { AskedDriverDto, ChangeDriverDto, DeliveredDto, GiveLoadDto, NewLoadRecoveryDto, NotDeliveredDto, PriceMilesDto } from '../src/modules/load-recovery/load-recovery.dto';
 
 // The same table as the web's types.test.ts: what the page lets through, the API takes, and what it stops, the API refuses.
-const DTOS = { new: [NewLoadRecoveryDto, {}], priceMiles: [PriceMilesDto, { version: 1 }], asked: [AskedDriverDto, { version: 1 }], agreed: [GiveLoadDto, { version: 1, take: 'OWN' }] } as const;
+const DTOS = { new: [NewLoadRecoveryDto, {}], priceMiles: [PriceMilesDto, { version: 1 }], asked: [AskedDriverDto, { version: 1 }], agreed: [GiveLoadDto, { version: 1, take: 'OWN' }],
+ change: [ChangeDriverDto, { version: 1, truckType: 'SEMI' }], delivered: [DeliveredDto, { version: 1 }], notDelivered: [NotDeliveredDto, { version: 1 }] } as const;
 type Form = { good: Record<string, string>; fields: Record<string, { takes: string[]; refuses: string[] }> };
 const { forms } = JSON.parse(readFileSync(join(__dirname, '../../../docs/load-recovery/form-values.json'), 'utf8')) as { forms: Record<string, Form> };
 

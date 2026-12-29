@@ -37,7 +37,7 @@ export function RecoveryWarningList({ warnings, inForm }: { warnings: RecoveryWa
   return <>
     {warnings.reported.map(item => <Alert key={item.id} tone="warning" title={`This load may already be reported: ${item.numberLabel}`} actions={link(item.id, item.numberLabel)}>
       <p>It has the same load number and MC. {inForm === 'new' ? 'Open it and add what you know as a note, or start this one if it is another load.' : 'Open it to compare. If it is the same load, mark one of them as not needed.'}</p></Alert>)}
-    {busy.map(item => <Alert key={item.id} tone="warning" title={busyWords(item)} actions={link(item.id, item.numberLabel)}><p>Check that this is the right driver and truck before you go on.</p></Alert>)}
+    {busy.map(item => <Alert key={`${item.id} ${item.name}`} tone="warning" title={busyWords(item)} actions={link(item.id, item.numberLabel)}><p>Check that this is the right driver and truck before you go on.</p></Alert>)}
   </>;
 }
 
@@ -71,8 +71,8 @@ function Fields({ options, row, errors, problem, setProblem }: { options: Recove
       <Input name="broker" label="Broker" optional width="full" defaultValue={row?.broker ?? ''} maxLength={160} autoComplete="off" />
     </div>
     {isNew && <div className={pair}>
-      <Input name="origin" label="Origin" optional width="full" hint="City and state." error={errors.origin} maxLength={60} autoComplete="off" />
-      <Input name="deliversTo" label="Delivers to" optional width="full" hint="City and state." error={errors.deliversTo} maxLength={60} autoComplete="off" />
+      <Input name="origin" label="Origin" optional width="full" hint="City only, like Denver, CO." error={errors.origin} maxLength={60} autoComplete="off" />
+      <Input name="deliversTo" label="Delivers to" optional width="full" hint="City only, like Chicago, IL." error={errors.deliversTo} maxLength={60} autoComplete="off" />
     </div>}
     {isNew && <div className={pair}>
       <Input name="price" label="Load’s price" optional width="full" hint="In dollars, from the rate confirmation." inputMode="decimal" error={errors.price} maxLength={20} autoComplete="off" />

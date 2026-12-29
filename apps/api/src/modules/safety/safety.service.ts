@@ -15,7 +15,7 @@ import { CLAIMS_ROLES, Role, User, UserStatus } from '../users/user.entity';
 import { AssignOwnerDto, CreateDriverDto, MarkLeftDto, ReopenDriverDto, UpdateDriverDto, WithdrawDriverDto } from './safety.dto';
 import { paperKeys } from './existing-drivers';
 import { askGroupChange, pickedUnitId, readySummaries } from './road-ready';
-import { driverEvent, lockOpenDriver, ownsDriver, requireMayEmail, requireScreener, revokeOpenLinks, SCREENERS, sentWithApplication, STALE, writeDriver } from './driver-records';
+import { driverEvent, lockOpenDriver, ownsDriver, requireMayEmail, requireScreener, revokeOpenLinks, SAFETY_PEOPLE_SQL, SCREENERS, sentWithApplication, STALE, writeDriver } from './driver-records';
 import { CLOSED_STATUSES, Driver, DriverAssignment, DriverApplication, DriverDocument, DriverLink, DriverOwner, type DriverStatus, earliestFinalRejection, LEAVABLE, NOT_RECHECKED, OWNABLE, phoneKey, RENEWAL_KINDS, type RenewalKind, WITHDRAWABLE } from './safety.entity';
 import { currentConsents, missingConsents } from './consent-rules';
 import { rulesFor } from './license-rules';
@@ -256,7 +256,7 @@ export class SafetyService {
  /** Active people to pick: Safety leads (and managers, who can act as one) and safety staff owners. */
  async people() {
   const rows: { id: string; name: string; role: Role }[] = await this.db.query(`SELECT id, "firstName" || ' ' || "lastName" AS name, role FROM users
-   WHERE status = 'ACTIVE' AND role::text IN ('SAFETY_MANAGER','SAFETY_LEAD','SAFETY_STAFF') ORDER BY lower("firstName"), lower("lastName")`);
+   WHERE ${SAFETY_PEOPLE_SQL} ORDER BY lower("firstName"), lower("lastName")`);
   return { leads: rows.filter(row => row.role !== Role.SAFETY_STAFF), staff: rows.filter(row => row.role === Role.SAFETY_STAFF) };
  }
 
