@@ -312,6 +312,29 @@ integration('Estimate miles (disposable PostgreSQL)', () => {
     await continues(id, { brokerOk: true }); await send('post', `/${id}/delivered`, { version: await version(id), deliveredAt: '2026-12-28T07:20' }); expect((await get(id)).route).toBeNull();
   });
 
+  it('drops only the stretch whose places were corrected, and keeps whoever drove after', async () => {
+    const id = await start(), first = await estimate(id); await priceMiles(id, { estimateId: first.id }); const driverId = await gives(id);
+    const next = await estimate(id, { about: 'STOP', stoppedAt: 'Des Moines, IA' }); await stopped(id, driverId, { estimateId: next.id, miles: '193' });
+    expect((await get(id)).route.legs.map((leg: Row) => [leg.name, leg.kind, leg.inAll])).toEqual([['Sam Rivera', 'FIRST', false], ['Jo Kim', 'RECOVERY', false]]);
+    await priceMiles(id, { origin: 'Omaha, NE', lastStoppedAt: 'Des Moines, IA' });
+    expect((await get(id)).route).toMatchObject({ legs: [{ name: 'Jo Kim', line: next.line.driven }], left: { miles: 307, line: next.line.left } });
+  });
+
+  it('ends with whoever stopped last, a first driver who drove on too, and says their miles are all of theirs', async () => {
+    const id = await start(), first = await estimate(id); await priceMiles(id, { estimateId: first.id }); await stopped(id, await gives(id), { estimateId: (await estimate(id, { about: 'STOP', stoppedAt: 'Des Moines, IA' })).id, miles: '193' });
+    await continues(id, { brokerOk: true }); const last = await estimate(id, { about: 'STOP', stoppedAt: 'Omaha, NE' });
+    await send('post', `/${id}/first-stopped`, { version: await version(id), problem: 'TRUCK', stoppedAt: 'Omaha, NE', miles: '600', estimateId: last.id });
+    const { route } = await get(id); expect(route.legs.map((leg: Row) => [leg.name, leg.from, leg.stop, leg.miles, leg.inAll])).toEqual([['Jo Kim', 'Lincoln, NE', 'Des Moines, IA', 193, false], ['Sam Rivera', 'Des Moines, IA', 'Omaha, NE', 600, true]]);
+    expect(route.left).toEqual({ to: 'Chicago, IL', miles: 207, line: last.line.left });
+  });
+
+  it('says how many miles are left without a price', async () => {
+    const id = await start(), made = await estimate(id), says = async (body: Row) => (await agents.riley.post(`/api/load-recoveries/${id}/calculate`).set(headers).send(body).expect(200)).body;
+    expect(await says({ price: '', wholeMiles: '1000', estimateId: made.id })).toMatchObject({ offer: null, milesLeft: 500, split: { driven: 500 } });
+    expect(await says({ price: '', wholeMiles: '1000', milesDriven: '480' })).toMatchObject({ offer: null, milesLeft: 520 });
+    expect(await says({ price: '5000', wholeMiles: '', milesDriven: '480' })).toMatchObject({ offer: null, milesLeft: null });
+  });
+
   it('keeps no line for empty miles, and gives the miles when the line can’t be read', async () => {
     const id = await start(); expect((await estimate(id, { about: 'EMPTY', place: 'Omaha, NE' })).line).toBeNull(); expect((map.asked.at(-1)!.body as Row).geometry).toBe(false);
     map.line = 'not a line'; const made = await estimate(id); map.line = undefined; expect(made).toMatchObject({ drivenMiles: 505, line: null });

@@ -50,14 +50,14 @@ export function useEstimate(recoveryId: string, about: About, fields: { name: st
 
 /** The button, and under it what the map found or why it couldn't. */
 export function EstimateMiles({ of, onPress, onReload, map, children }: { /** The route on a map, which has the credit under it. */ map?: React.ReactNode; of: ReturnType<typeof useEstimate>; onPress: (form: HTMLFormElement | null) => void; onReload: () => void; children?: React.ReactNode }) {
-  const said = useId();
+  const said = useId(), wrong = of.error || of.moved, trouble = of.error ? <Alert tone="danger"><p>{of.error}{of.stale && ' Reloading clears what you typed here.'}</p></Alert> : of.moved && <Alert tone="warning"><p>The places changed. Estimate again, or type the miles.</p></Alert>;
   return <div className="space-y-3">
     <Button type="button" variant="outline" size="sm" className="max-sm:min-h-10" aria-disabled={of.pending || undefined} aria-describedby={of.error ? said : undefined} onClick={event => onPress(event.currentTarget.form)}><Route aria-hidden="true" className="size-4" />{of.pending ? 'Estimating…' : 'Estimate miles'}</Button>
-    {map}
-    <div id={said} role="status" className="space-y-3 empty:sr-only">
-      {of.error ? <Alert tone="danger"><p>{of.error}{of.stale && ' Reloading clears what you typed here.'}</p></Alert> : of.moved ? <Alert tone="warning"><p>The places changed. Estimate again, or type the miles.</p></Alert> : of.live && children}
-    </div>
+    {/* What went wrong stays beside the button: under the map it would be out of sight on a phone. */}
+    <div id={said} role="status" className="empty:sr-only">{trouble}</div>
     {of.stale && <Button type="button" variant="outline" size="sm" className="max-sm:min-h-10" onClick={onReload}>Reload</Button>}
+    {map}
+    <div role="status" className="space-y-3 empty:sr-only">{!wrong && of.live && children}</div>
     {!map && of.live && !of.error && <MapCredit />}
   </div>;
 }

@@ -410,7 +410,7 @@ const mapEstimate = z.looseObject({ id: text, from: text, stop: nullableText, to
 /** GET /load-recoveries/:id */
 // Slice 5b: the route to draw. One that can't be read leaves the page without its map.
 const linePoints = z.array(z.tuple([z.number(), z.number()])).min(2);
-const recoveryRoute = z.looseObject({ legs: z.array(z.looseObject({ driverId: text, name: nullableText, from: text, stop: text, miles: z.number().nullable(), milesFrom: nullableText, line: linePoints })).min(1), left: z.looseObject({ to: text, miles: z.number().nullable(), line: linePoints }) });
+const recoveryRoute = z.looseObject({ legs: z.array(z.looseObject({ driverId: text, kind: text, name: nullableText, from: text, stop: text, inAll: z.boolean(), miles: z.number().nullable(), milesFrom: nullableText, line: linePoints })).min(1), left: z.looseObject({ to: text, miles: z.number().nullable(), line: linePoints }) });
 export const loadRecoveryDetailSchema = z.looseObject({ recovery: loadRecoveryRow, route: recoveryRoute.nullish().catch(null), stretch: z.looseObject({ driverId: text, from: nullableText, stop: nullableText, to: nullableText, estimate: mapEstimate.nullable() }).nullable(), mine: z.boolean(), asked: z.array(recoveryDriver), given: recoveryDriver.nullable(),
   // Slice 2b.
   driving: recoveryDriver.nullable(), earlier: z.array(recoveryDriver), firstPayCents: z.number().nullable(), money: recoveryMoney, stopped: z.looseObject({ id: text, name: nullableText, carrier: z.boolean(), truckNumber: nullableText, truckType: nullableText, mcId: nullableText, mc: nullableText }),

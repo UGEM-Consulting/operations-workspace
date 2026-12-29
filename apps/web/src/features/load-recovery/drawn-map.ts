@@ -9,13 +9,18 @@ import type { Point, Route } from './types';
 const STYLES = { light: 'https://tiles.openfreemap.org/styles/positron', dark: 'https://tiles.openfreemap.org/styles/dark' };
 /** The lower 48 states, before there is a route. */
 const COUNTRY: [number, number, number, number] = [-125, 24.5, -66.5, 49.5];
+/** The picture's own towns come back from here on: over a whole route they would hide its places, some with the same name. */
+const TOWNS_FROM = 7.5;
+const HOST = new URL(STYLES.light).origin;
 /** Without a picture by then, the page says so. */
 const WAIT_MS = 15_000;
 
-export function openMap(box: HTMLElement, routeNow: () => Route | null, { dark, label, onFail }: { dark: boolean; label: string; onFail: () => void }): Picture {
+export function openMap(box: HTMLElement, routeNow: () => Route | null, { dark, label, onReady, onFail }: { dark: boolean; label: string; onReady: () => void; onFail: () => void }): Picture {
   setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).toString());
   const color = (name: string) => getComputedStyle(box).getPropertyValue(name).trim(), still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const map = new RouteMapView({ container: box, style: dark ? STYLES.dark : STYLES.light, bounds: COUNTRY, fitBoundsOptions: { padding: 8 }, maxZoom: 16, attributionControl: false, cooperativeGestures: true, dragRotate: false, pitchWithRotate: false, touchPitch: false, renderWorldCopies: false, locale: { 'Map.Title': label } });
+  const map = new RouteMapView({ container: box, style: dark ? STYLES.dark : STYLES.light, bounds: COUNTRY, fitBoundsOptions: { padding: 8 }, maxZoom: 16, attributionControl: false, cooperativeGestures: true, dragRotate: false, pitchWithRotate: false, touchPitch: false, renderWorldCopies: false,
+    // Whatever its style may name one day, the browser asks nobody but OpenFreeMap.
+    transformRequest: url => ({ url: /^https?:/.test(url) && new URL(url).origin !== HOST && !url.startsWith(location.origin) ? 'data:,' : url }), locale: { 'Map.Title': label } });
   map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation();
   let marks: { marker: Marker; name: HTMLElement; at: Point; dot: boolean }[] = [], road: Point[][] = [], ready = false;
   const names = () => { const { clientWidth: width, clientHeight: height } = box; setNames(marks.map(({ name, at, dot }) => ({ name, dot, ...pick(map.project(at)) })), { width, height }, road.map(line => line.map(point => pick(map.project(point))))); };
@@ -32,13 +37,20 @@ export function openMap(box: HTMLElement, routeNow: () => Route | null, { dark, 
     marks = (route ? marksOf(route) : []).map(mark => { const { box: element, name } = markElement(mark); return { marker: new Marker({ element, anchor: 'top-left' }).setLngLat(mark.at).addTo(map), name, at: mark.at, dot: !!mark.dot }; });
     road = lines.map(({ points }) => points); whole(false); names();
   }
-  const fail = () => { if (!ready) { clearTimeout(late); onFail(); } }, late = setTimeout(fail, WAIT_MS);
+  // A tab nobody looks at draws nothing, so the wait counts only while it is seen.
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const wait = () => { clearTimeout(late); if (!document.hidden) late = setTimeout(fail, WAIT_MS); }, stop = () => { clearTimeout(late); document.removeEventListener('visibilitychange', wait); };
+  function fail() { if (!ready) { stop(); onFail(); } }
+  document.addEventListener('visibilitychange', wait); wait();
   // Before it is drawn: no style, no list of pieces, or no way to draw at all. One missing piece later leaves a gap and nothing else.
   map.on('error', event => { if (!('tile' in event)) fail(); });
   map.on('load', () => {
-    clearTimeout(late); ready = true;
+    stop(); ready = true; onReady();
     // Every trip is in one country: its name would only cover the route.
-    for (const { id } of map.getStyle().layers) if (/^(label|place)_country/.test(id)) map.setLayoutProperty(id, 'visibility', 'none');
+    for (const { id, maxzoom } of map.getStyle().layers) {
+      if (/^(label|place)_country/.test(id)) map.setLayoutProperty(id, 'visibility', 'none');
+      else if (/^(label|place)_(city|town)/.test(id)) map.setLayerZoomRange(id, TOWNS_FROM, Math.max(TOWNS_FROM, maxzoom ?? 24));
+    }
     map.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     const paint = { 'line-color': ['get', 'color'], 'line-width': 5 } as const;
     map.addLayer({ id: 'route-left', type: 'line', source: 'route', filter: ['==', ['get', 'left'], true], layout: { 'line-join': 'round' }, paint: { ...paint, 'line-color': ['get', 'color'], 'line-dasharray': [1.8, 1.2] } });
@@ -46,5 +58,5 @@ export function openMap(box: HTMLElement, routeNow: () => Route | null, { dark, 
     draw();
   });
   map.on('moveend', names);
-  return { draw, zoom: by => { void map.zoomTo(map.getZoom() + by, { animate: !still }); }, whole: () => whole(), remove: () => { clearTimeout(late); map.remove(); } };
+  return { draw, zoom: by => { void map.zoomTo(map.getZoom() + by, { animate: !still }); }, whole: () => whole(), remove: () => { stop(); map.remove(); } };
 }

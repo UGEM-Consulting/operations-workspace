@@ -19,6 +19,10 @@
 - [ ] A load whose miles were estimated before this slice → no Route card until you estimate again
 - [ ] A second stop saved without Estimate miles → the Route card goes
 - [ ] Change a place in Price and miles after estimating → the route goes, and the map asks you to estimate again
+- [ ] The first driver drives on after another driver stopped, and stops again with Estimate miles → their last stretch is drawn, and the list says their miles "in all"
+- [ ] In the browser's developer tools block tiles.openfreemap.org, reload the load's page and open Edit price and miles → "The map can't be shown right now. The miles are not affected." within 15 seconds, the list is still there, and Save works
+- [ ] Open a load in a background tab and look at it a minute later → the map is there
+- [ ] Zoom in on the Route card, then add a note → the map stays where you left it
 - [ ] Load delivered → no Route card
 
 **Not on staging:** receipts (slice 6).

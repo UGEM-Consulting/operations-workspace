@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { DataSource, type EntityManager } from 'typeorm';
 import { NotificationsService } from '../updates/notifications.service';
 import type { User } from '../users/user.entity';
-import { emptyPayOf, extraOf, offerOf, partOf, priceMilesOf, share } from './amounts';
+import { emptyPayOf, extraOf, leftOf, offerOf, partOf, priceMilesOf, share } from './amounts';
 import { checkTicks, type DriverRow, driverRow, first, firstDriver, HAS_LOAD, holder, lastStopped, milesBy, savedMiles, ticksKept } from './holders';
 import { ESTIMATE, estimateView, type EstimateRow, findEstimate, fromOf, lastStretch, matches, namedEstimate, nextStretch, recordMiles, settleMiles, splitOf } from './estimates';
 import type { AskedDriverDto, CalculateDto, ChangeDriverDto, DeliveredDto, GiveLoadDto, NotDeliveredDto, PriceMilesDto } from './load-recovery.dto';
@@ -44,7 +44,8 @@ export class LoadRecoveryDriversService {
   const stretch = estimate && estimate.stopPlace !== null ? await (stop ? nextStretch : lastStretch)(this.db, saved) : null, split = estimate && stretch && splitOf(estimate, typed('wholeMiles', saved.wholeMiles) ?? null, stretch);
   const driven = split && !stop && !saved.stoppedDriverId && dto.milesDriven === undefined ? split.miles : typed('milesDriven', had.milesDriven);
   const miles = priceMilesOf({ priceCents: typed('price', saved.priceCents), wholeMiles: typed('wholeMiles', saved.wholeMiles), milesDriven: driven, others: had.others }), offer = miles && offerOf(miles);
-  return { split, offer, extraCents: offer && dto.pay != null ? extraOf(offer, dto.pay) : null, emptyCents: dto.emptyMiles != null && dto.emptyRate != null ? emptyPayOf(dto.emptyMiles, dto.emptyRate) : null,
+  // Without a price there is no offer, but the map's list still says what is left.
+  return { split, milesLeft: leftOf(typed('wholeMiles', saved.wholeMiles) ?? null, [driven ?? null, ...had.others]), offer, extraCents: offer && dto.pay != null ? extraOf(offer, dto.pay) : null, emptyCents: dto.emptyMiles != null && dto.emptyRate != null ? emptyPayOf(dto.emptyMiles, dto.emptyRate) : null,
    partCents: offer && dto.pay != null && dto.miles != null && dto.miles <= offer.milesLeft ? partOf(offer, dto.pay, dto.miles) : null,
    keepsCents: dto.pay != null && dto.keeps ? share(dto.pay, dto.keeps, 100) : null, driverCents: dto.pay != null && dto.keeps ? dto.pay - share(dto.pay, dto.keeps, 100) : null };
  }

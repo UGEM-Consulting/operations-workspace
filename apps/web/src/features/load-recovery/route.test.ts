@@ -3,8 +3,8 @@ import { describe, it } from 'node:test';
 import { boundsOf, marksOf, placeNames, routeLegend, routeSentence, routeSource } from './route.ts';
 import type { Route } from './types.ts';
 
-const sam = { driverId: '1', name: 'Sam Rivera', from: 'Denver, CO', stop: 'Lincoln, NE', miles: 500, milesFrom: 'MAP', line: [[-105, 39.7], [-100, 41], [-96.7, 40.8]] } as Route['legs'][number];
-const jo = { driverId: '2', name: 'Jo Kim', from: 'Lincoln, NE', stop: 'Des Moines, IA', miles: 200, milesFrom: 'MAP', line: [[-96.7, 40.8], [-93.6, 41.6]] } as Route['legs'][number];
+const sam = { driverId: '1', kind: 'FIRST', inAll: false, name: 'Sam Rivera', from: 'Denver, CO', stop: 'Lincoln, NE', miles: 500, milesFrom: 'MAP', line: [[-105, 39.7], [-100, 41], [-96.7, 40.8]] } as Route['legs'][number];
+const jo = { driverId: '2', kind: 'RECOVERY', inAll: false, name: 'Jo Kim', from: 'Lincoln, NE', stop: 'Des Moines, IA', miles: 200, milesFrom: 'MAP', line: [[-96.7, 40.8], [-93.6, 41.6]] } as Route['legs'][number];
 const left = { to: 'Chicago, IL', miles: 500, line: [[-96.7, 40.8], [-87.7, 41.9]] } as Route['left'];
 
 describe('the route on the map, in words', () => {
@@ -25,6 +25,16 @@ describe('the route on the map, in words', () => {
     assert.equal(routeSource({ legs: [sam, jo], left }), 'Miles estimated by map');
     assert.equal(routeSource({ legs: [sam, { ...jo, milesFrom: 'HAND' }], left }), 'Miles changed by hand');
     assert.equal(routeSource({ legs: [{ ...sam, milesFrom: 'TYPED' }], left }), null);
+  });
+  it('says when a first driver’s miles have some from before their line in them', () => {
+    const route: Route = { legs: [{ ...sam, from: 'Omaha, NE', miles: 700, inAll: true }], left: { ...left, miles: 300 } };
+    assert.deepEqual(routeLegend(route, 'Denver, CO'), ['Sam Rivera, 700 miles in all', 'Left, 300 miles']);
+  });
+  it('keeps a carrier’s whole name, and says who it was without one', () => {
+    const names = (kind: string, name: string | null) => { const route: Route = { legs: [sam, { ...jo, kind, name }], left }; return [marksOf(route).at(-1)!.text, routeLegend(route, 'Denver, CO')[1]]; };
+    assert.deepEqual(names('CARRIER', 'Blue Line Freight'), ['Blue Line Freight', 'Blue Line Freight, 200 miles']);
+    assert.deepEqual(names('CARRIER', null), ['The carrier', 'The carrier, 200 miles']);
+    assert.deepEqual(names('RECOVERY', null), ['A former driver', 'A former driver, 200 miles']);
   });
   it('fits every line', () => { assert.deepEqual(boundsOf({ legs: [sam, jo], left }), [-105, 39.7, -87.7, 41.9]); });
 });

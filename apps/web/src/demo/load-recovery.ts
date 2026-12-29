@@ -47,10 +47,10 @@ const lineOf = (one: Estimate) => ({ driven: road(one.from, one.stop!, 'Denver, 
 /** The first driver's stretch on every load the map measured, and Milo's after it on LR-0016. */
 const routeFor = (recovery: RecoveryRow): Route | null => {
   if (!MAPPED[recovery.number]) return null;
-  const first = lineOf(MAPPED[14]), leg = { driverId: uid(42, 40 + recovery.number), name: recovery.driverName, from: 'Denver, CO', stop: 'Lincoln, NE', miles: 500, milesFrom: recovery.milesFrom ?? null, line: first.driven }, [milo] = EARLIER[recovery.number] ?? [];
+  const first = lineOf(MAPPED[14]), leg = { driverId: uid(42, 40 + recovery.number), kind: 'FIRST', inAll: false, name: recovery.driverName, from: 'Denver, CO', stop: 'Lincoln, NE', miles: 500, milesFrom: recovery.milesFrom ?? null, line: first.driven }, [milo] = EARLIER[recovery.number] ?? [];
   if (!milo) return { legs: [leg], left: { to: 'Chicago, IL', miles: 500, line: first.left } };
   const next = lineOf(MAPPED[16]);
-  return { legs: [leg, { driverId: milo.id, name: milo.name, from: 'Lincoln, NE', stop: 'Des Moines, IA', miles: milo.miles, milesFrom: milo.milesFrom ?? null, line: next.driven }], left: { to: 'Chicago, IL', miles: 300, line: next.left } };
+  return { legs: [leg, { driverId: milo.id, kind: milo.kind, inAll: false, name: milo.name, from: 'Lincoln, NE', stop: 'Des Moines, IA', miles: milo.miles, milesFrom: milo.milesFrom ?? null, line: next.driven }], left: { to: 'Chicago, IL', miles: 300, line: next.left } };
 };
 const byMap = (item: RecoveryRow, milesFrom: string) => ({ milesFrom, milesBy: RILEY, milesAt: new Date(new Date(item.createdAt).getTime() + 2.1 * 3_600_000).toISOString() });
 const LR14 = ROWS.find(item => item.number === 14)!, LR16 = ROWS.find(item => item.number === 16)!, LR18 = ROWS.find(item => item.number === 18)!;
@@ -158,7 +158,8 @@ export function loadRecoveryCalculation(id: string, body: Record<string, unknown
   const recovery = ROWS.find(item => item.id === id), is = (key: string, value: number) => typeof body[key] === 'string' && Number(body[key].replace(/[$,]/g, '')) === value;
   if (!recovery) return null;
   const example = recovery.number === 14, stop = STOPS[recovery.number], given = GIVEN[recovery.number];
-  return { split: splitFor(recovery, body), offer: body.wholeMiles === null ? null : OFFERS[recovery.number] ?? null, extraCents: example && is('pay', 3000) ? 50_000 : (example || recovery.number === 18) && is('pay', 1600) ? -90_000 : null, emptyCents: example && is('emptyMiles', 80) && is('emptyRate', 5) ? 40_000 : null, partCents: recovery.number === 13 && is('pay', 1400) && is('miles', 200) ? 70_886 : stop?.partCents && is('miles', stop.split.miles) && is('pay', (given?.agreedCents ?? 0) / 100) ? stop.partCents : null,
+  const offer = body.wholeMiles === null ? null : OFFERS[recovery.number] ?? null;
+  return { split: splitFor(recovery, body), offer, milesLeft: offer?.milesLeft ?? null, extraCents: example && is('pay', 3000) ? 50_000 : (example || recovery.number === 18) && is('pay', 1600) ? -90_000 : null, emptyCents: example && is('emptyMiles', 80) && is('emptyRate', 5) ? 40_000 : null, partCents: recovery.number === 13 && is('pay', 1400) && is('miles', 200) ? 70_886 : stop?.partCents && is('miles', stop.split.miles) && is('pay', (given?.agreedCents ?? 0) / 100) ? stop.partCents : null,
     keepsCents: example && is('pay', 3000) && is('keeps', 35) ? 105_000 : recovery.number === 13 && is('pay', 1400) && is('keeps', 35) ? 49_000 : null, driverCents: example && is('pay', 3000) && is('keeps', 35) ? 195_000 : recovery.number === 13 && is('pay', 1400) && is('keeps', 35) ? 91_000 : null };
 }
 /** POST load-recoveries/:id/amounts/calculate: the amounts as they are saved, whatever is typed. */

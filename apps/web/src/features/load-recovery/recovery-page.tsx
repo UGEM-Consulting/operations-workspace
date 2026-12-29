@@ -108,8 +108,8 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
   const isNew = recovery.status === 'NEW', ways = { row: open?.row ?? recovery, onClose: close, onReload: reload, onSaved: finish };
   const finished = recovery.status === 'FINISHED', settling = recovery.status === 'AMOUNTS' || finished, leads = finding || settling;
   // Once the load ended, the amounts say its price and every mile driven; none are left.
-  const priceMiles = !isNew && !settling && recovery.status !== 'NOT_NEEDED' && <PriceMilesCard drawn={(finding || way) && !!data.route} row={recovery} offer={offer} earlier={earlier} busy={busy} onEdit={finding || way ? () => setOpen({ kind: 'price-miles' }) : undefined} />;
-  const route = (finding || way) && data.route && <RouteCard route={data.route} origin={recovery.origin} />;
+  const priceMiles = !isNew && !settling && recovery.status !== 'NOT_NEEDED' && <PriceMilesCard drawn={!!data.route} row={recovery} offer={offer} earlier={earlier} busy={busy} onEdit={finding || way ? () => setOpen({ kind: 'price-miles' }) : undefined} />;
+  const route = data.route && <RouteCard route={data.route} origin={recovery.origin} />;
   // While a driver is being found, What to offer says it all until there is a cost, the broker's money or an earlier driver.
   const amounts = (way || settling || finding && (earlier.length > 0 || data.money.costs.length > 0 || data.money.broker.answer === 'AGREED')) && <AmountsCard data={data} busy={busy} missingRef={missing} onLoadNumber={() => setOpen({ kind: 'edit', focus: 'loadNumber' })} onApproval={approval => setOpen({ kind: 'approval', approval })} onClearName={costId => setOpen({ kind: 'clear-name', costId })} />;
   const told = finished && <DriverToldCard data={data} busy={busy} onOpen={id => setOpen({ kind: 'told', id })} />;

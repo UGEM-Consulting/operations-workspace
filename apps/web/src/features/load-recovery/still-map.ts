@@ -6,7 +6,7 @@ import type { Point, Route } from './types';
 const SVG = 'http://www.w3.org/2000/svg', EDGE = 36;
 const flat = ([x, y]: Point): Point => [x, -Math.log(Math.tan(Math.PI / 4 + y * Math.PI / 360)) * 180 / Math.PI];
 
-export function openStill(box: HTMLElement, routeNow: () => Route | null): Picture {
+export function openStill(box: HTMLElement, routeNow: () => Route | null, { onReady }: { onReady: () => void }): Picture {
   let near = 1;
   function draw() {
     const { clientWidth: width, clientHeight: height } = box, route = routeNow();
@@ -23,6 +23,6 @@ export function openStill(box: HTMLElement, routeNow: () => Route | null): Pictu
     box.append(svg);
     setNames(marksOf(route).map(mark => { const { box: spot, name } = markElement(mark), [x, y] = at(mark.at); spot.style.cssText = `position:absolute;left:${x}px;top:${y}px`; box.append(spot); return { name, x, y, dot: !!mark.dot }; }), { width, height }, [...route.legs.map(leg => leg.line), route.left.line].map(line => line.map(at).map(([x, y]) => ({ x, y }))));
   }
-  const sized = new ResizeObserver(draw); sized.observe(box);
+  const sized = new ResizeObserver(draw); sized.observe(box); onReady();
   return { draw: () => { near = 1; draw(); }, zoom: by => { near = Math.min(16, Math.max(0.5, near * 2 ** by)); draw(); }, whole: () => { near = 1; draw(); }, remove: () => { sized.disconnect(); box.replaceChildren(); } };
 }

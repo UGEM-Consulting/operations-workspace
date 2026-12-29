@@ -341,6 +341,10 @@ describe('live demo records', () => {
       const page = loadRecoveryDetailSchema.parse(await read(`load-recoveries/${item.id}`, 'RECOVERY_MANAGER')) as unknown as RecoveryDetail, { given, offer, recovery } = page;
       // A route that can't be read is only left out, so the demo's own are named: each line begins where the one before it ends.
       assert.deepEqual(page.route?.legs.map(leg => leg.stop), { 14: ['Lincoln, NE'], 16: ['Lincoln, NE', 'Des Moines, IA'], 18: ['Lincoln, NE'] }[recovery.number], item.numberLabel);
+      if (page.route) { // A line that can't be drawn, or an older API, leaves the page without its map.
+        const raw = await read(`load-recoveries/${item.id}`, 'RECOVERY_MANAGER') as Record<string, unknown> & { route: { left: object } };
+        for (const route of [{ ...raw.route, left: { ...raw.route.left, line: [[1, 2]] } }, undefined]) { const left = loadRecoveryDetailSchema.parse({ ...raw, route }); assert.ok(!left.route && left.recovery); }
+      }
       if (page.route) assert.deepEqual([...page.route.legs.slice(1), page.route.left].map(next => next.line[0]), page.route.legs.map(leg => leg.line.at(-1)), item.numberLabel);
       if (recovery.status === 'FINDING') {
         const made = await post(`${item.id}/estimates`, { about: 'EMPTY', place: 'Omaha, NE' }) as Estimate; assert.deepEqual([made.from, made.stop, made.to], ['Omaha, NE', null, recovery.stoppedAt]);

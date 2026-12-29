@@ -7,13 +7,15 @@ export const share = (a: number, b: number, c: number) => Math.floor((2 * a * b 
 /** The price and miles of a load, once all three are typed: the first driver's miles, and those of each one who stopped after them. */
 export interface PriceMiles { priceCents: number; wholeMiles: number; milesDriven: number; others: number[] }
 const total = (miles: number[]) => miles.reduce((sum, one) => sum + one, 0);
+/** The miles nobody has driven yet; null until the whole trip and everyone's miles are known. */
+export const leftOf = (wholeMiles: number | null, driven: (number | null)[]) => wholeMiles === null || driven.includes(null) ? null : Math.max(0, wholeMiles - total(driven as number[]));
 export const priceMilesOf = ({ priceCents, wholeMiles, milesDriven, others = [] }: { priceCents: number | null; wholeMiles: number | null; milesDriven: number | null; others?: number[] }): PriceMiles | null =>
  priceCents && wholeMiles && milesDriven !== null && milesDriven + total(others) < wholeMiles ? { priceCents, wholeMiles, milesDriven, others } : null;
 
 /** What to offer: the miles left and their pay by miles. The driver of the last miles takes the rounding cent. */
 export function offerOf({ priceCents, wholeMiles, milesDriven, others }: PriceMiles) {
  const driven = [milesDriven, ...others], drivenCents = total(driven.map(miles => share(priceCents, miles, wholeMiles)));
- return { milesLeft: wholeMiles - total(driven), payCents: priceCents - drivenCents, perMileCents: share(priceCents, 1, wholeMiles) };
+ return { milesLeft: leftOf(wholeMiles, driven)!, payCents: priceCents - drivenCents, perMileCents: share(priceCents, 1, wholeMiles) };
 }
 /** The first driver's pay by miles, for the miles they drove, also once every mile was driven. */
 export const firstPayOf = ({ priceCents, wholeMiles, milesDriven }: { priceCents: number | null; wholeMiles: number | null; milesDriven: number | null }) =>

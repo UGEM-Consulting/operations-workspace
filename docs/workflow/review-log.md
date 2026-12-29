@@ -1479,6 +1479,24 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-29 | S98 slice 5a pass 2 | engineer, ux | stale-version | Should fix | Price and miles names an estimate of other places and refuses to save | fixed |
 | 2026-12-29 | S98 slice 5a pass 2 | database, engineer | db-integrity | Should fix | Map label stays on earlier drivers when the first driver drove the rest | fixed |
 | 2026-12-29 | S98 slice 5a pass 2 | ux, accessibility, wording | missing-state | Later | Reload without its reason, a failed split not spoken, a card’s wrong name | fixed |
+| 2026-12-29 | S98 slice 5b | ux, accessibility | missing-state | Should fix | Estimate refusal, “places changed” and Reload are under the map | fixed |
+| 2026-12-29 | S98 slice 5b | engineer | late-response | Should fix | Any refresh puts a moved map back to the whole route | fixed |
+| 2026-12-29 | S98 slice 5b | ux | design-mismatch | Should fix | The picture’s own city names double ours in the light theme | fixed |
+| 2026-12-29 | S98 slice 5b | engineer | missing-state | Should fix | A map opened in a background tab fails after 15 s and stays failed | fixed |
+| 2026-12-29 | S98 slice 5b | ux, wording, engineer | design-mismatch | Should fix | First driver who stopped twice: miles in all beside the last stretch’s line | fixed |
+| 2026-12-29 | S98 slice 5b | wording | wording | Should fix | A carrier’s name on the map is cut to its first word | fixed |
+| 2026-12-29 | S98 slice 5b | engineer, database, ux, wording | missing-state | Should fix | “Press Estimate miles” beside a failed map or an estimate with no line, and no route credit then | fixed |
+| 2026-12-29 | S98 slice 5b | tests | test-gap | Should fix | Origin-only correction and first driver stopping last untested in routeOf | fixed |
+| 2026-12-29 | S98 slice 5b | architect | duplicated-rule | Later | Miles left worked out in two places; none in the dialog’s list without a price | fixed |
+| 2026-12-29 | S98 slice 5b | ux | missing-state | Later | No loading state or Try again for the map | loading fixed; Try again open |
+| 2026-12-29 | S98 slice 5b | accessibility | accessibility | Later | A failed map isn’t announced and can lose focus | fixed |
+| 2026-12-29 | S98 slice 5b | tests | test-gap | Later | Staging list lacks the map service blocked | fixed |
+| 2026-12-29 | S98 slice 5b | tests | test-gap | Later | An unreadable route is untested | fixed |
+| 2026-12-29 | S98 slice 5b | security | security-boundary | Later | Map requests not held to OpenFreeMap’s host | fixed |
+| 2026-12-29 | S98 slice 5b | architect | scope-value | Later | Last stretch read twice; route states in API and page | states fixed; second read open |
+| 2026-12-29 | S98 slice 5b | architect | scope-value | Later | Own theme observer though next-themes is installed | fixed |
+| 2026-12-29 | S98 slice 5b | privacy | privacy-scope | Later | Sheet line 226 says less than what OpenFreeMap sees | fixed |
+| 2026-12-29 | S98 slice 5b | architect | wording | Later | The map’s credit lacks the sheet’s © | fixed |
 
 ## Proposed checks
 
@@ -2037,3 +2055,7 @@ From S95 slice 4 (Dec 28):
 From S95 slice 5 (Dec 28):
 - **stale-version:** the proposed "every 409 that says Reload has a Reload button" check also accepts a page that refreshes itself and keeps the typed text (S92, S95 slices 1, 3 and 5).
 - **late-response:** the proposed window check also follows a Co-driver ticket link from a scrolled page outside IT tasks and expects the title in view (S95 slices 3 and 5).
+
+From S98 slice 5b (Dec 29):
+- **missing-state:** the proposed "expect its answer in view" check also presses Estimate miles: at 390px and 1366x768 a refused press shows its reason on screen (S95 slices 3 and 4, S98 slice 5b).
+- **wording:** one test runs a carrier, a driver and a missing name through every place Load recovery names a holder (S98 slice 5a pass 2 and 5b).

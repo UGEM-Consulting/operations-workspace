@@ -1,4 +1,4 @@
-import { emptyPayOf, extraOf, firstPayOf, offerOf, partOf, priceMilesOf } from '../src/modules/load-recovery/amounts';
+import { emptyPayOf, extraOf, firstPayOf, leftOf, offerOf, partOf, priceMilesOf } from '../src/modules/load-recovery/amounts';
 import { cents } from '../src/modules/load-recovery/load-recovery.dto';
 
 // The splits by miles of the rules sheet's examples (section 98); the rest of each example comes with slice 3a.
@@ -19,6 +19,9 @@ describe('Load recovery amounts', () => {
   expect(offerOf({ priceCents: 500000, wholeMiles: 1000, milesDriven: 500, others: [200] })).toEqual({ milesLeft: 300, payCents: 150000, perMileCents: 500 });
   const three = { priceCents: 100, wholeMiles: 3, milesDriven: 1, others: [1] }; expect(firstPayOf(three)).toBe(33); expect(offerOf(three)).toEqual({ milesLeft: 1, payCents: 34, perMileCents: 33 });
   expect(priceMilesOf({ priceCents: 500000, wholeMiles: 1000, milesDriven: 500, others: [300, 200] })).toBeNull();
+ });
+ it('leaves no number until everyone’s miles are known, and never fewer than none', () => {
+  expect([leftOf(1000, [500, 200]), leftOf(1000, [500, null]), leftOf(null, [500]), leftOf(1000, [700, 400])]).toEqual([300, null, null, 0]);
  });
  it('rounds half up, and pays nothing for no miles', () => {
   expect(offerOf({ priceCents: 101, wholeMiles: 2, milesDriven: 1, others: [] })).toEqual({ milesLeft: 1, payCents: 50, perMileCents: 51 });

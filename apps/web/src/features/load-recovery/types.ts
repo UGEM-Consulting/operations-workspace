@@ -11,7 +11,7 @@ export interface Split { miles: number; driven: number; left: number; wholeMiles
 /** Longitude, latitude. */
 export type Point = [number, number];
 /** The route to draw, for as long as the load is under way: everyone's stretch who stopped, then what is left. Miles are those saved. */
-export interface Route { legs: { driverId: string; name: string | null; from: string; stop: string; miles: number | null; milesFrom: string | null; line: Point[] }[]; left: { to: string; miles: number | null; line: Point[] } }
+export interface Route { legs: { driverId: string; kind: string; name: string | null; from: string; stop: string; miles: number | null; milesFrom: string | null; /** With miles from before this stretch in them. */ inAll: boolean; line: Point[] }[]; left: { to: string; miles: number | null; line: Point[] } }
 /** What an estimate just made says besides: its line, when the map gave one. */
 export interface MadeEstimate extends Estimate { line?: { driven: Point[]; left: Point[] } | null }
 /** The part of the trip whoever stopped last drove, and the estimate behind their miles. */
@@ -36,7 +36,7 @@ export interface StoppedTruck { id: string; name: string | null; carrier: boolea
 export interface PutBack { to: string; /** Someone it would keep busy is on another recovery by now. */ blockedBy: { id: string; numberLabel: string; name: string } | null }
 /** The miles left and their pay by miles, worked out by the API. */
 export interface Offer { milesLeft: number; payCents: number; perMileCents: number }
-export interface Calculation { split?: Split | null; offer: Offer | null; /** Below zero is a saving. */ extraCents: number | null; emptyCents: number | null; partCents: number | null; /** What the company keeps of the pay, and what is left for the driver. */ keepsCents?: number | null; driverCents?: number | null }
+export interface Calculation { split?: Split | null; /** Known without a price too. */ milesLeft?: number | null; offer: Offer | null; /** Below zero is a saving. */ extraCents: number | null; emptyCents: number | null; partCents: number | null; /** What the company keeps of the pay, and what is left for the driver. */ keepsCents?: number | null; driverCents?: number | null }
 export interface RecoveryEvent { id: string; kind: string; body: string | null; shared: boolean; metadata: Record<string, unknown>; /** Named by the event; empty once a driver's name was removed. */ driver?: string | null; safety?: string | null; /** The recovery driver who pays or gets it. */ payer?: string | null; by: string | null; createdAt: string; clearedAt: string | null; clearedBy: string | null; clearReason: string | null; /** Its typed text can be cleared for good. */ clearable: boolean; /** Only by someone else: an approval of this person holds it. */ someoneElse?: boolean }
 export interface RecoveryWarnings {
   /** The same load is on a recovery this team lead can't open. */ elsewhere?: boolean;
