@@ -31,6 +31,12 @@ export function badgeOf(account: Account, line?: Line): { label: string; tone: S
   if (line?.state) return { label: line.state === 'NOT_FOUND' ? account.kind === 'EMAIL' ? 'Not in Google' : 'Not in RingCentral' : OFF[line.state] ?? 'Off', tone: 'neutral' };
   return line?.list === 'BY_HAND' || line?.list === 'NUMBERS_OPEN' ? LEFT_OPEN : stateOf(account);
 }
+/** The CSV’s column: what Google or RingCentral says of a leaver’s account, the state only. */
+export function saysCell(line?: Line): string {
+  const { read, unread } = line ?? {};
+  if (read) return line!.state === 'ON' ? read.ownUser ? 'Their own RingCentral user is on' : ON[read.state] ?? 'On' : line!.state === 'SOMEONE_ELSE' ? 'Someone else’s now' : read.state === 'NOT_FOUND' ? `Not in ${nameOf(read.service)}` : OFF[read.state] ?? 'Off';
+  return unread ? 'Not checked' : '';
+}
 /** What the read says of a row that is on, or why none does: the line under its badge. */
 export function readWords(account: Account, line?: Line): { on: boolean; words: Words } | null {
   const { read, unread } = line ?? {};
@@ -80,7 +86,8 @@ export function lineWords(account: Account, line?: Line): Words | null {
       : account.reason === 'CLOSED_ELSEWHERE' ? `${answered(leaver ? `Closed on ${whose(leaver.name)} page` : 'Closed', account.closure)}${but ? ', but it is on' : was ? ', but it was still on when it was last read' : ''}.${on || line.list ? '' : ' Only an administrator can open it again, there.'}`
         : whyWords(account);
   if (on) return [[account.users.length ? read?.ownUser ? disableTheirs(account.users, leaver?.name ?? null) : stillUsed(account.users) : reason, ...line.signsIn.map(seat => `${seat.name} signs in to ${seat.board} with it. Move that sign-in first.`)].filter(Boolean).join(' ') + knownWords(line.known)];
-  if (line.half) return [`Its ${line.half === 'EMAIL' ? 'email is still on in Google' : 'number is still on in RingCentral'}. Turn that off first, then record this one as closed.`];
+  if (line.half && line.other?.ownUser) return ['Their own RingCentral user is still on. Disable it there first, then confirm the email.'];
+  if (line.half) return [`Its ${line.half === 'EMAIL' ? 'email is still on in Google' : 'number is still on in RingCentral'}. Turn that off first, then confirm the ${account.kind === 'EMAIL' ? 'email' : 'number'}.`];
   if (line.ownSeen) return [`${account.users.length ? '' : `${reason ?? ''} `}${leaver ? whose(first(leaver.name)) : 'Their'} own RingCentral user was still on when it was last read. This number wasn’t on it.${account.users.length ? ` ${list(account.users.map(user => user.name))} still ${account.users.length === 1 ? 'uses' : 'use'} the number.` : ''}`.trim()];
   if (line.list === 'BY_HAND' && account.users.length) return [stillUsed(account.users)];
   if (line.list || !read) return only(reason);

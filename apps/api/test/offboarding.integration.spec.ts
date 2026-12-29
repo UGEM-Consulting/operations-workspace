@@ -780,10 +780,10 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
       const refused = async (value = max.email) => (await close(value, seen, undefined, 409)).body.message;
       const [use] = await db.query(`INSERT INTO member_shared_accounts ("memberId","ownerMemberId",kind,value,"createdBy") VALUES ($1,$2,'EMAIL',$3,$4) RETURNING id`, [uma.memberId, max.memberId, max.email, users.manager.id]);
       expect((await row(max.email))!.closing).toBeNull();
-      expect(await refused()).toBe('Uma Fictional uses this now, so it can’t be recorded as closed.');
+      expect(await refused()).toBe('Uma Fictional uses this now, so it can’t be confirmed as off.');
       await db.query('DELETE FROM member_shared_accounts WHERE id = $1', [use.id]);
       await record(uma.memberId, max.email);
-      expect(await refused()).toBe('Uma Fictional holds this now, so it can’t be recorded as closed.');
+      expect(await refused()).toBe('Uma Fictional holds this now, so it can’t be confirmed as off.');
       await db.query('DELETE FROM existing_member_records WHERE "memberId" = $1', [uma.memberId]);
       // Someone else who left held it too, and the dialog named only Max.
       await db.query(`UPDATE it_onboarding_requests SET "companyEmail" = $2 WHERE id = $1`, [ivy.setupId, max.email]); await leave(ivy.memberId);

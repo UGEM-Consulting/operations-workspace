@@ -4,7 +4,7 @@
 const base = require('./pages98.cjs').find(x => x.name === 'RegisterAttentionScreen');
 const homeBase = require('./pages101.cjs').find(x => x.name === 'JobHealthHomeScreen');
 const G = 'Accounts register: what Google and RingCentral say';
-const EXTRA = '.says,.who>span.says{display:flex;gap:6px;align-items:flex-start;font:500 13px/20px var(--font-sans)}.says .uo-icon{width:16px;height:16px;flex:none;margin-top:2px}.says.d .uo-icon{color:var(--danger)}.says.w .uo-icon{color:var(--warning)}.says.o .uo-icon,.says.n .uo-icon{color:var(--muted-foreground)}.says.n{font-weight:400;color:var(--muted-foreground)}'
+const EXTRA = '.dlgover.dlgfull{padding:0!important;align-items:stretch!important;justify-content:stretch}.dlgover.dlgfull>*{width:100%!important;max-width:none!important;padding:0!important}.dlgfull .uo-dialog{max-width:none;border-radius:0;border:0;min-height:100%}.says,.who>span.says{display:flex;gap:6px;align-items:flex-start;font:500 13px/20px var(--font-sans)}.says .uo-icon{width:16px;height:16px;flex:none;margin-top:2px}.says.d .uo-icon{color:var(--danger)}.says.w .uo-icon{color:var(--warning)}.says.o .uo-icon,.says.n .uo-icon{color:var(--muted-foreground)}.says.n{font-weight:400;color:var(--muted-foreground)}'
   + '.lists{display:grid;gap:var(--space-5)}.bar2{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center}.bar2>:first-child{flex:1 1 220px;max-width:400px}.bar2>:last-child{margin-left:auto}.tabsw{min-width:0}.showw{display:none}@media (max-width:1099px){.tabsw{display:none}.showw{display:block;max-width:320px}}.linkname{font:inherit;background:none;border:0;padding:0;color:inherit;text-decoration:underline;text-underline-offset:4px;text-align:left;cursor:pointer}.miss{color:var(--warning);font-weight:500}.acc{list-style:none;margin:0;padding:0;display:grid}.acc li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;padding:10px 0;border-top:1px solid var(--border)}.acc li:first-child{border-top:0}.acc li>.who{flex:1 1 230px}.reads{margin:0;font:400 13px/20px var(--font-sans);color:var(--muted-foreground)}.lh{display:grid;gap:2px}.lh h2{margin:0;font:600 16px/24px var(--font-sans)}.lh p{margin:0;font:400 13px/20px var(--font-sans);color:var(--muted-foreground)}'
   // The four lists' tables share one set of column widths, so they line up down the page.
   + '.lists table{table-layout:fixed;width:100%}.lists th:nth-child(2){width:18%}.lists th:nth-child(3){width:30%}.lists th:nth-child(4){width:264px}'
@@ -85,12 +85,12 @@ const ATTENTION = shell(`${HEADER},
 const DLG = (title, description, action, body) => `h(U.Dialog, { title: ${T(title)}, description: ${T(description)}, cancelLabel: 'Cancel', actions: [h(U.Button, { key: 'a' }, ${T(action)})] },
     h('div', { className: 'stack' }, ${body}))`;
 const P = text => `h('p', { className: 'small', style: { margin: 0 } }, ${T(text)})`;
+// Shown for a number or a manager's record; an account held only at another company has none.
 const NOTE = `h(U.Input, { label: 'Note', optional: true, width: 'full', hint: 'For example, where you checked. Never a password.' })`;
 const WARN = (title, text) => `h(U.Alert, { tone: 'warning', title: ${T(title)} }, ${T(text)})`;
 const CONFIRM_DLG = DLG('Confirm drew.park@lakeside.example.test is off?', 'Company email · Drew Park, left Oct 4', 'Confirm it’s off', [
   P('Look in Lakeside Logistics’ Google first: suspended, archived or deleted all count as off.'),
   P('This saves your answer in the workspace and changes nothing in Google. On Drew’s page, the account at Lakeside Logistics then shows as Closed. Only an administrator can undo that, with Open again on that page.'),
-  NOTE,
   WARN('The workspace can’t check this account', 'Nothing flags it again while that is so.')].join(', '));
 const RECORD_DLG = DLG('Close the record of pat.lowe@lakeside.example.test?', 'Pat Lowe, left Oct 30 · Account at Lakeside Logistics', 'Close the record', [
   P('Google says it is suspended. This closes the workspace’s record of the account at Lakeside Logistics. Its email can then be given to someone else.'),
@@ -247,9 +247,50 @@ const HOME = home(`${TILES('tiles4')},
   h('div', { className: 'two' }, ${NEEDS}, h('div', { className: 'stack' }, h(U.Card, { title: 'Onboarding' }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Waiting for review', value: '2' }] })), h(U.Card, { title: 'IT tasks' }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Open', value: '7' }] }))))`);
 const PHONEHOME = home(`${TILES('tiles2')}, ${NEEDS}`);
 
+// ── Turning checks off, or removing a connection ─────────────────────────────────
+const NAMES = (...rows) => `h('ul', { className: 'plain', style: { margin: 0, display: 'grid', gap: 6 } }, ${rows.map(([value, ...lines]) => `h('li', null, h('b', { style: { overflowWrap: 'anywhere' } }, ${T(value)})${lines.map((line, at) => `, h('span', { className: '${at ? 'small' : 'small muted'}', style: { display: 'block' } }, ${T(line)})`).join('')})`).join(', ')})`;
+const SEE = `h('a', { href: '#' }, 'See them on the Accounts register (opens in a new tab)')`;
+const STILLON = (title, text, rows, more) => `h(U.Alert, { tone: 'danger', title: ${T(title)} }, h('div', { className: 'stack' }, h('span', null, ${T(text)}), ${NAMES(...rows)}${more ? `, h('span', null, ${T(more)})` : ''}, ${SEE}))`;
+const UNTIL = 'on the Accounts register until IT confirms each one';
+const FIRST = 'Turn them off in Google first, unless a line below says someone here still uses it. After this, the workspace can’t see that they are on.';
+const BULLETS = (...items) => `h('ul', { style: { margin: 0, paddingLeft: 20, fontSize: 14, lineHeight: '22px' } }, ${items.map(item => `h('li', null, ${T(item)})`).join(', ')})`;
+const TYPE = "h(U.Input, { label: 'Type the domain to confirm', width: 'full', hint: 'Remove connection waits until it matches.' })";
+const REMOVES = BULLETS('Its staff can’t sign in with Google any more, and one-click actions stop.', 'Deleted now: the key, the sign-in secret, what the workspace read from this Google account, and 1 difference marked as known.', 'Kept: who added and removed this connection, in the security history.', 'Nothing changes in the MC’s Google account. Remove the service account’s roles there, and delete its key.');
+const REMOVE = (...body) => DLG('Remove Lakeside Logistics’ connection?', 'lakeside.example.test goes back to checked by hand.', 'Remove connection', [...body, REMOVES, TYPE].join(', ')).replace("h(U.Button, { key: 'a' }", "h(U.Button, { key: 'a', disabled: true }");
+const OFF_GOOGLE = DLG('Turn off Google checks?', 'UGEM Consulting’s Google account', 'Turn off', [
+  STILLON('2 accounts are still on for people who left', FIRST, [['casey.moss@example.test', 'Casey Moss, left Dec 19'], ['robin.cole@example.test', 'Robin Cole, left Nov 28', 'Riley Stone still uses it, so don’t turn it off.']]),
+  P('7 more were off at the last read. Without the checks, the workspace can’t be sure they stay off.'),
+  P(`All 9 go to Check by hand ${UNTIL}, or until the checks are on again. Nothing changes in Google.`),
+  P('One-click actions turn off too.')].join(', '));
+const OFF_RC = DLG('Turn off Bluebird Logistics’ checks?', 'RingCentral', 'Turn off and clear', [
+  P('1 account of someone who left was off at the last read. Without the checks, the workspace can’t be sure it stays off. It goes to Check by hand on the Accounts register until IT confirms it, or until the checks are on again.'),
+  P('This also clears 2 differences marked as known. Turning the checks on again doesn’t bring them back. Nothing changes in RingCentral.')].join(', '));
+const OFF_MC = DLG('Turn off Lakeside Logistics’ checks?', 'Google', 'Turn off', [
+  P(`3 accounts of people who left were off at the last read. Without the checks, the workspace can’t be sure they stay off. They go to Check by hand ${UNTIL}, or until the checks are on again. Nothing changes in Google.`),
+  P('One-click actions and Sign in with Google for Lakeside Logistics turn off too: its staff then sign in with their password.')].join(', '));
+const REMOVE_MC = REMOVE(
+  STILLON('1 account was still on for someone who left, at the last read, Dec 10', 'The workspace can’t read this Google account now. Check it there first.', [['drew.park@lakeside.example.test', 'Drew Park, left Oct 4', 'IT’s finished removal lists it, so after this the register shows it as Off.']]).replace('See them', 'See it'),
+  P(`3 more were off at that read. They go to Check by hand ${UNTIL}.`));
+const WAITING = REMOVE("h('p', { className: 'small muted', style: { margin: 0 } }, 'Checking accounts of people who left…')");
+const FAILED = REMOVE(`h(U.Alert, { tone: 'warning', title: 'Couldn’t load the accounts of people who left' }, h('div', { className: 'stack' }, h('span', null, 'Before you go on, look at Still on for people who left on the Accounts register.'), h('a', { href: '#' }, 'Open the Accounts register (opens in a new tab)')))`);
+const INLINE = (title, dialog) => STATE(title, `h('div', { className: 'dlgover', style: { position: 'relative', inset: 'auto', minHeight: 0, padding: 24 } }, ${dialog})`);
+const settings = body => body.replace(/^h\(Shell, \{ active: 'register', sections: REG_NAV, user: IT, crumbs: \[.*?\]/, "h(Shell, { active: 'settings', sections: ADM_NAV, user: BEKA, crumbs: [{ label: 'Settings' }, { label: 'Google' }]");
+const CHECKSOFF = settings(shell(`h(U.PageHeader, { title: 'Section 99: turning checks off', meta: ['A design page'] }),
+  h('div', { className: 'dstates' },
+    ${INLINE('Settings › Google: Read-only checks off, then Save changes', OFF_GOOGLE)},
+    ${INLINE('One MC’s connection: Remove, with its last good read 19 days ago', REMOVE_MC)},
+    ${INLINE('One MC’s Google checks off, with nothing still on', OFF_MC)},
+    ${INLINE('One MC’s RingCentral checks off, with differences marked as known', OFF_RC)},
+    ${INLINE('Remove, while it is still being checked', WAITING)},
+    ${INLINE('Remove, when it couldn’t be checked: the button still works', FAILED)})`));
+const FIVE = [['casey.moss@lakeside.example.test', 'Casey Moss, left Dec 19'], ['robin.cole@lakeside.example.test', 'Robin Cole, left Nov 28', 'Riley Stone still uses it, so don’t turn it off.'], ['drew.park@lakeside.example.test', 'Drew Park, left Oct 4'], ['alex.kim@lakeside.example.test', 'Alex Kim, left Sep 30', 'Sam Rivera signs in to Bluebird DAT with it. Move that sign-in first.'], ['pat.lowe@lakeside.example.test', 'Pat Lowe, left Sep 12']];
+const CHECKSOFFPHONE = settings(shell("h(U.PageHeader, { title: 'Lakeside Logistics' })")).replace(/\)\s*$/, `,\n  h('div', { className: 'dlgover dlgfull' }, ${REMOVE(STILLON('9 accounts are still on for people who left', FIRST, FIVE, 'and 4 more'), P(`2 more were off at the last read. All 11 go to Check by hand ${UNTIL}.`))}))`);
+
 module.exports = [
   page('RegisterSaysAttentionScreen', 1440, 2300, 'Slice 2 · Needs attention in three lists, the most urgent first; each row says what Google or RingCentral said at the last read', ATTENTION),
   page('RegisterSaysConfirmScreen', 1440, 1700, 'Slice 3 · Confirm it’s off (today: Record as closed), only for an account the workspace can’t check', over(ATTENTION, CONFIRM_DLG)),
+  page('RegisterSaysChecksOffScreen', 1440, 2620, 'Slice 3 · Before checks go off or a connection is removed: which accounts are still on, and how many go to Check by hand', CHECKSOFF),
+  page('RegisterSaysChecksOffPhoneScreen', 390, 1500, 'Phone: removing a connection with 9 accounts still on; the body scrolls and the buttons stay', CHECKSOFFPHONE),
   page('RegisterSaysEmailsScreen', 1440, 1100, 'Slice 2 · Company emails: the state in Google’s own words for people who left; nothing to press when it is off', EMAILS),
   page('RegisterSaysNumbersScreen', 1440, 1000, 'Slice 5 · RingCentral numbers: search by extension, and the filter by company', NUMBERS),
   page('RegisterSaysPeopleScreen', 1440, 1300, 'Slice 7 · People: who has what, and what is not recorded', PEOPLETAB),
