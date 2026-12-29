@@ -1,13 +1,13 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import type { User } from '../users/user.entity';
-import { emptyPayOf, extraOf, offerOf, partOf, priceMilesOf } from './amounts';
+import { emptyPayOf, extraOf, offerOf, partOf, priceMilesOf, share } from './amounts';
 import { checkTicks, type DriverRow, driverRow, first, firstDriver, HAS_LOAD, holder, lastStopped, milesBy, savedMiles, ticksKept } from './holders';
 import type { AskedDriverDto, CalculateDto, ChangeDriverDto, DeliveredDto, GiveLoadDto, NotDeliveredDto, PriceMilesDto } from './load-recovery.dto';
 import { addEvent, freeDrivers, type LoadRecoveryRow, lockRecovery, movedVersion, NAME, type Q, requireLoadRecovery, same, type Saved } from './store';
 
 const DRIVER = `d.id, d.kind, d.name, d.phone, d."truckNumber", d."truckType", d."mcId", m.name AS mc, d.place, d."emptyMiles", d."emptyRateCents", d.answer, d.outcome, d."wantsCents", d."agreedCents",
- to_char(d."expectedAt", 'YYYY-MM-DD"T"HH24:MI') AS "expectedAt", d.miles, d."payCents", d."stoppedAt", d."stopProblem", d."stopReason", ${NAME('s')} AS safety, ${NAME('b')} AS "safetyAskedBy"`;
+ to_char(d."expectedAt", 'YYYY-MM-DD"T"HH24:MI') AS "expectedAt", d.miles, d."payCents", d."keepsPercent", d."stoppedAt", d."stopProblem", d."stopReason", ${NAME('s')} AS safety, ${NAME('b')} AS "safetyAskedBy"`;
 const FROM = `load_recovery_drivers d LEFT JOIN mcs m ON m.id = d."mcId" LEFT JOIN users s ON s.id = d."safetyUserId" LEFT JOIN users b ON b.id = d."safetyAskedBy"`;
 const FINDING_ONLY = 'Drivers are asked only while this load recovery is in Finding a driver.';
 
@@ -36,7 +36,8 @@ export class LoadRecoveryDriversService {
   const typed = (key: 'price' | 'wholeMiles' | 'milesDriven', was: number | null) => dto[key] === undefined ? was : dto[key];
   const miles = priceMilesOf({ priceCents: typed('price', saved.priceCents), wholeMiles: typed('wholeMiles', saved.wholeMiles), milesDriven: typed('milesDriven', had.milesDriven), others: had.others }), offer = miles && offerOf(miles);
   return { offer, extraCents: offer && dto.pay != null ? extraOf(offer, dto.pay) : null, emptyCents: dto.emptyMiles != null && dto.emptyRate != null ? emptyPayOf(dto.emptyMiles, dto.emptyRate) : null,
-   partCents: offer && dto.pay != null && dto.miles != null && dto.miles <= offer.milesLeft ? partOf(offer, dto.pay, dto.miles) : null };
+   partCents: offer && dto.pay != null && dto.miles != null && dto.miles <= offer.milesLeft ? partOf(offer, dto.pay, dto.miles) : null,
+   keepsCents: dto.pay != null && dto.keeps ? share(dto.pay, dto.keeps, 100) : null, driverCents: dto.pay != null && dto.keeps ? dto.pay - share(dto.pay, dto.keeps, 100) : null };
  }
 
  /** The three places, the price and the miles from the rate confirmation. The history names the fields, never their values. */
@@ -107,8 +108,8 @@ export class LoadRecoveryDriversService {
    if (dto.take === 'STOPPED' && stopped.carrier) throw new BadRequestException('The load stopped with a carrier, so there is no truck of ours to drive.');
    const truck = dto.take === 'STOPPED' ? stopped : { truckNumber: row.truckNumber, truckType: row.truckType };
    await checkTicks(em, dto, row, truck.truckNumber, stopped);
-   await em.query(`UPDATE load_recovery_drivers SET kind = 'RECOVERY', "truckNumber" = $2, "truckType" = $3, "agreedCents" = $4, "expectedAt" = $5, "emptyMiles" = $6, "emptyRateCents" = $7, "safetyUserId" = $8, "safetyAskedBy" = $9, "busyAt" = now() WHERE id = $1`,
-    [driverId, truck.truckNumber, truck.truckType, dto.pay, dto.expectedAt, dto.emptyMiles ?? null, dto.emptyMiles ? dto.emptyRate : null, dto.safetyUserId, user.id]);
+   await em.query(`UPDATE load_recovery_drivers SET kind = 'RECOVERY', "truckNumber" = $2, "truckType" = $3, "agreedCents" = $4, "expectedAt" = $5, "emptyMiles" = $6, "emptyRateCents" = $7, "safetyUserId" = $8, "safetyAskedBy" = $9, "keepsPercent" = $10, "busyAt" = now() WHERE id = $1`,
+    [driverId, truck.truckNumber, truck.truckType, dto.pay, dto.expectedAt, dto.emptyMiles ?? null, dto.emptyMiles ? dto.emptyRate : null, dto.safetyUserId, user.id, dto.keeps ?? null]);
    await em.query(`UPDATE load_recoveries SET status = 'ON_THE_WAY' WHERE id = $1`, [id]);
    await addEvent(em, user, id, 'LOAD_GIVEN', null, { driverId, agreedCents: dto.pay, take: dto.take, ...ticksKept(dto, truck.truckNumber) });
    return { id, version: await movedVersion(em, id) };
@@ -122,7 +123,7 @@ export class LoadRecoveryDriversService {
    const recovery = await lockRecovery(em, id, dto.version);
    if (recovery.status !== 'ON_THE_WAY') throw new ConflictException('The recovery driver can be changed only while the load is on the way.');
    const row = await driverRow(em, id, driverId, 'RECOVERY');
-   const next = { phone: dto.phone, truckNumber: dto.truckNumber, truckType: dto.truckType, agreedCents: dto.pay, expectedAt: dto.expectedAt, emptyMiles: dto.emptyMiles ?? null, emptyRateCents: dto.emptyMiles ? dto.emptyRate! : null };
+   const next = { phone: dto.phone, truckNumber: dto.truckNumber, truckType: dto.truckType, agreedCents: dto.pay, expectedAt: dto.expectedAt, emptyMiles: dto.emptyMiles ?? null, emptyRateCents: dto.emptyMiles ? dto.emptyRate! : null, keepsPercent: dto.keeps ?? null };
    const fields = (Object.keys(next) as (keyof typeof next)[]).filter(field => next[field] !== row[field]), newTruck = same(next.truckNumber) !== same(row.truckNumber) || fields.includes('truckType');
    if (!fields.length) return { id, version: recovery.version };
    if (newTruck) { await checkTicks(em, dto, row, dto.truckNumber, await lastStopped(em, recovery)); await em.query(`UPDATE load_recovery_drivers SET "safetyUserId" = $2, "safetyAskedBy" = $3 WHERE id = $1`, [driverId, dto.safetyUserId, user.id]); }

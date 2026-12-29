@@ -12,11 +12,11 @@ export function activeNavigationItem<T extends NavigationItem>(items: readonly T
 }
 /**
  * Breadcrumbs from the authorized destinations that contain the path, outermost first. A page below the deepest one
- * (a record) adds its own label; the last crumb is the current page and has no link.
+ * (a record) adds its own label, after the record it is under when it has one; the last crumb is the current page and has no link.
  */
-export function breadcrumbTrail(items: readonly NavigationItem[], pathname: string, pageLabel?: string | null): Crumb[] {
+export function breadcrumbTrail(items: readonly NavigationItem[], pathname: string, pageLabel?: string | null, parent?: Crumb | null): Crumb[] {
   const trail: Crumb[] = items.filter(({ href }) => contains(href, pathname)).sort((a, b) => a.href.length - b.href.length).map(({ label, href }) => ({ label, href }));
-  if (trail.length && trail.at(-1)!.href !== pathname) trail.push({ label: pageLabel || 'Details' });
+  if (trail.length && trail.at(-1)!.href !== pathname) trail.push(...(parent ? [parent] : []), { label: pageLabel || 'Details' });
   return trail.map((crumb, index) => index === trail.length - 1 ? { label: crumb.label } : crumb);
 }
 /** Sidebar groups in /auth/me order; unlabelled items come first. */

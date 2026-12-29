@@ -2,7 +2,7 @@
 // Rounding is half up to the cent, a price per mile is rounded before it is multiplied, and the last part takes what is left.
 
 /** a × b ÷ c, half up. Prices stay under $10 million and miles under 10,000, far inside what a number holds exactly. */
-const share = (a: number, b: number, c: number) => Math.floor((2 * a * b + c) / (2 * c));
+export const share = (a: number, b: number, c: number) => Math.floor((2 * a * b + c) / (2 * c));
 
 /** The price and miles of a load, once all three are typed: the first driver's miles, and those of each one who stopped after them. */
 export interface PriceMiles { priceCents: number; wholeMiles: number; milesDriven: number; others: number[] }

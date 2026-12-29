@@ -333,7 +333,7 @@ describe('live demo records', () => {
     // The driver who has a load is busy too, and a dialog's amounts are the example's own.
     assert.deepEqual((await check({ driverName: 'Drew Patel' })).busy.map(item => item.numberLabel), ['LR-0013']);
     const finding = loadRecoveryListSchema.parse(await read('load-recoveries', 'RECOVERY_MANAGER')).items.find(item => item.numberLabel === 'LR-0014');
-    assert.deepEqual(await (await demoResponse('POST', `load-recoveries/${finding?.id}/calculate`, 'RECOVERY_MANAGER', JSON.stringify({ pay: '$3,000.00', emptyMiles: '80', emptyRate: '$5.00' }))).json(), { offer: { milesLeft: 500, payCents: 250_000, perMileCents: 500 }, extraCents: 50_000, emptyCents: 40_000, partCents: null });
+    assert.deepEqual(await (await demoResponse('POST', `load-recoveries/${finding?.id}/calculate`, 'RECOVERY_MANAGER', JSON.stringify({ pay: '$3,000.00', emptyMiles: '80', emptyRate: '$5.00' }))).json(), { offer: { milesLeft: 500, payCents: 250_000, perMileCents: 500 }, extraCents: 50_000, emptyCents: 40_000, partCents: null, keepsCents: null, driverCents: null });
   });
   it('reads every Insurance answer with its page’s schema, for the claims roles only', async () => {
     for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'INSURANCE_CLAIMS_MANAGER']) {

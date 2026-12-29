@@ -66,6 +66,16 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   const going = (over: Row = {}): Row => ({ expectedAt: '2026-12-29T07:00', truckNumber: '112', truckType: 'SEMI', safetyUserId: users.safety.id, safetyOk: true, hoursOk: true, ...over });
   const kinds = async (id: string) => (await get(`/${id}`)).events.map((event: Row) => event.kind);
 
+  // Slice 3a. The rules sheet's first examples: parking, and a tow the company pays.
+  const PARKING = { kind: 'PARKING', amount: '60', who: 'FIRST' }, TOW = { kind: 'TOW', amount: '600', who: 'COMPANY', reason: 'Company trailer’s axle failed' };
+  const NOT_ASKED = { answer: 'NOT_ASKED' }, AGREED = { answer: 'AGREED', asked: '800', agreed: '500', agreedBy: 'Lee Park', answeredAt: '2026-01-02T16:10:00.000Z' };
+  /** Edit amounts with Jo at 500 miles of the 1,000, and nothing else. */
+  const amounts = (jo: string | null, over: Row = {}, terms: Row = {}): Row => ({ price: '5000', wholeMiles: '1000', milesDriven: '500', drivers: jo ? [{ id: jo, pay: '3000', emptyMiles: '80', emptyRate: '5', ...terms }] : [], costs: [], choices: [], broker: NOT_ASKED, ...over });
+  const save = async (id: string, body: Row, status = 200) => send('patch', `/${id}/amounts`, { ...body, version: await version(id) }, status);
+  const money = async (id: string) => (await get(`/${id}`)).money;
+  const gets = (worked: { amounts: { people: { getsCents: number }[] } }) => worked.amounts.people.map(one => one.getsCents);
+  const history = async (id: string, kind = 'AMOUNTS_CHANGED') => (await get(`/${id}`)).events.filter((event: Row) => event.kind === kind);
+
   beforeAll(async () => {
     env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000', WEB_ORIGIN: 'http://localhost:3000',
       SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600, MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64') });
@@ -90,7 +100,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   }, 30000);
   beforeEach(async () => {
     // Deleted, not truncated: a truncate rewrites every table it reaches, about a second for each of these short tests.
-    await db.query(`UPDATE load_recoveries SET "stoppedDriverId" = NULL`); for (const table of ['load_recovery_events', 'load_recovery_drivers', 'load_recoveries', 'dispatch_members']) await db.query(`DELETE FROM ${table}`);
+    await db.query(`UPDATE load_recoveries SET "stoppedDriverId" = NULL`); for (const table of ['load_recovery_events', 'load_recovery_choices', 'load_recovery_costs', 'load_recovery_drivers', 'load_recoveries', 'dispatch_members']) await db.query(`DELETE FROM ${table}`);
     [{ id: dispatcher }] = await db.query(`INSERT INTO dispatch_members ("firstName", "lastName", "joinedAt") VALUES ('Riley', 'Santos', now()) RETURNING id`);
   });
   afterAll(async () => {
@@ -180,9 +190,9 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     for (const key of ['emergency', 'manager', 'safety', 'lead', 'it', 'viewer', 'claims'] as Key[]) {
       for (const path of ['', '/options', `/${id}`]) await agents[key].get(`/api/load-recoveries${path}`).set(headers).expect(403);
       for (const [path, body] of [['', { ...form(), ...places }], ['/check', {}], [`/${id}/start`, { version: 1 }], [`/${id}/manager`, { version: 1 }], [`/${id}/not-needed`, { version: 1, reason: 'No' }], [`/${id}/notes`, { note: 'No' }],
-        [`/${id}/notes/clear`, { reason: 'No' }], [`/${id}/calculate`, {}], [`/${id}/drivers`, { ...jo(), version: 1 }], [`/${id}/drivers/${id}/remove`, { version: 1 }], [`/${id}/drivers/${id}/give`, { ...giving(), version: 1 }],
+        [`/${id}/notes/clear`, { reason: 'No' }], [`/${id}/calculate`, {}], [`/${id}/amounts/calculate`, { ...amounts(null), version: 1 }], [`/${id}/drivers`, { ...jo(), version: 1 }], [`/${id}/drivers/${id}/remove`, { version: 1 }], [`/${id}/drivers/${id}/give`, { ...giving(), version: 1 }],
         [`/${id}/delivered`, { version: 1, deliveredAt: '2026-01-02T08:00' }], [`/${id}/not-delivered`, { version: 1, reason: 'No' }], [`/${id}/drivers/${id}/stopped`, { ...stop(), version: 1 }], [`/${id}/drivers/${id}/did-not-go`, { version: 1, reason: 'No' }], [`/${id}/first-continues`, { ...going(), version: 1 }], [`/${id}/first-stopped`, { ...stop({ pay: undefined }), version: 1 }], [`/${id}/carrier`, { ...carrying(), version: 1 }], [`/${id}/put-back`, { version: 1, reason: 'No' }]] as [string, Row][]) await send('post', path, body, 403, key);
-      for (const [path, body] of [['', form()], ['/price-miles', trip()], [`/drivers/${id}`, jo()], [`/drivers/${id}/given`, { ...giving(), take: undefined, phone: '(202) 555-0127', truckNumber: '207', truckType: 'SEMI' }], ['/first-continues', going()], [`/drivers/${id}/carrier`, carrying()]] as [string, Row][]) await send('patch', `/${id}${path}`, { ...body, version: 1 }, 403, key);
+      for (const [path, body] of [['', form()], ['/price-miles', trip()], [`/drivers/${id}`, jo()], [`/drivers/${id}/given`, { ...giving(), take: undefined, phone: '(202) 555-0127', truckNumber: '207', truckType: 'SEMI' }], ['/first-continues', going()], [`/drivers/${id}/carrier`, carrying()], ['/amounts', amounts(null)], ['/broker', NOT_ASKED]] as [string, Row][]) await send('patch', `/${id}${path}`, { ...body, version: 1 }, 403, key);
       await agents[key].get('/api/access/loadrecovery').set(headers).expect(403);
     }
     expect((await db.query(`SELECT count(*)::int AS events FROM load_recovery_events`))[0].events).toBe(events);
@@ -371,10 +381,10 @@ integration('Load recovery (disposable PostgreSQL)', () => {
 
   it('works out what a dialog shows while it is typed, and saves nothing', async () => {
     const { id } = await start(), work = async (body: Row) => (await send('post', `/${id}/calculate`, body, 200)).body;
-    expect(await work({ pay: '3000' })).toEqual({ offer: null, extraCents: null, emptyCents: null, partCents: null });
+    expect(await work({ pay: '3000' })).toEqual({ offer: null, extraCents: null, emptyCents: null, partCents: null, keepsCents: null, driverCents: null });
     expect(await work({ price: '5000', wholeMiles: '1000', milesDriven: '500', pay: '2200' })).toMatchObject({ offer: { milesLeft: 500, payCents: 250000 }, extraCents: -30000 });
     await send('patch', `/${id}/price-miles`, { ...trip(), version: 1 }, 200);
-    expect(await work({ pay: '3000', emptyMiles: '80', emptyRate: '5', miles: '200' })).toEqual({ offer: { milesLeft: 500, payCents: 250000, perMileCents: 500 }, extraCents: 50000, emptyCents: 40000, partCents: 120000 });
+    expect(await work({ pay: '3000', emptyMiles: '80', emptyRate: '5', miles: '200' })).toEqual({ offer: { milesLeft: 500, payCents: 250000, perMileCents: 500 }, extraCents: 50000, emptyCents: 40000, partCents: 120000, keepsCents: null, driverCents: null });
     expect((await work({ pay: '3000', miles: '501' })).partCents).toBeNull(); expect((await work({ price: null })).offer).toBeNull();
     expect(await version(id)).toBe(2);
   });
@@ -733,6 +743,172 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     const { id } = await given();
     await expect(db.query(`INSERT INTO load_recovery_drivers ("recoveryId", kind, name) VALUES ($1, 'CARRIER', 'Granite Haul')`, [id])).rejects.toThrow('UQ_load_recovery_drivers_holder');
   });
+
+  it('estimates from the first price and miles on, saves nothing worked out, and answers what is typed without saving it', async () => {
+    const { id, driver } = await given();
+    expect(gets(await money(id))).toEqual([160000, 340000]);
+    const typed = amounts(driver, { costs: [PARKING, TOW], broker: AGREED });
+    const worked = (await send('post', `/${id}/amounts/calculate`, { ...typed, version: 1 }, 200)).body;
+    expect([gets(worked), worked.amounts.companyPaysCents, worked.amounts.billsCents, worked.amounts.outCents, worked.amounts.inCents]).toEqual([[204000, 340000], 60000, 66000, 610000, 610000]);
+    // Half-typed: an empty amount counts as nothing, and no price works nothing out.
+    expect(gets((await send('post', `/${id}/amounts/calculate`, { ...amounts(driver, { costs: [{ kind: 'TOW', amount: null, who: 'FIRST' }] }), version: 1 }, 200)).body)).toEqual([160000, 340000]);
+    expect((await send('post', `/${id}/amounts/calculate`, { ...amounts(driver, { price: null }), version: 1 }, 200)).body.amounts).toBeNull();
+    expect(await version(id)).toBe(4); expect((await money(id)).costs).toEqual([]);
+    // Finding a driver: the miles left belong to nobody yet.
+    const other = await asked(); expect((await money(other.id)).amounts).toMatchObject({ notYet: { miles: 500, payCents: 250000 }, people: [{ getsCents: 250000 }] });
+    const none = await start(); expect((await money(none.id)).amounts).toBeNull();
+  });
+
+  it('saves costs and who pays, says each one in the history with why, and hides a removed one', async () => {
+    const { id, driver } = await given();
+    await save(id, amounts(driver, { costs: [PARKING, TOW] }));
+    let now = await money(id); expect(now.costs).toMatchObject([{ kind: 'PARKING', amountCents: 6000, who: 'FIRST', reason: null }, { kind: 'TOW', amountCents: 60000, who: 'COMPANY', reason: TOW.reason }]);
+    expect(gets(now)).toEqual([154000, 340000]);
+    expect((await history(id)).map((event: Row) => [event.metadata, event.body])).toEqual([[{ what: 'COST', change: 'ADDED', costId: now.costs[1].id, cost: 'TOW', amountCents: 60000, who: 'COMPANY' }, TOW.reason], [{ what: 'COST', change: 'ADDED', costId: now.costs[0].id, cost: 'PARKING', amountCents: 6000, who: 'FIRST' }, null]]);
+    // The same again changes nothing.
+    const kept = [{ ...PARKING, id: now.costs[0].id }, { ...TOW, id: now.costs[1].id }], before = await version(id);
+    await save(id, amounts(driver, { costs: kept })); expect(await version(id)).toBe(before);
+    await save(id, amounts(driver, { costs: [{ ...kept[1], who: 'FIRST', reason: 'not kept', amount: '650' }, { kind: 'OTHER', name: 'Lumper', amount: '85.50', who: 'OWNER', reason: 'Their trailer' }] }));
+    now = await money(id); expect(now.costs).toMatchObject([{ kind: 'TOW', who: 'FIRST', reason: null, amountCents: 65000 }, { kind: 'OTHER', name: 'Lumper', who: 'OWNER' }]); expect(now.amounts.ownerPaysCents).toBe(8550);
+    const lines = (await history(id)).slice(0, 3); expect(lines.map((event: Row) => (event.metadata as Row).change)).toEqual(['REMOVED', 'ADDED', 'MOVED']); expect(lines[2].metadata).toMatchObject({ wasCents: 60000, amountCents: 65000, who: 'FIRST' });
+    expect(JSON.stringify(await history(id))).not.toContain('Lumper');
+    const [gone] = await db.query(`SELECT kind, "amountCents", "removedAt", "removedBy" FROM load_recovery_costs WHERE "removedAt" IS NOT NULL`); expect(gone).toMatchObject({ kind: 'PARKING', amountCents: 6000, removedBy: users.riley.id });
+    // Removed since: it can't be saved again, nor another load's.
+    await refused400(id, 'patch', '/amounts', { ...amounts(driver, { costs: [kept[0]] }), version: await version(id) }, 'already removed');
+  });
+
+  it('moves the extra pay, a saving and the empty miles with a reason, and forgets a choice once there is nothing to choose about', async () => {
+    const { id, driver } = await given(), moved = { about: 'EXTRA', driverId: driver, who: 'COMPANY', reason: 'We asked for a team' };
+    await refused400(id, 'patch', '/amounts', { ...amounts(driver, { choices: [{ ...moved, reason: '' }] }), version: 4 }, 'Say why the company pays it.');
+    await save(id, amounts(driver, { choices: [moved, { about: 'EMPTY', driverId: driver, who: 'FIRST' }] }));
+    let now = await money(id); expect(now.choices).toEqual([moved]); expect([gets(now), now.amounts.companyPaysCents]).toEqual([[210000, 340000], 50000]);
+    expect((await history(id))[0]).toMatchObject({ body: moved.reason, driver: 'Jo Kim', metadata: { what: 'CHOICE', about: 'EXTRA', amountCents: 50000, who: 'COMPANY' } });
+    // Jo takes less now: there is no extra pay, and its reason goes.
+    await save(id, amounts(driver, { choices: [moved, { about: 'SAVED', driverId: driver, who: 'COMPANY', reason: 'We asked for a team' }] }, { pay: '2200' }));
+    now = await money(id); expect(now.choices).toMatchObject([{ about: 'SAVED', who: 'COMPANY' }]); expect([gets(now), now.amounts.companyGetsCents]).toEqual([[210000, 260000], 30000]);
+    await save(id, amounts(driver, {}, { pay: '2200' })); now = await money(id); expect([now.choices, gets(now)[0]]).toEqual([[], 240000]);
+    expect((await history(id))[0].metadata).toMatchObject({ about: 'SAVED', who: 'FIRST', amountCents: 30000 });
+  });
+
+  it('keeps a percent of the pay agreed from Give the load on, also for the part a driver is paid', async () => {
+    const { id, driver } = await asked(), body = { ...giving({ pay: '4000', emptyMiles: '', keeps: '35' }), version: 3 };
+    expect((await send('post', `/${id}/calculate`, { pay: '4000', keeps: '35%' }, 200)).body).toMatchObject({ keepsCents: 140000, driverCents: 260000, extraCents: 150000 });
+    for (const keeps of ['0', '100', '12.5', 'a third']) await send('post', `/${id}/drivers/${driver}/give`, { ...body, keeps }, 400);
+    await send('post', `/${id}/drivers/${driver}/give`, body, 200);
+    let now = await money(id); expect([gets(now), now.amounts.companyKeepsCents]).toEqual([[100000, 260000], 140000]);
+    await send('patch', `/${id}/drivers/${driver}/given`, { ...giving({ pay: '4000', emptyMiles: '', keeps: '30' }), take: undefined, phone: '(202) 555-0127', truckNumber: '207', truckType: 'SEMI', version: 4 }, 200);
+    expect((await get(`/${id}`)).events[0].metadata.fields).toEqual(['keepsPercent']);
+    await send('post', `/${id}/drivers/${driver}/stopped`, { ...stop({ pay: '1600' }), version: 5 }, 200);
+    now = await money(id); expect([gets(now), now.amounts.companyKeepsCents, now.amounts.notYet.payCents]).toEqual([[190000, 112000], 48000, 150000]);
+  });
+
+  it('lets only a recovery driver who stopped pay a cost, and corrects their miles and pay while the next driver is found', async () => {
+    const { id, driver } = await given(), repair = { kind: 'REPAIR', amount: '300', who: driver, reason: 'Jo’s own truck' };
+    await refused400(id, 'patch', '/amounts', { ...amounts(driver, { costs: [repair] }), version: 4 }, 'recovery driver who stopped');
+    await send('post', `/${id}/drivers/${driver}/stopped`, { ...stop(), version: 4 }, 200);
+    const terms = { miles: '250', pay: '1500', emptyMiles: null, emptyRate: null };
+    await save(id, amounts(driver, { costs: [repair] }, terms));
+    const now = await get(`/${id}`); expect(now.offer.milesLeft).toBe(250); expect(now.earlier[0]).toMatchObject({ miles: 250, payCents: 150000, agreedCents: 300000 }); expect(gets(now.money)).toEqual([225000, 120000]);
+    expect(now.events.slice(0, 2)).toMatchObject([{ payer: 'Jo Kim', metadata: { cost: 'REPAIR', who: 'DRIVER', payerId: driver } }, { driver: 'Jo Kim', metadata: { what: 'DRIVER', fields: ['miles', 'agreedCents', 'emptyMiles', 'emptyRateCents'], payCents: 150000 } }]);
+    // Their own extra pay is never theirs to pay, and a driver only asked is nobody here.
+    await refused400(id, 'patch', '/amounts', { ...amounts(driver, { choices: [{ about: 'EXTRA', driverId: driver, who: driver, reason: 'No' }] }, terms), version: now.recovery.version }, 'another recovery driver');
+    await refused400(id, 'patch', '/amounts', { ...amounts(driver, {}, { ...terms, miles: '500' }), version: now.recovery.version }, 'fewer than the whole trip');
+    await refused400(id, 'patch', '/amounts', { ...amounts(driver, { price: null }, terms), version: now.recovery.version }, 'can’t be empty');
+    await refused400(id, 'patch', '/amounts', { ...amounts(null), version: now.recovery.version }, 'Reload the page');
+  });
+
+  it('records what the broker was asked and answered, counts only what they agreed to, and asks who gets what is left', async () => {
+    const { id, driver } = await given(), at = '2026-01-02T15:20:00.000Z';
+    await send('patch', `/${id}/broker`, { answer: 'ASKED', asked: '800', askedAt: at, version: 4 }, 200);
+    let now = await money(id); expect([now.broker, gets(now)]).toMatchObject([{ answer: 'ASKED', askedCents: 80000, askedAt: at }, [160000, 340000]]);
+    await refused400(id, 'patch', '/broker', { answer: 'AGREED', version: 5 }, 'Type who agreed.');
+    await refused400(id, 'patch', '/broker', { ...AGREED, answeredAt: new Date(Date.now() + 3_600_000).toISOString(), version: 5 }, 'hasn’t come yet');
+    await send('patch', `/${id}/broker`, { ...AGREED, agreed: '1200', version: 5 }, 200);
+    now = await money(id); expect(now.broker).toMatchObject({ answer: 'AGREED', askedAt: at, agreedBy: 'Lee Park' }); expect([gets(now)[0], now.amounts.broker.leftCents, now.amounts.undecidedCents]).toEqual([250000, 30000, 30000]);
+    expect((await get(`/${id}`)).events.slice(0, 2)).toMatchObject([{ kind: 'BROKER_ANSWERED', metadata: { answer: 'AGREED', agreedCents: 120000 } }, { kind: 'BROKER_ASKED', metadata: { askedCents: 80000 } }]);
+    expect(JSON.stringify((await get(`/${id}`)).events)).not.toContain('Lee Park');
+    const broker = { ...AGREED, agreed: '1200' }, left = (who: string, reason?: string) => ({ broker, choices: [{ about: 'BROKER_LEFT', who, reason }] });
+    await save(id, amounts(driver, left('FIRST'))); expect(gets(await money(id))[0]).toBe(280000);
+    await save(id, amounts(driver, left(driver, 'Drove all night'))); expect(gets(await money(id))).toEqual([250000, 370000]);
+    await save(id, amounts(driver, { broker, choices: [{ about: 'BROKER', who: driver, reason: 'Drove all night' }] })); expect(gets(await money(id))).toEqual([160000, 460000]);
+    // They took it back: nothing is counted, and what was chosen about it goes.
+    await send('patch', `/${id}/broker`, { answer: 'REFUSED', answeredAt: at, version: await version(id) }, 200);
+    now = await money(id); expect([now.choices, now.broker.agreedCents, gets(now)]).toEqual([[], null, [160000, 340000]]);
+    // Jo had it and didn't go: nothing stays chosen for them.
+    await save(id, amounts(driver, { broker, choices: [{ about: 'BROKER', who: driver, reason: 'Drove all night' }] }));
+    await send('post', `/${id}/drivers/${driver}/did-not-go`, { reason: 'Changed their mind', version: await version(id) }, 200);
+    now = await money(id); expect([now.choices, gets(now)]).toEqual([[], [250000]]);
+  });
+
+  it('works out a load that wasn’t delivered: the rate cut, the miles nobody drove, and who gets what the broker still pays', async () => {
+    const { id, driver } = await given();
+    await send('post', `/${id}/not-delivered`, { reason: 'The broker cancelled it', miles: '200', pay: '1200', version: 4 }, 200);
+    const terms = { miles: '200', pay: '1200', emptyMiles: '', emptyRate: '' }, cut = (amount: string) => ({ kind: 'RATE_CUT', amount, who: 'FIRST' });
+    await refused400(id, 'patch', '/amounts', { ...amounts(driver, { costs: [cut('4000'), cut('1000.01')] }, terms), version: 5 }, 'more than the load’s price');
+    await save(id, amounts(driver, { costs: [cut('5000')] }, terms));
+    let now = await money(id); expect([gets(now), now.amounts.nobodyDrove]).toEqual([[-120000, 120000], { miles: 300, payCents: 150000, offCents: 150000, leftCents: 0 }]);
+    const [{ id: costId }] = now.costs;
+    await save(id, amounts(driver, { costs: [{ ...cut('500'), id: costId }] }, terms)); expect((await money(id)).amounts.undecidedCents).toBe(100000);
+    await save(id, amounts(driver, { costs: [{ ...cut('500'), id: costId }], choices: [{ about: 'NOBODY_DROVE', who: 'COMPANY', reason: 'Sam is paid for their miles' }] }, terms));
+    now = await money(id); expect([now.amounts.undecidedCents, now.amounts.companyGetsCents]).toEqual([0, 100000]);
+    // Put back: someone drives those miles after all, so the answer about them goes.
+    await send('post', `/${id}/put-back`, { reason: 'Wrong load', version: await version(id) }, 200); expect((await money(id)).choices).toEqual([]);
+  });
+
+  it('corrects the price, miles and pay after delivery, and works nothing out while the miles don’t add up', async () => {
+    const { id, driver } = await given();
+    await send('post', `/${id}/delivered`, { deliveredAt: '2026-01-02T08:00', version: 4 }, 200);
+    await save(id, amounts(driver, {}, { miles: '400' })); let now = await money(id); expect([now.amounts, now.milesOff]).toEqual([null, 100]);
+    await save(id, amounts(driver, { milesDriven: '600' }, { miles: '400', pay: '2800' })); now = await get(`/${id}`);
+    expect(now.given).toMatchObject({ agreedCents: 280000, payCents: 280000, miles: 400 }); expect([gets(now.money), now.money.milesOff]).toEqual([[180000, 320000], null]);
+    // Put back, the correction of the pay stays.
+    await send('post', `/${id}/put-back`, { reason: 'Wrong load', version: await version(id) }, 200); now = await get(`/${id}`); expect(now.given).toMatchObject({ agreedCents: 280000, payCents: null, miles: null });
+  });
+
+  it('gives the first driver what is saved on a carrier, which has no percent, no empty miles and no part in who pays', async () => {
+    const { id } = await asked(); await send('post', `/${id}/carrier`, { ...carrying(), version: 3 }, 200);
+    const [{ id: carrier }] = [(await get(`/${id}`)).given]; expect((await money(id)).amounts).toMatchObject({ carriersCents: 160000, people: [{ getsCents: 340000 }] });
+    const terms = { pay: '1600', emptyMiles: null, emptyRate: null }, v = await version(id);
+    await refused400(id, 'patch', '/amounts', { ...amounts(carrier, {}, { ...terms, keeps: '10' }), version: v }, 'no percent');
+    await refused400(id, 'patch', '/amounts', { ...amounts(carrier, { broker: AGREED, choices: [{ about: 'BROKER', who: carrier, reason: 'No' }] }, terms), version: v }, 'can get it');
+    await refused400(id, 'patch', '/amounts', { ...amounts(carrier, { costs: [{ ...TOW, who: carrier }] }, terms), version: v }, 'can pay a cost');
+  });
+
+  it('refuses the amounts in a state they aren’t for, an older version, an SSN and too many costs, and keeps a load with costs from being not needed', async () => {
+    const report = await reported(); for (const path of ['/amounts', '/broker']) await refused(report.id, 'patch', path, { ...(path === '/amounts' ? amounts(null) : NOT_ASKED), version: 1 });
+    const { id } = await asked(); await refused(id, 'patch', '/amounts', { ...amounts(null), version: 2 });
+    await refused400(id, 'patch', '/amounts', { ...amounts(null, { costs: [{ ...TOW, reason: 'SSN 123-45-6789' }] }), version: 3 }, 'Social Security');
+    await refused400(id, 'patch', '/amounts', { ...amounts(null, { costs: Array(21).fill(PARKING) }), version: 3 }, 'up to 20 costs');
+    await refused400(id, 'patch', '/amounts', { ...amounts(null, { costs: [{ ...PARKING, amount: null }, { kind: 'OTHER', amount: '5', who: 'FIRST' }, { ...TOW, reason: '' }] }), version: 3 }, 'Type the amount of every cost.","Name the other cost.","Say why');
+    await save(id, amounts(null, { costs: [PARKING] })); expect((await get(`/${id}`)).can.notNeeded).toBe(false);
+    await refused(id, 'post', '/not-needed', { reason: 'Repaired', version: await version(id) });
+    await save(id, amounts(null)); await send('post', `/${id}/not-needed`, { reason: 'Repaired', version: await version(id) }, 200);
+    await refused(id, 'patch', '/amounts', { ...amounts(null), version: await version(id) });
+  });
+
+  it('clears why a cost was moved from the cost too, so an Edit amounts opened before can’t bring it back', async () => {
+    const { id, driver } = await given(); await save(id, amounts(driver, { costs: [TOW], choices: [{ about: 'EXTRA', driverId: driver, who: 'COMPANY', reason: 'Says they were ill' }] }));
+    const opened = await version(id), [extra, tow] = await history(id);
+    await send('post', `/${id}/notes/clear`, { eventId: tow.id, reason: 'Medical details' }, 200); await send('post', `/${id}/notes/clear`, { eventId: extra.id, reason: 'Medical details' }, 200);
+    const now = await money(id); expect([now.costs[0].reason, now.choices[0].reason, now.costs[0].who]).toEqual([null, null, 'COMPANY']); expect(await version(id)).toBe(opened + 2);
+    await refused(id, 'patch', '/amounts', { ...amounts(driver), version: opened });
+    expect(JSON.stringify(await db.query('SELECT * FROM load_recovery_costs, load_recovery_choices'))).not.toContain('ill');
+  });
+
+  it('refuses to roll slice 3a back while anything of its own exists, then rolls back and forward again', async () => {
+    const names = migrationNames(db), mine = 'LoadRecoveryAmounts1794040000000', previous = names[names.indexOf(mine) - 1], refuses = () => expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+    await undoTo(db, mine);
+    const { id } = await start(); const [{ id: row }] = await db.query(`SELECT id FROM load_recovery_drivers WHERE "recoveryId" = $1`, [id]);
+    await db.query(`INSERT INTO load_recovery_costs ("recoveryId", kind, "amountCents", who) VALUES ($1, 'TOW', 1, 'FIRST')`, [id]); await refuses(); await db.query('DELETE FROM load_recovery_costs');
+    await db.query(`INSERT INTO load_recovery_choices ("recoveryId", about, who) VALUES ($1, 'BROKER', 'COMPANY')`, [id]); await refuses(); await db.query('DELETE FROM load_recovery_choices');
+    await db.query(`UPDATE load_recovery_drivers SET "keepsPercent" = 35 WHERE id = $1`, [row]); await refuses(); await db.query('UPDATE load_recovery_drivers SET "keepsPercent" = NULL');
+    for (const [column, value] of [['brokerAnswer', 'ASKED'], ['brokerAskedCents', 1], ['brokerAskedAt', '2026-01-02 08:00Z'], ['brokerAgreedCents', 1], ['brokerAgreedBy', 'Lee Park'], ['brokerAnsweredAt', '2026-01-02 08:00Z']] as [string, unknown][]) {
+      await db.query(`UPDATE load_recoveries SET "${column}" = $2 WHERE id = $1`, [id, value]); await refuses(); await db.query(`UPDATE load_recoveries SET "${column}" = NULL WHERE id = $1`, [id]);
+    }
+    for (const kind of ['AMOUNTS_CHANGED', 'BROKER_ASKED', 'BROKER_ANSWERED']) { await db.query(`INSERT INTO load_recovery_events ("recoveryId", kind) VALUES ($1, $2)`, [id, kind]); await refuses(); await db.query('DELETE FROM load_recovery_events WHERE kind = $1', [kind]); }
+    await undoTo(db, previous); expect(await latestApplied(db)).toBe(previous);
+    await db.runMigrations(); expect(await latestApplied(db)).toBe(newestMigration(db));
+  }, 20000);
 
   it('refuses to roll slice 2b back while anything of its own exists, then rolls back and forward again', async () => {
     const names = migrationNames(db), mine = 'LoadRecoveryStops1794030000000', previous = names[names.indexOf(mine) - 1], refuses = () => expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');

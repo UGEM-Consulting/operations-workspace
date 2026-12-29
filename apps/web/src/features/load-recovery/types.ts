@@ -15,22 +15,36 @@ export interface RecoveryRow {
 }
 /** A driver asked, or the one who has the load. */
 export interface RecoveryDriver { id: string; kind: string; name: string | null; phone: string | null; truckNumber: string | null; truckType: string | null; mcId: string | null; mc: string | null; place: string | null; emptyMiles: number | null; emptyRateCents: number | null;
-  answer: string | null; wantsCents: number | null; agreedCents: number | null; expectedAt: string | null; miles: number | null; payCents: number | null; safety: string | null; safetyAskedBy: string | null;
+  answer: string | null; wantsCents: number | null; agreedCents: number | null; expectedAt: string | null; miles: number | null; payCents: number | null; /** The percent of the pay agreed the company keeps. */ keepsPercent?: number | null; safety: string | null; safetyAskedBy: string | null;
   /** STOPPED with the load, where and why; it isn't theirs any more. */ outcome?: string | null; stoppedAt?: string | null; stopProblem?: string | null; stopReason?: string | null }
 /** Who stopped last, whose truck another driver could drive. A carrier's truck isn't ours. */
 export interface StoppedTruck { id: string; name: string | null; carrier: boolean; truckNumber: string | null; truckType: string | null; mcId: string | null; mc: string | null }
 export interface PutBack { to: string; /** Someone it would keep busy is on another recovery by now. */ blockedBy: { id: string; numberLabel: string; name: string } | null }
 /** The miles left and their pay by miles, worked out by the API. */
 export interface Offer { milesLeft: number; payCents: number; perMileCents: number }
-export interface Calculation { offer: Offer | null; /** Below zero is a saving. */ extraCents: number | null; emptyCents: number | null; partCents: number | null }
-export interface RecoveryEvent { id: string; kind: string; body: string | null; shared: boolean; metadata: Record<string, unknown>; /** Named by the event; empty once a driver's name was removed. */ driver?: string | null; safety?: string | null; by: string | null; createdAt: string; clearedAt: string | null; clearedBy: string | null; clearReason: string | null; /** Its typed text can be cleared for good. */ clearable: boolean }
+export interface Calculation { offer: Offer | null; /** Below zero is a saving. */ extraCents: number | null; emptyCents: number | null; partCents: number | null; /** What the company keeps of the pay, and what is left for the driver. */ keepsCents?: number | null; driverCents?: number | null }
+export interface RecoveryEvent { id: string; kind: string; body: string | null; shared: boolean; metadata: Record<string, unknown>; /** Named by the event; empty once a driver's name was removed. */ driver?: string | null; safety?: string | null; /** The recovery driver who pays or gets it. */ payer?: string | null; by: string | null; createdAt: string; clearedAt: string | null; clearedBy: string | null; clearReason: string | null; /** Its typed text can be cleared for good. */ clearable: boolean }
 export interface RecoveryWarnings {
   reported: { id: string; numberLabel: string }[];
   busy: { id: string; numberLabel: string; name: string; truckNumber?: string | null; sameName: boolean; samePhone: boolean; sameTruck: boolean }[];
 }
 export interface RecoveryDetail { recovery: RecoveryRow; events: RecoveryEvent[]; warnings: RecoveryWarnings; /** The person reading is its recovery manager. */ mine: boolean;
   asked: RecoveryDriver[]; given: RecoveryDriver | null; /** Null until the price and miles are in. */ offer: Offer | null; /** The first driver, while they drive on themselves. */ driving: RecoveryDriver | null; /** Who stopped after the first driver, in order. */ earlier: RecoveryDriver[];
-  stopped: StoppedTruck; /** The first driver's pay by miles so far. */ firstPayCents: number | null; can: { notNeeded: boolean; /** After it ended by mistake. */ putBack: PutBack | null } }
+  stopped: StoppedTruck; /** The first driver's pay by miles so far. */ firstPayCents: number | null; money: Money; can: { notNeeded: boolean; /** After it ended by mistake. */ putBack: PutBack | null } }
+// The amounts (slice 3a), all worked out by the API (calculation.ts); the pages only show them.
+/** FIRST, COMPANY, OWNER, or a recovery driver's id. */
+export type Who = string;
+export interface Cost { id: string; kind: string; name: string | null; amountCents: number; who: Who; reason: string | null }
+export type About = 'EXTRA' | 'SAVED' | 'EMPTY' | 'BROKER' | 'BROKER_LEFT' | 'NOBODY_DROVE';
+export interface AmountChoice { about: About; driverId: string | null; who: Who; reason: string | null }
+export interface Broker { answer: 'NOT_ASKED' | 'ASKED' | 'AGREED' | 'REFUSED'; askedCents: number | null; askedAt: string | null; agreedCents: number | null; agreedBy: string | null; answeredAt: string | null }
+export interface Person { id: Who; miles: number; byMilesCents: number; payCents: number; keptCents: number; emptyCents: number; extraCents: number; costsCents: number; savedCents: number; brokerCents: number; nobodyDroveCents: number; /** Less than zero: they owe it. */ getsCents: number }
+export interface Amounts { people: Person[]; carriers: { id: string; miles: number; byMilesCents: number; priceCents: number; extraCents: number }[]; billsCents: number; cutCents: number; carriersCents: number; companyPaysCents: number; companyGetsCents: number; companyKeepsCents: number; ownerPaysCents: number;
+  broker: { addedCents: number; coversCents: number; leftCents: number }; nobodyDrove: { miles: number; payCents: number; offCents: number; leftCents: number } | null; notYet: { miles: number; payCents: number } | null;
+  undecidedCents: number; driversGetCents: number; driversOweCents: number; outCents: number; inCents: number }
+/** `milesOff`: how many miles are missing from the whole trip once the load ended; less than zero is too many. */
+export interface Worked { amounts: Amounts | null; milesOff: number | null }
+export interface Money extends Worked { costs: Cost[]; choices: AmountChoice[]; broker: Broker }
 export interface RecoveryList { items: RecoveryRow[]; counts: Record<string, number>; page: number; pageCount: number; pageSize: number; total: number }
 export interface Choice { id: string; name: string }
 export interface RecoveryOptions { mcs: Choice[]; dispatchers: Choice[]; /** Who in Safety can be named as asked. */ safety: (Choice & { role: string })[] }
@@ -89,13 +103,30 @@ export function brokerWhy(who: string, stopped: StoppedTruck, driver: { mcId: st
 
 const FIELD_WORDS: Record<string, string> = { problem: 'what happened', problemReason: 'the reason', note: 'the note', exactPlace: 'the exact place', loadNumber: 'the load number', broker: 'the broker', deliveryDue: 'when it’s due',
   claimNumber: 'the claim number', mcId: 'the MC', dispatcherId: 'the dispatcher', driverName: 'the driver’s name', phone: 'the phone', truckNumber: 'the truck number', truckType: 'the truck type', trailerNumber: 'the trailer',
-  priceCents: 'the price', wholeMiles: 'the whole trip', milesDriven: 'the miles driven', origin: 'the origin', deliversTo: 'where it delivers', stoppedAt: 'where it stopped', lastStoppedAt: 'where the last driver stopped', agreedCents: 'the pay', carrier: 'its name', expectedAt: 'when they’re expected', emptyMiles: 'the empty miles', place: 'where they are now', emptyRateCents: 'the pay for empty miles' };
+  priceCents: 'the price', wholeMiles: 'the whole trip', milesDriven: 'the miles driven', origin: 'the origin', deliversTo: 'where it delivers', stoppedAt: 'where it stopped', lastStoppedAt: 'where the last driver stopped', agreedCents: 'the pay', carrier: 'its name', expectedAt: 'when they’re expected', emptyMiles: 'the empty miles', place: 'where they are now', emptyRateCents: 'the pay for empty miles', keepsPercent: 'what the company keeps', miles: 'the miles driven' };
 const changed = (event: RecoveryEvent, without: string[] = []) => Array.isArray(event.metadata.fields) ? event.metadata.fields.filter(field => !without.includes(String(field))).map(field => FIELD_WORDS[String(field)]).filter(Boolean).join(', ') : '';
+export const upper = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 export const lower = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
 const cents = (event: RecoveryEvent, key: string) => typeof event.metadata[key] === 'number' ? money(event.metadata[key]) : null;
 /** "Jo Kim wants $3,000.00", "Robin Cole said no". */
 const said = (event: RecoveryEvent, who: string) => event.metadata.answer === 'YES' ? `${who} wants ${cents(event, 'wantsCents') ?? 'to go'}` : event.metadata.answer === 'NO' ? `${who} said no` : `${who} was asked, no answer yet`;
+export const COST_KINDS = [{ value: 'TOW', label: 'Tow' }, { value: 'PARKING', label: 'Parking' }, { value: 'TICKET', label: 'Plane or bus ticket' }, { value: 'HOTEL', label: 'Hotel' }, { value: 'REPAIR', label: 'Repair' }, { value: 'RATE_CUT', label: 'Broker’s rate cut' }, { value: 'OTHER', label: 'Other' }];
+export const costLabel = (cost: { kind: string; name?: string | null }) => cost.kind === 'OTHER' ? cost.name || 'Other cost' : labelOf(COST_KINDS, cost.kind) ?? 'Other cost';
+/** Every step about the amounts; the event names who pays or gets it. */
+function amountsTitle(event: RecoveryEvent): string {
+  const { what, change, about, who: kind } = event.metadata as Record<string, string>, driver = event.driver ?? 'A former driver', amount = cents(event, 'amountCents'), was = cents(event, 'wasCents'), sum = amount ? `, ${amount}` : '';
+  const who = { FIRST: 'the first driver', COMPANY: 'the company', OWNER: 'the truck owner' }[kind] ?? event.payer ?? 'a former driver';
+  if (what === 'COST') { const cost = costLabel({ kind: String(event.metadata.cost) }); return { ADDED: `${cost} added${sum}. ${upper(who)} pays`, MOVED: `${cost} moved to ${who}${sum}`, CHANGED: `${cost} changed${was ? `: ${amount}, before it was ${was}` : ''}`, REMOVED: `${cost} removed${sum}` }[change] ?? 'Costs changed'; }
+  if (what === 'CHOICE') return { EXTRA: `Extra pay for ${driver} moved to ${who}${sum}`, EMPTY: `Empty miles of ${driver} moved to ${who}${sum}`, SAVED: `What was saved on ${driver}’s pay goes to ${who}${sum}`, BROKER: `The broker’s added money goes to ${who}${sum}`,
+    BROKER_LEFT: `What is left of the broker’s money goes to ${who}${sum}`, NOBODY_DROVE: `What the broker still pays goes to ${who}${sum}` }[about] ?? 'Who pays or gets it changed';
+  if (what === 'BROKER_NOT_ASKED') return 'Broker’s answer removed: not asked';
+  const fields = changed(event), pay = cents(event, 'payCents');
+  return `Amounts for ${driver} changed${fields && `: ${fields}`}${pay ? `. The pay is now ${pay}` : ''}`;
+}
 export function eventTitle(event: RecoveryEvent): string {
+  if (event.kind === 'AMOUNTS_CHANGED') return amountsTitle(event);
+  if (event.kind === 'BROKER_ASKED') return event.metadata.corrected ? `What the broker was asked for changed: ${cents(event, 'askedCents')}` : `Asked the broker for ${cents(event, 'askedCents') ?? 'money'} more`;
+  if (event.kind === 'BROKER_ANSWERED') return event.metadata.answer === 'AGREED' ? `${event.metadata.corrected ? 'Broker’s answer changed: agreed' : 'Broker agreed'} to ${cents(event, 'agreedCents') ?? 'pay'} more` : event.metadata.corrected ? 'Broker’s answer changed: refused to pay more' : 'Broker refused to pay more';
   if (event.kind === 'DETAILS_CHANGED') {
     const fields = changed(event);
     return fields ? `Details changed: ${fields}` : 'Details changed';
@@ -121,8 +152,6 @@ export function eventDetail(event: RecoveryEvent): string | null {
   if ((event.kind === 'DRIVER_ASKED' || event.kind === 'ANSWER_CHANGED') && typeof event.metadata.emptyMiles === 'number') return `${event.metadata.emptyMiles.toLocaleString('en-US')} empty ${event.metadata.emptyMiles === 1 ? 'mile' : 'miles'}`;
   return null;
 }
-/** What someone typed and may be cleared, with the event kept. */
-
 /** Why a possibly busy driver is named: "Truck 112" or the driver, whichever is the same. */
 export function busyWords(busy: RecoveryWarnings['busy'][number]): string {
   if (busy.sameName) return `${busy.name} is already on ${busy.numberLabel}`;
@@ -136,6 +165,8 @@ const isPlace = (value: string) => { const [, state] = value.match(/^\p{L}[\p{L}
 /** Dollars as the API reads them, up to $1,000,000, and whole miles up to a limit. */
 export const isAmount = (value: string, over = -1) => /^\$?\s?(\d{1,3}(,\d{3})+|\d{1,7})(\.\d{1,2})?$/.test(value) && Number(value.replace(/[$,\s]/g, '')) > over && Number(value.replace(/[$,\s]/g, '')) <= 1_000_000;
 export const isMiles = (value: string, most = 9999, least = 0) => { const miles = Number(value.replace(/,/g, '')); return /^(\d{1,3}(,\d{3})+|\d{1,4})$/.test(value) && miles >= least && miles <= most; };
+export const isPercent = (value: string) => /^\d{1,2} ?%?$/.test(value) && parseInt(value, 10) > 0;
+const PERCENT = 'Type a whole number from 1 to 99, like 35.';
 export const bare = (value: string, word: string) => value.replace(new RegExp(`^(?:${word}\\b)?\\s*#?\\s*`, 'i'), '');
 /** The form's fields in reading order, for the first one to fix. */
 export const FORM_ORDER = ['driverName', 'truckNumber', 'mcId', 'phone', 'trailerNumber', 'problemReason', 'claimNumber', 'stoppedAt', 'loadNumber', 'origin', 'deliversTo', 'price', 'wholeMiles', 'deliveryDue'];
@@ -155,7 +186,7 @@ export const phoneTruckProblems = (value: Record<string, string>) => only({ phon
 export const askedProblems = (value: Record<string, string>): Record<string, string> => ({ ...only({ driverName: !NAME.test(value.driverName) && 'Type the driver’s first and last name.', mcId: !value.mcId && 'Choose the MC.', place: !!value.place && !isPlace(value.place) && PLACE,
   emptyMiles: !!value.emptyMiles && !isMiles(value.emptyMiles) && 'Type the empty miles in whole miles, like 80.', pay: !!value.pay && !isAmount(value.pay, 0) && 'Type the pay in dollars, like 3000 or 2,850.50.' }), ...phoneTruckProblems(value) });
 export const agreedProblems = (value: Record<string, string>): Record<string, string> => only({ pay: !isAmount(value.pay, 0) && 'Type the pay in dollars, like 3000 or 2,850.50.', expectedAt: !value.expectedAt && 'Type the day and time the driver is expected at the receiver.',
-  emptyMiles: !!value.emptyMiles && !isMiles(value.emptyMiles) && 'Type the empty miles in whole miles, like 80.', emptyRate: !!value.emptyMiles && Number(value.emptyMiles) !== 0 && !isAmount(value.emptyRate) && 'Type what an empty mile pays in dollars, like 5 or 4.28.' });
+  emptyMiles: !!value.emptyMiles && !isMiles(value.emptyMiles) && 'Type the empty miles in whole miles, like 80.', emptyRate: !!value.emptyMiles && Number(value.emptyMiles) !== 0 && !isAmount(value.emptyRate) && 'Type what an empty mile pays in dollars, like 5 or 4.28.', keeps: !!value.keeps && !isPercent(value.keeps) && PERCENT });
 /** The receiver's time, never later than the same clock time in UTC, as the API checks it. */
 export const deliveredProblems = (value: Record<string, string>, now = new Date()): Record<string, string> => only({ deliveredAt: !value.deliveredAt ? 'Type the day and time it was delivered.' : value.deliveredAt > now.toISOString().slice(0, 16) && 'That time hasn’t come yet. Type when it was delivered.' });
 /** `who` has the load, with `left` miles agreed; null when nobody has it, and then no miles or pay are asked. The first driver's miles are in all, from `inAll`, and paid by miles. */
@@ -190,4 +221,63 @@ export function formProblems(value: Record<string, string>, isNew: boolean): Rec
   if (value.price && !isAmount(value.price, 0)) wrong.price = PRICE;
   if (value.wholeMiles && !isMiles(value.wholeMiles, 9999, 1)) wrong.wholeMiles = WHOLE;
   return wrong;
+}
+
+// Edit amounts: the whole form as it is typed. Every number on it is the API's answer to a read-only calculation.
+export interface DriverAmounts { id: string; miles: string; pay: string; emptyMiles: string; emptyRate: string; keeps: string }
+export interface CostForm { /** The form's own, so a line keeps its place. */ key: string; /** Empty on a new one. */ id: string; kind: string; name: string; amount: string; who: Who; reason: string }
+/** The times are null until typed over: the saved moment stays as it is. */
+export interface BrokerForm { answer: Broker['answer']; asked: string; askedAt: string | null; agreed: string; agreedBy: string; answeredAt: string | null }
+export interface AmountsForm { price: string; wholeMiles: string; milesDriven: string; drivers: DriverAmounts[]; costs: CostForm[]; /** By choiceKey. */ choices: Record<string, { who: Who; reason: string }>; broker: BrokerForm }
+export const choiceKey = (about: About, driverId: string | null = null) => driverId ? `${about} ${driverId}` : about;
+/** What is left over has no usual receiver: it must be chosen. */
+const USUAL: Record<About, Who> = { EXTRA: 'FIRST', SAVED: 'FIRST', EMPTY: 'FIRST', BROKER: 'FIRST', BROKER_LEFT: '', NOBODY_DROVE: '' };
+export const choiceOf = (form: AmountsForm, about: About, driverId: string | null = null) => form.choices[choiceKey(about, driverId)] ?? { who: USUAL[about], reason: '' };
+/** Everyone who had the load after the first driver, whoever has it now or had it at the end last. */
+export const hadLoad = (data: Pick<RecoveryDetail, 'earlier' | 'given'>) => [...data.earlier, ...(data.given ? [data.given] : [])];
+/** Still driving, so their miles are the miles left. */
+export const isDriving = (row: Pick<RecoveryRow, 'status'>, driver: RecoveryDriver) => row.status === 'ON_THE_WAY' && !driver.outcome;
+export function amountsForm({ recovery, money: saved, ...data }: Pick<RecoveryDetail, 'recovery' | 'money' | 'earlier' | 'given'>): AmountsForm {
+  const count = (value: number | null | undefined) => value === null || value === undefined ? '' : String(value), dollars = (value: number | null | undefined) => money(value) ?? '', { broker } = saved;
+  return { price: dollars(recovery.priceCents), wholeMiles: count(recovery.wholeMiles), milesDriven: count(recovery.milesDriven),
+    drivers: hadLoad(data).map(driver => ({ id: driver.id, miles: count(driver.miles), pay: dollars(driver.payCents ?? driver.agreedCents), emptyMiles: count(driver.emptyMiles || null), emptyRate: dollars(driver.emptyRateCents), keeps: count(driver.keepsPercent) })),
+    costs: saved.costs.map(cost => ({ key: cost.id, id: cost.id, kind: cost.kind, name: cost.name ?? '', amount: dollars(cost.amountCents), who: cost.who, reason: cost.reason ?? '' })),
+    choices: Object.fromEntries(saved.choices.map(choice => [choiceKey(choice.about, choice.driverId), { who: choice.who, reason: choice.reason ?? '' }])),
+    broker: { answer: broker.answer, asked: dollars(broker.askedCents), askedAt: null, agreed: dollars(broker.agreedCents), agreedBy: broker.agreedBy ?? '', answeredAt: null } };
+}
+/** "2026-12-28T15:20" in this browser's time zone, for a day and time field. */
+export function localText(iso: string | null): string {
+  const time = iso ? new Date(iso) : null, two = (value: number) => String(value).padStart(2, '0');
+  return time && !Number.isNaN(time.getTime()) ? `${time.getFullYear()}-${two(time.getMonth() + 1)}-${two(time.getDate())}T${two(time.getHours())}:${two(time.getMinutes())}` : '';
+}
+/** The moment typed; the saved one, to its second, while the field still shows it. */
+export const momentOf = (typed: string | null, saved: string | null) => typed === null || typed === localText(saved) ? saved : typed ? new Date(typed).toISOString() : null;
+const text = (value: string) => value.trim() || null;
+/** What Edit amounts sends, to be worked out or saved. */
+export const amountsBody = (form: AmountsForm, broker: Broker) => ({ price: text(form.price), wholeMiles: text(form.wholeMiles), milesDriven: text(form.milesDriven),
+  drivers: form.drivers.map(driver => ({ id: driver.id, miles: text(driver.miles), pay: text(driver.pay), emptyMiles: text(driver.emptyMiles), emptyRate: text(driver.emptyRate), keeps: text(driver.keeps) })),
+  costs: form.costs.map(cost => ({ ...(cost.id ? { id: cost.id } : {}), kind: cost.kind, name: cost.kind === 'OTHER' ? text(cost.name) : null, amount: text(cost.amount), who: cost.who, reason: cost.who === 'FIRST' ? null : text(cost.reason) })),
+  choices: Object.entries(form.choices).filter(([, choice]) => choice.who).map(([key, choice]) => { const [about, driverId] = key.split(' '); return { about, driverId: driverId ?? null, who: choice.who, reason: choice.who === 'FIRST' ? null : text(choice.reason) }; }),
+  broker: { answer: form.broker.answer, asked: text(form.broker.asked), askedAt: form.broker.answer === 'ASKED' ? momentOf(form.broker.askedAt, broker.askedAt) : null, agreed: form.broker.answer === 'AGREED' ? text(form.broker.agreed) : null, agreedBy: form.broker.answer === 'AGREED' ? text(form.broker.agreedBy) : null,
+    answeredAt: ['AGREED', 'REFUSED'].includes(form.broker.answer) ? momentOf(form.broker.answeredAt, broker.answeredAt) : null } });
+const WHEN = 'Type the day and time.', WHY = 'Say why it isn’t the first driver.', later = (typed: string, now: Date) => typed > localText(now.toISOString()) && 'That time hasn’t come yet. Type when it happened.';
+/** The broker's fields, as the dialogs and Edit amounts ask them. */
+export const brokerProblems = (value: Record<string, string>, now = new Date()): Record<string, string> => { const asked = value.answer === 'ASKED', agreed = value.answer === 'AGREED', answered = agreed || value.answer === 'REFUSED';
+  return only({ asked: value.answer !== 'NOT_ASKED' && (asked || !!value.asked) && !isAmount(value.asked, 0) && 'Type what you asked for in dollars, like 800.', askedAt: asked && (!value.askedAt ? WHEN : later(value.askedAt, now)),
+    agreed: agreed && !isAmount(value.agreed, 0) && 'Type what they agreed to in dollars, like 500.', agreedBy: agreed && !value.agreedBy && 'Type who agreed.', answeredAt: answered && (!value.answeredAt ? WHEN : later(value.answeredAt, now)) }); };
+/** What is wrong, by field name, in the page's order. `shown`: the choices that have an amount now; only those ask why. */
+export function amountsProblems(form: AmountsForm, data: Pick<RecoveryDetail, 'recovery' | 'money' | 'earlier' | 'given'>, shown: string[], now = new Date()): Record<string, string> {
+  const rows = hadLoad(data), needed = rows.length > 0, miss = (value: string) => needed || !!value.trim(), wrong: Record<string, string | false> = {};
+  wrong.price = miss(form.price) && !isAmount(form.price.trim(), 0) && PRICE; wrong.wholeMiles = miss(form.wholeMiles) && !isMiles(form.wholeMiles.trim(), 9999, 1) && WHOLE; wrong.milesDriven = miss(form.milesDriven) && !isMiles(form.milesDriven.trim()) && 'Type the miles driven in whole miles, like 500.';
+  for (const [index, driver] of form.drivers.entries()) {
+    const row = rows[index], empty = !!driver.emptyMiles.trim() && Number(driver.emptyMiles) !== 0;
+    wrong[`miles ${driver.id}`] = !isDriving(data.recovery, row) && !isMiles(driver.miles.trim()) && 'Type whole miles, like 200.'; wrong[`pay ${driver.id}`] = !isAmount(driver.pay.trim(), row.outcome || row.payCents !== null ? -1 : 0) && 'Type it in dollars, like 3000 or 2,850.50.';
+    wrong[`emptyMiles ${driver.id}`] = !!driver.emptyMiles.trim() && !isMiles(driver.emptyMiles.trim()) && 'Type the empty miles in whole miles, like 80.'; wrong[`emptyRate ${driver.id}`] = empty && !isAmount(driver.emptyRate.trim()) && 'Type what an empty mile pays in dollars, like 5 or 4.28.';
+    wrong[`keeps ${driver.id}`] = !!driver.keeps.trim() && !isPercent(driver.keeps.trim()) && PERCENT;
+  }
+  for (const cost of form.costs) { wrong[`name ${cost.key}`] = cost.kind === 'OTHER' && !cost.name.trim() && 'Name the cost.'; wrong[`amount ${cost.key}`] = !isAmount(cost.amount.trim(), 0) && 'Type the amount in dollars, like 600 or 85.50.'; wrong[`reason ${cost.key}`] = cost.who !== 'FIRST' && !cost.reason.trim() && WHY; }
+  const { broker } = form;
+  Object.assign(wrong, brokerProblems({ answer: broker.answer, asked: broker.asked.trim(), agreed: broker.agreed.trim(), agreedBy: broker.agreedBy.trim(), askedAt: broker.askedAt ?? localText(data.money.broker.askedAt), answeredAt: broker.answeredAt ?? localText(data.money.broker.answeredAt) }, now));
+  for (const key of shown) { const choice = form.choices[key]; wrong[`why ${key}`] = !!choice?.who && choice.who !== 'FIRST' && !choice.reason.trim() && WHY; }
+  return only(wrong);
 }

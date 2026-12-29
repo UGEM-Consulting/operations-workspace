@@ -44,7 +44,8 @@
         "pay": { "takes": ["3000"], "refuses": ["", "0", "3k", "1000001"] },
         "expectedAt": { "takes": ["2026-12-29T07:00"], "refuses": [""] },
         "emptyMiles": { "takes": ["", "0", "80"], "refuses": ["80.5"] },
-        "emptyRate": { "takes": ["0", "4.28"], "refuses": ["", "five"] }
+        "emptyRate": { "takes": ["0", "4.28"], "refuses": ["", "five"] },
+        "keeps": { "takes": ["", "35", "35%", "1", "99"], "refuses": ["0", "100", "12.5", "a third"] }
       }
     },
     "change": {
@@ -52,7 +53,8 @@
       "fields": {
         "phone": { "takes": ["202-555-0127"], "refuses": ["", "555"] },
         "truckNumber": { "takes": ["Truck 207"], "refuses": ["", "2 07"] },
-        "pay": { "takes": ["3100"], "refuses": ["", "0"] }
+        "pay": { "takes": ["3100"], "refuses": ["", "0"] },
+        "keeps": { "takes": ["", "35"], "refuses": ["0"] }
       }
     },
     "delivered": {

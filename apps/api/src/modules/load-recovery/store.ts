@@ -1,5 +1,5 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import type { EntityManager } from 'typeorm';
+import type { DataSource, EntityManager } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
 import { LOAD_RECOVERY_ROLES, type User, UserStatus } from '../users/user.entity';
 
@@ -7,7 +7,8 @@ import { LOAD_RECOVERY_ROLES, type User, UserStatus } from '../users/user.entity
 export type Q = Pick<EntityManager, 'query'>;
 export type LoadRecoveryStatus = 'NEW' | 'FINDING' | 'ON_THE_WAY' | 'AMOUNTS' | 'FINISHED' | 'NOT_NEEDED';
 export interface LoadRecoveryRow { id: string; number: number; status: LoadRecoveryStatus; version: number; managerId: string | null; mcId: string; dispatcherId: string | null; dispatcherRemoved: boolean;
- problem: string; note: string | null; stoppedAt: string; origin: string | null; deliversTo: string | null; priceCents: number | null; wholeMiles: number | null; /** Who stopped last; empty means the first driver. */ stoppedDriverId: string | null }
+ problem: string; note: string | null; stoppedAt: string; origin: string | null; deliversTo: string | null; priceCents: number | null; wholeMiles: number | null; /** Who stopped last; empty means the first driver. */ stoppedDriverId: string | null; /** Empty on a load that wasn't delivered. */ deliveredAt: string | null;
+ /** What the broker said about more money; empty means not asked. */ brokerAnswer: 'ASKED' | 'AGREED' | 'REFUSED' | null; brokerAskedCents: number | null; brokerAskedAt: Date | null; brokerAgreedCents: number | null; brokerAgreedBy: string | null; brokerAnsweredAt: Date | null }
 /** Names, trucks and load numbers are compared as claims' duplicates are: trimmed, single spaces, small letters. */
 export const same = (value: string | null | undefined) => value?.trim().replace(/\s+/g, ' ').toLowerCase() || null;
 /** The same, in SQL. */
@@ -28,6 +29,14 @@ export async function lockRecovery(em: Q, id: string, version?: number): Promise
 export async function movedVersion(em: Q, id: string) {
  const [row] = await updatedRows<{ version: number }>(em, `UPDATE load_recoveries SET version = version + 1, "updatedAt" = now() WHERE id = $1 RETURNING version`, [id]);
  return row.version;
+}
+/** One change: who may, the lock, the version the page showed, and a new version unless nothing changed. */
+export async function changeRecovery(db: DataSource, user: User, id: string, version: number, work: (em: Q, recovery: LoadRecoveryRow) => Promise<false | void>): Promise<Saved> {
+ requireLoadRecovery(user);
+ return db.transaction(async em => {
+  const recovery = await lockRecovery(em, id, version);
+  return { id, version: (await work(em, recovery)) === false ? recovery.version : await movedVersion(em, id) };
+ });
 }
 export async function addEvent(q: Q, user: User, id: string, kind: string, body: string | null = null, metadata: Record<string, unknown> = {}, shared = false) {
  await q.query(`INSERT INTO load_recovery_events ("recoveryId", kind, body, metadata, shared, "actorId") VALUES ($1, $2, $3, $4, $5, $6)`, [id, kind, body, metadata, shared, user.id]);

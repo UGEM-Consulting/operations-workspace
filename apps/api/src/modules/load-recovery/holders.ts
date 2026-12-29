@@ -7,7 +7,7 @@ import { type LoadRecoveryRow, type Q, same } from './store';
 // Who has the load, who had it, and what everyone who takes it is asked (section 98, slices 2a and 2b).
 
 export interface DriverRow { id: string; kind: string; name: string | null; phone: string | null; truckNumber: string | null; truckType: string | null; mcId: string | null; place: string | null; emptyMiles: number | null; emptyRateCents: number | null;
- answer: string | null; wantsCents: number | null; agreedCents: number | null; expectedAt: string | null; miles: number | null; stoppedAt: string | null }
+ answer: string | null; wantsCents: number | null; agreedCents: number | null; expectedAt: string | null; miles: number | null; payCents: number | null; keepsPercent: number | null; outcome: string | null; stoppedAt: string | null }
 /** A recovery driver or a carrier who still has the load, or had it when it ended. */
 export const HAS_LOAD = `kind IN ('RECOVERY','CARRIER') AND outcome IS NULL`;
 /** One who had it at all: someone who didn't go never did. */
@@ -20,6 +20,8 @@ export async function driverRow(em: Q, id: string, driverId: string, kind: 'ASKE
  if (!row) throw new NotFoundException();
  return row;
 }
+/** Every recovery driver and carrier who had the load, in order; whoever has it now, or had it at the end, comes last. */
+export async function hadLoad(em: Q, id: string): Promise<DriverRow[]> { return em.query(`${ROW} AND ${HAD_LOAD} ORDER BY d.outcome NULLS LAST, d."freeAt"`, [id]); }
 export async function firstDriver(em: Q, id: string): Promise<DriverRow> { return (await em.query(`${ROW} AND d.kind = 'FIRST'`, [id]))[0]; }
 /** The recovery driver or carrier with the load; null when the first driver drives on, or nobody has it. */
 export async function holder(em: Q, id: string): Promise<DriverRow | null> { return (await em.query(`${ROW} AND ${HAS_LOAD}`, [id]))[0] ?? null; }

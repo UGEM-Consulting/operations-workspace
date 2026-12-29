@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -7,7 +7,7 @@ import { Checkbox, Input, RadioGroup, Select, Textarea } from '@/components/ui/f
 import { roleLabel } from '@/components/ui/status-badge';
 import { mutate } from '@/lib/client-api';
 import { RecoveryWarningList, withOwn } from './form';
-import { AskDialog, textBody, Tick, useCalculation, type Values } from './parts';
+import { AskDialog, textBody, Tick, useAsk, useCalculation, type Values } from './parts';
 import { agreedProblems, ANSWERS, askedProblems, bare, brokerWhy, deliveredProblems, dueWords, firstName, holderName, milesWords, money, notDeliveredProblems, phoneTruckProblems, priceMilesProblems, sameTruck, tickProblems, TRUCK_TYPES, truckLabel, type Offer, type RecoveryDriver, type RecoveryOptions, type RecoveryRow, type RecoveryWarnings, type StoppedTruck } from './types';
 
 export interface Ways { row: RecoveryRow; onClose: () => void; onReload: () => void; /** The change is saved: closes, says so and reads the page again. */ onSaved: (says: string) => void }
@@ -18,17 +18,10 @@ export const Worked = ({ children }: { children?: React.ReactNode }) => <div rol
 
 /** The driver looks busy on another recovery: a warning, asked with what is typed. */
 export function useBusy(recoveryId: string, first?: RecoveryDriver) {
-  const [warnings, setWarnings] = useState<RecoveryWarnings>({ reported: [], busy: [] }), asked = useRef(0), timer = useRef<ReturnType<typeof setTimeout>>(undefined), start = useRef(first);
-  const look = useCallback((typed: { driverName?: string | null; phone?: string | null; truckNumber?: string | null }, wait = 500) => {
-    const turn = ++asked.current;
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      // Only a warning: without an answer the form goes on, and the page checks again.
-      mutate<RecoveryWarnings>('load-recoveries/check', 'POST', { driverName: typed.driverName ?? '', phone: typed.phone ?? '', truckNumber: typed.truckNumber ?? '', excludeId: recoveryId }).then(found => { if (turn === asked.current) setWarnings(found); }, () => undefined);
-    }, wait);
-  }, [recoveryId]);
-  useEffect(() => { const row = start.current; if (row) look({ driverName: row.name, phone: row.phone, truckNumber: row.truckNumber }, 0); return () => clearTimeout(timer.current); }, [look]);
-  return [<div key="busy" role="status" className="space-y-3 empty:sr-only"><RecoveryWarningList warnings={{ reported: [], busy: warnings.busy }} inForm="edit" /></div>, look] as const;
+  const bodyOf = (typed: { driverName?: string | null; phone?: string | null; truckNumber?: string | null }) => ({ driverName: typed.driverName ?? '', phone: typed.phone ?? '', truckNumber: typed.truckNumber ?? '', excludeId: recoveryId });
+  // Only a warning: without an answer the form goes on, and the page checks again.
+  const [found, ask] = useAsk<RecoveryWarnings>('load-recoveries/check', { first: first && bodyOf({ ...first, driverName: first.name }), keep: true });
+  return [<div key="busy" role="status" className="space-y-3 empty:sr-only"><RecoveryWarningList warnings={{ reported: [], busy: found?.busy ?? [] }} inForm="edit" /></div>, (typed: Parameters<typeof bodyOf>[0]) => ask(bodyOf(typed), 500)] as const;
 }
 
 /** Price and miles: from the rate confirmation, and how far the first driver came. The three places change only here. */
@@ -112,9 +105,9 @@ export function usePart(recoveryId: string, has: RecoveryDriver | null) {
       error: shown && pay === null ? undefined : error, maxLength: 20, autoComplete: 'off', required: true }) };
 }
 
-const PAY_FIELDS = ['pay', 'expectedAt', 'emptyMiles', 'emptyRate'];
+const PAY_FIELDS = ['pay', 'expectedAt', 'emptyMiles', 'emptyRate', 'keeps'], ASK_FIELDS = ['pay', 'emptyMiles', 'emptyRate', 'keeps'];
 /** The pay agreed, when they are expected, and the empty miles, with what the API says about them. */
-function AgreedFields({ row, offer, pay, expectedAt, emptyMiles, emptyRate, found, errors }: { row: RecoveryRow; offer: Offer | null; pay?: number | null; expectedAt?: string | null; emptyMiles?: number | null; emptyRate?: number | null; found: ReturnType<typeof useCalculation>[0]; errors: Record<string, string> }) {
+function AgreedFields({ row, name, offer, pay, expectedAt, emptyMiles, emptyRate, keeps, found, errors }: { row: RecoveryRow; name: string; offer: Offer | null; keeps?: number | null; pay?: number | null; expectedAt?: string | null; emptyMiles?: number | null; emptyRate?: number | null; found: ReturnType<typeof useCalculation>[0]; errors: Record<string, string> }) {
   const due = dueWords(row.deliveryDue), sam = row.driverName ?? 'the first driver', extra = found?.extraCents;
   return <>
     <div className={PAIR}>
@@ -125,9 +118,11 @@ function AgreedFields({ row, offer, pay, expectedAt, emptyMiles, emptyRate, foun
       <Input name="emptyMiles" label="Empty miles to the load" optional width="full" inputMode="numeric" defaultValue={emptyMiles ?? ''} error={errors.emptyMiles} maxLength={7} autoComplete="off" />
       <Input name="emptyRate" label="Pay per empty mile" optional width="full" inputMode="decimal" defaultValue={money(emptyRate) ?? ''} error={errors.emptyRate} maxLength={20} autoComplete="off" />
     </div>
+    <Input name="keeps" label="Company keeps, %" optional width="xs" hint="Of the pay agreed." inputMode="numeric" defaultValue={keeps ?? ''} error={errors.keeps} maxLength={4} autoComplete="off" />
     <Worked>
       {!!extra && (extra > 0 ? <p>Extra pay: <strong className="font-semibold">{money(extra)}</strong>, paid by {sam} unless you change it.</p> : <p>Saved on the pay by miles: <strong className="font-semibold">{money(-extra)}</strong>. {sam} gets it unless you change it.</p>)}
       {!!found?.emptyCents && <p>Empty miles: <strong className="font-semibold">{money(found.emptyCents)}</strong> in all, paid by {sam} unless you change it.</p>}
+      {!!found?.keepsCents && <p>Company keeps <strong className="font-semibold">{money(found.keepsCents)}</strong>. {name} gets {money(found.driverCents)}{found.emptyCents ? ', plus empty miles' : ''}.</p>}
     </Worked>
   </>;
 }
@@ -139,7 +134,7 @@ export function GiveLoadDialog({ row, options, offer, driver, stopped, onSaved, 
   const own = take === 'OWN', truck = `Truck ${own ? driver.truckNumber : stopped.truckNumber}`, broker = brokerWhy(who, stopped, driver, own && !sameTruck(driver.truckNumber, stopped.truckNumber));
   if (!offer) return <NeedsPrice title={`Give the load to ${driver.name ?? 'this driver'}`} onClose={ways.onClose} onPriceMiles={onPriceMiles} />;
   return <AskDialog {...ways} title={`Give the load to ${driver.name ?? 'this driver'}`} size="md" description={`${row.numberLabel} · ${milesWords(offer.milesLeft)} left, from ${row.stoppedAt}${row.deliversTo ? ` to ${row.deliversTo}` : ''}`} submit="Give the load" sending="Saving…"
-    check={values => ({ ...agreedProblems(values), ...tickProblems(values, who, !!broker) })} onTyped={values => ask(textBody(values, ['pay', 'emptyMiles', 'emptyRate']))}
+    check={values => ({ ...agreedProblems(values), ...tickProblems(values, who, !!broker) })} onTyped={values => ask(textBody(values, ASK_FIELDS))}
     onSend={async values => { await mutate(path(row, `drivers/${driver.id}/give`), 'POST', { version: row.version, take, ...textBody(values, PAY_FIELDS), ...ticksBody(values) }); onSaved(`${driver.name} has the load`); }}>
     {errors => <>
       {busy}
@@ -147,7 +142,7 @@ export function GiveLoadDialog({ row, options, offer, driver, stopped, onSaved, 
         { value: 'OWN', label: 'With their own truck', description: `${truckLabel(driver)} picks up the trailer or the load.` },
         // A carrier's truck isn't ours to drive.
         ...(stopped.carrier ? [] : [{ value: 'STOPPED', label: `By driving Truck ${stopped.truckNumber}`, description: 'They fly or drive there. Add the ticket under costs.' }])]} />
-      <AgreedFields row={row} offer={offer} pay={driver.wantsCents} emptyMiles={driver.emptyMiles} emptyRate={offer.perMileCents} found={found} errors={errors} />
+      <AgreedFields row={row} name={driver.name ?? 'The driver'} offer={offer} pay={driver.wantsCents} emptyMiles={driver.emptyMiles} emptyRate={offer.perMileCents} found={found} errors={errors} />
       <SafetyTicks who={who} truck={truck} about={take} options={options} broker={broker} ownersTruck={own ? null : ownersTruck} onOwnersTruck={setOwnersTruck} errors={errors} />
       <Alert tone="info"><p>The workspace doesn’t message anyone. Call {who} and the dispatcher yourself.</p></Alert>
     </>}
@@ -158,14 +153,14 @@ export function GiveLoadDialog({ row, options, offer, driver, stopped, onSaved, 
 export function ChangeDriverDialog({ row, options, offer, driver, stopped, onSaved, ...ways }: Ways & { options: RecoveryOptions; stopped: StoppedTruck; offer: Offer | null; driver: RecoveryDriver }) {
   const who = firstName(driver.name ?? 'The driver');
   const [typed, setTyped] = useState({ number: driver.truckNumber ?? '', type: driver.truckType ?? 'SEMI' }), [ownersTruck, setOwnersTruck] = useState(false), [busy, look] = useBusy(row.id, driver);
-  const [found, ask] = useCalculation(row.id, { pay: money(driver.agreedCents), emptyMiles: driver.emptyMiles === null ? null : String(driver.emptyMiles), emptyRate: money(driver.emptyRateCents) });
+  const [found, ask] = useCalculation(row.id, { pay: money(driver.agreedCents), emptyMiles: driver.emptyMiles === null ? null : String(driver.emptyMiles), emptyRate: money(driver.emptyRateCents), keeps: driver.keepsPercent ? String(driver.keepsPercent) : null });
   const number = bare(typed.number, 'truck'), newTruck = !sameTruck(number, driver.truckNumber) || typed.type !== driver.truckType, another = !sameTruck(number, stopped.truckNumber), broker = brokerWhy(who, stopped, driver, another);
   return <AskDialog {...ways} title={`Edit ${driver.name ?? 'the recovery driver'}`} size="md" description={`${row.numberLabel}${row.loadNumber ? ` · Load ${row.loadNumber}` : ''}`} submit="Save" sending="Saving…"
     check={values => ({ ...phoneTruckProblems(values), ...agreedProblems(values), ...(newTruck ? tickProblems(values, who, !!broker) : {}) })}
-    onTyped={values => { ask(textBody(values, ['pay', 'emptyMiles', 'emptyRate'])); look({ driverName: driver.name, phone: values.phone, truckNumber: values.truckNumber }); if (values.truckNumber !== typed.number || values.truckType !== typed.type) { setTyped({ number: values.truckNumber, type: values.truckType }); setOwnersTruck(false); } }}
+    onTyped={values => { ask(textBody(values, ASK_FIELDS)); look({ driverName: driver.name, phone: values.phone, truckNumber: values.truckNumber }); if (values.truckNumber !== typed.number || values.truckType !== typed.type) { setTyped({ number: values.truckNumber, type: values.truckType }); setOwnersTruck(false); } }}
     onSend={async values => { await mutate(path(row, `drivers/${driver.id}/given`), 'PATCH', { version: row.version, ...textBody(values, ['phone', 'truckNumber', 'truckType', ...PAY_FIELDS]), ...(newTruck ? ticksBody(values) : {}) }); onSaved('Recovery driver saved'); }}>
     {errors => <>
-      <AgreedFields row={row} offer={offer} pay={driver.agreedCents} expectedAt={driver.expectedAt} emptyMiles={driver.emptyMiles} emptyRate={driver.emptyRateCents ?? offer?.perMileCents} found={found} errors={errors} />
+      <AgreedFields row={row} name={driver.name ?? 'The driver'} offer={offer} keeps={driver.keepsPercent} pay={driver.agreedCents} expectedAt={driver.expectedAt} emptyMiles={driver.emptyMiles} emptyRate={driver.emptyRateCents ?? offer?.perMileCents} found={found} errors={errors} />
       <Input name="phone" label="Phone" type="tel" width="full" defaultValue={driver.phone ?? ''} error={errors.phone} maxLength={40} autoComplete="off" required />
       <div className={PAIR}>
         <Input name="truckNumber" label="Truck number" width="full" defaultValue={driver.truckNumber ?? ''} error={errors.truckNumber} maxLength={20} autoComplete="off" required />

@@ -394,10 +394,17 @@ export const loadRecoveryListSchema = z.looseObject({ items: z.array(loadRecover
 /** GET /load-recoveries/options */
 const choice = z.looseObject({ id: text, name: text });
 export const loadRecoveryOptionsSchema = z.looseObject({ mcs: z.array(choice), dispatchers: z.array(choice), safety: z.array(z.looseObject({ id: text, name: text, role: text })) });
+// Slice 3a: the amounts.
+const person = z.looseObject({ id: text, miles: z.number(), byMilesCents: z.number(), payCents: z.number(), keptCents: z.number(), emptyCents: z.number(), extraCents: z.number(), costsCents: z.number(), savedCents: z.number(), brokerCents: z.number(), nobodyDroveCents: z.number(), getsCents: z.number() });
+const amounts = z.looseObject({ people: z.array(person).min(1), carriers: z.array(z.looseObject({ id: text, miles: z.number(), byMilesCents: z.number(), priceCents: z.number(), extraCents: z.number() })), billsCents: z.number(), cutCents: z.number(), companyPaysCents: z.number(), companyGetsCents: z.number(), companyKeepsCents: z.number(), ownerPaysCents: z.number(),
+  broker: z.looseObject({ addedCents: z.number(), coversCents: z.number(), leftCents: z.number() }), nobodyDrove: z.looseObject({ miles: z.number(), payCents: z.number(), offCents: z.number(), leftCents: z.number() }).nullable(), notYet: z.looseObject({ miles: z.number(), payCents: z.number() }).nullable(),
+  undecidedCents: z.number(), driversGetCents: z.number(), driversOweCents: z.number(), outCents: z.number(), inCents: z.number() });
+const recoveryMoney = z.looseObject({ amounts: amounts.nullable(), milesOff: z.number().nullable(), costs: z.array(z.looseObject({ id: text, kind: text, name: nullableText, amountCents: z.number(), who: text, reason: nullableText })), choices: z.array(z.looseObject({ about: text, driverId: nullableText, who: text, reason: nullableText })),
+  broker: z.looseObject({ answer: text, askedCents: z.number().nullable(), askedAt: nullableText, agreedCents: z.number().nullable(), agreedBy: nullableText, answeredAt: nullableText }) });
 /** GET /load-recoveries/:id */
 export const loadRecoveryDetailSchema = z.looseObject({ recovery: loadRecoveryRow, mine: z.boolean(), asked: z.array(recoveryDriver), given: recoveryDriver.nullable(),
   // Slice 2b.
-  driving: recoveryDriver.nullable(), earlier: z.array(recoveryDriver), firstPayCents: z.number().nullable(), stopped: z.looseObject({ id: text, name: nullableText, carrier: z.boolean(), truckNumber: nullableText, truckType: nullableText, mcId: nullableText, mc: nullableText }),
+  driving: recoveryDriver.nullable(), earlier: z.array(recoveryDriver), firstPayCents: z.number().nullable(), money: recoveryMoney, stopped: z.looseObject({ id: text, name: nullableText, carrier: z.boolean(), truckNumber: nullableText, truckType: nullableText, mcId: nullableText, mc: nullableText }),
   can: z.looseObject({ notNeeded: z.boolean(), putBack: z.looseObject({ to: text, blockedBy: z.looseObject({ id: text, numberLabel: text, name: text }).nullable() }).nullable() }),
   offer: z.looseObject({ milesLeft: z.number(), payCents: z.number(), perMileCents: z.number() }).nullable(),
   events: z.array(z.looseObject({ id: text, kind: text, body: nullableText, shared: z.boolean(), metadata: fields, by: nullableText, createdAt: text, clearedAt: nullableText, clearable: z.boolean() })),

@@ -2,8 +2,9 @@ import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Patch, P
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { LOAD_RECOVERY_ROLES } from '../users/user.entity';
+import { LoadRecoveryAmountsService } from './amounts.service';
 import { LoadRecoveryDriversService } from './drivers.service';
-import { AskedDriverDto, CalculateDto, CarrierDto, ChangeDriverDto, ClearNoteDto, ContinueDto, DeliveredDto, DidNotGoDto, GiveLoadDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, LoadRecoveryVersionDto, NewLoadRecoveryDto, NotDeliveredDto, NotNeededDto, PriceMilesDto, PutBackDto, StoppedAgainDto, StoppedDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
+import { AmountsDto, AskedDriverDto, BrokerDto, CalculateDto, CarrierDto, ChangeDriverDto, ClearNoteDto, ContinueDto, DeliveredDto, DidNotGoDto, GiveLoadDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, LoadRecoveryVersionDto, NewLoadRecoveryDto, NotDeliveredDto, NotNeededDto, PriceMilesDto, PutBackDto, StoppedAgainDto, StoppedDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
 import { LoadRecoveryService } from './load-recovery.service';
 import { LoadRecoveryStopsService } from './stops.service';
 
@@ -11,7 +12,7 @@ import { LoadRecoveryStopsService } from './stops.service';
 @Controller('load-recoveries')
 @Roles(...LOAD_RECOVERY_ROLES)
 class LoadRecoveryController {
- constructor(private readonly recoveries: LoadRecoveryService, private readonly drivers: LoadRecoveryDriversService, private readonly stops: LoadRecoveryStopsService) {}
+ constructor(private readonly recoveries: LoadRecoveryService, private readonly drivers: LoadRecoveryDriversService, private readonly stops: LoadRecoveryStopsService, private readonly amounts: LoadRecoveryAmountsService) {}
  @Get() list(@Req() req: AuthRequest, @Query() query: LoadRecoveryListQuery) { return this.recoveries.list(req.currentUser, query); }
  @Get('options') options(@Req() req: AuthRequest) { return this.recoveries.options(req.currentUser); }
  // A POST that changes nothing: a driver's name and phone never go in an address.
@@ -43,6 +44,10 @@ class LoadRecoveryController {
  @Post(':id/carrier') @HttpCode(200) carrier(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CarrierDto) { return this.stops.carrier(req.currentUser, id, dto); }
  @Patch(':id/drivers/:driverId/carrier') changeCarrier(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('driverId', ParseUUIDPipe) driverId: string, @Body() dto: CarrierDto) { return this.stops.changeCarrier(req.currentUser, id, driverId, dto); }
  @Post(':id/put-back') @HttpCode(200) putBack(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PutBackDto) { return this.stops.putBack(req.currentUser, id, dto); }
+ // Slice 3a: the amounts. The calculation is a POST that changes nothing, asked while someone types.
+ @Post(':id/amounts/calculate') @HttpCode(200) calculateAmounts(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AmountsDto) { return this.amounts.calculate(req.currentUser, id, dto); }
+ @Patch(':id/amounts') saveAmounts(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AmountsDto) { return this.amounts.save(req.currentUser, id, dto); }
+ @Patch(':id/broker') broker(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: BrokerDto) { return this.amounts.broker(req.currentUser, id, dto); }
 }
-@Module({ controllers: [LoadRecoveryController], providers: [LoadRecoveryService, LoadRecoveryDriversService, LoadRecoveryStopsService] })
+@Module({ controllers: [LoadRecoveryController], providers: [LoadRecoveryService, LoadRecoveryDriversService, LoadRecoveryStopsService, LoadRecoveryAmountsService] })
 export class LoadRecoveryModule {}

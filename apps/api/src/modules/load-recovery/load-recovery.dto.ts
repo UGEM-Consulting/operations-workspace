@@ -1,10 +1,11 @@
 import { applyDecorators } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateBy, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateBy, ValidateIf, ValidateNested } from 'class-validator';
 import { INTERNATIONAL_PHONE_PATTERN } from '../onboarding/application-requirements';
 import { filled, oneLine, text, upper } from '../safety/dto-helpers';
 import { NoSsn } from '../safety/pii';
 import { US_STATES } from '../safety/safety.entity';
+import { CHOICES, COMPANY, COST_KINDS, FIRST, OWNER } from './calculation';
 
 export const PROBLEMS = ['TRUCK', 'ACCIDENT', 'DRIVER', 'POLICE', 'OTHER'] as const;
 export const PROBLEM_REASONS = ['HEALTH', 'HOURS', 'UNSAFE', 'DOCUMENT', 'QUIT', 'OTHER'] as const;
@@ -97,6 +98,9 @@ export class PriceMilesDto extends LoadRecoveryVersionDto {
  @Maybe() @Place() origin?: string | null;
  @Maybe() @Place() deliversTo?: string | null;
 }
+/** What the company keeps of the pay agreed: a whole number from 1 to 99. */
+const PERCENT = 'Type a whole number from 1 to 99, like 35.';
+const Percent = () => applyDecorators(typedNumber(value => /^\d{1,2} ?%?$/.test(value) ? parseInt(value, 10) : NaN), IsInt({ message: PERCENT }), Min(1, { message: PERCENT }), Max(99, { message: PERCENT }));
 const PAY = 'Type the pay in dollars, like 3000 or 2,850.50.', EMPTY_MILES = 'Type the empty miles in whole miles, like 80.', EMPTY_RATE = 'Type what an empty mile pays in dollars, like 5 or 4.28.';
 /** Every field may be missing: what isn't typed yet reads as saved, or isn't worked out. */
 export class CalculateDto {
@@ -107,6 +111,7 @@ export class CalculateDto {
  @IsOptional() @Miles(EMPTY_MILES) emptyMiles?: number | null;
  @IsOptional() @Money(EMPTY_RATE, 0) emptyRate?: number | null;
  @IsOptional() @Miles('Type whole miles, like 200.') miles?: number | null;
+ @IsOptional() @Percent() keeps?: number | null;
 }
 export const ANSWERS = ['WAITING', 'YES', 'NO'] as const;
 /** A driver the manager called, added after the call, so the phone is asked. */
@@ -137,6 +142,7 @@ class AgreedDto extends SafetyCheckDto {
  @Maybe() @Miles(EMPTY_MILES) emptyMiles?: number | null;
  // Asked only with empty miles; zero is a choice, so it is typed.
  @ValidateIf((dto: AgreedDto) => !!dto.emptyMiles) @Money(EMPTY_RATE, 0) emptyRate?: number | null;
+ @Maybe() @Percent() keeps?: number | null;
 }
 export class GiveLoadDto extends AgreedDto { @IsIn(['OWN', 'STOPPED'], { message: 'Choose how the driver takes the load.' }) take!: 'OWN' | 'STOPPED'; }
 export class ChangeDriverDto extends AgreedDto {
@@ -170,6 +176,55 @@ export class CarrierDto extends LoadRecoveryVersionDto {
  @Maybe() @Phone() phone?: string | null;
  @LocalTime('Type the day and time the carrier is expected at the receiver.') expectedAt!: string;
  @IsOptional() @IsBoolean() notOurs?: boolean;
+}
+/** Who pays or gets an amount: the first driver, the company, the truck's owner, or a recovery driver's id. The service says who may. */
+const WhoField = () => applyDecorators(ValidateIf((_dto, value) => ![FIRST, COMPANY, OWNER].includes(value as string)), IsUUID(undefined, { message: 'Choose who.' }));
+const Why = () => applyDecorators(oneLine(), IsOptional(), IsString(), MaxLength(300), NoSsn());
+/** A recovery driver or carrier who had the load. What is empty is worked out as nothing, or refused when it is saved. */
+class DriverAmountsDto {
+ @IsUUID() id!: string;
+ @Maybe() @Miles('Type whole miles, like 200.') miles?: number | null;
+ @Maybe() @Money(PAY, 0) pay?: number | null;
+ @Maybe() @Miles(EMPTY_MILES) emptyMiles?: number | null;
+ @Maybe() @Money(EMPTY_RATE, 0) emptyRate?: number | null;
+ @Maybe() @Percent() keeps?: number | null;
+}
+class CostDto {
+ /** A saved cost's own; none on a new one. */
+ @IsOptional() @IsUUID() id?: string;
+ @IsIn(COST_KINDS, { message: 'Choose the kind of cost.' }) kind!: (typeof COST_KINDS)[number];
+ @oneLine() @IsOptional() @IsString() @MaxLength(60) @NoSsn() name?: string | null;
+ @Maybe() @Money('Type the amount in dollars, like 600 or 85.50.') amount?: number | null;
+ @WhoField() who!: string;
+ @Why() reason?: string | null;
+}
+class ChoiceDto {
+ @IsIn(CHOICES) about!: (typeof CHOICES)[number];
+ @IsOptional() @IsUUID() driverId?: string | null;
+ @WhoField() who!: string;
+ @Why() reason?: string | null;
+}
+export const BROKER_ANSWERS = ['NOT_ASKED', 'ASKED', 'AGREED', 'REFUSED'] as const;
+class BrokerFields {
+ @IsIn(BROKER_ANSWERS, { message: 'Choose what the broker said.' }) answer!: (typeof BROKER_ANSWERS)[number];
+ @Maybe() @Money('Type what you asked for in dollars, like 800.') asked?: number | null;
+ // Moments in the person's own time zone: the page sends them as such.
+ @Maybe() @IsISO8601({ strict: true }, { message: 'Type the day and time.' }) askedAt?: string | null;
+ @Maybe() @Money('Type what they agreed to in dollars, like 500.') agreed?: number | null;
+ @oneLine() @IsOptional() @IsString() @MaxLength(120) @NoSsn() agreedBy?: string | null;
+ @Maybe() @IsISO8601({ strict: true }, { message: 'Type the day and time.' }) answeredAt?: string | null;
+}
+/** More money from the broker, from its own dialogs. */
+export class BrokerDto extends BrokerFields { @IsInt() @Min(1) version!: number; }
+/** Edit amounts, whole: a saved cost that isn't in it is removed. */
+export class AmountsDto extends LoadRecoveryVersionDto {
+ @Maybe() @Money(PRICE) price?: number | null;
+ @Maybe() @Miles(WHOLE, 1) wholeMiles?: number | null;
+ @Maybe() @Miles('Type the miles driven in whole miles, like 500.') milesDriven?: number | null;
+ @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => DriverAmountsDto) drivers!: DriverAmountsDto[];
+ @IsArray() @ArrayMaxSize(20, { message: 'A load recovery has up to 20 costs. Put small ones together.' }) @ValidateNested({ each: true }) @Type(() => CostDto) costs!: CostDto[];
+ @IsArray() @ArrayMaxSize(160) @ValidateNested({ each: true }) @Type(() => ChoiceDto) choices!: ChoiceDto[];
+ @ValidateNested() @Type(() => BrokerFields) broker!: BrokerFields;
 }
 export class DeliveredDto extends LoadRecoveryVersionDto { @LocalTime('Type the day and time it was delivered.') deliveredAt!: string; }
 export class NotDeliveredDto extends LoadRecoveryVersionDto {

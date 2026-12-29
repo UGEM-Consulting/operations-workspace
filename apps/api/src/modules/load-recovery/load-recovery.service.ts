@@ -5,6 +5,7 @@ import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
 import { SAFETY_PEOPLE_SQL } from '../safety/driver-records';
 import type { User } from '../users/user.entity';
 import { firstPayOf, offerOf, priceMilesOf } from './amounts';
+import { LoadRecoveryAmountsService } from './amounts.service';
 import { LoadRecoveryDriversService } from './drivers.service';
 import { first, firstDriver, HAD_LOAD, HAS_LOAD, holder, lastStopped, milesBy } from './holders';
 import type { ClearNoteDto, LoadRecoveryCheckDto, LoadRecoveryDetailsDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, NewLoadRecoveryDto, NotNeededDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
@@ -28,7 +29,7 @@ const FROM = `load_recoveries r JOIN mcs m ON m.id = r."mcId" LEFT JOIN load_rec
 const RECOVERY_FIELDS = ['problem', 'problemReason', 'note', 'exactPlace', 'loadNumber', 'broker', 'deliveryDue', 'claimNumber', 'mcId', 'dispatcherId'] as const;
 const DRIVER_FIELDS = { driverName: 'name', phone: 'phone', truckNumber: 'truckNumber', truckType: 'truckType', trailerNumber: 'trailerNumber' } as const;
 /** Kinds of event whose typed text can be cleared. */
-const CLEARABLE = ['NOTE', 'NOT_NEEDED', 'NOT_DELIVERED', 'DRIVER_DID_NOT_GO', 'PUT_BACK'];
+const CLEARABLE = ['NOTE', 'NOT_NEEDED', 'NOT_DELIVERED', 'DRIVER_DID_NOT_GO', 'PUT_BACK', 'AMOUNTS_CHANGED'];
 
 /**
  * Load recovery (section 98, slice 1a): a load whose driver can't deliver it, who works on it and what happened. Drivers are typed,
@@ -37,7 +38,7 @@ const CLEARABLE = ['NOTE', 'NOT_NEEDED', 'NOT_DELIVERED', 'DRIVER_DID_NOT_GO', '
  */
 @Injectable()
 export class LoadRecoveryService {
- constructor(private readonly db: DataSource, private readonly drivers: LoadRecoveryDriversService, private readonly stops: LoadRecoveryStopsService) {}
+ constructor(private readonly db: DataSource, private readonly drivers: LoadRecoveryDriversService, private readonly stops: LoadRecoveryStopsService, private readonly amounts: LoadRecoveryAmountsService) {}
 
  async list(user: User, query: LoadRecoveryListQuery) {
   requireLoadRecovery(user);
@@ -87,20 +88,20 @@ export class LoadRecoveryService {
   requireLoadRecovery(user);
   const [row]: (LoadRecoveryRow & { driverName: string; phone: string | null; truckNumber: string; loadNumber: string | null; mc: string; milesDriven: number | null })[] = await this.db.query(`SELECT ${COLUMNS} FROM ${FROM} WHERE r.id = $1`, [id]);
   if (!row) throw new NotFoundException();
-  const over = ['FINISHED', 'NOT_NEEDED'].includes(row.status), [{ asked, given, earlier, driving }, had, stopped, putBack] = await Promise.all([this.drivers.read(id), milesBy(this.db, id), lastStopped(this.db, row), this.stops.putBackTo(row)]), miles = priceMilesOf({ ...row, others: had.others });
+  const over = ['FINISHED', 'NOT_NEEDED'].includes(row.status), [{ asked, given, earlier, driving }, had, stopped, putBack, money] = await Promise.all([this.drivers.read(id), milesBy(this.db, id), lastStopped(this.db, row), this.stops.putBackTo(row), this.amounts.read(id)]), miles = priceMilesOf({ ...row, others: had.others });
   // The history keeps a driver's and a Safety person's row, never their name, so a name that is emptied goes from it too.
-  const [events, own, theirs] = await Promise.all([this.db.query(`SELECT e.id, e.kind, e.body, e.shared, e.metadata, dr.name AS driver, ${NAME('sa')} AS safety, ${NAME('a')} AS "by", e."createdAt", e."clearedAt", ${NAME('b')} AS "clearedBy", e."clearReason", (e.body IS NOT NULL AND e.kind = ANY($2)) AS clearable
+  const [events, own, theirs] = await Promise.all([this.db.query(`SELECT e.id, e.kind, e.body, e.shared, e.metadata, dr.name AS driver, pd.name AS payer, ${NAME('sa')} AS safety, ${NAME('a')} AS "by", e."createdAt", e."clearedAt", ${NAME('b')} AS "clearedBy", e."clearReason", (e.body IS NOT NULL AND e.kind = ANY($2)) AS clearable
     FROM load_recovery_events e LEFT JOIN users a ON a.id = e."actorId" LEFT JOIN users b ON b.id = e."clearedBy"
-     LEFT JOIN load_recovery_drivers dr ON dr.id = (e.metadata->>'driverId')::uuid LEFT JOIN users sa ON sa.id = (e.metadata->>'safetyUserId')::uuid WHERE e."recoveryId" = $1 ORDER BY e.seq DESC`, [id, CLEARABLE]),
+     LEFT JOIN load_recovery_drivers dr ON dr.id = (e.metadata->>'driverId')::uuid LEFT JOIN load_recovery_drivers pd ON pd.id = (e.metadata->>'payerId')::uuid LEFT JOIN users sa ON sa.id = (e.metadata->>'safetyUserId')::uuid WHERE e."recoveryId" = $1 ORDER BY e.seq DESC`, [id, CLEARABLE]),
    // Once it is finished or not needed, neither warning asks anything of anyone.
    // Waiting for its amounts keeps nobody busy, so only the same load is still worth saying.
    over ? { reported: [], busy: [] } : this.matches(row.status === 'AMOUNTS' ? { loadNumber: row.loadNumber, mcId: row.mcId } : row, id),
    row.status === 'ON_THE_WAY' && given?.kind === 'RECOVERY' ? this.matches({ driverName: given.name, phone: given.phone, truckNumber: given.truckNumber }, id) : { busy: [] }]);
   const warnings = { reported: own.reported, busy: [...own.busy, ...theirs.busy.filter(item => !own.busy.some(other => other.id === item.id && other.name === item.name))] };
-  return { recovery: { ...row, numberLabel: loadRecoveryNumber(row.number) }, events, warnings, mine: row.managerId === user.id, asked: row.status === 'FINDING' ? asked : [], given, driving, earlier, offer: miles && offerOf(miles), firstPayCents: firstPayOf(row),
+  return { recovery: { ...row, numberLabel: loadRecoveryNumber(row.number) }, events, warnings, mine: row.managerId === user.id, asked: row.status === 'FINDING' ? asked : [], given, driving, earlier, offer: miles && offerOf(miles), firstPayCents: (row.deliveredAt && money.amounts?.people[0].byMilesCents) || firstPayOf(row), money,
    // Whose truck stopped last: another driver can take the load by driving it, and the broker is asked about any other truck or MC.
    stopped: { ...stopped, mc: stopped.mcId === row.mcId ? row.mc : earlier.find(one => one.id === stopped.id)?.mc ?? null },
-   can: { notNeeded: ['NEW', 'FINDING'].includes(row.status) && !earlier.length, putBack } };
+   can: { notNeeded: ['NEW', 'FINDING'].includes(row.status) && !earlier.length && !money.costs.length, putBack } };
  }
 
  /** New load recovery: whoever starts it is its recovery manager, and it begins in Finding a driver. */
@@ -187,6 +188,7 @@ export class LoadRecoveryService {
    const recovery = await lockRecovery(em, id, dto.version);
    const [{ given }]: { given: boolean }[] = await em.query(`SELECT EXISTS(SELECT 1 FROM load_recovery_drivers WHERE "recoveryId" = $1 AND ${HAD_LOAD}) AS given`, [id]);
    if (!['NEW', 'FINDING'].includes(recovery.status) || given) throw new ConflictException('Only a load nobody else has had can be marked as not needed.');
+   if ((await em.query(`SELECT 1 FROM load_recovery_costs WHERE "recoveryId" = $1 AND "removedAt" IS NULL LIMIT 1`, [id])).length) throw new ConflictException('This load has costs. Remove them with Edit amounts first, or choose First driver can continue.');
    await em.query(`UPDATE load_recoveries SET status = 'NOT_NEEDED' WHERE id = $1`, [id]);
    await freeDrivers(em, id);
    await addEvent(em, user, id, 'NOT_NEEDED', dto.reason);
@@ -213,11 +215,14 @@ export class LoadRecoveryService {
     await addEvent(em, user, id, 'NOTE_CLEARED', dto.reason);
     return { id, version: await movedVersion(em, id) };
    }
-   const [event]: { kind: string; body: string | null }[] = await em.query(`SELECT kind, body FROM load_recovery_events WHERE id = $1 AND "recoveryId" = $2`, [dto.eventId, id]);
+   const [event]: { kind: string; body: string | null; metadata: { costId?: string; about?: string; driverId?: string } }[] = await em.query(`SELECT kind, body, metadata FROM load_recovery_events WHERE id = $1 AND "recoveryId" = $2`, [dto.eventId, id]);
    if (!event || !CLEARABLE.includes(event.kind)) throw new NotFoundException();
    if (event.body === null) throw new ConflictException('This note was already cleared.');
    await em.query(`UPDATE load_recovery_events SET body = NULL, "clearedAt" = now(), "clearedBy" = $2, "clearReason" = $3 WHERE id = $1`, [dto.eventId, user.id, dto.reason]);
-   return { id, version: recovery.version };
+   // Why a cost was moved stands on the cost as well: it goes from there too, and an Edit amounts opened before can't save it again.
+   const [, onCost] = await em.query(`UPDATE load_recovery_costs SET reason = NULL WHERE id = $1 AND reason = $2`, [event.metadata.costId ?? null, event.body]);
+   const [, onChoice] = await em.query(`UPDATE load_recovery_choices SET reason = NULL WHERE "recoveryId" = $1 AND about = $2 AND "driverId" IS NOT DISTINCT FROM $3::uuid AND reason = $4`, [id, event.metadata.about ?? null, event.metadata.driverId ?? null, event.body]);
+   return { id, version: onCost || onChoice ? await movedVersion(em, id) : recovery.version };
   });
  }
 
