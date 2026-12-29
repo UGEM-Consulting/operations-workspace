@@ -6,7 +6,7 @@ import { offerOf } from './amounts';
 import { checkTicks, type DriverRow, driverRow, first, firstDriver, holder, lastStopped, milesBy, savedMiles, ticksKept } from './holders';
 import type { CarrierDto, ContinueDto, DidNotGoDto, PutBackDto, StoppedAgainDto, StoppedDto, StopDto } from './load-recovery.dto';
 import { loadRecoveryNumber } from './number';
-import { addEvent, type LoadRecoveryRow, lockRecovery, movedVersion, type Q, requireLoadRecovery, same, sameSql, type Saved } from './store';
+import { addEvent, BUSY, type LoadRecoveryRow, lockRecovery, movedVersion, type Q, requireLoadRecovery, same, sameSql, type Saved } from './store';
 
 const words = (miles: number) => miles.toLocaleString('en-US');
 /** "Lakeside Carriers, LLC" and "LAKESIDE CARRIERS" are one company. */
@@ -31,16 +31,17 @@ export class LoadRecoveryStopsService {
    await em.query(`UPDATE load_recovery_drivers SET "stoppedAt" = coalesce("stoppedAt", $2) WHERE "recoveryId" = $1 AND kind = 'FIRST'`, [id, recovery.stoppedAt]);
    await em.query(`UPDATE load_recoveries SET status = 'FINDING', "stoppedAt" = $2, "stoppedDriverId" = $3 WHERE id = $1`, [id, dto.stoppedAt, row.id]);
    await this.askAgain(em, id);
-   await addEvent(em, user, id, row.kind === 'CARRIER' ? 'CARRIER_STOPPED' : 'DRIVER_STOPPED', null, { driverId: row.id, ...this.stopFacts(dto), payCents: dto.pay });
+   await addEvent(em, user, id, 'DRIVER_STOPPED', null, { driverId: row.id, problem: dto.problem, miles: dto.miles, payCents: dto.pay });
   });
  }
+
  /** They never drove with the load: no miles, no pay, and what the others answered still holds. */
  async didNotGo(user: User, id: string, driverId: string, dto: DidNotGoDto): Promise<Saved> {
   return this.change(user, id, dto.version, async (em, recovery) => {
    const row = await this.has(em, recovery, driverId);
    await em.query(`UPDATE load_recovery_drivers SET outcome = 'DID_NOT_GO', miles = 0, "payCents" = 0, "freeAt" = now() WHERE id = $1`, [row.id]);
    await em.query(`UPDATE load_recoveries SET status = 'FINDING' WHERE id = $1`, [id]);
-   await addEvent(em, user, id, row.kind === 'CARRIER' ? 'CARRIER_DID_NOT_GO' : 'DRIVER_DID_NOT_GO', dto.reason, { driverId: row.id });
+   await addEvent(em, user, id, 'DRIVER_DID_NOT_GO', dto.reason, { driverId: row.id });
   });
  }
 
@@ -69,13 +70,12 @@ export class LoadRecoveryStopsService {
  async firstStoppedAgain(user: User, id: string, dto: StoppedAgainDto): Promise<Saved> {
   return this.change(user, id, dto.version, async (em, recovery) => {
    const row = await this.firstDriving(em, recovery), who = first(row.name), { milesDriven, others } = await milesBy(em, id), had = milesDriven ?? 0;
-   const most = recovery.wholeMiles === null ? null : recovery.wholeMiles - others.reduce((sum, miles) => sum + miles, 0);
-   if (dto.miles < had) throw new BadRequestException(`Type all the miles ${who} drove: at least the ${words(had)} from before.`);
-   if (most !== null && dto.miles >= most) throw new BadRequestException(`Type the miles ${who} drove in all: fewer than ${words(most)}, or mark the load as delivered.`);
+   const most = recovery.wholeMiles === null ? 9999 : recovery.wholeMiles - others.reduce((sum, miles) => sum + miles, 0) - 1;
+   if (dto.miles < had || dto.miles > most) throw new BadRequestException(`Type all the miles ${who} drove: from ${words(had)} to ${words(most)}. If ${who} drove the rest of the trip, mark the load as delivered.`);
    await em.query(`UPDATE load_recovery_drivers SET miles = $2, "expectedAt" = NULL, "stoppedAt" = NULL, "stopProblem" = $3, "stopReason" = $4 WHERE id = $1`, [row.id, dto.miles, ...this.problem(dto)]);
    await em.query(`UPDATE load_recoveries SET status = 'FINDING', "stoppedAt" = $2, "stoppedDriverId" = NULL WHERE id = $1`, [id, dto.stoppedAt]);
    await this.askAgain(em, id);
-   await addEvent(em, user, id, 'FIRST_STOPPED_AGAIN', null, { driverId: row.id, ...this.stopFacts(dto) });
+   await addEvent(em, user, id, 'FIRST_STOPPED_AGAIN', null, { driverId: row.id, problem: dto.problem, miles: dto.miles });
   });
  }
 
@@ -129,7 +129,7 @@ export class LoadRecoveryStopsService {
  /** A driver it would make busy who is busy on another recovery by now. Drivers are typed, so one is the same person only by name with the phone or the truck too. */
  private async elsewhere(q: Q, id: string, endId: string): Promise<PutBack['blockedBy']> {
   const [row]: { id: string; number: number; name: string }[] = await q.query(`SELECT r.id, r.number, mine.name FROM load_recovery_drivers mine
-    JOIN load_recovery_drivers d ON d."recoveryId" <> mine."recoveryId" AND d.kind <> 'CARRIER' AND d."busyAt" IS NOT NULL AND d."freeAt" IS NULL AND ${sameSql('d.name')} = ${sameSql('mine.name')}
+    JOIN load_recovery_drivers d ON d."recoveryId" <> mine."recoveryId" AND ${BUSY('d')} AND ${sameSql('d.name')} = ${sameSql('mine.name')}
      AND (${phoneSqlOf('d.phone')} = ${phoneSqlOf('mine.phone')} OR ${sameSql('d."truckNumber"')} = ${sameSql('mine."truckNumber"')})
     JOIN load_recoveries r ON r.id = d."recoveryId"
    WHERE mine."recoveryId" = $1 AND mine.kind <> 'CARRIER' AND mine."freeAt" = (SELECT "createdAt" FROM load_recovery_events WHERE id = $2) ORDER BY r.number LIMIT 1`, [id, endId]);
@@ -158,12 +158,13 @@ export class LoadRecoveryStopsService {
   return em.query(`UPDATE load_recovery_drivers SET "expectedAt" = $2, "truckNumber" = $3, "truckType" = $4${asked ? ', "safetyUserId" = $5, "safetyAskedBy" = $6' : ''} WHERE id = $1`, [driverId, dto.expectedAt, dto.truckNumber, dto.truckType, ...(asked ? [dto.safetyUserId, user.id] : [])]);
  }
  private who(row: DriverRow) { return row.kind === 'CARRIER' ? row.name ?? 'the carrier' : first(row.name); }
+ /** Why a driver couldn't go on can be about their health: it is on their row only, where it can be corrected, never in the history. */
  private problem(dto: StopDto) { return [dto.problem, dto.problem === 'DRIVER' ? dto.problemReason : null]; }
- private stopFacts(dto: StopDto) { return { problem: dto.problem, ...(dto.problem === 'DRIVER' ? { reason: dto.problemReason } : {}), miles: dto.miles }; }
  /** The load is somewhere else with fewer miles left, so what the drivers asked said about it no longer holds. The history keeps it. */
  private askAgain(em: Q, id: string) { return em.query(`UPDATE load_recovery_drivers SET answer = 'WAITING', "wantsCents" = NULL, "emptyMiles" = NULL WHERE "recoveryId" = $1 AND kind = 'ASKED' AND "removedAt" IS NULL`, [id]); }
+ /** The MCs Add a driver you asked offers: an accounts-only MC has no drivers of ours. */
  private async notOurs(em: Q, dto: CarrierDto) {
-  const names: { name: string }[] = await em.query(`SELECT name FROM mcs WHERE "archivedAt" IS NULL`), ours = names.find(mc => company(mc.name) === company(dto.carrier));
+  const names: { name: string }[] = await em.query(`SELECT name FROM mcs WHERE "archivedAt" IS NULL AND NOT "accountsOnly"`), ours = names.find(mc => company(mc.name) === company(dto.carrier));
   if (ours) throw new BadRequestException(`${ours.name} is one of our MCs. Choose Add a driver you asked, and add its driver.`);
   if (!dto.notOurs) throw new BadRequestException('Check that this isn’t one of our drivers or MCs, then tick this.');
  }

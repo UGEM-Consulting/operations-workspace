@@ -32,6 +32,8 @@ export async function movedVersion(em: Q, id: string) {
 export async function addEvent(q: Q, user: User, id: string, kind: string, body: string | null = null, metadata: Record<string, unknown> = {}, shared = false) {
  await q.query(`INSERT INTO load_recovery_events ("recoveryId", kind, body, metadata, shared, "actorId") VALUES ($1, $2, $3, $4, $5, $6)`, [id, kind, body, metadata, shared, user.id]);
 }
+/** A driver a recovery keeps busy, for the alias of load_recovery_drivers. A carrier is no driver of ours. */
+export const BUSY = (alias: string) => `${alias}.kind <> 'CARRIER' AND ${alias}."busyAt" IS NOT NULL AND ${alias}."freeAt" IS NULL`;
 /** Nobody is kept busy by it any more: it was delivered, not delivered or not needed. */
 export const freeDrivers = (em: Q, id: string) => em.query(`UPDATE load_recovery_drivers SET "freeAt" = now() WHERE "recoveryId" = $1 AND "busyAt" IS NOT NULL AND "freeAt" IS NULL`, [id]);
 /** The version it has now, when nothing was changed. */

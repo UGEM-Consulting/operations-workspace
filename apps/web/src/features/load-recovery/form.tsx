@@ -12,7 +12,7 @@ import { PendingHint } from '@/components/ui/pending-hint';
 import { useToast } from '@/components/ui/toast';
 import { PageHeader } from '@/components/workspace-ui';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
-import { busyWords, FORM_ORDER, formProblems, PROBLEMS, REASONS, type Choice, type RecoveryOptions, type RecoveryRow, type RecoveryWarnings } from './types';
+import { busyWords, FORM_ORDER, formProblems, PROBLEMS, REASON_HINT, REASONS, type Choice, type RecoveryOptions, type RecoveryRow, type RecoveryWarnings } from './types';
 
 const NO_WARNINGS: RecoveryWarnings = { reported: [], busy: [] };
 const FIELDS = ['driverName', 'truckNumber', 'truckType', 'trailerNumber', 'phone', 'mcId', 'dispatcherId', 'problem', 'problemReason', 'note', 'exactPlace', 'loadNumber', 'broker', 'deliveryDue', 'claimNumber'] as const;
@@ -60,7 +60,7 @@ function Fields({ options, row, errors, problem, setProblem }: { options: Recove
     </div>
     <RadioGroup name="problem" label="What happened?" options={PROBLEMS} value={problem} onChange={setProblem} />
     {problem === 'DRIVER' && <Select name="problemReason" label="Reason" width="full" placeholder="Choose the reason" defaultValue={row?.problemReason ?? ''} options={REASONS} error={errors.problemReason} required
-      hint="Safety and recovery managers see the reason. Dispatch and team leads see only “Driver can’t continue”. No medical details." />}
+      hint={REASON_HINT} />}
     {problem === 'ACCIDENT' && <Input name="claimNumber" label="Claim number" optional width="full" hint="Like C-0013, if there is a claim." defaultValue={row?.claimNumber ?? ''} error={errors.claimNumber} maxLength={10} autoComplete="off" />}
     <div className={pair}>
       {isNew && <Input name="stoppedAt" label="Stopped at, city and state" width="full" hint="City only, like Amarillo, TX." error={errors.stoppedAt} maxLength={60} autoComplete="off" required />}

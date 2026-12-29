@@ -15,8 +15,9 @@ export function offerOf({ priceCents, wholeMiles, milesDriven, others }: PriceMi
  const driven = [milesDriven, ...others], drivenCents = total(driven.map(miles => share(priceCents, miles, wholeMiles)));
  return { milesLeft: wholeMiles - total(driven), payCents: priceCents - drivenCents, perMileCents: share(priceCents, 1, wholeMiles) };
 }
-/** The first driver's pay by miles, for the miles they drove. */
-export const firstPayOf = ({ priceCents, wholeMiles, milesDriven }: PriceMiles) => share(priceCents, milesDriven, wholeMiles);
+/** The first driver's pay by miles, for the miles they drove, also once every mile was driven. */
+export const firstPayOf = ({ priceCents, wholeMiles, milesDriven }: { priceCents: number | null; wholeMiles: number | null; milesDriven: number | null }) =>
+ priceCents && wholeMiles && milesDriven !== null && milesDriven <= wholeMiles ? share(priceCents, milesDriven, wholeMiles) : null;
 export type Offer = ReturnType<typeof offerOf>;
 /** Agreed pay above pay by miles is extra pay; below it, a saving (less than zero). */
 export const extraOf = (offer: Offer, agreedCents: number) => agreedCents - offer.payCents;

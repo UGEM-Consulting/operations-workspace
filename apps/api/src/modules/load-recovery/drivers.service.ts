@@ -47,16 +47,17 @@ export class LoadRecoveryDriversService {
    if (!['FINDING', 'ON_THE_WAY'].includes(recovery.status)) throw new ConflictException(recovery.status === 'NEW' ? 'Press Start to work on it first.' : 'The price and miles can’t be changed here any more.');
    const row = await firstDriver(em, id), driven = row.miles, { others } = await milesBy(em, id), later = others.reduce((sum, miles) => sum + miles, 0);
    // Once someone stopped after the first driver, this is still where the first driver stopped: the recovery's own place is the last stop.
-   const was = { ...recovery, stoppedAt: row.stoppedAt ?? recovery.stoppedAt };
+   const was = { ...recovery, stoppedAt: row.stoppedAt ?? recovery.stoppedAt }, last = row.stoppedAt && dto.lastStoppedAt || recovery.stoppedAt;
    const next = { priceCents: dto.price ?? null, wholeMiles: dto.wholeMiles ?? null, origin: dto.origin || null, deliversTo: dto.deliversTo || null, stoppedAt: dto.stoppedAt }, milesDriven = dto.milesDriven ?? null;
-   if (next.wholeMiles !== null && milesDriven !== null && milesDriven + later >= next.wholeMiles) throw new BadRequestException(later ? `The miles driven must be fewer than the whole trip, with the ${later.toLocaleString('en-US')} driven after ${first(row.name)}.` : 'The miles driven must be fewer than the whole trip.');
+   if (next.wholeMiles !== null && milesDriven !== null && milesDriven + later >= next.wholeMiles) throw new BadRequestException(`The miles driven must be fewer than the whole trip.${later ? ` Count the ${later.toLocaleString('en-US')} miles driven after ${first(row.name)} too.` : ''}`);
    if ((others.length || await holder(em, id)) && !priceMilesOf({ ...next, milesDriven, others })) throw new BadRequestException('Another driver or a carrier has had the load, so the price and miles can’t be empty.');
    const changed = (Object.keys(next) as (keyof typeof next)[]).filter(field => next[field] !== was[field]);
-   if (!changed.length && driven === milesDriven) return { id, version: recovery.version };
-   await em.query(`UPDATE load_recoveries SET "priceCents" = $2, "wholeMiles" = $3, origin = $4, "deliversTo" = $5, "stoppedAt" = $6 WHERE id = $1`, [id, next.priceCents, next.wholeMiles, next.origin, next.deliversTo, row.stoppedAt ? recovery.stoppedAt : next.stoppedAt]);
+   if (!changed.length && driven === milesDriven && last === recovery.stoppedAt) return { id, version: recovery.version };
+   await em.query(`UPDATE load_recoveries SET "priceCents" = $2, "wholeMiles" = $3, origin = $4, "deliversTo" = $5, "stoppedAt" = $6 WHERE id = $1`, [id, next.priceCents, next.wholeMiles, next.origin, next.deliversTo, row.stoppedAt ? last : next.stoppedAt]);
+   if (last !== recovery.stoppedAt) await em.query(`UPDATE load_recovery_drivers SET "stoppedAt" = $2 WHERE id = $1`, [recovery.stoppedDriverId, last]);
    if (row.stoppedAt && changed.includes('stoppedAt')) await em.query(`UPDATE load_recovery_drivers SET "stoppedAt" = $2 WHERE id = $1`, [row.id, next.stoppedAt]);
    if (driven !== milesDriven) await em.query(`UPDATE load_recovery_drivers SET miles = $2 WHERE "recoveryId" = $1 AND kind = 'FIRST'`, [id, milesDriven]);
-   await addEvent(em, user, id, 'PRICE_MILES_CHANGED', null, { fields: [...changed, ...(driven === milesDriven ? [] : ['milesDriven'])] });
+   await addEvent(em, user, id, 'PRICE_MILES_CHANGED', null, { fields: [...changed, ...(driven === milesDriven ? [] : ['milesDriven']), ...(last === recovery.stoppedAt ? [] : ['lastStoppedAt'])] });
    return { id, version: await movedVersion(em, id) };
   });
  }
@@ -109,7 +110,7 @@ export class LoadRecoveryDriversService {
    await em.query(`UPDATE load_recovery_drivers SET kind = 'RECOVERY', "truckNumber" = $2, "truckType" = $3, "agreedCents" = $4, "expectedAt" = $5, "emptyMiles" = $6, "emptyRateCents" = $7, "safetyUserId" = $8, "safetyAskedBy" = $9, "busyAt" = now() WHERE id = $1`,
     [driverId, truck.truckNumber, truck.truckType, dto.pay, dto.expectedAt, dto.emptyMiles ?? null, dto.emptyMiles ? dto.emptyRate : null, dto.safetyUserId, user.id]);
    await em.query(`UPDATE load_recoveries SET status = 'ON_THE_WAY' WHERE id = $1`, [id]);
-   await addEvent(em, user, id, 'LOAD_GIVEN', null, { driverId, agreedCents: dto.pay, ...ticksKept(dto, truck.truckNumber) });
+   await addEvent(em, user, id, 'LOAD_GIVEN', null, { driverId, agreedCents: dto.pay, take: dto.take, ...ticksKept(dto, truck.truckNumber) });
    return { id, version: await movedVersion(em, id) };
   });
  }

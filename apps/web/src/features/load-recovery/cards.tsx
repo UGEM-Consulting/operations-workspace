@@ -53,7 +53,7 @@ export function PriceMilesCard({ row, offer, earlier, busy, onEdit, className }:
 /** The first driver has the load again, or had it at the end. */
 export function DrivingCard({ row, driver, busy, onEdit }: { row: RecoveryRow; driver: RecoveryDriver; busy: boolean; onEdit?: () => void }) {
   const name = row.driverName ?? 'A former driver', expected = dueWords(driver.expectedAt);
-  return <Card><CardHeader title={onEdit ? 'First driver is driving again' : 'First driver drove on'} actions={onEdit && <Button size="sm" variant="outline" className={small} disabled={busy} aria-label="Edit the first driver’s drive" onClick={onEdit}>Edit</Button>} />
+  return <Card><CardHeader title={onEdit ? 'First driver is driving again' : 'First driver drove again'} actions={onEdit && <Button size="sm" variant="outline" className={small} disabled={busy} aria-label="Edit first driver is driving again" onClick={onEdit}>Edit</Button>} />
     <CardBody><DescriptionList layout="rows" items={[{ label: 'Driver', value: `${name}${row.truckNumber ? ` · Truck ${row.truckNumber}` : ''}` }, { label: 'Phone', value: row.phone && <Tel phone={row.phone} name={name} />, emptyLabel: 'No phone given' },
       { label: 'Expected', value: expected && `${expected}, receiver’s time` }, SAFETY(driver)]} /></CardBody></Card>;
 }

@@ -1371,13 +1371,37 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-29 | S98 slice 2a | architect, engineer | duplicated-rule | Later | Truck numbers compared two ways | fixed |
 | 2026-12-29 | S98 slice 2a | architect | duplicated-rule | Later | Safety’s people in SQL twice | fixed |
 | 2026-12-29 | S98 slice 2a | privacy | privacy-scope | Later | Area doc says history holds no values; 2a’s events do | fixed |
-| 2026-12-29 | S98 slice 2a | engineer | missing-state | Later | Correcting the stopped truck leaves the recovery driver’s copy | open: slice 2b |
-| 2026-12-29 | S98 slice 2a | architect | duplicated-rule | Later | No tick cases in the form table; two debounced callers and error handlers | open: slice 2b |
+| 2026-12-29 | S98 slice 2a | engineer | missing-state | Later | Correcting the stopped truck leaves the recovery driver’s copy | fixed in 2b |
+| 2026-12-29 | S98 slice 2a | architect | duplicated-rule | Later | No tick cases in the form table; two debounced callers and error handlers | open: slice 3a |
 | 2026-12-29 | S98 slice 2a | ux | demo-gap | Later | LR-0011 delivered with no price or miles | fixed |
 | 2026-12-29 | S98 slice 2a | engineer, architect, ux | stale-version | Later | Dialogs send the live version; no trigger found | fixed |
 | 2026-12-29 | S98 slice 2a | tests | test-gap | Later | Late never tested false on time; three forms not in the table | fixed |
 | 2026-12-29 | S98 slice 2a (pass 2) | wording | wording | Should fix | “By miles” in Not delivered means something else than Pay by miles | fixed |
 | 2026-12-29 | S98 slice 2a (pass 2) | wording | wording | Later | “Of the 500 miles for $3,000.00” doesn’t say it is what was agreed | fixed |
+
+### Section 98 slice 2b, another stop, a carrier and Put back (Dec 29)
+| Date | Reference | Reviewer | Type | Severity | Finding | Fix |
+|---|---|---|---|---|---|---|
+| 2026-12-29 | S98 slice 2b | architect, engineer | refusal-order | Should fix | Edit details changes a truck without asking Safety; its 409 drops what was typed | fixed |
+| 2026-12-29 | S98 slice 2b | engineer | missing-state | Should fix | First driver’s pay disappears once they finish the load | fixed |
+| 2026-12-29 | S98 slice 2b | ux, architect | missing-state | Should fix | What happened mixes the first stop with the next one | fixed |
+| 2026-12-29 | S98 slice 2b | ux, engineer | missing-state | Should fix | A later stop’s place can’t be corrected | fixed; its miles and pay with 3a |
+| 2026-12-29 | S98 slice 2b | engineer, architect, security | missing-state | Should fix | A carrier named like an accounts-only MC can’t be recorded | fixed |
+| 2026-12-29 | S98 slice 2b | wording, ux | wording | Should fix | Stop dialog doesn’t say answers are removed | fixed |
+| 2026-12-29 | S98 slice 2b | wording | wording | Should fix | Not needed names a menu item New doesn’t have | fixed |
+| 2026-12-29 | S98 slice 2b | wording | wording | Should fix | Miles refusals differ on page and API | fixed |
+| 2026-12-29 | S98 slice 2b | privacy | privacy-scope | Should fix | Who sees a stop’s reason missing from field and doc | fixed: also out of the history |
+| 2026-12-29 | S98 slice 2b | accessibility | accessibility | Should fix | Focus lost after Carrier, Add price and miles, Cancel | fixed |
+| 2026-12-29 | S98 slice 2b | tests | test-gap | Should fix | Put back after a second stop, first driver after others, carrier endings untested | fixed |
+| 2026-12-29 | S98 slice 2b | tests | test-gap | Should fix | 8 new routes missing from 403, 404 and wrong-state tests | fixed |
+| 2026-12-29 | S98 slice 2b | database | db-integrity | Later | One open holder per recovery isn’t a unique index | fixed |
+| 2026-12-29 | S98 slice 2b | tests | test-gap | Later | Stale version on 7 routes, two at once | fixed |
+| 2026-12-29 | S98 slice 2b | privacy | privacy-scope | Later | A stop’s reason can’t be corrected | open: slice 8 |
+| 2026-12-29 | S98 slice 2b | ux | demo-gap | Later | Three new states not in the demo | fixed for stopped again; open for Put back blocked and to Finding a driver |
+| 2026-12-29 | S98 slice 2b | accessibility | accessibility | Later | Changing the truck clears ticks silently | fixed |
+| 2026-12-29 | S98 slice 2b | wording | wording | Later | Drove on, miles from before, where it stopped | fixed |
+| 2026-12-29 | S98 slice 2b | architect | duplicated-rule | Later | Busy condition and clearable kinds written twice | fixed |
+| 2026-12-29 | S98 slice 2b | architect | scope-value | Later | Share `change()` before 3a | open: slice 3a |
 
 ## Proposed checks
 
@@ -1623,6 +1647,12 @@ From S98 slice 1b (Dec 29):
 - **deploy-overlap:** a script that fails when an added docs line says “same deploy” or “must not reach production” and release:list wouldn't print it (also S94 design and S97 slice 1).
 - **missing-state:** one test over every outbox that a row given up while being claimed has the same follow-up as one that fails its fifth try.
 - **test-gap, privacy-scope:** the list of every group purpose (S98 design) also answers what a tap and a captioned command do there.
+
+From S98 slice 2b (Dec 29):
+- **accessibility:** the focus check on cancelling a dialog opened from a menu also follows a dialog that opens another (also S98 slices 1a and 2a, S83 slice 2, S85 slice 3, S92).
+- **test-gap:** for each controller, every changing route in route-roles.json appears in its suite’s 403 and older-version tables (also S98 slice 2a).
+- **wording, duplicated-rule:** form-values.json also holds the expected sentence for each bad value, checked on the page and the API (also S98 slices 1a and 2a).
+- **stale-version:** `isStale` accepts only the “changed since you opened it” refusal, with a test that other 409s keep Save (also S98 slice 1a, S92, S95 slices 1, 3 and 5).
 
 From S98 slice 2a (Dec 29):
 - **accessibility:** build the focus check on cancelling a dialog opened from a row’s menu (also S83 slice 2, S85 slice 3, S92 design, S92 slice 1, S98 slice 1a).

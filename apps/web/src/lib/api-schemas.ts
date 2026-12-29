@@ -400,7 +400,7 @@ export const loadRecoveryDetailSchema = z.looseObject({ recovery: loadRecoveryRo
   driving: recoveryDriver.nullable(), earlier: z.array(recoveryDriver), firstPayCents: z.number().nullable(), stopped: z.looseObject({ id: text, name: nullableText, carrier: z.boolean(), truckNumber: nullableText, truckType: nullableText, mcId: nullableText, mc: nullableText }),
   can: z.looseObject({ notNeeded: z.boolean(), putBack: z.looseObject({ to: text, blockedBy: z.looseObject({ id: text, numberLabel: text, name: text }).nullable() }).nullable() }),
   offer: z.looseObject({ milesLeft: z.number(), payCents: z.number(), perMileCents: z.number() }).nullable(),
-  events: z.array(z.looseObject({ id: text, kind: text, body: nullableText, shared: z.boolean(), metadata: fields, by: nullableText, createdAt: text, clearedAt: nullableText })),
+  events: z.array(z.looseObject({ id: text, kind: text, body: nullableText, shared: z.boolean(), metadata: fields, by: nullableText, createdAt: text, clearedAt: nullableText, clearable: z.boolean() })),
   warnings: z.looseObject({ reported: z.array(z.looseObject({ id: text, numberLabel: text })), busy: z.array(z.looseObject({ id: text, numberLabel: text, name: text })) }) });
 // Section 50: insurance, claims and company documents. Only the fields the pages rely on are checked.
 const mcDocument = z.looseObject({ id: text, kind: text, createdAt: text, replacedAt: nullableText, pageCount: z.number() });

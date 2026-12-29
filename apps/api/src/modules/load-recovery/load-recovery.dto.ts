@@ -92,6 +92,8 @@ export class PriceMilesDto extends LoadRecoveryVersionDto {
  @Maybe() @Miles(WHOLE, 1) wholeMiles?: number | null;
  @Maybe() @Miles('Type the miles driven in whole miles, like 500.') milesDriven?: number | null;
  @Place() stoppedAt!: string;
+ /** Where the driver who stopped last stopped, once someone stopped after the first driver. */
+ @IsOptional() @Place() lastStoppedAt?: string;
  @Maybe() @Place() origin?: string | null;
  @Maybe() @Place() deliversTo?: string | null;
 }

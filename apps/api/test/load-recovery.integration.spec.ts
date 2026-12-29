@@ -60,6 +60,12 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   const given = async (over: Row = {}) => { const made = await asked(); await send('post', `/${made.id}/drivers/${made.driver}/give`, { ...giving(over), version: 3 }, 200); return made; };
   const version = async (id: string) => (await get(`/${id}`)).recovery.version as number;
 
+  // Slice 2b. Jo has the load at version 4: 500 miles left of 1,000, for $3,000.
+  const stop = (over: Row = {}): Row => ({ problem: 'TRUCK', stoppedAt: 'Des Moines, IA', miles: '200', pay: '1200', ...over });
+  const carrying = (over: Row = {}): Row => ({ carrier: 'Granite Haul', price: '1600', phone: '(202) 555-0166', expectedAt: '2026-12-29T09:00', notOurs: true, ...over });
+  const going = (over: Row = {}): Row => ({ expectedAt: '2026-12-29T07:00', truckNumber: '112', truckType: 'SEMI', safetyUserId: users.safety.id, safetyOk: true, hoursOk: true, ...over });
+  const kinds = async (id: string) => (await get(`/${id}`)).events.map((event: Row) => event.kind);
+
   beforeAll(async () => {
     env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000', WEB_ORIGIN: 'http://localhost:3000',
       SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600, MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64') });
@@ -160,7 +166,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     const missing = randomUUID();
     await agents.riley.get(`/api/load-recoveries/${missing}`).set(headers).expect(404);
     await send('patch', `/${missing}`, { ...form(), version: 1 }, 404);
-    for (const [path, body] of [['start', { version: 1 }], ['manager', { version: 1 }], ['not-needed', { version: 1, reason: 'Fixed' }], ['calculate', {}], ['drivers', { ...jo(), version: 1 }], ['delivered', { version: 1, deliveredAt: '2026-01-02T08:00' }], ['not-delivered', { version: 1, reason: 'Lost' }], ['notes', { note: 'Fictional' }], ['notes/clear', { reason: 'Wrong' }]] as [string, Row][]) await send('post', `/${missing}/${path}`, body, 404);
+    for (const [path, body] of [['start', { version: 1 }], ['manager', { version: 1 }], ['not-needed', { version: 1, reason: 'Fixed' }], ['calculate', {}], ['drivers', { ...jo(), version: 1 }], ['delivered', { version: 1, deliveredAt: '2026-01-02T08:00' }], ['not-delivered', { version: 1, reason: 'Lost' }], ['notes', { note: 'Fictional' }], ['notes/clear', { reason: 'Wrong' }], [`drivers/${missing}/stopped`, { ...stop(), version: 1 }], [`drivers/${missing}/did-not-go`, { version: 1, reason: 'No' }], ['first-continues', { ...going(), version: 1 }], ['first-stopped', { ...stop({ pay: undefined }), version: 1 }], ['carrier', { ...carrying(), version: 1 }], ['put-back', { version: 1, reason: 'No' }]] as [string, Row][]) await send('post', `/${missing}/${path}`, body, 404);
   });
 
   it('lets recovery managers, the GM and administrators in, and refuses everyone else and the emergency administrator on every read and change', async () => {
@@ -175,8 +181,8 @@ integration('Load recovery (disposable PostgreSQL)', () => {
       for (const path of ['', '/options', `/${id}`]) await agents[key].get(`/api/load-recoveries${path}`).set(headers).expect(403);
       for (const [path, body] of [['', { ...form(), ...places }], ['/check', {}], [`/${id}/start`, { version: 1 }], [`/${id}/manager`, { version: 1 }], [`/${id}/not-needed`, { version: 1, reason: 'No' }], [`/${id}/notes`, { note: 'No' }],
         [`/${id}/notes/clear`, { reason: 'No' }], [`/${id}/calculate`, {}], [`/${id}/drivers`, { ...jo(), version: 1 }], [`/${id}/drivers/${id}/remove`, { version: 1 }], [`/${id}/drivers/${id}/give`, { ...giving(), version: 1 }],
-        [`/${id}/delivered`, { version: 1, deliveredAt: '2026-01-02T08:00' }], [`/${id}/not-delivered`, { version: 1, reason: 'No' }]] as [string, Row][]) await send('post', path, body, 403, key);
-      for (const [path, body] of [['', form()], ['/price-miles', trip()], [`/drivers/${id}`, jo()], [`/drivers/${id}/given`, { ...giving(), take: undefined, phone: '(202) 555-0127', truckNumber: '207', truckType: 'SEMI' }]] as [string, Row][]) await send('patch', `/${id}${path}`, { ...body, version: 1 }, 403, key);
+        [`/${id}/delivered`, { version: 1, deliveredAt: '2026-01-02T08:00' }], [`/${id}/not-delivered`, { version: 1, reason: 'No' }], [`/${id}/drivers/${id}/stopped`, { ...stop(), version: 1 }], [`/${id}/drivers/${id}/did-not-go`, { version: 1, reason: 'No' }], [`/${id}/first-continues`, { ...going(), version: 1 }], [`/${id}/first-stopped`, { ...stop({ pay: undefined }), version: 1 }], [`/${id}/carrier`, { ...carrying(), version: 1 }], [`/${id}/put-back`, { version: 1, reason: 'No' }]] as [string, Row][]) await send('post', path, body, 403, key);
+      for (const [path, body] of [['', form()], ['/price-miles', trip()], [`/drivers/${id}`, jo()], [`/drivers/${id}/given`, { ...giving(), take: undefined, phone: '(202) 555-0127', truckNumber: '207', truckType: 'SEMI' }], ['/first-continues', going()], [`/drivers/${id}/carrier`, carrying()]] as [string, Row][]) await send('patch', `/${id}${path}`, { ...body, version: 1 }, 403, key);
       await agents[key].get('/api/access/loadrecovery').set(headers).expect(403);
     }
     expect((await db.query(`SELECT count(*)::int AS events FROM load_recovery_events`))[0].events).toBe(events);
@@ -333,7 +339,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   it('empties the dispatcher when Keeping records deletes them, and gives typed drivers’ names to the masking list', async () => {
     const { id } = await start({ driverName: 'nurbek Ashyrkulov.' });
     // Any typed driver but a carrier; a period or small letters hide nothing from the list.
-    for (const [kind, name] of [['ASKED', 'Azamat St.Toktobek'], ['RECOVERY', 'бакыт сыдыков'], ['CARRIER', 'Granite Haulworks']]) await db.query(`INSERT INTO load_recovery_drivers ("recoveryId", kind, name) VALUES ($1, $2, $3)`, [id, kind, name]);
+    for (const [kind, name] of [['ASKED', 'Azamat St.Toktobek'], ['RECOVERY', 'бакыт сыдыков'], ['CARRIER', 'Granite Haulworks']]) await db.query(`INSERT INTO load_recovery_drivers ("recoveryId", kind, name, outcome) VALUES ($1, $2::text, $3, CASE WHEN $2::text <> 'ASKED' THEN 'DID_NOT_GO' END)`, [id, kind, name]);
     const { people } = await knownNames(db);
     expect(people).toEqual(expect.arrayContaining(['Nurbek', 'Ashyrkulov', 'Azamat', 'Toktobek', 'Бакыт', 'Сыдыков']));
     expect(people).not.toEqual(expect.arrayContaining(['Haulworks'])); expect(people).not.toEqual(expect.arrayContaining(['Granite']));
@@ -527,11 +533,6 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     for (const [method, path, body] of [['post', '/not-delivered', { reason: 'Lost' }], ['patch', '/price-miles', trip()], ['post', '/drivers', jo()]] as ['post' | 'patch', string, Row][]) await refused(waiting, method, path, { ...body, version: 1 });
   });
 
-  // Slice 2b. Jo has the load at version 4: 500 miles left of 1,000, for $3,000.
-  const stop = (over: Row = {}): Row => ({ problem: 'TRUCK', stoppedAt: 'Des Moines, IA', miles: '200', pay: '1200', ...over });
-  const carrying = (over: Row = {}): Row => ({ carrier: 'Granite Haul', price: '1600', phone: '(202) 555-0166', expectedAt: '2026-12-29T09:00', notOurs: true, ...over });
-  const going = (over: Row = {}): Row => ({ expectedAt: '2026-12-29T07:00', truckNumber: '112', truckType: 'SEMI', safetyUserId: users.safety.id, safetyOk: true, hoursOk: true, ...over });
-  const kinds = async (id: string) => (await get(`/${id}`)).events.map((event: Row) => event.kind);
 
   it('keeps a second stop: the miles and pay of the driver who stopped, the place it is now, and what is left for the next one', async () => {
     const { id, driver } = await given(), at = `/drivers/${driver}/stopped`;
@@ -544,20 +545,25 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     expect(page).toMatchObject({ recovery: { status: 'FINDING', version: 5, stoppedAt: 'Des Moines, IA', firstStoppedAt: 'Lincoln, NE', milesDriven: 500 }, given: null, driving: null, offer: { milesLeft: 300, payCents: 150000 }, firstPayCents: 250000,
       earlier: [{ id: driver, name: 'Jo Kim', stoppedAt: 'Des Moines, IA', stopProblem: 'DRIVER', stopReason: 'HOURS', miles: 200, payCents: 120000, agreedCents: 300000 }], stopped: { id: driver, truckNumber: '207', mcId: lakeside, mc: expect.any(String), carrier: false }, can: { notNeeded: false, putBack: null } });
     expect(page.asked).toMatchObject([{ name: 'Lee Cole', answer: 'WAITING', wantsCents: null, emptyMiles: null }]);
-    expect(page.events[0]).toMatchObject({ kind: 'DRIVER_STOPPED', driver: 'Jo Kim', body: null, metadata: { driverId: driver, problem: 'DRIVER', reason: 'HOURS', miles: 200, payCents: 120000 } });
+    expect(page.events[0]).toMatchObject({ kind: 'DRIVER_STOPPED', driver: 'Jo Kim', body: null, metadata: { driverId: driver, problem: 'DRIVER', miles: 200, payCents: 120000 } });
+    // Why a driver couldn't go on is on their row, never in the history.
+    expect(JSON.stringify(page.events)).not.toContain('HOURS');
     expect((await get('?search=207')).items).toMatchObject([{ id, givenTo: null, givenTruck: null }]); expect((await send('post', '/check', { truckNumber: '207' }, 200)).body.busy).toEqual([]);
     await refused(id, 'post', '/not-needed', { reason: 'Fixed', version: 5 }); await refused(id, 'post', at, { ...stop(), version: 5 });
     // Price and miles are still the first driver's own place and miles, and Jo's miles count.
-    await refused400(id, 'patch', '/price-miles', { ...trip({ milesDriven: '800' }), version: 5 }, 'with the 200 driven after Sam');
+    await refused400(id, 'patch', '/price-miles', { ...trip({ milesDriven: '800' }), version: 5 }, 'Count the 200 miles driven after Sam too.');
     await refused400(id, 'patch', '/price-miles', { ...trip({ price: '' }), version: 5 }, 'can’t be empty');
     await send('patch', `/${id}/price-miles`, { ...trip({ milesDriven: '400', stoppedAt: 'Omaha, NE' }), version: 5 }, 200);
     expect(await get(`/${id}`)).toMatchObject({ recovery: { stoppedAt: 'Des Moines, IA', firstStoppedAt: 'Omaha, NE' }, offer: { milesLeft: 400, payCents: 200000 } });
     expect((await send('post', `/${id}/calculate`, { milesDriven: '500' }, 200)).body.offer).toMatchObject({ milesLeft: 300 });
+    // Where Jo stopped is corrected here too, on the load and on Jo's stop.
+    await refused400(id, 'patch', '/price-miles', { ...trip({ milesDriven: '400', stoppedAt: 'Omaha, NE', lastStoppedAt: 'Ames' }), version: 6 }, 'city and state'); await send('patch', `/${id}/price-miles`, { ...trip({ milesDriven: '400', stoppedAt: 'Omaha, NE', lastStoppedAt: 'Ames, IA' }), version: 6 }, 200);
+    expect(await get(`/${id}`)).toMatchObject({ recovery: { stoppedAt: 'Ames, IA', firstStoppedAt: 'Omaha, NE' }, earlier: [{ stoppedAt: 'Ames, IA' }] }); expect((await get(`/${id}`)).events[0].metadata).toEqual({ fields: ['lastStoppedAt'] });
     // A third driver takes over Jo's truck and drives the rest; the MC is Jo's, so the broker isn't asked, and it is Jo's truck they drive.
-    const next = (await send('post', `/${id}/drivers`, { ...jo({ driverName: 'Max Birch', truckNumber: '77', phone: '(202) 555-0140', pay: '1700' }), version: 6 }, 200)).body.driverId;
-    await send('post', `/${id}/drivers/${next}/give`, { ...giving({ take: 'STOPPED', pay: '1700', brokerOk: undefined }), version: 7 }, 200);
+    const next = (await send('post', `/${id}/drivers`, { ...jo({ driverName: 'Max Birch', truckNumber: '77', phone: '(202) 555-0140', pay: '1700' }), version: 7 }, 200)).body.driverId;
+    await send('post', `/${id}/drivers/${next}/give`, { ...giving({ take: 'STOPPED', pay: '1700', brokerOk: undefined }), version: 8 }, 200);
     expect((await get(`/${id}`)).given).toMatchObject({ name: 'Max Birch', truckNumber: '207' });
-    await send('post', `/${id}/delivered`, { deliveredAt: '2026-01-02T08:00', version: 8 }, 200);
+    await send('post', `/${id}/delivered`, { deliveredAt: '2026-01-02T08:00', version: 9 }, 200);
     expect(await get(`/${id}`)).toMatchObject({ given: { name: 'Max Birch', miles: 400, payCents: 170000 }, earlier: [{ name: 'Jo Kim', miles: 200, payCents: 120000 }] });
   });
 
@@ -585,13 +591,13 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     // The time alone asks nobody; another truck asks Safety and the broker again, and Edit details can't slip one in.
     await send('patch', at, { expectedAt: '2026-12-29T08:00', truckNumber: '#112', truckType: 'SEMI', version: 4 }, 200);
     await refused400(id, 'patch', '/first-continues', { expectedAt: '2026-12-29T08:00', truckNumber: '300', truckType: 'SEMI', version: 5 }, 'Ask the broker');
-    await refused(id, 'patch', '', { ...form({ truckNumber: '300' }), version: 5 });
+    await refused400(id, 'patch', '', { ...form({ truckNumber: '300' }), version: 5 }, 'Sam is driving again');
     await send('patch', at, { ...going({ truckNumber: '300', brokerOk: true, expectedAt: '2026-12-29T08:00' }), version: 5 }, 200);
     expect((await get(`/${id}`)).recovery.truckNumber).toBe('300');
     const again = (miles: string) => ({ problem: 'ACCIDENT', stoppedAt: 'Des Moines, IA', miles, version: 6 });
-    await refused400(id, 'post', '/first-stopped', again('499'), 'at least the 500'); await refused400(id, 'post', '/first-stopped', again('1000'), 'fewer than 1,000');
+    await refused400(id, 'post', '/first-stopped', again('499'), 'from 500 to 999'); await refused400(id, 'post', '/first-stopped', again('1000'), 'mark the load as delivered');
     await send('post', `/${id}/first-stopped`, again('700'), 200);
-    expect(await get(`/${id}`)).toMatchObject({ recovery: { status: 'FINDING', stoppedAt: 'Des Moines, IA', firstStoppedAt: null, milesDriven: 700 }, driving: null, asked: [{ answer: 'WAITING' }], offer: { milesLeft: 300, payCents: 150000 } });
+    expect(await get(`/${id}`)).toMatchObject({ recovery: { status: 'FINDING', stoppedAt: 'Des Moines, IA', firstStoppedAt: null, firstStopProblem: 'ACCIDENT', firstStopReason: null, problem: 'TRUCK', exactPlace: 'Truck stop, I-80 exit 401', milesDriven: 700 }, driving: null, asked: [{ answer: 'WAITING' }], offer: { milesLeft: 300, payCents: 150000 } });
     // On again, and not delivered: the miles in all, and no pay is asked.
     await send('post', at, { ...going({ truckNumber: '300' }), version: 7 }, 200);
     for (const [body, words] of [[{ miles: '699' }, 'from 700 to 1,000'], [{ miles: '900', pay: '1' }, 'paid by miles']] as [Row, string][]) await refused400(id, 'post', '/not-delivered', { reason: 'Lost', ...body, version: 8 }, words);
@@ -601,6 +607,8 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     expect(page).toMatchObject({ recovery: { status: 'ON_THE_WAY', milesDriven: 700 }, driving: { expectedAt: '2026-12-29T07:00' } });
     expect(await itRequestOpen(db, 'LR_NOT_DELIVERED', id)).toBe(false);
     await send('post', `/${id}/delivered`, { deliveredAt: '2026-01-02T08:00', version: 10 }, 200); expect((await get(`/${id}`)).recovery).toMatchObject({ status: 'AMOUNTS', milesDriven: 1000 });
+    // Put back would have Sam driving the truck, so another one still needs Safety; the rest can be corrected.
+    await refused400(id, 'patch', '', { ...form({ truckNumber: '112' }), version: 11 }, 'put the load back to On the way'); await send('patch', `/${id}`, { ...form({ truckNumber: '300', broker: 'Corrected Brokerage' }), version: 11 }, 200);
   });
 
   it('gives the load to a carrier the broker found, but never to one of our MCs, and checks nothing else', async () => {
@@ -608,6 +616,9 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     const { id } = await asked(), [{ name: ours }] = await db.query('SELECT name FROM mcs WHERE id = $1', [lakeside]);
     for (const name of [ours, `${ours}, LLC`, ours.toUpperCase().replace(' ', '-')]) await refused400(id, 'post', '/carrier', { ...carrying({ carrier: name }), version: 3 }, `${ours} is one of our MCs`);
     await refused400(id, 'post', '/carrier', { ...carrying({ notOurs: false }), version: 3 }, 'isn’t one of our drivers or MCs');
+    // An accounts-only MC has no drivers here, so its name is no reason to refuse.
+    await db.query(`UPDATE mcs SET "accountsOnly" = true WHERE id = $1`, [lakeside]);
+    await refused400(id, 'post', '/carrier', { ...carrying({ carrier: ours, notOurs: false }), version: 3 }, 'isn’t one of our drivers or MCs'); await db.query(`UPDATE mcs SET "accountsOnly" = false WHERE id = $1`, [lakeside]);
     const carrier = (await send('post', `/${id}/carrier`, { ...carrying(), version: 3 }, 200)).body && (await get(`/${id}`)).given.id as string;
     const page = await get(`/${id}`);
     expect(page).toMatchObject({ recovery: { status: 'ON_THE_WAY', givenTo: 'Granite Haul', givenKind: 'CARRIER' }, given: { kind: 'CARRIER', agreedCents: 160000, phone: '(202) 555-0166', truckNumber: null }, can: { notNeeded: false } });
@@ -619,7 +630,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     await send('patch', `/${id}/drivers/${carrier}/carrier`, edit({ price: '1700' }, 4), 200);
     expect((await get(`/${id}`)).events[0]).toMatchObject({ kind: 'CARRIER_CHANGED', metadata: { fields: ['agreedCents'], agreedCents: 170000 } });
     // It stops too: there is no truck of ours to drive, and the broker is always asked about whoever is next.
-    await send('post', `/${id}/drivers/${carrier}/stopped`, { ...stop({ pay: '680' }), version: 5 }, 200); expect((await kinds(id))[0]).toBe('CARRIER_STOPPED');
+    await send('post', `/${id}/drivers/${carrier}/stopped`, { ...stop({ pay: '680' }), version: 5 }, 200); expect((await kinds(id))[0]).toBe('DRIVER_STOPPED');
     const next = (await send('post', `/${id}/drivers`, { ...jo({ mcId: northwind, truckNumber: '112' }), version: 6 }, 200)).body.driverId, give = `/drivers/${next}/give`;
     await refused400(id, 'post', give, { ...giving({ take: 'STOPPED' }), version: 7 }, 'no truck of ours'); await refused400(id, 'post', give, { ...giving({ brokerOk: false }), version: 7 }, 'Ask the broker');
     await send('post', `/${id}${give}`, { ...giving(), version: 7 }, 200);
@@ -628,7 +639,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   it('frees a carrier that didn’t go', async () => {
     const { id } = await asked(); await send('post', `/${id}/carrier`, { ...carrying(), version: 3 }, 200);
     await send('post', `/${id}/drivers/${(await get(`/${id}`)).given.id as string}/did-not-go`, { reason: 'Never came', version: 4 }, 200);
-    expect(await get(`/${id}`)).toMatchObject({ recovery: { status: 'FINDING' }, given: null, earlier: [] }); expect((await kinds(id))[0]).toBe('CARRIER_DID_NOT_GO');
+    expect(await get(`/${id}`)).toMatchObject({ recovery: { status: 'FINDING' }, given: null, earlier: [] }); expect((await kinds(id))[0]).toBe('DRIVER_DID_NOT_GO');
   });
 
   it('puts a load back where it was, with its driver busy again, unless that driver is on another load by now', async () => {
@@ -652,9 +663,67 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     await send('post', `/${lost}/put-back`, { reason: 'Found one', version: 2 }, 200); expect((await get(`/${lost}`)).recovery.status).toBe('FINDING');
   });
 
-  it('corrects the truck of whoever took the load by driving it', async () => {
-    const { id } = await given({ take: 'STOPPED', brokerOk: true }); await send('patch', `/${id}`, { ...form({ truckNumber: '121' }), version: 4 }, 200);
+  it('never changes a truck Safety said yes to from Edit details', async () => {
+    const { id, driver } = await given({ take: 'STOPPED', brokerOk: true }), corrected = { ...form({ truckNumber: '121' }) };
+    for (const over of [{ truckNumber: '121' }, { truckType: 'PICKUP' }]) await refused400(id, 'patch', '', { ...form(over), version: 4 }, 'Edit under Recovery driver first');
+    await send('patch', `/${id}/drivers/${driver}/given`, { ...giving({ take: undefined, brokerOk: true }), phone: '(202) 555-0127', truckNumber: '121', truckType: 'SEMI', version: 4 }, 200);
+    await send('patch', `/${id}`, { ...corrected, version: 5 }, 200);
     expect(await get(`/${id}`)).toMatchObject({ recovery: { truckNumber: '121' }, given: { truckNumber: '121' } });
+    // The same number on a truck of the driver's own is another truck.
+    const mine = await asked({ truckNumber: '112' }); await send('post', `/${mine.id}/drivers/${mine.driver}/give`, { ...giving(), version: 3 }, 200);
+    await send('patch', `/${mine.id}`, { ...corrected, version: 4 }, 200);
+    expect(await get(`/${mine.id}`)).toMatchObject({ recovery: { truckNumber: '121' }, given: { truckNumber: '112' } });
+  });
+
+  it('puts a load back after a second stop: only the last driver’s part is undone', async () => {
+    const { id, driver } = await given(); await send('post', `/${id}/drivers/${driver}/stopped`, { ...stop(), version: 4 }, 200);
+    const max = (await send('post', `/${id}/drivers`, { ...jo({ driverName: 'Max Birch', truckNumber: '77', phone: '(202) 555-0140', pay: '1700' }), version: 5 }, 200)).body.driverId as string;
+    await send('post', `/${id}/drivers/${max}/give`, { ...giving({ take: 'STOPPED', pay: '1700' }), version: 6 }, 200);
+    await send('post', `/${id}/delivered`, { deliveredAt: '2026-01-02T08:00', version: 7 }, 200); await send('post', `/${id}/put-back`, { reason: 'Wrong load', version: 8 }, 200);
+    expect(await get(`/${id}`)).toMatchObject({ recovery: { status: 'ON_THE_WAY', milesDriven: 500, stoppedAt: 'Des Moines, IA' }, given: { id: max, miles: null, payCents: null, truckNumber: '207' }, earlier: [{ id: driver, miles: 200, payCents: 120000 }], offer: { milesLeft: 300 } });
+    expect(await db.query(`SELECT name FROM load_recovery_drivers WHERE "recoveryId" = $1 AND "truckNumber" = '207' AND "busyAt" IS NOT NULL AND "freeAt" IS NULL`, [id])).toEqual([{ name: 'Max Birch' }]);
+  });
+
+  it('lets the first driver go on after another one stopped, and keeps their pay by miles when they finish', async () => {
+    const { id, driver } = await given(), at = `/${id}/first-continues`; await send('post', `/${id}/drivers/${driver}/stopped`, { ...stop(), version: 4 }, 200);
+    // The broker's papers have Jo's truck and MC now.
+    await refused400(id, 'post', '/first-continues', { ...going(), version: 5 }, 'Ask the broker'); await send('post', at, { ...going({ brokerOk: true }), version: 5 }, 200);
+    const again = (miles: string) => ({ ...stop({ pay: undefined, miles }), version: 6 });
+    await refused400(id, 'post', '/first-stopped', again('800'), 'from 500 to 799'); await refused400(id, 'post', '/not-delivered', { reason: 'Lost', miles: '801', version: 6 }, 'from 500 to 800');
+    await send('post', `/${id}/delivered`, { deliveredAt: '2026-01-02T08:00', version: 6 }, 200);
+    expect(await get(`/${id}`)).toMatchObject({ recovery: { status: 'AMOUNTS', milesDriven: 800 }, firstPayCents: 400000, earlier: [{ miles: 200, payCents: 120000 }], driving: { name: 'Sam Rivera' } });
+  });
+
+  it('ends a load a carrier has: every mile left and its price, or what it drove', async () => {
+    const carried = async () => { const { id } = await asked(); await send('post', `/${id}/carrier`, { ...carrying(), version: 3 }, 200); return id; };
+    const id = await carried(); await send('post', `/${id}/delivered`, { deliveredAt: '2026-01-02T08:00', version: 4 }, 200);
+    expect((await get(`/${id}`)).given).toMatchObject({ kind: 'CARRIER', miles: 500, payCents: 160000 });
+    await send('post', `/${id}/put-back`, { reason: 'Wrong load', version: 5 }, 200); expect(await get(`/${id}`)).toMatchObject({ recovery: { status: 'ON_THE_WAY' }, given: { kind: 'CARRIER', miles: null, payCents: null } });
+    await refused400(id, 'post', '/not-delivered', { reason: 'Lost', version: 6 }, 'the carrier drove');
+    await send('post', `/${id}/not-delivered`, { reason: 'Lost', miles: '100', pay: '320', version: 6 }, 200); expect((await get(`/${id}`)).given).toMatchObject({ miles: 100, payCents: 32000 });
+  });
+
+  it('refuses each step in a state it isn’t for, and an older version everywhere', async () => {
+    const { id: waiting } = await reported(), { id, driver } = await given(), { id: other, driver: theirs } = await asked();
+    for (const [path, body] of [['/first-continues', going()], ['/carrier', carrying()]] as [string, Row][]) await refused(waiting, 'post', path, { ...body, version: 1 });
+    await refused(id, 'post', '/first-stopped', { ...stop({ pay: undefined }), version: 4 }); await refused(id, 'patch', '/first-continues', { ...going(), version: 4 });
+    for (const [path, body] of [['stopped', stop()], ['did-not-go', { reason: 'No' }]] as [string, Row][]) await refused(id, 'post', `/drivers/${theirs}/${path}`, { ...body, version: 4 });
+    const stale = (recovery: string, method: 'post' | 'patch', path: string, body: Row) => expectStaleVersion(() => agents.gm[method](`/api/load-recoveries/${recovery}${path}`).set(headers).send({ ...body, version: 1 }), () => get(`/${recovery}`));
+    await stale(id, 'post', `/drivers/${driver}/did-not-go`, { reason: 'No' }); await stale(other, 'post', '/first-continues', going()); await stale(other, 'post', '/carrier', carrying());
+    // Two people at once: one has the load, the other is told it changed.
+    const both = await Promise.all([agents.riley.post(`/api/load-recoveries/${other}/carrier`).set(headers).send({ ...carrying(), version: 3 }), agents.gm.post(`/api/load-recoveries/${other}/drivers/${theirs}/give`).set(headers).send({ ...giving(), version: 3 })]);
+    expect(both.map(answer => answer.status).sort()).toEqual([200, 409]);
+    expect(await db.query(`SELECT count(*)::int AS n FROM load_recovery_drivers WHERE "recoveryId" = $1 AND kind IN ('RECOVERY', 'CARRIER') AND outcome IS NULL`, [other])).toEqual([{ n: 1 }]);
+    const { id: third } = await asked(); await send('post', `/${third}/carrier`, { ...carrying(), version: 3 }, 200); const carrier = (await get(`/${third}`)).given.id as string;
+    await stale(third, 'patch', `/drivers/${carrier}/carrier`, carrying()); await send('post', `/${third}/drivers/${carrier}/did-not-go`, { reason: 'Never came', version: 4 }, 200);
+    await refused(third, 'patch', `/drivers/${carrier}/carrier`, { ...carrying(), version: 5 });
+    await send('post', `/${third}/first-continues`, { ...going(), version: 5 }, 200); await stale(third, 'patch', '/first-continues', going()); await stale(third, 'post', '/first-stopped', stop({ pay: undefined }));
+    await send('post', `/${third}/delivered`, { deliveredAt: '2026-01-02T08:00', version: 6 }, 200); await stale(third, 'post', '/put-back', { reason: 'No' });
+  });
+
+  it('allows one driver or carrier with the load at a time, in the database too', async () => {
+    const { id } = await given();
+    await expect(db.query(`INSERT INTO load_recovery_drivers ("recoveryId", kind, name) VALUES ($1, 'CARRIER', 'Granite Haul')`, [id])).rejects.toThrow('UQ_load_recovery_drivers_holder');
   });
 
   it('refuses to roll slice 2b back while anything of its own exists, then rolls back and forward again', async () => {
@@ -666,7 +735,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
       await db.query(`UPDATE load_recovery_drivers SET "${column}" = $2 WHERE id = $1`, [row, value]); await refuses(); await db.query(`UPDATE load_recovery_drivers SET "${column}" = NULL WHERE id = $1`, [row]);
     }
     await db.query(`UPDATE load_recovery_drivers SET kind = 'CARRIER' WHERE id = $1`, [row]); await refuses(); await db.query(`UPDATE load_recovery_drivers SET kind = 'FIRST' WHERE id = $1`, [row]);
-    for (const kind of ['DRIVER_STOPPED', 'DRIVER_DID_NOT_GO', 'FIRST_CONTINUES', 'FIRST_STOPPED_AGAIN', 'CARRIER_GIVEN', 'CARRIER_CHANGED', 'CARRIER_STOPPED', 'CARRIER_DID_NOT_GO', 'PUT_BACK']) {
+    for (const kind of ['DRIVER_STOPPED', 'DRIVER_DID_NOT_GO', 'FIRST_CONTINUES', 'FIRST_STOPPED_AGAIN', 'CARRIER_GIVEN', 'CARRIER_CHANGED', 'PUT_BACK']) {
       await db.query(`INSERT INTO load_recovery_events ("recoveryId", kind) VALUES ($1, $2)`, [id, kind]); await refuses(); await db.query('DELETE FROM load_recovery_events WHERE kind = $1', [kind]);
     }
     await undoTo(db, previous); expect(await latestApplied(db)).toBe(previous);

@@ -32,11 +32,11 @@ export function useBusy(recoveryId: string, first?: RecoveryDriver) {
 }
 
 /** Price and miles: from the rate confirmation, and how far the first driver came. The three places change only here. */
-export function PriceMilesDialog({ row, had, later, onSaved, ...ways }: Ways & { /** Another driver or a carrier has had the load. */ had: boolean; /** Miles driven by those who stopped after the first driver. */ later: number }) {
-  const fields = ['price', 'wholeMiles', 'milesDriven', 'origin', 'deliversTo', 'stoppedAt'], who = row.driverName ?? 'the driver';
+export function PriceMilesDialog({ row, had, later, last, onSaved, ...ways }: Ways & { /** Another driver or a carrier has had the load. */ had: boolean; /** Miles driven by those who stopped after the first driver. */ later: number; /** Who stopped last, when it wasn't the first driver. */ last: string | null }) {
+  const fields = ['price', 'wholeMiles', 'milesDriven', 'origin', 'deliversTo', 'stoppedAt', ...(last ? ['lastStoppedAt'] : [])], who = row.driverName ?? 'the driver';
   const [found, ask] = useCalculation(row.id, { price: money(row.priceCents), wholeMiles: row.wholeMiles === null ? null : String(row.wholeMiles), milesDriven: row.milesDriven === null ? null : String(row.milesDriven) }), offer = found?.offer;
   return <AskDialog {...ways} title="Price and miles" size="md" description={[row.numberLabel, row.loadNumber && `Load ${row.loadNumber}`, `${who}${row.truckNumber ? `, Truck ${row.truckNumber}` : ''}`].filter(Boolean).join(' · ')} submit="Save" sending="Saving…"
-    check={values => priceMilesProblems(values, had, later)} onTyped={values => ask(textBody(values, ['price', 'wholeMiles', 'milesDriven']))}
+    check={values => priceMilesProblems(values, had, later, firstName(who))} onTyped={values => ask(textBody(values, ['price', 'wholeMiles', 'milesDriven']))}
     onSend={async values => { await mutate(path(row, 'price-miles'), 'PATCH', { version: row.version, ...textBody(values, fields) }); onSaved('Price and miles saved'); }}>
     {errors => <>
       <div className={PAIR}>
@@ -49,6 +49,7 @@ export function PriceMilesDialog({ row, had, later, onSaved, ...ways }: Ways & {
       </div>
       <Input name="stoppedAt" label={later || row.firstStoppedAt ? `Where ${who} stopped` : 'Stopped at'} width="full" hint="City only, like Lincoln, NE, or a ZIP. No streets or names of places." defaultValue={row.firstStoppedAt ?? row.stoppedAt} error={errors.stoppedAt} maxLength={60} autoComplete="off" required />
       <Input name="milesDriven" label={`Miles ${who} drove`} width="full" hint="With the load, from the origin to where they stopped." inputMode="numeric" defaultValue={row.milesDriven ?? ''} error={errors.milesDriven} maxLength={7} autoComplete="off" />
+      {last && <Input name="lastStoppedAt" label={`Where ${last} stopped`} width="full" hint={PLACE} defaultValue={row.stoppedAt} error={errors.lastStoppedAt} maxLength={60} autoComplete="off" required />}
       <Worked>{offer && <><p><strong className="font-semibold">{milesWords(offer.milesLeft)} left:</strong> the whole trip less the miles driven{later > 0 && `, with ${milesWords(later)} after ${who}`}.</p><p>Pay by miles for them: {money(offer.payCents)} ({money(offer.perMileCents)} a mile).</p></>}</Worked>
     </>}
   </AskDialog>;
@@ -203,7 +204,7 @@ export function NotDeliveredDialog({ row, offer, driver, later, onSaved, ...ways
         <Input name="miles" label={`Miles ${who} drove with the load`} width="full" hint={offer ? `Agreed: ${milesWords(offer.milesLeft)} for ${money(has.agreedCents)}.` : undefined} inputMode="numeric" error={errors.miles} maxLength={7} autoComplete="off" required />
         <Input name="pay" label={`${who}’s ${has.kind === 'CARRIER' ? 'price' : 'pay'} for those miles`} width="full" {...part.field(errors.pay)} />
       </div>}
-      {sam && <Input name="miles" label={`Miles ${who} drove in all`} width="full" hint={least ? `With the ${milesWords(least)} from before. ${who} is paid by miles.` : `${who} is paid by miles.`} inputMode="numeric" error={errors.miles} maxLength={7} autoComplete="off" required />}
+      {sam && <Input name="miles" label={`Miles ${who} drove in all`} width="full" hint={least ? `Count the ${milesWords(least)} from before too. ${who} is paid by miles.` : `${who} is paid by miles.`} inputMode="numeric" error={errors.miles} maxLength={7} autoComplete="off" required />}
       <p className="text-sm leading-6 text-muted-foreground">Next, you check and approve the amounts.</p>
     </>}
   </AskDialog>;

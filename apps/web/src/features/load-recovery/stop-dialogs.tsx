@@ -5,7 +5,7 @@ import { Input, Select } from '@/components/ui/field';
 import { mutate } from '@/lib/client-api';
 import { NeedsPrice, SafetyTicks, ticksBody, useBusy, usePart, Worked, type Ways } from './dialogs';
 import { AskDialog, textBody, Tick, useCalculation } from './parts';
-import { bare, brokerWhy, carrierProblems, continueProblems, dueWords, firstName, holderName, milesWords, money, PROBLEMS, REASONS, sameTruck, stopProblems, TRUCK_TYPES, type Offer, type RecoveryDriver, type RecoveryOptions, type StoppedTruck } from './types';
+import { bare, brokerWhy, carrierProblems, continueProblems, dueWords, firstName, holderName, milesWords, money, PROBLEMS, REASON_HINT, REASONS, sameTruck, stopProblems, TRUCK_TYPES, type Offer, type RecoveryDriver, type RecoveryOptions, type StoppedTruck } from './types';
 
 const PAIR = 'grid gap-4 sm:grid-cols-2';
 
@@ -18,13 +18,13 @@ export function StoppedDialog({ row, offer, driver, others, onSaved, ...ways }: 
     onSend={async values => { await mutate(`load-recoveries/${row.id}/${driver ? `drivers/${driver.id}/stopped` : 'first-stopped'}`, 'POST', { version: row.version, ...textBody(values, ['problem', 'problemReason', 'stoppedAt', 'miles', ...(driver ? ['pay'] : [])]) }); onSaved(`${name} stopped. Find another driver`); }}>
     {errors => <>
       <Select name="problem" label="What happened?" width="full" value={problem} onChange={event => setProblem(event.target.value)} options={PROBLEMS.map(({ value, label }) => ({ value, label }))} />
-      {problem === 'DRIVER' && <Select name="problemReason" label="Reason" width="full" placeholder="Choose the reason" options={REASONS} error={errors.problemReason} hint="No medical details." required />}
+      {problem === 'DRIVER' && <Select name="problemReason" label="Reason" width="full" placeholder="Choose the reason" options={REASONS} error={errors.problemReason} hint={REASON_HINT} required />}
       <div className={PAIR}>
         <Input name="stoppedAt" label="City and state" width="full" hint="City only, like Des Moines, IA, or a ZIP." error={errors.stoppedAt} maxLength={60} autoComplete="off" required />
-        <Input name="miles" label={driver ? `Miles ${who} drove` : `Miles ${who} drove in all`} width="full" hint={driver ? offer ? `Agreed: ${milesWords(offer.milesLeft)} for ${money(driver.agreedCents)}.` : undefined : least ? `With the ${milesWords(least)} from before.` : undefined} inputMode="numeric" error={errors.miles} maxLength={7} autoComplete="off" required />
+        <Input name="miles" label={driver ? `Miles ${who} drove` : `Miles ${who} drove in all`} width="full" hint={driver ? offer ? `Agreed: ${milesWords(offer.milesLeft)} for ${money(driver.agreedCents)}.` : undefined : least ? `Count the ${milesWords(least)} from before too.` : undefined} inputMode="numeric" error={errors.miles} maxLength={7} autoComplete="off" required />
       </div>
       {driver && <Input name="pay" label={`${who}’s ${driver.kind === 'CARRIER' ? 'price' : 'pay'} for those miles`} width="full" {...part.field(errors.pay)} />}
-      <p className="text-sm leading-6 text-muted-foreground">The drivers you asked stay on the list. Ask them again: the load is somewhere else, with fewer miles left.</p>
+      {row.asked > 0 && <p className="text-sm leading-6 text-muted-foreground">The drivers you asked stay on the list, but their answers, the pay they want and their empty miles are removed. Ask them again: the load is in another place now.</p>}
     </>}
   </AskDialog>;
 }
@@ -43,7 +43,7 @@ export function ContinueDialog({ row, options, stopped, driving, onSaved, ...way
         <Input name="truckNumber" label="Truck number" width="full" defaultValue={row.truckNumber ?? ''} error={errors.truckNumber} maxLength={20} autoComplete="off" required />
         <Select name="truckType" label="Truck type" width="full" defaultValue={row.truckType ?? 'SEMI'} options={TRUCK_TYPES} />
       </div>
-      {driving && newTruck && <p role="status" className="text-sm leading-6">Another truck: ask Safety again.</p>}
+      <Worked>{newTruck && <p>Another truck: ask Safety{another ? ' and the broker' : ''} about this one.</p>}</Worked>
       {asks && <SafetyTicks who={who} truck={number ? `Truck ${number}` : 'the truck'} about={`${number.toLowerCase()} ${typed.type}`} options={options} broker={broker} ownersTruck={ownersTruck} onOwnersTruck={setOwnersTruck} errors={errors} />}
       {busy}
     </>}
