@@ -1166,6 +1166,19 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-28 | S95 slice 5 | tests | test-gap | Later | The visual check never sees the unsaved question | fixed |
 | 2026-12-28 | S95 slice 5 | architect | duplicated-rule | Later | helpTask's View only goes by role, the buttons by canWrite | fixed |
 
+### Handed-over accounts and a leaving sent twice (Dec 28)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| 2026-12-28 | Handed-over accounts, leaving sent twice | engineer | db-integrity | Should fix | An older open removal gets the handed-over number as its main one while the step stays Completed | fixed |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | engineer | missing-state | Should fix | Delete in Google is refused for an email handed over to the leaver | fixed |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | architect | duplicated-rule | Should fix | The step says to close an account that goes on to someone staying | fixed |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | architect, engineer | duplicated-rule | Should fix | The form shows a handed-over account as the main one though another company’s account lists it | fixed |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | engineer | missing-state | Later | A repeated leaving is refused when their MC began the same day | fixed |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | engineer | missing-state | Later | The same number written another way counts as a new main one (fix commit) | fixed |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | architect | scope-value | Later | Why one save reached the API twice isn’t known; other saves have no such answer | open |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | architect | scope-value | Later | On leave and moving to another MC don’t cover handed-over accounts | open |
+
 ### Section 98 design, load recovery (Dec 28)
 
 Report: [section-98-load-recovery-design.md](../reviews/section-98-load-recovery-design.md).
@@ -1554,6 +1567,13 @@ From the S95 slice 3 review (Dec 28):
 - **design-mismatch:** the visual check scrolls IT tasks, opens a task and a dialog, and the sidebar and top bar are still at the top (S95 slices 2 and 3).
 - **stale-version:** every 409 that says Reload has a Reload button on its page (S92 design and slice 4, S95 slices 1 and 3).
 
+From S98 slice 1a (Dec 28):
+- **accessibility:** four proposed checks were met again: a Dialog with an input and no focusTitle; focus after cancelling a dialog opened from a menu; controls under 40px at 390px; `empty:hidden` on a live region.
+- **stale-version:** every 409 that says Reload has a Reload button (also S92, S95 slices 1, 3 and 5).
+- **privacy-masking:** every name shape a DTO accepts, periods included, comes out of knownNames whole (also S98 design, full pass).
+- **test-gap:** the API test run fails when a suite leaves rows in users.
+- **duplicated-rule:** one table of good and bad form values run through both formProblems and the DTO; build it before slice 2a adds fields.
+
 ## Built checks
 
 - **1. Masking corpus (built 2026-12-18, the user's word).** `apps/api/test/masking-corpus.ts` holds fictional text with every pattern the rules promise to mask (25 kinds, 34 cases: emails, phones, long numbers, codes, VINs, extensions after "ext", @usernames, group titles, Latin and Cyrillic names with Russian and Kyrgyz case endings, -ия/-ья stems, vowel endings, brackets, short and everyday-word names, the person's own names, numbers and emails, plates, a claim's parties and numbers) and 9 cases of everyday words that must reach Claude as written. `masking-corpus.spec.ts` runs it through `maskText`, `maskForCoDriver`, `maskStepText` (Co-driver step questions, taken out of co-driver.ts for this), `maskNumbered`, `maskPlates` and claims' `Marks.mask`; each function is held only to the patterns its use promises, the rest listed as not promised. Known gaps are in its KNOWN_GAPS list, a ratchet: a gap that gets fixed fails the test until its line is removed. `anthropic-boundary.spec.ts` fails when anything but updates/claude.ts imports the Anthropic SDK, when Anthropic's address or key is named outside the listed files, or when a module not on its list uses ClaudeClient. Both run in CI's API tests. First run: two gaps fixed (the spoken dative Нурие of an -ия name; a Kyrgyz plate 01KG 123ABC, found in review), four left open (rows above: May as a name (Max-style short names were fixed after), Line/Linen over-masked, a plate in four spaced groups, a Kyrgyz plate after bare номер). A new pattern found in review is added to the corpus, not to a rule.
@@ -1630,6 +1650,8 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-24 | S94 slice 2 | Staff accounts' Role select has 14px text on phones | accessibility |
 | 2026-12-24 | S95 design | Heading levels inside the task window (its title over the cards’) | accessibility |
 | 2026-12-24 | S95 design | 44px on phones for small buttons in content the window shares with the full page | accessibility |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | On leave and moving to another MC treat an email or number handed over to someone as theirs, as leaving does | missing-state |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | Find what sends one save twice (a request id logged by the BFF and the API), then one shared answer in place of sameLeaving | scope-value |
 
 From S90 slice 2 (Dec 23):
 - wording (third case, worth building): every failure code the API can record, RingCentral’s and Google’s included, has words in `WHY` and `FAILURE_HELP` (S85 slice 1, System health 2+3, S90 slice 2).
@@ -1827,10 +1849,3 @@ From S95 slice 4 (Dec 28):
 From S95 slice 5 (Dec 28):
 - **stale-version:** the proposed "every 409 that says Reload has a Reload button" check also accepts a page that refreshes itself and keeps the typed text (S92, S95 slices 1, 3 and 5).
 - **late-response:** the proposed window check also follows a Co-driver ticket link from a scrolled page outside IT tasks and expects the title in view (S95 slices 3 and 5).
-
-From S98 slice 1a (Dec 28):
-- **accessibility:** four proposed checks were met again: a Dialog with an input and no focusTitle; focus after cancelling a dialog opened from a menu; controls under 40px at 390px; `empty:hidden` on a live region.
-- **stale-version:** every 409 that says Reload has a Reload button (also S92, S95 slices 1, 3 and 5).
-- **privacy-masking:** every name shape a DTO accepts, periods included, comes out of knownNames whole (also S98 design, full pass).
-- **test-gap:** the API test run fails when a suite leaves rows in users.
-- **duplicated-rule:** one table of good and bad form values run through both formProblems and the DTO; build it before slice 2a adds fields.

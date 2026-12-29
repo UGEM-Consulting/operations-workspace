@@ -4,7 +4,7 @@ import { NotificationsService } from '../updates/notifications.service';
 import { In, IsNull } from 'typeorm';
 import { removalSeats } from '../load-boards/seats';
 import { removalCompanyAccounts } from '../company-accounts/accounts';
-import { accountOwners, removalSharing } from '../dispatch/shared-accounts';
+import { accountOwners, handedOverMain, removalSharing } from '../dispatch/shared-accounts';
 import { ExistingMemberRecord } from '../dispatch/dispatch.entity';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
 import { ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, REMOVAL_CHECKLIST, type EmailAction } from './it.entity';
@@ -157,7 +157,9 @@ export async function createRemoval(em: EntityManager, alerts: NotificationsServ
  const needed = [...(seats.length ? ['BUSINESS_SOFTWARE'] : []), ...(companyAccounts.some(account => account.companyEmail) || sharedKinds.has('EMAIL') ? ['GOOGLE_WORKSPACE'] : []), ...(companyAccounts.some(account => account.ringCentralNumber) || sharedKinds.has('RINGCENTRAL') ? ['RINGCENTRAL'] : [])];
  const taskKeys = input.taskKeys && [...new Set([...input.taskKeys, ...needed])];
  // Someone recorded by hand has no setup request: IT works from the accounts their manager recorded.
- const companyEmail = setup?.companyEmail ?? input.accounts?.companyEmail ?? null, ringCentralNumber = setup?.assignedRingCentralPhoneNumber ?? input.accounts?.ringCentralNumber ?? null;
+ // With none of their own, one handed over to them earlier is theirs to close.
+ const handed = (kind: 'EMAIL' | 'RINGCENTRAL') => handedOverMain({ shared, companyAccounts }, kind);
+ const companyEmail = setup?.companyEmail ?? input.accounts?.companyEmail ?? handed('EMAIL'), ringCentralNumber = setup?.assignedRingCentralPhoneNumber ?? input.accounts?.ringCentralNumber ?? handed('RINGCENTRAL');
  if (setup && !setup.completedAt) { setup.cancelledAt = new Date(); setup.version += 1; await em.save(setup); }
  // An unfinished request about their company accounts (section 33) ends: the removal lists what to close now.
  await em.query(`UPDATE it_account_requests SET "cancelledAt" = now(), version = version + 1, "updatedAt" = now() WHERE "memberId" = $1 AND "completedAt" IS NULL AND "cancelledAt" IS NULL`, [input.memberId]);

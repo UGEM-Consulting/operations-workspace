@@ -274,6 +274,14 @@ async function reopenSteps(em: EntityManager, removal: ItRemovalRequest, steps: 
  if (forgetDone(removal, steps.filter(key => key === 'GOOGLE_WORKSPACE' ? main.email : key !== 'RINGCENTRAL' || main.number))) await em.save(removal);
  return { reopened, added };
 }
+/**
+ * An email or number handed over to someone (section 35) is theirs, though no setup or record holds it: when they leave, IT
+ * closes it as their main one if they have no other. Not one that is already listed as an account at another company.
+ */
+export function handedOverMain(profile: Pick<RemovalProfile, 'shared' | 'companyAccounts'>, kind: SharedKind): string | null {
+ const listed = (value: string) => (profile.companyAccounts ?? []).some(account => sharedKey(kind, (kind === 'EMAIL' ? account.companyEmail : account.ringCentralNumber) ?? '') === sharedKey(kind, value));
+ return profile.shared?.uses.find(item => item.kind === kind && item.handedOver && !listed(item.value))?.value ?? null;
+}
 /** What IT's removal says about shared emails and numbers: what they use of others', what others use of theirs, and the hand-over chosen. */
 export interface RemovalSharing { uses: { kind: SharedKind; value: string; owner: string | null; handedOver: boolean }[]; usedBy: { kind: SharedKind; value: string; users: string[] }[]; handOverToId: string | null; handOverTo: string | null }
 export async function removalSharing(em: Query, memberId: string, handOverToId: string | null): Promise<RemovalSharing> {
@@ -292,18 +300,29 @@ export async function refreshRemovalSharing(em: EntityManager, memberIds: string
   if (!removal) continue;
   const earlier = removal.profile.shared ?? null, shared = await removalSharing(em, memberId, earlier?.handOverToId ?? null);
   if (JSON.stringify(shared) === JSON.stringify(earlier)) continue;
-  removal.profile = { ...removal.profile, shared }; removal.version += 1; await em.save(removal);
+  const was = removal.profile, next = { ...was, shared };
+  // One handed over since is theirs to close now, and a corrected one follows its new value.
+  const main = (kind: SharedKind, own: string | null | undefined) => {
+   const before = handedOverMain(was, kind), now = handedOverMain(next, kind);
+   // The same one written another way isn't a new one: what IT recorded for it stands.
+   if (own && now && sharedKey(kind, own) === sharedKey(kind, now)) return own;
+   return now && (!own || (before && sharedKey(kind, own) === sharedKey(kind, before))) ? now : own ?? null;
+  };
+  removal.profile = { ...next, companyEmail: main('EMAIL', was.companyEmail), ringCentralNumber: main('RINGCENTRAL', was.ringCentralNumber) }; removal.version += 1; await em.save(removal);
+  const handedBefore = (item: { kind: SharedKind; value: string }) => (earlier?.uses ?? []).some(use => use.handedOver && use.kind === item.kind && sharedKey(use.kind, use.value) === sharedKey(item.kind, item.value));
   const told = (kind: SharedKind, value: string) => [...(earlier?.uses ?? []), ...(earlier?.usedBy ?? [])].some(item => item.kind === kind && sharedKey(kind, item.value) === sharedKey(kind, value));
-  const fresh = [...shared.uses, ...shared.usedBy].filter(item => !told(item.kind, item.value));
+  const fresh = [...shared.uses, ...shared.usedBy].filter(item => !told(item.kind, item.value) || ('handedOver' in item && item.handedOver && !handedBefore(item)));
   // A hand-over that no longer applies (the person chosen stopped using it) means IT records what it did with those too.
   const kept = handedOverSteps(removal.profile), lost = earlier ? handedOverSteps({ ...removal.profile, shared: earlier }).filter(key => !kept.includes(key)) : [];
   // Asked by address too: another shared email still handed over doesn't answer for the main one (section 88).
   const mainLost = !!earlier && mainHandedOver({ ...removal.profile, shared: earlier }) && !mainHandedOver(removal.profile);
   const numbersKept = numbersHandedOver(removal.profile), numbersLost = [...numbersHandedOver({ shared: earlier ?? undefined })].filter(key => !numbersKept.has(key));
-  const steps = [...new Set([...fresh.map(item => item.kind === 'EMAIL' ? 'GOOGLE_WORKSPACE' : 'RINGCENTRAL'), ...lost, ...(mainLost ? ['GOOGLE_WORKSPACE'] : []), ...(numbersLost.length ? ['RINGCENTRAL'] : [])])];
+  // A main one filled in now was never recorded, whatever IT saw of it before.
+  const newMain = { email: (removal.profile.companyEmail ?? null) !== (was.companyEmail ?? null), number: (removal.profile.ringCentralNumber ?? null) !== (was.ringCentralNumber ?? null) };
+  const steps = [...new Set([...(newMain.email ? ['GOOGLE_WORKSPACE'] : []), ...(newMain.number ? ['RINGCENTRAL'] : []), ...fresh.map(item => item.kind === 'EMAIL' ? 'GOOGLE_WORKSPACE' : 'RINGCENTRAL'), ...lost, ...(mainLost ? ['GOOGLE_WORKSPACE'] : []), ...(numbersLost.length ? ['RINGCENTRAL'] : [])])];
   const own = removal.profile.companyEmail;
-  const mainEmail = !!own && (fresh.some(item => item.kind === 'EMAIL' && sharedKey('EMAIL', item.value) === sharedKey('EMAIL', own)) || mainLost);
-  const ownNumber = phoneKey(removal.profile.ringCentralNumber), mainNumber = !!ownNumber && (fresh.some(item => item.kind === 'RINGCENTRAL' && sharedKey('RINGCENTRAL', item.value) === ownNumber) || numbersLost.includes(ownNumber));
+  const mainEmail = newMain.email || !!own && (fresh.some(item => item.kind === 'EMAIL' && sharedKey('EMAIL', item.value) === sharedKey('EMAIL', own)) || mainLost);
+  const ownNumber = phoneKey(removal.profile.ringCentralNumber), mainNumber = newMain.number || !!ownNumber && (fresh.some(item => item.kind === 'RINGCENTRAL' && sharedKey('RINGCENTRAL', item.value) === ownNumber) || numbersLost.includes(ownNumber));
   // The same for a number at another company: its own record goes, and only its own (section 95).
   await forgetNumbers(em, removal, actorId, [...numbersLost, ...fresh.filter(item => item.kind === 'RINGCENTRAL').map(item => sharedKey('RINGCENTRAL', item.value))]);
   const { reopened, added } = await reopenSteps(em, removal, steps, actorId, { email: mainEmail, number: mainNumber });

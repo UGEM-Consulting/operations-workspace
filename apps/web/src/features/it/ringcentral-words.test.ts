@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allOff, handedWords, numberPlaces, offPhrase, offWords, otherNumberTitle, ringCentralStep, unlistedNumbers, usedByLabel } from './ringcentral-words.ts';
+import { allOff, handedWords, numberPlaces, offPhrase, offWords, otherNumberTitle, ringCentralStep, unlistedNumbers, usedByLabel, handedOverToo } from './ringcentral-words.ts';
 
 test('the history says which parts were turned off, in the order they are listed', () => {
   assert.equal(offWords('USER,SMS'), 'User and SMS off');
@@ -58,4 +58,12 @@ test('names a number at another company by the company, and never by the number 
   // Two at one company are told apart by the number itself, on the page only.
   const all = [{ company: 'Harbor Line', number: '+12025550119' }, { company: 'Harbor Line', number: '+12025550120' }, { company: 'Ridgeline Freight', number: '+12025550121' }];
   assert.deepEqual(numberPlaces(all.slice(1), all), ['Harbor Line ((202) 555-0120)', 'Ridgeline Freight']);
+});
+test('a handed-over number the step doesn’t list yet is named on it, and one it lists isn’t', () => {
+  const uses = [{ kind: 'RINGCENTRAL', value: '+12025550185', handedOver: true }, { kind: 'EMAIL', value: 'Desk@example.test', handedOver: true }, { kind: 'RINGCENTRAL', value: '+12025550186', handedOver: false }];
+  assert.match(handedOverToo('RINGCENTRAL', uses, [null]), /\(202\) 555-0185, which was handed over to them/);
+  assert.equal(handedOverToo('RINGCENTRAL', uses, ['(202) 555-0185']), '');
+  assert.equal(handedOverToo('EMAIL', uses, ['desk@example.test']), '');
+  assert.match(handedOverToo('EMAIL', uses, []), /Also close Desk@example\.test/);
+  assert.equal(handedOverToo('EMAIL', undefined, []), '');
 });
