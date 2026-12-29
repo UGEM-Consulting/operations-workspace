@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import type { User } from '../users/user.entity';
-import { approvalsOf, approvedMoney, changesOf, clearNames, clearsSomeoneElse, clearsSomeoneElseName, contentOf, finished, isTold, keyOf, missingToApprove, toldOf, type Typed } from './approved';
+import { approvalsOf, type ApprovedReceipt, approvedMoney, changesOf, clearNames, clearsSomeoneElse, clearsSomeoneElseName, clearsSomeoneElseReceipt, contentOf, finished, isTold, keyOf, missingToApprove, toldOf, type Typed, withReceiptIds } from './approved';
 import { FIRST } from './calculation';
 import { firstDriver } from './holders';
 import type { ApproveDto, ClearCostNameDto, ReopenDto, ToldDto } from './load-recovery.dto';
@@ -24,13 +24,13 @@ export class LoadRecoveryApprovalsService {
   const before = finished(recovery) ? approvals.at(-2) : settling ? newest : undefined, now = finished(recovery) ? newest?.content.amounts : worked.amounts;
   const costs = [...state.costs, ...approvals.flatMap(approval => approval.content.costs)].filter(cost => cost.name).map(cost => cost.id);
   return { money: finished(recovery) && newest ? approvedMoney(newest.content) : null,
-   approvals: approvals.map(({ id, number, by, approvedAt, content }) => ({ id, number, by, approvedAt, ...content,
+   approvals: approvals.map(({ id, number, by, approvedAt, content }) => ({ id, number, by, approvedAt, ...content, costs: withReceiptIds(content.costs),
     tell: content.amounts.people.filter(isTold).map(person => { const driverId = person.id === FIRST ? first.id : person.id; return { id: person.id, driverId, told: told.find(one => one.approvalId === id && one.driverId === driverId) ?? null }; }) })),
    changes: before && now ? { since: before.number, items: changesOf(before.content.amounts, now) } : null,
    missing: settling ? missingToApprove(recovery.loadNumber, state, worked) : [],
    /** The Other costs whose name this person can clear. */
    clearNames: [...new Set(costs)].filter(costId => !clearsSomeoneElseName(user, approvals, costId)),
-   someoneElse: (event: Typed) => clearsSomeoneElse(user, approvals, event) };
+   someoneElse: (event: Typed) => clearsSomeoneElse(user, approvals, event), someoneElseReceipt: (receiptId: string) => clearsSomeoneElseReceipt(user, approvals, receiptId) };
  }
 
  async approve(user: User, id: string, dto: ApproveDto): Promise<Saved> {
@@ -41,7 +41,8 @@ export class LoadRecoveryApprovalsService {
    if (state.broker.answer === 'ASKED' && !dto.withoutBroker) throw new BadRequestException('The broker hasn’t answered yet. Wait for the answer, or approve without it.');
    const added = async (sql: string) => new Map((await em.query(sql, [id]) as { key: string; by: string | null }[]).map(row => [row.key, row.by]));
    const content = contentOf(state, worked.amounts, { costs: await added(`SELECT id AS key, "createdBy" AS by FROM load_recovery_costs WHERE "recoveryId" = $1`),
-    choices: new Map((await em.query(`SELECT about, "driverId", "createdBy" AS by FROM load_recovery_choices WHERE "recoveryId" = $1`, [id]) as { about: string; driverId: string | null; by: string | null }[]).map(row => [keyOf(row), row.by])) });
+    choices: new Map((await em.query(`SELECT about, "driverId", "createdBy" AS by FROM load_recovery_choices WHERE "recoveryId" = $1`, [id]) as { about: string; driverId: string | null; by: string | null }[]).map(row => [keyOf(row), row.by])) },
+    await em.query('SELECT id, "costId", number, "pageCount" AS pages, "byteSize" AS bytes, sha256, "addedBy" FROM load_recovery_receipts WHERE "recoveryId" = $1 AND "clearedAt" IS NULL ORDER BY number', [id]) as (ApprovedReceipt & { costId: string })[]);
    const [{ number }]: { number: number }[] = await em.query(`INSERT INTO load_recovery_approvals ("recoveryId", number, content, "approvedBy") SELECT $1, coalesce(max(number), 0) + 1, $2, $3 FROM load_recovery_approvals WHERE "recoveryId" = $1 RETURNING number`, [id, content, user.id]);
    await em.query(`UPDATE load_recoveries SET status = 'FINISHED' WHERE id = $1`, [id]);
    await addEvent(em, user, id, 'APPROVED', null, { approval: number });

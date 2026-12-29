@@ -1,7 +1,7 @@
 // Load recovery answers (section 98 slices 1a to 3b): one recovery in each state, a carrier, a second stop and a first driver driving again, with drivers who are only typed. Every driver, load and
 // broker here is made up; phones use 555-01xx.
 import type { Approval, Calculation, Estimate, MadeEstimate, Missing, Point, Split, Offer, RecoveryDetail, RecoveryDriver, RecoveryEvent, RecoveryList, RecoveryOptions, RecoveryRow, RecoveryWarnings, Route, Worked } from '@/features/load-recovery/types';
-import { BROKERS, CHANGES, COSTS, FIRST_APPROVED, moneyOf } from './load-recovery-money.ts';
+import { BROKERS, CHANGES, COSTS, FIRST_APPROVED, moneyOf, RECEIPTS } from './load-recovery-money.ts';
 import { BLUEBIRD, CEDAR, MCS, NORTHWIND, PEOPLE, STAFF, at, day, staffName, uid } from './world.ts';
 
 const RILEY = staffName('recovery'), CASEY = staffName('manager');
@@ -79,11 +79,12 @@ export const DRIVING: Record<number, RecoveryDriver> = { 17: { ...has(14, { kind
 // Approvals (slice 3b): LR-0011 approved once and told; LR-0009 approved again, not told yet; LR-0008 reopened. Hours are from when it was reported.
 const later = (item: RecoveryRow, hours: number) => new Date(new Date(item.createdAt).getTime() + hours * 3_600_000).toISOString();
 const APPROVED_AT = [50, 98.3], TOLD_AT = 51, REOPENED_AT = 98;
+const receiptsOf = (item: RecoveryRow) => RECEIPTS[item.number] ?? [];
 function approvalsOf(item: RecoveryRow): Approval[] {
   const { amounts, costs, choices, broker } = moneyOf(item.number), given = GIVEN[item.number], count = item.approvals ?? 0;
   if (!amounts || !given) return [];
   return Array.from({ length: count }, (_, index) => { const old = item.number in FIRST_APPROVED && index === 0, told = index === 0; return { choices, broker, id: uid(44, item.number * 10 + index), number: index + 1, by: RILEY, approvedAt: later(item, APPROVED_AT[index]), priceCents: item.priceCents!, wholeMiles: item.wholeMiles!, milesDriven: item.milesDriven!,
-    amounts: old ? FIRST_APPROVED[item.number] : amounts, costs: old ? costs.filter(cost => cost.kind !== 'HOTEL') : costs, drivers: [given],
+    amounts: old ? FIRST_APPROVED[item.number] : amounts, costs: (old ? costs.filter(cost => cost.kind !== 'HOTEL') : costs).map(cost => ({ ...cost, receipts: receiptsOf(item).filter(one => one.costId === cost.id && !one.clearedAt).map(one => one.id) })), drivers: [given],
     tell: [{ id: 'FIRST', driverId: uid(42, 40 + item.number), told: told ? { toldAt: later(item, TOLD_AT), how: 'PHONE', disputed: item.number === 9, said: item.number === 9 ? 'Says the parking was not theirs.' : null, version: 1, by: RILEY } : null }] }; });
 }
 /** What stops approving: only LR-0020, where nobody was chosen for the money the broker still pays. */
@@ -95,6 +96,7 @@ export function history(item: RecoveryRow): RecoveryEvent[] {
   if (item.status === 'NOT_NEEDED') return [event(n + 1, 'NOT_NEEDED', RILEY, hours(1), { body: 'Inspection passed. Remy is driving again.' }), reported];
   const early = EARLIER[item.number]?.[0], drives = DRIVING[item.number], carrier = GIVEN[item.number]?.kind === 'CARRIER';
   const costs = (COSTS[item.number] ?? []).map((cost, index) => event(400 + n + index, 'AMOUNTS_CHANGED', RILEY, hours(item.number in FIRST_APPROVED && cost.kind === 'HOTEL' ? REOPENED_AT + 0.1 : 21 + index), { body: cost.reason, payer: EARLIER[item.number]?.find(one => one.id === cost.who)?.name ?? null, metadata: { what: 'COST', change: 'ADDED', costId: cost.id, cost: cost.kind, amountCents: cost.amountCents, who: ['FIRST', 'COMPANY', 'OWNER'].includes(cost.who) ? cost.who : 'DRIVER' } })).reverse();
+  costs.unshift(...receiptsOf(item).flatMap((one, index) => { const metadata = { receiptId: one.id, costId: one.costId, cost: one.cost, number: one.number }, added = event(600 + n + index, 'RECEIPT_ADDED', RILEY, one.createdAt, { metadata }); return one.clearedAt ? [event(700 + n + index, 'RECEIPT_CLEARED', RILEY, one.clearedAt, { body: 'Shows a card number', metadata, clearable: false }), added] : [added]; }));
   const said = BROKERS[item.number], broker = said ? [...(said.answeredAt ? [event(300 + n, 'BROKER_ANSWERED', RILEY, said.answeredAt, { metadata: { answer: said.answer, ...(said.agreedCents ? { agreedCents: said.agreedCents } : {}) } })] : []), event(301 + n, 'BROKER_ASKED', RILEY, said.askedAt!, { metadata: { askedCents: said.askedCents } })] : [];
   if (early) return [...costs, ...broker, event(n + 8, 'DRIVER_STOPPED', RILEY, hours(20), { driver: early.name, metadata: { problem: 'TRUCK', miles: early.miles, payCents: early.payCents } }), event(n + 7, 'LOAD_GIVEN', RILEY, hours(2), { driver: early.name, safety: SAFETY, metadata: { agreedCents: early.agreedCents, truckNumber: early.truckNumber, safetyOk: true, hoursOk: true, brokerOk: true } }), event(n + 1, 'STARTED', RILEY, hours(0.2)), reported];
   if (drives) return [event(n + 7, 'FIRST_CONTINUES', RILEY, hours(11), { driver: drives.name, safety: SAFETY, metadata: { truckNumber: drives.truckNumber, safetyOk: true, hoursOk: true } }), event(n + 1, 'STARTED', RILEY, hours(0.2)), reported];
@@ -129,7 +131,8 @@ export const loadRecoveryOptions = (): RecoveryOptions => ({ mcs: MCS.map(({ id,
 /** GET load-recoveries/:id */
 export function loadRecovery(id: string, role: string): RecoveryDetail | null {
   const recovery = ROWS.find(item => item.id === id), earlier = EARLIER[recovery?.number ?? 0] ?? [], last = earlier.at(-1);
-  return recovery ? { route: routeFor(recovery), stretch: !['FINDING', 'ON_THE_WAY', 'AMOUNTS'].includes(recovery.status) ? null : { driverId: last?.id ?? uid(42, 40 + recovery.number), from: recovery.firstStoppedAt ?? recovery.origin, stop: recovery.stoppedAt, to: recovery.deliversTo, startMiles: 0, beforeMiles: last ? 500 : 0, estimate: MAPPED[recovery.number] ?? null }, driving: DRIVING[recovery.number] ?? null, earlier, firstPayCents: earlier.length ? 250_000 : null,
+  const held = recovery ? approvalsOf(recovery).flatMap(one => one.costs.flatMap(cost => cost.receipts ?? [])) : [];
+  return recovery ? { receipts: { most: 5, storage: true, takes: ['FINDING', 'ON_THE_WAY', 'AMOUNTS'].includes(recovery.status), items: receiptsOf(recovery).map(one => ({ ...one, someoneElse: role === 'RECOVERY_MANAGER' && held.includes(one.id) })) }, route: routeFor(recovery), stretch: !['FINDING', 'ON_THE_WAY', 'AMOUNTS'].includes(recovery.status) ? null : { driverId: last?.id ?? uid(42, 40 + recovery.number), from: recovery.firstStoppedAt ?? recovery.origin, stop: recovery.stoppedAt, to: recovery.deliversTo, startMiles: 0, beforeMiles: last ? 500 : 0, estimate: MAPPED[recovery.number] ?? null }, driving: DRIVING[recovery.number] ?? null, earlier, firstPayCents: earlier.length ? 250_000 : null,
     stopped: last ? { id: last.id, name: last.name, carrier: false, truckNumber: last.truckNumber, truckType: last.truckType, mcId: last.mcId, mc: last.mc } : { id: uid(42, 40 + recovery.number), name: recovery.driverName, carrier: false, truckNumber: recovery.truckNumber, truckType: recovery.truckType, mcId: recovery.mcId, mc: recovery.mc }, recovery, money: moneyOf(recovery.number), events: history(recovery).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), warnings: { reported: [], busy: [] }, mine: role === 'RECOVERY_MANAGER' && !!recovery.manager,
     asked: ASKED[recovery.number] ?? [], given: GIVEN[recovery.number] ?? null, offer: OFFERS[recovery.number] ?? null, can: { notNeeded: ['NEW', 'FINDING'].includes(recovery.status) && !earlier.length && !COSTS[recovery.number]?.length, putBack: recovery.status === 'AMOUNTS' && !recovery.approvals ? { to: 'ON_THE_WAY', blockedBy: null } : null, editAmounts: ['FINDING', 'ON_THE_WAY', 'AMOUNTS'].includes(recovery.status), approve: recovery.status === 'AMOUNTS', reopen: recovery.status === 'FINISHED' },
     approvals: approvalsOf(recovery), changes: CHANGES[recovery.number] ?? null, missing: MISSING[recovery.number] ?? [], clearNames: [] } : null;

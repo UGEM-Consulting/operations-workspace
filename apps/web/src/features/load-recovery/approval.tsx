@@ -40,12 +40,12 @@ export function ReopenDialog({ row, onSaved, ...ways }: Ways) {
   </AskDialog>;
 }
 /** One approval as it was, from Earlier approvals. */
-export function ApprovalDialog({ data, approval, onClose, onClearName }: { data: RecoveryDetail; approval: Approval; onClose: () => void; onClearName: (costId: string) => void }) {
+export function ApprovalDialog({ data, approval, onClose, onClearName, onReceipts }: { data: RecoveryDetail; approval: Approval; onClose: () => void; onClearName: (costId: string) => void; onReceipts: (costId: string) => void }) {
   const told = approval.tell.filter(one => one.told);
   return <Dialog open size="lg" focusTitle title={`Approval ${approval.number}`} closeLabel="Close" onClose={onClose}
     description={<>Approved by {approval.by ?? LEFT}, <LocalTime iso={approval.approvedAt} />. These amounts don’t change.</>}>
     <div className="space-y-6">{told.length > 0 && <div className="space-y-2 text-sm leading-6">{told.map(one => <ToldWords key={one.id} name={nameOf(data, one.id)} told={one.told!} />)}</div>}
-      <AmountsBody data={asApproved(data, approval)} onClearName={onClearName} /></div>
+      <AmountsBody data={asApproved(data, approval)} onClearName={onClearName} onReceipts={onReceipts} /></div>
   </Dialog>;
 }
 

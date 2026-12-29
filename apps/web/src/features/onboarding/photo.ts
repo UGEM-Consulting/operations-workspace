@@ -1,4 +1,4 @@
-import { fileToBase64 } from '@/lib/files';
+import { fileToBase64, MAX_PDF_BYTES } from '@/lib/files';
 // Photos are re-encoded in the browser before upload: a bounded JPEG that fits the upload limit and carries no
 // camera metadata such as location. The API strips metadata segments again on its side. Returns base64 without the
 // data-URL prefix.
@@ -35,3 +35,18 @@ export async function imageForUpload(file: File, { maxSide = MAX_SIDE, maxBytes 
  throw new PhotoError('This photo is too large. Take a new photo with a lower resolution.');
 }
 export const photoForUpload = (file: File) => imageForUpload(file);
+// The same limits as other photographed documents: four pages, each small enough that all fit one upload.
+const MAX_PAGES = 4, PAGE_BYTES = 760_000, PAGE_SIDE = 1800;
+
+/** One PDF, or photos of up to four pages in order, as the API's ScanUploadDto takes them. Throws a PhotoError to show by the field. */
+export async function pdfOrPhotos(files: File[]): Promise<{ file: string } | { pages: string[] }> {
+  const pdfs = files.filter(file => file.type === 'application/pdf');
+  if (!files.length) throw new PhotoError('Choose a PDF, or photos of each page.');
+  if (pdfs.length && files.length > 1) throw new PhotoError('Choose one PDF, or photos only.');
+  if (pdfs.length) { if (pdfs[0].size > MAX_PDF_BYTES) throw new PhotoError('The PDF is larger than 3 MB.'); return { file: await fileToBase64(pdfs[0]) }; }
+  if (files.length > MAX_PAGES) throw new PhotoError(`Choose at most ${MAX_PAGES} photos, one per page, or upload a PDF.`);
+  const out: string[] = [];
+  // One photo at a time: decoding several full-size photos at once can exhaust a phone's memory.
+  for (const file of files) out.push(await imageForUpload(file, { maxSide: PAGE_SIDE, maxBytes: PAGE_BYTES }));
+  return { pages: out };
+}

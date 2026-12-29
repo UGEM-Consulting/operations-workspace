@@ -25,6 +25,4 @@
 - [ ] Zoom in on the Route card, then add a note → the map stays where you left it
 - [ ] Load delivered → no Route card
 
-**Not on staging:** receipts (slice 6).
-
 **Send back:** the step number and what you saw, one line each.

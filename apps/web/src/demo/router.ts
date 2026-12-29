@@ -112,6 +112,9 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   // Section 98: load recovery.
   ['load-recoveries', [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS], ({ query, role }) => LOAD_RECOVERY_READERS.includes(role) ? readerLoadRecoveries(query, role) : loadRecoveries(query)],
   ['load-recoveries/options', [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS], ({ role }) => LOAD_RECOVERY_READERS.includes(role) ? readerLoadRecoveryOptions(role) : loadRecoveryOptions()],
+  // A drawn page for each receipt, never a real one.
+  ['load-recoveries/:id/receipts/:id/file', LOAD_RECOVERY_ROLES, () => placeholderPhoto('Receipt')],
+  ['load-recoveries/:id/receipts/:id/download', LOAD_RECOVERY_ROLES, () => placeholderPhoto('Receipt')],
   ['load-recoveries/:id', [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS], ({ params, role }) => LOAD_RECOVERY_READERS.includes(role) ? readerLoadRecovery(params[0], role) : loadRecovery(params[0], role)],
   // Insurance (phase 4): the claims manager, the GM and administrators.
   // Reports (section 62): each role's tabs, fictional counts that follow the period asked for.

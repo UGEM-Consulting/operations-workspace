@@ -5,6 +5,7 @@ import { TOLD_HOW } from '../insurance/insurance.dto';
 import { INTERNATIONAL_PHONE_PATTERN } from '../onboarding/application-requirements';
 import { filled, oneLine, text, upper } from '../safety/dto-helpers';
 import { NoSsn } from '../safety/pii';
+import { ScanUploadDto } from '../safety/scan.dto';
 import { US_STATES } from '../safety/safety.entity';
 import { CHOICES, COMPANY, COST_KINDS, FIRST, OWNER } from './calculation';
 
@@ -192,6 +193,9 @@ export class PutBackDto extends LoadRecoveryVersionDto { @text() @IsString() @Is
 export class ApproveDto extends LoadRecoveryVersionDto { @IsOptional() @IsBoolean() withoutBroker?: boolean; }
 export class ReopenDto extends LoadRecoveryVersionDto { @text() @IsString() @IsNotEmpty({ message: 'Say why.' }) @MaxLength(300) @NoSsn() reason!: string; }
 export class ClearCostNameDto { @text() @IsString() @IsNotEmpty({ message: 'Say why.' }) @MaxLength(300) @NoSsn() reason!: string; }
+/** Slice 6: a receipt of a cost: one PDF, or photos of it. */
+export class ReceiptDto extends ScanUploadDto {}
+export class ClearReceiptDto { @text() @IsString() @IsNotEmpty({ message: 'Say why.' }) @MaxLength(300) @NoSsn() reason!: string; }
 export class ContinueDto extends SafetyCheckDto {
  @LocalTime('Type the day and time the driver is expected at the receiver.') expectedAt!: string;
  @TruckNumber() truckNumber!: string;

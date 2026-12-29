@@ -8,21 +8,23 @@ import { type Broker, centsOf, type SavedChoice, type SavedCost, type SavedState
 
 /** Typed text that was cleared: who and why stay. */
 export interface Cleared { by: string | null; at: string; why: string }
+/** A receipt an approval was based on. Clear leaves all of this, and who cleared it and why; the file and its own row's details go. */
+export interface ApprovedReceipt { id: string; number: number; pages: number; bytes: number; sha256: string; addedBy: string | null; cleared?: Cleared }
 type Kept = { addedBy: string | null; reasonCleared?: Cleared; nameCleared?: Cleared };
 /** One driver's terms as they were approved. Their row says who they are; no name is kept here. */
 export type ApprovedTerms = Pick<DriverRow, 'id' | 'miles' | 'agreedCents' | 'payCents' | 'emptyMiles' | 'emptyRateCents' | 'keepsPercent'>;
 /** All of an approval. Its amounts never change: Clear empties a reason or an Other cost's name, and nothing else is ever written. */
-export interface Content { priceCents: number; wholeMiles: number; milesDriven: number; drivers: ApprovedTerms[]; costs: (SavedCost & Kept)[]; choices: (SavedChoice & Kept)[]; broker: Broker; amounts: Amounts }
+export interface Content { priceCents: number; wholeMiles: number; milesDriven: number; drivers: ApprovedTerms[]; costs: (SavedCost & Kept & { receipts?: ApprovedReceipt[] })[]; choices: (SavedChoice & Kept)[]; broker: Broker; amounts: Amounts }
 export interface ApprovalRow { id: string; number: number; content: Content; approvedBy: string | null; by: string | null; approvedAt: Date }
 export interface Told { approvalId: string; driverId: string; toldAt: Date; how: string; disputed: boolean; said: string | null; /** Moves with every correction and every Clear. */ version: number; by: string | null }
 
 export const approvalsOf = (q: Q, id: string): Promise<ApprovalRow[]> => q.query(`SELECT p.id, p.number, p.content, p."approvedBy", ${NAME('u')} AS by, p."approvedAt" FROM load_recovery_approvals p LEFT JOIN users u ON u.id = p."approvedBy" WHERE p."recoveryId" = $1 ORDER BY p.number`, [id]);
 export const toldOf = (q: Q, id: string): Promise<Told[]> => q.query(`SELECT t."approvalId", t."driverId", t."toldAt", t.how, t.disputed, t.said, t.version, ${NAME('u')} AS by FROM load_recovery_told t JOIN load_recovery_approvals p ON p.id = t."approvalId" LEFT JOIN users u ON u.id = t."createdBy" WHERE p."recoveryId" = $1`, [id]);
 
-export function contentOf(state: SavedState, amounts: Amounts, addedBy: { costs: Map<string, string | null>; choices: Map<string, string | null> }): Content {
+export function contentOf(state: SavedState, amounts: Amounts, addedBy: { costs: Map<string, string | null>; choices: Map<string, string | null> }, receipts: (ApprovedReceipt & { costId: string })[]): Content {
  return { priceCents: state.priceCents!, wholeMiles: state.wholeMiles!, milesDriven: state.firstMiles!, broker: state.broker, amounts,
   drivers: state.drivers.map(({ id, miles, agreedCents, payCents, emptyMiles, emptyRateCents, keepsPercent }) => ({ id, miles, agreedCents, payCents, emptyMiles, emptyRateCents, keepsPercent })),
-  costs: state.costs.map(cost => ({ ...cost, addedBy: addedBy.costs.get(cost.id) ?? null })), choices: state.choices.map(choice => ({ ...choice, addedBy: addedBy.choices.get(keyOf(choice)) ?? null })) };
+  costs: state.costs.map(cost => ({ ...cost, addedBy: addedBy.costs.get(cost.id) ?? null, receipts: receipts.filter(receipt => receipt.costId === cost.id).map(({ id, number, pages, bytes, sha256, addedBy }) => ({ id, number, pages, bytes, sha256, addedBy })) })), choices: state.choices.map(choice => ({ ...choice, addedBy: addedBy.choices.get(keyOf(choice)) ?? null })) };
 }
 export const keyOf = (choice: { about?: string | null; driverId?: string | null }) => `${choice.about} ${choice.driverId ?? ''}`;
 
@@ -82,6 +84,14 @@ export async function clearNames(em: Q, user: User, approvals: ApprovalRow[], co
  for (const approval of found) { for (const cost of approval.content.costs) if (cost.id === costId) { cost.name = null; cost.nameCleared = { by: user.id, at: new Date().toISOString(), why }; } await keep(em, approval); }
  return found.length > 0;
 }
+const holding = (approval: ApprovalRow, receiptId: string) => approval.content.costs.flatMap(cost => cost.receipts ?? []).find(receipt => receipt.id === receiptId);
+export const clearsSomeoneElseReceipt = (user: User, approvals: ApprovalRow[], receiptId: string) => approvals.some(approval => mine(user, approval) && !!holding(approval, receiptId));
+/** Says in every approval based on it who cleared a receipt and why; what the approval knows of it stays. */
+export async function clearReceipt(em: Q, user: User, approvals: ApprovalRow[], receiptId: string, why: string) {
+ for (const approval of approvals) { const receipt = holding(approval, receiptId); if (receipt) { receipt.cleared = { by: user.id, at: new Date().toISOString(), why }; await keep(em, approval); } }
+}
+/** A page's costs: a receipt's own row says the rest. */
+export const withReceiptIds = (costs: Content['costs']) => costs.map(cost => ({ ...cost, receipts: (cost.receipts ?? []).map(receipt => receipt.id) }));
 /** What Finished shows: the newest approval, as it was approved, whatever the calculation answers by then. */
-export const approvedMoney = ({ costs, choices, broker, amounts }: Content) => ({ costs, choices, broker, amounts, milesOff: null });
+export const approvedMoney = ({ costs, choices, broker, amounts }: Content) => ({ costs: withReceiptIds(costs), choices, broker, amounts, milesOff: null });
 export const finished = (recovery: Pick<LoadRecoveryRow, 'status'>) => recovery.status === 'FINISHED';

@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { telHref } from '../../lib/phone.ts';
-import { agreedProblems, amountsBody, amountsForm, amountsProblems, askedProblems, brokerProblems, localText, momentOf, brokerWhy, busyWords, carrierProblems, continueProblems, deliveredProblems, deliveredWords, dueWords, eventDetail, eventTitle, formProblems, isAmount, isMiles, milesWords, money, notDeliveredProblems, phoneTruckProblems, priceMilesProblems, problemWords, sameTruck, statusOf, stopProblems, tickProblems, toldProblems, truckWords, type RecoveryDetail, type RecoveryEvent } from './types.ts';
+import { agreedProblems, amountsBody, amountsForm, amountsProblems, askedProblems, brokerProblems, localText, momentOf, brokerWhy, busyWords, carrierProblems, continueProblems, deliveredProblems, deliveredWords, dueWords, eventDetail, eventTitle, formProblems, isAmount, isMiles, milesWords, money, notDeliveredProblems, phoneTruckProblems, priceMilesProblems, problemWords, receiptsWords, sameTruck, statusOf, stopProblems, tickProblems, toldProblems, truckWords, type RecoveryDetail, type RecoveryEvent } from './types.ts';
 
 const good = { driverName: 'Sam Rivera', truckNumber: '112', truckType: 'SEMI', mcId: 'mc', dispatcherId: '', phone: '', trailerNumber: '', problem: 'TRUCK', problemReason: '', claimNumber: '', stoppedAt: 'Lincoln, NE', loadNumber: '448812', origin: '', deliversTo: '' };
 const event = (over: Partial<RecoveryEvent>): RecoveryEvent => ({ id: '1', kind: 'NOTE', body: null, shared: false, metadata: {}, by: 'Riley Stone', createdAt: '2026-12-28T10:00:00Z', clearedAt: null, clearedBy: null, clearReason: null, clearable: false, ...over });
@@ -60,6 +60,11 @@ describe('load recovery words', () => {
     assert.equal(says({ what: 'CHOICE', about: 'EXTRA', who: 'OWNER', amountCents: 50000 }, { driver: 'Jo Kim' }), 'Extra pay for Jo Kim moved to the truck owner, $500.00'); assert.equal(says({ what: 'CHOICE', about: 'BROKER_LEFT', who: 'FIRST', amountCents: 24000 }), 'What is left of the broker’s money goes to the first driver, $240.00');
     assert.equal(says({ what: 'DRIVER', fields: ['miles', 'agreedCents'], payCents: 150000 }, { driver: 'Jo Kim' }), 'Amounts for Jo Kim changed: the miles driven, the pay. The pay is now $1,500.00'); assert.equal(says({ what: 'DRIVER', carrier: true, fields: ['agreedCents'], payCents: 170000 }, { driver: 'Granite Haul' }), 'Amounts for Granite Haul changed: its price. The price is now $1,700.00'); assert.equal(says({ what: 'LATER' }), 'Amounts for A former driver changed');
     assert.equal(says({ askedCents: 80000 }, {}, 'BROKER_ASKED'), 'Asked the broker for $800.00 more'); assert.equal(says({ answer: 'AGREED', agreedCents: 50000 }, {}, 'BROKER_ANSWERED'), 'Broker agreed to $500.00 more'); assert.equal(says({ answer: 'REFUSED' }, {}, 'BROKER_ANSWERED'), 'Broker refused to pay more');
+  });
+  it('names a receipt by its kind of cost, and says how many a cost has', () => {
+    const metadata = { cost: 'OTHER', number: 2, receiptId: 'r' }; assert.equal(eventTitle(event({ kind: 'RECEIPT_ADDED', metadata })), 'Other cost receipt 2 added'); assert.equal(eventTitle(event({ kind: 'RECEIPT_CLEARED', metadata: { ...metadata, cost: 'TOW' } })), 'Tow receipt 2 cleared');
+    const kept = { clearedAt: null }, gone = { clearedAt: '2026-12-28T17:00:00.000Z' };
+    assert.deepEqual([[[kept], true], [[kept, kept, gone], false], [[], true], [[gone], true], [[gone], false], [[gone, gone], false], [[], false]].map(([all, takes]) => receiptsWords(all as never, takes as boolean)), ['1 receipt', '2 receipts', 'Add receipt', 'Add receipt', '1 receipt cleared', '2 receipts cleared', '']);
   });
   it('says why the broker is asked: another truck, another MC, or after a carrier', () => {
     const last = { id: '1', name: 'Jo Kim', carrier: false, truckNumber: '207', truckType: 'SEMI', mcId: 'a', mc: 'Lakeside Carriers' };

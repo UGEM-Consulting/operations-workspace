@@ -13,6 +13,11 @@ describe('Load recovery approvals', () => {
     assert.equal(copyText(read(9), when), ['Load recovery LR-0009 · Load 79940. Approval 2, by Riley Stone, Dec 31, 2026, 10:15 AM. It replaces approval 1.', 'Pay Ivo Lark $1,740.00.', 'Pay Nell Byrd $3,400.00.', 'The company pays $600.00 (tow).',
       'Already counted in Ivo Lark’s amount: taken off, extra pay for Nell Byrd $500.00, empty miles $400.00, parking $60.00 and hotel $300.00; added, $500.00 from the broker. Don’t take off or add them again.'].join('\n'));
   });
+  it('shows an approval with only the receipts it was based on, and lets none be added there', () => {
+    const data = read(9), [approval] = data.approvals, [parking, tow] = data.receipts!.items; approval.costs = approval.costs.map(cost => ({ ...cost, receipts: cost.id === tow.costId ? [tow.id] : [] })); data.receipts!.takes = true;
+    const then = asApproved(data, approval).receipts!; assert.deepEqual([then.items.map(one => one.id), then.takes, data.receipts!.items.length], [[tow.id], false, 2]); assert.notEqual(parking.id, tow.id);
+    assert.equal(asApproved({ ...data, receipts: null }, approval).receipts, null);
+  });
   it('never copies a reason, a note, a phone or an Other cost’s name', () => {
     const data = read(9); data.recovery.note = 'Private note'; data.money.costs[0] = { ...data.money.costs[0], kind: 'OTHER', name: 'Taxi for a relative', reason: 'Was ill', who: 'COMPANY' };
     const text = copyText(data, when);

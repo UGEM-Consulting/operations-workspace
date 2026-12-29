@@ -13,6 +13,7 @@ import { LoadRecoveryDriversService } from './drivers.service';
 import { routeOf } from './estimates';
 import { first, firstDriver, HAD_LOAD, holder, lastStopped, milesBy } from './holders';
 import type { ClearNoteDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, NewLoadRecoveryDto, NotNeededDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
+import { LoadRecoveryReceiptsService } from './receipts.service';
 import { addRecovery, checkedDetails, dispatchersSql, FROM, likeOf, MCS, NUMBER_SQL, orderOf, PAGE_SIZE, RECOVERY_FIELDS, sameLoadSql, tabCounts, TAB_SQL } from './rows';
 import { LoadRecoveryStopsService } from './stops.service';
 import { addEvent, BUSY, freeDrivers, type LoadRecoveryRow, lockRecovery, movedVersion, NAME, type Q, requireLoadRecovery, same, sameSql } from './store';
@@ -36,7 +37,7 @@ const CLEARABLE = ['NOTE', 'NOT_NEEDED', 'NOT_DELIVERED', 'DRIVER_DID_NOT_GO', '
  */
 @Injectable()
 export class LoadRecoveryService {
- constructor(private readonly db: DataSource, private readonly drivers: LoadRecoveryDriversService, private readonly stops: LoadRecoveryStopsService, private readonly amounts: LoadRecoveryAmountsService, private readonly approvals: LoadRecoveryApprovalsService, private readonly notifications: NotificationsService) {}
+ constructor(private readonly db: DataSource, private readonly drivers: LoadRecoveryDriversService, private readonly stops: LoadRecoveryStopsService, private readonly amounts: LoadRecoveryAmountsService, private readonly approvals: LoadRecoveryApprovalsService, private readonly receipts: LoadRecoveryReceiptsService, private readonly notifications: NotificationsService) {}
 
  async list(user: User, query: LoadRecoveryListQuery) {
   requireLoadRecovery(user);
@@ -92,7 +93,7 @@ export class LoadRecoveryService {
   const [row]: (LoadRecoveryRow & { driverName: string; phone: string | null; truckNumber: string; loadNumber: string | null; mc: string; milesDriven: number | null })[] = await this.db.query(`SELECT ${COLUMNS} FROM ${FROM} WHERE r.id = $1`, [id]);
   if (!row) throw new NotFoundException();
   const over = ['FINISHED', 'NOT_NEEDED'].includes(row.status), [{ asked, given, earlier, driving }, stretch, had, stopped, putBack, { state, worked, money: live }, route] = await Promise.all([this.drivers.read(id), this.drivers.lastStretch(row), milesBy(this.db, id), lastStopped(this.db, row), this.stops.putBackTo(row), this.amounts.read(id), routeOf(this.db, row)]), miles = priceMilesOf({ ...row, others: had.others });
-  const { money: approved, someoneElse, ...approving } = await this.approvals.read(user, row, state, worked), money = approved ?? live, settling = row.status === 'AMOUNTS';
+  const { money: approved, someoneElse, someoneElseReceipt, ...approving } = await this.approvals.read(user, row, state, worked), receipts = await this.receipts.read(row, someoneElseReceipt), money = approved ?? live, settling = row.status === 'AMOUNTS';
   // The history keeps a driver's and a Safety person's row, never their name, so a name that is emptied goes from it too.
   const [events, own, theirs] = await Promise.all([this.db.query(`SELECT e.id, e.kind, e.body, e.shared, e.metadata, dr.name AS driver, pd.name AS payer, ${NAME('sa')} AS safety, ${NAME('a')} AS "by", e."createdAt", e."clearedAt", ${NAME('b')} AS "clearedBy", e."clearReason", (e.body IS NOT NULL AND e.kind = ANY($2)) AS clearable
     FROM load_recovery_events e LEFT JOIN users a ON a.id = e."actorId" LEFT JOIN users b ON b.id = e."clearedBy"
@@ -102,7 +103,7 @@ export class LoadRecoveryService {
    over ? { reported: [], busy: [] } : this.matches(row.status === 'AMOUNTS' ? { loadNumber: row.loadNumber, mcId: row.mcId } : row, id),
    row.status === 'ON_THE_WAY' && given?.kind === 'RECOVERY' ? this.matches({ driverName: given.name, phone: given.phone, truckNumber: given.truckNumber }, id) : { busy: [] }]);
   const warnings = { reported: own.reported, busy: [...own.busy, ...theirs.busy.filter(item => !own.busy.some(other => other.id === item.id && other.name === item.name))] };
-  return { recovery: { ...row, numberLabel: loadRecoveryNumber(row.number) }, ...approving, events: (events as (Typed & { clearable: boolean })[]).map(event => event.clearable && someoneElse(event) ? { ...event, clearable: false, someoneElse: true } : event), warnings, mine: row.managerId === user.id, asked: row.status === 'FINDING' ? asked : [], given, driving, earlier, stretch, route, offer: miles && offerOf(miles), firstPayCents: (row.deliveredAt && money.amounts?.people[0].byMilesCents) || firstPayOf(row), money,
+  return { recovery: { ...row, numberLabel: loadRecoveryNumber(row.number) }, ...approving, events: (events as (Typed & { clearable: boolean })[]).map(event => event.clearable && someoneElse(event) ? { ...event, clearable: false, someoneElse: true } : event), warnings, mine: row.managerId === user.id, receipts, asked: row.status === 'FINDING' ? asked : [], given, driving, earlier, stretch, route, offer: miles && offerOf(miles), firstPayCents: (row.deliveredAt && money.amounts?.people[0].byMilesCents) || firstPayOf(row), money,
    // Whose truck stopped last: another driver can take the load by driving it, and the broker is asked about any other truck or MC.
    stopped: { ...stopped, mc: stopped.mcId === row.mcId ? row.mc : earlier.find(one => one.id === stopped.id)?.mc ?? null },
    can: { notNeeded: ['NEW', 'FINDING'].includes(row.status) && !earlier.length && !money.costs.length, putBack, editAmounts: settling || ['FINDING', 'ON_THE_WAY'].includes(row.status), approve: settling, reopen: finished(row) } };

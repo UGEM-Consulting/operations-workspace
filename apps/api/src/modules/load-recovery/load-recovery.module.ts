@@ -1,6 +1,8 @@
-import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
+import { applyDecorators, Body, Controller, Get, Header, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, StreamableFile } from '@nestjs/common';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
+import type { FileResult } from '../documents/documents.service';
+import { StorageModule } from '../storage/storage.module';
 import { UpdatesModule } from '../updates/updates.module';
 import { LOAD_RECOVERY_READERS, LOAD_RECOVERY_ROLES } from '../users/user.entity';
 import { LoadRecoveryAmountsService } from './amounts.service';
@@ -8,11 +10,14 @@ import { LoadRecoveryApprovalsService } from './approvals.service';
 import { LoadRecoveryDriversService } from './drivers.service';
 import { LoadRecoveryEstimatesService } from './estimates.service';
 import { MapClient } from './map.client';
-import { AmountsDto, ApproveDto, AskedDriverDto, BrokerDto, CalculateDto, CarrierDto, ChangeDriverDto, ClearCostNameDto, ClearNoteDto, ContinueDto, DeliveredDto, DidNotGoDto, EstimateDto, GiveLoadDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, LoadRecoveryVersionDto, NewLoadRecoveryDto, NotDeliveredDto, NotNeededDto, PriceMilesDto, PutBackDto, ReopenDto, ReportLoadDto, StoppedAgainDto, StoppedDto, ToldDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
+import { AmountsDto, ApproveDto, AskedDriverDto, BrokerDto, CalculateDto, CarrierDto, ChangeDriverDto, ClearCostNameDto, ClearNoteDto, ClearReceiptDto, ContinueDto, DeliveredDto, DidNotGoDto, EstimateDto, GiveLoadDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, LoadRecoveryVersionDto, NewLoadRecoveryDto, NotDeliveredDto, NotNeededDto, PriceMilesDto, PutBackDto, ReceiptDto, ReopenDto, ReportLoadDto, StoppedAgainDto, StoppedDto, ToldDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
 import { LoadRecoveryService } from './load-recovery.service';
 import { isReader, LoadRecoveryReadersService } from './readers.service';
+import { LoadRecoveryReceiptsService } from './receipts.service';
 import { LoadRecoveryStopsService } from './stops.service';
 
+const FileResponse = () => applyDecorators(Header('Cache-Control', 'no-store, private'), Header('X-Content-Type-Options', 'nosniff'));
+const send = (file: FileResult, download = false) => new StreamableFile(file.body, { type: file.type, length: file.body.length, disposition: (download ? 'attachment' : 'inline') + '; filename="' + file.filename + '"' });
 const EVERYONE = [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS];
 /**
  * Load recovery (section 98): recovery managers, the GM and everyday administrators; the service refuses the emergency administrator.
@@ -21,7 +26,7 @@ const EVERYONE = [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS];
 @Controller('load-recoveries')
 @Roles(...LOAD_RECOVERY_ROLES)
 class LoadRecoveryController {
- constructor(private readonly recoveries: LoadRecoveryService, private readonly drivers: LoadRecoveryDriversService, private readonly stops: LoadRecoveryStopsService, private readonly amounts: LoadRecoveryAmountsService, private readonly approvals: LoadRecoveryApprovalsService, private readonly estimates: LoadRecoveryEstimatesService, private readonly readers: LoadRecoveryReadersService) {}
+ constructor(private readonly recoveries: LoadRecoveryService, private readonly drivers: LoadRecoveryDriversService, private readonly stops: LoadRecoveryStopsService, private readonly amounts: LoadRecoveryAmountsService, private readonly approvals: LoadRecoveryApprovalsService, private readonly estimates: LoadRecoveryEstimatesService, private readonly receipts: LoadRecoveryReceiptsService, private readonly readers: LoadRecoveryReadersService) {}
  private for(req: AuthRequest) { return isReader(req.currentUser) ? this.readers : this.recoveries; }
  @Get() @Roles(...EVERYONE) list(@Req() req: AuthRequest, @Query() query: LoadRecoveryListQuery) { return this.for(req).list(req.currentUser, query); }
  @Get('options') @Roles(...EVERYONE) options(@Req() req: AuthRequest) { return this.for(req).options(req.currentUser); }
@@ -67,6 +72,11 @@ class LoadRecoveryController {
  @Post(':id/reopen') @HttpCode(200) reopen(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReopenDto) { return this.approvals.reopen(req.currentUser, id, dto); }
  @Post(':id/told') @HttpCode(200) told(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ToldDto) { return this.approvals.told(req.currentUser, id, dto); }
  @Post(':id/costs/:costId/clear-name') @HttpCode(200) clearCostName(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('costId', ParseUUIDPipe) costId: string, @Body() dto: ClearCostNameDto) { return this.approvals.clearCostName(req.currentUser, id, costId, dto); }
+ // Slice 6: receipts of a cost.
+ @Post(':id/costs/:costId/receipts') @HttpCode(200) addReceipt(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('costId', ParseUUIDPipe) costId: string, @Body() dto: ReceiptDto) { return this.receipts.add(req.currentUser, id, costId, dto); }
+ @Get(':id/receipts/:receiptId/file') @FileResponse() async receipt(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('receiptId', ParseUUIDPipe) receiptId: string) { return send(await this.receipts.file(req.currentUser, id, receiptId, false)); }
+ @Get(':id/receipts/:receiptId/download') @FileResponse() async downloadReceipt(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('receiptId', ParseUUIDPipe) receiptId: string) { return send(await this.receipts.file(req.currentUser, id, receiptId, true), true); }
+ @Post(':id/receipts/:receiptId/clear') @HttpCode(200) clearReceipt(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('receiptId', ParseUUIDPipe) receiptId: string, @Body() dto: ClearReceiptDto) { return this.receipts.clear(req.currentUser, id, receiptId, dto); }
 }
-@Module({ imports: [UpdatesModule], controllers: [LoadRecoveryController], exports: [LoadRecoveryService], providers: [LoadRecoveryReadersService, LoadRecoveryService, LoadRecoveryDriversService, LoadRecoveryStopsService, LoadRecoveryAmountsService, LoadRecoveryApprovalsService, LoadRecoveryEstimatesService, MapClient] })
+@Module({ imports: [StorageModule, UpdatesModule], controllers: [LoadRecoveryController], exports: [LoadRecoveryService], providers: [LoadRecoveryReadersService, LoadRecoveryService, LoadRecoveryDriversService, LoadRecoveryStopsService, LoadRecoveryAmountsService, LoadRecoveryApprovalsService, LoadRecoveryEstimatesService, LoadRecoveryReceiptsService, MapClient] })
 export class LoadRecoveryModule {}

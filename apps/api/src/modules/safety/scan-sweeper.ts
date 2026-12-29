@@ -46,6 +46,8 @@ const POLICIES = `SELECT id FROM insurance_policies WHERE id = ANY($1::uuid[])`;
 // Section 54: a report's video fetched into storage, kept while its row says so (a report deleted by Add to moves its rows first);
 // a row that doesn't say so yet counts as none.
 const REPORT_VIDEOS = `SELECT id FROM claim_report_photos WHERE id = ANY($1::uuid[]) AND "keptAt" IS NOT NULL`;
+// Section 98: a load recovery's receipts. Clear deletes the file; its row says so, should that fail.
+const RECOVERY_RECEIPTS = `SELECT id, "clearedAt" IS NULL AS keep FROM load_recovery_receipts WHERE id = ANY($1::uuid[])`;
 /**
  * Each listed prefix, and which file patterns under it are swept against which rows (both storage layouts). The captured
  * group is the record ID; a query answers the rows it knows, with keep false for one that says its file may go. A file matching
@@ -67,6 +69,7 @@ const SWEPT = [
  { prefix: 'insurance/policies/', rules: [{ pattern: new RegExp(`^insurance/policies/(${U})/${U}\\.pdf$`), rows: POLICIES }] },
  { prefix: 'claims/', rules: [{ pattern: new RegExp(`^claims/${U}/(?:photos|files|videos)/(${U})\\.(?:jpg|pdf|mp4|mov)$`), rows: CLAIM_FILES }] },
  { prefix: 'claim-reports/', rules: [{ pattern: new RegExp(`^claim-reports/videos/(${U})\\.(?:mp4|mov)$`), rows: REPORT_VIDEOS }, { pattern: new RegExp(`^claim-reports/photos/(${U})\\.jpg$`), rows: REPORT_VIDEOS }] },
+ { prefix: 'load-recoveries/', rules: [{ pattern: new RegExp(`^load-recoveries/${U}/receipts/(${U})\\.pdf$`), rows: RECOVERY_RECEIPTS }] },
  { prefix: 'truck-owners/', rules: [{ pattern: new RegExp(`^truck-owners/${U}/contracts/${S}/(${U})\\.pdf$`), rows: OWNER_CONTRACTS }] },
 ] as const;
 

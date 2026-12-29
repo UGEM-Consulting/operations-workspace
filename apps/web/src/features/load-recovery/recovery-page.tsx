@@ -20,18 +20,20 @@ import { PageHeader } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { AmountsCard, BrokerCard, BrokerDialog } from './amounts';
 import { ApprovalAlert, ApprovalDialog, ApproveDialog, DriverToldCard, ReopenDialog, ToldDialog } from './approval';
-import { ASK_SOMEONE_ELSE, copyText } from './approved';
+import { asApproved, ASK_SOMEONE_ELSE, copyText } from './approved';
 import { CarrierCard, DriversAsked, DrivingCard, EarlierCard, PriceMilesCard, RecoveryDriverCard } from './cards';
 import { AskedDriverDialog, ChangeDriverDialog, DeliveredDialog, GiveLoadDialog, NotDeliveredDialog, PriceMilesDialog } from './dialogs';
 import { EditDetailsDialog, isStale, RecoveryWarningList, Refusal } from './form';
 import { AskDialog, Tel } from './parts';
+import { ClearReceiptDialog, ReceiptsDialog } from './receipts';
 import { RouteCard } from './route-map';
 import { CarrierDialog, ContinueDialog, StoppedDialog } from './stop-dialogs';
-import { eventDetail, eventTitle, firstName, headingOf, holderName, metaOf, isOver, lower, problemWords, statusOf, stepOf, STEPS, truckWords, type Approval, type RecoveryDetail, type RecoveryDriver, type RecoveryEvent, type RecoveryOptions } from './types';
+import { eventDetail, eventTitle, firstName, headingOf, holderName, metaOf, isOver, lower, problemWords, statusOf, stepOf, STEPS, truckWords, type Approval, type Receipt, type RecoveryDetail, type RecoveryDriver, type RecoveryEvent, type RecoveryOptions } from './types';
 
 type Open = { kind: 'edit'; focus?: string } | { kind: 'not-needed' } | { kind: 'note' } | { kind: 'clear'; event?: RecoveryEvent }
   | { kind: 'price-miles'; /** From a dialog the page's menu opened. */ menu?: boolean } | { kind: 'ask' } | { kind: 'answer' | 'give' | 'remove'; driver: RecoveryDriver; /** From the row's menu. */ menu?: boolean } | { kind: 'change' } | { kind: 'delivered' } | { kind: 'broker' } | { kind: 'not-delivered' }
   | { kind: 'stopped' | 'did-not-go' | 'put-back' } | { kind: 'continue' | 'carrier'; edit?: boolean }
+  | { kind: 'receipts'; costId: string; /** From one approval: only what it was based on. */ approval?: Approval } | { kind: 'clear-receipt'; receipt: Receipt; /** The dialog it was opened from. */ back: Open }
   | { kind: 'approve' | 'reopen' } | { kind: 'told'; id: string } | { kind: 'approval'; approval: Approval } | { kind: 'clear-name'; costId: string };
 /** Opened from the page's own menu, whose item is gone when they close: the focus goes to the title. */
 const FROM_MENU = ['not-delivered', 'not-needed', 'stopped', 'did-not-go', 'put-back', 'continue', 'carrier', 'reopen'];
@@ -105,13 +107,15 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
     { label: 'MC', value: recovery.mc },
     { label: 'Broker', value: recovery.broker, emptyLabel: 'Not given' },
     { label: 'Dispatcher', value: recovery.dispatcher ?? (recovery.dispatcherRemoved ? 'A former dispatcher' : null), emptyLabel: 'No dispatcher' }];
+  // A removed cost has no line of its own, so its receipts are opened from the step that added them.
+  const leftReceipt = (event: RecoveryEvent) => event.kind === 'RECEIPT_ADDED' && data.receipts?.items.find(one => one.id === event.metadata.receiptId && !one.clearedAt && !data.money.costs.some(cost => cost.id === one.costId));
   const isNew = recovery.status === 'NEW', ways = { row: open?.row ?? recovery, onClose: close, onReload: reload, onSaved: finish };
   const finished = recovery.status === 'FINISHED', settling = recovery.status === 'AMOUNTS' || finished, leads = finding || settling;
   // Once the load ended, the amounts say its price and every mile driven; none are left.
   const priceMiles = !isNew && !settling && recovery.status !== 'NOT_NEEDED' && <PriceMilesCard drawn={!!data.route} row={recovery} offer={offer} earlier={earlier} busy={busy} onEdit={finding || way ? () => setOpen({ kind: 'price-miles' }) : undefined} />;
   const route = data.route && <RouteCard route={data.route} origin={recovery.origin} />;
   // While a driver is being found, What to offer says it all until there is a cost, the broker's money or an earlier driver.
-  const amounts = (way || settling || finding && (earlier.length > 0 || data.money.costs.length > 0 || data.money.broker.answer === 'AGREED')) && <AmountsCard data={data} busy={busy} missingRef={missing} onLoadNumber={() => setOpen({ kind: 'edit', focus: 'loadNumber' })} onApproval={approval => setOpen({ kind: 'approval', approval })} onClearName={costId => setOpen({ kind: 'clear-name', costId })} />;
+  const amounts = (way || settling || finding && (earlier.length > 0 || data.money.costs.length > 0 || data.money.broker.answer === 'AGREED')) && <AmountsCard data={data} busy={busy} missingRef={missing} onLoadNumber={() => setOpen({ kind: 'edit', focus: 'loadNumber' })} onApproval={approval => setOpen({ kind: 'approval', approval })} onClearName={costId => setOpen({ kind: 'clear-name', costId })} onReceipts={costId => setOpen({ kind: 'receipts', costId })} />;
   const told = finished && <DriverToldCard data={data} busy={busy} onOpen={id => setOpen({ kind: 'told', id })} />;
   // Once the load ended, its amounts are what is left to do, so they come first on a phone too.
   const broker = (finding || way) && <BrokerCard broker={data.money.broker} at={recovery.broker} busy={busy} onOpen={() => setOpen({ kind: 'broker' })} />;
@@ -156,9 +160,9 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
         <Card><CardHeader title="History" actions={<Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => setOpen({ kind: 'note' })}><Plus aria-hidden="true" className="size-4" />Add note</Button>} />
           <CardBody><Timeline items={data.events.map(event => ({ id: event.id, title: eventTitle(event),
             meta: <>{event.by ?? 'Someone'}{event.kind === 'REPORTED' && event.by && recovery.createdByRole && `, ${roleLabel(recovery.createdByRole)}`} · <LocalTime iso={event.createdAt} format="dayTime" />{event.kind === 'NOTE' && <> · {event.shared ? 'Dispatch, team leads and Safety can see this' : 'Only recovery managers, the GM and administrators'}</>}
-              {event.clearable && <> <Button size="sm" variant="ghost" className="max-sm:min-h-10" aria-label={`Clear ${typed(event)}: ${eventTitle(event)}, ${event.by ?? 'someone'}`} onClick={() => setOpen({ kind: 'clear', event })}>Clear {typed(event)}</Button></>}{event.someoneElse && <> · {ASK_SOMEONE_ELSE}</>}</>,
+              {event.clearable && <> <Button size="sm" variant="ghost" className="max-sm:min-h-10" aria-label={`Clear ${typed(event)}: ${eventTitle(event)}, ${event.by ?? 'someone'}`} onClick={() => setOpen({ kind: 'clear', event })}>Clear {typed(event)}</Button></>}{event.someoneElse && <> · {ASK_SOMEONE_ELSE}</>}{(left => left && <> <Button size="sm" variant="ghost" className="max-sm:min-h-10" aria-label={`Open receipts: ${eventTitle(event)}`} onClick={() => setOpen({ kind: 'receipts', costId: left.costId })}>Open receipts</Button></>)(leftReceipt(event))}</>,
             body: event.clearedAt ? <span className="text-muted-foreground">{typed(event) === 'reason' ? 'Reason' : 'Note'} cleared by {event.clearedBy ?? 'someone'}, <LocalTime iso={event.clearedAt} format="dayTime" />{event.clearReason && <span className="block">Why: {event.clearReason}</span>}</span>
-              : event.kind === 'NOTE_CLEARED' && event.body ? `Why: ${event.body}` : event.body ?? eventDetail(event) }))} /></CardBody></Card>
+              : ['NOTE_CLEARED', 'RECEIPT_CLEARED'].includes(event.kind) && event.body ? `Why: ${event.body}` : event.body ?? eventDetail(event) }))} /></CardBody></Card>
       </div>
     </div>
     {open?.kind === 'edit' && <EditDetailsDialog row={recovery} options={options} focus={open.focus} onClose={() => setOpen(null)} onReload={reload} onSaved={finish} />}
@@ -188,7 +192,9 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
     {open?.kind === 'approve' && <ApproveDialog {...ways} data={data} />}
     {open?.kind === 'reopen' && <ReopenDialog {...ways} />}
     {open?.kind === 'told' && <ToldDialog {...ways} data={data} id={open.id} />}
-    {open?.kind === 'approval' && <ApprovalDialog data={data} approval={open.approval} onClose={close} onClearName={costId => setOpen({ kind: 'clear-name', costId })} />}
+    {open?.kind === 'approval' && <ApprovalDialog data={data} approval={open.approval} onClose={close} onClearName={costId => setOpen({ kind: 'clear-name', costId })} onReceipts={costId => setOpen({ kind: 'receipts', costId, approval: open.approval })} />}
+    {open?.kind === 'receipts' && data.receipts && <ReceiptsDialog {...ways} data={open.approval ? asApproved(data, open.approval) : data} costId={open.costId} onClear={receipt => setOpen({ kind: 'clear-receipt', receipt, back: open })} />}
+    {open?.kind === 'clear-receipt' && <ClearReceiptDialog {...ways} receipt={open.receipt} onClose={() => setOpen(open.back)} />}
     {open?.kind === 'clear-name' && <AskDialog title="Clear this cost’s name?" submit="Clear name" sending="Clearing…" danger onClose={close} onReload={reload}
       onSend={form => send(`costs/${open.costId}/clear-name`, { reason: form.reason }, 'Name cleared')} description="The name is removed for good, also in the approvals. The amount and who pays it stay. The history says you cleared it.">
       <Textarea name="reason" label="Why" rows={2} required maxLength={300} hint="Don’t repeat the name." />

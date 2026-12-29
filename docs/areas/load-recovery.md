@@ -39,7 +39,6 @@ Section 98, approved by the user on Dec 28, 2026, and built in slices. The rules
 - **Delivered** needs the receiver's time, not in the future; the driver's miles become the miles left and their pay what was agreed. **Not delivered** needs what happened, and the driver's miles and pay when one has the load. Both free the drivers and go to Amounts to approve, where Edit amounts still changes everything until it is approved.
 - **History** names a driver by `driverId`, joined when it is read, so a removed name leaves the history too. DRIVER_ASKED, ANSWER_CHANGED, LOAD_GIVEN and DRIVER_CHANGED keep **amounts**, empty miles, the truck number and the Safety person's id: slice 4's pages for Dispatch, team leads and Safety must build events from a fixed list without them, never pass `metadata` on. Edit answer says which of the driver's details changed. Why a load wasn't delivered can be cleared like a note.
 - **Form values:** docs/load-recovery/form-values.json lists good and bad values for each form; the web's types.test.ts and the API's load-recovery-forms.spec.ts both run it. Add a row with every new field.
-- **Not yet:** the group's messages (4); the map (5); receipts (6).
 
 ### Slice 2b (built Dec 29, 2026)
 - **API:** `stops.service.ts` (another stop, didn't go, the first driver going on, a carrier, Put back) and `holders.ts` (who has the load, who stopped last, everyone's miles, and the ticks everyone who takes it is asked). Migration LoadRecoveryStops1794030000000.
@@ -116,3 +115,11 @@ Section 98, approved by the user on Dec 28, 2026, and built in slices. The rules
 - **Moving it:** one finger and the wheel scroll the page; Ctrl and the wheel, or two fingers, zoom. The map is one stop of Tab, arrows move it, + and - zoom. It never turns or tilts.
 - **Colours** are never alone: what is left is dashed, places are named on the map, and drivers in the list.
 - **The credit** under the map names openrouteservice, OpenFreeMap, OpenMapTiles and OpenStreetMap: their terms ask for it.
+
+### Slice 6: receipts (built Dec 29, 2026)
+- **API:** `receipts.service.ts`; migration LoadRecoveryReceipts1794080000000 (`load_recovery_receipts`, `load_recovery_receipt_opens`). Only `requireLoadRecovery`; readers' pages and history hold nothing of receipts (readers.ts's fixed lists).
+- **Added** to a saved cost while its costs can change (FINDING, ON_THE_WAY, AMOUNTS): one PDF up to 3 MB, or up to 4 photos saved as one PDF without their metadata; up to 5 kept for a cost. No version is asked for: the recovery is locked and the state, the cost and the room are checked under the lock. The version moves, so an Edit amounts open elsewhere must be reloaded.
+- **Private storage** under `load-recoveries/<recovery>/receipts/`, stored before the short transaction and taken back if it fails; ScanSweeper takes what no uncleared receipt names. Without storage the dialog says so and the rest works.
+- **Opened or downloaded** through the API; each time is recorded (who, when, how). No page shows that record. A receipt is named by its kind of cost and number ("Tow receipt 1"), never by an Other cost's name, which can be cleared.
+- **Clear** (a reason; every state) deletes the file and what its row knows of it. The number isn't used again. An approval keeps the pages, size and hash of the receipts it was based on, then who cleared one and why; whoever approved can't clear it themselves.
+- **Pages:** a link under each cost on the Amounts card, under Costs so far before the load ends, and inside an approval (only what it was based on). A removed cost has no line, so its receipts open from History ("Open receipts"). Edit amounts only says how many there are.

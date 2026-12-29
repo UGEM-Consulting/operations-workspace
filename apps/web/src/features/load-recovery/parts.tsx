@@ -21,9 +21,11 @@ export const textBody = (values: Values, names: string[]) => Object.fromEntries(
 
 /** One dialog that sends one thing. With `check`, what is wrong is said beside each field and focus goes to the first. */
 export function AskDialog({ title, description, submit, sending, closeLabel, focusTitle, hideSubmit = false, changed, danger = false, size = 'sm', check, onTyped, onSend, onClose, onReload, children }: { title: string; description?: React.ReactNode; submit: string; sending: string; /** Instead of Cancel. */ closeLabel?: string; /** What it says is read first; there is nothing to type. */ focusTitle?: boolean; /** Nothing to send yet. */ hideSubmit?: boolean; /** Something was filled in without typing, so closing asks first. */ changed?: boolean; danger?: boolean;
-  size?: 'sm' | 'md'; check?: (values: Values) => Record<string, string>; onTyped?: (values: Values) => void; onSend: (values: Values) => Promise<void>; onClose: () => void; onReload: () => void;
+  size?: 'sm' | 'md'; check?: (values: Values) => Record<string, string>; onTyped?: (values: Values) => void; /** Gives back what is wrong with a field, found only while sending: nothing was sent. */ onSend: (values: Values) => Promise<void | Record<string, string>>; onClose: () => void; onReload: () => void;
   children: React.ReactNode | ((errors: Record<string, string>) => React.ReactNode) }) {
-  const [pending, setPending] = useState(false), [error, setError] = useState(''), [stale, setStale] = useState(false), [errors, setErrors] = useState<Record<string, string>>({});
+  const [pending, setPending] = useState(false), [error, setError] = useState(''), [stale, setStale] = useState(false), [errors, setErrors] = useState<Record<string, string>>({}), refused = useRef<HTMLElement | null>(null);
+  // Its fields can't take the focus until the sending is over.
+  useEffect(() => { if (!pending) { refused.current?.focus(); refused.current = null; } }, [pending]);
   async function send(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending || stale) return;
@@ -34,7 +36,7 @@ export function AskDialog({ title, description, submit, sending, closeLabel, foc
     const first = fields.find(field => wrong[field.name]);
     if (first) { first.focus(); return; }
     setPending(true);
-    try { await onSend(values); }
+    try { const found = await onSend(values); if (found) { setErrors(found); refused.current = fields.find(field => found[field.name]) ?? null; } }
     catch (failure) { setStale(isStale(failure)); setError(errorMessage(failure, 'It couldn’t be saved. Your entries are kept. Try again.')); }
     finally { setPending(false); }
   }

@@ -12,7 +12,8 @@ import { mutate } from '@/lib/client-api';
 import { approvalWords, changeLabel, fieldId, LEFT, missingWords, nameOf, paidCents } from './approved';
 import type { Ways } from './dialogs';
 import { AskDialog } from './parts';
-import { brokerProblems, costLabel, hadLoad, isPart, localText, lower, milesWords, momentOf, money, upper, type Amounts, type Approval, type Broker, type Person, type RecoveryDetail, type Who, type Worked } from './types';
+import { ReceiptsLink } from './receipts';
+import { brokerProblems, costLabel, hadLoad, isPart, localText, lower, milesWords, momentOf, money, upper, type Amounts, type Approval, type Broker, type Cost, type Person, type RecoveryDetail, type Who, type Worked } from './types';
 
 const small = 'max-sm:min-h-10';
 const list = (words: string[]) => [...new Set(words)].join(', ').replace(/, ([^,]*)$/, ' and $1');
@@ -82,7 +83,7 @@ const missing = (amounts: Amounts) => amounts.broker.leftCents > 0 && amounts.un
 /** Someone couldn't go on: before money is taken from them, the page says to check. */
 export const wasUnable = ({ recovery, earlier }: Pick<RecoveryDetail, 'recovery' | 'earlier'>) => [recovery.problem, recovery.firstStopProblem, ...earlier.map(driver => driver.stopProblem)].includes('DRIVER');
 /** The estimate while the load is being recovered, a draft once it ended, and the newest approval once it is finished (LrWayScreen, LrAmountsScreen, LrFinishedScreen). */
-export function AmountsCard({ data, busy, missingRef, onLoadNumber, onApproval, onClearName }: { data: RecoveryDetail; busy: boolean; /** Approve amounts moves here while something is missing. */ missingRef?: Ref<HTMLHeadingElement>; onLoadNumber: () => void; onApproval: (approval: Approval) => void; onClearName: (costId: string) => void }) {
+export function AmountsCard({ data, busy, missingRef, onLoadNumber, onApproval, onClearName, onReceipts }: { data: RecoveryDetail; busy: boolean; /** Approve amounts moves here while something is missing. */ missingRef?: Ref<HTMLHeadingElement>; onLoadNumber: () => void; onApproval: (approval: Approval) => void; onClearName: (costId: string) => void; onReceipts: (costId: string) => void }) {
   const { recovery, money: saved, approvals } = data, { amounts } = saved, finished = recovery.status === 'FINISHED', over = finished || recovery.status === 'AMOUNTS', newest = approvals.at(-1), older = finished ? approvals.slice(0, -1) : approvals;
   const edit = data.can.editAmounts && <Button asChild={!busy} size="sm" variant="outline" className={small} disabled={busy}>{busy ? <><PenLine aria-hidden="true" className="size-4" />Edit amounts</> : <Link href={`/load-recovery/${recovery.id}/amounts`}><PenLine aria-hidden="true" className="size-4" />Edit amounts</Link>}</Button>;
   const price = amounts && `The load’s price is ${money(recovery.priceCents)} for ${milesWords(recovery.wholeMiles ?? 0)}. The workspace moves no money.`, moved = data.changes?.items.filter(one => one.byCents) ?? [];
@@ -93,8 +94,10 @@ export function AmountsCard({ data, busy, missingRef, onLoadNumber, onApproval, 
       {over && wasUnable(data) && <UnableReminder />}
       {data.missing.length > 0 && <section className="rounded-md border border-warning-border bg-warning-background px-4 py-3 text-sm leading-6"><h3 ref={missingRef} tabIndex={-1} className="font-semibold">Add these before you approve</h3>
         <ul className="list-disc pl-5">{data.missing.map((item, index) => { const { words, field } = missingWords(data, item); return <li key={index}>{field ? <Link href={`/load-recovery/${recovery.id}/amounts#${fieldId(field)}`} className="text-primary underline underline-offset-4 max-sm:inline-flex max-sm:min-h-10 max-sm:items-center">{words}</Link> : <Button type="button" variant="link" className={link} disabled={busy} onClick={onLoadNumber}>{words}</Button>}</li>; })}</ul></section>}
-      {amounts ? <AmountsBody data={data} onClearName={onClearName} /> : over ? <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{['FIRST', ...hadLoad(data).map(driver => driver.id)].map(id => <Figure key={id} label={`${nameOf(data, id)} gets`} cents={null} detail="Not worked out yet" />)}</dl>
+      {amounts ? <AmountsBody data={data} onClearName={onClearName} onReceipts={onReceipts} /> : over ? <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{['FIRST', ...hadLoad(data).map(driver => driver.id)].map(id => <Figure key={id} label={`${nameOf(data, id)} gets`} cents={null} detail="Not worked out yet" />)}</dl>
         : <p className="text-sm leading-6">{whyNot(data, saved, [recovery.milesDriven, ...hadLoad(data).map(driver => driver.miles)])}</p>}
+      {/* Until the load ended and its amounts are worked out, only the costs saved so far, for their receipts. */}
+      {(!over || !amounts) && saved.costs.length > 0 && <Part title="Costs so far"><Lines wide items={saved.costs.map(cost => ({ key: cost.id, label: costLabel(cost), detail: withReceipts(data, cost, cost.reason, onReceipts), middle: paysWords(data, cost.who), amount: money(cost.amountCents) }))} /></Part>}
       {!finished && data.changes && <Part title={`Changed since approval ${data.changes.since}`}>{moved.length ? <Lines wide items={moved.map(one => ({ key: one.id, label: changeLabel(data, one.id), middle: `${balance(one.wasCents)} before, ${balance(one.nowCents)} now`, amount: signed(one.byCents) }))} /> : <p className="text-sm leading-6 text-muted-foreground">Nothing so far.</p>}</Part>}
       {older.length > 0 && <Part title="Earlier approvals"><ul className="text-sm leading-6">{older.map(approval => <li key={approval.id} className="border-t border-border py-2.5"><span className="block">{approval.number}. <LocalTime iso={approval.approvedAt} />, by {approval.by ?? LEFT}</span>
         <span className="block text-xs leading-5 text-muted-foreground">{approvalWords(data, approval)} · <Button type="button" variant="link" className={`${link} text-xs`} aria-label={`Open approval ${approval.number}`} onClick={() => onApproval(approval)}>Open</Button></span></li>)}</ul></Part>}
@@ -103,10 +106,13 @@ export function AmountsCard({ data, busy, missingRef, onLoadNumber, onApproval, 
 /** A link in a line of text, big enough for a thumb on a phone. */
 const link = 'h-auto min-h-0 p-0 underline decoration-current max-sm:min-h-10';
 const balance = (cents: number) => cents < 0 ? `owed ${money(-cents)}` : money(cents);
+const paysWords = (data: RecoveryDetail, who: Who) => who === 'FIRST' ? 'First driver pays' : `${nameOf(data, who)} pays`;
+/** What is said under a cost, then its receipts. */
+const withReceipts = (data: RecoveryDetail, cost: Cost, says: React.ReactNode, onReceipts: (costId: string) => void) => { const receipts = data.receipts && ReceiptsLink({ data, cost, onOpen: onReceipts }); return says || receipts ? <>{says}{says && receipts && ' · '}{receipts}</> : undefined; };
 /** Every line behind the amounts: what is worked out now, or one approval's own. */
-export function AmountsBody({ data, onClearName }: { data: RecoveryDetail; onClearName: (costId: string) => void }) {
+export function AmountsBody({ data, onClearName, onReceipts }: { data: RecoveryDetail; onClearName: (costId: string) => void; onReceipts: (costId: string) => void }) {
   const { recovery, money: saved } = data, { amounts, broker } = saved, over = ['AMOUNTS', 'FINISHED'].includes(recovery.status), drivers = hadLoad(data), name = (who: Who) => nameOf(data, who);
-  const pays = (who: Who) => who === 'FIRST' ? 'First driver pays' : `${name(who)} pays`, chosen = (about: string, driverId: string | null = null) => saved.choices.find(choice => choice.about === about && choice.driverId === driverId), who = (about: string, driverId: string) => chosen(about, driverId)?.who ?? 'FIRST';
+  const pays = (who: Who) => paysWords(data, who), chosen = (about: string, driverId: string | null = null) => saved.choices.find(choice => choice.about === about && choice.driverId === driverId), who = (about: string, driverId: string) => chosen(about, driverId)?.who ?? 'FIRST';
   const cleared = (one?: { reason: string | null; reasonCleared?: object }) => one?.reason ?? (one?.reasonCleared ? 'Reason cleared' : undefined), why = (about: string, driverId: string | null = null) => cleared(chosen(about, driverId)), words = (...all: (string | null | undefined)[]) => all.filter(Boolean).join(' · ') || undefined;
   if (!amounts) return null;
   // An Other cost's name is typed text: once approved, Edit amounts can't reach it, so it is cleared here.
@@ -116,7 +122,7 @@ export function AmountsBody({ data, onClearName }: { data: RecoveryDetail; onCle
     return [...(one.extraCents > 0 ? [{ label: `Extra pay for ${name(one.id)}`, detail: words(by, why('EXTRA', one.id)), middle: pays(who('EXTRA', one.id)), amount: money(one.extraCents) }] : []),
       ...(one.extraCents < 0 ? [{ label: `Saved on ${name(one.id)}’s ${carrier ? 'price' : 'pay'}`, detail: words(by, why('SAVED', one.id)), middle: `${who('SAVED', one.id) === 'FIRST' ? 'First driver' : name(who('SAVED', one.id))} gets it`, amount: `−${money(-one.extraCents)}` }] : []),
       ...('emptyCents' in one && one.emptyCents ? [{ label: `Empty miles, ${name(one.id)}`, detail: words(`${milesWords(driver?.emptyMiles ?? 0)} × ${money(driver?.emptyRateCents)}`, why('EMPTY', one.id)), middle: pays(who('EMPTY', one.id)), amount: money(one.emptyCents) }] : [])];
-  }), ...saved.costs.map(cost => ({ key: cost.id, label: costLabel(cost), detail: costDetail(cost), middle: pays(cost.who), amount: money(cost.amountCents) }))];
+  }), ...saved.costs.map(cost => ({ key: cost.id, label: costLabel(cost), detail: withReceipts(data, cost, costDetail(cost), onReceipts), middle: pays(cost.who), amount: money(cost.amountCents) }))];
   const added = amounts.broker, share = (cents: number) => cents === amounts.companyKeepsCents ? 'Company keeps' : 'Company gets', gone = amounts.nobodyDrove, all = chosen('BROKER');
   const shown = amounts.people.filter(person => person.id === 'FIRST' || person.keptCents || person.costsCents || person.savedCents || person.brokerCents || person.nobodyDroveCents);
   return <div className="space-y-6">

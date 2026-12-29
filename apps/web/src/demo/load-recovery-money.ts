@@ -1,5 +1,5 @@
 // The amounts of the demo's load recoveries (section 98 slices 3a and 3b), as the API's calculation answered them for these prices, miles and costs. They are fixed: the demo works nothing out.
-import type { AmountChoice, Amounts, Broker, Change, Cost, Money } from '@/features/load-recovery/types';
+import type { AmountChoice, Amounts, Broker, Change, Cost, Money, Receipt } from '@/features/load-recovery/types';
 import { at, uid } from './world.ts';
 
 const AMOUNTS: Record<number, Amounts> = {
@@ -26,6 +26,9 @@ export const CHANGES: Record<number, { since: number; items: Change[] }> = {
   9: { since: 1, items: [change('FIRST', 204_000, 174_000), change(uid(42, 17), 340_000, 340_000), change('COMPANY_PAYS', 60_000, 60_000), change('COMPANY_GETS', 0, 0), change('OWNER_PAYS', 0, 0)] } };
 const cost = (n: number, kind: string, amountCents: number, who = 'FIRST', reason: string | null = null): Cost => ({ id: uid(43, n), kind, name: null, amountCents, who, reason });
 export const COSTS: Record<number, Cost[]> = { 8: [cost(9, 'PARKING', 4_500), cost(10, 'HOTEL', 13_000)], 9: [cost(6, 'PARKING', 6_000), cost(7, 'TOW', 60_000, 'COMPANY', 'Company trailer’s axle failed'), cost(8, 'HOTEL', 30_000)], 20: [cost(5, 'RATE_CUT', 50_000)], 16: [cost(1, 'REPAIR', 30_000, uid(42, 13), 'Milo’s own truck')], 12: [cost(2, 'TOW', 125_000), cost(3, 'HOTEL', 12_000, 'COMPANY', 'We asked Lee to wait for the adjuster')] };
+/** Receipts (slice 6), by cost: when Riley added each, in days from today. LR-0012’s second tow receipt was cleared. */
+const receipt = (n: number, costId: string, kind: string, number: number, days: number, pages: number | null = 1): Receipt => ({ id: uid(45, n), costId, cost: kind, number, pages, by: 'Riley Stone', createdAt: at(days, number), clearedAt: pages ? null : at(days, 3), clearedBy: pages ? null : 'Riley Stone', someoneElse: false });
+export const RECEIPTS: Record<number, Receipt[]> = { 8: [receipt(1, uid(43, 9), 'PARKING', 1, -9)], 9: [receipt(2, uid(43, 6), 'PARKING', 1, -8), receipt(3, uid(43, 7), 'TOW', 1, -8, 2)], 12: [receipt(4, uid(43, 2), 'TOW', 1, -2, 2), receipt(5, uid(43, 2), 'TOW', 2, -2, null)], 16: [receipt(6, uid(43, 1), 'REPAIR', 1, -1)] };
 const CHOICES: Record<number, AmountChoice[]> = {};
 const NOT_ASKED: Broker = { answer: 'NOT_ASKED', askedCents: null, askedAt: null, agreedCents: null, agreedBy: null, answeredAt: null };
 export const BROKERS: Record<number, Broker> = { 9: { answer: 'AGREED', askedCents: 80_000, askedAt: at(-7), agreedCents: 50_000, agreedBy: 'Lee Park', answeredAt: at(-7, 2) }, 13: { ...NOT_ASKED, answer: 'ASKED', askedCents: 80_000, askedAt: at(0, -5) }, 12: { answer: 'AGREED', askedCents: 50_000, askedAt: at(-3), agreedCents: 30_000, agreedBy: 'Alex Shore', answeredAt: at(-2) }, 16: { ...NOT_ASKED, answer: 'REFUSED', askedCents: 40_000, askedAt: at(-1), answeredAt: at(-1, 2) } };

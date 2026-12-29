@@ -44,7 +44,7 @@ export interface RecoveryWarnings {
   busy: { id: string; numberLabel: string; name: string; truckNumber?: string | null; sameName: boolean; samePhone: boolean; sameTruck: boolean }[];
 }
 export interface RecoveryDetail { recovery: RecoveryRow; events: RecoveryEvent[]; warnings: RecoveryWarnings; /** The person reading is its recovery manager. */ mine: boolean;
-  asked: RecoveryDriver[]; given: RecoveryDriver | null; /** Null once the first driver drove the rest, and when it is over. */ stretch: Stretch | null; /** Null without an estimate of where the load stopped last. */ route?: Route | null; /** Null until the price and miles are in. */ offer: Offer | null; /** The first driver, while they drive on themselves. */ driving: RecoveryDriver | null; /** Who stopped after the first driver, in order. */ earlier: RecoveryDriver[];
+  asked: RecoveryDriver[]; given: RecoveryDriver | null; /** Null once the first driver drove the rest, and when it is over. */ stretch: Stretch | null; /** Null without an estimate of where the load stopped last. */ route?: Route | null; /** Null from an older API. */ receipts?: Receipts | null; /** Null until the price and miles are in. */ offer: Offer | null; /** The first driver, while they drive on themselves. */ driving: RecoveryDriver | null; /** Who stopped after the first driver, in order. */ earlier: RecoveryDriver[];
   stopped: StoppedTruck; /** The first driver's pay by miles so far. */ firstPayCents: number | null; money: Money; can: { notNeeded: boolean; /** After it ended by mistake. */ putBack: PutBack | null; editAmounts: boolean; approve: boolean; reopen: boolean };
   /** In order; the newest is what Finished shows. */ approvals: Approval[]; /** Since the approval before. */ changes: { since: number; items: Change[] } | null; /** What stops approving. */ missing: Missing[]; /** Costs whose typed name this person can clear. */ clearNames: string[] }
 // Approving (slice 3b).
@@ -57,7 +57,11 @@ export interface Missing { what: string; costId?: string; about?: About; driverI
 // The amounts (slice 3a), all worked out by the API (calculation.ts); the pages only show them.
 /** FIRST, COMPANY, OWNER, or a recovery driver's id. */
 export type Who = string;
-export interface Cost { id: string; kind: string; name: string | null; amountCents: number; who: Who; reason: string | null; /** In an approval, once they were cleared. */ reasonCleared?: object; nameCleared?: object }
+export interface Cost { id: string; kind: string; name: string | null; amountCents: number; who: Who; reason: string | null; /** In an approval, once they were cleared. */ reasonCleared?: object; nameCleared?: object; /** In an approval: the receipts it was based on. */ receipts?: string[] }
+/** Its details go once it is cleared. `cost`: the kind, also of a cost removed since. */
+export interface Receipt { id: string; costId: string; cost: string; number: number; pages: number | null; by: string | null; createdAt: string; clearedAt: string | null; clearedBy: string | null; /** Only someone else can clear it: an approval of this person holds it. */ someoneElse: boolean }
+/** `takes`: its state lets one be added. */
+export interface Receipts { most: number; storage: boolean; takes: boolean; items: Receipt[] }
 export type About = 'EXTRA' | 'SAVED' | 'EMPTY' | 'BROKER' | 'BROKER_LEFT' | 'NOBODY_DROVE';
 export interface AmountChoice { about: About; driverId: string | null; who: Who; reason: string | null; reasonCleared?: object }
 export interface Broker { answer: 'NOT_ASKED' | 'ASKED' | 'AGREED' | 'REFUSED'; askedCents: number | null; askedAt: string | null; agreedCents: number | null; agreedBy: string | null; answeredAt: string | null }
@@ -151,6 +155,13 @@ const cents = (event: Step, key: string) => typeof event.metadata[key] === 'numb
 const said = (event: Step, who: string) => event.metadata.answer === 'YES' ? `${who} wants ${cents(event, 'wantsCents') ?? 'to go'}` : event.metadata.answer === 'NO' ? `${who} said no` : `${who} was asked, no answer yet`;
 export const COST_KINDS = [{ value: 'TOW', label: 'Tow' }, { value: 'PARKING', label: 'Parking' }, { value: 'TICKET', label: 'Plane or bus ticket' }, { value: 'HOTEL', label: 'Hotel' }, { value: 'REPAIR', label: 'Repair' }, { value: 'RATE_CUT', label: 'Broker’s rate cut' }, { value: 'OTHER', label: 'Other' }];
 export const costLabel = (cost: { kind: string; name?: string | null }) => cost.kind === 'OTHER' ? cost.name || 'Other cost' : labelOf(COST_KINDS, cost.kind) ?? 'Other cost';
+/** "Tow receipt 1": never an Other cost’s name, which can be cleared. */
+export const receiptName = (receipt: { cost: string; number: number }) => `${costLabel({ kind: receipt.cost })} receipt ${receipt.number}`;
+/** On a cost’s line: how many it has, or that one can be added; nothing when neither. */
+export function receiptsWords(receipts: Pick<Receipt, 'clearedAt'>[], takes: boolean): string {
+  const kept = receipts.filter(one => !one.clearedAt).length, count = kept || receipts.length, words = `${count} ${count === 1 ? 'receipt' : 'receipts'}`;
+  return kept ? words : takes ? 'Add receipt' : count ? `${words} cleared` : '';
+}
 /** Every step about the amounts; the event names who pays or gets it. */
 function amountsTitle(event: Step): string {
   const { what, change, about, who: kind } = event.metadata as Record<string, string>, driver = event.driver ?? 'A former driver', amount = cents(event, 'amountCents'), was = cents(event, 'wasCents'), sum = amount ? `, ${amount}` : '';
@@ -171,6 +182,7 @@ export function eventTitle(event: Step): string {
     return `${event.metadata.corrected ? 'Correction: ' : ''}${who} told ${sum}, ${howWords(String(event.metadata.how))}${event.metadata.disputed ? `. ${firstName(who)} disputes it` : ''}`;
   }
   if (event.kind === 'NOTE_CLEARED' && event.metadata.what === 'COST_NAME') return 'Name of an Other cost cleared';
+  if (event.kind === 'RECEIPT_ADDED' || event.kind === 'RECEIPT_CLEARED') return `${receiptName({ cost: String(event.metadata.cost), number: Number(event.metadata.number) })} ${event.kind === 'RECEIPT_ADDED' ? 'added' : 'cleared'}`;
   if (event.kind === 'AMOUNTS_CHANGED') return amountsTitle(event);
   if (event.kind === 'BROKER_ASKED') return event.metadata.corrected ? `What the broker was asked for changed: ${cents(event, 'askedCents')}` : `Asked the broker for ${cents(event, 'askedCents') ?? 'money'} more`;
   if (event.kind === 'BROKER_ANSWERED') return event.metadata.answer === 'AGREED' ? `${event.metadata.corrected ? 'Broker’s answer changed: agreed' : 'Broker agreed'} to ${cents(event, 'agreedCents') ?? 'pay'} more` : event.metadata.corrected ? 'Broker’s answer changed: refused to pay more' : 'Broker refused to pay more';

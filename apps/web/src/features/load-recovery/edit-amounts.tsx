@@ -16,7 +16,7 @@ import { fieldId, nameOf } from './approved';
 import { MapCredit, StretchDialog } from './estimate';
 import { isStale, Refusal } from './form';
 import { useAsk } from './parts';
-import { amountsBody, amountsForm, amountsProblems, choiceKey, choiceOf, COST_KINDS, costLabel, hadLoad, holderName, isDriving, isPart, localText, milesWords, money, type About, type AmountsForm, type Broker, type BrokerForm, type CostForm, type DriverAmounts, type RecoveryDetail, type RecoveryDriver, type Who, type Worked } from './types';
+import { amountsBody, amountsForm, amountsProblems, choiceKey, choiceOf, COST_KINDS, costLabel, hadLoad, holderName, isDriving, isPart, localText, milesWords, money, receiptsWords, type About, type AmountsForm, type Broker, type BrokerForm, type CostForm, type DriverAmounts, type RecoveryDetail, type RecoveryDriver, type Who, type Worked } from './types';
 
 const PAIR = 'grid gap-4 sm:grid-cols-2', ROW = 'grid gap-4 border-t border-border pt-4 first:border-t-0 first:pt-0 sm:grid-cols-3', MOST_COSTS = 20;
 const SAID = [{ value: 'NOT_ASKED', label: 'Not asked' }, { value: 'ASKED', label: 'Asked, no answer yet', description: 'Not counted in the amounts.' }, { value: 'AGREED', label: 'Agreed' }, { value: 'REFUSED', label: 'Refused' }];
@@ -57,6 +57,7 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
     setForm(next); ask({ version: recovery.version, ...amountsBody(next, saved.broker) });
     if (Object.keys(errors).length) { const wrong = amountsProblems(next, data, shownKeys()); setErrors(now => Object.fromEntries(Object.entries(now).filter(([name]) => wrong[name]))); }
   }
+  const receiptsOf = (id: string | null | undefined) => id && receiptsWords(data.receipts?.items.filter(receipt => receipt.costId === id) ?? [], false);
   const set = (over: Partial<AmountsForm>) => change({ ...form, ...over });
   const setDriver = (id: string, over: Partial<DriverAmounts>) => set({ drivers: form.drivers.map(driver => driver.id === id ? { ...driver, ...over } : driver) });
   const setCost = (key: string, over: Partial<CostForm>) => set({ costs: form.costs.map(cost => cost.key === key ? { ...cost, ...over } : cost) });
@@ -151,9 +152,10 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
                 <Input label="Amount" {...typed(`amount ${cost.key}`, cost.amount, amount => setCost(cost.key, { amount }))} required />
                 {cost.kind === 'OTHER' && <div className="sm:col-span-3"><Input label="What is it?" {...typed(`name ${cost.key}`, cost.name, value => setCost(cost.key, { name: value }), { most: 60, numbers: false })} required /></div>}
                 {cost.who !== 'FIRST' && <div className="sm:col-span-3">{whyField(`reason ${cost.key}`, cost.reason, reason => setCost(cost.key, { reason }))}</div>}
-                <div className="sm:col-span-3"><Button type="button" size="sm" variant="ghost" className="max-sm:min-h-10" aria-label={`Remove cost ${index + 1}: ${costLabel(cost)}`} onClick={() => removeCost(cost)}><Trash2 aria-hidden="true" className="size-4" />Remove</Button></div>
+                <div className="sm:col-span-3"><Button type="button" size="sm" variant="ghost" className="max-sm:min-h-10" aria-label={`Remove cost ${index + 1}: ${costLabel(cost)}`} onClick={() => removeCost(cost)}><Trash2 aria-hidden="true" className="size-4" />Remove</Button>{receiptsOf(cost.id) && <span className="ml-2 text-xs text-muted-foreground">{receiptsOf(cost.id)}</span>}</div>
               </div>)}
-              {form.costs.length >= MOST_COSTS && <p className="text-sm leading-6 text-muted-foreground">A load recovery has up to {MOST_COSTS} costs. Put small ones together.</p>}</CardBody></Card>
+              {form.costs.length >= MOST_COSTS && <p className="text-sm leading-6 text-muted-foreground">A load recovery has up to {MOST_COSTS} costs. Put small ones together.</p>}
+              {data.receipts && form.costs.length > 0 && <p className="text-sm leading-6 text-muted-foreground">Receipts are added on the Amounts card, after you save: a PDF or photos, up to {data.receipts.most} for each cost. Cover card numbers first.</p>}</CardBody></Card>
           {gone && <Card><CardHeader title={`Not delivered, ${milesWords(gone.miles)} nobody drove`} /><CardBody className="space-y-4">
             <Lines items={[{ label: `Pay for the ${milesWords(gone.miles)} nobody drove`, amount: money(gone.payCents) }, ...(gone.offCents ? [{ label: CUT_FROM, amount: `−${money(gone.offCents)}` }] : []), { label: 'The broker still pays', amount: money(gone.leftCents), total: true }]} />
             {gone.leftCents > 0 ? leftover('NOBODY_DROVE', `The ${money(gone.leftCents)} the broker still pays goes to`) : null}

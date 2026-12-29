@@ -15,7 +15,8 @@ const payer = (data: Named, who: Who) => who === 'COMPANY' ? 'the company' : who
 /** The page's data as one approval had it, so its lines are shown the way the newest ones are. */
 export function asApproved(data: RecoveryDetail, approval: Approval): RecoveryDetail {
   const then = <T extends { id: string }>(driver: T): T => ({ ...driver, ...approval.drivers.find(one => one.id === driver.id) }), { costs, choices, broker, amounts, priceCents, wholeMiles, milesDriven } = approval;
-  return { ...data, recovery: { ...data.recovery, status: 'FINISHED', priceCents, wholeMiles, milesDriven }, earlier: data.earlier.map(then), given: data.given && then(data.given), money: { costs, choices, broker, amounts, milesOff: null } };
+  const held = costs.flatMap(cost => cost.receipts ?? []), receipts = data.receipts && { ...data.receipts, takes: false, items: data.receipts.items.filter(one => held.includes(one.id)) };
+  return { ...data, receipts, recovery: { ...data.recovery, status: 'FINISHED', priceCents, wholeMiles, milesDriven }, earlier: data.earlier.map(then), given: data.given && then(data.given), money: { costs, choices, broker, amounts, milesOff: null } };
 }
 /** "Sam Rivera gets $2,040.00, Jo Kim gets $3,400.00 and the company pays $600.00." */
 export function approveWords(data: RecoveryDetail): string {
