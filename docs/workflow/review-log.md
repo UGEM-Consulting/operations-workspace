@@ -1517,6 +1517,13 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-29 | S98 slice 6 | architect | duplicated-rule | Later | Hand-written PDF or photo checks; copied file response helper | open |
 | 2026-12-29 | S98 slice 6 (fix check) | engineer, ux, accessibility | missing-state | Should fix | A refused download is said in a toast under the open dialog | fixed |
 | 2026-12-29 | S98 slice 6 (fix check) | security, privacy | privacy-scope | Later | Saving from the document window is recorded as an open; said in the area doc | fixed |
+| 2026-12-29 | S98 who agreed | privacy | missing-state | Should fix | Clear name was offered only after an approval, and never on a load marked Not needed | fixed |
+| 2026-12-29 | S98 who agreed | tests | test-gap | Should fix | No web test that Edit amounts stops asking for a cleared name | fixed |
+| 2026-12-29 | S98 who agreed | tests | test-gap | Should fix | No test of clearing a name only an earlier approval holds | fixed |
+| 2026-12-29 | S98 who agreed | ux | missing-state | Later | Edit amounts didn’t say the name was cleared | fixed |
+| 2026-12-29 | S98 who agreed | ux | design-mismatch | Later | Clear name’s Cancel didn’t go back to the approval | fixed |
+| 2026-12-29 | S98 who agreed | architect | deploy-overlap | Later | The Monday rule was missing from the one-release note | fixed |
+| 2026-12-29 | S98 who agreed | tests | test-gap | Later | Readers’ history was never checked for a clearing | fixed |
 
 ## Proposed checks
 

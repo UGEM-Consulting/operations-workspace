@@ -34,7 +34,7 @@ type Open = { kind: 'edit'; focus?: string } | { kind: 'not-needed' } | { kind: 
   | { kind: 'price-miles'; /** From a dialog the page's menu opened. */ menu?: boolean } | { kind: 'ask' } | { kind: 'answer' | 'give' | 'remove'; driver: RecoveryDriver; /** From the row's menu. */ menu?: boolean } | { kind: 'change' } | { kind: 'delivered' } | { kind: 'broker' } | { kind: 'not-delivered' }
   | { kind: 'stopped' | 'did-not-go' | 'put-back' } | { kind: 'continue' | 'carrier'; edit?: boolean }
   | { kind: 'receipts'; costId: string; /** From one approval: only what it was based on. */ approval?: Approval } | { kind: 'clear-receipt'; receipt: Receipt; /** The dialog it was opened from. */ back: Open }
-  | { kind: 'approve' | 'reopen' } | { kind: 'told'; id: string } | { kind: 'approval'; approval: Approval } | { kind: 'clear-name'; /** None: who agreed at the broker. */ costId: string | null };
+  | { kind: 'approve' | 'reopen' } | { kind: 'told'; id: string } | { kind: 'approval'; approval: Approval } | { kind: 'clear-name'; /** None: who agreed at the broker. */ costId: string | null; /** The approval it was opened from. */ approval?: Approval };
 /** Opened from the page's own menu, whose item is gone when they close: the focus goes to the title. */
 const FROM_MENU = ['not-delivered', 'not-needed', 'stopped', 'did-not-go', 'put-back', 'continue', 'carrier', 'reopen'];
 
@@ -118,7 +118,8 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
   const amounts = (way || settling || finding && (earlier.length > 0 || data.money.costs.length > 0 || data.money.broker.answer === 'AGREED')) && <AmountsCard data={data} busy={busy} missingRef={missing} onLoadNumber={() => setOpen({ kind: 'edit', focus: 'loadNumber' })} onApproval={approval => setOpen({ kind: 'approval', approval })} onClearName={costId => setOpen({ kind: 'clear-name', costId })} onReceipts={costId => setOpen({ kind: 'receipts', costId })} />;
   const told = finished && <DriverToldCard data={data} busy={busy} onOpen={id => setOpen({ kind: 'told', id })} />;
   // Once the load ended, its amounts are what is left to do, so they come first on a phone too.
-  const broker = (finding || way) && <BrokerCard broker={data.money.broker} at={recovery.broker} busy={busy} onOpen={() => setOpen({ kind: 'broker' })} />;
+  // Not needed keeps who agreed at the broker, so it can be cleared there too.
+  const broker = (finding || way || recovery.status === 'NOT_NEEDED' && !!data.money.broker.agreedBy) && <BrokerCard broker={data.money.broker} at={recovery.broker} busy={busy} onOpen={() => setOpen({ kind: 'broker' })} mayClear={data.clearAgreedBy} onClearName={costId => setOpen({ kind: 'clear-name', costId })} />;
   const holder = given ? given.kind === 'CARRIER' ? <CarrierCard carrier={given} busy={busy} onEdit={way ? () => setOpen({ kind: 'carrier', edit: true }) : undefined} /> : <RecoveryDriverCard driver={given} busy={busy} onEdit={way ? () => setOpen({ kind: 'change' }) : undefined} />
     : driving && <DrivingCard row={recovery} driver={driving} busy={busy} onEdit={way ? () => setOpen({ kind: 'continue', edit: true }) : undefined} />;
   const has = given && holderName(given), before = earlier.length > 0 && <EarlierCard row={recovery} earlier={earlier} firstPayCents={data.firstPayCents} />;
@@ -146,7 +147,7 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
       {finding && <div className="min-w-0"><DriversAsked asked={data.asked} offer={offer} busy={busy} onGive={driver => setOpen({ kind: 'give', driver })} onAnswer={(driver, menu) => setOpen({ kind: 'answer', driver, menu })} onRemove={driver => setOpen({ kind: 'remove', driver, menu: true })} />{amounts && <div className="mt-6">{amounts}</div>}{before && <div className="mt-6">{before}</div>}</div>}
       {finding && <div className="min-w-0 space-y-6 xl:col-start-2 xl:row-span-2 xl:row-start-1">{priceMiles}{route}{broker}</div>}
       {/* Narrow, the estimate comes right after who has the load; wide, it leads the left column. Only one of the two is ever shown. */}
-      {!finding && (holder || priceMiles || told) && <div className={`min-w-0 space-y-6 ${settling ? 'xl:col-start-2 xl:row-span-2 xl:row-start-1' : 'xl:order-last'}`}>{told && <div className="max-xl:hidden">{told}</div>}{holder}{way && <div className="xl:hidden">{amounts}</div>}{priceMiles}{route}{broker}</div>}
+      {!finding && (holder || priceMiles || told || broker) && <div className={`min-w-0 space-y-6 ${settling ? 'xl:col-start-2 xl:row-span-2 xl:row-start-1' : 'xl:order-last'}`}>{told && <div className="max-xl:hidden">{told}</div>}{holder}{way && <div className="xl:hidden">{amounts}</div>}{priceMiles}{route}{broker}</div>}
       {isNew && <Card className="xl:order-last"><CardHeader title="Call first" /><CardBody className="space-y-3 text-sm leading-6">
         <p><strong className="font-semibold">{driver}</strong>, the driver · {recovery.phone ? <Tel phone={recovery.phone} name={driver} /> : <>no phone given {addPhone}</>}</p>
         {recovery.createdBy && <><p><strong className="font-semibold">{recovery.createdBy}</strong>, who reported it</p><p className="text-muted-foreground">{firstName(recovery.createdBy)} typed these details.</p></>}
@@ -192,10 +193,10 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
     {open?.kind === 'approve' && <ApproveDialog {...ways} data={data} />}
     {open?.kind === 'reopen' && <ReopenDialog {...ways} />}
     {open?.kind === 'told' && <ToldDialog {...ways} data={data} id={open.id} />}
-    {open?.kind === 'approval' && <ApprovalDialog data={data} approval={open.approval} onClose={close} onClearName={costId => setOpen({ kind: 'clear-name', costId })} onReceipts={costId => setOpen({ kind: 'receipts', costId, approval: open.approval })} />}
+    {open?.kind === 'approval' && <ApprovalDialog data={data} approval={open.approval} onClose={close} onClearName={costId => setOpen({ kind: 'clear-name', costId, approval: open.approval })} onReceipts={costId => setOpen({ kind: 'receipts', costId, approval: open.approval })} />}
     {open?.kind === 'receipts' && data.receipts && <ReceiptsDialog {...ways} data={open.approval ? asApproved(data, open.approval) : data} costId={open.costId} onClose={open.approval ? () => setOpen({ kind: 'approval', approval: open.approval! }) : close} onClear={receipt => setOpen({ kind: 'clear-receipt', receipt, back: open })} />}
     {open?.kind === 'clear-receipt' && <ClearReceiptDialog {...ways} receipt={open.receipt} onClose={() => setOpen(open.back)} />}
-    {open?.kind === 'clear-name' && <AskDialog title={open.costId ? 'Clear this cost’s name?' : 'Clear who agreed at the broker?'} submit="Clear name" sending="Clearing…" danger onClose={close} onReload={reload}
+    {open?.kind === 'clear-name' && <AskDialog title={open.costId ? 'Clear this cost’s name?' : 'Clear who agreed at the broker?'} submit="Clear name" sending="Clearing…" danger onClose={open.approval ? () => setOpen({ kind: 'approval', approval: open.approval! }) : close} onReload={reload}
       onSend={form => send(`${open.costId ? `costs/${open.costId}` : 'broker'}/clear-name`, { reason: form.reason }, 'Name cleared')}
       description={`The name is removed for good, also in the approvals. ${open.costId ? 'The amount and who pays it stay.' : 'What the broker agreed to and when stay.'} The history says you cleared it.`}>
       <Textarea name="reason" label="Why" rows={2} required maxLength={300} hint="Don’t repeat the name." />

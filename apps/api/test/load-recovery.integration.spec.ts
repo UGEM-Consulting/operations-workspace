@@ -1111,6 +1111,12 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     expect([page.clearAgreedBy, page.money.broker.agreedBy, page.money.broker.agreedCents, page.events[0]]).toEqual([false, null, 50000, expect.objectContaining({ kind: 'NOTE_CLEARED', body: 'Asked us to', metadata: { what: 'BROKER_NAME' } })]);
     // Another recovery manager's own approval isn't Riley's.
     const { id: theirs } = await delivered(); await approve(theirs, 200, {}, 'gm'); await send('post', `/${theirs}/broker/clear-name`, { reason: 'Asked us to' }, 200);
+    // A name only an earlier approval still holds: the load has nothing to bring back, so its version stays.
+    const { id: earlier, driver: jo } = await delivered(); await approve(earlier); await reopen(earlier); await save(earlier, ended(jo, { costs: [PARKING], broker: NOT_ASKED })); const at = await version(earlier); expect((await get(`/${earlier}`, 'gm')).clearAgreedBy).toBe(true);
+    await send('post', `/${earlier}/broker/clear-name`, { reason: 'Asked us to' }, 200, 'gm'); expect(await version(earlier)).toBe(at); expect(JSON.stringify(await stored())).not.toContain('Lee Park'); await refused(earlier, 'post', '/broker/clear-name', { reason: 'Again' }, 'gm');
+    // Not needed keeps the name until it is cleared.
+    const { id: unused } = await start(); await send('patch', `/${unused}/broker`, { ...AGREED, version: 1 }, 200); await send('post', `/${unused}/not-needed`, { reason: 'Fixed', version: 2 }, 200); expect((await get(`/${unused}`)).clearAgreedBy).toBe(true);
+    await send('post', `/${unused}/broker/clear-name`, { reason: 'Asked us to' }, 200); expect((await money(unused)).broker.agreedBy).toBeNull();
   });
 
   it('doesn’t ask again for who agreed once it was cleared, and an Edit amounts opened before can’t bring it back', async () => {

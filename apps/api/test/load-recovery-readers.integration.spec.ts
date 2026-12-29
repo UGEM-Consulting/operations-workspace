@@ -134,6 +134,8 @@ integration('Load recovery for those who report and read it (disposable PostgreS
   it('answers readers from a fixed list of fields and steps, through every step of a recovery', async () => {
     const { id, driver } = await onTheWay({ problem: 'DRIVER', problemReason: 'HEALTH' });
     await step(id, 'patch', '/broker', { answer: 'AGREED', asked: '800', agreed: '500', agreedBy: 'Lee Park', answeredAt: '2026-01-02T08:00:00.000Z', askedAt: '2026-01-02T07:00:00.000Z' });
+    // Its clearing is a step no reader sees: the list of steps below has no NOTE_CLEARED.
+    await send('post', `/${id}/broker/clear-name`, { reason: 'Private words' }, 200);
     await send('post', `/${id}/notes`, { note: 'Private words' }, 200); await send('post', `/${id}/notes`, { note: 'Receiver opens at 6.', shared: true }, 200);
     // Only the pay of the recovery driver changes, then their truck.
     const change = { pay: '3111', expectedAt: '2026-12-29T07:00', emptyMiles: '80', emptyRate: '5', phone: '(202) 555-0127', truckNumber: '207', truckType: 'SEMI' };

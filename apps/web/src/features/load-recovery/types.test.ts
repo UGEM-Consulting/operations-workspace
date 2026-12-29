@@ -149,6 +149,11 @@ describe('Edit amounts', () => {
     assert.deepEqual(amountsProblems(form, data, ['EXTRA jo']), {});
     assert.equal(momentOf(localText(askedAt), askedAt), askedAt); assert.equal(momentOf('', askedAt), null); assert.equal(amountsBody({ ...form, broker: { ...form.broker, answer: 'NOT_ASKED' } }, data.money.broker).broker.askedAt, null);
   });
+  it('doesn’t ask for who agreed once the name was cleared, only for an answer that never had one', () => {
+    const broker = { answer: 'AGREED', askedCents: 80000, askedAt, agreedCents: 50000, agreedBy: null, answeredAt: askedAt }, cleared = { ...data, money: { ...data.money, broker } } as RecoveryDetail, form = amountsForm(cleared);
+    assert.deepEqual(amountsProblems(form, cleared, []), {}); assert.equal(amountsBody(form, cleared.money.broker).broker.agreedBy, null);
+    const answered = { ...form, broker: { ...form.broker, answer: 'AGREED' as const, answeredAt: '2026-01-02T10:00' } }; assert.deepEqual(Object.keys(amountsProblems(answered, data, [])), ['agreedBy']);
+  });
   it('names every field to fix, and asks why only while there is an amount', () => {
     const form = amountsForm(data), wrong = (over: object, shown: string[] = []) => Object.keys(amountsProblems({ ...form, ...over }, data, shown));
     assert.deepEqual(wrong({ price: '' }), ['price']); assert.deepEqual(wrong({ milesDriven: '1,000' }), ['milesDriven']); assert.deepEqual(wrong({ milesDriven: '999' }), []); assert.deepEqual(wrong({ drivers: [{ ...form.drivers[0], pay: '0', emptyRate: '', keeps: '100' }] }), ['pay jo', 'emptyRate jo', 'keeps jo']);

@@ -21,6 +21,7 @@
 - [ ] Report the same load number and MC again → "This load may already be reported"
 - [ ] Mark a load as not needed before the group's message is read → no second message
 - [ ] Finished load where the broker agreed to pay more: as the recovery manager who approved, look under More money from the broker → it says whom to ask to clear the name. As the GM, Clear name → gone, also in Earlier approvals; the amounts stay
+- [ ] While finding a driver, record that the broker agreed, with a name, then Clear name on the broker's card → gone, and Edit amounts doesn't ask for it again. Do the same on a load marked Not needed
 - [ ] Remove the bot from the group, report another → the recovery manager gets it in their own Telegram
 - [ ] Send 21 reports within an hour from one account → the last is refused: "You have sent many reports. Call a recovery manager."
 - [ ] A team lead whose team has no dispatcher presses Report a stopped load → whom to call, and no form

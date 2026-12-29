@@ -31,7 +31,7 @@ export class LoadRecoveryApprovalsService {
    /** The Other costs whose name this person can clear. */
    clearNames: [...new Set(costs)].filter(costId => !clearsSomeoneElseName(user, approvals, costId)),
    /** Whether this person can clear who agreed at the broker. */
-   clearAgreedBy: (!!recovery.brokerAgreedBy || approvals.some(approval => approval.content.broker.agreedBy)) && !clearsSomeoneElseAgreed(user, approvals),
+   clearAgreedBy: (!!state.broker.agreedBy || approvals.some(approval => approval.content.broker.agreedBy)) && !clearsSomeoneElseAgreed(user, approvals),
    someoneElse: (event: Typed) => clearsSomeoneElse(user, approvals, event), someoneElseReceipt: (receiptId: string) => clearsSomeoneElseReceipt(user, approvals, receiptId) };
  }
 

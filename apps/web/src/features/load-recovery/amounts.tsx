@@ -112,15 +112,17 @@ const withReceipts = (data: RecoveryDetail, cost: Cost, says: React.ReactNode, o
 /** Every line behind the amounts: what is worked out now, or one approval's own. */
 /** Clears an Other cost's name, or without a cost who agreed at the broker. */
 export type ClearName = (costId: string | null) => void;
-const ASK_ANOTHER = 'You approved these amounts. To clear the name, ask another recovery manager, the GM or an administrator';
+const ASK_ANOTHER = 'You approved amounts with this name. To clear it, ask another recovery manager, the GM or an administrator';
+const ClearNameLink = ({ called, onClick }: { called: string; onClick: () => void }) => <Button type="button" variant="link" className={`${link} text-xs`} aria-label={`Clear name: ${called}`} onClick={onClick}>Clear name</Button>;
+/** Who agreed at the broker can be cleared in every state, but not by who approved it. */
+const ClearAgreed = ({ broker, may, onClearName }: { broker: Broker; may: boolean; onClearName: ClearName }) => broker.agreedBy ? <> · {may ? <ClearNameLink called={broker.agreedBy} onClick={() => onClearName(null)} /> : ASK_ANOTHER}</> : null;
 export function AmountsBody({ data, onClearName, onReceipts }: { data: RecoveryDetail; onClearName: ClearName; onReceipts: (costId: string) => void }) {
   const { recovery, money: saved } = data, { amounts, broker } = saved, over = ['AMOUNTS', 'FINISHED'].includes(recovery.status), drivers = hadLoad(data), name = (who: Who) => nameOf(data, who);
   const pays = (who: Who) => paysWords(data, who), chosen = (about: string, driverId: string | null = null) => saved.choices.find(choice => choice.about === about && choice.driverId === driverId), who = (about: string, driverId: string) => chosen(about, driverId)?.who ?? 'FIRST';
   const cleared = (one?: { reason: string | null; reasonCleared?: object }) => one?.reason ?? (one?.reasonCleared ? 'Reason cleared' : undefined), why = (about: string, driverId: string | null = null) => cleared(chosen(about, driverId)), words = (...all: (string | null | undefined)[]) => all.filter(Boolean).join(' · ') || undefined;
   if (!amounts) return null;
-  const clearName = (called: string, costId: string | null) => <Button type="button" variant="link" className={`${link} text-xs`} aria-label={`Clear name: ${called}`} onClick={() => onClearName(costId)}>Clear name</Button>;
-  // An Other cost's name is typed text, as who agreed at the broker is: once approved, Edit amounts can't reach it, so it is cleared here.
-  const costDetail = (cost: typeof saved.costs[number]) => { const named = cost.kind === 'OTHER' && !!cost.name && data.approvals.length > 0, clear = named && data.clearNames.includes(cost.id), says = words(cost.nameCleared && 'Name cleared', cleared(cost), named && !clear ? ASK_ANOTHER : null); return clear ? <>{says}{says && ' · '}{clearName(cost.name!, cost.id)}</> : says; };
+  // An Other cost's name is typed text: once approved, Edit amounts can't reach it, so it is cleared here.
+  const costDetail = (cost: typeof saved.costs[number]) => { const named = cost.kind === 'OTHER' && !!cost.name && data.approvals.length > 0, clear = named && data.clearNames.includes(cost.id), says = words(cost.nameCleared && 'Name cleared', cleared(cost), named && !clear ? ASK_ANOTHER : null); return clear ? <>{says}{says && ' · '}<ClearNameLink called={cost.name!} onClick={() => onClearName(cost.id)} /></> : says; };
   const costs: LineItem[] = [...[...amounts.people.slice(1), ...amounts.carriers].flatMap(one => {
     const driver = drivers.find(item => item.id === one.id), agreed = 'payCents' in one ? one.payCents : one.priceCents, carrier = driver?.kind === 'CARRIER', whole = driver && isPart(recovery, driver) && money(driver.agreedCents), by = `${whole ? `${money(agreed)} of the ${whole} ${carrier ? 'price' : 'agreed'}` : `${carrier ? 'Price' : 'Agreed'} ${money(agreed)}`}, by miles ${money(one.byMilesCents)}`;
     return [...(one.extraCents > 0 ? [{ label: `Extra pay for ${name(one.id)}`, detail: words(by, why('EXTRA', one.id)), middle: pays(who('EXTRA', one.id)), amount: money(one.extraCents) }] : []),
@@ -137,7 +139,7 @@ export function AmountsBody({ data, onClearName, onReceipts }: { data: RecoveryD
         {gone && <Part title={`Not delivered, ${milesWords(gone.miles)} nobody drove`}><Lines items={[{ label: `Pay for the ${milesWords(gone.miles)} nobody drove`, detail: 'Nobody was going to be paid for it.', amount: money(gone.payCents) }, ...(gone.offCents ? [{ label: CUT_FROM, amount: `−${money(gone.offCents)}` }] : []),
           { label: 'The broker still pays', detail: gone.leftCents ? words(chosen('NOBODY_DROVE') ? `Goes to ${chosen('NOBODY_DROVE')!.who === 'COMPANY' ? 'the company' : name(chosen('NOBODY_DROVE')!.who)}` : 'Nobody chosen yet', why('NOBODY_DROVE')) : undefined, amount: money(gone.leftCents), total: true }]} /></Part>}
         {costs.length > 0 && <Part title="Costs"><Lines wide items={costs} /></Part>}
-        {broker.answer !== 'NOT_ASKED' && <Part title="More money from the broker"><Lines wide items={[{ label: brokerWords(broker), detail: <><BrokerWhen broker={broker} at={recovery.broker} />{broker.agreedByCleared && ' · Name cleared'}{!!broker.agreedBy && data.approvals.length > 0 && <> · {data.clearAgreedBy ? clearName(broker.agreedBy, null) : ASK_ANOTHER}</>}</>,
+        {broker.answer !== 'NOT_ASKED' && <Part title="More money from the broker"><Lines wide items={[{ label: brokerWords(broker), detail: <><BrokerWhen broker={broker} at={recovery.broker} />{broker.agreedByCleared && ' · Name cleared'}<ClearAgreed broker={broker} may={data.clearAgreedBy} onClearName={onClearName} /></>,
           middle: broker.answer !== 'AGREED' ? 'Not counted' : all && all.who !== 'FIRST' ? `${name(all.who)} gets it` : `Pays ${name('FIRST')}’s costs first`, amount: broker.answer === 'AGREED' ? `+${money(broker.agreedCents)}` : null },
         ...(added.leftCents ? [{ label: 'Not used for costs', detail: why('BROKER_LEFT') ?? undefined, middle: chosen('BROKER_LEFT') ? `${name(chosen('BROKER_LEFT')!.who)} gets it` : 'Nobody chosen yet', amount: money(added.leftCents) }] : [])]} />{cleared(all) && <p className="text-xs leading-5 text-muted-foreground">{cleared(all)}</p>}</Part>}
         {shown.map(person => <Part key={person.id} title={`How ${name(person.id)}’s amount is worked out`}><Lines items={workedOut(data, person, drivers.find(driver => driver.id === person.id)?.keepsPercent)} />
@@ -157,12 +159,12 @@ const brokerWords = (broker: Broker) => broker.answer === 'AGREED' ? `Agreed to 
 const BrokerWhen = ({ broker, at }: { broker: Broker; at: string | null }) => <>{broker.agreedBy && `${broker.agreedBy}${at ? ` at ${at}` : ''}, `}<LocalTime iso={broker.answeredAt ?? broker.askedAt} format="dayTime" /></>;
 export const CUT_FROM = 'Broker’s rate cut, taken from this pay', EXTRA_ONLY = 'Only the extra money, not the whole price. In dollars.', ASKED_AT = 'When you asked', ANSWERED_AT = 'When they answered', YOUR_TIME = 'Your time.';
 /** Beside the load while it is being recovered. Once it ended, Edit amounts has the broker's answer. */
-export function BrokerCard({ broker, at, busy, onOpen }: { broker: Broker; /** The broker's name. */ at: string | null; busy: boolean; onOpen: () => void }) {
+export function BrokerCard({ broker, at, busy, onOpen, mayClear, onClearName }: { broker: Broker; /** The broker's name. */ at: string | null; busy: boolean; onOpen: () => void; mayClear: boolean; onClearName: ClearName }) {
   const asked = broker.answer === 'ASKED', [label, tone] = ({ ASKED: ['Asked, no answer yet', 'warning'], AGREED: ['Agreed', 'success'], REFUSED: ['Refused', 'neutral'] } as const)[broker.answer as 'ASKED'] ?? ['', 'neutral'];
   return <Card><CardHeader title="More money from the broker" actions={asked && <Button size="sm" variant="outline" className={small} disabled={busy} onClick={onOpen}>Record answer</Button>} />
     <CardBody className="space-y-3 text-sm leading-6">{broker.answer === 'NOT_ASKED' ? <><p>Not asked yet.</p><Button size="sm" variant="outline" className={small} disabled={busy} onClick={onOpen}>Record what you asked</Button></>
       : <><Badge label={label} tone={tone} />{asked ? <p>You asked for {money(broker.askedCents)}, <LocalTime iso={broker.askedAt} format="dayTime" />. It isn’t in the estimate until they agree.</p>
-        : <p>{brokerWords(broker)}.<span className="block text-xs text-muted-foreground"><BrokerWhen broker={broker} at={at} /></span></p>}</>}</CardBody></Card>;
+        : <p>{brokerWords(broker)}.<span className="block text-xs text-muted-foreground"><BrokerWhen broker={broker} at={at} /><ClearAgreed broker={broker} may={mayClear} onClearName={onClearName} /></span></p>}</>}</CardBody></Card>;
 }
 const ANSWERS = [{ value: 'AGREED', label: 'Agreed' }, { value: 'REFUSED', label: 'Refused' }];
 /** Record what you asked, then Record answer. */
