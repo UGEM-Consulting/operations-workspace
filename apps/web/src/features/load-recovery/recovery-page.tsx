@@ -94,6 +94,8 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
   const priceMiles = !isNew && recovery.status !== 'NOT_NEEDED' && <PriceMilesCard row={recovery} offer={offer} earlier={earlier} busy={busy} onEdit={finding || way ? () => setOpen({ kind: 'price-miles' }) : undefined} />;
   // While a driver is being found, What to offer says it all until there is a cost, the broker's money or an earlier driver.
   const amounts = (way || recovery.status === 'AMOUNTS' || finding && (earlier.length > 0 || data.money.costs.length > 0 || data.money.broker.answer === 'AGREED')) && <AmountsCard data={data} busy={busy} />;
+  // Once the load ended, its amounts are what is left to do, so they come first on a phone too.
+  const settling = recovery.status === 'AMOUNTS', leads = finding || settling;
   const broker = (finding || way) && <BrokerCard broker={data.money.broker} at={recovery.broker} busy={busy} onOpen={() => setOpen({ kind: 'broker' })} />;
   const has = given && holderName(given), before = earlier.length > 0 && <EarlierCard row={recovery} earlier={earlier} firstPayCents={data.firstPayCents} />;
   return <div className="space-y-6">
@@ -112,17 +114,18 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
     <Refusal message={error} />
     {stale && <Button variant="outline" disabled={busy} onClick={reload}>Reload</Button>}
     <RecoveryWarningList warnings={data.warnings} />
-    <div className={isNew || priceMiles ? `grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start${finding ? ' xl:grid-rows-[auto_1fr]' : ''}` : undefined}>
+    <div className={isNew || priceMiles ? `grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start${leads ? ' xl:grid-rows-[auto_1fr]' : ''}` : undefined}>
+      {settling && <div className="min-w-0 space-y-6">{amounts}{before}</div>}
       {finding && <div className="min-w-0"><DriversAsked asked={data.asked} offer={offer} busy={busy} onGive={driver => setOpen({ kind: 'give', driver })} onAnswer={(driver, menu) => setOpen({ kind: 'answer', driver, menu })} onRemove={driver => setOpen({ kind: 'remove', driver, menu: true })} />{amounts && <div className="mt-6">{amounts}</div>}{before && <div className="mt-6">{before}</div>}</div>}
-      {finding ? <div className="min-w-0 space-y-6 xl:col-start-2 xl:row-span-2 xl:row-start-1">{priceMiles}{broker}</div> : priceMiles && <div className="min-w-0 space-y-6 xl:order-last">{given && (given.kind === 'CARRIER' ? <CarrierCard carrier={given} busy={busy} onEdit={way ? () => setOpen({ kind: 'carrier', edit: true }) : undefined} /> : <RecoveryDriverCard driver={given} busy={busy} onEdit={way ? () => setOpen({ kind: 'change' }) : undefined} />)}{driving && <DrivingCard row={recovery} driver={driving} busy={busy} onEdit={way ? () => setOpen({ kind: 'continue', edit: true }) : undefined} />}{priceMiles}{broker}</div>}
+      {finding ? <div className="min-w-0 space-y-6 xl:col-start-2 xl:row-span-2 xl:row-start-1">{priceMiles}{broker}</div> : priceMiles && <div className={`min-w-0 space-y-6 ${settling ? 'xl:col-start-2 xl:row-span-2 xl:row-start-1' : 'xl:order-last'}`}>{given && (given.kind === 'CARRIER' ? <CarrierCard carrier={given} busy={busy} onEdit={way ? () => setOpen({ kind: 'carrier', edit: true }) : undefined} /> : <RecoveryDriverCard driver={given} busy={busy} onEdit={way ? () => setOpen({ kind: 'change' }) : undefined} />)}{driving && <DrivingCard row={recovery} driver={driving} busy={busy} onEdit={way ? () => setOpen({ kind: 'continue', edit: true }) : undefined} />}{priceMiles}{broker}</div>}
       {isNew && <Card className="xl:order-last"><CardHeader title="Call first" /><CardBody className="space-y-3 text-sm leading-6">
         <p><strong className="font-semibold">{driver}</strong>, the driver · {recovery.phone ? <Tel phone={recovery.phone} name={driver} /> : <>no phone given {addPhone}</>}</p>
         {recovery.createdBy && <><p><strong className="font-semibold">{recovery.createdBy}</strong>, who reported it</p><p className="text-muted-foreground">{firstName(recovery.createdBy)} typed these details.</p></>}
         <p className="text-muted-foreground">Press Start to work on it. If {recovery.driverName ? firstName(recovery.driverName) : 'the driver'} can go on without help, choose Mark as not needed.</p>
       </CardBody></Card>}
       <div className="min-w-0 space-y-6">
-        {!finding && amounts}
-        {!finding && before}
+        {!leads && amounts}
+        {!leads && before}
         <Card><CardHeader title="What happened" actions={!over && <Button size="sm" variant="outline" className="max-sm:min-h-10" disabled={busy} onClick={() => setOpen({ kind: 'edit' })}><PenLine aria-hidden="true" className="size-4" />Edit details</Button>} />
           <CardBody><DescriptionList layout="rows" items={rows} /></CardBody></Card>
         <Card><CardHeader title="History" actions={<Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => setOpen({ kind: 'note' })}><Plus aria-hidden="true" className="size-4" />Add note</Button>} />

@@ -102,7 +102,7 @@ export function AmountsCard({ data, busy }: { data: RecoveryDetail; busy: boolea
   const added = amounts.broker, share = (cents: number) => cents === amounts.companyKeepsCents ? 'Company keeps' : 'Company gets', gone = amounts.nobodyDrove, all = chosen('BROKER');
   const shown = amounts.people.filter(person => person.id === 'FIRST' || person.keptCents || person.costsCents || person.savedCents || person.brokerCents || person.nobodyDroveCents);
   return <Card>
-    <CardHeader title={title} actions={edit}
+    <CardHeader className="sm:flex-nowrap" title={title} actions={edit}
       description={over ? `The load’s price is ${money(recovery.priceCents)} for ${milesWords(recovery.wholeMiles ?? 0)}. The workspace moves no money.` : 'Changes with every cost you add. You approve it after delivery.'} />
     <CardBody className="space-y-6">
       {unable && <UnableReminder />}

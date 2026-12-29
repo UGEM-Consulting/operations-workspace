@@ -19,6 +19,8 @@ import { amountsBody, amountsForm, amountsProblems, choiceKey, choiceOf, COST_KI
 const PAIR = 'grid gap-4 sm:grid-cols-2', ROW = 'grid gap-4 border-t border-border pt-4 first:border-t-0 first:pt-0 sm:grid-cols-3', MOST_COSTS = 20;
 const SAID = [{ value: 'NOT_ASKED', label: 'Not asked' }, { value: 'ASKED', label: 'Asked, no answer yet', description: 'Not counted in the amounts.' }, { value: 'AGREED', label: 'Agreed' }, { value: 'REFUSED', label: 'Refused' }];
 const noChange = () => () => {};
+/** Fields of one row stand on one line whatever is above them; one with an error under it starts them all at the top. */
+const level = (wrong: unknown) => wrong ? ROW : `${ROW} sm:items-end`;
 /** A small amount beside who pays or gets it. */
 const Beside = ({ label, cents }: { label: string; cents: number }) => <div className="self-end text-sm leading-6"><p className="text-xs text-muted-foreground">{label}</p><p className="font-semibold tabular-nums">{money(cents)}</p></div>;
 
@@ -117,13 +119,13 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
             const row = drivers[index], carrier = row.kind === 'CARRIER', part = !!row.outcome || recovery.status === 'AMOUNTS' && !recovery.deliveredAt, result = amounts && [...amounts.people, ...amounts.carriers].find(item => item.id === driver.id);
             const hint = [result && `Pay by miles is ${money(result.byMilesCents)}.`, part && row.agreedCents !== null && `${money(row.agreedCents)} was agreed.`].filter(Boolean).join(' ') || undefined, extra = (result?.extraCents ?? 0) < 0 ? chooser('SAVED', driver.id, 'Who gets what was saved', 'gets') : chooser('EXTRA', driver.id, 'Who pays the extra pay', 'pays');
             return <Card key={driver.id}><CardHeader title={`${carrier ? 'Price of' : 'Pay for'} ${name(driver.id)}`} description={carrier ? 'The broker pays it from the load’s price.' : undefined} /><CardBody className="space-y-4">
-              <div className={ROW}><Input label={part ? `${carrier ? 'Price' : 'Pay'} for those miles` : carrier ? 'Price' : 'Pay agreed'} hint={hint} {...typed(`pay ${driver.id}`, driver.pay, pay => setDriver(driver.id, { pay }))} className="self-end" required />{extra}</div>
-              {!carrier && <><div className={ROW}>
+              <div className={level(errors[`pay ${driver.id}`])}><Input label={part ? `${carrier ? 'Price' : 'Pay'} for those miles` : carrier ? 'Price' : 'Pay agreed'} hint={hint} {...typed(`pay ${driver.id}`, driver.pay, pay => setDriver(driver.id, { pay }))} required />{extra}</div>
+              {!carrier && <><div className={level(errors[`emptyMiles ${driver.id}`] || errors[`emptyRate ${driver.id}`])}>
                 <Input label="Empty miles" optional {...typed(`emptyMiles ${driver.id}`, driver.emptyMiles, emptyMiles => setDriver(driver.id, { emptyMiles }), { most: 7 })} /><Input label="Pay per empty mile" optional {...typed(`emptyRate ${driver.id}`, driver.emptyRate, emptyRate => setDriver(driver.id, { emptyRate }))} />
                 {sums[choiceKey('EMPTY', driver.id)] > 0 && <div className="grid gap-4 sm:col-span-3 sm:grid-cols-3">{chooser('EMPTY', driver.id, 'Who pays the empty miles', 'pays')}</div>}</div>
                 <div className={ROW}><Input label="Company keeps, %" optional hint="Of the pay agreed." {...typed(`keeps ${driver.id}`, driver.keeps, keeps => setDriver(driver.id, { keeps }), { most: 4 })} />{result && 'keptCents' in result && result.keptCents > 0 && <Beside label="Company keeps" cents={result.keptCents} />}</div></>}
             </CardBody></Card>; })}
-          <Card><CardHeader title="Costs" description="The first driver pays every cost unless you choose someone else. For two payers, add two lines." actions={<Button ref={addCost} type="button" size="sm" variant="outline" className="max-sm:min-h-10" disabled={form.costs.length >= MOST_COSTS} onClick={newCost}><Plus aria-hidden="true" className="size-4" />Add a cost</Button>} />
+          <Card><CardHeader className="sm:flex-nowrap" title="Costs" description="The first driver pays every cost unless you choose someone else. For two payers, add two lines." actions={<Button ref={addCost} type="button" size="sm" variant="outline" className="max-sm:min-h-10" disabled={form.costs.length >= MOST_COSTS} onClick={newCost}><Plus aria-hidden="true" className="size-4" />Add a cost</Button>} />
             <CardBody className="space-y-4">{form.costs.length === 0 && <p className="text-sm leading-6 text-muted-foreground">No costs yet.</p>}
               {form.costs.map((cost, index) => <div key={cost.key} role="group" aria-label={`Cost ${index + 1}: ${costLabel(cost)}`} className={ROW}>
                 <p className="text-sm font-semibold sm:col-span-3">Cost {index + 1}: {costLabel(cost)}</p>
