@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Environment } from '../../config/environment';
 
-/** Why there is no answer: a place it doesn't know, no truck route between them, or no answer at all. */
+/** Why there is no answer: a place it doesn't know, no truck route between them, no miles because they are one place, or no answer at all. */
 export class MapError extends Error {
  constructor(readonly code: string, readonly place?: string) { super(code); }
 }
@@ -17,8 +17,8 @@ type Point = [number, number];
 interface Feature { geometry?: { coordinates?: unknown }; properties?: Record<string, unknown> }
 
 /**
- * openrouteservice (HeiGIT), section 98 slice 5a: the usual truck route between places. It gets only a checked city and state, or a ZIP: never a name, a load
- * number, a broker, an amount or the exact place. One fixed host, no redirects, 10 seconds for the whole question. The key goes in a header, never in the
+ * openrouteservice (HeiGIT), section 98 slice 5a: the usual truck route between places. It gets only the place fields, each checked to look like a city and state, or a ZIP: no
+ * other field is ever sent. A name typed as a city ("Mercy Hospital, NE") can't be told apart, so every place field says City only. One fixed host, no redirects, 10 seconds for the whole question. The key goes in a header, never in the
  * address, and a failure is logged by its code only, never with a place or an answer.
  */
 @Injectable()
@@ -33,7 +33,8 @@ export class MapClient {
   try {
    const spots = await Promise.all(places.map(place => this.find(place, signal)));
    const miles = await Promise.all(spots.slice(1).map((spot, index) => this.route(spots[index].at, spot.at, signal))), total = miles.reduce((sum, one) => sum + one, 0);
-   if (total <= 0 || total >= MOST_MILES) throw new MapError('NO_ROUTE');
+   if (total <= 0) throw new MapError('SAME_PLACE');
+   if (total >= MOST_MILES) throw new MapError('NO_ROUTE');
    return { found: spots.map(spot => spot.name), miles };
   } catch (error) {
    const failure = error instanceof MapError ? error : new MapError('BAD_ANSWER');

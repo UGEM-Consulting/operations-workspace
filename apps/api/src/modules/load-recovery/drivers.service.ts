@@ -4,7 +4,7 @@ import { NotificationsService } from '../updates/notifications.service';
 import type { User } from '../users/user.entity';
 import { emptyPayOf, extraOf, offerOf, partOf, priceMilesOf, share } from './amounts';
 import { checkTicks, type DriverRow, driverRow, first, firstDriver, HAS_LOAD, holder, lastStopped, milesBy, savedMiles, ticksKept } from './holders';
-import { ESTIMATE, estimateView, type EstimateRow, findEstimate, fromOf, lastStretch, namedEstimate, recordMiles, settleMiles, splitOf } from './estimates';
+import { ESTIMATE, estimateView, type EstimateRow, findEstimate, fromOf, lastStretch, namedEstimate, nextStretch, recordMiles, settleMiles, splitOf } from './estimates';
 import type { AskedDriverDto, CalculateDto, ChangeDriverDto, DeliveredDto, GiveLoadDto, NotDeliveredDto, PriceMilesDto } from './load-recovery.dto';
 import { addEvent, freeDrivers, type LoadRecoveryRow, lockRecovery, movedVersion, NAME, type Q, requireLoadRecovery, same, type Saved } from './store';
 import { dropIdleChoices } from './worked';
@@ -39,9 +39,9 @@ export class LoadRecoveryDriversService {
   if (!saved) throw new NotFoundException();
   const had = await milesBy(this.db, id);
   const typed = (key: 'price' | 'wholeMiles' | 'milesDriven', was: number | null) => dto[key] === undefined ? was : dto[key];
-  // The map's split of what is typed (slice 5a): another stop splits the miles left, Price and miles the last stretch, whose miles follow it unless some are typed.
-  const estimate = dto.estimateId ? await findEstimate(this.db, user, id, dto.estimateId) : null, stop = !!estimate && saved.status === 'ON_THE_WAY' && estimate.fromPlace === saved.stoppedAt && estimate.toPlace === saved.deliversTo;
-  const stretch = estimate && estimate.stopPlace !== null ? stop ? await this.nextStretch(id, had) : await lastStretch(this.db, saved) : null, split = estimate && stretch && splitOf(estimate, typed('wholeMiles', saved.wholeMiles) ?? null, stretch);
+  // The map's split of what is typed (slice 5a): another stop, which the dialog says it is about, splits the miles left; Price and miles the last stretch, whose miles follow it unless some are typed.
+  const estimate = dto.estimateId ? await findEstimate(this.db, user, id, dto.estimateId) : null, stop = dto.about === 'STOP';
+  const stretch = estimate && estimate.stopPlace !== null ? await (stop ? nextStretch : lastStretch)(this.db, saved) : null, split = estimate && stretch && splitOf(estimate, typed('wholeMiles', saved.wholeMiles) ?? null, stretch);
   const driven = split && !stop && !saved.stoppedDriverId && dto.milesDriven === undefined ? split.miles : typed('milesDriven', had.milesDriven);
   const miles = priceMilesOf({ priceCents: typed('price', saved.priceCents), wholeMiles: typed('wholeMiles', saved.wholeMiles), milesDriven: driven, others: had.others }), offer = miles && offerOf(miles);
   return { split, offer, extraCents: offer && dto.pay != null ? extraOf(offer, dto.pay) : null, emptyCents: dto.emptyMiles != null && dto.emptyRate != null ? emptyPayOf(dto.emptyMiles, dto.emptyRate) : null,
@@ -49,11 +49,6 @@ export class LoadRecoveryDriversService {
    keepsCents: dto.pay != null && dto.keeps ? share(dto.pay, dto.keeps, 100) : null, driverCents: dto.pay != null && dto.keeps ? dto.pay - share(dto.pay, dto.keeps, 100) : null };
  }
 
- /** A stop that isn't saved yet begins where the load is now. */
- private async nextStretch(id: string, had: { milesDriven: number | null; others: number[] }) {
-  const first = !(await holder(this.db, id));
-  return { startMiles: first ? had.milesDriven ?? 0 : 0, beforeMiles: had.others.reduce((sum, miles) => sum + miles, had.milesDriven ?? 0) };
- }
  /** For the page: the last stretch and the estimate behind it, which Price and miles and Edit amounts can make again. Null once the first driver drove the rest. */
  async lastStretch(recovery: LoadRecoveryRow) {
   if (!['FINDING', 'ON_THE_WAY', 'AMOUNTS'].includes(recovery.status)) return null;
@@ -80,7 +75,8 @@ export class LoadRecoveryDriversService {
    // An estimate is of the last driver's miles: once someone stopped after the first driver, theirs are estimated on Edit amounts.
    const estimate = recovery.stoppedDriverId || milesDriven === null ? null : await namedEstimate(em, user, id, dto.estimateId, { from: row.fromPlace ?? next.origin, stop: next.stoppedAt, to: next.deliversTo });
    const split = estimate && splitOf(estimate, next.wholeMiles, { startMiles: row.fromMiles ?? 0, beforeMiles: later + (row.fromMiles ?? 0) });
-   const moved = driven !== milesDriven || !recovery.stoppedDriverId && (estimate?.id ?? null) !== row.milesEstimateId || !!estimate && fromOf(milesDriven, split) !== row.milesFrom;
+   // Other miles than the map's, with no new estimate, are the old one changed by hand; the same miles are settled below, by what else changed.
+   const kept = estimate?.id ?? row.milesEstimateId, from = estimate || !kept || milesDriven === null ? fromOf(milesDriven, split) : 'HAND', moved = driven !== milesDriven || !!estimate && (kept !== row.milesEstimateId || from !== row.milesFrom);
    if (!changed.length && !moved && last === recovery.stoppedAt) return { id, version: recovery.version };
    await em.query(`UPDATE load_recoveries SET "priceCents" = $2, "wholeMiles" = $3, origin = $4, "deliversTo" = $5, "stoppedAt" = $6 WHERE id = $1`, [id, next.priceCents, next.wholeMiles, next.origin, next.deliversTo, row.stoppedAt ? last : next.stoppedAt]);
    if (last !== recovery.stoppedAt) await em.query(`UPDATE load_recovery_drivers SET "stoppedAt" = $2 WHERE id = $1`, [recovery.stoppedDriverId, last]);
@@ -90,8 +86,8 @@ export class LoadRecoveryDriversService {
     await em.query(`UPDATE load_recovery_drivers SET "fromPlace" = $2 WHERE "recoveryId" = $1 AND kind <> 'FIRST' AND "fromPlace" = $3`, [id, next.stoppedAt, was.stoppedAt]);
    }
    if (driven !== milesDriven) await em.query(`UPDATE load_recovery_drivers SET miles = $2 WHERE "recoveryId" = $1 AND kind = 'FIRST'`, [id, milesDriven]);
-   if (moved) await recordMiles(em, user, row.id, fromOf(milesDriven, split), estimate?.id ?? null);
-   await settleMiles(em, user, id);
+   if (moved) await recordMiles(em, user, row.id, from, kept);
+   await settleMiles(em, user, id, recovery.wholeMiles);
    await addEvent(em, user, id, 'PRICE_MILES_CHANGED', null, { fields: [...changed, ...(moved ? ['milesDriven'] : []), ...(last === recovery.stoppedAt ? [] : ['lastStoppedAt'])] });
    await dropIdleChoices(em, id);
    return { id, version: await movedVersion(em, id) };

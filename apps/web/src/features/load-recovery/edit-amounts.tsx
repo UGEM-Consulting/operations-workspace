@@ -47,7 +47,9 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
   useEffect(() => { if (!failure && retried.current) { retried.current = false; if (document.activeElement === document.body) result.current?.focus(); } }, [failure]);
   // The estimate behind the last driver's miles: the saved one, or one just used; saving names only a new one.
   const { stretch } = data, stopped = drivers.find(driver => driver.id === stretch?.driverId), [estimating, setEstimating] = useState(false);
-  const [used, setUsed] = useState({ id: null as string | null, miles: (stopped ?? recovery).milesFrom === 'MAP' ? String(stopped ? stopped.miles : recovery.milesDriven) : null, whole: start.wholeMiles });
+  /** What the split was worked out from: the whole trip, and the miles of everyone who stopped before. */
+  const splitFrom = (now: AmountsForm) => JSON.stringify([now.wholeMiles, stopped && now.milesDriven, now.drivers.filter((driver, index) => driver.id !== stopped?.id && drivers[index].outcome === 'STOPPED').map(driver => driver.miles)]);
+  const [used, setUsed] = useState({ id: null as string | null, miles: (stopped ?? recovery).milesFrom === 'MAP' ? String(stopped ? stopped.miles : recovery.milesDriven) : null, from: splitFrom(start) });
   const focusOn = (on: string) => setFocus(now => ({ on, turn: now.turn + 1 }));
 
   /** Every change is worked out again; a field that was wrong is only said to be right once it is. */
@@ -107,7 +109,7 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
   function newCost() { const key = `new-${++made.current}`; set({ costs: [...form.costs, { key, id: '', kind: 'TOW', name: '', amount: '', who: 'FIRST', reason: '' }] }); focusOn(`[name="kind ${key}"]`); }
 
   /** Under the last driver's miles, while they are the map's. */
-  const byMap = (value: string) => value !== used.miles ? undefined : form.wholeMiles === used.whole ? 'Estimated by map. You can change it.' : 'The whole trip changed. Estimate miles again to split it.';
+  const byMap = (value: string) => value !== used.miles ? undefined : splitFrom(form) === used.from ? 'Estimated by map. You can change it.' : 'The whole trip or another driver’s miles changed. Estimate miles again, or type the miles.';
   const miles = [form.milesDriven, ...form.drivers.map(driver => driver.miles)], driving = drivers.find(driver => isDriving(recovery, driver)), first = amounts?.people[0];
   const sumHint = worked && worked.milesOff !== null ? whyNot(data, worked, miles) : amounts && !driving && !data.driving && recovery.status === 'AMOUNTS' && recovery.deliveredAt && drivers.length > 0 ? `${miles.join(' + ')} is the whole trip.` : undefined;
   const others: LineItem[] = amounts ? [...amounts.people.slice(1).map(person => ({ key: person.id, label: `${name(person.id)} ${getsWords(person)}`, amount: money(Math.abs(person.getsCents)), total: true })), ...amounts.carriers.map(carrier => ({ key: carrier.id, label: `${name(carrier.id)}, paid by the broker`, amount: money(carrier.priceCents), total: true })),
@@ -126,7 +128,7 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
             {/* The hint is above one field of the pair: both stand on one line unless one is wrong. */}
             <div className={Object.keys(errors).some(field => field === 'milesDriven' || field.startsWith('miles ')) ? PAIR : `${PAIR} sm:items-end`}><Input label={data.driving && recovery.status === 'ON_THE_WAY' ? `Miles ${sam} drove before the stop` : `Miles ${sam} drove`} {...typed('milesDriven', form.milesDriven, milesDriven => set({ milesDriven }), { most: 7 })} hint={stopped ? undefined : byMap(form.milesDriven)} />
               {form.drivers.map((driver, index) => !isDriving(recovery, drivers[index]) && <Input key={driver.id} label={`Miles ${name(driver.id)} drove`} {...typed(`miles ${driver.id}`, driver.miles, value => setDriver(driver.id, { miles: value }), { most: 7 })} hint={driver.id === stopped?.id ? byMap(driver.miles) : undefined} />)}</div>
-            {stretch && <div className="space-y-3"><Button type="button" size="sm" variant="outline" className="max-sm:min-h-10" aria-label={`Estimate the miles ${stopped ? holderName(stopped) : sam} drove`} onClick={() => setEstimating(true)}><Route aria-hidden="true" className="size-4" />Estimate miles</Button>{used.miles !== null && <MapCredit />}</div>}
+            {stretch && <div className="space-y-3"><Button type="button" size="sm" variant="outline" className="max-sm:min-h-10" aria-label={`Estimate miles ${stopped ? holderName(stopped) : sam} drove`} onClick={() => setEstimating(true)}><Route aria-hidden="true" className="size-4" />Estimate miles</Button>{used.miles !== null && <MapCredit />}</div>}
             <p role="status" className="text-sm leading-6 text-muted-foreground empty:sr-only">{sumHint}</p>
             {(driving ?? data.driving) && recovery.status === 'ON_THE_WAY' && <p className="text-sm leading-6 text-muted-foreground">{driving ? holderName(driving) : sam} is driving the miles left.</p>}
           </CardBody></Card>
@@ -184,7 +186,7 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
     </form>
     {estimating && stretch && <StretchDialog row={recovery} stretch={stretch} who={stopped ? holderName(stopped) : sam} onClose={() => setEstimating(false)} onReload={() => window.location.reload()}
       splitOf={async estimate => (await mutate<Worked>(`load-recoveries/${recovery.id}/amounts/calculate`, 'POST', { version: recovery.version, ...amountsBody(form, saved.broker), estimateId: estimate.id }))?.split ?? null}
-      onUse={(estimate, split) => { const now = String(split.miles), wholeMiles = split.total === null ? String(split.whole) : form.wholeMiles; setUsed({ id: estimate.id, miles: now, whole: wholeMiles }); setEstimating(false);
+      onUse={(estimate, split) => { const now = String(split.miles), wholeMiles = split.total === null ? String(split.whole) : form.wholeMiles; setUsed({ id: estimate.id, miles: now, from: splitFrom({ ...form, wholeMiles }) }); setEstimating(false);
         set({ wholeMiles, ...(stopped ? { drivers: form.drivers.map(driver => driver.id === stopped.id ? { ...driver, miles: now } : driver) } : { milesDriven: now }) }); }} />}
   </div>;
 }

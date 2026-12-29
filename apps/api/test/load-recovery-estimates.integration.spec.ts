@@ -13,6 +13,7 @@ import { attemptKey } from '../src/modules/auth/attempts';
 import { hashPassword } from '../src/modules/auth/password';
 import { installSessions } from '../src/modules/auth/session';
 import { removeUnsavedEstimates } from '../src/modules/load-recovery/estimates';
+import { MapClient } from '../src/modules/load-recovery/map.client';
 import { LoadRecoveryModule } from '../src/modules/load-recovery/load-recovery.module';
 import { Role, User, UserStatus } from '../src/modules/users/user.entity';
 import { clearTables } from './clear-tables';
@@ -36,14 +37,19 @@ integration('Estimate miles (disposable PostgreSQL)', () => {
   const start = async (over: Row = {}) => (await send('post', '', { driverName: 'Sam Rivera', truckNumber: '112', truckType: 'SEMI', mcId, problem: 'TRUCK', loadNumber: '448812', exactPlace: 'Truck stop, I-80 exit 401', broker: 'Fictional Brokerage', ...places, ...over }, 201)).id as string;
   const estimate = async (id: string, body: Row = about, key: Key = 'riley') => send('post', `/${id}/estimates`, body, 200, key);
   const priceMiles = async (id: string, over: Row = {}, status = 200) => send('patch', `/${id}/price-miles`, { version: await version(id), price: '5000', wholeMiles: '1000', milesDriven: '500', ...places, ...over }, status);
+  const continues = async (id: string) => send('post', `/${id}/first-continues`, { version: await version(id), expectedAt: '2026-12-29T07:00', truckNumber: '112', truckType: 'SEMI', safetyUserId: users.safety.id, safetyOk: true, hoursOk: true });
+  const uses = async (who: string) => (await db.query('SELECT attempts FROM login_attempts WHERE key = $1', [attemptKey('load-recovery-estimates', who)]))[0]?.attempts ?? 0;
   const calculate = async (id: string, body: Row) => (await send('post', `/${id}/calculate`, body)).split;
   const rows = () => db.query(`SELECT "fromPlace", "stopPlace", "toPlace", "drivenMiles", "leftMiles" FROM load_recovery_estimates ORDER BY "createdAt"`);
   const jo = (over: Row = {}) => ({ driverName: 'Jo Kim', truckNumber: '207', truckType: 'SEMI', mcId, phone: '(202) 555-0127', place: 'Omaha, NE', answer: 'YES', pay: '3000', ...over });
   /** A recovery with 500 of 1,000 miles left, which Jo has for $3,000. */
   async function given(over: Row = {}) {
-    const id = await start(); await priceMiles(id, over); const { driverId } = await send('post', `/${id}/drivers`, { ...jo(), version: await version(id) });
+    const id = await start(); await priceMiles(id, over); return { id, driverId: await gives(id) };
+  }
+  async function gives(id: string) {
+    const { driverId } = await send('post', `/${id}/drivers`, { ...jo(), version: await version(id) });
     await send('post', `/${id}/drivers/${driverId}/give`, { version: await version(id), take: 'OWN', pay: '3000', expectedAt: '2026-12-29T07:00', safetyUserId: users.safety.id, safetyOk: true, hoursOk: true, brokerOk: true });
-    return { id, driverId: driverId as string };
+    return driverId as string;
   }
   const stopped = async (id: string, driverId: string, over: Row = {}) => send('post', `/${id}/drivers/${driverId}/stopped`, { version: await version(id), problem: 'TRUCK', stoppedAt: 'Des Moines, IA', miles: '193', pay: '1158', ...over });
 
@@ -71,7 +77,7 @@ integration('Estimate miles (disposable PostgreSQL)', () => {
   }, 30000);
   beforeEach(async () => {
     map.asked.length = 0; map.fail = null;
-    await db.query(`UPDATE load_recoveries SET "stoppedDriverId" = NULL`); for (const table of ['load_recovery_events', 'load_recovery_choices', 'load_recovery_costs', 'load_recovery_drivers', 'load_recoveries', 'login_attempts']) await db.query(`DELETE FROM ${table}`);
+    await db.query(`UPDATE load_recoveries SET "stoppedDriverId" = NULL`); for (const table of ['load_recovery_approvals', 'load_recovery_events', 'load_recovery_choices', 'load_recovery_costs', 'load_recovery_drivers', 'load_recoveries', 'login_attempts']) await db.query(`DELETE FROM ${table}`);
   });
   afterEach(() => jest.restoreAllMocks());
   afterAll(async () => {
@@ -105,7 +111,11 @@ integration('Estimate miles (disposable PostgreSQL)', () => {
   it('says when miles were changed by hand or typed, never on the page’s word', async () => {
     const id = await start(), made = await estimate(id);
     await priceMiles(id, { milesDriven: '480', estimateId: made.id }); expect((await get(id)).recovery.milesFrom).toBe('HAND');
-    await priceMiles(id, { milesDriven: '480', estimateId: null }); expect((await get(id)).recovery.milesFrom).toBe('TYPED');
+    await priceMiles(id, { milesDriven: '480', estimateId: null }); expect((await get(id)).recovery.milesFrom).toBe('HAND');
+    // Another number, or another place under the same number, is still that estimate changed by hand; miles typed anew are typed.
+    await priceMiles(id, { milesDriven: '470' }); expect((await get(id)).recovery.milesFrom).toBe('HAND');
+    await priceMiles(id, { milesDriven: '500', estimateId: made.id }); expect((await get(id)).recovery.milesFrom).toBe('MAP'); await priceMiles(id, { stoppedAt: 'Omaha, NE' }); expect((await get(id)).recovery.milesFrom).toBe('HAND');
+    await priceMiles(id, { milesDriven: null }); await priceMiles(id); expect((await get(id)).recovery.milesFrom).toBe('TYPED');
     await priceMiles(id, { milesDriven: null }); expect((await get(id)).recovery).toMatchObject({ milesFrom: null, milesBy: null, milesAt: null });
     await refused('patch', `/${id}/price-miles`, { version: await version(id), ...places, milesFrom: 'MAP' }, 400, 'property milesFrom should not exist');
   });
@@ -124,6 +134,8 @@ integration('Estimate miles (disposable PostgreSQL)', () => {
     const id = await start();
     await refused('post', `/${id}/estimates`, { ...about, stoppedAt: 'Lincon, NE' }, 400, 'We couldn’t find Lincon, NE. Check the spelling, or type the miles.');
     await refused('post', `/${id}/estimates`, { ...about, deliversTo: 'Honolulu, HI' }, 400, 'The map found no truck route between these places. Check them, or type the miles.');
+    await refused('post', `/${id}/estimates`, { about: 'PRICE_MILES', origin: 'Lincoln, NE', stoppedAt: 'Lincoln, NE', deliversTo: 'Lincoln, NE' }, 400, 'These places are the same on the map, so there are no miles to estimate. Check them, or type the miles.');
+    await refused('post', `/${id}/estimates`, { about: 'EMPTY', place: 'Lincoln, NE' }, 400, 'Both places are the same on the map, so there are no miles to estimate. Check them, or type the miles.');
     map.fail = { status: 503 }; await refused('post', `/${id}/estimates`, about, 503, 'Miles can’t be estimated right now. Type them. Save as usual.');
     expect(await rows()).toEqual([]); map.asked.length = 0;
     // None of these reaches the service.
@@ -135,6 +147,20 @@ integration('Estimate miles (disposable PostgreSQL)', () => {
     expect(map.asked).toEqual([]);
   });
 
+  it('answers without a key as when the service is down, keeps nothing and counts nothing', async () => {
+    const id = await start(); jest.spyOn(MapClient.prototype, 'ready', 'get').mockReturnValue(false);
+    await refused('post', `/${id}/estimates`, about, 503, 'Miles can’t be estimated right now. Type them. Save as usual.');
+    expect(await rows()).toEqual([]); expect(map.asked).toEqual([]); expect(await db.query('SELECT 1 FROM login_attempts')).toEqual([]);
+  });
+
+  it('names the place that is missing, and where to add it', async () => {
+    const { id, driverId } = await given({ deliversTo: null }); map.asked.length = 0;
+    await refused('post', `/${id}/estimates`, { about: 'STOP', stoppedAt: 'Des Moines, IA' }, 400, 'Add where the load delivers to in Price and miles on the load recovery’s page first, or type the miles.');
+    await stopped(id, driverId); await refused('post', `/${id}/estimates`, { about: 'AMOUNTS' }, 400, 'Add where the load delivers to in Price and miles on the load recovery’s page first, or type the miles.');
+    await db.query(`UPDATE load_recoveries SET status = 'AMOUNTS' WHERE id = $1`, [id]);
+    await refused('post', `/${id}/estimates`, { about: 'AMOUNTS' }, 400, 'A place is missing, so miles can’t be estimated. Type the miles.'); expect(map.asked).toEqual([]);
+  });
+
   it('counts 30 an hour for each person and 300 a day for everyone, only when the service is asked', async () => {
     const id = await start(), limit = async (who: string, attempts: number) => db.query(`INSERT INTO login_attempts (key, attempts, "expiresAt") VALUES ($1, $2, now() + interval '1 hour') ON CONFLICT (key) DO UPDATE SET attempts = $2`, [attemptKey('load-recovery-estimates', who), attempts]);
     await send('post', `/${id}/estimates`, { ...about, origin: null }, 400); expect(await db.query(`SELECT 1 FROM login_attempts`)).toEqual([]);
@@ -142,13 +168,15 @@ integration('Estimate miles (disposable PostgreSQL)', () => {
     await refused('post', `/${id}/estimates`, about, 429, 'You have used this hour’s estimates. Type the miles, or wait.');
     await estimate(id, about, 'gm'); map.asked.length = 0;
     await limit(users.riley.id, 1); await limit('workspace', 300); await refused('post', `/${id}/estimates`, about, 429, 'The map’s limit for today is reached. Type the miles.');
+    // A refusal spends nothing of either.
+    expect([await uses(users.riley.id), await uses('workspace')]).toEqual([1, 300]); await limit(users.riley.id, 30); await limit('workspace', 5); await send('post', `/${id}/estimates`, about, 429); expect([await uses(users.riley.id), await uses('workspace')]).toEqual([30, 5]);
     expect(map.asked).toEqual([]);
   });
 
   it('splits only the miles that were left when a recovery driver stops too, and again on Edit amounts', async () => {
     const { id, driverId } = await given(), made = await estimate(id, { about: 'STOP', stoppedAt: 'Des Moines, IA' });
     expect(made).toMatchObject({ from: 'Lincoln, NE', stop: 'Des Moines, IA', to: 'Chicago, IL', drivenMiles: 195, leftMiles: 310 });
-    expect(await calculate(id, { estimateId: made.id })).toMatchObject({ miles: 193, driven: 193, left: 307, total: 500 });
+    expect(await calculate(id, { estimateId: made.id, about: 'STOP' })).toMatchObject({ miles: 193, driven: 193, left: 307, total: 500 });
     await refused('post', `/${id}/drivers/${driverId}/stopped`, { version: await version(id), problem: 'TRUCK', stoppedAt: 'Omaha, NE', miles: '193', pay: '1158', estimateId: made.id }, 400, 'The places changed. Estimate again, or type the miles.');
     await stopped(id, driverId, { estimateId: made.id });
     let page = await get(id);
@@ -173,6 +201,39 @@ integration('Estimate miles (disposable PostgreSQL)', () => {
     await priceMiles(id, { lastStoppedAt: 'Omaha, NE' }); expect((await get(id)).earlier[0].milesFrom).toBe('HAND');
   });
 
+  it.each([['the origin', { origin: 'Omaha, NE' }], ['where the first driver stopped', { stoppedAt: 'Omaha, NE' }], ['the whole trip', { wholeMiles: '1200' }], ['the miles', { milesDriven: '480' }]])('takes it off the first driver too, after a later stop, when %s is corrected', async (_what, over) => {
+    const id = await start(), made = await estimate(id); await priceMiles(id, { estimateId: made.id }); const driverId = await gives(id); await stopped(id, driverId);
+    const same = { lastStoppedAt: 'Des Moines, IA' }; await priceMiles(id, { ...same, price: '5100' }); expect((await get(id)).recovery.milesFrom).toBe('MAP');
+    await priceMiles(id, { ...same, price: '5100', ...over }); expect((await get(id)).recovery).toMatchObject({ milesFrom: 'HAND', milesBy: 'Riley Stone' });
+  });
+
+  it('splits the whole trip in Price and miles while the load is on the way, even from the place where it is now', async () => {
+    const { id } = await given({ milesDriven: '100' }), made = await estimate(id, { about: 'PRICE_MILES', origin: 'Lincoln, NE', stoppedAt: 'Omaha, NE', deliversTo: 'Chicago, IL' });
+    expect(made).toMatchObject({ drivenMiles: 55, leftMiles: 450 });
+    expect(await calculate(id, { wholeMiles: '1000', estimateId: made.id })).toMatchObject({ miles: 109, total: 1000 });
+    await priceMiles(id, { origin: 'Lincoln, NE', stoppedAt: 'Omaha, NE', milesDriven: '109', estimateId: made.id }); expect((await get(id)).recovery).toMatchObject({ milesDriven: 109, milesFrom: 'MAP' });
+  });
+
+  it('measures the first driver from the origin at a second stop when nobody typed their miles before', async () => {
+    const id = await start(); await continues(id); const made = await estimate(id, { about: 'STOP', stoppedAt: 'Des Moines, IA' });
+    expect(made).toMatchObject({ from: 'Denver, CO', stop: 'Des Moines, IA', drivenMiles: 700, leftMiles: 310 });
+    expect(await calculate(id, { estimateId: made.id, about: 'STOP' })).toMatchObject({ miles: 700, total: null });
+    await send('post', `/${id}/first-stopped`, { version: await version(id), problem: 'TRUCK', stoppedAt: 'Des Moines, IA', miles: '700', estimateId: made.id });
+    const page = await get(id); expect(page.recovery).toMatchObject({ milesDriven: 700, milesFrom: 'MAP' }); expect(page.stretch).toMatchObject({ from: 'Denver, CO', stop: 'Des Moines, IA', startMiles: 0, beforeMiles: 0 });
+    // The rate confirmation's miles split the whole of it.
+    expect(await calculate(id, { wholeMiles: '1000', estimateId: made.id })).toMatchObject({ miles: 693, total: 1000 });
+  });
+
+  it('says again where the miles come from after Put back, when the whole trip was corrected meanwhile', async () => {
+    const id = await start(), made = await estimate(id); await priceMiles(id, { estimateId: made.id }); await continues(id);
+    await send('post', `/${id}/delivered`, { version: await version(id), deliveredAt: '2026-12-28T07:20' });
+    // They drove all of it: no stretch to estimate, and no label of the map's on it.
+    const over = await get(id); expect(over.stretch).toBeNull(); expect(over.recovery.milesFrom).toBeNull(); map.asked.length = 0; await send('post', `/${id}/estimates`, { about: 'AMOUNTS' }, 409); expect(map.asked).toEqual([]);
+    const form = (wholeMiles: string) => ({ price: '5000', wholeMiles, milesDriven: '1000', drivers: [], costs: [], choices: [], broker: { answer: 'NOT_ASKED' } });
+    await send('patch', `/${id}/amounts`, { version: await version(id), ...form('1100') });
+    await send('post', `/${id}/put-back`, { version: await version(id), reason: 'Pressed by mistake.' }); expect((await get(id)).recovery).toMatchObject({ milesDriven: 500, milesFrom: 'HAND' });
+  });
+
   it('keeps the map’s miles after the load is delivered, and says who typed them when it wasn’t', async () => {
     const id = await start(), made = await estimate(id); await priceMiles(id, { estimateId: made.id });
     const { driverId } = await send('post', `/${id}/drivers`, { ...jo(), version: await version(id) }); await send('post', `/${id}/drivers/${driverId}/give`, { version: await version(id), take: 'OWN', pay: '3000', expectedAt: '2026-12-29T07:00', safetyUserId: users.safety.id, safetyOk: true, hoursOk: true, brokerOk: true });
@@ -187,9 +248,8 @@ integration('Estimate miles (disposable PostgreSQL)', () => {
   });
 
   it('counts the first driver’s own miles from before when they stop again', async () => {
-    const id = await start(); await priceMiles(id);
-    await send('post', `/${id}/first-continues`, { version: await version(id), expectedAt: '2026-12-29T07:00', truckNumber: '112', truckType: 'SEMI', safetyUserId: users.safety.id, safetyOk: true, hoursOk: true });
-    const made = await estimate(id, { about: 'STOP', stoppedAt: 'Des Moines, IA' }); expect(await calculate(id, { estimateId: made.id })).toMatchObject({ miles: 693, driven: 193, left: 307, total: 500 });
+    const id = await start(); await priceMiles(id); await continues(id);
+    const made = await estimate(id, { about: 'STOP', stoppedAt: 'Des Moines, IA' }); expect(await calculate(id, { estimateId: made.id, about: 'STOP' })).toMatchObject({ miles: 693, driven: 193, left: 307, total: 500 });
     await send('post', `/${id}/first-stopped`, { version: await version(id), problem: 'TRUCK', stoppedAt: 'Des Moines, IA', miles: '693', estimateId: made.id });
     const page = await get(id); expect(page.recovery).toMatchObject({ milesDriven: 693, milesFrom: 'MAP' }); expect(page.stretch).toMatchObject({ from: 'Lincoln, NE', stop: 'Des Moines, IA', startMiles: 500, beforeMiles: 500 });
     // Price and miles measures the same last stretch, and a new whole trip splits it again.
@@ -212,8 +272,13 @@ integration('Estimate miles (disposable PostgreSQL)', () => {
   });
 
   it('never sends an estimate to those who only read, or into an approval', async () => {
-    const id = await start(), made = await estimate(id); await priceMiles(id, { estimateId: made.id });
-    const read = JSON.stringify((await agents.manager.get(`/api/load-recoveries/${id}`).set(headers).expect(200)).body); for (const word of ['milesFrom', 'stretch', 'estimate', 'found', 'Nebraska']) expect(read).not.toContain(word);
+    const id = await start(), made = await estimate(id); await priceMiles(id, { estimateId: made.id }); await gives(id);
+    const WORDS = ['milesFrom', 'stretch', 'stimate', 'found', 'Nebraska'], has = (value: unknown, words = WORDS) => words.filter(word => JSON.stringify(value).includes(word));
+    expect(has((await agents.manager.get(`/api/load-recoveries/${id}`).set(headers).expect(200)).body)).toEqual([]);
+    await send('post', `/${id}/delivered`, { version: await version(id), deliveredAt: '2026-12-28T07:20' }); await send('post', `/${id}/approve`, { version: await version(id) });
+    const [kept] = await db.query('SELECT * FROM load_recovery_approvals WHERE "recoveryId" = $1', [id]); expect(kept).toBeDefined(); expect(has(kept)).toEqual([]);
+    // The list names nothing of an estimate; whose miles they are is on the recovery's own page.
+    for (const key of ['riley', 'manager'] as const) expect(has((await agents[key].get('/api/load-recoveries?status=ALL').set(headers).expect(200)).body, ['stretch', 'stimate', 'found', 'Nebraska'])).toEqual([]);
   });
 
   it('removes an estimate nobody saved after a day, and keeps the one the miles come from', async () => {

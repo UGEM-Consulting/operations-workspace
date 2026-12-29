@@ -133,6 +133,7 @@ export class CalculateDto {
  @IsOptional() @Miles('Type whole miles, like 200.') miles?: number | null;
  @IsOptional() @Percent() keeps?: number | null;
  @EstimateId() estimateId?: string | null;
+ /** The estimate is of a stop that isn't saved yet, not of the last one. */ @IsOptional() @IsIn(['STOP']) about?: 'STOP';
 }
 export const ANSWERS = ['WAITING', 'YES', 'NO'] as const;
 /** A driver the manager called, added after the call, so the phone is asked. */

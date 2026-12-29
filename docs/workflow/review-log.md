@@ -1463,6 +1463,19 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-29 | S98 slice 4 | architect | duplicated-rule | Later | “Same load” SQL in two services | fixed |
 | 2026-12-29 | S98 slice 4 | ux | missing-state | Later | A reporter can’t correct the phone or exact place | open |
 | 2026-12-29 | S98 slice 4 | wording | wording | Later | Add note leaves out the GM and administrators | fixed |
+| 2026-12-29 | S98 slice 5a | engineer | late-response | Should fix | A late map answer overwrites newer places and miles | fixed |
+| 2026-12-29 | S98 slice 5a | ux, engineer | missing-state | Should fix | Price and miles blocks Save as “still being split” when nothing is asked | fixed |
+| 2026-12-29 | S98 slice 5a | engineer | missing-state | Should fix | First driver’s unknown miles count as 0 at a second stop | fixed |
+| 2026-12-29 | S98 slice 5a | engineer, database, wording, ux | db-integrity | Should fix | “Estimated by map” or “Typed” on miles that aren’t | fixed |
+| 2026-12-29 | S98 slice 5a | architect | ai-output-trust | Should fix | The API guesses another stop from the places | fixed |
+| 2026-12-29 | S98 slice 5a | ux | design-mismatch | Should fix | Edit amounts asks the map again instead of splitting the kept miles | fixed |
+| 2026-12-29 | S98 slice 5a | wording | wording | Should fix | Stale map hint, advice that can’t be followed, 0 miles as no route, map total called the rate confirmation’s | fixed |
+| 2026-12-29 | S98 slice 5a | accessibility, wording | accessibility | Should fix | Place error not on its field; focus lost after using the map’s total | fixed |
+| 2026-12-29 | S98 slice 5a | ux, accessibility | missing-state | Should fix | Filled-in miles close without the Discard question | fixed |
+| 2026-12-29 | S98 slice 5a | engineer, tests | limit-accounting | Should fix | The day’s refusal spends a person’s hourly use | fixed |
+| 2026-12-29 | S98 slice 5a | tests | test-gap | Should fix | Redirect, query, no key, approval, clean-up, production host and answer limits untested | fixed |
+| 2026-12-29 | S98 slice 5a | ux | demo-gap | Should fix | LR-0013’s second stop contradicts its page | fixed |
+| 2026-12-29 | S98 slice 5a | all but security | several | Later | Twelve Later items, see docs/reviews/section-98-slice-5a.md | most fixed |
 
 ## Proposed checks
 
@@ -1720,6 +1733,12 @@ From S98 slice 3a (Dec 29):
 - **privacy-scope:** every free-text Why or note field in Load recovery has the “No medical details” hint (also S98 slice 2b).
 - **duplicated-rule:** one table test over every route that changes pay, miles, price or the broker’s answer: no saved choice has a zero amount after it; built with the fixes, add a new route to it.
 - **wording:** the proposed expected sentence in form-values.json also catches the miles message that drifted (also S98 slices 1a, 2a and 2b).
+
+From S98 slice 5a (Dec 29):
+- **late-response:** build the proposed hook that returns the input it answered, with a test that an answer for other input is never used (S76 slice 4, S81 slice 5, S89 slices 2a and 2b, S98 slice 2a).
+- **limit-accounting:** every limited route’s 429 and “not set up” refusals go through `expectRefusalSpendsNothing` (S76 slice 2, S98 slice 4).
+- **accessibility:** build “Focus after a row’s button removes itself” (S81 slice 5, S98 slice 3a).
+- **test-gap:** a stand-in for an outside service records the whole request, and one shared test covers redirects, the key and the exact parameters (new; build it if it repeats).
 
 From S98 slice 4 (Dec 29):
 - **test-gap, privacy-scope:** build "Fields sent only to some roles" (above): role by route, list and detail, with the exact keys each gets (third time).

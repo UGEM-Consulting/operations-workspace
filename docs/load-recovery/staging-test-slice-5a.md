@@ -10,13 +10,16 @@
 | 3 | Recovery manager | Save | "Estimated by map" with your name and the time under the miles, and the © openrouteservice line | Computer |
 | 4 | Recovery manager | Add a driver you asked, now in Omaha, NE, and press Estimate miles | About 55 empty miles | Phone |
 | 5 | Recovery manager | Give the load, then Recovery driver stopped too in Des Moines, IA, and press Estimate miles | Only the miles that were left are split; the pay for them follows | Computer |
-| 6 | Recovery manager | Edit amounts, Estimate miles, Use these miles | The last driver's miles change, nobody else's | Computer |
-| 7 | Recovery manager | A trip you know, with its rate confirmation's miles | The split is close to what you know. Tell me the trip and both numbers | Computer |
+| 6 | Recovery manager | Edit amounts: change the whole trip to 1,200, Estimate miles, Use these miles | The dialog opens already split for 1,200; the last driver's miles change, nobody else's | Computer |
+| 7 | Recovery manager | The three cities and the miles of a trip you know, with a made-up driver, load number and broker | The split is close to what you know. Tell me the trip and both numbers | Computer |
 | 8 | Dispatch manager | Open the same load | No miles and no estimate | Phone |
 
 **Edge cases from the rules sheet**
 - [ ] Stopped at "Lincon, NE" → "We couldn't find Lincon, NE. Check the spelling, or type the miles."
 - [ ] Type 600 as the whole trip in step 1 → a warning that the map's route is much longer, and Save still works
+- [ ] A driver asked who is in Lincoln, NE too → "Both places are the same on the map, so there are no miles to estimate. Check them, or type the miles."
+- [ ] Press Estimate miles and change a place before it answers → no miles are filled in
+- [ ] Press Estimate miles, then Escape → it asks before closing
 - [ ] Change a place after estimating → "The places changed. Estimate again, or type the miles."
 - [ ] Type other miles after estimating, and save → "Miles changed by hand"
 - [ ] Take the key out of the settings → "Miles can't be estimated right now. Type them. Save as usual."

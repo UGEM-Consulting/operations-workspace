@@ -4,7 +4,7 @@ import { phoneSqlOf } from '../onboarding/already-here';
 import type { User } from '../users/user.entity';
 import { offerOf } from './amounts';
 import { checkTicks, type DriverRow, driverRow, first, firstDriver, holder, lastStopped, milesBy, savedMiles, ticksKept } from './holders';
-import { fromOf, namedEstimate, recordMiles, splitOf } from './estimates';
+import { fromOf, namedEstimate, nextStretch, recordMiles, settleMiles, splitOf } from './estimates';
 import type { CarrierDto, ContinueDto, DidNotGoDto, PutBackDto, StoppedAgainDto, StoppedDto, StopDto } from './load-recovery.dto';
 import { loadRecoveryNumber } from './number';
 import { addEvent, BUSY, type LoadRecoveryRow, type Q, same, sameSql, type Saved } from './store';
@@ -28,9 +28,9 @@ export class LoadRecoveryStopsService {
   return changeLoad(this.db, user, id, dto.version, async (em, recovery) => {
    const row = await this.has(em, recovery, driverId), miles = await savedMiles(em, recovery), left = miles ? offerOf(miles).milesLeft : 0;
    if (dto.miles >= left) throw new BadRequestException(`Type the miles ${this.who(row)} drove with the load: fewer than ${words(left)}, or mark the load as delivered.`);
-   const estimate = await this.estimate(em, user, recovery, dto);
+   const { from, estimateId } = await this.source(em, user, recovery, dto);
    await em.query(`UPDATE load_recovery_drivers SET outcome = 'STOPPED', "fromPlace" = $7, "stoppedAt" = $2, "stopProblem" = $3, "stopReason" = $4, miles = $5, "payCents" = $6, "freeAt" = now() WHERE id = $1`, [row.id, dto.stoppedAt, ...this.problem(dto), dto.miles, dto.pay, recovery.stoppedAt]);
-   await recordMiles(em, user, row.id, fromOf(dto.miles, estimate && splitOf(estimate, left, { startMiles: 0, beforeMiles: 0 })), estimate?.id ?? null);
+   await recordMiles(em, user, row.id, from, estimateId);
    // The first driver's own stop is kept with them: from now on the recovery's place is this one.
    await em.query(`UPDATE load_recovery_drivers SET "stoppedAt" = coalesce("stoppedAt", $2) WHERE "recoveryId" = $1 AND kind = 'FIRST'`, [id, recovery.stoppedAt]);
    await em.query(`UPDATE load_recoveries SET status = 'FINDING', "stoppedAt" = $2, "stoppedDriverId" = $3 WHERE id = $1`, [id, dto.stoppedAt, row.id]);
@@ -78,10 +78,10 @@ export class LoadRecoveryStopsService {
    const row = await this.firstDriving(em, recovery), who = first(row.name), { milesDriven, others } = await milesBy(em, id), had = milesDriven ?? 0;
    const most = recovery.wholeMiles === null ? 9999 : recovery.wholeMiles - others.reduce((sum, miles) => sum + miles, 0) - 1;
    if (dto.miles < had || dto.miles > most) throw new BadRequestException(`Type all the miles ${who} drove: from ${words(had)} to ${words(most)}. If ${who} drove the rest of the trip, mark the load as delivered.`);
-   const estimate = await this.estimate(em, user, recovery, dto), before = { startMiles: had, beforeMiles: others.reduce((sum, miles) => sum + miles, had) };
-   // Their last stretch began where the load was, after the miles they had: an estimate splits only what was left there.
-   await em.query(`UPDATE load_recovery_drivers SET miles = $2, "expectedAt" = NULL, "stoppedAt" = NULL, "stopProblem" = $3, "stopReason" = $4, "fromPlace" = $5, "fromMiles" = $6 WHERE id = $1`, [row.id, dto.miles, ...this.problem(dto), recovery.stoppedAt, had]);
-   await recordMiles(em, user, row.id, fromOf(dto.miles, estimate && splitOf(estimate, recovery.wholeMiles, before)), estimate?.id ?? null);
+   const { from, estimateId } = await this.source(em, user, recovery, dto), known = milesDriven !== null;
+   // Their last stretch began where the load was, after the miles they had: an estimate splits only what was left there. With no miles typed before, it began at the origin.
+   await em.query(`UPDATE load_recovery_drivers SET miles = $2, "expectedAt" = NULL, "stoppedAt" = NULL, "stopProblem" = $3, "stopReason" = $4, "fromPlace" = $5, "fromMiles" = $6 WHERE id = $1`, [row.id, dto.miles, ...this.problem(dto), known ? recovery.stoppedAt : null, known ? had : null]);
+   await recordMiles(em, user, row.id, from, estimateId);
    await em.query(`UPDATE load_recoveries SET status = 'FINDING', "stoppedAt" = $2, "stoppedDriverId" = NULL WHERE id = $1`, [id, dto.stoppedAt]);
    await this.askAgain(em, id);
    await addEvent(em, user, id, 'FIRST_STOPPED_AGAIN', null, { driverId: row.id, problem: dto.problem, miles: dto.miles });
@@ -129,6 +129,8 @@ export class LoadRecoveryStopsService {
    await em.query(`UPDATE load_recovery_drivers SET "milesFrom" = NULL, "milesBy" = NULL, "milesAt" = NULL, "milesEstimateId" = NULL WHERE "recoveryId" = $1 AND miles IS NULL`, [id]);
    if (end.milesBefore !== undefined) await em.query(`UPDATE load_recovery_drivers SET miles = $2 WHERE "recoveryId" = $1 AND kind = 'FIRST'`, [id, end.milesBefore]);
    await em.query(`UPDATE load_recoveries SET status = $2, "deliveredAt" = NULL WHERE id = $1`, [id, end.from]);
+   // The whole trip may have changed since those miles were the map's.
+   await settleMiles(em, user, id, recovery.wholeMiles);
    // Edit amounts can leave no miles for whoever drives on, and the next delivery would be worked out from none.
    const { milesDriven, others } = await milesBy(em, id);
    if (recovery.wholeMiles !== null && others.reduce((sum, miles) => sum + miles, milesDriven ?? 0) >= recovery.wholeMiles) throw new ConflictException(`No miles of the whole trip would be left to drive. Correct the ${end.milesBefore === undefined ? 'miles' : 'whole trip’s miles'} in Edit amounts first.`);
@@ -153,7 +155,11 @@ export class LoadRecoveryStopsService {
   return row ? { id: row.id, numberLabel: loadRecoveryNumber(row.number), name: row.name } : null;
  }
 
- private estimate(em: Q, user: User, recovery: LoadRecoveryRow, dto: StopDto) { return namedEstimate(em, user, recovery.id, dto.estimateId, { from: recovery.stoppedAt, stop: dto.stoppedAt, to: recovery.deliversTo }); }
+ /** Where the miles of a stop come from, read before it is saved. */
+ private async source(em: Q, user: User, recovery: LoadRecoveryRow, dto: StopDto) {
+  const stretch = await nextStretch(em, recovery), estimate = await namedEstimate(em, user, recovery.id, dto.estimateId, { ...stretch, stop: dto.stoppedAt });
+  return { from: fromOf(dto.miles, estimate && splitOf(estimate, recovery.wholeMiles, stretch)), estimateId: estimate?.id ?? null };
+ }
  private async has(em: Q, recovery: LoadRecoveryRow, driverId: string): Promise<DriverRow> {
   const row = recovery.status === 'ON_THE_WAY' ? await holder(em, recovery.id) : null;
   if (row?.id !== driverId) throw new ConflictException('This is only for whoever has the load now.');

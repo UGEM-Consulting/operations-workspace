@@ -20,7 +20,7 @@ export const valuesOf = (form: HTMLFormElement): Values => Object.fromEntries([.
 export const textBody = (values: Values, names: string[]) => Object.fromEntries(names.map(name => [name, values[name] || null]));
 
 /** One dialog that sends one thing. With `check`, what is wrong is said beside each field and focus goes to the first. */
-export function AskDialog({ title, description, submit, sending, closeLabel, focusTitle, hideSubmit = false, danger = false, size = 'sm', check, onTyped, onSend, onClose, onReload, children }: { title: string; description?: React.ReactNode; submit: string; sending: string; /** Instead of Cancel. */ closeLabel?: string; /** What it says is read first; there is nothing to type. */ focusTitle?: boolean; /** Nothing to send yet. */ hideSubmit?: boolean; danger?: boolean;
+export function AskDialog({ title, description, submit, sending, closeLabel, focusTitle, hideSubmit = false, changed, danger = false, size = 'sm', check, onTyped, onSend, onClose, onReload, children }: { title: string; description?: React.ReactNode; submit: string; sending: string; /** Instead of Cancel. */ closeLabel?: string; /** What it says is read first; there is nothing to type. */ focusTitle?: boolean; /** Nothing to send yet. */ hideSubmit?: boolean; /** Something was filled in without typing, so closing asks first. */ changed?: boolean; danger?: boolean;
   size?: 'sm' | 'md'; check?: (values: Values) => Record<string, string>; onTyped?: (values: Values) => void; onSend: (values: Values) => Promise<void>; onClose: () => void; onReload: () => void;
   children: React.ReactNode | ((errors: Record<string, string>) => React.ReactNode) }) {
   const [pending, setPending] = useState(false), [error, setError] = useState(''), [stale, setStale] = useState(false), [errors, setErrors] = useState<Record<string, string>>({});
@@ -44,7 +44,7 @@ export function AskDialog({ title, description, submit, sending, closeLabel, foc
     if (Object.keys(errors).length) { const wrong = check?.(valuesOf(form)); setErrors(now => Object.fromEntries(Object.entries(now).filter(([field]) => field !== name && (!wrong || wrong[field] || (form.elements.namedItem(field) as HTMLInputElement | null)?.validity?.badInput)))); }
     onTyped?.(valuesOf(event.currentTarget));
   }
-  return <Dialog open onClose={onClose} busy={pending} size={size} closeLabel={closeLabel} focusTitle={focusTitle ?? danger} title={title} description={description} tone={danger ? 'danger' : undefined}
+  return <Dialog open onClose={onClose} busy={pending} changed={changed} size={size} closeLabel={closeLabel} focusTitle={focusTitle ?? danger} title={title} description={description} tone={danger ? 'danger' : undefined}
     actions={stale ? <Button type="button" onClick={onReload}>Reload</Button> : !hideSubmit && <Button type="submit" form="recovery-ask" variant={danger ? 'destructive' : 'default'} disabled={pending}>{pending ? sending : submit}</Button>}>
     <form id="recovery-ask" className="space-y-4" noValidate={!!check} onSubmit={send} onChange={typed}>{typeof children === 'function' ? children(errors) : children}<Refusal message={error} reload={stale} /><PendingHint pending={pending} /></form>
   </Dialog>;

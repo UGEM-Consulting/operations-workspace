@@ -9,6 +9,7 @@ import { announcementDetailSchema, announcementListSchema, announcementOptionsSc
   itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, securityHistorySchema, waysInSchema, needsYouJobsSchema, systemHealthSchema, accountsRegisterSchema, itTargetsSchema, itCoverSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
+import type { Calculation, Estimate, RecoveryDetail } from '@/features/load-recovery/types';
 import { loadRecoveryDetailSchema, loadRecoveryListSchema, loadRecoveryListsSchema, loadRecoveryDetailsSchema, loadRecoveryOptionsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
 import type { SecurityHistory, StaffSecurity } from '../lib/api-schemas.ts';
@@ -334,6 +335,19 @@ describe('live demo records', () => {
     // The driver who has a load is busy too, and a dialog's amounts are the example's own.
     assert.deepEqual((await check({ driverName: 'Drew Patel' })).busy.map(item => item.numberLabel), ['LR-0013']);
     const finding = loadRecoveryListSchema.parse(await read('load-recoveries', 'RECOVERY_MANAGER')).items.find(item => item.numberLabel === 'LR-0014');
+    // Estimate miles: every split is of the miles that load has left, or of its whole trip, and fills in the pay for them.
+    const post = async (path: string, body: object) => await (await demoResponse('POST', `load-recoveries/${path}`, 'RECOVERY_MANAGER', JSON.stringify(body))).json();
+    for (const item of loadRecoveryListSchema.parse(await read('load-recoveries', 'RECOVERY_MANAGER')).items) {
+      const page = loadRecoveryDetailSchema.parse(await read(`load-recoveries/${item.id}`, 'RECOVERY_MANAGER')) as unknown as RecoveryDetail, { given, offer, recovery } = page;
+      if (recovery.status === 'FINDING') {
+        const made = await post(`${item.id}/estimates`, { about: 'EMPTY', place: 'Omaha, NE' }) as Estimate; assert.deepEqual([made.from, made.stop, made.to], ['Omaha, NE', null, recovery.stoppedAt]);
+      }
+      if (recovery.status !== 'ON_THE_WAY') continue;
+      const made = await post(`${item.id}/estimates`, { about: 'STOP', stoppedAt: 'Joplin, MO' }) as Estimate; assert.deepEqual([made.from, made.stop, made.to], [recovery.stoppedAt, 'Joplin, MO', recovery.deliversTo], item.numberLabel);
+      const { split } = await post(`${item.id}/calculate`, { estimateId: made.id, about: 'STOP' }) as Calculation; assert.ok(split && offer, item.numberLabel);
+      assert.deepEqual([split.total, split.driven + split.left, split.mapMiles], [offer.milesLeft, offer.milesLeft, made.drivenMiles + made.leftMiles], item.numberLabel);
+      if (given) assert.equal((await post(`${item.id}/calculate`, { pay: String(given.agreedCents! / 100), miles: String(split.miles) }) as Calculation).partCents, Math.round(given.agreedCents! * split.driven / offer.milesLeft), item.numberLabel);
+    }
     assert.deepEqual(await (await demoResponse('POST', `load-recoveries/${finding?.id}/calculate`, 'RECOVERY_MANAGER', JSON.stringify({ pay: '$3,000.00', emptyMiles: '80', emptyRate: '$5.00' }))).json(), { split: null, offer: { milesLeft: 500, payCents: 250_000, perMileCents: 500 }, extraCents: 50_000, emptyCents: 40_000, partCents: null, keepsCents: null, driverCents: null });
   });
   it('answers Load recovery’s readers without amounts, phones or who was asked, and a team lead only their team’s', async () => {

@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { updatedRows } from '../../common/changed-rows';
 import type { User } from '../users/user.entity';
 import { share } from './amounts';
-import { type DriverRow, firstDriver } from './holders';
+import { type DriverRow, firstDriver, holder, milesBy } from './holders';
 import type { LoadRecoveryRow, Q } from './store';
 
 // Miles from the map (section 98, slice 5a). The rate confirmation's miles stay the whole trip; the map only splits a stretch of it: from where the last driver
@@ -25,6 +25,12 @@ export async function lastStretch(q: Q, recovery: Pick<LoadRecoveryRow, 'id' | '
  const stopped: DriverRow[] = await q.query(`SELECT * FROM load_recovery_drivers WHERE "recoveryId" = $1 AND outcome = 'STOPPED'`, [recovery.id]), row = stopped.find(one => one.id === recovery.stoppedDriverId) ?? first;
  const startMiles = row.fromMiles ?? 0, all = stopped.reduce((sum, one) => sum + (one.miles ?? 0), first.miles ?? 0);
  return { row, driverId: row.id, from: row.fromPlace ?? recovery.origin, stop: recovery.stoppedAt, to: recovery.deliversTo, startMiles, beforeMiles: all - (row.miles ?? 0) + startMiles };
+}
+
+/** The same for a stop that isn't saved yet: it begins where the load is now. When nobody typed how far the first driver came before that, theirs is measured from the origin. */
+export async function nextStretch(q: Q, recovery: Pick<LoadRecoveryRow, 'id' | 'origin' | 'stoppedAt' | 'deliversTo'>): Promise<Omit<Stretch, 'driverId'>> {
+ const { milesDriven, others } = await milesBy(q, recovery.id), first = !(await holder(q, recovery.id)), known = !first || milesDriven !== null;
+ return { from: known ? recovery.stoppedAt : recovery.origin, stop: null, to: recovery.deliversTo, startMiles: first ? milesDriven ?? 0 : 0, beforeMiles: others.reduce((sum, miles) => sum + miles, milesDriven ?? 0) };
 }
 
 /** `miles` go in the driver's field, their own from before the stretch counted. With no whole trip yet, the map's own total is offered as `whole`. */
@@ -53,9 +59,14 @@ export const recordMiles = (em: Q, user: User, driverId: string, from: MilesFrom
  em.query(`UPDATE load_recovery_drivers SET "milesFrom" = $2, "milesEstimateId" = $3, "milesBy" = $4, "milesAt" = CASE WHEN $4::uuid IS NULL THEN NULL ELSE now() END WHERE id = $1`, [driverId, from, from && estimateId, from && user.id]);
 /** Miles just saved: the map's split, an estimate changed by hand, or typed. */
 export const fromOf = (miles: number | null, split: Split | null): MilesFrom | null => miles === null ? null : !split ? 'TYPED' : split.miles === miles ? 'MAP' : 'HAND';
-/** After a change of the places, the whole trip or someone's miles: the last driver's stay "Estimated by map" only while they are still the map's split. */
-export async function settleMiles(em: Q, user: User, recoveryId: string) {
+/** After a change of the places, the whole trip or someone's miles, and after Put back: the last driver's stay "Estimated by map" only while they are still the map's split.
+ *  An earlier driver's can't be split again here, so they stay so only while their own places and the whole trip do (`was`: the whole trip before). */
+export async function settleMiles(em: Q, user: User, recoveryId: string, was: number | null) {
  const [recovery]: LoadRecoveryRow[] = await em.query(`SELECT * FROM load_recoveries WHERE id = $1`, [recoveryId]), last = await lastStretch(em, recovery);
+ if (last) for (const one of await em.query(`SELECT * FROM load_recovery_drivers WHERE "recoveryId" = $1 AND id <> $2 AND (kind = 'FIRST' OR outcome = 'STOPPED') AND "milesFrom" = 'MAP'`, [recoveryId, last.driverId]) as DriverRow[]) {
+  const [estimate]: EstimateRow[] = await em.query(`SELECT ${ESTIMATE} FROM load_recovery_estimates WHERE id = $1`, [one.milesEstimateId]);
+  if (was !== recovery.wholeMiles || !matches(estimate, { from: one.fromPlace ?? recovery.origin, stop: one.stoppedAt, to: recovery.deliversTo })) await recordMiles(em, user, one.id, 'HAND', estimate.id);
+ }
  if (!last || last.row.milesFrom !== 'MAP' || !last.row.milesEstimateId) return;
  const { row, ...stretch } = last;
  const [estimate]: EstimateRow[] = await em.query(`SELECT ${ESTIMATE} FROM load_recovery_estimates WHERE id = $1`, [row.milesEstimateId]);
@@ -65,5 +76,5 @@ export async function settleMiles(em: Q, user: User, recoveryId: string) {
 /** Run each hour with Keeping records: an estimate nobody saved, or that another replaced, goes after a day. */
 export async function removeUnsavedEstimates(q: Q): Promise<number> {
  return (await updatedRows(q, `DELETE FROM load_recovery_estimates e WHERE e."createdAt" < now() - interval '1 day'
-  AND NOT EXISTS(SELECT 1 FROM load_recovery_drivers d WHERE e.id IN (d."milesEstimateId", d."emptyEstimateId")) RETURNING id`, [])).length;
+  AND NOT EXISTS(SELECT 1 FROM load_recovery_drivers d WHERE d."recoveryId" = e."recoveryId" AND e.id IN (d."milesEstimateId", d."emptyEstimateId")) RETURNING id`, [])).length;
 }

@@ -148,7 +148,7 @@ export class LoadRecoveryAmountsService {
    if (own ? from === row.milesFrom && estimate === row.milesEstimateId && miles === row.miles : miles === row.miles) continue;
    await recordMiles(em, user, row.id, from, estimate); changed = true;
   }
-  await settleMiles(em, user, recovery.id);
+  await settleMiles(em, user, recovery.id, recovery.wholeMiles);
   return changed;
  }
  private async saveDrivers(em: Q, user: User, recovery: LoadRecoveryRow, rows: DriverRow[], next: DriverRow[]) {

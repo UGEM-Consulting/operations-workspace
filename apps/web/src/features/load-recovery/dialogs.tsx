@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, Input, RadioGroup, Select, Textarea } from '@/components/ui/field';
 import { roleLabel } from '@/components/ui/status-badge';
-import { mutate } from '@/lib/client-api';
+import { ApiError, mutate } from '@/lib/client-api';
 import { EstimateMiles, SplitWords, useEstimate, usualRoute } from './estimate';
 import { RecoveryWarningList, withOwn } from './form';
 import { AskDialog, textBody, Tick, useAsk, useCalculation, valuesOf, type Values } from './parts';
@@ -25,6 +25,7 @@ export function useBusy(recoveryId: string, first?: RecoveryDriver) {
   return [<div key="busy" role="status" className="space-y-3 empty:sr-only"><RecoveryWarningList warnings={{ reported: [], busy: found?.busy ?? [] }} inForm="edit" /></div>, (typed: Parameters<typeof bodyOf>[0]) => ask(bodyOf(typed), 500)] as const;
 }
 
+const WAIT = 'The miles are still being worked out. Try again in a moment, or type them.', LOST = 'The miles couldn’t be worked out. Press Try again, or type them.';
 /** Price and miles: from the rate confirmation, and how far the first driver came. The three places change only here. */
 export function PriceMilesDialog({ row, stretch, had, later, last, onSaved, ...ways }: Ways & { /** The last stretch, which the map can measure while it is the first driver's. */ stretch: Stretch | null; /** Another driver or a carrier has had the load. */ had: boolean; /** Miles driven by those who stopped after the first driver. */ later: number; /** Who stopped last, when it wasn't the first driver. */ last: string | null }) {
   const fields = ['price', 'wholeMiles', 'milesDriven', 'origin', 'deliversTo', 'stoppedAt', ...(last ? ['lastStoppedAt'] : [])], who = row.driverName ?? 'the driver', count = (miles: number | null) => miles === null ? '' : String(miles), stopLabel = later || row.firstStoppedAt ? `Where ${who} stopped` : 'Stopped at';
@@ -34,16 +35,18 @@ export function PriceMilesDialog({ row, stretch, had, later, last, onSaved, ...w
   // The miles follow the map's split, whatever whole trip is typed, until someone types others.
   const [follows, setFollows] = useState(!!map?.estimate && row.milesFrom === 'MAP'), [whole, setWhole] = useState(count(row.wholeMiles)), [typed, setTyped] = useState(count(row.milesDriven));
   const bodyOf = (values: Values, estimateId: string | null, follow: boolean) => ({ ...textBody(values, follow ? ['price', 'wholeMiles'] : ['price', 'wholeMiles', 'milesDriven']), estimateId });
-  const [found, ask] = useCalculation(row.id, bodyOf({ price: money(row.priceCents) ?? '', wholeMiles: whole, milesDriven: typed }, estimate.live?.id ?? null, follows)), offer = found?.offer, split = estimate.live ? found?.split ?? null : null;
-  const miles = follows && split ? String(split.miles) : typed, waiting = follows && (!split || count(split.wholeMiles) !== whole.replace(/,/g, ''));
+  const [found, ask, failure, retry] = useCalculation(row.id, bodyOf({ price: money(row.priceCents) ?? '', wholeMiles: whole, milesDriven: typed }, estimate.live?.id ?? null, follows)), offer = found?.offer, split = estimate.live ? found?.split ?? null : null;
+  const miles = follows && split ? String(split.miles) : typed, wholeNow = whole.trim() ? Number(whole.replace(/,/g, '')) : null, waiting = follows && split?.wholeMiles !== wholeNow, lost = waiting && !!failure && !(failure instanceof ApiError && failure.status === 400);
+  /** Only when nothing else is wrong: a price that can't be read stops the split too, and is what to put right. */
+  const checked = (values: Values) => { const wrong = priceMilesProblems(values, had, later, firstName(who)); return waiting && !wrong.price && !wrong.wholeMiles ? { ...wrong, milesDriven: lost ? LOST : WAIT } : wrong; };
   /** Asked again with the estimate of the places typed now; other miles, or other places, stop following it. */
   function change(values: Values) {
     const live = estimate.liveOf(values), follow = follows && !!live && values.milesDriven === miles;
     estimate.typed(values); if (follows && !follow) { setFollows(false); setTyped(values.milesDriven); }
     ask(bodyOf(values, live?.id ?? null, follow));
   }
-  return <AskDialog {...ways} title="Price and miles" size="md" description={[row.numberLabel, row.loadNumber && `Load ${row.loadNumber}`, `${who}${row.truckNumber ? `, Truck ${row.truckNumber}` : ''}`].filter(Boolean).join(' · ')} submit="Save" sending="Saving…"
-    check={values => ({ ...priceMilesProblems(values, had, later, firstName(who)), ...(waiting ? { milesDriven: 'The map’s miles are still being split. Try again in a moment, or type them.' } : {}) })} onTyped={change}
+  return <AskDialog {...ways} title="Price and miles" size="md" changed={estimate.filled} description={[row.numberLabel, row.loadNumber && `Load ${row.loadNumber}`, `${who}${row.truckNumber ? `, Truck ${row.truckNumber}` : ''}`].filter(Boolean).join(' · ')} submit="Save" sending="Saving…"
+    check={checked} onTyped={change}
     onSend={async values => { await mutate(path(row, 'price-miles'), 'PATCH', { version: row.version, ...textBody(values, fields), estimateId: estimate.live?.id ?? null }); onSaved('Price and miles saved'); }}>
     {errors => <>
       <div className={PAIR}>
@@ -51,14 +54,15 @@ export function PriceMilesDialog({ row, stretch, had, later, last, onSaved, ...w
         <Input name="wholeMiles" label="Whole trip, miles" width="full" hint="From the rate confirmation." inputMode="numeric" value={whole} onChange={event => setWhole(event.target.value)} error={errors.wholeMiles} maxLength={7} autoComplete="off" />
       </div>
       <div className={PAIR}>
-        <Input name="origin" label="Origin" optional width="full" hint={PLACE} defaultValue={row.origin ?? ''} error={errors.origin} maxLength={60} autoComplete="off" />
-        <Input name="deliversTo" label="Delivers to" optional width="full" hint={PLACE} defaultValue={row.deliversTo ?? ''} error={errors.deliversTo} maxLength={60} autoComplete="off" />
+        <Input name="origin" label="Origin" optional width="full" hint={PLACE} defaultValue={row.origin ?? ''} error={errors.origin ?? estimate.wrong.origin} maxLength={60} autoComplete="off" />
+        <Input name="deliversTo" label="Delivers to" optional width="full" hint={PLACE} defaultValue={row.deliversTo ?? ''} error={errors.deliversTo ?? estimate.wrong.deliversTo} maxLength={60} autoComplete="off" />
       </div>
-      <Input name="stoppedAt" label={stopLabel} width="full" hint="City only, like Lincoln, NE, or a ZIP. No streets or names of places." defaultValue={row.firstStoppedAt ?? row.stoppedAt} error={errors.stoppedAt} maxLength={60} autoComplete="off" required />
-      {map && <EstimateMiles of={estimate} onPress={form => void estimate.run(form, (made, values) => { setFollows(true); ask(bodyOf(values, made.id, true), 0); })}>
-        {estimate.live && <SplitWords estimate={estimate.live} split={split} whole={split && <Button type="button" variant="link" size="sm" className="h-auto p-0 max-sm:min-h-10" onClick={event => { const values = { ...valuesOf(event.currentTarget.form!), wholeMiles: String(split.whole) }; setWhole(values.wholeMiles); ask(bodyOf(values, estimate.live!.id, follows), 0); }}>Use the map’s {milesWords(split.whole)} as the whole trip</Button>} />}
+      <Input name="stoppedAt" label={stopLabel} width="full" hint="City only, like Lincoln, NE, or a ZIP. No streets or names of places." defaultValue={row.firstStoppedAt ?? row.stoppedAt} error={errors.stoppedAt ?? estimate.wrong.stoppedAt} maxLength={60} autoComplete="off" required />
+      {map && <EstimateMiles of={estimate} onReload={ways.onReload} onPress={form => void estimate.run(form, made => (now, asked) => { const follow = now.milesDriven === asked.milesDriven; setFollows(follow); if (!follow) setTyped(now.milesDriven); ask(bodyOf(now, made.id, follow), 0, true); })}>
+        {estimate.live && <SplitWords estimate={estimate.live} split={split} whole={split && <Button type="button" variant="link" size="sm" className="h-auto p-0 max-sm:min-h-10" onClick={event => { const form = event.currentTarget.form!, values = { ...valuesOf(form), wholeMiles: String(split.whole) }; setWhole(values.wholeMiles); estimate.fill(); ask(bodyOf(values, estimate.live!.id, follows), 0); (form.elements.namedItem('wholeMiles') as HTMLElement).focus(); }}>Use the map’s {milesWords(split.whole)} as the whole trip</Button>} />}
       </EstimateMiles>}
-      <Input name="milesDriven" label={`Miles ${who} drove`} width="full" hint={follows ? `Estimated by map. You can change it. ${usualRoute(firstName(who))}` : 'With the load, from the origin to where they stopped.'} inputMode="numeric" value={miles} onChange={event => setTyped(event.target.value)} error={errors.milesDriven} maxLength={7} autoComplete="off" />
+      {lost && <Alert tone="warning"><p>The miles couldn’t be worked out.</p><Button type="button" variant="outline" size="sm" className="mt-3 max-sm:min-h-10" onClick={event => { (event.currentTarget.form!.elements.namedItem('milesDriven') as HTMLElement).focus(); retry(); }}>Try again</Button></Alert>}
+      <Input name="milesDriven" label={`Miles ${who} drove`} width="full" hint={follows && split ? `Estimated by map. You can change it. ${usualRoute(firstName(who))}` : 'With the load, from the origin to where they stopped.'} inputMode="numeric" value={miles} onChange={event => setTyped(event.target.value)} error={!waiting && [WAIT, LOST].includes(errors.milesDriven) ? undefined : errors.milesDriven} maxLength={7} autoComplete="off" />
       {last && <Input name="lastStoppedAt" label={`Where ${last} stopped`} width="full" hint={PLACE} defaultValue={row.stoppedAt} error={errors.lastStoppedAt} maxLength={60} autoComplete="off" required />}
       {last && <p className="text-sm leading-6 text-muted-foreground">To estimate the miles {last} drove, use Edit amounts.</p>}
       <Worked>{offer && <><p><strong className="font-semibold">{milesWords(offer.milesLeft)} left:</strong> the whole trip less the miles driven{later > 0 && `, with ${milesWords(later)} after ${who}`}.</p><p>Pay by miles for them: {money(offer.payCents)} ({money(offer.perMileCents)} a mile).</p></>}</Worked>
@@ -71,7 +75,7 @@ export function AskedDriverDialog({ row, options, offer, driver, onSaved, ...way
   const fields = ['driverName', 'truckNumber', 'truckType', 'mcId', 'phone', 'place', 'emptyMiles', 'answer', 'pay'], [busy, look] = useBusy(row.id, driver), [empty, setEmpty] = useState(String(driver?.emptyMiles ?? ''));
   const estimate = useEstimate(row.id, 'EMPTY', [{ name: 'place', label: 'Where are they now?' }], driver?.emptyEstimate, { place: driver?.place ?? '' }), { live } = estimate;
   const left = [row.numberLabel, offer && `${milesWords(offer.milesLeft)} left. Pay by miles is ${money(offer.payCents)}.`].filter(Boolean).join(' · ');
-  return <AskDialog {...ways} title={driver ? `${driver.name ?? 'The driver'}’s answer` : 'Add a driver you asked'} size="md" description={left} submit={driver ? 'Save' : 'Add driver'} sending="Saving…" check={askedProblems}
+  return <AskDialog {...ways} title={driver ? `${driver.name ?? 'The driver'}’s answer` : 'Add a driver you asked'} size="md" changed={estimate.filled} description={left} submit={driver ? 'Save' : 'Add driver'} sending="Saving…" check={askedProblems}
     onTyped={values => { look(values); estimate.typed(values); }}
     onSend={async values => { await mutate(path(row, driver ? `drivers/${driver.id}` : 'drivers'), driver ? 'PATCH' : 'POST', { version: row.version, ...textBody(values, fields), estimateId: live?.id ?? null }); onSaved(driver ? 'Answer saved' : `${values.driverName} added`); }}>
     {errors => {
@@ -89,10 +93,10 @@ export function AskedDriverDialog({ row, options, offer, driver, onSaved, ...way
         </div>
       </div>;
       const where = <div key="where" className="space-y-4"><div className={PAIR}>
-        <Input name="place" label="Where are they now?" optional width="full" hint="City only, like Omaha, NE." defaultValue={driver?.place ?? ''} error={errors.place} maxLength={60} autoComplete="off" />
+        <Input name="place" label="Where are they now?" optional width="full" hint="City only, like Omaha, NE." defaultValue={driver?.place ?? ''} error={errors.place ?? estimate.wrong.place} maxLength={60} autoComplete="off" />
         <Input name="emptyMiles" label="Empty miles to the load" optional width="full" hint={live && empty === String(live.drivenMiles) ? 'Estimated by map. You can change it.' : 'The closest driver shows first.'} inputMode="numeric" value={empty} onChange={event => setEmpty(event.target.value)} error={errors.emptyMiles} maxLength={7} autoComplete="off" />
       </div>
-        <EstimateMiles of={estimate} onPress={form => void estimate.run(form, made => setEmpty(String(made.drivenMiles)))}>{live && <Alert tone="info" title={`The map estimates ${milesWords(live.drivenMiles)} to the load`}><p>Places found: {live.found.join('; ')}.</p></Alert>}</EstimateMiles></div>;
+        <EstimateMiles of={estimate} onReload={ways.onReload} onPress={form => void estimate.run(form, made => (now, asked) => { if (now.emptyMiles === asked.emptyMiles) setEmpty(String(made.drivenMiles)); })}>{live && <Alert tone="info" title={`The map estimates ${milesWords(live.drivenMiles)} to the load`}><p>Places found: {live.found.join('; ')}.</p></Alert>}</EstimateMiles></div>;
       return <>{driver ? [answer, where, details] : [details, where, answer]}{busy}</>;
     }}
   </AskDialog>;
