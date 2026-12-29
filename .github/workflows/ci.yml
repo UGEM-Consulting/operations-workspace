@@ -1,15 +1,13 @@
-# Checks every commit pushed to any branch, and every pull request. Sessions push each commit as they make it, so every
-# commit gets the quick checks (typecheck, lint, unit tests, builds), which are never cancelled. The API integration suites
-# run on the newest commit of a branch (a newer push cancels an older run), split into 4 parallel shards, each with its own
-# throwaway PostgreSQL: about 5 minutes instead of 18 in one job. Every shard must pass.
+# Checks every push to dev and main, and nothing else (the user's decision, Dec 29, 2026: a run for every push to every branch
+# used too many of the free minutes, and GitHub stopped starting runs). On its own branch a session runs the same checks on its computer before it
+# asks for a merge: npm run check:branch (scripts/check-branch.mjs). A run for a branch can still be started by hand on the
+# Actions page (Run workflow).
+# The API integration suites run on the newest commit (a newer push cancels an older run), split into 4 parallel shards, each
+# with its own throwaway PostgreSQL: about 5 minutes instead of 18 in one job. Every shard must pass.
 # It deploys nothing and needs no secrets (fictional data only, generated keys inside the tests).
 #
-# On a feature branch, the "scope" job skips only what the branch can't break (scripts/ci-scope.mjs): it looks at
-# everything the branch changes against dev, not just the newest push. API-only work skips the web build;
-# web-only work skips the API build and integration suites; docs-only work runs the quick script checks alone.
-# Both apps' typecheck, lint and unit tests run when either app changed, because each app's tests read the other's files.
-# Root config, the lockfile, scripts, CI, packages, docs/**/*.json and unknown paths run everything. dev, main and pull
-# requests always run everything: they deploy, and Render waits for every check on the commit.
+# dev, main and a run started by hand run everything: dev and main deploy, and Render waits for every check on the commit.
+# The "scope" job (scripts/ci-scope.mjs) says so; what a branch may skip is used by npm run check:branch.
 # The visual check (npm run check:visual) isn't here since Dec 25, 2026 (the user's decision): GitHub's machines for a
 # private repository were too small and slow for the live demo, and it used about a third of the CI minutes. Sessions run
 # it on their own computer before a merge, and on staging after every merge to dev.
@@ -17,7 +15,8 @@ name: CI
 
 on:
   push:
-  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
 
 permissions:
   contents: read
