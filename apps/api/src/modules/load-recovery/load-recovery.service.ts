@@ -132,7 +132,7 @@ export class LoadRecoveryService {
    };
    for (const field of [...RECOVERY_FIELDS, ...Object.keys(DRIVER_FIELDS) as (keyof typeof DRIVER_FIELDS)[]]) if (typed[field] !== before[field]) changed.push(field);
    if (!changed.length) return { id, version: recovery.version };
-   if (changed.includes('truckNumber') || changed.includes('truckType')) await this.truckNotAsked(em, recovery, before.truckNumber as string | null);
+   if (changed.includes('truckNumber') || changed.includes('truckType')) await this.truckNotAsked(em, recovery, before.truckNumber as string | null, typed);
    await save('load_recoveries', 'id = $1', RECOVERY_FIELDS.map(field => [field, typed[field], before[field]]));
    await save('load_recovery_drivers', `"recoveryId" = $1 AND kind = 'FIRST'`, (Object.entries(DRIVER_FIELDS) as [keyof typeof DRIVER_FIELDS, string][]).map(([field, column]) => [column, typed[field], before[field]]));
    if (changed.includes('dispatcherId')) await em.query(`UPDATE load_recoveries SET "dispatcherRemoved" = false WHERE id = $1`, [id]);
@@ -142,13 +142,14 @@ export class LoadRecoveryService {
  }
 
  /** Safety said yes to the truck someone drives the load in, so Edit details can't change that one. A 400: nothing is stale, and the rest can still be saved. */
- private async truckNotAsked(em: Q, recovery: LoadRecoveryRow, truckNumber: string | null) {
+ private async truckNotAsked(em: Q, recovery: LoadRecoveryRow, was: string | null, typed: { truckNumber: string | null; truckType: string | null }) {
   if (!['ON_THE_WAY', 'AMOUNTS'].includes(recovery.status)) return;
   const sam = await firstDriver(em, recovery.id), way = recovery.status === 'ON_THE_WAY';
   if (sam.expectedAt) throw new BadRequestException(way ? `${first(sam.name)} is driving again. Change the truck with Edit under First driver is driving again, so Safety is asked.`
    : `${first(sam.name)} drove this truck with the load, and Safety said yes to it. To correct it, put the load back to On the way and use Edit under First driver is driving again.`);
   const jo = way && !recovery.stoppedDriverId ? await holder(em, recovery.id) : null;
-  if (!jo || same(jo.truckNumber) !== same(truckNumber)) return;
+  // Once theirs says what is typed here, it was corrected there first.
+  if (!jo || same(jo.truckNumber) !== same(was) || same(jo.truckNumber) === same(typed.truckNumber) && jo.truckType === typed.truckType) return;
   const [took]: unknown[] = await em.query(`SELECT 1 FROM load_recovery_events WHERE "recoveryId" = $1 AND kind = 'LOAD_GIVEN' AND metadata->>'driverId' = $2 AND metadata->>'take' = 'STOPPED'`, [recovery.id, jo.id]);
   if (took) throw new BadRequestException(`${first(jo.name)} took the load in this truck. Correct it with Edit under Recovery driver first, so Safety is asked about it.`);
  }

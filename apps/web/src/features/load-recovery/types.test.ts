@@ -45,6 +45,7 @@ describe('load recovery words', () => {
     const jo = { driver: 'Jo Kim', safety: 'Morgan Hale' }, title = (kind: string, metadata: Record<string, unknown> = {}, driver = 'Jo Kim') => eventTitle(event({ ...jo, driver, kind, metadata }));
     const stopped = { problem: 'DRIVER', miles: 200, payCents: 120000 };
     assert.equal(title('DRIVER_STOPPED', stopped), 'Jo Kim stopped too: driver can’t continue'); assert.equal(eventDetail(event({ ...jo, kind: 'DRIVER_STOPPED', metadata: stopped })), '200 miles, $1,200.00');
+    for (const [fields, words] of [[['stoppedAt'], 'where the first driver stopped'], [['lastStoppedAt'], 'where the last driver stopped']] as const) assert.equal(title('PRICE_MILES_CHANGED', { fields }), `Price and miles changed: ${words}`);
     assert.equal(title('DRIVER_DID_NOT_GO'), 'Jo Kim didn’t go'); assert.equal(title('CARRIER_GIVEN', { agreedCents: 160000 }, 'Granite Haul'), 'The broker gave the load to Granite Haul, $1,600.00');
     assert.equal(eventDetail(event({ kind: 'CARRIER_GIVEN' })), 'Riley Stone ticked that it isn’t one of our drivers or MCs');
     assert.equal(title('CARRIER_CHANGED', { fields: ['agreedCents', 'expectedAt'], agreedCents: 170000 }), 'Carrier changed: its price, when it’s expected. The price is now $1,700.00');

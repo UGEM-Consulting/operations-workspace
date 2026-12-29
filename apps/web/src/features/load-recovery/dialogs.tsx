@@ -171,7 +171,8 @@ export function ChangeDriverDialog({ row, options, offer, driver, stopped, onSav
         <Input name="truckNumber" label="Truck number" width="full" defaultValue={driver.truckNumber ?? ''} error={errors.truckNumber} maxLength={20} autoComplete="off" required />
         <Select name="truckType" label="Truck type" width="full" defaultValue={driver.truckType ?? 'SEMI'} options={TRUCK_TYPES} />
       </div>
-      {newTruck && <><p role="status" className="text-sm leading-6">Another truck: ask Safety again.</p><SafetyTicks who={who} truck={number ? `Truck ${number}` : 'the truck'} about={`${number.toLowerCase()} ${typed.type}`} options={options} broker={broker} ownersTruck={another ? null : ownersTruck} onOwnersTruck={setOwnersTruck} errors={errors} /></>}
+      <Worked>{newTruck && <p>Another truck: ask Safety{broker ? ' and the broker' : ''} about this one.</p>}</Worked>
+      {newTruck && <SafetyTicks who={who} truck={number ? `Truck ${number}` : 'the truck'} about={`${number.toLowerCase()} ${typed.type}`} options={options} broker={broker} ownersTruck={another ? null : ownersTruck} onOwnersTruck={setOwnersTruck} errors={errors} />}
       {busy}
     </>}
   </AskDialog>;

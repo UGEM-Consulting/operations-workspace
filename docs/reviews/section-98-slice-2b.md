@@ -23,6 +23,9 @@ Fixed with the rest: one holder at a time in the database, older versions and tw
 
 Open: correcting a stop’s reason (slice 8), a shared `change()` (slice 3a), demo records for Put back blocked and Put back to Finding a driver.
 
+## Pass 2 (Dec 29)
+All twelve confirmed fixed. The fixes caused two small problems, fixed in the next commit: a wrong truck type couldn’t be corrected after Edit under Recovery driver (architect), and the history called the last stop’s place the first driver’s (wording). Fixed with them: Edit details names the note and exact place of the first stop (ux), one sentence for another truck (wording), and the last small tests (tests).
+
 ## Dropped
 - One more broker question after “didn’t go”: the build follows the sheet, which compares with the truck and MC that stopped last.
 - Hiding the truck fields in Edit details: the refusal keeps the typed text.

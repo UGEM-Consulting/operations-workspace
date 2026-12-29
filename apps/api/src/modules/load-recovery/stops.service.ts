@@ -158,7 +158,7 @@ export class LoadRecoveryStopsService {
   return em.query(`UPDATE load_recovery_drivers SET "expectedAt" = $2, "truckNumber" = $3, "truckType" = $4${asked ? ', "safetyUserId" = $5, "safetyAskedBy" = $6' : ''} WHERE id = $1`, [driverId, dto.expectedAt, dto.truckNumber, dto.truckType, ...(asked ? [dto.safetyUserId, user.id] : [])]);
  }
  private who(row: DriverRow) { return row.kind === 'CARRIER' ? row.name ?? 'the carrier' : first(row.name); }
- /** Why a driver couldn't go on can be about their health: it is on their row only, where it can be corrected, never in the history. */
+ /** Why a driver couldn't go on can be about their health: it is on their row only, never in the history. */
  private problem(dto: StopDto) { return [dto.problem, dto.problem === 'DRIVER' ? dto.problemReason : null]; }
  /** The load is somewhere else with fewer miles left, so what the drivers asked said about it no longer holds. The history keeps it. */
  private askAgain(em: Q, id: string) { return em.query(`UPDATE load_recovery_drivers SET answer = 'WAITING', "wantsCents" = NULL, "emptyMiles" = NULL WHERE "recoveryId" = $1 AND kind = 'ASKED' AND "removedAt" IS NULL`, [id]); }

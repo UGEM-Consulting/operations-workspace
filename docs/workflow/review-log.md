@@ -1401,6 +1401,9 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-29 | S98 slice 2b | accessibility | accessibility | Later | Changing the truck clears ticks silently | fixed |
 | 2026-12-29 | S98 slice 2b | wording | wording | Later | Drove on, miles from before, where it stopped | fixed |
 | 2026-12-29 | S98 slice 2b | architect | duplicated-rule | Later | Busy condition and clearable kinds written twice | fixed |
+| 2026-12-29 | S98 slice 2b pass 2 | architect | missing-state | Should fix | Edit details still refused a truck type already corrected on the recovery driver | fixed |
+| 2026-12-29 | S98 slice 2b pass 2 | wording | wording | Should fix | History calls the last stop’s place the first driver’s | fixed |
+| 2026-12-29 | S98 slice 2b pass 2 | ux, wording, tests | wording | Later | Edit details’ labels after stopped again; two sentences for another truck; four small tests | fixed |
 | 2026-12-29 | S98 slice 2b | architect | scope-value | Later | Share `change()` before 3a | open: slice 3a |
 
 ## Proposed checks

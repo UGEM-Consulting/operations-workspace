@@ -64,7 +64,7 @@ function Fields({ options, row, errors, problem, setProblem }: { options: Recove
     {problem === 'ACCIDENT' && <Input name="claimNumber" label="Claim number" optional width="full" hint="Like C-0013, if there is a claim." defaultValue={row?.claimNumber ?? ''} error={errors.claimNumber} maxLength={10} autoComplete="off" />}
     <div className={pair}>
       {isNew && <Input name="stoppedAt" label="Stopped at, city and state" width="full" hint="City only, like Amarillo, TX." error={errors.stoppedAt} maxLength={60} autoComplete="off" required />}
-      <Input name="exactPlace" label="Exact place" optional width="full" hint="Stays in the workspace." defaultValue={row?.exactPlace ?? ''} maxLength={160} autoComplete="off" className={isNew ? undefined : 'sm:col-span-2'} />
+      <Input name="exactPlace" label={row?.firstStopProblem ? 'Exact place of the first stop' : 'Exact place'} optional width="full" hint="Stays in the workspace." defaultValue={row?.exactPlace ?? ''} maxLength={160} autoComplete="off" className={isNew ? undefined : 'sm:col-span-2'} />
     </div>
     <div className={pair}>
       <Input name="loadNumber" label="Load number" optional={!isNew} width="full" defaultValue={row?.loadNumber ?? ''} error={errors.loadNumber} maxLength={60} autoComplete="off" required={isNew} />
@@ -79,7 +79,7 @@ function Fields({ options, row, errors, problem, setProblem }: { options: Recove
       <Input name="wholeMiles" label="Whole trip, miles" optional width="full" hint="From the rate confirmation." inputMode="numeric" error={errors.wholeMiles} maxLength={7} autoComplete="off" />
     </div>}
     <Input name="deliveryDue" type="datetime-local" label="Delivery due" optional width="full" hint="The receiver’s time, as on the rate confirmation." defaultValue={row?.deliveryDue ?? ''} error={errors.deliveryDue} />
-    <Textarea name="note" label="Note" optional rows={3} hint="Dispatch, team leads and Safety see this. No medical details, phone numbers or amounts." defaultValue={row?.note ?? ''} maxLength={1000} />
+    <Textarea name="note" label={row?.firstStopProblem ? 'Note on the first stop' : 'Note'} optional rows={3} hint="Dispatch, team leads and Safety see this. No medical details, phone numbers or amounts." defaultValue={row?.note ?? ''} maxLength={1000} />
   </>;
 }
 
