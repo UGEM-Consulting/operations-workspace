@@ -1334,6 +1334,22 @@ Report: [section-98-load-recovery-design.md](../reviews/section-98-load-recovery
 | 2026-12-28 | S98 slice 1a | architect | duplicated-rule | Later | Not-needed rule, name comparison and telHref repeated (the truck clean-up in the warning is gone) | open |
 | 2026-12-28 | S98 slice 1a | privacy | privacy-scope | Later | Exact place can’t be cleared once over | open: ask the user before slice 4 |
 
+### Section 98 slice 1b, the Load recovery group (Dec 29)
+Report: docs/reviews/section-98-slice-1b.md.
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| 2026-12-29 | S98 slice 1b | engineer, architect, database, tests, security | missing-state | Should fix | A group message whose fifth try is cut off is marked failed and recovery managers aren’t told; five failed tries untested | fixed |
+| 2026-12-29 | S98 slice 1b | database | deploy-overlap | Should fix | The “slice 4 not in the same deploy” note isn’t printed by release:list | fixed |
+| 2026-12-29 | S98 slice 1b | tests | test-gap | Should fix | No test taps a button in the Load recovery group | fixed |
+| 2026-12-29 | S98 slice 1b | privacy | missing-state | Should fix | /claim or /it in a photo’s caption gets no answer there | fixed |
+| 2026-12-29 | S98 slice 1b | wording | wording | Should fix | “Starts” clashes with the Start button; the alerts card is untrue when people or both are chosen | fixed |
+| 2026-12-29 | S98 slice 1b | engineer, privacy, architect | missing-state | Later | A group linked after claims or IT used it keeps its pin, old buttons and open tickets | open: slice 4 |
+| 2026-12-29 | S98 slice 1b | privacy, security | privacy-scope | Later | Not the same group? can set claims on again in the Load recovery group | fixed |
+| 2026-12-29 | S98 slice 1b | tests | test-gap | Later | GM and turned-off managers, Continue it’s refusal and group labels untested | fixed |
+| 2026-12-29 | S98 slice 1b | architect | duplicated-rule | Later | Two switches for “not open until slice 4”; the group’s rule in SQL twice | fixed |
+| 2026-12-29 | S98 slice 1b | wording | wording | Later | “Another group” doesn’t say which; “No delivery time yet”; a refusal without Reload | fixed |
+
 ## Proposed checks
 
 Proposed, not built: each waits for the user's word. Ordered by how many findings it would have caught.
@@ -1573,6 +1589,11 @@ From S98 slice 1a (Dec 28):
 - **privacy-masking:** every name shape a DTO accepts, periods included, comes out of knownNames whole (also S98 design, full pass).
 - **test-gap:** the API test run fails when a suite leaves rows in users.
 - **duplicated-rule:** one table of good and bad form values run through both formProblems and the DTO; build it before slice 2a adds fields.
+
+From S98 slice 1b (Dec 29):
+- **deploy-overlap:** a script that fails when an added docs line says “same deploy” or “must not reach production” and release:list wouldn't print it (also S94 design and S97 slice 1).
+- **missing-state:** one test over every outbox that a row given up while being claimed has the same follow-up as one that fails its fifth try.
+- **test-gap, privacy-scope:** the list of every group purpose (S98 design) also answers what a tap and a captioned command do there.
 
 ## Built checks
 

@@ -69,7 +69,7 @@ export const KIND: Record<string, string> = { SETUP_COMPLETE: 'Setup complete', 
   IT_REMOVAL_OVERDUE: 'Removals overdue', IT_HELP_WAITING: 'Help request from Telegram', IT_HELP_URGENT: 'Urgent help request', IT_HELP_POSSIBLE: 'Possible request for IT', IT_HELP_PASSWORD: 'Password seen in a group', IT_OVERDUE_TO_GM: 'Removals overdue (GM)', EMERGENCY_SIGN_IN: 'Emergency administrator signed in', ADMIN_CHANGED: 'Administrator added or changed',
   CHANGES_REQUESTED: 'Changes requested', APPROVED: 'Approved', REJECTED: 'Rejected', STAFF_BATCH: 'Daily or weekly summary', DRIVER_REMINDER: 'Document reminder', ANNOUNCEMENT: 'Announcement', SAFETY_DAILY: 'Safety reminders (daily)', SAFETY_WEEKLY: 'Safety weekly summary', INSURANCE_EXPIRING_COI: 'COI expiring',
   ONB_REVIEW: 'Onboarding: waiting for review', ONB_APPROVED: 'Onboarding: approved', ONB_SETUP_DONE: 'Onboarding: IT setup finished', ONB_LEAVING: 'Offboarding: leaving', ONB_LAST_DAY: 'Offboarding: last day', ONB_REMOVED: 'Offboarding: accounts removed',
-  LR_NEW: 'Load recovery started', LR_DELIVERED: 'Load recovery: delivered', LR_NOT_DELIVERED: 'Load recovery: not delivered' };
+  LR_NEW: 'New load recovery', LR_DELIVERED: 'Load recovery: delivered', LR_NOT_DELIVERED: 'Load recovery: not delivered' };
 // Safe failure codes, in words: every one a message (the API's MESSAGE_REASONS) or a job can record. whyWords adds the code to one that isn't here.
 export const WHY: Record<string, string> = { MAX_ATTEMPTS: 'Gave up after 5 tries', FORBIDDEN: 'The bot was blocked or removed', NOT_CONNECTED: 'Not connected to Telegram',
   INACTIVE: 'Account turned off', TIMEOUT: 'Timed out', NETWORK: 'Couldn’t reach the service', RATE_LIMITED: 'Too many messages at once', SERVER: 'The service had an error',

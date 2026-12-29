@@ -20,7 +20,7 @@ import { claimFileKey, LINK_SECONDS, reportPhotoKey, reportVideoKey, StorageServ
 import { sha256 } from '../documents/images';
 import { continueEarlier, forgetMessages, hasAccidentSteps, readSettings, reportNumber } from '../updates/claim-intake';
 import { releaseDraft, reserveTranslate, translateState } from '../updates/claude';
-import { isRecoveryChat } from '../updates/groups';
+import { isRecoveryChat, recoveryChatSql } from '../updates/groups';
 import { KYRGYZ_CHECKED, type ReportLang } from '../updates/language';
 import { checkedKeywords, MAX_KEYWORD_LENGTH, MAX_KEYWORDS } from '../updates/keywords';
 import { MAX_TELEGRAM_PDF_BYTES, MAX_TELEGRAM_VIDEO_BYTES, TelegramClient, TelegramError } from '../updates/telegram.client';
@@ -534,7 +534,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    CASE WHEN g.purpose = 'DRIVER' THEN g.language END AS language, CASE WHEN g.purpose = 'DRIVER' THEN g."languageAt" END AS "languageAt",
    (SELECT count(*)::int FROM claim_reports r WHERE r."chatId" = g.id) AS reports FROM claim_chats g LEFT JOIN mcs m ON m.id = g."mcId" LEFT JOIN claim_chats e ON e.id = g."continuesFromId" LEFT JOIN claim_chats l ON l.id = g."looksLikeId"
    -- Never the Load recovery group (section 98): nothing written there is read, so there is nothing to turn on.
-   WHERE NOT EXISTS(SELECT 1 FROM telegram_groups t WHERE t."chatId" = g."chatId" AND t.purpose = 'LOAD_RECOVERY' AND t."unlinkedAt" IS NULL)
+   WHERE NOT ${recoveryChatSql('g."chatId"')}
    ORDER BY (g.enabled AND g.purpose = 'DRIVER' AND g."confirmedAt" IS NULL) DESC, g."leftAt" IS NOT NULL, lower(g.title)`);
   const [settings] = await this.db.query(`SELECT keywords, "keywordsOn", "autoDriverGroups", "driverPattern", "askKeyword", "askKind", "askFollowUp", "showStatus", "pinOn", "pinText", "accidentSteps", "photoLists",
    "languageWords", version FROM claim_settings WHERE id = 1`);
@@ -648,8 +648,9 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    // on them are in this chat, not the earlier one the bot left: forgotten, as on an upgrade.
    await forgetMessages(em, id, chat.continuesFromId);
    await em.query(`UPDATE claim_reports SET "chatId" = $2, "movedFromChatId" = NULL, version = version + 1 WHERE "chatId" = $1 AND "movedFromChatId" = $2`, [id, chat.continuesFromId]);
-   // The earlier record, turned off when this one continued it, is on for claims again as it was (this group copied that setting).
-   await em.query(`UPDATE claim_chats o SET enabled = n.enabled, version = o.version + 1, "updatedAt" = now() FROM claim_chats n WHERE o.id = $1 AND n.id = $2`, [chat.continuesFromId, id]);
+   // The earlier record, turned off when this one continued it, is on for claims again as it was (this group copied that setting), but never
+   // when it is the Load recovery group now (section 98).
+   await em.query(`UPDATE claim_chats o SET enabled = n.enabled AND NOT ${recoveryChatSql('o."chatId"')}, version = o.version + 1, "updatedAt" = now() FROM claim_chats n WHERE o.id = $1 AND n.id = $2`, [chat.continuesFromId, id]);
    const [row] = await updatedRows(em, `UPDATE claim_chats SET enabled = false, purpose = NULL, "driverName" = NULL, "driverId" = NULL, "truckNumber" = NULL, "mcId" = NULL, "autoEnabled" = false,
     "confirmedAt" = NULL, "confirmedBy" = NULL, "continuesFromId" = NULL, "continuedAt" = NULL,
     -- Section 66: the language copied from the earlier group (and whose messages it counted) goes too; this group learns its own.

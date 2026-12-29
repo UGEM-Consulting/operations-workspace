@@ -21,8 +21,6 @@ export const HELP_PURPOSES: readonly GroupPurpose[] = ['IT', 'SAFETY', 'DISPATCH
 const sqlList = (purposes: readonly GroupPurpose[]) => `(${purposes.map(purpose => `'${purpose}'`).join(',')})`;
 export const HELP_PURPOSES_SQL = sqlList(HELP_PURPOSES);
 export const KEYWORD_PURPOSES_SQL = sqlList(HELP_PURPOSES.filter(purpose => purpose !== 'IT'));
-/** Section 98: false until slice 4 opens Load recovery to staff. Until then no code is made for its group and its alert isn't on Admin › Telegram. */
-export const LOAD_RECOVERY_OPEN: boolean = false;
 export type SendTo = 'PEOPLE' | 'GROUP' | 'BOTH';
 export const SEND_TO = ['PEOPLE', 'GROUP', 'BOTH'] as const;
 /** What a group can be told about. People alerts keep their own kinds in notification_deliveries. */
@@ -73,7 +71,7 @@ export const ALERT_ROUTES: readonly Route[] = [
   { alert: 'ACCIDENT', label: 'An accident was reported (from a truck group or a claim)', kinds: ['ACCIDENT_REPORTED'], group: 'SAFETY', people: 'The driver’s Safety Manager, else the Safety Director and the GM', default: 'GROUP', choices: SEND_TO },
   { alert: 'ONBOARDING', label: 'Onboarding and offboarding updates', kinds: [...ONBOARDING_KINDS], group: 'ONBOARDING', people: null, default: 'GROUP', choices: ['GROUP'] },
   // Section 98 (approved 2026-12-28): the group, and recovery managers while it isn't linked or was lost.
-  { alert: 'LOAD_RECOVERY', label: 'A load recovery starts, or its load is delivered or not', kinds: ['LR_NEW', 'LR_DELIVERED', 'LR_NOT_DELIVERED'], group: 'LOAD_RECOVERY', people: 'Every recovery manager', default: 'GROUP', choices: SEND_TO },
+  { alert: 'LOAD_RECOVERY', label: 'New load recovery, or its load is delivered or not', kinds: ['LR_NEW', 'LR_DELIVERED', 'LR_NOT_DELIVERED'], group: 'LOAD_RECOVERY', people: 'Every recovery manager', default: 'GROUP', choices: SEND_TO },
 ];
 export const routeOf = (kind: GroupAlertKind) => ALERT_ROUTES.find(route => route.kinds.includes(kind))!;
 
@@ -180,17 +178,18 @@ export function groupButton(kind: GroupAlertKind): { text: string; path: string 
 }
 
 export const PURPOSE_NAMES: Record<GroupPurpose, string> = { IT: 'IT', SAFETY: 'Safety', DISPATCH_MANAGERS: 'Dispatch managers', ONBOARDING: 'Onboarding and offboarding', TEAM: 'A team', LOAD_RECOVERY: 'Load recovery' };
-/** Whether a chat is linked as the Load recovery group now, also after the bot was removed from it. */
+/** Whether a chat is linked as the Load recovery group now, also after the bot was removed from it: the one rule, as SQL and as a check. */
+export const recoveryChatSql = (chatId: string) => `EXISTS(SELECT 1 FROM telegram_groups t WHERE t."chatId" = ${chatId} AND t.purpose = 'LOAD_RECOVERY' AND t."unlinkedAt" IS NULL)`;
 export async function isRecoveryChat(q: Pick<EntityManager, 'query'>, chatId: string): Promise<boolean> {
-  const rows: unknown[] = await q.query(`SELECT 1 FROM telegram_groups WHERE "chatId" = $1 AND purpose = 'LOAD_RECOVERY' AND "unlinkedAt" IS NULL`, [chatId]);
-  return rows.length > 0;
+  const [row]: { recovery: boolean }[] = await q.query(`SELECT ${recoveryChatSql('$1::varchar')} AS recovery`, [chatId]);
+  return row.recovery;
 }
 /** Claim reports turned off in the Load recovery group: when it is linked, and when Telegram gives it a new id. Reports sent before stay. */
 export async function stopClaimsIn(q: Pick<EntityManager, 'query'>, chatId: string) {
   await q.query(`UPDATE claim_chats SET enabled = false, "looksLikeId" = NULL, version = version + 1, "updatedAt" = now() WHERE "chatId" = $1 AND (enabled OR "looksLikeId" IS NOT NULL)`, [chatId]);
 }
 /** The answer to /it or /claim there, so nobody thinks someone read it. */
-export const RECOVERY_GROUP_ONLY = 'This group only gets load recovery messages. Nothing written here is saved or sent to anyone. Ask in another group.';
+export const RECOVERY_GROUP_ONLY = 'This group only gets load recovery messages. Nothing written here is saved or sent to anyone. For IT help, write /it in your team or department group. Send a claim report in the truck or team group.';
 export const codeHash = (digits: string) => createHash('sha256').update(`telegram-group:${digits}`).digest('hex');
 
 /**
@@ -212,7 +211,7 @@ export async function linkGroup(em: EntityManager, db: DataSource, chat: { id: n
   await em.query(`UPDATE telegram_group_link_codes SET "consumedAt" = now(), "groupId" = $2 WHERE id = $1`, [code.id, group.id]);
   if (code.purpose === 'LOAD_RECOVERY') {
     await stopClaimsIn(em, chatId);
-    return 'Linked. This group gets a message when a load recovery starts and when its load is delivered or not: the number, the city and state, and when it is due. Keep only recovery managers in it. Nothing written here is saved.';
+    return 'Linked. This group gets a message about each new load recovery (its number, where the load stopped and when it is due), and when the load is delivered or not. Keep only recovery managers in it. Nothing written here is saved.';
   }
   if (code.purpose === 'ONBOARDING') return 'Linked. This group gets UGEM Workspace onboarding and offboarding updates.';
   return code.purpose === 'TEAM' ? 'Linked. This team’s group is now part of UGEM Workspace.' : `Linked. This group gets UGEM Workspace alerts for ${PURPOSE_NAMES[code.purpose]}: what’s waiting, never who it’s about.`;

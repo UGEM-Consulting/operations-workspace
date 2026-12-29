@@ -445,7 +445,7 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
   async groupHelp(user: User, id: string, dto: HelpGroupDto) {
     this.allow(user, [Role.SYSTEM_ADMIN]);
     const [group]: { purpose: GroupPurpose }[] = await this.db.query(`SELECT purpose FROM telegram_groups WHERE id = $1 AND "unlinkedAt" IS NULL`, [id]);
-    if (group && !HELP_PURPOSES.includes(group.purpose)) throw new BadRequestException('IT help can’t be turned on in the Load recovery group: nothing written there is read.');
+    if (group && !HELP_PURPOSES.includes(group.purpose)) throw new BadRequestException('IT help can’t be turned on in the Load recovery group: nothing written there is read. Reload the page.');
     const [rows] = await this.db.query(`UPDATE telegram_groups SET "helpOn" = $2 WHERE id = $1 AND "unlinkedAt" IS NULL RETURNING id`, [id, dto.helpOn]);
     if (!rows.length) throw new NotFoundException();
     // Section 74: a group whose help is turned on while keyword reading is on gets the notice too, once.

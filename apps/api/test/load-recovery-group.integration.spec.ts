@@ -36,7 +36,7 @@ integration('The Load recovery group (disposable PostgreSQL)', () => {
   let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string>;
   const password = randomBytes(24).toString('base64url'), botToken = `12345678:${randomBytes(24).toString('base64url')}`;
   // A local fake of the Telegram Bot API; a chat listed in blocked answers 403, as when the bot was removed from a group.
-  const updates: { update_id: number; message: unknown }[] = [], messages: { chat_id: string; text: string; button: string | null }[] = [], blocked = new Set<string>();
+  const updates: { update_id: number; message: unknown }[] = [], messages: { chat_id: string; text: string; button: string | null }[] = [], blocked = new Set<string>(), failing = new Set<string>();
   const tasks: Promise<void>[] = [], codes: { code: string }[] = [];
   const email = { enabled: true, staffCodesEnabled: false, onModuleInit: () => undefined, onApplicationShutdown: async () => undefined,
     sendVerificationCode: async (_to: string, code: string) => { codes.push({ code }); return true; }, sendStatusUpdate: async () => true as const,
@@ -68,7 +68,7 @@ integration('The Load recovery group (disposable PostgreSQL)', () => {
   const people = () => db.query(`SELECT d.kind, d.status, d."failureCode" FROM notification_deliveries d ORDER BY d.kind, d.status`);
   /** Group alerts wait a little so ones arriving together are combined; this ages them and runs the sender. */
   async function sendGroups() {
-    await db.query(`UPDATE telegram_group_deliveries SET "createdAt" = now() - interval '2 minutes' WHERE status = 'PENDING'`);
+    await db.query(`UPDATE telegram_group_deliveries SET "createdAt" = now() - interval '2 minutes', "claimedAt" = "claimedAt" - interval '2 minutes' WHERE status = 'PENDING'`);
     await app.get(TelegramGroupsService).send();
   }
 
@@ -79,6 +79,7 @@ integration('The Load recovery group (disposable PostgreSQL)', () => {
       if (method === 'getUpdates') return reply(200, { ok: true, result: updates.filter(update => update.update_id >= input.offset).slice(0, input.limit ?? 100) });
       if (method === 'sendMessage') {
         if (blocked.has(String(input.chat_id))) return reply(403, { ok: false, description: 'Forbidden: bot was kicked from the supergroup chat' });
+        if (failing.has(String(input.chat_id))) return reply(500, { ok: false, description: 'Internal Server Error' });
         messages.push({ chat_id: String(input.chat_id), text: input.text, button: input.reply_markup?.inline_keyboard?.[0]?.[0]?.url ?? null }); return reply(200, { ok: true, result: {} });
       }
       reply(404, { ok: false }); }); });
@@ -95,7 +96,7 @@ integration('The Load recovery group (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await settle(); messages.length = 0; blocked.clear();
+    await settle(); messages.length = 0; blocked.clear(); failing.clear();
     await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, teams, telegram_groups, telegram_group_link_codes, telegram_alert_routes, telegram_group_deliveries, notification_deliveries, claim_chats, help_tickets, help_possible, help_password_seen, load_recoveries CASCADE');
     await db.query(`UPDATE help_settings SET "keywordsOn" = false, "problemWords" = '{}'`);
     await db.query(`UPDATE claim_settings SET keywords = ARRAY['accident']::varchar(40)[], "keywordsOn" = true, "autoDriverGroups" = true, "driverPattern" = 'Truck <number> · <driver>', "askKeyword" = false, "askKind" = false, "askFollowUp" = false, "showStatus" = false, "pinOn" = false`);
@@ -146,8 +147,10 @@ integration('The Load recovery group (disposable PostgreSQL)', () => {
     // Even if something turned claims on there, nothing is read. Only /it and /claim are answered.
     await db.query(`UPDATE claim_chats SET enabled = true WHERE "chatId" = '-9801'`);
     messages.length = 0; await write(recoveryChat);
+    // A command under a photo is answered too.
+    post(recoveryChat, { caption: '/claim trailer hit at the dock', photo: [{ file_id: 'fictional', file_unique_id: 'fictional', file_size: 10, width: 1, height: 1 }] }); await read();
     expect(await kept()).toEqual(elsewhere);
-    expect(messages).toEqual([RECOVERY_GROUP_ONLY, RECOVERY_GROUP_ONLY].map(text => expect.objectContaining({ chat_id: '-9801', text })));
+    expect(messages).toEqual([RECOVERY_GROUP_ONLY, RECOVERY_GROUP_ONLY, RECOVERY_GROUP_ONLY].map(text => expect.objectContaining({ chat_id: '-9801', text })));
     // Still so after the bot was removed and added back, and after Telegram gives the group a new id.
     await db.query(`UPDATE telegram_groups SET "lostAt" = now() WHERE id = $1`, [id]);
     await write(recoveryChat);
@@ -157,6 +160,25 @@ integration('The Load recovery group (disposable PostgreSQL)', () => {
     expect(await kept()).toEqual(elsewhere);
     expect((await db.query(`SELECT "chatId" FROM telegram_groups WHERE id = $1`, [id]))[0].chatId).toBe('-9803');
     expect(await count('claim_chats', `"chatId" = '-9803' AND enabled`)).toBe(0);
+  });
+
+  it('reads no tap in the group on a button from before it was linked', async () => {
+    /** A claims question and an IT question the bot asked in the chat, and a tap on each. */
+    const asked = async (chat: Chat, base: number) => {
+      const [group] = await db.query(`INSERT INTO claim_chats ("chatId", title, enabled, purpose) VALUES ($1, $2, true, 'OTHER') RETURNING id`, [String(chat.id), chat.title]);
+      const [report] = await db.query(`INSERT INTO claim_reports ("chatId", how, "botMessageId") VALUES ($1, 'COMMAND', $2) RETURNING id`, [group.id, base]);
+      const [ticket] = await db.query(`INSERT INTO help_tickets (status, "chatId", "chatKind", "askerTelegramId", "botMessageId") VALUES ('ASKING', $1, 'DEPARTMENT', $2, $3) RETURNING id, number`, [String(chat.id), riley.id, base + 1]);
+      const tap = (data: string, messageId: number) => updates.push({ update_id: nextUpdate++, callback_query: { id: `tap-${nextUpdate}`, data, from: riley, message: { message_id: messageId, chat } } } as never);
+      return { tap: async () => { tap(`k:${report.id}:A`, base); tap(`h:${ticket.number}:k:EMAIL`, base + 1); await read(); },
+        kinds: async () => [(await db.query('SELECT kind FROM claim_reports WHERE id = $1', [report.id]))[0].kind, (await db.query('SELECT kind FROM help_tickets WHERE id = $1', [ticket.id]))[0].kind] };
+    };
+    const here = await asked(recoveryChat, 50), there = await asked(dispatchChat, 60);
+    await link(); await link('DISPATCH_MANAGERS', dispatchChat, '111222');
+    await here.tap();
+    expect(await here.kinds()).toEqual([null, null]);
+    expect(await count('notification_deliveries') + await count('telegram_group_deliveries')).toBe(0);
+    await there.tap();
+    expect(await there.kinds()).toEqual(['AUTO_LIABILITY', 'EMAIL']);
   });
 
   it('can’t have IT help or claim reports turned on in it', async () => {
@@ -173,6 +195,17 @@ integration('The Load recovery group (disposable PostgreSQL)', () => {
     const on = { enabled: true, purpose: 'OTHER', version: 1 };
     expect((await agent.patch(`/api/claim-reports/groups/${chat('-9801')}`).set(headers).send(on).expect(400)).body.message).toContain('Load recovery group');
     await agent.patch(`/api/claim-reports/groups/${chat('-9802')}`).set(headers).send(on).expect(200);
+    // Nor by continuing the group the bot left, or by separating one that continued it.
+    const [left] = await db.query(`INSERT INTO claim_chats ("chatId", title, enabled, purpose, "leftAt") VALUES ('-9807', 'Load recovery', true, 'OTHER', now()) RETURNING id`);
+    await db.query(`INSERT INTO claim_reports ("chatId", how) VALUES ($1, 'COMMAND')`, [left.id]);
+    await db.query(`UPDATE claim_chats SET "looksLikeId" = $2 WHERE id = $1`, [chat('-9801'), left.id]);
+    const state = async () => ({ chat: await db.query('SELECT enabled, version, "looksLikeId" FROM claim_chats WHERE id = $1', [chat('-9801')]), reports: await count('claim_reports', `"chatId" = '${left.id}'`) });
+    expect((await agent.post(`/api/claim-reports/groups/${chat('-9801')}/continue`).set(headers).send({ version: 1 }).expect(400)).body.message).toContain('Load recovery group');
+    expect(await state()).toEqual({ chat: [{ enabled: false, version: 1, looksLikeId: left.id }], reports: 1 });
+    const [later] = await db.query(`INSERT INTO claim_chats ("chatId", title, enabled, purpose, "continuesFromId", "continuedAt") VALUES ('-9808', 'Load recovery', true, 'OTHER', $1, now()) RETURNING id`, [chat('-9801')]);
+    await agent.post(`/api/claim-reports/groups/${later.id}/separate`).set(headers).send({ version: 1 }).expect(200);
+    expect((await state()).chat[0].enabled).toBe(false);
+    await db.query('DELETE FROM claim_reports');
     // A name like a driver's group turns claims on by itself elsewhere, never here.
     for (const [chatId, title] of [[-9801, 'Truck 512 · Riley Fox'], [-9804, 'Truck 513 · Sam Reed']] as const) {
       await db.query('DELETE FROM claim_chats WHERE "chatId" = $1', [String(chatId)]);
@@ -195,7 +228,7 @@ integration('The Load recovery group (disposable PostgreSQL)', () => {
     await sendGroups();
     expect(messages).toHaveLength(1);
     expect(messages[0].button).toBe('http://localhost:3000/load-recovery');
-    expect(messages[0].text.split('\n').slice(2).sort()).toEqual(['LR-0015: the load was delivered.', 'LR-0016: the load was not delivered.', 'New load recovery LR-0017. Lincoln, NE. No delivery time yet.']);
+    expect(messages[0].text.split('\n').slice(2).sort()).toEqual(['LR-0015: the load was delivered.', 'LR-0016: the load was not delivered.', 'New load recovery LR-0017. Lincoln, NE. Delivery due: not given.']);
   });
 
   it('sends nothing that stopped being true before it went', async () => {
@@ -215,8 +248,15 @@ integration('The Load recovery group (disposable PostgreSQL)', () => {
 
   it('tells recovery managers themselves while no group is linked, and only them', async () => {
     const off = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'second', email: 'recovery.second@example.test', role: Role.RECOVERY_MANAGER, status: UserStatus.ACTIVE, passwordHash: 'x' });
+    // Connected, but never told: the GM, and a recovery manager whose account is turned off.
+    for (const [lastName, role, status, chatId] of [['gm', Role.GENERAL_MANAGER, UserStatus.ACTIVE, '902'], ['former', Role.RECOVERY_MANAGER, UserStatus.INACTIVE, '903']] as const) {
+      const person = await db.getRepository(User).save({ firstName: 'Fictional', lastName, email: `recovery.${lastName}@example.test`, role, status, passwordHash: 'x' });
+      await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId", username, "linkedAt") VALUES ($1, $2, $3, now())`, [person.id, chatId, `fictional_${lastName}`]);
+    }
+    const recipients = async (about: string) => (await db.query('SELECT "recipientId" FROM notification_deliveries WHERE "referenceId" = $1', [about]) as { recipientId: string }[]).map(row => row.recipientId).sort();
     const id = await recovery(14, 'NEW');
     await tell(id, 'LR_NEW');
+    expect(await recipients(id)).toEqual([manager.id, off.id].sort());
     expect(messages).toEqual([{ chat_id: '901', text: `New load recovery LR-0014. Lincoln, NE. Delivery due Dec 29, 8:00 AM, receiver’s time.\n\nhttp://localhost:3000/load-recovery/${id}`, button: null }]);
     expect(await people()).toEqual([{ kind: 'LR_NEW', status: 'SENT', failureCode: null }, { kind: 'LR_NEW', status: 'SKIPPED', failureCode: 'NOT_CONNECTED' }].sort((a, b) => a.status.localeCompare(b.status)));
     // Someone who stopped being a recovery manager before it went doesn't get it.
@@ -226,6 +266,11 @@ integration('The Load recovery group (disposable PostgreSQL)', () => {
     notifications.dispatch(ids); await settle();
     expect(messages).toEqual([]);
     expect(await people()).toContainEqual({ kind: 'LR_NEW', status: 'SKIPPED', failureCode: 'NOT_RECIPIENT' });
+    // The same people when the group can't get one.
+    await db.query(`UPDATE users SET role = 'RECOVERY_MANAGER' WHERE id = ANY($1::uuid[])`, [[manager.id, off.id]]);
+    await link(); const second = await recovery(15, 'NEW'); await tell(second, 'LR_NEW'); expect(await recipients(second)).toEqual([]);
+    blocked.add('-9801'); await sendGroups(); await settle();
+    expect(await recipients(second)).toEqual([manager.id, off.id].sort());
   });
 
   it('tells recovery managers instead when the bot was removed or the group is unlinked, once each, as one alert', async () => {
@@ -252,6 +297,19 @@ integration('The Load recovery group (disposable PostgreSQL)', () => {
     const fourth = await recovery(17, 'NEW'); await tell(fourth, 'LR_NEW'); blocked.add('-9805');
     await sendGroups(); await settle();
     expect(await count('notification_deliveries', `"referenceId" = '${fourth}'`)).toBe(1);
+  });
+
+  it('tells recovery managers once after the fifth failed try, not before, also when the API stopped during it', async () => {
+    await link(); const id = await recovery(14, 'NEW');
+    await tell(id, 'LR_NEW'); failing.add('-9801'); messages.length = 0;
+    for (let tries = 1; tries <= 5; tries++) { expect(messages).toEqual([]); await sendGroups(); await settle(); expect(await count('telegram_group_deliveries', `attempts = ${tries}`)).toBe(1); }
+    expect(messages.map(message => message.chat_id)).toEqual(['901']);
+    expect(await count('telegram_group_deliveries', `status = 'FAILED'`)).toBe(1);
+    const second = await recovery(15, 'NEW'); await tell(second, 'LR_NEW'); messages.length = 0;
+    await db.query(`UPDATE telegram_group_deliveries SET status = 'SENDING', attempts = 5, "claimedAt" = now() - interval '11 minutes' WHERE "referenceId" = $1`, [second]);
+    await sendGroups(); await settle(); await sendGroups(); await settle();
+    expect(messages.map(message => [message.chat_id, message.text.split('.')[0]])).toEqual([['901', 'New load recovery LR-0015']]);
+    expect(await count('telegram_group_deliveries', `"failureCode" = 'MAX_ATTEMPTS'`)).toBe(1);
   });
 
   it('refuses a rollback while anything of its group or messages exists, and comes back', async () => {

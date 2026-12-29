@@ -13,7 +13,7 @@ async function recoveryUpdate(q: Q, kind: LoadRecoveryKind, id: string): Promise
   const [row]: { number: number; stoppedAt: string; due: string | null }[] = await q.query(`SELECT number, "stoppedAt", to_char("deliveryDue", 'Mon FMDD, FMHH12:MI AM') AS due FROM load_recoveries WHERE id = $1`, [id]);
   if (!row) return null;
   const number = loadRecoveryNumber(row.number);
-  return { number, text: kind === 'LR_NEW' ? `New load recovery ${number}. ${row.stoppedAt}. ${row.due ? `Delivery due ${row.due}, receiver’s time.` : 'No delivery time yet.'}`
+  return { number, text: kind === 'LR_NEW' ? `New load recovery ${number}. ${row.stoppedAt}. ${row.due ? `Delivery due ${row.due}, receiver’s time.` : 'Delivery due: not given.'}`
     : `${number}: the load was ${kind === 'LR_DELIVERED' ? '' : 'not '}delivered.` };
 }
 export async function recoveryPersonMessage(q: Q, kind: LoadRecoveryKind, id: string, origin: string): Promise<string | null> {

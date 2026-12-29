@@ -6,10 +6,10 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
 import { webOrigins } from '../../config/environment';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import type { User } from '../users/user.entity';
+import { LOAD_RECOVERY_OPEN, type User } from '../users/user.entity';
 import { NotificationsService } from './notifications.service';
 import { recoveryGroupMessage } from './load-recovery-group';
-import { ALERT_ROUTES, codeHash, groupButton, groupLine, isLoadRecoveryKind, itRequestOpen, LOAD_RECOVERY_OPEN, ONBOARDING_KINDS, PURPOSE_NAMES, seatRequestOpen, type GroupAlertKind, type GroupPurpose, type SendTo } from './groups';
+import { ALERT_ROUTES, codeHash, groupButton, groupLine, isLoadRecoveryKind, itRequestOpen, ONBOARDING_KINDS, PURPOSE_NAMES, seatRequestOpen, type GroupAlertKind, type GroupPurpose, type SendTo } from './groups';
 import { onboardingMessage, type GroupMessage } from './onboarding-group';
 import { TELEGRAM_FINAL, TelegramClient, TelegramError } from './telegram.client';
 import { DELIVERY_RETRY, UpdatesService } from './updates.service';
@@ -117,12 +117,17 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
     if (this.sending || !this.telegram.enabled) { unfinishedJobRun(); return; }
     this.sending = true;
     try {
-      const [rows]: [Claimed[], number] = await this.db.query(`WITH due AS (SELECT id FROM telegram_group_deliveries
+      // One whose fifth try never finished (the API stopped during it) fails here, so its recovery managers are told in the same step.
+      const { rows, people: instead } = await this.db.transaction(async em => {
+       const [rows]: [Claimed[], number] = await em.query(`WITH due AS (SELECT id FROM telegram_group_deliveries
         WHERE (status = 'PENDING' AND COALESCE("claimedAt", "createdAt") < now() - interval '${COMBINE_AFTER}') OR (status = 'SENDING' AND "claimedAt" < now() - interval '${DELIVERY_RETRY.claimTimeout}')
         ORDER BY "createdAt" LIMIT 200 FOR UPDATE SKIP LOCKED)
        UPDATE telegram_group_deliveries d SET status = CASE WHEN d.attempts >= $1 THEN 'FAILED' ELSE 'SENDING' END, "failureCode" = CASE WHEN d.attempts >= $1 THEN 'MAX_ATTEMPTS' ELSE d."failureCode" END,
         attempts = CASE WHEN d.attempts >= $1 THEN d.attempts ELSE d.attempts + 1 END, "claimedAt" = now()
        FROM due WHERE d.id = due.id RETURNING d.id, d."groupId", d.kind, d.attempts, d.status, d."referenceId"`, [DELIVERY_RETRY.maxAttempts]);
+       return { rows, people: await this.toManagers(em, rows.filter(row => row.status === 'FAILED')) };
+      });
+      this.notifications.dispatch(instead);
       const claimed = rows.filter(row => row.status === 'SENDING');
       for (const groupId of new Set(claimed.map(row => row.groupId))) {
         const queued = claimed.filter(row => row.groupId === groupId);

@@ -414,7 +414,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
    if (reply) return [chatId, reply, topic];
    // /it and /claim are answered, so nobody thinks they were read. An upgrade still moves the group's claims record, which stays off.
    if (quiet && !moved) {
-    const command = /^\/(?:it|claim)(?:@([A-Za-z0-9_]+))?(?![\w@])/i.exec(text);
+    const command = /^\/(?:it|claim)(?:@([A-Za-z0-9_]+))?(?![\w@])/i.exec((message.text ?? message.caption ?? '').trim());
     return command && (!command[1] || command[1].toLowerCase() === this.telegram.botUsername?.toLowerCase()) ? [chatId, RECOVERY_GROUP_ONLY, topic] : null;
    }
    if (message.from?.is_bot && !!this.telegram.botUsername && message.from.username?.toLowerCase() === this.telegram.botUsername.toLowerCase()) return null;
