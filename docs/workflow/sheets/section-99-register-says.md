@@ -1,15 +1,15 @@
 # Section 99: Accounts register, what Google and RingCentral say
 
-**Status:** drawn Dec 29, 2026, for approval. Nothing is built.
+**Status:** drawn and reviewed Dec 29, 2026, for approval. Nothing is built.
 
 **Why:** the user looked for an email the register called "Still open for someone who left" and Google no longer had it. The workspace already knew: its hourly read of Google said so, but only on Compared with Google. The user asked for the first group of the register's improvements on Dec 29: show what the last read says, warn on the home page, and put urgent rows first.
 
-Screens: Design System section 99 (RegisterSays*Screen, source docs/register-says/pages110.cjs).
+Screens: Design System section 99 (RegisterSays*Screen, source docs/register-says/pages110.cjs). Review: docs/reviews/section-99-register-says-design.md.
 
 ### What changes
 | Today | New |
 |---|---|
-| A flagged row goes by the workspace's records only | It also says what Google or RingCentral said at the last read |
+| A flagged row goes by the workspace's records only | A leaver's row also says what Google or RingCentral said at the last read |
 | One list, ordered by email and number | Four short lists, the most urgent first |
 | A closed account that is still on shows Closed and isn't flagged | It is flagged in the first list |
 | The home page warns about leavers' RingCentral numbers only | It warns about their Google accounts too, and accounts to check by hand |
@@ -18,66 +18,111 @@ Screens: Design System section 99 (RegisterSays*Screen, source docs/register-say
 | Role | Sees | Can do |
 |---|---|---|
 | IT specialist, administrator | the register with what the reads say; the home rows | what they can today; no new action |
-| Emergency administrator | the register with what Google says, never RingCentral, as on the compare pages | nothing that saves, as today |
+| Emergency administrator | the register with what Google says, never RingCentral | nothing that saves, as today |
 | Everyone else, the GM and View only included | nothing (403, as today) | nothing |
 
+**The emergency administrator and RingCentral:** the API leaves out RingCentral states, read times, MC names, marks, and every list or count that depends on them. Leavers' numbers the register calls open are in one list of their own, "Numbers still open for people who left", with today's words. They aren't counted as accounts to check by hand, and the alerts name Google only.
+
 ### Needs attention: four lists
-A row is in the first list that fits. An empty list isn't shown. Load board seats are rows in these lists.
+An empty list isn't shown. Load board seats are rows in these lists. A row is in the first list that fits:
 
 | List | What is in it | Order |
 |---|---|---|
-| **Still on for people who left** | Only leavers hold it, and Google says Active, or RingCentral says Enabled or Not activated. Also when the register says Closed | signed in after their last day first, then who left longest ago |
+| **Still on for people who left** | A leaver's account that is on: Active in Google; or RingCentral says Enabled, Not activated or a status the workspace doesn't know. Also when the register says Closed, and a number on a leaver's RingCentral user that the workspace has no record of | signed in after their last day, then who left longest ago; marked as known last |
 | **Check by hand** | A leaver's account the workspace can't check, or a leaver's load board seat | who left longest ago first |
-| **Records to correct** | No owner, held by 2 people, or a DAT account over its seats | as today |
-| **Already off** | A leaver's account the register calls open, and Google says Suspended, Archived or Not in Google, or RingCentral says Disabled or Not in RingCentral | who left longest ago first |
+| **Records to correct** | No owner, held by 2 people, a DAT account over its seats, or a leaver's account that people here still use | as today |
+| **Already off** | A leaver's account the register calls open, that is off, gone or someone else's now | who left longest ago first |
+
+The cases that need a rule of their own:
+
+| Case | List |
+|---|---|
+| People here still use a leaver's account | Records to correct, with today's words. Never "turn it off" |
+| The address is now another name for the Google account of someone working here, or is an active staff sign-in | Already off: "Now another address of Riley Stone's Google account", "Now Riley Stone's staff sign-in" |
+| The address is another name for the leaver's own renamed account | Still on: "Active in Google as casey.new@example.test" |
+| The number is on someone else's RingCentral user | Already off: "Now on Riley Stone's RingCentral user" |
+| RingCentral has the number with no user | Already off: "In RingCentral with no user" |
+| The number is in two RingCentral accounts | Still on if it is on in either |
+| Anything else flagged that fits nothing above | Check by hand |
 
 ### What a row says
-- **Google:** "Active in Google", "Suspended in Google", "Archived in Google" or "Not in Google", with the last sign-in when the read has one. After their last day: "Signed in Dec 27, after their last day (Dec 19)".
-- **RingCentral:** "Enabled in RingCentral", "Not activated in RingCentral", "Disabled in RingCentral" or "Not in RingCentral".
-- **Not checked:** "The workspace can't check this email" (or number), because no connected account covers it, its checks are off, or nothing was read in the last 24 hours.
-- The same line is on the Company emails and RingCentral numbers tabs, for people working here too. There it is information: differences for people working here are still counted only on the compare pages.
-- One line above the lists says when each was last read, and names a read that failed.
+Only on leavers' rows, on Needs attention, Company emails and RingCentral numbers. For people working here the compare pages say it already.
+- **Google:** "Active in Google", "Suspended in Google", "Archived in Google" or "Not in Google", with the last sign-in when the read has one. After their last day: "Signed in Dec 27, after their last day".
+- **RingCentral:** "Enabled in RingCentral", "Not activated in RingCentral", "Disabled in RingCentral", "In RingCentral with no user" or "Not in RingCentral".
+- **Not checked, with its cause:**
+  - "Not checked: no connected Google account covers this email" (or RingCentral, this number);
+  - "Not checked: Bluebird's Google checks are off";
+  - "Not checked: Google hasn't been read since Dec 27", or "hasn't been read yet";
+  - "Not checked: the workspace isn't connected to DAT" (or Truckstop).
+- **One line above the lists** says when Google and RingCentral were last read. With several accounts it gives the oldest read, and names each exception on a line of its own: "Couldn't read Bluebird's RingCentral since 9:05 AM today, showing that read.", "Bluebird's Google checks are off.", "Cedar's Google hasn't been read yet."
 
 ### Rules
-- **One rule, not a copy.** Which account an email or number belongs to, and what the read says of it, come from the functions the two compare pages use. The register never decides it again.
-- **An old read never clears anything.** After 24 hours without a good read, a row can stay in Still on ("on Dec 27"), but is never moved to Already off.
-- **IT's newer answer wins until the next read.** An account recorded as closed, or on a removal finished, after the last read leaves the lists. If the next read still says it is on, it comes back.
-- **An email that is now another name for someone else's Google account** isn't still on for the leaver. The row says "Now another address of Riley Stone's account" and is under Already off.
-- **A number now on someone else's RingCentral user** isn't still on for the leaver either, as on Compared with RingCentral.
-- **Marked as known** on a compare page: the row stays in its list with "Marked as known" and its note, and the home page doesn't count it. A closed account marked as known isn't flagged.
+- **One rule, not a copy.** "What the last read says of this account" becomes one function for Google and one for RingCentral. The compare pages, the register and the home page all use it, so they always agree.
+- **"Not in RingCentral" needs proof.** Only when the workspace knows whose MC the number is in (as the removal checklist works it out), and that MC's account had a complete read in the last 24 hours, not one of test users only. Otherwise the number is under Check by hand. The same for "Not in Google" and the email's domain.
+- **An old read never clears anything.** After 24 hours without a good read, a row can stay in Still on ("Active in Google on Dec 27, the last read"), but is never put under Already off. A refused key counts as a failed read, so its last good read stands until then. Checks turned off means not checked.
+- **"Someone else's now" needs proof too:** the account's main address belongs to someone working here or an active staff sign-in, and was never recorded for the leaver.
+- **IT's newer answer wins until the next read.** An account recorded as closed, on a removal finished, or closed at another company, after the last read, leaves the lists, the home page and the compare pages' differences. If the next read still says it is on, it comes back.
+- **Marked as known** on a compare page: the row stays in its list, last, with "Marked as known" and its note. The alert and the home page don't count it. A closed account marked as known isn't flagged. Recording a marked account as closed ends its mark, as any change to the record does today.
 - **Nothing changes by itself:** the workspace never records an account as closed because a read says it is gone. A person presses it.
+
+### The alert on top
+The first that fits:
+1. red: "3 accounts are still on for people who left" (1: "1 account is still on for someone who left");
+2. amber: "2 accounts of people who left to check by hand" (1: "1 account of someone who left to check by hand");
+3. amber: "3 records to correct" (1: "1 record to correct");
+4. blue: "2 accounts are off but not recorded as closed";
+5. blue: "1 account is still on, marked as known";
+6. green: "Nothing flagged", with "Nothing needs attention at the last read of Google and RingCentral." It names only what was read. With nothing read: "Nothing needs attention in the workspace's records. Google and RingCentral haven't been read."
+
+Its text counts the rest: "Also: 2 to check by hand, 3 records to correct, 2 already off and 1 marked as known." Today's "Not checked by the register" list stays below the lists, and inside the green alert.
+
+### Searching
+A search hides the lists with no match. When no list has one, a single card says today's "Nothing matches "…" here." with Clear search.
 
 ### The button on each row
 | Row | Button | Menu |
 |---|---|---|
 | An open removal lists it | Open removal | none |
-| The register calls it open, no open removal lists it | Record as closed | as today |
-| Still on, and the register calls it Closed | Open comparison (Compared with Google or RingCentral) | none |
+| Still on, no open removal lists it, and the register calls it open | Compared with Google, or Compared with RingCentral | Record as closed, then today's |
+| Still on, and the register calls it Closed | the same | Not closed, when it was closed with Record as closed |
+| Still on, and the workspace has no record of the number | Compared with RingCentral | none |
+| Check by hand and Already off | Record as closed; Open account for a seat | as today |
 
-Everything else keeps today's button.
+Record as closed isn't the main button on a Still on row: it would hide the row until the next read (until morning, after 7 PM) and turn nothing off. The compare page opens with that email or number already searched, and has Read now to confirm it is off. Everything else keeps today's button.
+
+On a tablet or a zoomed laptop the button's words wrap, so the table never scrolls sideways.
 
 ### Record as closed says what the read says
-- **Not there or off:** "Google had no account with this email at 2:05 PM today." instead of "First check in Google".
-- **Still on:** a warning, not a refusal, because IT may have turned it off since the read: "Google said this is active at 2:05 PM today. Turn it off there first. If it is still on at the next read, this row comes back."
-- **An email and a number together:** one line for each.
-- **Can't be checked:** as today.
+| The read | What the dialog says instead of "First check in …" |
+|---|---|
+| Not in Google | "Google had no account with this email at 2:05 PM today." |
+| Suspended or archived | "Google said this account is suspended at 2:05 PM today." |
+| Not in RingCentral | "RingCentral had no user with this number at 2:10 PM today." |
+| Disabled | "RingCentral said this user is disabled at 2:10 PM today." |
+| Someone else's now | "Google says this is now another address of Riley Stone's account, so leave it on there." |
+| Still on | a warning, not a refusal, because IT may have turned it off since the read: "Google said this is active at 2:05 PM today", "Turn it off there first. If it is still on at the next read, this row comes back." |
+| Not checked | as today |
+
+An email and a number together: one line for each.
 
 ### Home page: Needs you
 | Row | Counts | Opens |
 |---|---|---|
-| "2 Google accounts still active for people who left" (red) | Still on, emails, that no open removal lists | the register |
-| "1 number still enabled in RingCentral for people who left" (red, as today) | as Compared with RingCentral counts it, less those an open removal lists | Compared with RingCentral, as today |
-| "3 accounts of people who left to check by hand" (amber) | Check by hand that no open removal lists | the register |
+| "2 Google accounts still active for people who left" (red) | emails in Still on, not marked as known | the register, at that list |
+| "1 number still enabled in RingCentral for someone who left" (red) | as today | Compared with RingCentral, as today |
+| "2 accounts of people who left to check by hand" (amber) | everything in Check by hand | the register, at that list |
 
-- What an open removal lists is already on the home page as that removal, so it isn't counted twice.
+- An account an open removal lists is counted too. The home page shows a removal only when it is overdue, due today or blocked, so leaving these out could hide an account that is still on.
+- The register opens with the focus on that list's heading. If the list is empty by then, it opens as usual.
 - Records to correct and Already off never show on the home page: nobody can get in through them.
-- These rows never go to Claude's morning plan, as the RingCentral row doesn't today.
+- The card's text: "Overdue first, then accounts still on for people who left, due today, blocked, accounts to check by hand, messages that didn't go and security." With a failing job: "Background jobs first, then overdue, …".
+- These rows never go to Claude's morning plan, as the RingCentral row doesn't today. When they are the only rows, the plan isn't offered.
 
 ### Refused, and why
 No new refusal. Record as closed keeps every one it has.
 
 ### Kept, and never kept
-Nothing new is stored. The answer holds a state, a last sign-in time and a read time that the compare pages already show to the same roles. The CSV gains one column, "Google or RingCentral says", with the state only.
+Nothing new is stored. The new route answers only the list, the line, the button and the counts, picked field by field: never two-step status, org unit, exact sign-in time, or RingCentral names and emails. The CSV gains one column, "Google or RingCentral says", for leavers' rows, with the state only.
 
 ### Messages and alerts
 None. No Telegram, email or bell.
@@ -85,17 +130,19 @@ None. No Telegram, email or bell.
 ### Migration and rollback
 None.
 
-### During the deploy
-API first, no quiet time. What the reads say comes from its own route, so:
-- **an older API** answers 404, and the page shows today's one list;
-- **a failed answer** does the same, with "Couldn't load what Google and RingCentral say. The rows below go by the workspace's records only.";
-- **an older web** never asks for it.
+### Where it lives, and during the deploy
+A small API module of its own, which uses the register, Google and RingCentral (they can't use each other: both reads already depend on the register). It reads the register once per answer and decides the list, the line, the button and the home counts. The web decides nothing.
+
+API first, no quiet time. The server page loads the register and this answer together, so rows never move between lists after the page opens.
+- **An older API** answers 404, and the page shows today's one list.
+- **A failed answer** does the same, with "Couldn't load what Google and RingCentral say. The rows below go by the workspace's records only."
+- **An older web** never asks for it.
 
 ### Live demo
 One row of each kind, for the fictional MCs already there, and the two home rows.
 
 ### Not included
-- Reading Google or RingCentral when the page opens: it uses the hourly read. Read Google now stays on the compare page.
+- Reading Google or RingCentral when the page opens: it uses the hourly read. Read now stays on the compare pages.
 - Turning an account off from the register: removals do that.
 - Recording several accounts as closed at once.
 - Mark as known from the register.
@@ -103,12 +150,13 @@ One row of each kind, for the fictional MCs already there, and the two home rows
 - Extensions, a filter by MC, and one person's accounts together (the second group of improvements).
 
 ### Slices
-1. **The register** (2 to 3 days): what the reads say, the four lists, the dialog and the CSV.
-2. **The home page** (about 1 day): the two new rows, and the RingCentral row's count.
+1. **One rule** (1 to 2 days): the two shared functions, with a table test of every register state against every read state. The register doesn't change yet. The compare pages change in three ways: an address that is now someone else's, an account people here still use, and IT's newer answer aren't listed as "left, still active".
+2. **The register** (2 to 3 days): the lines, the four lists, the dialog and the CSV.
+3. **The home page** (about 1 day): the two new rows.
 
 ### Defaults to confirm
 1. A closed account that Google or RingCentral says is still on is flagged on the register too **(default, confirm)**.
 2. Record as closed on an account that is still on warns, and doesn't refuse **(default, confirm)**.
 3. A read older than 24 hours never puts a row under Already off **(default, confirm)**.
-4. The home page leaves out Records to correct and Already off **(default, confirm)**.
-5. The RingCentral home row stops counting what an open removal already lists **(default, confirm)**.
+4. The home page counts accounts an open removal lists too, so one person can show twice there **(default, confirm)**.
+5. What Google or RingCentral says shows only on leavers' rows, not on people working here **(default, confirm)**.
