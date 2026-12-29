@@ -16,7 +16,7 @@ import { fieldId, nameOf } from './approved';
 import { MapCredit, StretchDialog } from './estimate';
 import { isStale, Refusal } from './form';
 import { useAsk } from './parts';
-import { amountsBody, amountsForm, amountsProblems, choiceKey, choiceOf, COST_KINDS, costLabel, hadLoad, holderName, isDriving, isPart, localText, milesWords, money, receiptsWords, type About, type AmountsForm, type Broker, type BrokerForm, type CostForm, type DriverAmounts, type RecoveryDetail, type RecoveryDriver, type Who, type Worked } from './types';
+import { amountsBody, amountsForm, amountsProblems, choiceKey, choiceOf, COST_KINDS, costLabel, hadLoad, holderName, isDriving, isPart, localText, milesWords, money, nameless, receiptsWords, type About, type AmountsForm, type Broker, type BrokerForm, type CostForm, type DriverAmounts, type RecoveryDetail, type RecoveryDriver, type Who, type Worked } from './types';
 
 const PAIR = 'grid gap-4 sm:grid-cols-2', ROW = 'grid gap-4 border-t border-border pt-4 first:border-t-0 first:pt-0 sm:grid-cols-3', MOST_COSTS = 20;
 const SAID = [{ value: 'NOT_ASKED', label: 'Not asked' }, { value: 'ASKED', label: 'Asked, no answer yet', description: 'Not counted in the amounts.' }, { value: 'AGREED', label: 'Agreed' }, { value: 'REFUSED', label: 'Refused' }];
@@ -164,7 +164,7 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
             <RadioGroup name="answer" label="What did the broker say?" options={SAID} value={broker.answer} onChange={answer => setBroker({ answer: answer as Broker['answer'] })} />
             {broker.answer !== 'NOT_ASKED' && <div className={PAIR}>
               <Input label="You asked for" hint={EXTRA_ONLY} optional={broker.answer !== 'ASKED'} {...typed('asked', broker.asked, asked => setBroker({ asked }))} />
-              {broker.answer === 'AGREED' && <><Input label="They agreed to" hint={EXTRA_ONLY} {...typed('agreed', broker.agreed, agreed => setBroker({ agreed }))} required /><Input label="Who agreed" {...typed('agreedBy', broker.agreedBy, agreedBy => setBroker({ agreedBy }), { most: 120, numbers: false })} required /></>}
+              {broker.answer === 'AGREED' && <><Input label="They agreed to" hint={EXTRA_ONLY} {...typed('agreed', broker.agreed, agreed => setBroker({ agreed }))} required /><Input label="Who agreed" {...typed('agreedBy', broker.agreedBy, agreedBy => setBroker({ agreedBy }), { most: 120, numbers: false })} required={!nameless(data.money.broker)} optional={nameless(data.money.broker)} /></>}
               {broker.answer === 'ASKED' ? <Input type="datetime-local" label={ASKED_AT} hint={YOUR_TIME} {...at('askedAt')} value={moment(broker.askedAt, theirs.askedAt)} onChange={event => setBroker({ askedAt: event.target.value })} required />
                 : <Input type="datetime-local" label={ANSWERED_AT} hint={YOUR_TIME} {...at('answeredAt')} value={moment(broker.answeredAt, theirs.answeredAt)} onChange={event => setBroker({ answeredAt: event.target.value })} required />}</div>}
             {broker.answer === 'AGREED' && !!sums.BROKER && <><Select label="Who gets it" {...at('who BROKER')} value={cover.who} options={receivers(undefined, 'Pays the first driver’s costs first')} onChange={event => setChoice('BROKER', cover, { who: event.target.value })}

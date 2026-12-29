@@ -107,7 +107,8 @@ export class LoadRecoveryAmountsService {
   if (!answered && dto.asked == null) missing.push('Type what you asked the broker for.');
   if (!answered && !askedAt) missing.push('Type when you asked the broker.');
   if (dto.answer === 'AGREED' && dto.agreed == null) missing.push('Type what the broker agreed to.');
-  if (dto.answer === 'AGREED' && !dto.agreedBy) missing.push('Type who agreed.');
+  // Once the name was cleared, saving the amounts again doesn't ask for it.
+  if (dto.answer === 'AGREED' && !dto.agreedBy && !(recovery.brokerAnswer === 'AGREED' && !recovery.brokerAgreedBy)) missing.push('Type who agreed.');
   if (answered && !answeredAt) missing.push('Type when the broker answered.');
   // A minute's grace: the person's clock isn't the server's.
   if ([askedAt, answeredAt].some(time => time && time.getTime() > Date.now() + 60_000)) missing.push('That time hasn’t come yet. Type when it happened.');

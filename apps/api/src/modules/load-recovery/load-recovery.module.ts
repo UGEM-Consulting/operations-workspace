@@ -10,7 +10,7 @@ import { LoadRecoveryApprovalsService } from './approvals.service';
 import { LoadRecoveryDriversService } from './drivers.service';
 import { LoadRecoveryEstimatesService } from './estimates.service';
 import { MapClient } from './map.client';
-import { AmountsDto, ApproveDto, AskedDriverDto, BrokerDto, CalculateDto, CarrierDto, ChangeDriverDto, ClearCostNameDto, ClearNoteDto, ClearReceiptDto, ContinueDto, DeliveredDto, DidNotGoDto, EstimateDto, GiveLoadDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, LoadRecoveryVersionDto, NewLoadRecoveryDto, NotDeliveredDto, NotNeededDto, PriceMilesDto, PutBackDto, ReceiptDto, ReopenDto, ReportLoadDto, StoppedAgainDto, StoppedDto, ToldDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
+import { AmountsDto, ApproveDto, AskedDriverDto, BrokerDto, CalculateDto, CarrierDto, ChangeDriverDto, ClearNameDto, ClearNoteDto, ClearReceiptDto, ContinueDto, DeliveredDto, DidNotGoDto, EstimateDto, GiveLoadDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, LoadRecoveryVersionDto, NewLoadRecoveryDto, NotDeliveredDto, NotNeededDto, PriceMilesDto, PutBackDto, ReceiptDto, ReopenDto, ReportLoadDto, StoppedAgainDto, StoppedDto, ToldDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
 import { LoadRecoveryService } from './load-recovery.service';
 import { isReader, LoadRecoveryReadersService } from './readers.service';
 import { LoadRecoveryReceiptsService } from './receipts.service';
@@ -71,7 +71,8 @@ class LoadRecoveryController {
  @Post(':id/approve') @HttpCode(200) approve(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ApproveDto) { return this.approvals.approve(req.currentUser, id, dto); }
  @Post(':id/reopen') @HttpCode(200) reopen(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReopenDto) { return this.approvals.reopen(req.currentUser, id, dto); }
  @Post(':id/told') @HttpCode(200) told(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ToldDto) { return this.approvals.told(req.currentUser, id, dto); }
- @Post(':id/costs/:costId/clear-name') @HttpCode(200) clearCostName(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('costId', ParseUUIDPipe) costId: string, @Body() dto: ClearCostNameDto) { return this.approvals.clearCostName(req.currentUser, id, costId, dto); }
+ @Post(':id/costs/:costId/clear-name') @HttpCode(200) clearCostName(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('costId', ParseUUIDPipe) costId: string, @Body() dto: ClearNameDto) { return this.approvals.clearCostName(req.currentUser, id, costId, dto); }
+ @Post(':id/broker/clear-name') @HttpCode(200) clearBrokerName(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ClearNameDto) { return this.approvals.clearBrokerName(req.currentUser, id, dto); }
  // Slice 6: receipts of a cost.
  @Post(':id/costs/:costId/receipts') @HttpCode(200) addReceipt(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('costId', ParseUUIDPipe) costId: string, @Body() dto: ReceiptDto) { return this.receipts.add(req.currentUser, id, costId, dto); }
  @Get(':id/receipts/:receiptId/file') @FileResponse() async receipt(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('receiptId', ParseUUIDPipe) receiptId: string) { return send(await this.receipts.file(req.currentUser, id, receiptId, false)); }

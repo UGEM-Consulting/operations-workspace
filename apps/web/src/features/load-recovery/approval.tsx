@@ -8,7 +8,7 @@ import { Checkbox, Input, Select, Textarea } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge } from '@/components/ui/status-badge';
 import { mutate } from '@/lib/client-api';
-import { AmountsBody, UnableReminder, wasUnable, YOUR_TIME } from './amounts';
+import { AmountsBody, type ClearName, UnableReminder, wasUnable, YOUR_TIME } from './amounts';
 import { approveWords, asApproved, changeWords, LEFT, nameOf, sentence, tellWords } from './approved';
 import type { Ways } from './dialogs';
 import { AskDialog } from './parts';
@@ -40,7 +40,7 @@ export function ReopenDialog({ row, onSaved, ...ways }: Ways) {
   </AskDialog>;
 }
 /** One approval as it was, from Earlier approvals. */
-export function ApprovalDialog({ data, approval, onClose, onClearName, onReceipts }: { data: RecoveryDetail; approval: Approval; onClose: () => void; onClearName: (costId: string) => void; onReceipts: (costId: string) => void }) {
+export function ApprovalDialog({ data, approval, onClose, onClearName, onReceipts }: { data: RecoveryDetail; approval: Approval; onClose: () => void; onClearName: ClearName; onReceipts: (costId: string) => void }) {
   const told = approval.tell.filter(one => one.told);
   return <Dialog open size="lg" focusTitle title={`Approval ${approval.number}`} closeLabel="Close" onClose={onClose}
     description={<>Approved by {approval.by ?? LEFT}, <LocalTime iso={approval.approvedAt} />. These amounts don’t change.</>}>

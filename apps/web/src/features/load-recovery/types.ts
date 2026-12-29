@@ -46,7 +46,7 @@ export interface RecoveryWarnings {
 export interface RecoveryDetail { recovery: RecoveryRow; events: RecoveryEvent[]; warnings: RecoveryWarnings; /** The person reading is its recovery manager. */ mine: boolean;
   asked: RecoveryDriver[]; given: RecoveryDriver | null; /** Null once the first driver drove the rest, and when it is over. */ stretch: Stretch | null; /** Null without an estimate of where the load stopped last. */ route?: Route | null; /** Null from an older API. */ receipts?: Receipts | null; /** Null until the price and miles are in. */ offer: Offer | null; /** The first driver, while they drive on themselves. */ driving: RecoveryDriver | null; /** Who stopped after the first driver, in order. */ earlier: RecoveryDriver[];
   stopped: StoppedTruck; /** The first driver's pay by miles so far. */ firstPayCents: number | null; money: Money; can: { notNeeded: boolean; /** After it ended by mistake. */ putBack: PutBack | null; editAmounts: boolean; approve: boolean; reopen: boolean };
-  /** In order; the newest is what Finished shows. */ approvals: Approval[]; /** Since the approval before. */ changes: { since: number; items: Change[] } | null; /** What stops approving. */ missing: Missing[]; /** Costs whose typed name this person can clear. */ clearNames: string[] }
+  /** In order; the newest is what Finished shows. */ approvals: Approval[]; /** Since the approval before. */ changes: { since: number; items: Change[] } | null; /** What stops approving. */ missing: Missing[]; /** Costs whose typed name this person can clear. */ clearNames: string[]; /** Whether they can clear who agreed at the broker. */ clearAgreedBy: boolean }
 // Approving (slice 3b).
 export interface Told { toldAt: string; how: string; disputed: boolean; said: string | null; version: number; by: string | null }
 export interface Approval extends Omit<Money, 'milesOff' | 'amounts'> { id: string; number: number; by: string | null; approvedAt: string; priceCents: number; wholeMiles: number; milesDriven: number; amounts: Amounts;
@@ -64,7 +64,7 @@ export interface Receipt { id: string; costId: string; cost: string; number: num
 export interface Receipts { most: number; storage: boolean; takes: boolean; items: Receipt[] }
 export type About = 'EXTRA' | 'SAVED' | 'EMPTY' | 'BROKER' | 'BROKER_LEFT' | 'NOBODY_DROVE';
 export interface AmountChoice { about: About; driverId: string | null; who: Who; reason: string | null; reasonCleared?: object }
-export interface Broker { answer: 'NOT_ASKED' | 'ASKED' | 'AGREED' | 'REFUSED'; askedCents: number | null; askedAt: string | null; agreedCents: number | null; agreedBy: string | null; answeredAt: string | null }
+export interface Broker { answer: 'NOT_ASKED' | 'ASKED' | 'AGREED' | 'REFUSED'; askedCents: number | null; askedAt: string | null; agreedCents: number | null; agreedBy: string | null; answeredAt: string | null; /** In an approval, once who agreed was cleared. */ agreedByCleared?: object }
 export interface Person { id: Who; miles: number; byMilesCents: number; payCents: number; keptCents: number; emptyCents: number; extraCents: number; costsCents: number; savedCents: number; brokerCents: number; nobodyDroveCents: number; /** Less than zero: they owe it. */ getsCents: number }
 export interface Amounts { people: Person[]; carriers: { id: string; miles: number; byMilesCents: number; priceCents: number; extraCents: number }[]; billsCents: number; cutCents: number; /** What each rate cut took from whoever pays it. */ cuts: { id: string; paidCents: number }[]; carriersCents: number; companyPaysCents: number; companyGetsCents: number; companyKeepsCents: number; ownerPaysCents: number;
   broker: { addedCents: number; coversCents: number; leftCents: number }; nobodyDrove: { miles: number; payCents: number; offCents: number; leftCents: number } | null; notYet: { miles: number; payCents: number } | null;
@@ -182,6 +182,7 @@ export function eventTitle(event: Step): string {
     return `${event.metadata.corrected ? 'Correction: ' : ''}${who} told ${sum}, ${howWords(String(event.metadata.how))}${event.metadata.disputed ? `. ${firstName(who)} disputes it` : ''}`;
   }
   if (event.kind === 'NOTE_CLEARED' && event.metadata.what === 'COST_NAME') return 'Name of an Other cost cleared';
+  if (event.kind === 'NOTE_CLEARED' && event.metadata.what === 'BROKER_NAME') return 'Name of who agreed at the broker cleared';
   if (event.kind === 'RECEIPT_ADDED' || event.kind === 'RECEIPT_CLEARED') return `${receiptName({ cost: String(event.metadata.cost), number: Number(event.metadata.number) })} ${event.kind === 'RECEIPT_ADDED' ? 'added' : 'cleared'}`;
   if (event.kind === 'AMOUNTS_CHANGED') return amountsTitle(event);
   if (event.kind === 'BROKER_ASKED') return event.metadata.corrected ? `What the broker was asked for changed: ${cents(event, 'askedCents')}` : `Asked the broker for ${cents(event, 'askedCents') ?? 'money'} more`;
@@ -332,6 +333,8 @@ export const amountsBody = (form: AmountsForm, broker: Broker) => ({ price: text
   broker: { answer: form.broker.answer, asked: text(form.broker.asked), askedAt: form.broker.answer === 'ASKED' ? momentOf(form.broker.askedAt, broker.askedAt) : null, agreed: form.broker.answer === 'AGREED' ? text(form.broker.agreed) : null, agreedBy: form.broker.answer === 'AGREED' ? text(form.broker.agreedBy) : null,
     answeredAt: ['AGREED', 'REFUSED'].includes(form.broker.answer) ? momentOf(form.broker.answeredAt, broker.answeredAt) : null } });
 const WHEN = 'Type the day and time.', WHY = 'Say why it isn’t the first driver.', later = (typed: string, now: Date) => typed > localText(now.toISOString()) && 'That time hasn’t come yet. Type when it happened.';
+/** Who agreed was cleared: Edit amounts doesn't ask for it again. */
+export const nameless = (saved: Broker) => saved.answer === 'AGREED' && !saved.agreedBy;
 /** The broker's fields, as the dialogs and Edit amounts ask them. */
 export const brokerProblems = (value: Record<string, string>, now = new Date()): Record<string, string> => { const asked = value.answer === 'ASKED', agreed = value.answer === 'AGREED', answered = agreed || value.answer === 'REFUSED';
   return only({ asked: value.answer !== 'NOT_ASKED' && (asked || !!value.asked) && !isAmount(value.asked, 0) && 'Type what you asked for in dollars, like 800.', askedAt: asked && (!value.askedAt ? WHEN : later(value.askedAt, now)),
@@ -354,6 +357,7 @@ export function amountsProblems(form: AmountsForm, data: Pick<RecoveryDetail, 'r
   for (const cost of form.costs) { wrong[`name ${cost.key}`] = cost.kind === 'OTHER' && !cost.name.trim() && 'Name the cost.'; wrong[`amount ${cost.key}`] = !isAmount(cost.amount.trim(), 0) && 'Type the amount in dollars, like 600 or 85.50.'; wrong[`reason ${cost.key}`] = cost.who !== 'FIRST' && !cost.reason.trim() && WHY; }
   const { broker } = form;
   Object.assign(wrong, brokerProblems({ answer: broker.answer, asked: broker.asked.trim(), agreed: broker.agreed.trim(), agreedBy: broker.agreedBy.trim(), askedAt: broker.askedAt ?? localText(data.money.broker.askedAt), answeredAt: broker.answeredAt ?? localText(data.money.broker.answeredAt) }, now));
+  if (nameless(data.money.broker)) delete wrong.agreedBy;
   for (const key of shown) { const choice = form.choices[key]; wrong[`why ${key}`] = !!choice?.who && choice.who !== 'FIRST' && !choice.reason.trim() && WHY; }
   return only(wrong);
 }

@@ -192,7 +192,7 @@ export class PutBackDto extends LoadRecoveryVersionDto { @text() @IsString() @Is
 /** Slice 3b. The broker was asked and hasn't answered: approving anyway is said in words. */
 export class ApproveDto extends LoadRecoveryVersionDto { @IsOptional() @IsBoolean() withoutBroker?: boolean; }
 export class ReopenDto extends LoadRecoveryVersionDto { @text() @IsString() @IsNotEmpty({ message: 'Say why.' }) @MaxLength(300) @NoSsn() reason!: string; }
-export class ClearCostNameDto { @text() @IsString() @IsNotEmpty({ message: 'Say why.' }) @MaxLength(300) @NoSsn() reason!: string; }
+export class ClearNameDto { @text() @IsString() @IsNotEmpty({ message: 'Say why.' }) @MaxLength(300) @NoSsn() reason!: string; }
 /** Slice 6: a receipt of a cost: one PDF, or photos of it. */
 export class ReceiptDto extends ScanUploadDto {}
 export class ClearReceiptDto { @text() @IsString() @IsNotEmpty({ message: 'Say why.' }) @MaxLength(300) @NoSsn() reason!: string; }

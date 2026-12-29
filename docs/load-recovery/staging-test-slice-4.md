@@ -20,11 +20,12 @@
 - [ ] Team lead opens another team's load by its address → "Page not found"
 - [ ] Report the same load number and MC again → "This load may already be reported"
 - [ ] Mark a load as not needed before the group's message is read → no second message
+- [ ] Finished load where the broker agreed to pay more: as the recovery manager who approved, look under More money from the broker → it says whom to ask to clear the name. As the GM, Clear name → gone, also in Earlier approvals; the amounts stay
 - [ ] Remove the bot from the group, report another → the recovery manager gets it in their own Telegram
 - [ ] Send 21 reports within an hour from one account → the last is refused: "You have sent many reports. Call a recovery manager."
 - [ ] A team lead whose team has no dispatcher presses Report a stopped load → whom to call, and no form
 - [ ] IT specialist and claims manager → no Load recovery in the menu, and its address is refused
 
-**Not on staging:** the map (slice 5) and receipts (slice 6) aren't built.
+**The map and receipts** have their own lists: staging-test-slice-5a.md, 5b and 6.
 
 **Send back:** the step number and what you saw, one line each.

@@ -1,10 +1,10 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import type { User } from '../users/user.entity';
-import { approvalsOf, type ApprovedReceipt, approvedMoney, changesOf, clearNames, clearsSomeoneElse, clearsSomeoneElseName, clearsSomeoneElseReceipt, contentOf, finished, isTold, keyOf, missingToApprove, toldOf, type Typed, withReceiptIds } from './approved';
+import { approvalsOf, type ApprovedReceipt, approvedMoney, changesOf, clearAgreed, clearNames, clearsSomeoneElse, clearsSomeoneElseAgreed, clearsSomeoneElseName, clearsSomeoneElseReceipt, contentOf, finished, isTold, keyOf, missingToApprove, toldOf, type Typed, withReceiptIds } from './approved';
 import { FIRST } from './calculation';
 import { firstDriver } from './holders';
-import type { ApproveDto, ClearCostNameDto, ReopenDto, ToldDto } from './load-recovery.dto';
+import type { ApproveDto, ClearNameDto, ReopenDto, ToldDto } from './load-recovery.dto';
 import { addEvent, CHANGED, changeRecovery, type LoadRecoveryRow, lockRecovery, movedVersion, requireLoadRecovery, type Saved } from './store';
 import { savedState, type SavedState, type Worked, workOut } from './worked';
 
@@ -30,6 +30,8 @@ export class LoadRecoveryApprovalsService {
    missing: settling ? missingToApprove(recovery.loadNumber, state, worked) : [],
    /** The Other costs whose name this person can clear. */
    clearNames: [...new Set(costs)].filter(costId => !clearsSomeoneElseName(user, approvals, costId)),
+   /** Whether this person can clear who agreed at the broker. */
+   clearAgreedBy: (!!recovery.brokerAgreedBy || approvals.some(approval => approval.content.broker.agreedBy)) && !clearsSomeoneElseAgreed(user, approvals),
    someoneElse: (event: Typed) => clearsSomeoneElse(user, approvals, event), someoneElseReceipt: (receiptId: string) => clearsSomeoneElseReceipt(user, approvals, receiptId) };
  }
 
@@ -84,7 +86,7 @@ export class LoadRecoveryApprovalsService {
  }
 
  /** An Other cost's name, for good: on the cost and in every approval. The amounts stay. */
- async clearCostName(user: User, id: string, costId: string, dto: ClearCostNameDto): Promise<Saved> {
+ async clearCostName(user: User, id: string, costId: string, dto: ClearNameDto): Promise<Saved> {
   requireLoadRecovery(user);
   return this.db.transaction(async em => {
    const recovery = await lockRecovery(em, id), approvals = await approvalsOf(em, id);
@@ -93,6 +95,20 @@ export class LoadRecoveryApprovalsService {
    if (!onCost && !inApprovals) throw new ConflictException('This name was already cleared.');
    await addEvent(em, user, id, 'NOTE_CLEARED', dto.reason, { what: 'COST_NAME', costId });
    return { id, version: onCost ? await movedVersion(em, id) : recovery.version };
+  });
+ }
+
+ /** Who agreed at the broker, for good: on the load and in every approval. What they agreed to stays. */
+ async clearBrokerName(user: User, id: string, dto: ClearNameDto): Promise<Saved> {
+  requireLoadRecovery(user);
+  return this.db.transaction(async em => {
+   const recovery = await lockRecovery(em, id), approvals = await approvalsOf(em, id);
+   if (clearsSomeoneElseAgreed(user, approvals)) throw new ConflictException(CLEARS_SOMEONE_ELSE);
+   const inApprovals = await clearAgreed(em, user, approvals, dto.reason);
+   if (!recovery.brokerAgreedBy && !inApprovals) throw new ConflictException('This name was already cleared.');
+   if (recovery.brokerAgreedBy) await em.query(`UPDATE load_recoveries SET "brokerAgreedBy" = NULL WHERE id = $1`, [id]);
+   await addEvent(em, user, id, 'NOTE_CLEARED', dto.reason, { what: 'BROKER_NAME' });
+   return { id, version: recovery.brokerAgreedBy ? await movedVersion(em, id) : recovery.version };
   });
  }
 }

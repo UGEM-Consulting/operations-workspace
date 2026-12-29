@@ -62,6 +62,7 @@ describe('load recovery words', () => {
     assert.equal(says({ askedCents: 80000 }, {}, 'BROKER_ASKED'), 'Asked the broker for $800.00 more'); assert.equal(says({ answer: 'AGREED', agreedCents: 50000 }, {}, 'BROKER_ANSWERED'), 'Broker agreed to $500.00 more'); assert.equal(says({ answer: 'REFUSED' }, {}, 'BROKER_ANSWERED'), 'Broker refused to pay more');
   });
   it('names a receipt by its kind of cost, and says how many a cost has', () => {
+    assert.equal(eventTitle(event({ kind: 'NOTE_CLEARED', metadata: { what: 'BROKER_NAME' } })), 'Name of who agreed at the broker cleared');
     const metadata = { cost: 'OTHER', number: 2, receiptId: 'r' }; assert.equal(eventTitle(event({ kind: 'RECEIPT_ADDED', metadata })), 'Other cost receipt 2 added'); assert.equal(eventTitle(event({ kind: 'RECEIPT_CLEARED', metadata: { ...metadata, cost: 'TOW' } })), 'Tow receipt 2 cleared');
     const kept = { clearedAt: null }, gone = { clearedAt: '2026-12-28T17:00:00.000Z' };
     assert.deepEqual([[[kept], true], [[kept, kept, gone], false], [[], true], [[gone], true], [[gone], false], [[gone, gone], false], [[], false]].map(([all, takes]) => receiptsWords(all as never, takes as boolean)), ['1 receipt', '2 receipts', 'Add receipt', 'Add receipt', '1 receipt cleared', '2 receipts cleared', '']);

@@ -34,7 +34,7 @@ type Open = { kind: 'edit'; focus?: string } | { kind: 'not-needed' } | { kind: 
   | { kind: 'price-miles'; /** From a dialog the page's menu opened. */ menu?: boolean } | { kind: 'ask' } | { kind: 'answer' | 'give' | 'remove'; driver: RecoveryDriver; /** From the row's menu. */ menu?: boolean } | { kind: 'change' } | { kind: 'delivered' } | { kind: 'broker' } | { kind: 'not-delivered' }
   | { kind: 'stopped' | 'did-not-go' | 'put-back' } | { kind: 'continue' | 'carrier'; edit?: boolean }
   | { kind: 'receipts'; costId: string; /** From one approval: only what it was based on. */ approval?: Approval } | { kind: 'clear-receipt'; receipt: Receipt; /** The dialog it was opened from. */ back: Open }
-  | { kind: 'approve' | 'reopen' } | { kind: 'told'; id: string } | { kind: 'approval'; approval: Approval } | { kind: 'clear-name'; costId: string };
+  | { kind: 'approve' | 'reopen' } | { kind: 'told'; id: string } | { kind: 'approval'; approval: Approval } | { kind: 'clear-name'; /** None: who agreed at the broker. */ costId: string | null };
 /** Opened from the page's own menu, whose item is gone when they close: the focus goes to the title. */
 const FROM_MENU = ['not-delivered', 'not-needed', 'stopped', 'did-not-go', 'put-back', 'continue', 'carrier', 'reopen'];
 
@@ -195,8 +195,9 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
     {open?.kind === 'approval' && <ApprovalDialog data={data} approval={open.approval} onClose={close} onClearName={costId => setOpen({ kind: 'clear-name', costId })} onReceipts={costId => setOpen({ kind: 'receipts', costId, approval: open.approval })} />}
     {open?.kind === 'receipts' && data.receipts && <ReceiptsDialog {...ways} data={open.approval ? asApproved(data, open.approval) : data} costId={open.costId} onClose={open.approval ? () => setOpen({ kind: 'approval', approval: open.approval! }) : close} onClear={receipt => setOpen({ kind: 'clear-receipt', receipt, back: open })} />}
     {open?.kind === 'clear-receipt' && <ClearReceiptDialog {...ways} receipt={open.receipt} onClose={() => setOpen(open.back)} />}
-    {open?.kind === 'clear-name' && <AskDialog title="Clear this cost’s name?" submit="Clear name" sending="Clearing…" danger onClose={close} onReload={reload}
-      onSend={form => send(`costs/${open.costId}/clear-name`, { reason: form.reason }, 'Name cleared')} description="The name is removed for good, also in the approvals. The amount and who pays it stay. The history says you cleared it.">
+    {open?.kind === 'clear-name' && <AskDialog title={open.costId ? 'Clear this cost’s name?' : 'Clear who agreed at the broker?'} submit="Clear name" sending="Clearing…" danger onClose={close} onReload={reload}
+      onSend={form => send(`${open.costId ? `costs/${open.costId}` : 'broker'}/clear-name`, { reason: form.reason }, 'Name cleared')}
+      description={`The name is removed for good, also in the approvals. ${open.costId ? 'The amount and who pays it stay.' : 'What the broker agreed to and when stay.'} The history says you cleared it.`}>
       <Textarea name="reason" label="Why" rows={2} required maxLength={300} hint="Don’t repeat the name." />
     </AskDialog>}
     {open?.kind === 'remove' && <AskDialog title={`Remove ${open.driver.name ?? 'this driver'}?`} submit="Remove" sending="Removing…" danger onClose={close} onReload={reload}

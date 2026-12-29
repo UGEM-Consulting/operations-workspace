@@ -13,8 +13,8 @@ export interface ApprovedReceipt { id: string; number: number; pages: number; by
 type Kept = { addedBy: string | null; reasonCleared?: Cleared; nameCleared?: Cleared };
 /** One driver's terms as they were approved. Their row says who they are; no name is kept here. */
 export type ApprovedTerms = Pick<DriverRow, 'id' | 'miles' | 'agreedCents' | 'payCents' | 'emptyMiles' | 'emptyRateCents' | 'keepsPercent'>;
-/** All of an approval. Its amounts never change: Clear empties a reason or an Other cost's name, and nothing else is ever written. */
-export interface Content { priceCents: number; wholeMiles: number; milesDriven: number; drivers: ApprovedTerms[]; costs: (SavedCost & Kept & { receipts?: ApprovedReceipt[] })[]; choices: (SavedChoice & Kept)[]; broker: Broker; amounts: Amounts }
+/** All of an approval. Its amounts never change: Clear empties a reason, an Other cost's name or who agreed at the broker, and nothing else is ever written. */
+export interface Content { priceCents: number; wholeMiles: number; milesDriven: number; drivers: ApprovedTerms[]; costs: (SavedCost & Kept & { receipts?: ApprovedReceipt[] })[]; choices: (SavedChoice & Kept)[]; broker: Broker & { agreedByCleared?: Cleared }; amounts: Amounts }
 export interface ApprovalRow { id: string; number: number; content: Content; approvedBy: string | null; by: string | null; approvedAt: Date }
 export interface Told { approvalId: string; driverId: string; toldAt: Date; how: string; disputed: boolean; said: string | null; /** Moves with every correction and every Clear. */ version: number; by: string | null }
 
@@ -82,6 +82,14 @@ export async function clearReasons(em: Q, user: User, approvals: ApprovalRow[], 
 export async function clearNames(em: Q, user: User, approvals: ApprovalRow[], costId: string, why: string) {
  const found = approvals.filter(approval => namesCost(approval, costId));
  for (const approval of found) { for (const cost of approval.content.costs) if (cost.id === costId) { cost.name = null; cost.nameCleared = { by: user.id, at: new Date().toISOString(), why }; } await keep(em, approval); }
+ return found.length > 0;
+}
+/** Who agreed at the broker: a person outside the company, so clearable as an Other cost's name is. */
+export const clearsSomeoneElseAgreed = (user: User, approvals: ApprovalRow[]) => approvals.some(approval => mine(user, approval) && !!approval.content.broker.agreedBy);
+/** Empties who agreed at the broker in every approval; false when none had it. */
+export async function clearAgreed(em: Q, user: User, approvals: ApprovalRow[], why: string) {
+ const found = approvals.filter(approval => approval.content.broker.agreedBy);
+ for (const approval of found) { approval.content.broker = { ...approval.content.broker, agreedBy: null, agreedByCleared: { by: user.id, at: new Date().toISOString(), why } }; await keep(em, approval); }
  return found.length > 0;
 }
 const holding = (approval: ApprovalRow, receiptId: string) => approval.content.costs.flatMap(cost => cost.receipts ?? []).find(receipt => receipt.id === receiptId);

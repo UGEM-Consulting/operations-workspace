@@ -16,7 +16,7 @@ export class LoadRecoveryApprovals1794050000000 implements MigrationInterface {
  }
  async down(q: QueryRunner): Promise<void> {
   const [found] = await q.query(`SELECT EXISTS(SELECT 1 FROM load_recovery_approvals) OR EXISTS(SELECT 1 FROM load_recovery_told) OR EXISTS(SELECT 1 FROM load_recoveries WHERE status = 'FINISHED')
-   OR EXISTS(SELECT 1 FROM load_recovery_events WHERE kind IN ('APPROVED','REOPENED','DRIVER_TOLD') OR metadata->>'what' = 'COST_NAME') AS found`);
+   OR EXISTS(SELECT 1 FROM load_recovery_events WHERE kind IN ('APPROVED','REOPENED','DRIVER_TOLD') OR metadata->>'what' IN ('COST_NAME','BROKER_NAME')) AS found`);
   if (found.found) throw new Error('Refusing to roll back while a load recovery is finished, or its amounts were ever approved.');
   await q.query(`DROP TABLE load_recovery_told, load_recovery_approvals`);
  }
