@@ -20,7 +20,7 @@ import { PageHeader } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { AmountsCard, BrokerCard, BrokerDialog } from './amounts';
 import { ApprovalAlert, ApprovalDialog, ApproveDialog, DriverToldCard, ReopenDialog, ToldDialog } from './approval';
-import { copyText } from './approved';
+import { ASK_SOMEONE_ELSE, copyText } from './approved';
 import { CarrierCard, DriversAsked, DrivingCard, EarlierCard, PriceMilesCard, RecoveryDriverCard } from './cards';
 import { AskedDriverDialog, ChangeDriverDialog, DeliveredDialog, GiveLoadDialog, NotDeliveredDialog, PriceMilesDialog } from './dialogs';
 import { EditDetailsDialog, isStale, RecoveryWarningList, Refusal } from './form';
@@ -54,9 +54,11 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
   const send = async (path: string, body: Record<string, unknown>, says: string) => { await mutate(`load-recoveries/${recovery.id}/${path}`, 'POST', body); finish(says); };
   /** Something is missing: the focus goes to the list that names it, instead of a dialog that can't go on. */
   function approve() { if (data.missing.length) { missing.current?.focus(); missing.current?.scrollIntoView({ block: 'center' }); } else setOpen({ kind: 'approve' }); }
+  /** What is copied, with the time of the approval as this person reads it. */
+  const words = () => copyText(data, iso => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)));
   async function copy() {
     setCopied(null);
-    try { await navigator.clipboard.writeText(copyText(data, iso => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)))); setCopied('yes'); }
+    try { await navigator.clipboard.writeText(words()); setCopied('yes'); }
     catch { setCopied('no'); }
   }
   async function act(path: 'start' | 'manager', says: string) {
@@ -131,7 +133,7 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
       : <Stepper steps={STEPS} current={stepOf(recovery.status)} done={recovery.status === 'FINISHED'} label="Where this load recovery is" />}
     <Refusal message={error} />
     {stale && <Button variant="outline" disabled={busy} onClick={reload}>Reload</Button>}
-    <div role="status" className="empty:hidden">{copied === 'yes' && <Alert tone="success" title="Copied"><p>Send it to whoever pays the drivers.</p></Alert>}{copied === 'no' && <Alert tone="danger" title="Not copied"><p>Your browser didn’t allow it. Press Copy amounts again.</p></Alert>}</div>
+    <div role="status" className="empty:sr-only">{copied === 'yes' && <Alert tone="success" title="Copied"><p>Send it to whoever pays the drivers.</p></Alert>}{copied === 'no' && <Alert tone="danger" title="Not copied"><p>Your browser didn’t allow it. Select the text below and copy it yourself.</p><p className="mt-2 select-all whitespace-pre-line break-words">{words()}</p></Alert>}</div>
     <RecoveryWarningList warnings={data.warnings} />
     <div className={isNew || priceMiles || holder || told ? `grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start${leads ? ' xl:grid-rows-[auto_1fr]' : ''}` : 'space-y-6'}>
       {settling && <div className="min-w-0 space-y-6"><ApprovalAlert data={data} />{told && <div className="xl:hidden">{told}</div>}{amounts}{before}</div>}
@@ -152,7 +154,7 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
         <Card><CardHeader title="History" actions={<Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => setOpen({ kind: 'note' })}><Plus aria-hidden="true" className="size-4" />Add note</Button>} />
           <CardBody><Timeline items={data.events.map(event => ({ id: event.id, title: eventTitle(event),
             meta: <>{event.by ?? 'Someone'} · <LocalTime iso={event.createdAt} format="dayTime" />{event.kind === 'NOTE' && <> · {event.shared ? 'Dispatch, team leads and Safety can see this' : 'Only recovery managers, the GM and administrators'}</>}
-              {event.clearable && <> <Button size="sm" variant="ghost" className="max-sm:min-h-10" aria-label={`Clear ${typed(event)}: ${eventTitle(event)}, ${event.by ?? 'someone'}`} onClick={() => setOpen({ kind: 'clear', event })}>Clear {typed(event)}</Button></>}{event.someoneElse && <> · You approved these amounts, so someone else clears this</>}</>,
+              {event.clearable && <> <Button size="sm" variant="ghost" className="max-sm:min-h-10" aria-label={`Clear ${typed(event)}: ${eventTitle(event)}, ${event.by ?? 'someone'}`} onClick={() => setOpen({ kind: 'clear', event })}>Clear {typed(event)}</Button></>}{event.someoneElse && <> · {ASK_SOMEONE_ELSE}</>}</>,
             body: event.clearedAt ? <span className="text-muted-foreground">{typed(event) === 'reason' ? 'Reason' : 'Note'} cleared by {event.clearedBy ?? 'someone'}, <LocalTime iso={event.clearedAt} format="dayTime" />{event.clearReason && <span className="block">Why: {event.clearReason}</span>}</span>
               : event.kind === 'NOTE_CLEARED' && event.body ? `Why: ${event.body}` : event.body ?? eventDetail(event) }))} /></CardBody></Card>
       </div>

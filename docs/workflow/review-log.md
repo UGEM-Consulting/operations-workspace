@@ -1432,6 +1432,23 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-29 | S98 slice 3a | database | db-integrity | Later | One page open starts many queries on a pool of 10; the amounts now read one after another | open |
 | 2026-12-29 | S98 slice 3a | architect | duplicated-rule | Later | The percent split written twice; transactions outside changeRecovery | open |
 | 2026-12-29 | S98 slice 3a | architect | demo-gap | Later | No moved extra pay or empty miles in the demo | open |
+| 2026-12-29 | S98 slice 3b | engineer, architect, tests | duplicated-rule | Should fix | Copy amounts names a rate cut nobody paid on an undelivered load | fixed |
+| 2026-12-29 | S98 slice 3b | engineer, privacy, security | stale-version | Should fix | Driver told overwrites a newer record and restores cleared text | fixed |
+| 2026-12-29 | S98 slice 3b | ux, wording | missing-state | Should fix | Copy amounts has no way by hand when the browser refuses | fixed |
+| 2026-12-29 | S98 slice 3b | engineer | missing-state | Should fix | Truck refusal says to put back after an approval | fixed |
+| 2026-12-29 | S98 slice 3b | accessibility | accessibility | Should fix | Copy result’s status region hidden while empty | fixed |
+| 2026-12-29 | S98 slice 3b | wording | wording | Should fix | Approver not told who can clear | fixed |
+| 2026-12-29 | S98 slice 3b | wording | wording | Should fix | Told correction reads as a changed amount | fixed |
+| 2026-12-29 | S98 slice 3b | wording | wording | Should fix | “A former user” beside “someone who left” | fixed |
+| 2026-12-29 | S98 slice 3b | tests | test-gap | Should fix | Clearing, told minute, undelivered approval, who is told, Reopen version untested | fixed |
+| 2026-12-29 | S98 slice 3b | privacy | privacy-scope | Later | Area doc says approvals hold no names | fixed |
+| 2026-12-29 | S98 slice 3b | architect | deploy-overlap | Later | Stored approval shape permanent, not written down | fixed |
+| 2026-12-29 | S98 slice 3b | ux | missing-state | Later | Finished list doesn’t show a driver not told | open |
+| 2026-12-29 | S98 slice 3b | wording | wording | Later | Earlier approvals omits the truck owner and “pays” | fixed |
+| 2026-12-29 | S98 slice 3b | architect | duplicated-rule | Later | Editable states and choices with no usual receiver written twice (TOLD_HOW fixed) | open |
+| 2026-12-29 | S98 slice 3b | accessibility | accessibility | Later | Link underline only on hover; Clear name’s label | fixed |
+| 2026-12-29 | S98 slice 3b | ux | demo-gap | Later | Two approve dialog states not in the demo | open |
+| 2026-12-29 | S98 slice 3b | tests | test-gap | Later | No form-values rows for how and said | fixed |
 
 ## Proposed checks
 
@@ -1689,6 +1706,12 @@ From S98 slice 3a (Dec 29):
 - **privacy-scope:** every free-text Why or note field in Load recovery has the “No medical details” hint (also S98 slice 2b).
 - **duplicated-rule:** one table test over every route that changes pay, miles, price or the broker’s answer: no saved choice has a zero amount after it; built with the fixes, add a new route to it.
 - **wording:** the proposed expected sentence in form-values.json also catches the miles message that drifted (also S98 slices 1a, 2a and 2b).
+
+From S98 slice 3b (Dec 29):
+- **test-gap:** build the proposed check that fails when a load recovery DTO field has no row in form-values.json (S98 slices 2a, 3a, 3b).
+- **test-gap:** build the proposed table putting every changing route in its suite’s older-version test (S98 slices 2a, 2b, 3b: Reopen).
+- **duplicated-rule:** for every amounts fixture, pay less “taken off” plus “added” in copyText equals what the driver gets (S98 slices 3a, 3b).
+- **accessibility:** a script that fails on role="status" with empty:hidden, if it repeats (S98 slice 3b).
 
 From S98 slice 2a (Dec 29):
 - **accessibility:** build the focus check on cancelling a dialog opened from a row’s menu (also S83 slice 2, S85 slice 3, S92 design, S92 slice 1, S98 slice 1a).

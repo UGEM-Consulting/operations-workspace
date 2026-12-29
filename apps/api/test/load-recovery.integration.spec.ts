@@ -176,7 +176,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     const missing = randomUUID();
     await agents.riley.get(`/api/load-recoveries/${missing}`).set(headers).expect(404);
     await send('patch', `/${missing}`, { ...form(), version: 1 }, 404);
-    for (const [path, body] of [['start', { version: 1 }], ['manager', { version: 1 }], ['not-needed', { version: 1, reason: 'Fixed' }], ['approve', { version: 1 }], ['reopen', { version: 1, reason: 'Late bill' }], ['told', { approvalId: missing, driverId: missing, toldAt: '2026-01-02T16:10:00.000Z', how: 'PHONE' }], [`costs/${missing}/clear-name`, { reason: 'A name' }], ['calculate', {}], ['drivers', { ...jo(), version: 1 }], ['delivered', { version: 1, deliveredAt: '2026-01-02T08:00' }], ['not-delivered', { version: 1, reason: 'Lost' }], ['notes', { note: 'Fictional' }], ['notes/clear', { reason: 'Wrong' }], [`drivers/${missing}/stopped`, { ...stop(), version: 1 }], [`drivers/${missing}/did-not-go`, { version: 1, reason: 'No' }], ['first-continues', { ...going(), version: 1 }], ['first-stopped', { ...stop({ pay: undefined }), version: 1 }], ['carrier', { ...carrying(), version: 1 }], ['put-back', { version: 1, reason: 'No' }], ['amounts/calculate', { ...amounts(null), version: 1 }]] as [string, Row][]) await send('post', `/${missing}/${path}`, body, 404);
+    for (const [path, body] of [['start', { version: 1 }], ['manager', { version: 1 }], ['not-needed', { version: 1, reason: 'Fixed' }], ['approve', { version: 1 }], ['reopen', { version: 1, reason: 'Late bill' }], ['told', { approvalId: missing, driverId: missing, toldAt: '2026-01-02T16:10:00.000Z', how: 'PHONE', toldVersion: 0 }], [`costs/${missing}/clear-name`, { reason: 'A name' }], ['calculate', {}], ['drivers', { ...jo(), version: 1 }], ['delivered', { version: 1, deliveredAt: '2026-01-02T08:00' }], ['not-delivered', { version: 1, reason: 'Lost' }], ['notes', { note: 'Fictional' }], ['notes/clear', { reason: 'Wrong' }], [`drivers/${missing}/stopped`, { ...stop(), version: 1 }], [`drivers/${missing}/did-not-go`, { version: 1, reason: 'No' }], ['first-continues', { ...going(), version: 1 }], ['first-stopped', { ...stop({ pay: undefined }), version: 1 }], ['carrier', { ...carrying(), version: 1 }], ['put-back', { version: 1, reason: 'No' }], ['amounts/calculate', { ...amounts(null), version: 1 }]] as [string, Row][]) await send('post', `/${missing}/${path}`, body, 404);
     await send('patch', `/${missing}/amounts`, { ...amounts(null), version: 1 }, 404); await send('patch', `/${missing}/broker`, { ...AGREED, version: 1 }, 404);
   });
 
@@ -955,7 +955,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   const PAST = '2026-01-02T16:10:00.000Z', delivered = async (over: Row = {}, terms: Row = {}) => { const made = await given(); await send('post', `/${made.id}/delivered`, { deliveredAt: '2026-01-02T08:00', version: 4 }, 200); await save(made.id, ended(made.driver, { costs: [PARKING, TOW], broker: AGREED, ...over }, terms)); return made; };
   const approve = async (id: string, status = 200, over: Row = {}, key: Key = 'riley') => (await send('post', `/${id}/approve`, { version: await version(id), ...over }, status, key)).body;
   const reopen = async (id: string, reason = 'Hotel bill came late', key: Key = 'riley') => (await send('post', `/${id}/reopen`, { version: await version(id), reason }, 200, key)).body;
-  const told = async (id: string, over: Row = {}) => { const newest = (await get(`/${id}`)).approvals.at(-1); return { approvalId: newest.id, driverId: newest.tell[0].driverId, toldAt: new Date().toISOString(), how: 'PHONE', ...over }; };
+  const told = async (id: string, over: Row = {}) => { const newest = (await get(`/${id}`)).approvals.at(-1); const driverId = over.driverId ?? newest.tell[0].driverId; return { approvalId: newest.id, driverId, toldVersion: newest.tell.find((one: Row) => one.driverId === driverId)?.told?.version ?? 0, toldAt: new Date().toISOString(), how: 'PHONE', ...over }; };
   const stored = () => db.query('SELECT number, content, "approvedBy" FROM load_recovery_approvals ORDER BY number');
   const HOTEL = { kind: 'HOTEL', amount: '300', who: 'FIRST' };
   /** Edit amounts again with the saved costs, and more. */
@@ -983,6 +983,16 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     const { id } = await delivered(), v = await version(id); await refused(id, 'post', '/approve', { version: v - 1 }); await refused(id, 'post', '/reopen', { reason: 'No', version: v });
     const both = await Promise.all((['riley', 'gm'] as Key[]).map(key => agents[key].post(`/api/load-recoveries/${id}/approve`).set(headers).send({ version: v })));
     expect(both.map(answer => answer.status).sort()).toEqual([200, 409]); expect(await stored()).toHaveLength(1);
+    // A page from before the approval can't reopen it.
+    await refused(id, 'post', '/reopen', { reason: 'No', version: v }); await reopen(id);
+  });
+
+  it('approves a load that wasn’t delivered once someone was chosen for what the broker still pays', async () => {
+    const { id, driver } = await given(), terms = { miles: '200', pay: '1200', emptyMiles: '', emptyRate: '' }, cut = { kind: 'RATE_CUT', amount: '500', who: 'FIRST' };
+    await send('post', `/${id}/not-delivered`, { reason: 'The broker cancelled it', miles: '200', pay: '1200', version: 4 }, 200); await save(id, amounts(driver, { costs: [cut] }, terms));
+    expect((await get(`/${id}`)).missing).toEqual([{ what: 'NOBODY_CHOSEN', about: 'NOBODY_DROVE', driverId: null }]); await refused400(id, 'post', '/approve', { version: await version(id) }, 'Something is missing');
+    const [{ id: costId }] = (await money(id)).costs; await save(id, amounts(driver, { costs: [{ ...cut, id: costId }], choices: [{ about: 'NOBODY_DROVE', who: 'COMPANY', reason: 'Sam is paid for their miles' }] }, terms));
+    await approve(id); const [one] = (await get(`/${id}`)).approvals; expect(one.amounts).toMatchObject({ companyGetsCents: 100000, undecidedCents: 0, cutCents: 50000, cuts: [{ id: costId, paidCents: 0 }] });
   });
 
   it('names everything missing before approval, and refuses until it is there', async () => {
@@ -1032,13 +1042,36 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     let page = await get(`/${id}`); expect(page.approvals[0].tell[0].told).toMatchObject({ how: 'PHONE', disputed: true, said: 'Says the parking was not theirs.', by: 'Riley Stone' }); expect(page.recovery.version).toBe(v);
     expect(page.events[0]).toMatchObject({ kind: 'DRIVER_TOLD', driver: 'Sam Rivera', body: 'Says the parking was not theirs.', metadata: { approval: 1, getsCents: 204000, how: 'PHONE', disputed: true } });
     // The same again is nothing new; a correction is a line of its own, without the same words twice.
-    const count = page.events.length; await send('post', `/${id}/told`, { ...said, disputed: true, said: 'Says the parking was not theirs.' }, 200); expect((await get(`/${id}`)).events).toHaveLength(count);
-    await send('post', `/${id}/told`, { ...said, how: 'IN_PERSON', disputed: false, said: 'Says the parking was not theirs.' }, 200); expect((await history(id, 'DRIVER_TOLD'))[0]).toMatchObject({ body: null, metadata: { corrected: true, disputed: false } });
+    const count = page.events.length; await send('post', `/${id}/told`, { ...said, toldVersion: 1, disputed: true, said: 'Says the parking was not theirs.' }, 200); expect((await get(`/${id}`)).events).toHaveLength(count);
+    // A page from before it was recorded can't write over it.
+    await refused(id, 'post', '/told', said);
+    await send('post', `/${id}/told`, { ...said, toldVersion: 1, how: 'IN_PERSON', disputed: false, said: 'Says the parking was not theirs.' }, 200); expect((await history(id, 'DRIVER_TOLD'))[0]).toMatchObject({ body: null, metadata: { corrected: true, disputed: false } });
     await reopen(id); await refused(id, 'post', '/told', said); await approve(id); await refused(id, 'post', '/told', said);
     page = await get(`/${id}`); expect(page.approvals.map((one: { tell: Row[] }) => !!one.tell[0].told)).toEqual([true, false]);
   });
 
-  it('tells a recovery driver who pays a cost, has a percent kept or owes, too', async () => {
+  it('counts the minute of the approval itself as after it, and not the one before', async () => {
+    const { id } = await delivered(); await approve(id); await db.query(`UPDATE load_recovery_approvals SET "approvedAt" = date_trunc('minute', now() - interval '1 hour') + interval '40 seconds'`);
+    const said = await told(id), minute = Math.floor(new Date((await get(`/${id}`)).approvals[0].approvedAt).getTime() / 60_000) * 60_000;
+    await refused400(id, 'post', '/told', { ...said, toldAt: new Date(minute - 60_000).toISOString() }, 'before these amounts were approved'); await send('post', `/${id}/told`, { ...said, toldAt: new Date(minute).toISOString() }, 200);
+  });
+
+  it('never brings back what a driver said once it was cleared, from a dialog opened before', async () => {
+    const { id } = await delivered(); await approve(id, 200, {}, 'gm'); await send('post', `/${id}/told`, await told(id, { said: 'Was in hospital' }), 200);
+    const opened = await told(id, { how: 'IN_PERSON', said: 'Was in hospital' }), [event] = await history(id, 'DRIVER_TOLD'); await send('post', `/${id}/notes/clear`, { eventId: event.id, reason: 'Medical details' }, 200);
+    await refused(id, 'post', '/told', opened); expect(JSON.stringify([await db.query('SELECT * FROM load_recovery_told'), await db.query('SELECT * FROM load_recovery_events')])).not.toContain('hospital');
+    await send('post', `/${id}/told`, await told(id, { how: 'IN_PERSON' }), 200);
+  });
+
+  it('tells a recovery driver who pays a cost and owes, though nothing is kept from their pay', async () => {
+    const { id, driver } = await given(); await send('post', `/${id}/drivers/${driver}/stopped`, stop({ version: 4 }), 200); await send('post', `/${id}/not-delivered`, { reason: 'The broker cancelled it', version: await version(id) }, 200);
+    const jo = (await get(`/${id}`)).earlier[0], terms = { miles: String(jo.miles), pay: String(jo.payCents / 100), emptyMiles: '', emptyRate: '' };
+    await save(id, amounts(driver, { costs: [{ kind: 'REPAIR', amount: '4000', who: driver, reason: 'Their own truck' }], choices: [{ about: 'NOBODY_DROVE', who: 'COMPANY', reason: 'Sam is paid for their miles' }] }, terms)); await approve(id);
+    const page = await get(`/${id}`); expect(page.approvals[0].tell.map((one: Row) => one.id)).toEqual(['FIRST', driver]); expect(page.money.amounts.people[1]).toMatchObject({ costsCents: 400000, keptCents: 0 }); expect(page.money.amounts.people[1].getsCents).toBeLessThan(0);
+    await send('post', `/${id}/told`, await told(id, { driverId: driver }), 200);
+  });
+
+  it('tells a recovery driver who has a percent kept, too', async () => {
     const { id, driver } = await delivered({}, { keeps: '35' }); await approve(id); expect((await get(`/${id}`)).approvals[0].tell.map((one: Row) => one.id)).toEqual(['FIRST', driver]);
     await send('post', `/${id}/told`, await told(id, { driverId: driver }), 200); expect((await history(id, 'DRIVER_TOLD'))[0].driver).toBe('Jo Kim');
   });
@@ -1048,7 +1081,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     await reopen(id); await more(id, driver, [HOTEL]); await approve(id);
     const page = await get(`/${id}`), other = page.money.costs.find((cost: Row) => cost.kind === 'OTHER').id, tow = page.events.find((event: Row) => event.body === TOW.reason), said = page.events.find((event: Row) => event.body === 'Was in hospital'), before = await stored();
     expect([tow.clearable, tow.someoneElse, said.clearable, page.clearNames]).toEqual([false, true, false, []]);
-    for (const event of [tow, said]) expect((await refused(id, 'post', '/notes/clear', { eventId: event.id, reason: 'Medical details' }) as unknown as { body: Row }).body.message).toContain('someone else clears this'); await refused(id, 'post', `/costs/${other}/clear-name`, { reason: 'A name' });
+    for (const event of [tow, said]) expect((await refused(id, 'post', '/notes/clear', { eventId: event.id, reason: 'Medical details' }) as unknown as { body: Row }).body.message).toContain('ask another recovery manager'); await refused(id, 'post', `/costs/${other}/clear-name`, { reason: 'A name' });
     const seen = await get(`/${id}`, 'gm'); expect([seen.clearNames, seen.events.find((event: Row) => event.id === tow.id).clearable]).toEqual([[other], true]);
     for (const event of [tow, said]) await send('post', `/${id}/notes/clear`, { eventId: event.id, reason: 'Medical details' }, 200, 'gm');
     await send('post', `/${id}/costs/${other}/clear-name`, { reason: 'Names a relative' }, 200, 'gm'); await refused(id, 'post', `/costs/${other}/clear-name`, { reason: 'Again' }, 'gm');
@@ -1056,6 +1089,29 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     for (const [index, one] of after.entries()) { expect(one.content.amounts).toEqual(before[index].content.amounts); const line = one.content.costs.find((cost: Row) => cost.kind === 'TOW'); expect(line).toMatchObject({ amountCents: 60000, who: 'COMPANY', reason: null, addedBy: users.riley.id, reasonCleared: { by: users.gm.id, why: 'Medical details' } }); expect(one.content.costs.find((cost: Row) => cost.id === other)).toMatchObject({ name: null, nameCleared: { by: users.gm.id, why: 'Names a relative' } }); }
     // Another recovery manager's own approval isn't Riley's: a reason only the GM's approval names, Riley may clear.
     const { id: theirs } = await delivered(); await approve(theirs, 200, {}, 'gm'); const reason = (await history(theirs)).find((event: Row) => event.body === TOW.reason); await send('post', `/${theirs}/notes/clear`, { eventId: reason.id, reason: 'Medical details' }, 200);
+  });
+
+  it('clears why extra pay and the broker’s money were moved inside approvals too', async () => {
+    const choices = (driver: string) => [{ about: 'EXTRA', driverId: driver, who: 'COMPANY', reason: 'Says they were ill' }, { about: 'BROKER', who: 'COMPANY', reason: 'Ill as well' }];
+    const { id, driver } = await delivered(); await save(id, ended(driver, { costs: [TOW], broker: AGREED, choices: choices(driver) })); await approve(id); const before = await stored(), events = (await history(id)).filter((event: Row) => /ill/i.test(String(event.body ?? ''))); expect(events).toHaveLength(2);
+    for (const event of events) { await refused(id, 'post', '/notes/clear', { eventId: event.id, reason: 'Medical details' }); await send('post', `/${id}/notes/clear`, { eventId: event.id, reason: 'Medical details' }, 200, 'gm'); }
+    const [after] = await stored(); expect(JSON.stringify(after)).not.toMatch(/\bill\b/i); expect(after.content.amounts).toEqual(before[0].content.amounts); for (const choice of after.content.choices) expect(choice).toMatchObject({ reason: null, reasonCleared: { by: users.gm.id, why: 'Medical details' } });
+  });
+
+  it('clears an Other cost’s name on a draft, after the cost was removed, and only on its own recovery', async () => {
+    const TAXI = { kind: 'OTHER', name: 'Taxi for Sam’s wife', amount: '40', who: 'FIRST' }, { id, driver } = await delivered({ costs: [TAXI] }), opened = await version(id), [cost] = (await money(id)).costs;
+    // On a draft the version moves, so an Edit amounts opened before can't save the name again.
+    await send('post', `/${id}/costs/${cost.id}/clear-name`, { reason: 'Names a relative' }, 200); expect(await version(id)).toBe(opened + 1); await refused(id, 'patch', '/amounts', { ...ended(driver, { costs: [{ ...TAXI, id: cost.id }], broker: AGREED }), version: opened }); expect((await money(id)).costs[0].name).toBeNull();
+    const { id: other, driver: jo } = await delivered({ costs: [TAXI] }), [theirs] = (await money(other)).costs; await refused(id, 'post', `/costs/${theirs.id}/clear-name`, { reason: 'Not here' }); expect((await money(other)).costs[0].name).toBe(TAXI.name);
+    await approve(other); await reopen(other); await save(other, ended(jo, { costs: [], broker: AGREED })); expect((await get(`/${other}`, 'gm')).clearNames).toEqual([theirs.id]);
+    await send('post', `/${other}/costs/${theirs.id}/clear-name`, { reason: 'Names a relative' }, 200, 'gm'); expect(JSON.stringify(await stored())).not.toContain('Taxi');
+  });
+
+  it('says an approved truck can’t be corrected any more, instead of asking to put the load back', async () => {
+    const made = await start(); await send('patch', `/${made.id}/price-miles`, { ...trip(), version: 1 }, 200); await send('post', `/${made.id}/first-continues`, { ...going(), version: 2 }, 200);
+    await send('post', `/${made.id}/delivered`, { deliveredAt: '2026-01-02T08:00', version: await version(made.id) }, 200); const saved = await get(`/${made.id}`);
+    await refused400(made.id, 'patch', '', { ...form({ truckNumber: '999' }), version: saved.recovery.version }, 'put the load back');
+    await approve(made.id); await reopen(made.id); await refused400(made.id, 'patch', '', { ...form({ truckNumber: '999' }), version: await version(made.id) }, 'approved once');
   });
 
   it('refuses to roll slice 3b back while anything of its own exists, then rolls back and forward again', async () => {

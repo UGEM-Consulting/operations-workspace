@@ -11,7 +11,7 @@ export class LoadRecoveryApprovals1794050000000 implements MigrationInterface {
   await q.query(`CREATE TABLE load_recovery_approvals (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "recoveryId" uuid NOT NULL REFERENCES load_recoveries(id), number integer NOT NULL CHECK (number > 0),
    content jsonb NOT NULL, "approvedBy" uuid NULL REFERENCES users(id) ON DELETE SET NULL, "approvedAt" timestamptz NOT NULL DEFAULT now(), CONSTRAINT "UQ_load_recovery_approvals_number" UNIQUE ("recoveryId", number))`);
   await q.query(`CREATE TABLE load_recovery_told (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "approvalId" uuid NOT NULL REFERENCES load_recovery_approvals(id), "driverId" uuid NOT NULL REFERENCES load_recovery_drivers(id),
-   "toldAt" timestamptz NOT NULL, how varchar(10) NOT NULL CHECK (how IN ('IN_PERSON','PHONE','WRITING')), disputed boolean NOT NULL DEFAULT false, said varchar(300) NULL,
+   "toldAt" timestamptz NOT NULL, how varchar(10) NOT NULL CHECK (how IN ('IN_PERSON','PHONE','WRITING')), disputed boolean NOT NULL DEFAULT false, said varchar(300) NULL, version integer NOT NULL DEFAULT 1,
    "createdBy" uuid NULL REFERENCES users(id) ON DELETE SET NULL, "createdAt" timestamptz NOT NULL DEFAULT now(), CONSTRAINT "UQ_load_recovery_told_driver" UNIQUE ("approvalId", "driverId"))`);
  }
  async down(q: QueryRunner): Promise<void> {

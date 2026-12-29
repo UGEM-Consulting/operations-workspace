@@ -8,7 +8,7 @@ import type { ApproveDto, ClearCostNameDto, ReopenDto, ToldDto } from './load-re
 import { addEvent, CHANGED, changeRecovery, type LoadRecoveryRow, lockRecovery, movedVersion, requireLoadRecovery, type Saved } from './store';
 import { savedState, type SavedState, type Worked, workOut } from './worked';
 
-export const CLEARS_SOMEONE_ELSE = 'You approved these amounts, so someone else clears this: another recovery manager, the GM or an administrator.';
+export const CLEARS_SOMEONE_ELSE = 'You approved these amounts. To clear this, ask another recovery manager, the GM or an administrator.';
 
 /**
  * Approving a load recovery's amounts (section 98, slice 3b): each approval is a numbered copy that is only added, Reopen starts the next one,
@@ -57,7 +57,10 @@ export class LoadRecoveryApprovalsService {
   });
  }
 
- /** It checks its approval instead of the page's version: only the newest, while the recovery is finished. Saving again corrects it, or adds a dispute. */
+ /**
+  * It checks its approval and its own version instead of the page's: only the newest approval, while the recovery is finished. Saving again corrects it,
+  * or adds a dispute; a dialog opened before someone else saved or cleared it is refused, so nothing is overwritten and no cleared words come back.
+  */
  async told(user: User, id: string, dto: ToldDto) {
   requireLoadRecovery(user);
   return this.db.transaction(async em => {
@@ -70,9 +73,10 @@ export class LoadRecoveryApprovalsService {
    // Typed to the minute, so the minute of the approval itself counts.
    if (toldAt.getTime() < Math.floor(approval.approvedAt.getTime() / 60_000) * 60_000) throw new BadRequestException('That is before these amounts were approved. Type when the driver was told this amount.');
    const was = (await toldOf(em, id)).find(one => one.approvalId === approval.id && one.driverId === dto.driverId);
+   if ((was?.version ?? 0) !== dto.toldVersion) throw new ConflictException(CHANGED);
    if (was && was.toldAt.getTime() === toldAt.getTime() && was.how === dto.how && was.disputed === disputed && was.said === said) return { id };
    await em.query(`INSERT INTO load_recovery_told ("approvalId", "driverId", "toldAt", how, disputed, said, "createdBy") VALUES ($1, $2, $3, $4, $5, $6, $7)
-    ON CONFLICT ("approvalId", "driverId") DO UPDATE SET "toldAt" = excluded."toldAt", how = excluded.how, disputed = excluded.disputed, said = excluded.said, "createdBy" = excluded."createdBy"`, [approval.id, dto.driverId, toldAt, dto.how, disputed, said, user.id]);
+    ON CONFLICT ("approvalId", "driverId") DO UPDATE SET "toldAt" = excluded."toldAt", how = excluded.how, disputed = excluded.disputed, said = excluded.said, version = load_recovery_told.version + 1, "createdBy" = excluded."createdBy"`, [approval.id, dto.driverId, toldAt, dto.how, disputed, said, user.id]);
    await addEvent(em, user, id, 'DRIVER_TOLD', said === was?.said ? null : said, { driverId: dto.driverId, approval: approval.number, getsCents: person.getsCents, how: dto.how, toldAt: toldAt.toISOString(), disputed, ...(was ? { corrected: true } : {}) });
    return { id };
   });

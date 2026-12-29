@@ -33,7 +33,7 @@ export interface RecoveryDetail { recovery: RecoveryRow; events: RecoveryEvent[]
   stopped: StoppedTruck; /** The first driver's pay by miles so far. */ firstPayCents: number | null; money: Money; can: { notNeeded: boolean; /** After it ended by mistake. */ putBack: PutBack | null; editAmounts: boolean; approve: boolean; reopen: boolean };
   /** In order; the newest is what Finished shows. */ approvals: Approval[]; /** Since the approval before. */ changes: { since: number; items: Change[] } | null; /** What stops approving. */ missing: Missing[]; /** Costs whose typed name this person can clear. */ clearNames: string[] }
 // Approving (slice 3b).
-export interface Told { toldAt: string; how: string; disputed: boolean; said: string | null; by: string | null }
+export interface Told { toldAt: string; how: string; disputed: boolean; said: string | null; version: number; by: string | null }
 export interface Approval extends Omit<Money, 'milesOff' | 'amounts'> { id: string; number: number; by: string | null; approvedAt: string; priceCents: number; wholeMiles: number; milesDriven: number; amounts: Amounts;
   drivers: Pick<RecoveryDriver, 'id' | 'miles' | 'agreedCents' | 'payCents' | 'emptyMiles' | 'emptyRateCents' | 'keepsPercent'>[]; /** Who is told their amount; null until they were. */ tell: { id: Who; driverId: string; told: Told | null }[] }
 /** `id`: a driver, a carrier, COMPANY_PAYS, COMPANY_GETS or OWNER_PAYS. */
@@ -47,7 +47,7 @@ export type About = 'EXTRA' | 'SAVED' | 'EMPTY' | 'BROKER' | 'BROKER_LEFT' | 'NO
 export interface AmountChoice { about: About; driverId: string | null; who: Who; reason: string | null; reasonCleared?: object }
 export interface Broker { answer: 'NOT_ASKED' | 'ASKED' | 'AGREED' | 'REFUSED'; askedCents: number | null; askedAt: string | null; agreedCents: number | null; agreedBy: string | null; answeredAt: string | null }
 export interface Person { id: Who; miles: number; byMilesCents: number; payCents: number; keptCents: number; emptyCents: number; extraCents: number; costsCents: number; savedCents: number; brokerCents: number; nobodyDroveCents: number; /** Less than zero: they owe it. */ getsCents: number }
-export interface Amounts { people: Person[]; carriers: { id: string; miles: number; byMilesCents: number; priceCents: number; extraCents: number }[]; billsCents: number; cutCents: number; carriersCents: number; companyPaysCents: number; companyGetsCents: number; companyKeepsCents: number; ownerPaysCents: number;
+export interface Amounts { people: Person[]; carriers: { id: string; miles: number; byMilesCents: number; priceCents: number; extraCents: number }[]; billsCents: number; cutCents: number; /** What each rate cut took from whoever pays it. */ cuts: { id: string; paidCents: number }[]; carriersCents: number; companyPaysCents: number; companyGetsCents: number; companyKeepsCents: number; ownerPaysCents: number;
   broker: { addedCents: number; coversCents: number; leftCents: number }; nobodyDrove: { miles: number; payCents: number; offCents: number; leftCents: number } | null; notYet: { miles: number; payCents: number } | null;
   undecidedCents: number; driversGetCents: number; driversOweCents: number; outCents: number; inCents: number }
 /** `milesOff`: how many miles are missing from the whole trip once the load ended; less than zero is too many. */
@@ -137,7 +137,7 @@ export function eventTitle(event: RecoveryEvent): string {
   if (event.kind === 'APPROVED') return Number(event.metadata.approval) > 1 ? 'Amounts approved again' : 'Amounts approved';
   if (event.kind === 'DRIVER_TOLD') {
     const who = event.driver ?? 'A former driver', gets = Number(event.metadata.getsCents), sum = gets < 0 ? `they owe ${money(-gets)}` : money(gets);
-    return `${event.metadata.corrected ? `What ${who} was told changed:` : `${who} told`} ${sum}, ${howWords(String(event.metadata.how))}${event.metadata.disputed ? `. ${firstName(who)} disputes it` : ''}`;
+    return `${event.metadata.corrected ? 'Correction: ' : ''}${who} told ${sum}, ${howWords(String(event.metadata.how))}${event.metadata.disputed ? `. ${firstName(who)} disputes it` : ''}`;
   }
   if (event.kind === 'NOTE_CLEARED' && event.metadata.what === 'COST_NAME') return 'Name of an Other cost cleared';
   if (event.kind === 'AMOUNTS_CHANGED') return amountsTitle(event);

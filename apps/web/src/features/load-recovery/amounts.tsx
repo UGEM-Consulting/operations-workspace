@@ -9,7 +9,7 @@ import { Input, RadioGroup } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge } from '@/components/ui/status-badge';
 import { mutate } from '@/lib/client-api';
-import { approvalWords, changeLabel, fieldId, missingWords, nameOf } from './approved';
+import { approvalWords, changeLabel, fieldId, LEFT, missingWords, nameOf, paidCents } from './approved';
 import type { Ways } from './dialogs';
 import { AskDialog } from './parts';
 import { brokerProblems, costLabel, hadLoad, isPart, localText, lower, milesWords, momentOf, money, upper, type Amounts, type Approval, type Broker, type Person, type RecoveryDetail, type Who, type Worked } from './types';
@@ -49,7 +49,7 @@ function Figures({ data, amounts }: { data: RecoveryDetail; amounts: Amounts }) 
   const role = (id: Who) => { const driver = drivers.find(one => one.id === id); return id === 'FIRST' ? 'First driver' : driver?.outcome ? `Stopped at ${driver.stoppedAt ?? 'an unknown place'}` : 'Recovery driver'; };
   // The extra pay and empty miles aren't costs with a kind, so they are named too.
   const some = (choice: { about: string; driverId: string | null }) => { const one = [...amounts.people, ...amounts.carriers].find(item => item.id === choice.driverId); return !!one && (choice.about === 'EXTRA' ? one.extraCents > 0 : 'emptyCents' in one && one.emptyCents > 0); };
-  const paidBy = (who: Who) => { const about = { EXTRA: 'extra pay', EMPTY: 'empty miles' } as Record<string, string>, words = [...costs.filter(cost => cost.who === who).map(cost => lower(costLabel(cost))), ...data.money.choices.filter(choice => choice.who === who && about[choice.about] && some(choice)).map(choice => about[choice.about])]; return words.length ? upper(list(words)) : finished ? 'Nothing' : 'Nothing yet'; };
+  const paidBy = (who: Who) => { const about = { EXTRA: 'extra pay', EMPTY: 'empty miles' } as Record<string, string>, words = [...costs.filter(cost => cost.who === who && paidCents(amounts, cost) > 0).map(cost => lower(costLabel(cost))), ...data.money.choices.filter(choice => choice.who === who && about[choice.about] && some(choice)).map(choice => about[choice.about])]; return words.length ? upper(list(words)) : finished ? 'Nothing' : 'Nothing yet'; };
   const kept = drivers.filter(driver => driver.keepsPercent), received = [...(keeps ? [`${kept.map(driver => `${driver.keepsPercent}% of ${driver.name ?? 'a former driver'}’s pay`).join(', ')}`] : []), ...(more ? ['money left over'] : [])];
   return <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
     {amounts.people.map(person => <Figure key={person.id} label={`${nameOf(data, person.id)} ${getsWords(person)}`} cents={Math.abs(person.getsCents)} detail={role(person.id)} />)}
@@ -88,7 +88,7 @@ export function AmountsCard({ data, busy, missingRef, onLoadNumber, onApproval, 
   const price = amounts && `The load’s price is ${money(recovery.priceCents)} for ${milesWords(recovery.wholeMiles ?? 0)}. The workspace moves no money.`, moved = data.changes?.items.filter(one => one.byCents) ?? [];
   return <Card>
     <CardHeader className="sm:flex-nowrap" title={over ? <span className="inline-flex flex-wrap items-center gap-2">Amounts{finished ? <Badge label="Approved" tone="success" /> : <Badge label="Draft" tone="warning" />}</span> : 'Estimate so far'} actions={edit}
-      description={finished && newest ? <>Approved by {newest.by ?? 'a former user'}, <LocalTime iso={newest.approvedAt} />. {price}</> : over ? price : amounts && 'Changes with every cost you add. You approve it after delivery.'} />
+      description={finished && newest ? <>Approved by {newest.by ?? LEFT}, <LocalTime iso={newest.approvedAt} />. {price}</> : over ? price : amounts && 'Changes with every cost you add. You approve it after delivery.'} />
     <CardBody className="space-y-6">
       {over && wasUnable(data) && <UnableReminder />}
       {data.missing.length > 0 && <section className="rounded-md border border-warning-border bg-warning-background px-4 py-3 text-sm leading-6"><h3 ref={missingRef} tabIndex={-1} className="font-semibold">Add these before you approve</h3>
@@ -96,12 +96,12 @@ export function AmountsCard({ data, busy, missingRef, onLoadNumber, onApproval, 
       {amounts ? <AmountsBody data={data} onClearName={onClearName} /> : over ? <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{['FIRST', ...hadLoad(data).map(driver => driver.id)].map(id => <Figure key={id} label={`${nameOf(data, id)} gets`} cents={null} detail="Not worked out yet" />)}</dl>
         : <p className="text-sm leading-6">{whyNot(data, saved, [recovery.milesDriven, ...hadLoad(data).map(driver => driver.miles)])}</p>}
       {!finished && data.changes && <Part title={`Changed since approval ${data.changes.since}`}>{moved.length ? <Lines wide items={moved.map(one => ({ key: one.id, label: changeLabel(data, one.id), middle: `${balance(one.wasCents)} before, ${balance(one.nowCents)} now`, amount: signed(one.byCents) }))} /> : <p className="text-sm leading-6 text-muted-foreground">Nothing so far.</p>}</Part>}
-      {older.length > 0 && <Part title="Earlier approvals"><ul className="text-sm leading-6">{older.map(approval => <li key={approval.id} className="border-t border-border py-2.5"><span className="block">{approval.number}. <LocalTime iso={approval.approvedAt} />, by {approval.by ?? 'a former user'}</span>
+      {older.length > 0 && <Part title="Earlier approvals"><ul className="text-sm leading-6">{older.map(approval => <li key={approval.id} className="border-t border-border py-2.5"><span className="block">{approval.number}. <LocalTime iso={approval.approvedAt} />, by {approval.by ?? LEFT}</span>
         <span className="block text-xs leading-5 text-muted-foreground">{approvalWords(data, approval)} · <Button type="button" variant="link" className={`${link} text-xs`} aria-label={`Open approval ${approval.number}`} onClick={() => onApproval(approval)}>Open</Button></span></li>)}</ul></Part>}
     </CardBody></Card>;
 }
 /** A link in a line of text, big enough for a thumb on a phone. */
-const link = 'h-auto min-h-0 p-0 underline max-sm:min-h-10';
+const link = 'h-auto min-h-0 p-0 underline decoration-current max-sm:min-h-10';
 const balance = (cents: number) => cents < 0 ? `owed ${money(-cents)}` : money(cents);
 /** Every line behind the amounts: what is worked out now, or one approval's own. */
 export function AmountsBody({ data, onClearName }: { data: RecoveryDetail; onClearName: (costId: string) => void }) {
@@ -110,7 +110,7 @@ export function AmountsBody({ data, onClearName }: { data: RecoveryDetail; onCle
   const cleared = (one?: { reason: string | null; reasonCleared?: object }) => one?.reason ?? (one?.reasonCleared ? 'Reason cleared' : undefined), why = (about: string, driverId: string | null = null) => cleared(chosen(about, driverId)), words = (...all: (string | null | undefined)[]) => all.filter(Boolean).join(' · ') || undefined;
   if (!amounts) return null;
   // An Other cost's name is typed text: once approved, Edit amounts can't reach it, so it is cleared here.
-  const costDetail = (cost: typeof saved.costs[number]) => { const says = words(cost.nameCleared && 'Name cleared', cleared(cost)), clear = cost.kind === 'OTHER' && cost.name && data.approvals.length > 0 && data.clearNames.includes(cost.id); return clear ? <>{says}{says && ' · '}<Button type="button" variant="link" className={`${link} text-xs`} aria-label={`Clear the name of ${cost.name}`} onClick={() => onClearName(cost.id)}>Clear name</Button></> : says; };
+  const costDetail = (cost: typeof saved.costs[number]) => { const named = cost.kind === 'OTHER' && !!cost.name && data.approvals.length > 0, clear = named && data.clearNames.includes(cost.id), says = words(cost.nameCleared && 'Name cleared', cleared(cost), named && !clear ? 'You approved these amounts. To clear the name, ask another recovery manager, the GM or an administrator' : null); return clear ? <>{says}{says && ' · '}<Button type="button" variant="link" className={`${link} text-xs`} aria-label={`Clear name: ${cost.name}`} onClick={() => onClearName(cost.id)}>Clear name</Button></> : says; };
   const costs: LineItem[] = [...[...amounts.people.slice(1), ...amounts.carriers].flatMap(one => {
     const driver = drivers.find(item => item.id === one.id), agreed = 'payCents' in one ? one.payCents : one.priceCents, carrier = driver?.kind === 'CARRIER', whole = driver && isPart(recovery, driver) && money(driver.agreedCents), by = `${whole ? `${money(agreed)} of the ${whole} ${carrier ? 'price' : 'agreed'}` : `${carrier ? 'Price' : 'Agreed'} ${money(agreed)}`}, by miles ${money(one.byMilesCents)}`;
     return [...(one.extraCents > 0 ? [{ label: `Extra pay for ${name(one.id)}`, detail: words(by, why('EXTRA', one.id)), middle: pays(who('EXTRA', one.id)), amount: money(one.extraCents) }] : []),

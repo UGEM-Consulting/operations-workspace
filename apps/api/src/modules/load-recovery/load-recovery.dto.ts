@@ -1,6 +1,7 @@
 import { applyDecorators } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateBy, ValidateIf, ValidateNested } from 'class-validator';
+import { TOLD_HOW } from '../insurance/insurance.dto';
 import { INTERNATIONAL_PHONE_PATTERN } from '../onboarding/application-requirements';
 import { filled, oneLine, text, upper } from '../safety/dto-helpers';
 import { NoSsn } from '../safety/pii';
@@ -211,7 +212,6 @@ class ChoiceDto {
 export const BROKER_ANSWERS = ['NOT_ASKED', 'ASKED', 'AGREED', 'REFUSED'] as const;
 /** A whole moment with its zone, as the page sends it: a part of one passes ISO 8601 and still isn't a time. */
 const Moment = () => applyDecorators(Matches(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/, { message: 'Type the day and time.' }), IsISO8601({ strict: true }, { message: 'Type the day and time.' }));
-export const TOLD_HOW = ['IN_PERSON', 'PHONE', 'WRITING'] as const;
 /** A driver was told their amount of one approval, which it names instead of a version. */
 export class ToldDto {
  @IsUUID() approvalId!: string;
@@ -219,6 +219,8 @@ export class ToldDto {
  @Moment() toldAt!: string;
  @IsIn(TOLD_HOW, { message: 'Choose how the driver was told.' }) how!: (typeof TOLD_HOW)[number];
  @IsOptional() @IsBoolean() disputed?: boolean;
+ /** Of the record the dialog was opened on; 0 while the driver wasn't told yet. */
+ @IsInt() @Min(0) toldVersion!: number;
  @text() @IsOptional() @IsString() @MaxLength(300) @NoSsn() said?: string | null;
 }
 class BrokerFields {

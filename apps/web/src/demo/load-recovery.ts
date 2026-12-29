@@ -55,7 +55,7 @@ function approvalsOf(item: RecoveryRow): Approval[] {
   if (!amounts || !given) return [];
   return Array.from({ length: count }, (_, index) => { const old = item.number in FIRST_APPROVED && index === 0, told = index === 0; return { choices, broker, id: uid(44, item.number * 10 + index), number: index + 1, by: RILEY, approvedAt: later(item, APPROVED_AT[index]), priceCents: item.priceCents!, wholeMiles: item.wholeMiles!, milesDriven: item.milesDriven!,
     amounts: old ? FIRST_APPROVED[item.number] : amounts, costs: old ? costs.filter(cost => cost.kind !== 'HOTEL') : costs, drivers: [given],
-    tell: [{ id: 'FIRST', driverId: uid(42, 40 + item.number), told: told ? { toldAt: later(item, TOLD_AT), how: 'PHONE', disputed: item.number === 9, said: item.number === 9 ? 'Says the parking was not theirs.' : null, by: RILEY } : null }] }; });
+    tell: [{ id: 'FIRST', driverId: uid(42, 40 + item.number), told: told ? { toldAt: later(item, TOLD_AT), how: 'PHONE', disputed: item.number === 9, said: item.number === 9 ? 'Says the parking was not theirs.' : null, version: 1, by: RILEY } : null }] }; });
 }
 /** What stops approving: only LR-0020, where nobody was chosen for the money the broker still pays. */
 const MISSING: Record<number, Missing[]> = { 20: [{ what: 'NOBODY_CHOSEN', about: 'NOBODY_DROVE', driverId: null }] };

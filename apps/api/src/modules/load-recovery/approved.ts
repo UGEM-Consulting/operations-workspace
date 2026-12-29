@@ -14,10 +14,10 @@ export type ApprovedTerms = Pick<DriverRow, 'id' | 'miles' | 'agreedCents' | 'pa
 /** All of an approval. Its amounts never change: Clear empties a reason or an Other cost's name, and nothing else is ever written. */
 export interface Content { priceCents: number; wholeMiles: number; milesDriven: number; drivers: ApprovedTerms[]; costs: (SavedCost & Kept)[]; choices: (SavedChoice & Kept)[]; broker: Broker; amounts: Amounts }
 export interface ApprovalRow { id: string; number: number; content: Content; approvedBy: string | null; by: string | null; approvedAt: Date }
-export interface Told { approvalId: string; driverId: string; toldAt: Date; how: string; disputed: boolean; said: string | null; by: string | null }
+export interface Told { approvalId: string; driverId: string; toldAt: Date; how: string; disputed: boolean; said: string | null; /** Moves with every correction and every Clear. */ version: number; by: string | null }
 
 export const approvalsOf = (q: Q, id: string): Promise<ApprovalRow[]> => q.query(`SELECT p.id, p.number, p.content, p."approvedBy", ${NAME('u')} AS by, p."approvedAt" FROM load_recovery_approvals p LEFT JOIN users u ON u.id = p."approvedBy" WHERE p."recoveryId" = $1 ORDER BY p.number`, [id]);
-export const toldOf = (q: Q, id: string): Promise<Told[]> => q.query(`SELECT t."approvalId", t."driverId", t."toldAt", t.how, t.disputed, t.said, ${NAME('u')} AS by FROM load_recovery_told t JOIN load_recovery_approvals p ON p.id = t."approvalId" LEFT JOIN users u ON u.id = t."createdBy" WHERE p."recoveryId" = $1`, [id]);
+export const toldOf = (q: Q, id: string): Promise<Told[]> => q.query(`SELECT t."approvalId", t."driverId", t."toldAt", t.how, t.disputed, t.said, t.version, ${NAME('u')} AS by FROM load_recovery_told t JOIN load_recovery_approvals p ON p.id = t."approvalId" LEFT JOIN users u ON u.id = t."createdBy" WHERE p."recoveryId" = $1`, [id]);
 
 export function contentOf(state: SavedState, amounts: Amounts, addedBy: { costs: Map<string, string | null>; choices: Map<string, string | null> }): Content {
  return { priceCents: state.priceCents!, wholeMiles: state.wholeMiles!, milesDriven: state.firstMiles!, broker: state.broker, amounts,
@@ -73,7 +73,7 @@ export async function clearReasons(em: Q, user: User, approvals: ApprovalRow[], 
   const lines = linesWith(approval.content, event);
   for (const line of lines) { line.reason = null; line.reasonCleared = { by: user.id, at: new Date().toISOString(), why }; }
   if (lines.length) await keep(em, approval);
-  if (event.kind === 'DRIVER_TOLD' && event.metadata.approval === approval.number) await em.query(`UPDATE load_recovery_told SET said = NULL WHERE "approvalId" = $1 AND "driverId" = $2 AND said = $3`, [approval.id, event.metadata.driverId, event.body]);
+  if (event.kind === 'DRIVER_TOLD' && event.metadata.approval === approval.number) await em.query(`UPDATE load_recovery_told SET said = NULL, version = version + 1 WHERE "approvalId" = $1 AND "driverId" = $2 AND said = $3`, [approval.id, event.metadata.driverId, event.body]);
  }
 }
 /** Empties an Other cost's name in every approval; false when none had it. */

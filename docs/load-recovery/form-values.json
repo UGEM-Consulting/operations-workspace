@@ -126,7 +126,7 @@
     },
     "told": {
       "good": { "toldAt": "2026-01-02T16:10", "how": "PHONE", "said": "" },
-      "fields": { "toldAt": { "takes": ["2026-01-02T16:10"], "refuses": [""] } }
+      "fields": { "toldAt": { "takes": ["2026-01-02T16:10"], "refuses": [""] }, "how": { "takes": ["IN_PERSON", "WRITING"], "refuses": [] }, "said": { "takes": ["Says the parking was not theirs."], "refuses": [] } }
     }
   }
 }

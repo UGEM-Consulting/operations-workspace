@@ -31,7 +31,7 @@ export async function savedState(q: Q, id: string): Promise<SavedState & { recov
 export function workOut(recovery: Pick<LoadRecoveryRow, 'status' | 'deliveredAt'>, { priceCents, wholeMiles, firstMiles, drivers, costs, choices, broker }: State): Worked {
  const way = recovery.status === 'ON_THE_WAY', finding = recovery.status === 'FINDING', driving = way && drivers.every(driver => driver.outcome);
  if (!priceCents || !wholeMiles || !driving && firstMiles === null || recovery.status === 'NEW' || recovery.status === 'NOT_NEEDED') return { amounts: null, milesOff: null };
- const input: AmountsInput = { priceCents, wholeMiles, firstMiles: driving ? null : firstMiles, costs: costs.map((cost, index) => ({ ...cost, id: String(index) })), choices, brokerCents: broker.answer === 'AGREED' ? broker.agreedCents ?? 0 : 0,
+ const input: AmountsInput = { priceCents, wholeMiles, firstMiles: driving ? null : firstMiles, costs: costs.map((cost, index) => ({ ...cost, id: ('id' in cost && typeof cost.id === 'string' && cost.id) || String(index) })), choices, brokerCents: broker.answer === 'AGREED' ? broker.agreedCents ?? 0 : 0,
   rest: finding ? 'NOT_YET' : way || recovery.deliveredAt ? 'DRIVEN' : 'NOBODY',
   drivers: drivers.map(row => ({ id: row.id, carrier: row.kind === 'CARRIER', stopped: !!row.outcome, miles: way && !row.outcome ? null : row.miles ?? 0, payCents: row.payCents ?? row.agreedCents ?? 0,
    emptyCents: row.emptyMiles && row.emptyRateCents ? emptyPayOf(row.emptyMiles, row.emptyRateCents) : 0, keepsPercent: row.keepsPercent })) };

@@ -150,7 +150,8 @@ export class LoadRecoveryService {
  private async truckNotAsked(em: Q, recovery: LoadRecoveryRow, was: string | null, typed: { truckNumber: string | null; truckType: string | null }) {
   if (!['ON_THE_WAY', 'AMOUNTS'].includes(recovery.status)) return;
   const sam = await firstDriver(em, recovery.id), way = recovery.status === 'ON_THE_WAY';
-  if (sam.expectedAt) throw new BadRequestException(way ? `${first(sam.name)} is driving again. Change the truck with Edit under First driver is driving again, so Safety is asked.`
+  const approved = !way && !!(await em.query(`SELECT 1 FROM load_recovery_approvals WHERE "recoveryId" = $1 LIMIT 1`, [recovery.id])).length;
+  if (sam.expectedAt) throw new BadRequestException(approved ? 'Safety said yes to this truck and the amounts were approved once, so it can’t be changed any more. Add a note instead.' : way ? `${first(sam.name)} is driving again. Change the truck with Edit under First driver is driving again, so Safety is asked.`
    : `${first(sam.name)} drove this truck with the load, and Safety said yes to it. To correct it, put the load back to On the way and use Edit under First driver is driving again.`);
   const jo = way && !recovery.stoppedDriverId ? await holder(em, recovery.id) : null;
   // Once theirs says what is typed here, it was corrected there first.

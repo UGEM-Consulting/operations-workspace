@@ -10,7 +10,7 @@ const DTOS = { new: [NewLoadRecoveryDto, {}], priceMiles: [PriceMilesDto, { vers
  change: [ChangeDriverDto, { version: 1, truckType: 'SEMI' }], delivered: [DeliveredDto, { version: 1 }], notDelivered: [NotDeliveredDto, { version: 1 }],
  stopped: [StoppedDto, { version: 1 }], stoppedAgain: [StoppedAgainDto, { version: 1 }], continues: [ContinueDto, { version: 1, truckType: 'SEMI' }], carrier: [CarrierDto, { version: 1 }],
  broker: [BrokerDto, { version: 1 }], cost: [CostDto, {}], driverAmounts: [DriverAmountsDto, { id: '11111111-1111-4111-8111-111111111111' }],
- told: [ToldDto, { approvalId: '11111111-1111-4111-8111-111111111111', driverId: '11111111-1111-4111-8111-111111111111' }] } as const;
+ told: [ToldDto, { approvalId: '11111111-1111-4111-8111-111111111111', driverId: '11111111-1111-4111-8111-111111111111', toldVersion: 0 }] } as const;
 type Form = { good: Record<string, string>; fields: Record<string, { takes: string[]; refuses: string[] }> };
 const { forms } = JSON.parse(readFileSync(join(__dirname, '../../../docs/load-recovery/form-values.json'), 'utf8')) as { forms: Record<string, Form> };
 

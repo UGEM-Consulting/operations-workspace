@@ -1,4 +1,4 @@
-import { costLabel, firstName, hadLoad, lower, milesWords, money, upper, type About, type Approval, type Missing, type RecoveryDetail, type Who } from './types.ts';
+import { costLabel, firstName, hadLoad, lower, milesWords, money, upper, type About, type Amounts, type Approval, type Cost, type Missing, type RecoveryDetail, type Who } from './types.ts';
 
 // The words of an approval (section 98, slice 3b). Every amount in them is the API's; nothing here is added up.
 type Named = Pick<RecoveryDetail, 'recovery' | 'earlier' | 'given'>;
@@ -23,8 +23,8 @@ export function approveWords(data: RecoveryDetail): string {
   if (!amounts) return '';
   return `${upper(listed([...amounts.people.map(one => `${nameOf(data, one.id)} ${one.getsCents < 0 ? 'owes' : 'gets'} ${money(Math.abs(one.getsCents))}`), ...(amounts.companyPaysCents ? [`the company pays ${money(amounts.companyPaysCents)}`] : []), ...(amounts.companyGetsCents ? [`the company gets ${money(amounts.companyGetsCents)}`] : []), ...(amounts.ownerPaysCents ? [`the truck owner pays ${money(amounts.ownerPaysCents)}`] : [])]))}.`;
 }
-/** "Sam Rivera $2,040.00, Jo Kim $3,400.00, company $600.00" */
-export const approvalWords = (data: Named, { amounts }: Approval) => [...amounts.people.map(one => `${nameOf(data, one.id)} ${one.getsCents < 0 ? `owes ${money(-one.getsCents)}` : money(one.getsCents)}`), ...(amounts.companyPaysCents ? [`company ${amounts.companyGetsCents ? 'pays ' : ''}${money(amounts.companyPaysCents)}`] : []), ...(amounts.companyGetsCents ? [`company gets ${money(amounts.companyGetsCents)}`] : [])].join(', ');
+/** "Sam Rivera $2,040.00, Jo Kim $3,400.00, company pays $600.00" */
+export const approvalWords = (data: Named, { amounts }: Approval) => [...amounts.people.map(one => `${nameOf(data, one.id)} ${one.getsCents < 0 ? `owes ${money(-one.getsCents)}` : money(one.getsCents)}`), ...(amounts.companyPaysCents ? [`company pays ${money(amounts.companyPaysCents)}`] : []), ...(amounts.companyGetsCents ? [`company gets ${money(amounts.companyGetsCents)}`] : []), ...(amounts.ownerPaysCents ? [`truck owner pays ${money(amounts.ownerPaysCents)}`] : [])].join(', ');
 
 const COMPANY = ['COMPANY_PAYS', 'COMPANY_GETS'];
 /** What changed for each one since the approval before, and who it changed nothing for. */
@@ -63,18 +63,23 @@ export function missingWords(data: RecoveryDetail, item: Missing): { words: stri
 /** The id of a field in Edit amounts, for a link to it. */
 export const fieldId = (field: string) => `amounts-${field.replaceAll(' ', '-')}`;
 
-/** What someone pays, each with its amount: extra pay, empty miles and costs. An Other cost's name stays in the workspace. */
+/** What a cost took from whoever pays it: a rate cut less than its amount, once miles nobody drove took a part (the API's own figure). */
+export const paidCents = (amounts: Amounts | null, cost: Pick<Cost, 'id' | 'amountCents'>) => amounts?.cuts.find(cut => cut.id === cost.id)?.paidCents ?? cost.amountCents;
+/** Who can clear text an approval of this person's own names, and an approver whose account is gone. */
+export const ASK_SOMEONE_ELSE = 'You approved these amounts. To clear this, ask another recovery manager, the GM or an administrator.', LEFT = 'someone who left';
+
+/** What someone pays, each with its amount: extra pay, empty miles, costs, and what a rate cut really took from them. An Other cost's name stays in the workspace. */
 function pays(data: RecoveryDetail, who: Who): [string, number][] {
   const { amounts, costs, choices } = data.money, chosen = (about: About, driverId: string) => choices.find(one => one.about === about && one.driverId === driverId)?.who ?? 'FIRST';
   return [...[...(amounts?.people.slice(1) ?? []), ...(amounts?.carriers ?? [])].flatMap(one => [...(one.extraCents > 0 && chosen('EXTRA', one.id) === who ? [[`extra pay for ${nameOf(data, one.id)}`, one.extraCents] as [string, number]] : []),
     ...('emptyCents' in one && one.emptyCents && chosen('EMPTY', one.id) === who ? [[`empty miles${(amounts?.people.length ?? 0) > 2 ? ` of ${nameOf(data, one.id)}` : ''}`, one.emptyCents] as [string, number]] : [])]),
-  ...costs.filter(cost => cost.who === who).map((cost): [string, number] => [cost.kind === 'OTHER' ? 'other' : lower(costLabel(cost)), cost.amountCents])];
+  ...costs.filter(cost => cost.who === who).map((cost): [string, number] => [cost.kind === 'OTHER' ? 'other' : lower(costLabel(cost)), paidCents(amounts, cost)]).filter(([, cents]) => cents > 0)];
 }
 const named = (lines: [string, number][]) => listed(lines.map(([label, cents]) => `${label} ${money(cents)}`));
 /** What whoever pays the drivers is sent: the newest approval, with what is already counted. Never a reason, a note or a phone. `when` is the time of the approval as this person reads it. */
 export function copyText(data: RecoveryDetail, when: (iso: string) => string): string {
   const { recovery, approvals } = data, approval = approvals.at(-1), { amounts } = data.money;
-  if (!approval || !amounts) return '';
+  if (!approval || !amounts || recovery.status !== 'FINISHED') return '';
   const drivers = hadLoad(data), before = approvals.at(-2), short = (lines: [string, number][]) => lines.length ? ` (${listed(lines.map(([label]) => label))})` : '';
   const counted = amounts.people.flatMap(person => {
     const keeps = drivers.find(one => one.id === person.id)?.keepsPercent, off: [string, number][] = [...(person.keptCents ? [[`the company’s ${keeps ? `${keeps}%` : 'part'}`, person.keptCents] as [string, number]] : []), ...pays(data, person.id)];
@@ -83,7 +88,7 @@ export function copyText(data: RecoveryDetail, when: (iso: string) => string): s
     const plus = [...(person.emptyCents ? [`${money(person.emptyCents)} for empty miles`] : []), ...added.map(([label, cents]) => `${money(cents)} ${label}`)];
     return [`Already counted in ${nameOf(data, person.id)}’s amount: ${[...(off.length ? [`taken off, ${named(off)}`] : []), ...(plus.length ? [`added, ${listed(plus)}`] : [])].join('; ')}. Don’t take off or add them again.`];
   });
-  return [`Load recovery ${recovery.numberLabel}${recovery.loadNumber ? ` · Load ${recovery.loadNumber}` : ''}. Approval ${approval.number}, by ${approval.by ?? 'a former user'}, ${when(approval.approvedAt)}.${before ? ` It replaces approval ${before.number}.` : ''}`,
+  return [`Load recovery ${recovery.numberLabel}${recovery.loadNumber ? ` · Load ${recovery.loadNumber}` : ''}. Approval ${approval.number}, by ${approval.by ?? LEFT}, ${when(approval.approvedAt)}.${before ? ` It replaces approval ${before.number}.` : ''}`,
     ...amounts.people.map(({ id, getsCents }) => getsCents < 0 ? `${nameOf(data, id)} owes ${money(-getsCents)}. Pay nothing.` : getsCents ? `Pay ${nameOf(data, id)} ${money(getsCents)}.` : `Pay ${nameOf(data, id)} nothing.`),
     ...amounts.carriers.map(one => `${nameOf(data, one.id)}: ${money(one.priceCents)}, paid by the broker. Nothing to pay.`),
     ...(amounts.companyPaysCents ? [`The company pays ${money(amounts.companyPaysCents)}${short(pays(data, 'COMPANY'))}.`] : []), ...(amounts.companyGetsCents ? [`The company gets ${money(amounts.companyGetsCents)}.`] : []), ...(amounts.ownerPaysCents ? [`The truck owner pays ${money(amounts.ownerPaysCents)}${short(pays(data, 'OWNER'))}.`] : []),

@@ -24,7 +24,7 @@ export interface Person {
 }
 export interface Amounts {
  people: Person[]; carriers: { id: string; miles: number; byMilesCents: number; priceCents: number; extraCents: number }[];
- /** Costs without the broker's rate cut. */ billsCents: number; cutCents: number; carriersCents: number;
+ /** Costs without the broker's rate cut. */ billsCents: number; cutCents: number; carriersCents: number; /** What each rate cut took from whoever pays it: less than its amount once miles nobody drove took a part. */ cuts: { id: string; paidCents: number }[];
  companyPaysCents: number; companyGetsCents: number; /** The percent, part of what it gets. */ companyKeepsCents: number; ownerPaysCents: number;
  broker: { addedCents: number; coversCents: number; leftCents: number };
  /** Miles nobody drove, on a load that wasn't delivered: how much of the rate cut they take off, and what the broker still pays for them. */ nobodyDrove: { miles: number; payCents: number; offCents: number; leftCents: number } | null;
@@ -62,7 +62,8 @@ export function amountsOf({ priceCents, wholeMiles, firstMiles, drivers, costs, 
  // Nobody was going to be paid for the miles nobody drove, so they come off the rate cut first: off the first driver's part, then the others in order.
  const nobody = rest === 'NOBODY', cuts = costs.filter(cost => cost.kind === 'RATE_CUT'), bills = costs.filter(cost => cost.kind !== 'RATE_CUT'), cutCents = sum(cuts.map(cost => cost.amountCents)), offCents = nobody ? Math.min(cutCents, restCents) : 0;
  let off = offCents;
- for (const cost of [...cuts.filter(cut => cut.who === FIRST), ...cuts.filter(cut => cut.who !== FIRST)]) { const taken = Math.min(off, cost.amountCents); off -= taken; add(cost.who, cost.amountCents - taken); }
+ const paid = new Map<string, number>();
+ for (const cost of [...cuts.filter(cut => cut.who === FIRST), ...cuts.filter(cut => cut.who !== FIRST)]) { const taken = Math.min(off, cost.amountCents); off -= taken; add(cost.who, cost.amountCents - taken); paid.set(cost.id, cost.amountCents - taken); }
  for (const cost of bills) add(cost.who, cost.amountCents);
  const nobodyLeft = nobody ? restCents - offCents : 0;
  if (nobodyLeft) give(gets.nobodyDrove, chosen('NOBODY_DROVE'), nobodyLeft);
@@ -80,7 +81,7 @@ export function amountsOf({ priceCents, wholeMiles, firstMiles, drivers, costs, 
  const company = got(COMPANY), companyKeepsCents = sum(people.map(one => one.keptCents)), companyGetsCents = companyKeepsCents + company.savedCents + company.brokerCents + company.nobodyDroveCents, companyPaysCents = paidBy(COMPANY), ownerPaysCents = paidBy(OWNER);
  const billsCents = sum(bills.map(cost => cost.amountCents)), carriersCents = sum(carriers.map(one => one.priceCents)), notYet = rest === 'NOT_YET' ? restCents : 0;
  const driversGetCents = sum(people.map(one => Math.max(0, one.getsCents))), driversOweCents = sum(people.map(one => Math.max(0, -one.getsCents)));
- return { people, carriers, billsCents, cutCents, carriersCents, companyPaysCents, companyGetsCents, companyKeepsCents, ownerPaysCents, broker: { addedCents: brokerCents, coversCents, leftCents },
+ return { people, carriers, billsCents, cutCents, carriersCents, cuts: cuts.map(cost => ({ id: cost.id, paidCents: paid.get(cost.id)! })), companyPaysCents, companyGetsCents, companyKeepsCents, ownerPaysCents, broker: { addedCents: brokerCents, coversCents, leftCents },
   nobodyDrove: nobody && left > 0 ? { miles: left, payCents: restCents, offCents, leftCents: nobodyLeft } : null, notYet: rest === 'NOT_YET' ? { miles: left, payCents: notYet } : null, undecidedCents, driversGetCents, driversOweCents,
   outCents: driversGetCents + billsCents + cutCents + carriersCents + companyGetsCents + notYet + undecidedCents,
   inCents: priceCents + brokerCents + companyPaysCents + ownerPaysCents + driversOweCents };

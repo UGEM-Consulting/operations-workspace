@@ -9,7 +9,7 @@ import { LocalTime } from '@/components/ui/local-time';
 import { Badge } from '@/components/ui/status-badge';
 import { mutate } from '@/lib/client-api';
 import { AmountsBody, UnableReminder, wasUnable, YOUR_TIME } from './amounts';
-import { approveWords, asApproved, changeWords, nameOf, sentence, tellWords } from './approved';
+import { approveWords, asApproved, changeWords, LEFT, nameOf, sentence, tellWords } from './approved';
 import type { Ways } from './dialogs';
 import { AskDialog } from './parts';
 import { firstName, HOW, howWords, localText, momentOf, money, toldProblems, type Approval, type RecoveryDetail } from './types';
@@ -43,7 +43,7 @@ export function ReopenDialog({ row, onSaved, ...ways }: Ways) {
 export function ApprovalDialog({ data, approval, onClose, onClearName }: { data: RecoveryDetail; approval: Approval; onClose: () => void; onClearName: (costId: string) => void }) {
   const told = approval.tell.filter(one => one.told);
   return <Dialog open size="lg" focusTitle title={`Approval ${approval.number}`} closeLabel="Close" onClose={onClose}
-    description={<>Approved by {approval.by ?? 'a former user'}, <LocalTime iso={approval.approvedAt} />. These amounts don’t change.</>}>
+    description={<>Approved by {approval.by ?? LEFT}, <LocalTime iso={approval.approvedAt} />. These amounts don’t change.</>}>
     <div className="space-y-6">{told.length > 0 && <div className="space-y-2 text-sm leading-6">{told.map(one => <ToldWords key={one.id} name={nameOf(data, one.id)} told={one.told!} />)}</div>}
       <AmountsBody data={asApproved(data, approval)} onClearName={onClearName} /></div>
   </Dialog>;
@@ -62,14 +62,14 @@ export function DriverToldCard({ data, busy, onOpen }: { data: RecoveryDetail; b
       {approval.tell.length > 1 && <p className="text-sm font-semibold">{name}</p>}
       <div><Badge label={told ? told.disputed ? 'Told, disputed' : 'Told' : 'Not told yet'} tone={told && !told.disputed ? 'success' : 'warning'} /></div>
       {told ? <ToldWords name={who} told={told} /> : <p className="text-sm leading-6 text-muted-foreground">Tell {who} the amount and what was taken off, then record when, how, and if {who} disputes it.</p>}
-      <Button size="sm" variant="outline" className={small} disabled={busy} aria-label={told ? `Edit what ${who} was told` : undefined} onClick={() => onOpen(id)}>{told ? 'Edit' : `Record that ${who} was told`}</Button>
+      <Button size="sm" variant="outline" className={small} disabled={busy} aria-label={told ? `Edit when and how ${who} was told` : undefined} onClick={() => onOpen(id)}>{told ? 'Edit' : `Record that ${who} was told`}</Button>
     </div>; })}</CardBody></Card>;
 }
 export function ToldDialog({ data, id, row, onSaved, ...ways }: Ways & { data: RecoveryDetail; /** FIRST, or the recovery driver. */ id: string }) {
   // The approval it was opened on: a newer one behind the dialog must be refused.
   const [approval] = useState(data.approvals.at(-1)!), one = approval.tell.find(item => item.id === id), name = nameOf(data, id), who = firstName(name), told = one?.told ?? null, [now] = useState(() => localText(told?.toldAt ?? new Date().toISOString()));
   return <AskDialog {...ways} title={`${name} was told`} submit="Save" sending="Saving…" description={tellWords(data, approval, id)} check={values => toldProblems(values, approval.approvedAt)}
-    onSend={async values => { await mutate(`load-recoveries/${row.id}/told`, 'POST', { approvalId: approval.id, driverId: one?.driverId, toldAt: momentOf(values.toldAt, told?.toldAt ?? null), how: values.how, disputed: values.disputed === 'on', said: values.said || null }); onSaved(`Recorded that ${who} was told`); }}>
+    onSend={async values => { await mutate(`load-recoveries/${row.id}/told`, 'POST', { approvalId: approval.id, driverId: one?.driverId, toldAt: momentOf(values.toldAt, told?.toldAt ?? null), how: values.how, disputed: values.disputed === 'on', said: values.said || null, toldVersion: told?.version ?? 0 }); onSaved(`Recorded that ${who} was told`); }}>
     {errors => <>
       <Input name="toldAt" type="datetime-local" label="When" width="full" hint={YOUR_TIME} defaultValue={now} error={errors.toldAt} required />
       <Select name="how" label="How" width="full" defaultValue={told?.how ?? 'PHONE'} options={HOW} />
