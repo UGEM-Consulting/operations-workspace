@@ -236,6 +236,12 @@ Each goes through review, dev, staging and main on its own.
    - Slice 3 decides when the page's old Needs attention (an older API, or a failed answer) becomes a plain fallback.
    - A leaver's address that is now another address of a company mailbox's account still counts as on, as slice 1 has it: nothing proves whose it is. Marking it as known on Compared with Google keeps it out of the count.
 3. **Confirm it's off** (1 to 2 days): the window for turning checks off (how many come back, those still on by name), the new names and windows, Close the record, the refusal and the CSV.
+   As built (Dec 29, 2026), where the sheet left a choice:
+   - The window for turning checks off or removing a connection waits for a drawn screen the user approves; it isn't in this build.
+   - Close the record saves no answer and no note: the read is the answer, and a later read flags the account again if it comes on.
+   - When one half of an account at another company is off by a read, Confirm it's off asks only about the other half, and says the first is off already.
+   - The CSV gains "Google or RingCentral says" now; Extension and Company come with slice 5, which adds them to the page.
+   - The page's old Needs attention stays as the plain fallback for a failed answer or an older API (S99-2-23), with the new button names.
 4. **The home page** (about 1 day): the two new rows.
 5. **Extensions, Company and Not in the workspace** (2 to 3 days).
 6. **One person's accounts** (1 to 2 days): the window, opened from a name.

@@ -1,5 +1,5 @@
 import type { LeftHolder } from '../src/modules/it/last-read';
-import { lineOf, type RegisterLine } from '../src/modules/register-says/register-says';
+import { lineOf, readRefusal, type RegisterLine } from '../src/modules/register-says/register-says';
 
 // Section 99, slice 2: every state of the register against every state a read can find: the list, the badge and the button.
 type Ask = Parameters<typeof lineOf>[0];
@@ -36,7 +36,7 @@ describe('A leaver’s row on the Accounts register (section 99)', () => {
   for (const [register, reads] of Object.entries(expected)) for (const [read, words] of Object.entries(reads)) it(`${register}, ${read}`, () => expect(brief(line(register, read))).toBe(words));
 
   it('while it is on, no row offers to say it is off', () => {
-    for (const register of Object.keys(REGISTER)) expect([line(register, 'on')!.button, ...line(register, 'on')!.menu]).not.toContain('CLOSE');
+    for (const register of Object.keys(REGISTER)) expect([line(register, 'on')!.button, ...line(register, 'on')!.menu]).not.toEqual(expect.arrayContaining([expect.stringMatching(/^CLOSE/)]));
   });
   it('a read that has ended and saw it on undoes an earlier answer, but not a later one', () => {
     for (const register of ['closed by a removal', 'confirmed off', 'closed at another company']) {
@@ -62,7 +62,7 @@ describe('A leaver’s row on the Accounts register (section 99)', () => {
     const others = (...says: (string | null)[]) => says.map(one => ({ kind: 'NUMBER', says: one }));
     const of = (read: string, other: string | null) => line('nothing recorded', read, { account: shared, others: others(other) })!;
     expect(of('no read', 'ON')).toMatchObject({ half: 'NUMBER', button: null }); expect(of('no read', 'OFF')).toMatchObject({ half: null, button: 'CLOSE' });
-    expect(of('suspended', 'OFF')).toMatchObject({ list: null, openAt: 'Bluebird Logistics', button: 'CLOSE' });
+    expect(of('suspended', 'OFF')).toMatchObject({ list: null, openAt: 'Bluebird Logistics', button: 'CLOSE_RECORD' });
     for (const other of ['ON', 'NOT_CHECKED', null]) expect(of('suspended', other)).toMatchObject({ list: null, button: null });
   });
   it('the emergency administrator: a number by the records only, and no button that changes anything', () => {
@@ -74,5 +74,25 @@ describe('A leaver’s row on the Accounts register (section 99)', () => {
     expect(line('nothing recorded', 'on', { raw: { holders: [{ status: 'LEFT' }, { status: 'ACTIVE' }] } })).toBeNull(); expect(line('nothing recorded', 'on', { raw: { holders: [] } })).toBeNull();
     // A company mailbox is a leaver's again only when the read, by the compare page's own rule, says so.
     expect(line('nothing recorded', 'suspended', { account: { ...(REGISTER['nothing recorded'] as object), state: 'MAILBOX' } })).toBeNull();
+  });
+});
+describe('What the last read refuses (section 99, slice 3)', () => {
+  const read = { ownUser: null } as never, own = (says: string | null) => ({ kind: 'EMAIL' as const, own: true, says: says as never }), number = (says: string | null) => ({ kind: 'NUMBER' as const, own: false, says: says as never });
+  const refused = (state: string | null, other: string | null | undefined, recordOnly: boolean) => readRefusal('EMAIL', { state: state as never, read: state ? read : null }, [own(state), ...(other === undefined ? [] : [number(other)])], recordOnly);
+  it('both: while the account, or the other half of it, is on', () => {
+    for (const recordOnly of [false, true]) {
+      expect(refused('ON', undefined, recordOnly)).toBe('Google says it is still on. Turn it off there first.');
+      for (const state of [null, 'SUSPENDED']) expect(refused(state, 'ON', recordOnly)).toBe('RingCentral says its number is still on. Turn that off first.');
+    }
+    expect(readRefusal('NUMBER', { state: 'ON', read: { ownUser: { extension: '201' } } as never }, [], false)).toBe('RingCentral says their own user is still on. Disable it there first.');
+  });
+  it('Confirm it’s off: only where no read can check it', () => {
+    for (const state of ['SUSPENDED', 'SOMEONE_ELSE']) expect(refused(state, undefined, false)).toBe('Google checks this account now. Reload to see what it says.');
+    for (const other of [undefined, 'OFF', 'SOMEONE_ELSE', 'NOT_CHECKED', null]) expect(refused(null, other, false)).toBeNull();
+  });
+  it('Close the record: only once the reads say everything on it is off', () => {
+    for (const other of [undefined, 'OFF', 'SOMEONE_ELSE']) expect(refused('SUSPENDED', other, true)).toBeNull();
+    for (const other of ['NOT_CHECKED', null]) expect(refused('SUSPENDED', other, true)).toBe('The workspace can’t check its number. Use Confirm it’s off.');
+    expect(refused(null, 'OFF', true)).toBe('The workspace can’t check it now. Use Confirm it’s off.');
   });
 });

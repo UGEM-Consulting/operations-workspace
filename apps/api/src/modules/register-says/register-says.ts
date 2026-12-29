@@ -1,9 +1,9 @@
-import { Controller, Get, Injectable, Module, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Injectable, Module, Post, Req } from '@nestjs/common';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { GoogleModule } from '../google/google.module';
 import { GoogleChecksService } from '../google/google.service';
-import { AccountsRegisterService } from '../it/accounts-register';
+import { AccountsRegisterService, ClosureDto } from '../it/accounts-register';
 import { keyOf, type AccountKind } from '../it/account-closures';
 import { ItModule } from '../it/it.module';
 import { askedAbout, type Said, type ServiceSays, type Unread } from '../it/last-read';
@@ -18,7 +18,8 @@ type RawAccount = Awaited<ReturnType<AccountsRegisterService['register']>>['acco
 export type Service = 'GOOGLE' | 'RINGCENTRAL';
 /** NUMBERS_OPEN: the emergency administrator's own list, leavers' numbers by the workspace's records only. */
 export type RegisterList = 'STILL_ON' | 'NUMBERS_OPEN' | 'BY_HAND' | 'FIX';
-export type RowButton = 'REMOVAL' | 'COMPARE' | 'MAILBOX' | 'CLOSE' | 'NOT_CLOSED';
+/** CLOSE: Confirm it's off, where no read can check. CLOSE_RECORD: Close the record, where the reads say it is off. NOT_CLOSED: It isn't off. */
+export type RowButton = 'REMOVAL' | 'COMPARE' | 'MAILBOX' | 'CLOSE' | 'CLOSE_RECORD' | 'NOT_CLOSED';
 /** What the read says, as the page may show it: no two-step, unit, exact sign-in time, or name or email RingCentral has. */
 interface Read {
   service: Service; state: Said['state']; /** The account's own address, when the row's is another one of it. */ main: string | null;
@@ -87,7 +88,7 @@ export function lineOf({ account, raw, said, unread, seenOn, ownSeen = false, ot
     if (listed) { offer('REMOVAL'); return line; }
     line.openAt = account.state === 'LEFT_OPEN' ? account.closing?.companies[0]?.company ?? null : null;
     // Its record at another company is still open. Only once the reads say everything on it is off: a half they can't check has its own row and button.
-    if (line.openAt && others.every(other => other.says === 'OFF' || other.says === 'SOMEONE_ELSE')) offer('CLOSE');
+    if (line.openAt && others.every(other => other.says === 'OFF' || other.says === 'SOMEONE_ELSE')) offer('CLOSE_RECORD');
     return line;
   }
   // No read says. An answer counts, unless a read that has ended saw it on after that answer.
@@ -103,6 +104,25 @@ export function lineOf({ account, raw, said, unread, seenOn, ownSeen = false, ot
   if (line.half) return line;
   offer(account.closing ? 'CLOSE' : account.canRecordMailbox && 'MAILBOX', !!account.removalId && 'REMOVAL', account.canRecordMailbox && 'MAILBOX', confirmed && 'NOT_CLOSED');
   return line;
+}
+
+/** What the reads say of one email or number a window names; own: the row's. */
+interface ValueRead { kind: AccountKind; own: boolean; says: Said['says'] | null }
+/**
+ * Why the last read refuses Confirm it's off or Close the record, in the words of the 409; null when it doesn't. Both: while any part
+ * is on. Confirm it's off: once a read can check the account itself. Close the record: until the reads say everything on it is off.
+ */
+export function readRefusal(kind: AccountKind, line: Pick<RegisterLine, 'state' | 'read'> | undefined, values: ValueRead[], recordOnly: boolean): string | null {
+  const name = (of: AccountKind) => of === 'EMAIL' ? 'Google' : 'RingCentral', part = (of: AccountKind) => of === 'EMAIL' ? 'its email' : 'its number';
+  if (line?.state === 'ON') return line.read?.ownUser ? 'RingCentral says their own user is still on. Disable it there first.' : `${name(kind)} says it is still on. Turn it off there first.`;
+  const others = values.filter(value => !value.own), on = others.find(value => value.says === 'ON');
+  if (on) return `${name(on.kind)} says ${part(on.kind)} is still on. Turn that off first.`;
+  // Off or someone else's by a read: the line then has it.
+  const checked = !!line?.read;
+  if (!recordOnly) return checked ? `${name(kind)} checks this account now. Reload to see what it says.` : null;
+  if (!checked) return 'The workspace can’t check it now. Use Confirm it’s off.';
+  const blind = others.find(value => value.says !== 'OFF' && value.says !== 'SOMEONE_ELSE');
+  return blind ? `The workspace can’t check ${part(blind.kind)}. Use Confirm it’s off.` : null;
 }
 
 /**
@@ -177,15 +197,24 @@ export class RegisterSaysService {
       return answer.reads.filter(one => one.on && one.goodAt && mcs.has(one.mcName) && old(one.goodAt, now)).map(one => ({ service, mcName: one.mcName, since: one.goodAt! }));
     });
     // What the dialog needs says which numbers RingCentral's read has: not the emergency administrator's. A row closed already is confirmed again only where the page offers it.
-    const accounts = list.accounts.map(account => !list.canChange || account.state === 'CLOSED' && lineBy.get(idOf(account))?.button !== 'CLOSE' ? { ...account, closing: null } : account);
+    const accounts = list.accounts.map(account => !list.canChange || account.state === 'CLOSED' && lineBy.get(idOf(account))?.button !== 'CLOSE' ? { ...account, closing: null }
+      // What the reads say of each email or number a window names: only that it is off, and how.
+      : { ...account, closing: account.closing && { ...account.closing, values: account.closing.values.map(value => { const says = half(value); return { ...value, read: says, state: says === 'OFF' ? said(value.kind, value.value)?.state ?? null : null }; }) } });
     return { ...list, accounts, says: { lists, lines, extras, counts: { stillOn: stillOn.length - marked, marked, numbersOpen: inList('NUMBERS_OPEN').length, byHand: byHand.length, fix: fix.length }, reads, exceptions, oldReads } };
+  }
+  /** Confirm it's off and Close the record (slice 3): the register's own rule, and what the last read says now. Closing an account is refused while it is on, whatever page asked. */
+  async close(user: User, dto: ClosureDto) {
+    const { accounts, says } = await this.says(user), id = idOf(dto), values = accounts.find(account => idOf(account) === id)?.closing?.values ?? [];
+    return this.register.recordClosed(user, dto, readRefusal(dto.kind, says.lines.find(line => line.id === id), values.map(value => ({ kind: value.kind, own: idOf(value) === id, says: value.read })), !!dto.recordOnly));
   }
 }
 
-@Controller('accounts-register/says')
+@Controller('accounts-register')
 export class RegisterSaysController {
   constructor(private readonly service: RegisterSaysService) {}
-  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Get() says(@Req() req: AuthRequest) { return this.service.says(req.currentUser); }
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Get('says') says(@Req() req: AuthRequest) { return this.service.says(req.currentUser); }
+  /** Here, not in ItModule: the refusal needs both reads. */
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('closures') @HttpCode(200) close(@Req() req: AuthRequest, @Body() dto: ClosureDto) { return this.service.close(req.currentUser, dto); }
 }
 
 @Module({ imports: [ItModule, GoogleModule, RingCentralModule], controllers: [RegisterSaysController], providers: [RegisterSaysService] })

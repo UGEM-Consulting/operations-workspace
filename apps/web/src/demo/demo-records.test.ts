@@ -263,7 +263,7 @@ describe('live demo records', () => {
     const register = async (role: string) => accountsRegisterSchema.parse(await read('accounts-register', role)), { accounts: listed, seats, canOpenMember } = await register('IT_SPECIALIST');
     for (const reason of ['ON_REMOVAL', 'NOT_ON_REMOVAL', 'MISSED_BY_REMOVAL', 'NO_REMOVAL', 'USED_HERE', 'NO_OWNER', 'CLOSED_BY_REMOVAL', 'CHECKED', 'CLOSED_ELSEWHERE', 'KEPT_FOR', 'KEPT_OPEN']) assert.ok(listed.some(account => account.reason === reason), reason);
     for (const { removalId } of [...listed, ...seats]) if (removalId) valid(itRemovalSchema, await read(`it/removals/${removalId}`), 'the open removal');
-    // Record as closed is offered on a leaver's open account that no open removal lists and nobody here uses, as the API does.
+    // Confirm it’s off is offered on a leaver's open account that no open removal lists and nobody here uses, as the API does.
     for (const account of listed) assert.equal(!!account.closing, account.state === 'LEFT_OPEN' && !account.users.length && account.reason !== 'ON_REMOVAL', account.value);
     // Slice 3: a number two people hold for each place it is corrected, and the setup opens and is that person's.
     for (const fix of ['SETUP', 'RECORD', 'OTHER_COMPANY', 'IT']) assert.ok(listed.some(account => account.heldBy?.fix === fix && account.heldBy.people.length), fix);

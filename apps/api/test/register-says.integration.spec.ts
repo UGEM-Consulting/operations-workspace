@@ -42,6 +42,7 @@ integration('The register with what Google and RingCentral say (disposable Postg
     await db.query(`DELETE FROM it_onboarding_tasks WHERE "requestId" IN (SELECT id FROM it_onboarding_requests WHERE "memberId" IN (SELECT id FROM dispatch_members WHERE "lastName" = '${LAST}'))`);
     const ours = `SELECT id FROM dispatch_members WHERE "lastName" = '${LAST}'`;
     for (const table of ['it_onboarding_requests', 'it_removal_requests', 'member_shared_accounts', 'member_company_accounts', 'member_load_board_seats', 'existing_member_records']) await db.query(`DELETE FROM ${table} WHERE "memberId" IN (${ours})`);
+    await db.query(`DELETE FROM dispatch_events WHERE "memberId" IN (${ours})`);
     await db.query(`DELETE FROM dispatch_members WHERE "lastName" = '${LAST}'`); await db.query(`DELETE FROM load_board_accounts WHERE name LIKE '${LAST}%'`); await db.query(`DELETE FROM rc_connections WHERE id = '${OTHER}'`);
     await db.query(`DELETE FROM company_mailboxes WHERE "valueKey" LIKE '55501001%' OR "valueKey" LIKE '%@${DOMAIN}'`); await db.query(`DELETE FROM account_closures WHERE "valueKey" LIKE '55501001%' OR "valueKey" LIKE '%@${DOMAIN}'`);
     if (admin.id) await db.query(`DELETE FROM list_events WHERE list = 'ACCOUNT_CLOSED' AND "actorId" = $1`, [admin.id]);
@@ -277,10 +278,54 @@ integration('The register with what Google and RingCentral say (disposable Postg
     expect(await account()).toMatchObject({ list: 'BY_HAND', half: 'NUMBER', button: null });
     await db.query(`UPDATE google_connections SET "checksOn" = true WHERE id = $1`, [connection]); await inGoogle('casey.there', { suspended: true });
     expect(await account()).toMatchObject({ list: null, openAt: 'Bluebird Regsays', button: null });
-    await db.query(`UPDATE rc_directory_users SET status = 'Disabled'`); expect(await account()).toMatchObject({ state: 'SUSPENDED', openAt: 'Bluebird Regsays', button: 'CLOSE' });
+    await db.query(`UPDATE rc_directory_users SET status = 'Disabled'`); expect(await account()).toMatchObject({ state: 'SUSPENDED', openAt: 'Bluebird Regsays', button: 'CLOSE_RECORD' });
     // Riley has the number now, on Riley's own user: it stays on, and Casey's record can still be closed.
     await db.query(`UPDATE existing_member_records SET "ringCentralNumber" = '(555) 010-0144' WHERE "memberId" = $1`, [riley]); await db.query(`UPDATE rc_directory_users SET status = 'Enabled', email = 'riley@${DOMAIN}'`);
-    expect(await account()).toMatchObject({ list: null, openAt: 'Bluebird Regsays', button: 'CLOSE' });
+    expect(await account()).toMatchObject({ list: null, openAt: 'Bluebird Regsays', button: 'CLOSE_RECORD' });
+  });
+
+  describe('Confirm it’s off and Close the record (slice 3)', () => {
+    /** What the row's window sends, as the page shows it now. */
+    const seen = async (kind: 'EMAIL' | 'NUMBER', value: string) => (await answer()).list.accounts.find(account => account.kind === kind && account.value === value)?.closing?.seen ?? '0'.repeat(64);
+    const close = (kind: 'EMAIL' | 'NUMBER', value: string, hash: string, recordOnly?: boolean, note?: string) => says.close(admin, { kind, value, seen: hash, recordOnly, note });
+    const closures = async () => (await db.query(`SELECT 1 FROM account_closures WHERE "valueKey" LIKE '%@${DOMAIN}' OR "valueKey" LIKE '55501001%'`)).length as number;
+    const there = async (memberId: string, address: string, number: string | null = null) => (await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail","ringCentralNumber",status,"createdBy") VALUES ($1,'Bluebird Regsays',$2,$3,'ACTIVE',$4) RETURNING id`, [memberId, `${address}@${DOMAIN}`, number, admin.id]))[0].id as string;
+    const googleChecks = (on: boolean) => db.query(`UPDATE google_connections SET "checksOn" = $2 WHERE id = $1`, [connection, on]);
+
+    it('a window opened before a read is refused after it: on, or checked now', async () => {
+      await person('Casey'); const value = `casey@${DOMAIN}`; await googleChecks(false); const hash = await seen('EMAIL', value);
+      await googleChecks(true); await inGoogle('casey');
+      await expect(close('EMAIL', value, hash)).rejects.toThrow('Google says it is still on. Turn it off there first.');
+      await db.query(`UPDATE google_directory_users SET suspended = true`); await expect(close('EMAIL', value, hash)).rejects.toThrow('Google checks this account now. Reload to see what it says.');
+      expect(await closures()).toBe(0);
+      await googleChecks(false); await close('EMAIL', value, hash, undefined, 'asked their manager');
+      expect((await answer()).line(email('casey'))).toMatchObject({ state: 'OFF', button: 'NOT_CLOSED' }); expect(await closures()).toBe(1);
+      // Confirmed off, and a later read says it is on: flagged again, and taking the answer back is in its menu.
+      await db.query(`UPDATE google_directory_users SET suspended = false, "readAt" = now() + interval '1 minute'`); await db.query(`UPDATE google_connections SET "lastGoodReadAt" = now() + interval '1 minute' WHERE id = $1`, [connection]); await googleChecks(true);
+      expect((await answer()).line(email('casey'))).toMatchObject({ list: 'STILL_ON', button: 'COMPARE', menu: expect.arrayContaining(['NOT_CLOSED']) });
+    });
+
+    it('Close the record closes only the account at another company, once every part of it is off', async () => {
+      const casey = await person('Casey', { email: null }), id = await there(casey, 'casey.there', '(555) 010-0144'), value = `casey.there@${DOMAIN}`, status = async () => (await db.query(`SELECT status FROM member_company_accounts WHERE id = $1`, [id]))[0].status;
+      await inGoogle('casey.there', { suspended: true }); await inRc('6201', 'casey.there', 'Enabled', '5550100144');
+      const hash = await seen('EMAIL', value);
+      for (const recordOnly of [true, undefined]) await expect(close('EMAIL', value, hash, recordOnly)).rejects.toThrow('RingCentral says its number is still on. Turn that off first.');
+      await checksOff(); await db.query(`DELETE FROM rc_numbers`); await db.query(`DELETE FROM rc_directory_users`); await expect(close('EMAIL', value, hash, true)).rejects.toThrow('The workspace can’t check its number. Use Confirm it’s off.');
+      await db.query(`UPDATE rc_connections SET "checksOn" = true, "lastGoodReadAt" = now() WHERE id = $1`, [HOME]); await inRc('6202', 'casey.there', 'Disabled', '5550100144');
+      const { line, list } = await answer(); expect(line(email('casey.there'))!.button).toBe('CLOSE_RECORD');
+      expect(list.accounts.find(account => account.value === value)!.closing!.values.map(item => [item.kind, item.read, item.state])).toEqual([['EMAIL', 'OFF', 'SUSPENDED'], ['NUMBER', 'OFF', 'DISABLED']]);
+      expect(await status()).toBe('ACTIVE');
+      await close('EMAIL', value, await seen('EMAIL', value), true, 'never kept');
+      expect([await status(), await closures()]).toEqual(['CLOSED', 0]); expect((await answer()).line(email('casey.there'))!.button).toBeNull();
+      await expect(close('EMAIL', value, hash, true)).rejects.toThrow('This changed meanwhile. Check the row again.');
+    });
+
+    it('Close the record says no in its own words when someone here uses it, and never on an account with no such record', async () => {
+      const casey = await person('Casey', { email: null }), riley = await person('Riley', { status: 'ACTIVE', email: null }); await there(casey, 'casey.there'); await inGoogle('casey.there', { suspended: true }); await person('Drew'); await inGoogle('drew', { suspended: true });
+      const hash = await seen('EMAIL', `casey.there@${DOMAIN}`); await db.query(`UPDATE existing_member_records SET "companyEmail" = $2 WHERE "memberId" = $1`, [riley, `casey.there@${DOMAIN}`]);
+      await expect(close('EMAIL', `casey.there@${DOMAIN}`, hash, true)).rejects.toThrow(`Riley ${LAST} holds this now, so its record can’t be closed.`);
+      await expect(close('EMAIL', `drew@${DOMAIN}`, await seen('EMAIL', `drew@${DOMAIN}`), true)).rejects.toThrow('This changed meanwhile. Check the row again.');
+    });
   });
 
   it('Check by hand and Records to correct hold seats, two holders and accounts over their seats, and the counts leave out what is marked as known', async () => {

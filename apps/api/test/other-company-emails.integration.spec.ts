@@ -18,6 +18,7 @@ import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { GoogleModule } from '../src/modules/google/google.module';
 import { GoogleSources } from '../src/modules/google/google-sources';
 import { catchUpFollowUps } from '../src/modules/it/follow-ups';
+import { RegisterSaysModule } from '../src/modules/register-says/register-says';
 import { ItModule } from '../src/modules/it/it.module';
 import { LoadBoardsModule } from '../src/modules/load-boards/load-boards.module';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
@@ -84,7 +85,7 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     headers = { 'x-workspace-key': env.BFF_SHARED_SECRET, origin: env.WEB_ORIGIN, 'x-csrf-protection': '1' };
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
-    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), AuthModule, ItModule, WorkspaceModule, DispatchModule, LoadBoardsModule, CompanyAccountsModule, GoogleModule] }).compile();
+    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), AuthModule, ItModule, RegisterSaysModule, WorkspaceModule, DispatchModule, LoadBoardsModule, CompanyAccountsModule, GoogleModule] }).compile();
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.listen(0, '127.0.0.1');
   }, 60_000);
   const clear = () => clearTables(db, `TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests, list_events, google_connections CASCADE;
@@ -566,7 +567,7 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     // Record as closed (section 87) never closes one kept for someone; once nobody needs it, it does.
     const recordClosed = (seen: string) => agents.it.post('/api/accounts-register/closures').set(headers).send({ kind: 'EMAIL', value: 'desk@mesa.example.test', seen });
     expect((await registered('desk@mesa.example.test'))!.closing).toBeNull();
-    expect((await recordClosed('0'.repeat(64)).expect(409)).body.message).toBe('IT kept desk@mesa.example.test open for Blake Hart, so this can’t be recorded as closed.');
+    expect((await recordClosed('0'.repeat(64)).expect(409)).body.message).toBe('IT kept desk@mesa.example.test open for Blake Hart, so it can’t be confirmed as off.');
     await db.query(`UPDATE member_shared_accounts SET "endedAt" = now(), "endedHow" = 'STOPPED' WHERE "memberId" = $1`, [blake]);
     const keptOpen = await registered('desk@mesa.example.test');
     expect(keptOpen).toMatchObject({ state: 'LEFT_OPEN', reason: 'KEPT_OPEN', keptFor: [] });

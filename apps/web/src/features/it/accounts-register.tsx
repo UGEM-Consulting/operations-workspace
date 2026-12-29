@@ -20,8 +20,8 @@ import type { AccountsRegister, RegisterSays } from '@/lib/api-schemas';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { dayLabel } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
-import { alertOf, badgeOf, compareHref, extraWords, lineWords, lineMatches, listsOf, listText, listTitle, readsLines, readWords, rowName, saysId, showNumber, type Extra, type Line, type ListRow, type Words } from './says-words';
-import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagged, hasSeatNumber, heldWords, isOver, kindWords, leavers, nobodyHere, offersMailbox, olderAnswer, owned, provider, seatMatches, showAccount, tabOf, unchecked, usedWords, whyWords, whose, withoutMailbox, type Account, type Board, type Seat } from './register-words';
+import { alertOf, badgeOf, compareHref, extraWords, lineWords, lineMatches, listsOf, listText, listTitle, readsLines, readWords, rowName, saysCell, saysId, showNumber, type Extra, type Line, type ListRow, type Words } from './says-words';
+import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagged, hasSeatNumber, heldWords, isOver, kindWords, leavers, nobodyHere, offersMailbox, olderAnswer, owned, provider, recordWords, seatMatches, showAccount, tabOf, unchecked, usedWords, whyWords, whose, withoutMailbox, type Account, type Board, type Seat } from './register-words';
 
 /** What an account's seats are (section 86): Truckstop bills per seat; a DAT account has a number of seats, or none recorded yet. */
 const seatsOf = (board: Board) => board.placeholder ? { text: `${board.used} used`, note: 'Not a real account' } : board.billing === 'PER_SEAT' ? { text: `${board.used} used`, note: 'Billed per seat' }
@@ -31,7 +31,7 @@ const LIST = 'register-list', SEARCH = 'register-search', CHANGED = 'This change
 /** On a phone a row's button gets its own line (RegisterPhoneScreen). */
 const wide = 'max-sm:min-h-10 max-sm:flex-1';
 /** row: the row that asked, whose button gets the focus back. menu: it was asked from its menu, whose item is gone by then. */
-type Asking = { row: string; menu?: boolean } & ({ as: 'mailbox' | 'notMailbox' | 'close' | 'notClosed'; account: Account } | { as: 'seats'; board: Board });
+type Asking = { row: string; menu?: boolean } & ({ as: 'mailbox' | 'notMailbox' | 'close' | 'record' | 'notClosed'; account: Account } | { as: 'seats'; board: Board });
 
 const Said = ({ words }: { words: Words }) => <>{words.map((word, index) => typeof word === 'string' ? word : <LocalTime key={index} iso={word.at} format="when" />)}</>;
 /** What the read says under a badge: red while it is on, grey when nothing was read. */
@@ -76,7 +76,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     if (ids && (!at || at === document.body)) focusRow(ids, LIST);
   }, [data]);
   // Refused because an open removal lists it: once the list is fresh, the dialog leads there.
-  const fresh = refused && asking?.as === 'close' ? data.accounts.find(account => accountId(account) === asking.row) : undefined, toRemoval = fresh?.reason === 'ON_REMOVAL' || fresh?.reason === 'USED_HERE' ? fresh.removalId : null;
+  const fresh = refused && (asking?.as === 'close' || asking?.as === 'record') ? data.accounts.find(account => accountId(account) === asking.row) : undefined, toRemoval = fresh?.reason === 'ON_REMOVAL' || fresh?.reason === 'USED_HERE' ? fresh.removalId : null;
   // Refused: the save button is gone, so the dialog's last button gets the focus: Close, or Open removal.
   useEffect(() => { if (refused) [...errorBox.current?.closest('dialog')?.querySelectorAll<HTMLElement>('a, button') ?? []].pop()?.focus(); }, [refused, toRemoval]);
 
@@ -90,14 +90,14 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     catch (failure) {
       // Someone changed it meanwhile (409), or undid it already (404): the list refreshes behind the dialog, which can only be closed.
       const changed = failure instanceof ApiError && (failure.status === 409 || failure.status === 404);
-      // A mailbox and Record as closed say why they are refused: who holds it now, or the open removal that lists it.
-      setError(changed && asking!.as !== 'mailbox' && asking!.as !== 'close' ? CHANGED : errorMessage(failure, 'That didn’t work. Try again.'));
+      // A mailbox, Confirm it's off and Close the record say why they are refused: who holds it now, the open removal that lists it, or what the read says.
+      setError(changed && !['mailbox', 'close', 'record'].includes(asking!.as) ? CHANGED : errorMessage(failure, 'That didn’t work. Try again.'));
       if (changed) { setRefused(true); router.refresh(); }
     } finally { setPending(false); }
   }
   function exportCsv() {
-    const lines = [['Kind', 'Email or number', 'State', 'Held by', 'Used by'].join(','), ...data.accounts.map(account => [kindWords(account.kind), showAccount(account),
-      badgeOf(account, lineOf(account)).label, account.holders.map(holder => `${holder.name}${holder.status === 'LEFT' ? ' (left)' : ''}`).join('; '), [...account.users, ...(account.keptFor ?? []).filter(keeper => !account.users.some(user => user.memberId === keeper.memberId))].map(user => user.name).join('; ')].map(csvCell).join(',')),
+    const lines = [['Kind', 'Email or number', 'State', 'Held by', 'Used by', ...(says ? ['Google or RingCentral says'] : [])].join(','), ...data.accounts.map(account => [kindWords(account.kind), showAccount(account),
+      badgeOf(account, lineOf(account)).label, account.holders.map(holder => `${holder.name}${holder.status === 'LEFT' ? ' (left)' : ''}`).join('; '), [...account.users, ...(account.keptFor ?? []).filter(keeper => !account.users.some(user => user.memberId === keeper.memberId))].map(user => user.name).join('; '), ...(says ? [saysCell(lineOf(account))] : [])].map(csvCell).join(',')),
     '', ['Load board account', 'Provider', 'Company', 'Seats', 'Seats used'].join(','),
     ...data.boards.map(board => [board.name, provider(board), board.company ?? '', board.paidSeats === null ? '' : String(board.paidSeats), String(board.used)].map(csvCell).join(','))];
     const url = URL.createObjectURL(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' })), link = document.createElement('a');
@@ -116,8 +116,9 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
       REMOVAL: account.removalId ? { label: 'Open removal', icon: ExternalLink, href: `/it/tasks/removals/${account.removalId}`, run: () => router.push(`/it/tasks/removals/${account.removalId}`) } : null,
       COMPARE: { label: `Compared with ${account.kind === 'EMAIL' ? 'Google' : 'RingCentral'}`, icon: ExternalLink, href: compareHref(account.kind, line.account, !!line.known), run: () => router.push(compareHref(account.kind, line.account, !!line.known)) },
       MAILBOX: { label: `Record as ${owned(account.kind)}`, icon: account.kind === 'NUMBER' ? Phone : Mail, run: menu => ask({ as: 'mailbox', account, row, menu }) },
-      CLOSE: account.closing ? { label: 'Record as closed', icon: CircleCheck, run: menu => ask({ as: 'close', account, row, menu }) } : null,
-      NOT_CLOSED: account.closure?.id ? { label: 'Not closed', icon: Undo2, run: menu => ask({ as: 'notClosed', account, row, menu }) } : null };
+      CLOSE: account.closing ? { label: 'Confirm it’s off', icon: CircleCheck, run: menu => ask({ as: 'close', account, row, menu }) } : null,
+      CLOSE_RECORD: account.closing ? { label: 'Close the record', icon: CircleCheck, run: menu => ask({ as: 'record', account, row, menu }) } : null,
+      NOT_CLOSED: account.closure?.id ? { label: 'It isn’t off', icon: Undo2, run: menu => ask({ as: 'notClosed', account, row, menu }) } : null };
     const main = line.button ? all[line.button] : null;
     return actions(row, about, main && (main.href ? open(main.href, main.label, about) : <Button size="sm" variant="outline" className={wide} aria-label={`${main.label}: ${about}`} onClick={() => main.run(false)}>{main.label}</Button>),
       line.menu.flatMap(key => { const item = all[key]; return item ? [{ label: item.label, icon: item.icon, onSelect: () => item.run(true) }] : []; }));
@@ -126,12 +127,12 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     const row = accountId(account), about = showAccount(account), removal = account.removalId ? `/it/tasks/removals/${account.removalId}` : null, line = lineOf(account);
     if (line) return lineActions(account, line);
     const toMailbox = (menu: boolean) => ask({ as: 'mailbox', account, row, menu });
-    if (account.closing && canChange) return actions(row, about, <Button size="sm" variant="outline" className={wide} aria-label={`Record as closed: ${about}`} onClick={() => ask({ as: 'close', account, row })}>Record as closed</Button>,
+    if (account.closing && canChange) return actions(row, about, <Button size="sm" variant="outline" className={wide} aria-label={`Confirm it’s off: ${about}`} onClick={() => ask({ as: 'close', account, row })}>Confirm it’s off</Button>,
       [...(removal ? [{ label: 'Open removal', icon: ExternalLink, onSelect: () => router.push(removal) }] : []), ...(offersMailbox(account) ? [{ label: `Record as ${owned(account.kind)}`, icon: account.kind === 'NUMBER' ? Phone : Mail, onSelect: () => toMailbox(true) }] : [])]);
     if (offersMailbox(account)) return actions(row, about, canChange ? <Button size="sm" variant="outline" className={wide} aria-label={`Record as ${owned(account.kind)}: ${about}`} onClick={() => toMailbox(false)}>Record as {owned(account.kind)}</Button>
       : removal && open(removal, 'Open removal', about), canChange && removal ? [{ label: 'Open removal', icon: ExternalLink, onSelect: () => router.push(removal) }] : []);
     if (nobodyHere(account)) return actions(row, about, removal && open(removal, 'Open removal', about));
-    if (account.closure?.id && canChange) return actions(row, about, <Button size="sm" variant="outline" className={wide} aria-label={`Not closed: ${about}`} onClick={() => ask({ as: 'notClosed', account, row })}>Not closed</Button>);
+    if (account.closure?.id && canChange) return actions(row, about, <Button size="sm" variant="outline" className={wide} aria-label={`It isn’t off: ${about}`} onClick={() => ask({ as: 'notClosed', account, row })}>It isn’t off</Button>);
     const words = account.kind === 'NUMBER' ? 'Not a company line' : 'Not a mailbox';
     // Two people here have it: an open setup first, since that is where IT corrects it (the others in the menu). A mailbox answer isn't what to do next.
     const [setup, ...more] = account.heldBy?.people.filter(item => item.setupId) ?? [], setupHref = (item: { setupId: string | null }) => `/it/tasks/${item.setupId}`;
@@ -185,9 +186,11 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
   const body = (text: ReactNode, field?: ReactNode) => <div ref={errorBox} className="space-y-3"><Notice message={error} error />{!refused && text}{!refused && field}</div>;
   const button = (words: string, onClick: () => void, variant?: 'outline', disabled = false) => refused ? undefined : <Button variant={variant} disabled={pending || disabled} onClick={onClick}>{pending ? 'Saving…' : words}</Button>;
   const dialog = { open: true, size: 'sm' as const, onClose: close, busy: pending, protectChanges: false, closeLabel: refused ? 'Close' : 'Cancel' };
-  const closing = asking?.as === 'close' && asking.account.closing ? { ...closeWords(asking.account, asking.account.closing), saved: closedWords(asking.account, asking.account.closing), seen: asking.account.closing.seen, note: asking.account.closing.note } : null;
+  const closing = asking?.as === 'close' && asking.account.closing ? { ...closeWords(asking.account, asking.account.closing, lineOf(asking.account)?.unread?.mcName), saved: closedWords(asking.account, asking.account.closing), seen: asking.account.closing.seen, note: asking.account.closing.note } : null;
+  const record = asking?.as === 'record' && asking.account.closing ? { ...recordWords(asking.account, asking.account.closing), saved: closedWords(asking.account, asking.account.closing, true), seen: asking.account.closing.seen } : null;
+  const openRemoval = toRemoval && <Button asChild className="w-full sm:w-auto"><Link href={`/it/tasks/removals/${toRemoval}`}>Open removal</Link></Button>;
   const staysOn = asking?.as === 'mailbox' && lineOf(asking.account)?.state === 'ON';
-  /** Not closed on a row already under a list: the answer goes, the row stays. */
+  /** It isn't off, on a row already under a list: the answer goes, the row stays. */
   const under = asking?.as === 'notClosed' ? { STILL_ON: 'Still on', BY_HAND: 'Check by hand' }[lineOf(asking.account)?.list ?? ''] : undefined;
   const older = asking?.as === 'notClosed' && olderAnswer(asking.account);
   const seatsTyped = value.trim(), seatsValid = seatsTyped === '' || (/^\d{1,4}$/.test(seatsTyped) && Number(seatsTyped) <= 1000);
@@ -240,12 +243,16 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
       {body(<p className="text-sm">{withoutMailbox(asking.account).says}{asking.account.mailbox?.note ? ` The note “${asking.account.mailbox.note}” is deleted.` : ''} Nothing changes in {asking.account.kind === 'NUMBER' ? 'RingCentral' : 'Google'}.</p>)}
     </Dialog>}
     {asking?.as === 'close' && closing && <Dialog {...dialog} title={closing.title} description={closing.description}
-      actions={toRemoval ? <Button asChild className="w-full sm:w-auto"><Link href={`/it/tasks/removals/${toRemoval}`}>Open removal</Link></Button> : button('Record as closed', () => void run('accounts-register/closures', { kind: asking.account.kind, value: asking.account.value, seen: closing.seen, ...(closing.note ? { note: value.trim() || undefined } : {}) }, closing.saved))}>
-      {body(<div id="close-check" className="space-y-3">{closing.lines.map(line => <p key={line} className="text-sm">{line}</p>)}{closing.signsIn.map(line => <Alert key={line} tone="warning">{line}</Alert>)}{closing.unchecked && <Alert tone="warning" title={closing.unchecked.title}>{closing.unchecked.text}</Alert>}</div>,
+      actions={openRemoval || button('Confirm it’s off', () => void run('accounts-register/closures', { kind: asking.account.kind, value: asking.account.value, seen: closing.seen, ...(closing.note ? { note: value.trim() || undefined } : {}) }, closing.saved))}>
+      {body(<div id="close-check" className="space-y-3">{closing.lines.map(line => <p key={line} className="text-sm">{line}</p>)}{closing.signsIn.map(line => <Alert key={line} tone="warning">{line}</Alert>)}<Alert tone="warning" title={closing.unchecked.title}>{closing.unchecked.text}</Alert></div>,
         closing.note && <Input id="closed-note" aria-describedby="close-check closed-note-hint" label="Note" optional hint="For example, where you checked. Never a password." maxLength={200} value={value} onChange={event => setValue(event.currentTarget.value)} />)}
     </Dialog>}
-    {asking?.as === 'notClosed' && <Dialog {...dialog} title={`${showAccount(asking.account)} isn’t closed?`} description={whyWords({ ...asking.account, closure: { ...asking.account.closure!, note: null } }) ?? undefined}
-      actions={button('Not closed', () => void run(`accounts-register/closures/${asking.account.closure!.id}/remove`, { version: asking.account.closure!.version }, `${showAccount(asking.account)}: no longer recorded as closed. ${older ? 'The older answer counts again.' : 'It is under Needs attention.'}`), 'outline')}>
+    {asking?.as === 'record' && record && <Dialog {...dialog} title={record.title} description={record.description}
+      actions={openRemoval || button('Close the record', () => void run('accounts-register/closures', { kind: asking.account.kind, value: asking.account.value, seen: record.seen, recordOnly: true }, record.saved))}>
+      {body(<div className="space-y-3">{record.lines.map(line => <p key={line} className="text-sm">{line}</p>)}{record.signsIn.map(line => <Alert key={line} tone="warning">{line}</Alert>)}</div>)}
+    </Dialog>}
+    {asking?.as === 'notClosed' && <Dialog {...dialog} title={`Take back the answer for ${showAccount(asking.account)}?`} description={whyWords({ ...asking.account, reason: 'CHECKED', heldBy: null, closure: { ...asking.account.closure!, note: null } }) ?? undefined}
+      actions={button('It isn’t off', () => void run(`accounts-register/closures/${asking.account.closure!.id}/remove`, { version: asking.account.closure!.version }, `${showAccount(asking.account)}: the answer is taken back. ${older ? 'The older answer counts again.' : 'It is under Needs attention.'}`))}>
       {body(<p className="text-sm">{under ? `It stays under ${under}. Only the answer${asking.account.closure!.note ? ' and its note are' : ' is'} deleted.` : older ? `The older answer counts again: IT’s finished removal, or the account closed on their page. The row shows Off, unless ${asking.account.kind === 'NUMBER' ? 'RingCentral' : 'Google'}’s last read still has it on.${asking.account.closure!.note ? ' The note is deleted.' : ''}` : <>The register flags it again as still open for {new Intl.ListFormat('en-US').format(leavers(asking.account).map(holder => holder.name))}.{asking.account.closure!.note ? ' The note is deleted.' : ''}</>} Nothing changes in {asking.account.kind === 'NUMBER' ? 'RingCentral' : 'Google'}.</p>)}
     </Dialog>}
     {asking?.as === 'seats' && <Dialog {...dialog} title={`Number of seats for ${asking.board.name}`} description="How many seats the company has on this account, from the latest invoice, up to 1,000. Leave it empty if you don’t know."

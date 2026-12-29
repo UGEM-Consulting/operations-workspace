@@ -1,5 +1,5 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
 import { canOpenMemberPage, Roles } from '../auth/policy';
@@ -32,6 +32,8 @@ export class ClosureDto {
   @IsString() @MaxLength(254) value!: string;
   @Matches(/^[0-9a-f]{64}$/) seen!: string;
   @IsOptional() @IsString() @MaxLength(200) @NoSsn() note?: string;
+  /** Close the record: only the account at another company, which the reads say is off. An older web sends nothing: Confirm it's off. */
+  @IsOptional() @IsBoolean() recordOnly?: boolean;
 }
 export class NotClosedDto { @IsInt() @Min(1) version!: number }
 const SEAT_RANGE = 'The number of seats must be between 0 and 1,000.';
@@ -276,10 +278,12 @@ export class AccountsRegisterService {
     return (await this.register(em)).accounts.find(account => account.kind === kind && keyOf(account.kind, account.value) === key);
   }
   /**
-   * IT checked in Google or RingCentral that a leaver's account is closed (section 87): nothing changes there. Saved with the rule that
+   * IT checked in Google or RingCentral that a leaver's account is off (section 87): nothing changes there. Saved with the rule that
    * offered the button. Their accounts at other companies that hold it are closed on their own records, in the same save.
+   * readRefusal: why the last read of Google or RingCentral refuses it (section 99, RegisterSaysService), after every reason of the records' own.
+   * Close the record (dto.recordOnly) closes only those records: a read says it is off, so there is no answer of IT's to keep.
    */
-  async recordClosed(user: { id: string }, dto: ClosureDto) {
+  async recordClosed(user: { id: string }, dto: ClosureDto, readRefusal: string | null = null) {
     const key = keyOf(dto.kind, dto.value);
     return this.db.transaction(async em => {
       await lockAnswer(em, dto.kind, key);
@@ -287,8 +291,10 @@ export class AccountsRegisterService {
       const before = await this.find(em, dto.kind, key), records = before ? recordsOf(before, await openCompanyRecords(em)) : [];
       for (const id of (before?.holders ?? []).map(holder => holder.memberId).sort()) await em.getRepository(DispatchMember).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       for (const id of records.map(record => record.id).sort()) await em.getRepository(CompanyAccount).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
-      const now = await openCompanyRecords(em), account = checkCloseable(await this.find(em, dto.kind, key), now, dto.seen);
+      const now = await openCompanyRecords(em), account = checkCloseable(await this.find(em, dto.kind, key), now, dto.seen, !!dto.recordOnly);
+      if (readRefusal) throw new ConflictException(readRefusal);
       for (const record of recordsOf(account, now)) await closeCompanyAccount(em, user.id, (await em.getRepository(CompanyAccount).findOneBy({ id: record.id }))!);
+      if (dto.recordOnly) return { closed: true };
       const [boxes] = await em.query(`DELETE FROM company_mailboxes WHERE kind = $1 AND "valueKey" = $2 RETURNING id`, [dto.kind, key]) as [{ id: string }[], number];
       if (boxes[0]) await mailboxEvent(em, boxes[0].id, user.id, 'REMOVED', dto.kind);
       // Held only at another company: that record is the answer, and there is no note (its own is never touched).
@@ -296,7 +302,7 @@ export class AccountsRegisterService {
       return { closed: true };
     });
   }
-  /** Not closed: takes back the answer the row showed, never one recorded again since. */
+  /** It isn't off: takes back the answer the row showed, never one recorded again since. */
   async notClosed(user: { id: string }, id: string, dto: NotClosedDto) {
     return this.db.transaction(async em => {
       if (!await removeClosure(em, user.id, { id, version: dto.version })) throw new ConflictException(CHANGED);
@@ -333,7 +339,6 @@ export class AccountsRegisterController {
   @Roles(...IT_ROLES) @Get() list(@Req() req: AuthRequest) { return this.register.list(req.currentUser); }
   @Roles(...IT_ROLES) @Post('mailboxes') add(@Req() req: AuthRequest, @Body() dto: MailboxDto) { return this.register.addMailbox(req.currentUser, dto); }
   @Roles(...IT_ROLES) @Post('mailboxes/:id/remove') @HttpCode(200) remove(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.register.removeMailbox(req.currentUser, id); }
-  @Roles(...IT_ROLES) @Post('closures') @HttpCode(200) close(@Req() req: AuthRequest, @Body() dto: ClosureDto) { return this.register.recordClosed(req.currentUser, dto); }
   @Roles(...IT_ROLES) @Post('closures/:id/remove') @HttpCode(200) notClosed(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: NotClosedDto) { return this.register.notClosed(req.currentUser, id, dto); }
   @Roles(...IT_ROLES) @Post('paid-seats') @HttpCode(200) paid(@Req() req: AuthRequest, @Body() dto: PaidSeatsDto) { return this.register.paidSeats(req.currentUser, dto); }
 }
