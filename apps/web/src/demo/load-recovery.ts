@@ -7,9 +7,9 @@ import { BLUEBIRD, CEDAR, MCS, NORTHWIND, PEOPLE, STAFF, at, day, staffName, uid
 const RILEY = staffName('recovery'), CASEY = staffName('manager');
 const row = (n: number, over: Partial<RecoveryRow> & Pick<RecoveryRow, 'status' | 'driverName' | 'truckNumber' | 'stoppedAt' | 'loadNumber'>, mc = NORTHWIND, dispatcher = PEOPLE[0]): RecoveryRow => ({
   id: uid(40, n), number: n, numberLabel: `LR-${String(n).padStart(4, '0')}`, problem: 'TRUCK', problemReason: null, note: null, exactPlace: null, origin: null, deliversTo: null, broker: null, deliveryDue: null, claimNumber: null,
-  mcId: mc.id, mc: mc.name, dispatcherId: dispatcher.id, dispatcherRemoved: false, dispatcher: `${dispatcher.firstName} ${dispatcher.lastName}`, managerId: null, manager: RILEY, createdBy: CASEY, version: 1, createdAt: at(0, -3),
+  mcId: mc.id, mc: mc.name, dispatcherId: dispatcher.id, dispatcherRemoved: false, dispatcher: `${dispatcher.firstName} ${dispatcher.lastName}`, managerId: null, manager: RILEY, createdBy: CASEY, createdByRole: 'DISPATCHER_MANAGER', version: 1, createdAt: at(0, -3),
   phone: null, truckType: 'SEMI', trailerNumber: null, priceCents: null, wholeMiles: null, milesDriven: null, deliveredAt: null, late: false, givenTo: null, givenTruck: null, asked: 0, ...over });
-const ROWS: RecoveryRow[] = [
+export const ROWS: RecoveryRow[] = [
   row(20, { status: 'AMOUNTS', driverName: 'Gus Hollow', phone: '(202) 555-0143', truckNumber: '172', trailerNumber: 'T-40', stoppedAt: 'Lincoln, NE', origin: 'Denver, CO', deliversTo: 'Chicago, IL', loadNumber: '552101', broker: 'Harbor Brokerage', deliveryDue: `${day(-1)}T15:00`, note: 'Reefer failed.', createdAt: at(-3), priceCents: 500_000, wholeMiles: 1000, milesDriven: 500, givenTo: 'Ines Vale', givenTruck: '95' }),
   row(19, { status: 'FINDING', driverName: 'Cal Rhodes', phone: '(202) 555-0186', truckNumber: '164', trailerNumber: 'T-26', stoppedAt: 'Des Moines, IA', exactPlace: 'Truck stop, I-80 exit 401', firstStopProblem: 'DRIVER', firstStopReason: 'HOURS', origin: 'Denver, CO', deliversTo: 'Chicago, IL', loadNumber: '552004', broker: 'Harbor Brokerage', deliveryDue: `${day(1)}T18:00`, note: 'Trailer axle failed, repaired at the truck stop.', createdAt: at(-1), priceCents: 500_000, wholeMiles: 1000, milesDriven: 700 }),
   row(18, { status: 'ON_THE_WAY', driverName: 'Pia Stroud', phone: '(202) 555-0172', truckNumber: '140', trailerNumber: 'T-31', stoppedAt: 'Lincoln, NE', origin: 'Denver, CO', deliversTo: 'Chicago, IL', loadNumber: '551990', broker: 'Harbor Brokerage', deliveryDue: `${day(1)}T10:00`, note: 'Engine failed.', createdAt: at(-1), priceCents: 500_000, wholeMiles: 1000, milesDriven: 500, givenTo: 'Granite Haul', givenKind: 'CARRIER' }),
@@ -20,10 +20,10 @@ const ROWS: RecoveryRow[] = [
   row(14, { status: 'FINDING', driverName: 'Ona Reyes', phone: '(202) 555-0119', truckNumber: '112', trailerNumber: 'T-14', stoppedAt: 'Lincoln, NE', exactPlace: 'Truck stop, I-80 exit 401', origin: 'Denver, CO', deliversTo: 'Chicago, IL', loadNumber: '448812',
     broker: 'Fictional Brokerage', deliveryDue: `${day(1)}T08:00`, note: 'Trailer axle failed. The load is fine.', priceCents: 500_000, wholeMiles: 1000, milesDriven: 500, asked: 3 }),
   row(13, { status: 'ON_THE_WAY', problem: 'DRIVER', problemReason: 'HOURS', driverName: 'Ali Moss', truckNumber: '88', truckType: 'PICKUP', stoppedAt: 'Tulsa, OK', deliversTo: 'St. Louis, MO', loadNumber: '77310', broker: 'Harbor Brokerage', deliveryDue: `${day(0)}T21:00`, createdAt: at(-1), origin: 'Amarillo, TX', priceCents: 240_000, wholeMiles: 760, milesDriven: 365, givenTo: 'Drew Patel', givenTruck: '233' }, BLUEBIRD, PEOPLE[1]),
-  row(12, { status: 'AMOUNTS', problem: 'ACCIDENT', claimNumber: 'C-0002', driverName: 'Lee Marsh', phone: '(202) 555-0166', truckNumber: '415', trailerNumber: 'T-9', stoppedAt: 'Joliet, IL', deliversTo: 'Detroit, MI', loadNumber: '90455', broker: 'Pinewood Logistics', deliveryDue: `${day(-2)}T14:00`, createdAt: at(-4), priceCents: 180_000, wholeMiles: 600, milesDriven: 300, deliveredAt: `${day(-1)}T09:20`, late: true, givenTo: 'Robin Cole', givenTruck: '77' }, CEDAR, PEOPLE[2]),
+  row(12, { status: 'AMOUNTS', problem: 'ACCIDENT', claimNumber: 'C-0002', driverName: 'Lee Marsh', phone: '(202) 555-0166', truckNumber: '415', trailerNumber: 'T-9', stoppedAt: 'Joliet, IL', deliversTo: 'Detroit, MI', loadNumber: '90455', broker: 'Pinewood Logistics', deliveryDue: `${day(-2)}T14:00`, createdAt: at(-4), priceCents: 180_000, wholeMiles: 600, milesDriven: 300, deliveredAt: `${day(-1)}T09:20`, late: true, givenTo: 'Robin Cole', givenTruck: '77' }, CEDAR, PEOPLE[3]),
   row(11, { status: 'FINISHED', driverName: 'Noor Vance', truckNumber: '207', stoppedAt: 'Omaha, NE', deliversTo: 'Dallas, TX', loadNumber: '88120', broker: 'Pinewood Logistics', deliveryDue: `${day(-12)}T10:00`, note: 'Radiator leak.', createdAt: at(-14), deliveredAt: `${day(-12)}T08:40`, givenTo: 'Drew Patel', givenTruck: '233', priceCents: 160_000, wholeMiles: 640, milesDriven: 320, approvals: 1 }),
   row(9, { status: 'FINISHED', driverName: 'Ivo Lark', phone: '(202) 555-0114', truckNumber: '118', trailerNumber: 'T-16', stoppedAt: 'Lincoln, NE', origin: 'Denver, CO', deliversTo: 'Chicago, IL', loadNumber: '79940', broker: 'Fictional Brokerage', deliveryDue: `${day(-6)}T08:00`, note: 'Trailer axle failed. The load is fine.', createdAt: at(-8), priceCents: 500_000, wholeMiles: 1000, milesDriven: 500, deliveredAt: `${day(-6)}T07:20`, givenTo: 'Nell Byrd', givenTruck: '209', approvals: 2 }),
-  row(8, { status: 'AMOUNTS', driverName: 'Otis Crane', phone: '(202) 555-0116', truckNumber: '149', trailerNumber: 'T-5', stoppedAt: 'Joliet, IL', origin: 'Peoria, IL', deliversTo: 'Detroit, MI', loadNumber: '79912', broker: 'Pinewood Logistics', deliveryDue: `${day(-8)}T12:00`, note: 'Alternator failed.', createdAt: at(-10), priceCents: 180_000, wholeMiles: 600, milesDriven: 300, deliveredAt: `${day(-8)}T11:30`, givenTo: 'Dina Frost', givenTruck: '61', approvals: 1 }, CEDAR, PEOPLE[2]),
+  row(8, { status: 'AMOUNTS', driverName: 'Otis Crane', phone: '(202) 555-0116', truckNumber: '149', trailerNumber: 'T-5', stoppedAt: 'Joliet, IL', origin: 'Peoria, IL', deliversTo: 'Detroit, MI', loadNumber: '79912', broker: 'Pinewood Logistics', deliveryDue: `${day(-8)}T12:00`, note: 'Alternator failed.', createdAt: at(-10), priceCents: 180_000, wholeMiles: 600, milesDriven: 300, deliveredAt: `${day(-8)}T11:30`, givenTo: 'Dina Frost', givenTruck: '61', approvals: 1 }, CEDAR, PEOPLE[3]),
   row(10, { status: 'NOT_NEEDED', problem: 'POLICE', driverName: 'Remy Holt', truckNumber: '33', stoppedAt: 'Boise, ID', loadNumber: '80031', createdAt: at(-20) }),
 ];
 const SAFETY = staffName('safetyManager');
@@ -36,7 +36,7 @@ const ASKED: Record<number, RecoveryDriver[]> = { 14: [
   driver(2, { name: 'Drew Patel', phone: '(202) 555-0133', truckNumber: '233', place: 'Des Moines, IA', emptyMiles: 190 }),
   driver(3, { name: 'Robin Cole', phone: '(202) 555-0151', truckNumber: '77', place: 'Kansas City, MO', emptyMiles: 340, answer: 'NO' })], 16: [driver(11, { name: 'Ezra Pike', phone: '(202) 555-0195', truckNumber: '91', place: 'Omaha, NE' })] };
 const has = (n: number, over: Parameters<typeof driver>[1], mc = NORTHWIND) => driver(n, { kind: 'RECOVERY', answer: 'YES', safety: SAFETY, safetyAskedBy: RILEY, ...over }, mc);
-const GIVEN: Record<number, RecoveryDriver> = {
+export const GIVEN: Record<number, RecoveryDriver> = {
   18: { ...driver(12, { kind: 'CARRIER', name: 'Granite Haul', phone: '(202) 555-0166', truckNumber: null, truckType: null, answer: null, agreedCents: 160_000, expectedAt: `${day(1)}T09:00` }), mcId: null, mc: null },
   20: has(16, { name: 'Ines Vale', phone: '(202) 555-0159', truckNumber: '95', wantsCents: 300_000, agreedCents: 300_000, expectedAt: `${day(-1)}T14:00`, miles: 200, payCents: 120_000 }),
   13: has(4, { keepsPercent: 35, name: 'Drew Patel', phone: '(202) 555-0133', truckNumber: '233', wantsCents: 140_000, agreedCents: 140_000, emptyMiles: 60, emptyRateCents: 316, expectedAt: `${day(0)}T20:30` }),
@@ -46,7 +46,7 @@ const GIVEN: Record<number, RecoveryDriver> = {
   11: has(6, { name: 'Drew Patel', phone: '(202) 555-0133', truckNumber: '233', wantsCents: 95_000, agreedCents: 95_000, expectedAt: `${day(-12)}T09:00`, miles: 320, payCents: 95_000 }) };
 // Who stopped after the first driver, and a first driver who drives again.
 const EARLIER: Record<number, RecoveryDriver[]> = { 16: [has(13, { name: 'Milo Grant', phone: '(202) 555-0197', truckNumber: '226', wantsCents: 300_000, agreedCents: 300_000, expectedAt: `${day(1)}T11:00`, outcome: 'STOPPED', stoppedAt: 'Des Moines, IA', stopProblem: 'TRUCK', miles: 200, payCents: 120_000 }, CEDAR)] };
-const DRIVING: Record<number, RecoveryDriver> = { 17: { ...has(14, { kind: 'FIRST', name: 'Theo Marsh', phone: '(202) 555-0181', truckNumber: '318', answer: null, expectedAt: `${day(1)}T11:30`, miles: 430 }), mcId: null, mc: null } };
+export const DRIVING: Record<number, RecoveryDriver> = { 17: { ...has(14, { kind: 'FIRST', name: 'Theo Marsh', phone: '(202) 555-0181', truckNumber: '318', answer: null, expectedAt: `${day(1)}T11:30`, miles: 430 }), mcId: null, mc: null } };
 // Approvals (slice 3b): LR-0011 approved once and told; LR-0009 approved again, not told yet; LR-0008 reopened. Hours are from when it was reported.
 const later = (item: RecoveryRow, hours: number) => new Date(new Date(item.createdAt).getTime() + hours * 3_600_000).toISOString();
 const APPROVED_AT = [50, 98.3], TOLD_AT = 51, REOPENED_AT = 98;
@@ -60,7 +60,7 @@ function approvalsOf(item: RecoveryRow): Approval[] {
 /** What stops approving: only LR-0020, where nobody was chosen for the money the broker still pays. */
 const MISSING: Record<number, Missing[]> = { 20: [{ what: 'NOBODY_CHOSEN', about: 'NOBODY_DROVE', driverId: null }] };
 const event = (n: number, kind: string, by: string, when: string, over: Partial<RecoveryEvent> = {}): RecoveryEvent => ({ id: uid(41, n), kind, by, createdAt: when, body: null, shared: false, metadata: {}, clearedAt: null, clearedBy: null, clearReason: null, clearable: !!over.body && !over.clearedAt, ...over });
-function history(item: RecoveryRow): RecoveryEvent[] {
+export function history(item: RecoveryRow): RecoveryEvent[] {
   const n = item.number * 10, hours = (h: number) => new Date(new Date(item.createdAt).getTime() + h * 3_600_000).toISOString(), reported = event(n, 'REPORTED', CASEY, item.createdAt);
   if (item.status === 'NEW') return [reported];
   if (item.status === 'NOT_NEEDED') return [event(n + 1, 'NOT_NEEDED', RILEY, hours(1), { body: 'Inspection passed. Remy is driving again.' }), reported];
@@ -87,9 +87,9 @@ const inTab = (item: RecoveryRow, tab: string) => tab === 'ALL' || (tab === 'OPE
 const place = (item: RecoveryRow) => `${item.status === 'NEW' ? 0 : item.status === 'AMOUNTS' ? 2 : 1}${item.status === 'AMOUNTS' ? '' : item.deliveryDue ?? 'z'}`;
 
 /** GET load-recoveries */
-export function loadRecoveries(query: URLSearchParams): RecoveryList {
+export function loadRecoveries(query: URLSearchParams, sees: (item: RecoveryRow) => boolean = () => true): RecoveryList {
   const tab = query.get('status') ?? 'OPEN', wanted = (query.get('search') ?? '').trim().toLowerCase();
-  const found = ROWS.filter(item => [`${item.numberLabel} ${item.loadNumber ?? ''} ${item.broker ?? ''}`, `${item.driverName} ${item.truckNumber}`].some(text => text.toLowerCase().includes(wanted)));
+  const found = ROWS.filter(item => sees(item) && [`${item.numberLabel} ${item.loadNumber ?? ''} ${item.broker ?? ''}`, `${item.driverName} ${item.truckNumber}`].some(text => text.toLowerCase().includes(wanted)));
   const items = found.filter(item => inTab(item, tab));
   if (tab === 'OPEN') items.sort((a, b) => place(a).localeCompare(place(b)));
   return { items, counts: Object.fromEntries(['OPEN', 'FINISHED', 'NOT_NEEDED', 'ALL'].map(key => [key, found.filter(item => inTab(item, key)).length])), page: 1, pageCount: 1, pageSize: 25, total: items.length };

@@ -1,3 +1,4 @@
+import { redirect } from 'next/navigation';
 import { apiRequest, requirePage } from '@/lib/auth';
 import { loadRecoveryOptionsSchema, readResponse } from '@/lib/api-schemas';
 import { NewLoadRecovery } from '@/features/load-recovery/form';
@@ -8,5 +9,8 @@ export default async function NewLoadRecoveryPage() {
   await requirePage('loadrecovery');
   const response = await apiRequest('load-recoveries/options');
   if (!response.ok) throw new Error('Unable to load the form’s choices');
-  return <NewLoadRecovery options={await readResponse<RecoveryOptions>(response, 'load recovery options', loadRecoveryOptionsSchema)} />;
+  const options = await readResponse<RecoveryOptions>(response, 'load recovery options', loadRecoveryOptionsSchema);
+  // Dispatch, team leads and Safety report one instead.
+  if (options.reader) redirect('/load-recovery/report');
+  return <NewLoadRecovery options={options} />;
 }

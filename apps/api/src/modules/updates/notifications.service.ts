@@ -114,7 +114,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
   async queueSeatAsked(em: EntityManager, request: { id: string }, managerIds: string[]) {
     return this.routed(em, 'LB_SEAT_ASKED', managerIds, request.id);
   }
-  /** Section 98: a new load recovery, or its load is delivered or not: the Load recovery group, or every recovery manager while it can't get it. First queued in slice 4. */
+  /** Section 98: a new load recovery, or its load is delivered or not: the Load recovery group, or every recovery manager while it can't get it. */
   async queueLoadRecovery(em: EntityManager, recovery: { id: string }, kind: LoadRecoveryKind) {
     const managers: { id: string }[] = await em.query(`SELECT u.id FROM users u WHERE ${RECOVERY_ALERT_RECIPIENTS_SQL}`);
     return this.routed(em, kind, managers.map(manager => manager.id), recovery.id);

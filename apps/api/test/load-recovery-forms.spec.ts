@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { AskedDriverDto, BrokerDto, CarrierDto, ChangeDriverDto, ContinueDto, CostDto, DeliveredDto, DriverAmountsDto, GiveLoadDto, NewLoadRecoveryDto, NotDeliveredDto, PriceMilesDto, StoppedAgainDto, StoppedDto, ToldDto } from '../src/modules/load-recovery/load-recovery.dto';
+import { AskedDriverDto, BrokerDto, CarrierDto, ChangeDriverDto, ContinueDto, CostDto, DeliveredDto, DriverAmountsDto, GiveLoadDto, NewLoadRecoveryDto, NotDeliveredDto, PriceMilesDto, ReportLoadDto, StoppedAgainDto, StoppedDto, ToldDto } from '../src/modules/load-recovery/load-recovery.dto';
 
 // The same table as the web's types.test.ts: what the page lets through, the API takes, and what it stops, the API refuses.
-const DTOS = { new: [NewLoadRecoveryDto, {}], priceMiles: [PriceMilesDto, { version: 1 }], asked: [AskedDriverDto, { version: 1 }], agreed: [GiveLoadDto, { version: 1, take: 'OWN' }],
+const DTOS = { new: [NewLoadRecoveryDto, {}], report: [ReportLoadDto, {}], priceMiles: [PriceMilesDto, { version: 1 }], asked: [AskedDriverDto, { version: 1 }], agreed: [GiveLoadDto, { version: 1, take: 'OWN' }],
  change: [ChangeDriverDto, { version: 1, truckType: 'SEMI' }], delivered: [DeliveredDto, { version: 1 }], notDelivered: [NotDeliveredDto, { version: 1 }],
  stopped: [StoppedDto, { version: 1 }], stoppedAgain: [StoppedAgainDto, { version: 1 }], continues: [ContinueDto, { version: 1, truckType: 'SEMI' }], carrier: [CarrierDto, { version: 1 }],
  broker: [BrokerDto, { version: 1 }], cost: [CostDto, {}], driverAmounts: [DriverAmountsDto, { id: '11111111-1111-4111-8111-111111111111' }],

@@ -1,30 +1,39 @@
 import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
-import { LOAD_RECOVERY_ROLES } from '../users/user.entity';
+import { UpdatesModule } from '../updates/updates.module';
+import { LOAD_RECOVERY_READERS, LOAD_RECOVERY_ROLES } from '../users/user.entity';
 import { LoadRecoveryAmountsService } from './amounts.service';
 import { LoadRecoveryApprovalsService } from './approvals.service';
 import { LoadRecoveryDriversService } from './drivers.service';
-import { AmountsDto, ApproveDto, AskedDriverDto, BrokerDto, CalculateDto, CarrierDto, ChangeDriverDto, ClearCostNameDto, ClearNoteDto, ContinueDto, DeliveredDto, DidNotGoDto, GiveLoadDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, LoadRecoveryVersionDto, NewLoadRecoveryDto, NotDeliveredDto, NotNeededDto, PriceMilesDto, PutBackDto, ReopenDto, StoppedAgainDto, StoppedDto, ToldDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
+import { AmountsDto, ApproveDto, AskedDriverDto, BrokerDto, CalculateDto, CarrierDto, ChangeDriverDto, ClearCostNameDto, ClearNoteDto, ContinueDto, DeliveredDto, DidNotGoDto, GiveLoadDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, LoadRecoveryVersionDto, NewLoadRecoveryDto, NotDeliveredDto, NotNeededDto, PriceMilesDto, PutBackDto, ReopenDto, ReportLoadDto, StoppedAgainDto, StoppedDto, ToldDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
 import { LoadRecoveryService } from './load-recovery.service';
+import { isReader, LoadRecoveryReadersService } from './readers.service';
 import { LoadRecoveryStopsService } from './stops.service';
 
-/** Load recovery (section 98): recovery managers, the GM and everyday administrators; the service refuses the emergency administrator. */
+const EVERYONE = [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS];
+/**
+ * Load recovery (section 98): recovery managers, the GM and everyday administrators; the service refuses the emergency administrator.
+ * Dispatch, team leads and Safety reach only the routes marked for everyone, and those answer them from readers.service.ts.
+ */
 @Controller('load-recoveries')
 @Roles(...LOAD_RECOVERY_ROLES)
 class LoadRecoveryController {
- constructor(private readonly recoveries: LoadRecoveryService, private readonly drivers: LoadRecoveryDriversService, private readonly stops: LoadRecoveryStopsService, private readonly amounts: LoadRecoveryAmountsService, private readonly approvals: LoadRecoveryApprovalsService) {}
- @Get() list(@Req() req: AuthRequest, @Query() query: LoadRecoveryListQuery) { return this.recoveries.list(req.currentUser, query); }
- @Get('options') options(@Req() req: AuthRequest) { return this.recoveries.options(req.currentUser); }
+ constructor(private readonly recoveries: LoadRecoveryService, private readonly drivers: LoadRecoveryDriversService, private readonly stops: LoadRecoveryStopsService, private readonly amounts: LoadRecoveryAmountsService, private readonly approvals: LoadRecoveryApprovalsService, private readonly readers: LoadRecoveryReadersService) {}
+ private for(req: AuthRequest) { return isReader(req.currentUser) ? this.readers : this.recoveries; }
+ @Get() @Roles(...EVERYONE) list(@Req() req: AuthRequest, @Query() query: LoadRecoveryListQuery) { return this.for(req).list(req.currentUser, query); }
+ @Get('options') @Roles(...EVERYONE) options(@Req() req: AuthRequest) { return this.for(req).options(req.currentUser); }
  // A POST that changes nothing: a driver's name and phone never go in an address.
- @Post('check') @HttpCode(200) check(@Req() req: AuthRequest, @Body() dto: LoadRecoveryCheckDto) { return this.recoveries.check(req.currentUser, dto); }
+ @Post('check') @HttpCode(200) @Roles(...EVERYONE) check(@Req() req: AuthRequest, @Body() dto: LoadRecoveryCheckDto) { return this.for(req).check(req.currentUser, dto); }
+ // Slice 4: a stopped load reported by Dispatch, a team lead or Safety; whoever works on recoveries starts one instead.
+ @Post('report') @Roles(...LOAD_RECOVERY_READERS) report(@Req() req: AuthRequest, @Body() dto: ReportLoadDto) { return this.readers.report(req.currentUser, dto); }
  @Post() start(@Req() req: AuthRequest, @Body() dto: NewLoadRecoveryDto) { return this.recoveries.start(req.currentUser, dto); }
- @Get(':id') detail(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.recoveries.detail(req.currentUser, id); }
+ @Get(':id') @Roles(...EVERYONE) detail(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.for(req).detail(req.currentUser, id); }
  @Patch(':id') update(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateLoadRecoveryDto) { return this.recoveries.update(req.currentUser, id, dto); }
  @Post(':id/start') @HttpCode(200) begin(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: LoadRecoveryVersionDto) { return this.recoveries.begin(req.currentUser, id, dto.version); }
  @Post(':id/manager') @HttpCode(200) become(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: LoadRecoveryVersionDto) { return this.recoveries.become(req.currentUser, id, dto.version); }
  @Post(':id/not-needed') @HttpCode(200) notNeeded(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: NotNeededDto) { return this.recoveries.notNeeded(req.currentUser, id, dto); }
- @Post(':id/notes') @HttpCode(200) note(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: LoadRecoveryNoteDto) { return this.recoveries.note(req.currentUser, id, dto); }
+ @Post(':id/notes') @HttpCode(200) @Roles(...EVERYONE) note(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: LoadRecoveryNoteDto) { return this.for(req).note(req.currentUser, id, dto); }
  @Post(':id/notes/clear') @HttpCode(200) clearNote(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ClearNoteDto) { return this.recoveries.clearNote(req.currentUser, id, dto); }
  // Slice 2a: finding another driver. The calculation is a POST that changes nothing, asked while someone types.
  @Post(':id/calculate') @HttpCode(200) calculate(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CalculateDto) { return this.drivers.calculate(req.currentUser, id, dto); }
@@ -55,5 +64,5 @@ class LoadRecoveryController {
  @Post(':id/told') @HttpCode(200) told(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ToldDto) { return this.approvals.told(req.currentUser, id, dto); }
  @Post(':id/costs/:costId/clear-name') @HttpCode(200) clearCostName(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('costId', ParseUUIDPipe) costId: string, @Body() dto: ClearCostNameDto) { return this.approvals.clearCostName(req.currentUser, id, costId, dto); }
 }
-@Module({ controllers: [LoadRecoveryController], providers: [LoadRecoveryService, LoadRecoveryDriversService, LoadRecoveryStopsService, LoadRecoveryAmountsService, LoadRecoveryApprovalsService] })
+@Module({ imports: [UpdatesModule], controllers: [LoadRecoveryController], exports: [LoadRecoveryService], providers: [LoadRecoveryReadersService, LoadRecoveryService, LoadRecoveryDriversService, LoadRecoveryStopsService, LoadRecoveryAmountsService, LoadRecoveryApprovalsService] })
 export class LoadRecoveryModule {}

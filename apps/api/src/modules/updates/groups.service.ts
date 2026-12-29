@@ -6,7 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
 import { webOrigins } from '../../config/environment';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { LOAD_RECOVERY_OPEN, type User } from '../users/user.entity';
+import type { User } from '../users/user.entity';
 import { NotificationsService } from './notifications.service';
 import { recoveryGroupMessage } from './load-recovery-group';
 import { ALERT_ROUTES, codeHash, groupButton, groupLine, isLoadRecoveryKind, itRequestOpen, ONBOARDING_KINDS, PURPOSE_NAMES, seatRequestOpen, type GroupAlertKind, type GroupPurpose, type SendTo } from './groups';
@@ -39,16 +39,13 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
   registerMessage(kind: GroupAlertKind, build: () => Promise<string>) { this.messages.set(kind, build); }
   private origin() { return webOrigins({ WEB_ORIGIN: this.config.getOrThrow<string>('WEB_ORIGIN') })[0]; }
 
-  /** The alerts Admin › Telegram has: without Load recovery's until slice 4 (section 98). */
-  private routes() { return ALERT_ROUTES.filter(route => LOAD_RECOVERY_OPEN || route.alert !== 'LOAD_RECOVERY'); }
-
   // ── Admin › Telegram (administrators only) ──
   async view() {
     const groups = await this.db.query(`SELECT g.id, g.title, g.purpose, g."teamId", t.name AS team, g."linkedAt", u."firstName" || ' ' || u."lastName" AS "linkedBy", g."lastMessageAt", g."lostAt"
       FROM telegram_groups g JOIN users u ON u.id = g."linkedBy" LEFT JOIN teams t ON t.id = g."teamId" WHERE g."unlinkedAt" IS NULL ORDER BY array_position(ARRAY['IT','SAFETY','DISPATCH_MANAGERS','ONBOARDING','LOAD_RECOVERY','TEAM'], g.purpose::text), t.name`);
     const chosen: { alert: string; sendTo: SendTo }[] = await this.db.query(`SELECT alert, "sendTo" FROM telegram_alert_routes`);
     const linked = (purpose: string) => groups.some((group: { purpose: string; lostAt: Date | null }) => group.purpose === purpose && !group.lostAt);
-    const routes = this.routes().map(route => { const choice = chosen.find(row => row.alert === route.alert)?.sendTo;
+    const routes = ALERT_ROUTES.map(route => { const choice = chosen.find(row => row.alert === route.alert)?.sendTo;
       return { alert: route.alert, label: route.label, people: route.people, group: PURPOSE_NAMES[route.group], choices: route.choices, sendTo: choice && route.choices.includes(choice) ? choice : route.default, groupLinked: linked(route.group) }; });
     const teams = await this.db.query(`SELECT id, name FROM teams WHERE "archivedAt" IS NULL ORDER BY "nameKey"`);
     return { available: this.telegram.enabled, botUsername: this.telegram.botUsername, groups, routes, teams };
@@ -56,7 +53,6 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
   /** A six-digit code to type in the group, shown once; it works once, for 10 minutes. */
   async createCode(user: User, purpose: GroupPurpose, teamId: string | null) {
     if (!this.telegram.enabled) throw new BadRequestException('Telegram isn’t set up for this workspace yet.');
-    if (purpose === 'LOAD_RECOVERY' && !LOAD_RECOVERY_OPEN) throw new BadRequestException('The Load recovery group can’t be linked yet. Load recovery isn’t open to staff.');
     if ((purpose === 'TEAM') !== !!teamId) throw new BadRequestException(purpose === 'TEAM' ? 'Choose the team.' : 'Only a team group names a team.');
     if (teamId && !(await this.db.query(`SELECT 1 FROM teams WHERE id = $1 AND "archivedAt" IS NULL`, [teamId])).length) throw new BadRequestException('Choose an active team.');
     await onboardingLimit(this.db, `telegram-group-codes:${user.id}`, 10, 3600);
@@ -101,7 +97,7 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
     return this.view();
   }
   async setRoute(user: User, alert: string, sendTo: SendTo) {
-    const route = this.routes().find(item => item.alert === alert);
+    const route = ALERT_ROUTES.find(item => item.alert === alert);
     if (!route) throw new NotFoundException('There is no such alert.');
     if (!route.choices.includes(sendTo)) throw new BadRequestException(route.choices.length === 1 ? 'This alert can only go one way.' : 'Choose where this alert goes.');
     await this.db.query(`INSERT INTO telegram_alert_routes (alert, "sendTo", "updatedBy") VALUES ($1, $2, $3) ON CONFLICT (alert) DO UPDATE SET "sendTo" = EXCLUDED."sendTo", "updatedBy" = EXCLUDED."updatedBy", "updatedAt" = now()`, [alert, sendTo, user.id]);

@@ -6,17 +6,17 @@ export enum Role { SYSTEM_ADMIN = 'SYSTEM_ADMIN', DISPATCHER_MANAGER = 'DISPATCH
   SAFETY_MANAGER = 'SAFETY_MANAGER', SAFETY_LEAD = 'SAFETY_LEAD', SAFETY_STAFF = 'SAFETY_STAFF', VIEWER = 'VIEWER',
   GENERAL_MANAGER = 'GENERAL_MANAGER', INSURANCE_CLAIMS_MANAGER = 'INSURANCE_CLAIMS_MANAGER',
   RECOVERY_MANAGER = 'RECOVERY_MANAGER' }
-// RECOVERY_MANAGER (section 98): load recoveries and their amounts, nothing else. No account can get it until slice 4 (users.service.ts).
+// RECOVERY_MANAGER (section 98): load recoveries and their amounts, nothing else.
 // INSURANCE_CLAIMS_MANAGER (section 50): claims, insurance policies, claim reports from Telegram and the company documents.
 // GENERAL_MANAGER (section 51): does what a dispatch manager, the Safety Director and the claims manager do, for every record,
 // sees drug and alcohol test results (as the designated employer representative) and SSNs, and reads IT tasks; never staff
 // accounts, Settings or the deleting switch. everyRecord: roles whose scope is every record, not only their own.
 /** Who works claims, policies and company documents (section 50): the manager, the GM and administrators. */
 export const CLAIMS_ROLES = [Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER, Role.INSURANCE_CLAIMS_MANAGER];
-/** Section 98: false until slice 4 opens Load recovery to staff: no account gets the role, no code is made for its Telegram group and its alert isn't on Admin › Telegram. Slice 4 removes it. */
-export const LOAD_RECOVERY_OPEN: boolean = false;
 /** Who works on load recoveries (section 98); never the emergency administrator, whom the service refuses. */
 export const LOAD_RECOVERY_ROLES = [Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER, Role.RECOVERY_MANAGER];
+/** Who reports a stopped load, reads its recovery without amounts and adds notes; a team lead only their dispatchers' (readers.service.ts). */
+export const LOAD_RECOVERY_READERS = [Role.DISPATCHER_MANAGER, Role.TEAM_LEAD, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF];
 /** Section 81 slice 6: who gets Co-driver for staff ("Ask IT how"): staff with a sign-in, never IT or administrators (IT's own Co-driver), the GM, View only or the claims manager. */
 export const STAFF_CO_DRIVER_ROLES = [Role.DISPATCHER_MANAGER, Role.TEAM_LEAD, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF];
 export const everyRecord = (role: Role) => role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER;

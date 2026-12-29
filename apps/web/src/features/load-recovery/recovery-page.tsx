@@ -12,7 +12,7 @@ import { DropdownMenu, type MenuEntry } from '@/components/ui/dropdown-menu';
 import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, Textarea } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
-import { Badge } from '@/components/ui/status-badge';
+import { Badge, roleLabel } from '@/components/ui/status-badge';
 import { Stepper } from '@/components/ui/stepper';
 import { Timeline } from '@/components/ui/timeline';
 import { useToast } from '@/components/ui/toast';
@@ -26,7 +26,7 @@ import { AskedDriverDialog, ChangeDriverDialog, DeliveredDialog, GiveLoadDialog,
 import { EditDetailsDialog, isStale, RecoveryWarningList, Refusal } from './form';
 import { AskDialog, Tel } from './parts';
 import { CarrierDialog, ContinueDialog, StoppedDialog } from './stop-dialogs';
-import { deliveredWords, dueWords, eventDetail, eventTitle, firstName, holderName, isOver, lower, problemWords, statusOf, stepOf, STEPS, truckWords, type Approval, type RecoveryDetail, type RecoveryDriver, type RecoveryEvent, type RecoveryOptions } from './types';
+import { eventDetail, eventTitle, firstName, headingOf, holderName, metaOf, isOver, lower, problemWords, statusOf, stepOf, STEPS, truckWords, type Approval, type RecoveryDetail, type RecoveryDriver, type RecoveryEvent, type RecoveryOptions } from './types';
 
 type Open = { kind: 'edit'; focus?: string } | { kind: 'not-needed' } | { kind: 'note' } | { kind: 'clear'; event?: RecoveryEvent }
   | { kind: 'price-miles'; /** From a dialog the page's menu opened. */ menu?: boolean } | { kind: 'ask' } | { kind: 'answer' | 'give' | 'remove'; driver: RecoveryDriver; /** From the row's menu. */ menu?: boolean } | { kind: 'change' } | { kind: 'delivered' } | { kind: 'broker' } | { kind: 'not-delivered' }
@@ -42,9 +42,9 @@ const typed = (event?: RecoveryEvent) => event && !['NOTE', 'DRIVER_TOLD'].inclu
 export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; options: RecoveryOptions }) {
   const router = useRouter(), toast = useToast(), title = useRef<HTMLHeadingElement>(null);
   const { recovery, offer, given, driving, earlier, stopped } = data, later = earlier.reduce((sum, one) => sum + (one.miles ?? 0), 0), putBack = data.can.putBack;
-  const finding = recovery.status === 'FINDING', way = recovery.status === 'ON_THE_WAY', ended = deliveredWords(recovery), [open, setOpenAs] = useState<(Open & { row: RecoveryDetail['recovery'] }) | null>(null), [acting, setActing] = useState(false), [refreshing, startRefresh] = useTransition(), [error, setError] = useState(''), [stale, setStale] = useState(false), [done, setDone] = useState(0);
+  const finding = recovery.status === 'FINDING', way = recovery.status === 'ON_THE_WAY', [open, setOpenAs] = useState<(Open & { row: RecoveryDetail['recovery'] }) | null>(null), [acting, setActing] = useState(false), [refreshing, startRefresh] = useTransition(), [error, setError] = useState(''), [stale, setStale] = useState(false), [done, setDone] = useState(0);
   const missing = useRef<HTMLHeadingElement>(null), [copied, setCopied] = useState<'yes' | 'no' | null>(null);
-  const over = isOver(recovery.status), driver = recovery.driverName ?? 'The driver', [label, tone] = statusOf(recovery.status), due = dueWords(recovery.deliveryDue);
+  const over = isOver(recovery.status), driver = recovery.driverName ?? 'The driver', [label, tone] = statusOf(recovery.status);
   // After an action the button that did it may be gone: focus goes to the page's title, and the toast says what happened.
   useEffect(() => { if (done) title.current?.focus(); }, [done]);
   // Until the page has the new version, a second action would be refused as someone else's change.
@@ -118,9 +118,8 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
   const has = given && holderName(given), before = earlier.length > 0 && <EarlierCard row={recovery} earlier={earlier} firstPayCents={data.firstPayCents} />;
   return <div className="space-y-6">
     <PageCrumb label={recovery.numberLabel} />
-    <PageHeader headingRef={title} title={`${recovery.numberLabel} · ${driver}${recovery.truckNumber ? `, Truck ${recovery.truckNumber}` : ''}`} badge={<Badge label={label} tone={tone} />}
-      meta={[[recovery.loadNumber ? `Load ${recovery.loadNumber}` : 'No load number', recovery.origin && recovery.deliversTo ? `${recovery.origin} → ${recovery.deliversTo}` : recovery.deliversTo ? `To ${recovery.deliversTo}` : recovery.origin && `From ${recovery.origin}`].filter(Boolean).join(' · '),
-        ...(due ? [`Delivery due ${due}, receiver’s time`] : []), ...(ended ? [recovery.deliveredAt ? `${ended}, receiver’s time` : ended] : []), recovery.manager ? `Recovery manager: ${recovery.manager}` : 'No recovery manager yet']}
+    <PageHeader headingRef={title} title={headingOf(recovery)} badge={<Badge label={label} tone={tone} />}
+      meta={metaOf(recovery)}
       action={(isNew || finding || way || finished || menu.length > 0) && <div className="flex flex-wrap gap-2">
         {isNew && <Button disabled={busy} onClick={() => void act('start', 'Started. You are its recovery manager')}>{acting ? 'Starting…' : 'Start'}</Button>}
         {finding && <Button disabled={busy} onClick={() => setOpen({ kind: 'ask' })}><UserPlus aria-hidden="true" className="size-4" />Add a driver you asked</Button>}
@@ -133,7 +132,8 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
       : <Stepper steps={STEPS} current={stepOf(recovery.status)} done={recovery.status === 'FINISHED'} label="Where this load recovery is" />}
     <Refusal message={error} />
     {stale && <Button variant="outline" disabled={busy} onClick={reload}>Reload</Button>}
-    <div role="status" className="empty:sr-only">{copied === 'yes' && <Alert tone="success" title="Copied"><p>Send it to whoever pays the drivers.</p></Alert>}{copied === 'no' && <Alert tone="danger" title="Not copied"><p>Your browser didn’t allow it. Select the text below and copy it yourself.</p><p className="mt-2 select-all whitespace-pre-line break-words">{words()}</p></Alert>}</div>
+    <div role="status" className="empty:sr-only">{copied === 'yes' && <Alert tone="success" title="Copied"><p>Send it to whoever pays the drivers.</p></Alert>}{copied === 'no' && <Alert tone="danger" title="Not copied"><p>Your browser didn’t allow it. Select the text below and copy it yourself.</p></Alert>}</div>
+    {copied === 'no' && <Textarea readOnly label="Amounts to copy" rows={8} value={words()} onFocus={event => event.currentTarget.select()} />}
     <RecoveryWarningList warnings={data.warnings} />
     <div className={isNew || priceMiles || holder || told ? `grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start${leads ? ' xl:grid-rows-[auto_1fr]' : ''}` : 'space-y-6'}>
       {settling && <div className="min-w-0 space-y-6"><ApprovalAlert data={data} />{told && <div className="xl:hidden">{told}</div>}{amounts}{before}</div>}
@@ -153,7 +153,7 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
           <CardBody><DescriptionList layout="rows" items={rows} /></CardBody></Card>
         <Card><CardHeader title="History" actions={<Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => setOpen({ kind: 'note' })}><Plus aria-hidden="true" className="size-4" />Add note</Button>} />
           <CardBody><Timeline items={data.events.map(event => ({ id: event.id, title: eventTitle(event),
-            meta: <>{event.by ?? 'Someone'} · <LocalTime iso={event.createdAt} format="dayTime" />{event.kind === 'NOTE' && <> · {event.shared ? 'Dispatch, team leads and Safety can see this' : 'Only recovery managers, the GM and administrators'}</>}
+            meta: <>{event.by ?? 'Someone'}{event.kind === 'REPORTED' && event.by && recovery.createdByRole && `, ${roleLabel(recovery.createdByRole)}`} · <LocalTime iso={event.createdAt} format="dayTime" />{event.kind === 'NOTE' && <> · {event.shared ? 'Dispatch, team leads and Safety can see this' : 'Only recovery managers, the GM and administrators'}</>}
               {event.clearable && <> <Button size="sm" variant="ghost" className="max-sm:min-h-10" aria-label={`Clear ${typed(event)}: ${eventTitle(event)}, ${event.by ?? 'someone'}`} onClick={() => setOpen({ kind: 'clear', event })}>Clear {typed(event)}</Button></>}{event.someoneElse && <> · {ASK_SOMEONE_ELSE}</>}</>,
             body: event.clearedAt ? <span className="text-muted-foreground">{typed(event) === 'reason' ? 'Reason' : 'Note'} cleared by {event.clearedBy ?? 'someone'}, <LocalTime iso={event.clearedAt} format="dayTime" />{event.clearReason && <span className="block">Why: {event.clearReason}</span>}</span>
               : event.kind === 'NOTE_CLEARED' && event.body ? `Why: ${event.body}` : event.body ?? eventDetail(event) }))} /></CardBody></Card>
@@ -180,7 +180,7 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
       <Alert tone="danger" title={`${putBack.blockedBy.name} is now on ${putBack.blockedBy.numberLabel}`}><p>So this can’t go back to {statusOf(putBack.to)[0]}. Open {putBack.blockedBy.numberLabel} to see who has {firstName(putBack.blockedBy.name)}.</p></Alert></Dialog>}
     {open?.kind === 'put-back' && putBack && !putBack.blockedBy && <AskDialog title={`Put it back to ${statusOf(putBack.to)[0]}?`} submit="Put it back" sending="Saving…" onClose={close} onReload={reload}
       onSend={form => send('put-back', { version: ways.row.version, reason: form.reason }, `${recovery.numberLabel} put back`)}
-      description="For a load marked as delivered or not delivered by mistake, before the amounts are approved. When it ends again, check the miles, the pay and who pays what.">
+      description="For a load marked as delivered or not delivered by mistake, before the amounts are approved. When it ends again, check the miles, the pay and who pays what. A message the Load recovery group already got stays, so tell the group yourself.">
       <Textarea name="reason" label="Why" rows={2} required maxLength={300} hint="No medical details." />
     </AskDialog>}
     {open?.kind === 'approve' && <ApproveDialog {...ways} data={data} />}

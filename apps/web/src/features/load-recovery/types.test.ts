@@ -86,7 +86,7 @@ describe('load recovery dialogs', () => {
     // One line of Edit amounts, for a driver who stopped, with its field names as the table has them.
     const load = { recovery: { status: 'FINDING', priceCents: 500000, wholeMiles: 1000, milesDriven: 500 }, earlier: [{ id: 'jo', kind: 'RECOVERY', name: 'Jo Kim', outcome: 'STOPPED', miles: 200, payCents: 120000 }], given: null, money: { costs: [], choices: [], broker: { answer: 'NOT_ASKED' } } } as unknown as RecoveryDetail;
     const line = (key: string, over: Partial<ReturnType<typeof amountsForm>>) => Object.fromEntries(Object.entries(amountsProblems({ ...amountsForm(load), ...over }, load, [])).map(([field, words]) => [field.replace(` ${key}`, ''), words]));
-    const checks: Record<string, (value: Record<string, string>) => Record<string, string>> = { new: value => formProblems(value, true), priceMiles: value => priceMilesProblems(value, false), asked: askedProblems, agreed: agreedProblems,
+    const checks: Record<string, (value: Record<string, string>) => Record<string, string>> = { new: value => formProblems(value, true), report: value => formProblems(value, true, {}), priceMiles: value => priceMilesProblems(value, false), asked: askedProblems, agreed: agreedProblems,
       change: value => ({ ...phoneTruckProblems(value), ...agreedProblems(value) }), delivered: value => deliveredProblems(value), notDelivered: value => notDeliveredProblems(value, 'Jo', 500),
       stopped: value => stopProblems(value, 'Jo', 0, 499, true), stoppedAgain: value => stopProblems(value, 'Sam', 500, 999, false), continues: value => continueProblems(value, null), carrier: value => carrierProblems(value, true), broker: value => brokerProblems(value),
       cost: value => line('cost', { costs: [{ key: 'cost', id: '', name: '', reason: '', ...value } as never] }), driverAmounts: value => line('jo', { drivers: [{ id: 'jo', ...value } as never] }), told: value => toldProblems(value, '2026-01-01T12:00:00.000Z') };
@@ -122,6 +122,8 @@ describe('load recovery form', () => {
   it('takes what the API takes', () => {
     for (const over of [{}, { stoppedAt: '60601' }, { stoppedAt: 'coeur d’alene ,id' }, { truckNumber: 'Truck #112' }, { phone: '+1 (202) 555-0119' }, { problem: 'DRIVER', problemReason: 'QUIT' }, { problem: 'ACCIDENT', claimNumber: 'c-0013' }]) assert.deepEqual(formProblems({ ...good, ...over }, true), {});
     assert.deepEqual(formProblems({ ...good, loadNumber: '', stoppedAt: '' }, false), {});
+    // A report can wait for its load number; a team lead names the dispatcher, everyone else may.
+    assert.deepEqual(formProblems({ ...good, loadNumber: '', dispatcherId: '' }, true, {}), {}); assert.deepEqual(Object.keys(formProblems({ ...good, dispatcherId: '' }, true, { needsDispatcher: true })), ['dispatcherId']);
   });
   it('names the field to fix', () => {
     for (const [over, field] of [[{ driverName: 'Sam' }, 'driverName'], [{ truckNumber: '112 red' }, 'truckNumber'], [{ mcId: '' }, 'mcId'], [{ phone: '55501' }, 'phone'], [{ trailerNumber: 'T/14' }, 'trailerNumber'], [{ problem: 'DRIVER' }, 'problemReason'],

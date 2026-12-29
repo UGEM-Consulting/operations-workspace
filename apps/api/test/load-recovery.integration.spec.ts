@@ -18,7 +18,7 @@ import { deleteMember, KNOWN_REFERENCES } from '../src/modules/retention/delete'
 import { Role, User, UserStatus } from '../src/modules/users/user.entity';
 import { clearTables } from './clear-tables';
 import { expectRefusalSpendsNothing, expectStaleVersion } from './contracts';
-import { completeMfa, enrolForTest, ownCode } from './mfa-helpers';
+import { completeMfa, enrolForTest } from './mfa-helpers';
 import { latestApplied, migrationNames, newestMigration, undoTo } from './migrations';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'riley' | 'gm' | 'admin' | 'emergency' | 'manager' | 'safety' | 'lead' | 'it' | 'viewer' | 'claims';
@@ -29,7 +29,7 @@ const MIGRATION = 'LoadRecovery1794000000000';
 // Section 98 slice 1a (approved Dec 28, 2026). Fictional people, companies and numbers only.
 integration('Load recovery (disposable PostgreSQL)', () => {
   let app: INestApplication, db: DataSource, closeSessions: () => Promise<void>;
-  let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string>, northwind: string, lakeside: string, dispatcher: string, adminSecret: string;
+  let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string>, northwind: string, lakeside: string, dispatcher: string;
   const password = randomBytes(24).toString('base64url');
   const users = {} as Record<Key, User>, agents = {} as Record<Key, Agent>;
   const PEOPLE: Record<Key, [Role, string, string]> = { riley: [Role.RECOVERY_MANAGER, 'Riley', 'Stone'], gm: [Role.GENERAL_MANAGER, 'Gale', 'Marsh'], admin: [Role.SYSTEM_ADMIN, 'Alex', 'Reed'],
@@ -90,7 +90,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     for (const key of keys) {
       const [role, firstName, lastName] = PEOPLE[key];
       users[key] = await db.getRepository(User).save({ firstName, lastName, email: `lr.${key}@example.test`, role, status: UserStatus.ACTIVE, emergency: key === 'emergency', passwordHash });
-      const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users[key].id); if (key === 'admin') adminSecret = secret;
+      const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users[key].id);
       agents[key] = request.agent(app.getHttpServer());
       await agents[key].post('/api/auth/login').set(headers).send({ email: users[key].email, password }).expect(200);
       expect((await completeMfa(agents[key], headers, db, users[key].id, secret)).status).toBe(200);
@@ -189,35 +189,34 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     }
     const [{ events }] = await db.query(`SELECT count(*)::int AS events FROM load_recovery_events`);
     for (const key of ['emergency', 'manager', 'safety', 'lead', 'it', 'viewer', 'claims'] as Key[]) {
-      for (const path of ['', '/options', `/${id}`]) await agents[key].get(`/api/load-recoveries${path}`).set(headers).expect(403);
-      for (const [path, body] of [['', { ...form(), ...places }], ['/check', {}], [`/${id}/start`, { version: 1 }], [`/${id}/manager`, { version: 1 }], [`/${id}/not-needed`, { version: 1, reason: 'No' }], [`/${id}/notes`, { note: 'No' }],
+      // Dispatch, team leads and Safety read it their own way and add notes (load-recovery-readers.integration.spec.ts); nothing else.
+      const reads = ['manager', 'safety', 'lead'].includes(key);
+      if (!reads) { for (const path of ['', '/options', `/${id}`]) await agents[key].get(`/api/load-recoveries${path}`).set(headers).expect(403); await send('post', '/check', {}, 403, key); await send('post', `/${id}/notes`, { note: 'No' }, 403, key); await send('post', '/report', { ...form(), stoppedAt: 'Lincoln, NE' }, 403, key); await agents[key].get('/api/access/loadrecovery').set(headers).expect(403); }
+      for (const [path, body] of [['', { ...form(), ...places }], [`/${id}/start`, { version: 1 }], [`/${id}/manager`, { version: 1 }], [`/${id}/not-needed`, { version: 1, reason: 'No' }], 
         [`/${id}/notes/clear`, { reason: 'No' }], [`/${id}/approve`, { version: 1 }], [`/${id}/reopen`, { version: 1, reason: 'No' }], [`/${id}/told`, { approvalId: id, driverId: id, toldAt: '2026-01-02T16:10:00.000Z', how: 'PHONE' }], [`/${id}/costs/${id}/clear-name`, { reason: 'No' }], [`/${id}/calculate`, {}], [`/${id}/amounts/calculate`, { ...amounts(null), version: 1 }], [`/${id}/drivers`, { ...jo(), version: 1 }], [`/${id}/drivers/${id}/remove`, { version: 1 }], [`/${id}/drivers/${id}/give`, { ...giving(), version: 1 }],
         [`/${id}/delivered`, { version: 1, deliveredAt: '2026-01-02T08:00' }], [`/${id}/not-delivered`, { version: 1, reason: 'No' }], [`/${id}/drivers/${id}/stopped`, { ...stop(), version: 1 }], [`/${id}/drivers/${id}/did-not-go`, { version: 1, reason: 'No' }], [`/${id}/first-continues`, { ...going(), version: 1 }], [`/${id}/first-stopped`, { ...stop({ pay: undefined }), version: 1 }], [`/${id}/carrier`, { ...carrying(), version: 1 }], [`/${id}/put-back`, { version: 1, reason: 'No' }]] as [string, Row][]) await send('post', path, body, 403, key);
       for (const [path, body] of [['', form()], ['/price-miles', trip()], [`/drivers/${id}`, jo()], [`/drivers/${id}/given`, { ...giving(), take: undefined, phone: '(202) 555-0127', truckNumber: '207', truckType: 'SEMI' }], ['/first-continues', going()], [`/drivers/${id}/carrier`, carrying()], ['/amounts', amounts(null)], ['/broker', NOT_ASKED]] as [string, Row][]) await send('patch', `/${id}${path}`, { ...body, version: 1 }, 403, key);
-      await agents[key].get('/api/access/loadrecovery').set(headers).expect(403);
     }
+    for (const key of ['riley', 'gm', 'admin'] as Key[]) await send('post', '/report', { ...form(), stoppedAt: 'Lincoln, NE' }, 403, key);
     expect((await db.query(`SELECT count(*)::int AS events FROM load_recovery_events`))[0].events).toBe(events);
   });
 
-  it('gives a recovery manager Load recovery only, with two-step verification required, and nobody else a menu item yet', async () => {
+  it('gives a recovery manager Load recovery only, with two-step verification required, and the others the item in their own section', async () => {
     const me = async (key: Key) => (await agents[key].get('/api/auth/me').set(headers).expect(200)).body;
     const riley = await me('riley');
     expect(riley.navigation.map((item: Row) => item.key)).toEqual(['loadrecovery', 'security']); expect(riley.landingPage).toBe('/load-recovery');
-    for (const key of ['gm', 'admin', 'emergency', 'manager'] as Key[]) expect((await me(key)).navigation.map((item: Row) => item.key)).not.toContain('loadrecovery');
+    const sections: [Key, string | null | undefined][] = [['riley', null], ['lead', null], ['gm', 'Dispatch'], ['admin', 'Dispatch'], ['manager', 'Dispatch'], ['safety', 'Safety'], ['emergency', undefined], ['it', undefined], ['viewer', undefined], ['claims', undefined]];
+    for (const [key, section] of sections) expect((await me(key)).navigation.filter((item: Row) => item.key === 'loadrecovery').map((item: Row) => item.section)).toEqual(section === undefined ? [] : [section]);
     await db.query(`DELETE FROM staff_mfa WHERE "userId" = $1`, [users.riley.id]);
     const again = request.agent(app.getHttpServer());
     expect((await again.post('/api/auth/login').set(headers).send({ email: users.riley.email, password }).expect(200)).body.mfa).toBe('enrol');
     await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users.riley.id);
   });
 
-  it('refuses giving anyone the role until Load recovery opens to staff', async () => {
-    const person = { firstName: 'Noa', lastName: 'Example', email: 'lr.noa@example.test' };
-    const made = await agents.admin.post('/api/users').set(headers).send({ ...person, role: Role.RECOVERY_MANAGER }).expect(400);
-    expect(made.body.message).toContain('Recovery managers can’t be added yet');
-    const changed = await agents.admin.patch(`/api/users/${users.it.id}`).set(headers).send({ role: Role.RECOVERY_MANAGER, code: await ownCode(db, users.admin.id, adminSecret) }).expect(400);
-    expect(changed.body.message).toContain('Recovery managers can’t be added yet');
-    expect((await db.query(`SELECT role FROM users WHERE id = $1`, [users.it.id]))[0].role).toBe(Role.IT_SPECIALIST);
-    expect((await db.query(`SELECT count(*)::int AS n FROM users WHERE email = $1`, [person.email]))[0].n).toBe(0);
+  it('gives an account the role from Staff accounts', async () => {
+    const made = await agents.admin.post('/api/users').set(headers).send({ firstName: 'Noa', lastName: 'Example', email: 'lr.noa@example.test', role: Role.RECOVERY_MANAGER }).expect(201);
+    expect((await db.query(`SELECT role FROM users WHERE email = 'lr.noa@example.test'`))[0].role).toBe(Role.RECOVERY_MANAGER); expect(made.body).toBeTruthy();
+    await db.query(`DELETE FROM users WHERE email = 'lr.noa@example.test'`);
   });
 
   it('changes the details, names the changed fields in the history without their values, and leaves the places alone', async () => {
@@ -1037,7 +1036,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     const { id, driver } = await delivered(); await approve(id); const said = await told(id), v = await version(id);
     // Jo pays nothing and has no percent, so only Sam is told.
     expect((await get(`/${id}`)).approvals[0].tell).toEqual([{ id: 'FIRST', driverId: said.driverId, told: null }]);
-    for (const [over, words] of [[{ driverId: driver }, 'Choose a driver'], [{ toldAt: '2099-01-02T08:00:00.000Z' }, 'hasn’t come yet'], [{ toldAt: PAST }, 'before these amounts were approved'], [{ how: 'FAX' }, 'Choose how'], [{ said: 'SSN 123-45-6789' }, 'Social Security']] as [Row, string][]) await refused400(id, 'post', '/told', { ...said, ...over }, words);
+    for (const [over, words] of [[{ driverId: driver }, 'Choose a driver'], [{ toldAt: '2099-01-02T08:00:00.000Z' }, 'hasn’t come yet'], [{ toldAt: PAST }, 'before these amounts were approved'], [{ how: 'FAX' }, 'Choose how'], [{ said: 'a'.repeat(301) }, '300'], [{ said: 'SSN 123-45-6789' }, 'Social Security']] as [Row, string][]) await refused400(id, 'post', '/told', { ...said, ...over }, words);
     await send('post', `/${id}/told`, { ...said, disputed: true, said: 'Says the parking was not theirs.' }, 200);
     let page = await get(`/${id}`); expect(page.approvals[0].tell[0].told).toMatchObject({ how: 'PHONE', disputed: true, said: 'Says the parking was not theirs.', by: 'Riley Stone' }); expect(page.recovery.version).toBe(v);
     expect(page.events[0]).toMatchObject({ kind: 'DRIVER_TOLD', driver: 'Sam Rivera', body: 'Says the parking was not theirs.', metadata: { approval: 1, getsCents: 204000, how: 'PHONE', disputed: true } });
@@ -1063,11 +1062,11 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     await send('post', `/${id}/told`, await told(id, { how: 'IN_PERSON' }), 200);
   });
 
-  it('tells a recovery driver who pays a cost and owes, though nothing is kept from their pay', async () => {
+  it('tells a recovery driver who only pays a small cost, though they owe nothing and nothing is kept from their pay', async () => {
     const { id, driver } = await given(); await send('post', `/${id}/drivers/${driver}/stopped`, stop({ version: 4 }), 200); await send('post', `/${id}/not-delivered`, { reason: 'The broker cancelled it', version: await version(id) }, 200);
     const jo = (await get(`/${id}`)).earlier[0], terms = { miles: String(jo.miles), pay: String(jo.payCents / 100), emptyMiles: '', emptyRate: '' };
-    await save(id, amounts(driver, { costs: [{ kind: 'REPAIR', amount: '4000', who: driver, reason: 'Their own truck' }], choices: [{ about: 'NOBODY_DROVE', who: 'COMPANY', reason: 'Sam is paid for their miles' }] }, terms)); await approve(id);
-    const page = await get(`/${id}`); expect(page.approvals[0].tell.map((one: Row) => one.id)).toEqual(['FIRST', driver]); expect(page.money.amounts.people[1]).toMatchObject({ costsCents: 400000, keptCents: 0 }); expect(page.money.amounts.people[1].getsCents).toBeLessThan(0);
+    await save(id, amounts(driver, { costs: [{ kind: 'REPAIR', amount: '60', who: driver, reason: 'Their own truck' }], choices: [{ about: 'NOBODY_DROVE', who: 'COMPANY', reason: 'Sam is paid for their miles' }] }, terms)); await approve(id);
+    const page = await get(`/${id}`); expect(page.approvals[0].tell.map((one: Row) => one.id)).toEqual(['FIRST', driver]); expect(page.money.amounts.people[1]).toMatchObject({ costsCents: 6000, keptCents: 0 }); expect(page.money.amounts.people[1].getsCents).toBeGreaterThan(0);
     await send('post', `/${id}/told`, await told(id, { driverId: driver }), 200);
   });
 
@@ -1184,6 +1183,8 @@ integration('Load recovery (disposable PostgreSQL)', () => {
 
   it('refuses to roll back while a recovery or a recovery manager exists, turned off too, then rolls back and forward again', async () => {
     const names = migrationNames(db), previous = names[names.indexOf(MIGRATION) - 1];
+    // Its messages stop the group's own migration (load-recovery-group.integration.spec.ts); this one is about its records.
+    await db.query('DELETE FROM notification_deliveries');
     await undoTo(db, MIGRATION);
     await db.query(`UPDATE users SET role = 'IT_SPECIALIST' WHERE id = $1`, [users.riley.id]);
     await db.query(`INSERT INTO load_recoveries (status, problem, "stoppedAt", "mcId") VALUES ('NEW', 'TRUCK', 'Lincoln, NE', $1)`, [northwind]);

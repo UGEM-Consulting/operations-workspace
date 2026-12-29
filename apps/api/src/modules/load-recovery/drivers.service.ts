@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
+import { NotificationsService } from '../updates/notifications.service';
 import type { User } from '../users/user.entity';
 import { emptyPayOf, extraOf, offerOf, partOf, priceMilesOf, share } from './amounts';
 import { checkTicks, type DriverRow, driverRow, first, firstDriver, HAS_LOAD, holder, lastStopped, milesBy, savedMiles, ticksKept } from './holders';
@@ -19,7 +20,7 @@ const FINDING_ONLY = 'Drivers are asked only while this load recovery is in Find
  */
 @Injectable()
 export class LoadRecoveryDriversService {
- constructor(private readonly db: DataSource) {}
+ constructor(private readonly db: DataSource, private readonly notifications: NotificationsService) {}
 
  /** For the page: the drivers asked, closest first; who has the load, or had it at the end; those who stopped before, and the first driver while they drive on. */
  async read(id: string) {
@@ -140,7 +141,7 @@ export class LoadRecoveryDriversService {
  /** Whoever has the load drove all the miles that were left: a recovery driver or carrier for the whole pay agreed, the first driver by miles. */
  async delivered(user: User, id: string, dto: DeliveredDto): Promise<Saved> {
   requireLoadRecovery(user);
-  return this.db.transaction(async em => {
+  return this.tell(async em => {
    const recovery = await lockRecovery(em, id, dto.version);
    if (recovery.status !== 'ON_THE_WAY') throw new ConflictException('Only a load on the way can be marked as delivered.');
    // The receiver's own time, in the US: never later than the same clock time in UTC.
@@ -154,7 +155,7 @@ export class LoadRecoveryDriversService {
  /** The load is lost, or nobody can take it. While someone has it, their miles with the load are asked, and their pay for them; the first driver's miles are in all, and paid by miles. */
  async notDelivered(user: User, id: string, dto: NotDeliveredDto): Promise<Saved> {
   requireLoadRecovery(user);
-  return this.db.transaction(async em => {
+  return this.tell(async em => {
    const recovery = await lockRecovery(em, id, dto.version);
    if (!['FINDING', 'ON_THE_WAY'].includes(recovery.status)) throw new ConflictException('Only a load that isn’t delivered yet can be marked as not delivered.');
    const has = recovery.status === 'ON_THE_WAY' ? await holder(em, id) : null;
@@ -173,13 +174,19 @@ export class LoadRecoveryDriversService {
    return this.ended(em, user, recovery, 'NOT_DELIVERED', dto.reason, null);
   });
  }
- private async ended(em: Q, user: User, recovery: LoadRecoveryRow, kind: 'DELIVERED' | 'NOT_DELIVERED', reason: string | null, at: string | null, milesBefore?: number | null): Promise<Saved> {
+ /** The group is told in the step that ends it, and sent once that is saved. */
+ private async tell(work: (em: EntityManager) => Promise<Saved & { ids: string[] }>): Promise<Saved> {
+  const { ids, ...saved } = await this.db.transaction(work);
+  this.notifications.dispatch(ids);
+  return saved;
+ }
+ private async ended(em: EntityManager, user: User, recovery: LoadRecoveryRow, kind: 'DELIVERED' | 'NOT_DELIVERED', reason: string | null, at: string | null, milesBefore?: number | null): Promise<Saved & { ids: string[] }> {
   await em.query(`UPDATE load_recoveries SET status = 'AMOUNTS', "deliveredAt" = $2 WHERE id = $1`, [recovery.id, at]);
   await freeDrivers(em, recovery.id);
   await dropIdleChoices(em, recovery.id);
   // Where it ended from, and the first driver's miles before, so a mistake can be put back (stops.service.ts).
   await addEvent(em, user, recovery.id, kind, reason, { from: recovery.status, ...(milesBefore === undefined ? {} : { milesBefore }) });
-  return { id: recovery.id, version: await movedVersion(em, recovery.id) };
+  return { id: recovery.id, version: await movedVersion(em, recovery.id), ids: await this.notifications.queueLoadRecovery(em, recovery, kind === 'DELIVERED' ? 'LR_DELIVERED' : 'LR_NOT_DELIVERED') };
  }
 
  /** The first driver's miles in all, and what they were before. */

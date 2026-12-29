@@ -389,8 +389,12 @@ export const existingDriverOptionsSchema = z.looseObject({ staff: z.array(z.loos
 const loadRecoveryRow = z.looseObject({ id: text, numberLabel: text, status: text, problem: text, stoppedAt: text, mcId: text, mc: text, version: z.number(), createdAt: text, driverName: nullableText, truckNumber: nullableText,
   loadNumber: nullableText, deliveryDue: nullableText, managerId: nullableText, manager: nullableText, priceCents: z.number().nullable(), wholeMiles: z.number().nullable(), milesDriven: z.number().nullable(), deliveredAt: nullableText, late: z.boolean(), asked: z.number() });
 const recoveryDriver = z.looseObject({ id: text, name: nullableText, phone: nullableText, truckNumber: nullableText, mcId: nullableText, emptyMiles: z.number().nullable(), answer: nullableText, wantsCents: z.number().nullable(), agreedCents: z.number().nullable(), expectedAt: nullableText, miles: z.number().nullable(), payCents: z.number().nullable() });
+// Slice 4: what Dispatch, team leads and Safety get, told apart by `reader`.
+const readerRow = z.looseObject({ id: text, numberLabel: text, status: text, problem: text, stoppedAt: text, mc: text, createdAt: text, driverName: nullableText, truckNumber: nullableText, loadNumber: nullableText, broker: nullableText, deliveryDue: nullableText, expectedAt: nullableText, manager: nullableText, createdBy: nullableText, deliveredAt: nullableText, givenTo: nullableText, firstDrives: z.boolean(), late: z.boolean(), asked: z.number() });
 /** GET /load-recoveries */
 export const loadRecoveryListSchema = z.looseObject({ items: z.array(loadRecoveryRow), counts: z.record(z.string(), z.number()), page: z.number(), pageCount: z.number(), pageSize: z.number(), total: z.number() });
+export const loadRecoveryReaderListSchema = loadRecoveryListSchema.extend({ reader: z.literal(true), items: z.array(readerRow) });
+export const loadRecoveryListsSchema = z.union([loadRecoveryReaderListSchema, loadRecoveryListSchema]);
 /** GET /load-recoveries/options */
 const choice = z.looseObject({ id: text, name: text });
 export const loadRecoveryOptionsSchema = z.looseObject({ mcs: z.array(choice), dispatchers: z.array(choice), safety: z.array(z.looseObject({ id: text, name: text, role: text })) });
@@ -412,6 +416,9 @@ export const loadRecoveryDetailSchema = z.looseObject({ recovery: loadRecoveryRo
   offer: z.looseObject({ milesLeft: z.number(), payCents: z.number(), perMileCents: z.number() }).nullable(),
   events: z.array(z.looseObject({ id: text, kind: text, body: nullableText, shared: z.boolean(), metadata: fields, by: nullableText, createdAt: text, clearedAt: nullableText, clearable: z.boolean() })),
   warnings: z.looseObject({ reported: z.array(z.looseObject({ id: text, numberLabel: text })), busy: z.array(z.looseObject({ id: text, numberLabel: text, name: text })) }) });
+/** GET /load-recoveries/:id for those who only read it. */
+export const loadRecoveryReaderDetailSchema = z.looseObject({ reader: z.literal(true), recovery: readerRow, events: z.array(z.looseObject({ id: text, kind: text, createdAt: text, own: z.boolean(), metadata: z.record(z.string(), z.unknown()) })) });
+export const loadRecoveryDetailsSchema = z.union([loadRecoveryReaderDetailSchema, loadRecoveryDetailSchema]);
 // Section 50: insurance, claims and company documents. Only the fields the pages rely on are checked.
 const mcDocument = z.looseObject({ id: text, kind: text, createdAt: text, replacedAt: nullableText, pageCount: z.number() });
 const mcDocumentSlot = z.looseObject({ kind: text, state: text, current: mcDocument.nullable(), earlier: z.array(mcDocument).optional() });

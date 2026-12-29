@@ -87,6 +87,13 @@ export class NewLoadRecoveryDto extends LoadRecoveryDetailsDto {
  @Maybe() @Money(PRICE) price?: number | null;
  @Maybe() @Miles(WHOLE, 1) wholeMiles?: number | null;
 }
+/** Report a stopped load (slice 4): what whoever reports it knows. The price and the miles are for its recovery manager. */
+export class ReportLoadDto extends LoadRecoveryDetailsDto {
+ @oneLine() @IsOptional() @IsString() @MaxLength(60) @NoSsn() loadNumber?: string | null;
+ @Place() stoppedAt!: string;
+ @IsOptional() @ValidateIf(filled) @Place() origin?: string | null;
+ @IsOptional() @ValidateIf(filled) @Place() deliversTo?: string | null;
+}
 export class LoadRecoveryVersionDto { @IsInt() @Min(1) version!: number; }
 /** Price and miles: the three places are changed only here. Each may still be empty while a driver is being found. */
 export class PriceMilesDto extends LoadRecoveryVersionDto {
@@ -253,7 +260,7 @@ export class NotDeliveredDto extends LoadRecoveryVersionDto {
 export class NotNeededDto extends LoadRecoveryVersionDto { @text() @IsString() @IsNotEmpty({ message: 'Say why.' }) @MaxLength(300) @NoSsn() reason!: string; }
 export class LoadRecoveryNoteDto {
  @text() @IsString() @IsNotEmpty({ message: 'Write the note.' }) @MaxLength(1000) @NoSsn() note!: string;
- /** Dispatch, team leads and Safety see it too (their pages come in slice 4). */
+ /** Dispatch, team leads and Safety see it too. Theirs always are. */
  @IsOptional() @IsBoolean() shared?: boolean;
 }
 /** Removes a note, or a reason in the history, for good. With no event it is the Note under What happened. */
@@ -268,6 +275,8 @@ export class LoadRecoveryCheckDto {
  @text() @IsOptional() @IsString() @MaxLength(40) phone?: string;
  @oneLine() @IsOptional() @IsString() @MaxLength(60) loadNumber?: string;
  @IsOptional() @ValidateIf(filled) @IsUUID() mcId?: string;
+ /** A team lead's: nothing is said about a load until it names one of their dispatchers. */
+ @IsOptional() @ValidateIf(filled) @IsUUID() dispatcherId?: string;
  @IsOptional() @IsUUID() excludeId?: string;
 }
 export class LoadRecoveryListQuery {

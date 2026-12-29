@@ -1,5 +1,5 @@
 import { ForbiddenException, SetMetadata } from '@nestjs/common';
-import { CLAIMS_ROLES, LOAD_RECOVERY_ROLES, Role, User, UserStatus, everyRecord } from '../users/user.entity';
+import { CLAIMS_ROLES, Role, User, UserStatus, everyRecord } from '../users/user.entity';
 import type { ViewDepartment, ViewGrant } from '../users/view-access';
 import type { MfaStage } from './session';
 export const PUBLIC = 'auth:public';
@@ -23,6 +23,8 @@ const navigation = [
   { key: 'teamdrivers', href: '/team/drivers', label: 'Drivers', section: null, roles: [Role.TEAM_LEAD] },
   // Announcements to the Telegram groups of the teams they lead (section 37).
   { key: 'teamannouncements', href: '/team/announcements', label: 'Announcements', section: null, roles: [Role.TEAM_LEAD] },
+  // Load recovery (section 98): for a team lead, their dispatchers' loads; the same page in Dispatch's and Safety's sections below.
+  { key: 'loadrecovery', href: '/load-recovery', label: 'Load recovery', section: null, roles: [Role.TEAM_LEAD, Role.RECOVERY_MANAGER] },
   { key: 'invitations', href: '/onboarding/invitations', label: 'Invitations', section: 'Onboarding', roles: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER] },
   { key: 'applications', href: '/onboarding/applications', label: 'Applications', section: 'Onboarding', roles: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER] },
   { key: 'documents', href: '/onboarding/documents', label: 'Documents', section: 'Onboarding', roles: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER] },
@@ -31,6 +33,7 @@ const navigation = [
   { key: 'promotions', href: '/dispatch/promotions', label: 'Promotions', section: 'Dispatch', roles: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER] },
   // Drivers Safety has cleared, assigned to an MC and a dispatcher.
   { key: 'dispatchdrivers', href: '/dispatch/drivers', label: 'Drivers', section: 'Dispatch', roles: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER] },
+  { key: 'loadrecovery', href: '/load-recovery', label: 'Load recovery', section: 'Dispatch', roles: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER] },
   // Announcements to teams' Telegram groups (section 37).
   { key: 'announcements', href: '/dispatch/announcements', label: 'Announcements', section: 'Dispatch', roles: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER] },
   // Safety's home (section 59): what waits for the person today, by role. Administrators and the GM have the dashboard.
@@ -45,8 +48,7 @@ const navigation = [
   { key: 'expiring', href: '/safety/expiring', label: 'Expiring documents', section: 'Safety', roles: [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.GENERAL_MANAGER] },
   // The consent forms drivers sign; the Safety manager publishes them.
   { key: 'consents', href: '/safety/consents', label: 'Forms and letters', section: 'Safety', roles: [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.GENERAL_MANAGER] },
-  // Load recovery (section 98). Nobody can have the role until slice 4, which also adds the item for the others.
-  { key: 'loadrecovery', href: '/load-recovery', label: 'Load recovery', section: null, roles: [Role.RECOVERY_MANAGER] },
+  { key: 'loadrecovery', href: '/load-recovery', label: 'Load recovery', section: 'Safety', roles: [Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF] },
   // Insurance (section 50): claims (with Driver charges), policies and each MC's company documents.
   { key: 'claims', href: '/insurance/claims', label: 'Claims', section: 'Insurance', roles: CLAIMS_ROLES },
   // Reports sent in Telegram groups, waiting to become claims (section 50 part 5).
@@ -79,7 +81,8 @@ const VIEW_SECTION: Record<ViewDepartment, string> = { DISPATCH: 'Dispatch · vi
 /** The menu and landing page; grants are the person's view-only departments (viewGrants), read by the caller. */
 export function accessFor(user: User, grants: ViewGrant[] = []) {
   const views = grants.flatMap(grant => viewNavigation[grant.department].map(item => ({ ...item, section: VIEW_SECTION[grant.department] })));
-  const own = navigation.filter(item => item.roles.includes(user.role)).map(({ key, href, label, section }) => ({ key, href, label, section }));
+  // Load recovery refuses the emergency administrator everywhere, so it isn't in their menu.
+  const own = navigation.filter(item => item.roles.includes(user.role) && !(item.key === 'loadrecovery' && user.emergency)).map(({ key, href, label, section }) => ({ key, href, label, section }));
   // Account security stays last, after the departments they view.
   const items = [...own.filter(item => item.section !== 'Account'), ...views, ...own.filter(item => item.section === 'Account')];
   return { navigation: items, viewAccess: grants,
@@ -87,8 +90,6 @@ export function accessFor(user: User, grants: ViewGrant[] = []) {
     : [Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF].includes(user.role) ? '/safety' : '/dashboard' };
 }
 export function requirePage(user: User, key: string, grants: ViewGrant[] = []): void {
-  // Section 98: until slice 4 the GM and administrators open Load recovery by its address, with no menu item.
-  if (key === 'loadrecovery' && LOAD_RECOVERY_ROLES.includes(user.role) && !user.emergency) return;
   if (!accessFor(user, grants).navigation.some(item => item.key === key)) throw new ForbiddenException();
 }
 /** Whether this role's menu has Dispatchers, so a link to a dispatcher's page opens for them (it doesn't for IT specialists). */

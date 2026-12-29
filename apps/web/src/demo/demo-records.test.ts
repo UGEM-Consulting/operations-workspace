@@ -9,7 +9,7 @@ import { announcementDetailSchema, announcementListSchema, announcementOptionsSc
   itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, securityHistorySchema, waysInSchema, needsYouJobsSchema, systemHealthSchema, accountsRegisterSchema, itTargetsSchema, itCoverSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
-import { loadRecoveryDetailSchema, loadRecoveryListSchema, loadRecoveryOptionsSchema } from '../lib/api-schemas.ts';
+import { loadRecoveryDetailSchema, loadRecoveryListSchema, loadRecoveryListsSchema, loadRecoveryDetailsSchema, loadRecoveryOptionsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
 import type { SecurityHistory, StaffSecurity } from '../lib/api-schemas.ts';
 import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema, rcCheckSchema, rcCompareSchema, rcConnectionSchema, rcConnectionsSchema, rcStatusSchema } from '../lib/api-schemas.ts';
@@ -20,7 +20,7 @@ import { DEMO_HISTORY_TABS } from './security.ts';
 import { lockOf } from '../features/users/lock-words.ts';
 import { peopleFilters, peopleShown } from '../features/users/people-list.ts';
 import { HELP_ID } from './it.ts';
-import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
+import { CEDAR, DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
 
 async function read(path: string, role = 'SYSTEM_ADMIN') {
   const response = await demoResponse('GET', path, role);
@@ -328,13 +328,31 @@ describe('live demo records', () => {
       for (const item of list.items) assert.equal((await demoResponse('POST', `load-recoveries/${item.id}/amounts/calculate`, role, '{}')).status, 200, item.numberLabel);
       assert.equal((await demoResponse('GET', 'access/loadrecovery', role)).status, 200, role);
     }
-    for (const role of ['DISPATCHER_MANAGER', 'SAFETY_MANAGER', 'TEAM_LEAD', 'INSURANCE_CLAIMS_MANAGER']) for (const path of ['load-recoveries', 'access/loadrecovery']) assert.equal((await demoResponse('GET', path, role)).status, 403, `${path} as ${role}`);
+    for (const role of ['IT_SPECIALIST', 'INSURANCE_CLAIMS_MANAGER']) for (const path of ['load-recoveries', 'access/loadrecovery']) assert.equal((await demoResponse('GET', path, role)).status, 403, `${path} as ${role}`);
     const check = async (body: object) => await (await demoResponse('POST', 'load-recoveries/check', 'RECOVERY_MANAGER', JSON.stringify(body))).json() as { busy: { numberLabel: string }[] };
     assert.deepEqual((await check({ truckNumber: '#112' })).busy.map(item => item.numberLabel), ['LR-0014']);
     // The driver who has a load is busy too, and a dialog's amounts are the example's own.
     assert.deepEqual((await check({ driverName: 'Drew Patel' })).busy.map(item => item.numberLabel), ['LR-0013']);
     const finding = loadRecoveryListSchema.parse(await read('load-recoveries', 'RECOVERY_MANAGER')).items.find(item => item.numberLabel === 'LR-0014');
     assert.deepEqual(await (await demoResponse('POST', `load-recoveries/${finding?.id}/calculate`, 'RECOVERY_MANAGER', JSON.stringify({ pay: '$3,000.00', emptyMiles: '80', emptyRate: '$5.00' }))).json(), { offer: { milesLeft: 500, payCents: 250_000, perMileCents: 500 }, extraCents: 50_000, emptyCents: 40_000, partCents: null, keepsCents: null, driverCents: null });
+  });
+  it('answers Load recovery’s readers without amounts, phones or who was asked, and a team lead only their team’s', async () => {
+    const counts: Record<string, number> = {};
+    for (const role of ['DISPATCHER_MANAGER', 'TEAM_LEAD', 'SAFETY_MANAGER', 'SAFETY_STAFF']) {
+      valid(loadRecoveryOptionsSchema, await read('load-recoveries/options', role), 'options');
+      const list = loadRecoveryListsSchema.parse(await read('load-recoveries?status=ALL', role)); assert.ok('reader' in list); counts[role] = list.total;
+      for (const item of list.items) {
+        const page = loadRecoveryDetailsSchema.parse(await read(`load-recoveries/${item.id}`, role)); assert.ok('reader' in page);
+        assert.doesNotMatch(JSON.stringify(page), /Cents|555-01|exactPlace|"phone|wholeMiles|Hotel|Medical|cancelled/, item.numberLabel);
+        if (!role.startsWith('SAFETY_')) assert.doesNotMatch(JSON.stringify(page), /problemReason|firstStopReason|HOURS|safetyOk/, item.numberLabel);
+        assert.ok(page.events.every(event => !/AMOUNTS|BROKER|APPROVED|REOPENED|TOLD|ASKED|ANSWER|PRICE/.test(event.kind)));
+      }
+      assert.equal((await demoResponse('GET', 'access/loadrecovery', role)).status, 200, role);
+    }
+    assert.ok(counts.TEAM_LEAD > 0 && counts.TEAM_LEAD < counts.DISPATCHER_MANAGER); assert.equal(counts.SAFETY_MANAGER, counts.DISPATCHER_MANAGER);
+    const check = async (role: string, over: object = {}) => (await demoResponse('POST', 'load-recoveries/check', role, JSON.stringify({ driverName: 'Kai Lund', truckNumber: '61', loadNumber: '90455', mcId: CEDAR.id, ...over }))).json();
+    assert.deepEqual(await check('DISPATCHER_MANAGER'), { reported: [{ id: uid(40, 12), numberLabel: 'LR-0012' }], busy: [], elsewhere: false });
+    assert.deepEqual(await check('TEAM_LEAD', { dispatcherId: uid(5, 1) }), { reported: [], busy: [], elsewhere: true });
   });
   it('reads every Insurance answer with its page’s schema, for the claims roles only', async () => {
     for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'INSURANCE_CLAIMS_MANAGER']) {

@@ -47,7 +47,7 @@ integration('The Load recovery group (disposable PostgreSQL)', () => {
   let nextUpdate = 900;
   const post = (chat: Chat, message: Record<string, unknown>) => updates.push({ update_id: nextUpdate++, message: { message_id: nextUpdate, chat, from: riley, ...message } });
   const read = async () => { await app.get(UpdatesService).pollTelegram(); await app.get(UpdatesService).claimBotIdle(); await settle(); };
-  /** Links a group as slice 4 will: its code can't be made in the workspace yet. */
+  /** Links a group with a known code. */
   async function link(purpose = 'LOAD_RECOVERY', chat = recoveryChat, digits = '482913'): Promise<string> {
     await db.query(`INSERT INTO telegram_group_link_codes ("codeHash", purpose, "createdBy", "expiresAt") VALUES ($1, $2, $3, now() + interval '10 minutes')`, [codeHash(digits), purpose, admin.id]);
     post(chat, { text: `/link ${digits}` }); await read();
@@ -60,7 +60,7 @@ integration('The Load recovery group (disposable PostgreSQL)', () => {
     for (const kind of ended) await db.query(`INSERT INTO load_recovery_events ("recoveryId", kind) VALUES ($1, $2)`, [row.id, kind]);
     return row.id;
   }
-  /** Queued in a transaction and sent after it, as slice 4 will. */
+  /** Queued in a transaction and sent after it, as a step of a recovery is. */
   async function tell(id: string, kind: LoadRecoveryKind) {
     const notifications = app.get(NotificationsService);
     notifications.dispatch(await db.transaction(em => notifications.queueLoadRecovery(em, { id }, kind))); await settle();
@@ -114,13 +114,12 @@ integration('The Load recovery group (disposable PostgreSQL)', () => {
   afterAll(async () => { await settle(); if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE invitations, telegram_groups, telegram_alert_routes, claim_chats, help_tickets, help_possible, help_password_seen, load_recoveries, mcs, users CASCADE'); await db.query(`UPDATE help_settings SET "keywordsOn" = false, "problemWords" = '{}'`);
     await db.query(`UPDATE claim_settings SET keywords = DEFAULT, "askKeyword" = true, "askKind" = true, "askFollowUp" = true, "showStatus" = true, "pinOn" = true`); await db.destroy(); } telegram?.close(); });
 
-  it('makes no code for the group and shows nothing of it before slice 4', async () => {
-    expect((await agent.post('/api/telegram/groups/codes').set(headers).send({ purpose: 'LOAD_RECOVERY' }).expect(400)).body.message).toContain('can’t be linked yet');
-    expect(await count('telegram_group_link_codes')).toBe(0);
-    const { routes } = (await agent.get('/api/telegram/groups').set(headers).expect(200)).body as { routes: { alert: string }[] };
-    expect(routes.length).toBeGreaterThan(10);
-    expect(routes.map(route => route.alert)).not.toContain('LOAD_RECOVERY');
-    await agent.patch('/api/telegram/routes/LOAD_RECOVERY').set(headers).send({ sendTo: 'BOTH' }).expect(404);
+  it('makes a code for the group and has its alert on Admin › Telegram', async () => {
+    expect((await agent.post('/api/telegram/groups/codes').set(headers).send({ purpose: 'LOAD_RECOVERY' }).expect(201)).body.command).toMatch(/^\/link \d{3} \d{3}$/);
+    const { routes } = (await agent.get('/api/telegram/groups').set(headers).expect(200)).body as { routes: { alert: string; group: string; sendTo: string }[] };
+    expect(routes.find(route => route.alert === 'LOAD_RECOVERY')).toMatchObject({ sendTo: 'GROUP' });
+    await agent.patch('/api/telegram/routes/LOAD_RECOVERY').set(headers).send({ sendTo: 'BOTH' }).expect(200);
+    await db.query('DELETE FROM telegram_alert_routes'); await db.query('DELETE FROM telegram_group_link_codes');
   });
 
   it('keeps nothing written in the group: not a tag of IT, an IT word, a password or a claim', async () => {

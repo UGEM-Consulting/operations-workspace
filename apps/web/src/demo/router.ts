@@ -3,6 +3,7 @@
 // doesn't know answers 404, so its page shows the usual empty or older-API state. Only bundled with DEMO_MODE=1 on a
 // development server: every other build replaces this file with disabled.ts (next.config.ts).
 import { demoRole, identityFor, LOAD_RECOVERY_ROLES } from './access.ts';
+import { LOAD_RECOVERY_READERS, readerLoadRecoveries, readerLoadRecovery, readerLoadRecoveryCheck, readerLoadRecoveryOptions, reportedLoad } from './load-recovery-readers.ts';
 import { loadRecoveries, loadRecovery, loadRecoveryAmounts, loadRecoveryCalculation, loadRecoveryCheck, loadRecoveryOptions, startedLoadRecovery } from './load-recovery.ts';
 import { bringBack, dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, returning, reviewDetail, reviewQueue, reviewSummary, unsentInvitation } from './onboarding.ts';
@@ -108,9 +109,9 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['it/accounts/:id', IT, ({ params }) => accountRequest(params[0])],
   ['load-board-requests/:id', [...IT, 'DISPATCHER_MANAGER'], ({ params, role }) => seatRequest(params[0], role)],
   // Section 98: load recovery.
-  ['load-recoveries', LOAD_RECOVERY_ROLES, ({ query }) => loadRecoveries(query)],
-  ['load-recoveries/options', LOAD_RECOVERY_ROLES, () => loadRecoveryOptions()],
-  ['load-recoveries/:id', LOAD_RECOVERY_ROLES, ({ params, role }) => loadRecovery(params[0], role)],
+  ['load-recoveries', [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS], ({ query, role }) => LOAD_RECOVERY_READERS.includes(role) ? readerLoadRecoveries(query, role) : loadRecoveries(query)],
+  ['load-recoveries/options', [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS], ({ role }) => LOAD_RECOVERY_READERS.includes(role) ? readerLoadRecoveryOptions(role) : loadRecoveryOptions()],
+  ['load-recoveries/:id', [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS], ({ params, role }) => LOAD_RECOVERY_READERS.includes(role) ? readerLoadRecovery(params[0], role) : loadRecovery(params[0], role)],
   // Insurance (phase 4): the claims manager, the GM and administrators.
   // Reports (section 62): each role's tabs, fictional counts that follow the period asked for.
   ['reports/overview', ['SYSTEM_ADMIN', 'GENERAL_MANAGER'], ({ query }) => overviewReport(query)],
@@ -313,7 +314,8 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (path === 'co-driver/note') return json(typeof body.ticketId === 'string' ? { version: (typeof body.version === 'number' ? body.version : 1) + 1 } : { saved: true });
   if (match('co-driver/uses/:id/useful', path)) return json({ useful: body.useful === true, reason: body.useful === true ? null : typeof body.reason === 'string' ? body.reason : null, note: body.useful === true ? null : typeof body.note === 'string' ? body.note : null });
   // Section 98: the form's warnings, and a new one opens a recovery that is there.
-  if (path === 'load-recoveries/check') return json(loadRecoveryCheck(body));
+  if (path === 'load-recoveries/check') return json(LOAD_RECOVERY_READERS.includes(role) ? readerLoadRecoveryCheck(body, role) : loadRecoveryCheck(body));
+  if (path === 'load-recoveries/report') return json(reportedLoad(), 201);
   if (path === 'load-recoveries') return json(startedLoadRecovery(), 201);
   const typedAmounts = match('load-recoveries/:id/amounts/calculate', path);
   if (typedAmounts) { const found = loadRecoveryAmounts(typedAmounts[0]); return found ? json(found) : notFound(); }
@@ -371,7 +373,7 @@ export async function demoResponse(method: string, pathWithQuery: string, role: 
   }
   // requirePage: the page is open to this role when its menu has the key, as the API decides from the same menu.
   const access = match('access/:id', path);
-  if (access) return (access[0] === 'loadrecovery' && LOAD_RECOVERY_ROLES.includes(chosen.role)) || identityFor(chosen.role).navigation.some(item => item.key === access[0]) ? json({ ok: true }) : json({ message: 'Forbidden' }, 403);
+  if (access) return identityFor(chosen.role).navigation.some(item => item.key === access[0]) ? json({ ok: true }) : json({ message: 'Forbidden' }, 403);
   for (const [pattern, roles, handler] of GETS) {
     const params = match(pattern, path);
     if (!params) continue;
