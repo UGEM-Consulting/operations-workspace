@@ -2,14 +2,15 @@ import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Patch, P
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { LOAD_RECOVERY_ROLES } from '../users/user.entity';
-import { ClearNoteDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, LoadRecoveryVersionDto, NewLoadRecoveryDto, NotNeededDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
+import { LoadRecoveryDriversService } from './drivers.service';
+import { AskedDriverDto, CalculateDto, ChangeDriverDto, ClearNoteDto, DeliveredDto, GiveLoadDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, LoadRecoveryVersionDto, NewLoadRecoveryDto, NotDeliveredDto, NotNeededDto, PriceMilesDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
 import { LoadRecoveryService } from './load-recovery.service';
 
 /** Load recovery (section 98): recovery managers, the GM and everyday administrators; the service refuses the emergency administrator. */
 @Controller('load-recoveries')
 @Roles(...LOAD_RECOVERY_ROLES)
 class LoadRecoveryController {
- constructor(private readonly recoveries: LoadRecoveryService) {}
+ constructor(private readonly recoveries: LoadRecoveryService, private readonly drivers: LoadRecoveryDriversService) {}
  @Get() list(@Req() req: AuthRequest, @Query() query: LoadRecoveryListQuery) { return this.recoveries.list(req.currentUser, query); }
  @Get('options') options(@Req() req: AuthRequest) { return this.recoveries.options(req.currentUser); }
  // A POST that changes nothing: a driver's name and phone never go in an address.
@@ -22,6 +23,16 @@ class LoadRecoveryController {
  @Post(':id/not-needed') @HttpCode(200) notNeeded(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: NotNeededDto) { return this.recoveries.notNeeded(req.currentUser, id, dto); }
  @Post(':id/notes') @HttpCode(200) note(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: LoadRecoveryNoteDto) { return this.recoveries.note(req.currentUser, id, dto); }
  @Post(':id/notes/clear') @HttpCode(200) clearNote(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ClearNoteDto) { return this.recoveries.clearNote(req.currentUser, id, dto); }
+ // Slice 2a: finding another driver. The calculation is a POST that changes nothing, asked while someone types.
+ @Post(':id/calculate') @HttpCode(200) calculate(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CalculateDto) { return this.drivers.calculate(req.currentUser, id, dto); }
+ @Patch(':id/price-miles') priceMiles(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PriceMilesDto) { return this.drivers.priceMiles(req.currentUser, id, dto); }
+ @Post(':id/drivers') @HttpCode(200) ask(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AskedDriverDto) { return this.drivers.ask(req.currentUser, id, dto); }
+ @Patch(':id/drivers/:driverId') changeAsked(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('driverId', ParseUUIDPipe) driverId: string, @Body() dto: AskedDriverDto) { return this.drivers.changeAsked(req.currentUser, id, driverId, dto); }
+ @Post(':id/drivers/:driverId/remove') @HttpCode(200) removeAsked(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('driverId', ParseUUIDPipe) driverId: string, @Body() dto: LoadRecoveryVersionDto) { return this.drivers.removeAsked(req.currentUser, id, driverId, dto.version); }
+ @Post(':id/drivers/:driverId/give') @HttpCode(200) give(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('driverId', ParseUUIDPipe) driverId: string, @Body() dto: GiveLoadDto) { return this.drivers.give(req.currentUser, id, driverId, dto); }
+ @Patch(':id/drivers/:driverId/given') change(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('driverId', ParseUUIDPipe) driverId: string, @Body() dto: ChangeDriverDto) { return this.drivers.change(req.currentUser, id, driverId, dto); }
+ @Post(':id/delivered') @HttpCode(200) delivered(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DeliveredDto) { return this.drivers.delivered(req.currentUser, id, dto); }
+ @Post(':id/not-delivered') @HttpCode(200) notDelivered(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: NotDeliveredDto) { return this.drivers.notDelivered(req.currentUser, id, dto); }
 }
-@Module({ controllers: [LoadRecoveryController], providers: [LoadRecoveryService] })
+@Module({ controllers: [LoadRecoveryController], providers: [LoadRecoveryService, LoadRecoveryDriversService] })
 export class LoadRecoveryModule {}

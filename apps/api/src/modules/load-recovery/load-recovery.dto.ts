@@ -39,13 +39,26 @@ const isLocalTime = (value: unknown) => {
  return !Number.isNaN(time.getTime()) && time.toISOString().slice(0, 16) === value;
 };
 
+/** Money as typed in dollars ("$5,000.00", "4.28"), kept in cents. Only typed text: a bare number would be cents to one side and dollars to the other. */
+const MONEY = /^\$?\s?(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{1,2}))?$/, MILES = /^(\d{1,3}(?:,\d{3})+|\d{1,4})$/;
+const typedNumber = (read: (value: string) => number) => Transform(({ value }: { value: unknown }) => value === null || value === undefined ? value : typeof value !== 'string' ? NaN : value.trim() ? read(value.trim()) : null);
+export const cents = (value: string) => { const [, whole, part = ''] = value.match(MONEY) ?? []; return whole ? Number(whole.replace(/,/g, '')) * 100 + Number(part.padEnd(2, '0')) : NaN; };
+const Money = (message: string, min = 1) => applyDecorators(typedNumber(cents), IsInt({ message }), Min(min, { message }), Max(100_000_000, { message: 'Type an amount up to $1,000,000.' }));
+const Miles = (message: string, min = 0) => applyDecorators(typedNumber(value => MILES.test(value) ? Number(value.replace(/,/g, '')) : NaN), IsInt({ message }), Min(min, { message }), Max(9999, { message: 'Type up to 9,999 miles.' }));
+const Maybe = () => applyDecorators(IsOptional(), ValidateIf(filled));
+const PRICE = 'Type the price in dollars, like 5000 or 4,870.50.', WHOLE = 'Type the whole trip in whole miles, like 1000.';
+const DriverName = () => applyDecorators(oneLine(), IsString(), MaxLength(120), Matches(NAME, { message: 'Type the driver’s first and last name.' }));
+const TruckNumber = () => applyDecorators(bareNumber('truck'), IsString(), Matches(UNIT_NUMBER, { message: 'Type the truck number: up to 10 letters, digits and hyphens.' }));
+const Phone = () => applyDecorators(text(), IsString(), MaxLength(40), Matches(INTERNATIONAL_PHONE_PATTERN, { message: 'Enter a phone number with 7 to 15 digits.' }));
+const LocalTime = (message: string) => ValidateBy({ name: 'localTime', validator: { validate: isLocalTime, defaultMessage: () => message } });
+
 /** What Edit details changes: everything typed about the load and its first driver, except the three places. */
 export class LoadRecoveryDetailsDto {
- @oneLine() @IsString() @MaxLength(120) @Matches(NAME, { message: 'Type the driver’s first and last name.' }) driverName!: string;
- @bareNumber('truck') @IsString() @Matches(UNIT_NUMBER, { message: 'Type the truck number: up to 10 letters, digits and hyphens.' }) truckNumber!: string;
+ @DriverName() driverName!: string;
+ @TruckNumber() truckNumber!: string;
  @IsIn(TRUCK_TYPES, { message: 'Choose the truck type.' }) truckType!: (typeof TRUCK_TYPES)[number];
  @bareNumber('trailer') @IsOptional() @ValidateIf(filled) @IsString() @Matches(UNIT_NUMBER, { message: 'A trailer number has up to 10 letters, digits and hyphens.' }) trailerNumber?: string | null;
- @text() @IsOptional() @ValidateIf(filled) @IsString() @MaxLength(40) @Matches(INTERNATIONAL_PHONE_PATTERN, { message: 'Enter a phone number with 7 to 15 digits.' }) phone?: string | null;
+ @Maybe() @Phone() phone?: string | null;
  @IsUUID(undefined, { message: 'Choose the MC.' }) mcId!: string;
  @IsOptional() @ValidateIf(filled) @IsUUID() dispatcherId?: string | null;
  @IsIn(PROBLEMS, { message: 'Choose what happened.' }) problem!: (typeof PROBLEMS)[number];
@@ -54,7 +67,7 @@ export class LoadRecoveryDetailsDto {
  @oneLine() @IsOptional() @IsString() @MaxLength(160) @NoSsn() exactPlace?: string | null;
  @oneLine() @IsOptional() @IsString() @MaxLength(160) @NoSsn() broker?: string | null;
  // The receiver's local time as the rate confirmation gives it: no time zone, kept and shown as typed.
- @IsOptional() @ValidateIf(filled) @ValidateBy({ name: 'localTime', validator: { validate: isLocalTime, defaultMessage: () => 'Enter the day and time the delivery is due.' } }) deliveryDue?: string | null;
+ @Maybe() @LocalTime('Enter the day and time the delivery is due.') deliveryDue?: string | null;
  // Until claims are linked (its own section), an accident's claim is named by its number.
  @upper() @IsOptional() @ValidateIf(filled) @Matches(/^C-\d{4,8}$/, { message: 'A claim number looks like C-0013.' }) claimNumber?: string | null;
 }
@@ -69,8 +82,72 @@ export class NewLoadRecoveryDto extends LoadRecoveryDetailsDto {
  @Place() stoppedAt!: string;
  @IsOptional() @ValidateIf(filled) @Place() origin?: string | null;
  @IsOptional() @ValidateIf(filled) @Place() deliversTo?: string | null;
+ @Maybe() @Money(PRICE) price?: number | null;
+ @Maybe() @Miles(WHOLE, 1) wholeMiles?: number | null;
 }
 export class LoadRecoveryVersionDto { @IsInt() @Min(1) version!: number; }
+/** Price and miles: the three places are changed only here. Each may still be empty while a driver is being found. */
+export class PriceMilesDto extends LoadRecoveryVersionDto {
+ @Maybe() @Money(PRICE) price?: number | null;
+ @Maybe() @Miles(WHOLE, 1) wholeMiles?: number | null;
+ @Maybe() @Miles('Type the miles driven in whole miles, like 500.') milesDriven?: number | null;
+ @Place() stoppedAt!: string;
+ @Maybe() @Place() origin?: string | null;
+ @Maybe() @Place() deliversTo?: string | null;
+}
+const PAY = 'Type the pay in dollars, like 3000 or 2,850.50.', EMPTY_MILES = 'Type the empty miles in whole miles, like 80.', EMPTY_RATE = 'Type what an empty mile pays in dollars, like 5 or 4.28.';
+/** Every field may be missing: what isn't typed yet reads as saved, or isn't worked out. */
+export class CalculateDto {
+ @IsOptional() @Money(PRICE) price?: number | null;
+ @IsOptional() @Miles(WHOLE, 1) wholeMiles?: number | null;
+ @IsOptional() @Miles('Type the miles driven in whole miles, like 500.') milesDriven?: number | null;
+ @IsOptional() @Money(PAY, 0) pay?: number | null;
+ @IsOptional() @Miles(EMPTY_MILES) emptyMiles?: number | null;
+ @IsOptional() @Money(EMPTY_RATE, 0) emptyRate?: number | null;
+ @IsOptional() @Miles('Type whole miles, like 200.') miles?: number | null;
+}
+export const ANSWERS = ['WAITING', 'YES', 'NO'] as const;
+/** A driver the manager called, added after the call, so the phone is asked. */
+export class AskedDriverDto extends LoadRecoveryVersionDto {
+ @DriverName() driverName!: string;
+ @TruckNumber() truckNumber!: string;
+ @IsIn(TRUCK_TYPES, { message: 'Choose the truck type.' }) truckType!: (typeof TRUCK_TYPES)[number];
+ @IsUUID(undefined, { message: 'Choose the MC.' }) mcId!: string;
+ @Phone() phone!: string;
+ @Maybe() @Place() place?: string | null;
+ @Maybe() @Miles(EMPTY_MILES) emptyMiles?: number | null;
+ @IsIn(ANSWERS, { message: 'Choose their answer.' }) answer!: (typeof ANSWERS)[number];
+ @Maybe() @Money(PAY) pay?: number | null;
+}
+/** Who in Safety was asked, and the ticks. The service says which ticks are needed and what to do about a missing one. */
+export class SafetyCheckDto extends LoadRecoveryVersionDto {
+ @Maybe() @IsUUID(undefined, { message: 'Choose who in Safety you asked.' }) safetyUserId?: string | null;
+ @IsOptional() @IsBoolean() safetyOk?: boolean;
+ @IsOptional() @IsBoolean() hoursOk?: boolean;
+ @IsOptional() @IsBoolean() brokerOk?: boolean;
+ /** The recovery manager says the truck is a truck owner's, so the owner must agree. */
+ @IsOptional() @IsBoolean() ownersTruck?: boolean;
+ @IsOptional() @IsBoolean() ownerOk?: boolean;
+}
+class AgreedDto extends SafetyCheckDto {
+ @Money(PAY) pay!: number;
+ @LocalTime('Type the day and time the driver is expected at the receiver.') expectedAt!: string;
+ @Maybe() @Miles(EMPTY_MILES) emptyMiles?: number | null;
+ // Asked only with empty miles; zero is a choice, so it is typed.
+ @ValidateIf((dto: AgreedDto) => !!dto.emptyMiles) @Money(EMPTY_RATE, 0) emptyRate?: number | null;
+}
+export class GiveLoadDto extends AgreedDto { @IsIn(['OWN', 'STOPPED'], { message: 'Choose how the driver takes the load.' }) take!: 'OWN' | 'STOPPED'; }
+export class ChangeDriverDto extends AgreedDto {
+ @Phone() phone!: string;
+ @TruckNumber() truckNumber!: string;
+ @IsIn(TRUCK_TYPES, { message: 'Choose the truck type.' }) truckType!: (typeof TRUCK_TYPES)[number];
+}
+export class DeliveredDto extends LoadRecoveryVersionDto { @LocalTime('Type the day and time it was delivered.') deliveredAt!: string; }
+export class NotDeliveredDto extends LoadRecoveryVersionDto {
+ @text() @IsString() @IsNotEmpty({ message: 'Say what happened to the load.' }) @MaxLength(300) @NoSsn() reason!: string;
+ @Maybe() @Miles('Type whole miles, like 200.') miles?: number | null;
+ @Maybe() @Money(PAY, 0) pay?: number | null;
+}
 export class NotNeededDto extends LoadRecoveryVersionDto { @text() @IsString() @IsNotEmpty({ message: 'Say why.' }) @MaxLength(300) @NoSsn() reason!: string; }
 export class LoadRecoveryNoteDto {
  @text() @IsString() @IsNotEmpty({ message: 'Write the note.' }) @MaxLength(1000) @NoSsn() note!: string;

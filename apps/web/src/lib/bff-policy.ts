@@ -170,8 +170,8 @@ export function allowedEndpoint(method: string, path: string): boolean {
     // Section 57: Safety's drivers for a driver's group (names, statuses and trucks only).
     (method === 'GET' && path === 'claim-reports/drivers') ||
     // Section 56: Safety’s accidents near a claim’s day, and possible duplicates while a new claim is typed.
-    // Load recovery (section 98 slice 1a): start one, its warnings, and what changes on its page.
-    (method === 'POST' && (['load-recoveries', 'load-recoveries/check'].includes(path) || match(`load-recoveries/${ID}/(start|manager|not-needed|notes|notes/clear)`, path))) || (method === 'PATCH' && match(`load-recoveries/${ID}`, path)) ||
+    // Load recovery (section 98 slices 1a and 2a): start one, its warnings, what changes on its page, its price and miles, and its drivers.
+    (method === 'POST' && (['load-recoveries', 'load-recoveries/check'].includes(path) || match(`load-recoveries/${ID}/(start|manager|not-needed|notes|notes/clear|calculate|delivered|not-delivered|drivers|drivers/${ID}/(give|remove))`, path))) || (method === 'PATCH' && match(`load-recoveries/${ID}(/price-miles|/drivers/${ID}(/given)?)?`, path)) ||
     (method === 'GET' && (match(`claims/${ID}/incidents`, path) || path === 'claims/duplicates')) ||
     // Sections 60 and 61: Try a message (nothing kept), and an administrator's Claude settings.
     (method === 'POST' && path === 'claim-reports/keywords/try') || ((method === 'GET' || method === 'PATCH') && path === 'claude-settings') || (method === 'PATCH' && ['claude-settings/translate', 'claude-settings/it-admin', 'claude-settings/co-driver', 'claude-settings/claims-co-driver'].includes(path)) ||

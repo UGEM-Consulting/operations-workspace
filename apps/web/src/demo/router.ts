@@ -3,7 +3,7 @@
 // doesn't know answers 404, so its page shows the usual empty or older-API state. Only bundled with DEMO_MODE=1 on a
 // development server: every other build replaces this file with disabled.ts (next.config.ts).
 import { demoRole, identityFor, LOAD_RECOVERY_ROLES } from './access.ts';
-import { loadRecoveries, loadRecovery, loadRecoveryCheck, loadRecoveryOptions, startedLoadRecovery } from './load-recovery.ts';
+import { loadRecoveries, loadRecovery, loadRecoveryCalculation, loadRecoveryCheck, loadRecoveryOptions, startedLoadRecovery } from './load-recovery.ts';
 import { bringBack, dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, returning, reviewDetail, reviewQueue, reviewSummary, unsentInvitation } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
@@ -315,6 +315,8 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   // Section 98: the form's warnings, and a new one opens a recovery that is there.
   if (path === 'load-recoveries/check') return json(loadRecoveryCheck(body));
   if (path === 'load-recoveries') return json(startedLoadRecovery(), 201);
+  const worked = match('load-recoveries/:id/calculate', path);
+  if (worked) { const found = loadRecoveryCalculation(worked[0], body); return found ? json(found) : notFound(); }
   // Section 80: a claims question answers fixed fictional words; a report already handled is refused as the API does.
   if (path === 'claims-co-driver/ask') {
     const answer = claimsCoDriverAnswer(body, role);

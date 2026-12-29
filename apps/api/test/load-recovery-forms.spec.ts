@@ -1,0 +1,22 @@
+import 'reflect-metadata';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { AskedDriverDto, GiveLoadDto, NewLoadRecoveryDto, PriceMilesDto } from '../src/modules/load-recovery/load-recovery.dto';
+
+// The same table as the web's types.test.ts: what the page lets through, the API takes, and what it stops, the API refuses.
+const DTOS = { new: [NewLoadRecoveryDto, {}], priceMiles: [PriceMilesDto, { version: 1 }], asked: [AskedDriverDto, { version: 1 }], agreed: [GiveLoadDto, { version: 1, take: 'OWN' }] } as const;
+type Form = { good: Record<string, string>; fields: Record<string, { takes: string[]; refuses: string[] }> };
+const { forms } = JSON.parse(readFileSync(join(__dirname, '../../../docs/load-recovery/form-values.json'), 'utf8')) as { forms: Record<string, Form> };
+
+describe('Load recovery form values', () => {
+ for (const [name, [dto, always]] of Object.entries(DTOS)) for (const [field, { takes, refuses }] of Object.entries(forms[name].fields)) {
+  // Empty text is sent as null, as the pages send it.
+  const wrong = (value: string) => validateSync(plainToInstance(dto as new () => object, { ...always, ...forms[name].good, [field]: value || null })).map(error => error.property);
+  it(`${name}: ${field}`, () => {
+   for (const value of takes) expect([value, wrong(value)]).toEqual([value, []]);
+   for (const value of refuses) expect([value, wrong(value)]).toEqual([value, [field]]);
+  });
+ }
+});

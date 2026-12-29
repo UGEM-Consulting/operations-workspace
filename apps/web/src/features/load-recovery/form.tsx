@@ -16,7 +16,8 @@ import { busyWords, FORM_ORDER, formProblems, PROBLEMS, REASONS, type Choice, ty
 
 const NO_WARNINGS: RecoveryWarnings = { reported: [], busy: [] };
 const FIELDS = ['driverName', 'truckNumber', 'truckType', 'trailerNumber', 'phone', 'mcId', 'dispatcherId', 'problem', 'problemReason', 'note', 'exactPlace', 'loadNumber', 'broker', 'deliveryDue', 'claimNumber'] as const;
-const PLACES = ['stoppedAt', 'origin', 'deliversTo'] as const;
+/** Asked once, when it starts; Price and miles changes them after that. */
+const PLACES = ['stoppedAt', 'origin', 'deliversTo', 'price', 'wholeMiles'] as const;
 type Values = Record<string, string>;
 /** The form's text as typed. A field the form doesn't show now reads as empty. */
 const readForm = (form: HTMLFormElement, isNew: boolean): Values => {
@@ -25,7 +26,7 @@ const readForm = (form: HTMLFormElement, isNew: boolean): Values => {
 };
 const bodyOf = (values: Values) => Object.fromEntries(Object.entries(values).map(([name, value]) => [name, value || null]));
 /** Its own MC or dispatcher stays a choice after it was archived or left. */
-const withOwn = (list: Choice[], id?: string | null, name?: string | null) => (id && !list.some(item => item.id === id) ? [...list, { id, name: name ?? 'Not listed' }] : list).map(item => ({ value: item.id, label: item.name }));
+export const withOwn = (list: Choice[], id?: string | null, name?: string | null) => (id && !list.some(item => item.id === id) ? [...list, { id, name: name ?? 'Not listed' }] : list).map(item => ({ value: item.id, label: item.name }));
 
 /** The same load, or a driver who looks busy. Never a refusal: two brokers can use one number, and two people one name. */
 export function RecoveryWarningList({ warnings, inForm }: { warnings: RecoveryWarnings; /** A form being typed: New load recovery, or Edit details. */ inForm?: 'new' | 'edit' }) {
@@ -72,6 +73,10 @@ function Fields({ options, row, errors, problem, setProblem }: { options: Recove
     {isNew && <div className={pair}>
       <Input name="origin" label="Origin" optional width="full" hint="City and state." error={errors.origin} maxLength={60} autoComplete="off" />
       <Input name="deliversTo" label="Delivers to" optional width="full" hint="City and state." error={errors.deliversTo} maxLength={60} autoComplete="off" />
+    </div>}
+    {isNew && <div className={pair}>
+      <Input name="price" label="Load’s price" optional width="full" hint="In dollars, from the rate confirmation." inputMode="decimal" error={errors.price} maxLength={20} autoComplete="off" />
+      <Input name="wholeMiles" label="Whole trip, miles" optional width="full" hint="From the rate confirmation." inputMode="numeric" error={errors.wholeMiles} maxLength={7} autoComplete="off" />
     </div>}
     <Input name="deliveryDue" type="datetime-local" label="Delivery due" optional width="full" hint="The receiver’s time, as on the rate confirmation." defaultValue={row?.deliveryDue ?? ''} error={errors.deliveryDue} />
     <Textarea name="note" label="Note" optional rows={3} hint="Dispatch, team leads and Safety see this. No medical details, phone numbers or amounts." defaultValue={row?.note ?? ''} maxLength={1000} />

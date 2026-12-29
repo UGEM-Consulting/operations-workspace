@@ -10,13 +10,15 @@ import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { PageHeader } from '@/components/workspace-ui';
 import { LOAD_RECOVERY_DEFAULTS, queueHref } from '@/lib/navigation';
-import { dueWords, statusOf, type RecoveryList, type RecoveryRow } from './types';
+import { deliveredWords, dueWords, statusOf, type RecoveryList, type RecoveryRow } from './types';
 
 const PATH = '/load-recovery';
 function Two({ first, second }: { first: React.ReactNode; second?: React.ReactNode }) {
   return <><span className="block">{first}</span>{second && <span className="block text-xs text-muted-foreground">{second}</span>}</>;
 }
-const who = (row: RecoveryRow) => row.status === 'NEW' ? <>Reported <LocalTime iso={row.createdAt} format="when" />{row.createdBy && <> by {row.createdBy}</>}</> : row.manager;
+const who = (row: RecoveryRow) => row.status === 'NEW' ? <>Reported <LocalTime iso={row.createdAt} format="when" />{row.createdBy && <> by {row.createdBy}</>}</>
+  : row.status === 'FINDING' && row.asked ? `${row.asked} ${row.asked === 1 ? 'driver' : 'drivers'} asked` : row.status === 'ON_THE_WAY' && row.givenTo ? [row.givenTo, row.givenTruck && `Truck ${row.givenTruck}`].filter(Boolean).join(' · ')
+  : row.status === 'FINISHED' ? deliveredWords(row) : row.manager;
 
 /** Load recovery's list (LrListScreen): open ones in the order they need someone. */
 export function LoadRecoveryList({ data, filters }: { data: RecoveryList; filters: Record<string, string> }) {
@@ -33,7 +35,7 @@ export function LoadRecoveryList({ data, filters }: { data: RecoveryList; filter
         { key: 'mc', label: 'MC and broker', hideBelow: 'xl', cell: row => <Two first={row.mc} second={row.broker} /> },
         { key: 'driver', label: 'Driver and truck', cell: row => <Two first={row.driverName ?? 'No driver'} second={row.truckNumber && `Truck ${row.truckNumber}`} /> },
         { key: 'stopped', label: 'Stopped at', cell: row => <Two first={row.stoppedAt} second={row.deliversTo && `to ${row.deliversTo}`} /> },
-        { key: 'due', label: 'Delivery due, receiver’s time', hideBelow: 'lg', cell: row => dueWords(row.deliveryDue) ?? <span className="text-muted-foreground">Not given</span> },
+        { key: 'due', label: 'Delivery due, receiver’s time', hideBelow: 'lg', cell: row => <Two first={dueWords(row.deliveryDue) ?? <span className="text-muted-foreground">Not given</span>} second={row.status === 'AMOUNTS' && deliveredWords(row)} /> },
         { key: 'status', label: 'Status', action: true, cell: row => { const [label, tone] = statusOf(row.status); return <><Badge label={label} tone={tone} /><span className="mt-0.5 block text-xs text-muted-foreground max-sm:hidden">{who(row)}</span></>; } },
       ]} empty={filtered
         ? <EmptyState compact title="Nothing matches this search" description="Try a driver, a truck, a load number or a broker." action={<Button asChild variant="outline"><Link href={queueHref(PATH, filters, { search: '' })}>Clear search</Link></Button>} />

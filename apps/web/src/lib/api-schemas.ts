@@ -387,14 +387,16 @@ export const existingDriverOptionsSchema = z.looseObject({ staff: z.array(z.loos
 
 // Section 98: load recovery. Only the fields the pages rely on are checked.
 const loadRecoveryRow = z.looseObject({ id: text, numberLabel: text, status: text, problem: text, stoppedAt: text, mcId: text, mc: text, version: z.number(), createdAt: text, driverName: nullableText, truckNumber: nullableText,
-  loadNumber: nullableText, deliveryDue: nullableText, managerId: nullableText, manager: nullableText });
+  loadNumber: nullableText, deliveryDue: nullableText, managerId: nullableText, manager: nullableText, priceCents: z.number().nullable(), wholeMiles: z.number().nullable(), milesDriven: z.number().nullable(), deliveredAt: nullableText, late: z.boolean(), asked: z.number() });
+const recoveryDriver = z.looseObject({ id: text, name: nullableText, phone: nullableText, truckNumber: nullableText, mcId: nullableText, emptyMiles: z.number().nullable(), answer: nullableText, wantsCents: z.number().nullable(), agreedCents: z.number().nullable(), expectedAt: nullableText, miles: z.number().nullable(), payCents: z.number().nullable() });
 /** GET /load-recoveries */
 export const loadRecoveryListSchema = z.looseObject({ items: z.array(loadRecoveryRow), counts: z.record(z.string(), z.number()), page: z.number(), pageCount: z.number(), pageSize: z.number(), total: z.number() });
 /** GET /load-recoveries/options */
 const choice = z.looseObject({ id: text, name: text });
-export const loadRecoveryOptionsSchema = z.looseObject({ mcs: z.array(choice), dispatchers: z.array(choice) });
+export const loadRecoveryOptionsSchema = z.looseObject({ mcs: z.array(choice), dispatchers: z.array(choice), safety: z.array(z.looseObject({ id: text, name: text, role: text })) });
 /** GET /load-recoveries/:id */
-export const loadRecoveryDetailSchema = z.looseObject({ recovery: loadRecoveryRow, mine: z.boolean(),
+export const loadRecoveryDetailSchema = z.looseObject({ recovery: loadRecoveryRow, mine: z.boolean(), asked: z.array(recoveryDriver), given: recoveryDriver.nullable(), can: z.looseObject({ notNeeded: z.boolean() }),
+  offer: z.looseObject({ milesLeft: z.number(), payCents: z.number(), perMileCents: z.number() }).nullable(),
   events: z.array(z.looseObject({ id: text, kind: text, body: nullableText, shared: z.boolean(), metadata: fields, by: nullableText, createdAt: text, clearedAt: nullableText })),
   warnings: z.looseObject({ reported: z.array(z.looseObject({ id: text, numberLabel: text })), busy: z.array(z.looseObject({ id: text, numberLabel: text, name: text })) }) });
 // Section 50: insurance, claims and company documents. Only the fields the pages rely on are checked.

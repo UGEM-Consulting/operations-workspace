@@ -1,0 +1,34 @@
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import type { EntityManager } from 'typeorm';
+import { updatedRows } from '../../common/changed-rows';
+import { LOAD_RECOVERY_ROLES, type User, UserStatus } from '../users/user.entity';
+
+// What every change of a load recovery shares: who may, the lock with the version the page showed, and the history.
+export type Q = Pick<EntityManager, 'query'>;
+export type LoadRecoveryStatus = 'NEW' | 'FINDING' | 'ON_THE_WAY' | 'AMOUNTS' | 'FINISHED' | 'NOT_NEEDED';
+export interface LoadRecoveryRow { id: string; number: number; status: LoadRecoveryStatus; version: number; managerId: string | null; mcId: string; dispatcherId: string | null; dispatcherRemoved: boolean;
+ problem: string; note: string | null; stoppedAt: string; origin: string | null; deliversTo: string | null; priceCents: number | null; wholeMiles: number | null }
+/** A person's name in SQL, for the alias of users or dispatch_members. */
+export const NAME = (alias: string) => `nullif(concat_ws(' ', ${alias}."firstName", ${alias}."lastName"), '')`;
+
+/** Recovery managers, the GM and everyday administrators. The guard lets the emergency administrator read, so this refuses them. */
+export function requireLoadRecovery(user: User) {
+ if (user.status !== UserStatus.ACTIVE || user.emergency || !LOAD_RECOVERY_ROLES.includes(user.role)) throw new ForbiddenException();
+}
+export async function lockRecovery(em: Q, id: string, version?: number): Promise<LoadRecoveryRow> {
+ const [row]: LoadRecoveryRow[] = await em.query(`SELECT * FROM load_recoveries WHERE id = $1 FOR UPDATE`, [id]);
+ if (!row) throw new NotFoundException();
+ if (version !== undefined && row.version !== version) throw new ConflictException('This changed since you opened it. Reload the page and try again.');
+ return row;
+}
+export async function movedVersion(em: Q, id: string) {
+ const [row] = await updatedRows<{ version: number }>(em, `UPDATE load_recoveries SET version = version + 1, "updatedAt" = now() WHERE id = $1 RETURNING version`, [id]);
+ return row.version;
+}
+export async function addEvent(q: Q, user: User, id: string, kind: string, body: string | null = null, metadata: Record<string, unknown> = {}, shared = false) {
+ await q.query(`INSERT INTO load_recovery_events ("recoveryId", kind, body, metadata, shared, "actorId") VALUES ($1, $2, $3, $4, $5, $6)`, [id, kind, body, metadata, shared, user.id]);
+}
+/** Nobody is kept busy by it any more: it was delivered, not delivered or not needed. */
+export const freeDrivers = (em: Q, id: string) => em.query(`UPDATE load_recovery_drivers SET "freeAt" = now() WHERE "recoveryId" = $1 AND "busyAt" IS NOT NULL AND "freeAt" IS NULL`, [id]);
+/** The version it has now, when nothing was changed. */
+export interface Saved { id: string; version: number }

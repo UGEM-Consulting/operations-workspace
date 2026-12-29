@@ -1,0 +1,72 @@
+'use client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CircleAlert } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { Checkbox } from '@/components/ui/field';
+import { PendingHint } from '@/components/ui/pending-hint';
+import { errorMessage, mutate } from '@/lib/client-api';
+import { phoneLabel, telHref } from '@/lib/phone';
+import { isStale, Refusal } from './form';
+import type { Calculation } from './types';
+
+/** A phone that calls; 44px high on phones. */
+export const Tel = ({ phone, name }: { phone: string; name: string }) => <a href={telHref(phone)} aria-label={`Call ${name}, ${phoneLabel(phone)}`} className="whitespace-nowrap text-primary underline underline-offset-4 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{phoneLabel(phone)}</a>;
+
+export type Values = Record<string, string>;
+/** The form's text as typed; a ticked box reads "on". */
+export const valuesOf = (form: HTMLFormElement): Values => Object.fromEntries([...new FormData(form)].map(([name, value]) => [name, String(value).trim()]));
+/** What the dialogs send: text as typed, empty as nothing. */
+export const textBody = (values: Values, names: string[]) => Object.fromEntries(names.map(name => [name, values[name] || null]));
+
+/** One dialog that sends one thing. With `check`, what is wrong is said beside each field and focus goes to the first. */
+export function AskDialog({ title, description, submit, sending, danger = false, size = 'sm', check, onTyped, onSend, onClose, onReload, children }: { title: string; description?: React.ReactNode; submit: string; sending: string; danger?: boolean;
+  size?: 'sm' | 'md'; check?: (values: Values) => Record<string, string>; onTyped?: (values: Values) => void; onSend: (values: Values) => Promise<void>; onClose: () => void; onReload: () => void;
+  children: React.ReactNode | ((errors: Record<string, string>) => React.ReactNode) }) {
+  const [pending, setPending] = useState(false), [error, setError] = useState(''), [stale, setStale] = useState(false), [errors, setErrors] = useState<Record<string, string>>({});
+  async function send(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending || stale) return;
+    const form = event.currentTarget, values = valuesOf(form), fields = [...form.elements] as HTMLInputElement[], wrong = check?.(values) ?? {};
+    // A day without a time reads as empty, so only the browser knows something was typed.
+    for (const field of fields) if (field.type === 'datetime-local' && field.validity.badInput) wrong[field.name] = 'Type both the day and the time.';
+    setErrors(wrong); setError('');
+    const first = fields.find(field => wrong[field.name]);
+    if (first) { first.focus(); return; }
+    setPending(true);
+    try { await onSend(values); }
+    catch (failure) { setStale(isStale(failure)); setError(errorMessage(failure, 'It couldn’t be saved. Your entries are kept. Try again.')); }
+    finally { setPending(false); }
+  }
+  function typed(event: React.FormEvent<HTMLFormElement>) {
+    const name = (event.target as HTMLInputElement).name;
+    if (errors[name]) setErrors(now => Object.fromEntries(Object.entries(now).filter(([field]) => field !== name)));
+    onTyped?.(valuesOf(event.currentTarget));
+  }
+  return <Dialog open onClose={onClose} busy={pending} size={size} focusTitle={danger} title={title} description={description} tone={danger ? 'danger' : undefined}
+    actions={stale ? <Button type="button" onClick={onReload}>Reload</Button> : <Button type="submit" form="recovery-ask" variant={danger ? 'destructive' : 'default'} disabled={pending}>{pending ? sending : submit}</Button>}>
+    <form id="recovery-ask" className="space-y-4" noValidate={!!check} onSubmit={send} onChange={typed}>{typeof children === 'function' ? children(errors) : children}<Refusal message={error} reload={stale} /><PendingHint pending={pending} /></form>
+  </Dialog>;
+}
+
+/** A tick that is needed: what to do about it is said under it and read with it. */
+export function Tick({ name, label, description, error }: { name: string; label: string; description?: string; error?: string }) {
+  return <div className="grid gap-1">
+    <Checkbox name={name} label={label} description={description} required error={!!error} aria-describedby={error ? `${name}-error` : undefined} />
+    {error && <p id={`${name}-error`} className="flex items-start gap-1.5 pl-7 text-xs leading-5 text-danger"><CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />{error}</p>}
+  </div>;
+}
+
+/** The API's own amounts for what is typed so far: the pages never multiply. Null until it answers, and when what is typed can't be read. */
+export function useCalculation(recoveryId: string, first?: Record<string, string | null>) {
+  const [result, setResult] = useState<Calculation | null>(null), asked = useRef(0), timer = useRef<ReturnType<typeof setTimeout>>(undefined), start = useRef(first);
+  const ask = useCallback((body: Record<string, string | null>, wait = 300) => {
+    const turn = ++asked.current;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      mutate<Calculation>(`load-recoveries/${recoveryId}/calculate`, 'POST', body).then(found => { if (turn === asked.current) setResult(found); }, () => { if (turn === asked.current) setResult(null); });
+    }, wait);
+  }, [recoveryId]);
+  useEffect(() => { if (start.current) ask(start.current, 0); return () => clearTimeout(timer.current); }, [ask]);
+  return [result, ask] as const;
+}

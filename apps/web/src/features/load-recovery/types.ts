@@ -1,23 +1,32 @@
 import type { StatusTone } from '@/components/ui/status-badge';
 import { US_STATES } from '../../lib/us-states.ts';
 
-// Load recovery (section 98, slice 1a): a load whose driver can't deliver it. The API owns every rule; the checks here only save a trip.
+// Load recovery (section 98): a load whose driver can't deliver it. The API owns every rule; the checks here only save a trip.
 export type RecoveryStatus = 'NEW' | 'FINDING' | 'ON_THE_WAY' | 'AMOUNTS' | 'FINISHED' | 'NOT_NEEDED';
 export interface RecoveryRow {
   id: string; number: number; numberLabel: string; status: RecoveryStatus; problem: string; problemReason: string | null; note: string | null; stoppedAt: string; exactPlace: string | null;
   origin: string | null; deliversTo: string | null; loadNumber: string | null; broker: string | null; /** The receiver's local time as typed, "2026-12-29T16:00". */ deliveryDue: string | null; claimNumber: string | null;
   mcId: string; mc: string; dispatcherId: string | null; dispatcherRemoved: boolean; dispatcher: string | null; managerId: string | null; manager: string | null; createdBy: string | null; version: number; createdAt: string;
   driverName: string | null; phone: string | null; truckNumber: string | null; truckType: string | null; trailerNumber: string | null;
+  /** From the rate confirmation, and how far the first driver came. */ priceCents: number | null; wholeMiles: number | null; milesDriven: number | null;
+  /** The receiver's local time as typed; none on a load that wasn't delivered. */ deliveredAt: string | null; late: boolean; givenTo: string | null; givenTruck: string | null; /** How many drivers were asked. */ asked: number;
 }
-export interface RecoveryEvent { id: string; kind: string; body: string | null; shared: boolean; metadata: Record<string, unknown>; by: string | null; createdAt: string; clearedAt: string | null; clearedBy: string | null; clearReason: string | null }
+/** A driver asked, or the one who has the load. */
+export interface RecoveryDriver { id: string; kind: string; name: string | null; phone: string | null; truckNumber: string | null; truckType: string | null; mcId: string | null; mc: string | null; place: string | null; emptyMiles: number | null; emptyRateCents: number | null;
+  answer: string | null; wantsCents: number | null; agreedCents: number | null; expectedAt: string | null; miles: number | null; payCents: number | null; safety: string | null; safetyAskedBy: string | null }
+/** The miles left and their pay by miles, worked out by the API. */
+export interface Offer { milesLeft: number; payCents: number; perMileCents: number }
+export interface Calculation { offer: Offer | null; /** Below zero is a saving. */ extraCents: number | null; emptyCents: number | null; partCents: number | null }
+export interface RecoveryEvent { id: string; kind: string; body: string | null; shared: boolean; metadata: Record<string, unknown>; /** Named by the event; empty once a driver's name was removed. */ driver?: string | null; safety?: string | null; by: string | null; createdAt: string; clearedAt: string | null; clearedBy: string | null; clearReason: string | null }
 export interface RecoveryWarnings {
   reported: { id: string; numberLabel: string }[];
   busy: { id: string; numberLabel: string; name: string; truckNumber?: string | null; sameName: boolean; samePhone: boolean; sameTruck: boolean }[];
 }
-export interface RecoveryDetail { recovery: RecoveryRow; events: RecoveryEvent[]; warnings: RecoveryWarnings; /** The person reading is its recovery manager. */ mine: boolean }
+export interface RecoveryDetail { recovery: RecoveryRow; events: RecoveryEvent[]; warnings: RecoveryWarnings; /** The person reading is its recovery manager. */ mine: boolean;
+  asked: RecoveryDriver[]; given: RecoveryDriver | null; /** Null until the price and miles are in. */ offer: Offer | null; can: { notNeeded: boolean } }
 export interface RecoveryList { items: RecoveryRow[]; counts: Record<string, number>; page: number; pageCount: number; pageSize: number; total: number }
 export interface Choice { id: string; name: string }
-export interface RecoveryOptions { mcs: Choice[]; dispatchers: Choice[] }
+export interface RecoveryOptions { mcs: Choice[]; dispatchers: Choice[]; /** Who in Safety can be named as asked. */ safety: (Choice & { role: string })[] }
 
 export const STEPS = ['New', 'Finding a driver', 'On the way', 'Amounts to approve', 'Finished'] as const;
 const STEP: Partial<Record<string, number>> = { NEW: 0, FINDING: 1, ON_THE_WAY: 2, AMOUNTS: 3, FINISHED: 4 };
@@ -46,21 +55,46 @@ export function dueWords(due: string | null, now = new Date()): string | null {
   const year = time.getUTCFullYear() === now.getUTCFullYear() ? {} : { year: 'numeric' as const };
   return time.toLocaleString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', ...year, hour: 'numeric', minute: '2-digit' });
 }
-export const telHref = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`;
+/** "$5,000.00": always with cents, as the amounts are checked to the cent. */
+export function money(cents: number): string;
+export function money(cents: number | null | undefined): string | null;
+export function money(cents: number | null | undefined) { return cents === null || cents === undefined ? null : (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' }); }
+export const milesWords = (miles: number) => `${miles.toLocaleString('en-US')} ${miles === 1 ? 'mile' : 'miles'}`;
+export const truckLabel = (row: Pick<RecoveryDriver, 'truckNumber' | 'truckType'>) => row.truckNumber ? `Truck ${row.truckNumber}${row.truckType ? ` (${row.truckType === 'PICKUP' ? 'pickup' : 'semi truck'})` : ''}` : '';
+/** How the load ended: "Delivered late, Dec 27, 7:20 AM" or "Not delivered"; null while it is still on its way. */
+export function deliveredWords(row: Pick<RecoveryRow, 'status' | 'deliveredAt' | 'late'>, now = new Date()): string | null {
+  if (row.status !== 'AMOUNTS' && row.status !== 'FINISHED') return null;
+  return row.deliveredAt ? `Delivered ${row.late ? 'late, ' : ''}${dueWords(row.deliveredAt, now)}` : 'Not delivered';
+}
+export const ANSWERS = [{ value: 'WAITING', label: 'No answer yet' }, { value: 'YES', label: 'Wants to go' }, { value: 'NO', label: 'Said no' }];
+export const answerOf = (answer: string | null): [string, StatusTone] => answer === 'YES' ? ['Wants to go', 'success'] : answer === 'NO' ? ['Said no', 'neutral'] : ['No answer yet', 'warning'];
 export const firstName = (name: string) => name.split(' ')[0];
 
 const FIELD_WORDS: Record<string, string> = { problem: 'what happened', problemReason: 'the reason', note: 'the note', exactPlace: 'the exact place', loadNumber: 'the load number', broker: 'the broker', deliveryDue: 'when it’s due',
-  claimNumber: 'the claim number', mcId: 'the MC', dispatcherId: 'the dispatcher', driverName: 'the driver’s name', phone: 'the phone', truckNumber: 'the truck number', truckType: 'the truck type', trailerNumber: 'the trailer' };
+  claimNumber: 'the claim number', mcId: 'the MC', dispatcherId: 'the dispatcher', driverName: 'the driver’s name', phone: 'the phone', truckNumber: 'the truck number', truckType: 'the truck type', trailerNumber: 'the trailer',
+  priceCents: 'the price', wholeMiles: 'the whole trip', milesDriven: 'the miles driven', origin: 'the origin', deliversTo: 'where it delivers', stoppedAt: 'where it stopped', agreedCents: 'the pay', expectedAt: 'when they’re expected', emptyMiles: 'the empty miles', emptyRateCents: 'the pay for empty miles' };
+const changed = (event: RecoveryEvent) => Array.isArray(event.metadata.fields) ? event.metadata.fields.map(field => FIELD_WORDS[String(field)]).filter(Boolean).join(', ') : '';
+const cents = (event: RecoveryEvent, key: string) => typeof event.metadata[key] === 'number' ? money(event.metadata[key]) : null;
+/** "Jo Kim wants $3,000.00", "Robin Cole said no". */
+const said = (event: RecoveryEvent, who: string) => event.metadata.answer === 'YES' ? `${who} wants ${cents(event, 'wantsCents') ?? 'to go'}` : event.metadata.answer === 'NO' ? `${who} said no` : `${who} was asked, no answer yet`;
 export function eventTitle(event: RecoveryEvent): string {
   if (event.kind === 'DETAILS_CHANGED') {
-    const fields = Array.isArray(event.metadata.fields) ? event.metadata.fields.map(field => FIELD_WORDS[String(field)]).filter(Boolean) : [];
-    return fields.length ? `Details changed: ${fields.join(', ')}` : 'Details changed';
+    const fields = changed(event);
+    return fields ? `Details changed: ${fields}` : 'Details changed';
   }
-  return { REPORTED: 'Reported', STARTED: 'Started', STARTED_DIRECT: 'Started without a report', MANAGER_CHANGED: `${event.by ?? 'Someone'} became its recovery manager`, NOT_NEEDED: 'Marked as not needed', NOTE: 'Note',
+  const who = event.driver ?? 'A former driver', what = changed(event), agreed = cents(event, 'agreedCents');
+  return { PRICE_MILES_CHANGED: `Price and miles changed${what && `: ${what}`}`, DRIVER_ASKED: said(event, who), ANSWER_CHANGED: `Answer changed: ${said(event, who)}`, ASKED_REMOVED: `${who} removed from Drivers asked`,
+    LOAD_GIVEN: `Load given to ${who}${agreed ? `, ${agreed}` : ''}`, DRIVER_CHANGED: `Recovery driver changed${what && `: ${what}`}${agreed ? `, now ${agreed}` : ''}`, DELIVERED: 'Marked as delivered', NOT_DELIVERED: 'Marked as not delivered', REPORTED: 'Reported', STARTED: 'Started', STARTED_DIRECT: 'Started without a report', MANAGER_CHANGED: `${event.by ?? 'Someone'} became its recovery manager`, NOT_NEEDED: 'Marked as not needed', NOTE: 'Note',
     NOTE_CLEARED: 'Note under What happened cleared' }[event.kind] ?? 'Changed';
 }
+/** The second line of an event: who in Safety said yes, and the empty miles of a driver asked. */
+export function eventDetail(event: RecoveryEvent): string | null {
+  if ((event.kind === 'LOAD_GIVEN' || event.kind === 'DRIVER_CHANGED') && event.metadata.safetyOk) return `${event.safety ?? 'Someone in Safety'} said ${event.driver ? firstName(event.driver) : 'the driver'} can drive Truck ${String(event.metadata.truckNumber ?? '')}`;
+  if ((event.kind === 'DRIVER_ASKED' || event.kind === 'ANSWER_CHANGED') && typeof event.metadata.emptyMiles === 'number') return `${event.metadata.emptyMiles.toLocaleString('en-US')} empty ${event.metadata.emptyMiles === 1 ? 'mile' : 'miles'}`;
+  return null;
+}
 /** What someone typed and may be cleared, with the event kept. */
-export const isClearable = (event: RecoveryEvent) => (event.kind === 'NOTE' || event.kind === 'NOT_NEEDED') && event.body !== null;
+export const isClearable = (event: RecoveryEvent) => ['NOTE', 'NOT_NEEDED', 'NOT_DELIVERED'].includes(event.kind) && event.body !== null;
 
 /** Why a possibly busy driver is named: "Truck 112" or the driver, whichever is the same. */
 export function busyWords(busy: RecoveryWarnings['busy'][number]): string {
@@ -72,23 +106,46 @@ export function busyWords(busy: RecoveryWarnings['busy'][number]): string {
 // The API's own patterns (load-recovery.dto.ts), so what it refuses is said beside its field.
 const NAME = /^\p{L}[\p{L}'’.-]*(?:\s+\p{L}[\p{L}'’.-]*){1,4}$/u, UNIT = /^(?=.*[A-Za-z0-9])[A-Za-z0-9-]{1,10}$/;
 const isPlace = (value: string) => { const [, state] = value.match(/^\p{L}[\p{L} .'’‘-]{0,39}?\s*,\s*([A-Za-z]{2})$/u) ?? []; return /^\d{5}$/.test(value) || (US_STATES as readonly string[]).includes((state ?? '').toUpperCase()); };
+/** Dollars as the API reads them, up to $1,000,000, and whole miles up to a limit. */
+export const isAmount = (value: string, over = -1) => /^\$?\s?(\d{1,3}(,\d{3})+|\d{1,7})(\.\d{1,2})?$/.test(value) && Number(value.replace(/[$,\s]/g, '')) > over && Number(value.replace(/[$,\s]/g, '')) <= 1_000_000;
+export const isMiles = (value: string, most = 9999, least = 0) => { const miles = Number(value.replace(/,/g, '')); return /^(\d{1,3}(,\d{3})+|\d{1,4})$/.test(value) && miles >= least && miles <= most; };
 const bare = (value: string, word: string) => value.replace(new RegExp(`^(?:${word}\\b)?\\s*#?\\s*`, 'i'), '');
 /** The form's fields in reading order, for the first one to fix. */
-export const FORM_ORDER = ['driverName', 'truckNumber', 'mcId', 'phone', 'trailerNumber', 'problemReason', 'claimNumber', 'stoppedAt', 'loadNumber', 'origin', 'deliversTo', 'deliveryDue'];
+export const FORM_ORDER = ['driverName', 'truckNumber', 'mcId', 'phone', 'trailerNumber', 'problemReason', 'claimNumber', 'stoppedAt', 'loadNumber', 'origin', 'deliversTo', 'price', 'wholeMiles', 'deliveryDue'];
+const PLACE = 'Type a city and state, or a ZIP. Like Lincoln, NE. Leave out streets and names of places.', PRICE = 'Type the price in dollars, like 5000 or 4,870.50.', WHOLE = 'Type the whole trip in whole miles, like 1000.';
+const isPhone = (value: string) => /^\+?[\d\s().-]*$/.test(value) && value.replace(/\D/g, '').length >= 7 && value.replace(/\D/g, '').length <= 15;
+const only = (problems: Record<string, string | false>) => Object.fromEntries(Object.entries(problems).filter((entry): entry is [string, string] => !!entry[1]));
+/** Price and miles. While a driver has the load, none of the three may be empty. */
+export function priceMilesProblems(value: Record<string, string>, needed: boolean): Record<string, string> {
+  const miss = (typed: string) => needed || !!typed;
+  return only({ price: miss(value.price) && !isAmount(value.price, 0) && PRICE, wholeMiles: miss(value.wholeMiles) && !isMiles(value.wholeMiles, 9999, 1) && WHOLE,
+    milesDriven: miss(value.milesDriven) && !isMiles(value.milesDriven) ? 'Type the miles driven in whole miles, like 500.' : isMiles(value.milesDriven) && isMiles(value.wholeMiles, 9999, 1) && Number(value.milesDriven.replace(/,/g, '')) >= Number(value.wholeMiles.replace(/,/g, '')) && 'The miles driven must be fewer than the whole trip.',
+    stoppedAt: !isPlace(value.stoppedAt) && PLACE, origin: !!value.origin && !isPlace(value.origin) && PLACE, deliversTo: !!value.deliversTo && !isPlace(value.deliversTo) && PLACE });
+}
+export const phoneTruckProblems = (value: Record<string, string>) => only({ phone: !isPhone(value.phone) && 'Enter a phone number with 7 to 15 digits.', truckNumber: !UNIT.test(bare(value.truckNumber, 'truck')) && 'Type the truck number: up to 10 letters, digits and hyphens.' });
+export const askedProblems = (value: Record<string, string>): Record<string, string> => ({ ...only({ driverName: !NAME.test(value.driverName) && 'Type the driver’s first and last name.', mcId: !value.mcId && 'Choose the MC.', place: !!value.place && !isPlace(value.place) && PLACE,
+  emptyMiles: !!value.emptyMiles && !isMiles(value.emptyMiles) && 'Type the empty miles in whole miles, like 80.', pay: !!value.pay && !isAmount(value.pay, 0) && 'Type the pay in dollars, like 3000 or 2,850.50.' }), ...phoneTruckProblems(value) });
+export const agreedProblems = (value: Record<string, string>): Record<string, string> => only({ pay: !isAmount(value.pay, 0) && 'Type the pay in dollars, like 3000 or 2,850.50.', expectedAt: !value.expectedAt && 'Type the day and time the driver is expected at the receiver.',
+  emptyMiles: !!value.emptyMiles && !isMiles(value.emptyMiles) && 'Type the empty miles in whole miles, like 80.', emptyRate: !!value.emptyMiles && Number(value.emptyMiles) !== 0 && !isAmount(value.emptyRate) && 'Type what an empty mile pays in dollars, like 5 or 4.28.' });
+/** Each tick that is missing, in the API's own words. */
+export const tickProblems = (value: Record<string, string>, who: string, broker: boolean): Record<string, string> => only({ safetyUserId: !value.safetyUserId && 'Choose who in Safety you asked.', safetyOk: value.safetyOk !== 'on' && `Ask Safety if ${who} can drive this truck, then tick this.`,
+  hoursOk: value.hoursOk !== 'on' && `Ask ${who} about driving hours, then tick this.`, brokerOk: broker && value.brokerOk !== 'on' && 'Ask the broker, then tick this.', ownerOk: value.ownersTruck === 'on' && value.ownerOk !== 'on' && 'Ask the owner, then tick this.' });
 /** What the form says beside a field before anything is sent; the API checks again. */
 export function formProblems(value: Record<string, string>, isNew: boolean): Record<string, string> {
-  const wrong: Record<string, string> = {}, place = 'Type a city and state, or a ZIP. Like Lincoln, NE. Leave out streets and names of places.';
+  const wrong: Record<string, string> = {};
   if (!NAME.test(value.driverName)) wrong.driverName = 'Type the driver’s first and last name.';
   if (!UNIT.test(bare(value.truckNumber, 'truck'))) wrong.truckNumber = 'Type the truck number: up to 10 letters, digits and hyphens.';
   if (!value.mcId) wrong.mcId = 'Choose the MC.';
-  if (value.phone && !/^\+?[\d\s().-]*$/.test(value.phone) || value.phone && ![7, 8, 9, 10, 11, 12, 13, 14, 15].includes(value.phone.replace(/\D/g, '').length)) wrong.phone = 'Enter a phone number with 7 to 15 digits.';
+  if (value.phone && !isPhone(value.phone)) wrong.phone = 'Enter a phone number with 7 to 15 digits.';
   if (value.trailerNumber && !UNIT.test(bare(value.trailerNumber, 'trailer'))) wrong.trailerNumber = 'A trailer number has up to 10 letters, digits and hyphens.';
   if (value.problem === 'DRIVER' && !value.problemReason) wrong.problemReason = 'Choose why the driver can’t continue.';
   if (value.problem === 'ACCIDENT' && value.claimNumber && !/^C-\d{4,8}$/i.test(value.claimNumber)) wrong.claimNumber = 'A claim number looks like C-0013.';
   if (!isNew) return wrong;
-  if (!isPlace(value.stoppedAt)) wrong.stoppedAt = place;
+  if (!isPlace(value.stoppedAt)) wrong.stoppedAt = PLACE;
   if (!value.loadNumber) wrong.loadNumber = 'Type the load number.';
-  if (value.origin && !isPlace(value.origin)) wrong.origin = place;
-  if (value.deliversTo && !isPlace(value.deliversTo)) wrong.deliversTo = place;
+  if (value.origin && !isPlace(value.origin)) wrong.origin = PLACE;
+  if (value.deliversTo && !isPlace(value.deliversTo)) wrong.deliversTo = PLACE;
+  if (value.price && !isAmount(value.price, 0)) wrong.price = PRICE;
+  if (value.wholeMiles && !isMiles(value.wholeMiles, 9999, 1)) wrong.wholeMiles = WHOLE;
   return wrong;
 }

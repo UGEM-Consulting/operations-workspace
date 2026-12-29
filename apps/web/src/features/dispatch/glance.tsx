@@ -1,5 +1,5 @@
 import { LocalTime } from '@/components/ui/local-time';
-import { phoneLabel } from '@/lib/phone';
+import { phoneLabel, telHref } from '@/lib/phone';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { CalendarClock, CalendarDays, CircleAlert, Clock3, Crown, FileWarning, Headset, Mail, Phone, RefreshCw, Route, Send, ShieldCheck, type LucideIcon } from 'lucide-react';
@@ -56,7 +56,6 @@ export function workContacts(row: MemberRow) {
     number: row.ringCentralNumber ?? number?.value ?? null, numberOwner: row.ringCentralNumber ? null : number?.owner ?? null,
     extension: row.ringCentralExtension ?? null, telegram: telegramHandle(row.telegram) };
 }
-const tel = (number: string) => `tel:${number.replace(/[^\d+]/g, '')}`;
 const line = 'flex min-w-0 items-center gap-1.5 whitespace-nowrap';
 const lineIcon = 'size-3.5 shrink-0 text-muted-foreground';
 
@@ -70,7 +69,7 @@ export function ContactCell({ row }: { row: MemberRow }) {
   return <div className={cn('grid gap-0.5 text-[13px] leading-5 lg:min-w-[14.5rem]', left && 'text-muted-foreground')}>
     {nothing ? <span className="text-muted-foreground" title="No number or email recorded"><span aria-hidden="true">—</span><span className="sr-only">No number or email recorded</span></span> : <>
     {c.number ? <span className={line}><Phone aria-hidden="true" className={lineIcon} />
-      {left ? <span className="font-mono">{phoneLabel(c.number)}</span> : <a href={tel(c.number)} className="font-mono text-foreground hover:underline">{phoneLabel(c.number)}</a>}
+      {left ? <span className="font-mono">{phoneLabel(c.number)}</span> : <a href={telHref(c.number)} className="font-mono text-foreground hover:underline">{phoneLabel(c.number)}</a>}
       {c.extension && <span className="text-muted-foreground">ext {c.extension}</span>}{!left && <CopyIcon text={c.extension ? `${c.number} ext ${c.extension}` : c.number} label="number" />}</span>
       : <span className={cn(line, 'text-muted-foreground')}><Phone aria-hidden="true" className={lineIcon} />No number recorded</span>}
     {c.email ? <span className={line}><Mail aria-hidden="true" className={lineIcon} />
@@ -141,7 +140,7 @@ export function PhoneDetails({ row, where, facts: withFacts = true }: { row: Mem
       {facts.map(([label, value]) => <span key={label}>{label} <b className="font-medium text-foreground">{value}</b></span>)}
       {owners.length > 0 && <span>{c.email && c.emailOwner && c.number && c.numberOwner ? 'Email and number are' : c.emailOwner ? 'Email is' : 'Number is'} {owners.join(' and ')}’s, shared</span>}</span>}
     {!left && <span className="grid grid-cols-3 gap-2">
-      {c.number ? <a href={tel(c.number)} className={action}><Phone aria-hidden="true" className="size-[18px] text-primary" />Call{c.extension ? ` · ext ${c.extension}` : ''}</a> : <span className={cn(action, off)}><Phone aria-hidden="true" className="size-[18px]" />No number</span>}
+      {c.number ? <a href={telHref(c.number)} className={action}><Phone aria-hidden="true" className="size-[18px] text-primary" />Call{c.extension ? ` · ext ${c.extension}` : ''}</a> : <span className={cn(action, off)}><Phone aria-hidden="true" className="size-[18px]" />No number</span>}
       {c.email ? <a href={`mailto:${c.email}`} className={action}><Mail aria-hidden="true" className="size-[18px] text-primary" />Email</a> : <span className={cn(action, off)}><Mail aria-hidden="true" className="size-[18px]" />No email</span>}
       {c.telegram ? <a href={`https://t.me/${encodeURIComponent(c.telegram.slice(1))}`} target="_blank" rel="noreferrer" className={action}><Send aria-hidden="true" className="size-[18px] text-primary" />Telegram</a> : <span className={cn(action, off)}><Send aria-hidden="true" className="size-[18px]" />No Telegram</span>}
     </span>}
