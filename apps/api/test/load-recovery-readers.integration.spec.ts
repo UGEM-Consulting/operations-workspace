@@ -158,7 +158,7 @@ integration('Load recovery for those who report and read it (disposable PostgreS
   });
 
   it('keeps a claim number a recovery manager linked from every reader', async () => {
-    const { id } = await report({ problem: 'ACCIDENT' }), { stoppedAt: _at, origin: _from, deliversTo: _to, ...details } = form({ problem: 'ACCIDENT', claimNumber: 'C-0013' });
+    const { id } = await report({ problem: 'ACCIDENT' }), details = form({ problem: 'ACCIDENT', claimNumber: 'C-0013', stoppedAt: undefined, origin: undefined, deliversTo: undefined });
     await step(id, 'patch', '', details); expect((await get(`/${id}`)).recovery.claimNumber).toBe('C-0013');
     for (const key of READERS) for (const path of ['', `/${id}`]) expect(JSON.stringify(await get(path, key))).not.toMatch(/C-0013|claimNumber/);
   });
