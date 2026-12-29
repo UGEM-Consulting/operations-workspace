@@ -196,8 +196,8 @@ export function NotDeliveredDialog({ row, offer, driver, onSaved, ...ways }: Way
     {errors => <>
       <Textarea name="reason" label="What happened to the load?" rows={2} required maxLength={300} error={errors.reason} hint="No medical details." />
       {has && <div className={PAIR}>
-        <Input name="miles" label={`Miles ${who} drove with the load`} width="full" hint={offer ? `Of the ${milesWords(offer.milesLeft)} for ${money(has.agreedCents)}.` : undefined} inputMode="numeric" error={errors.miles} maxLength={7} autoComplete="off" required />
-        <Input name="pay" label={`${who}’s pay for those miles`} width="full" hint={pay !== null && part !== null ? `By miles it is ${money(part)}.` : 'Filled in from the miles. You can change it.'} inputMode="decimal" value={shown} onChange={event => setPay(event.target.value)} error={shown && pay === null ? undefined : errors.pay} maxLength={20} autoComplete="off" required />
+        <Input name="miles" label={`Miles ${who} drove with the load`} width="full" hint={offer ? `Agreed: ${milesWords(offer.milesLeft)} for ${money(has.agreedCents)}.` : undefined} inputMode="numeric" error={errors.miles} maxLength={7} autoComplete="off" required />
+        <Input name="pay" label={`${who}’s pay for those miles`} width="full" hint={pay !== null && part !== null ? `Their part of the ${money(has.agreedCents)} agreed is ${money(part)}.` : 'Filled in from the miles. You can change it.'} inputMode="decimal" value={shown} onChange={event => setPay(event.target.value)} error={shown && pay === null ? undefined : errors.pay} maxLength={20} autoComplete="off" required />
       </div>}
       <p className="text-sm leading-6 text-muted-foreground">Next, you check and approve the amounts.</p>
     </>}

@@ -26,3 +26,6 @@ Open, for slice 2b:
 - Radio and tick rows under 40px on phones: shared components from before this change, already a proposed check.
 - The Not needed rule written twice: already open from slice 1a, and no difference until 2b adds carriers.
 - A 2a page with an API that has only 1a and 1b: can't happen, since they ship together.
+
+## Pass 2 (Dec 29)
+All seven reviewers who raised a finding checked the fixes: every one is fixed and nothing else broke. Two wordings in Mark as not delivered were new, and are fixed: the pay hint said "By miles", which means something else beside Pay by miles, and the miles hint didn’t say it was what was agreed.

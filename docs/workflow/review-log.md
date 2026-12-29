@@ -1376,6 +1376,8 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-29 | S98 slice 2a | ux | demo-gap | Later | LR-0011 delivered with no price or miles | fixed |
 | 2026-12-29 | S98 slice 2a | engineer, architect, ux | stale-version | Later | Dialogs send the live version; no trigger found | fixed |
 | 2026-12-29 | S98 slice 2a | tests | test-gap | Later | Late never tested false on time; three forms not in the table | fixed |
+| 2026-12-29 | S98 slice 2a (pass 2) | wording | wording | Should fix | “By miles” in Not delivered means something else than Pay by miles | fixed |
+| 2026-12-29 | S98 slice 2a (pass 2) | wording | wording | Later | “Of the 500 miles for $3,000.00” doesn’t say it is what was agreed | fixed |
 
 ## Proposed checks
 
