@@ -216,6 +216,10 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   it('gives an account the role from Staff accounts', async () => {
     const made = await agents.admin.post('/api/users').set(headers).send({ firstName: 'Noa', lastName: 'Example', email: 'lr.noa@example.test', role: Role.RECOVERY_MANAGER }).expect(201);
     expect((await db.query(`SELECT role FROM users WHERE email = 'lr.noa@example.test'`))[0].role).toBe(Role.RECOVERY_MANAGER); expect(made.body.role ?? made.body.user?.role).toBe(Role.RECOVERY_MANAGER);
+    // An account that is there already can be moved to it as well.
+    const [{ id }] = await db.query(`UPDATE users SET role = 'IT_SPECIALIST' WHERE email = 'lr.noa@example.test' RETURNING id`).then((answer: [{ id: string }[], number]) => answer[0]);
+    await agents.admin.patch(`/api/users/${id}`).set(headers).send({ firstName: 'Noa', lastName: 'Example', email: 'lr.noa@example.test', role: Role.RECOVERY_MANAGER, status: UserStatus.ACTIVE }).expect(200);
+    expect((await db.query(`SELECT role FROM users WHERE id = $1`, [id]))[0].role).toBe(Role.RECOVERY_MANAGER);
     await db.query(`DELETE FROM users WHERE email = 'lr.noa@example.test'`);
   });
 

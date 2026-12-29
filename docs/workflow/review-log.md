@@ -1459,7 +1459,7 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-29 | S98 slice 4 | privacy, engineer | privacy-scope | Should fix | An older stop shows a later stop’s reason | fixed |
 | 2026-12-29 | S98 slice 4 | architect | role-scope | Later | isSafety is “not Dispatch, not team lead” | fixed |
 | 2026-12-29 | S98 slice 4 | tests | test-gap | Later | No test from a report to a linked group’s row | fixed |
-| 2026-12-29 | S98 slice 4 | tests | test-gap | Later | Changing an account to the role untested | open |
+| 2026-12-29 | S98 slice 4 | tests | test-gap | Later | Changing an account to the role untested | fixed |
 | 2026-12-29 | S98 slice 4 | architect | duplicated-rule | Later | “Same load” SQL in two services | fixed |
 | 2026-12-29 | S98 slice 4 | ux | missing-state | Later | A reporter can’t correct the phone or exact place | open |
 | 2026-12-29 | S98 slice 4 | wording | wording | Later | Add note leaves out the GM and administrators | fixed |

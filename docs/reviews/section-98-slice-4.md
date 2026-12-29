@@ -17,8 +17,11 @@ Dec 29, 2026. Range ce550eab..6e1f16e2 (reporting, the pages of Dispatch, team l
 ## Later
 Fixed with the rest: the three Safety roles named (`SAFETY_READERS`); a test from a report to the linked group's row; one “same load” rule (`sameLoadSql`); who sees a note names the GM and administrators; the note's hint says to call about a phone number; a refused note leaves no note; readers' list no longer says “who pays for what” (the approved screen has it; they never see it).
 
-Open: changing an existing account to the role has no test of its own; a reporter can't correct the phone or exact place after sending.
+Open: a reporter can't correct the phone or exact place after sending.
 
 ## Dropped
 - “In an emergency, call them” names nobody: the sheet's exact words; names or numbers would be a new decision.
 - “Sent to the Load recovery group in Telegram” with no group linked: approved words, and the place does leave the workspace.
+
+## Pass 2 (Dec 29)
+Eight reviewers read 6e1f16e2..d9354129: every finding fixed, nothing broken, no new Blocker or Should fix. Two Later items added with the next commit: the “no dispatchers” page names itself at the top, and the deploy note says a load reported before the role is given alerts nobody.

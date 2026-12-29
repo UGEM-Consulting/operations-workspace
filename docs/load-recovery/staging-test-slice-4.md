@@ -1,7 +1,7 @@
 # Testing section 98, slices 1a to 4 (Load recovery) on staging
 
 **Deployed:** dev at the merge commit; it needs the API (Render, migrations 1794000000000 to 1794050000000) and the web (Vercel).
-**First, wait:** only once /api/health shows the new commit and Render says the older one has stopped, give the role and link the group. Earlier, an older API could send the group a blank message.
+**First, wait:** only once /api/health shows the new commit and Render says the older one has stopped, give the role and link the group. Earlier, an older API could send the group a blank message. A load reported before then alerts nobody: once the role is given, open the list and start any that are New.
 **Before you start:** give a staging account the Recovery manager role (Staff accounts), make a new Telegram group with the staging bot in it, and have a team lead whose team has one dispatcher. Use made-up drivers, loads and brokers.
 
 | # | Sign in as | Do | You should see | Where |
