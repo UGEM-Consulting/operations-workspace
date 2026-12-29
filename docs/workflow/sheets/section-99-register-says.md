@@ -166,6 +166,24 @@ Nothing in a Still on row hides it by saying it is off. Record as company mailbo
 - **After it:** "drew.park@lakeside.example.test is confirmed off. It is under Company emails."
 - **It isn't off** asks first, "Take back the answer for (202) 555-0144?": "The register flags it again as still open for Robin Shaw. The note is deleted.", or for a row already in Still on "It stays under Still on. Only the answer and its note are deleted."
 
+### Turning checks off, or removing a connection
+Drawn and reviewed Dec 29, 2026 (RegisterSaysChecksOffScreen and its phone screen); **waiting for the user's approval, not built.**
+- **Where:** Settings › Google and Settings › RingCentral, when Read-only checks go off (asked at Save changes), and in Remove connection. Administrators only; the emergency administrator doesn't reach MCs' connections.
+- **One rule, the register's own:** the number is the rows the register itself moves to Check by hand once this connection's read is gone, worked out by the same function (lineOf run again without that read), so the window and the register can't differ. That includes one that is someone else's now by the read, if nobody answered for it. A number two RingCentral accounts hold may be counted although the other still reads it.
+- **Still on comes first**, in red: every row under Still on that this connection reads, with the email or number, who had it and when they left. "Turn them off in Google first, unless a line below says someone here still uses it. After this, the workspace can't see that they are on." A row says so when people here still use it ("Riley Stone still uses it, so don't turn it off.") or sign in to a load board with it ("Move that sign-in first."). The first 5, then "and 4 more". Ones marked as known come last, with "Marked as known".
+- **One link**, to Still on on the Accounts register, in a new tab, so the window and an unsaved switch stay.
+- **Remove keeps no "on":** an account IT confirmed off, or a finished removal lists, that is still on shows as Off after Remove. The window says that on its row, and doesn't count it as going to Check by hand. Turning checks off keeps it, as built in slice 2.
+- **An old read is dated:** with no good read for over 24 hours, "1 account was still on for someone who left, at the last read, Dec 10" and "The workspace can't read this Google account now. Check it there first."
+- **What else goes off** is said in the same window, only what is on now: one-click actions with the main company's Google checks; one-click actions and Sign in with Google with an MC's; the differences marked as known where they are deleted.
+- **It never stops anyone:** Turn off and Remove connection work as today, and Remove still asks for the name or domain.
+- **Nothing to say:** with no such account and nothing else going off, checks go off without a question, as today.
+- **When it is counted:** when the switch is turned off and when Remove opens, never with the Settings page. Save changes waits for it. Remove shows "Checking accounts of people who left…" in its place, announced, and its button waits for the answer or the failure.
+- **If it can't be loaded:** "Couldn't load the accounts of people who left. Before you go on, look at Still on for people who left on the Accounts register.", and the button works.
+- **Focus:** the windows open at the top with focus on the title, and what is still on is linked to the window, so it is heard first. On a phone it is a full-height sheet whose body scrolls.
+- **The save bar's own question** takes this content and its description; "It can't be taken back" isn't said of checks. With another question on the same page, both are shown in one window.
+- **Kept, and never kept:** nothing is stored. The answer holds counts and, only for accounts still on, what the register's row already shows. No migration.
+- **Size:** about 1 day, after the rest of slice 3.
+
 ### Close the record
 An account at another company is one record on the person's page. While it is open, its email can't be given to anyone else, and that MC can't be archived. When the read already says it is off, the row says "Suspended in Google" and isn't flagged, and Close the record is there for when IT needs it. Its window: "Google says it is suspended. This closes the workspace's record of the account at Lakeside Logistics. Its email can then be given to someone else.", and the same line about Open again. Offered only when the reads say everything on the record is off. If one half can't be checked, that half stays under Check by hand, and Confirm it's off there closes the record. Today's refusals stay: an open removal lists it, someone here holds or uses it, or it is kept open.
 
@@ -243,6 +261,7 @@ Each goes through review, dev, staging and main on its own.
    - The CSV gains "Google or RingCentral says" now; Extension and Company come with slice 5, which adds them to the page.
    - The page's old Needs attention stays as the plain fallback for a failed answer or an older API (S99-2-23). It doesn't offer Confirm it's off: its window couldn't say what a read checks, and the save asks the reads too.
    - From the review (docs/reviews/s99-slice-3.md), words that differ from the approved screens: what to check says "counts as off if", so it never reads as a fact, and the two refusals say where to go. The Confirm screen shows a note for an account held only at another company; the window has none.
+   - Three sentences the sheet didn't have: a company mailbox or line in the Confirm window "is recorded as a company line, so leave it on in RingCentral"; Close the record on an account with an email and a number says what the read says of the other one, then "The record holds both, so both are closed."; and a row held back by the leaver's own user says "Their own RingCentral user is still on. Disable it there first, then confirm the email."
    - As in section 87, an account answered for meanwhile is answered again, and the last answer counts, unless a read says any part of it is on.
    - Close the record is also offered when a finished removal lists the account and an administrator opened its record again.
 4. **The home page** (about 1 day): the two new rows.
