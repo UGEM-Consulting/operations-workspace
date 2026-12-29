@@ -59,8 +59,8 @@ export function PriceMilesDialog({ row, stretch, had, later, last, onSaved, ...w
         {estimate.live && <SplitWords estimate={estimate.live} split={split} whole={split && <Button type="button" variant="link" size="sm" className="h-auto p-0 max-sm:min-h-10" onClick={event => { const values = { ...valuesOf(event.currentTarget.form!), wholeMiles: String(split.whole) }; setWhole(values.wholeMiles); ask(bodyOf(values, estimate.live!.id, follows), 0); }}>Use the map’s {milesWords(split.whole)} as the whole trip</Button>} />}
       </EstimateMiles>}
       <Input name="milesDriven" label={`Miles ${who} drove`} width="full" hint={follows ? `Estimated by map. You can change it. ${usualRoute(firstName(who))}` : 'With the load, from the origin to where they stopped.'} inputMode="numeric" value={miles} onChange={event => setTyped(event.target.value)} error={errors.milesDriven} maxLength={7} autoComplete="off" />
-      {last && <p className="text-sm leading-6 text-muted-foreground">To estimate the miles {last} drove, use Edit amounts.</p>}
       {last && <Input name="lastStoppedAt" label={`Where ${last} stopped`} width="full" hint={PLACE} defaultValue={row.stoppedAt} error={errors.lastStoppedAt} maxLength={60} autoComplete="off" required />}
+      {last && <p className="text-sm leading-6 text-muted-foreground">To estimate the miles {last} drove, use Edit amounts.</p>}
       <Worked>{offer && <><p><strong className="font-semibold">{milesWords(offer.milesLeft)} left:</strong> the whole trip less the miles driven{later > 0 && `, with ${milesWords(later)} after ${who}`}.</p><p>Pay by miles for them: {money(offer.payCents)} ({money(offer.perMileCents)} a mile).</p></>}</Worked>
     </>}
   </AskDialog>;

@@ -11,6 +11,8 @@ export interface Measured { /** The places it found, as text. */ found: string[]
 const LIMIT_MS = 10_000, MOST_MILES = 5000, MOST_TEXT = 80, LAYERS = ['locality', 'borough', 'localadmin'];
 /** A place a little off a road (the middle of a ZIP) still has a route, up to 3 miles away. */
 const RADIUS_METERS = 5000;
+/** One name however it is written: "St. Louis" and "Saint Louis", "Coeur d’Alene" and "Coeur d'Alene". */
+const plain = (name: string) => name.normalize('NFD').toLowerCase().replace(/\b(st|ft|mt)\b/g, short => ({ st: 'saint', ft: 'fort', mt: 'mount' })[short]!).replace(/[^a-z0-9]/g, '');
 type Point = [number, number];
 interface Feature { geometry?: { coordinates?: unknown }; properties?: Record<string, unknown> }
 
@@ -40,15 +42,16 @@ export class MapClient {
   }
  }
 
- /** A city of that name in that state, or the ZIP. The service also answers with a like-named city elsewhere, which is never taken. */
+ /** The city in the typed state, or the ZIP. A like-named city in another state is never taken. One with the typed name comes first, as the service puts Kaneohe before
+  *  Honolulu, and is taken even when it calls it a guess, as it does Denver; its other guesses aren't. */
  private async find(place: string, signal: AbortSignal): Promise<{ at: Point; name: string }> {
-  const zip = /^\d{5}$/.test(place), state = place.split(', ')[1];
+  const zip = /^\d{5}$/.test(place), [city, state] = place.split(', '), named = (feature: Feature) => plain(text(feature, 'name')) === plain(city);
+  const text = (feature: Feature, key: string) => { const value = feature.properties?.[key]; return typeof value === 'string' ? value : ''; };
   const query = new URLSearchParams({ text: place, size: '20', 'boundary.country': 'USA', layers: zip ? 'postalcode' : LAYERS.join(',') });
   const answer = await this.ask(`/pelias/v1/search?${query.toString()}`, { method: 'GET' }, signal) as { features?: unknown };
   if (!Array.isArray(answer?.features)) throw new MapError('BAD_ANSWER');
-  const text = (feature: Feature, key: string) => { const value = feature.properties?.[key]; return typeof value === 'string' ? value : ''; };
-  const right = (answer.features as Feature[]).filter(feature => text(feature, 'match_type') !== 'fallback' && (zip ? text(feature, 'name') === place : text(feature, 'region_a') === state && LAYERS.includes(text(feature, 'layer'))));
-  const [best] = zip ? right : LAYERS.flatMap(layer => right.filter(feature => text(feature, 'layer') === layer)), at = best?.geometry?.coordinates;
+  const right = (answer.features as Feature[]).filter(feature => zip ? named(feature) : text(feature, 'region_a') === state && LAYERS.includes(text(feature, 'layer')) && (named(feature) || text(feature, 'match_type') !== 'fallback'));
+  const [best] = right.sort((a, b) => Number(named(b)) - Number(named(a)) || LAYERS.indexOf(text(a, 'layer')) - LAYERS.indexOf(text(b, 'layer'))), at = best?.geometry?.coordinates;
   if (!best) throw new MapError('NOT_FOUND', place);
   if (!Array.isArray(at) || at.length < 2 || !at.slice(0, 2).every(Number.isFinite) || Math.abs(at[0] as number) > 180 || Math.abs(at[1] as number) > 90) throw new MapError('BAD_ANSWER');
   const name = [text(best, 'name'), ...(zip ? [text(best, 'locality')] : []), text(best, 'region')].filter(Boolean).join(', ').replace(/[\p{Cc}\p{Cf}]/gu, '').slice(0, MOST_TEXT);

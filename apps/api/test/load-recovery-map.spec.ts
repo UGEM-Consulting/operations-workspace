@@ -24,6 +24,10 @@ describe('Estimate miles: the map service', () => {
   expect(await client().measure(['Springfield, NE', '68508'])).toEqual({ found: ['Springfield, Nebraska', '68508, Lincoln, Nebraska'], miles: [15] });
   await expect(client().measure(['Denver, CO', 'Lincon, NE'])).rejects.toMatchObject({ code: 'NOT_FOUND', place: 'Lincon, NE' });
  });
+ it('takes the place with the typed name first, even one the service calls a guess, and no other guess', async () => {
+  expect((await client().measure(['Denver, CO', 'St. Louis, MO'])).found).toEqual(['Denver, Colorado', 'Saint Louis, Missouri']);
+  await expect(client().measure(['Denver, CO', 'Mercy Hospital, NE'])).rejects.toMatchObject({ code: 'NOT_FOUND', place: 'Mercy Hospital, NE' });
+ });
  it('says when there is no route, or no miles', async () => {
   await expect(client().measure(['Denver, CO', 'Honolulu, HI'])).rejects.toMatchObject({ code: 'NO_ROUTE' });
   await expect(client().measure(['Denver, CO', 'Denver, CO'])).rejects.toMatchObject({ code: 'NO_ROUTE' });
