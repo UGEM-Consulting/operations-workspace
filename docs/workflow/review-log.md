@@ -1476,6 +1476,9 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-29 | S98 slice 5a | tests | test-gap | Should fix | Redirect, query, no key, approval, clean-up, production host and answer limits untested | fixed |
 | 2026-12-29 | S98 slice 5a | ux | demo-gap | Should fix | LR-0013’s second stop contradicts its page | fixed |
 | 2026-12-29 | S98 slice 5a | all but security | several | Later | Twelve Later items, see docs/reviews/section-98-slice-5a.md | most fixed |
+| 2026-12-29 | S98 slice 5a pass 2 | engineer, ux | stale-version | Should fix | Price and miles names an estimate of other places and refuses to save | fixed |
+| 2026-12-29 | S98 slice 5a pass 2 | database, engineer | db-integrity | Should fix | Map label stays on earlier drivers when the first driver drove the rest | fixed |
+| 2026-12-29 | S98 slice 5a pass 2 | ux, accessibility, wording | missing-state | Later | Reload without its reason, a failed split not spoken, a card’s wrong name | fixed |
 
 ## Proposed checks
 

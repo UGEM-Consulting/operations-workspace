@@ -26,7 +26,14 @@ Before the review, one real call found that the service calls “Denver, CO” a
 ## Later
 Fixed with the rest: where an unsaved stop begins is in one place; Reload after a 409 from Estimate miles; the clean-up looks only at the same recovery; the deploy note; AGENTS.md and the client say what the check can't tell; slice 8 also empties the estimates' places; staging step 7; the “Use these miles” sentence; the button's name starts with its words; tests for a first driver who delivers and for the demo's estimates.
 
-Open: Save pressed during “Estimating…” drops the answer; “too old” repeats until a reload; Edit amounts asks the map before its form can be read; “today” is 24 hours from the first use; “Miles changed by hand” can stay on the map's number after Put back; one short spoken status; `startMiles` and `beforeMiles` are sent and not used.
+Open: Save pressed during “Estimating…” drops the answer; “too old” repeats until a reload (Save then says the miles are still being worked out; typing or estimating again gets out of it); Edit amounts asks the map before its form can be read; “today” is 24 hours from the first use; “Miles changed by hand” can stay on the map's number after Put back; one short spoken status; `startMiles` and `beforeMiles` are sent and not used.
 
 ## Dropped
 “Changed by hand” with the saver's name when only the trip changed (that save made the change); history when only the source changes (the page shows it); a refused key only in the log (nothing more is asked for).
+
+## Second pass (c0511ccc..288518fc)
+The seven reviewers who raised a Should fix checked their own findings: all fifteen are fixed. Two new Should fixes, both fixed with tests in the commit “Section 98 slice 5a: fixes from the second pass”:
+1. **Price and miles refused every save after a place was corrected** (engineer, ux). The old estimate stayed behind the miles as “changed by hand”, and the page went on naming it. The API now gives the page an estimate only while it is of the places saved.
+2. **“Estimated by map” stayed on earlier drivers when the first driver drove the rest** and the whole trip was corrected in Edit amounts (database, engineer).
+
+Later, all fixed in the same commit: Reload keeps its reason while someone types, and is there when Edit amounts' first split is refused; the failed split is said to a screen reader; in Finding a driver the advice names the card “What to offer”.

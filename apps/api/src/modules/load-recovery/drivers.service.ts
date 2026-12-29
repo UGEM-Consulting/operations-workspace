@@ -4,7 +4,7 @@ import { NotificationsService } from '../updates/notifications.service';
 import type { User } from '../users/user.entity';
 import { emptyPayOf, extraOf, offerOf, partOf, priceMilesOf, share } from './amounts';
 import { checkTicks, type DriverRow, driverRow, first, firstDriver, HAS_LOAD, holder, lastStopped, milesBy, savedMiles, ticksKept } from './holders';
-import { ESTIMATE, estimateView, type EstimateRow, findEstimate, fromOf, lastStretch, namedEstimate, nextStretch, recordMiles, settleMiles, splitOf } from './estimates';
+import { ESTIMATE, estimateView, type EstimateRow, findEstimate, fromOf, lastStretch, matches, namedEstimate, nextStretch, recordMiles, settleMiles, splitOf } from './estimates';
 import type { AskedDriverDto, CalculateDto, ChangeDriverDto, DeliveredDto, GiveLoadDto, NotDeliveredDto, PriceMilesDto } from './load-recovery.dto';
 import { addEvent, freeDrivers, type LoadRecoveryRow, lockRecovery, movedVersion, NAME, type Q, requireLoadRecovery, same, type Saved } from './store';
 import { dropIdleChoices } from './worked';
@@ -49,14 +49,14 @@ export class LoadRecoveryDriversService {
    keepsCents: dto.pay != null && dto.keeps ? share(dto.pay, dto.keeps, 100) : null, driverCents: dto.pay != null && dto.keeps ? dto.pay - share(dto.pay, dto.keeps, 100) : null };
  }
 
- /** For the page: the last stretch and the estimate behind it, which Price and miles and Edit amounts can make again. Null once the first driver drove the rest. */
+ /** For the page: the last stretch and the estimate behind it, which Price and miles and Edit amounts can make again: only while it is of these places, as the page names it when it saves. Null once the first driver drove the rest. */
  async lastStretch(recovery: LoadRecoveryRow) {
   if (!['FINDING', 'ON_THE_WAY', 'AMOUNTS'].includes(recovery.status)) return null;
   const last = await lastStretch(this.db, recovery);
   if (!last) return null;
   const { row, ...stretch } = last;
   const [estimate]: EstimateRow[] = row.milesEstimateId ? await this.db.query(`SELECT ${ESTIMATE} FROM load_recovery_estimates WHERE id = $1`, [row.milesEstimateId]) : [];
-  return { ...stretch, estimate: estimate ? estimateView(estimate) : null };
+  return { ...stretch, estimate: estimate && matches(estimate, stretch) ? estimateView(estimate) : null };
  }
 
  /** The three places, the price and the miles from the rate confirmation. The history names the fields, never their values. */

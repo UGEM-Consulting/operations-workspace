@@ -14,7 +14,7 @@ export const ESTIMATE = `id, "fromPlace", "stopPlace", "toPlace", found, "driven
 export const estimateView = ({ id, fromPlace, stopPlace, toPlace, found, drivenMiles, leftMiles }: EstimateRow) => ({ id, from: fromPlace, stop: stopPlace, to: toPlace, found, drivenMiles, leftMiles });
 export interface Places { from: string | null; stop: string | null; to: string | null }
 export const PLACES_CHANGED = 'The places changed. Estimate again, or type the miles.';
-const matches = (row: EstimateRow, places: Places) => row.fromPlace === places.from && row.stopPlace === places.stop && row.toPlace === places.to;
+export const matches = (row: EstimateRow, places: Places) => row.fromPlace === places.from && row.stopPlace === places.stop && row.toPlace === places.to;
 
 /** The part of the trip the last driver's miles end: `startMiles` are their own from before it, `beforeMiles` everyone's. Whoever drove on after it isn't counted.
  *  None once the first driver drove the rest themselves: their miles aren't a stretch any more. */
@@ -60,12 +60,13 @@ export const recordMiles = (em: Q, user: User, driverId: string, from: MilesFrom
 /** Miles just saved: the map's split, an estimate changed by hand, or typed. */
 export const fromOf = (miles: number | null, split: Split | null): MilesFrom | null => miles === null ? null : !split ? 'TYPED' : split.miles === miles ? 'MAP' : 'HAND';
 /** After a change of the places, the whole trip or someone's miles, and after Put back: the last driver's stay "Estimated by map" only while they are still the map's split.
- *  An earlier driver's can't be split again here, so they stay so only while their own places and the whole trip do (`was`: the whole trip before). */
+ *  An earlier driver's can't be split again here, so they stay so only while their own places and the whole trip do (`was`: the whole trip before).
+ *  Once the first driver drove the rest there is no last stretch, and no place can change: only the whole trip counts then, for everyone. */
 export async function settleMiles(em: Q, user: User, recoveryId: string, was: number | null) {
  const [recovery]: LoadRecoveryRow[] = await em.query(`SELECT * FROM load_recoveries WHERE id = $1`, [recoveryId]), last = await lastStretch(em, recovery);
- if (last) for (const one of await em.query(`SELECT * FROM load_recovery_drivers WHERE "recoveryId" = $1 AND id <> $2 AND (kind = 'FIRST' OR outcome = 'STOPPED') AND "milesFrom" = 'MAP'`, [recoveryId, last.driverId]) as DriverRow[]) {
+ for (const one of await em.query(`SELECT * FROM load_recovery_drivers WHERE "recoveryId" = $1 AND id IS DISTINCT FROM $2 AND (kind = 'FIRST' OR outcome = 'STOPPED') AND "milesFrom" = 'MAP'`, [recoveryId, last?.driverId ?? null]) as DriverRow[]) {
   const [estimate]: EstimateRow[] = await em.query(`SELECT ${ESTIMATE} FROM load_recovery_estimates WHERE id = $1`, [one.milesEstimateId]);
-  if (was !== recovery.wholeMiles || !matches(estimate, { from: one.fromPlace ?? recovery.origin, stop: one.stoppedAt, to: recovery.deliversTo })) await recordMiles(em, user, one.id, 'HAND', estimate.id);
+  if (was !== recovery.wholeMiles || last && !matches(estimate, { from: one.fromPlace ?? recovery.origin, stop: one.stoppedAt, to: recovery.deliversTo })) await recordMiles(em, user, one.id, 'HAND', estimate.id);
  }
  if (!last || last.row.milesFrom !== 'MAP' || !last.row.milesEstimateId) return;
  const { row, ...stretch } = last;

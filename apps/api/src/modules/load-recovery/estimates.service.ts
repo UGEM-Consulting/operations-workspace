@@ -11,7 +11,7 @@ const HOUR = 3600, EACH_HOUR = 30, EACH_DAY = 300;
 const LATER = 'Miles can’t be estimated right now. Type them. Save as usual.';
 /** What to add, and where: Price and miles is on the page only until the load is over. */
 const needs = ({ from, to }: Places, status: string) => status === 'AMOUNTS' ? 'A place is missing, so miles can’t be estimated. Type the miles.'
- : `Add ${[!from && 'the origin', !to && 'where the load delivers to'].filter(Boolean).join(' and ')} in Price and miles on the load recovery’s page first, or type the miles.`;
+ : `Add ${[!from && 'the origin', !to && 'where the load delivers to'].filter(Boolean).join(' and ')} ${status === 'FINDING' ? 'under What to offer' : 'in Price and miles'} on the load recovery’s page first, or type the miles.`;
 
 /**
  * Estimate miles (section 98, slice 5a): asks the map service about the checked places and keeps its answer, so that saving only names it. Nothing else about the
