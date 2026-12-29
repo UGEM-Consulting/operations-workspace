@@ -10,6 +10,7 @@ import { LoadRecoveryAmountsService } from './amounts.service';
 import { CLEARS_SOMEONE_ELSE, LoadRecoveryApprovalsService } from './approvals.service';
 import { approvalsOf, clearReasons, clearsSomeoneElse, finished, type Typed } from './approved';
 import { LoadRecoveryDriversService } from './drivers.service';
+import { routeOf } from './estimates';
 import { first, firstDriver, HAD_LOAD, holder, lastStopped, milesBy } from './holders';
 import type { ClearNoteDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, NewLoadRecoveryDto, NotNeededDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
 import { addRecovery, checkedDetails, dispatchersSql, FROM, likeOf, MCS, NUMBER_SQL, orderOf, PAGE_SIZE, RECOVERY_FIELDS, sameLoadSql, tabCounts, TAB_SQL } from './rows';
@@ -90,7 +91,7 @@ export class LoadRecoveryService {
   requireLoadRecovery(user);
   const [row]: (LoadRecoveryRow & { driverName: string; phone: string | null; truckNumber: string; loadNumber: string | null; mc: string; milesDriven: number | null })[] = await this.db.query(`SELECT ${COLUMNS} FROM ${FROM} WHERE r.id = $1`, [id]);
   if (!row) throw new NotFoundException();
-  const over = ['FINISHED', 'NOT_NEEDED'].includes(row.status), [{ asked, given, earlier, driving }, stretch, had, stopped, putBack, { state, worked, money: live }] = await Promise.all([this.drivers.read(id), this.drivers.lastStretch(row), milesBy(this.db, id), lastStopped(this.db, row), this.stops.putBackTo(row), this.amounts.read(id)]), miles = priceMilesOf({ ...row, others: had.others });
+  const over = ['FINISHED', 'NOT_NEEDED'].includes(row.status), [{ asked, given, earlier, driving }, stretch, had, stopped, putBack, { state, worked, money: live }, route] = await Promise.all([this.drivers.read(id), this.drivers.lastStretch(row), milesBy(this.db, id), lastStopped(this.db, row), this.stops.putBackTo(row), this.amounts.read(id), routeOf(this.db, row)]), miles = priceMilesOf({ ...row, others: had.others });
   const { money: approved, someoneElse, ...approving } = await this.approvals.read(user, row, state, worked), money = approved ?? live, settling = row.status === 'AMOUNTS';
   // The history keeps a driver's and a Safety person's row, never their name, so a name that is emptied goes from it too.
   const [events, own, theirs] = await Promise.all([this.db.query(`SELECT e.id, e.kind, e.body, e.shared, e.metadata, dr.name AS driver, pd.name AS payer, ${NAME('sa')} AS safety, ${NAME('a')} AS "by", e."createdAt", e."clearedAt", ${NAME('b')} AS "clearedBy", e."clearReason", (e.body IS NOT NULL AND e.kind = ANY($2)) AS clearable
@@ -101,7 +102,7 @@ export class LoadRecoveryService {
    over ? { reported: [], busy: [] } : this.matches(row.status === 'AMOUNTS' ? { loadNumber: row.loadNumber, mcId: row.mcId } : row, id),
    row.status === 'ON_THE_WAY' && given?.kind === 'RECOVERY' ? this.matches({ driverName: given.name, phone: given.phone, truckNumber: given.truckNumber }, id) : { busy: [] }]);
   const warnings = { reported: own.reported, busy: [...own.busy, ...theirs.busy.filter(item => !own.busy.some(other => other.id === item.id && other.name === item.name))] };
-  return { recovery: { ...row, numberLabel: loadRecoveryNumber(row.number) }, ...approving, events: (events as (Typed & { clearable: boolean })[]).map(event => event.clearable && someoneElse(event) ? { ...event, clearable: false, someoneElse: true } : event), warnings, mine: row.managerId === user.id, asked: row.status === 'FINDING' ? asked : [], given, driving, earlier, stretch, offer: miles && offerOf(miles), firstPayCents: (row.deliveredAt && money.amounts?.people[0].byMilesCents) || firstPayOf(row), money,
+  return { recovery: { ...row, numberLabel: loadRecoveryNumber(row.number) }, ...approving, events: (events as (Typed & { clearable: boolean })[]).map(event => event.clearable && someoneElse(event) ? { ...event, clearable: false, someoneElse: true } : event), warnings, mine: row.managerId === user.id, asked: row.status === 'FINDING' ? asked : [], given, driving, earlier, stretch, route, offer: miles && offerOf(miles), firstPayCents: (row.deliveredAt && money.amounts?.people[0].byMilesCents) || firstPayOf(row), money,
    // Whose truck stopped last: another driver can take the load by driving it, and the broker is asked about any other truck or MC.
    stopped: { ...stopped, mc: stopped.mcId === row.mcId ? row.mc : earlier.find(one => one.id === stopped.id)?.mc ?? null },
    can: { notNeeded: ['NEW', 'FINDING'].includes(row.status) && !earlier.length && !money.costs.length, putBack, editAmounts: settling || ['FINDING', 'ON_THE_WAY'].includes(row.status), approve: settling, reopen: finished(row) } };

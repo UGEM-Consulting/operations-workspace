@@ -40,7 +40,7 @@ export function EarlierCard({ row, earlier, firstPayCents }: { row: RecoveryRow;
 }
 
 /** What to offer while a driver is being found; the same price and miles after that. */
-export function PriceMilesCard({ row, offer, earlier, busy, onEdit, className }: { row: RecoveryRow; offer: Offer | null; earlier: RecoveryDriver[]; busy: boolean; /** Not once the load has ended. */ onEdit?: () => void; className?: string }) {
+export function PriceMilesCard({ row, offer, earlier, busy, onEdit, className, drawn }: { /** The Route card is on the page, with the credit under its map. */ drawn?: boolean; row: RecoveryRow; offer: Offer | null; earlier: RecoveryDriver[]; busy: boolean; /** Not once the load has ended. */ onEdit?: () => void; className?: string }) {
   const finding = row.status === 'FINDING', sam = row.driverName ?? 'the first driver', who = firstName(sam), title = finding ? 'What to offer' : 'Price and miles', none = row.priceCents === null && row.wholeMiles === null && row.milesDriven === null;
   if (none) return <Card className={className}><CardHeader title={title} /><CardBody className="space-y-3 text-sm leading-6"><p>{onEdit ? `Add the price and the whole trip’s miles from the rate confirmation, and how far ${who} drove.` : 'No price or miles were given.'}</p>
     {onEdit && <Button size="sm" variant="outline" className={small} disabled={busy} onClick={onEdit}>Add price and miles</Button>}</CardBody></Card>;
@@ -49,7 +49,7 @@ export function PriceMilesCard({ row, offer, earlier, busy, onEdit, className }:
       { label: 'Load’s price', value: money(row.priceCents), emptyLabel: 'Not given' }, { label: 'Whole trip', value: row.wholeMiles === null ? null : milesWords(row.wholeMiles), emptyLabel: 'Not given' },
       { label: `Driven by ${who}`, value: row.milesDriven === null ? null : <>{milesWords(row.milesDriven)}<MilesFrom of={row} /></>, emptyLabel: 'Not given' }, ...earlier.map(one => ({ label: `Driven by ${one.kind === 'CARRIER' ? one.name ?? 'the carrier' : firstName(one.name ?? 'the driver')}`, value: one.miles === null ? null : <>{milesWords(one.miles)}<MilesFrom of={one} /></> })),
       ...(offer ? [{ label: 'Miles left', value: `${milesWords(offer.milesLeft)}${finding && earlier.length ? `, from ${row.stoppedAt}` : ''}` }, { label: 'Pay by miles for the miles left', value: `${money(offer.payCents)} (${money(offer.perMileCents)} a mile)` }] : [])]} />
-      {[row, ...earlier].some(one => one.milesFrom === 'MAP') && <MapCredit />}
+      {[row, ...earlier].some(one => one.milesFrom === 'MAP') && !drawn && <MapCredit />}
       {finding && offer && <p className="text-sm leading-6 text-muted-foreground">An estimate from the price and miles. If you agree to more, {sam} pays the extra pay unless you change it.</p>}</CardBody></Card>;
 }
 

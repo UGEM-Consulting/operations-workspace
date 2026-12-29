@@ -1,6 +1,6 @@
 // Load recovery answers (section 98 slices 1a to 3b): one recovery in each state, a carrier, a second stop and a first driver driving again, with drivers who are only typed. Every driver, load and
 // broker here is made up; phones use 555-01xx.
-import type { Approval, Calculation, Estimate, Missing, Split, Offer, RecoveryDetail, RecoveryDriver, RecoveryEvent, RecoveryList, RecoveryOptions, RecoveryRow, RecoveryWarnings, Worked } from '@/features/load-recovery/types';
+import type { Approval, Calculation, Estimate, MadeEstimate, Missing, Point, Split, Offer, RecoveryDetail, RecoveryDriver, RecoveryEvent, RecoveryList, RecoveryOptions, RecoveryRow, RecoveryWarnings, Route, Worked } from '@/features/load-recovery/types';
 import { BROKERS, CHANGES, COSTS, FIRST_APPROVED, moneyOf } from './load-recovery-money.ts';
 import { BLUEBIRD, CEDAR, MCS, NORTHWIND, PEOPLE, STAFF, at, day, staffName, uid } from './world.ts';
 
@@ -35,10 +35,26 @@ const STOPS: Record<number, { map: [number, number]; split: Split; partCents: nu
   17: { map: [80, 95], split: { miles: 508, driven: 78, left: 92, wholeMiles: 600, total: 170, mapMiles: 175, whole: 605, far: false }, partCents: null },
   13: { map: [115, 285], split: { miles: 114, driven: 114, left: 281, wholeMiles: 760, total: 395, mapMiles: 400, whole: 765, far: false }, partCents: 40_405 } };
 const mapped = (n: number, from: string, stop: string | null, to: string, drivenMiles: number, leftMiles = 0): Estimate => ({ id: uid(45, n), from, stop, to, found: [from, ...(stop ? [stop] : []), to].map(place => FOUND[place] ?? place), drivenMiles, leftMiles });
-const MAPPED: Record<number, Estimate> = { 14: mapped(1, 'Denver, CO', 'Lincoln, NE', 'Chicago, IL', 505, 505), 16: mapped(2, 'Lincoln, NE', 'Des Moines, IA', 'Chicago, IL', 195, 310) };
+const MAPPED: Record<number, Estimate> = { 14: mapped(1, 'Denver, CO', 'Lincoln, NE', 'Chicago, IL', 505, 505), 16: mapped(2, 'Lincoln, NE', 'Des Moines, IA', 'Chicago, IL', 195, 310), 18: mapped(7, 'Denver, CO', 'Lincoln, NE', 'Chicago, IL', 505, 505) };
+/** Roughly the roads between them, for the demo's still drawing. */
+const ROADS: Record<string, Point[]> = {
+  'Denver, CO|Lincoln, NE': [[-104.99, 39.74], [-104, 40.2], [-102.9, 40.8], [-101.7, 41.1], [-100.4, 41.1], [-99.1, 40.7], [-98, 40.8], [-96.7, 40.81]],
+  'Lincoln, NE|Chicago, IL': [[-96.7, 40.81], [-96, 41.2], [-95, 41.45], [-93.6, 41.6], [-92, 41.7], [-90.5, 41.55], [-89, 41.75], [-87.65, 41.88]],
+  'Lincoln, NE|Des Moines, IA': [[-96.7, 40.81], [-96, 41.2], [-95, 41.45], [-93.6, 41.6]], 'Des Moines, IA|Chicago, IL': [[-93.6, 41.6], [-92, 41.7], [-90.5, 41.55], [-89, 41.75], [-87.65, 41.88]] };
+/** Other places are drawn as that same trip: the demo looks nothing up. */
+const road = (from: string, to: string, or: string) => ROADS[`${from}|${to}`] ?? ROADS[or];
+const lineOf = (one: Estimate) => ({ driven: road(one.from, one.stop!, 'Denver, CO|Lincoln, NE'), left: road(one.stop!, one.to, 'Lincoln, NE|Chicago, IL') });
+/** The first driver's stretch on every load the map measured, and Milo's after it on LR-0016. */
+const routeFor = (recovery: RecoveryRow): Route | null => {
+  if (!MAPPED[recovery.number]) return null;
+  const first = lineOf(MAPPED[14]), leg = { driverId: uid(42, 40 + recovery.number), name: recovery.driverName, from: 'Denver, CO', stop: 'Lincoln, NE', miles: 500, milesFrom: recovery.milesFrom ?? null, line: first.driven }, [milo] = EARLIER[recovery.number] ?? [];
+  if (!milo) return { legs: [leg], left: { to: 'Chicago, IL', miles: 500, line: first.left } };
+  const next = lineOf(MAPPED[16]);
+  return { legs: [leg, { driverId: milo.id, name: milo.name, from: 'Lincoln, NE', stop: 'Des Moines, IA', miles: milo.miles, milesFrom: milo.milesFrom ?? null, line: next.driven }], left: { to: 'Chicago, IL', miles: 300, line: next.left } };
+};
 const byMap = (item: RecoveryRow, milesFrom: string) => ({ milesFrom, milesBy: RILEY, milesAt: new Date(new Date(item.createdAt).getTime() + 2.1 * 3_600_000).toISOString() });
-const LR14 = ROWS.find(item => item.number === 14)!, LR16 = ROWS.find(item => item.number === 16)!;
-Object.assign(LR14, byMap(LR14, 'MAP')); Object.assign(LR16, byMap(LR16, 'TYPED'));
+const LR14 = ROWS.find(item => item.number === 14)!, LR16 = ROWS.find(item => item.number === 16)!, LR18 = ROWS.find(item => item.number === 18)!;
+Object.assign(LR14, byMap(LR14, 'MAP')); Object.assign(LR16, byMap(LR16, 'HAND')); Object.assign(LR18, byMap(LR18, 'MAP'));
 const SAFETY = staffName('safetyManager');
 const driver = (n: number, over: Partial<RecoveryDriver> & Pick<RecoveryDriver, 'name' | 'phone' | 'truckNumber'>, mc = NORTHWIND): RecoveryDriver => ({ id: uid(42, n), kind: 'ASKED', truckType: 'SEMI', mcId: mc.id, mc: mc.name, place: null, emptyMiles: null, emptyRateCents: null, answer: 'WAITING', wantsCents: null,
   agreedCents: null, expectedAt: null, miles: null, payCents: null, safety: null, safetyAskedBy: null, ...over });
@@ -113,17 +129,21 @@ export const loadRecoveryOptions = (): RecoveryOptions => ({ mcs: MCS.map(({ id,
 /** GET load-recoveries/:id */
 export function loadRecovery(id: string, role: string): RecoveryDetail | null {
   const recovery = ROWS.find(item => item.id === id), earlier = EARLIER[recovery?.number ?? 0] ?? [], last = earlier.at(-1);
-  return recovery ? { stretch: !['FINDING', 'ON_THE_WAY', 'AMOUNTS'].includes(recovery.status) ? null : { driverId: last?.id ?? uid(42, 40 + recovery.number), from: recovery.firstStoppedAt ?? recovery.origin, stop: recovery.stoppedAt, to: recovery.deliversTo, startMiles: 0, beforeMiles: last ? 500 : 0, estimate: MAPPED[recovery.number] ?? null }, driving: DRIVING[recovery.number] ?? null, earlier, firstPayCents: earlier.length ? 250_000 : null,
+  return recovery ? { route: routeFor(recovery), stretch: !['FINDING', 'ON_THE_WAY', 'AMOUNTS'].includes(recovery.status) ? null : { driverId: last?.id ?? uid(42, 40 + recovery.number), from: recovery.firstStoppedAt ?? recovery.origin, stop: recovery.stoppedAt, to: recovery.deliversTo, startMiles: 0, beforeMiles: last ? 500 : 0, estimate: MAPPED[recovery.number] ?? null }, driving: DRIVING[recovery.number] ?? null, earlier, firstPayCents: earlier.length ? 250_000 : null,
     stopped: last ? { id: last.id, name: last.name, carrier: false, truckNumber: last.truckNumber, truckType: last.truckType, mcId: last.mcId, mc: last.mc } : { id: uid(42, 40 + recovery.number), name: recovery.driverName, carrier: false, truckNumber: recovery.truckNumber, truckType: recovery.truckType, mcId: recovery.mcId, mc: recovery.mc }, recovery, money: moneyOf(recovery.number), events: history(recovery).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), warnings: { reported: [], busy: [] }, mine: role === 'RECOVERY_MANAGER' && !!recovery.manager,
     asked: ASKED[recovery.number] ?? [], given: GIVEN[recovery.number] ?? null, offer: OFFERS[recovery.number] ?? null, can: { notNeeded: ['NEW', 'FINDING'].includes(recovery.status) && !earlier.length && !COSTS[recovery.number]?.length, putBack: recovery.status === 'AMOUNTS' && !recovery.approvals ? { to: 'ON_THE_WAY', blockedBy: null } : null, editAmounts: ['FINDING', 'ON_THE_WAY', 'AMOUNTS'].includes(recovery.status), approve: recovery.status === 'AMOUNTS', reopen: recovery.status === 'FINISHED' },
     approvals: approvalsOf(recovery), changes: CHANGES[recovery.number] ?? null, missing: MISSING[recovery.number] ?? [], clearNames: [] } : null;
 }
 /** POST load-recoveries/:id/calculate: the amounts of LR-0014's own example, and nothing for other numbers. */
 /** POST load-recoveries/:id/estimates: the same miles whatever is typed, and never a call to the map. */
-export function loadRecoveryEstimate(id: string, body: Record<string, unknown>): Estimate | null {
+export function loadRecoveryEstimate(id: string, body: Record<string, unknown>): MadeEstimate | null {
   const recovery = ROWS.find(item => item.id === id), typed = (key: string, saved: string | null) => typeof body[key] === 'string' ? body[key] : saved ?? 'Denver, CO';
   if (!recovery) return null;
-  if (body.about === 'EMPTY') return mapped(4, typed('place', null), null, recovery.stoppedAt, 80);
+  if (body.about === 'EMPTY') return { ...mapped(4, typed('place', null), null, recovery.stoppedAt, 80), line: null };
+  const made = estimateOf(recovery, body, typed);
+  return { ...made, line: lineOf(made) };
+}
+function estimateOf(recovery: RecoveryRow, body: Record<string, unknown>, typed: (key: string, saved: string | null) => string): Estimate {
   if (body.about === 'STOP') return mapped(5, recovery.stoppedAt, typed('stoppedAt', null), recovery.deliversTo ?? 'Chicago, IL', ...(STOPS[recovery.number]?.map ?? [195, 310]));
   return body.about === 'AMOUNTS' && MAPPED[recovery.number] ? MAPPED[recovery.number] : mapped(6, typed('origin', recovery.origin), typed('stoppedAt', recovery.stoppedAt), typed('deliversTo', recovery.deliversTo), 505, 505);
 }

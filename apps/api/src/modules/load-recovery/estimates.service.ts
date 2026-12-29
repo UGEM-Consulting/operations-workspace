@@ -25,10 +25,10 @@ export class LoadRecoveryEstimatesService {
   requireLoadRecovery(user);
   const [recovery]: LoadRecoveryRow[] = await this.db.query(`SELECT * FROM load_recoveries WHERE id = $1`, [id]);
   if (!recovery) throw new NotFoundException();
-  const { from, stop, to } = await this.places(recovery, dto), { found, miles } = await this.ask(user, [from, stop, to].filter((place): place is string => !!place));
-  const [row]: EstimateRow[] = await this.db.query(`INSERT INTO load_recovery_estimates ("recoveryId", "fromPlace", "stopPlace", "toPlace", found, "drivenMiles", "leftMiles", "createdBy") VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${ESTIMATE}`,
-   [id, from, stop, to, JSON.stringify(found), miles[0], miles[1] ?? 0, user.id]);
-  return estimateView(row);
+  const { from, stop, to } = await this.places(recovery, dto), { found, miles, line } = await this.ask(user, [from, stop, to].filter((place): place is string => !!place));
+  const [row]: EstimateRow[] = await this.db.query(`INSERT INTO load_recovery_estimates ("recoveryId", "fromPlace", "stopPlace", "toPlace", found, "drivenMiles", "leftMiles", "createdBy", line) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${ESTIMATE}`,
+   [id, from, stop, to, JSON.stringify(found), miles[0], miles[1] ?? 0, user.id, line && JSON.stringify(line)]);
+  return { ...estimateView(row), line };
  }
 
  /** Typed places where the form has them, else those saved. */
@@ -53,7 +53,7 @@ export class LoadRecoveryEstimatesService {
   };
   within([await readAttempts(this.db, own) + 1, await readAttempts(this.db, all) + 1]);
   within(await countAttempts(this.db, [{ key: own, seconds: HOUR }, { key: all, seconds: 24 * HOUR }]));
-  try { return await this.map.measure(places); }
+  try { return await this.map.measure(places, places.length > 2); }
   catch (error) {
    if (error instanceof MapError && error.code === 'NOT_FOUND') throw new BadRequestException(`We couldn’t find ${error.place}. Check the spelling, or type the miles.`);
    if (error instanceof MapError && error.code === 'SAME_PLACE') throw new BadRequestException(`${places.length > 2 ? 'These' : 'Both'} places are the same on the map, so there are no miles to estimate. Check them, or type the miles.`);

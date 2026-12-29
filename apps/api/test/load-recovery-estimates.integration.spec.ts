@@ -87,7 +87,7 @@ integration('Estimate miles (disposable PostgreSQL)', () => {
 
   it('estimates, splits the whole trip and saves the miles as the map’s, with who and when', async () => {
     const id = await start(), made = await estimate(id);
-    expect(made).toEqual({ id: expect.any(String), from: 'Denver, CO', stop: 'Lincoln, NE', to: 'Chicago, IL', found: ['Denver, Colorado', 'Lincoln, Nebraska', 'Chicago, Illinois'], drivenMiles: 505, leftMiles: 505 });
+    expect(made).toEqual({ id: expect.any(String), from: 'Denver, CO', stop: 'Lincoln, NE', to: 'Chicago, IL', found: ['Denver, Colorado', 'Lincoln, Nebraska', 'Chicago, Illinois'], drivenMiles: 505, leftMiles: 505, line: { driven: [[0, 40], [25.25, 41], [50.5, 40]], left: [[50.5, 40], [75.75, 41], [101, 40]] } });
     // Nothing about the load changed, and only the places left the workspace.
     expect((await get(id)).recovery).toMatchObject({ version: 1, milesDriven: null, milesFrom: null });
     const left = JSON.stringify(map.asked); for (const secret of ['Sam', '448812', 'Fictional', 'I-80', id]) expect(left).not.toContain(secret);
@@ -288,14 +288,44 @@ integration('Estimate miles (disposable PostgreSQL)', () => {
     await priceMiles(id, { stoppedAt: 'Des Moines, IA' }); expect((await asked()).emptyEstimate).toBeNull();
   });
 
+  it('gives the route to draw, with the miles as saved, from Finding a driver to On the way, and asks the map nothing for it', async () => {
+    const id = await start(), made = await estimate(id); expect((await get(id)).route).toBeNull();
+    await priceMiles(id, { estimateId: made.id }); map.asked.length = 0;
+    const sam = { name: 'Sam Rivera', from: 'Denver, CO', stop: 'Lincoln, NE', miles: 500, milesFrom: 'MAP', line: made.line.driven };
+    expect((await get(id, 'gm')).route).toMatchObject({ legs: [sam], left: { to: 'Chicago, IL', miles: 500, line: made.line.left } });
+    // Another number keeps the route, and says so.
+    await priceMiles(id, { milesDriven: '480', estimateId: made.id }); const route = (await get(id)).route; expect(route).toMatchObject({ legs: [{ miles: 480, milesFrom: 'HAND', line: made.line.driven }], left: { miles: 520 } });
+    expect(map.asked).toEqual([]);
+    // After a second stop each driver has a stretch, and only what is left now is drawn as left.
+    const driverId = await gives(id); expect((await get(id)).route).toEqual(route);
+    const next = await estimate(id, { about: 'STOP', stoppedAt: 'Des Moines, IA' }); await stopped(id, driverId, { estimateId: next.id, miles: '201' });
+    expect((await get(id)).route).toMatchObject({ legs: [{ ...sam, miles: 480, milesFrom: 'HAND' }, { driverId, name: 'Jo Kim', from: 'Lincoln, NE', stop: 'Des Moines, IA', miles: 201, milesFrom: 'MAP', line: next.line.driven }], left: { to: 'Chicago, IL', miles: 319, line: next.line.left } });
+    // A corrected first stop moves where both stretches meet: neither line is of these places any more.
+    await priceMiles(id, { milesDriven: '480', stoppedAt: 'Omaha, NE', lastStoppedAt: 'Des Moines, IA' }); expect((await get(id)).route).toBeNull();
+  });
+
+  it('draws only the last stretch when the first was typed, nothing after a stop nobody estimated, and nothing once the load is over', async () => {
+    const { id, driverId } = await given(), next = await estimate(id, { about: 'STOP', stoppedAt: 'Des Moines, IA' }); await stopped(id, driverId, { estimateId: next.id });
+    const route = (await get(id)).route; expect(route.legs.map((leg: Row) => leg.name)).toEqual(['Jo Kim']); expect(route.left.miles).toBe(307);
+    const again = await start(), made = await estimate(again); await priceMiles(again, { estimateId: made.id, wholeMiles: '' }); expect((await get(again)).route.left.miles).toBeNull();
+    await priceMiles(again, { estimateId: made.id }); await stopped(again, await gives(again)); expect((await get(again)).route).toBeNull();
+    await continues(id, { brokerOk: true }); await send('post', `/${id}/delivered`, { version: await version(id), deliveredAt: '2026-12-28T07:20' }); expect((await get(id)).route).toBeNull();
+  });
+
+  it('keeps no line for empty miles, and gives the miles when the line can’t be read', async () => {
+    const id = await start(); expect((await estimate(id, { about: 'EMPTY', place: 'Omaha, NE' })).line).toBeNull(); expect((map.asked.at(-1)!.body as Row).geometry).toBe(false);
+    map.line = 'not a line'; const made = await estimate(id); map.line = undefined; expect(made).toMatchObject({ drivenMiles: 505, line: null });
+    await priceMiles(id, { estimateId: made.id }); expect(await get(id)).toMatchObject({ route: null, stretch: { estimate: { id: made.id } } });
+  });
+
   it('never sends an estimate to those who only read, or into an approval', async () => {
     const id = await start(), made = await estimate(id); await priceMiles(id, { estimateId: made.id }); await gives(id);
-    const WORDS = ['milesFrom', 'stretch', 'stimate', 'found', 'Nebraska'], has = (value: unknown, words = WORDS) => words.filter(word => JSON.stringify(value).includes(word));
-    expect(has((await agents.manager.get(`/api/load-recoveries/${id}`).set(headers).expect(200)).body)).toEqual([]);
+    const WORDS = ['milesFrom', 'stretch', 'stimate', 'found', 'Nebraska', '"line"', '"route"', '25.25'], has = (value: unknown, words = WORDS) => words.filter(word => JSON.stringify(value).includes(word));
+    expect(has(await get(id), ['"line"', '"route"', '25.25'])).toHaveLength(3); expect(has((await agents.manager.get(`/api/load-recoveries/${id}`).set(headers).expect(200)).body)).toEqual([]);
     await send('post', `/${id}/delivered`, { version: await version(id), deliveredAt: '2026-12-28T07:20' }); await send('post', `/${id}/approve`, { version: await version(id) });
     const [kept] = await db.query('SELECT * FROM load_recovery_approvals WHERE "recoveryId" = $1', [id]); expect(kept).toBeDefined(); expect(has(kept)).toEqual([]);
     // The list names nothing of an estimate; whose miles they are is on the recovery's own page.
-    for (const key of ['riley', 'manager'] as const) expect(has((await agents[key].get('/api/load-recoveries?status=ALL').set(headers).expect(200)).body, ['stretch', 'stimate', 'found', 'Nebraska'])).toEqual([]);
+    for (const key of ['riley', 'manager'] as const) expect(has((await agents[key].get('/api/load-recoveries?status=ALL').set(headers).expect(200)).body, ['stretch', 'stimate', 'found', 'Nebraska', '"line"', '"route"', '25.25'])).toEqual([]);
   });
 
   it('removes an estimate nobody saved after a day, and keeps the one the miles come from', async () => {
@@ -304,6 +334,15 @@ integration('Estimate miles (disposable PostgreSQL)', () => {
     expect(await removeUnsavedEstimates(db)).toBe(0); await db.query(`UPDATE load_recovery_estimates SET "createdAt" = now() - interval '25 hours'`);
     expect(await removeUnsavedEstimates(db)).toBe(1); expect((await rows()).map((row: Row) => row.fromPlace).sort()).toEqual(['Denver, CO', 'Omaha, NE']);
   });
+
+  it('refuses to roll slice 5b back while a route line is kept, then rolls back and forward again', async () => {
+    const names = migrationNames(db), mine = 'LoadRecoveryRouteLine1794070000000', previous = names[names.indexOf(mine) - 1];
+    await undoTo(db, mine);
+    const [{ id }] = await db.query(`INSERT INTO load_recoveries (status, problem, "stoppedAt", "mcId") VALUES ('FINDING', 'TRUCK', 'Lincoln, NE', $1) RETURNING id`, [mcId]);
+    await db.query(`INSERT INTO load_recovery_estimates ("recoveryId", "fromPlace", "toPlace", found, "drivenMiles", line) VALUES ($1, 'Omaha, NE', 'Lincoln, NE', '[]', 55, '{}')`, [id]); await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+    await db.query('UPDATE load_recovery_estimates SET line = NULL'); await undoTo(db, previous); expect(await latestApplied(db)).toBe(previous);
+    await db.runMigrations(); expect(await latestApplied(db)).toBe(newestMigration(db));
+  }, 20000);
 
   it('refuses to roll slice 5a back while anything of its own exists, then rolls back and forward again', async () => {
     const names = migrationNames(db), mine = 'LoadRecoveryEstimates1794060000000', previous = names[names.indexOf(mine) - 1], refuses = () => expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');

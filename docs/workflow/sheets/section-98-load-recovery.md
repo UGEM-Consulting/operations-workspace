@@ -274,7 +274,7 @@ Staff see nothing until slice 4. A card or button that belongs to a later slice 
 - **3b.** Approve, reopen, Copy amounts, Driver told (2–3 days).
 - **4.** Reporting, readers' pages and the group messages; the menu item for the GM and administrators, and its number (New plus Amounts to approve). **It opens to staff here** (2–3 days).
 - **5a.** Estimate miles as numbers, with its line in AGENTS.md (2–3 days). Built Dec 29, 2026, without comparing the 10 trips (the user's word). The route line is not kept until 5b, so an estimate made before it has none to draw. In Price and miles the button is there while the first driver is the last who stopped; after that Edit amounts measures the last stretch.
-- **5b.** The drawn map, with OpenFreeMap's line in AGENTS.md (2–3 days), right after 5a **(decision 16)**.
+- **5b.** The drawn map, with OpenFreeMap's line in AGENTS.md (2–3 days), right after 5a **(decision 16)**. Built Dec 29, 2026. The Route card is there only while the last stop's estimate fits its places: after a stop nobody estimated it goes, as an older line would end elsewhere, and an earlier driver's stretch without an estimate is left out. The Stopped dialogs, Edit amounts and empty miles have no map.
 - **6.** Receipts, with their line in AGENTS.md's list of authorized uploads (1–2 days).
 
 Not in this section any more: the Claims row and linking (its own short sheet after the first month's use), and drivers with records (its own section once Safety has added drivers).

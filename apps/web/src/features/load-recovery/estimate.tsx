@@ -7,7 +7,7 @@ import { LocalTime } from '@/components/ui/local-time';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { isStale } from './form';
 import { AskDialog, textBody, valuesOf, type Values } from './parts';
-import { milesWords, placeProblem, type Estimate, type MilesSource, type RecoveryRow, type Split, type Stretch } from './types';
+import { milesWords, placeProblem, type Estimate, type MadeEstimate, type MilesSource, type RecoveryRow, type Split, type Stretch } from './types';
 
 // Estimate miles (section 98, slice 5a): the API asks the map, splits the trip and says what is the map's; the pages only name the estimate they got.
 const link = 'text-primary underline underline-offset-4';
@@ -26,7 +26,7 @@ type Fill = (now: Values, asked: Values) => void;
 /** An estimate, for as long as its places stay as they were. `fields`: the places it is of, by their names on the form. */
 export function useEstimate(recoveryId: string, about: About, fields: { name: string; label: string }[], start: Estimate | null = null, first: Values = {}) {
   const keyOf = (values: Values) => fields.map(({ name }) => values[name] ?? '').join('\n');
-  const [made, setMade] = useState(start && { estimate: start, key: keyOf(first) }), [key, setKey] = useState(() => keyOf(first)), [pending, setPending] = useState(false), [error, setError] = useState(''), [stale, setStale] = useState(false), [wrong, setWrong] = useState<Record<string, string>>({}), [filled, setFilled] = useState(false);
+  const [made, setMade] = useState<{ estimate: MadeEstimate; key: string } | null>(start && { estimate: start, key: keyOf(first) }), [key, setKey] = useState(() => keyOf(first)), [pending, setPending] = useState(false), [error, setError] = useState(''), [stale, setStale] = useState(false), [wrong, setWrong] = useState<Record<string, string>>({}), [filled, setFilled] = useState(false);
   const liveOf = (values: Values) => made && made.key === keyOf(values) ? made.estimate : null;
   const fail = (failure: unknown, words: string) => { setStale(isStale(failure)); setError(errorMessage(failure, words)); };
   /** Asks for the places typed on the form, then `ask` for what the miles are of the trip; what goes wrong in either is said here. The miles are filled in only while the places are still those asked about. */
@@ -38,7 +38,7 @@ export function useEstimate(recoveryId: string, about: About, fields: { name: st
     if (place) { (form?.elements.namedItem(place.name) as HTMLElement | null)?.focus(); return; }
     setPending(true);
     try {
-      const estimate = (await mutate<Estimate>(`load-recoveries/${recoveryId}/estimates`, 'POST', { about, ...textBody(asked, fields.map(({ name }) => name)) }))!, fill = await ask(estimate), now = nowOf(form, asked);
+      const estimate = (await mutate<MadeEstimate>(`load-recoveries/${recoveryId}/estimates`, 'POST', { about, ...textBody(asked, fields.map(({ name }) => name)) }))!, fill = await ask(estimate), now = nowOf(form, asked);
       setMade({ estimate, key: keyOf(asked) }); setKey(keyOf(now));
       if (keyOf(now) === keyOf(asked)) { fill(now, asked); setFilled(true); }
     } catch (failure) { fail(failure, 'Miles can’t be estimated right now. Type them. Save as usual.'); }
@@ -49,15 +49,16 @@ export function useEstimate(recoveryId: string, about: About, fields: { name: st
 }
 
 /** The button, and under it what the map found or why it couldn't. */
-export function EstimateMiles({ of, onPress, onReload, children }: { of: ReturnType<typeof useEstimate>; onPress: (form: HTMLFormElement | null) => void; onReload: () => void; children?: React.ReactNode }) {
+export function EstimateMiles({ of, onPress, onReload, map, children }: { /** The route on a map, which has the credit under it. */ map?: React.ReactNode; of: ReturnType<typeof useEstimate>; onPress: (form: HTMLFormElement | null) => void; onReload: () => void; children?: React.ReactNode }) {
   const said = useId();
   return <div className="space-y-3">
     <Button type="button" variant="outline" size="sm" className="max-sm:min-h-10" aria-disabled={of.pending || undefined} aria-describedby={of.error ? said : undefined} onClick={event => onPress(event.currentTarget.form)}><Route aria-hidden="true" className="size-4" />{of.pending ? 'Estimating…' : 'Estimate miles'}</Button>
+    {map}
     <div id={said} role="status" className="space-y-3 empty:sr-only">
       {of.error ? <Alert tone="danger"><p>{of.error}{of.stale && ' Reloading clears what you typed here.'}</p></Alert> : of.moved ? <Alert tone="warning"><p>The places changed. Estimate again, or type the miles.</p></Alert> : of.live && children}
     </div>
     {of.stale && <Button type="button" variant="outline" size="sm" className="max-sm:min-h-10" onClick={onReload}>Reload</Button>}
-    {of.live && !of.error && <MapCredit />}
+    {!map && of.live && !of.error && <MapCredit />}
   </div>;
 }
 

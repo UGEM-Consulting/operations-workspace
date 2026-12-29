@@ -1,19 +1,19 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Environment } from '../../config/environment';
+import { type Point, type RouteLine, shortLine, unpackLine } from './route-line';
 
 /** Why there is no answer: a place it doesn't know, no truck route between them, no miles because they are one place, or no answer at all. */
 export class MapError extends Error {
  constructor(readonly code: string, readonly place?: string) { super(code); }
 }
-export interface Measured { /** The places it found, as text. */ found: string[]; /** Whole miles between each two of them. */ miles: number[] }
+export interface Measured { /** The places it found, as text. */ found: string[]; /** Whole miles between each two of them. */ miles: number[]; /** The route to draw; null when it wasn't asked for, or can't be read: the miles count without it. */ line: RouteLine | null }
 
 const LIMIT_MS = 10_000, MOST_MILES = 5000, MOST_TEXT = 80, LAYERS = ['locality', 'borough', 'localadmin'];
 /** A place a little off a road (the middle of a ZIP) still has a route, up to 3 miles away. */
 const RADIUS_METERS = 5000;
 /** One name however it is written: "St. Louis" and "Saint Louis", "Coeur d’Alene" and "Coeur d'Alene". */
 const plain = (name: string) => name.normalize('NFD').toLowerCase().replace(/\b(st|ft|mt)\b/g, short => ({ st: 'saint', ft: 'fort', mt: 'mount' })[short]!).replace(/[^a-z0-9]/g, '');
-type Point = [number, number];
 interface Feature { geometry?: { coordinates?: unknown }; properties?: Record<string, unknown> }
 
 /**
@@ -28,14 +28,15 @@ export class MapClient {
  private get key() { return this.config.get('OPENROUTESERVICE_API_KEY', { infer: true }); }
  get ready() { return !!this.key; }
 
- async measure(places: string[]): Promise<Measured> {
+ /** `draw`: three places, and the route between them to draw. */
+ async measure(places: string[], draw = false): Promise<Measured> {
   const signal = AbortSignal.timeout(LIMIT_MS);
   try {
    const spots = await Promise.all(places.map(place => this.find(place, signal)));
-   const miles = await Promise.all(spots.slice(1).map((spot, index) => this.route(spots[index].at, spot.at, signal))), total = miles.reduce((sum, one) => sum + one, 0);
+   const routes = await Promise.all(spots.slice(1).map((spot, index) => this.route(spots[index].at, spot.at, draw, signal))), miles = routes.map(route => route.miles), [driven, left] = routes, total = miles.reduce((sum, one) => sum + one, 0);
    if (total <= 0) throw new MapError('SAME_PLACE');
    if (total >= MOST_MILES) throw new MapError('NO_ROUTE');
-   return { found: spots.map(spot => spot.name), miles };
+   return { found: spots.map(spot => spot.name), miles, line: draw && driven?.line && left?.line ? { driven: driven.line, left: left.line } : null };
   } catch (error) {
    const failure = error instanceof MapError ? error : new MapError('BAD_ANSWER');
    this.logger.warn(`No estimate from the map service: ${failure.code}`);
@@ -59,14 +60,15 @@ export class MapClient {
   return { at: [at[0] as number, at[1] as number], name };
  }
 
- private async route(from: Point, to: Point, signal: AbortSignal): Promise<number> {
-  if (from[0] === to[0] && from[1] === to[1]) return 0;
-  const answer = await this.ask('/openrouteservice/v2/directions/driving-hgv/json', { method: 'POST', body: JSON.stringify({ coordinates: [from, to], radiuses: [RADIUS_METERS, RADIUS_METERS], units: 'mi', instructions: false, geometry: false }) }, signal) as { routes?: { summary?: { distance?: unknown } }[] };
+ private async route(from: Point, to: Point, draw: boolean, signal: AbortSignal): Promise<{ miles: number; line: Point[] | null }> {
+  if (from[0] === to[0] && from[1] === to[1]) return { miles: 0, line: [from, to] };
+  const answer = await this.ask('/openrouteservice/v2/directions/driving-hgv/json', { method: 'POST', body: JSON.stringify({ coordinates: [from, to], radiuses: [RADIUS_METERS, RADIUS_METERS], units: 'mi', instructions: false, geometry: draw }) }, signal) as { routes?: { summary?: { distance?: unknown }; geometry?: unknown }[] };
   const summary = answer?.routes?.[0]?.summary;
   // Two places on one spot of the road: it leaves the distance out.
   const miles = summary && summary.distance === undefined ? 0 : summary?.distance;
   if (typeof miles !== 'number' || !Number.isFinite(miles) || miles < 0) throw new MapError('BAD_ANSWER');
-  return Math.round(miles);
+  const line = draw ? unpackLine(answer.routes![0].geometry) : null;
+  return { miles: Math.round(miles), line: line && shortLine(line) };
  }
 
  private async ask(path: string, init: RequestInit, signal: AbortSignal): Promise<unknown> {

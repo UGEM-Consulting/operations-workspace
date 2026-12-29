@@ -8,6 +8,12 @@ export interface MilesSource { milesFrom?: string | null; milesBy?: string | nul
 export interface Estimate { id: string; from: string; stop: string | null; to: string; /** The places it found. */ found: string[]; drivenMiles: number; leftMiles: number }
 /** The API's split of the trip by the map's miles. `miles` go in the field, `total` were split; `far`: the map and what is typed are more than 10% apart. */
 export interface Split { miles: number; driven: number; left: number; wholeMiles: number | null; total: number | null; mapMiles: number; /** The whole trip by the map. */ whole: number; far: boolean }
+/** Longitude, latitude. */
+export type Point = [number, number];
+/** The route to draw, for as long as the load is under way: everyone's stretch who stopped, then what is left. Miles are those saved. */
+export interface Route { legs: { driverId: string; name: string | null; from: string; stop: string; miles: number | null; milesFrom: string | null; line: Point[] }[]; left: { to: string; miles: number | null; line: Point[] } }
+/** What an estimate just made says besides: its line, when the map gave one. */
+export interface MadeEstimate extends Estimate { line?: { driven: Point[]; left: Point[] } | null }
 /** The part of the trip whoever stopped last drove, and the estimate behind their miles. */
 export interface Stretch { driverId: string; from: string | null; stop: string | null; to: string | null; startMiles: number; beforeMiles: number; estimate: Estimate | null }
 export type RecoveryStatus = 'NEW' | 'FINDING' | 'ON_THE_WAY' | 'AMOUNTS' | 'FINISHED' | 'NOT_NEEDED';
@@ -38,7 +44,7 @@ export interface RecoveryWarnings {
   busy: { id: string; numberLabel: string; name: string; truckNumber?: string | null; sameName: boolean; samePhone: boolean; sameTruck: boolean }[];
 }
 export interface RecoveryDetail { recovery: RecoveryRow; events: RecoveryEvent[]; warnings: RecoveryWarnings; /** The person reading is its recovery manager. */ mine: boolean;
-  asked: RecoveryDriver[]; given: RecoveryDriver | null; /** Null once the first driver drove the rest, and when it is over. */ stretch: Stretch | null; /** Null until the price and miles are in. */ offer: Offer | null; /** The first driver, while they drive on themselves. */ driving: RecoveryDriver | null; /** Who stopped after the first driver, in order. */ earlier: RecoveryDriver[];
+  asked: RecoveryDriver[]; given: RecoveryDriver | null; /** Null once the first driver drove the rest, and when it is over. */ stretch: Stretch | null; /** Null without an estimate of where the load stopped last. */ route?: Route | null; /** Null until the price and miles are in. */ offer: Offer | null; /** The first driver, while they drive on themselves. */ driving: RecoveryDriver | null; /** Who stopped after the first driver, in order. */ earlier: RecoveryDriver[];
   stopped: StoppedTruck; /** The first driver's pay by miles so far. */ firstPayCents: number | null; money: Money; can: { notNeeded: boolean; /** After it ended by mistake. */ putBack: PutBack | null; editAmounts: boolean; approve: boolean; reopen: boolean };
   /** In order; the newest is what Finished shows. */ approvals: Approval[]; /** Since the approval before. */ changes: { since: number; items: Change[] } | null; /** What stops approving. */ missing: Missing[]; /** Costs whose typed name this person can clear. */ clearNames: string[] }
 // Approving (slice 3b).

@@ -3,6 +3,7 @@ import { updatedRows } from '../../common/changed-rows';
 import type { User } from '../users/user.entity';
 import { share } from './amounts';
 import { type DriverRow, firstDriver, holder, milesBy } from './holders';
+import type { RouteLine } from './route-line';
 import type { LoadRecoveryRow, Q } from './store';
 
 // Miles from the map (section 98, slice 5a). The rate confirmation's miles stay the whole trip; the map only splits a stretch of it: from where the last driver
@@ -14,7 +15,7 @@ export const ESTIMATE = `id, "fromPlace", "stopPlace", "toPlace", found, "driven
 export const estimateView = ({ id, fromPlace, stopPlace, toPlace, found, drivenMiles, leftMiles }: EstimateRow) => ({ id, from: fromPlace, stop: stopPlace, to: toPlace, found, drivenMiles, leftMiles });
 export interface Places { from: string | null; stop: string | null; to: string | null }
 export const PLACES_CHANGED = 'The places changed. Estimate again, or type the miles.';
-export const matches = (row: EstimateRow, places: Places) => row.fromPlace === places.from && row.stopPlace === places.stop && row.toPlace === places.to;
+export const matches = (row: Pick<EstimateRow, 'fromPlace' | 'stopPlace' | 'toPlace'>, places: Places) => row.fromPlace === places.from && row.stopPlace === places.stop && row.toPlace === places.to;
 
 /** The part of the trip the last driver's miles end: `startMiles` are their own from before it, `beforeMiles` everyone's. Whoever drove on after it isn't counted.
  *  None once the first driver drove the rest themselves: their miles aren't a stretch any more. */
@@ -38,6 +39,22 @@ export interface Split { miles: number; driven: number; left: number; /** The wh
 export function splitOf(estimate: Pick<EstimateRow, 'drivenMiles' | 'leftMiles'>, wholeMiles: number | null, { startMiles, beforeMiles }: Pick<Stretch, 'startMiles' | 'beforeMiles'>): Split {
  const mapMiles = estimate.drivenMiles + estimate.leftMiles, total = wholeMiles === null ? null : Math.max(0, wholeMiles - beforeMiles), sum = total ?? mapMiles, driven = share(sum, estimate.drivenMiles, mapMiles);
  return { miles: startMiles + driven, driven, left: sum - driven, wholeMiles, total, mapMiles, whole: beforeMiles + mapMiles, far: total !== null && Math.abs(mapMiles - total) * 10 > total };
+}
+
+/** The route to draw (slice 5b), from Finding a driver to On the way: everyone's stretch who stopped, whoever stopped last at the end, and what is left. Miles are those saved. */
+export interface Route { legs: { driverId: string; name: string | null; from: string; stop: string; miles: number | null; milesFrom: MilesFrom | null; line: RouteLine['driven'] }[]; left: { to: string; /** Null until the whole trip and everyone's miles are known. */ miles: number | null; line: RouteLine['left'] } }
+/** Null without an estimate of where the load stopped last: an older line would end somewhere else. An earlier stretch nobody estimated is left out. */
+export async function routeOf(q: Q, recovery: LoadRecoveryRow): Promise<Route | null> {
+ const last = ['FINDING', 'ON_THE_WAY'].includes(recovery.status) ? await lastStretch(q, recovery) : null;
+ if (!last) return null;
+ const rows: (Pick<EstimateRow, 'fromPlace' | 'stopPlace' | 'toPlace'> & { line: RouteLine | null; driverId: string; name: string | null; miles: number | null; milesFrom: MilesFrom | null; began: string | null; stoppedAt: string | null })[] = await q.query(`SELECT e."fromPlace", e."stopPlace", e."toPlace", e.line,
+   d.id AS "driverId", d.name, d.miles, d."milesFrom", d."fromPlace" AS began, d."stoppedAt" FROM load_recovery_drivers d LEFT JOIN load_recovery_estimates e ON e.id = d."milesEstimateId"
+  WHERE d."recoveryId" = $1 AND (d.kind = 'FIRST' OR d.outcome = 'STOPPED') ORDER BY d.id = $2, d."freeAt" NULLS FIRST`, [recovery.id, last.driverId]);
+ const drawn = rows.filter(row => row.line && matches(row, row.driverId === last.driverId ? last : { from: row.began ?? recovery.origin, stop: row.stoppedAt, to: recovery.deliversTo })), end = drawn.at(-1);
+ if (end?.driverId !== last.driverId) return null;
+ const known = recovery.wholeMiles !== null && rows.every(row => row.miles !== null), driven = rows.reduce((sum, row) => sum + (row.miles ?? 0), 0);
+ return { legs: drawn.map(({ driverId, name, fromPlace, stopPlace, miles, milesFrom, line }) => ({ driverId, name, from: fromPlace, stop: stopPlace!, miles, milesFrom, line: line!.driven })),
+  left: { to: end.toPlace, miles: known ? Math.max(0, recovery.wholeMiles! - driven) : null, line: end.line!.left } };
 }
 
 /** Their own from the last 12 hours, or one that is saved on this recovery already. A page only ever names it; its miles are read here. */

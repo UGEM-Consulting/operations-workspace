@@ -5,11 +5,12 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, Input, RadioGroup, Select, Textarea } from '@/components/ui/field';
 import { roleLabel } from '@/components/ui/status-badge';
+import { RouteMap } from './route-map';
 import { ApiError, mutate } from '@/lib/client-api';
 import { EstimateMiles, SplitWords, useEstimate, usualRoute } from './estimate';
 import { RecoveryWarningList, withOwn } from './form';
 import { AskDialog, textBody, Tick, useAsk, useCalculation, valuesOf, type Values } from './parts';
-import { agreedProblems, ANSWERS, askedProblems, bare, brokerWhy, deliveredProblems, dueWords, firstName, holderName, milesWords, money, notDeliveredProblems, phoneTruckProblems, priceMilesProblems, sameTruck, tickProblems, TRUCK_TYPES, truckLabel, type Offer, type RecoveryDriver, type RecoveryOptions, type RecoveryRow, type RecoveryWarnings, type StoppedTruck, type Stretch } from './types';
+import { agreedProblems, ANSWERS, askedProblems, bare, brokerWhy, deliveredProblems, dueWords, firstName, holderName, isMiles, milesWords, money, notDeliveredProblems, phoneTruckProblems, priceMilesProblems, sameTruck, tickProblems, TRUCK_TYPES, truckLabel, type Offer, type RecoveryDriver, type RecoveryOptions, type RecoveryRow, type RecoveryWarnings, type Route, type StoppedTruck, type Stretch } from './types';
 
 export interface Ways { row: RecoveryRow; onClose: () => void; onReload: () => void; /** The change is saved: closes, says so and reads the page again. */ onSaved: (says: string) => void }
 const PAIR = 'grid gap-4 sm:grid-cols-2', PLACE = 'City only, like Chicago, IL, or a ZIP.';
@@ -27,7 +28,7 @@ export function useBusy(recoveryId: string, first?: RecoveryDriver) {
 
 const WAIT = 'The miles are still being worked out. Try again in a moment, or type them.', LOST = 'The miles couldn’t be worked out. Press Try again, or type them.';
 /** Price and miles: from the rate confirmation, and how far the first driver came. The three places change only here. */
-export function PriceMilesDialog({ row, stretch, had, later, last, onSaved, ...ways }: Ways & { /** The last stretch, which the map can measure while it is the first driver's. */ stretch: Stretch | null; /** Another driver or a carrier has had the load. */ had: boolean; /** Miles driven by those who stopped after the first driver. */ later: number; /** Who stopped last, when it wasn't the first driver. */ last: string | null }) {
+export function PriceMilesDialog({ row, stretch, route: saved, had, later, last, onSaved, ...ways }: Ways & { /** The last stretch, which the map can measure while it is the first driver's. */ stretch: Stretch | null; /** The line of the estimate it opens with. */ route: Route | null; /** Another driver or a carrier has had the load. */ had: boolean; /** Miles driven by those who stopped after the first driver. */ later: number; /** Who stopped last, when it wasn't the first driver. */ last: string | null }) {
   const fields = ['price', 'wholeMiles', 'milesDriven', 'origin', 'deliversTo', 'stoppedAt', ...(last ? ['lastStoppedAt'] : [])], who = row.driverName ?? 'the driver', count = (miles: number | null) => miles === null ? '' : String(miles), stopLabel = later || row.firstStoppedAt ? `Where ${who} stopped` : 'Stopped at';
   // Their last stretch began at an earlier stop once they stopped a second time; then the origin isn't part of it.
   const again = !!stretch && stretch.from !== row.origin, map = last ? null : stretch;
@@ -37,6 +38,9 @@ export function PriceMilesDialog({ row, stretch, had, later, last, onSaved, ...w
   const bodyOf = (values: Values, estimateId: string | null, follow: boolean) => ({ ...textBody(values, follow ? ['price', 'wholeMiles'] : ['price', 'wholeMiles', 'milesDriven']), estimateId });
   const [found, ask, failure, retry] = useCalculation(row.id, bodyOf({ price: money(row.priceCents) ?? '', wholeMiles: whole, milesDriven: typed }, estimate.live?.id ?? null, follows)), offer = found?.offer, split = estimate.live ? found?.split ?? null : null;
   const miles = follows && split ? String(split.miles) : typed, wholeNow = whole.trim() ? Number(whole.replace(/,/g, '')) : null, waiting = follows && split?.wholeMiles !== wholeNow, lost = waiting && !!failure && !(failure instanceof ApiError && failure.status === 400);
+  // The line of the estimate these places have: the one just made, or the one the page came with. Its miles are those in the form.
+  const line = estimate.live && ('line' in estimate.live ? estimate.live.line : estimate.live.id === map?.estimate?.id && saved ? { driven: saved.legs.at(-1)!.line, left: saved.left.line } : null);
+  const shown: Route | null = estimate.live && line ? { legs: [{ driverId: '', name: row.driverName, from: estimate.live.from, stop: estimate.live.stop!, miles: isMiles(miles) ? Number(miles.replace(/,/g, '')) : null, milesFrom: null, line: line.driven }], left: { to: estimate.live.to, miles: offer?.milesLeft ?? null, line: line.left } } : null;
   /** Only when nothing else is wrong: a price that can't be read stops the split too, and is what to put right. */
   const checked = (values: Values) => { const wrong = priceMilesProblems(values, had, later, firstName(who)); return waiting && !wrong.price && !wrong.wholeMiles ? { ...wrong, milesDriven: lost ? LOST : WAIT } : wrong; };
   /** Asked again with the estimate of the places typed now; other miles, or other places, stop following it. */
@@ -58,7 +62,7 @@ export function PriceMilesDialog({ row, stretch, had, later, last, onSaved, ...w
         <Input name="deliversTo" label="Delivers to" optional width="full" hint={PLACE} defaultValue={row.deliversTo ?? ''} error={errors.deliversTo ?? estimate.wrong.deliversTo} maxLength={60} autoComplete="off" />
       </div>
       <Input name="stoppedAt" label={stopLabel} width="full" hint="City only, like Lincoln, NE, or a ZIP. No streets or names of places." defaultValue={row.firstStoppedAt ?? row.stoppedAt} error={errors.stoppedAt ?? estimate.wrong.stoppedAt} maxLength={60} autoComplete="off" required />
-      {map && <EstimateMiles of={estimate} onReload={ways.onReload} onPress={form => void estimate.run(form, made => (now, asked) => { const follow = now.milesDriven === asked.milesDriven; setFollows(follow); if (!follow) setTyped(now.milesDriven); ask(bodyOf(now, made.id, follow), 0, true); })}>
+      {map && <EstimateMiles map={<RouteMap route={shown} origin={again ? null : shown?.legs[0].from ?? null} />} of={estimate} onReload={ways.onReload} onPress={form => void estimate.run(form, made => (now, asked) => { const follow = now.milesDriven === asked.milesDriven; setFollows(follow); if (!follow) setTyped(now.milesDriven); ask(bodyOf(now, made.id, follow), 0, true); })}>
         {estimate.live && <SplitWords estimate={estimate.live} split={split} whole={split && <Button type="button" variant="link" size="sm" className="h-auto p-0 max-sm:min-h-10" onClick={event => { const form = event.currentTarget.form!, values = { ...valuesOf(form), wholeMiles: String(split.whole) }; setWhole(values.wholeMiles); estimate.fill(); ask(bodyOf(values, estimate.live!.id, follows), 0); (form.elements.namedItem('wholeMiles') as HTMLElement).focus(); }}>Use the map’s {milesWords(split.whole)} as the whole trip</Button>} />}
       </EstimateMiles>}
       <div role="status" className="empty:sr-only">{lost && <Alert tone="warning"><p>The miles couldn’t be worked out.</p></Alert>}</div>

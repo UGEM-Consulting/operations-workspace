@@ -12,11 +12,11 @@ describe('Estimate miles: the map service', () => {
  let map: FakeMap, warn: jest.SpyInstance;
  const client = (key: string | undefined = KEY) => new MapClient({ get: (name: string) => name === 'OPENROUTESERVICE_API_KEY' ? key : map.url } as unknown as ConfigService<Environment, true>);
  beforeAll(async () => { map = await fakeMap(); warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined); });
- beforeEach(() => { map.asked.length = 0; map.fail = null; warn.mockClear(); });
+ beforeEach(() => { map.asked.length = 0; map.fail = null; map.line = undefined; warn.mockClear(); });
  afterAll(async () => { warn.mockRestore(); await map.close(); });
 
  it('sends only the places, with the key in a header, and gives whole miles and the places it found', async () => {
-  expect(await client().measure(['Denver, CO', 'Lincoln, NE', 'Chicago, IL'])).toEqual({ found: ['Denver, Colorado', 'Lincoln, Nebraska', 'Chicago, Illinois'], miles: [505, 505] });
+  expect(await client().measure(['Denver, CO', 'Lincoln, NE', 'Chicago, IL'])).toEqual({ found: ['Denver, Colorado', 'Lincoln, Nebraska', 'Chicago, Illinois'], miles: [505, 505], line: null });
   expect(map.asked).toHaveLength(5);
   expect(map.asked.every(one => one.key === KEY && !one.url.includes(KEY))).toBe(true);
   // A look-up's address holds the place and three fixed settings, a route's nothing.
@@ -24,8 +24,16 @@ describe('Estimate miles: the map service', () => {
   expect(map.asked.filter(one => one.method === 'POST').map(one => one.url)).toEqual(Array(2).fill('/openrouteservice/v2/directions/driving-hgv/json'));
   expect(map.asked.filter(one => one.path === '/openrouteservice/v2/directions/driving-hgv/json').map(one => one.body)).toEqual(expect.arrayContaining([{ coordinates: [[0, 40], [50.5, 40]], radiuses: [5000, 5000], units: 'mi', instructions: false, geometry: false }]));
  });
+ it('gives the route to draw when asked, and the miles without it when the line can’t be read', async () => {
+  const trip = ['Denver, CO', 'Lincoln, NE', 'Chicago, IL'];
+  expect((await client().measure(trip, true)).line).toEqual({ driven: [[0, 40], [25.25, 41], [50.5, 40]], left: [[50.5, 40], [75.75, 41], [101, 40]] });
+  expect(map.asked.filter(one => one.method === 'POST').every(one => (one.body as { geometry: boolean }).geometry)).toBe(true);
+  // Two places on one spot are a stretch of no miles, drawn as a dot.
+  expect((await client().measure(['Denver, CO', 'Denver, CO', 'Chicago, IL'], true)).line!.driven).toEqual([[0, 40], [0, 40]]);
+  for (const line of ['not a line', 7, { coordinates: [[0, 40]] }]) { map.line = line; expect(await client().measure(trip, true)).toMatchObject({ miles: [505, 505], line: null }); }
+ });
  it('never takes a like-named place in another state, and prefers a city to its township', async () => {
-  expect(await client().measure(['Springfield, NE', '68508'])).toEqual({ found: ['Springfield, Nebraska', '68508, Lincoln, Nebraska'], miles: [15] });
+  expect(await client().measure(['Springfield, NE', '68508'])).toEqual({ found: ['Springfield, Nebraska', '68508, Lincoln, Nebraska'], miles: [15], line: null });
   await expect(client().measure(['Denver, CO', 'Lincon, NE'])).rejects.toMatchObject({ code: 'NOT_FOUND', place: 'Lincon, NE' });
  });
  it('takes the place with the typed name first, even one the service calls a guess, and no other guess', async () => {

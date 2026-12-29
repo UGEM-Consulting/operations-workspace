@@ -25,6 +25,7 @@ import { CarrierCard, DriversAsked, DrivingCard, EarlierCard, PriceMilesCard, Re
 import { AskedDriverDialog, ChangeDriverDialog, DeliveredDialog, GiveLoadDialog, NotDeliveredDialog, PriceMilesDialog } from './dialogs';
 import { EditDetailsDialog, isStale, RecoveryWarningList, Refusal } from './form';
 import { AskDialog, Tel } from './parts';
+import { RouteCard } from './route-map';
 import { CarrierDialog, ContinueDialog, StoppedDialog } from './stop-dialogs';
 import { eventDetail, eventTitle, firstName, headingOf, holderName, metaOf, isOver, lower, problemWords, statusOf, stepOf, STEPS, truckWords, type Approval, type RecoveryDetail, type RecoveryDriver, type RecoveryEvent, type RecoveryOptions } from './types';
 
@@ -107,7 +108,8 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
   const isNew = recovery.status === 'NEW', ways = { row: open?.row ?? recovery, onClose: close, onReload: reload, onSaved: finish };
   const finished = recovery.status === 'FINISHED', settling = recovery.status === 'AMOUNTS' || finished, leads = finding || settling;
   // Once the load ended, the amounts say its price and every mile driven; none are left.
-  const priceMiles = !isNew && !settling && recovery.status !== 'NOT_NEEDED' && <PriceMilesCard row={recovery} offer={offer} earlier={earlier} busy={busy} onEdit={finding || way ? () => setOpen({ kind: 'price-miles' }) : undefined} />;
+  const priceMiles = !isNew && !settling && recovery.status !== 'NOT_NEEDED' && <PriceMilesCard drawn={(finding || way) && !!data.route} row={recovery} offer={offer} earlier={earlier} busy={busy} onEdit={finding || way ? () => setOpen({ kind: 'price-miles' }) : undefined} />;
+  const route = (finding || way) && data.route && <RouteCard route={data.route} origin={recovery.origin} />;
   // While a driver is being found, What to offer says it all until there is a cost, the broker's money or an earlier driver.
   const amounts = (way || settling || finding && (earlier.length > 0 || data.money.costs.length > 0 || data.money.broker.answer === 'AGREED')) && <AmountsCard data={data} busy={busy} missingRef={missing} onLoadNumber={() => setOpen({ kind: 'edit', focus: 'loadNumber' })} onApproval={approval => setOpen({ kind: 'approval', approval })} onClearName={costId => setOpen({ kind: 'clear-name', costId })} />;
   const told = finished && <DriverToldCard data={data} busy={busy} onOpen={id => setOpen({ kind: 'told', id })} />;
@@ -138,9 +140,9 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
     <div className={isNew || priceMiles || holder || told ? `grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start${leads ? ' xl:grid-rows-[auto_1fr]' : ''}` : 'space-y-6'}>
       {settling && <div className="min-w-0 space-y-6"><ApprovalAlert data={data} />{told && <div className="xl:hidden">{told}</div>}{amounts}{before}</div>}
       {finding && <div className="min-w-0"><DriversAsked asked={data.asked} offer={offer} busy={busy} onGive={driver => setOpen({ kind: 'give', driver })} onAnswer={(driver, menu) => setOpen({ kind: 'answer', driver, menu })} onRemove={driver => setOpen({ kind: 'remove', driver, menu: true })} />{amounts && <div className="mt-6">{amounts}</div>}{before && <div className="mt-6">{before}</div>}</div>}
-      {finding && <div className="min-w-0 space-y-6 xl:col-start-2 xl:row-span-2 xl:row-start-1">{priceMiles}{broker}</div>}
+      {finding && <div className="min-w-0 space-y-6 xl:col-start-2 xl:row-span-2 xl:row-start-1">{priceMiles}{route}{broker}</div>}
       {/* Narrow, the estimate comes right after who has the load; wide, it leads the left column. Only one of the two is ever shown. */}
-      {!finding && (holder || priceMiles || told) && <div className={`min-w-0 space-y-6 ${settling ? 'xl:col-start-2 xl:row-span-2 xl:row-start-1' : 'xl:order-last'}`}>{told && <div className="max-xl:hidden">{told}</div>}{holder}{way && <div className="xl:hidden">{amounts}</div>}{priceMiles}{broker}</div>}
+      {!finding && (holder || priceMiles || told) && <div className={`min-w-0 space-y-6 ${settling ? 'xl:col-start-2 xl:row-span-2 xl:row-start-1' : 'xl:order-last'}`}>{told && <div className="max-xl:hidden">{told}</div>}{holder}{way && <div className="xl:hidden">{amounts}</div>}{priceMiles}{route}{broker}</div>}
       {isNew && <Card className="xl:order-last"><CardHeader title="Call first" /><CardBody className="space-y-3 text-sm leading-6">
         <p><strong className="font-semibold">{driver}</strong>, the driver · {recovery.phone ? <Tel phone={recovery.phone} name={driver} /> : <>no phone given {addPhone}</>}</p>
         {recovery.createdBy && <><p><strong className="font-semibold">{recovery.createdBy}</strong>, who reported it</p><p className="text-muted-foreground">{firstName(recovery.createdBy)} typed these details.</p></>}
@@ -160,7 +162,7 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
       </div>
     </div>
     {open?.kind === 'edit' && <EditDetailsDialog row={recovery} options={options} focus={open.focus} onClose={() => setOpen(null)} onReload={reload} onSaved={finish} />}
-    {open?.kind === 'price-miles' && <PriceMilesDialog {...ways} stretch={data.stretch} had={!!given || later > 0 || earlier.length > 0} later={later} last={recovery.firstStoppedAt ? stopped.name ?? 'the last driver' : null} />}
+    {open?.kind === 'price-miles' && <PriceMilesDialog {...ways} stretch={data.stretch} route={data.route ?? null} had={!!given || later > 0 || earlier.length > 0} later={later} last={recovery.firstStoppedAt ? stopped.name ?? 'the last driver' : null} />}
     {open?.kind === 'ask' && <AskedDriverDialog {...ways} options={options} offer={offer} />}
     {open?.kind === 'answer' && <AskedDriverDialog {...ways} options={options} offer={offer} driver={open.driver} />}
     {open?.kind === 'give' && <GiveLoadDialog {...ways} options={options} offer={offer} driver={open.driver} stopped={stopped} onPriceMiles={() => setOpen({ kind: 'price-miles' })} />}

@@ -107,3 +107,12 @@ Section 98, approved by the user on Dec 28, 2026, and built in slices. The rules
 - **Web:** `estimate.tsx` (the button, what the map said, the credit its terms ask for beside every estimate, Edit amounts' dialog). In Price and miles the miles follow the split until someone types others. The demo answers fixed miles.
 - **Deploy:** the web of slice 5a needs its API (`stretch`, `estimateId`), so it goes out with slices 1 to 4, not after them.
 - **Without the key** the button stays and answers "Miles can't be estimated right now. Type them. Save as usual."
+
+### The drawn map (section 98, slice 5b, built Dec 29, 2026)
+- **The line** comes from the same call as the miles: openrouteservice's packed line, unpacked and shortened to at most 1,000 points a stretch (`route-line.ts`), kept on the estimate (`line`, migration `1794070000000-LoadRecoveryRouteLine`) and removed with it. A line that can't be read is null and the miles still count. Empty miles have none.
+- **Who gets it:** `routeOf` answers `route` on the detail for recovery managers, the GM and everyday administrators, in Finding a driver and On the way, only while the last stretch's estimate is of the places saved. The estimate's own answer has its `line`; readers and approvals never get either.
+- **Web:** `route.ts` (words, lines' colours, where names go; no browser needed, tested), `route-map.tsx` (the map with its list, credit and failure words, and the Route card), `drawn-map.ts` (MapLibre, loaded only when a map is on the page), `still-map.ts` (the demo's drawing), `map-marks.ts` (dots and names for both).
+- **OpenFreeMap** gives the picture: Positron in the light theme, Dark in the dark one. Free, no key, no promise that it stays up; when it can't load in 15 seconds, or the browser can't draw, the page says "The map can't be shown right now. The miles are not affected." and keeps the list. The browser sends only the web address of the workspace as where it came from (Referrer-Policy), never the page's own address.
+- **Moving it:** one finger and the wheel scroll the page; Ctrl and the wheel, or two fingers, zoom. The map is one stop of Tab, arrows move it, + and - zoom. It never turns or tilts.
+- **Colours** are never alone: what is left is dashed, places are named on the map, and drivers in the list.
+- **The credit** under the map names openrouteservice, OpenFreeMap, OpenMapTiles and OpenStreetMap: their terms ask for it.
