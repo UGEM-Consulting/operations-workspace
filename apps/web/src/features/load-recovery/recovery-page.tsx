@@ -193,7 +193,7 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
     {open?.kind === 'reopen' && <ReopenDialog {...ways} />}
     {open?.kind === 'told' && <ToldDialog {...ways} data={data} id={open.id} />}
     {open?.kind === 'approval' && <ApprovalDialog data={data} approval={open.approval} onClose={close} onClearName={costId => setOpen({ kind: 'clear-name', costId })} onReceipts={costId => setOpen({ kind: 'receipts', costId, approval: open.approval })} />}
-    {open?.kind === 'receipts' && data.receipts && <ReceiptsDialog {...ways} data={open.approval ? asApproved(data, open.approval) : data} costId={open.costId} onClear={receipt => setOpen({ kind: 'clear-receipt', receipt, back: open })} />}
+    {open?.kind === 'receipts' && data.receipts && <ReceiptsDialog {...ways} data={open.approval ? asApproved(data, open.approval) : data} costId={open.costId} onClose={open.approval ? () => setOpen({ kind: 'approval', approval: open.approval! }) : close} onClear={receipt => setOpen({ kind: 'clear-receipt', receipt, back: open })} />}
     {open?.kind === 'clear-receipt' && <ClearReceiptDialog {...ways} receipt={open.receipt} onClose={() => setOpen(open.back)} />}
     {open?.kind === 'clear-name' && <AskDialog title="Clear this cost’s name?" submit="Clear name" sending="Clearing…" danger onClose={close} onReload={reload}
       onSend={form => send(`costs/${open.costId}/clear-name`, { reason: form.reason }, 'Name cleared')} description="The name is removed for good, also in the approvals. The amount and who pays it stay. The history says you cleared it.">

@@ -21,6 +21,11 @@ export function requireLoadRecovery(user: User) {
  if (user.status !== UserStatus.ACTIVE || user.emergency || !LOAD_RECOVERY_ROLES.includes(user.role)) throw new ForbiddenException();
 }
 export const CHANGED = 'This changed since you opened it. Reload the page and try again.';
+/** While its costs, and so their receipts, can change. */
+export const costsOpen = (status: LoadRecoveryStatus) => ['FINDING', 'ON_THE_WAY', 'AMOUNTS'].includes(status);
+export function requireCostsOpen({ status }: Pick<LoadRecoveryRow, 'status'>, todo = 'To change them') {
+ if (!costsOpen(status)) throw new ConflictException(status === 'NEW' ? 'Press Start to work on it first.' : status === 'FINISHED' ? `These amounts were approved. ${todo}, choose Reopen the amounts first.` : 'This load recovery was marked as not needed.');
+}
 export async function lockRecovery(em: Q, id: string, version?: number): Promise<LoadRecoveryRow> {
  const [row]: LoadRecoveryRow[] = await em.query(`SELECT * FROM load_recoveries WHERE id = $1 FOR UPDATE`, [id]);
  if (!row) throw new NotFoundException();

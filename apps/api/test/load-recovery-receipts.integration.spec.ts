@@ -12,6 +12,7 @@ import { DataSource } from 'typeorm';
 import { configureApp } from '../src/common/configure-app';
 import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
+import { attemptKey } from '../src/modules/auth/attempts';
 import { AuthModule } from '../src/modules/auth/auth.module';
 import { hashPassword } from '../src/modules/auth/password';
 import { installSessions } from '../src/modules/auth/session';
@@ -60,6 +61,9 @@ integration('Receipts of a load recovery (disposable PostgreSQL)', () => {
       choices: [{ about: 'NOBODY_DROVE', who: 'COMPANY', reason: 'Company keeps it' }], broker: { answer: 'NOT_ASKED' } }, 200, 'riley', 'patch');
   }
 
+  const uses = async (what: string, key: Key) => (await db.query('SELECT attempts FROM login_attempts WHERE key = $1', [attemptKey('applicant', `${what}:${users[key].id}`)]))[0]?.attempts ?? 0;
+  const limit = (what: string, key: Key, attempts: number) => db.query(`INSERT INTO login_attempts (key, attempts, "expiresAt") VALUES ($1, $2, now() + interval '1 hour') ON CONFLICT (key) DO UPDATE SET attempts = $2`, [attemptKey('applicant', `${what}:${users[key].id}`), attempts]);
+
   beforeAll(async () => {
     const env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000', WEB_ORIGIN: 'http://localhost:3000',
       SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600, MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64'), STORAGE_DRIVER: 'local', STORAGE_LOCAL_DIR: folder });
@@ -88,7 +92,7 @@ integration('Receipts of a load recovery (disposable PostgreSQL)', () => {
     rmSync(folder, { recursive: true, force: true });
   });
 
-  it('adds a PDF or photos to a saved cost, numbered for each cost, in its own folder, and moves the version', async () => {
+  it('adds a PDF or photos to a saved cost, numbered for each kind of cost, in its own folder, and moves the version', async () => {
     const { id, tow, other } = await made(), was = await version(id);
     expect(await add(id, tow)).toEqual({ id, version: was + 1 });
     await add(id, tow, 200, { pages: [jpeg().toString('base64'), jpeg().toString('base64')] }); await add(id, other, 200, { file: pdf }, 'gm');
@@ -121,8 +125,10 @@ integration('Receipts of a load recovery (disposable PostgreSQL)', () => {
     for (const key of ['manager', 'safety', 'lead', 'claims', 'emergency'] as Key[]) {
       await open(id, receipt, 'file', 403, key); await open(id, receipt, 'download', 403, key); await add(id, tow, 403, { file: pdf }, key); await send(`/${id}/receipts/${receipt}/clear`, { reason: 'No' }, 403, key);
     }
+    // An everyday administrator can do all of it.
+    await open(id, receipt, 'file', 200, 'admin'); await add(id, tow, 200, { file: pdf }, 'admin'); const [, second] = await items(id, 'admin'); await send(`/${id}/receipts/${second.id}/clear`, { reason: 'Wrong receipt' }, 200, 'admin');
     for (const key of ['manager', 'safety'] as Key[]) { const page = await get(id, key); expect(page.receipts).toBeUndefined(); expect(JSON.stringify(page)).not.toMatch(/receipt/i); }
-    expect(await db.query(`SELECT 1 FROM load_recovery_receipt_opens WHERE "receiptId" = $1`, [receipt])).toHaveLength(0); expect(stored(id)).toBe(1);
+    expect(await db.query(`SELECT "actorId" FROM load_recovery_receipt_opens WHERE "receiptId" = $1`, [receipt])).toEqual([{ actorId: users.admin.id }]); expect(stored(id)).toBe(1);
   });
 
   it('refuses a sixth receipt, also when two are added at once, and has room again after one is cleared', async () => {
@@ -194,12 +200,58 @@ integration('Receipts of a load recovery (disposable PostgreSQL)', () => {
     expect([existsSync(file(id, first.id)), existsSync(file(id, second.id))]).toEqual([false, true]);
   });
 
+  it('keeps nothing when storage fails, and records no open of a file that never came', async () => {
+    const { id, tow } = await made(); await add(id, tow); const was = await version(id), [{ id: receipt }] = await items(id);
+    jest.spyOn(StorageService.prototype, 'put').mockRejectedValueOnce(new Error('storage is down')); await add(id, tow, 500);
+    expect([await version(id), (await items(id)).length, (await get(id)).events.filter((event: Row) => event.kind === 'RECEIPT_ADDED').length]).toEqual([was, 1, 1]);
+    jest.spyOn(StorageService.prototype, 'get').mockRejectedValueOnce(new Error('storage is down')); await open(id, receipt, 'file', 500);
+    expect(await db.query('SELECT 1 FROM load_recovery_receipt_opens WHERE "receiptId" = $1', [receipt])).toHaveLength(0); await open(id, receipt, 'file');
+  });
+
+  it('keeps the file when the receipt was saved but the answer to that was lost', async () => {
+    const { id, tow } = await made(), source = app.get(DataSource), real = source.transaction.bind(source) as (work: unknown) => Promise<unknown>;
+    jest.spyOn(source, 'transaction').mockImplementationOnce((async (work: unknown) => { await real(work); throw new Error('connection lost'); }) as never);
+    await add(id, tow, 500); const [one] = await items(id); expect(stored(id)).toBe(1); await open(id, one.id, 'file');
+  });
+
+  it('limits each person’s adds and opens, and counts no refusal for a full cost', async () => {
+    const { id, tow } = await made(); for (let n = 0; n < 5; n++) await add(id, tow, 200, { file: pdf }, 'robin');
+    await limit('recovery-receipt', 'riley', 7); await add(id, tow, 409); expect(await uses('recovery-receipt', 'riley')).toBe(7);
+    const [one] = await items(id); await send(`/${id}/receipts/${one.id}/clear`, { reason: 'Wrong receipt' }); const was = await version(id), [, two] = await items(id);
+    await limit('recovery-receipt', 'riley', 120); await add(id, tow, 429); expect([stored(id), await version(id)]).toEqual([4, was]); await add(id, tow, 200, { file: pdf }, 'robin');
+    await limit('recovery-receipt-view', 'riley', 120); await open(id, two.id, 'file', 429); await open(id, two.id, 'download', 429); await open(id, two.id, 'file', 200, 'robin');
+    expect(await db.query('SELECT "actorId" FROM load_recovery_receipt_opens WHERE "receiptId" = $1', [two.id])).toEqual([{ actorId: users.robin.id }]);
+    for (const what of ['recovery-receipt', 'recovery-receipt-view']) await limit(what, 'riley', 0);
+  });
+
+  it('after Reopen takes more, still refuses the one who approved, and marks a clear in every approval that holds it', async () => {
+    const { id, tow } = await made(); await add(id, tow); await settled(id); await approve(id); const [first] = await items(id);
+    await send(`/${id}/reopen`, { version: await version(id), reason: 'Late bill' }); expect((await get(id)).receipts.takes).toBe(true); await add(id, tow);
+    await send(`/${id}/receipts/${first.id}/clear`, { reason: 'Wrong receipt' }, 409); expect(stored(id)).toBe(2);
+    await approve(id, 'robin'); await send(`/${id}/receipts/${first.id}/clear`, { reason: 'Wrong receipt' }, 409); await send(`/${id}/receipts/${first.id}/clear`, { reason: 'Wrong receipt' }, 200, 'gm'); expect(stored(id)).toBe(1);
+    const rows: { content: { costs: { receipts: Row[] }[] } }[] = await db.query('SELECT content FROM load_recovery_approvals WHERE "recoveryId" = $1 ORDER BY number', [id]);
+    expect(rows.map(row => row.content.costs[0].receipts.map(one => [one.number, (one.cleared as Row | undefined)?.by ?? null]))).toEqual([[[1, users.gm.id]], [[1, users.gm.id], [2, null]]]);
+  });
+
+  it('once not needed takes none, but still clears a removed cost’s', async () => {
+    const { id, tow } = await made(); await add(id, tow); await edit(id, []); await send(`/${id}/not-needed`, { version: await version(id), reason: 'Fixed on the road' });
+    expect((await add(id, tow, 409)).message).toBe('This load recovery was marked as not needed.'); const [one] = await items(id); await send(`/${id}/receipts/${one.id}/clear`, { reason: 'Shows a card number' }); expect(stored(id)).toBe(0);
+  });
+
+  it('keeps a receipt’s name when its cost becomes another kind, and gives two costs of a kind different names', async () => {
+    const { id, tow, other } = await made(); await add(id, tow); await edit(id, [{ ...TOW, id: tow, kind: 'REPAIR' }, { ...OTHER, id: other }, TOW]);
+    const second = (await get(id)).money.costs.find((cost: Row) => cost.kind === 'TOW'); await add(id, second.id); await add(id, tow);
+    const all = await items(id); expect(all.map(one => `${one.cost} ${one.number}`).sort()).toEqual(['REPAIR 1', 'TOW 1', 'TOW 2']);
+    const old = all.find(one => one.cost === 'TOW' && one.number === 1)!; expect(old.costId).toBe(tow); expect((await open(id, old.id, 'file')).headers['content-disposition']).toBe('inline; filename="tow-receipt-1.pdf"');
+    await send(`/${id}/receipts/${old.id}/clear`, { reason: 'Wrong receipt' }); expect((await get(id)).events[0].metadata).toMatchObject({ cost: 'TOW', number: 1 });
+  });
+
   it('refuses to roll slice 6 back while a receipt was ever added, then rolls back and forward again', async () => {
     const names = migrationNames(db), mine = 'LoadRecoveryReceipts1794080000000', previous = names[names.indexOf(mine) - 1], refuses = () => expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
     await clearTables(db, 'TRUNCATE load_recoveries CASCADE'); await undoTo(db, mine);
     const { id, tow } = await made(); await db.query('DELETE FROM load_recovery_events');
-    await expect(db.query(`INSERT INTO load_recovery_receipts (id, "recoveryId", "costId", number) VALUES ($1, $2, $3, 1)`, [randomUUID(), id, tow])).rejects.toThrow('violates check constraint');
-    await db.query(`INSERT INTO load_recovery_receipts (id, "recoveryId", "costId", number, "clearedAt") VALUES ($1, $2, $3, 1, now())`, [randomUUID(), id, tow]); await refuses(); await db.query('DELETE FROM load_recovery_receipts');
+    await expect(db.query(`INSERT INTO load_recovery_receipts (id, "recoveryId", "costId", cost, number) VALUES ($1, $2, $3, 'TOW', 1)`, [randomUUID(), id, tow])).rejects.toThrow('violates check constraint');
+    await db.query(`INSERT INTO load_recovery_receipts (id, "recoveryId", "costId", cost, number, "clearedAt") VALUES ($1, $2, $3, 'TOW', 1, now())`, [randomUUID(), id, tow]); await refuses(); await db.query('DELETE FROM load_recovery_receipts');
     for (const kind of ['RECEIPT_ADDED', 'RECEIPT_CLEARED']) { await db.query(`INSERT INTO load_recovery_events ("recoveryId", kind) VALUES ($1, $2)`, [id, kind]); await refuses(); await db.query('DELETE FROM load_recovery_events'); }
     await undoTo(db, previous); expect(await latestApplied(db)).toBe(previous);
     await db.runMigrations(); expect(await latestApplied(db)).toBe(newestMigration(db));

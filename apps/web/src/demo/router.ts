@@ -113,8 +113,8 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['load-recoveries', [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS], ({ query, role }) => LOAD_RECOVERY_READERS.includes(role) ? readerLoadRecoveries(query, role) : loadRecoveries(query)],
   ['load-recoveries/options', [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS], ({ role }) => LOAD_RECOVERY_READERS.includes(role) ? readerLoadRecoveryOptions(role) : loadRecoveryOptions()],
   // A drawn page for each receipt, never a real one.
-  ['load-recoveries/:id/receipts/:id/file', LOAD_RECOVERY_ROLES, () => placeholderPhoto('Receipt')],
-  ['load-recoveries/:id/receipts/:id/download', LOAD_RECOVERY_ROLES, () => placeholderPhoto('Receipt')],
+  ['load-recoveries/:id/receipts/:id/file', LOAD_RECOVERY_ROLES, () => placeholderPdf('Receipt')],
+  ['load-recoveries/:id/receipts/:id/download', LOAD_RECOVERY_ROLES, () => placeholderPdf('Receipt')],
   ['load-recoveries/:id', [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS], ({ params, role }) => LOAD_RECOVERY_READERS.includes(role) ? readerLoadRecovery(params[0], role) : loadRecovery(params[0], role)],
   // Insurance (phase 4): the claims manager, the GM and administrators.
   // Reports (section 62): each role's tabs, fictional counts that follow the period asked for.
@@ -195,6 +195,16 @@ function portrait(id: string) {
 function placeholderPhoto(label: string) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#d9dde3"/><rect x="120" y="95" width="160" height="110" rx="10" fill="#b5bcc6"/><circle cx="200" cy="150" r="32" fill="#d9dde3"/><text x="200" y="245" text-anchor="middle" font-family="sans-serif" font-size="20" fill="#4b5563">${label} (demo)</text></svg>`;
   return new Response(svg, { headers: { 'content-type': 'image/svg+xml' } });
+}
+
+/** One page that only says what it stands for. */
+function placeholderPdf(label: string) {
+  const text = `BT /F1 24 Tf 60 420 Td (${label} \\(demo\\)) Tj ET`;
+  const parts = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 480] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>', `<< /Length ${text.length} >>\nstream\n${text}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  let body = '%PDF-1.4\n';
+  const at = parts.map((part, index) => { const start = body.length; body += `${index + 1} 0 obj\n${part}\nendobj\n`; return start; });
+  const rows = at.map(start => `${String(start).padStart(10, '0')} 00000 n \n`).join('');
+  return new Response(`${body}xref\n0 6\n0000000000 65535 f \n${rows}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${body.length}\n%%EOF\n`, { headers: { 'content-type': 'application/pdf' } });
 }
 
 function match(pattern: string, path: string): string[] | null {

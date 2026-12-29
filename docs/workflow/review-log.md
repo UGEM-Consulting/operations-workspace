@@ -1499,6 +1499,22 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-29 | S98 slice 5b | architect | wording | Later | The map’s credit lacks the sheet’s © | fixed |
 | 2026-12-29 | S98 slice 5b (fix check) | engineer | missing-state | Should fix | A map that comes after its failure takes the message away and leaves an empty box | fixed |
 | 2026-12-29 | S98 slice 5b (fix check) | tests | test-gap | Should fix | The demo’s calculate test failed after the miles left were added | fixed |
+| 2026-12-29 | S98 slice 6 | security, ux, accessibility | design-mismatch | Should fix | Receipts open and download through raw links; Download replaces the page | fixed |
+| 2026-12-29 | S98 slice 6 | engineer | stale-version | Should fix | A receipt is renamed when its cost’s kind changes, also in approvals | fixed |
+| 2026-12-29 | S98 slice 6 | engineer | db-integrity | Should fix | A lost commit answer deletes a saved receipt’s file | fixed |
+| 2026-12-29 | S98 slice 6 | ux, engineer, accessibility | missing-state | Should fix | Clear silently drops a chosen file | fixed |
+| 2026-12-29 | S98 slice 6 | wording, privacy | wording | Should fix | Receipt hints name the wrong card and leave out bank numbers and broker papers | fixed |
+| 2026-12-29 | S98 slice 6 | tests | test-gap | Should fix | Storage failures, Reopen, Not needed and limits untested | fixed |
+| 2026-12-29 | S98 slice 6 | engineer | wording | Later | Two costs of one kind both have “receipt 1” | fixed |
+| 2026-12-29 | S98 slice 6 | architect | duplicated-rule | Later | “Costs can change” written again (also 3a, 3b) | fixed |
+| 2026-12-29 | S98 slice 6 | ux, accessibility | accessibility | Later | Closing an approval’s receipts closes the approval | fixed |
+| 2026-12-29 | S98 slice 6 | accessibility | accessibility | Later | Receipts link’s label lacks the amount | fixed |
+| 2026-12-29 | S98 slice 6 | wording | wording | Later | Removed-cost refusal and Clear description | fixed |
+| 2026-12-29 | S98 slice 6 | security | design-mismatch | Later | Clear during a claim’s hold waits for linking; said in the area doc | fixed |
+| 2026-12-29 | S98 slice 6 | tests | test-gap | Later | Administrator and older-API receipts untested (the lead’s page still is) | open |
+| 2026-12-29 | S98 slice 6 | ux | scope-value | Later | Dialog closes after each receipt | open |
+| 2026-12-29 | S98 slice 6 | accessibility | accessibility | Later | File button 36px high on phones | fixed |
+| 2026-12-29 | S98 slice 6 | architect | duplicated-rule | Later | Hand-written PDF or photo checks; copied file response helper | open |
 
 ## Proposed checks
 
@@ -2189,3 +2205,9 @@ From S99 slice 2 (Dec 29):
 - **role-scope:** built for the register: the emergency administrator's answers are compared with and without RingCentral's copy (register-says.integration); the same for the other pages they read (S75 slice 1, S89 slice 2b).
 - **missing-state:** every Check by hand row in the lineOf table has a button, a named other half or an instruction, and the save accepts each offered answer (S99 design, S99 slice 2).
 - **wording:** built for own-user rows (says-words.test.ts): reason × own user × people here; no row says both on and off, or both on and don't turn it off (S99 slices 1 and 2).
+
+From S98 slice 6 (Dec 29):
+- **design-mismatch:** a script that fails on an `<a href>` to a web server `/file` or `/download` route; use the shared viewer or `DownloadButton`.
+- **limit-accounting, test-gap:** every limited route's refusals go through `expectRefusalSpendsNothing`, receipts included (S76 slice 2, S98 slices 4, 5a and 6).
+- **accessibility:** the proposed “controls under 40px at 390px” also covers file buttons (S94 design, S95 slice 1, S98 slice 6).
+- **db-integrity:** one shared test helper that makes a commit's answer fail after saving, and expects the row and its file to stay; build it if it repeats.

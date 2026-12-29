@@ -344,9 +344,12 @@ describe('live demo records', () => {
       const list = loadRecoveryListSchema.parse(await read('load-recoveries?status=ALL', role));
       assert.deepEqual([...new Set(list.items.map(item => item.status))].sort(), ['AMOUNTS', 'FINDING', 'FINISHED', 'NEW', 'NOT_NEEDED', 'ON_THE_WAY']);
       for (const item of list.items) valid(loadRecoveryDetailSchema, await read(`load-recoveries/${item.id}`, role), item.numberLabel);
+      // An older API has no receipts, and ones that can't be read leave the page without them.
+      const one = await read(`load-recoveries/${list.items[0].id}`, role) as Record<string, unknown>, { receipts, ...older } = one;
+      assert.ok(receipts); assert.equal(loadRecoveryDetailSchema.parse(older).receipts, undefined); assert.equal(loadRecoveryDetailSchema.parse({ ...older, receipts: { items: 'x' } }).receipts, null);
       // Every receipt is on one of its costs, opens, and is for these roles only.
       const kept = (await Promise.all(list.items.map(async item => ((await read(`load-recoveries/${item.id}`, role)) as RecoveryDetail).receipts!.items.filter(one => !one.clearedAt).map(one => `load-recoveries/${item.id}/receipts/${one.id}/file`)))).flat();
-      assert.ok(kept.length > 3); for (const path of kept) { assert.equal((await demoResponse('GET', path, role)).status, 200); assert.equal((await demoResponse('GET', path, 'DISPATCHER_MANAGER')).status, 403); }
+      assert.ok(kept.length > 3); for (const path of kept) { const file = await demoResponse('GET', path, role); assert.deepEqual([file.status, file.headers.get('content-type')], [200, 'application/pdf']); assert.equal((await demoResponse('GET', path, 'DISPATCHER_MANAGER')).status, 403); }
       for (const item of list.items) assert.equal((await demoResponse('POST', `load-recoveries/${item.id}/amounts/calculate`, role, '{}')).status, 200, item.numberLabel);
       assert.equal((await demoResponse('GET', 'access/loadrecovery', role)).status, 200, role);
     }

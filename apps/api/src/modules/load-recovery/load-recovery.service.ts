@@ -16,7 +16,7 @@ import type { ClearNoteDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRec
 import { LoadRecoveryReceiptsService } from './receipts.service';
 import { addRecovery, checkedDetails, dispatchersSql, FROM, likeOf, MCS, NUMBER_SQL, orderOf, PAGE_SIZE, RECOVERY_FIELDS, sameLoadSql, tabCounts, TAB_SQL } from './rows';
 import { LoadRecoveryStopsService } from './stops.service';
-import { addEvent, BUSY, freeDrivers, type LoadRecoveryRow, lockRecovery, movedVersion, NAME, type Q, requireLoadRecovery, same, sameSql } from './store';
+import { addEvent, BUSY, costsOpen, freeDrivers, type LoadRecoveryRow, lockRecovery, movedVersion, NAME, type Q, requireLoadRecovery, same, sameSql } from './store';
 
 const COLUMNS = `r.id, r.number, r.status, r.problem, r."problemReason", r.note, r."stoppedAt", r."exactPlace", r.origin, r."deliversTo", r."loadNumber", r.broker,
  to_char(r."deliveryDue", 'YYYY-MM-DD"T"HH24:MI') AS "deliveryDue", r."claimNumber", r."mcId", m.name AS mc, r."dispatcherId", r."dispatcherRemoved", ${NAME('x')} AS dispatcher,
@@ -106,7 +106,7 @@ export class LoadRecoveryService {
   return { recovery: { ...row, numberLabel: loadRecoveryNumber(row.number) }, ...approving, events: (events as (Typed & { clearable: boolean })[]).map(event => event.clearable && someoneElse(event) ? { ...event, clearable: false, someoneElse: true } : event), warnings, mine: row.managerId === user.id, receipts, asked: row.status === 'FINDING' ? asked : [], given, driving, earlier, stretch, route, offer: miles && offerOf(miles), firstPayCents: (row.deliveredAt && money.amounts?.people[0].byMilesCents) || firstPayOf(row), money,
    // Whose truck stopped last: another driver can take the load by driving it, and the broker is asked about any other truck or MC.
    stopped: { ...stopped, mc: stopped.mcId === row.mcId ? row.mc : earlier.find(one => one.id === stopped.id)?.mc ?? null },
-   can: { notNeeded: ['NEW', 'FINDING'].includes(row.status) && !earlier.length && !money.costs.length, putBack, editAmounts: settling || ['FINDING', 'ON_THE_WAY'].includes(row.status), approve: settling, reopen: finished(row) } };
+   can: { notNeeded: ['NEW', 'FINDING'].includes(row.status) && !earlier.length && !money.costs.length, putBack, editAmounts: costsOpen(row.status), approve: settling, reopen: finished(row) } };
  }
 
  /** New load recovery: whoever starts it is its recovery manager, and it begins in Finding a driver. */

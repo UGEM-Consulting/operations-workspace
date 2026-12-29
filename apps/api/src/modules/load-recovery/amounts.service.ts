@@ -5,7 +5,7 @@ import { type Amounts, type ChoiceAbout, COMPANY, FIRST, OWNER, type Who } from 
 import { type DriverRow, first, firstDriver, hadLoad } from './holders';
 import { findEstimate, fromOf, lastStretch, namedEstimate, recordMiles, settleMiles, type Split, splitOf } from './estimates';
 import type { AmountsDto, BrokerDto } from './load-recovery.dto';
-import { addEvent, changeRecovery, type LoadRecoveryRow, type Q, requireLoadRecovery, type Saved } from './store';
+import { addEvent, changeRecovery, type LoadRecoveryRow, type Q, requireCostsOpen, requireLoadRecovery, type Saved } from './store';
 import { type Broker, brokerOf, centsOf, changeLoad, CHOSEN, COSTS, type SavedChoice, type SavedCost, savedState, type State, type Worked, workOut } from './worked';
 
 const stored = (who: Who) => [FIRST, COMPANY, OWNER].includes(who) ? [who, null] : ['DRIVER', who];
@@ -41,7 +41,7 @@ export class LoadRecoveryAmountsService {
 
  async save(user: User, id: string, dto: AmountsDto): Promise<Saved> {
   return changeRecovery(this.db, user, id, dto.version, async (em, recovery) => {
-   this.open(recovery);
+   requireCostsOpen(recovery);
    const sam = await firstDriver(em, id), rows = await hadLoad(em, id), { next, missing } = this.typed(recovery, dto, rows), miles = next.drivers.reduce((sum, driver) => sum + (driver.miles ?? 0), next.firstMiles ?? 0);
    if (rows.length && (next.priceCents === null || next.wholeMiles === null || next.firstMiles === null)) missing.unshift('Another driver or a carrier has had the load, so the price and miles can’t be empty.');
    if (recovery.status !== 'AMOUNTS' && next.wholeMiles !== null && next.firstMiles !== null && miles >= next.wholeMiles) missing.push('The miles driven must be fewer than the whole trip.');
@@ -60,15 +60,11 @@ export class LoadRecoveryAmountsService {
  /** What the broker was asked, or answered, from its own dialogs. */
  async broker(user: User, id: string, dto: BrokerDto): Promise<Saved> {
   return changeLoad(this.db, user, id, dto.version, async (em, recovery) => {
-   this.open(recovery);
+   requireCostsOpen(recovery);
    const missing: string[] = [], next = this.brokerTyped(recovery, dto, missing);
    if (missing.length) throw new BadRequestException(missing);
    if (!(await this.saveBroker(em, user, recovery, next))) return false;
   });
- }
-
- private open(recovery: LoadRecoveryRow) {
-  if (!['FINDING', 'ON_THE_WAY', 'AMOUNTS'].includes(recovery.status)) throw new ConflictException(recovery.status === 'NEW' ? 'Press Start to work on it first.' : recovery.status === 'FINISHED' ? 'These amounts were approved. To change them, choose Reopen the amounts first.' : 'This load recovery was marked as not needed.');
  }
 
  /** The form over what is saved: what it would be, and what is missing before it can be saved. */
