@@ -219,6 +219,11 @@ One row of each kind, for the fictional MCs already there, the People tab with t
 ### Slices
 Each goes through review, dev, staging and main on its own.
 1. **One rule** (1 to 2 days): the two shared functions, with a table test of every register state against every read state. The register doesn't change yet. The table test includes a staff sign-in kept from dispatch and a number whose user's email was handed on. The compare pages change in five ways: an address that is now someone else's isn't listed as "left, still active"; nor is an account IT answered for after the last read; a leaver's account that isn't in Google is a difference only while someone here uses it, as RingCentral's already is; Compared with RingCentral also lists a leaver's own user that is on while their number is off, moved or gone, so every red row has something to open; and Compared with Google keeps showing the last good read, with its time and why, of an account whose checks are on but whose key is refused, untested or unreadable (Compared with RingCentral already does). Reading Google and the Google buttons still need a working key.
+   As built (Dec 29, 2026), where the sheet left a choice:
+   - Google: a leaver’s address that is now an alias of an account nobody here has counts as their own account, renamed. Section 88 dropped that row.
+   - RingCentral: a number held only through a closed account at another company, on a user with an unrelated email, stays that user’s (section 88), as this slice changes five things only.
+   - A leaver’s own user is one row by RingCentral’s user id, with the recorded number beside it. It isn’t listed when a company line is on it, or when no number was ever recorded for the person and the user has none.
+   - Left to slice 2: users behind a "Still on" row kept past the 30-day clearing, and a checklist’s newer "not in Google".
 2. **The register's states** (2 to 3 days): the states, the three lists, the alerts and the emergency administrator's view. Record as closed stays where a read can't check, and on an account at another company that is off while its record is open (slice 3 turns that into Close the record).
 3. **Confirm it's off** (1 to 2 days): the new names and windows, Close the record, the refusal and the CSV.
 4. **The home page** (about 1 day): the two new rows.
