@@ -12,7 +12,7 @@ import { approvalsOf, clearReasons, clearsSomeoneElse, finished, type Typed } fr
 import { LoadRecoveryDriversService } from './drivers.service';
 import { first, firstDriver, HAD_LOAD, holder, lastStopped, milesBy } from './holders';
 import type { ClearNoteDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, NewLoadRecoveryDto, NotNeededDto, UpdateLoadRecoveryDto } from './load-recovery.dto';
-import { addRecovery, checkedDetails, dispatchersSql, FROM, likeOf, MCS, NUMBER_SQL, OPEN, orderOf, PAGE_SIZE, RECOVERY_FIELDS, tabCounts, TAB_SQL } from './rows';
+import { addRecovery, checkedDetails, dispatchersSql, FROM, likeOf, MCS, NUMBER_SQL, orderOf, PAGE_SIZE, RECOVERY_FIELDS, sameLoadSql, tabCounts, TAB_SQL } from './rows';
 import { LoadRecoveryStopsService } from './stops.service';
 import { addEvent, BUSY, freeDrivers, type LoadRecoveryRow, lockRecovery, movedVersion, NAME, type Q, requireLoadRecovery, same, sameSql } from './store';
 
@@ -76,7 +76,7 @@ export class LoadRecoveryService {
  private async matches(typed: { [K in 'driverName' | 'phone' | 'truckNumber' | 'loadNumber' | 'mcId']?: string | null }, excludeId: string | null) {
   const load = same(typed.loadNumber), name = same(typed.driverName), truck = same(typed.truckNumber), digits = phoneKey(typed.phone), phone = digits && digits.length >= 7 ? digits : null;
   const [reported, busy]: [{ id: string; number: number }[], { id: string; number: number; name: string; truckNumber: string | null; sameName: boolean; samePhone: boolean; sameTruck: boolean }[]] = await Promise.all([
-   load && typed.mcId ? this.db.query(`SELECT r.id, r.number FROM load_recoveries r WHERE r.status IN ${OPEN} AND r."mcId" = $1 AND ${sameSql('r."loadNumber"')} = $2 AND r.id IS DISTINCT FROM $3::uuid ORDER BY r.number LIMIT 5`,
+   load && typed.mcId ? this.db.query(`SELECT r.id, r.number FROM load_recoveries r WHERE ${sameLoadSql('$1', '$2')} AND r.id IS DISTINCT FROM $3::uuid ORDER BY r.number LIMIT 5`,
     [typed.mcId, load, excludeId]) : [],
    name || truck || phone ? // One line for each recovery: its first driver and its recovery driver can both be busy on one truck.
     this.db.query(`SELECT * FROM (SELECT DISTINCT ON (id) * FROM (SELECT r.id, r.number, d.name, d."truckNumber", coalesce(${sameSql('d.name')} = $1::text, false) AS "sameName", coalesce(${phoneSqlOf('d.phone')} = $2::text, false) AS "samePhone",

@@ -26,7 +26,7 @@ Section 98, approved by the user on Dec 28, 2026, and built in slices. The rules
 - **Who gets them:** the group; every active recovery manager while none is linked or the bot was removed (`RECOVERY_ALERT_RECIPIENTS_SQL`). An administrator can choose people or both, as for the other alerts. Never the GM.
 - **Still true when sent** (OPEN_SQL in groups.ts, for both outboxes): LR_NEW while the load still needs someone (not once it is delivered, not delivered or Not needed); the other two only while the history's last word on the load is that one, so putting it back stops them.
 - **When the group doesn't get one** (the bot removed, the group unlinked or replaced, or five failed tries, also when the API stopped during the fifth), the recovery managers' own are queued in the same step (`queueRecoveryInstead`), once each, and sent at once. They carry the group copy's time, so System health reads them as one alert.
-- **Residual risk, slice 4:** it must not reach production in the same deploy as slice 1b: an older API would send the new kinds as blank messages.
+- **Residual risk, slices 1b and 4 in one deploy (staging and production):** give nobody the Recovery manager role and link no Load recovery group until /api/health answers with the new commit and the older API has stopped. With neither, no message is queued, so an older API has none to send blank. For the few minutes until the new web is live, the menu item opens "Page not found".
 
 ### Slice 2a (built Dec 29, 2026)
 - **API:** `drivers.service.ts` (price and miles, drivers asked, giving the load, how it ended), `store.ts` (the lock, version and event every change shares) and `amounts.ts` (every amount, in whole cents). Migration LoadRecoveryDrivers1794020000000.
@@ -85,6 +85,9 @@ Section 98, approved by the user on Dec 28, 2026, and built in slices. The rules
 - **Report a stopped load** (POST load-recoveries/report) makes a NEW one with no recovery manager; its driver is busy at once. No load number is needed, price, miles and claim number aren't asked, and a team lead must name one of their dispatchers. The page is /load-recovery/report; it was drawn as a dialog, and is a page like New load recovery so a long form isn't lost.
 - **The same load:** readers are told of an open recovery with the same load number and MC, never who is busy. A team lead is told without its number when it isn't theirs (`elsewhere`), and nothing until one of their dispatchers is chosen.
 - **Search and counts** use only what the list shows them: the number, load, broker, first driver and who has the load now.
+- **At most 20 reports an hour** from one person (`login_attempts`, counted in the report's own transaction, so a refused one uses none up); the 21st answers 429.
+- **A team lead with no team** gets `noTeam` and a page that says so; without an active dispatcher, the report page says whom to call instead of showing a form that can't be sent.
+- **Safety's reason on a step** is read from the driver's row, and a first driver who stops again writes over theirs: only the newest FIRST_STOPPED_AGAIN shows one.
 - **Notes** by readers are always shared and work in every state.
 - **The number beside the menu item** (`waitingCount`) is New plus Amounts to approve, for `LOAD_RECOVERY_ROLES` only.
 - **Demo:** demo/load-recovery-readers.ts. The team lead sees Falcon's dispatchers' loads, so not LR-0008 and LR-0012.

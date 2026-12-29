@@ -341,6 +341,7 @@ describe('live demo records', () => {
     for (const role of ['DISPATCHER_MANAGER', 'TEAM_LEAD', 'SAFETY_MANAGER', 'SAFETY_STAFF']) {
       valid(loadRecoveryOptionsSchema, await read('load-recoveries/options', role), 'options');
       const list = loadRecoveryListsSchema.parse(await read('load-recoveries?status=ALL', role)); assert.ok('reader' in list); counts[role] = list.total;
+      if (!role.startsWith('SAFETY_')) assert.doesNotMatch(JSON.stringify(list), /problemReason|firstStopReason|HOURS/, role);
       for (const item of list.items) {
         const page = loadRecoveryDetailsSchema.parse(await read(`load-recoveries/${item.id}`, role)); assert.ok('reader' in page);
         assert.doesNotMatch(JSON.stringify(page), /Cents|555-01|exactPlace|"phone|wholeMiles|Hotel|Medical|cancelled/, item.numberLabel);

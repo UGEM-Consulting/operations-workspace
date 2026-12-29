@@ -73,7 +73,7 @@ integration('Load recovery for those who report and read it (disposable PostgreS
     [{ id: blue }] = await db.query(`INSERT INTO teams (name, "nameKey", "mcId") VALUES ('Blue team', 'blue team', $1) RETURNING id`, [northwind]);
   }, 30000);
   beforeEach(async () => {
-    await db.query(`UPDATE load_recoveries SET "stoppedDriverId" = NULL`); for (const table of ['load_recovery_told', 'load_recovery_approvals', 'load_recovery_events', 'load_recovery_choices', 'load_recovery_costs', 'load_recovery_drivers', 'load_recoveries', 'notification_deliveries', 'member_assignments']) await db.query(`DELETE FROM ${table}`);
+    await db.query(`UPDATE load_recoveries SET "stoppedDriverId" = NULL`); for (const table of ['load_recovery_told', 'load_recovery_approvals', 'load_recovery_events', 'load_recovery_choices', 'load_recovery_costs', 'load_recovery_drivers', 'load_recoveries', 'telegram_group_deliveries', 'telegram_groups', 'notification_deliveries', 'member_assignments', 'login_attempts']) await db.query(`DELETE FROM ${table}`);
     for (const [member, team] of [[mine, red], [other, blue]]) await db.query(`INSERT INTO member_assignments ("memberId", "mcId", "teamId", "startedAt") VALUES ($1, $2, $3, now())`, [member, northwind, team]);
   });
   afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await clearTables(db, 'TRUNCATE load_recoveries, teams, dispatch_members, mcs, users CASCADE'); await db.destroy(); } });
@@ -107,12 +107,13 @@ integration('Load recovery for those who report and read it (disposable PostgreS
   it('shows a team lead only recoveries whose dispatcher is in their team now, on the list, the page and in notes', async () => {
     const own = await report(), theirs = await report({ dispatcherId: other, loadNumber: '9' }), nobody = await report({ dispatcherId: '', loadNumber: '8' });
     const ids = async (key: Key, query = '') => (await get(query, key)).items.map((item: Row) => item.id);
-    expect(await ids('lead')).toEqual([own.id]); expect((await get('', 'lead')).counts).toEqual({ OPEN: 1, FINISHED: 0, NOT_NEEDED: 0, ALL: 1 }); expect(await ids('manager')).toHaveLength(3); expect(await ids('safety')).toHaveLength(3);
+    expect(await ids('lead')).toEqual([own.id]); expect((await get('', 'lead')).noTeam).toBe(false); expect((await get('', 'manager')).noTeam).toBe(false); expect((await get('', 'lead')).counts).toEqual({ OPEN: 1, FINISHED: 0, NOT_NEEDED: 0, ALL: 1 }); expect(await ids('manager')).toHaveLength(3); expect(await ids('safety')).toHaveLength(3);
     for (const id of [theirs.id, nobody.id, randomUUID()]) { await read(`/${id}`, 'lead', 404); await send('post', `/${id}/notes`, { note: 'Fictional' }, 404, 'lead'); }
+    expect(await db.query(`SELECT 1 FROM load_recovery_events WHERE kind = 'NOTE'`)).toEqual([]);
     // It follows the dispatcher: into the team, out of it, and when the lead leads another one.
     await db.query(`UPDATE member_assignments SET "teamId" = $1 WHERE "memberId" = $2`, [red, other]); expect((await ids('lead')).sort()).toEqual([own.id, theirs.id].sort());
     await db.query(`UPDATE member_assignments SET "endedAt" = now() WHERE "memberId" = $1`, [mine]); expect(await ids('lead')).toEqual([theirs.id]); await read(`/${own.id}`, 'lead', 404);
-    await db.query(`UPDATE teams SET "leadMemberId" = NULL`); expect(await ids('lead')).toEqual([]); await read(`/${theirs.id}`, 'lead', 404); expect((await get('/options', 'lead')).dispatchers).toEqual([]);
+    await db.query(`UPDATE teams SET "leadMemberId" = NULL`); expect(await get('', 'lead')).toMatchObject({ noTeam: true, items: [], total: 0 }); await read(`/${theirs.id}`, 'lead', 404); expect((await get('/options', 'lead')).dispatchers).toEqual([]);
     await db.query(`UPDATE teams SET "leadMemberId" = (SELECT id FROM dispatch_members WHERE "accountUserId" = $1) WHERE id = $2`, [users.lead.id, red]);
   });
 
@@ -143,7 +144,10 @@ integration('Load recovery for those who report and read it (disposable PostgreS
     const dispatch = await get(`/${id}`, 'manager'), lead = await get(`/${id}`, 'lead'), safety = await get(`/${id}`, 'safety');
     for (const page of [dispatch, lead, safety, await get('?status=ALL', 'manager'), await get('?status=ALL', 'safety')]) for (const word of PRIVATE) expect(JSON.stringify(page).replace(/"[0-9a-f-]{36}"|"\d{4}-\d\d-\d\dT[^"]*"/g, '')).not.toContain(word);
     expect(Object.keys(dispatch).sort()).toEqual(['events', 'reader', 'recovery']); expect(lead.recovery).toEqual(dispatch.recovery);
-    expect(Object.keys(dispatch.recovery).sort()).toEqual(['asked', 'broker', 'createdAt', 'createdBy', 'deliveredAt', 'deliversTo', 'deliveryDue', 'dispatcher', 'dispatcherRemoved', 'driverName', 'expectedAt', 'firstDrives', 'firstStopProblem', 'firstStoppedAt', 'givenKind', 'givenTo', 'givenTruck', 'id', 'late', 'loadNumber', 'manager', 'mc', 'note', 'number', 'numberLabel', 'origin', 'problem', 'status', 'stoppedAt', 'trailerNumber', 'truckNumber', 'truckType'].sort());
+    // The list is a query of its own, so its fields are checked too; Safety's page has the two reasons more, and nothing else.
+    const FIELDS = ['asked', 'broker', 'createdAt', 'createdBy', 'deliveredAt', 'deliversTo', 'deliveryDue', 'dispatcher', 'dispatcherRemoved', 'driverName', 'expectedAt', 'firstDrives', 'firstStopProblem', 'firstStoppedAt', 'givenKind', 'givenTo', 'givenTruck', 'id', 'late', 'loadNumber', 'manager', 'mc', 'note', 'number', 'numberLabel', 'origin', 'problem', 'status', 'stoppedAt', 'trailerNumber', 'truckNumber', 'truckType'].sort();
+    expect(Object.keys(dispatch.recovery).sort()).toEqual(FIELDS); expect(Object.keys(safety.recovery).sort()).toEqual([...FIELDS, 'problemReason', 'firstStopReason'].sort());
+    for (const key of READERS) expect([key, Object.keys((await get('?status=ALL', key)).items[0]).sort()]).toEqual([key, FIELDS]);
     expect(dispatch.recovery).toMatchObject({ status: 'AMOUNTS', givenTo: 'Granite Haul', givenKind: 'CARRIER', givenTruck: null, expectedAt: '2026-12-29T09:00', broker: 'Fictional Brokerage', deliveredAt: '2026-01-02T08:00', firstDrives: false });
     expect(dispatch.events.map((event: Row) => event.kind)).toEqual(['DELIVERED', 'CARRIER_GIVEN', 'PUT_BACK', 'NOT_DELIVERED', 'DRIVER_STOPPED', 'DRIVER_CHANGED', 'NOTE', 'LOAD_GIVEN', 'STARTED', 'REPORTED']);
     const find = (page: Row, kind: string) => (page.events as Row[]).find(event => event.kind === kind)!;
@@ -151,6 +155,34 @@ integration('Load recovery for those who report and read it (disposable PostgreS
     // Why a driver can't go on, and who in Safety was asked, are only Safety's.
     for (const word of ['HEALTH', 'HOURS', 'Morgan Hale', 'safetyOk', 'problemReason', 'firstStopReason']) for (const page of [dispatch, lead]) expect(JSON.stringify(page)).not.toContain(word);
     expect(safety.recovery).toMatchObject({ problem: 'DRIVER', problemReason: 'HEALTH' }); expect(find(safety, 'LOAD_GIVEN')).toMatchObject({ driver: 'Jo Kim', safety: 'Morgan Hale', metadata: { safetyOk: true, truckNumber: '207' } }); expect(find(safety, 'DRIVER_STOPPED').metadata).toEqual({ problem: 'DRIVER', reason: 'HOURS' }); expect(find(dispatch, 'DRIVER_STOPPED').metadata).toEqual({ problem: 'DRIVER' });
+  });
+
+  it('keeps a claim number a recovery manager linked from every reader', async () => {
+    const { id } = await report({ problem: 'ACCIDENT' }), { stoppedAt: _at, origin: _from, deliversTo: _to, ...details } = form({ problem: 'ACCIDENT', claimNumber: 'C-0013' });
+    await step(id, 'patch', '', details); expect((await get(`/${id}`)).recovery.claimNumber).toBe('C-0013');
+    for (const key of READERS) for (const path of ['', `/${id}`]) expect(JSON.stringify(await get(path, key))).not.toMatch(/C-0013|claimNumber/);
+  });
+
+  it('shows Safety a reason only on the stop it belongs to, when the first driver stopped more than once', async () => {
+    const { id } = await report(); await step(id, 'post', '/start', {}); await step(id, 'patch', '/price-miles', START);
+    const again = async (over: Row) => { await step(id, 'post', '/first-continues', { expectedAt: '2026-12-29T09:00', truckNumber: '112', truckType: 'SEMI', safetyUserId: users.director.id, safetyOk: true, hoursOk: true, brokerOk: true }); await step(id, 'post', '/first-stopped', { stoppedAt: 'Des Moines, IA', ...over }); };
+    const stops = async (key: Key) => (await get(`/${id}`, key)).events.filter((event: Row) => event.kind === 'FIRST_STOPPED_AGAIN').map((event: Row) => event.metadata);
+    await again({ problem: 'DRIVER', problemReason: 'HOURS', miles: '600' }); expect(await stops('safety')).toEqual([{ problem: 'DRIVER', reason: 'HOURS' }]);
+    await again({ problem: 'DRIVER', problemReason: 'HEALTH', miles: '700' }); expect(await stops('safety')).toEqual([{ problem: 'DRIVER', reason: 'HEALTH' }, { problem: 'DRIVER' }]);
+    expect(await stops('manager')).toEqual([{ problem: 'DRIVER' }, { problem: 'DRIVER' }]);
+    await again({ problem: 'TRUCK', miles: '800' }); expect(await stops('safety')).toEqual([{ problem: 'TRUCK' }, { problem: 'DRIVER' }, { problem: 'DRIVER' }]);
+  });
+
+  it('refuses one person’s 21st report in an hour, counting only those that were saved', async () => {
+    await send('post', '/report', form({ stoppedAt: '' }), 400, 'lead'); await send('post', '/report', form({ dispatcherId: other }), 404, 'lead'); await send('post', '/report', form({ mcId: randomUUID() }), 400, 'lead');
+    for (let made = 0; made < 20; made++) await report({ loadNumber: String(made) }, 'lead');
+    for (let tries = 0; tries < 2; tries++) expect((await send('post', '/report', form(), 429, 'lead')).body.message).toBe('You have sent many reports. Call a recovery manager.');
+    expect((await get('?status=ALL')).total).toBe(20); expect(await told()).toHaveLength(20); await report({}, 'manager');
+  });
+
+  it('sends a report to the linked group instead of its managers', async () => {
+    await db.query(`INSERT INTO telegram_groups ("chatId", purpose, "linkedBy", "helpOn") VALUES ('-9811', 'LOAD_RECOVERY', $1, false)`, [users.admin.id]);
+    await report(); expect(await db.query('SELECT kind FROM telegram_group_deliveries')).toEqual([{ kind: 'LR_NEW' }]); expect(await told()).toEqual([]);
   });
 
   it('never answers a step it doesn’t know, or one about the amounts', async () => {

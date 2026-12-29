@@ -62,7 +62,7 @@ export interface ReaderDetail { reader: true; recovery: ReaderRow; events: Reade
 /** What a step's words are made of. */
 type Step = Omit<RecoveryEvent, 'clearReason' | 'clearable'>;
 export type ReaderEvent = Step & { /** The reader's own step. */ own: boolean };
-export interface ReaderList extends Omit<RecoveryList, 'items'> { reader: true; items: ReaderRow[] }
+export interface ReaderList extends Omit<RecoveryList, 'items'> { reader: true; /** A team lead who leads no team now. */ noTeam?: boolean; items: ReaderRow[] }
 export interface Choice { id: string; name: string }
 export interface RecoveryOptions { /** They report a stopped load; they don't start one. */ reader?: boolean; /** A team lead: only their teams' dispatchers, and one is needed. */ needsDispatcher?: boolean; mcs: Choice[]; dispatchers: Choice[]; /** Who in Safety can be named as asked. */ safety: (Choice & { role: string })[] }
 

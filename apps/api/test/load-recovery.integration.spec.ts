@@ -215,7 +215,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
 
   it('gives an account the role from Staff accounts', async () => {
     const made = await agents.admin.post('/api/users').set(headers).send({ firstName: 'Noa', lastName: 'Example', email: 'lr.noa@example.test', role: Role.RECOVERY_MANAGER }).expect(201);
-    expect((await db.query(`SELECT role FROM users WHERE email = 'lr.noa@example.test'`))[0].role).toBe(Role.RECOVERY_MANAGER); expect(made.body).toBeTruthy();
+    expect((await db.query(`SELECT role FROM users WHERE email = 'lr.noa@example.test'`))[0].role).toBe(Role.RECOVERY_MANAGER); expect(made.body.role ?? made.body.user?.role).toBe(Role.RECOVERY_MANAGER);
     await db.query(`DELETE FROM users WHERE email = 'lr.noa@example.test'`);
   });
 

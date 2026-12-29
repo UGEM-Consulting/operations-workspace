@@ -1449,6 +1449,20 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-29 | S98 slice 3b | accessibility | accessibility | Later | Link underline only on hover; Clear name’s label | fixed |
 | 2026-12-29 | S98 slice 3b | ux | demo-gap | Later | Two approve dialog states not in the demo | open |
 | 2026-12-29 | S98 slice 3b | tests | test-gap | Later | No form-values rows for how and said | fixed |
+| 2026-12-29 | S98 slice 4 | engineer | missing-state | Should fix | Staff accounts’ role list leaves out Recovery manager | fixed |
+| 2026-12-29 | S98 slice 4 | architect, database, engineer | deploy-overlap | Should fix | Sheet forbids 1b and 4 in one deploy; the staging list does it | fixed |
+| 2026-12-29 | S98 slice 4 | security, tests, architect, ux, wording, engineer | limit-accounting | Should fix | The sheet’s 20 reports an hour isn’t built | fixed |
+| 2026-12-29 | S98 slice 4 | ux, wording | missing-state | Should fix | A team lead with no dispatchers gets a form that can’t be sent | fixed |
+| 2026-12-29 | S98 slice 4 | wording | wording | Should fix | The recovery manager’s bare name reads as the driver found | fixed |
+| 2026-12-29 | S98 slice 4 | wording, engineer | wording | Should fix | Readers’ driver card untrue once the load ended | fixed |
+| 2026-12-29 | S98 slice 4 | tests | test-gap | Should fix | Readers’ list rows and Safety’s page have no fixed field list; claim number check can’t fail | fixed |
+| 2026-12-29 | S98 slice 4 | privacy, engineer | privacy-scope | Should fix | An older stop shows a later stop’s reason | fixed |
+| 2026-12-29 | S98 slice 4 | architect | role-scope | Later | isSafety is “not Dispatch, not team lead” | fixed |
+| 2026-12-29 | S98 slice 4 | tests | test-gap | Later | No test from a report to a linked group’s row | fixed |
+| 2026-12-29 | S98 slice 4 | tests | test-gap | Later | Changing an account to the role untested | open |
+| 2026-12-29 | S98 slice 4 | architect | duplicated-rule | Later | “Same load” SQL in two services | fixed |
+| 2026-12-29 | S98 slice 4 | ux | missing-state | Later | A reporter can’t correct the phone or exact place | open |
+| 2026-12-29 | S98 slice 4 | wording | wording | Later | Add note leaves out the GM and administrators | fixed |
 
 ## Proposed checks
 
@@ -1706,6 +1720,11 @@ From S98 slice 3a (Dec 29):
 - **privacy-scope:** every free-text Why or note field in Load recovery has the “No medical details” hint (also S98 slice 2b).
 - **duplicated-rule:** one table test over every route that changes pay, miles, price or the broker’s answer: no saved choice has a zero amount after it; built with the fixes, add a new route to it.
 - **wording:** the proposed expected sentence in form-values.json also catches the miles message that drifted (also S98 slices 1a, 2a and 2b).
+
+From S98 slice 4 (Dec 29):
+- **test-gap, privacy-scope:** build "Fields sent only to some roles" (above): role by route, list and detail, with the exact keys each gets (third time).
+- **deploy-overlap:** the "same deploy" script (below) again; it wouldn't catch a staging list that contradicts the rule.
+- **missing-state:** built with the fixes: features/users/roles.test.ts, every role in the API's list is offered in Staff accounts.
 
 From S98 slice 3b (Dec 29):
 - **test-gap:** build the proposed check that fails when a load recovery DTO field has no row in form-values.json (S98 slices 2a, 3a, 3b).

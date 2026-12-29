@@ -2,11 +2,13 @@ import { BadRequestException } from '@nestjs/common';
 import type { User } from '../users/user.entity';
 import { HAS_LOAD } from './holders';
 import type { LoadRecoveryDetailsDto } from './load-recovery.dto';
-import { addEvent, type LoadRecoveryRow, NAME, type Q } from './store';
+import { addEvent, type LoadRecoveryRow, NAME, type Q, sameSql } from './store';
 
 // What the pages of those who work on a recovery and of those who only read it share: the tabs, the order, the tables and how a new one is saved.
 export const PAGE_SIZE = 25;
 export const OPEN = `('NEW','FINDING','ON_THE_WAY','AMOUNTS')`;
+/** The same load: an open recovery under that MC with that load number, given as same() reads it. */
+export const sameLoadSql = (mc: string, load: string) => `r.status IN ${OPEN} AND r."mcId" = ${mc} AND ${sameSql('r."loadNumber"')} = ${load}`;
 export const TAB_SQL = { OPEN: `r.status IN ${OPEN}`, FINISHED: `r.status = 'FINISHED'`, NOT_NEEDED: `r.status = 'NOT_NEEDED'`, ALL: 'true' };
 // Open: new reports first, then loads not delivered yet by when they are due, then amounts to approve, the oldest first.
 const OPEN_ORDER = `CASE r.status WHEN 'NEW' THEN 0 WHEN 'AMOUNTS' THEN 2 ELSE 1 END, CASE WHEN r.status IN ('FINDING','ON_THE_WAY') THEN r."deliveryDue" END NULLS LAST, r.number`;

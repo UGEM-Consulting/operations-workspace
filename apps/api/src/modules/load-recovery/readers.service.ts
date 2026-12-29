@@ -1,16 +1,19 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { attemptKey, countAttempt } from '../auth/attempts';
 import { ledTeams } from '../dispatch/create-member';
 import { NotificationsService } from '../updates/notifications.service';
-import { LOAD_RECOVERY_READERS, Role, type User, UserStatus } from '../users/user.entity';
+import { LOAD_RECOVERY_READERS, Role, SAFETY_READERS, type User, UserStatus } from '../users/user.entity';
 import type { LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, ReportLoadDto } from './load-recovery.dto';
 import { loadRecoveryNumber } from './number';
-import { addRecovery, checkedDetails, dispatchersSql, FROM, likeOf, MCS, NUMBER_SQL, OPEN, orderOf, PAGE_SIZE, tabCounts, TAB_SQL } from './rows';
-import { addEvent, NAME, type Q, same, sameSql } from './store';
+import { addRecovery, checkedDetails, dispatchersSql, FROM, likeOf, MCS, NUMBER_SQL, orderOf, PAGE_SIZE, sameLoadSql, tabCounts, TAB_SQL } from './rows';
+import { addEvent, NAME, type Q, same } from './store';
 
 export const isReader = (user: User) => LOAD_RECOVERY_READERS.includes(user.role);
 function requireReader(user: User) { if (user.status !== UserStatus.ACTIVE || !isReader(user)) throw new ForbiddenException(); }
-const isSafety = (user: User) => user.role !== Role.DISPATCHER_MANAGER && user.role !== Role.TEAM_LEAD;
+const isSafety = (user: User) => SAFETY_READERS.includes(user.role);
+/** One person's reports in an hour: past it, something is wrong and they should call. */
+const REPORTS_AN_HOUR = 20;
 
 /** Every field a reader gets, named here one by one: never an amount, an offer, a phone, the exact place, the claim, or who was only asked. */
 const COLUMNS = `r.id, r.number, r.status, r.problem, r.note, r."stoppedAt", r.origin, r."deliversTo", r."loadNumber", r.broker, to_char(r."deliveryDue", 'YYYY-MM-DD"T"HH24:MI') AS "deliveryDue", m.name AS mc,
@@ -28,7 +31,8 @@ const SHOWN: Record<string, readonly string[]> = { REPORTED: [], STARTED: [], ST
 const TOLD_CHANGES = ['truckNumber', 'truckType', 'expectedAt', 'carrier'];
 interface Event { id: string; kind: string; body: string | null; shared: boolean; metadata: Record<string, unknown>; driver: string | null; stopReason: string | null; safety: string | null; by: string | null; own: boolean; createdAt: Date; clearedAt: Date | null; clearedBy: string | null }
 
-function eventFor(event: Event, safety: boolean) {
+/** `reason`: whether the driver's row still holds this step's reason. */
+function eventFor(event: Event, safety: boolean, reason: boolean) {
  const keep = SHOWN[event.kind], { metadata } = event;
  if (!keep || event.kind === 'NOTE' && !event.shared || event.kind === 'NOTE_CLEARED' && metadata.what) return [];
  if (['DRIVER_CHANGED', 'CARRIER_CHANGED'].includes(event.kind) && !(Array.isArray(metadata.fields) && metadata.fields.some(field => TOLD_CHANGES.includes(String(field))))) return [];
@@ -36,7 +40,7 @@ function eventFor(event: Event, safety: boolean) {
  return [{ id: event.id, kind: event.kind, createdAt: event.createdAt, by: event.by, own: event.own, driver: event.driver, safety: asked ? event.safety : null, shared: event.shared, clearedAt: event.kind === 'NOTE' ? event.clearedAt : null, clearedBy: event.kind === 'NOTE' ? event.clearedBy : null,
   // Only a note's own words: every other typed text is a reason.
   body: event.kind === 'NOTE' ? event.body : null,
-  metadata: { ...Object.fromEntries(keep.filter(key => metadata[key] !== undefined).map(key => [key, metadata[key]])), ...(asked ? { safetyOk: true, truckNumber: metadata.truckNumber } : {}), ...(safety && metadata.problem === 'DRIVER' && event.stopReason ? { reason: event.stopReason } : {}) } }];
+  metadata: { ...Object.fromEntries(keep.filter(key => metadata[key] !== undefined).map(key => [key, metadata[key]])), ...(asked ? { safetyOk: true, truckNumber: metadata.truckNumber } : {}), ...(safety && reason && metadata.problem === 'DRIVER' && event.stopReason ? { reason: event.stopReason } : {}) } }];
 }
 
 /**
@@ -59,13 +63,14 @@ export class LoadRecoveryReadersService {
  }
 
  async list(user: User, query: LoadRecoveryListQuery) {
+  // noTeam: a team lead who leads no team now can neither see nor report any.
   const teams = await this.teams(this.db, user), tab = query.status ?? 'OPEN', search = query.search?.trim(), scope = LoadRecoveryReadersService.scope('r."dispatcherId"'), params: unknown[] = [teams, ...(search ? [likeOf(search)] : [])];
   // Only what the list shows them is searched, so a search never tells who was asked or who had the load before.
   const found = search ? `(concat_ws(' ', ${NUMBER_SQL}, r."loadNumber", r.broker) ILIKE $2 OR concat_ws(' ', d.name, d."truckNumber") ILIKE $2 OR concat_ws(' ', g.name, g."truckNumber") ILIKE $2)` : 'true';
   const [counts]: Record<keyof typeof TAB_SQL, number>[] = await this.db.query(`SELECT ${tabCounts} FROM ${FROM} WHERE ${scope} AND ${found}`, params);
   const total = counts[tab], pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE)), page = Math.min(query.page ?? 1, pageCount);
   const rows: { number: number }[] = await this.db.query(`SELECT ${COLUMNS} FROM ${FROM} WHERE ${scope} AND ${TAB_SQL[tab]} AND ${found} ORDER BY ${orderOf(tab)} LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`, params);
-  return { reader: true, items: rows.map(row => ({ ...row, numberLabel: loadRecoveryNumber(row.number) })), counts, page, pageCount, pageSize: PAGE_SIZE, total };
+  return { reader: true, noTeam: teams?.length === 0, items: rows.map(row => ({ ...row, numberLabel: loadRecoveryNumber(row.number) })), counts, page, pageCount, pageSize: PAGE_SIZE, total };
  }
 
  async options(user: User) {
@@ -80,7 +85,7 @@ export class LoadRecoveryReadersService {
   if (teams && dto.dispatcherId) await this.leads(this.db, teams, dto.dispatcherId);
   if (!load || !dto.mcId || teams && !dto.dispatcherId) return { reported: [], busy: [], elsewhere: false };
   const rows: { id: string; number: number; theirs: boolean }[] = await this.db.query(`SELECT r.id, r.number, ${LoadRecoveryReadersService.scope('r."dispatcherId"')} AS theirs FROM load_recoveries r
-   WHERE r.status IN ${OPEN} AND r."mcId" = $2 AND ${sameSql('r."loadNumber"')} = $3 ORDER BY theirs DESC, r.number LIMIT 5`, [teams, dto.mcId, load]);
+   WHERE ${sameLoadSql('$2', '$3')} ORDER BY theirs DESC, r.number LIMIT 5`, [teams, dto.mcId, load]);
   const seen = rows.filter(row => row.theirs);
   return { reported: seen.map(row => ({ id: row.id, numberLabel: loadRecoveryNumber(row.number) })), busy: [], elsewhere: rows.length > seen.length };
  }
@@ -92,7 +97,9 @@ export class LoadRecoveryReadersService {
   const events: Event[] = await this.db.query(`SELECT e.id, e.kind, e.body, e.shared, e.metadata, dr.name AS driver, dr."stopReason", ${NAME('sa')} AS safety, ${NAME('a')} AS "by", (e."actorId" = $2) IS TRUE AS own, e."createdAt", e."clearedAt", ${NAME('b')} AS "clearedBy"
    FROM load_recovery_events e LEFT JOIN users a ON a.id = e."actorId" LEFT JOIN users b ON b.id = e."clearedBy" LEFT JOIN load_recovery_drivers dr ON dr.id = (e.metadata->>'driverId')::uuid LEFT JOIN users sa ON sa.id = (e.metadata->>'safetyUserId')::uuid
    WHERE e."recoveryId" = $1 ORDER BY e.seq DESC`, [id, user.id]);
-  return { reader: true, recovery: { ...row, numberLabel: loadRecoveryNumber(row.number) }, events: events.flatMap(event => eventFor(event, safety)) };
+  // A first driver who stops again writes over their reason, so only the newest such step (they come newest first) may show it.
+  const again = events.find(event => event.kind === 'FIRST_STOPPED_AGAIN');
+  return { reader: true, recovery: { ...row, numberLabel: loadRecoveryNumber(row.number) }, events: events.flatMap(event => eventFor(event, safety, event.kind !== 'FIRST_STOPPED_AGAIN' || event === again)) };
  }
 
  /** A report nobody works on yet. The Load recovery group is told in the same step, and sent once it is saved. */
@@ -102,7 +109,10 @@ export class LoadRecoveryReadersService {
    if (teams && !dto.dispatcherId) throw new BadRequestException('Choose the dispatcher.');
    if (teams) await this.leads(em, teams, dto.dispatcherId!);
    // A claim is linked by those who work on it.
-   const row = await addRecovery(em, user, await checkedDetails(em, { ...dto, claimNumber: null }), { stoppedAt: dto.stoppedAt, origin: dto.origin, deliversTo: dto.deliversTo }, false);
+   const details = await checkedDetails(em, { ...dto, claimNumber: null });
+   // Counted in this step, so a report that isn't saved never uses one up.
+   if (await countAttempt(em, attemptKey('load-recovery-reports', user.id), 3600) > REPORTS_AN_HOUR) throw new HttpException('You have sent many reports. Call a recovery manager.', 429);
+   const row = await addRecovery(em, user, details, { stoppedAt: dto.stoppedAt, origin: dto.origin, deliversTo: dto.deliversTo }, false);
    return { id: row.id, numberLabel: loadRecoveryNumber(row.number), ids: await this.notifications.queueLoadRecovery(em, row, 'LR_NEW') };
   });
   this.notifications.dispatch(ids);

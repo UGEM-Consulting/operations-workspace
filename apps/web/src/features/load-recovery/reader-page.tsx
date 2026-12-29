@@ -22,11 +22,11 @@ function DriverCard({ row }: { row: ReaderRow }) {
   if (['NEW', 'NOT_NEEDED'].includes(row.status)) return null;
   const carrier = row.givenKind === 'CARRIER', has = row.givenTo || row.givenKind || row.firstDrives, name = row.firstDrives ? row.driverName ?? 'The first driver' : row.givenTo ?? (carrier ? 'A carrier' : 'A former driver');
   const truck = row.firstDrives ? row.truckNumber : row.givenTruck, ended = deliveredWords(row), expected = dueWords(row.expectedAt);
-  const items: Description[] = has ? [{ label: carrier ? 'Carrier' : 'Driver', value: <>{[name, truck && `Truck ${truck}`].filter(Boolean).join(' · ')}{row.firstDrives && <span className="block text-xs font-normal text-muted-foreground">The first driver is driving again</span>}</> }] : [{ label: 'Driver', value: null, emptyLabel: ended ? 'Nobody else drove' : 'Not found yet' }];
+  const items: Description[] = has ? [{ label: carrier ? 'Carrier' : 'Driver', value: [name, truck && `Truck ${truck}`].filter(Boolean).join(' · ') }] : [{ label: 'Driver', value: null, emptyLabel: ended ? 'Nobody had the load at the end' : 'Not found yet' }];
   if (!has && !ended && row.asked) items.push({ label: 'Asked', value: `${row.asked} ${row.asked === 1 ? 'driver' : 'drivers'}` });
   if (ended) items.push(row.deliveredAt ? { label: row.late ? 'Delivered late' : 'Delivered', value: `${dueWords(row.deliveredAt)}, receiver’s time` } : { label: 'Result', value: 'Not delivered' });
   else if (has) items.push({ label: 'Expected', value: expected && `${expected}, receiver’s time`, emptyLabel: 'Not given' });
-  return <Card className="xl:order-last"><CardHeader title={carrier ? 'Carrier' : 'Recovery driver'} /><CardBody><DescriptionList layout="rows" items={items} /></CardBody></Card>;
+  return <Card className="xl:order-last"><CardHeader title={carrier ? 'Carrier' : row.firstDrives ? ended ? 'First driver drove again' : 'First driver is driving again' : 'Recovery driver'} /><CardBody><DescriptionList layout="rows" items={items} /></CardBody></Card>;
 }
 
 /** One load recovery as Dispatch, a team lead or Safety reads it (LrReaderCaseScreen). The API sends only what they may see; they can add a note. */
@@ -64,8 +64,8 @@ export function LoadRecoveryReaderPage({ data }: { data: ReaderDetail }) {
     </div>
     {adding && <AskDialog title="Add note" submit="Add note" sending="Saving…" onClose={() => setAdding(false)} onReload={reload}
       onSend={async form => { await mutate(`load-recoveries/${recovery.id}/notes`, 'POST', { note: form.note }); toast({ title: 'Note added' }); reload(); setAdded(count => count + 1); }}
-      description="Recovery managers, Dispatch, the dispatcher’s team lead and Safety see it.">
-      <Textarea name="note" label="Note" rows={3} required maxLength={1000} hint="No medical details, phone numbers, card numbers or amounts." />
+      description="Recovery managers, the GM, administrators, Dispatch, the dispatcher’s team lead and Safety see it.">
+      <Textarea name="note" label="Note" rows={3} required maxLength={1000} hint="No medical details, phone numbers, card numbers or amounts. For a phone number, call the recovery manager." />
     </AskDialog>}
   </div>;
 }
