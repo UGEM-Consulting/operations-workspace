@@ -344,11 +344,18 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
       await answer(5); expect(await own()).toEqual([]);
       await db.query(`UPDATE rc_directory_users SET "readAt" = now() + interval '10 minutes'`); expect(await own()).toEqual([['LEFT_ENABLED', '5550100187']]);
     } finally { await db.query(`DELETE FROM account_closures WHERE "valueKey" = '5550100144'`); }
+    // Every row, unlike rows(): a user's own row has the user's id as its key.
+    const listed = async () => (await compare.compare(admin)).rows.filter(row => ['103', '5550100144', '5550100190'].includes(row.key) || row.here?.memberId === casey).map(row => [row.kind, row.key, row.companyLine]);
     // The recorded number is on the user, and recorded as a company line since they left: one row, the line's.
     await db.query(`UPDATE rc_numbers SET "numberKey" = '5550100144' WHERE "userId" = '103'`); await db.query(`UPDATE rc_directory_users SET status = 'Enabled' WHERE id = '103'`);
     expect(await own()).toEqual([['LEFT_ENABLED', '5550100144']]);
     await db.query(`INSERT INTO company_mailboxes (kind,"valueKey","createdBy","createdAt") VALUES ('NUMBER','5550100144',$1,now() + interval '1 minute')`, [admin.id]);
-    expect((await rows()).filter(row => ['103', '5550100144'].includes(row.key) || row.here?.memberId === casey).map(row => [row.kind, row.key, row.companyLine])).toEqual([['MATCHING', '5550100144', true]]);
+    expect(await listed()).toEqual([['MATCHING', '5550100144', true]]);
+    // Their recorded number is gone, and their old user carries a company line nobody holds: the line's row only, never a second one for the user.
+    await db.query(`DELETE FROM company_mailboxes WHERE "valueKey" = '5550100144'`); await db.query(`UPDATE rc_numbers SET "numberKey" = '5550100190' WHERE "userId" = '103'`);
+    expect(await own()).toContainEqual(['LEFT_ENABLED', '5550100190']);
+    await db.query(`INSERT INTO company_mailboxes (kind,"valueKey","createdBy") VALUES ('NUMBER','5550100190',$1)`, [admin.id]);
+    expect(await listed()).toEqual([['MATCHING', '5550100190', true]]);
   });
 
   it('names the leaver whose user it is when several held the number', async () => {

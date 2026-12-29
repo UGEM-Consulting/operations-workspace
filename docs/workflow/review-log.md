@@ -1683,6 +1683,10 @@ From S90 slice 2 (Dec 23):
 | 2026-12-29 | S99 slice 1 | ux | missing-state | Later | Matching rules don't explain answered accounts missing until the next read | fixed |
 | 2026-12-29 | S99 slice 1 | tests | test-gap | Later | register()'s setupAt and leftWhen untested | later (slice 2) |
 | 2026-12-29 | S99 slice 1 | tests | demo-gap | Later | Demo tests pass if paused or ownUser is dropped | fixed |
+| 2026-12-29 | S99 slice 1 (fixes) | wording | wording | Should fix | "confirmed closed" in the Matching rules is no word the workspace uses | fixed |
+| 2026-12-29 | S99 slice 1 (fixes) | ux | accessibility | Should fix | Main address in the Google cell can't wrap | fixed |
+| 2026-12-29 | S99 slice 1 (fixes) | tests | test-gap | Should fix | Company line on a leaver's own user: the test can't fail (rows() hides a row keyed by a user's id) | fixed |
+| 2026-12-29 | S99 slice 1 (fixes) | ux | accessibility | Later | Focus jumps to the paused alert after a failed read | fixed |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.

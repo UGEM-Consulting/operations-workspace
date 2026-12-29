@@ -29,3 +29,10 @@
 - A removal that lists only the email isn't an answer for the RingCentral user; the next good read clears it.
 
 Database and privacy found nothing.
+
+## Pass 2 (17cda975, the fixes only): wording, UX, tests
+Fixed: S99-1-1 to S99-1-5, and S99-1-6 but for its company line. No Blockers. Three new Should fix and one Later, all fixed in the next commit:
+- [wording] "confirmed closed" in both Matching rules is no word the workspace uses: now "recorded as closed" (slice 3 renames it with the rest).
+- [accessibility] A renamed account's main address had no place to wrap in the Google cell: it wraps, 0px sideways at 390, 1366 and 1920.
+- [test-gap] The company-line test couldn't fail: its number was already on the leaver's own user, and the suite's rows() hides a row keyed by a user's id. A new case reads every row; it fails with the rule removed.
+- [accessibility, Later] After a read that failed, choosing a paused account moved the focus to its alert: no longer.
