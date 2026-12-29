@@ -69,18 +69,19 @@ const disableTheirs = (users: { name: string }[], leaver: string | null) => `Dis
 export function lineWords(account: Account, line?: Line): Words | null {
   if (!line) return only(whyWords(account));
   // but: the account itself is on, not only the leaver's own user.
-  const { read } = line, on = line.state === 'ON', but = on && !read?.ownUser, leaver = account.holders.find(holder => holder.status === 'LEFT');
+  const { read } = line, on = line.state === 'ON', but = on && !read?.ownUser, was = line.list === 'BY_HAND' && !line.ownSeen, leaver = account.holders.find(holder => holder.status === 'LEFT');
   if (line.state === 'SOMEONE_ELSE') {
     const { now } = read ?? {};
     return [!now ? 'Its user is someone else’s now.' : now.by === 'SIGN_IN' ? `Now ${whose(now.name)} staff sign-in.` : now.by === 'ALIAS' ? `Now another address of ${whose(now.name)} Google account.` : `Now on ${whose(now.name)} RingCentral user.`];
   }
   if (line.usedOff) return [`${list(account.users.map(user => user.name))} ${account.users.length === 1 ? 'is' : 'are'} recorded as using it, but it is off. Ask ${account.users.length === 1 ? `${whose(first(account.users[0].name))} manager` : 'their managers'} to correct the record.`];
-  const reason = account.reason === 'CLOSED_BY_REMOVAL' ? but ? 'IT’s finished removal lists it, but it is still on.' : line.list === 'BY_HAND' ? 'IT’s finished removal lists it, but it was still on when it was last read.' : on ? 'IT’s finished removal lists it.' : 'On IT’s finished removal.'
-    : account.reason === 'CHECKED' ? `${answered('Confirmed off', account.closure)}${but ? ', but it is on' : line.list === 'BY_HAND' ? ', but it was still on when it was last read' : ''}.${account.closure?.note ? ` ${account.closure.note}` : ''}`
-      : account.reason === 'CLOSED_ELSEWHERE' ? `${answered(leaver ? `Closed on ${whose(leaver.name)} page` : 'Closed', account.closure)}${but ? ', but it is on' : line.list === 'BY_HAND' ? ', but it was still on when it was last read' : ''}.${on || line.list ? '' : ' Only an administrator can open it again, there.'}`
+  const reason = account.reason === 'CLOSED_BY_REMOVAL' ? but ? 'IT’s finished removal lists it, but it is still on.' : was ? 'IT’s finished removal lists it, but it was still on when it was last read.' : on || line.ownSeen ? 'IT’s finished removal lists it.' : 'On IT’s finished removal.'
+    : account.reason === 'CHECKED' ? `${answered('Confirmed off', account.closure)}${but ? ', but it is on' : was ? ', but it was still on when it was last read' : ''}.${account.closure?.note ? ` ${account.closure.note}` : ''}`
+      : account.reason === 'CLOSED_ELSEWHERE' ? `${answered(leaver ? `Closed on ${whose(leaver.name)} page` : 'Closed', account.closure)}${but ? ', but it is on' : was ? ', but it was still on when it was last read' : ''}.${on || line.list ? '' : ' Only an administrator can open it again, there.'}`
         : whyWords(account);
   if (on) return [[account.users.length ? read?.ownUser ? disableTheirs(account.users, leaver?.name ?? null) : stillUsed(account.users) : reason, ...line.signsIn.map(seat => `${seat.name} signs in to ${seat.board} with it. Move that sign-in first.`)].filter(Boolean).join(' ') + knownWords(line.known)];
   if (line.half) return [`Its ${line.half === 'EMAIL' ? 'email is still on in Google' : 'number is still on in RingCentral'}. Turn that off first, then record this one as closed.`];
+  if (line.ownSeen) return [`${account.users.length ? '' : `${reason ?? ''} `}${leaver ? whose(first(leaver.name)) : 'Their'} own RingCentral user was still on when it was last read. This number wasn’t on it.${account.users.length ? ` ${list(account.users.map(user => user.name))} still ${account.users.length === 1 ? 'uses' : 'use'} the number.` : ''}`.trim()];
   if (line.list === 'BY_HAND' && account.users.length) return [stillUsed(account.users)];
   if (line.list || !read) return only(reason);
   // Off by a read: why nothing is asked, and its date once it is old.
@@ -92,7 +93,7 @@ const only = (text: string | null): Words | null => text ? [text] : null;
 /** A leaver's RingCentral user with no row of its own. One only a copy that has ended saw on is to check by hand. */
 export function extraWords(extra: Extra): { on: boolean; read: Words; why: string } {
   const people = list(extra.names), theirs = whose(first(extra.name));
-  if (extra.unread) return { on: false, read: unreadWords(extra.unread, 'NUMBER'), why: `${extra.why === 'NO_RECORD' ? `${theirs} RingCentral user was still on when it was last read. The workspace has no record of this number.` : extra.why === 'RECORDED_HERE' ? `The number is recorded for ${people} now, but it was still on ${theirs} user when it was last read.` : `${theirs} RingCentral user was still on when it was last read. This number wasn’t on it.`} It stays here until RingCentral is read again.` };
+  if (extra.unread) return { on: false, read: unreadWords(extra.unread, 'NUMBER'), why: `${extra.why === 'NO_RECORD' ? `${theirs} RingCentral user was still on when it was last read. The workspace has no record of this number.` : extra.why === 'RECORDED_HERE' ? `The number is recorded for ${people} now, but it was still on ${theirs} user when it was last read.` : extra.why === 'RECORDED' ? `The number was still on ${theirs} RingCentral user when it was last read.` : `${theirs} RingCentral user was still on when it was last read. This number wasn’t on it.`} Check it in ${ofMc('RINGCENTRAL', extra.unread.mcName)}. It stays here until RingCentral is read again.` };
   const read: Words = extra.why === 'MOVED' ? ownUserWords(extra.name, extra.state, extra.extension, extra.since) : onWords(extra.state, null, extra.since);
   return { on: true, read, why: `${extra.why === 'NO_RECORD' ? 'The workspace has no record of this number.' : extra.why === 'RECORDED_HERE' ? `The number is recorded for ${people} now, but it is still on ${theirs} user.` : people ? `The number is recorded for ${people} now.` : ''}${knownWords(extra.known)}` };
 }

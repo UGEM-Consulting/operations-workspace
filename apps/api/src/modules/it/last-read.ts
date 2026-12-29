@@ -50,6 +50,8 @@ export interface Unread { why: 'NO_ACCOUNT' | 'CHECKS_OFF' | 'NOT_READ' | 'NOT_A
 export interface ServiceRead { mcName: string | null; on: boolean; goodAt: Date | null; failing: boolean }
 /** By keyOf: an email in lower case, a number's digits. seenOn: on when a copy that has ended last saw it, and nobody has answered for it since. */
 export interface ServiceSays { said: Map<string, Said>; reads: ServiceRead[]; unread: (key: string) => Unread; seenOn: Set<string>;
+  /** RingCentral: those of seenOn whose number wasn't on it: only the leaver's own user was. */
+  ownSeen?: Set<string>;
   /** RingCentral: every leaver's user that is on, as the compare page lists it. key: the number's; the register gives one a row of its own when it has none. ended: only a copy that has ended saw it on, and why nothing is read now. */
   extra?: { id: string; key: string; number: string; extension: string | null; memberId: string; name: string; leftOn: string | null; ended: Unread | null; state: Said['state']; readAt: Date; known: Said['known'] & {} | null; account: string; ownUser: boolean }[] }
 /** Of two accounts that have it: still on in either is on, and an "off" one of them can't prove isn't off. */

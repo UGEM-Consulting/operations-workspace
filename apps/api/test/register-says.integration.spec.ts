@@ -44,6 +44,7 @@ integration('The register with what Google and RingCentral say (disposable Postg
     for (const table of ['it_onboarding_requests', 'it_removal_requests', 'member_shared_accounts', 'member_company_accounts', 'member_load_board_seats', 'existing_member_records']) await db.query(`DELETE FROM ${table} WHERE "memberId" IN (${ours})`);
     await db.query(`DELETE FROM dispatch_members WHERE "lastName" = '${LAST}'`); await db.query(`DELETE FROM load_board_accounts WHERE name LIKE '${LAST}%'`); await db.query(`DELETE FROM rc_connections WHERE id = '${OTHER}'`);
     await db.query(`DELETE FROM company_mailboxes WHERE "valueKey" LIKE '55501001%' OR "valueKey" LIKE '%@${DOMAIN}'`); await db.query(`DELETE FROM account_closures WHERE "valueKey" LIKE '55501001%' OR "valueKey" LIKE '%@${DOMAIN}'`);
+    if (admin.id) await db.query(`DELETE FROM list_events WHERE list = 'ACCOUNT_CLOSED' AND "actorId" = $1`, [admin.id]);
     for (const table of ['google_known', 'google_directory_users', 'google_missed', 'rc_directory_users', 'rc_numbers', 'rc_known']) await db.query(`DELETE FROM ${table}`);
   };
   beforeEach(async () => {
@@ -108,8 +109,6 @@ integration('The register with what Google and RingCentral say (disposable Postg
     const compared = [...(await google.compare(admin)).rows.filter(row => row.kind === 'LEFT_ACTIVE').map(row => `EMAIL:${row.email}`), ...(await rc.compare(admin)).rows.filter(row => row.kind === 'LEFT_ENABLED').map(row => row.key)].filter(id => id.includes(DOMAIN) || id.startsWith('5550100') || id.startsWith('62'));
     // Each by the account it is: an extra by its row there, a number by its digits, an own user by its number's row.
     expect(compared).toHaveLength(5); expect(rows.STILL_ON.map(id => id.replace(/^EXTRA:.*:/, '').replace(/^NUMBER:5550100145$/, '6202').replace(/^NUMBER:/, '')).sort()).toEqual([...compared].sort());
-    // Casey's open removal doesn't list a number the workspace has no record of, so the row never leads there.
-    expect(extras.map(extra => extra.removalId)).toEqual([null]);
     // A finished removal lists it, and it is on: flagged again, and never offered as a company mailbox.
     expect(line(email('casey'))).toMatchObject({ list: 'STILL_ON', button: 'COMPARE', menu: [] });
     expect(line(email('kai'))!.read).toMatchObject({ state: 'ACTIVE', main: `kai.lane@${DOMAIN}` });
@@ -126,6 +125,12 @@ integration('The register with what Google and RingCentral say (disposable Postg
     await person('Casey', { number: '(555) 010-0144' }); await person('Riley', { status: 'ACTIVE', number: '(555) 010-0144' }); await inRc('6201', 'casey', 'Enabled', '5550100144');
     const { extras, rows } = await answer();
     expect(extras).toEqual([expect.objectContaining({ why: 'RECORDED_HERE', names: [`Riley ${LAST}`], name: `Casey ${LAST}` })]); expect(rows.STILL_ON).toEqual([extras[0].id]);
+  });
+
+  it('a number the open removal doesn’t list never leads to that removal', async () => {
+    const casey = await person('Casey', { number: '(555) 010-0144' }), id = await removal(casey, 'casey', false, '(555) 010-0144'); await inRc('6201', 'casey', 'Enabled', '5550100144'); await inRc('6205', 'casey', 'Enabled', '5550100199');
+    const { line, extras, list } = await answer(); expect(line('NUMBER:5550100144')).toMatchObject({ button: 'REMOVAL' }); expect(list.accounts.find(account => account.value === '(555) 010-0144')!.removalId).toBe(id);
+    expect(extras).toEqual([expect.objectContaining({ why: 'NO_RECORD', removalId: null })]);
   });
 
   it('asks IT to check only what no read covers, and says why', async () => {
@@ -198,18 +203,22 @@ integration('The register with what Google and RingCentral say (disposable Postg
       expect((await reads.forChecklist(admin, 'setup', id)).mcName).toBeNull(); await db.query(`DELETE FROM it_onboarding_tasks WHERE "requestId" = $1`, [id]); await db.query(`DELETE FROM it_onboarding_requests WHERE id = $1`, [id]);
       // IT's finished removal lists it, so it was closed: IT can still say it is off, with the row's own button. Then nobody needs the kept user any more.
       const { list, line } = await answer(), row = list.accounts.find(account => account.value === '(555) 010-0144')!;
-      expect(line('NUMBER:5550100144')).toMatchObject({ button: 'CLOSE' }); expect(row).toMatchObject({ state: 'CLOSED', reason: 'CLOSED_BY_REMOVAL' });
+      expect(line('NUMBER:5550100144')).toMatchObject({ button: 'CLOSE', ownSeen: false }); expect(row).toMatchObject({ state: 'CLOSED', reason: 'CLOSED_BY_REMOVAL' });
       await register.recordClosed(admin, { kind: 'NUMBER', value: row.value, seen: row.closing!.seen, note: 'Checked in RingCentral' });
       const after = await answer(); expect(after.line('NUMBER:5550100144')).toMatchObject({ list: null, state: 'OFF', button: 'NOT_CLOSED' });
       expect(after.list.accounts.find(account => account.value === row.value)).toMatchObject({ reason: 'CHECKED', closing: null, closure: { note: 'Checked in RingCentral' } });
       await reads.tick(); expect(await kept()).toEqual([]); expect(await db.query(`SELECT 1 FROM rc_numbers`)).toEqual([]);
     });
-    it('a user the workspace has no number for goes to Check by hand too, and only its own account’s next read or the person’s return clears it', async () => {
+    it('a user the workspace has no number for goes to Check by hand too, until the person is back', async () => {
       await inRc('6205', 'casey', 'Enabled', '5550100199'); expect((await answer()).rows.STILL_ON).toEqual(expect.arrayContaining([`EXTRA:${HOME}:5550100199`]));
       await checksOff(); await reads.tick();
       const { extras, rows, counts } = await answer(); expect(rows.STILL_ON).toBeUndefined(); expect(counts.stillOn).toBe(0);
       expect(rows.BY_HAND).toContain(`EXTRA:${HOME}:5550100199`); expect(extras).toEqual([expect.objectContaining({ why: 'NO_RECORD', extension: null, unread: { why: 'CHECKS_OFF', mcName: 'Aspen Regsays', service: 'RINGCENTRAL', since: null } })]);
       await db.query(`UPDATE dispatch_members SET status = 'ACTIVE', "leftAt" = NULL WHERE "firstName" = 'Casey' AND "lastName" = '${LAST}'`); await reads.tick(); expect(await kept()).toEqual([]);
+    });
+    it('says when it was only their own user, not the number', async () => {
+      await db.query(`DELETE FROM rc_numbers WHERE "numberKey" = '5550100144'`); expect((await answer()).line('NUMBER:5550100144')).toMatchObject({ state: 'ON', ownSeen: false, read: { ownUser: { extension: '201' } } });
+      await checksOff(); expect((await answer()).line('NUMBER:5550100144')).toMatchObject({ list: 'BY_HAND', ownSeen: true, button: 'CLOSE' });
     });
     it('goes with the person, and with the connection', async () => {
       await checksOff(); const [{ version }] = await db.query(`SELECT version FROM rc_connections WHERE id = $1`, [HOME]); expect(await kept()).toHaveLength(1);

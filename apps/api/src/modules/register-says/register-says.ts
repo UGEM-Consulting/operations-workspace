@@ -34,6 +34,7 @@ export interface RegisterLine {
   state: 'ON' | 'OFF' | 'SOMEONE_ELSE' | Said['state'] | null;
   read: Read | null; unread: (Omit<Unread, 'why'> & { why: Unread['why'] | 'OLD'; service: Service; since: Date | null }) | null;
   known: { note: string; by: string | null } | null;
+  /** Check by hand: what a read that has ended saw on was only the leaver's own user, not this number. */ ownSeen: boolean;
   /** People here recorded as using an account that is off. */ usedOff: boolean;
   /** Load boards people working here sign in to with this email, while it is on. */ signsIn: { name: string; board: string }[];
   /** The other half of the same account at another company is still on: turn that off first. */ half: AccountKind | null;
@@ -44,8 +45,8 @@ export interface RegisterLine {
 /** A leaver's RingCentral user that is on, with a number the register has no leaver's row for. removalId: their open removal, only when it lists this number. unread: set when only a copy that has ended saw it on (Check by hand). */
 export interface RegisterExtra {
   id: string; number: string; extension: string | null; name: string; leftOn: string | null; removalId: string | null; state: Said['state']; since: Date | null; known: RegisterLine['known']; account: string | null; unread: RegisterLine['unread'];
-  /** NO_RECORD: the workspace has no record of the number. RECORDED_HERE: it is recorded for others here (names), and still on the leaver's user. MOVED: it isn't on their user, which is still on. */
-  why: 'NO_RECORD' | 'RECORDED_HERE' | 'MOVED'; names: string[];
+  /** NO_RECORD: the workspace has no record of the number. RECORDED: it has, for people who left. RECORDED_HERE: it is recorded for others here (names), and still on the leaver's user. MOVED: it isn't on their user, which is still on. */
+  why: 'NO_RECORD' | 'RECORDED' | 'RECORDED_HERE' | 'MOVED'; names: string[];
 }
 type Ref = { type: 'ACCOUNT' | 'EXTRA' | 'SEAT' | 'BOARD'; id: string };
 
@@ -53,8 +54,8 @@ export const idOf = (account: { kind: AccountKind; value: string }) => `${accoun
 const old = (at: Date, now: Date) => now.getTime() - at.getTime() > DAY_MS;
 
 /** What one leaver's row says and offers. Pure, so every register state against every read state is one table in the tests. */
-export function lineOf({ account, raw, said, unread, seenOn, others, signsIn, canChange, shown, now }: {
-  account: ListedAccount; raw: RawAccount | undefined; said: Said | undefined; unread: Unread; /** A copy that has ended last saw it on. */ seenOn: boolean;
+export function lineOf({ account, raw, said, unread, seenOn, ownSeen = false, others, signsIn, canChange, shown, now }: {
+  account: ListedAccount; raw: RawAccount | undefined; said: Said | undefined; unread: Unread; /** A copy that has ended last saw it on. */ seenOn: boolean; ownSeen?: boolean;
   /** What the reads say of the other values of the same account at another company. */ others: { kind: AccountKind; says: Said['says'] | null }[];
   signsIn: { name: string; board: string }[]; canChange: boolean; /** false: a number, for the emergency administrator. */ shown: boolean; now: Date;
 }): RegisterLine | null {
@@ -64,7 +65,7 @@ export function lineOf({ account, raw, said, unread, seenOn, others, signsIn, ca
   // A company mailbox, or one IT kept open for someone here, is only ever a leaver's again when a compare page says so too.
   if (!on && !askedAbout(account.state)) return null;
   const users = account.users.length > 0, lastDay = account.holders.map(holder => holder.leftOn ?? '').sort().at(-1) || null;
-  const line: RegisterLine = { id: idOf(account), list: null, state: null, read: null, unread: null, known: null, usedOff: false, signsIn: [], half: null, openAt: null, button: null, menu: [], account: null };
+  const line: RegisterLine = { id: idOf(account), list: null, state: null, read: null, unread: null, known: null, ownSeen: false, usedOff: false, signsIn: [], half: null, openAt: null, button: null, menu: [], account: null };
   // The open removal that lists it: IT finishes it there, whatever the read says.
   const listed = (account.reason === 'ON_REMOVAL' || account.reason === 'USED_HERE') && !!account.removalId, confirmed = !!account.closure?.id, removed = left.some(holder => holder.closed);
   if (said && shown && says !== 'NOT_CHECKED' && says !== 'ANSWERED') // The address and the sign-in day only while it is theirs and on: on someone else's account they are that person's.
@@ -94,7 +95,7 @@ export function lineOf({ account, raw, said, unread, seenOn, others, signsIn, ca
   if (account.state === 'NO_OWNER' && !lastOn) { line.list = 'FIX'; offer(account.canRecordMailbox && 'MAILBOX'); return line; }
   if (account.state === 'CLOSED' && !lastOn) { line.state = 'OFF'; offer(confirmed && 'NOT_CLOSED'); return line; }
   if (!shown) { line.list = 'NUMBERS_OPEN'; offer(!!account.removalId && 'REMOVAL'); return line; }
-  line.list = 'BY_HAND';
+  line.list = 'BY_HAND'; line.ownSeen = lastOn && ownSeen;
   line.unread = said ? { why: 'OLD', mcName: said.mcName, service, since: said.readAt } : { ...unread, service, since: null };
   if (listed) { offer('REMOVAL'); return line; }
   if (users) { offer(account.canRecordMailbox && 'MAILBOX'); return line; }
@@ -125,7 +126,7 @@ export class RegisterSaysService {
     const half = (value: { kind: AccountKind; value: string; here: string[] }) => value.here.length || raw.get(idOf(value))?.state === 'MAILBOX' ? 'SOMEONE_ELSE' as const : said(value.kind, value.value)?.says ?? null;
     const lines = list.accounts.flatMap(account => {
       const key = keyOf(account.kind, account.value), service = of(account.kind);
-      const line = lineOf({ account, raw: raw.get(idOf(account)), said: said(account.kind, account.value), unread: service?.unread(key) ?? { why: 'NO_ACCOUNT', mcName: null }, seenOn: !!service?.seenOn.has(key),
+      const line = lineOf({ account, raw: raw.get(idOf(account)), said: said(account.kind, account.value), unread: service?.unread(key) ?? { why: 'NO_ACCOUNT', mcName: null }, seenOn: !!service?.seenOn.has(key), ownSeen: !!service?.ownSeen?.has(key),
         others: (account.closing?.companies.length ? account.closing.values : []).filter(value => idOf(value) !== idOf(account)).map(value => ({ kind: value.kind, says: half(value) })),
         signsIn: account.kind === 'EMAIL' ? list.seats.filter(seat => seat.memberStatus !== 'LEFT' && seat.signInEmail?.toLowerCase() === key).map(seat => ({ name: seat.name, board: boardName.get(seat.accountId) ?? 'a load board account' })) : [],
         canChange: list.canChange, shown: account.kind === 'EMAIL' || rcShown, now });
@@ -141,7 +142,7 @@ export class RegisterSaysService {
       const recorded = raw.get(`NUMBER:${item.key}`), names = recorded ? [...recorded.holders.filter(holder => holder.status !== 'LEFT'), ...recorded.users].map(person => person.name) : [];
       return { id: `EXTRA:${item.id}`, number: item.number, extension: item.extension, name: item.name, leftOn: item.leftOn, removalId: recorded?.holders.find(holder => holder.memberId === item.memberId)?.removalId ?? null, state: item.state, since: !item.ended && old(item.readAt, now) ? item.readAt : null, known: item.known, account: item.account,
         unread: item.ended && { ...item.ended, service: 'RINGCENTRAL', since: null },
-        why: item.ownUser ? 'MOVED' : names.length ? 'RECORDED_HERE' : 'NO_RECORD', names: [...new Set(names)] };
+        why: item.ownUser ? 'MOVED' : names.length ? 'RECORDED_HERE' : recorded?.holders.length ? 'RECORDED' : 'NO_RECORD', names: [...new Set(names)] };
     });
 
     // Who left longest ago, by the last day each row shows.

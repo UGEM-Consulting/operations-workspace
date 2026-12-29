@@ -33,6 +33,12 @@ test('the leaver’s own user is on: no row says the number is off or on, nor to
     if (people.length) assert.match(said, /Disable Casey’s own user in RingCentral, not the one with this number\. Riley Stone still uses the number\./);
   }
 });
+test('after RingCentral’s copy has ended: only their own user was on, and people here keep the number', () => {
+  const own = line({ list: 'BY_HAND', state: null, read: null, ownSeen: true, unread: { service: 'RINGCENTRAL', why: 'CHECKS_OFF', mcName: 'Cedar Line', since: null } }), row = (over: object) => account({ kind: 'NUMBER', value: '5550100144', ...over });
+  assert.equal(text(lineWords(row({ state: 'CLOSED', reason: 'CHECKED', closure: { by: 'Taylor Brooks', on: '2025-12-22', note: null } }), own)), 'Confirmed off by Taylor Brooks, Dec 22, 2025. Casey’s own RingCentral user was still on when it was last read. This number wasn’t on it.');
+  assert.equal(text(lineWords(row({ state: 'CLOSED', reason: 'CLOSED_BY_REMOVAL' }), own)), 'IT’s finished removal lists it. Casey’s own RingCentral user was still on when it was last read. This number wasn’t on it.');
+  assert.equal(text(lineWords(row({ state: 'NO_OWNER', reason: 'NO_OWNER', users: [{ name: 'Riley Stone' }] }), own)), 'Casey’s own RingCentral user was still on when it was last read. This number wasn’t on it. Riley Stone still uses the number.');
+});
 test('lists: a row the page doesn’t know is left out, and a found one keeps its order', () => {
   const data = { accounts: [account()], seats: [], boards: [] } as unknown as Parameters<typeof listsOf>[0], id = 'EMAIL:casey.hart@example.test';
   const lists = listsOf(data, says({}, { lines: [{ ...line(), id }], lists: [{ key: 'STILL_ON', rows: [{ type: 'NEWER', id }, { type: 'ACCOUNT', id: 'EMAIL:gone@example.test' }, { type: 'ACCOUNT', id }] }, { key: 'NEWER', rows: [{ type: 'SEAT', id: 'x' }] }] }));
@@ -62,7 +68,8 @@ test('a leaver’s user with no row of its own says what the workspace has of th
   const extra = (over: object) => ({ id: 'e', number: '5550100199', extension: '205', name: 'Casey Hart', state: 'ENABLED', since: null, known: null, why: 'NO_RECORD', names: [], ...over }) as unknown as Extra;
   const ended = (why: string) => extraWords(extra({ why, names: ['Riley Stone'], unread: { why: 'NOT_AGAIN', service: 'RINGCENTRAL', mcName: 'Cedar Line', since: null } }));
   assert.equal(text(ended('NO_RECORD').read), 'Not checked: Cedar Line’s RingCentral hasn’t been read again yet'); assert.equal(ended('NO_RECORD').on, false);
-  for (const why of ['NO_RECORD', 'RECORDED_HERE', 'MOVED']) assert.match(ended(why).why, /was still on .*when it was last read\. .*It stays here until RingCentral is read again\.$/);
+  assert.doesNotMatch(ended('RECORDED').why, /no record/);
+  for (const why of ['NO_RECORD', 'RECORDED', 'RECORDED_HERE', 'MOVED']) assert.match(ended(why).why, /was still on .*when it was last read\. .*Check it in Cedar Line’s RingCentral\. It stays here until RingCentral is read again\.$/);
   assert.equal(extraWords(extra({})).why, 'The workspace has no record of this number.'); assert.equal(extraWords(extra({ why: 'RECORDED_HERE', names: ['Riley Stone'] })).why, 'The number is recorded for Riley Stone now, but it is still on Casey’s user.');
 });
 test('the alert shows the worst first, counts the rest, and names no RingCentral to the emergency administrator', () => {

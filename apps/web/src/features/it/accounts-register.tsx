@@ -21,7 +21,7 @@ import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { dayLabel } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import { alertOf, badgeOf, compareHref, extraWords, lineWords, lineMatches, listsOf, listText, listTitle, readsLines, readWords, rowName, saysId, showNumber, type Extra, type Line, type ListRow, type Words } from './says-words';
-import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagged, hasSeatNumber, heldWords, isOver, kindWords, leavers, nobodyHere, offersMailbox, owned, provider, seatMatches, showAccount, tabOf, unchecked, usedWords, whyWords, whose, withoutMailbox, type Account, type Board, type Seat } from './register-words';
+import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagged, hasSeatNumber, heldWords, isOver, kindWords, leavers, nobodyHere, offersMailbox, olderAnswer, owned, provider, seatMatches, showAccount, tabOf, unchecked, usedWords, whyWords, whose, withoutMailbox, type Account, type Board, type Seat } from './register-words';
 
 /** What an account's seats are (section 86): Truckstop bills per seat; a DAT account has a number of seats, or none recorded yet. */
 const seatsOf = (board: Board) => board.placeholder ? { text: `${board.used} used`, note: 'Not a real account' } : board.billing === 'PER_SEAT' ? { text: `${board.used} used`, note: 'Billed per seat' }
@@ -157,7 +157,8 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
   const gone = (item: { name: string; memberId?: string; leftOn?: string | null }) => <span>{item.memberId ? person({ memberId: item.memberId, name: item.name }) : item.name}<span className="block text-xs text-muted-foreground">Left{item.leftOn ? ` ${dayLabel(item.leftOn, !item.leftOn.startsWith(String(new Date().getFullYear())))}` : ''}</span></span>;
   const seatActions = (seat: Seat, row: ListRow) => actions(row.id, rowName(row), seat.removalId ? open(`/it/tasks/removals/${seat.removalId}`, 'Open removal', rowName(row)) : open(boardHref(seat.accountId), 'Open account', rowName(row)));
   const boardActions = (board: Board, row: string) => actions(row, board.name, open(boardHref(board.id), 'Open account', board.name), canChange ? [{ label: 'Edit number of seats', icon: PenLine, onSelect: () => editSeats(board, row, true) }] : []);
-  const extraActions = (extra: Extra, row: ListRow) => actions(row.id, rowName(row), extra.removalId ? open(`/it/tasks/removals/${extra.removalId}`, 'Open removal', rowName(row)) : open(compareHref('NUMBER', extra.account, !!extra.known), 'Compared with RingCentral', rowName(row)));
+  /** One only a copy that has ended saw on isn't on the compare page: its row says where to check it. */
+  const extraActions = (extra: Extra, row: ListRow) => actions(row.id, rowName(row), extra.removalId ? open(`/it/tasks/removals/${extra.removalId}`, 'Open removal', rowName(row)) : extra.unread ? null : open(compareHref('NUMBER', extra.account, !!extra.known), 'Compared with RingCentral', rowName(row)));
   const LEFT_OPEN = { label: 'Still open for someone who left', tone: 'danger' as const };
   const listTable = (rows: ListRow[], caption: string) => <Table caption={caption} rows={rows} rowKey={row => row.id} className="mt-3 border-t border-border" columns={[
     { key: 'value', label: 'Account', primary: true, cell: row => row.type === 'ACCOUNT' ? valueCell(row.account, true) : row.type === 'EXTRA' ? plain(showNumber(row.extra), 'RingCentral number') : row.type === 'SEAT' ? plain(`Seat on ${row.board?.name ?? 'a load board account'}`, 'Load board seat') : plain(row.board.name, 'Load board account') },
@@ -188,6 +189,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
   const staysOn = asking?.as === 'mailbox' && lineOf(asking.account)?.state === 'ON';
   /** Not closed on a row already under a list: the answer goes, the row stays. */
   const under = asking?.as === 'notClosed' ? { STILL_ON: 'Still on', BY_HAND: 'Check by hand' }[lineOf(asking.account)?.list ?? ''] : undefined;
+  const older = asking?.as === 'notClosed' && olderAnswer(asking.account);
   const seatsTyped = value.trim(), seatsValid = seatsTyped === '' || (/^\d{1,4}$/.test(seatsTyped) && Number(seatsTyped) <= 1000);
   const alert = says && alertOf(says, !canChange);
   // Above each list it is about, under the tabs, so the tabs stay where they are on Load boards.
@@ -243,8 +245,8 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
         closing.note && <Input id="closed-note" aria-describedby="close-check closed-note-hint" label="Note" optional hint="For example, where you checked. Never a password." maxLength={200} value={value} onChange={event => setValue(event.currentTarget.value)} />)}
     </Dialog>}
     {asking?.as === 'notClosed' && <Dialog {...dialog} title={`${showAccount(asking.account)} isn’t closed?`} description={whyWords({ ...asking.account, closure: { ...asking.account.closure!, note: null } }) ?? undefined}
-      actions={button('Not closed', () => void run(`accounts-register/closures/${asking.account.closure!.id}/remove`, { version: asking.account.closure!.version }, `${showAccount(asking.account)}: no longer recorded as closed. It is under Needs attention.`), 'outline')}>
-      {body(<p className="text-sm">{under ? `It stays under ${under}. Only the answer${asking.account.closure!.note ? ' and its note are' : ' is'} deleted.` : <>The register flags it again as still open for {new Intl.ListFormat('en-US').format(leavers(asking.account).map(holder => holder.name))}.{asking.account.closure!.note ? ' The note is deleted.' : ''}</>} Nothing changes in {asking.account.kind === 'NUMBER' ? 'RingCentral' : 'Google'}.</p>)}
+      actions={button('Not closed', () => void run(`accounts-register/closures/${asking.account.closure!.id}/remove`, { version: asking.account.closure!.version }, `${showAccount(asking.account)}: no longer recorded as closed. ${older ? 'The older answer counts again.' : 'It is under Needs attention.'}`), 'outline')}>
+      {body(<p className="text-sm">{under ? `It stays under ${under}. Only the answer${asking.account.closure!.note ? ' and its note are' : ' is'} deleted.` : older ? `The older answer counts again: IT’s finished removal, or the account closed on their page. The row shows Off, unless ${asking.account.kind === 'NUMBER' ? 'RingCentral' : 'Google'}’s last read still has it on.${asking.account.closure!.note ? ' The note is deleted.' : ''}` : <>The register flags it again as still open for {new Intl.ListFormat('en-US').format(leavers(asking.account).map(holder => holder.name))}.{asking.account.closure!.note ? ' The note is deleted.' : ''}</>} Nothing changes in {asking.account.kind === 'NUMBER' ? 'RingCentral' : 'Google'}.</p>)}
     </Dialog>}
     {asking?.as === 'seats' && <Dialog {...dialog} title={`Number of seats for ${asking.board.name}`} description="How many seats the company has on this account, from the latest invoice, up to 1,000. Leave it empty if you don’t know."
       actions={button('Save', () => void run('accounts-register/paid-seats', { accountId: asking.board.id, version: asking.board.version, paidSeats: seatsTyped === '' ? null : Number(seatsTyped) }, `${asking.board.name}: number of seats saved.`), undefined, !seatsValid)}>

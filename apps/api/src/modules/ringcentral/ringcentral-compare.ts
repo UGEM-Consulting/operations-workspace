@@ -117,12 +117,13 @@ export class RingCentralCompareService implements OnModuleInit {
       extra.push(extraOf(row, theirs.readAt, null));
     }
     // An account whose copy has ended keeps only the leavers' users that were still on: which account it was says why nothing is read.
-    const ended = sources.filter(source => !copyShown(source)), last = ended.length ? await this.look(ended, { read, stored: true }) : null, lastOn = new Map<string, Unread>();
+    const ended = sources.filter(source => !copyShown(source)), last = ended.length ? await this.look(ended, { read, stored: true }) : null, lastOn = new Map<string, Unread>(), itself = new Set<string>();
     for (const row of last?.rows ?? []) if (row.kind === 'LEFT_ENABLED') {
       const source = ended.find(one => one.id === row.account)!, why: Unread = { why: source.checksOn ? 'NOT_AGAIN' : 'CHECKS_OFF', mcName: source.mcName };
-      lastOn.set(phoneKey(row.number)!, why); extra.push(extraOf(row, last!.userOf.get(rowKey(row))!.readAt, why));
+      lastOn.set(phoneKey(row.number)!, why); if (!row.ownUser || row.onIt) itself.add(phoneKey(row.number)!);
+      extra.push(extraOf(row, last!.userOf.get(rowKey(row))!.readAt, why));
     }
-    return { said, extra, unread: key => lastOn.get(key) ?? unread.get(key) ?? { why: 'NO_ACCOUNT', mcName: null }, seenOn: new Set(lastOn.keys()),
+    return { said, extra, unread: key => lastOn.get(key) ?? unread.get(key) ?? { why: 'NO_ACCOUNT', mcName: null }, seenOn: new Set(lastOn.keys()), ownSeen: new Set([...lastOn.keys()].filter(key => !itself.has(key))),
       reads: sources.map(source => ({ mcName: source.mcName, on: source.checksOn, goodAt: source.lastGoodReadAt, failing: source.checksOn && (!!pausedReason(source) || !!source.lastFailureCode) })) };
   }
 

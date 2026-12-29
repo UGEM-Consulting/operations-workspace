@@ -1712,6 +1712,12 @@ From S90 slice 2 (Dec 23):
 | 2026-12-29 | S99 slice 2 | architect | scope-value | Later | S99-2-23 Comparison ran twice per page (fixed); the old Needs attention has no end date | later (slice 3) |
 | 2026-12-29 | S99 slice 2 | architect | duplicated-rule | Later | S99-2-24 Row key written several times | later |
 | 2026-12-29 | S99 slice 2 | tests | test-gap | Later | S99-2-25 listsOf, readCompareFrom, numbersOpen untested; agreement test compared lengths | fixed |
+| 2026-12-29 | S99 slice 2 (2nd) | ux, architect, engineer | missing-state | Should fix | S99-2-26 A Check by hand row offered a compare page that can't show it | fixed |
+| 2026-12-29 | S99 slice 2 (2nd) | engineer | wording | Should fix | S99-2-27 Two windows named nobody on a row closed already | fixed |
+| 2026-12-29 | S99 slice 2 (2nd) | engineer | missing-state | Should fix | S99-2-28 Not closed promised to flag a row its older answer covers | fixed |
+| 2026-12-29 | S99 slice 2 (2nd) | privacy | privacy-scope | Should fix | S99-2-29 Retention words hid a kept user nobody can answer for | fixed |
+| 2026-12-29 | S99 slice 2 (2nd) | tests | test-gap | Should fix | S99-2-30 An assertion added in the fixes could not fail | fixed |
+| 2026-12-29 | S99 slice 2 (2nd) | wording, architect | wording | Later | S99-2-31 Untrue or hard words once a copy has ended | fixed |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.

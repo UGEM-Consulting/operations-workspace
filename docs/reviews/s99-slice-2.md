@@ -28,3 +28,12 @@ Fixed with the rest: 16 a colleague's sign-in day and address, 17 one date for t
 - NO_USER for an extension that isn't a user: true of it, and the sheet doesn't flag it.
 - A test that finds another RingCentral account keeps nothing: that copy belonged to another account.
 - Removing a connection turns an answered account back to Off: as the as-built note says; told to the user in the report.
+
+## Pass 2 (Dec 29, range ec4d2965..972a27db, all nine reviewers on their own findings)
+Every pass 1 finding is fixed. No Blocker, so no third pass. New, from the fixes, all fixed in "fixes from the second check":
+- S99-2-26 missing-state (ux, architect, engineer): a leaver's user under Check by hand because its copy ended offered Compared with RingCentral, which can't show it. No button now; the row says which RingCentral to check.
+- S99-2-27 wording (engineer): Record as closed and Not closed named nobody on a row closed already.
+- S99-2-28 missing-state (engineer): Not closed promised to flag a row again whose older answer counts instead. The window now says so. Privacy and the engineer disagreed on keeping the user 30 days to undo it: it still goes within 5 minutes of IT's answer, as the sheet says.
+- S99-2-29 privacy-scope (privacy): four texts said IT's answer always ends the keeping; one with no number recorded can't be answered for.
+- S99-2-30 test-gap (tests): the "removal doesn't list it" assertion couldn't fail; now a test of its own with an open removal.
+- S99-2-31 wording, Later (wording, architect): after a copy ended, a row said "don't turn it off" or "no record" where only the leaver's own user was on, or leavers' records have the number; two Settings sentences were hard to read.
