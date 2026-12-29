@@ -50,8 +50,8 @@ export async function readCoverage(em: Query, mainDomain: string | null): Promis
 }
 const covers = (coverage: Coverage, kind: AccountKind, key: string) => kind === 'EMAIL' ? coverage.domains.has(key.slice(key.lastIndexOf('@') + 1)) : coverage.numbers.has(key);
 
-/** The people who left whose account nobody closed: what recording it as closed answers for. */
-const leavers = (account: Pick<Account, 'holders'>) => account.holders.filter(holder => holder.status === 'LEFT' && !holder.closed);
+/** The people who left whose account nobody closed: what recording it as closed answers for. Of an account closed already, everyone who left: IT answers again when a read that has ended saw it on since (section 99). */
+const leavers = (account: Pick<Account, 'holders' | 'state'>) => account.holders.filter(holder => holder.status === 'LEFT' && (!holder.closed || account.state === 'CLOSED'));
 /** Their open accounts at other companies that hold this email or number. */
 export const recordsOf = (account: Account, records: CompanyRecord[]) => {
   const people = new Set(leavers(account).map(holder => holder.memberId)), value = keyOf(account.kind, account.value);
@@ -59,7 +59,7 @@ export const recordsOf = (account: Account, records: CompanyRecord[]) => {
 };
 /** What the dialog named, as one hash: who left holding it, and what each of their accounts at other companies holds. */
 export function seenOf(account: Account, records: CompanyRecord[]): string {
-  return createHash('sha256').update(JSON.stringify([leavers(account).map(holder => holder.memberId).sort(), recordsOf(account, records).map(record => [record.id, record.email, record.number]).sort()])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([leavers(account).map(holder => holder.closed ? `${holder.memberId}:closed` : holder.memberId).sort(), recordsOf(account, records).map(record => [record.id, record.email, record.number]).sort()])).digest('hex');
 }
 /**
  * Closing their accounts at other companies answers for everyone who left holding it, so there is no answer of the register's own to
@@ -100,9 +100,9 @@ export function checkCloseable(account: Account | undefined, records: CompanyRec
  */
 export interface ClosingValue { kind: AccountKind; value: string; covered: boolean; here: string[]; seats: string[]; closes: boolean }
 export interface Closing { seen: string; note: boolean; values: ClosingValue[]; companies: { name: string; company: string }[] }
-/** What the row's Record as closed dialog needs; null when the row doesn't offer it. */
-export function closingOf(account: Account, accounts: Map<string, Account>, records: CompanyRecord[], coverage: Coverage, seats: Map<string, string[]>): Closing | null {
-  if (account.state !== 'LEFT_OPEN' || closeRefusal(account, records)) return null;
+/** What the row's Record as closed dialog needs; null when the row doesn't offer it. again: also of a row closed already. */
+export function closingOf(account: Account, accounts: Map<string, Account>, records: CompanyRecord[], coverage: Coverage, seats: Map<string, string[]>, again = false): Closing | null {
+  if (!(account.state === 'LEFT_OPEN' || (again && account.state === 'CLOSED')) || closeRefusal(account, records)) return null;
   // The row itself is known by its key: the register passes a copy of the account, not the one in the map.
   const values = new Map<string, ClosingValue>(), mine = recordsOf(account, records), own = `${account.kind}:${keyOf(account.kind, account.value)}`;
   const add = (kind: AccountKind, value: string | null) => {

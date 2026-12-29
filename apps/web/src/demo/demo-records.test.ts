@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import type { z } from 'zod';
 import { announcementDetailSchema, announcementListSchema, announcementOptionsSchema, dispatchDriverListSchema, dispatchDriverOptionsSchema, identitySchema, invitationListSchema, loadBoardAccountsSchema,
   existingOptionsSchema, managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, returningStatusSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
-  itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, securityHistorySchema, waysInSchema, needsYouJobsSchema, systemHealthSchema, accountsRegisterSchema, itTargetsSchema, itCoverSchema,
+  itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, securityHistorySchema, waysInSchema, needsYouJobsSchema, systemHealthSchema, accountsRegisterSchema, registerSaysSchema, itTargetsSchema, itCoverSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import type { Calculation, Estimate, RecoveryDetail } from '@/features/load-recovery/types';
@@ -276,6 +276,23 @@ describe('live demo records', () => {
     valid(googleStatusSchema, await read('auth/google'), 'Sign in with Google status');
     valid(googleSetupSchema, await read('auth/google/setup'), 'Linking Google while setting up');
     valid(googleCompareSchema, await read('google/compare'), 'Compared with Google');
+    // Section 99, read as the page reads it: an account whose key was refused, with its last good read, and an account under another main address.
+    const inGoogle = googleCompareSchema.parse(await read('google/compare'));
+    assert.deepEqual(inGoogle.accounts?.filter(account => account.paused).map(account => [account.paused, !!account.lastGoodReadAt]), [['NEEDS_KEY', true]]);
+    assert.ok(inGoogle.rows.some(row => row.google?.main));
+    // Slice 2: the register with what both say: a row of every kind, each red one also red on its compare page, and the demo's own names for everything it links to.
+    for (const role of ['IT_SPECIALIST', 'SYSTEM_ADMIN']) {
+      const { says, ...list } = registerSaysSchema.parse(await read('accounts-register/says', role)), by = new Map(says.lines.map(line => [line.id, line]));
+      assert.deepEqual(says.lists.map(entry => entry.key), ['STILL_ON', 'BY_HAND', 'FIX']);
+      for (const state of ['ON', 'OFF', 'SUSPENDED', 'DISABLED', 'SOMEONE_ELSE']) assert.ok(says.lines.some(line => line.state === state), state);
+      assert.ok(says.lines.some(line => line.known) && says.lines.some(line => line.openAt) && says.lines.some(line => line.read?.ownUser) && says.lines.some(line => line.read?.signedInAfter) && says.lines.some(line => line.read?.since));
+      const inRc = rcCompareSchema.parse(await read('ringcentral/compare', role)), red = inGoogle.rows.filter(row => row.kind === 'LEFT_ACTIVE').length + inRc.rows.filter(row => row.kind === 'LEFT_ENABLED').length;
+      assert.equal(says.lists[0].rows.length, red); assert.equal(says.counts.stillOn + says.counts.marked, red);
+      const ids = new Set([...list.accounts.map(account => `${account.kind}:${account.kind === 'EMAIL' ? account.value : account.value.replace(/\D/g, '').slice(-10)}`), ...says.extras.map(extra => extra.id), ...list.seats.map(seat => seat.id), ...list.boards.map(board => board.id)]);
+      for (const row of says.lists.flatMap(entry => entry.rows)) assert.ok(ids.has(row.id), row.id);
+      for (const id of says.lists[1].rows.filter(row => row.type === 'ACCOUNT').map(row => row.id)) assert.ok(by.get(id)?.unread, id);
+      assert.equal(list.canOpenMember, role === 'SYSTEM_ADMIN');
+    }
     const queue = await read('it/tasks?view=all&signIns=1&leave=1&accounts=1&seats=1') as { items: { kind: string; id: string }[] };
     for (const item of queue.items) {
       const kind = item.kind === 'SETUP' ? 'setup' : item.kind === 'REMOVAL' ? 'removal' : item.kind === 'SUSPEND' || item.kind === 'RESTORE' ? 'leave' : null;
@@ -307,6 +324,7 @@ describe('live demo records', () => {
     // Slice 3: a row of every kind, and the count IT's home shows.
     const compared = await read('ringcentral/compare') as { rows: { kind: string }[] };
     valid(rcCompareSchema, compared, 'Compared with RingCentral'); valid(rcStatusSchema, await read('ringcentral/status'), 'RingCentral status');
+    assert.equal(rcCompareSchema.parse(compared).rows.filter(row => row.ownUser).length, 1);
     assert.deepEqual([...new Set(compared.rows.map(row => row.kind))].sort(), ['DISABLED_WORKING', 'EXT_DIFFERS', 'LEFT_ENABLED', 'MATCHING', 'NOBODY_HERE', 'NOT_CHECKED', 'NOT_IN_RC', 'NOT_RECORDED', 'ON_OTHER_USER', 'TWO_ACCOUNTS']);
     assert.equal((await demoResponse('GET', 'ringcentral/compare', 'GENERAL_MANAGER')).status, 403);
     // Section 75: other MCs' own Google accounts, each with its page.
@@ -355,7 +373,7 @@ describe('live demo records', () => {
       assert.deepEqual([split.total, split.driven + split.left, split.mapMiles], [offer.milesLeft, offer.milesLeft, made.drivenMiles + made.leftMiles], item.numberLabel);
       if (given) assert.equal((await post(`${item.id}/calculate`, { pay: String(given.agreedCents! / 100), miles: String(split.miles) }) as Calculation).partCents, Math.round(given.agreedCents! * split.driven / offer.milesLeft), item.numberLabel);
     }
-    assert.deepEqual(await (await demoResponse('POST', `load-recoveries/${finding?.id}/calculate`, 'RECOVERY_MANAGER', JSON.stringify({ pay: '$3,000.00', emptyMiles: '80', emptyRate: '$5.00' }))).json(), { split: null, offer: { milesLeft: 500, payCents: 250_000, perMileCents: 500 }, extraCents: 50_000, emptyCents: 40_000, partCents: null, keepsCents: null, driverCents: null });
+    assert.deepEqual(await (await demoResponse('POST', `load-recoveries/${finding?.id}/calculate`, 'RECOVERY_MANAGER', JSON.stringify({ pay: '$3,000.00', emptyMiles: '80', emptyRate: '$5.00' }))).json(), { split: null, offer: { milesLeft: 500, payCents: 250_000, perMileCents: 500 }, milesLeft: 500, extraCents: 50_000, emptyCents: 40_000, partCents: null, keepsCents: null, driverCents: null });
   });
   it('answers Load recovery’s readers without amounts, phones or who was asked, and a team lead only their team’s', async () => {
     const counts: Record<string, number> = {};

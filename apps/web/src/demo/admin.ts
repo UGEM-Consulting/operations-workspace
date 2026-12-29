@@ -178,6 +178,11 @@ export function accountsRegister(): AccountsRegister {
     row('loads@harborline.example.test', 'IN_USE', { reason: 'KEPT_FOR', holders: [holder(OWEN, ['OTHER_COMPANY'])], keptFor: using }),
     row('nights@harborline.example.test', 'LEFT_OPEN', { reason: 'KEPT_OPEN', holders: [holder(OWEN, ['OTHER_COMPANY'])], closing: closing([['nights@harborline.example.test', false]], [{ name: owen, company: 'Harbor Line' }]) }),
     row('(202) 555-0183', 'CLOSED', { reason: 'CHECKED', holders: [holder(OWEN, ['RECORD'])], closure: { id: uid(32, 4), version: 1, note: 'number released', by: IT, on: day(0) } }),
+    // Section 99: a leaver's own user is on while this number isn't; kept by IT on purpose; someone else's now; and off, while its record is open.
+    row('(202) 555-0173', 'CLOSED', { reason: 'CLOSED_BY_REMOVAL', holders: [holder(OWEN, ['IT'], { closed: true })] }),
+    row('owen.desk@northwind.example.test', 'LEFT_OPEN', { reason: 'NO_REMOVAL', holders: [holder(OWEN, ['RECORD'])], closing: closing([['owen.desk@northwind.example.test', true]]) }),
+    row('owen.loads@bluebird.example.test', 'LEFT_OPEN', { reason: 'NO_REMOVAL', holders: [holder(OWEN, ['RECORD'])], closing: closing([['owen.loads@bluebird.example.test', true]]) }),
+    row('owen.nights@bluebird.example.test', 'LEFT_OPEN', { reason: 'NO_REMOVAL', holders: [holder(OWEN, ['OTHER_COMPANY'])], closing: closing([['owen.nights@bluebird.example.test', true]], [{ name: owen, company: 'Bluebird Logistics' }]) }),
     row('owen.price@bluebird.example.test', 'CLOSED', { reason: 'CLOSED_ELSEWHERE', holders: [holder(OWEN, ['OTHER_COMPANY'], { closed: true })], closure: { id: null, version: null, note: null, by: IT, on: day(-1) } }),
     row('dispatch.desk@northwind.example.test', 'MAILBOX', { mailbox: { id: uid(32, 2), note: 'Shared dispatch desk', without: 'NO_OWNER' }, users: using }),
     row('(202) 555-0150', 'MAILBOX', { mailbox: { id: uid(32, 3), note: 'Front desk', without: null } }),

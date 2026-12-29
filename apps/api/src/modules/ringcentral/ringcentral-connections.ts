@@ -223,16 +223,17 @@ export class RingCentralConnectionsService {
 
   /**
    * The Read-only checks switch. On needs a passed test and credentials RingCentral takes; off never is refused, and empties the MC's
-   * copy and marks in the same transaction. Its version moves on, so a read under way keeps nothing.
+   * copy and marks in the same transaction, but for the leavers' users that were still on (section 99). Its version moves on, so a read under way keeps nothing.
    */
   async update(user: User, id: string, dto: RcChecksDto) {
     this.admin(user);
+    const kept = dto.checksOn ? [] : await this.reads.stillOn(id);
     return this.db.transaction(async em => {
       const row = this.refuseRemoved((await this.rows(`c.id = $1`, [id], em, true))[0]);
       if (row.version !== dto.version) throw new ConflictException(CHANGED);
       if (row.checksOn !== dto.checksOn) {
         if (dto.checksOn && (!row.testPassedAt || row.refusedAt || !this.accounts.open(row))) throw new BadRequestException('Run Test connection first.');
-        if (!dto.checksOn) await emptyCopy(em, id);
+        if (!dto.checksOn) await emptyCopy(em, id, kept);
         await em.query(`UPDATE rc_connections SET "checksOn" = $2, "readingUntil" = NULL, version = version + 1, "updatedAt" = now(), "updatedBy" = $3 WHERE id = $1`, [id, dto.checksOn, user.id]);
         await this.event(em, user, SecurityEventType.RC_CONNECTION_CHANGED, row, { fields: ['checksOn'], checksOn: dto.checksOn });
       }

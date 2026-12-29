@@ -40,11 +40,16 @@ export function openMap(box: HTMLElement, routeNow: () => Route | null, { dark, 
   // A tab nobody looks at draws nothing, so the wait counts only while it is seen.
   let late: ReturnType<typeof setTimeout> | undefined;
   const wait = () => { clearTimeout(late); if (!document.hidden) late = setTimeout(fail, WAIT_MS); }, stop = () => { clearTimeout(late); document.removeEventListener('visibilitychange', wait); };
-  function fail() { if (!ready) { stop(); onFail(); } }
+  // A failure is final: a picture that comes after it would be drawn in a box that is gone, and take the message away. MapLibre is let finish what it was saying first.
+  let failed = false, gone = false, styled = false;
+  const remove = () => { stop(); if (!gone) { gone = true; map.remove(); } };
+  function fail() { if (!ready && !failed && !gone) { failed = true; stop(); onFail(); setTimeout(remove); } }
   document.addEventListener('visibilitychange', wait); wait();
-  // Before it is drawn: no style, no list of pieces, or no way to draw at all. One missing piece later leaves a gap and nothing else.
-  map.on('error', event => { if (!('tile' in event)) fail(); });
+  // Before it is drawn: no style, no list of pieces, or no way to draw at all. A missing piece, or its icons, leaves a gap and nothing else.
+  map.on('style.load', () => { styled = true; });
+  map.on('error', event => { if (!styled || ('sourceId' in event && !('tile' in event))) fail(); });
   map.on('load', () => {
+    if (failed) return;
     stop(); ready = true; onReady();
     // Every trip is in one country: its name would only cover the route.
     for (const { id, maxzoom } of map.getStyle().layers) {
@@ -58,5 +63,5 @@ export function openMap(box: HTMLElement, routeNow: () => Route | null, { dark, 
     draw();
   });
   map.on('moveend', names);
-  return { draw, zoom: by => { void map.zoomTo(map.getZoom() + by, { animate: !still }); }, whole: () => whole(), remove: () => { stop(); map.remove(); } };
+  return { draw, zoom: by => { void map.zoomTo(map.getZoom() + by, { animate: !still }); }, whole: () => whole(), remove };
 }

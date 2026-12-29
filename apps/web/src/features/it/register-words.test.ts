@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accountMatches, boardMatches, closedWords, closeWords, flagged, heldWords, offersMailbox, seatMatches, stateOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words.ts';
+import { accountMatches, boardMatches, closedWords, closeWords, flagged, heldWords, offersMailbox, olderAnswer, seatMatches, stateOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words.ts';
 
 const holder = { memberId: 'm', name: 'Casey Hart', status: 'LEFT', sources: ['IT'], closed: false, leftOn: '2026-12-19' };
 const account = (over: Partial<Account> = {}): Account => ({ kind: 'NUMBER', value: '+1 202 555 0181', state: 'LEFT_OPEN', reason: 'ON_REMOVAL', removalId: 'r', mailbox: null, holders: [holder], users: [], ...over });
@@ -107,4 +107,13 @@ test('lists what the register can’t check', () => {
   const none = board({ id: 'n', paidSeats: null }), unknown = board({ id: 'u', placeholder: true, paidSeats: null, used: 2 });
   const truckstop = board({ id: 't', provider: 'TRUCKSTOP', paidSeats: null, billing: 'PER_SEAT' });
   assert.deepEqual(unchecked([board(), none, unknown, truckstop, { ...unknown, id: 'e', used: 0 }]), { noSeats: [none], unknown: [unknown] });
+});
+test('a row closed already, recorded as closed again: both windows name who left, and taking it back leaves the older answer', () => {
+  const gone = { memberId: 'm9', name: 'Casey Hart', status: 'LEFT', sources: ['IT'], closed: true, leftOn: '2026-12-20' };
+  for (const reason of ['CLOSED_BY_REMOVAL', 'CLOSED_ELSEWHERE', 'CHECKED']) {
+    const row = account({ state: 'CLOSED', reason, holders: [gone] } as unknown as Partial<Account>);
+    assert.match(closeWords(row, { seen: 's', note: true, companies: [], values: [{ kind: 'NUMBER', value: '5550100144', covered: false, here: [], seats: [], closes: true }] }).description, /Casey Hart, left Dec 20/);
+    assert.equal(olderAnswer(row), true);
+  }
+  assert.equal(olderAnswer(account({ state: 'CLOSED', reason: 'CHECKED', holders: [{ ...gone, closed: false }] } as unknown as Partial<Account>)), false);
 });

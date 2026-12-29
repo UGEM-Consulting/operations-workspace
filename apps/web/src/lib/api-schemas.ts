@@ -628,6 +628,22 @@ export const accountsRegisterSchema = z.looseObject({
   counts: z.looseObject({ leftOpen: z.number(), noOwner: z.number(), overPaid: z.number(), seatsLeft: z.number() }),
   canChange: z.boolean().optional().catch(undefined), canOpenMember: z.boolean().optional().catch(undefined) });
 export type AccountsRegister = z.infer<typeof accountsRegisterSchema>;
+/** GET accounts-register/says (section 99, slice 2): the same register, with what the last read of Google and RingCentral says of leavers' accounts. */
+const markSchema = z.looseObject({ note: text, by: nullableText }).nullable();
+const registerSaysOnly = z.looseObject({
+  lists: z.array(z.looseObject({ key: text, rows: z.array(z.looseObject({ type: text, id: text })) })),
+  lines: z.array(z.looseObject({ id: text, list: nullableText, state: nullableText,
+    read: z.looseObject({ service: text, state: text, main: nullableText, signedIn: nullableText, signedInAfter: z.boolean(), since: nullableText, at: text, ownUser: z.looseObject({ extension: nullableText }).nullable(), now: z.looseObject({ name: text, by: text }).nullable() }).nullable(),
+    unread: z.looseObject({ service: text, why: text, mcName: nullableText, since: nullableText }).nullable(), known: markSchema, ownSeen: z.boolean().optional(), usedOff: z.boolean(), signsIn: z.array(z.looseObject({ name: text, board: text })), half: nullableText, openAt: nullableText,
+    button: nullableText, menu: z.array(text), account: nullableText })),
+  extras: z.array(z.looseObject({ id: text, number: text, extension: nullableText, name: text, leftOn: nullableText, removalId: nullableText, state: text, since: nullableText, known: markSchema, account: nullableText, why: text, names: z.array(text), unread: z.looseObject({ service: text, why: text, mcName: nullableText, since: nullableText }).nullable().optional() })),
+  counts: z.looseObject({ stillOn: z.number(), marked: z.number(), numbersOpen: z.number(), byHand: z.number(), fix: z.number() }),
+  reads: z.array(z.looseObject({ service: text, at: text, several: z.boolean() })),
+  exceptions: z.array(z.looseObject({ service: text, mcName: nullableText, why: text, since: nullableText })),
+  oldReads: z.array(z.looseObject({ service: text, mcName: nullableText, since: text })) });
+export const registerSaysSchema = accountsRegisterSchema.extend({ says: registerSaysOnly });
+export type RegisterSays = z.infer<typeof registerSaysOnly>;
+export type AccountsRegisterSays = z.infer<typeof registerSaysSchema>;
 
 /** GET settings/it-targets and settings/it-cover (section 67 part 2). */
 export const itTargetsSchema = z.looseObject({ setupDays: z.number(), accountDays: z.number(), signInDays: z.number(), seatDays: z.number(), version: z.number(), updatedAt: nullableText, updatedBy: nullableText });
@@ -698,14 +714,14 @@ export const googleCompareSchema = z.looseObject({ on: z.boolean(), domain: null
   rows: z.array(z.looseObject({ account: text.optional(), kind: text, email: text, here: z.looseObject({ name: text, status: text }).nullable(),
     google: z.looseObject({ state: googleState, orgUnitPath: nullableText, lastLoginDay: nullableText, member: z.boolean().nullable(),
       // Section 81 slice 4: 2-step and the last sign-in time from the same read; an older API sends neither.
-      twoStepOn: z.boolean().nullable().optional().catch(undefined), lastLoginAt: nullableText.optional().catch(undefined) }).nullable(),
+      twoStepOn: z.boolean().nullable().optional().catch(undefined), lastLoginAt: nullableText.optional().catch(undefined), main: nullableText.optional().catch(undefined) }).nullable(),
     known: z.looseObject({ note: text, by: nullableText, at: text }).nullable(),
     // Section 83 slice 2: the Dispatch group button a row offers; an older API sends none, and an unknown value offers none.
     group: z.enum(['ADD', 'REMOVE']).optional().catch(undefined) })),
   counts: z.looseObject({ needsLook: z.number(), known: z.number(), matching: z.number(), otherDomain: z.number() }),
   // Section 75: one per Google account whose checks are on, and MC connections not read; an older API sends none.
   accounts: z.array(z.looseObject({ key: text, connectionId: nullableText, mcName: nullableText, domain: text, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText,
-    users: z.number().nullable(), readMs: z.number().nullable(), groupFailureCode: nullableText, hasGroup: z.boolean(), dispatchGroup: nullableText.optional().catch(undefined),
+    users: z.number().nullable(), readMs: z.number().nullable(), groupFailureCode: nullableText, hasGroup: z.boolean(), dispatchGroup: nullableText.optional().catch(undefined), paused: nullableText.optional().catch(undefined),
     counts: z.looseObject({ needsLook: z.number(), known: z.number(), matching: z.number(), otherDomain: z.number() }) })).optional().catch(undefined),
   notChecked: z.array(z.looseObject({ connectionId: text, mcName: text, domain: text, reason: text })).optional().catch(undefined) });
 /** GET google/settings (administrators). */
@@ -742,7 +758,7 @@ export const rcCompareSchema = z.looseObject({ on: z.boolean(),
   canChange: z.boolean(), canOpenMember: z.boolean(), rows: z.array(z.looseObject({ kind: text, key: text, number: text, extension: nullableText,
     here: z.looseObject({ memberId: text.optional(), userId: text.optional(), name: text, status: text, leftOn: nullableText, removalId: nullableText, setupId: nullableText }).nullable(),
     rc: z.looseObject({ state: text, extension: nullableText, name: nullableText, email: nullableText }).nullable(), extensionHas: nullableText, reason: nullableText, companyLine: z.boolean(), usedBy: z.array(text), seen: text,
-    known: z.looseObject({ note: text, by: nullableText, at: text }).nullable(), account: nullableText.optional(), mcName: text.optional().catch(undefined),
+    known: z.looseObject({ note: text, by: nullableText, at: text }).nullable(), account: nullableText.optional(), mcName: text.optional().catch(undefined), ownUser: z.boolean().optional().catch(undefined),
     sides: z.array(z.looseObject({ account: text, rc: z.looseObject({ state: text, extension: nullableText, name: nullableText, email: nullableText }).nullable() })).optional().catch(undefined) })),
   // Section 89 slice 2b: each account compared.
   accounts: z.array(z.looseObject({ key: text, mcName: text.catch('Another account'), paused: nullableText, refusedCode: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText, users: z.number().nullable(), numbers: z.number().nullable(), onlyTestUsers: z.number() })).optional(),

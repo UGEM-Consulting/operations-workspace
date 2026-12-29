@@ -19,12 +19,16 @@ export const COPY_TABLES = ['rc_directory_users', 'rc_numbers', 'rc_known'] as c
 export const COPY_DAYS = 30;
 /**
  * Empties one account's copy, and the marks made on it (its checks went off, a test found another account, or
- * 30 days without a good read). DELETE, never TRUNCATE: nothing waits on a read.
+ * 30 days without a good read). DELETE, never TRUNCATE: nothing waits on a read. keep (section 99): the leavers' users that were still
+ * on, with their number, email and status only, until a good read replaces them: the register must not call them off by losing the read.
  */
-export async function emptyCopy(em: Query, id: string) {
+export async function emptyCopy(em: Query, id: string, keep: string[] = []) {
   // The account's own row first, as every write of its copy takes it, so the two never wait on each other.
   await em.query(`SELECT 1 FROM rc_connections WHERE id = $1 FOR UPDATE`, [id]);
-  for (const table of COPY_TABLES) await em.query(`DELETE FROM ${table} WHERE ${accountIs(id)}`);
+  await em.query(`DELETE FROM rc_directory_users WHERE ${accountIs(id)} AND id <> ALL($1::text[])`, [keep]);
+  await em.query(`DELETE FROM rc_numbers WHERE ${accountIs(id)} AND ("userId" IS NULL OR "userId" <> ALL($1::text[]))`, [keep]);
+  await em.query(`DELETE FROM rc_known WHERE ${accountIs(id)}`);
+  await em.query(`UPDATE rc_directory_users SET name = NULL, extension = NULL WHERE ${accountIs(id)}`);
   await em.query(`UPDATE rc_connections SET "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadNumbers" = NULL, "lastReadMs" = NULL, "lastFailureCode" = NULL, "copyAccountId" = NULL
     WHERE id = $1 AND ("lastReadAt" IS NOT NULL OR "lastFailureCode" IS NOT NULL OR "copyAccountId" IS NOT NULL)`, [id]);
 }
@@ -49,6 +53,8 @@ export type RcPaused = 'CHECKS_OFF' | 'UNREADABLE' | 'REFUSED' | 'NOT_TESTED';
 export function pausedReason(source: RcSource): RcPaused | null {
   return !source.checksOn ? 'CHECKS_OFF' : !source.account || source.refusedCode === 'KEY_UNREADABLE' ? 'UNREADABLE' : source.refusedAt ? 'REFUSED' : !source.testPassedAt ? 'NOT_TESTED' : null;
 }
+/** Its last good read is compared, also one refused since. The one rule for the compare page and what an ended copy keeps. */
+export const copyShown = (source: Pick<RcSource, 'checksOn' | 'lastGoodReadAt'>) => source.checksOn && !!source.lastGoodReadAt;
 /** The same rule in SQL, for a write of an MC's rows: its connection may be read, and is the one the read started with. */
 export const READING = `"removedAt" IS NULL AND "checksOn" AND "refusedAt" IS NULL AND "testPassedAt" IS NOT NULL`;
 

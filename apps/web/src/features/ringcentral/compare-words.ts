@@ -56,24 +56,30 @@ export function rcSays(row: RcCompareRow, accounts: Pick<RcCompareAccount, 'key'
   if (row.kind === 'NOT_CHECKED') return row.reason === 'NO_EMAIL' ? 'Not checked: no company email recorded, so which company’s RingCentral isn’t known' : row.reason === 'NO_ACCOUNT' ? 'Not checked: we don’t know which company’s RingCentral has it'
     : row.mcName ? `Not checked: ${possessive(row.mcName)} RingCentral isn’t read` : 'Not checked: another company’s RingCentral';
   if (row.kind === 'TWO_ACCOUNTS' && row.sides) return row.sides.map(({ account, rc }) => `${accountName(accounts.find(one => one.key === account))}: ${rc ? `${rc.extension ? `ext. ${rc.extension}` : 'no extension'}, ${RC_STATUS[rc.state] ?? 'status not clear'}` : 'on no user'}.`).join(' ');
+  if (row.ownUser && row.rc) return `Their own user: ${RC_STATUS[row.rc.state] ?? 'status not clear'}, ${row.rc.extension ? `ext. ${row.rc.extension}` : 'no extension'}. This number isn’t on it`;
   if (!row.rc) return row.kind === 'NOT_IN_RC' ? `No user has this number${row.extensionHas && row.extension ? ` (ext. ${row.extension} has ${phoneLabel(row.extensionHas)})` : ''}` : 'In RingCentral, on no user';
   const { state, extension, name, email } = row.rc, ext = extension ? `ext. ${extension}` : 'no extension', who = [name && `“${name}”`, email && `(${email})`].filter(Boolean).join(' ');
   if (row.kind === 'ON_OTHER_USER') return `On ${ext}, ${who || 'another user'}`;
   return upper([RC_STATUS[state] ?? 'status not clear', ext, row.kind === 'NOBODY_HERE' ? who : ''].filter(Boolean).join(', '));
 }
-export const rcNumber = (row: RcCompareRow) => `${phoneLabel(row.number)}${row.extension ?? row.rc?.extension ? ` · ext. ${row.extension ?? row.rc?.extension}` : ''}`;
+export function rcNumber(row: RcCompareRow): string {
+  // The extension of a leaver's own user isn't this number's.
+  const extension = row.extension ?? (row.ownUser ? null : row.rc?.extension);
+  return `${phoneLabel(row.number)}${extension ? ` · ext. ${extension}` : ''}`;
+}
 /** A search by number (its digits, however typed), extension, or person here or in RingCentral. */
 export function rcMatches(row: RcCompareRow, query: string): boolean {
   const q = query.trim().toLowerCase(), digits = q.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
   if (!q) return true;
-  if (/^[\d\s().+-]+$/.test(q) && digits) return row.key.includes(digits) || row.extension === digits || row.rc?.extension === digits;
+  if (/^[\d\s().+-]+$/.test(q) && digits) return phoneKeyOf(row.number).includes(digits) || row.extension === digits || row.rc?.extension === digits;
   return [row.here?.name, row.rc?.name, row.rc?.email].some(value => value?.toLowerCase().includes(q)) || (q.startsWith('ext') && !!digits && (row.extension === digits || row.rc?.extension === digits));
 }
 /** Who puts a row right when no checklist is open for it: IT in the Admin Portal when RingCentral is wrong, the manager when the record is. */
 export function rcFix(row: RcCompareRow, mcName: string | null = null): { text: string; portal: boolean } {
   const portal = mcName ? `${possessive(mcName)} Admin Portal` : 'the Admin Portal';
   switch (row.kind) {
-    case 'LEFT_ENABLED': return { text: `Disable the user in ${portal}`, portal: true };
+    // Their own user isn't found by the row's number, which may be someone else's now.
+    case 'LEFT_ENABLED': return { text: row.ownUser ? `Disable their own user${row.rc?.extension ? ` (ext. ${row.rc.extension})` : ''} in ${portal}, not the one with this number` : `Disable the user in ${portal}`, portal: true };
     case 'DISABLED_WORKING': return { text: `Enable the user in ${portal}, if they still work here`, portal: true };
     case 'ON_OTHER_USER': return { text: `Check ${portal}, or ask their manager to correct the record`, portal: false };
     // Named: closed here when they moved to another company, never offered as a company line.

@@ -21,3 +21,8 @@ Open: the detail works out the last stretch twice (two small queries); no Try ag
 
 ## Dropped
 MapLibre's own labels instead of `placeNames` (it is tested and works); “Miles changed by hand” for one stretch of two (the price and miles card names each); Google Maps links in two approved screens (decision 16 came later); an unestimated earlier driver left out (the sheet says so).
+
+## Second pass (range 26ed0a50..f04303a5: engineer, UX with accessibility and wording, tests)
+All eight are fixed. Two new Should fix, both fixed in the commit that merges dev:
+1. **A map that arrived after “can't be shown” took the message away and left an empty box** (engineer). A failure is final, and missing icons no longer count as one. Checked in a browser: a style after 15 seconds, no icons, no list of pieces.
+2. **The demo's test didn't know the miles left** (tests), so the web tests failed at f04303a5.

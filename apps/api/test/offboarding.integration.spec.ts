@@ -30,6 +30,7 @@ import { attemptKey, lockKey } from '../src/modules/auth/attempts';
 import { latestApplied, migrationNames, newestMigration, undoTo } from './migrations';
 import { contract, expectStaleVersion } from './contracts';
 import { flagOf } from '../src/modules/it/accounts-register';
+import { RegisterSaysModule } from '../src/modules/register-says/register-says';
 import { forgetUnnamedClosures, readCoverage } from '../src/modules/it/account-closures';
 import { clearTables } from './clear-tables';
 type Agent = ReturnType<typeof request.agent>;
@@ -88,7 +89,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     headers = { 'x-workspace-key': env.BFF_SHARED_SECRET, origin: env.WEB_ORIGIN, 'x-csrf-protection': '1' };
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
-    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), AuthModule, OnboardingModule, ItModule, DispatchModule, SystemHealthModule] }).compile();
+    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), AuthModule, OnboardingModule, ItModule, RegisterSaysModule, DispatchModule, SystemHealthModule] }).compile();
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
@@ -445,6 +446,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     const row = register.accounts.find((account: { value: string }) => account.value === 'gone.desk@example.test');
     expect(row).toMatchObject({ kind: 'EMAIL', state: 'LEFT_OPEN', holders: [expect.objectContaining({ memberId: gone.memberId, status: 'LEFT', sources: ['IT'] })] });
     await agents.manager.get('/api/accounts-register').set(headers).expect(403);
+    await agents.manager.get('/api/accounts-register/says').set(headers).expect(403); expect((await agents.it.get('/api/accounts-register/says').set(headers).expect(200)).body.says.lists).toBeInstanceOf(Array);
     // Names link to the dispatcher's page only for those it opens for: IT specialists are refused there, so the page shows plain names.
     expect(register.canOpenMember).toBe(false); await agents.it.get(`/api/dispatch/members/${gone.memberId}`).set(headers).expect(403); await agents.it.get('/api/access/dispatchers').set(headers).expect(403);
     expect((await agents.admin.get('/api/accounts-register').set(headers).expect(200)).body.canOpenMember).toBe(true); await agents.admin.get('/api/access/dispatchers').set(headers).expect(200);

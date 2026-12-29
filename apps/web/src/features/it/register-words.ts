@@ -90,8 +90,10 @@ export const usedWords = (account: Account) => account.users.length ? `${account
 
 const leftWords = (holder: Holder, year: number) => `left${holder.leftOn ? ` ${dayLabel(holder.leftOn, !holder.leftOn.startsWith(String(year)))}` : ''}`;
 export const whose = (name: string) => `${name}’${name.endsWith('s') ? '' : 's'}`;
-/** Those who left whose account is still open: who Record as closed answers for. */
-export const leavers = (account: Account) => account.holders.filter(holder => holder.status === 'LEFT' && !holder.closed);
+/** Who Record as closed answers for: those who left whose account is still open, or, of one closed already, everyone who left (the API's rule). */
+export const leavers = (account: Account) => account.holders.filter(holder => holder.status === 'LEFT' && (!holder.closed || account.state === 'CLOSED'));
+/** Closed already before IT recorded it as closed again: taking that back leaves the older answer. */
+export const olderAnswer = (account: Account) => account.state === 'CLOSED' && leavers(account).length > 0 && leavers(account).every(holder => holder.closed);
 /** What the Record as closed dialog says: the API decides what it closes and what a read covers, this only words it. */
 export function closeWords(account: Account, closing: NonNullable<Account['closing']>, year = new Date().getFullYear()): { title: string; description: string; lines: string[]; signsIn: string[]; unchecked: { title: string; text: string } | null } {
   const { values, companies } = closing, one = companies.length === 1 && !closing.note ? companies[0] : null, people = leavers(account);
@@ -132,7 +134,7 @@ export const unchecked = (boards: Board[]) => ({ noSeats: boards.filter(board =>
 
 const has = (text: string | null | undefined, q: string) => !!text && text.toLowerCase().includes(q);
 /** A search for digits also finds a number however it is written; one with letters never matches a number by its digits alone. */
-export function accountMatches(account: Account, search: string): boolean {
+export function accountMatches(account: { value: string; holders: readonly { name: string }[]; users: readonly { name: string }[] }, search: string): boolean {
   const q = search.trim().toLowerCase(), digits = /^[\d\s()+.-]+$/.test(q) ? phoneKeyOf(q) : '';
   return !q || has(account.value, q) || (!!digits && account.value.replace(/\D/g, '').includes(digits)) || [...account.holders, ...account.users].some(person => has(person.name, q));
 }
