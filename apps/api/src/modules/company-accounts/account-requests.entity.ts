@@ -1,5 +1,5 @@
 import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
-import type { EmailAction, EmailDone, TaskStatus } from '../it/it.entity';
+import type { EmailAction, EmailDone, RingCentralOff, TaskStatus } from '../it/it.entity';
 
 /**
  * What IT is asked to do with company accounts (section 33): CLOSE one account at another company, or, when someone MOVEs to
@@ -10,7 +10,7 @@ export const ACCOUNT_TASKS = [
  { key: 'NEW_EMAIL', label: 'New company email', description: 'Create their email at the new MC and record it here.' },
  { key: 'NEW_NUMBER', label: 'New RingCentral number', description: 'Give them a number at the new MC and record it here.' },
  { key: 'CLOSE_EMAIL', label: 'Close the email', description: 'Archive, suspend or delete it as asked, and sign it out everywhere. Record what you did.' },
- { key: 'CLOSE_NUMBER', label: 'Close the number', description: 'Disable the RingCentral user, with SMS and call recording turned off. Don’t delete it: the number stays with the disabled user.' },
+ { key: 'CLOSE_NUMBER', label: 'Close the number', description: 'Disable the RingCentral user and turn off SMS and call recording. Don’t delete it: the number stays with the disabled user.' },
  { key: 'SHARED_PASSWORDS', label: 'Shared passwords', description: 'Change any shared password sent to this email.' },
 ] as const;
 export type AccountTaskKey = typeof ACCOUNT_TASKS[number]['key'];
@@ -35,6 +35,8 @@ export class ItAccountRequest {
  // What happens to the email (section 40): the manager's choice, and what IT did once it closed it.
  @Column('varchar', { default: 'SUSPEND' }) emailAction!: EmailAction;
  @Column('varchar', { nullable: true }) emailDone!: EmailDone | null;
+ // What IT turned off for the number to close (section 95), kept when saved part way.
+ @Column('text', { array: true, default: () => "'{}'" }) ringCentralOff!: RingCentralOff[];
  @Column('uuid', { nullable: true }) forwardTo!: string | null;
  // A move's new accounts, as IT records them.
  @Column('varchar', { length: 254, nullable: true }) newCompanyEmail!: string | null;

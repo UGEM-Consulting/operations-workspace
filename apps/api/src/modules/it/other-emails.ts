@@ -4,8 +4,8 @@ import { DispatchEvent, DispatchMember } from '../dispatch/dispatch.entity';
 import { closeCompanyAccount } from '../company-accounts/accounts';
 import { CompanyAccount } from '../company-accounts/company-accounts.entity';
 import { leavingSince } from '../load-boards/seats';
-import { phoneKey } from '../onboarding/already-here';
-import { emailHandedOver, ItRemovalRequest, type EmailDone, type RemovalProfile } from './it.entity';
+import { emailHandedOver, ItRemovalRequest, type EmailDone, type RemovalProfile, type RingCentralOff } from './it.entity';
+import { accountChanges, numberIsOff, numberRecorded, otherNumbers, type OtherNumber } from './other-numbers';
 
 /**
  * Section 88: a leaver's emails at other companies on IT's removal. Each has its own record in the removal's activity
@@ -42,15 +42,8 @@ const emailKey = (email: string) => email.trim().toLowerCase();
 /** The profile's accounts at other companies that have an email. */
 export const otherEmailAccounts = (profile: Pick<RemovalProfile, 'companyAccounts'>) => (profile.companyAccounts ?? []).filter(account => !!account.companyEmail);
 
-/**
- * How often each account's address was changed (COMPANY_ACCOUNT_CHANGED). A record keeps the number it was made at and
- * counts only while it is still that: a change commits with its event, so no clocks are compared.
- */
-export async function addressChanges(em: Query, memberId: string): Promise<Map<string, number>> {
- const rows: { id: string; changes: number }[] = await em.query(`SELECT metadata->>'accountId' AS id, count(*)::integer AS changes FROM dispatch_events
-  WHERE "memberId" = $1 AND event = 'COMPANY_ACCOUNT_CHANGED' AND metadata->'fields' ? 'companyEmail' GROUP BY 1`, [memberId]);
- return new Map(rows.map(row => [row.id, row.changes]));
-}
+/** How often each account's address was changed: a record belongs to the address it was made for (accountChanges). */
+export const addressChanges = (em: Query, memberId: string) => accountChanges(em, memberId, 'companyEmail');
 
 /**
  * Who here, other than the leaver, still needs each address (one rule; section 88's sheet). finished: the removal is done, so
@@ -168,48 +161,49 @@ export async function saveOtherEmail(em: EntityManager, removal: ItRemovalReques
 }
 const isClosing = (did: Did | undefined) => did === 'ARCHIVED' || did === 'SUSPENDED' || did === 'DELETED';
 /**
- * Whether IT turned off a number at another company: the RingCentral step is completed (it covers every number the removal
- * lists) and the number isn't handed over to someone staying.
+ * What a removal closed at other companies, for Undo leaving and Rehire: it doesn't come back by itself. otherNumbers: companies
+ * where the number was turned off and the email, if any, wasn't closed. partNumbers: a number turned off only in part.
  */
-async function numbersOff(em: Query, removal: Pick<ItRemovalRequest, 'id' | 'profile'>): Promise<(number: string | null) => boolean> {
- const [step]: { status: string }[] = await em.query(`SELECT status FROM it_removal_tasks WHERE "requestId" = $1 AND key = 'RINGCENTRAL'`, [removal.id]), shared = removal.profile.shared;
- return number => !!number && step?.status === 'COMPLETED' && !(shared?.handOverToId && shared.usedBy.some(item => item.kind === 'RINGCENTRAL' && phoneKey(item.value) === phoneKey(number)));
-}
-/** What a removal closed at other companies, for Undo leaving and Rehire: it doesn't come back by itself. */
-export async function closedElsewhere(em: Query, removal: ItRemovalRequest): Promise<{ otherEmails: { company: string; did: EmailDone; number: boolean }[]; /** Companies where only the number was turned off: the email there is still open. */ otherNumbers: string[] }> {
- const rows = await otherEmails(em, removal);
- if (!rows.length) return { otherEmails: [], otherNumbers: [] };
- const off = await numbersOff(em, removal), numberOff = (id: string) => off(removal.profile.companyAccounts?.find(account => account.id === id)?.ringCentralNumber ?? null);
- return { otherEmails: rows.filter(item => isClosing(item.done?.did)).map(item => ({ company: item.company, did: item.done!.did as EmailDone, number: numberOff(item.id) })),
-  // A removal finished before each email had its own record says nothing about them: no guess here either.
-  otherNumbers: rows.filter(item => (item.done || !removal.completedAt) && !isClosing(item.done?.did) && item.done?.did !== 'NOTHING' && numberOff(item.id)).map(item => item.company) };
+export async function closedElsewhere(em: Query, removal: ItRemovalRequest): Promise<{ otherEmails: { company: string; did: EmailDone; number: boolean }[]; otherNumbers: string[]; partNumbers: { company: string; off: RingCentralOff[] }[] }> {
+ const emails = await otherEmails(em, removal), numbers = await otherNumbers(em, removal);
+ if (!emails.length && !numbers.length) return { otherEmails: [], otherNumbers: [], partNumbers: [] };
+ const emailOf = (id: string) => emails.find(item => item.id === id), off = (id: string) => { const item = numbers.find(number => number.id === id); return !!item && numberIsOff(item); };
+ // A finished removal from before each email or number had its own record says nothing about one: only what its page says now, no guess.
+ const closedNow = new Set<string>(removal.completedAt ? (await em.query(`SELECT id FROM member_company_accounts WHERE "memberId" = $1 AND status = 'CLOSED'`, [removal.memberId])).map((row: { id: string }) => row.id) : []);
+ const known = (item: OtherNumber) => numberRecorded(item) || !removal.completedAt || (emailOf(item.id) ? !!emailOf(item.id)!.done && emailOf(item.id)!.done!.did !== 'NOTHING' : closedNow.has(item.id));
+ return { otherEmails: emails.filter(item => isClosing(item.done?.did)).map(item => ({ company: item.company, did: item.done!.did as EmailDone, number: off(item.id) })),
+  otherNumbers: numbers.filter(item => numberIsOff(item) && !isClosing(emailOf(item.id)?.done?.did) && known(item)).map(item => item.company),
+  partNumbers: numbers.filter(item => item.off.length > 0 && !numberRecorded(item)).map(item => ({ company: item.company, off: item.off })) };
 }
 /**
- * Slice 2: their page follows what the removal recorded, when it finishes (still open here) and when leaving is undone
- * (undoing: what IT already closed or turned off, nothing else). A closed email's account becomes Closed; one kept for a load board seat, Kept for load boards; one kept for
- * another reason stays as it is. An account holds one state, so a number that isn't where its email is goes on its own row,
- * as Change MC does. Nothing to close changes nothing. The caller holds the locks: the person, their accounts, the removal.
+ * Their page follows what the removal recorded, when it finishes (still open here) and when leaving is undone (undoing: what IT
+ * already closed or turned off, nothing else). A closed email's account becomes Closed; one kept for a load board seat, Kept for
+ * load boards; one kept for another reason stays as it is. An account with only a number closes with it. An account holds one
+ * state, so a number that isn't where its email is goes on its own row, as Change MC does. The caller holds the locks: the
+ * person, their accounts, the removal.
  */
 export async function settleOtherAccounts(em: EntityManager, removal: ItRemovalRequest, actorId: string, undoing = false) {
- const rows = (await otherEmails(em, removal)).filter(item => isClosing(item.done?.did) || (undoing ? item.done?.did !== 'NOTHING' : item.done?.did === 'PASSWORD_CHANGED'));
- if (!rows.length) return;
- const off = await numbersOff(em, removal), accounts = em.getRepository(CompanyAccount);
- for (const row of rows) {
-  const account = await accounts.findOneBy({ id: row.id, memberId: removal.memberId });
+ const emails = await otherEmails(em, removal), numbers = await otherNumbers(em, removal), accounts = em.getRepository(CompanyAccount);
+ for (const { id } of removal.profile.companyAccounts ?? []) {
+  const account = await accounts.findOneBy({ id, memberId: removal.memberId });
   if (!account || account.status === 'CLOSED') continue;
-  const closed = isClosing(row.done?.did), numberOff = off(account.ringCentralNumber), split = !!account.ringCentralNumber && closed !== numberOff;
-  const status = closed ? 'CLOSED' as const : !undoing && row.keepers.some(keeper => keeper.why === 'SEAT') ? 'KEPT_FOR_LOAD_BOARDS' as const : account.status;
+  const row = emails.find(item => item.id === id), number = numbers.find(item => item.id === id), closed = isClosing(row?.done?.did);
+  const numberOff = !!account.ringCentralNumber && !!number && numberIsOff(number);
+  // Closed on the day IT did it and by who did it, not the day the removal finished or the leaving was undone.
+  const offAt = { at: number?.done ? new Date(number.done.at) : new Date(), by: number?.done?.byId ?? actorId };
+  if (!account.companyEmail) { if (numberOff) await closeCompanyAccount(em, actorId, account, offAt); continue; }
+  const split = !!account.ringCentralNumber && closed !== numberOff;
+  const status = closed ? 'CLOSED' as const : !undoing && row?.done?.did === 'PASSWORD_CHANGED' && row.keepers.some(keeper => keeper.why === 'SEAT') ? 'KEPT_FOR_LOAD_BOARDS' as const : account.status;
   if (!split && status === account.status) continue;
   if (split) {
    const { mcId, companyName, nameUsed, position, ringCentralNumber, ringCentralExtension } = account;
    const other = await accounts.save({ memberId: removal.memberId, mcId, companyName, nameUsed, position, companyEmail: null, ringCentralNumber, ringCentralExtension, createdBy: actorId, sourceName: null,
-    status: numberOff ? 'CLOSED' as const : 'ACTIVE' as const, closedAt: numberOff ? new Date() : null, closedBy: numberOff ? actorId : null });
+    status: numberOff ? 'CLOSED' as const : 'ACTIVE' as const, closedAt: numberOff ? offAt.at : null, closedBy: numberOff ? offAt.by : null });
    await em.getRepository(DispatchEvent).save({ memberId: removal.memberId, teamId: null, event: 'COMPANY_ACCOUNT_ADDED', actorId, metadata: { accountId: other.id, status: other.status, fields: [], from: 'removal' } });
    Object.assign(account, { ringCentralNumber: null, ringCentralExtension: null });
   }
-  // Closed on the day IT did it and by who did it, not the day the removal finished or the leaving was undone.
   const fields = split ? ['ringCentralNumber'] : [];
-  if (closed) { await closeCompanyAccount(em, actorId, account, { at: new Date(row.done!.at), by: row.done!.byId ?? actorId, fields }); continue; }
+  if (closed) { await closeCompanyAccount(em, actorId, account, { at: new Date(row!.done!.at), by: row!.done!.byId ?? actorId, fields }); continue; }
   Object.assign(account, { status, version: account.version + 1 }); await accounts.save(account);
   await em.getRepository(DispatchEvent).save({ memberId: removal.memberId, teamId: null, event: 'COMPANY_ACCOUNT_CHANGED', actorId, metadata: { accountId: account.id, fields, status, byIt: true } });
  }

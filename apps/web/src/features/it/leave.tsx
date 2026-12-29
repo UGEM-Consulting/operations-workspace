@@ -23,7 +23,8 @@ import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { useToast } from '@/components/ui/toast';
 import { Badge, StatusBadge, statusLabel } from '@/components/ui/status-badge';
-import { PageHeader } from '@/components/workspace-ui';
+import { TaskHeader } from '@/components/task-window';
+import { focusAfterReload } from './reload-focus';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { SignIn } from '@/features/dispatch/sign-in';
 import { readApi } from '@/features/onboarding/types';
@@ -62,6 +63,8 @@ export function ItLeave({ initial, readOnly = false, google = null, rc = null, e
   try {
    const updated = await mutate<LeaveDetail>(`it/leave/${request.id}/tasks/${editing.key}`, 'PATCH', { version: request.version, status: taskStatus, notes });
    setData(updated); setEditing(null);
+   // Finished: the buttons are gone, so the title says it.
+   if (updated.request.completedAt) focusAfterReload(`leave-update-${editing.key}`);
    // Google's and RingCentral's lines follow the saved step.
    router.refresh();
    toast(updated.request.completedAt ? { title: suspend ? 'Access suspended' : 'Access restored', description: 'The manager who recorded the leave has been notified.' } : { title: 'Checklist task updated' });
@@ -89,7 +92,8 @@ export function ItLeave({ initial, readOnly = false, google = null, rc = null, e
  const toChecklist = (task: ItTask): ChecklistItem => ({ id: task.key, title: task.label, optional: task.optional, status: task.status, note: task.notes || undefined, description: describe(task),
   extra: task.key === 'BUSINESS_SOFTWARE' && seatList ? seatList : undefined,
   meta: (task.status !== 'PENDING' || googleLine(google, task.key) || rcLine(rc, task.key)) && <>{task.status !== 'PENDING' && <>Updated <LocalTime iso={task.updatedAt}/></>}{googleLine(google, task.key)}{rcLine(rc, task.key)}</>,
-  action: !closed && !readOnly && <Button variant="outline" size="sm" disabled={busy} onClick={() => open(task)}>{scheduled ? 'Add note' : 'Update'}<span className="sr-only">: {task.label}</span></Button> });
+  actionBelow: true,
+  action: !closed && !readOnly && <Button id={`leave-update-${task.key}`} variant="outline" size="sm" disabled={busy} onClick={() => open(task)}>{scheduled ? 'Add note' : 'Update'}<span className="sr-only">: {task.label}</span></Button> });
  const blocked = tasks.filter(task => task.status === 'BLOCKED');
  const activityTitle = (event: LeaveDetail['activity'][number]) => event.event === 'SUSPEND_REQUEST_CREATED' ? `Leave recorded${request.managerName ? ` by ${request.managerName}` : ''}` : event.event === 'RESTORE_REQUEST_CREATED' ? why ?? 'Back from leave'
   : event.event === 'MANAGER_HANDED_OVER' ? (event.metadata.forwardingStarted ? 'Handed over to another manager: change the forwarding' : 'Handed over to another manager') : event.event === 'IT_SUSPEND_COMPLETED' ? 'Access suspended' : event.event === 'IT_RESTORE_COMPLETED' ? 'Access restored' : event.event === 'BACK_ON_CHANGED' ? 'Return date changed' : event.event === 'DETAILS_CORRECTED' ? 'Name corrected' : event.event === 'CANCELLED' ? 'Stopped: the leave ended'
@@ -99,10 +103,10 @@ export function ItLeave({ initial, readOnly = false, google = null, rc = null, e
  const why = suspend ? null : request.leaveEnded === 'CANCELLED' ? 'Leave cancelled' : request.leaveEnded === 'LEAVING' ? 'Notice cancelled: they’re staying' : null;
  return <div className="space-y-6">
   <PageCrumb label={profile.displayName}/>
-  <div><PageHeader title={profile.displayName} badge={cancelled ? <Badge label="Stopped" tone="neutral"/> : closed ? <StatusBadge status="COMPLETED"/> : suspend ? <Badge label={scheduled ? `Suspend ${new Date(`${request.dueOn}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}` : 'Suspend'} tone="warning"/> : <Badge label={request.dueOn <= easternToday() ? 'Restore today' : `Restore ${monthDay(request.dueOn)}`} tone="warning"/>}
+  <TaskHeader status={checkNow.status} title={profile.displayName} badge={cancelled ? <Badge label="Stopped" tone="neutral"/> : closed ? <StatusBadge status="COMPLETED"/> : suspend ? <Badge label={scheduled ? `Suspend ${new Date(`${request.dueOn}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}` : 'Suspend'} tone="warning"/> : <Badge label={request.dueOn <= easternToday() ? 'Restore today' : `Restore ${monthDay(request.dueOn)}`} tone="warning"/>}
    meta={suspend ? [<>On leave {day(profile.firstDay)} to {day(profile.backOn)}</>, request.managerName && `Recorded by ${request.managerName}`].filter(Boolean)
     : [why ? <>{why} · restore from {day(request.dueOn)}</> : <>Back on {day(profile.backOn)}</>, request.suspended && `Suspended ${new Date(request.suspended.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}`].filter(Boolean)}
-   action={!closed && <div className="flex flex-wrap items-start gap-2">{!readOnly && !emergency && checkNow.button}<Button variant="outline" disabled={busy} onClick={() => void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending === 'refresh' ? 'Refreshing…' : 'Refresh'}</Button></div>}/>{checkNow.status}</div>
+   action={!closed && <div className="flex flex-wrap items-start gap-2">{!readOnly && !emergency && checkNow.button}<Button variant="outline" disabled={busy} onClick={() => void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending === 'refresh' ? 'Refreshing…' : 'Refresh'}</Button></div>}/>
   <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
    <div className="min-w-0 space-y-6">
     {cancelled ? <Alert tone="info" title="Checklist stopped"><p>Their leave ended before this was finished: they came back early, the leave was cancelled, or they’re leaving. {suspend ? 'Anything you completed is on a restore or removal checklist.' : ''}</p></Alert>
@@ -124,7 +128,7 @@ export function ItLeave({ initial, readOnly = false, google = null, rc = null, e
     {!hasSoftwareStep && seatRows.length > 0 && <Card><CardHeader title="Load board seats" description="Not a step on this checklist. Check them anyway."/><CardBody><StepSeats seats={seatRows} memberHref={memberHref} moveHint/></CardBody></Card>}
     <Card><CardHeader title="Activity"/><CardBody><Timeline items={[...data.activity].reverse().map(event => ({ id: event.id, tone: event.event.startsWith('IT_') || event.metadata.newStatus === 'COMPLETED' ? 'success' as const : event.metadata.newStatus === 'BLOCKED' ? 'warning' as const : 'neutral' as const, title: activityTitle(event), meta: <LocalTime iso={event.createdAt}/> }))}/></CardBody></Card>
    </div>
-   <div className="min-w-0 space-y-6 xl:sticky xl:top-20">
+   <div data-task-rail className="min-w-0 space-y-6 xl:sticky xl:top-20">
     <WhoThisIs memberId={request.memberId} name={request.profile.displayName} photos={data.photos} />
     {!suspend ? <Card><CardHeader title="Accounts"/><CardBody><DescriptionList layout="rows" items={[
      ...(profile.companyEmail ? [{ label: 'Company email', value: copyable(profile.companyEmail, 'Copy email') }] : []),
@@ -144,7 +148,7 @@ export function ItLeave({ initial, readOnly = false, google = null, rc = null, e
     <p className="text-xs leading-5 text-muted-foreground">Checklist updates are manual records; they don’t change accounts for you. Don’t put passwords in notes.</p>
    </div>
   </div>
-  {editing && <Dialog open onClose={() => setEditing(null)} title={`Update ${editing.label}`} description={scheduled ? 'Plan ahead. This can be marked completed from their first day away.' : 'Record the outcome of your manual work.'} busy={pending === 'task'}
+  {editing && <Dialog open onClose={() => setEditing(null)} title={`Update ${editing.label}`} description={scheduled ? `${profile.displayName} · Can be marked completed from their first day away.` : [profile.displayName, profile.mcName].filter(Boolean).join(' · ')} busy={pending === 'task'}
    actions={<Button form="it-leave-editor" type="submit">{pending === 'task' ? 'Saving…' : completing ? (suspend ? 'Finish suspending' : 'Finish restoring') : 'Save task'}</Button>}>
    <form id="it-leave-editor" onSubmit={update} className="space-y-4">
     <Select id="leave-status" label="Status" name="status" value={taskStatus} onChange={event => setTaskStatus(event.target.value as TaskOutcome)} width="sm"

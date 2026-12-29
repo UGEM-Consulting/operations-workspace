@@ -1,5 +1,6 @@
 import type { EntityManager } from 'typeorm';
-import { emailHandedOver, handedOver, type RemovalProfile } from '../it/it.entity';
+import { numberHandedOver } from '../dispatch/shared-accounts';
+import { emailHandedOver, type RemovalProfile } from '../it/it.entity';
 import { usDay } from '../safety/screening-rules';
 import { groupLine, queueGroupOnly, type OnboardingKind } from './groups';
 
@@ -59,7 +60,7 @@ function removalWords(removal: NonNullable<MemberRow['removal']>) {
   else words.push(removal.emailDone === 'ARCHIVED' ? 'Google Workspace email archived' : removal.emailDone === 'DELETED' ? 'Google Workspace email deleted' : removal.emailDone === 'SUSPENDED' ? 'Google Workspace email suspended' : 'Google Workspace email step done');
  }
  if (profile.ringCentralNumber) {
-  if (handedOver(profile, 'RINGCENTRAL')) words.push(`RingCentral number handed over to ${profile.shared?.handOverTo ?? 'someone staying'}`);
+  if (numberHandedOver(profile, profile.ringCentralNumber)) words.push(`RingCentral number handed over to ${profile.shared?.handOverTo ?? 'someone staying'}`);
   else if (removal.ringCentralOff.includes('USER')) words.push('RingCentral user turned off');
   else if (removal.numberOutcome) words.push(`RingCentral number ${removal.numberOutcome === 'FORWARDED' ? 'forwarded' : removal.numberOutcome === 'RELEASED' ? 'released' : 'kept'}`);
  }

@@ -342,6 +342,12 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S85 slice 2 fixes | ux | wording | Should fix | Delete now's message names a button that isn't there | fixed |
 | 2026-12-22 | S85 slice 2 fixes | tests | flaky-test | Should fix | Newer-read test waits on itself for 6 seconds | fixed |
 | 2026-12-22 | S85 slice 2 fixes | engineer | missing-state | Later | Half-failed save doesn't refresh the lines; kept number with a handed-over email stays amber | later |
+| 2026-12-25 | Visual check reliability | engineer, architect | test-gap | Should fix | A page that hangs was measured as the page before it and passed; a role could take the previous role's menu | fixed |
+| 2026-12-25 | Visual check reliability | engineer, architect | deploy-overlap | Should fix | The visual check's time limit was on the job, so a slow run could end as a cancelled check on dev or main, or stop before naming the page | fixed; the check then left CI (Dec 25) |
+| 2026-12-25 | Visual check reliability | architect, engineer | test-gap | Should fix | On staging a page that never drew was only printed, its browser errors dropped, and the run passed | fixed |
+| 2026-12-25 | Visual check reliability | engineer, architect | test-gap | Should fix | Two runs started together could choose the same port and one check the other's demo | fixed |
+| 2026-12-25 | Visual check reliability | architect, engineer | test-gap | Later | Links that recovered on the second asking weren't named, and a server error could be reported as no answer | fixed |
+| 2026-12-25 | Visual check reliability | engineer | test-gap | Later | A lost answer to the dead-page question counted as a live page | fixed |
 
 | 2026-12-21 | S86 design | architect, database | duplicated-rule | Should fix | Register's used and the frees/needs rule disagreed (leavers, capitals, account) | fixed |
 | 2026-12-21 | S86 design | architect, database, ux | stale-version | Should fix | Account version a weak signal; API decides again under the lock; one writer for paid | fixed |
@@ -981,6 +987,197 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-24 | RingCentral without a main account | architect | scope-value | Later | Compare’s old single-account fields still required by the web; the API drops them in the same later release | fixed (web) |
 | 2026-12-24 | RingCentral without a main account | tests | test-gap | Later | Old-settings and account-refusal tests claimed more than they checked | fixed |
 | 2026-12-24 | RingCentral without a main account | ux | design-mismatch | Later | pages100.cjs still draws the main company | fixed (note) |
+| 2026-12-24 | S95 design | architect | duplicated-rule | Should fix | Handing over any number excuses the main one | fixed |
+| 2026-12-24 | S95 design | database, architect, ux | deploy-overlap | Should fix | Steps completed before slice 2 leave their numbers Active | fixed |
+| 2026-12-24 | S95 design | database, architect | missing-state | Should fix | Undo, Rehire and Cancel notice ignore number records | fixed |
+| 2026-12-24 | S95 design | database, architect | db-integrity | Should fix | A record survives a corrected number | fixed |
+| 2026-12-24 | S95 design | database, architect | db-integrity | Should fix | Another company’s number wipes the main ticks | fixed |
+| 2026-12-24 | S95 design | database, wording | db-integrity | Should fix | What one history entry holds isn’t stated | fixed |
+| 2026-12-24 | S95 design | database | deploy-overlap | Should fix | Notes on a Completed step refused | fixed |
+| 2026-12-24 | S95 design | wording | role-scope | Should fix | Emergency administrator said to tick and complete | fixed |
+| 2026-12-24 | S95 design | wording | wording | Should fix | Step says to disable a kept number | fixed |
+| 2026-12-24 | S95 design | ux, wording | missing-state | Should fix | Update doesn’t name the person or main number | fixed |
+| 2026-12-24 | S95 design | ux, wording | missing-state | Should fix | No words once every number is recorded | fixed |
+| 2026-12-24 | S95 design | ux, wording | design-mismatch | Should fix | Other companies card missing; says remove the user | fixed |
+| 2026-12-24 | S95 design | wording | wording | Should fix | Older-page refusal misleads on a removal | fixed |
+| 2026-12-24 | S95 design | architect, ux, accessibility | scope-value | Should fix | A native modal makes Co-driver, messages and menus inert | fixed |
+| 2026-12-24 | S95 design | architect | missing-state | Should fix | Links on a task’s full page open the window | fixed |
+| 2026-12-24 | S95 design | ux, accessibility, architect, wording | missing-state | Should fix | Typed text lost by other ways out | fixed |
+| 2026-12-24 | S95 design | accessibility, ux | accessibility | Should fix | Focus after dialogs and content changes unstated | fixed |
+| 2026-12-24 | S95 design | accessibility, ux | accessibility | Should fix | Co-driver open over the window: Esc, focus, not drawn | fixed |
+| 2026-12-24 | S95 design | architect, database, wording, ux | scope-value | Later | X same as Back, column definition, clearer words, no Open as a page on phones, the visual check opens the window | fixed |
+| 2026-12-24 | S95 design | accessibility | accessibility | Later | Heading levels in the window; whether 44px covers content shared with the full page | open |
+| 2026-12-24 | S95 design (pass 2) | database | db-integrity | Should fix | A handed-over number would count as off once its step is Completed | fixed |
+| 2026-12-24 | S95 design (pass 2) | architect | missing-state | Should fix | Between slices 1 and 2 the step names a handed-over number to disable | fixed |
+| 2026-12-24 | S95 design (pass 2) | architect | missing-state | Should fix | A second Esc can’t be stopped by the Back guard | fixed |
+| 2026-12-24 | S95 design (pass 2) | accessibility | accessibility | Should fix | aria-modal hides Co-driver and messages from screen readers | fixed |
+| 2026-12-24 | S95 slice 1 | wording, engineer | wording | Should fix | The RingCentral step says "do the same" after a number to keep, and Disable before Keep | fixed |
+| 2026-12-24 | S95 slice 1 | tests | test-gap | Should fix | The RingCentral hand-over fixture has no number, so its test should fail | fixed |
+| 2026-12-24 | S95 slice 1 | engineer | missing-state | Should fix | Correcting a leaver's number cancels its hand-over | fixed |
+| 2026-12-24 | S95 slice 1 | ux, tests | missing-state | Should fix | Some ticks accepted on a step completed before they were asked for | fixed |
+| 2026-12-24 | S95 slice 1 | ux, accessibility | accessibility | Should fix | The four ticks are too close together on phones | fixed |
+| 2026-12-24 | S95 slice 1 | accessibility | design-mismatch | Should fix | On phones Update sits beside the parts box, not under it | fixed |
+| 2026-12-24 | S95 slice 1 | ux | design-mismatch | Should fix | Numbers shown as typed, not formatted | fixed |
+| 2026-12-24 | S95 slice 1 | accessibility | accessibility | Should fix | Reload loses the focus, and says nothing on the request page | fixed |
+| 2026-12-24 | S95 slice 1 | ux | stale-version | Should fix | Reload drops typed notes and ticks without saying so | fixed |
+| 2026-12-24 | S95 slice 1 | wording | wording | Should fix | An email at another company called "company email" | fixed |
+| 2026-12-24 | S95 slice 1 | architect, engineer | duplicated-rule | Should fix | Handed-over numbers matched by company name, wrong when a company repeats | fixed |
+| 2026-12-24 | S95 slice 1 | tests | test-gap | Should fix | Bring back and the group message untested for the number rule | fixed |
+| 2026-12-24 | S95 slice 1 | database | missing-state | Later | A number corrected while its Close request is open | fixed in slice 2 |
+| 2026-12-24 | S95 slice 1 | tests | test-gap | Later | RELOAD on a finished or cancelled request, dropHandOver's number flag, a refused untick | open |
+| 2026-12-24 | S95 slice 1 | architect | test-gap | Later | The web's four parts and sentence not compared with the API's | open |
+| 2026-12-24 | S95 slice 1 | architect | duplicated-rule | Later | handedOver by kind still exported; reload() written twice | open |
+| 2026-12-24 | S95 slice 1 | accessibility | accessibility | Later | The ticks' hint isn't tied to their group | fixed in slice 2 |
+| 2026-12-24 | S95 slice 1 | wording, ux | wording | Later | "RingCentral afterwards", "keep using", the side card's "Remove each" | open |
+| 2026-12-24 | S95 slice 1 (pass 2) | ux, accessibility | missing-state | Should fix | On phones a dialog’s refusal opens under its buttons | fixed |
+| 2026-12-24 | S95 slice 1 (pass 2) | tests | test-gap | Should fix | followNumber untested with an IT setup and after the last day | fixed |
+| 2026-12-24 | S95 slice 1 (pass 2) | ux | missing-state | Later | Ticks dropped when the status goes back to Completed | fixed |
+| 2026-12-24 | S95 slice 1 (pass 2) | engineer | db-integrity | Later | Correcting a number beside ending its sharing can deadlock | open |
+| 2026-12-24 | S95 slice 1 (pass 2) | engineer | db-integrity | Later | A left person’s finished removal: the setup’s number isn’t counted as still theirs | open |
+| 2026-12-24 | S95 slice 2 | security, tests | role-scope | Should fix | New numbers route missing from route-roles.json | fixed |
+| 2026-12-24 | S95 slice 2 | engineer, tests | db-integrity | Should fix | Reformatting the same number loses its record | fixed |
+| 2026-12-24 | S95 slice 2 | database, architect, ux | deploy-overlap | Should fix | With an older API the step doesn’t mention other numbers | fixed |
+| 2026-12-24 | S95 slice 2 | ux, wording | missing-state | Should fix | Undo leaving says IT turns parts on again, but nobody asks IT | fixed |
+| 2026-12-24 | S95 slice 2 | engineer | refusal-order | Should fix | A number gone from the removal answers 404 before the version check | fixed |
+| 2026-12-24 | S95 slice 2 | ux | missing-state | Should fix | “Everything is recorded” before the last day or the hand-over | fixed |
+| 2026-12-24 | S95 slice 2 | ux | design-mismatch | Should fix | Who recorded a number missing from Activity and part-saved rows | fixed |
+| 2026-12-24 | S95 slice 2 | ux | design-mismatch | Should fix | Status field in Update narrower than approved | fixed |
+| 2026-12-24 | S95 slice 2 | tests | test-gap | Should fix | Completed refusal untested with no main number or one handed over | fixed |
+| 2026-12-24 | S95 slice 2 | ux | wording | Later | A cleared record gives no reason when sharing ends | fixed |
+| 2026-12-24 | S95 slice 2 | database, engineer | db-integrity | Later | forgetNumbers: old record back after Undo; clears by digits, not account | fixed |
+| 2026-12-24 | S95 slice 2 | architect, tests, judge | missing-state | Later | Number cleared or added while a Close request is open | open |
+| 2026-12-24 | S95 slice 2 | privacy | privacy-masking | Later | Extensions at other companies not in ownValues (older code) | fixed |
+| 2026-12-24 | S95 slice 2 | wording | wording | Later | Rehire’s card says Closed over a part-off number | fixed |
+| 2026-12-24 | S95 slice 2 | wording | wording | Later | NUMBER_CORRECTED doesn’t say the ticks were cleared | fixed |
+| 2026-12-24 | S95 slice 2 | architect | scope-value | Later | handedOver.elsewhere kept only for an older API; import cycle other-numbers and shared-accounts | open |
+| 2026-12-24 | S95 slice 2 | database | db-integrity | Later | No index on dispatch_events memberId | open |
+| 2026-12-24 | S95 slice 2 | tests | test-gap | Later | Blocked step keeping its reason untested | fixed |
+| 2026-12-24 | S95 slice 2 (pass 2) | wording | wording | Should fix | A cleared record reads as the phone number turned on again | fixed |
+| 2026-12-24 | S95 slice 2 (pass 2) | wording | wording | Should fix | “move the number to keep to” is hard to read | fixed |
+| 2026-12-25 | Full review fixes 1–3 | security, privacy | privacy-masking | Should fix | Legal names of hand-added people, corrected details and driver applications aren’t in the known-names list | fixed |
+| 2026-12-25 | Full review fixes 1–3 | wording, privacy | wording | Should fix | Co-driver, staff Co-driver, note drafts and Settings still promise no names, or nothing about a person | fixed |
+| 2026-12-25 | Full review fixes 1–3 | tests | test-gap | Should fix | The sweeper’s more-without-than-with rule is untested when some files have records | fixed |
+| 2026-12-25 | Full review fixes 1–3 | architect, engineer, database, privacy | missing-state | Later | More than 20 real leftovers stop the sweep for good (folder counts and the operator’s steps added; retention noticing failed removals is open) | open |
+| 2026-12-25 | Full review fixes 1–3 | architect | wording | Later | claims.md says an abandoned video goes after a day; now two weeks | fixed |
+| 2026-12-25 | Full review fixes 1–3 | wording | wording | Later | IT help rows don’t say names in a message stay | fixed |
+| 2026-12-25 | Full review fixes 1–3 | privacy | privacy-masking | Later | Bare Telegram usernames from records and applications aren’t masked | fixed |
+| 2026-12-25 | Full review fixes 1–3 | database | missing-state | Later | Files waiting two weeks without a record aren’t logged | fixed |
+| 2026-12-25 | Full review fixes 1–3 | tests | test-gap | Later | A missing (not replaced) MFA key is untested | open |
+| 2026-12-25 | Full review fixes 1–3 | tests | test-gap | Later | Claims Co-driver untested with a driver only in Safety’s table | open |
+| 2026-12-25 | Full review fixes 1–3 | wording | wording | Later | “Many stored files” is untrue for a few files | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | privacy | privacy-masking | Should fix | Free-text middle and other names hid ordinary words everywhere (No middle name, I HAVE NO OTHER NAMES) | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | privacy | privacy-masking | Should fix | A username given as a t.me link stayed readable; one ending in a code (aizada_t9) was half hidden (found by the new test) | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | privacy | privacy-masking | Should fix | Pages promised extensions are hidden, but plain questions and tickets kept ext 204 | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | wording | wording | Should fix | Checklist-step note still said the person is never named | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | tests | wording | Should fix | Operator steps pointed to the day of the run: files keep their upload date | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | tests | test-gap | Later | Folder counts not asserted; two username sources without a fixture | fixed |
+| 2026-12-25 | Full review fixes 1–3, pass 2 | wording | wording | Later | Staff Co-driver’s list had no line on names; “first” before what; questions not named | fixed |
+| 2026-12-25 | S96 design | security, privacy, ux, architect, wording | security-boundary | Should fix | Continue it turned a waiting group on from the row, with no warning, under the earlier group’s confirmer | fixed |
+| 2026-12-25 | S96 design | security, privacy, wording, accessibility | security-boundary | Should fix | "Driver found in Safety" vouched for a stranger; the warning showed only with a hint | fixed |
+| 2026-12-25 | S96 design | security, privacy | security-boundary | Should fix | A group on but never checked came back on when the bot was added back | fixed |
+| 2026-12-25 | S96 design | architect, security, database | missing-state | Should fix | The waiting mark had no rule for upgrade, separate, leave off or an older API | fixed |
+| 2026-12-25 | S96 design | security, ux | missing-state | Should fix | Renames and pattern changes had no rule | fixed |
+| 2026-12-25 | S96 design | privacy | privacy-scope | Should fix | Names from a waiting group were saved, linked to Safety and used to hide words from Claude | fixed |
+| 2026-12-25 | S96 design | database, architect, security, ux | limit-accounting | Should fix | A group arriving inside the hour was never told about | fixed |
+| 2026-12-25 | S96 design | database | migration-rollback | Should fix | Rollback forgot which groups wait, and who left a group off | fixed |
+| 2026-12-25 | S96 design | database, architect, security | design-mismatch | Should fix | 409 "bot isn’t in this group" conflicted with Edit on left groups | fixed |
+| 2026-12-25 | S96 design | architect, wording, ux | scope-value | Should fix | The switch had lost its reason and would hide new groups after release | fixed |
+| 2026-12-25 | S96 design | architect | scope-value | Should fix | The security fix waited for the alert slice | fixed |
+| 2026-12-25 | S96 design | ux, architect | design-mismatch | Should fix | The menu count made the GM’s "Reports from Telegram waiting" wrong | fixed |
+| 2026-12-25 | S96 design | ux, wording, architect | design-mismatch | Should fix | Two windows for one decision; rejecting meant pressing Confirm | fixed |
+| 2026-12-25 | S96 design | ux | missing-state | Should fix | Leave off could be refused for a missing driver; the matching-driver window wasn’t drawn | fixed |
+| 2026-12-25 | S96 design | ux, wording | missing-state | Should fix | The pinned message was promised even when pinning is off | fixed |
+| 2026-12-25 | S96 design | wording | wording | Should fix | Bot’s answer, Leave off, singular alert, two names for one card | fixed |
+| 2026-12-25 | S96 design | accessibility | accessibility | Should fix | Focus on opening and after a decision; where refusals show | fixed |
+| 2026-12-25 | S96 design | security | security-boundary | Later | Many groups at once bury the real ones; no bulk Leave off | not included, says the sheet |
+| 2026-12-25 | S96 design | security | limit-accounting | Later | The bot’s /claim answer in groups that are off has no limit (as today) | open |
+| 2026-12-25 | S96 design | security | security-boundary | Later | Show whether a known person added the bot | for the user |
+| 2026-12-25 | S96 design | ux | scope-value | Later | Mark that someone tried /claim in a waiting group | not included, says the sheet |
+| 2026-12-25 | S96 design | privacy | privacy-scope | Later | Names of never-used groups kept with no end | open (Keeping records) |
+| 2026-12-25 | S96 design | privacy, database, accessibility, ux | wording | Later | "Nothing goes to Claude" too broad; alert kind and older API; 44px buttons; tabs not drawn; /claim words in off groups | fixed |
+| 2026-12-25 | S96 design, pass 2 | judge | security-boundary | Should fix | Not the same group? could turn the earlier group on though it was off | fixed |
+| 2026-12-25 | S96 design, pass 2 | judge | deploy-overlap | Should fix | The older web opens a waiting group with its box ticked | fixed |
+| 2026-12-25 | S96 design, pass 2 | judge | missing-state | Should fix | Groups outside the card couldn’t be continued; "Yes" left the fields unclear | fixed |
+
+### Section 97 design, backups and a practised restore (Dec 28)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| 2026-12-28 | S97 design | security, ux, privacy, database, wording | security-boundary | Blocker | Ended or stolen access works again when the API starts after a restore | fixed |
+| 2026-12-28 | S97 design | privacy, database | privacy-scope | Blocker | Keeping records comes back on, without the holds made since the copy | fixed |
+| 2026-12-28 | S97 design | ux, wording, security | security-boundary | Blocker | The render.yaml step starts an API before the database is prepared | fixed |
+| 2026-12-28 | S97 design | ux, database, architect | missing-state | Should fix | The nightly job reads Working after a restore | fixed |
+| 2026-12-28 | S97 design | ux, security | security-boundary | Should fix | The prepare command can run on the old database | fixed |
+| 2026-12-28 | S97 design | ux, wording, architect, database, privacy | missing-state | Should fix | The steps name no place or tools, and leave an unlocked copy on disk | fixed |
+| 2026-12-28 | S97 design | architect, database | migration-rollback | Should fix | Prepare runs before the migrations an older copy needs | fixed |
+| 2026-12-28 | S97 design | architect, database, ux, wording | missing-state | Should fix | What happens to waiting messages wasn’t defined | fixed |
+| 2026-12-28 | S97 design | privacy, security | privacy-scope | Should fix | An unlocked export by hand in slice 0 | fixed |
+| 2026-12-28 | S97 design | architect, database | db-integrity | Should fix | The clean-up’s 14 days are shorter than the copies go back | fixed |
+| 2026-12-28 | S97 design | security | security-boundary | Should fix | The sign-in tables to clear weren’t named | fixed |
+| 2026-12-28 | S97 design | architect | duplicated-rule | Should fix | Late after 36 hours, but the shared rule gives 72 | fixed |
+| 2026-12-28 | S97 design | security, architect, ux | security-boundary | Should fix | The job’s settings, tools and a failed copy weren’t settled | fixed |
+| 2026-12-28 | S97 design | ux | missing-state | Should fix | No way out of a restore that goes wrong, and no practice steps | fixed |
+| 2026-12-28 | S97 design | privacy, security | privacy-scope | Should fix | Nothing for a key holder who leaves or a stolen key | fixed |
+| 2026-12-28 | S97 design | security, privacy, wording | privacy-scope | Should fix | The files’ second copy wasn’t described, and Keeping records’ sentence was untrue | fixed |
+| 2026-12-28 | S97 design | privacy | privacy-scope | Should fix | “SSNs stay encrypted” hides that the last 4 digits can be read | fixed |
+| 2026-12-28 | S97 design | privacy | privacy-scope | Should fix | The old database had no end date | fixed |
+| 2026-12-28 | S97 design | wording | wording | Should fix | The printed steps used project words and listed no settings | fixed |
+| 2026-12-28 | S97 design | wording | wording | Should fix | “The earlier copies are safe” and “or tried” can be untrue | fixed |
+| 2026-12-28 | S97 design | database, architect | deploy-overlap | Later | A deploy that changes tables during the copy can fail; the sheet said it never blocks | said in the sheet |
+| 2026-12-28 | S97 design | database, architect | db-integrity | Later | Reminders since the copy may go out again | said in the steps |
+| 2026-12-28 | S97 design | database | db-integrity | Later | Last days and leave cancelled since the copy happen when the API starts | printed by the command |
+| 2026-12-28 | S97 design | database | db-integrity | Later | Claim, report and ticket numbers can be used again | said in the steps |
+| 2026-12-28 | S97 design | security | security-boundary | Later | A planted copy could be restored | choose by Google’s time, in the steps |
+| 2026-12-28 | S97 design | security, architect | security-boundary | Later | The 30-day rule is unlocked until slice 3 | dated; “once locked” on the map |
+| 2026-12-28 | S97 design | privacy | privacy-scope | Later | Short-lived tables besides sessions stay in copies | later |
+| 2026-12-28 | S97 design | architect | scope-value | Later | One command with a read-only option; the job’s record on staging | fixed |
+| 2026-12-28 | S97 design | ux, wording | wording | Later | Tell departments at the start; “slice 3”, not “step 3” | fixed |
+| 2026-12-28 | S97 design, pass 2 | judge | missing-state | Should fix | After a nightly copy the job’s sign-in, and in a new account the job itself, must be made again; no step said so | fixed |
+| 2026-12-28 | S97 design, pass 2 | judge | security-boundary | Should fix | The practice steps led into “Prepare and start” | fixed |
+| 2026-12-28 | S95 slice 3 | accessibility, ux | missing-state | Should fix | The session-ended alert scrolls out of sight in the window | fixed |
+| 2026-12-28 | S95 slice 3 | ux | design-mismatch | Should fix | Sidebar and top bar vanish behind a dialog when the page is scrolled | fixed |
+| 2026-12-28 | S95 slice 3 | architect, engineer, ux | late-response | Should fix | The page behind is guessed from the last address: wrong breadcrumbs, no refresh or focus after Back | fixed |
+| 2026-12-28 | S95 slice 3 | engineer | missing-state | Should fix | A failed list read removes the task window (no it/tasks/error.tsx) | fixed |
+| 2026-12-28 | S95 slice 3 | tests | test-gap | Should fix | The window check passes on the error and not-found windows, with no link, one kind only, and never closes | fixed |
+| 2026-12-28 | S95 slice 3 | ux | stale-version | Should fix | A changed seat request says Reload with no Reload button | fixed |
+| 2026-12-28 | S95 slice 3 | ux | design-mismatch | Should fix | Open as a page shown while loading, failed or not found | fixed |
+| 2026-12-28 | S95 slice 3 | engineer, judge | late-response | Should fix | Back to a task’s full page may open its window over itself | not a problem in the demo; on the staging test list |
+| 2026-12-28 | S95 slice 3 | architect | duplicated-rule | Later | Windowed kinds also listed in the visual check | fixed |
+| 2026-12-28 | S95 slice 3 | ux | design-mismatch | Later | On a phone only one step’s Update is full width | fixed |
+| 2026-12-28 | S95 slice 3 (pass 2) | engineer, ux | late-response | Should fix | Open as a page no longer waited for a save | fixed |
+| 2026-12-28 | S95 slice 3 (pass 2) | accessibility | accessibility | Should fix | Focus lost after a refused seat request: both buttons off | fixed |
+| 2026-12-28 | S95 slice 4 | ux | missing-state | Should fix | Check now’s result drawn in the scrolling part, out of sight | fixed |
+| 2026-12-28 | S95 slice 4 | accessibility | accessibility | Should fix | Focus lost after a Google button or follow-up succeeds; success not said | fixed |
+| 2026-12-28 | S95 slice 4 | ux, judge | design-mismatch | Should fix | Google dialogs don’t name the person while the window is hidden | fixed |
+| 2026-12-28 | S95 slice 4 | ux | design-mismatch | Should fix | "Check Google and RingCentral now" squeezes the title; approved "Check now" | fixed |
+| 2026-12-28 | S95 slice 4 | accessibility | accessibility | Should fix | Google buttons 32px on phones, the group button looks disabled | fixed |
+| 2026-12-28 | S95 slice 4 | engineer | missing-state | Later | A new forwarding follow-up doesn’t show until reopened (older code) | fixed |
+| 2026-12-28 | S95 slice 4 | architect | duplicated-rule | Later | useKeepWindowOpen remembered per component; let Dialog call it (slice 5) | open |
+| 2026-12-28 | S95 slice 4 | architect | duplicated-rule | Later | actionBelow set on every step; make it one Checklist prop | open |
+| 2026-12-28 | S95 slice 4 | tests | demo-gap | Later | The demo never finishes a checklist; its leave save was untested (now tested) | open |
+| 2026-12-28 | S95 slice 4 | tests | test-gap | Later | The staging window check skips a kind without saying so | fixed |
+| 2026-12-28 | S95 slice 5 | engineer, ux | stale-version | Should fix | A changed help request says Reload with no reload that keeps the answer | fixed |
+| 2026-12-28 | S95 slice 5 | architect, engineer | late-response | Should fix | Co-driver's ticket links keep the old scroll when the full page opens | fixed |
+| 2026-12-28 | S95 slice 5 | tests, architect, judge | late-response | Should fix | X loses typed text unasked when the window is over its own ticket's page | fixed |
+| 2026-12-28 | S95 slice 5 | tests | test-gap | Should fix | The rules for when nothing is asked are untested | fixed |
+| 2026-12-28 | S95 slice 5 | accessibility, ux | missing-state | Later | Side cards' refusals show only by the Answer box (older) | fixed |
+| 2026-12-28 | S95 slice 5 | accessibility | accessibility | Later | On a phone a ticket link in Co-driver opens the window behind the panel | fixed |
+| 2026-12-28 | S95 slice 5 | tests | test-gap | Later | GM's read-only access to help requests untested (older) | fixed |
+| 2026-12-28 | S95 slice 5 | tests | test-gap | Later | The visual check never sees the unsaved question | fixed |
+| 2026-12-28 | S95 slice 5 | architect | duplicated-rule | Later | helpTask's View only goes by role, the buttons by canWrite | fixed |
+
+### Handed-over accounts and a leaving sent twice (Dec 28)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| 2026-12-28 | Handed-over accounts, leaving sent twice | engineer | db-integrity | Should fix | An older open removal gets the handed-over number as its main one while the step stays Completed | fixed |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | engineer | missing-state | Should fix | Delete in Google is refused for an email handed over to the leaver | fixed |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | architect | duplicated-rule | Should fix | The step says to close an account that goes on to someone staying | fixed |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | architect, engineer | duplicated-rule | Should fix | The form shows a handed-over account as the main one though another company’s account lists it | fixed |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | engineer | missing-state | Later | A repeated leaving is refused when their MC began the same day | fixed |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | engineer | missing-state | Later | The same number written another way counts as a new main one (fix commit) | fixed |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | architect | scope-value | Later | Why one save reached the API twice isn’t known; other saves have no such answer | open |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | architect | scope-value | Later | On leave and moving to another MC don’t cover handed-over accounts | open |
 
 ## Proposed checks
 
@@ -1094,7 +1291,7 @@ From the claims bot files fix (Dec 22):
 
 From IT dead links (Dec 22):
 - **To check 4 (visual, accessibility: S86 slice 1, IT dead links):** at 390px, fail when a badge’s or button’s text is wider than its box, or text runs under a button; the page’s own overflow stays 0, so today’s check misses it.
-- **To check 7:** fixtures for check-visual’s `probe` (404, refused, 500, no answer, signed out, a crash after the page began to answer), each with its expected answer.
+- **To check 7:** fixtures for check-visual’s `probe` (404, refused, 500, no answer, signed out, a crash after the page began to answer), each with its expected answer; and for its `open` and `check` (visual check reliability, Dec 25): a page that hangs opened straight after a good one, one that crashes with no h1, one that answers only the second time, and the demo ending during the run.
 - **Fields sent only to some roles (test-gap: S86 slice 1, IT dead links):** one table test of `canOpenMember` by role for every IT route that sends it.
 - **Focus after a refused dialog:** extend the dialog focus checks: answer 409 and 404, remove the row, press Close, and fail if the focus is on the page body (S85 slices 1 and 3, S87 design, S87 slice 1).
 - **Can-be-a-mailbox equals the save’s answer:** in "Who holds a number, one fixture", with and without an open removal (S87 slice 1).
@@ -1172,12 +1369,42 @@ From RingCentral without a main account (Dec 24):
 - **test-gap:** one shared test helper for MC Google connections that throws when the domain is the suite’s GOOGLE_WORKSPACE_DOMAIN, so a fixture can’t hold a state the service refuses.
 - **deploy-overlap:** a script that lists the API paths the web on dev and main reads, and fails when a branch removes one its sheet’s “During the deploy” doesn’t name (S89 slice 2b, S92 slice 4).
 
+From the S95 design (Dec 24):
+- **duplicated-rule:** the proposed script that fails on kind-only EMAIL hand-over tests also covers RINGCENTRAL (S84, S85, S86, S88 slice 1, S95 design).
+- **db-integrity:** one test over each recorded field (email, number): correct the value and expect the row open with the main record kept (S88 design, S95 design).
+- **missing-state:** one test that Undo leaving and Cancel notice handle every removal event that records work (S88 design, S95 design).
+- **accessibility:** build "Focus after a row's button removes itself", with a dialog opened from the window (now also S95 design).
+From the S95 slice 2 review (Dec 24):
+- **deploy-overlap:** "Missing isn't null", now also S95 slice 2 (also S86 design, S87 slice 1, S92 design and slice 4, S94 design and slice 2): render each changed page with its new optional fields removed.
+- **db-integrity:** extend the proposed recorded-field test: correct it, reformat it, then cancel the removal (S88 design, S95 design, S95 slice 2).
+- **refusal-order:** the stale-version helper also sends an old version after the row has left its list, expecting 409 RELOAD (S75 slice 1, S76 slice 3, S81 slice 5, S95 slice 2).
+
+From the full review's fixes 1–3 (Dec 25):
+- **privacy-masking:** a test that lists every person-name column in the test database, and the name keys of the jsonb fields, and fails unless each is in knownNames or on a short reviewed list with a reason (S76 slices 2, 4 and 5, this review).
+- **wording:** a web test that fails on absolute promises in Claude and Co-driver copy (“No names”, “names left out”, “Nothing about a person”), except on a reviewed list (AIC-1, this review).
+
+From the S96 design (Dec 25):
+- **missing-state / security-boundary:** one table test over every write to `claim_chats` (message, rename, bot out and back, upgrade with and without a record, Yes, No, Not the same, Edit): none turns a group on without a person’s decision. Built with S96 slice 1.
+- **deploy-overlap:** "Missing isn’t null", now also S96 design: the older web reads an empty purpose as "tick the box".
+- **accessibility:** build "Focus after a self-removing button" (now also S96 design).
+
+From the S97 design (Dec 28):
+- **security-boundary:** an API test that lists the tables named like session, challenge, token, code or link, and fails unless restore:prepare clears each one or names it as kept (also S92 slice 1).
+- **missing-state:** the proposed refusal-code table test also covers the jobs’ failure codes, and RESTORED on every page that shows a message’s state.
+- **migration-rollback:** run restore:prepare twice on a schema walked back with undoTo.
+
+From the S95 slice 3 review (Dec 28):
+- **late-response:** in the visual check, from an open window follow a link to a full page, press Back, then close: the breadcrumbs say IT tasks and the focus is on the row (S76 slice 4, S81 slice 5, S89 slices 2a and 2b, S95 slice 3).
+- **missing-state:** a web test that every folder whose layout has a parallel slot has its own error.tsx; built for it/tasks with S95 slice 3.
+- **design-mismatch:** the visual check scrolls IT tasks, opens a task and a dialog, and the sidebar and top bar are still at the top (S95 slices 2 and 3).
+- **stale-version:** every 409 that says Reload has a Reload button on its page (S92 design and slice 4, S95 slices 1 and 3).
+
 ## Built checks
 
 - **1. Masking corpus (built 2026-12-18, the user's word).** `apps/api/test/masking-corpus.ts` holds fictional text with every pattern the rules promise to mask (25 kinds, 34 cases: emails, phones, long numbers, codes, VINs, extensions after "ext", @usernames, group titles, Latin and Cyrillic names with Russian and Kyrgyz case endings, -ия/-ья stems, vowel endings, brackets, short and everyday-word names, the person's own names, numbers and emails, plates, a claim's parties and numbers) and 9 cases of everyday words that must reach Claude as written. `masking-corpus.spec.ts` runs it through `maskText`, `maskForCoDriver`, `maskStepText` (Co-driver step questions, taken out of co-driver.ts for this), `maskNumbered`, `maskPlates` and claims' `Marks.mask`; each function is held only to the patterns its use promises, the rest listed as not promised. Known gaps are in its KNOWN_GAPS list, a ratchet: a gap that gets fixed fails the test until its line is removed. `anthropic-boundary.spec.ts` fails when anything but updates/claude.ts imports the Anthropic SDK, when Anthropic's address or key is named outside the listed files, or when a module not on its list uses ClaudeClient. Both run in CI's API tests. First run: two gaps fixed (the spoken dative Нурие of an -ия name; a Kyrgyz plate 01KG 123ABC, found in review), four left open (rows above: May as a name (Max-style short names were fixed after), Line/Linen over-masked, a plate in four spaced groups, a Kyrgyz plate after bare номер). A new pattern found in review is added to the corpus, not to a rule.
 - **3. Route and role inventory (built 2026-12-18, the user's word).** `apps/api/test/route-roles.integration.spec.ts`, in CI's API integration shards. It boots the real AppModule and lists every route through Nest's DiscoveryService (495 routes, 321 of them changes, on dev). It fails when a route has neither `@Roles` (handler or class) nor `@Public()`, and when a public route isn't in the test's commented PUBLIC_ROUTES or PUBLIC_PREFIXES (the applicant and driver controllers). `docs/workflow/route-roles.json` is the role → routes snapshot plus EMERGENCY_ALLOWED, the administrator writes the guard still lets the emergency administrator send; a role gained or lost, or a write newly let through, shows in its diff (rewrite it with `UPDATE_ROUTE_ROLES=1 npm run test:api -- route-roles.integration`). It sends every change outside View only's own sign-in (`auth/`) as View only, and every change outside EMERGENCY_ALLOWED as the emergency administrator, with an empty body and made-up ids, and expects 403 (the guard answers before validation), with controls that the same sessions get past the guard where allowed. KNOWN_PROBLEMS in the test is a ratchet; empty when built. First run found three writes the emergency administrator could reach through the file-link pattern (fixed with the check); POST it/guides/check, reached through `/check$` and refused only in its service, was fixed after (the file checks are named). Not covered: object-level scope (whose record, which MC, a switch being on) and refusals made in services, which the security reviewer still checks.
 
-- **4. Visual check (built 2026-12-18, the user's word).** `npm run check:visual` (scripts/check-visual.mjs), a CI job on every branch's newest commit. It opens every menu page of every role in the live demo, and one page of each kind they link to (plus a short list of pages only a tab reaches), at 1366 and 390px, 4 tabs at once (about 4 minutes, 276 page loads). It fails on a new sideways scroll, browser error, read with no demo record, second main button in a header or card, or control with no accessible name. Known problems are in docs/workflow/visual-baseline.json, a ratchet like the style check. First baseline (10 known problems, all real on dev): IT guides › Help requests scrolls sideways at 390; the Documents page and an application page throw because the demo lacks their records; claim photo previews have no demo record; IT tasks' Possible requests card has two main buttons. Not covered yet: dialogs and panels, contrast, 1920. The page reviewers still look at those. Since Dec 22, 2026 it also fails on dead links: a 404, or Access denied for a role that is shown the link. Each role is asked about one link of every kind its pages show, and each record is asked for once (up to 30 of a kind on staging); it stops if it no longer recognises a dead page.
+- **4. Visual check (built 2026-12-18, the user's word; out of CI since Dec 25, 2026, the user's decision: too slow on GitHub's smaller machines for a private repository).** `npm run check:visual` (scripts/check-visual.mjs), run on a session's own computer when pages changed, and on staging after each merge to dev. It opens every menu page of every role in the live demo, and one page of each kind they link to (plus a short list of pages only a tab reaches), at 1366 and 390px, one tab per processor up to 4 (about 3 minutes, 280 page loads; staging about 14). It fails on a new sideways scroll, browser error, read with no demo record, second main button in a header or card, or control with no accessible name. Known problems are in docs/workflow/visual-baseline.json, a ratchet like the style check. First baseline (10 known problems, all real on dev): IT guides › Help requests scrolls sideways at 390; the Documents page and an application page throw because the demo lacks their records; claim photo previews have no demo record; IT tasks' Possible requests card has two main buttons. Not covered yet: dialogs and panels, contrast, 1920. The page reviewers still look at those. Since Dec 22, 2026 it also fails on dead links: a 404, or Access denied for a role that is shown the link. Each role is asked about one link of every kind its pages show, and each record is asked for once (up to 30 of a kind on staging); it stops if it no longer recognises a dead page. Since Dec 25, 2026: the demo runs with Turbopack for the check only (`DEMO_FOR_CHECK=1`; the live demo keeps webpack, and so does the check in a worktree whose node_modules is a link), because webpack filled a small machine's memory and restarted in mid-run, so links gave no answer (GitHub's 2 processors and 8 GB, Dec 24); here a full run went from over 8 minutes to about 3. A page that never opens is now a problem (before, the browser's own error page counted as fine); a link with no answer or a server error is asked for once more, alone and with 90 seconds, before it counts; and each run takes its own free port, so two sessions can run it on one computer. It talks to the browser over a pipe: in long runs the WebSocket it used dropped by itself, and the check then waited forever. The log says the machine's size, each stage's time, restarts and links asked again.
 - **5. Migration check (built 2026-12-18, the user's word).** `npm run check:migrations` (scripts/check-migrations.mjs), a step in CI's quick job after a shallow fetch of dev. Every migration not in docs/workflow/migration-baseline.json (the 125 that existed; the list never grows) must: have a timestamp no other migration uses, above dev's newest when it is new on the branch; agree in file and class name; not drop, rename, retype, set NOT NULL or add a NOT NULL column with no default in `up` (ALTER TYPE … ADD VALUE is fine) without a `// migration-check: <why>` comment a reviewer confirms; refuse (RAISE EXCEPTION or throw new, never in a comment) in `down` before the first statement that loses data, or carry the same comment; and be named, in a string, by an API test that calls `undoTo`. Its own fixtures (scripts/check-migrations.test.mjs, 11 cases, each shown to fail when its rule is removed) run first in CI. `--all` also reports the baselined ones (30 problems, see the rows of Dec 18). With it, `apps/web/src/lib/conflict-reasons.test.ts` lists every 409 reason code the API sends (a new one fails until the pages calling it are checked) and fails a web file that handles a 409 and calls a module sending codes without reading `error.reason?.code`, unless its REVIEWED list says why that's right (8 files today: they show the server's words, or their route's 409 has no code). Not covered: paths built from variables, the previous release's web, new alert kinds.
 - **6. Label maps agree (built 2026-12-18, the user's word).** `apps/web/src/lib/label-maps.test.ts` reads every object in the web, the demo and the API whose keys are enum values and whose values are words (about 450), and compares two maps when they share 3+ values and agree on at least half: one family. A value they label differently fails unless the test's commented KNOWN list has it; an entry no longer seen fails too. An added entry doesn't fail, so reviewers check every line added to KNOWN. First run: the demo's SIGN_IN (fixed) and 35 known differences, some as meant (short forms, role names), the open and later ones in the rows of Dec 18. Not covered: labels written inline in pages and sentences, and maps that disagree on most values.
 
@@ -1246,6 +1473,10 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-24 | S94 slice 2 | Role, Show and Sort show the old value until the server answers, in the shared filter bar | missing-state |
 | 2026-12-24 | S94 slice 2 | Drop `google` from GET users with GET security's `events`, once this web is in production | scope-value |
 | 2026-12-24 | S94 slice 2 | Staff accounts' Role select has 14px text on phones | accessibility |
+| 2026-12-24 | S95 design | Heading levels inside the task window (its title over the cards’) | accessibility |
+| 2026-12-24 | S95 design | 44px on phones for small buttons in content the window shares with the full page | accessibility |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | On leave and moving to another MC treat an email or number handed over to someone as theirs, as leaving does | missing-state |
+| 2026-12-28 | Handed-over accounts, leaving sent twice | Find what sends one save twice (a request id logged by the BFF and the API), then one shared answer in place of sameLeaving | scope-value |
 
 From S90 slice 2 (Dec 23):
 - wording (third case, worth building): every failure code the API can record, RingCentral’s and Google’s included, has words in `WHY` and `FAILURE_HELP` (S85 slice 1, System health 2+3, S90 slice 2).
@@ -1342,6 +1573,42 @@ From S90 slice 2 (Dec 23):
 | 2026-12-24 | S94 former administrators note | tests | test-gap | Should fix | The team-change test had one change and couldn’t fail | fixed |
 | 2026-12-24 | S94 former administrators note | tests | test-gap | Later | No created record and one old role change untested | fixed |
 | 2026-12-24 | S94 former administrators note | engineer | scope-value | Later | IT’s old team lead sign-ins count as an unknown role | left, says too much only |
+| 2026-12-24 | S89 guide correction | ux, wording, architect, engineer | wording | Should fix | Step 4 no longer named the app’s Credentials tab that the form’s hints and refusals point to | fixed |
+| 2026-12-24 | S89 guide correction | ux, wording, engineer | missing-state | Should fix | RC_403 words ended at “Don’t give the role more rights” with no next action | fixed |
+| 2026-12-24 | S89 guide correction | ux, wording, engineer | missing-state | Should fix | MORE_THAN_READ gave causes but no action (new JWT, Replace credentials), in unclear English | fixed |
+| 2026-12-24 | S89 guide correction | wording, engineer | wording | Later | Step 5 suggested a JWT with no expiry works; the API refuses it | fixed |
+| 2026-12-24 | S89 guide correction | ux, engineer | wording | Later | Step 5’s “the private window” means nothing when only the JWT is renewed | fixed |
+| 2026-12-24 | S89 guide correction | ux, wording | wording | Later | Step 6’s notes lost their “If the test fails” lead-in | fixed |
+| 2026-12-24 | S89 guide correction | architect, wording | duplicated-rule | Later | Area doc line 10 (and AGENTS.md) said the integration user makes the app; the Super Admin does | area doc fixed, AGENTS.md open |
+| 2026-12-24 | S89 guide correction | ux | design-mismatch | Later | LIST_NOKEY in pages100.cjs kept the old key alert words | fixed |
+| 2026-12-24 | S89 guide correction | tests | test-gap | Later | Guide test didn’t check that the four permissions are the only ones | fixed |
+| 2026-12-24 | S89 guide correction | tests | test-gap | Later | Step 6’s titles and step numbers not tied to mcStepWords and guideStepFor | fixed |
+| 2026-12-28 | S97 design | privacy | privacy-scope | Later | Leave other short-lived tables (codes, sign-in attempts, directory reads) out of the nightly copy | later |
+| 2026-12-28 | S97 slice 1 | own, wording | deploy-overlap | Should fix | age 1.4.0's keys were refused, and the image's age couldn't use them | fixed |
+| 2026-12-28 | S97 slice 1 | engineer, architect | deploy-overlap | Should fix | The image couldn't be built: the root postinstall needs scripts/ | fixed |
+| 2026-12-28 | S97 slice 1 | database, engineer | missing-state | Should fix | pg_dump's lock wait reports a statement timeout, which no hint matched | fixed |
+| 2026-12-28 | S97 slice 1 | privacy, security, wording | privacy-scope | Should fix | The test list saved an opened copy of staging | fixed |
+| 2026-12-28 | S97 slice 1 | security | security-boundary | Should fix | The key test printed the private key | fixed |
+| 2026-12-28 | S97 slice 1 | privacy, security | privacy-scope | Should fix | Set-up didn't say whose vault holds a private key | fixed |
+| 2026-12-28 | S97 slice 1 | security, architect, database | security-boundary | Should fix | The job's Auto-Deploy wasn't set to wait for CI | fixed |
+| 2026-12-28 | S97 slice 1 | ux | design-mismatch | Should fix | A late copy also said "Server restarted" | fixed |
+| 2026-12-28 | S97 slice 1 | tests | test-gap | Should fix | Unit tests passed if the unlocked file was sent | fixed |
+| 2026-12-28 | S97 slice 1 | tests | test-gap | Should fix | The exit code Render's email needs was untested | fixed |
+| 2026-12-28 | S97 slice 1 | ux, wording | missing-state | Should fix | No next step for a failed first run | fixed |
+| 2026-12-28 | S97 slice 1 | ux, architect, wording, privacy | missing-state | Should fix | Removing the job left its line Late for good | fixed |
+| 2026-12-28 | S97 slice 1 | wording | wording | Should fix | Set-up steps out of order, repeated or unclear | fixed |
+| 2026-12-28 | S97 slice 1 | tests | test-gap | Later | inCopies, default privileges, all four codes, monthly retry and hints untested | fixed |
+| 2026-12-28 | S97 slice 1 | security, database, tests | security-boundary | Later | The sign-in can write every job's line; the words said only its own | fixed |
+| 2026-12-28 | S97 slice 1 | wording | wording | Later | "Files for about 3" isn't true before slice 4 | fixed (sentence left out until then) |
+| 2026-12-28 | S97 slice 1 | wording | wording | Later | "No new copy" can be untrue; "Run the grants"; my-key.txt in the restore steps | fixed |
+| 2026-12-28 | S97 slice 1 | database | deploy-overlap | Later | The copy runs at 4 AM in summer | fixed |
+| 2026-12-28 | S97 slice 1 | privacy | privacy-scope | Later | *.dump and *.age not ignored by git | fixed |
+| 2026-12-28 | S97 slice 1 | engineer, database, ux | missing-state | Later | A copy that never worked can stay out of Needs you while the API restarts often | open |
+| 2026-12-28 | S97 slice 1 | architect | test-gap | Later | Nothing in CI built the image | fixed (backup-image.yml) |
+| 2026-12-28 | S97 slice 1 | security | security-boundary | Later | Inherited access to the backup project wasn't checked | fixed |
+| 2026-12-28 | S97 slice 1 (pass 2) | architect | deploy-overlap | Should fix | The image check on main could hold back the production API | fixed |
+| 2026-12-28 | S97 slice 1 (pass 2) | wording, database | security-boundary | Should fix | Taking the job out left its sign-in and Google key working for 190 days | fixed |
+| 2026-12-28 | S97 slice 1 (pass 2) | wording, security | wording | Should fix | The restore steps use Git Bash, where age may not ask for a passphrase | open (slice 2 practice) |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
@@ -1383,3 +1650,23 @@ From S94 slice 2 (Dec 24):
 - **accessibility:** "Focus after a self-removing button" also with a row action that removes its own row.
 - **deploy-overlap:** "Missing isn't null", now also S94 slice 2.
 - **demo-gap:** each list's reasons and states in one table, each needing a demo record (also S88 slice 1).
+
+From S95 slice 1 (Dec 24):
+- **accessibility:** the visual check fails on controls under 40px at 390px, checkbox labels included (now also S95 slice 1).
+- **accessibility:** "Focus after a self-removing button" also with a dialog's Reload, which disables the button it came from.
+- **stale-version:** each dialog's Reload says what is lost and returns the focus to where it was opened.
+- **test-gap:** type removal fixtures as RemovalProfile, so a shared number without its value fails typecheck.
+From the S89 guide correction (Dec 24):
+- **missing-state / wording:** the refusal-code table test also checks that every failed or warning line of Test connection names an action (a step, a button or “tell the workspace’s developer”), not only a cause (S85 slice 1, S90 slice 2, S93, S89 slices 1c, 2a and 2b).
+- **wording:** a hint or error saying “<name> tab (step N)” finds that name in step N of guideSteps; build it if it repeats.
+- **deploy-overlap:** backup-image.yml builds the nightly copy's image, starts its tools, and locks and opens a file with two fresh age keys; built with S97 slice 1.
+- **missing-state:** every hint for a tool's message is tested with the tool's real words; built for the nightly copy with S97 slice 1 (also S97 design).
+- **privacy-scope:** a docs script that fails when `age -d` or `--decrypt` in docs/backups writes to a file or the screen (S97 design, S97 slice 1).
+From S95 slice 4 (Dec 28):
+- **accessibility:** "Focus after a self-removing button" also presses each Google button and follow-up in an open window (S76 slice 5, S82, S84, S85, S87 to S89, S93 to S95).
+- **design-mismatch:** the proposed window-and-dialog check opens each dialog and expects the window's title (the person) in its header (S95 design, S95 slice 4).
+- **missing-state:** with the window scrolled down, press Check now and expect its answer in view (S95 slices 3 and 4).
+
+From S95 slice 5 (Dec 28):
+- **stale-version:** the proposed "every 409 that says Reload has a Reload button" check also accepts a page that refreshes itself and keeps the typed text (S92, S95 slices 1, 3 and 5).
+- **late-response:** the proposed window check also follows a Co-driver ticket link from a scrolled page outside IT tasks and expects the title in view (S95 slices 3 and 5).

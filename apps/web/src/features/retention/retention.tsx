@@ -25,7 +25,7 @@ import { middayIso } from '@/lib/navigation';
  * approved 2026-11-16). How long records are kept, what is due, holds, and what the weekly runs deleted (counts only).
  */
 type Subject = 'APPLICATION' | 'INVITATION' | 'DRIVER' | 'MEMBER';
-export interface RetentionOverview { deleting: boolean; changedAt: string | null; changedBy: string | null; firstDeletion: string | null; today: string; noticeDays: number;
+export interface RetentionOverview { deleting: boolean; changedAt: string | null; changedBy: string | null; firstDeletion: string | null; today: string; noticeDays: number; /** Section 97: nightly copies hold deleted records for a while; an older API sends none. */ inCopies?: boolean;
   kinds: { kind: string; label: string; period: string; why: string; pastIt: number }[]; dueSoon: number; held: number; heldByClaim?: number; lastRun: { day: string; finishedAt: string | null } | null; nextRun: string }
 export interface DueRecord { kind: string; subject: Subject; id: string; name: string; detail: string; what: string; basis: string; basisOn: string; dueOn: string; holdId: string | null; heldUntil: string | null; holdReason: string | null;
   /** Section 56: a claim on litigation hold names this driver (only the claim ends it); an older API sends none. */
@@ -47,7 +47,7 @@ export function RetentionSchedule({ data }: { data: RetentionOverview }) {
     finally { setBusy(false); }
   }
   return <div className="space-y-6">
-    <PageHeader title="Keeping records" description="Records are kept for the time the law asks, then deleted for good, files included." action={<Button variant="outline" onClick={() => setHolding(true)}><Shield aria-hidden="true" className="size-4" />Hold a person’s records</Button>} />
+    <PageHeader title="Keeping records" description={`Records are kept for the time the law asks, then deleted from the workspace, files included.${data.inCopies ? ' Backup copies can still hold them for about 6 months.' : ''}`} action={<Button variant="outline" onClick={() => setHolding(true)}><Shield aria-hidden="true" className="size-4" />Hold a person’s records</Button>} />
     {data.deleting ? <Alert tone="info" title={data.firstDeletion && data.firstDeletion > data.today ? <>Deleting starts on <Day day={data.firstDeletion} /></> : 'Deleting is on'}><p>What is due is listed {data.noticeDays} days before it’s deleted, and deleted on Mondays. Deleted records can’t be brought back.</p></Alert>
       : <Alert tone="warning" title="Deleting is off"><p>Have your adviser check these periods first. Once it’s on, the workspace lists what is due {data.noticeDays} days before deleting it, and deletes once a week. Deleted records can’t be brought back.</p></Alert>}
     <Notice message={error} error />

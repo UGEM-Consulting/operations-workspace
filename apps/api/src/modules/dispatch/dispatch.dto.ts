@@ -244,6 +244,7 @@ export class NoticeActionDto {
  @IsInt() @Min(1) version!: number;
  @text() @IsString() @MinLength(1, { message: 'Give a reason.' }) @MaxLength(500) reason!: string;
 }
+/** A field added here is compared in DispatchService.sameLeaving too, or a second save with another choice would be answered as saved. */
 export class LeaveMemberDto {
  @IsInt() @Min(1) version!: number;
  @IsDateString({ strict: true }, { message: 'Enter a real date.' }) leftAt!: string;

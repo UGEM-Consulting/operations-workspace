@@ -256,6 +256,12 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     await expect(actions.close(itUser, later, { action: 'SUSPEND' })).rejects.toThrow('isn’t due');
     const deleting = await removal(await member('Deleting', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'DELETE');
     expect((await checks.forChecklist(itUser, 'removal', deleting)).actions).toEqual({ delete: { email: 'jo.actions@example.test', manager: 'Fictional Staff', moveTo: 'Fictional Staff' } });
+    // Handed over to them earlier, it is theirs: Delete is offered. One they only used is someone else's.
+    const uses = (handedOver: boolean) => ({ uses: [{ kind: 'EMAIL' as const, value: 'jo.actions@example.test', owner: 'Pat Actions', handedOver }], usedBy: [], handOverToId: null, handOverTo: null });
+    const handed = await removal(await member('HandedDel', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'DELETE', TODAY, uses(true));
+    expect((await checks.forChecklist(itUser, 'removal', handed)).actions).toMatchObject({ delete: { email: 'jo.actions@example.test' } });
+    const borrowed = await removal(await member('BorrowedDel', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'DELETE', TODAY, uses(false));
+    expect((await checks.forChecklist(itUser, 'removal', borrowed)).actions).toEqual({ waiting: 'SHARED' });
     // Others here still use it (no hand-over): Delete stays by hand, since it can't be undone after 20 days.
     const sharedDelete = await removal(await member('SharedDel', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'DELETE', TODAY,
       { uses: [], usedBy: [{ kind: 'EMAIL', value: 'jo.actions@example.test', users: ['Pat Actions'] }], handOverToId: null, handOverTo: null });

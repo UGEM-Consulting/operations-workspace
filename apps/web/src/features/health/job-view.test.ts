@@ -18,7 +18,7 @@ const listed = (source: string, name: string) => [...new RegExp(`export const ${
 describe('System health’s jobs (section 90)', () => {
   it('has words for every job, state and reason the API can send', () => {
     const states = api('job-states.ts'), jobs = listed(api('job-runs.ts'), 'JOBS'), reasons = listed(states, 'JOB_REASONS');
-    assert.equal(jobs.length, 18);
+    assert.equal(jobs.length, 19);
     for (const name of [...jobs, 'RC_READ']) assert.ok(JOB[name], `name of ${name}`);
     for (const state of listed(states, 'JOB_STATES')) assert.ok(STATE[state], `words for ${state}`);
     assert.equal(reasons.length, 8);
@@ -28,6 +28,16 @@ describe('System health’s jobs (section 90)', () => {
     const needing = [...api('job-runs.ts').matchAll(/^\s*([A-Z_]+): \{[^}]*needs: '/gm)].map(match => match[1]);
     assert.equal(needing.length, 13);
     for (const name of needing) assert.ok(MISSING[name], `what ${name} needs`);
+  });
+  it('explains a late nightly copy by itself, not with advice for the API’s own jobs (section 97)', () => {
+    const late = (name: string) => job(name, { state: 'LATE', needsLook: true });
+    const keys = problems({ jobs: [late('DATABASE_COPY'), late('LEAVING')], messages: [], setup: both } as never).map(problem => problem.key);
+    assert.deepEqual(keys.sort(), ['LATE', 'LATE_COPY']);
+    // The API's restart explains the API's own late jobs, never this one.
+    const lines = (name: string) => stateLines(job(name, { state: 'LATE', dueAt: T, restartedAt: T }), both).map(line => line.text);
+    assert.deepEqual([lines('LEAVING'), lines('DATABASE_COPY')], [['Should have finished by', 'Server restarted'], ['Should have finished by']]);
+    // Every way the job can fail has its words.
+    for (const code of ['DB_COPY_FAILED', 'DB_COPY_EMPTY', 'DB_COPY_UNLOCKED', 'DB_COPY_REFUSED']) assert.ok(WHY[code] && FAILURE_HELP[code], code);
   });
   it('shows a state it doesn’t know in grey, as recorded', () => {
     assert.deepEqual(stateWords('PAUSED_BY_VENDOR'), { label: 'Paused by vendor', tone: 'neutral' });
@@ -242,9 +252,9 @@ describe('System health’s jobs (section 90)', () => {
     const reasons = [.../MESSAGE_REASONS = \[([^\]]*)\]/.exec(source('common/delivery-reasons.ts'))![1].replace(/\/\/.*/g, '').matchAll(/'([A-Z_]+)'/g)].map(match => match[1]);
     assert.ok(reasons.length >= 37 && reasons.includes('TAKEN_BACK'), `${reasons.length} reasons`);
     // The codes the jobs' own clients name; an HTTP status or a database error's number without words is shown as recorded.
-    const jobs = ['modules/google/google.client.ts', 'modules/google/google.service.ts', 'modules/ringcentral/ringcentral.client.ts', 'modules/ringcentral/ringcentral-read.ts', 'modules/retention/retention.service.ts', 'modules/updates/updates.service.ts']
+    const jobs = ['modules/google/google.client.ts', 'modules/google/google.service.ts', 'modules/ringcentral/ringcentral.client.ts', 'modules/ringcentral/ringcentral-read.ts', 'modules/retention/retention.service.ts', 'modules/safety/scan-sweeper.ts', 'modules/updates/updates.service.ts']
       .flatMap(file => [...source(file).matchAll(/(?:new (?:Google|Rc)Error\(|noteJobFailure\(\{ code: |notSaved \? )'([A-Z_0-9]{3,})'/g)].map(match => match[1]));
-    assert.ok(['BAD_KEY', 'TOO_MANY_PAGES', 'UNKNOWN_TABLE', 'NOT_SAVED'].every(code => jobs.includes(code)), jobs.join());
+    assert.ok(['BAD_KEY', 'TOO_MANY_PAGES', 'UNKNOWN_TABLE', 'FILES_WITHOUT_RECORDS', 'NOT_SAVED'].every(code => jobs.includes(code)), jobs.join());
     // Google's and RingCentral's refusals are built from the HTTP status (their clients' read()).
     const built = ['HTTP_', 'TOKEN_HTTP_', 'RC_', 'RC_TOKEN_'].flatMap(prefix => ['400', '401', '403', '404', '429', '5XX'].map(status => prefix + status));
     assert.deepEqual([...new Set([...reasons, ...jobs, ...built])].filter(code => !Object.hasOwn(WHY, code)), []);

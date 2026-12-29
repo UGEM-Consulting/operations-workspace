@@ -95,7 +95,8 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['it/help/people', IT, ({ query }) => helpPeople(query.get('q') ?? '')],
   // Section 76 slice 3: a help ticket's screenshot is a drawn placeholder, never a real picture.
   ['it/help/:id/files/:id', IT, () => placeholderPhoto('Screenshot')],
-  ['it/help/:id', IT, ({ params }) => helpTicket(params[0])],
+  // The GM reads a request; IT answers it.
+  ['it/help/:id', IT, ({ params, role }) => { const page = helpTicket(params[0]); return page && role === 'GENERAL_MANAGER' ? { ...page, canWrite: false } : page; }],
   ['settings/help', ['SYSTEM_ADMIN'], () => helpSettings()],
   // Section 74: possible requests from group messages.
   ['it/help-possible', IT, ({ role }) => helpPossible(role)],
@@ -238,13 +239,13 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   // Part 3: a one-click action answers as Google would; nothing is created or changed, and the password is made up.
   const google = match('google/actions/:id/:id/:id', path);
   // A checklist step saved: the checklist answers with that step as sent (the version moved on), so the page shows it; nothing is kept.
-  const step = match('it/onboarding/:id/tasks/:id', path) ?? match('it/removals/:id/tasks/:id', path);
+  const step = match('it/onboarding/:id/tasks/:id', path) ?? match('it/removals/:id/tasks/:id', path) ?? match('it/leave/:id/tasks/:id', path);
   if (step) {
-    const detail = path.startsWith('it/onboarding/') ? itDetail(step[0]) : removalDetail(step[0]);
+    const detail = path.startsWith('it/onboarding/') ? itDetail(step[0]) : path.startsWith('it/leave/') ? leaveDetail(step[0]) : removalDetail(step[0]);
     if (!detail) return notFound();
     // Section 88: what was done with the main email is kept on the answer, and what is left follows it.
     if (path.startsWith('it/removals/') && typeof body.emailDone === 'string') { const removal = removalDetail(step[0])!; Object.assign(detail, withEmailsLeft({ ...removal, request: { ...removal.request, emailDone: body.emailDone as 'ARCHIVED' } })); }
-    return json({ ...detail, request: { ...detail.request, version: (typeof body.version === 'number' ? body.version : detail.request.version) + 1 },
+    return json({ ...detail, request: { ...detail.request, version: (typeof body.version === 'number' ? body.version : detail.request.version) + 1, ...(Array.isArray(body.ringCentralOff) ? { ringCentralOff: body.ringCentralOff } : {}) },
       tasks: detail.tasks.map(task => task.key === step[1] && typeof body.status === 'string' ? { ...task, status: body.status, updatedAt: at(0) } : task) });
   }
   // Section 83 slice 2: Add or Remove on Compared with Google answers as Google would; nothing changes.
@@ -273,11 +274,17 @@ function written(path: string, body: Record<string, unknown>, role: string) {
     return json(withEmailsLeft({ ...removal, otherEmails: removal.otherEmails!.map(entry => entry === item ? { ...entry, done: did && { did, by: 'HAND' as const, byName: 'You (demo)', at: at(0) } } : entry),
       tasks: removal.tasks.map(task => task.key === 'GOOGLE_WORKSPACE' ? { ...task, status: 'IN_PROGRESS' as const, updatedAt: at(0) } : task),
       activity: [...removal.activity, { id: `${item.id}-recorded`, event: 'OTHER_EMAIL_CLOSED', createdAt: at(0), metadata: { key: 'GOOGLE_WORKSPACE', accountId: item.id, company: item.company, result: did ? 'DONE' : 'UNDONE', by: 'HAND', did } }], request: { ...removal.request, version: removal.request.version + 1 } })); }
+  // Section 95: the same for a number at another company: every part now off.
+  const numbered = match('it/removals/:id/numbers/:id', path);
+  if (numbered) { const removal = removalDetail(numbered[0]), item = removal?.otherNumbers?.find(entry => entry.id === numbered[1]); if (!removal || !item) return notFound();
+    const off = (Array.isArray(body.ringCentralOff) ? body.ringCentralOff : []) as typeof item.off, numbers = removal.otherNumbers!.map(entry => entry === item ? { ...entry, off, done: off.length ? { byName: 'You (demo)', at: at(0) } : null } : entry);
+    return json({ ...removal, otherNumbers: numbers, numbersLeft: { main: removal.numbersLeft!.main, others: numbers.filter(entry => !entry.kept && entry.off.length < 4).map(entry => entry.id) },
+      activity: [...removal.activity, { id: `${item.id}-number`, event: 'OTHER_NUMBER_OFF', createdAt: at(0), byName: 'You (demo)', metadata: { key: 'RINGCENTRAL', accountId: item.id, company: item.company, ringCentralOff: off.join(',') } }], request: { ...removal.request, version: removal.request.version + 1 } }); }
   if (match('google/actions/removal/:id/accounts/:id/close', path)) return json({ email: 'demo', company: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'ARCHIVED'], emailDone: 'ARCHIVED', skipped: [], recorded: true, ...(body.group === true ? { group: { done: 'REMOVED', group: 'the Dispatch group (demo)', recorded: true } } : {}) });
   // Slice 2: the same for an account request, whose task is then completed with its own route below.
   if (match('google/actions/account/:id/close', path)) return json({ email: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'SUSPENDED'], emailDone: 'SUSPENDED', forward: false, skipped: [], recorded: true });
   const requestTask = match('it/accounts/:id/tasks/:id', path), requested = requestTask && accountRequest(requestTask[0]);
-  if (requestTask) return requested ? json({ ...requested, request: { ...requested.request, version: requested.request.version + 1, status: 'IN_PROGRESS' }, tasks: requested.tasks.map(task => task.key === requestTask[1] ? { ...task, status: body.status, notes: body.notes ?? task.notes, updatedAt: at(0) } : task) }) : notFound();
+  if (requestTask) return requested ? json({ ...requested, request: { ...requested.request, version: requested.request.version + 1, status: 'IN_PROGRESS', ...(Array.isArray(body.ringCentralOff) ? { ringCentralOff: body.ringCentralOff as [] } : {}) }, tasks: requested.tasks.map(task => task.key === requestTask[1] ? { ...task, status: body.status, notes: body.notes ?? task.notes, updatedAt: at(0) } : task) }) : notFound();
   if (path === 'ringcentral/read') return json(body.account === 'all' ? rcReadAll() : rcRead(String(body.account)));
   // Section 92 slice 4: the demo takes any 6 digits but 000000, so the refusal can be shown too.
   if (path.startsWith('users') && body.code === '000000') return json({ message: 'That code didn’t work. Wait for the next one in your app, then enter it.', reason: 'CODE_WRONG' }, 400);

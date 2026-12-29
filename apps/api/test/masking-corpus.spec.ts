@@ -22,14 +22,14 @@ const MASKERS: Masker[] = [
   { name: 'maskText', uses: 'claim keywords, claim translations, IT sorting, IT keywords in groups (section 61: no names, the settings say so)',
     promises: BASE, doesNotPromise: [...NAMES, ...OWN, 'plate', 'claim-party', 'claim-number'], mask: text => maskText(text) },
   { name: 'maskForCoDriver', uses: 'Co-driver for IT: questions, earlier turns, help tickets, guides, similar tickets',
-    promises: [...BASE, ...NAMES, 'own-name'], doesNotPromise: ['ext', 'own-number', 'own-email', 'plate', 'claim-party', 'claim-number'], mask: text => maskForCoDriver(text, PERSON.names, KNOWN_PEOPLE, KNOWN_GROUPS) },
+    promises: [...BASE, ...NAMES, 'own-name', 'ext'], doesNotPromise: ['own-number', 'own-email', 'plate', 'claim-party', 'claim-number'], mask: text => maskForCoDriver(text, PERSON.names, KNOWN_PEOPLE, KNOWN_GROUPS) },
   { name: 'maskStepText', uses: 'Co-driver on a setup or removal step (slice 4)',
     promises: [...BASE, ...NAMES, ...OWN], doesNotPromise: ['plate', 'claim-party', 'claim-number'], mask: text => maskStepText(text, own, PERSON.names, KNOWN_PEOPLE, KNOWN_GROUPS) },
   { name: 'maskNumbered', uses: 'Draft the note or a message to the vendor (section 68, slice 5)',
     promises: [...BASE, ...NAMES, ...OWN], doesNotPromise: ['plate', 'claim-party', 'claim-number'], mask: text => maskNumbered(text, KNOWN_PEOPLE, KNOWN_GROUPS, { names: PERSON.names, own }).masked },
   { name: 'maskPlates', uses: 'the claims pass for plates, before Marks runs maskForCoDriver', promises: ['plate'], doesNotPromise: [...BASE, ...NAMES, ...OWN, 'claim-party', 'claim-number'], mask: text => maskPlates(text, kind => `[${kind}]`) },
   { name: 'Marks.mask', uses: 'Co-driver for claims (section 80): reports, claims, earlier turns, questions', claims: true,
-    promises: [...BASE, ...NAMES, 'plate', 'claim-party', 'claim-number'], doesNotPromise: OWN,
+    promises: [...BASE, ...NAMES, 'ext', 'plate', 'claim-party', 'claim-number'], doesNotPromise: OWN.filter(pattern => pattern !== 'ext'),
     mask: text => new Marks([...KNOWN_PEOPLE, ...CLAIM.party], KNOWN_GROUPS, CLAIM.party, CLAIM.numbers).mask(text) },
 ];
 
@@ -50,6 +50,11 @@ const KNOWN_GAPS: Record<string, string> = { ...Object.fromEntries(['maskForCoDr
 const leaks = (masked: string, secrets: string[]) => secrets.filter(secret => masked.toLowerCase().includes(secret.toLowerCase()));
 
 describe('Masking corpus', () => {
+  it('counts their accounts at other companies as their own values: a bare extension there is masked too', () => {
+    const values = ownValues('301', [{ companyAccounts: [{ company: 'Harbor Line', ringCentralNumber: '+15555550101', ringCentralExtension: '204' }] }]);
+    expect(values).toEqual(['+15555550101', '301', '204']);
+    expect(maskStepText('204 at the other company is off, SMS still on', values, [], [], [])).not.toContain('204');
+  });
   for (const masker of MASKERS) {
     describe(`${masker.name} (${masker.uses})`, () => {
       const promised = SECRET_CASES.filter(item => masker.promises.includes(item.pattern));

@@ -9,7 +9,8 @@ import { CopyButton } from '@/components/ui/copy-button';
 import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, Input, RadioGroup } from '@/components/ui/field';
 import { useUnsavedChanges } from '@/components/shell-context';
-import { cn } from '@/lib/utils';
+import { useToast } from '@/components/ui/toast';
+import { focusAfterReload } from '@/features/it/reload-focus';
 import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import { byHandWhy, possessive, type GoogleCheck } from './types';
 
@@ -23,11 +24,11 @@ import { byHandWhy, possessive, type GoogleCheck } from './types';
 type Kind = 'create' | 'restore' | 'close' | 'reset' | 'delete';
 const WARNING = 'Leave without copying this password? It can’t be shown again.';
 
-function PasswordOnce({ email, password, onClose }: { email: string; password: string; onClose: () => void }) {
+function PasswordOnce({ who, email, password, onClose }: { who: string | null; email: string; password: string; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   useUnsavedChanges(!copied, WARNING);
   const close = () => { if (copied || window.confirm(WARNING)) onClose(); };
-  return <Dialog open onClose={close} protectChanges={false} closeLabel="Close" title="Temporary password" description={`For ${email}. They change it the first time they sign in to Google.`}
+  return <Dialog open onClose={close} protectChanges={false} closeLabel="Close" title="Temporary password" description={`${who ? `${who} · ` : ''}For ${email}. They change it the first time they sign in to Google.`}
     actions={<Button type="button" onClick={close}>I’ve copied it</Button>}>
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2"><p className="min-w-0 flex-1 break-all rounded-md bg-muted px-3 py-2 font-mono text-[15px]">{password}</p><CopyButton text={password} label="Copy" size="sm" onCopied={() => setCopied(true)} /></div>
@@ -41,7 +42,9 @@ function PasswordOnce({ email, password, onClose }: { email: string; password: s
  * (a later Update never meets a stale version). lastOpen: this is the checklist's last open step, so finishing it would
  * finish the whole checklist (notices, a new hire made active): IT does that through Update, as usual, never as a side effect.
  */
-export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOpen, groupLastOpen = true, others, chosenBy = 'the manager', onClosed, onSaved }: { check: GoogleCheck | null | undefined; kind: 'setup' | 'removal' | 'account'; requestId: string; version: number; lastOpen: boolean;
+export function GoogleActionButtons<T>({ who, check, kind, requestId, version, lastOpen, groupLastOpen = true, others, chosenBy = 'the manager', onClosed, onSaved }: {
+  /** Whose task it is, under each dialog's title: the email can be under another name, and the task's window is hidden meanwhile. */
+  who: string; check: GoogleCheck | null | undefined; kind: 'setup' | 'removal' | 'account'; requestId: string; version: number; lastOpen: boolean;
   /** Section 83: completing the Dispatch group step too would finish the checklist (every other step is done). */
   groupLastOpen?: boolean;
   /** Section 88: they have emails at other companies, and whether one is still to record: then the main email's result is saved and the step stays In progress. main: this one is still to record. onDone says what was done, with the checklist's version then, and moves focus on. */
@@ -51,18 +54,19 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
   onClosed?: (words: string | null) => void;
   others?: { open: boolean; main: boolean; onDone: (words: string | null, version: number) => void } | null; onSaved: (saved: T) => void }) {
   const router = useRouter();
+  const toast = useToast(), updateId = kind === 'account' ? 'account-update-CLOSE_EMAIL' : `${kind === 'setup' ? 'it' : 'removal'}-update-GOOGLE_WORKSPACE`;
   const live = check?.actions;
   // While a dialog is open it keeps what it was opened with, so a refresh behind it never takes the dialog and its message away.
   const [open, setShownDialog] = useState<Kind | null>(null), [held, setHeld] = useState(live), offers = open ? held : live;
   const setOpen = (which: Kind | null) => { if (which) setHeld(live); setShownDialog(which); };
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const [givenName, setGivenName] = useState(''), [familyName, setFamilyName] = useState(''), [typed, setTyped] = useState(''), [restoreBy, setRestoreBy] = useState(''), [files, setFiles] = useState<'MOVE' | 'DELETE'>('DELETE');
-  const [shown, setShown] = useState<{ email: string; password: string } | null>(null), [note, setNote] = useState<string | null>(null);
+  const [shown, setShown] = useState<{ email: string; password: string; who: string | null } | null>(null), [note, setNote] = useState<string | null>(null);
   // Section 83 (DispatchGroupArchiveTickScreen): Archive or Suspend also removes them from the Dispatch group, ticked by default.
   const [alsoGroup, setAlsoGroup] = useState(true);
   // The one-time password is drawn whatever the step offers now: after Create or Restore the step is completed and the page
   // refreshed, so nothing is offered any more, and the password must not go with the buttons before it is copied.
-  const password = shown && createPortal(<PasswordOnce email={shown.email} password={shown.password} onClose={() => { setShown(null); router.refresh(); }} />, document.body);
+  const password = shown && createPortal(<PasswordOnce who={shown.who} email={shown.email} password={shown.password} onClose={() => { setShown(null); router.refresh(); focusAfterReload(updateId); }} />, document.body);
   const status = note && <span role="status" className="text-xs text-muted-foreground">{note}</span>;
   // Section 75: an MC's email acts in that MC's own Google account, and the dialogs say so.
   const mc = check?.account?.mcName ?? null, google = mc ? `${possessive(mc)} Google` : 'Google';
@@ -111,7 +115,7 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
         if (done.unconfirmed) notes.push('Google didn’t confirm it. Check Google again with the button at the top before trying again; if the account is there, the password shown is its password.');
         else saved = await completeStep(undefined, notes, held);
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
-        setShown(done);
+        setShown({ ...done, who });
       } else if (which === 'close') {
         const withGroup = !!offers!.groupAlso && alsoGroup;
         const done = await mutate<{ emailDone: string; forward?: boolean; skipped?: string[]; recorded?: boolean; group?: { done: 'REMOVED' | null; unconfirmed?: boolean; message?: string } }>(`google/actions/${kind}/${requestId}/close`, 'POST', kind === 'account' ? { version } : { action: offers!.close!.action, ...(withGroup ? { group: true } : {}) });
@@ -142,7 +146,8 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
         if (done.unconfirmed) notes.push('Signed out. Google didn’t confirm the new password: if it doesn’t work, try again.');
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
         if (others?.open) saved = await saveOnly(undefined, held, notes);
-        setShown(done);
+        // It goes to whoever uses the email now, not to the person who left.
+        setShown({ ...done, who: null });
       }
       if (!saved) await reread();
       setOpen(null);
@@ -150,6 +155,8 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
       router.refresh();
       onClosed?.([closed, ...notes].filter(Boolean).join(' '));
       if (closed) others?.onDone(saved ? closed : null, held.version);
+      // The button goes with the next check: the step's Update takes the focus, and the message says what was done.
+      if (closed && !others && !onClosed) { toast({ title: closed.replace(/\.$/, '') }); focusAfterReload(updateId); }
     } catch (failure) { setError(errorMessage(failure, 'Google didn’t do it. Nothing was changed.')); await reread(); router.refresh(); }
     finally { setBusy(false); }
   }
@@ -178,17 +185,17 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
       body: <p className="text-[13px] text-muted-foreground">Signs them out everywhere and sets a temporary password, changed at the next sign-in. Give it to the person it was handed to.</p> }
     : null;
   return <span className="mt-2 flex flex-wrap items-center gap-2">
-    {offers.create && <Button size="sm" variant="outline" onClick={() => { setError(null); setGivenName(offers.create!.givenName); setFamilyName(offers.create!.familyName); setOpen('create'); }}><UserPlus aria-hidden="true" className="size-4" />Create in Google</Button>}
-    {offers.restore && <Button size="sm" variant="outline" onClick={() => { setError(null); setOpen('restore'); }}><RotateCcw aria-hidden="true" className="size-4" />Restore in Google</Button>}
-    {close && <Button size="sm" variant="outline" className={cn('text-foreground', (others || kind === 'account') && 'max-sm:min-h-11 max-sm:w-full')} data-email-next={others?.main ? 'main' : undefined} aria-label={`${archive ? 'Archive' : 'Suspend'} in Google: ${close.email}`} onClick={() => { setError(null); setAlsoGroup(true); setOpen('close'); }}>{archive ? <Archive aria-hidden="true" className="size-4" /> : <PauseCircle aria-hidden="true" className="size-4" />}{archive ? 'Archive in Google' : 'Suspend in Google'}</Button>}
-    {offers.reset && <Button size="sm" variant="outline" className={cn('text-foreground', others && 'max-sm:min-h-11 max-sm:w-full')} aria-label={`Sign out and set a new password: ${offers.reset.email}`} onClick={() => { setError(null); setOpen('reset'); }}><KeyRound aria-hidden="true" className="size-4" />Sign out and set a new password</Button>}
+    {offers.create && <Button size="sm" variant="outline" className="text-foreground max-sm:min-h-11 max-sm:w-full" onClick={() => { setError(null); setGivenName(offers.create!.givenName); setFamilyName(offers.create!.familyName); setOpen('create'); }}><UserPlus aria-hidden="true" className="size-4" />Create in Google</Button>}
+    {offers.restore && <Button size="sm" variant="outline" className="text-foreground max-sm:min-h-11 max-sm:w-full" onClick={() => { setError(null); setOpen('restore'); }}><RotateCcw aria-hidden="true" className="size-4" />Restore in Google</Button>}
+    {close && <Button size="sm" variant="outline" className="text-foreground max-sm:min-h-11 max-sm:w-full" data-email-next={others?.main ? 'main' : undefined} aria-label={`${archive ? 'Archive' : 'Suspend'} in Google: ${close.email}`} onClick={() => { setError(null); setAlsoGroup(true); setOpen('close'); }}>{archive ? <Archive aria-hidden="true" className="size-4" /> : <PauseCircle aria-hidden="true" className="size-4" />}{archive ? 'Archive in Google' : 'Suspend in Google'}</Button>}
+    {offers.reset && <Button size="sm" variant="outline" className="text-foreground max-sm:min-h-11 max-sm:w-full" aria-label={`Sign out and set a new password: ${offers.reset.email}`} onClick={() => { setError(null); setOpen('reset'); }}><KeyRound aria-hidden="true" className="size-4" />Sign out and set a new password</Button>}
     {/* Delete is offered on a computer only (decision 7): a phone says so instead. */}
-    {offers.delete && <><Button size="sm" variant="outline" className="hidden md:inline-flex" onClick={() => { setError(null); setTyped(''); setFiles(offers.delete?.moveTo ? 'MOVE' : 'DELETE'); setRestoreBy(new Date(Date.now() + 20 * 86_400_000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' })); setOpen('delete'); }}><Trash2 aria-hidden="true" className="size-4" />Delete in Google</Button>
+    {offers.delete && <><Button size="sm" variant="outline" className="hidden text-foreground md:inline-flex" onClick={() => { setError(null); setTyped(''); setFiles(offers.delete?.moveTo ? 'MOVE' : 'DELETE'); setRestoreBy(new Date(Date.now() + 20 * 86_400_000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' })); setOpen('delete'); }}><Trash2 aria-hidden="true" className="size-4" />Delete in Google</Button>
       <span className="text-[13px] text-muted-foreground md:hidden">Open on a computer to delete.</span></>}
     {error && !open && <span role="alert" className="text-xs text-danger">{error}</span>}
     {status}
     {/* The step's line is a paragraph, so dialogs go to the page's body (only after a click, never in the server's HTML). */}
-    {dialog && createPortal(<Dialog open onClose={() => { setOpen(null); if (!live?.close) onClosed?.(null); }} busy={busy} title={dialog.title} description={dialog.description}
+    {dialog && createPortal(<Dialog open onClose={() => { setOpen(null); if (!live?.close) onClosed?.(null); }} busy={busy} title={dialog.title} description={`${who} · ${dialog.description}`}
       actions={<Button variant={'destructive' in dialog ? 'destructive' : 'default'} disabled={busy || (open === 'create' && (!givenName.trim() || !familyName.trim())) || (open === 'delete' && typed.trim().toLowerCase() !== offers.delete?.email.toLowerCase())} onClick={() => void run(open!)}>{busy ? 'Working in Google…' : dialog.action}</Button>}>
       <div className="space-y-3">{dialog.body}{error && <Alert tone="danger" role="alert" title="Google didn’t do it"><p>{error}</p></Alert>}</div>
     </Dialog>, document.body)}
@@ -201,9 +208,9 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
  * button. It asks first, the API adds them (as a member only) or removes them in Google and reads the group again, and the
  * step is then marked Completed through the usual task route (never when it would finish the whole checklist).
  */
-export function GoogleGroupButton<T>({ check, kind, requestId, version, lastOpen, onSaved }: { check: GoogleCheck | null | undefined; kind: 'setup' | 'removal'; requestId: string; version: number; lastOpen: boolean; onSaved: (saved: T) => void }) {
+export function GoogleGroupButton<T>({ who, check, kind, requestId, version, lastOpen, onSaved }: { who: string; check: GoogleCheck | null | undefined; kind: 'setup' | 'removal'; requestId: string; version: number; lastOpen: boolean; onSaved: (saved: T) => void }) {
   const router = useRouter();
-  const offer = check?.actions?.group;
+  const toast = useToast(), offer = check?.actions?.group;
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [note, setNote] = useState<string | null>(null);
   const status = note && <span role="status" className="text-xs text-muted-foreground">{note}</span>;
   if (!offer) return status ? <span className="mt-2 flex flex-wrap items-center gap-2">{status}</span> : null;
@@ -225,14 +232,15 @@ export function GoogleGroupButton<T>({ check, kind, requestId, version, lastOpen
       if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
       if (!saved) { try { onSaved(await readApi<T>(path)); } catch { /* the next refresh shows it */ } }
       setOpen(false); setNote(notes.join(' ') || null); router.refresh();
+      if (!done.unconfirmed) { toast({ title: adding ? 'Added to the Dispatch group' : 'Removed from the Dispatch group' }); focusAfterReload(`${kind === 'setup' ? 'it' : 'removal'}-update-DISPATCH_GROUP`); }
     } catch (failure) { setError(errorMessage(failure, 'Google didn’t do it. Nothing was changed.')); router.refresh(); }
     finally { setBusy(false); }
   }
   return <span className="mt-2 flex flex-wrap items-center gap-2">
-    <Button size="sm" variant="outline" onClick={() => { setError(null); setOpen(true); }}>{adding ? <UserPlus aria-hidden="true" className="size-4"/> : <UserMinus aria-hidden="true" className="size-4"/>}{adding ? offer.back ? 'Add back to the Dispatch group' : 'Add to the Dispatch group' : 'Remove from the Dispatch group'}</Button>
+    <Button size="sm" variant="outline" className="text-foreground max-sm:min-h-11 max-sm:w-full" onClick={() => { setError(null); setOpen(true); }}>{adding ? <UserPlus aria-hidden="true" className="size-4"/> : <UserMinus aria-hidden="true" className="size-4"/>}{adding ? offer.back ? 'Add back to the Dispatch group' : 'Add to the Dispatch group' : 'Remove from the Dispatch group'}</Button>
     {error && !open && <span role="alert" className="text-xs text-danger">{error}</span>}
     {status}
-    {open && createPortal(<Dialog open onClose={() => setOpen(false)} busy={busy} title={adding ? `Add ${offer.email} to the Dispatch group?` : `Remove ${offer.email} from the Dispatch group?`} description="This runs in Google now."
+    {open && createPortal(<Dialog open onClose={() => setOpen(false)} busy={busy} title={adding ? `Add ${offer.email} to the Dispatch group?` : `Remove ${offer.email} from the Dispatch group?`} description={`${who} · This runs in Google now.`}
       actions={<Button disabled={busy} onClick={() => void run()}>{busy ? 'Working in Google…' : adding ? 'Add in Google' : 'Remove in Google'}</Button>}>
       <div className="space-y-3">
         <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">

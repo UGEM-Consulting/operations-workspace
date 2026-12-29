@@ -12,10 +12,11 @@ import { askToCloseAccount, mainAccounts, seatsUsing } from '../company-accounts
 import { CompanyAccount } from '../company-accounts/company-accounts.entity';
 import { createReturnSetup } from '../it/support-setup';
 import { closedElsewhere, lockCompanyAccounts, OTHER_EMAIL_EVENT, settleOtherAccounts } from '../it/other-emails';
-import { EmailDone, emailHandedOver, handedOver, ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, RemovalProfile } from '../it/it.entity';
+import { OTHER_NUMBER_EVENT } from '../it/other-numbers';
+import { EmailDone, emailHandedOver, ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, RemovalProfile } from '../it/it.entity';
 import { DispatchEvent, DispatchEventType, DispatchMember, ExistingMemberRecord, MemberAssignment, MemberSupportLink, Team } from './dispatch.entity';
 import { lockCatchUpLinks, lockTeam, onLeave, onNotice, supportedDispatcher, supportedTeam } from './create-member';
-import { accountOwners } from './shared-accounts';
+import { accountOwners, numberHandedOver } from './shared-accounts';
 import { syncSignIns } from './lead-sign-in';
 import { phoneSqlOf } from '../onboarding/already-here';
 import { RehireDto, UndoLeavingDto } from './dispatch.dto';
@@ -374,7 +375,7 @@ export class BringBackService {
     ?? (restorableUntil && usDay('latest') > restorableUntil ? `${profile.companyEmail} was deleted on ${deletedOn}, so IT can no longer restore it.` : null);
    email = { value: profile.companyEmail, was: done, deletedOn, restorableUntil, restorable: !why, why };
   }
-  if (profile.ringCentralNumber && !handedOver(profile, 'RINGCENTRAL')) {
+  if (profile.ringCentralNumber && !numberHandedOver(profile, profile.ringCentralNumber)) {
    const why = await this.takenWhy(em, member, 'RINGCENTRAL', profile.ringCentralNumber);
    ringCentral = { number: profile.ringCentralNumber, extension: profile.ringCentralExtension ?? null, restorable: !why, why };
   }
@@ -421,12 +422,16 @@ export class BringBackService {
   // test), and so does a main email IT recorded before the step was opened again for another company's (section 88).
   if (!removal.completedAt && !restoreFrom.includes('GOOGLE_WORKSPACE') && tasks.some(task => task.key === 'GOOGLE_WORKSPACE')
    && (removal.emailDone || await googleClosed(em, removal.id))) restoreFrom.push('GOOGLE_WORKSPACE');
-  // Section 88: the step is In progress only because an email at another company was recorded, so the main one was never touched.
-  const step = tasks.find(task => task.key === 'GOOGLE_WORKSPACE');
-  if (!removal.completedAt && step?.status === 'IN_PROGRESS' && !step.notes.trim() && !removal.emailDone && !await googleClosed(em, removal.id)) {
-   const [own]: { others: boolean; touched: boolean }[] = await em.query(`SELECT coalesce(bool_or(event = '${OTHER_EMAIL_EVENT}'), false) AS others,
-     coalesce(bool_or(event = 'TASK_UPDATED' AND metadata->>'key' = 'GOOGLE_WORKSPACE' AND metadata->>'newStatus' <> 'PENDING'), false) AS touched FROM it_removal_activity WHERE "requestId" = $1`, [removal.id]);
-   const at = restoreFrom.indexOf('GOOGLE_WORKSPACE');
+  // The same for their main number (section 95).
+  if (!removal.completedAt && !restoreFrom.includes('RINGCENTRAL') && tasks.some(task => task.key === 'RINGCENTRAL') && removal.ringCentralOff.length) restoreFrom.push('RINGCENTRAL');
+  // Sections 88 and 95: a step In progress only because another company's email or number was recorded never touched the main one.
+  const onlyOthers = [{ key: 'GOOGLE_WORKSPACE', event: OTHER_EMAIL_EVENT, main: !!removal.emailDone || await googleClosed(em, removal.id) }, { key: 'RINGCENTRAL', event: OTHER_NUMBER_EVENT, main: removal.ringCentralOff.length > 0 }];
+  for (const { key, event, main } of removal.completedAt ? [] : onlyOthers) {
+   const step = tasks.find(task => task.key === key);
+   if (step?.status !== 'IN_PROGRESS' || step.notes.trim() || main) continue;
+   const [own]: { others: boolean; touched: boolean }[] = await em.query(`SELECT coalesce(bool_or(event = $2), false) AS others,
+     coalesce(bool_or(event = 'TASK_UPDATED' AND metadata->>'key' = $3 AND metadata->>'newStatus' <> 'PENDING'), false) AS touched FROM it_removal_activity WHERE "requestId" = $1`, [removal.id, event, key]);
+   const at = restoreFrom.indexOf(key);
    if (at >= 0 && own.others && !own.touched) restoreFrom.splice(at, 1);
   }
   const revived: { id: string; purpose: string }[] = await em.query(`SELECT r.id, r.purpose FROM it_onboarding_requests r
@@ -485,7 +490,7 @@ export class BringBackService {
     WHERE ((s."ownerMemberId" = $1 AND s."endedHow" = 'OWNER_LEFT') OR (s."memberId" = $1 AND s."endedHow" = 'LEFT')) AND s."endedAt" >= $2 ORDER BY s.kind`, [member.id, since]),
   ]);
   // Their accounts at other companies IT closed (section 88): IT restores one by hand, then an administrator opens it again on their page.
-  const elsewhere = removal ? await closedElsewhere(em, removal) : { otherEmails: [], otherNumbers: [] };
+  const elsewhere = removal ? await closedElsewhere(em, removal) : { otherEmails: [], otherNumbers: [], partNumbers: [] };
   return { drivers, supports, ledTeams: teams.map((row: { name: string }) => row.name), seats, sharing, ...elsewhere };
  }
 

@@ -11,6 +11,10 @@ pieces make that safer. Nothing here deploys, signs in or sends alerts; a proble
 
 ## 1. Production deploys only after CI passes
 
+CI runs only on pushes to `dev` and `main` (since Dec 29, 2026, to stay within GitHub's free minutes). When the minutes are used
+up, GitHub starts no checks or ends them as failed within seconds, and production then waits: don't merge to `main` until
+`dev`'s newest run has started and passed.
+
 **Do this only once the change that brought this page is on `main`.** Before it, CI's dependency audit ended as a failed
 check on every commit (it was report-only at the job level), and Render's option below never deploys a commit with a
 failed check.
@@ -21,6 +25,7 @@ Source: [Render › Deploys › Automatic deploys](https://render.com/docs/deplo
 
 1. In the Render Dashboard, open the **production** API service and its **Settings** page.
 2. Under **Auto-Deploy**, choose **After CI Checks Pass** (the other choices are *On Commit* and *Off*). Save.
+3. Once it exists, do the same for the **production nightly copy** job (section 4 below): it holds a sign-in that reads the whole database.
 
 What it does, from Render's page: Render waits for the new commit's CI checks to complete and deploys only if *all* of them
 pass (a GitHub check passes when it ends as success, neutral or skipped). It does not deploy when one check fails or when
@@ -47,7 +52,10 @@ Source: [Vercel › Deployment Checks](https://vercel.com/docs/deployment-checks
 3. Click **Add Checks**, choose **GitHub**, and select these GitHub Actions checks:
    - `Typecheck, lint, unit tests, build`
    - `API integration tests (PostgreSQL, shard 1/4)`, `… shard 2/4`, `… shard 3/4`, `… shard 4/4`
-   - `Analyze (javascript-typescript)` (CodeQL)
+
+   Don't select `Analyze (javascript-typescript)` (CodeQL): since Dec 25, 2026 it is skipped while the repository is
+   private (see the comment in `.github/workflows/codeql.yml`). If it was selected before, remove it. Select it again only
+   when the scan is back.
 
    Leave out the dependency audit and the unused-code report (reports only) and the after-deploy check.
 
@@ -90,3 +98,9 @@ sent only to the staging web, as the `x-vercel-protection-bypass` header
 change, and deploy notes. The first record starts from `main`'s previous commit. It uses only the built-in `GITHUB_TOKEN`
 with `contents: write`; a re-run finds the tag already there and stops. It records the release whatever CI's result,
 because `main` moved either way.
+
+## 4. The nightly copy of the database
+
+A separate Render job copies the production database at 08:00 UTC, 3 AM Eastern in winter and 4 AM in summer (section 97; docs/backups/setup.md). A deploy that
+changes tables while it runs may fail and has to be run again, so don't merge to `main` around then. **Before upgrading the
+database,** raise `PG_MAJOR` in `apps/api/backup.Dockerfile` and let the job build: its tools refuse a newer database.

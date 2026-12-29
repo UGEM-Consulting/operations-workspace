@@ -40,8 +40,13 @@ const REASON_CODES: Record<string, string[]> = {
   'api/src/modules/insurance/claims.ts': ['ON_HOLD'],
   // Section 81 slice 6: Co-driver for staff is off (also DAILY and MONTH, written in a ternary the scan doesn't see); all read by
   // features/co-driver/staff-co-driver.tsx, which checks the code first.
+  // Section 95: read by features/it/accounts.tsx (Update offers Reload).
+  'api/src/modules/company-accounts/account-requests.ts': ['RELOAD'],
   'api/src/modules/it/co-driver-staff.ts': ['OFF'],
+  // Section 95: read by features/it/help-ticket.tsx (shows the latest, keeps what was typed) and the board in help-actions.tsx.
+  'api/src/modules/it/help.ts': ['RELOAD'],
   'api/src/modules/it/it.service.ts': ['RELOAD'],
+  'api/src/modules/load-boards/requests.ts': ['RELOAD'],
   'api/src/modules/onboarding/onboarding.service.ts': ['ALREADY_HERE', 'ALREADY_HERE_EXPECTED', 'PHONE_ON_FILE', 'SUBMIT_LOCKED'],
   // Section 89: the field of Add an MC's RingCentral account the refusal is about; features/ringcentral/connections.tsx shows it there. REMOVED: it goes back to the list, which says so.
   'api/src/modules/ringcentral/ringcentral-connections.ts': ['CLIENT_ID', 'MC', 'REMOVED'],

@@ -1,0 +1,9 @@
+# Only what the job's image is built from. Settings files never go in.
+*
+!package.json
+!package-lock.json
+!apps/api
+!apps/web/package.json
+**/.env*
+**/node_modules
+**/dist

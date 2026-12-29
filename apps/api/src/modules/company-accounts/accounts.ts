@@ -1,10 +1,11 @@
 import { ConflictException } from '@nestjs/common';
 import { EntityManager, IsNull } from 'typeorm';
-import { ItRemovalActivity, ItRemovalRequest, ItRemovalTask, forgetDone, type RemovalCompanyAccount } from '../it/it.entity';
+import { ItRemovalActivity, ItRemovalRequest, ItRemovalTask, type RemovalCompanyAccount } from '../it/it.entity';
+import { forgetAccounts } from '../it/other-numbers';
 import { createRemoval, removalTaskKeys } from '../it/removal';
 import { memberPlace } from '../dispatch/create-member';
 import { DispatchEvent, DispatchMember, MemberNotice, positionLabel } from '../dispatch/dispatch.entity';
-import { alreadyHere, phoneSqlOf } from '../onboarding/already-here';
+import { alreadyHere, phoneKey, phoneSqlOf } from '../onboarding/already-here';
 import { usDay } from '../safety/screening-rules';
 import type { NotificationsService } from '../updates/notifications.service';
 import { CompanyAccount, type AccountPosition, type AccountStatus } from './company-accounts.entity';
@@ -75,8 +76,12 @@ export async function refreshRemovalAccounts(em: EntityManager, memberId: string
  if (JSON.stringify(earlier) === JSON.stringify(accounts)) return [];
  removal.profile = { ...profile, companyAccounts: accounts };
  removal.version += 1; await em.save(removal);
- const told = (field: 'companyEmail' | 'ringCentralNumber', value: string | null) => !value || value === profile[field] || earlier.some(item => item[field] === value);
- const steps = [...(accounts.some(account => !told('companyEmail', account.companyEmail)) ? ['GOOGLE_WORKSPACE'] : []), ...(accounts.some(account => !told('ringCentralNumber', account.ringCentralNumber)) ? ['RINGCENTRAL'] : [])];
+ const told = (value: string | null) => !value || value === profile.companyEmail || earlier.some(item => item.companyEmail === value);
+ // Each number has its own record (section 95), so one that is new on its own account opens the step, wherever else IT saw it. One
+ // whose account was closed and opened again is recorded again.
+ const numbers = accounts.filter(account => !!account.ringCentralNumber && phoneKey(earlier.find(item => item.id === account.id)?.ringCentralNumber) !== phoneKey(account.ringCentralNumber));
+ await forgetAccounts(em, removal, actorId, numbers);
+ const steps = [...(accounts.some(account => !told(account.companyEmail)) ? ['GOOGLE_WORKSPACE'] : []), ...(numbers.length ? ['RINGCENTRAL'] : [])];
  if (!steps.length) return [];
  let reopened = false, added = false;
  for (const key of steps) {
@@ -84,9 +89,7 @@ export async function refreshRemovalAccounts(em: EntityManager, memberId: string
   if (!task) { await em.getRepository(ItRemovalTask).save({ requestId: removal.id, key, status: 'PENDING', notes: '' }); added = true; }
   else if (task.status === 'COMPLETED') { task.status = 'PENDING'; task.updatedBy = actorId; await em.save(task); reopened = true; }
  }
- // What IT turned off was for the numbers it knew of: it records again for the new one (section 40). Each email at another
- // company has its own record (section 88), so the main email's stands.
- if (forgetDone(removal, steps.filter(key => key !== 'GOOGLE_WORKSPACE'))) await em.save(removal);
+ // What IT recorded for the main email and number stands: this was about an account at another company (sections 88 and 95).
  await em.getRepository(ItRemovalActivity).save({ requestId: removal.id, actorId, event: 'ACCOUNTS_CORRECTED', metadata: { reopened, added, companyAccounts: true } });
  return [];
 }

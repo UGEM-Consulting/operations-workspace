@@ -15,6 +15,7 @@ export const JOB: Record<string, { label: string; every: string }> = {
   SIGNED_COPIES_DRIVERS: { label: 'Saving drivers’ signed copies', every: 'Every 2 minutes' },
   SCAN_SWEEPER: { label: 'Clearing leftover files', every: 'Every 6 hours' },
   CLAIM_VIDEOS: { label: 'Keeping claim videos', every: 'Every minute' },
+  DATABASE_COPY: { label: 'Copying the database', every: 'Every night' },
   HELP_REQUESTS: { label: 'Help requests: closing ones nobody answered', every: 'Every 10 minutes' },
   GOOGLE_READ: { label: 'Reading Google Workspace', every: 'Every hour, 7 AM to 7 PM Eastern' },
   RC_READ: { label: 'Reading RingCentral', every: 'Every hour, 7 AM to 7 PM Eastern' },
@@ -28,7 +29,7 @@ export const STATE: Record<string, { label: string; tone: 'danger' | 'success' |
 /** What a job that isn't set up is missing, with its verb: "set up" or "set up any more" follows. */
 const BOT = 'The Telegram bot isn’t', SEND = 'Neither email nor the Telegram bot is', STORAGE = 'File storage isn’t', GOOGLE_KEY = 'The Google key isn’t';
 export const MISSING: Record<string, string> = { SENDING_EMAIL: 'Email isn’t', TELEGRAM_READ: BOT, TELEGRAM_GROUPS: BOT, ANNOUNCEMENTS: BOT, STAFF_ALERTS: SEND, APPLICANT_UPDATES: SEND, SAFETY_REMINDERS: SEND,
-  SIGNED_COPIES_APPLICANTS: STORAGE, SIGNED_COPIES_DRIVERS: STORAGE, SCAN_SWEEPER: STORAGE, CLAIM_VIDEOS: STORAGE, GOOGLE_READ: GOOGLE_KEY, GOOGLE_TRANSFERS: GOOGLE_KEY };
+  SIGNED_COPIES_APPLICANTS: STORAGE, SIGNED_COPIES_DRIVERS: STORAGE, SCAN_SWEEPER: STORAGE, CLAIM_VIDEOS: STORAGE, DATABASE_COPY: 'The nightly copy isn’t', GOOGLE_READ: GOOGLE_KEY, GOOGLE_TRANSFERS: GOOGLE_KEY };
 /** Why a job is failing when no failure code says it; the setting some of these name follows as a link. */
 export const REASON: Record<string, string> = { KEY_REFUSED: 'Google refused the key. Replace it in', KEY_UNREADABLE: 'Its key can’t be opened on this server. Replace it in',
   KEY_NOT_TESTED: 'The new key hasn’t been tested. Test it in', RC_REFUSED: 'RingCentral refused its credentials. Replace them in', RC_UNREADABLE: 'Its RingCentral credentials can’t be opened on this server. See what to do in',
@@ -38,6 +39,7 @@ const LATE = { means: 'The job hasn’t finished a run when it should have, so i
 export const JOB_HELP: Record<string, { title: string; means: string; todo: string }> = {
   LATE: { title: 'Late', ...LATE },
   LATE_TELEGRAM: { title: 'Late', means: LATE.means, todo: `${LATE.todo} For Reading Telegram, don’t wait: Telegram keeps unread messages for about a day.` },
+  LATE_COPY: { title: 'Late: Copying the database', means: 'The job hasn’t recorded a finished run for 36 hours, so there may be no new copy.', todo: 'Open the job on Render and read its last run. Restarting the API doesn’t help: this job runs by itself.' },
   LOST_SETUP: { title: 'No longer set up', means: 'The server no longer has the setting this job needs, so its work has stopped.', todo: 'Check the API’s secret settings on Render. A deploy may have lost one. Then restart the API service.' },
   KEY_UNREADABLE: { title: 'The key can’t be opened', means: 'The MC’s Google key is stored locked, and this server can’t unlock it, so its Google isn’t read.', todo: 'If other MCs say the same, check GOOGLE_KEYS_ENCRYPTION_KEY in the API’s secret settings on Render. If it’s only this one, use Replace key in Settings › Google Workspace.' },
   KEY_NOT_TESTED: { title: 'The new key hasn’t been tested', means: 'Google is read again only once a test of the new key passes.', todo: 'Open the MC’s connection in Settings › Google Workspace and use Test connection.' },
@@ -75,14 +77,15 @@ export const WHY: Record<string, string> = { MAX_ATTEMPTS: 'Gave up after 5 trie
   EPROTOCOL: 'An unexpected answer', SEND_FAILED: 'Something went wrong', UNCONFIRMED: 'May have landed; not sure', NOT_FOUND: 'Chat not found',
   HTTP_400: 'Google refused the request', TOKEN_HTTP_403: 'Google refused the key', TOKEN_HTTP_404: 'Google refused the key', TOKEN_HTTP_429: 'Google asked us to slow down', RC_400: 'RingCentral refused the request', RC_TOKEN_404: 'RingCentral refused the sign-in',
   HTTP_403: 'Not allowed by Google', TOKEN_HTTP_400: 'Google refused the key', BAD_KEY: 'The key can’t sign in', BAD_ANSWER: 'An unexpected answer', HTTP_5XX: 'The service had an error',
-  CONFLICT: 'Something else is reading with this bot', UNKNOWN_TABLE: 'Stopped: a new kind of record it doesn’t know', HTTP_401: 'Google refused the sign-in', HTTP_404: 'Not found in Google', HTTP_429: 'Google asked us to slow down', TOO_MANY_MEMBERS: 'More group members than one read covers', FAILED: 'Something went wrong',
+  CONFLICT: 'Something else is reading with this bot', UNKNOWN_TABLE: 'Stopped: a new kind of record it doesn’t know', FILES_WITHOUT_RECORDS: 'Stopped: too many files have no record', HTTP_401: 'Google refused the sign-in', HTTP_404: 'Not found in Google', HTTP_429: 'Google asked us to slow down', TOO_MANY_MEMBERS: 'More group members than one read covers', FAILED: 'Something went wrong',
   TOO_MANY_USERS: 'More Google users than one read covers', RC_401: 'RingCentral refused the sign-in', RC_TOKEN_400: 'RingCentral refused the sign-in', RC_TOKEN_401: 'RingCentral refused the sign-in',
   RC_403: 'Not allowed by RingCentral', RC_TOKEN_403: 'Not allowed by RingCentral', RC_404: 'Not found in RingCentral', RC_429: 'RingCentral asked us to slow down', RC_TOKEN_429: 'RingCentral asked us to slow down',
   RC_5XX: 'RingCentral had an error', RC_TOKEN_5XX: 'RingCentral had an error', TOO_MANY_PAGES: 'More RingCentral users than one read covers', FILTER_IGNORED: 'RingCentral sent more than the listed test users',
   TOKEN_HTTP_401: 'Google refused the key', TOKEN_HTTP_5XX: 'The service had an error', NO_GROUP: 'The Dispatch group isn’t named', NO_DRIVE_TRANSFER: 'Google offers no Drive transfer', NOT_LISTED: 'No test user is listed for staging', BUSY: 'It was being read already', KEY_UNREADABLE: 'The stored key can’t be opened',
   NOT_SET_UP: 'Not set up', NOT_SAVED: 'Some messages couldn’t be saved', REJECTED: 'Telegram refused the request', DISABLED: 'Telegram or email wasn’t set up', UNLINKED: 'The group isn’t linked any more', WAS_INACTIVE: 'Account was turned off then',
   NO_ADDRESS: 'No address to send to', NOT_RECIPIENT: 'No longer someone this goes to', NO_LONGER_DUE: 'No longer needed', NO_LONGER_TRUE: 'No longer true', TAKEN_BACK: 'Taken back', RENEWED: 'Already renewed', CHANGED: 'The date was changed',
-  WAITING: 'A new scan is waiting for its check', CLOSED: 'Nothing left to say', NOT_MODIFIED: 'Nothing to change', TOO_LARGE: 'The file is too large', NO_MESSAGE: 'The message is gone' };
+  WAITING: 'A new scan is waiting for its check', CLOSED: 'Nothing left to say', NOT_MODIFIED: 'Nothing to change', TOO_LARGE: 'The file is too large', NO_MESSAGE: 'The message is gone',
+  DB_COPY_FAILED: 'The database couldn’t be copied', DB_COPY_EMPTY: 'The copy came out empty or damaged', DB_COPY_UNLOCKED: 'The copy can’t be locked', DB_COPY_REFUSED: 'Google Cloud refused the copy' };
 /** Codes that are one problem under another name (section 93): explained once, under the name FAILURE_HELP has. EMESSAGE is from before EMAIL_REFUSED. */
 export const SAME_PROBLEM: Record<string, string> = { KEY_REFUSED: 'TOKEN_HTTP_400', TOKEN_HTTP_401: 'TOKEN_HTTP_400', TOKEN_HTTP_403: 'TOKEN_HTTP_400', TOKEN_HTTP_404: 'TOKEN_HTTP_400', TOKEN_HTTP_429: 'HTTP_429', TOKEN_HTTP_5XX: 'HTTP_5XX', EMESSAGE: 'EMAIL_REFUSED', ECONNECTION: 'NETWORK', ETIMEDOUT: 'NETWORK', EDNS: 'NETWORK', ESOCKET: 'NETWORK', ETLS: 'NETWORK', EPROTOCOL: 'BAD_ANSWER', SEND_FAILED: 'FAILED' };
 /**
@@ -121,6 +124,11 @@ export const FAILURE_HELP: Record<string, { means: string; todo: string }> = {
   HTTP_404: { means: 'Google couldn’t find what the job asked for: the domain, the Dispatch group, or a transfer of someone’s Drive files.', todo: 'For Reading Google Workspace, check the domain and the Dispatch group’s email in Settings › Google Workspace. For leavers’ Drive files, open the removal and check the transfer in Google Admin.' },
   CONFLICT: { means: 'Only one program at a time can read a bot’s messages, and something else has been reading with this bot for at least 5 minutes. Messages, taps and connect links may be missed.', todo: 'Find the other program using this bot’s token (another copy of the workspace, or a different tool) and stop it, or give it its own bot. A webhook set on this bot does the same: remove it.' },
   UNKNOWN_TABLE: { means: 'The workspace has a new kind of record this job doesn’t know yet, so nothing was deleted, to be safe.', todo: 'Ask whoever maintains the workspace to add the new kind of record to this job. It tries again next Monday.' },
+  FILES_WITHOUT_RECORDS: { means: 'Too many of the stored files have no record in this database, so nothing was deleted, to be safe. The database may be empty, restored from an older backup, or not the one these files belong to.', todo: 'Don’t delete any files yourself. Ask whoever maintains the workspace to check which database and which file storage the API uses on Render. If both are right, for example after restoring a backup, they go through the files with no record by hand. The job checks again every 6 hours.' },
+  DB_COPY_FAILED: { means: 'The job reached the database but couldn’t finish the copy, so nothing was sent.', todo: 'Open the job on Render and read its last run. After a database upgrade, the job’s own tools need the same upgrade.' },
+  DB_COPY_EMPTY: { means: 'The copy couldn’t be read back, or had no staff accounts in it, so it wasn’t sent. The earlier copies weren’t changed.', todo: 'First check that the workspace itself opens and its records are there. Then check that the job on Render uses the same database as the API.' },
+  DB_COPY_UNLOCKED: { means: 'The job needs the public keys of two different people and doesn’t have both, or the locking failed, so nothing was sent.', todo: 'Check the job’s settings on Render. The public keys are in the password manager.' },
+  DB_COPY_REFUSED: { means: 'The database was copied and locked, but Google Cloud didn’t accept it. The workspace can’t see whether the earlier copies are still there.', todo: 'In Google Cloud, check that the copies’ bucket and the earlier copies are there, and that the job’s key still works. Then run the job by hand on Render.' },
   FAILED: { means: 'Something went wrong that has no code of its own.', todo: 'Usually nothing: the next run tries again. If it keeps happening, check the server’s logs.' },
   BAD_ANSWER: { means: 'The service answered with something the workspace didn’t expect.', todo: 'Usually brief; the next run tries again. If it keeps happening, check the server’s logs.' },
 };

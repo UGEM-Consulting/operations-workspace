@@ -26,6 +26,10 @@ describe('onboarding and offboarding group messages', () => {
     expect(removed.details).not.toMatch(/example\.test|555/);
     const handed = { ...removal, profile: { ...removal.profile, seats: [], shared: { uses: [], usedBy: [{ kind: 'EMAIL', value: removal.profile.companyEmail, users: [] }], handOverToId: 'z', handOverTo: 'Jamie Cole' } } };
     expect((await one([member('h', { removal: handed })], 'ONB_REMOVED', 'h')).details).toBe('Northwind Freight · Google Workspace email kept for Jamie Cole, RingCentral user turned off');
+    // Section 95: the main number is handed over only when it is the one shared, however it was typed.
+    const number = (value: string) => ({ ...removal, profile: { ...removal.profile, seats: [], shared: { uses: [], usedBy: [{ kind: 'RINGCENTRAL', value, users: [] }], handOverToId: 'z', handOverTo: 'Jamie Cole' } } });
+    expect((await one([member('i', { removal: number('(202) 555-0101') })], 'ONB_REMOVED', 'i')).details).toBe('Northwind Freight · Google Workspace email archived, RingCentral number handed over to Jamie Cole');
+    expect((await one([member('j', { removal: number('(202) 555-0102') })], 'ONB_REMOVED', 'j')).details).toBe('Northwind Freight · Google Workspace email archived, RingCentral user turned off');
     expect(await one([], 'ONB_REVIEW', 'r', [{ id: 'r', name: 'Jordan Miles', position: 'DISPATCHER', supportType: 'SUPPORT', manager: 'Avery Quinn' }])).toMatchObject({ icon: '📝', name: 'Jordan Miles', details: 'Dispatcher · their manager Avery Quinn', path: '/onboarding/applications/r' });
   });
 

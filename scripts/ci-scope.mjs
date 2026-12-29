@@ -1,13 +1,14 @@
-// Which parts of CI a feature branch needs (.github/workflows/ci.yml, job "scope"). Run by CI; prints its answer to
-// GITHUB_OUTPUT and the run's summary.
+// Which checks a feature branch needs. npm run check:branch (scripts/check-branch.mjs) uses it on this computer. GitHub runs CI
+// only on dev and main since Dec 29, 2026 (.github/workflows/ci.yml, job "scope"), where the answer is always everything; there it
+// prints it to GITHUB_OUTPUT and the run's summary.
 //
 // The rule is "skip only what the change can't break", never "check only the newest commit":
 //   - dev, main, pull requests, tags and anything unexpected run everything. dev and main deploy (Render waits for every
 //     check), so they are never trimmed.
 //   - A feature branch is judged on everything it changes against dev (git diff origin/dev...HEAD, its own commits since
 //     it left dev), not on the last push: a docs commit on top of API work still runs the API suites.
-//   - Each changed file says what it needs. apps/api → API checks and integration suites; apps/web → web checks and the
-//     visual check; docs and .claude (text only) → nothing beyond the always-on quick checks. The two apps test each
+//   - Each changed file says what it needs. apps/api → API checks and integration suites; apps/web → web checks;
+//     docs and .claude (text only) → nothing beyond the always-on quick checks. The two apps test each
 //     other's files (the API suites import the web's BFF policy and application schema; a web test reads a Safety
 //     entity), so CI runs both apps' typecheck, lint and unit tests whenever either app changed, and a web file an API
 //     suite reads (found by scanning apps/api/test) counts as an API change, integration suites included. Anything else — root
@@ -92,7 +93,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       `### What this run checks\n${s.reason}\n\n` +
         `- Both apps' typecheck, lint and unit tests: ${ran(s.api || s.web)}\n` +
         `- API build and integration suites: ${ran(s.api)}\n` +
-        `- Web build and visual check: ${ran(s.web)}\n` +
+        `- Web build: ${ran(s.web)}\n` +
         `- Unused-code report: ${ran(s.api || s.web)}\n` +
         `- Dependency audit: ${ran(s.all)}\n` +
         `- Style and migration checks: runs (always)\n`,

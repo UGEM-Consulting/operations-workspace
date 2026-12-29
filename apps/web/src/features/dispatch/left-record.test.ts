@@ -25,6 +25,9 @@ describe('Undo leaving with no step to restore', () => {
       assert.match(text, closed === 1 ? /another company/ : /other companies/);
     }
   });
+  it('nor while a number there is off in part (section 95)', () => {
+    for (const open of [true, false]) for (const closed of [0, 1]) assert.match(nothingToRestore(open, closed, 1).text, /only what is named above\. IT gets no restore checklist/);
+  });
   it('says so when IT really did nothing that needs restoring', () => {
     assert.match(nothingToRestore(true, 0).text, /hadn’t removed anything yet/);
     assert.equal(nothingToRestore(false, 0).title, 'Nothing for IT to restore');

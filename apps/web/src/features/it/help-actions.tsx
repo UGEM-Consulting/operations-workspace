@@ -10,13 +10,16 @@ import { Checkbox, Input, RadioGroup, Select, Textarea } from '@/components/ui/f
 import { Notice } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/status-badge';
 import { useToast } from '@/components/ui/toast';
-import { errorMessage, mutate, readApi } from '@/lib/client-api';
+import { ApiError, errorMessage, mutate, readApi } from '@/lib/client-api';
 import type { HelpTicket } from '@/lib/api-schemas';
 import type { ItTasks } from './types';
+import { taskScroll } from './task-href';
 
 /** Section 69 and 73: what a help request is about, and how one is closed (with what the person hears). */
 export const HELP_KIND: Record<string, string> = { EMAIL: 'Email', RINGCENTRAL: 'RingCentral', LOAD_BOARD: 'Load board', DEVICE: 'Computer or phone', SIGN_IN: 'Sign-in or password', OTHER: 'Something else' };
 export const ASKED_HOW: Record<string, string> = { CALL: 'Phone call', PERSON: 'In person', EMAIL: 'Email', TELEGRAM: 'Telegram message not forwarded', OTHER: 'Another way' };
+/** Refused inside a dialog, which hides the request: where to look first. */
+export const CHANGED = 'This request changed meanwhile, so nothing was saved. Cancel to read the latest first, or try again.';
 const CLOSE_OPTIONS = [
   { value: 'FIXED', label: 'Fixed', description: 'They hear it’s done, and can reply within 3 business days if it breaks again.' },
   { value: 'NOT_IT', label: 'Not IT’s', description: 'They hear it isn’t something IT handles, and to ask their manager who can help.' },
@@ -68,7 +71,7 @@ export function NewHelpRequest() {
         ...(typed ? { name: name.trim() } : person?.type === 'MEMBER' ? { memberId: person.id } : { userId: person?.id }),
         askedHow, ...(earlier && askedAt ? { askedAt: new Date(askedAt).toISOString() } : {}), kind, text: text.trim(), urgent, fixed });
       toast({ title: `${result.number} added`, description: fixed ? 'Recorded as done.' : 'Nobody was messaged; answers on it are notes.' });
-      setOpen(false); reset(); router.push(`/it/tasks/help/${result.id}`);
+      setOpen(false); reset(); router.push(`/it/tasks/help/${result.id}`, { scroll: false });
     } catch (failure) { setError(errorMessage(failure)); } finally { setBusy(false); }
   }
   return <>
@@ -162,6 +165,17 @@ export function HelpBoard({ cards, readOnly }: { cards: Card[]; readOnly: boolea
     if (!movesFor(card).some(column => column.key === to)) { if (columnOf(card) !== to) setError(columnOf(card) === 'DONE' ? `${card.team} can’t open again from here: only one fixed or closed for no answer can.` : `${card.team} is closed: open it again first.`); return; }
     void move(card, to);
   }
+  /** A dialog's save from the board. Changed meanwhile: the dialog takes the latest version, so trying again works. */
+  async function send(path: string, body: Record<string, unknown>) {
+    if (!asking) return;
+    try { await mutate(`it/help/${asking.card.id}/${path}`, 'POST', { version: asking.ticket.version, ...body }); }
+    catch (failure) {
+      if (!(failure instanceof ApiError) || failure.reason?.code !== 'RELOAD') throw failure;
+      const ticket = await ticketOf(asking.card);
+      setAsking({ ...asking, ticket }); router.refresh();
+      throw new ApiError(CHANGED, 'conflict', 409);
+    }
+  }
   const quiet = (ticket: HelpTicket['ticket']) => !!ticket.quiet || ticket.chatKind === 'NONE';
   // Today in US Eastern, as the API counts due days.
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
@@ -182,7 +196,7 @@ export function HelpBoard({ cards, readOnly }: { cards: Card[]; readOnly: boolea
                   {help && !readOnly && movesFor(card).length > 0 && <DropdownMenu label={`Actions for ${card.team}`} triggerIcon={MoreHorizontal} triggerVariant="ghost" align="end" items={[{ heading: 'Move to…' },
                     ...movesFor(card).map(column => ({ label: column.label, onSelect: () => void move(card, column.key) }))]} />}</span>
               </div>
-              <Link href={card.href} className="mt-1 block rounded-sm font-semibold hover:underline focus-visible:outline-2">{card.name ?? 'Someone'}</Link>
+              <Link href={card.href} scroll={taskScroll(card.href)} className="mt-1 block rounded-sm font-semibold hover:underline focus-visible:outline-2">{card.name ?? 'Someone'}</Link>
               <p className="mt-0.5 line-clamp-2 text-[13px] text-muted-foreground">{summary(card)}</p>
               {!help && card.total > 1 && <div role="img" aria-label={`${card.done} of ${card.total} done`} className="mt-2 h-1.5 overflow-hidden rounded bg-muted">
                 <span className="block h-full rounded-r bg-primary" style={{ width: `${Math.round(card.done / card.total * 100)}%` }} /></div>}
@@ -221,8 +235,8 @@ export function HelpBoard({ cards, readOnly }: { cards: Card[]; readOnly: boolea
         </section>; })}
     </div>
     {asking?.to === 'DONE' && <CloseDialog open onClose={() => setAsking(null)} number={asking.card.team ?? 'Request'} quiet={quiet(asking.ticket)}
-      onDone={async (how, tell) => { await mutate(`it/help/${asking.card.id}/close`, 'POST', { version: asking.ticket.version, how, tell }); toast({ title: `${asking.card.team} closed` }); router.refresh(); }} />}
+      onDone={async (how, tell) => { await send('close', { how, tell }); toast({ title: `${asking.card.team} closed` }); router.refresh(); }} />}
     {asking?.to === 'WAITING' && <WaitDialog open onClose={() => setAsking(null)} number={asking.card.team ?? 'Request'} quiet={quiet(asking.ticket)}
-      onDone={async text => { await mutate(`it/help/${asking.card.id}/reply`, 'POST', { version: asking.ticket.version, text, mode: 'WAIT' }); toast({ title: `${asking.card.team}: waiting for them` }); router.refresh(); }} />}
+      onDone={async text => { await send('reply', { text, mode: 'WAIT' }); toast({ title: `${asking.card.team}: waiting for them` }); router.refresh(); }} />}
   </div>;
 }

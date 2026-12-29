@@ -15,7 +15,9 @@ export const itNotAsked = (accountsRecorded: boolean) => accountsRecorded
  * Undo leaving: what IT does when no step needs restoring. Accounts IT closed at other companies (section 88) are listed
  * above this and stay closed, so it never says nothing was removed while one is.
  */
-export function nothingToRestore(removalOpen: boolean, closedElsewhere: number): { title: string; text: string } {
+export function nothingToRestore(removalOpen: boolean, closedElsewhere: number, partly = 0): { title: string; text: string } {
+  // Section 95: a number there turned off only in part, also named above.
+  if (partly) return { title: removalOpen ? 'IT stops removing their access' : 'IT gets no restore checklist', text: `So far IT ${closedElsewhere ? 'closed or turned off' : 'turned off'} only what is named above. IT gets no restore checklist for it.` };
   const elsewhere = closedElsewhere === 1 ? 'an account at another company' : 'accounts at other companies', it = closedElsewhere === 1 ? 'it' : 'them';
   if (removalOpen) return { title: 'IT stops removing their access', text: closedElsewhere ? `So far IT closed only ${elsewhere}, named above. IT gets no restore checklist for ${it}.`
     : 'IT hadn’t removed anything yet, so there is nothing to restore.' };

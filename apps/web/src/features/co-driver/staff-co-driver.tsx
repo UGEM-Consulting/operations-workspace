@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
 import { Check, ChevronDown, CircleCheck, RotateCcw, Send, Square, X } from 'lucide-react';
+import { useCloseBeforeWindow } from '@/components/shell-context';
 import { Button } from '@/components/ui/button';
 import { CoDriverIcon } from '@/components/ui/co-driver-icon';
 import { LocalTime } from '@/components/ui/local-time';
@@ -109,6 +110,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   function update(key: string, change: Partial<Turn>) { setTurns(current => current.map(turn => turn.key === key ? { ...turn, ...change } : turn)); }
   const focusBox = () => requestAnimationFrame(() => box.current?.focus());
   function close() { setOpen(false); requestAnimationFrame(() => opener.current?.focus()); }
+  useCloseBeforeWindow(open, close);
   function startOver() {
     stop.current?.abort();
     setTurns([]); setQuestion('');
@@ -179,7 +181,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
       {state && !state.connected && <Bubble badge="Not connected" tone="neutral"><p className="text-sm">Co-driver can’t answer just now. Send it to IT instead.</p></Bubble>}
       {state?.monthFull && <Bubble badge="Month’s limit reached" tone="warning"><p className="text-sm">This month’s questions for staff are used. Send it to IT instead, or ask next month.</p></Bubble>}
       {!turns.length && <div className="grid gap-2.5 rounded-2xl rounded-bl-sm border border-primary/20 bg-primary/5 p-3">
-        <p className="text-sm">Hi {firstName}. Ask how to do something with email, RingCentral, load boards or the workspace. Only your question, with names and numbers hidden, and IT’s guides for staff are read. Never this page or any record.</p>
+        <p className="text-sm">Hi {firstName}. Ask how to do something with email, RingCentral, load boards or the workspace. Only your question, with numbers and the names the workspace knows hidden, and IT’s guides for staff are read. Never this page or any record.</p>
       </div>}
       {turns.map(turn => <TurnView key={turn.key} turn={turn} onStop={() => stop.current?.abort()} onRetry={() => void ask(turn.question, turn.key)} canRetry={!boxOff && !thinking}
         onSend={() => void send(turn)} onUseful={(value, reason) => useful(turn, value, reason)} />)}

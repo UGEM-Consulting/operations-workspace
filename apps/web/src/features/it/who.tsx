@@ -13,6 +13,6 @@ export function WhoThisIs({ memberId, name, photos }: { memberId: string; name: 
   return <Card><CardHeader title="Who this is" /><CardBody className="space-y-3">
     {photos.profile && <PhotoButton photos={list} src={profile} label={`Open the profile photo of ${name}`} className="w-40"><PrivateImage src={profile} alt={`Profile photo of ${name}`} className="aspect-[4/5] w-40 rounded-md border bg-muted object-cover" /></PhotoButton>}
     {photos.id && <div className="flex flex-wrap items-center justify-between gap-3"><span className="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground"><Lock aria-hidden="true" className="size-3.5" />ID photo, opens on request</span>
-      <PhotoButton photos={list} src={id} label={`View the ID photo of ${name}`}><span className="inline-flex h-8 items-center rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent">View ID photo</span></PhotoButton></div>}
+      <PhotoButton photos={list} src={id} label={`View the ID photo of ${name}`}><span className="inline-flex h-8 items-center max-sm:h-11 rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent">View ID photo</span></PhotoButton></div>}
   </CardBody></Card>;
 }
