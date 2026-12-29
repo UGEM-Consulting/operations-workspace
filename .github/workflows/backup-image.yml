@@ -4,10 +4,11 @@
 # changes (about 2 minutes).
 name: Backup image
 
-# Not on main: a failed check there holds back the production API, which doesn't use this image. dev has built it by then.
+# Only on dev, to save minutes (Dec 29, 2026); a branch's run can be started by hand (Run workflow). Not on main: a failed check
+# there holds back the production API, which doesn't use this image. dev has built it by then.
 on:
   push:
-    branches-ignore: [main]
+    branches: [dev]
     paths:
       - apps/api/backup.Dockerfile
       - apps/api/backup.Dockerfile.dockerignore
@@ -19,6 +20,7 @@ on:
       - package.json
       - package-lock.json
       - .github/workflows/backup-image.yml
+  workflow_dispatch:
 
 permissions:
   contents: read
