@@ -17,13 +17,13 @@ const link = 'h-auto min-h-0 p-0 text-xs underline decoration-current max-sm:min
 /** On a cost's line: its receipts, or adding the first one. */
 export function ReceiptsLink({ data, cost, onOpen }: { data: RecoveryDetail; cost: Cost; onOpen: (costId: string) => void }) {
   const receipts = data.receipts?.items.filter(one => one.costId === cost.id) ?? [], kept = receipts.filter(one => !one.clearedAt).length, words = receiptsWords(receipts, !!data.receipts?.takes);
-  return words && <Button type="button" variant="link" className={link} aria-label={`${words}: ${costLabel(cost)}${`, ${money(cost.amountCents)}`}`} onClick={() => onOpen(cost.id)}>{words}</Button>;
+  return words && <Button type="button" variant="link" className={link} aria-label={`${words}: ${costLabel(cost)}, ${money(cost.amountCents)}`} onClick={() => onOpen(cost.id)}>{words}</Button>;
 }
 
 /** The receipts of one cost: open, download, clear, and add one while its costs can change. */
 export function ReceiptsDialog({ data, costId, row, onSaved, onClear, ...ways }: Ways & { data: RecoveryDetail; costId: string; onClear: (receipt: Receipt) => void }) {
   const { items, most, storage, takes } = data.receipts!, cost = data.money.costs.find(one => one.id === costId), receipts = items.filter(one => one.costId === costId), kept = receipts.filter(one => !one.clearedAt).length;
-  const [files, setFiles] = useState<File[]>([]), full = kept >= most, adds = takes && storage && !!cost && !full, label = cost ? costLabel(cost) : costLabel({ kind: receipts[0]?.cost ?? 'OTHER' });
+  const [files, setFiles] = useState<File[]>([]), [failed, setFailed] = useState<{ name: string; message: string } | null>(null), full = kept >= most, adds = takes && storage && !!cost && !full, label = cost ? costLabel(cost) : costLabel({ kind: receipts[0]?.cost ?? 'OTHER' });
   return <AskDialog {...ways} title={`Receipts: ${label}, ${cost ? money(cost.amountCents) : 'removed'}`} submit="Add receipt" sending="Adding…" closeLabel="Close" focusTitle hideSubmit={!adds} changed={files.length > 0}
     check={(): Record<string, string> => files.length ? {} : { file: 'Choose a PDF, or photos of the receipt.' }}
     onSend={async () => {
@@ -38,9 +38,10 @@ export function ReceiptsDialog({ data, costId, row, onSaved, onClear, ...ways }:
           <div className="flex flex-wrap items-center justify-between gap-x-3">
             <ViewDocumentButton variant="link" className="h-auto min-h-0 p-0 text-sm underline decoration-current max-sm:min-h-10" documents={[{ url: `/api/backend/${path}/file`, title: name }]}>{name}</ViewDocumentButton>
             {!receipt.someoneElse && <Button type="button" size="sm" variant="ghost" className="max-sm:min-h-10" aria-label={`Clear ${name}`} disabled={files.length > 0} onClick={() => onClear(receipt)}>Clear</Button>}</div>
-          <p className="text-xs leading-5 text-muted-foreground">{receipt.by ?? LEFT} · <LocalTime iso={receipt.createdAt} format="dayTime" />{receipt.pages && ` · ${receipt.pages} ${receipt.pages === 1 ? 'page' : 'pages'}`} · <DownloadButton path={`${path}/download`} name={`${name.toLowerCase().replace(/ /g, '-')}.pdf`} variant="link" className={link} label={`Download ${name}`}>Download</DownloadButton></p>
+          <p className="text-xs leading-5 text-muted-foreground">{receipt.by ?? LEFT} · <LocalTime iso={receipt.createdAt} format="dayTime" />{receipt.pages && ` · ${receipt.pages} ${receipt.pages === 1 ? 'page' : 'pages'}`} · <DownloadButton path={`${path}/download`} name={`${name.toLowerCase().replace(/ /g, '-')}.pdf`} variant="link" className={link} label={`Download ${name}`} onFailure={message => setFailed(message ? { name, message } : null)}>Download</DownloadButton></p>
           {receipt.someoneElse && <p className="text-xs leading-5 text-muted-foreground">{ASK_SOMEONE_ELSE}</p>}</>}
       </li>; })}</ul> : <p className="text-sm leading-6 text-muted-foreground">No receipts yet.</p>}
+      {failed && <Alert tone="danger" role="alert" title={`${failed.name} wasn’t downloaded`}><p>{failed.message}</p></Alert>}
       {takes && !storage ? <Alert tone="warning" title="Receipts can’t be added yet"><p>File storage isn’t set up. Ask an administrator. Everything else works.</p></Alert>
         : takes && !!cost && full ? <p className="text-sm leading-6">This cost has {most} receipts, the most it can have.</p>
         : adds && <Field id="receipt-file" label="Add a receipt" hint={`One PDF, up to 3 MB, or up to 4 photos of one receipt. Up to ${most} receipts for each cost. Cover bank and card numbers and medical details first. No broker papers.`} error={errors.file}>

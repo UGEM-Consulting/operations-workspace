@@ -1515,6 +1515,8 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-29 | S98 slice 6 | ux | scope-value | Later | Dialog closes after each receipt | open |
 | 2026-12-29 | S98 slice 6 | accessibility | accessibility | Later | File button 36px high on phones | fixed |
 | 2026-12-29 | S98 slice 6 | architect | duplicated-rule | Later | Hand-written PDF or photo checks; copied file response helper | open |
+| 2026-12-29 | S98 slice 6 (fix check) | engineer, ux, accessibility | missing-state | Should fix | A refused download is said in a toast under the open dialog | fixed |
+| 2026-12-29 | S98 slice 6 (fix check) | security, privacy | privacy-scope | Later | Saving from the document window is recorded as an open; said in the area doc | fixed |
 
 ## Proposed checks
 

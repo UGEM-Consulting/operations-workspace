@@ -21,3 +21,6 @@ Open: the dialog closes after each receipt; a team lead's page isn't in the “n
 
 ## Dropped
 Slice 6 released alone after 3b (the slices go out together); whether the bucket keeps deleted files (a set-up question for every file); an unreadable file counted against the limit (deliberate, as elsewhere).
+
+## Pass 2 (fffb8a2e..34ff713e)
+Engineer, security, UX, accessibility, wording, privacy and tests: every Should fix is fixed. One new Should fix, found by three of them and fixed: **a refused download was said in a toast, which lies under the open dialog.** The dialog says it itself now. Two Later notes went into the area doc and the staging list: saving from the document window counts as the open already recorded. No Blocker, so no third pass.
