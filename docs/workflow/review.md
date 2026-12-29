@@ -3,7 +3,7 @@
 Approved by the user 2026-12-14 (workflow review, item 2). This replaces reviewing in rounds until a review comes back clean: in the month before, 43% of the commits on dev were review or staging fixes, and section 56 alone had four rounds.
 
 ## When
-Once, before the slice's first merge to dev, after the session has run typecheck, lint, tests and build.
+Once, before the slice's first merge to dev, after the session has run typecheck, lint and the touched tests (`npm run check:branch` runs everything after the fixes, before the merge).
 
 ## Pass 1: every angle at once
 Run `/review-code` ([review-panel.md](review-panel.md)). It picks the expert reviewers the diff needs (engineer and architect always; database, security, privacy, tests, UX, accessibility and wording by what changed), runs them in parallel on the diff and the rules sheet, and a judge checks every finding against the code, removes duplicates and ranks them on one bar:

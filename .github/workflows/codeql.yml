@@ -1,5 +1,5 @@
 # GitHub's security scanning (CodeQL) for the TypeScript and JavaScript code. Results appear under Security › Code scanning.
-# Runs on dev, main, pull requests and weekly; it is slower than the quick checks, so not on every branch push.
+# Runs on dev, main and weekly, as CI does.
 # Skipped while the repository is private (the user's choice, Dec 25, 2026): GitHub scans a private repository only with a
 # GitHub Team plan and GitHub Code Security, and without them the job fails, which holds back production's deploy. It comes
 # back by itself if the repository is public, or with the repository variable CODE_SCANNING set to "on" once it is bought.
@@ -8,7 +8,6 @@ name: CodeQL
 on:
   push:
     branches: [dev, main]
-  pull_request:
   schedule:
     - cron: '27 6 * * 1'
 
