@@ -446,7 +446,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     const row = register.accounts.find((account: { value: string }) => account.value === 'gone.desk@example.test');
     expect(row).toMatchObject({ kind: 'EMAIL', state: 'LEFT_OPEN', holders: [expect.objectContaining({ memberId: gone.memberId, status: 'LEFT', sources: ['IT'] })] });
     await agents.manager.get('/api/accounts-register').set(headers).expect(403);
-    await agents.manager.get('/api/accounts-register/needs-you').set(headers).expect(403); expect((await agents.it.get('/api/accounts-register/needs-you').set(headers).expect(200)).body).toEqual({ google: expect.any(Number), ringcentral: expect.any(Number), byHand: expect.any(Number) });
+    await agents.manager.get('/api/accounts-register/needs-you').set(headers).expect(403); expect((await agents.it.get('/api/accounts-register/needs-you').set(headers).expect(200)).body).toEqual({ google: expect.any(Number), ringcentral: expect.any(Number), byHand: expect.any(Number), leaving: { google: 0, ringcentral: 0 } });
     await agents.manager.get('/api/accounts-register/says').set(headers).expect(403); expect((await agents.it.get('/api/accounts-register/says').set(headers).expect(200)).body.says.lists).toBeInstanceOf(Array);
     // Section 99: whose accounts go unseen when checks go off is Settings' own question, so administrators only.
     const turning = '/api/accounts-register/turning-off/google/main'; await agents.it.get(`${turning}/checks`).set(headers).expect(403); await agents.manager.get(`${turning}/checks`).set(headers).expect(403);

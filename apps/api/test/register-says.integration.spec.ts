@@ -691,6 +691,10 @@ integration('The register with what Google and RingCentral say (disposable Postg
       expect(line(email('jordan'))).toMatchObject({ list: null, state: 'SOMEONE_ELSE', read: { now: { name: `Jordan ${LAST}`, by: 'ALIAS' } } });
       expect((await google.compare(admin)).rows.find(row => row.email === `riley@${DOMAIN}`)).toMatchObject({ kind: 'MATCHING', aside: 'REPLACED' });
       expect((await says.needsYou(admin)).google).toBe((await google.compare(admin)).rows.filter(row => row.kind === 'LEFT_ACTIVE' && !row.known).length);
+      // Their own staff sign-in: turning it off would end that, so it is never a record to correct.
+      const [{ id }] = await db.query(`INSERT INTO users ("firstName","lastName",email,role,status,"passwordHash") VALUES ('Riley','Stone',$1,'IT_SPECIALIST','ACTIVE','x') RETURNING id`, [`riley@${DOMAIN}`]);
+      try { const now = await answer(); expect(now.line(email('riley'))).toMatchObject({ list: null, state: 'SOMEONE_ELSE', read: { now: { by: 'SIGN_IN' } } }); expect(now.rows.FIX ?? []).toEqual([]); } finally { await db.query('DELETE FROM users WHERE id = $1', [id]); }
+      expect((await answer()).rows.FIX).toEqual([email('riley')]);
     });
     it('is not replaced while it is someone’s main one, shared, at another company, recorded as the company’s, or a setup or move is open', async () => {
       const riley = await person('Riley', { status: 'ACTIVE' }), jordan = await person('Jordan', { status: 'ACTIVE', email: null }), old = email('riley'); await inGoogle('riley'); await setup(riley, { email: 'riley.new' });
@@ -731,7 +735,9 @@ integration('The register with what Google and RingCentral say (disposable Postg
       } finally { await db.query('DELETE FROM users WHERE id = $1', [id]); }
       const told = await says.turningOff(admin, 'GOOGLE', connection, false); await db.query(`UPDATE google_connections SET "checksOn" = false WHERE id = $1`, [connection]);
       expect(told.counts).toMatchObject({ stillOn: 1, leaving: 1, byHand: 1, untilRead: 1 }); expect(told.stillOn[0]).toMatchObject({ after: 'BY_HAND', why: 'EARLY' });
-      expect((await answer()).line(email('kim'))).toMatchObject({ list: 'BY_HAND', state: null, unread: { why: 'CHECKS_OFF' } });
+      expect((await answer()).line(email('kim'))).toMatchObject({ list: 'BY_HAND', state: null, button: null, unread: { why: 'CHECKS_OFF' } });
+      // As its row says: once they have left, IT can confirm it.
+      await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [kim]); expect((await answer()).line(email('kim'))).toMatchObject({ list: 'BY_HAND', button: 'CLOSE' });
     });
     it('a replaced number on a user with their own staff email, or in two RingCentral accounts, is still a record to correct', async () => {
       const riley = await person('Riley', { status: 'ACTIVE', number: '(555) 010-0118' }); await setup(riley, { number: NEW }); await inRc('6204', 'riley', 'Enabled', '5550100118');

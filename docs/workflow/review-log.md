@@ -1606,6 +1606,8 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-30 | S99 slice 8 | database | deploy-overlap | Later | S99-8-18 The sheet’s older page sentence is untrue | fixed |
 | 2026-12-30 | S99 slice 8 | tests | test-gap | Later | S99-8-19 Two aside combinations untested | fixed for a leaver’s open removal; two holders later |
 | 2026-12-30 | S99 slice 8 | architect | duplicated-rule | Later | S99-8-20 The demo copies the API’s lists and order | later: after the section |
+| 2026-12-30 | S99 slice 8 | wording | wording | Should fix | S99-8-21 Matching rules said on again of an account never known to be off | fixed |
+| 2026-12-30 | S99 slice 8 | tests | test-gap | Should fix | S99-8-22 A replaced email that is their own staff sign-in untested | fixed |
 
 ## Proposed checks
 

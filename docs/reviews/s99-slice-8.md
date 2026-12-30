@@ -26,3 +26,8 @@ Range d26d1288..2cb0a25d, Dec 30, 2026. Reviewers: engineer, architect, database
 20. S99-8-20 duplicated-rule (Later; architect): The demo copies the API’s lists and order. Now: later: after the section.
 
 Dropped: nothing outright; the same finding from several reviewers is one row.
+
+Pass 2 (engineer, tests, privacy, ux, accessibility, wording; the fixes only, 2cb0a25d..453e6274): every one fixed. Two new Should fix, both fixed:
+
+21. S99-8-21 wording (Should fix; wording): The new Matching rules text said "on again" of an account the workspace can't know was ever off. Now: fixed (still on).
+22. S99-8-22 test-gap (Should fix; tests): A replaced email that is its holder’s own staff sign-in is never flagged, but no test said so. Now: fixed.
