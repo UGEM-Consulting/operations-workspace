@@ -46,8 +46,8 @@ export function GoogleSettingsView({ settings }: { settings: GoogleSettings }) {
   const changes = +(form.checksOn !== settings.checksOn) + +((form.group.trim().toLowerCase() || null) !== settings.dispatchGroup)
     + (actions ? +(form.licenses !== !!actions.licensesConfirmedAt) + +(form.forwardingOff !== !!actions.forwardingOffConfirmedAt) : 0);
   // Turning the checks off: whose accounts the workspace stops seeing, asked at Save changes (RegisterSaysChecksOffScreen).
-  const { waiting, confirm, describedBy } = useTurningOffQuestion({ path: settings.checksOn && !form.checksOn ? 'google/main/checks' : null, service: 'GOOGLE', also: partsWords({ actions: !!actions?.on, signIn: false }, null) });
-  useSettingsPart({ label: 'Google Workspace', order: 10, changes, discard: () => setForm(initial()), waiting, confirm, confirmWords: { title: 'Turn off Google checks?', action: 'Turn off', description: 'The main company’s Google account', describedBy },
+  const { waiting, confirm, describedBy, readAgain } = useTurningOffQuestion({ path: settings.checksOn && !form.checksOn ? 'google/main/checks' : null, service: 'GOOGLE', also: partsWords({ actions: !!actions?.on, signIn: false }, null) });
+  useSettingsPart({ label: 'Google Workspace', order: 10, changes, discard: () => setForm(initial()), waiting, readAgain, confirm, confirmWords: { title: 'Turn off Google checks?', action: 'Turn off', description: 'The main company’s Google account', describedBy },
     save: () => mutate('google/settings', 'PATCH', { version: settings.version, checksOn: form.checksOn, dispatchGroup: form.group.trim() || null,
       // The actions switch is in the Danger zone; the form sends it as saved, except that turning the checks off turns it off (as the API does).
       ...(actions ? { actionsOn: actions.on && form.checksOn, licensesConfirmed: form.licenses, forwardingOffConfirmed: form.forwardingOff } : {}) }).then(() => undefined) });

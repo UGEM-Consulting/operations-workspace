@@ -371,9 +371,9 @@ function ChecksCard({ connection }: { connection: GoogleConnection }) {
   const checksChanges = +(form.checksOn !== connection.parts.checks) + +((form.group.trim().toLowerCase() || null) !== checks.dispatchGroup);
   const confirmChanges = confirmations ? +(form.licenses !== !!confirmations.licensesConfirmedAt) + +(form.forwardingOff !== !!confirmations.forwardingOffConfirmedAt) : 0;
   // Turning the checks off: whose accounts the workspace stops seeing, asked at Save changes (RegisterSaysChecksOffScreen).
-  const { waiting, confirm, describedBy } = useTurningOffQuestion({ path: connection.parts.checks && !form.checksOn ? `google/${connection.id}/checks` : null, service: 'GOOGLE', also: partsWords(connection.parts, connection.mc.name) });
+  const { waiting, confirm, describedBy, readAgain } = useTurningOffQuestion({ path: connection.parts.checks && !form.checksOn ? `google/${connection.id}/checks` : null, service: 'GOOGLE', also: partsWords(connection.parts, connection.mc.name) });
   useSettingsPart({ label: `${possessive(connection.mc.name)} Google settings`, order: 10, changes: checksChanges + confirmChanges, discard: () => setForm(initial()),
-    waiting, confirm, confirmWords: { title: `Turn off ${possessive(connection.mc.name)} checks?`, action: 'Turn off', description: 'Google', describedBy },
+    waiting, readAgain, confirm, confirmWords: { title: `Turn off ${possessive(connection.mc.name)} checks?`, action: 'Turn off', description: 'Google', describedBy },
     save: () => mutate(`google/connections/${connection.id}/settings`, 'POST', { version: connection.version, checksOn: form.checksOn, dispatchGroup: form.group.trim() || null,
       ...(confirmations ? { licensesConfirmed: form.licenses, forwardingOffConfirmed: form.forwardingOff } : {}) }).then(() => undefined) });
   const by = (at: string | null, who: string | null, otherwise: string) => at ? <>Ticked{who ? ` by ${who}` : ''}, <LocalTime iso={at}/></> : otherwise;

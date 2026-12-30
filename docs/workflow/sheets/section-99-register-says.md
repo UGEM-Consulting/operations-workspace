@@ -177,7 +177,7 @@ Drawn and reviewed Dec 29, 2026 (RegisterSaysChecksOffScreen and its phone scree
 - **What else goes off** is said in the same window, only what is on now: one-click actions with the main company's Google checks; one-click actions and Sign in with Google with an MC's; the differences marked as known where they are deleted.
 - **It never stops anyone:** Turn off and Remove connection work as today, and Remove still asks for the name or domain.
 - **Nothing to say:** with no such account and nothing else going off, checks go off without a question, as today.
-- **When it is counted:** when the switch is turned off and when Remove opens, never with the Settings page. Save changes waits for it. Remove shows "Checking accounts of people who left…" in its place, announced, and its button waits for the answer or the failure.
+- **When it is counted:** when the switch is turned off and when Remove opens, never with the Settings page. Save changes waits for it, and reads again after Cancel. Remove shows "Checking accounts of people who left…" in its place, announced, and its button waits for the answer or the failure.
 - **If it can't be loaded:** "Couldn't load the accounts of people who left. Before you go on, look at Still on for people who left on the Accounts register.", and the button works.
 - **Focus:** the windows open at the top with focus on the title, and what is still on is linked to the window, so it is heard first. On a phone it is a full-height sheet whose body scrolls.
 - **The save bar's own question** takes this content and its description; "It can't be taken back" isn't said of checks. With another question on the same page, both are shown in one window.

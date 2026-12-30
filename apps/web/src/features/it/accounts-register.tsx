@@ -213,7 +213,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
       {/* A phone picks the list here; its tabs would scroll out of sight (RegisterPhoneScreen). */}
       <TabsSelect id="register-show" value={tab} onValueChange={setTab} items={tabs} />
       <Tabs label="Accounts register" value={tab} onValueChange={setTab} className="max-sm:[&_[role=tablist]]:hidden" items={tabs} panels={{
-        attention: says ? <div className="space-y-5">{reads}{lists.map(entry => <Card key={entry.key} id={`reg-list-${entry.key}`}><CardHeader title={`${listTitle(entry.key)} (${entry.found.length})`} description={listText({ key: entry.key, rows: entry.found }, !canChange)} />{listTable(entry.found, listTitle(entry.key))}</Card>)}
+        attention: says ? <div className="space-y-5">{reads}{lists.map(entry => <Card key={entry.key} id={`reg-list-${entry.key}`} className="scroll-mt-20"><CardHeader title={`${listTitle(entry.key)} (${entry.found.length})`} description={listText({ key: entry.key, rows: entry.found }, !canChange)} />{listTable(entry.found, listTitle(entry.key))}</Card>)}
           {!lists.length && <Card>{nothing}</Card>}{alert?.tone !== 'success' && uncheckedList}</div> : <div className="space-y-4"><Card><CardHeader title="Needs attention" description="Still open for someone who left, used with no owner, held by 2 or more people, or more sign-ins than seats." />
           {(found.attention.length > 0 || found.over.length + found.seats.length === 0) && accountTable(found.attention, 'Needs attention', true)}
           {found.over.length + found.seats.length > 0 && <ul aria-label="Load boards" className={found.attention.length ? undefined : 'mt-3'}>

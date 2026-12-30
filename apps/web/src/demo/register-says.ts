@@ -80,5 +80,5 @@ export function turningOff(service: string, connection: string, how: string): Tu
       after: closed ? 'OFF' : 'BY_HAND', why: account.reason === 'CLOSED_BY_REMOVAL' ? 'REMOVAL' : null };
   }), ...extras.map((extra): TurningOff['stillOn'][number] => ({ kind: 'NUMBER', value: extra.number, people: [{ name: extra.name, leftOn: extra.leftOn }], users: [], signsIn: [], ownUser: false, known: !!extra.known, after: removed ? 'GONE' : 'BY_HAND', why: null }))].sort((a, b) => Number(a.known) - Number(b.known));
   const someoneElse = rest.filter(line => line.state === 'SOMEONE_ELSE').length;
-  return { stillOn: rows.slice(0, 5), counts: { stillOn: rows.length, off: rest.length - someoneElse, someoneElse, byHand: rows.filter(row => row.after === 'BY_HAND').length + rest.length }, since: on.find(line => line.read!.since)?.read!.since ?? null };
+  return { stillOn: rows.slice(0, 5), counts: { untilRead: removed ? 0 : extras.length, stillOn: rows.length, off: rest.length - someoneElse, someoneElse, byHand: rows.filter(row => row.after === 'BY_HAND').length + rest.length }, since: on.find(line => line.read!.since)?.read!.since ?? null };
 }

@@ -135,10 +135,10 @@ export function readRefusal(kind: AccountKind, line: Pick<RegisterLine, 'state' 
   return other ? `The workspace can’t check its ${word(other.kind)}. Use Confirm it’s off on the ${word(other.kind)}’s row.` : CHANGED;
 }
 
-/** One account still on, as the window before checks go off names it: what its row on the register shows. after: where it goes; GONE: nowhere, only that connection had it. */
-export interface TurningOffRow { kind: AccountKind; value: string; people: { name: string; leftOn: string | null }[]; users: string[]; signsIn: RegisterLine['signsIn']; ownUser: boolean; known: boolean; after: 'BY_HAND' | 'FIX' | 'OFF' | 'GONE'; why: 'REMOVAL' | 'CONFIRMED' | 'CLOSED' | null }
-/** stillOn: the first few by name. since: when it was last read, once that is more than 24 hours ago. */
-export interface TurningOff { stillOn: TurningOffRow[]; counts: { stillOn: number; off: number; someoneElse: number; byHand: number }; since: Date | null }
+/** One account still on, as the window before checks go off names it: what its row on the register shows. after: where it goes; GONE: nowhere, only that connection had it; KEPT: a company line or a colleague's, which the register then asks nothing about. */
+export interface TurningOffRow { kind: AccountKind; value: string; people: { name: string; leftOn: string | null }[]; users: string[]; signsIn: RegisterLine['signsIn']; ownUser: boolean; known: boolean; after: 'BY_HAND' | 'FIX' | 'OFF' | 'GONE' | 'KEPT'; why: 'REMOVAL' | 'CONFIRMED' | 'CLOSED' | null }
+/** stillOn: the first few by name. untilRead: how many of byHand IT can't confirm (a user with no row of its own): they stay until a read. since: when it was last read, once that is more than 24 hours ago. */
+export interface TurningOff { stillOn: TurningOffRow[]; counts: { stillOn: number; off: number; someoneElse: number; byHand: number; untilRead: number }; since: Date | null }
 const NAMED = 5;
 
 /** What a service says once one connection's read is gone. Turned off, it keeps who was still on, as both services do; removed, it keeps nothing. */
@@ -249,17 +249,20 @@ export class RegisterSaysService {
     const byHand = (pass: typeof before) => new Set([...pass.inList('BY_HAND').map(line => line.id), ...pass.extras.filter(extra => extra.unread).map(extra => extra.id)]);
     const was = byHand(before), goes = [...byHand(after)].filter(id => !was.has(id)), mine = new Map([...of.said].filter(([, said]) => said.account === account).map(([key, said]) => [`${kind}:${key}`, said]));
     const extras = new Map(before.extras.filter(extra => extra.account === account && !extra.unread).map(extra => [extra.id, extra]));
-    const on = before.stillOn.map(row => row.ref.id).filter(id => mine.has(id) || extras.has(id)), onNow = new Set(on), rest = goes.filter(id => !onNow.has(id));
+    const on = before.stillOn.map(row => row.ref.id).filter(id => mine.has(id) || extras.has(id)), onNow = new Set(on);
+    // A leaver's own user, which its number's row spoke for while on, can go to Check by hand as a row of its own: still the same account.
+    const same = new Set(after.extras.flatMap(extra => { const id = `NUMBER:${keyOf('NUMBER', extra.number)}`; return goes.includes(extra.id) && !onNow.has(extra.id) && onNow.has(id) ? [extra.id, id] : []; })), rest = goes.filter(id => !onNow.has(id) && !same.has(id));
     const stillOn = on.slice(0, NAMED).map((id): TurningOffRow => {
-      const extra = extras.get(id), then = goes.includes(id) ? 'BY_HAND' as const : null;
-      if (extra) return { kind, value: extra.number, people: [{ name: extra.name, leftOn: extra.leftOn }], users: [], signsIn: [], ownUser: extra.why === 'MOVED', known: !!extra.known, after: then ?? 'GONE', why: null };
+      const extra = extras.get(id), then = goes.includes(id) || same.has(id) ? 'BY_HAND' as const : null;
+      // Its number's own row can speak for it from here on.
+      if (extra) return { kind, value: extra.number, people: [{ name: extra.name, leftOn: extra.leftOn }], users: [], signsIn: [], ownUser: extra.why === 'MOVED', known: !!extra.known, after: then ?? (after.lineBy.get(`NUMBER:${keyOf('NUMBER', extra.number)}`)?.list === 'BY_HAND' && !removed ? 'BY_HAND' : 'GONE'), why: null };
       const line = before.lineBy.get(id)!, row = before.byId.get(id)!, left = after.lineBy.get(id);
       return { kind, value: row.value, people: row.holders.filter(holder => holder.status === 'LEFT').map(holder => ({ name: holder.name, leftOn: holder.leftOn ?? null })), users: row.users.map(person => person.name), signsIn: line.signsIn, ownUser: !!line.read?.ownUser, known: !!line.known,
-        after: then ?? (left?.list === 'FIX' ? 'FIX' : 'OFF'), why: row.reason === 'CLOSED_BY_REMOVAL' ? 'REMOVAL' : row.reason === 'CHECKED' ? 'CONFIRMED' : row.reason === 'CLOSED_ELSEWHERE' ? 'CLOSED' : null };
+        after: then ?? (!left ? 'KEPT' : left.list === 'FIX' ? 'FIX' : 'OFF'), why: row.reason === 'CLOSED_BY_REMOVAL' ? 'REMOVAL' : row.reason === 'CHECKED' ? 'CONFIRMED' : row.reason === 'CLOSED_ELSEWHERE' ? 'CLOSED' : null };
     });
     const someoneElse = rest.filter(id => before.lineBy.get(id)?.state === 'SOMEONE_ELSE').length;
     const readAt = Math.max(0, ...[...mine.values()].map(said => said.readAt.getTime()), ...(of.extra ?? []).filter(item => item.account === account && !item.ended).map(item => item.readAt.getTime()));
-    return { stillOn, counts: { stillOn: on.length, off: rest.length - someoneElse, someoneElse, byHand: goes.length }, since: readAt && old(new Date(readAt), now) ? new Date(readAt) : null };
+    return { stillOn, counts: { stillOn: on.length, off: rest.length - someoneElse, someoneElse, byHand: goes.length, untilRead: goes.filter(id => id.startsWith('EXTRA:')).length }, since: readAt && old(new Date(readAt), now) ? new Date(readAt) : null };
   }
   /** Confirm it's off and Close the record (slice 3): the records' own refusals first, then what the last read says of every part of the account, whatever page asked. */
   async close(user: User, dto: ClosureDto) {

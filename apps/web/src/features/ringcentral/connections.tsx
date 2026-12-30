@@ -109,7 +109,7 @@ function RemoveDialog({ connection, onClose }: { connection: RcConnection; onClo
       if (wasRemoved(failure)) { onClose(); router.push(`${HOME}?removed=${connection.id}`); return; }
       setError(errorMessage(failure, 'Couldn’t remove the connection. Try again.')); if (failure instanceof ApiError && failure.kind === 'conflict') router.refresh(); setBusy(false); }
   }
-  return <Dialog open size="sm" tone="danger" focusTitle describedBy={turningOffIds('rc-mc-remove-says')} onClose={onClose} busy={busy} title={`Remove ${mc} connection?`} description={connection.checksOn && connection.state === 'CONNECTED' ? 'Its numbers go back to checked by hand on checklists, and not checked in Compared with RingCentral.' : 'Its numbers stay checked by hand.'}
+  return <Dialog open size="sm" tone="danger" focusTitle describedBy={turningOffIds('rc-mc-remove-says')} onClose={onClose} busy={busy} title={`Remove ${mc} connection?`} description={connection.checksOn && connection.state === 'CONNECTED' ? 'Its numbers go back to checked by hand on checklists, and not checked in Compared with RingCentral.' : 'Its numbers stay checked by hand on checklists.'}
     actions={<Button variant="destructive" disabled={busy || !matches || asked.waiting} onClick={() => void remove()}><Trash2 aria-hidden="true" className="size-4"/>{busy ? 'Removing…' : 'Remove connection'}</Button>}>
     <div className="space-y-4">
       <RemovingWords id="rc-mc-remove-says" service="RINGCENTRAL" asked={asked}/>
@@ -297,10 +297,10 @@ function ChecksSwitch({ connection }: { connection: RcConnection }) {
   const mc = possessive(connection.mc.name), connected = connection.state === 'CONNECTED', marks = connection.marks ?? 0;
   const [checksOn, setChecksOn] = useState(connection.checksOn);
   // Whose accounts the workspace stops seeing, asked at Save changes (RegisterSaysChecksOffScreen).
-  const { waiting, confirm, describedBy } = useTurningOffQuestion({ path: connection.checksOn && !checksOn ? `ringcentral/${connection.id}/checks` : null, service: 'RINGCENTRAL',
+  const { waiting, confirm, describedBy, readAgain } = useTurningOffQuestion({ path: connection.checksOn && !checksOn ? `ringcentral/${connection.id}/checks` : null, service: 'RINGCENTRAL',
     also: marks ? `This also clears ${marks} ${marks === 1 ? 'difference' : 'differences'} marked as known. Turning the checks on again doesn’t bring ${marks === 1 ? 'it' : 'them'} back.` : null });
   useSettingsPart({ label: `${mc} checks`, order: 10, changes: +(checksOn !== connection.checksOn), discard: () => setChecksOn(connection.checksOn),
-    waiting, confirm, confirmWords: { title: `Turn off ${mc} checks?`, action: marks ? 'Turn off and clear' : 'Turn off', description: 'RingCentral', describedBy },
+    waiting, readAgain, confirm, confirmWords: { title: `Turn off ${mc} checks?`, action: marks ? 'Turn off and clear' : 'Turn off', description: 'RingCentral', describedBy },
     save: () => mutate(`ringcentral/connections/${connection.id}/checks`, 'PATCH', { version: connection.version, checksOn }).then(() => undefined) });
   const words = connected ? `Shows what ${mc} RingCentral says on IT’s checklists and in Compared with RingCentral. Turning it off empties the stored copy of its users${marks ? ', and the marks made on it' : ''}. If someone who left could still use their account, its number, email and status stay until the next good read or IT’s answer. The Accounts register lists it under Check by hand. One whose number isn’t recorded here stays until the next good read.`
     : !connection.checksOn ? 'You can turn it on after Test connection passes.' : `Paused ${connection.state === 'NOT_TESTED' ? 'until Test connection passes' : connection.refusedCode === 'KEY_UNREADABLE' ? 'while the stored credentials can’t be opened' : `while RingCentral refuses ${refusedWhat(connection.refusedCode)}`}. It resumes by itself after a passed test.`;

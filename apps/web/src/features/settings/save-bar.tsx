@@ -25,6 +25,8 @@ export interface SettingsPart {
   confirm?: ReactNode;
   /** What to ask is still being read: Save changes waits for it. */
   waiting?: boolean;
+  /** Reads what to ask again: at the next Save changes after Cancel, since the first answer may be old by then. Never changes between renders. */
+  readAgain?: () => void;
   /** The question's title and button when saving it posts nothing outside the workspace (clearing something kept here). */
   confirmWords?: { title: string; action: string; description?: string; describedBy?: string };
   save: () => Promise<void>;
@@ -64,7 +66,7 @@ type Failure = { title: string; text: string };
 export function SettingsForm({ children }: { children: ReactNode }) {
   const router = useRouter(), toast = useToast();
   const [parts, setParts] = useState(() => new Map<string, SettingsPart>());
-  const [saving, setSaving] = useState(false), [failure, setFailure] = useState<Failure | null>(null), [asking, setAsking] = useState(false), [wanted, setWanted] = useState(false), [said, setSaid] = useState('');
+  const [saving, setSaving] = useState(false), [failure, setFailure] = useState<Failure | null>(null), [asking, setAsking] = useState(false), [wanted, setWanted] = useState(false), [cancelled, setCancelled] = useState(false), [rereading, setRereading] = useState(false), [said, setSaid] = useState('');
   // Until the refreshed settings arrive the cards still show their changes; the bar stays busy so a second click can't resend
   // the old version (a 409 against yourself). Each card remounts on its record's new version, so it's clean afterwards.
   const [refreshing, startRefresh] = useTransition();
@@ -72,7 +74,7 @@ export function SettingsForm({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   // A failure or a question from one Settings page doesn't follow you to the next.
   const [shownOn, setShownOn] = useState(pathname);
-  if (shownOn !== pathname) { setShownOn(pathname); setFailure(null); setAsking(false); setWanted(false); }
+  if (shownOn !== pathname) { setShownOn(pathname); setFailure(null); setAsking(false); setWanted(false); setCancelled(false); setRereading(false); }
   const set = useCallback((id: string, part: SettingsPart | null) => {
     setParts(current => { const next = new Map(current); if (part) next.set(id, part); else next.delete(id); return next; });
   }, []);
@@ -83,12 +85,14 @@ export function SettingsForm({ children }: { children: ReactNode }) {
   const confirms = changed.map(part => part.confirm).filter(Boolean);
   const own = changed.filter(part => part.confirm && part.confirmWords), words = confirms.length === 1 ? own[0]?.confirmWords ?? POSTS : own.length ? SEVERAL : POSTS;
   // Save changes was pressed while what to ask was still being read: it asks, or saves, once that is known.
-  const waiting = changed.some(part => part.waiting), checking = wanted && waiting;
+  // Read again after Cancel: until its card says it is waiting, the bar still holds the old question.
+  const reading = changed.some(part => part.waiting), waiting = reading || rereading, checking = wanted && waiting;
+  if (rereading && (reading || !changed.some(part => part.readAgain && !!part.confirm))) setRereading(false);
   const dirty = count > 0;
   useUnsavedChanges(dirty);
   // Save changes from elsewhere on the page (a waiting Danger zone row), through the same checks as the bar's button.
   const pressSave = useRef<() => void>(() => {});
-  useEffect(() => { pressSave.current = () => { if (busy || checking) return; if (invalid) { jump(); return; } if (waiting) setWanted(true); else if (confirms.length) setAsking(true); else void saveAll(); }; });
+  useEffect(() => { pressSave.current = () => { if (busy || checking) return; if (invalid) { jump(); return; } if (cancelled && !waiting && changed.some(part => part.readAgain && !!part.confirm)) { setCancelled(false); setRereading(true); setWanted(true); for (const part of changed) if (part.confirm) part.readAgain?.(); } else if (waiting) setWanted(true); else if (confirms.length) setAsking(true); else void saveAll(); }; });
   useEffect(() => { if (!wanted || waiting) return; const next = setTimeout(() => { setWanted(false); if (dirty) pressSave.current(); }, 0); return () => clearTimeout(next); }, [wanted, waiting, dirty]);
   const saveNow = useCallback(() => pressSave.current(), []);
   const registry = useMemo(() => ({ set, dirty, saveNow }), [set, dirty, saveNow]);
@@ -120,7 +124,7 @@ export function SettingsForm({ children }: { children: ReactNode }) {
   return <SettingsFormContext.Provider value={registry}>
     {children}
     {/* Always mounted, so a screen reader hears the outcome; the count changing as you type isn't announced. */}
-    <p className="sr-only" aria-live="polite">{said}</p>
+    <p className="sr-only" aria-live="polite">{checking ? 'Checking what this changes…' : said}</p>
     {(dirty || failure) && <div role="region" aria-label="Unsaved changes" className={`sticky bottom-24 z-20 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-popover px-4 py-3 shadow-md sm:px-5 ${failure ? 'border-danger' : 'border-border'}`}>
       <div className="min-w-0">{failure ? <><p role="alert" className="text-sm font-medium text-danger">{failure.title}</p><p className="text-sm text-muted-foreground">{failure.text}</p></>
         : invalid ? <p className="text-sm font-medium">A field needs fixing before you can save</p>
@@ -129,10 +133,10 @@ export function SettingsForm({ children }: { children: ReactNode }) {
         {failure ? <><Button variant="ghost" onClick={() => setFailure(null)}>Close</Button><Button onClick={() => window.location.reload()}>Reload</Button></>
           : <><Button variant="ghost" disabled={busy || asking || checking} onClick={() => { for (const part of changed) part.discard(); }}>Discard</Button>
             {invalid ? <Button variant="outline" onClick={jump}>Show me</Button>
-              : <Button disabled={busy || checking} onClick={saveNow}>{busy ? 'Saving…' : checking ? 'Checking…' : 'Save changes'}</Button>}</>}
+              : <Button disabled={busy} aria-disabled={checking || undefined} className={checking ? 'opacity-50' : undefined} onClick={saveNow}>{busy ? 'Saving…' : checking ? 'Checking…' : 'Save changes'}</Button>}</>}
       </div>
     </div>}
-    {asking && <Dialog open size="md" onClose={() => setAsking(false)} protectChanges={false} title={words.title} describedBy={words.describedBy}
+    {asking && confirms.length > 0 && <Dialog open size="md" onClose={() => { setAsking(false); setCancelled(true); }} protectChanges={false} title={words.title} describedBy={words.describedBy}
       description={words.description ?? 'Check it before saving. It can’t be taken back.'}
       actions={<Button onClick={() => void saveAll()}>{words.action}</Button>}>
       <div className="space-y-4 text-sm">{confirms.map((item, index) => typeof item === 'string' ? <p key={index} className="whitespace-pre-line">{item}</p> : <div key={index}>{item}</div>)}</div>

@@ -1740,6 +1740,26 @@ From S90 slice 2 (Dec 23):
 | 2026-12-29 | S99 slice 3 | wording | wording | Should fix | S99-3-21 The own-user hint showed only from the number’s row | fixed |
 | 2026-12-29 | S99 slice 3 | engineer | missing-state | Later | S99-3-22 A removal-closed row opened again whose other half can’t be checked has no button; the person’s page can close it | later |
 | 2026-12-29 | S99 slice 3 | ux | missing-state | Later | S99-3-18 A typed note is lost on Cancel (since section 87) | later |
+| 2026-12-30 | S99 checks off | engineer | missing-state | Should fix | S99-off-1 A company line whose leaver’s own RingCentral user is on was counted twice and called closed | fixed; tested by doing it |
+| 2026-12-30 | S99 checks off | engineer, security | role-scope | Should fix | S99-off-2 The list of routes and roles lacked the new route | fixed |
+| 2026-12-30 | S99 checks off | wording | wording | Should fix | S99-off-3 With more than 5 still on, the text pointed only at the lines shown | fixed: points at the register |
+| 2026-12-30 | S99 checks off | wording | wording | Should fix | S99-off-4 A leaver’s own user row didn’t always say which user to disable | fixed |
+| 2026-12-30 | S99 checks off | accessibility, wording | accessibility | Should fix | S99-off-5 The announced text said an old read’s account is on now, and nothing when only off ones move | fixed |
+| 2026-12-30 | S99 checks off | accessibility, engineer | accessibility | Should fix | S99-off-6 Checking… disabled the focused button and was never announced | fixed; checked in the browser |
+| 2026-12-30 | S99 checks off | accessibility, ux | accessibility | Should fix | S99-off-7 The link’s target card landed under the sticky header | fixed; checked in the browser |
+| 2026-12-30 | S99 checks off | ux | missing-state | Should fix | S99-off-8 After Cancel, Save changes showed the old or failed answer again | fixed: it reads again; checked in the browser |
+| 2026-12-30 | S99 checks off | tests | test-gap | Should fix | S99-off-9 The route’s roles, addresses and remove or checks were untested | fixed |
+| 2026-12-30 | S99 checks off | tests | test-gap | Should fix | S99-off-10 The main company’s Google was never tested with an account in it | fixed |
+| 2026-12-30 | S99 checks off | tests | test-gap | Should fix | S99-off-11 Confirmed, marked as known and sign-ins were untested in the API | fixed |
+| 2026-12-30 | S99 checks off | wording | wording | Later | S99-off-12 A user IT can’t confirm was said to wait for IT | fixed: until the checks are on again |
+| 2026-12-30 | S99 checks off | engineer | missing-state | Later | S99-off-13 A second own user was said to leave the register when it stays | fixed |
+| 2026-12-30 | S99 checks off | wording | wording | Later | S99-off-14 Remove’s description didn’t say on checklists | fixed |
+| 2026-12-30 | S99 checks off | tests | test-gap | Later | S99-off-15 The count of marks on a Google connection was untested | fixed |
+| 2026-12-30 | S99 checks off | architect | scope-value | Later | S99-off-16 The register’s sub-points sat under the wrong bullet; the save bar’s doc lacked waiting | fixed |
+| 2026-12-30 | S99 checks off | wording | wording | Later | S99-off-17 Two questions in one window lose their own titles; no page has two today | later |
+| 2026-12-30 | S99 checks off | accessibility | accessibility | Later | S99-off-18 A slow answer pushes Remove’s field down on a phone | later |
+| 2026-12-30 | S99 checks off | tests | test-gap | Later | S99-off-19 The save bar’s waiting has no automated test | later: on the staging test list |
+| 2026-12-30 | S99 checks off | engineer | missing-state | Later | S99-off-20 Checks already off, then Remove: accounts last seen on aren’t named | later: told to the user |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
@@ -1823,3 +1843,7 @@ From S99 slice 2 (Dec 29):
 - **duplicated-rule:** built for the register: the save refuses while the other half is on, for a leaver’s row, one a removal closed, one answered for and a company mailbox (register-says.spec, S99 slice 3).
 - **accessibility:** the visual check opens windows at 390px with a 45-character address and fails when the title meets the close button (S99 slices 1 and 3).
 - **test-gap:** every optional DTO field the web sends is posted once over HTTP (S90 slices 1 and 2, S99 slice 3).
+
+From S99 checks off (Dec 30):
+- **role-scope:** route-roles.integration in npm run check:branch by name: missed again on a branch (S95 slice 2, S99 slice 2, S99 checks off).
+- **accessibility:** a link to a card with an id expects its title below the sticky header; a script check for `scroll-mt-20` on cards with an id.
