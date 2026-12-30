@@ -598,6 +598,12 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     await db.query(`DELETE FROM it_removal_tasks WHERE "requestId" = $1`, [id]); await db.query(`DELETE FROM it_removal_requests WHERE id = $1`, [id]);
   });
 
+  it('a good read deletes what was kept on and no longer holds (section 99, slice 9), and leaves the page’s own marks', async () => {
+    await db.query(`TRUNCATE google_known`); await db.query(`INSERT INTO google_known (kind, "valueKey", fingerprint, note, "markedBy") VALUES ('REPLACED','casey.google@example.test','x','For DAT.',$1), ('NOBODY_HERE','former.google@example.test','x','A vendor.',$1)`, [admin.id]);
+    const reader = checks as unknown as { read: (source: unknown) => Promise<{ read: boolean }>; sources: { main: () => unknown } }; expect(await reader.read(reader.sources.main())).toMatchObject({ read: true });
+    expect(await db.query('SELECT kind FROM google_known')).toEqual([{ kind: 'NOBODY_HERE' }]);
+  });
+
   it('refuses to roll back once the checks were set up, and drops everything when nothing was', async () => {
     await db.query(`DELETE FROM staff_google_links`);
     await db.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`);

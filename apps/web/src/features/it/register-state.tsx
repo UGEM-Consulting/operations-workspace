@@ -1,14 +1,14 @@
-import { CircleHelp, TriangleAlert } from 'lucide-react';
+import { CircleCheck, CircleHelp, TriangleAlert } from 'lucide-react';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge, type StatusTone } from '@/components/ui/status-badge';
 import { cn } from '@/lib/utils';
 import { provider } from './register-words';
 import { badgeOf, extraWords, lineWords, readWords, signInWords, type ListRow, type Words } from './says-words';
 
-export const Said = ({ words }: { words: Words }) => <>{words.map((word, index) => typeof word === 'string' ? word : <LocalTime key={index} iso={word.at} format="when" />)}</>;
-/** What the read says under a badge: red while it is on, amber when it is only replaced, grey when nothing was read. */
-const ReadLine = ({ on, words, tone }: { on: boolean; words: Words; tone: StatusTone }) => { const Icon = on ? TriangleAlert : CircleHelp; return <span className={cn('flex max-w-80 items-start gap-1.5 text-sm', on ? 'font-medium' : 'text-muted-foreground')}><Icon aria-hidden="true" className={cn('mt-0.5 size-4 shrink-0', on && (tone === 'warning' ? 'text-warning' : 'text-danger'))} /><span className="min-w-0 [overflow-wrap:anywhere]"><Said words={words} /></span></span>; };
-interface State { badge: { label: string; tone: StatusTone }; read: { on: boolean; words: Words } | null; why: (Words | string | null | undefined)[] }
+export const Said = ({ words }: { words: Words }) => <>{words.map((word, index) => typeof word === 'string' ? word : <LocalTime key={index} iso={word.at} format={word.day ? 'date' : 'when'} />)}</>;
+/** What the read says under a badge: red while it is on, amber when it is only replaced, grey when IT keeps it on or nothing was read. */
+const ReadLine = ({ on, kept, words, tone }: { on: boolean; kept?: boolean; words: Words; tone: StatusTone }) => { const Icon = kept ? CircleCheck : on ? TriangleAlert : CircleHelp; return <span className={cn('flex max-w-80 items-start gap-1.5 text-sm', on && !kept ? 'font-medium' : 'text-muted-foreground')}><Icon aria-hidden="true" className={cn('mt-0.5 size-4 shrink-0', kept ? 'text-muted-foreground' : on && (tone === 'warning' ? 'text-warning' : 'text-danger'))} /><span className="min-w-0 [overflow-wrap:anywhere]"><Said words={words} /></span></span>; };
+interface State { badge: { label: string; tone: StatusTone }; read: { on: boolean; kept?: boolean; words: Words } | null; why: (Words | string | null | undefined)[] }
 
 const LEFT_OPEN = { label: 'Still open for someone who left', tone: 'danger' as const };
 /** What a row is, what the last read says of it, and what to do about it: the same in the register's lists and in one person's window. */

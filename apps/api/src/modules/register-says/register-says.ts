@@ -8,6 +8,7 @@ import { GoogleChecksService } from '../google/google.service';
 import { AccountsRegisterService, ClosureDto } from '../it/accounts-register';
 import { CHANGED, keyOf, type AccountKind } from '../it/account-closures';
 import { ItModule } from '../it/it.module';
+import { KeepOnDto, NotKeptDto } from '../it/kept-on';
 import { leftDays, openItWork } from '../it/open-work';
 import { askedAbout, type Aside, type Said, type ServiceSays, type Unread } from '../it/last-read';
 import { RingCentralCompareService } from '../ringcentral/ringcentral-compare';
@@ -23,8 +24,8 @@ type RawAccount = Awaited<ReturnType<AccountsRegisterService['register']>>['acco
 export type Service = 'GOOGLE' | 'RINGCENTRAL';
 /** NUMBERS_OPEN: the emergency administrator's own list, leavers' numbers by the workspace's records only. */
 export type RegisterList = 'STILL_ON' | 'NUMBERS_OPEN' | 'BY_HAND' | 'FIX';
-/** CLOSE: Confirm it's off, where no read can check. CLOSE_RECORD: Close the record, where the reads say it is off. NOT_CLOSED: It isn't off. */
-export type RowButton = 'REMOVAL' | 'COMPARE' | 'MAILBOX' | 'CLOSE' | 'CLOSE_RECORD' | 'NOT_CLOSED';
+/** CLOSE: Confirm it's off, where no read can check. CLOSE_RECORD: Close the record, where the reads say it is off. NOT_CLOSED: It isn't off. KEEP_ON, NOT_KEPT_ON: Keep it on and Don't keep it on, for a replaced one (slice 9). */
+export type RowButton = 'REMOVAL' | 'COMPARE' | 'MAILBOX' | 'CLOSE' | 'CLOSE_RECORD' | 'NOT_CLOSED' | 'KEEP_ON' | 'NOT_KEPT_ON';
 /** What the read says, as the page may show it: no two-step, unit, exact sign-in time, or name or email RingCentral has. */
 interface Read {
   service: Service; state: Said['state']; /** The account's own address, when the row's is another one of it. */ main: string | null;
@@ -39,7 +40,8 @@ export interface RegisterLine {
   /** The badge: on, off by no read (OFF), or what the read calls it; null: the register's own state. */
   state: 'ON' | 'OFF' | 'SOMEONE_ELSE' | Said['state'] | null;
   read: Read | null; unread: (Omit<Unread, 'why'> & { why: Unread['why'] | 'OLD'; service: Service; since: Date | null }) | null;
-  known: { note: string; by: string | null } | null;
+  known: { note: string; by: string | null; at: Date } | null;
+  /** What Keep it on sends back: the state this row shows. Only with that button. */ keep: string | null;
   /** Check by hand: what a read that has ended saw on was only the leaver's own user, not this number. */ ownSeen: boolean;
   /** People here recorded as using an account that is off. */ usedOff: boolean;
   /** Load boards people working here sign in to with this email, while it is on. */ signsIn: { name: string; board: string }[];
@@ -78,10 +80,13 @@ const otherOf = (halves: Half[]): RegisterLine['other'] => {
   return found ? { kind: found.kind, on: !!on, ownUser: !!on?.ownUser } : null;
 };
 
-/** The row of an account of someone here that isn't theirs to use now. Turned off early: on again is flagged at once, as a leaver's. Replaced: a record to correct only while a read says it is on. */
+/** The row of an account of someone here that isn't theirs to use now. Turned off early: on again is flagged at once, as a leaver's. Replaced: a record to correct only while a read says it is on and IT hasn't kept it on. */
 function asideLine(aside: Aside, line: RegisterLine, { said, unread, seenOn, signsIn, canChange, shown }: { said: Said | undefined; unread: Unread; seenOn: boolean; signsIn: RegisterLine['signsIn']; canChange: boolean; shown: boolean }): RegisterLine {
   const says = shown ? said?.says ?? 'NOT_CHECKED' : 'NOT_CHECKED', early = aside.why === 'TURNED_OFF', service: Service = line.id.startsWith('EMAIL:') ? 'GOOGLE' : 'RINGCENTRAL';
-  if (says === 'ON') return { ...line, list: early ? 'STILL_ON' : 'FIX', state: 'ON', known: early ? said!.known ?? null : null, signsIn, account: said!.account, button: 'COMPARE', menu: !early && canChange ? ['MAILBOX'] : [] };
+  if (says === 'ON') {
+    const known = said!.known ?? null, on: RegisterLine = { ...line, list: early ? 'STILL_ON' : known ? null : 'FIX', state: 'ON', known, signsIn, account: said!.account, button: 'COMPARE' };
+    return early || !canChange ? on : { ...on, menu: [known ? 'NOT_KEPT_ON' : 'KEEP_ON', 'MAILBOX'], keep: known ? null : said!.keep ?? null };
+  }
   if (says === 'OFF' || says === 'SOMEONE_ELSE') return { ...line, state: says === 'OFF' ? said!.state : 'SOMEONE_ELSE' };
   // A read that has ended saw it on after the removal: losing the read never turns it off.
   const byHand = early && shown && seenOn && says !== 'ANSWERED';
@@ -99,7 +104,7 @@ export function lineOf({ account, raw, said, unread, seenOn, ownSeen = false, ot
   // A company mailbox, or one IT kept open for someone here, is only ever a leaver's again when a compare page says so too.
   if (!on && !raw?.aside && !askedAbout(account.state)) return null;
   const users = account.users.length > 0, lastDay = account.holders.map(holder => holder.leftOn ?? '').sort().at(-1) || null;
-  const line: RegisterLine = { id: idOf(account), list: null, state: null, read: null, unread: null, known: null, ownSeen: false, usedOff: false, signsIn: [], half: null, other: null, openAt: null, button: null, menu: [], account: null };
+  const line: RegisterLine = { id: idOf(account), list: null, state: null, read: null, unread: null, known: null, keep: null, ownSeen: false, usedOff: false, signsIn: [], half: null, other: null, openAt: null, button: null, menu: [], account: null };
   line.other = otherOf(others);
   // The open removal that lists it: IT finishes it there, whatever the read says.
   const listed = (account.reason === 'ON_REMOVAL' || account.reason === 'USED_HERE') && !!account.removalId, confirmed = !!account.closure?.id, removed = left.some(holder => holder.closed);
@@ -336,6 +341,9 @@ export class RegisterSaysService {
       return readRefusal(dto.kind, line, otherOf(others(id, values)), !!dto.recordOnly);
     });
   }
+  /** Slice 9: the service that says the account is on works its row out again, refuses one that changed, and keeps the mark. */
+  keepOn(user: User, { kind, value, note, seen }: KeepOnDto) { return (kind === 'EMAIL' ? this.google : this.ringcentral).keepOn(user, keyOf(kind, value), seen, note); }
+  notKeptOn(user: User, { kind, value }: NotKeptDto) { return (kind === 'EMAIL' ? this.google : this.ringcentral).notKeptOn(user, keyOf(kind, value)); }
 }
 
 @Controller('accounts-register')
@@ -351,6 +359,8 @@ export class RegisterSaysController {
   }
   /** Here, not in ItModule: the refusal needs both reads. */
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('closures') @HttpCode(200) close(@Req() req: AuthRequest, @Body() dto: ClosureDto) { return this.service.close(req.currentUser, dto); }
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('kept-on') @HttpCode(200) keepOn(@Req() req: AuthRequest, @Body() dto: KeepOnDto) { return this.service.keepOn(req.currentUser, dto); }
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('kept-on/remove') @HttpCode(200) notKeptOn(@Req() req: AuthRequest, @Body() dto: NotKeptDto) { return this.service.notKeptOn(req.currentUser, dto); }
 }
 
 @Module({ imports: [ItModule, GoogleModule, RingCentralModule], controllers: [RegisterSaysController], providers: [RegisterSaysService] })

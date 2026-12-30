@@ -457,8 +457,8 @@ describe('Confirm it’s off through the BFF (section 87, slice 2)', () => {
     for (const path of ['google/main/checks', `google/${ID}/checks`, `google/${ID}/remove`, `ringcentral/${ID}/checks`, `ringcentral/${ID}/remove`]) assert.equal(allowedEndpoint('GET', `accounts-register/turning-off/${path}`), true, path);
     for (const path of ['google/main/remove', 'ringcentral/main/checks', `google/${ID}/other`, `dat/${ID}/checks`]) assert.equal(allowedEndpoint('GET', `accounts-register/turning-off/${path}`), false, path);
     assert.equal(allowedEndpoint('POST', 'accounts-register/turning-off/google/main/checks'), false);
-    for (const path of ['accounts-register/closures', `accounts-register/closures/${ID}/remove`, `accounts-register/mailboxes/${ID}/remove`]) assert.equal(allowedEndpoint('POST', path), true, path);
-    for (const [method, path] of [['GET', 'accounts-register/closures'], ['DELETE', `accounts-register/closures/${ID}`], ['POST', 'accounts-register/closures/1/remove'], ['POST', `accounts-register/closures/${ID}`], ['POST', `accounts-register/other/${ID}/remove`]]) assert.equal(allowedEndpoint(method, path), false, path);
+    for (const path of ['accounts-register/closures', 'accounts-register/kept-on', 'accounts-register/kept-on/remove', `accounts-register/closures/${ID}/remove`, `accounts-register/mailboxes/${ID}/remove`]) assert.equal(allowedEndpoint('POST', path), true, path);
+    for (const [method, path] of [['GET', 'accounts-register/closures'], ['GET', 'accounts-register/kept-on'], ['DELETE', 'accounts-register/kept-on'], ['POST', 'accounts-register/kept-on/1'], ['DELETE', `accounts-register/closures/${ID}`], ['POST', 'accounts-register/closures/1/remove'], ['POST', `accounts-register/closures/${ID}`], ['POST', `accounts-register/other/${ID}/remove`]]) assert.equal(allowedEndpoint(method, path), false, path);
   });
 });
 
