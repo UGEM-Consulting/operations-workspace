@@ -8,11 +8,12 @@ import { mcDomains } from '../google/google-sources';
 import { AccountsRegisterService, registerAccess } from '../it/accounts-register';
 import { answeredSince, leaversOnly, putSaid, type LeftHolder, type Said, type ServiceSays, type Unread, type WorkingHere } from '../it/last-read';
 import { leftDays, openItWork } from '../it/open-work';
+import { recordedExtensions } from '../it/recorded-extensions';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
 import { NoSsn } from '../safety/pii';
 import { Role, type User } from '../users/user.entity';
 import { accountIs, copyShown, pausedReason, RingCentralAccounts, type RcPaused, type RcSource } from './ringcentral-accounts';
-import { expectedMc, mcWithEmail, numberOf, otherCompany, rcStatus, RingCentralReadService, type RcLineState } from './ringcentral-read';
+import { emailsWith, expectedFor, mcWithEmail, numberOf, otherCompany, ownEmailsOf, rcStatus, RingCentralReadService, type RcLineState } from './ringcentral-read';
 import { ownUserOn, ringCentralSays } from './ringcentral-says';
 
 export const RC_COMPARE_KINDS = ['LEFT_ENABLED', 'NOT_IN_RC', 'DISABLED_WORKING', 'ON_OTHER_USER', 'EXT_DIFFERS', 'NOT_RECORDED', 'TWO_ACCOUNTS', 'NOBODY_HERE'] as const;
@@ -104,7 +105,7 @@ export class RingCentralCompareService implements OnModuleInit {
   /** Section 99, slice 2: the same pass for the Accounts register, which has read itself already: what RingCentral says of each leaver's number, and every leaver's user that is on. */
   async registerSays(user: User, read: RegisterRead): Promise<ServiceSays> {
     if (!READERS.includes(user.role) || user.emergency) throw new NotFoundException();
-    const sources = await this.sources.connections(), { rows, said, userOf, unread } = await this.look(sources, { read });
+    const sources = await this.sources.connections(), { rows, said, userOf, unread, companies } = await this.look(sources, { read });
     const extra: NonNullable<ServiceSays['extra']> = [], stillOn = rows.filter(row => row.kind === 'LEFT_ENABLED');
     const extraOf = (row: RcCompareRow, readAt: Date, ended: Unread | null) => ({ id: rowKey(row), key: phoneKey(row.number)!, number: row.number, extension: row.rc!.extension, memberId: row.here!.memberId!, name: row.here!.name, leftOn: row.here!.leftOn, ended,
       state: row.rc!.state as Said['state'], readAt, known: row.known && { note: row.known.note, by: row.known.by }, account: row.account!, ownUser: !!row.ownUser && !row.onIt });
@@ -123,7 +124,9 @@ export class RingCentralCompareService implements OnModuleInit {
       lastOn.set(phoneKey(row.number)!, why); if (!row.ownUser || row.onIt) itself.add(phoneKey(row.number)!);
       extra.push(extraOf(row, last!.userOf.get(rowKey(row))!.readAt, why));
     }
-    return { said, extra, unread: key => lastOn.get(key) ?? unread.get(key) ?? { why: 'NO_ACCOUNT', mcName: null }, seenOn: new Set(lastOn.keys()), ownSeen: new Set([...lastOn.keys()].filter(key => !itself.has(key))),
+    const mcOf = (account: string | null) => { const source = sources.find(one => one.id === account); return source ? { id: source.mcId, name: source.mcName } : null; };
+    return { said, extra, companies, mcOf,
+      outside: rows.filter(row => row.kind === 'NOBODY_HERE').map(row => ({ value: row.number, state: row.rc!.state as Said['state'], account: row.account!, known: !!row.known, former: null, moved: row.here?.name ?? null })), unread: key => lastOn.get(key) ?? unread.get(key) ?? { why: 'NO_ACCOUNT', mcName: null }, seenOn: new Set(lastOn.keys()), ownSeen: new Set([...lastOn.keys()].filter(key => !itself.has(key))),
       reads: sources.map(source => ({ mcName: source.mcName, on: source.checksOn, goodAt: source.lastGoodReadAt, failing: source.checksOn && (!!pausedReason(source) || !!source.lastFailureCode) })) };
   }
 
@@ -143,15 +146,9 @@ export class RingCentralCompareService implements OnModuleInit {
   private async look(sources: RcSource[], { read, stored = false }: { read?: RegisterRead; stored?: boolean } = {}) {
     const said = new Map<string, Said>(), unread = new Map<string, Unread>(), userOf = new Map<string, CopyUser>();
     const domains = await mcDomains(this.db), copies = await this.copies(sources, domains, stored);
-    if (stored ? !copies.some(copy => copy.userBy.size) : !copies.length && !read) return { rows: [] as RcCompareRow[], said, unread, userOf };
+    if (stored ? !copies.some(copy => copy.userBy.size) : !copies.length && !read) return { rows: [] as RcCompareRow[], said, unread, userOf, companies: new Map<string, { id: string; name: string }[]>() };
     const { accounts } = read ?? await this.register.register(), openAt = await openMcAccounts(this.db);
-    // The extension recorded with each person's number (a setup's wins over the manager's record, being IT's own).
-    const extensions = new Map((await this.db.query(`SELECT "memberId", key, extension FROM (
-      SELECT e."memberId", ${phoneSqlOf('e."ringCentralNumber"')} AS key, e."ringCentralExtension" AS extension, 1 AS rank, e."updatedAt" AS at FROM existing_member_records e
-      UNION ALL SELECT x."memberId", ${phoneSqlOf('x."ringCentralNumber"')}, x."ringCentralExtension", 2, x."updatedAt" FROM member_company_accounts x WHERE x.status <> 'CLOSED'
-      UNION ALL SELECT d.id, ${phoneSqlOf('r."assignedRingCentralPhoneNumber"')}, r."ringCentralExtension", 3, r."updatedAt" FROM it_onboarding_requests r
-        JOIN dispatch_members d ON d.id = r."memberId" OR (r."memberId" IS NULL AND d."applicationId" = r."applicationId") WHERE r."cancelledAt" IS NULL
-      ) o WHERE key IS NOT NULL AND extension IS NOT NULL ORDER BY rank, at`) as { memberId: string; key: string; extension: string }[]).map(row => [`${row.memberId}:${row.key}`, row.extension]));
+    const extensions = await recordedExtensions(this.db);
     const work = await openItWork(this.db);
     const leftOn = await leftDays(this.db);
     const staff = new Map((await this.db.query(`SELECT id, lower(email) AS email, "firstName" || ' ' || "lastName" AS name, role::text AS role FROM users WHERE status = 'ACTIVE'`) as { id: string; email: string; name: string; role: string }[]).map(person => [person.email, person]));
@@ -168,15 +165,11 @@ export class RingCentralCompareService implements OnModuleInit {
     const marks = new Map((await this.db.query(`SELECT k."connectionId"::text AS account, k.kind, k."valueKey", k.fingerprint, k.note, k."markedAt", u."firstName" || ' ' || u."lastName" AS by FROM rc_known k LEFT JOIN users u ON u.id = k."markedBy" WHERE k."connectionId" IS NOT NULL`) as
       { account: string; kind: string; valueKey: string; fingerprint: string; note: string; markedAt: Date; by: string | null }[]).map(mark => [`${mark.account}:${mark.kind}:${mark.valueKey}`, mark]));
     // The company emails recorded for each person, and who holds each: whose user a RingCentral email is.
-    // ownEmails: those recorded with their own number, not an account at another company's.
-    const emailsOf = new Map<string, string[]>(), ownEmails = new Map<string, string[]>(), holdersOf = new Map<string, { memberId: string; name: string; status: string }[]>();
+    const emailsOf = new Map<string, string[]>(), ownEmails = ownEmailsOf(accounts), holdersOf = new Map<string, { memberId: string; name: string; status: string }[]>();
     for (const account of accounts) if (account.kind === 'EMAIL') {
       const email = account.value.trim().toLowerCase();
       holdersOf.set(email, account.holders);
-      for (const holder of account.holders) {
-        emailsOf.set(holder.memberId, [...emailsOf.get(holder.memberId) ?? [], email]);
-        if (holder.sources.some(source => source !== 'OTHER_COMPANY')) ownEmails.set(holder.memberId, [...ownEmails.get(holder.memberId) ?? [], email]);
-      }
+      for (const holder of account.holders) emailsOf.set(holder.memberId, [...emailsOf.get(holder.memberId) ?? [], email]);
     }
 
     const workNow: WorkingHere = { staff: email => staff.has(email), holds: email => (holdersOf.get(email) ?? []).some(holder => holder.status !== 'LEFT') };
@@ -212,15 +205,8 @@ export class RingCentralCompareService implements OnModuleInit {
     const recorded = new Set<string>(), ownUser = new Set<string>(), judged = new Set<string>();
     /** The MC's account a number none of them has is expected in: that of their open account there or of their email's domain, else the one whose read has an email of theirs. */
     const expected = (key: string, holders: (typeof accounts)[number]['holders'], byRead: boolean) => {
-      let mc: { id: string; name: string } | null = null;
-      const emails: string[] = [];
-      for (const holder of holders) {
-        // One held only through an account at another company is at that company, whatever their own email's.
-        const own = holder.sources.some(source => source !== 'OTHER_COMPANY') ? ownEmails.get(holder.memberId) ?? [] : [];
-        if (byRead) emails.push(...own);
-        for (const email of [null, ...own]) mc ??= expectedMc(openAt.get(holder.memberId) ?? [], domains, { numberKey: key, email });
-      }
-      return { mc, theirs: mc ? copies.find(one => one.mcId === mc!.id) : mcWithEmail(copies.filter(one => emails.some(email => one.emails.has(email)))) };
+      const mc = expectedFor(key, holders, { openAt, domains, ownEmails }), emails = byRead ? holders.flatMap(holder => emailsWith(holder, ownEmails)) : [];
+      return { mc, theirs: mc ? copies.find(one => one.mcId === mc.id) : mcWithEmail(copies.filter(one => emails.some(email => one.emails.has(email)))) };
     };
     // Always in one order, so a mark's hash never turns on which holder the database listed first.
     const compareEntry = (entry: (typeof accounts)[number], key: string, copy: Copy | null) => {
@@ -286,10 +272,13 @@ export class RingCentralCompareService implements OnModuleInit {
         else put('MATCHING');
       }
     };
+    // Slice 5: whose RingCentral has each number, or, in none, the one MC whose read has an email of theirs.
+    const companies = new Map<string, { id: string; name: string }[]>();
     for (const entry of accounts) {
       const key = entry.kind === 'NUMBER' ? phoneKey(entry.value) : null;
       if (!key) continue;
-      const holding = copies.filter(copy => copy.numberBy.has(key));
+      const holding = copies.filter(copy => copy.numberBy.has(key)), theirs = holding.length ? holding : [expected(key, entry.holders, true).theirs ?? []].flat();
+      companies.set(key, theirs.map(copy => ({ id: copy.mcId, name: copy.mcName })));
       for (const copy of holding.length ? holding : [null]) compareEntry(entry, key, copy);
     }
     for (const copy of copies) for (const number of copy.numbers) {
@@ -348,7 +337,7 @@ export class RingCentralCompareService implements OnModuleInit {
       return [withMark({ ...base, kind: 'TWO_ACCOUNTS', account: first, sides, rc: sides.find(side => side.account === base.account)?.rc ?? sides[0].rc, extensionHas: null, reason: null, seen })];
     });
     const order = [...RC_COMPARE_KINDS, 'NOT_CHECKED', 'MATCHING'] as string[];
-    return { rows: merged.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.key.localeCompare(b.key)), said, unread, userOf };
+    return { rows: merged.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.key.localeCompare(b.key)), said, unread, userOf, companies };
   }
 
   /** Compared with RingCentral (IT and administrators). Before the first good read there are no rows: nothing is missing yet. */

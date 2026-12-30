@@ -607,9 +607,11 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
   async compare(user: User) { return (await this.compared(user)).page; }
   /** Section 99, slice 2: the same pass for the Accounts register, which has read itself already: what Google says of each leaver's email. */
   async registerSays(user: User, read: RegisterRead): Promise<ServiceSays> {
-    const { page: { rows }, said, seenOn, reads } = await this.compared(user, read);
+    const { page: { rows }, said, seenOn, reads, mcs } = await this.compared(user, read);
     for (const row of rows) if (row.kind === 'LEFT_ACTIVE' && row.known) { const entry = said.get(row.email); if (entry) entry.known = { note: row.known.note, by: row.known.by }; }
-    return { said, seenOn, reads: reads.map(({ mcName, on, goodAt, failing }) => ({ mcName, on, goodAt, failing })), unread: email => {
+    return { mcOf: account => mcs.get(account ?? '') ?? null,
+      outside: rows.filter(row => row.kind === 'NOBODY_HERE').map(row => ({ value: row.email, state: row.google!.state as Said['state'], account: row.account, known: !!row.known, former: row.here?.userId ? row.here.name : null, moved: row.here?.memberId ? row.here.name : null })),
+      said, seenOn, reads: reads.map(({ mcName, on, goodAt, failing }) => ({ mcName, on, goodAt, failing })), unread: email => {
       const one = reads.find(entry => entry.domain === this.domainOf(email));
       return { why: !one ? 'NO_ACCOUNT' : !one.on ? 'CHECKS_OFF' : 'NOT_READ', mcName: one?.mcName ?? null };
     } };
@@ -620,11 +622,12 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     const settings = await this.settingsRow();
     const main = this.sources.main();
     const mainOn = settings.checksOn && !!main;
-    type Connection = Settings & { id: string; mcName: string; domain: string; keyCiphertext: string | null; keyRefusedAt: Date | null; testPassedAt: Date | null };
+    type Connection = Settings & { id: string; mcId: string; mcName: string; domain: string; keyCiphertext: string | null; keyRefusedAt: Date | null; testPassedAt: Date | null };
     const connections = (await this.db.query(`SELECT c.*, m.name AS "mcName" FROM google_connections c JOIN mcs m ON m.id = c."mcId" WHERE c."removedAt" IS NULL ORDER BY m.name`) as Connection[]).map(state => {
       const why = this.sources.pausedReason(state);
       return { state, paused: why === 'KEY_REFUSED' ? 'NEEDS_KEY' : why === 'KEY_NOT_TESTED' ? 'NOT_TESTED' : !state.checksOn ? 'CHECKS_OFF' : why };
     });
+    const mcs = new Map(connections.map(({ state }) => [state.id, { id: state.mcId, name: state.mcName }]));
     const accounts: { source: Pick<GoogleSource, 'id' | 'domain' | 'mcName'>; settings: Settings; paused: string | null }[] = [...(mainOn ? [{ source: main!, settings, paused: null }] : []),
       ...connections.filter(({ state, paused }) => state.checksOn && (!paused || state.lastGoodReadAt)).map(({ state, paused }) => ({ source: { id: state.id, domain: state.domain, mcName: state.mcName }, settings: state, paused }))];
     const headOf = (state: Settings) => ({ lastReadAt: state.lastReadAt, lastGoodReadAt: state.lastGoodReadAt, failureCode: state.lastFailureCode, users: state.lastReadUsers,
@@ -639,7 +642,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     // Each Google account and its last good read, also one whose checks are off: the register names them all.
     const reads: (ServiceRead & { domain: string })[] = [...(main ? [{ mcName: null, domain: main.domain, on: settings.checksOn, goodAt: settings.lastGoodReadAt, failing: !!settings.lastFailureCode }] : []),
       ...connections.map(({ state, paused }) => ({ mcName: state.mcName, domain: state.domain, on: state.checksOn, goodAt: state.lastGoodReadAt, failing: state.checksOn && (!!paused || !!state.lastFailureCode) }))];
-    if (!accounts.length && !read) return { page: { ...head, rows: [] as CompareRow[], counts: none, accounts: [], notChecked }, said, seenOn, reads };
+    if (!accounts.length && !read) return { page: { ...head, rows: [] as CompareRow[], counts: none, accounts: [], notChecked }, said, seenOn, reads, mcs };
     const { accounts: recordedAccounts } = read ?? await this.register.register();
     const staff: { id: string; email: string; name: string; role: string; status: string }[] = await this.db.query(`SELECT id, lower(email) AS email, "firstName" || ' ' || "lastName" AS name, role::text AS role, status::text AS status FROM users`);
     const staffBy = new Map(staff.map(person => [person.email, person]));
@@ -808,7 +811,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       return { needsLook: differs.filter(row => !row.known).length, known: differs.filter(row => row.known).length,
         matching: list.filter(row => row.kind === 'MATCHING').length, otherDomain: list.filter(row => row.kind === 'OTHER_DOMAIN').length };
     };
-    return { page: { ...head, rows, counts: countsOf(rows), accounts: summaries.map(summary => ({ ...summary, counts: countsOf(rows.filter(row => row.account === summary.key)) })), notChecked }, said, seenOn, reads };
+    return { page: { ...head, rows, counts: countsOf(rows), accounts: summaries.map(summary => ({ ...summary, counts: countsOf(rows.filter(row => row.account === summary.key)) })), notChecked }, said, seenOn, reads, mcs };
   }
 
   /** Mark as known: keeps a difference out of Needs a look, with why, until Google or the record changes. */
