@@ -21,7 +21,7 @@ import type { AccountsRegister, RegisterSays } from '@/lib/api-schemas';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { dayLabel } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
-import { ALL, atCompany, atWords, companyAsked, companyOptions, countWords, extensionMatches, NOT_KNOWN, nothingWords, outsideCard, outsideHref, outsideMatches, outsideWords, placesOf, serviceOf } from './outside-words';
+import { ALL, atCompany, atWords, companyAsked, companyOptions, countWords, extensionMatches, NOT_KNOWN, nothingWords, outsideCard, outsideHref, outsideMatches, outsideHeard, outsideWords, placesOf, serviceOf, showOutside } from './outside-words';
 import { alertOf, badgeOf, compareHref, extraWords, lineWords, lineMatches, listsOf, listText, listTitle, readsLines, readWords, rowName, saysCell, saysId, showNumber, type Extra, type Line, type ListRow, type Words } from './says-words';
 import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagged, hasSeatNumber, heldWords, isOver, kindWords, leavers, nobodyHere, offersMailbox, olderAnswer, owned, provider, recordWords, seatMatches, showAccount, tabOf, unchecked, usedWords, whyWords, whose, withoutMailbox, type Account, type Board, type Seat } from './register-words';
 
@@ -156,7 +156,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     return account.mailbox && canChange ? actions(row, about, <Button size="sm" variant="outline" className={wide} aria-label={`${words}: ${about}`} onClick={() => ask({ as: 'notMailbox', account, row })}>{words}</Button>) : null;
   };
   const nothing = others.length ? <ul aria-label="Not in the workspace">{others.slice(0, 5).map(one => { const { title, text } = outsideWords(one); return <li key={`${one.service}:${one.account}:${one.value}`} className="space-y-3 border-t border-border px-5 py-6 text-sm first:border-t-0"><div className="space-y-1"><p className="font-semibold [overflow-wrap:anywhere]">{title}</p><p className="[overflow-wrap:anywhere]">{text}</p></div>
-      <Button asChild size="sm" variant="outline" className="max-sm:min-h-10"><Link href={outsideHref(one.service, one.account, one.known)} aria-label={`See in ${serviceOf(one)}: ${title}`}>See in {serviceOf(one)}</Link></Button></li>; })}
+      <Button asChild size="sm" variant="outline" className="max-sm:min-h-10"><Link href={outsideHref(one.service, one.account, one.known)} aria-label={`See in ${serviceOf(one)}: ${showOutside(one)}`}>See in {serviceOf(one)}</Link></Button></li>; })}
       {others.length > 5 && <li className="border-t border-border px-5 py-3 text-sm text-muted-foreground">And {others.length - 5} more. Type more of the email or number.</li>}</ul>
     : q || at ? <div className="space-y-3 px-5 py-6"><p className="text-sm [overflow-wrap:anywhere]">{nothingWords(tab, q, at)}</p><div className="flex flex-wrap gap-2">
       {q && <Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => { setSearch(''); document.getElementById(SEARCH)?.focus(); }}>Clear search</Button>}
@@ -235,7 +235,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
       {options && <Select id={COMPANY} label={<span className="sm:sr-only">Company</span>} width="full" className="sm:w-56 sm:gap-0" value={company} onChange={event => choose(event.currentTarget.value)} options={options} />}
       <Button variant="outline" className="max-sm:w-full sm:ml-auto" onClick={exportCsv}>Export CSV</Button>
     </div>
-    <div role="status" className={saved ? 'flex items-start gap-2 text-sm font-medium' : 'sr-only'}>{saved ? <><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" /><span className="min-w-0 [overflow-wrap:anywhere]">{saved}</span></> : (q || at ? `${countWords(count, shown.label, at)}${others.length ? `. ${others.slice(0, 5).map(one => outsideWords(one).title).join('. ')}` : ''}` : '')}</div>
+    <div role="status" className={saved ? 'flex items-start gap-2 text-sm font-medium' : 'sr-only'}>{saved ? <><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" /><span className="min-w-0 [overflow-wrap:anywhere]">{saved}</span></> : (q || at ? `${countWords(count, shown.label, at)}${others.length ? `. ${others.slice(0, 5).map(outsideHeard).join('. ')}` : ''}` : '')}</div>
     <div id={LIST} role="group" aria-label="Accounts register lists" tabIndex={-1} className="space-y-5">
       {/* Below 1100px the list is picked here; the tabs would scroll out of sight (RegisterPhoneScreen, slice 5). */}
       <TabsSelect className="sm:max-w-sm min-[1100px]:hidden" id="register-show" value={tab} onValueChange={setTab} items={tabs} />

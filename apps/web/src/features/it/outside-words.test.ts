@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readCompareFrom } from './compare-link.ts';
-import { ALL, atCompany, atWords, companyAsked, companyOptions, extensionMatches, formerLines, NOT_KNOWN, nothingWords, outsideCard, outsideMatches, outsideWords, type Outside } from './outside-words.ts';
+import { ALL, atCompany, atWords, companyAsked, companyOptions, extensionMatches, formerLines, NOT_KNOWN, nothingWords, outsideCard, outsideHeard, outsideMatches, outsideWords, type Outside } from './outside-words.ts';
 
 // Section 99, slice 5: the Company filter, extensions and the accounts that aren't in the workspace.
 const one = (over: Partial<Outside> = {}): Outside => ({ service: 'GOOGLE', value: 'sam.old@example.test', state: 'ACTIVE', account: 'main', company: 'main', known: false, former: null, moved: null, ...over });
@@ -38,6 +38,7 @@ test('a search finds one that isn’t in the workspace by the whole or a part, a
   assert.deepEqual(outsideWords(number()), { title: '(202) 555-0149 isn’t in the workspace', text: 'It is enabled in RingCentral, but nobody in the workspace has it.' });
   const robin = one({ value: 'robin.cole@example.test', former: 'Robin Cole' });
   assert.ok(outsideMatches(robin, 'Robin Cole')); assert.deepEqual(outsideWords(robin), { title: 'Robin Cole’s sign-in here is turned off', text: 'robin.cole@example.test is still active in Google.' });
+  assert.equal(outsideHeard(robin), 'Robin Cole’s sign-in here is turned off. robin.cole@example.test is still active in Google'); assert.equal(outsideHeard(one()), 'sam.old@example.test isn’t in the workspace');
   assert.deepEqual(formerLines([robin]), ['Robin Cole’s sign-in here is turned off, but robin.cole@example.test is still active in Google.']);
   assert.ok(outsideMatches(number({ moved: 'Kai Lane' }), 'kai')); assert.equal(outsideMatches(number(), 'kai'), false);
   assert.match(outsideWords(number({ known: true })).text, / It is marked as known\.$/);

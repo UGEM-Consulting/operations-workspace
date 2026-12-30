@@ -537,8 +537,9 @@ integration('The register with what Google and RingCentral say (disposable Postg
       expect(placeOf(found, extra.id)).toEqual({ companies: ['Aspen Regsays'], extension: '201' });
     });
     it('a number handed over keeps the best recorded extension, never an old closed one before it', async () => {
-      const drew = await person('Drew'), casey = await person('Casey', { number: '(555) 010-0144' }), riley = await person('Riley', { status: 'ACTIVE' });
-      await db.query(`UPDATE existing_member_records SET "ringCentralExtension" = '231' WHERE "memberId" = $1`, [casey]); await account(casey, '(555) 010-0144', '100', 'CLOSED'); await account(drew, '(555) 010-0144', '110', 'CLOSED');
+      const drew = await person('Drew'), emery = await person('Emery'), casey = await person('Casey', { number: '(555) 010-0144' }), riley = await person('Riley', { status: 'ACTIVE' });
+      await db.query(`UPDATE existing_member_records SET "ringCentralExtension" = '231' WHERE "memberId" = $1`, [casey]); // A closed account read before Casey's own and one after: neither the first nor the last read may win.
+      await account(drew, '(555) 010-0144', '110', 'CLOSED'); await account(casey, '(555) 010-0144', '100', 'CLOSED'); await account(emery, '(555) 010-0144', '120', 'CLOSED');
       const { extension } = await readCompanies(db, await register.list(admin), MAIN, () => []);
       expect(extension({ kind: 'NUMBER', value: '(555) 010-0144', holders: [{ memberId: riley, status: 'ACTIVE', sources: ['HANDED_OVER'] }], users: [] })).toBe('231');
       expect(extension({ kind: 'NUMBER', value: '(555) 010-0144', holders: [{ memberId: riley, status: 'ACTIVE', sources: ['RECORD'] }], users: [] })).toBeNull();

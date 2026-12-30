@@ -44,6 +44,9 @@ export const outsideWords = (one: Outside): { title: string; text: string } => (
   : one.moved ? { title: `${showOutside(one)} is closed in the workspace`, text: `It was closed here when ${one.moved} moved, but it is still ${isIn(one)}.` }
     : { title: `${showOutside(one)} isn’t in the workspace`, text: `It is ${isIn(one)}, but nobody in the workspace has it.` });
 
+/** For screen readers: the title, and for a former office worker also that the account is still on, which their title doesn't say. */
+export const outsideHeard = (one: Outside) => { const { title, text } = outsideWords(one); return one.former ? `${title}. ${text.replace(/\.$/, '')}` : title; };
+
 /** Former office staff, by name; more than 3 are counted. */
 export function formerLines(outside: Outside[]): string[] {
   const former = outside.filter(one => one.former);

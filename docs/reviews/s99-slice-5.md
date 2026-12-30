@@ -23,3 +23,6 @@ Range 873013ed..fff34f96, Dec 30, 2026. Reviewers: engineer, architect, database
 17. S99-5-17 scope-value (Later; architect): Split accounts-register.tsx. Now: later: when slice 6 starts.
 
 Dropped: focus after RingCentral's show all (the page already handles it); the date of an old read in a search answer (it is above the lists); the search judged on the open tab only (true whatever another tab holds; in the sheet).
+
+## Pass 2 (fff34f96..51448f39)
+Tests (with architect and engineer) and ux (with accessibility and wording): every finding is fixed and no caller broke. Two new points, both fixed: the new extension test also passed with the old code (Should fix; now shown to fail on it), and a screen reader heard a former worker's result without "still active in Google" (Later).
