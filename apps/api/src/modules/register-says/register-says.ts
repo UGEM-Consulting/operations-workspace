@@ -1,4 +1,6 @@
 import { Body, Controller, Get, HttpCode, Injectable, Module, NotFoundException, Param, Post, Req } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { DataSource } from 'typeorm';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { GoogleModule } from '../google/google.module';
@@ -10,6 +12,7 @@ import { askedAbout, type Said, type ServiceSays, type Unread } from '../it/last
 import { RingCentralCompareService } from '../ringcentral/ringcentral-compare';
 import { RingCentralModule } from '../ringcentral/ringcentral.module';
 import { Role, type User } from '../users/user.entity';
+import { MAIN, ofMc, readCompanies, type RegisterCompany } from './register-companies';
 
 const DAY_MS = 86_400_000, CONNECTION = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 type Listed = Awaited<ReturnType<AccountsRegisterService['list']>>;
@@ -51,6 +54,9 @@ export interface RegisterExtra {
   why: 'NO_RECORD' | 'RECORDED' | 'RECORDED_HERE' | 'MOVED'; names: string[];
 }
 type Ref = { type: 'ACCOUNT' | 'EXTRA' | 'SEAT' | 'BOARD'; id: string };
+
+/** Slice 5: an account that isn't in the workspace, as the page may show it. */
+export interface RegisterOutside { service: Service; value: string; state: Said['state']; account: string; company: string; known: boolean; former: string | null; moved: string | null }
 
 export const idOf = (account: { kind: AccountKind; value: string }) => `${account.kind}:${keyOf(account.kind, account.value)}`;
 const old = (at: Date, now: Date) => now.getTime() - at.getTime() > DAY_MS;
@@ -157,8 +163,24 @@ export function without(service: ServiceSays, account: string, removed: boolean)
  */
 @Injectable()
 export class RegisterSaysService {
-  constructor(private readonly register: AccountsRegisterService, private readonly google: GoogleChecksService, private readonly ringcentral: RingCentralCompareService) {}
-  async says(user: User, now = new Date()) { return (await this.read(user, now)).answer; }
+  constructor(private readonly register: AccountsRegisterService, private readonly google: GoogleChecksService, private readonly ringcentral: RingCentralCompareService,
+    private readonly db: DataSource, private readonly config: ConfigService) {}
+  async says(user: User, now = new Date()) {
+    const { google, rc, answer } = await this.read(user, now);
+    return { ...answer, says: { ...answer.says, ...await this.places(answer, google, rc) } };
+  }
+  /** Slice 5: each row's companies and extension, the companies there are, and the accounts that aren't in the workspace. rc is null for the emergency administrator: then the records and the email domains say alone. */
+  private async places(list: Listed & { says: { extras: RegisterExtra[] } }, google: ServiceSays, rc: ServiceSays | null) {
+    const recorded = await readCompanies(this.db, list, this.config.get<string>('GOOGLE_WORKSPACE_DOMAIN') ?? null, key => rc?.companies?.get(key) ?? []);
+    const at = (service: ServiceSays, account: string | null): RegisterCompany => { const mc = service.mcOf(account); return mc ? ofMc(mc) : MAIN; };
+    const rows = [...list.accounts.map(account => ({ id: idOf(account), companies: recorded.of(account), extension: recorded.extension(account) })), ...list.boards.map(board => ({ id: board.id, companies: recorded.board(board.id), extension: null })),
+      ...list.says.extras.map(extra => ({ id: extra.id, companies: [at(rc!, extra.account)], extension: extra.extension }))];
+    const found = ([['GOOGLE', google], ['RINGCENTRAL', rc]] as const).flatMap(([service, answer]) => (answer?.outside ?? []).map(one => ({ service, ...one, company: at(answer!, one.account) })));
+    const companies = [...new Map([...rows.flatMap(row => row.companies), ...found.map(one => one.company)].map(company => [company.key, company])).values()];
+    return { companies: companies.sort((a, b) => Number(b.key === MAIN.key) - Number(a.key === MAIN.key) || a.name.localeCompare(b.name)), places: rows.map(row => ({ ...row, companies: row.companies.map(company => company.key) })),
+      // Who used to work in the office first: their sign-in here is off, and the account isn't.
+      outside: found.map((one): RegisterOutside => ({ ...one, company: one.company.key })).sort((a, b) => Number(!!b.former) - Number(!!a.former)) };
+  }
   /**
    * Slice 4: Needs you on IT's home, from the same one read, so each number is the one its page then shows. google: the emails in
    * Still on; ringcentral: the rows of Compared with RingCentral's own list, a leaver's own user once; byHand: that list.
@@ -244,7 +266,7 @@ export class RegisterSaysService {
     const accounts = list.accounts.map(account => !list.canChange || account.state === 'CLOSED' && !['CLOSE', 'CLOSE_RECORD'].includes(lineBy.get(idOf(account))?.button ?? '') ? { ...account, closing: null }
       // What the reads say of each email or number a window names: only that it is off, and how.
       : { ...account, closing: account.closing && { ...account.closing, values: account.closing.values.map(value => { const says = half(value); return { ...value, read: says, state: says === 'OFF' ? said(value.kind, value.value)?.state ?? null : null }; }) } });
-    return { others, rc, answer: { ...list, accounts, says: { lists, lines, extras, counts: { stillOn: stillOn.length - marked, marked, numbersOpen: inList('NUMBERS_OPEN').length, byHand: byHand.length, fix: fix.length }, reads, exceptions, oldReads } } };
+    return { others, google, rc, answer: { ...list, accounts, says: { lists, lines, extras, counts: { stillOn: stillOn.length - marked, marked, numbersOpen: inList('NUMBERS_OPEN').length, byHand: byHand.length, fix: fix.length }, reads, exceptions, oldReads } } };
   }
   /**
    * Before a connection's checks go off, or it is removed: whose accounts it read are still on, and how many the register then moves to

@@ -1,14 +1,14 @@
 'use client';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { CircleCheck, CircleHelp, Ellipsis, ExternalLink, Mail, PenLine, Phone, Search, TriangleAlert, Undo2 } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu, type MenuEntry } from '@/components/ui/dropdown-menu';
-import { Input, inputClass } from '@/components/ui/field';
+import { Input, Select, inputClass } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge, type StatusTone } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
@@ -21,6 +21,7 @@ import type { AccountsRegister, RegisterSays } from '@/lib/api-schemas';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { dayLabel } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
+import { ALL, atCompany, atWords, companyAsked, companyOptions, countWords, extensionMatches, NOT_KNOWN, nothingWords, outsideCard, outsideHref, outsideMatches, outsideHeard, outsideWords, placesOf, serviceOf, showOutside } from './outside-words';
 import { alertOf, badgeOf, compareHref, extraWords, lineWords, lineMatches, listsOf, listText, listTitle, readsLines, readWords, rowName, saysCell, saysId, showNumber, type Extra, type Line, type ListRow, type Words } from './says-words';
 import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagged, hasSeatNumber, heldWords, isOver, kindWords, leavers, nobodyHere, offersMailbox, olderAnswer, owned, provider, recordWords, seatMatches, showAccount, tabOf, unchecked, usedWords, whyWords, whose, withoutMailbox, type Account, type Board, type Seat } from './register-words';
 
@@ -28,7 +29,7 @@ import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagg
 const seatsOf = (board: Board) => board.placeholder ? { text: `${board.used} used`, note: 'Not a real account' } : board.billing === 'PER_SEAT' ? { text: `${board.used} used`, note: 'Billed per seat' }
   : board.paidSeats === null ? { text: `${board.used} used`, note: 'Number of seats not recorded' } : { text: `${board.used} of ${board.paidSeats}`, badge: seatState({ used: board.used, seats: board.paidSeats }) };
 const boardHref = (id: string) => `/lists/load-board-accounts/${id}`;
-const LIST = 'register-list', SEARCH = 'register-search', CHANGED = 'This changed meanwhile. Check the row again.';
+const LIST = 'register-list', SEARCH = 'register-search', COMPANY = 'register-company', CHANGED = 'This changed meanwhile. Check the row again.';
 /** On a phone a row's button gets its own line (RegisterPhoneScreen). */
 const wide = 'max-sm:min-h-10 max-sm:flex-1';
 /** row: the row that asked, whose button gets the focus back. menu: it was asked from its menu, whose item is gone by then. */
@@ -45,7 +46,7 @@ const ReadLine = ({ on, words }: { on: boolean; words: Words }) => { const Icon 
  * urgent first; without it (an older API, or a failed answer) the page is as it was.
  */
 export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says?: RegisterSays } }) {
-  const router = useRouter();
+  const router = useRouter(), pathname = usePathname(), asked = useSearchParams().get('company');
   const [tab, setTab] = useState('attention'), [search, setSearch] = useState('');
   const [asking, setAsking] = useState<Asking | null>(null), [value, setValue] = useState('');
   const [pending, setPending] = useState(false), [error, setError] = useState(''), [refused, setRefused] = useState(false);
@@ -55,18 +56,29 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
   const canChange = data.canChange !== false, canOpenMember = data.canOpenMember === true;
   const boardOf = (seat: Seat) => data.boards.find(board => board.id === seat.accountId);
   const attention = data.accounts.filter(flagged), held = attention.filter(account => account.heldBy), over = data.boards.filter(isOver), seatsLeft = data.seats.filter(seat => seat.memberStatus === 'LEFT');
-  const total = attention.length + over.length + seatsLeft.length, blind = unchecked(data.boards);
+  const total = attention.length + over.length + seatsLeft.length, blindAll = unchecked(data.boards);
   const says = data.says, lines = new Map(says?.lines.map(line => [line.id, line])), lineOf = (account: Pick<Account, 'kind' | 'value'>) => lines.get(saysId(account));
-  const hit = (account: Account) => lineMatches(account, lineOf(account), search);
-  const matches = (row: ListRow) => row.type === 'ACCOUNT' ? hit(row.account) : row.type === 'SEAT' ? seatMatches(row.seat, row.board, search) : row.type === 'BOARD' ? boardMatches(row.board, data.seats, search)
-    : accountMatches({ value: row.extra.number, holders: [row.extra], users: [] }, search);
+  // Slice 5: the company is in the address, so Back keeps it; the search, which can be an email, isn't.
+  const options = companyOptions(says), company = companyAsked(options, asked), companyName = options?.find(option => option.value === company)?.label, at = atWords(company, companyName), places = placesOf(says);
+  const placeOf = (account: Account) => places.get(saysId(account)), here = (id: string) => atCompany(places.get(id), company);
+  const hit = (account: Account) => here(saysId(account)) && lineMatches(account, lineOf(account), search, placeOf(account)?.extension);
+  const rowHere = (row: ListRow) => here(row.type === 'ACCOUNT' ? saysId(row.account) : row.type === 'SEAT' ? row.seat.accountId : row.type === 'BOARD' ? row.board.id : row.extra.id);
+  const matches = (row: ListRow) => row.type === 'ACCOUNT' ? hit(row.account) : !rowHere(row) ? false : row.type === 'SEAT' ? seatMatches(row.seat, row.board, search) : row.type === 'BOARD' ? boardMatches(row.board, data.seats, search)
+    : accountMatches({ value: row.extra.number, holders: [row.extra], users: [] }, search) || extensionMatches(row.extra.number, row.extra.extension, search);
   const lists = says ? listsOf(data, says).map(entry => ({ ...entry, found: entry.rows.filter(matches) })).filter(entry => entry.found.length) : [];
   const found = { attention: attention.filter(account => accountMatches(account, search)), over: over.filter(board => boardMatches(board, data.seats, search)), seats: seatsLeft.filter(seat => seatMatches(seat, boardOf(seat), search)),
     emails: data.accounts.filter(account => account.kind === 'EMAIL' && hit(account)), numbers: data.accounts.filter(account => account.kind === 'NUMBER' && hit(account)),
-    boards: data.boards.filter(board => boardMatches(board, data.seats, search)) };
+    boards: data.boards.filter(board => here(board.id) && boardMatches(board, data.seats, search)) };
   const tabs = [{ key: 'attention', label: 'Needs attention', count: says ? lists.reduce((sum, entry) => sum + entry.found.length, 0) : found.attention.length + found.over.length + found.seats.length }, { key: 'emails', label: 'Company emails', count: found.emails.length },
     { key: 'numbers', label: 'RingCentral numbers', count: found.numbers.length }, { key: 'boards', label: 'Load boards', count: found.boards.length }];
-  const q = search.trim(), count = tabs.find(item => item.key === tab)?.count ?? 0;
+  const q = search.trim(), shown = tabs.find(item => item.key === tab)!, count = shown.count;
+  // What Google or RingCentral has and nobody here does: a card on Needs attention, and the answer to a search no row here matches.
+  const outside = says?.outside ?? [], card = q ? null : outsideCard(outside, company), others = q && !count ? outside.filter(one => atCompany({ extension: null, companies: [one.company] }, company) && outsideMatches(one, q)) : [];
+  function choose(key: string) {
+    const params = new URLSearchParams(window.location.search);
+    if (key === ALL) params.delete('company'); else params.set('company', key);
+    window.history.replaceState(null, '', `${pathname}${params.size ? `?${params}` : ''}`); setSaved(''); next.current = null;
+  }
 
   // After a save the row's own button gets the focus, or the next row's when it left the list, or the list itself.
   // While the save's answer is on its way the person may go on: the focus moves only when their button is gone.
@@ -100,7 +112,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     } finally { setPending(false); }
   }
   function exportCsv() {
-    const lines = [['Kind', 'Email or number', 'State', 'Held by', 'Used by', ...(says ? ['Google or RingCentral says'] : [])].join(','), ...data.accounts.map(account => [kindWords(account.kind), showAccount(account),
+    const lines = [['Kind', 'Email or number', ...(options ? ['Extension', 'Company'] : []), 'State', 'Held by', 'Used by', ...(says ? ['Google or RingCentral says'] : [])].join(','), ...data.accounts.map(account => [kindWords(account.kind), showAccount(account), ...(options ? [placeOf(account)?.extension ?? '', (placeOf(account)?.companies ?? []).map(key => options.find(option => option.value === key)?.label ?? '').join('; ')] : []),
       badgeOf(account, lineOf(account)).label, account.holders.map(holder => `${holder.name}${holder.status === 'LEFT' ? ' (left)' : ''}`).join('; '), [...account.users, ...(account.keptFor ?? []).filter(keeper => !account.users.some(user => user.memberId === keeper.memberId))].map(user => user.name).join('; '), ...(says ? [saysCell(lineOf(account))] : [])].map(csvCell).join(',')),
     '', ['Load board account', 'Provider', 'Company', 'Seats', 'Seats used'].join(','),
     ...data.boards.map(board => [board.name, provider(board), board.company ?? '', board.paidSeats === null ? '' : String(board.paidSeats), String(board.used)].map(csvCell).join(','))];
@@ -143,11 +155,19 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     if (account.heldBy) return actions(row, about, setup && open(setupHref(setup), 'Open setup', `${setup.name}, ${about}`), [...more.map(item => ({ label: `Open ${whose(item.name)} setup`, icon: ExternalLink, onSelect: () => router.push(setupHref(item)) })), ...(account.mailbox && canChange ? [{ label: words, icon: account.kind === 'NUMBER' ? Phone : Mail, onSelect: () => ask({ as: 'notMailbox', account, row, menu: true }) }] : [])]);
     return account.mailbox && canChange ? actions(row, about, <Button size="sm" variant="outline" className={wide} aria-label={`${words}: ${about}`} onClick={() => ask({ as: 'notMailbox', account, row })}>{words}</Button>) : null;
   };
-  const nothing = q ? <div className="space-y-3 px-5 py-6"><p className="text-sm">Nothing matches “{q}” here.</p><Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => { setSearch(''); document.getElementById(SEARCH)?.focus(); }}>Clear search</Button></div>
-    : <p className="px-5 py-6 text-sm text-muted-foreground">Nothing here.</p>;
+  const nothing = others.length ? <ul aria-label="Not in the workspace">{others.slice(0, 5).map(one => { const { title, text } = outsideWords(one); return <li key={`${one.service}:${one.account}:${one.value}`} className="space-y-3 border-t border-border px-5 py-6 text-sm first:border-t-0"><div className="space-y-1"><p className="font-semibold [overflow-wrap:anywhere]">{title}</p><p className="[overflow-wrap:anywhere]">{text}</p></div>
+      <Button asChild size="sm" variant="outline" className="max-sm:min-h-10"><Link href={outsideHref(one.service, one.account, one.known)} aria-label={`See in ${serviceOf(one)}: ${showOutside(one)}`}>See in {serviceOf(one)}</Link></Button></li>; })}
+      {others.length > 5 && <li className="border-t border-border px-5 py-3 text-sm text-muted-foreground">And {others.length - 5} more. Type more of the email or number.</li>}</ul>
+    : q || at ? <div className="space-y-3 px-5 py-6"><p className="text-sm [overflow-wrap:anywhere]">{nothingWords(tab, q, at)}</p><div className="flex flex-wrap gap-2">
+      {q && <Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => { setSearch(''); document.getElementById(SEARCH)?.focus(); }}>Clear search</Button>}
+      {at && <Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => { choose(ALL); document.getElementById(COMPANY)?.focus(); }}>Show all companies</Button>}</div></div>
+    : <p className="px-5 py-6 text-sm text-muted-foreground">{nothingWords(tab, q, at)}</p>;
+  const outsideCards = !!card?.count && <Card><CardHeader title={`Not in the workspace (${card.count})`} description={`Google${canChange ? ' or RingCentral' : ''} has these accounts, but nobody in the workspace does. Some are fine, such as a shared mailbox. Check any you don’t know.`} />
+    <div className="space-y-3 px-5 pb-5 pt-3">{card.former.map(line => <p key={line} className="flex items-start gap-1.5 text-sm font-medium"><TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" /><span className="min-w-0 [overflow-wrap:anywhere]">{line}</span></p>)}
+      <div className="flex flex-wrap gap-2 max-sm:flex-col">{card.buttons.map(item => <Button key={item.href} asChild size="sm" variant="outline" className="max-sm:min-h-10"><Link href={item.href} aria-label={`${item.label}: not in the workspace`}>{item.label}</Link></Button>)}</div></div></Card>;
   const state = (badge: { label: string; tone: StatusTone }, read: { on: boolean; words: Words } | null, why: (Words | string | null | undefined)[]) => <span className="flex flex-col items-start gap-1 max-sm:[&>span]:max-w-full max-sm:[&>span]:whitespace-normal"><Badge {...badge} />{read && <ReadLine {...read} />}
     {why.map((words, index) => words && words.length > 0 && <span key={index} className="max-w-80 text-xs text-muted-foreground [overflow-wrap:anywhere]"><Said words={typeof words === 'string' ? [words] : words} /></span>)}</span>;
-  const valueCell = (account: Account, kinds: boolean) => <span className="flex flex-col xl:min-w-72"><span className={account.kind === 'EMAIL' ? 'break-all' : 'whitespace-nowrap'}>{showAccount(account)}</span>{kinds && <span className="text-xs font-normal text-muted-foreground">{kindWords(account.kind)}</span>}</span>;
+  const valueCell = (account: Account, kinds: boolean) => <span className="flex flex-col xl:min-w-72"><span className={account.kind === 'EMAIL' ? 'break-all' : 'sm:whitespace-nowrap'}>{showAccount(account)}{placeOf(account)?.extension && `, ext. ${placeOf(account)!.extension}`}</span>{kinds && <span className="text-xs font-normal text-muted-foreground">{kindWords(account.kind)}</span>}</span>;
   const holdersCell = (account: Account) => <ul className="space-y-1">{account.holders.map(holder => <li key={holder.memberId}>{person(holder)}<span className="block text-xs text-muted-foreground">{heldWords(holder, account)}</span></li>)}
     {!account.holders.length && <li className="text-muted-foreground">Nobody</li>}{account.users.length > 0 && <li className="text-xs text-muted-foreground">{usedWords(account)}</li>}</ul>;
   const stateCell = (account: Account) => { const line = lineOf(account); return state(badgeOf(account, line), readWords(account, line), [lineWords(account, line), account.mailbox?.note]); };
@@ -179,10 +199,11 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
   const leftOn = new Map(data.accounts.flatMap(account => account.holders.map(holder => [holder.memberId, holder.leftOn])));
   const editSeats = (board: Board, row: string, menu = false) => ask({ as: 'seats', board, row, menu });
   const seatRow = (key: string, title: ReactNode, why: string | null, buttons: ReactNode) => <li key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border px-4 py-3 text-sm sm:px-5"><span className="min-w-0"><span className="block">{title}</span>{why && <span className="block text-xs text-muted-foreground">{why}</span>}</span>{buttons}</li>;
-  const uncheckedList = (blind.noSeats.length > 0 || blind.unknown.length > 0) && <div className="text-sm text-muted-foreground"><p>Not checked by the register:</p><ul className="list-disc space-y-1 pl-5">
+  const uncheckedOf = (blind: typeof blindAll) => (blind.noSeats.length > 0 || blind.unknown.length > 0) && <div className="text-sm text-muted-foreground"><p>Not checked by the register:</p><ul className="list-disc space-y-1 pl-5">
     {blind.noSeats.length > 0 && <li>{blind.noSeats.length} DAT {blind.noSeats.length === 1 ? 'account has' : 'accounts have'} no number of seats: {blind.noSeats.map((board, index) => <span key={board.id} id={`reg-blank-${board.id}`}>{index > 0 && ', '}{canChange
       ? <button type="button" className="cursor-pointer text-foreground underline underline-offset-4" onClick={() => editSeats(board, `reg-blank-${board.id}`)}><span className="sr-only">Number of seats for </span>{board.name}</button> : <Link className="text-foreground underline underline-offset-4" href={boardHref(board.id)}>{board.name}</Link>}</span>)}</li>}
     {blind.unknown.map(board => <li key={board.id}>{board.used} {board.used === 1 ? 'sign-in is' : 'sign-ins are'} on <Link className="text-foreground underline underline-offset-4" href={boardHref(board.id)}>{board.name}</Link></li>)}</ul></div>;
+  const uncheckedList = uncheckedOf(unchecked(data.boards.filter(board => here(board.id))));
   const alertTitle = [data.counts.leftOpen ? `${data.counts.leftOpen} still open for someone who left` : '', data.counts.noOwner ? `${data.counts.noOwner} with no owner` : '', held.length ? `${held.length} held by ${held.some(account => account.heldBy!.count > 2) ? '2 or more' : '2'} people` : '',
     over.length ? `${over.length} load board ${over.length === 1 ? 'account uses more sign-ins than it has seats' : 'accounts use more sign-ins than they have seats'}` : '', seatsLeft.length ? `${seatsLeft.length} ${seatsLeft.length === 1 ? 'seat' : 'seats'} still open for someone who left` : ''].filter(Boolean).join(' · ');
 
@@ -198,27 +219,29 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
   const under = asking?.as === 'notClosed' ? { STILL_ON: 'Still on', BY_HAND: 'Check by hand' }[lineOf(asking.account)?.list ?? ''] : undefined;
   const older = asking?.as === 'notClosed' && olderAnswer(asking.account);
   const seatsTyped = value.trim(), seatsValid = seatsTyped === '' || (/^\d{1,4}$/.test(seatsTyped) && Number(seatsTyped) <= 1000);
-  const alert = says && alertOf(says, !canChange);
+  const named = company === NOT_KNOWN ? ', company not known' : at;
+  const alert = says && alertOf(says, !canChange, company !== ALL);
   // Above each list it is about, under the tabs, so the tabs stay where they are on Load boards.
   const reads = says && <div className="space-y-0.5 text-sm text-muted-foreground">{readsLines(says).map((words, index) => <p key={index}><Said words={words} /></p>)}</div>;
   return <div className="space-y-6">
-    {alert ? <Alert tone={alert.tone} title={alert.title}>{alert.words.length > 0 && <p><Said words={alert.words} /></p>}{alert.tone === 'success' && uncheckedList}</Alert> : total > 0 ? <Alert tone="warning" title={<><span className="sm:hidden">{total} {total === 1 ? 'needs' : 'need'} attention</span><span className="max-sm:hidden">{alertTitle}</span></>}>Each row says why, with what to do next.</Alert>
+    {alert ? <Alert tone={alert.tone} title={alert.title}>{alert.words.length > 0 && <p><Said words={alert.words} /></p>}{alert.tone === 'success' && uncheckedOf(blindAll)}</Alert> : total > 0 ? <Alert tone="warning" title={<><span className="sm:hidden">{total} {total === 1 ? 'needs' : 'need'} attention</span><span className="max-sm:hidden">{alertTitle}</span></>}>Each row says why, with what to do next.</Alert>
       : <Alert tone="success" title="Nothing flagged">{uncheckedList}</Alert>}
     {/* The same search box as every list's filter bar (UX review of staging, item 13); it filters every tab, so it sits above them. */}
-    <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-wrap items-center gap-3">
       <div role="search" className="relative w-full sm:w-96">
         <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <input id={SEARCH} type="search" aria-label="Search email, number, person or load board account" placeholder="Search email, number, person or account" maxLength={100} value={search} onChange={event => { setSearch(event.currentTarget.value); setSaved(''); next.current = null; }} className={cn(inputClass, 'mt-0 w-full pl-8 sm:text-sm')} />
+        <input id={SEARCH} type="search" aria-label={`Search email, number, ${options ? 'extension, ' : ''}person or load board account`} placeholder={options ? 'Email, number, extension or person' : 'Search email, number, person or account'} maxLength={100} value={search} onChange={event => { setSearch(event.currentTarget.value); setSaved(''); next.current = null; }} className={cn(inputClass, 'mt-0 w-full pl-8 sm:text-sm')} />
       </div>
-      <Button variant="outline" className="max-sm:w-full" onClick={exportCsv}>Export CSV</Button>
+      {options && <Select id={COMPANY} label={<span className="sm:sr-only">Company</span>} width="full" className="sm:w-56 sm:gap-0" value={company} onChange={event => choose(event.currentTarget.value)} options={options} />}
+      <Button variant="outline" className="max-sm:w-full sm:ml-auto" onClick={exportCsv}>Export CSV</Button>
     </div>
-    <div role="status" className={saved ? 'flex items-start gap-2 text-sm font-medium' : 'sr-only'}>{saved ? <><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" /><span className="min-w-0 [overflow-wrap:anywhere]">{saved}</span></> : (q ? `${count} found under ${tabs.find(item => item.key === tab)?.label}` : '')}</div>
+    <div role="status" className={saved ? 'flex items-start gap-2 text-sm font-medium' : 'sr-only'}>{saved ? <><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" /><span className="min-w-0 [overflow-wrap:anywhere]">{saved}</span></> : (q || at ? `${countWords(count, shown.label, at)}${others.length ? `. ${others.slice(0, 5).map(outsideHeard).join('. ')}` : ''}` : '')}</div>
     <div id={LIST} role="group" aria-label="Accounts register lists" tabIndex={-1} className="space-y-5">
-      {/* A phone picks the list here; its tabs would scroll out of sight (RegisterPhoneScreen). */}
-      <TabsSelect id="register-show" value={tab} onValueChange={setTab} items={tabs} />
-      <Tabs label="Accounts register" value={tab} onValueChange={setTab} className="max-sm:[&_[role=tablist]]:hidden" items={tabs} panels={{
+      {/* Below 1100px the list is picked here; the tabs would scroll out of sight (RegisterPhoneScreen, slice 5). */}
+      <TabsSelect className="sm:max-w-sm min-[1100px]:hidden" id="register-show" value={tab} onValueChange={setTab} items={tabs} />
+      <Tabs label="Accounts register" value={tab} onValueChange={setTab} className="max-[1100px]:[&_[role=tablist]]:hidden" items={tabs} panels={{
         attention: says ? <div className="space-y-5">{reads}{lists.map(entry => <Card key={entry.key}><CardHeader headingRef={landing} headingId={listId(entry.key)} title={`${listTitle(entry.key)} (${entry.found.length})`} description={listText({ key: entry.key, rows: entry.found }, !canChange)} />{listTable(entry.found, listTitle(entry.key))}</Card>)}
-          {!lists.length && <Card>{nothing}</Card>}{alert?.tone !== 'success' && uncheckedList}</div> : <div className="space-y-4"><Card><CardHeader title="Needs attention" description="Still open for someone who left, used with no owner, held by 2 or more people, or more sign-ins than seats." />
+          {!lists.length && (q || at || !card?.count) && <Card>{nothing}</Card>}{outsideCards}{alert?.tone !== 'success' && uncheckedList}</div> : <div className="space-y-4"><Card><CardHeader title="Needs attention" description="Still open for someone who left, used with no owner, held by 2 or more people, or more sign-ins than seats." />
           {(found.attention.length > 0 || found.over.length + found.seats.length === 0) && accountTable(found.attention, 'Needs attention', true)}
           {found.over.length + found.seats.length > 0 && <ul aria-label="Load boards" className={found.attention.length ? undefined : 'mt-3'}>
             {found.over.map(board => seatRow(board.id, `${board.name} · ${seatWords({ used: board.used, seats: board.paidSeats ?? 0 })}`, 'End a seat nobody needs, or change the number of seats.', actions(`reg-over-${board.id}`, board.name, open(boardHref(board.id), 'Open account', board.name),
@@ -226,9 +249,9 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
             {found.seats.map(seat => { const name = boardOf(seat)?.name ?? 'a load board account', about = `${seat.name}’s seat on ${name}`; return seatRow(seat.id, <>{person(seat)} left and still holds a seat on {name}</>, seat.removalId ? 'On their open removal.' : seat.removalId === null ? 'No open removal lists it.' : null,
               actions(`reg-seat-${seat.id}`, about, seat.removalId ? open(`/it/tasks/removals/${seat.removalId}`, 'Open removal', about) : open(boardHref(seat.accountId), 'Open account', about))); })}</ul>}</Card>
           {total > 0 && uncheckedList}</div>,
-        emails: <div className="space-y-5">{reads}<Card><CardHeader title="Company emails" description={`Each with who holds it and where it is recorded.${says ? ' For someone who left, also what Google says.' : ''}`} />{accountTable(found.emails, 'Company emails')}</Card></div>,
-        numbers: <div className="space-y-5">{reads}<Card><CardHeader title="RingCentral numbers" description={`Each with who holds it and where it is recorded.${says && canChange ? ' For someone who left, also what RingCentral says.' : ''}`} />{accountTable(found.numbers, 'RingCentral numbers')}</Card></div>,
-        boards: <Card><CardHeader title="Load board accounts" description="People sharing one sign-in count as one seat. A DAT account has a fixed number of seats: copy it from the invoice with Edit, and change it when the company gets more or fewer. Truckstop bills per seat, so it has no fixed number." />
+        emails: <div className="space-y-5">{reads}<Card><CardHeader title={`Company emails${named}`} description={`Each with who holds it and where it is recorded.${says ? ' For someone who left, also what Google says.' : ''}`} />{accountTable(found.emails, 'Company emails')}</Card></div>,
+        numbers: <div className="space-y-5">{reads}<Card><CardHeader title={`RingCentral numbers${named}`} description={`Each with ${options ? 'its extension, ' : ''}who holds it and where it is recorded.${says && canChange ? ' For someone who left, also what RingCentral says.' : ''}`} />{accountTable(found.numbers, 'RingCentral numbers')}</Card></div>,
+        boards: <Card><CardHeader title={`Load board accounts${named}`} description="People sharing one sign-in count as one seat. A DAT account has a fixed number of seats: copy it from the invoice with Edit, and change it when the company gets more or fewer. Truckstop bills per seat, so it has no fixed number." />
           <Table caption="Load board accounts" rows={found.boards} rowKey={board => board.id} className="mt-3 border-t border-border" empty={nothing} columns={[
             { key: 'name', label: 'Account', primary: true, cell: board => <span className="flex flex-col"><Link className="underline underline-offset-4" href={boardHref(board.id)}>{board.name}</Link><span className="text-xs text-muted-foreground">{provider(board)}{board.company ? ` · ${board.company}` : ''}{board.archived ? ' · archived' : ''}</span></span> },
             { key: 'used', label: 'Seats used', cell: board => { const seats = seatsOf(board); return <span className="flex flex-wrap items-center gap-x-2 gap-y-1">{seats.text}{seats.badge && <Badge label={seats.badge.label} tone={seats.badge.tone} />}{seats.note && <span className="text-muted-foreground">{seats.note}</span>}</span>; } },

@@ -1,6 +1,6 @@
 # Section 99: Accounts register, what Google and RingCentral say
 
-**Status:** approved by the user Dec 29, 2026, with all nine defaults. Slices 1, 2 and 3 are on dev (Dec 29); the window before checks go off is on dev too (Dec 30). Slice 4 is built (Dec 30), not merged. The first group (what the reads say, the lists, the home page) was reviewed first; the user then asked for all the groups, and what "Record as closed" means.
+**Status:** approved by the user Dec 29, 2026, with all nine defaults. Slices 1, 2 and 3 are on dev (Dec 29); the window before checks go off is on dev too (Dec 30). Slice 4 is on dev (Dec 30). Slice 5 is built (Dec 30), not merged. The first group (what the reads say, the lists, the home page) was reviewed first; the user then asked for all the groups, and what "Record as closed" means.
 
 **Why:** the user looked for an email the register called "Still open for someone who left" and Google no longer had it. The workspace already knew: its hourly read of Google said so, but only on Compared with Google. The review of the register on Dec 29 gave nine improvements in three groups: make it tell you (what the reads say, the home page, urgent rows first), make it easier to look things up (extensions, a filter by company, one person's accounts), and catch what it misses (nothing recorded, load board sign-ins with a leaver's email, replaced accounts and ones turned off early).
 
@@ -71,7 +71,7 @@ Google or RingCentral has them, but no person's record, active staff sign-in, co
 - **A card below the lists,** "Not in the workspace (6)": "Google or RingCentral has these accounts, but nobody in the workspace does. Some are fine, such as a shared mailbox. Check any you don't know." Buttons: See 4 in Google, See 2 in RingCentral. They open the list on that compare page, where Record as company mailbox, or line, already is. No card when there are none, or on the other tabs.
 - **Former office staff come first in the card,** in amber and by name: "Robin Cole's sign-in here is turned off, but robin.cole@example.test is still active in Google." The compare page already finds them, among Nobody here. They are part of the count of 6. More than 3: "4 former office staff are still active in Google."
 - **They aren't in Needs attention,** its count, the alert or the home page: many are normal, and red for them would hide the leavers. When nothing is flagged, the card still shows.
-- **A search says it too.** When no row matches but one of these does: "sam.old@example.test isn't in the workspace", "It is active in Google, but nobody in the workspace has it." (or suspended, or archived). A former office worker's says the amber line instead. Button: See in Google. A number: "It is enabled in RingCentral, …". It works like the rest of the search, in the browser, with the whole email or number or a part of it.
+- **A search says it too.** When no row matches but one of these does: "sam.old@example.test isn't in the workspace", "It is active in Google, but nobody in the workspace has it." (or suspended, or archived). A former office worker's says the amber line instead, and their name finds it too. Button: See in Google. A number: "It is enabled in RingCentral, …". It works like the rest of the search, in the browser, with the whole email or number or a part of it.
 - **The counts are the compare pages' own,** by the same rule, so the number on a button is always the number in the list it opens, and follow the Company filter. Only what was read counts: with a connection missing or its checks off, the card can't know. The emergency administrator gets Google's only.
 - **One word:** the badge on both compare pages becomes "Not in the workspace" instead of "Nobody here", and the tiles "In Google, not in the workspace" and "In RingCentral, not in the workspace". A number closed when someone moved keeps its own words.
 
@@ -273,6 +273,19 @@ Each goes through review, dev, staging and main on its own.
    - Not said: accounts last seen on, when the connection's checks are already off and it is then removed. They are under Check by hand already.
 4. **The home page** (about 1 day): the two new rows.
 5. **Extensions, Company and Not in the workspace** (2 to 3 days).
+   **As built** (Dec 30, 2026):
+   - The API answers whose each row is and its extension (`says.places`), the companies there are (`says.companies`) and what isn't in the workspace (`says.outside`). The page only filters and words them.
+   - Whose a number is comes from the rule Compared with RingCentral uses (expectedFor), and its extension from the same query (it/recorded-extensions.ts). The register also reads a closed account's extension and company, since a leaver's number is still listed.
+   - The main company is "UGEM Consulting" in the list, as drawn. An MC typed instead of chosen is one company with the MC of that name. An account two companies have is under both.
+   - "Not in the workspace" counts what isn't marked as known, which is what the compare page's Needs a look holds. A marked one is still found by the search, and its button opens Marked as known.
+   - See in Google and See in RingCentral open only those rows, with "Showing not in the workspace: show all". For that number to equal its tile on Compared with RingCentral, "Number not recorded" moved to the tile Differs or disabled.
+   - A number closed here when someone moved, found by a search: "(202) 555-0149 is closed in the workspace", "It was closed here when Kai Lane moved, but it is still enabled in RingCentral."
+   - The search's hint is "Email, number, extension or person": the drawn one is cut off on a phone. The whole label stays for screen readers.
+   - A search lists the first 5 accounts that aren't in the workspace. The list under "Not checked by the register" follows the company, except inside the green alert.
+   - The CSV holds every company, as it already holds every row whatever is searched.
+   - From the review (docs/reviews/s99-slice-5.md): on both compare pages an account closed here when its holder moved has the badge "Closed here, still enabled" (Google: "Closed here, still active"); it stays in the tile and the count. A former office worker, and someone who moved, is also found by name. A search result marked as known says so.
+   - The search looks for accounts that aren't in the workspace when the open list has no match, whatever another tab holds.
+   - A number nobody has that is on in two MCs' RingCentral accounts is one row, In two accounts, on Compared with RingCentral. It is not in the card or the search.
 6. **One person's accounts** (1 to 2 days): the window, opened from a name.
 7. **People** (1 to 2 days): the tab, and No email or number.
 8. **Records it now catches** (1 to 2 days): sign-ins with the email of someone who left, replaced accounts, turned off early. The compare pages list an account that is on although a finished removal lists it, before the last day too.

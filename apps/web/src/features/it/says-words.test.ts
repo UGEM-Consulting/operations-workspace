@@ -87,6 +87,11 @@ test('the reads: the oldest, and each account that isn’t as it should be', () 
   assert.deepEqual(readsLines(says({}, { reads: [{ service: 'GOOGLE', at: AT, several: true }], exceptions: [{ service: 'GOOGLE', mcName: 'Cedar Line', why: 'FAILING', since: AT }, { service: 'RINGCENTRAL', mcName: 'Bluebird Logistics', why: 'CHECKS_OFF', since: null }] })).map(text),
     ['Last read: Google <2026-12-27> (the oldest). A change made there since then shows after the next read.', 'Couldn’t read Cedar Line’s Google since <2026-12-27>, showing that read.', 'Bluebird Logistics’ RingCentral checks are off.']);
 });
+test('an extension finds its row, and with a company chosen the alert says it counts all of them', () => {
+  assert.equal(lineMatches(account(), undefined, 'ext. 231', '231'), true); assert.equal(lineMatches(account(), undefined, 'ext. 231', null), false);
+  const here = alertOf(says({ stillOn: 1 }), false)!, inAll = alertOf(says({ stillOn: 1 }), false, true)!;
+  assert.equal(inAll.title, here.title); assert.match(JSON.stringify(inAll), /In all companies\./); assert.doesNotMatch(JSON.stringify(here), /In all companies/);
+});
 test('the link to the compare page never holds the email or number', () => {
   assert.equal(compareHref('EMAIL', 'main', false), '/it/accounts-register/google?list=left&account=main'); assert.equal(compareHref('NUMBER', null, true), '/it/accounts-register/ringcentral?list=known');
 });

@@ -2239,6 +2239,23 @@ From S90 slice 2 (Dec 23):
 | 2026-12-30 | S99 slice 4 | ux | wording | Later | S99-4-5 Still on counted accounts marked as known without saying so, unlike the home row | fixed |
 | 2026-12-30 | S99 slice 4 | tests | test-gap | Later | S99-4-6 Google on an open removal wasn’t tested in the home count | fixed |
 | 2026-12-30 | S99 slice 4 | tests | test-gap | Later | S99-4-7 The order and colour of Needs you’s rows have no automated test | later: needsYouRows is in a page file the web’s tests can’t load |
+| 2026-12-30 | S99 slice 5 | accessibility, ux | missing-state | Should fix | S99-5-1 Google’s tiles landed on a list still filtered to Not in the workspace | fixed |
+| 2026-12-30 | S99 slice 5 | ux | missing-state | Should fix | S99-5-2 Searching a former worker’s name said nothing matches | fixed (also someone who moved) |
+| 2026-12-30 | S99 slice 5 | wording | wording | Should fix | S99-5-3 An account closed here on a move was badged Not in the workspace | fixed (Closed here, still enabled or active) |
+| 2026-12-30 | S99 slice 5 | wording | wording | Should fix | S99-5-4 A former worker’s search title contradicted its text and the sheet | fixed |
+| 2026-12-30 | S99 slice 5 | architect, engineer, tests, database | duplicated-rule | Should fix | S99-5-5 A handed-over number could show a closed account’s extension over IT’s setup | fixed |
+| 2026-12-30 | S99 slice 5 | tests | test-gap | Should fix | S99-5-6 The no-count assertion couldn’t fail and the home rows weren’t asked | fixed |
+| 2026-12-30 | S99 slice 5 | tests | test-gap | Should fix | S99-5-7 A load board account’s and a leaver’s own user’s company were untested | fixed |
+| 2026-12-30 | S99 slice 5 | tests | test-gap | Later | S99-5-8 The demo test passed without companies, places or outside | fixed |
+| 2026-12-30 | S99 slice 5 | architect, engineer | duplicated-rule | Later | S99-5-9 An MC with the main company’s name would be listed twice | fixed |
+| 2026-12-30 | S99 slice 5 | accessibility | accessibility | Later | S99-5-10 Show all was 32px high on phones on both compare pages | fixed |
+| 2026-12-30 | S99 slice 5 | tests | test-gap | Later | S99-5-11 Smaller cases untested: the nobody tile, In all companies, extension search, a marked RingCentral row, the one MC with their email, the main company’s Google | fixed but the last two |
+| 2026-12-30 | S99 slice 5 | engineer | missing-state | Later | S99-5-12 A number nobody has in two RingCentral accounts is in neither the card nor the search | accepted: the compare page lists it; in the sheet |
+| 2026-12-30 | S99 slice 5 | ux | demo-gap | Later | S99-5-13 The demo’s (202) 555-0166 wasn’t under Bluebird | fixed |
+| 2026-12-30 | S99 slice 5 | wording | wording | Later | S99-5-14 A search result marked as known didn’t say so | fixed |
+| 2026-12-30 | S99 slice 5 | wording | wording | Later | S99-5-15 The RingCentral area doc still said Nobody here | fixed |
+| 2026-12-30 | S99 slice 5 | ux | missing-state | Later | S99-5-16 The compare pages’ breadcrumb loses the chosen company | later: the browser’s Back keeps it |
+| 2026-12-30 | S99 slice 5 | architect | scope-value | Later | S99-5-17 Split accounts-register.tsx | later: when slice 6 starts |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
@@ -2340,3 +2357,8 @@ From S98 slice 6 (Dec 29):
 From S99 checks off (Dec 30):
 - **role-scope:** route-roles.integration in npm run check:branch by name: missed again on a branch (S95 slice 2, S99 slice 2, S99 checks off).
 - **accessibility:** a link to a card with an id expects its title below the sticky header; a script check for `scroll-mt-20` on cards with an id.
+
+From S99 slice 5 (Dec 30):
+- **test-gap:** the demo records test fails when a field a schema marks `.optional().catch(…)` is missing from the demo’s answer, unless it is on a short named list (S99 slice 1, S99 slice 5).
+- **test-gap:** a lint rule against `expect.any(Number)` on count fields in the API suites (S99 slices 1, 2 and 5).
+- **accessibility:** the proposed “controls under 40px at 390px” was met again (S99 slice 5): worth building now.
