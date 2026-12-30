@@ -6,13 +6,12 @@ import { Plus } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
+import { FormColumns, FormGroup } from '@/components/ui/form-columns';
 import { EmptyState } from '@/components/ui/feedback';
 import { Input, RadioGroup, Select, Textarea } from '@/components/ui/field';
-import { PendingHint } from '@/components/ui/pending-hint';
-import { Refusal } from '@/components/ui/refusal';
 import { useToast } from '@/components/ui/toast';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
-import { busyWords, FORM_ORDER, formProblems, PROBLEMS, REASON_HINT, REASONS, type Choice, type RecoveryOptions, type RecoveryRow, type RecoveryWarnings } from './types';
+import { busyWords, formProblems, headingOf, PROBLEMS, REASON_HINT, REASONS, type Choice, type RecoveryOptions, type RecoveryRow, type RecoveryWarnings } from './types';
 
 const NO_WARNINGS: RecoveryWarnings = { reported: [], busy: [] };
 const FIELDS = ['driverName', 'truckNumber', 'truckType', 'trailerNumber', 'phone', 'mcId', 'dispatcherId', 'problem', 'problemReason', 'note', 'exactPlace', 'loadNumber', 'broker', 'deliveryDue', 'claimNumber'] as const;
@@ -31,59 +30,71 @@ const bodyOf = (values: Values) => Object.fromEntries(Object.entries(values).map
 export const withOwn = (list: Choice[], id?: string | null, name?: string | null) => (id && !list.some(item => item.id === id) ? [...list, { id, name: name ?? 'Not listed' }] : list).map(item => ({ value: item.id, label: item.name }));
 
 /** The same load, or a driver who looks busy. Never a refusal: two brokers can use one number, and two people one name. */
-export function RecoveryWarningList({ warnings, inForm }: { warnings: RecoveryWarnings; /** A form being typed: New load recovery, Report a stopped load, or Edit details. */ inForm?: Mode }) {
+export function RecoveryWarningList({ warnings, only, inForm }: { warnings: RecoveryWarnings; /** Just the same load, or just the busy drivers: each stands in its own group of the form. */ only?: 'load' | 'busy'; /** A form being typed: New load recovery, Report a stopped load, or Edit details. */ inForm?: Mode }) {
   // The form's links open a new tab, so what was typed stays.
   const link = (id: string, label: string) => <Button asChild size="sm" variant="outline"><Link href={`/load-recovery/${id}`} {...(inForm ? { target: '_blank' } : {})}>Open {label}{inForm && <span className="sr-only"> in a new tab</span>}</Link></Button>;
   // A driver on the same load is that load reported twice, said once.
   const busy = warnings.busy.filter(item => !warnings.reported.some(other => other.id === item.id));
   return <>
-    {warnings.reported.map(item => <Alert key={item.id} tone="warning" title={`This load may already be reported: ${item.numberLabel}`} actions={link(item.id, item.numberLabel)}>
+    {only !== 'busy' && warnings.reported.map(item => <Alert key={item.id} tone="warning" title={`This load may already be reported: ${item.numberLabel}`} actions={link(item.id, item.numberLabel)}>
       <p>It has the same load number and MC. {inForm === 'new' || inForm === 'report' ? `Open it and add what you know as a note, or ${inForm === 'new' ? 'start' : 'send'} this one if it is another load.` : 'Open it to compare. If it is the same load, mark one of them as not needed.'}</p></Alert>)}
-    {warnings.elsewhere && !warnings.reported.length && <Alert tone="warning" title="This load may already be reported"><p>It has the same load number and MC. Ask a recovery manager before you send this one.</p></Alert>}
-    {busy.map(item => <Alert key={`${item.id} ${item.name}`} tone="warning" title={busyWords(item)} actions={link(item.id, item.numberLabel)}><p>Check that this is the right driver and truck before you go on.</p></Alert>)}
+    {only !== 'busy' && warnings.elsewhere && !warnings.reported.length && <Alert tone="warning" title="This load may already be reported"><p>It has the same load number and MC. Ask a recovery manager before you send this one.</p></Alert>}
+    {only !== 'load' && busy.map(item => <Alert key={`${item.id} ${item.name}`} tone="warning" title={busyWords(item)} actions={link(item.id, item.numberLabel)}><p>Check that this is the right driver and truck before you go on.</p></Alert>)}
   </>;
 }
 
-/** The report's fields, in two columns from 640px. Places are asked once, when it starts. */
-function Fields({ options, row, mode, errors, problem, setProblem }: { options: RecoveryOptions; mode: Mode; row?: RecoveryRow; errors: Record<string, string>; problem: string; setProblem: (value: string) => void }) {
-  const pair = 'grid gap-4 sm:grid-cols-2', isNew = mode !== 'edit', report = mode === 'report';
-  return <>
-    <Input name="driverName" label="Driver" width="full" hint="First and last name." defaultValue={row?.driverName ?? ''} error={errors.driverName} maxLength={120} autoComplete="off" required />
-    <div className={pair}>
-      <Input name="truckNumber" label="Truck number" width="full" defaultValue={row?.truckNumber ?? ''} error={errors.truckNumber} maxLength={20} autoComplete="off" required />
-      <Select name="truckType" label="Truck type" width="full" defaultValue={row?.truckType ?? 'SEMI'} options={[{ value: 'SEMI', label: 'Semi truck' }, { value: 'PICKUP', label: 'Pickup' }]} />
-    </div>
-    <div className={pair}>
-      <Select name="mcId" label="MC" width="full" hint="The company the load is under, as on the rate confirmation." placeholder="Choose the MC" defaultValue={row?.mcId ?? ''} options={withOwn(options.mcs, row?.mcId, row?.mc)} error={errors.mcId} required />
-      <Select name="dispatcherId" label="Dispatcher" optional={!options.needsDispatcher} required={options.needsDispatcher} error={errors.dispatcherId} width="full" hint={options.needsDispatcher ? 'Whose load it is, from your teams.' : 'Their team lead sees this only with a dispatcher.'} placeholder={options.needsDispatcher ? 'Choose the dispatcher' : 'No dispatcher'} defaultValue={row?.dispatcherId ?? ''} options={withOwn(options.dispatchers, row?.dispatcherId, row?.dispatcher)} />
-    </div>
-    <div className={pair}>
-      <Input name="phone" label="Phone" type="tel" optional width="full" hint="The recovery manager calls it." defaultValue={row?.phone ?? ''} error={errors.phone} maxLength={40} autoComplete="off" />
-      <Input name="trailerNumber" label="Trailer" optional width="full" hint="If one is attached." defaultValue={row?.trailerNumber ?? ''} error={errors.trailerNumber} maxLength={20} autoComplete="off" />
-    </div>
-    <RadioGroup name="problem" label="What happened?" options={PROBLEMS} value={problem} onChange={setProblem} />
-    {problem === 'DRIVER' && <Select name="problemReason" label="Reason" width="full" placeholder="Choose the reason" defaultValue={row?.problemReason ?? ''} options={REASONS} error={errors.problemReason} required
-      hint={REASON_HINT} />}
-    {problem === 'ACCIDENT' && !report && <Input name="claimNumber" label="Claim number" optional width="full" hint="Like C-0013, if there is a claim." defaultValue={row?.claimNumber ?? ''} error={errors.claimNumber} maxLength={10} autoComplete="off" />}
-    <div className={pair}>
-      {isNew && <Input name="stoppedAt" label="Stopped at, city and state" width="full" hint="City only, like Amarillo, TX. Sent to the Load recovery group in Telegram." error={errors.stoppedAt} maxLength={60} autoComplete="off" required />}
-      <Input name="exactPlace" label={row?.firstStopProblem ? 'Exact place of the first stop' : 'Exact place'} optional width="full" hint="Stays in the workspace." defaultValue={row?.exactPlace ?? ''} maxLength={160} autoComplete="off" className={isNew ? undefined : 'sm:col-span-2'} />
-    </div>
-    <div className={pair}>
-      <Input name="loadNumber" label="Load number" optional={mode !== 'new'} width="full" defaultValue={row?.loadNumber ?? ''} error={errors.loadNumber} maxLength={60} autoComplete="off" required={mode === 'new'} />
-      <Input name="broker" label="Broker" optional width="full" defaultValue={row?.broker ?? ''} maxLength={160} autoComplete="off" />
-    </div>
-    {isNew && <div className={pair}>
-      <Input name="origin" label="Origin" optional width="full" hint="City only, like Denver, CO." error={errors.origin} maxLength={60} autoComplete="off" />
-      <Input name="deliversTo" label="Delivers to" optional width="full" hint="City only, like Chicago, IL." error={errors.deliversTo} maxLength={60} autoComplete="off" />
-    </div>}
-    {mode === 'new' && <div className={pair}>
-      <Input name="price" label="Load’s price" optional width="full" hint="In dollars, from the rate confirmation." inputMode="decimal" error={errors.price} maxLength={20} autoComplete="off" />
-      <Input name="wholeMiles" label="Whole trip, miles" optional width="full" hint="From the rate confirmation." inputMode="numeric" error={errors.wholeMiles} maxLength={7} autoComplete="off" />
-    </div>}
-    <Input name="deliveryDue" type="datetime-local" label="Delivery due" optional width="full" hint="The receiver’s time, as on the rate confirmation." defaultValue={row?.deliveryDue ?? ''} error={errors.deliveryDue} />
-    <Textarea name="note" label={row?.firstStopProblem ? 'Note on the first stop' : 'Note'} optional rows={3} hint="Dispatch, team leads and Safety see this. No medical details, phone numbers or amounts." defaultValue={row?.note ?? ''} maxLength={1000} />
-  </>;
+/** Where warnings appear while typing: always there, so they are read out, and after the last field they depend on, so nothing being typed moves. */
+const Warnings = (props: React.ComponentProps<typeof RecoveryWarningList>) => <div role="status" className="space-y-3 empty:sr-only"><RecoveryWarningList {...props} /></div>;
+
+/** The report's fields, in titled groups (section 101). Places are asked once, when it starts. */
+function Fields({ options, row, mode, form, error, reload, pending }: { options: RecoveryOptions; mode: Mode; row?: RecoveryRow; form: ReturnType<typeof useRecoveryForm>; error: string; reload?: boolean; pending: boolean }) {
+  const { errors, problem, setProblem, warnings } = form, pair = 'grid gap-4 sm:grid-cols-2', isNew = mode !== 'edit', report = mode === 'report';
+  return <FormColumns error={error} reload={reload} pending={pending} left={<>
+    <FormGroup title="Driver and truck">
+      <Input name="driverName" label="Driver" width="full" hint="First and last name." defaultValue={row?.driverName ?? ''} error={errors.driverName} maxLength={120} autoComplete="off" required />
+      <div className={pair}>
+        <Input name="truckNumber" label="Truck number" width="full" defaultValue={row?.truckNumber ?? ''} error={errors.truckNumber} maxLength={20} autoComplete="off" required />
+        <Select name="truckType" label="Truck type" width="full" defaultValue={row?.truckType ?? 'SEMI'} options={[{ value: 'SEMI', label: 'Semi truck' }, { value: 'PICKUP', label: 'Pickup' }]} />
+      </div>
+      <div className={pair}>
+        <Input name="phone" label="Phone" type="tel" optional width="full" hint="The recovery manager calls it." defaultValue={row?.phone ?? ''} error={errors.phone} maxLength={40} autoComplete="off" />
+        <Input name="trailerNumber" label="Trailer" optional width="full" hint="If one is attached." defaultValue={row?.trailerNumber ?? ''} error={errors.trailerNumber} maxLength={20} autoComplete="off" />
+      </div>
+      <Warnings warnings={warnings} only="busy" inForm={mode} />
+    </FormGroup>
+    <FormGroup title="The stop">
+      <RadioGroup name="problem" label="What happened?" options={PROBLEMS} value={problem} onChange={setProblem} />
+      {problem === 'DRIVER' && <Select name="problemReason" label="Reason" width="full" placeholder="Choose the reason" defaultValue={row?.problemReason ?? ''} options={REASONS} error={errors.problemReason} required
+        hint={REASON_HINT} />}
+      {problem === 'ACCIDENT' && !report && <Input name="claimNumber" label="Claim number" optional width="full" hint="Like C-0013, if there is a claim." defaultValue={row?.claimNumber ?? ''} error={errors.claimNumber} maxLength={10} autoComplete="off" />}
+      <div className={pair}>
+        {isNew && <Input name="stoppedAt" label="Stopped at, city and state" width="full" hint="City only, like Amarillo, TX. Sent to the Load recovery group in Telegram." error={errors.stoppedAt} maxLength={60} autoComplete="off" required />}
+        <Input name="exactPlace" label={row?.firstStopProblem ? 'Exact place of the first stop' : 'Exact place'} optional width="full" hint="Stays in the workspace." defaultValue={row?.exactPlace ?? ''} maxLength={160} autoComplete="off" className={isNew ? undefined : 'sm:col-span-2'} />
+      </div>
+    </FormGroup></>} right={<>
+    <FormGroup title="The load">
+      <div className={pair}>
+        <Input name="loadNumber" label="Load number" optional={mode !== 'new'} width="full" defaultValue={row?.loadNumber ?? ''} error={errors.loadNumber} maxLength={60} autoComplete="off" required={mode === 'new'} />
+        <Input name="broker" label="Broker" optional width="full" defaultValue={row?.broker ?? ''} maxLength={160} autoComplete="off" />
+      </div>
+      <div className={pair}>
+        <Select name="mcId" label="MC" width="full" hint="The company the load is under, as on the rate confirmation." placeholder="Choose the MC" defaultValue={row?.mcId ?? ''} options={withOwn(options.mcs, row?.mcId, row?.mc)} error={errors.mcId} required />
+        <Select name="dispatcherId" label="Dispatcher" optional={!options.needsDispatcher} required={options.needsDispatcher} error={errors.dispatcherId} width="full" hint={options.needsDispatcher ? 'Whose load it is, from your teams.' : 'Their team lead sees this only with a dispatcher.'} placeholder={options.needsDispatcher ? 'Choose the dispatcher' : 'No dispatcher'} defaultValue={row?.dispatcherId ?? ''} options={withOwn(options.dispatchers, row?.dispatcherId, row?.dispatcher)} />
+      </div>
+      <Warnings warnings={warnings} only="load" inForm={mode} />
+      <Input name="deliveryDue" type="datetime-local" label="Delivery due" optional width="full" hint="The receiver’s time, as on the rate confirmation." defaultValue={row?.deliveryDue ?? ''} error={errors.deliveryDue} />
+    </FormGroup>
+    {isNew && <FormGroup title={report ? 'Trip' : 'Price and miles'}>
+      <div className={pair}>
+        <Input name="origin" label="Origin" optional width="full" hint="City only, like Denver, CO." error={errors.origin} maxLength={60} autoComplete="off" />
+        <Input name="deliversTo" label="Delivers to" optional width="full" hint="City only, like Chicago, IL." error={errors.deliversTo} maxLength={60} autoComplete="off" />
+      </div>
+      {!report && <div className={pair}>
+        <Input name="price" label="Load’s price" optional width="full" hint="In dollars, from the rate confirmation." inputMode="decimal" error={errors.price} maxLength={20} autoComplete="off" />
+        <Input name="wholeMiles" label="Whole trip, miles" optional width="full" hint="From the rate confirmation." inputMode="numeric" error={errors.wholeMiles} maxLength={7} autoComplete="off" />
+      </div>}
+    </FormGroup>}
+    <FormGroup><Textarea name="note" label={row?.firstStopProblem ? 'Note on the first stop' : 'Note'} optional rows={3} hint="Dispatch, team leads and Safety see this. No medical details, phone numbers or amounts." defaultValue={row?.note ?? ''} maxLength={1000} /></FormGroup></>} />;
 }
 
 /** The form's checks, its warnings as you type and where focus goes when something is missing. */
@@ -111,10 +122,10 @@ function useRecoveryForm(form: React.RefObject<HTMLFormElement | null>, mode: Mo
     const values = readForm(form.current, mode), wrong = formProblems(values, mode !== 'edit', mode === 'report' ? { needsDispatcher } : undefined);
     // A day without a time reads as empty, so only the browser knows something was typed.
     if ((form.current.elements.namedItem('deliveryDue') as HTMLInputElement).validity.badInput) wrong.deliveryDue = 'Type both the day and the time, or clear it.';
-    const first = FORM_ORDER.find(name => wrong[name]);
+    const first = ([...form.current.elements] as HTMLInputElement[]).find(field => wrong[field.name]);
     setErrors(wrong);
     if (!first) return values;
-    (form.current.elements.namedItem(first) as HTMLElement | null)?.focus();
+    first.focus();
     return null;
   }
   return { problem, setProblem, errors, warnings, typed, check };
@@ -152,11 +163,9 @@ function StartDialog({ options, mode, onClose }: { options: RecoveryOptions; mod
     } catch (failure) { setError(errorMessage(failure, `${words.failed} Your entries are kept. Try again.`)); }
     finally { setPending(false); }
   }
-  return <Dialog open onClose={onClose} busy={pending} title={words.title} description={words.description} actions={<Button type="submit" form="start-recovery" disabled={pending}>{pending ? words.sending : words.submit}</Button>}>
-    <form id="start-recovery" ref={form} noValidate className="space-y-5" onSubmit={submit} onChange={state.typed}>
-      <Fields options={options} mode={mode} errors={state.errors} problem={state.problem} setProblem={state.setProblem} />
-      <div role="status" className="space-y-3 empty:sr-only"><RecoveryWarningList warnings={state.warnings} inForm={mode} /></div>
-      <Refusal message={error} /><PendingHint pending={pending} />
+  return <Dialog open size="wide" onClose={onClose} busy={pending} title={words.title} description={words.description} actions={<Button type="submit" form="start-recovery" disabled={pending}>{pending ? words.sending : words.submit}</Button>}>
+    <form id="start-recovery" ref={form} noValidate onSubmit={submit} onChange={state.typed}>
+      <Fields options={options} mode={mode} form={state} error={error} pending={pending} />
     </form>
   </Dialog>;
 }
@@ -178,11 +187,9 @@ export function EditDetailsDialog({ row, options, focus, onClose, onReload, onSa
     catch (failure) { setStale(isStale(failure)); setError(errorMessage(failure, 'It couldn’t be saved. Your entries are kept. Try again.')); }
     finally { setPending(false); }
   }
-  return <Dialog open onClose={onClose} busy={pending} title="Edit details" actions={stale ? <Button type="button" onClick={onReload}>Reload</Button> : <Button type="submit" form="edit-recovery" disabled={pending}>{pending ? 'Saving…' : 'Save'}</Button>}>
-    <form id="edit-recovery" ref={form} noValidate className="space-y-5" onSubmit={submit} onChange={state.typed}>
-      <Fields options={options} mode="edit" row={row} errors={state.errors} problem={state.problem} setProblem={state.setProblem} />
-      <div role="status" className="space-y-3 empty:sr-only"><RecoveryWarningList warnings={state.warnings} inForm="edit" /></div>
-      <Refusal message={error} reload={stale} /><PendingHint pending={pending} />
+  return <Dialog open onClose={onClose} busy={pending} size="wide" title="Edit details" description={headingOf(row)} actions={stale ? <Button type="button" onClick={onReload}>Reload</Button> : <Button type="submit" form="edit-recovery" disabled={pending}>{pending ? 'Saving…' : 'Save'}</Button>}>
+    <form id="edit-recovery" ref={form} noValidate onSubmit={submit} onChange={state.typed}>
+      <Fields options={options} mode="edit" row={row} form={state} error={error} reload={stale} pending={pending} />
     </form>
   </Dialog>;
 }
