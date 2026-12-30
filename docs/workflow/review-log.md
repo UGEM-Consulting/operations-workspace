@@ -2478,3 +2478,13 @@ From S99 slice 7 (Dec 30):
 | 2026-12-30 | S99 slice 9 | wording | wording | Later | S99-9c-10 The compare pages' help on Keep it on is hard to follow and doesn't name the menu item | fixed |
 | 2026-12-30 | S99 slice 9 | architect | duplicated-rule | Later | S99-9c-11 The page repeats the API's "changed meanwhile" words | fixed |
 | 2026-12-30 | S99 slice 9 | tests | test-gap | Later | S99-9c-12 Two endings and an open setup are untested for Keep it on | fixed, except kept open for someone: its holders change with it |
+
+### Section 101 slice 2, Add one person and Add one existing driver (Dec 30)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| Dec 30 | S101 slice 2 | engineer, ux | accessibility | Should fix | S101-2-1: after a same-name refusal, Enter in a field pressed "They're different people, add them" (older than the slice) | fixed |
+| Dec 30 | S101 slice 2 | engineer, ux | design-mismatch | Should fix | S101-2-2: an unanswered question in Accounts was said at the top and took the focus there | fixed |
+| Dec 30 | S101 slice 2 | ux | accessibility | Should fix | S101-2-3: the notes on whose an email or number is or was weren't read out (older than the slice) | fixed |
+| Dec 30 | S101 slice 2 | engineer, ux | missing-state | Later | S101-2-4: "different people" could stand under a refusal it doesn't answer | fixed |
+| Dec 30 | S101 slice 2 | ux | accessibility | Later | S101-2-5: a small answer button on a phone; a group's description not linked to the group | fixed |
