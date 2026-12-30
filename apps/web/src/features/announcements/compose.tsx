@@ -9,6 +9,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, RadioGroup, Select, Textarea } from '@/components/ui/field';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { Refusal } from '@/components/ui/refusal';
+import { announcementOptionsSchema } from '@/lib/api-schemas';
 import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import { RULES, TelegramPreview, type AnnouncementDetail, type AnnouncementOptions } from './shared';
 
@@ -32,7 +33,7 @@ function AnnouncementWindow({ base, lead = false, team, onClose }: Props & { onC
   const [options, setOptions] = useState<AnnouncementOptions | null>(null), [unread, setUnread] = useState(''), [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true;
-    readApi<AnnouncementOptions>('announcements/options').then(found => { if (current) setOptions(found); }, failure => { if (current) setUnread(errorMessage(failure, 'The teams couldn’t be loaded.')); });
+    readApi('announcements/options').then(found => announcementOptionsSchema.parse(found) as unknown as AnnouncementOptions).then(found => { if (current) setOptions(found); }, failure => { if (current) setUnread(errorMessage(failure, 'The teams couldn’t be loaded.')); });
     return () => { current = false; };
   }, [attempt]);
   const linked = useMemo(() => options?.teams.filter(item => item.linked) ?? [], [options]);
@@ -66,10 +67,10 @@ function AnnouncementWindow({ base, lead = false, team, onClose }: Props & { onC
 
   return <Dialog open size="wide" focusTitle title="New announcement" description={!options || ready ? description : undefined} onClose={onClose} busy={busy} closeLabel={options && !ready ? 'Close' : undefined}
     actions={ready ? <Button type="submit" form="new-announcement" disabled={busy}><Send aria-hidden="true" className="size-4" />{busy ? 'Sending…' : `Send to ${onlyTeam ? onlyTeam.name : groups}`}</Button> : undefined}>
-    {!options ? unread ? <div className="space-y-4"><Alert tone="danger" title="The teams couldn’t be loaded"><p>{unread}</p></Alert><Button type="button" variant="outline" onClick={event => { event.currentTarget.closest('dialog')?.querySelector('h2')?.focus(); setUnread(''); setAttempt(attempt + 1); }}>Try again</Button></div>
+    {!options ? unread ? <div className="space-y-4"><Alert tone="danger" role="alert" title="The teams couldn’t be loaded"><p>{unread}</p></Alert><Button type="button" variant="outline" onClick={event => { event.currentTarget.closest('dialog')?.querySelector('h2')?.focus(); setUnread(''); setAttempt(attempt + 1); }}>Try again</Button></div>
       : <p role="status" className="text-sm text-muted-foreground">Loading teams…</p>
-    : !options.available ? <Alert tone="warning" title="Telegram isn’t set up for this workspace"><p>Announcements can be sent once the bot is set up on the server.</p></Alert>
-    : !linked.length ? <Alert tone="info" title={lead ? 'Your team has no Telegram group yet' : 'No team has a Telegram group yet'}>
+    : !options.available ? <Alert tone="warning" role="status" title="Telegram isn’t set up for this workspace"><p>Announcements can be sent once the bot is set up on the server.</p></Alert>
+    : !linked.length ? <Alert tone="info" role="status" title={lead ? 'Your team has no Telegram group yet' : 'No team has a Telegram group yet'}>
         <p>{lead ? 'Ask a dispatch manager to have an administrator link your team’s group.' : 'An administrator links teams’ groups on Admin › Telegram.'}</p></Alert>
     : <form id="new-announcement" noValidate onSubmit={send} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0 space-y-6">

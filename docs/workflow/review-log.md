@@ -1552,6 +1552,18 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-30 | S100 slice 1 | visual check | missing-state | Should fix | A second Esc closed any Dialog without an answer and locked the page (older) | fixed |
 | 2026-12-30 | S100 slice 1 | visual check | test-gap | Should fix | The browser’s Leave site? question held the visual check | fixed |
 
+| 2026-12-30 | S100 slices 2 and 4 | engineer | missing-state | Should fix | Closing the file picker with nothing chosen closed the window around it | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | engineer | missing-state | Should fix | Back while saving asked about changes that had just been saved | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | accessibility | accessibility | Should fix | A choice that re-checks the rows lost the focus | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | accessibility | accessibility | Should fix | A result that replaces Loading wasn’t announced | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | accessibility | accessibility | Should fix | Two small buttons under 40px on a phone | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | tests | test-gap | Should fix | The window’s later steps and its refusals weren’t opened by the visual check | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | tests, engineer, architect | missing-state | Should fix | An answer read in the browser no longer went through its schema | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | ux, engineer | missing-state | Later | Refreshing the page that holds an open window could take its result away | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | accessibility | accessibility | Later | The same refusal twice wasn’t said again | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | tests | test-gap | Later | A team lead’s and a team page’s way in weren’t opened | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | architect | scope-value | Later | Reading options with Try again is written in two windows | open |
+| 2026-12-30 | S100 slices 2 and 4 | ux | design-mismatch | Later | The approved drop area is a button; dropping a file isn’t handled | open: the user’s choice |
 ## Proposed checks
 
 Proposed, not built: each waits for the user's word. Ordered by how many findings it would have caught.

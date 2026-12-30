@@ -46,7 +46,7 @@ export function Dialog({ open, onClose, title, description, describedBy, size = 
   const [wasBusy, setWasBusy] = useState(busy);
   if (wasBusy !== busy) {
     setWasBusy(busy);
-    if (!busy && leaving?.waiting) { if (dirty) { setLeaving({ ...leaving, waiting: false }); setDiscard(true); } else setLeaving(null); }
+    if (!busy && leaving?.waiting) { if (dirty && protectChanges) { setLeaving({ ...leaving, waiting: false }); setDiscard(true); } else setLeaving(null); }
   }
   const asking = discard;
   const id = useId();
@@ -101,7 +101,8 @@ export function Dialog({ open, onClose, title, description, describedBy, size = 
     // Esc is taken here, before the browser's own: a page may stop that only once per click or typed key, and a second Esc would
     // close the dialog with no question and leave the page locked. onCancel is for the other ways (a phone's Back gesture).
     onKeyDown={event => { if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return; event.preventDefault(); event.stopPropagation(); close(); }}
-    onCancel={event => { event.preventDefault(); close(); }}
+    // Its own only: a file field inside sends a cancel too, when the computer's file window is closed with nothing chosen.
+    onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); close(); }}
     // text-left: a dialog opened from a right-aligned table cell (row actions) would otherwise inherit that alignment.
     className={cn('fixed inset-0 m-auto h-dvh max-h-dvh w-full max-w-none flex-col border-0 bg-card p-0 text-left text-card-foreground shadow-lg backdrop:bg-overlay open:flex sm:h-fit sm:max-h-[90dvh] sm:w-[calc(100%_-_2rem)] sm:rounded-lg sm:border', sizes[size])}>
     <div className="flex shrink-0 items-start justify-between gap-4 border-b px-4 py-4 sm:px-6">

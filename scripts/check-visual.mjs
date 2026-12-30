@@ -318,12 +318,58 @@ async function signIn(tab, role) {
   return `stopped at ${now}${said ? `: ${said}` : ''}`;
 }
 const CSV = 'first_name,last_name,position,mc,team,job_title,started_on,company_email,ringcentral_number,personal_email,personal_phone,supports,nda_signed_on,sop_signed_on\nCasey,Example,Dispatcher,Northwind Frieght,,,,,,,,,,\nRiley,Example,Dispatcher,Northwind Freight,,,soon,,,,,,,\nAvery,Example,Dispatcher,Northwind Freight,,,,,,,,,,';
+const TEXT = `document.querySelector('dialog[open] textarea')`, WEEKLY = 'Weekly check-in moves to Thursday.';
+/** The page's own reads and saves answer 503 until it is taken off. */
+const REFUSE = `(() => { window.__fetch ??= window.fetch; window.fetch = (url, options) => String(url).includes('announcements') ? Promise.resolve(new Response('{"message":"x"}', { status: 503, headers: { 'content-type': 'application/json' } })) : window.__fetch(url, options); })()`, ALLOW = `(() => { if (window.__fetch) window.fetch = window.__fetch; })()`;
+const ANNOUNCE = { name: 'New announcement', button: 'New announcement', ready: `!!${TEXT}`, fill: { js: `${TEXT}.focus()`, text: WEEKLY }, filled: `${TEXT}?.value === '${WEEKLY}'` };
 const FORMS = {
-  '/dispatch/announcements': { role: 'DISPATCHER_MANAGER', name: 'New announcement', button: 'New announcement', ready: `!!document.querySelector('dialog[open] textarea')`,
-    fill: { js: `document.querySelector('dialog[open] textarea').focus()`, text: 'Weekly check-in moves to Thursday.' }, filled: `document.querySelector('dialog[open] textarea')?.value === 'Weekly check-in moves to Thursday.'` },
+  '/dispatch/announcements': { role: 'DISPATCHER_MANAGER', ...ANNOUNCE,
+    async before({ until, press }) {
+      await press('Send to 0 groups', WINDOW);
+      if (!(await until(`${WINDOW}.innerText.includes('Choose at least one team.') && document.activeElement?.type === 'checkbox'`))) return 'no team chosen must be said, with the focus on the teams';
+    },
+    async after({ until, press, esc, closed, asks, inView }, tab) {
+      await tab.js(`${WINDOW}.querySelector('input[type=checkbox]:not([disabled])').click()`);
+      await tab.js(REFUSE); await press('Send to 1 group', WINDOW);
+      const refused = await until(`document.activeElement?.matches('dialog[open] [tabindex="-1"]') && document.activeElement.tagName !== 'H2'`), seen = refused && await tab.js(inView(await tab.js('document.activeElement.innerText')));
+      if (!seen || !(await tab.js(ANNOUNCE.filled))) { await tab.js(ALLOW); return 'a refused send must say why on screen and keep the text'; }
+      await esc(); await until(asks); await press('Discard changes', WINDOW); await until(closed);
+      await press('New announcement');
+      const said = await until(`!!${WINDOW}?.querySelector('[role=alert]')?.innerText.includes('couldn’t be loaded')`);
+      await tab.js(ALLOW); await press('Try again', WINDOW);
+      if (!said || !(await until(ANNOUNCE.ready))) return 'teams that couldn’t be loaded must be said, and Try again must load them';
+      await esc(); await until(closed);
+      // From a team's page, that team is already ticked.
+      const team = await tab.js(`fetch('/dispatch/teams').then(page => page.text()).then(text => text.match(/\\/dispatch\\/teams\\/[0-9a-f-]{36}/)?.[0])`);
+      if (!team || !(await open(tab, 'DISPATCHER_MANAGER', team, tab.width ?? 1366)) || !(await until(`[...document.querySelectorAll('main button')].some(b => b.textContent.trim() === 'Send announcement')`))) return 'the team’s page has no Send announcement';
+      await press('Send announcement');
+      if (!(await until(`${WINDOW}?.querySelectorAll('input[type=checkbox]:checked').length === 1 && ${WINDOW}.innerText.includes('Send to 1 group')`))) return 'from a team’s page, that team must be ticked';
+    } },
+  '/team/announcements': { role: 'TEAM_LEAD', ...ANNOUNCE,
+    async before(_, tab) { if (!(await tab.js(`!${WINDOW}.querySelector('input[type=checkbox]') && /Send to (?!\\d)/.test(${WINDOW}.innerText)`))) return 'a lead of one team chooses nothing, and the button names the team'; } },
   '/dispatch/dispatchers': { role: 'DISPATCHER_MANAGER', name: 'Add existing dispatchers', button: 'Add', item: 'Upload a file', ready: `!!document.querySelector('dialog[open] input[type=file]')`,
     fill: { js: `(() => { const input = document.querySelector('dialog[open] input[type=file]'), files = new DataTransfer(); files.items.add(new File([${JSON.stringify(CSV)}], 'example.csv', { type: 'text/csv' })); input.files = files.files; input.dispatchEvent(new Event('change', { bubbles: true })); })()` },
-    filled: `!!document.querySelector('dialog[open]')?.innerText.includes('Choose what these mean')` },
+    filled: `!!document.querySelector('dialog[open]')?.innerText.includes('Choose what these mean')`,
+    async before({ until }, tab) {
+      // The computer's file window closed with nothing chosen sends a cancel from the field: the form stays.
+      await tab.js(`${WINDOW}.querySelector('input[type=file]').dispatchEvent(new Event('cancel', { bubbles: true }))`); await sleep(300);
+      if (!(await until(`!!${WINDOW}`, 300))) return 'choosing no file closed the window';
+    },
+    async after({ until, press, esc, closed }, tab, measure) {
+      const count = `document.querySelectorAll('dialog[open]').length`;
+      await tab.js(`(() => { const s = ${WINDOW}.querySelector('select'); s.focus(); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'Northwind Freight'); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      if (!(await until(`${WINDOW}.innerText.includes('Add 2 people')`))) return 'a choice must fix its rows';
+      await press('Upload a different file', WINDOW);
+      if (!(await until(`${count} === 2 && ${WINDOW}.innerText.includes('The choices you made here are lost')`))) return 'Upload a different file must ask once a choice was made';
+      await esc(); await until(`${count} === 1`);
+      await press('Add 2 people', WINDOW);
+      if (!(await until(`${count} === 2`))) return 'Add 2 people must ask first';
+      await press('Add them', WINDOW);
+      if (!(await until(`${count} === 1 && ${WINDOW}.innerText.includes('Added 2 people') && ${WINDOW}.innerText.includes('isn’t a date')`))) return 'the last step must say who was added and which rows were left out';
+      await sleep(300); await measure('added');
+      await esc();
+      if (!(await until(closed))) return 'closing after people were added must not ask';
+    } },
 };
 async function check(tab, { role, path, width }) {
   // A page that never drew has nothing to measure, which must not read as nothing wrong: once more, then it is a problem.
@@ -406,15 +452,37 @@ async function checkWindow(tab, role, width) {
   return failed;
 }
 
+/** What every form window's check needs (section 100). asksOnce: Esc asks, a second Esc changes nothing, Keep editing keeps what was
+ * entered (kept), Discard changes closes it and gives the focus back to its button. Answers what went wrong, or nothing. */
+const DIALOG = `[...document.querySelectorAll('dialog[open]')].at(-1)`, WINDOW = DIALOG;
+function formSteps(tab, WINDOW = DIALOG, closed = `!${WINDOW} && document.body.style.overflow !== 'hidden'`) {
+  const until = async (what, ms = 8000) => { for (let t = 0; t < ms; t += 150) { if (await tab.js(what)) return true; await sleep(150); } return !!(await tab.js(what)); };
+  const press = async (label, root = 'document') => tab.js(`(() => { const b = [...${root}.querySelectorAll('button,[role=menuitem]')].find(b => b.textContent.trim() === ${JSON.stringify(label)} && !b.disabled && b.checkVisibility()); b?.focus(); b?.click(); return !!b; })()`);
+  const esc = async () => { for (const type of ['keyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await sleep(250); };
+  const asks = `!!${WINDOW}?.innerText.includes('Discard unsaved changes?')`;
+  /** On screen, whole, inside the window. */
+  const inView = words => `(() => { const e = [...${WINDOW}.querySelectorAll('[role=alert],p,div')].filter(e => e.innerText?.includes(${JSON.stringify(words)})).at(-1), b = e?.getBoundingClientRect(); return !!b && b.top >= 0 && b.bottom <= innerHeight && e.contains(document.elementFromPoint(b.x + 4, b.y + b.height / 2)); })()`;
+  async function asksOnce(kept, opener) {
+    await esc();
+    if (!(await until(asks))) return 'Esc didn’t ask before closing';
+    // The browser lets a page stop only one Esc per click or typed key: a second one must not close the window behind our back.
+    await esc();
+    if (!(await tab.js(asks))) return 'a second Esc closed the window without an answer';
+    await press('Keep editing', WINDOW);
+    if (!(await until(`!(${asks}) && (${kept})`))) return 'Keep editing must keep what was entered';
+    await esc(); await until(asks); await press('Discard changes', WINDOW);
+    if (!(await until(closed))) return 'Discard changes didn’t close the window and let the page scroll';
+    if (!(await until(`document.activeElement?.textContent.trim() === ${JSON.stringify(opener)}`))) return `after closing, the focus isn’t on ${opener}`;
+  }
+  return { until, press, esc, closed, asks, inView, asksOnce };
+}
+
 /** Section 100: Edit amounts, a form in a wide Dialog, on a load whose amounts wait for approval. Opened from what is missing, it
  * starts on that field; opened from its button it is measured, asks once about typed text, keeps it, and gives the focus back. */
 async function checkAmounts(tab, role, width) {
   let failed = false;
-  const until = async (what, ms = 5000) => { for (let t = 0; t < ms; t += 150) { if (await tab.js(what)) return true; await sleep(150); } return !!(await tab.js(what)); };
-  const wrong = what => { add('form window: Edit amounts', `${role} @${width}: ${what}`); failed = true; };
-  const press = async (label, root = 'document') => tab.js(`(() => { const b = [...${root}.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(label)} && !b.disabled && b.checkVisibility()); b?.focus(); b?.click(); return !!b; })()`);
-  const esc = async () => { for (const type of ['keyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); };
-  const WINDOW = `document.querySelector('dialog[open]')`, PRICE = `${WINDOW}?.querySelector('[name=price]')`, closed = `!${WINDOW} && document.body.style.overflow !== 'hidden'`;
+  const { until, press, esc, closed, asksOnce } = formSteps(tab), wrong = what => { add('form window: Edit amounts', `${role} @${width}: ${what}`); failed = true; };
+  const PRICE = `${WINDOW}?.querySelector('[name=price]')`;
   // The demo's LR-0020: delivered short, with nobody chosen for what the broker still pays.
   if (!(await open(tab, role, '/load-recovery/00000000-0000-4000-8000-004000000020', width))) { wrong('the demo’s load recovery didn’t open'); return true; }
   const missing = `[...document.querySelectorAll('main h3')].find(h => h.textContent === 'Add these before you approve')?.parentElement.querySelector('button')`;
@@ -429,51 +497,41 @@ async function checkAmounts(tab, role, width) {
   failed = await report(tab, role, 'Edit amounts window', width, await tab.js(MEASURE)) || failed;
   await tab.js(`${PRICE}.focus()`); await tab.send('Input.insertText', { text: '9' }); await sleep(200);
   const typed = await tab.js(`${PRICE}.value`);
-  await esc();
-  if (!(await until(`${WINDOW}?.innerText.includes('Discard unsaved changes?')`))) { wrong('Esc with something typed didn’t ask'); return true; }
-  // The browser lets a page stop only one Esc per click or typed key: a second one must not close the window behind our back.
-  await esc(); await sleep(300);
-  if (!(await tab.js(`!!${WINDOW}?.innerText.includes('Discard unsaved changes?')`))) { wrong('a second Esc closed the window without an answer'); return true; }
-  await press('Keep editing', WINDOW);
-  if (!(await until(`document.activeElement === ${PRICE} && ${PRICE}?.value === ${JSON.stringify(typed)}`))) wrong('Keep editing must keep what was typed and go back to its field');
-  await esc(); await until(`${WINDOW}?.innerText.includes('Discard unsaved changes?')`); await press('Discard changes', WINDOW);
-  if (!(await until(closed))) { wrong('Discard changes didn’t close the window and let the page scroll'); return true; }
-  if (!(await until(`document.activeElement?.textContent.trim() === 'Edit amounts'`))) wrong('after closing, the focus isn’t on Edit amounts');
+  const problem = await asksOnce(`document.activeElement === ${PRICE} && ${PRICE}?.value === ${JSON.stringify(typed)}`, 'Edit amounts');
+  if (problem) wrong(problem);
   return failed;
 }
 
 /** Section 100: a form that opens in a wide Dialog over its list. It is opened from its button, measured, filled in and measured again;
  * Esc then asks once, a second Esc changes nothing, and after Discard the focus is back on the button. */
-async function checkForm(tab, role, width, path, { name, button, item = button, ready, fill, filled }) {
+async function checkForm(tab, role, width, path, { name, button, item = button, ready, fill, filled, before, after }) {
+  tab.width = width;
   let failed = false;
-  const until = async (what, ms = 8000) => { for (let t = 0; t < ms; t += 150) { if (await tab.js(what)) return true; await sleep(150); } return !!(await tab.js(what)); };
+  const steps = formSteps(tab), { until, press, asksOnce } = steps;
   const wrong = what => { add(`form window: ${name}`, `${role} @${width}: ${what}`); failed = true; };
-  const press = async (label, root = 'document') => tab.js(`(() => { const b = [...${root}.querySelectorAll('button,[role=menuitem]')].find(b => b.textContent.trim() === ${JSON.stringify(label)} && !b.disabled && b.checkVisibility()); b?.focus(); b?.click(); return !!b; })()`);
-  const esc = async () => { for (const type of ['keyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await sleep(300); };
-  const WINDOW = `document.querySelector('dialog[open]')`, asks = `!!${WINDOW}?.innerText.includes('Discard unsaved changes?')`, closed = `!${WINDOW} && document.body.style.overflow !== 'hidden'`;
   if (!(await open(tab, role, path, width))) { wrong('the list didn’t open'); return true; }
-  // On a phone the button may be one item of the list's Add menu.
-  const direct = await until(`[...document.querySelectorAll('main button')].some(b => b.textContent.trim() === ${JSON.stringify(item)} && b.checkVisibility())`, 3000);
-  const opener = direct ? item : button;
-  if (!(await press(opener))) { wrong(`${opener} isn’t on the page`); return true; }
-  // The menu opens on a real press or a key, not on a scripted click.
-  if (!direct) { for (const type of ['keyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await sleep(400); await press(item); }
-  if (!(await until(ready))) { wrong('it didn’t open'); return true; }
+  // On a phone the button may be one item of the list's Add menu, which opens on a real press or a key, not on a scripted click.
+  const direct = await until(`[...document.querySelectorAll('main button')].some(b => b.textContent.trim() === ${JSON.stringify(item)} && b.checkVisibility())`, 3000), opener = direct ? item : button;
+  const openIt = async () => {
+    if (!(await press(opener))) return false;
+    if (!direct) { for (const type of ['keyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await sleep(400); await press(item); }
+    return until(ready);
+  };
+  if (!(await openIt())) { wrong('it didn’t open'); return true; }
   await sleep(400);
   failed = await report(tab, role, `${name} window`, width, await tab.js(MEASURE)) || failed;
-  await tab.js(fill.js); if (fill.text) await tab.send('Input.insertText', { text: fill.text });
-  if (!(await until(filled))) { wrong('it couldn’t be filled in'); return true; }
+  const fillIt = async () => { await tab.js(fill.js); if (fill.text) await tab.send('Input.insertText', { text: fill.text }); return until(filled); };
+  if (before) { const problem = await before(steps, tab); if (problem) wrong(problem); }
+  if (!(await fillIt())) { wrong('it couldn’t be filled in'); return true; }
   await sleep(400);
   failed = await report(tab, role, `${name} window, filled in`, width, await tab.js(MEASURE)) || failed;
-  await esc();
-  if (!(await until(asks))) { wrong('Esc didn’t ask before closing'); return true; }
-  await esc();
-  if (!(await tab.js(asks))) { wrong('a second Esc closed the window without an answer'); return true; }
-  await press('Keep editing', WINDOW);
-  if (!(await until(`!(${asks}) && (${filled})`))) wrong('Keep editing must keep what was entered');
-  await esc(); await press('Discard changes', WINDOW);
-  if (!(await until(closed))) { wrong('Discard changes didn’t close the window and let the page scroll'); return true; }
-  if (!(await until(`document.activeElement?.textContent.trim() === ${JSON.stringify(opener)}`))) wrong(`after closing, the focus isn’t on ${opener}`);
+  const problem = await asksOnce(filled, opener);
+  if (problem) { wrong(problem); return true; }
+  if (after) {
+    if (!(await openIt()) || !(await fillIt())) { wrong('it didn’t open and fill in a second time'); return true; }
+    const next = await after(steps, tab, async state => { failed = await report(tab, role, `${name} window, ${state}`, width, await tab.js(MEASURE)) || failed; });
+    if (next) wrong(next);
+  }
   return failed;
 }
 
