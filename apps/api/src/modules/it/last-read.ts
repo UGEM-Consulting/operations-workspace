@@ -48,8 +48,12 @@ export interface Said {
 export interface Unread { why: 'NO_ACCOUNT' | 'CHECKS_OFF' | 'NOT_READ' | 'NOT_AGAIN' | 'TEST_USERS'; mcName: string | null }
 /** One Google or RingCentral account's last good read. on: its checks. failing: it can't be read since. */
 export interface ServiceRead { mcName: string | null; on: boolean; goodAt: Date | null; failing: boolean }
+/** Slice 5: an account Google or RingCentral has and nobody in the workspace does, a row of the compare page (Not in the workspace). former: whose sign-in here is turned off; moved: who it was closed for when they moved. Never the name the service has. */
+export interface Outside { value: string; state: Said['state']; account: string; known: boolean; former: string | null; moved: string | null }
 /** By keyOf: an email in lower case, a number's digits. seenOn: on when a copy that has ended last saw it, and nobody has answered for it since. */
-export interface ServiceSays { said: Map<string, Said>; reads: ServiceRead[]; unread: (key: string) => Unread; seenOn: Set<string>;
+export interface ServiceSays { outside: Outside[]; /** The MC of an account of the compare page; null: the main company's. */ mcOf: (account: string | null) => { id: string; name: string } | null;
+  /** RingCentral: the MCs whose account has each number. */ companies?: Map<string, { id: string; name: string }[]>;
+  said: Map<string, Said>; reads: ServiceRead[]; unread: (key: string) => Unread; seenOn: Set<string>;
   /** RingCentral: those of seenOn whose number wasn't on it: only the leaver's own user was. */
   ownSeen?: Set<string>;
   /** RingCentral: every leaver's user that is on, as the compare page lists it. key: the number's; the register gives one a row of its own when it has none. ended: only a copy that has ended saw it on, and why nothing is read now. */

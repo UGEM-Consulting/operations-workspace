@@ -11,7 +11,7 @@ export const metadata = { title: 'Compared with RingCentral' };
 /** Section 85, slice 3: Accounts register › Compared with RingCentral. IT and administrators. ?what= shows one tile's rows. */
 export default async function Page({ searchParams }: { searchParams: Promise<{ what?: string | string[]; list?: string | string[]; account?: string | string[] }> }) {
   const identity = await requirePage('accountsregister');
-  const [query, response] = await Promise.all([searchParams, apiRequest('ringcentral/compare')]), from = readCompareFrom(query), what = from?.list === 'left' ? 'left' : query.what;
+  const [query, response] = await Promise.all([searchParams, apiRequest('ringcentral/compare')]), from = readCompareFrom(query), what = from?.list === 'left' ? 'left' : from?.list === 'outside' ? 'nobody' : query.what;
   const crumb = <PageCrumb label="Compared with RingCentral"/>;
   if (response.status === 404) return <div className="space-y-6">{crumb}<PageHeader title="Accounts register · Compared with RingCentral"/><Alert tone="info" title="Not available yet"><p>This page needs the newer workspace. Nothing is lost.</p></Alert></div>;
   if (!response.ok) throw new Error('Unable to compare with RingCentral');

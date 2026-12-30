@@ -102,6 +102,8 @@ export function googleCompare(): GoogleCompare {
     { kind: 'GROUP_EXTRA', email: `printer@${DOMAIN}`, here: null, google: { state: 'ACTIVE', orgUnitPath: '/', lastLoginDay: null, member: true },
       known: { note: 'The office printer sends scans to the group.', by: 'Morgan Ellis', at: at(-20) } });
 
+  // Section 99, slice 5: someone who worked in the office, whose sign-in here is off and whose account isn't.
+  rows.push({ kind: 'NOBODY_HERE', email: `robin.cole@${DOMAIN}`, here: { userId: uid(32, 9), name: 'Robin Cole', status: 'INACTIVE' }, google: { state: 'ACTIVE', orgUnitPath: '/', lastLoginDay: at(-12).slice(0, 10), member: false }, known: null });
   // Section 99: Google refused Cedar's key, so its last good read shows, with why.
   rows.push({ account: uid(75, 2), kind: 'NOBODY_HERE', email: 'front.desk@cedar.example.test', here: null, google: { state: 'ACTIVE', orgUnitPath: '/', lastLoginDay: at(-4).slice(0, 10), member: null }, known: null });
   for (const row of rows) row.account ??= 'main';

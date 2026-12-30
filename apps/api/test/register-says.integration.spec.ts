@@ -9,6 +9,7 @@ import { databaseOptions } from '../src/database/options';
 import { GoogleConnectionsModule, GoogleConnectionsService } from '../src/modules/google/google-connections';
 import { GoogleChecksService } from '../src/modules/google/google.service';
 import { AccountsRegisterService } from '../src/modules/it/accounts-register';
+import { readCompanies } from '../src/modules/register-says/register-companies';
 import { idOf, RegisterSaysController, RegisterSaysModule, RegisterSaysService } from '../src/modules/register-says/register-says';
 import { RingCentralCompareService } from '../src/modules/ringcentral/ringcentral-compare';
 import { RingCentralConnectionsModule } from '../src/modules/ringcentral/ringcentral-connections';
@@ -505,6 +506,69 @@ integration('The register with what Google and RingCentral say (disposable Postg
     expect(Object.keys(read).sort()).toEqual(['at', 'main', 'now', 'ownUser', 'service', 'signedIn', 'signedInAfter', 'since', 'state']); expect(read.signedIn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(JSON.stringify([lines, extras])).not.toMatch(/Regsays unit|twoStep|07:08:09/);
     expect(line(email('pat'))).toMatchObject({ state: 'SOMEONE_ELSE', read: { main: null, signedIn: null, signedInAfter: false } });
+  });
+
+  describe('Companies, extensions and accounts not in the workspace (slice 5)', () => {
+    const placeOf = (found: Awaited<ReturnType<typeof answer>>, id: string) => { const place = found.places.find(one => one.id === id); return place && { companies: place.companies.map(key => found.companies.find(company => company.key === key)!.name), extension: place.extension }; };
+    const account = (memberId: string, number: string, extension: string, status: string, over: { mc?: boolean; name?: string } = {}) => db.query(`INSERT INTO member_company_accounts ("memberId","mcId","companyName","ringCentralNumber","ringCentralExtension",status,"createdBy","closedAt")
+      VALUES ($1, CASE WHEN $2 THEN (SELECT "mcId" FROM rc_connections WHERE id = $8) END, $3, $4, $5, $6::varchar, $7, CASE WHEN $6::varchar = 'CLOSED' THEN now() END)`, [memberId, over.mc ?? true, over.name ?? null, number, extension, status, admin.id, HOME]);
+    it('says whose each account is, and the extension recorded with a number', async () => {
+      const casey = await person('Casey', { number: '(555) 010-0144' }), noa = await person('Noa', { status: 'ACTIVE', email: 'noa@nobodys.example.test', number: '(555) 010-0146' });
+      await person('Kai', { status: 'ACTIVE', email: `kai@${MAIN}`, number: '(555) 010-0145' }); await inRc('6202', 'kai', 'Enabled', '5550100145');
+      await db.query(`UPDATE existing_member_records SET "ringCentralExtension" = '231' WHERE "memberId" = $1`, [casey]);
+      await account(noa, '(555) 010-0147', '1231', 'ACTIVE', { mc: false, name: 'Regsays Harbor' }); await account(casey, '(555) 010-0148', '2310', 'CLOSED');
+      const found = await answer(), of = (id: string) => placeOf(found, id);
+      expect(of(email('casey'))).toEqual({ companies: ['Aspen Regsays'], extension: null }); expect(of('NUMBER:5550100144')).toEqual({ companies: ['Aspen Regsays'], extension: '231' });
+      // At the main company, with the number in an MC's RingCentral.
+      expect(of(`EMAIL:kai@${MAIN}`)).toEqual({ companies: ['UGEM Consulting'], extension: null }); expect(of('NUMBER:5550100145')).toEqual({ companies: ['Aspen Regsays'], extension: null });
+      expect(of('NUMBER:5550100146')).toEqual({ companies: [], extension: null }); expect(of('NUMBER:5550100147')).toEqual({ companies: ['Regsays Harbor'], extension: '1231' });
+      // A leaver's closed account at another company keeps its company and extension.
+      expect(of('NUMBER:5550100148')).toEqual({ companies: ['Aspen Regsays'], extension: '2310' });
+      // RingCentral isn't the emergency administrator's: only the records and the email domains say.
+      const emergency = await answer({ ...admin, emergency: true } as User);
+      expect(placeOf(emergency, 'NUMBER:5550100145')).toEqual({ companies: [], extension: null }); expect(placeOf(emergency, 'NUMBER:5550100144')).toEqual({ companies: ['Aspen Regsays'], extension: '231' });
+    });
+    it('a load board account and a leaver’s own user are under their own company', async () => {
+      const casey = await person('Casey', { number: '(555) 010-0144' }), boards: string[] = [];
+      for (const [name, mc, typed] of [['A', true, null], ['B', false, 'Regsays Harbor'], ['C', false, null]] as const) boards.push((await db.query(`INSERT INTO load_board_accounts (provider, name, "nameKey", "mcId", "companyName") VALUES ('DAT', $1::text, lower($1::text), CASE WHEN $2 THEN (SELECT "mcId" FROM rc_connections WHERE id = $4) END, $3) RETURNING id`, [`${LAST} ${name}`, mc, typed, HOME]))[0].id);
+      await inRc('6201', 'casey', 'Enabled', '5550100199'); expect(casey).toBeTruthy();
+      const found = await answer(), extra = found.extras.find(one => one.number.replace(/\D/g, '').endsWith('5550100199'))!;
+      expect(boards.map(id => placeOf(found, id)!.companies)).toEqual([['Aspen Regsays'], ['Regsays Harbor'], []]);
+      expect(placeOf(found, extra.id)).toEqual({ companies: ['Aspen Regsays'], extension: '201' });
+    });
+    it('a number handed over keeps the best recorded extension, never an old closed one before it', async () => {
+      const drew = await person('Drew'), emery = await person('Emery'), casey = await person('Casey', { number: '(555) 010-0144' }), riley = await person('Riley', { status: 'ACTIVE' });
+      await db.query(`UPDATE existing_member_records SET "ringCentralExtension" = '231' WHERE "memberId" = $1`, [casey]); // A closed account read before Casey's own and one after: neither the first nor the last read may win.
+      await account(drew, '(555) 010-0144', '110', 'CLOSED'); await account(casey, '(555) 010-0144', '100', 'CLOSED'); await account(emery, '(555) 010-0144', '120', 'CLOSED');
+      const { extension } = await readCompanies(db, await register.list(admin), MAIN, () => []);
+      expect(extension({ kind: 'NUMBER', value: '(555) 010-0144', holders: [{ memberId: riley, status: 'ACTIVE', sources: ['HANDED_OVER'] }], users: [] })).toBe('231');
+      expect(extension({ kind: 'NUMBER', value: '(555) 010-0144', holders: [{ memberId: riley, status: 'ACTIVE', sources: ['RECORD'] }], users: [] })).toBeNull();
+    });
+    it('names what nobody in the workspace has, as many as each compare page lists, and never the name the service has', async () => {
+      await person('Riley', { status: 'ACTIVE' }); const moved = await person('Kai', { status: 'ACTIVE', email: `kai.new@${DOMAIN}`, number: '(555) 010-0144' }); await account(moved, '(555) 010-0149', '9', 'CLOSED');
+      const [{ id }] = await db.query(`INSERT INTO users ("firstName","lastName",email,role,status,"passwordHash") VALUES ('Robin','Cole',$1,'IT_SPECIALIST','INACTIVE','x') RETURNING id`, [`robin.cole@${DOMAIN}`]);
+      const before = (await answer()).counts, homeBefore = await says.needsYou(admin);
+      try {
+        await inGoogle('riley'); await inGoogle('sam.old'); await inGoogle('sue.old', { suspended: true }); await inGoogle('robin.cole');
+        await inRc('6201', null, 'Enabled', '5550100199'); await inRc('6202', null, 'Disabled', '5550100198'); await inRc('6203', null, 'Enabled', '5550100149');
+        const { outside, companies, counts, rows } = await answer(), company = companies.find(one => one.name === 'Aspen Regsays')!.key, mine = outside.filter(one => one.value.includes(DOMAIN) || one.service === 'RINGCENTRAL');
+        const inG = { service: 'GOOGLE', state: 'ACTIVE', account: connection, company, known: false, former: null, moved: null }, inR = { ...inG, service: 'RINGCENTRAL', state: 'ENABLED', account: HOME };
+        // Who worked in the office is named, by the workspace's own name, and comes first.
+        expect(mine).toEqual([{ ...inG, value: `robin.cole@${DOMAIN}`, former: 'Robin Cole' }, { ...inG, value: `sam.old@${DOMAIN}` }, { ...inG, value: `sue.old@${DOMAIN}`, state: 'SUSPENDED' }, { ...inR, value: '5550100149', moved: `Kai ${LAST}` }, { ...inR, value: '5550100199' }]);
+        const listed = async () => [(await google.compare(admin)).rows, (await rc.compare(admin)).rows].map(list => (list as { kind: string }[]).filter(row => row.kind === 'NOBODY_HERE').length);
+        expect(['GOOGLE', 'RINGCENTRAL'].map(service => outside.filter(one => one.service === service).length)).toEqual(await listed());
+        // Never flagged, nor counted.
+        expect(counts).toEqual(before); expect(await says.needsYou(admin)).toEqual(homeBefore); expect(Object.values(rows).flat().filter(id => /\.old@|robin|5550100199/.test(id))).toEqual([]);
+        expect((await answer({ ...admin, emergency: true } as User)).outside.filter(one => one.service === 'RINGCENTRAL')).toEqual([]);
+        // Marked as known on the compare page: still answered, for the search, and said to be.
+        const row = (await google.compare(admin)).rows.find(one => one.email === `sam.old@${DOMAIN}`)! as { fingerprint?: string };
+        await db.query(`INSERT INTO google_known (kind,"valueKey",fingerprint,note,"markedBy","connectionId") VALUES ('NOBODY_HERE',$1,$2,'a vendor',$3,$4)`, [`sam.old@${DOMAIN}`, row.fingerprint ?? 'x', admin.id, connection]);
+        expect((await answer()).outside.find(one => one.value.startsWith('sam.old'))).toMatchObject({ known: true });
+        const line = (await rc.compare(admin)).rows.find(one => one.kind === 'NOBODY_HERE' && one.number.replace(/\D/g, '').endsWith('5550100199'))!;
+        await db.query(`INSERT INTO rc_known (kind,"valueKey",fingerprint,note,"markedBy","connectionId") VALUES ('NOBODY_HERE',$1,$2,'front desk',$3,$4)`, [line.key, line.seen, admin.id, HOME]);
+        expect((await answer()).outside.filter(one => one.service === 'RINGCENTRAL').map(one => [one.value.slice(-4), one.known])).toEqual([['0149', false], ['0199', true]]);
+      } finally { await db.query(`DELETE FROM users WHERE id = $1`, [id]); }
+    });
   });
 
   it('the register names when each holder left, was answered for, and had a setup finished', async () => {

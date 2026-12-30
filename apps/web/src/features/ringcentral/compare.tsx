@@ -18,7 +18,7 @@ import { focusRow, rowButton } from '@/components/row-focus';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { phoneLabel } from '@/lib/phone';
-import { accountName, compareAccounts, inAccount, pausedWords, RC_KIND, RC_TILES, rcFix, rcHere, rcMatches, rcNumber, rcSays, readAllWords, readOneWords } from './compare-words';
+import { accountName, compareAccounts, inAccount, pausedWords, rcBadge, RC_TILES, rcFix, rcHere, rcMatches, rcNumber, rcSays, readAllWords, readOneWords } from './compare-words';
 import { n, possessive, readFailureWords, refusedWhat } from './connection-words';
 import { type RcCompare, type RcCompareRow, type RcReadNow, type RcReadOne } from './types';
 
@@ -108,7 +108,7 @@ export function RcComparePage({ data, what, from }: { data: RcCompare; what: str
     { key: 'matching', label: 'Matching', count: lists.matching.length }, { key: 'other', label: 'Not checked', count: lists.other.length }];
   const table = (rows: RcCompareRow[], caption: string) => <Table caption={caption} rows={rows.filter(row => rcMatches(row, search))} rowKey={rowId} className="border-t border-border"
     empty={<p className="px-5 py-6 text-sm text-muted-foreground">{search.trim() ? `Nothing matches “${search.trim()}”.` : 'Nothing here.'}</p>} columns={[
-      { key: 'what', label: 'What', cell: row => <Badge label={RC_KIND[row.kind]?.[0] ?? 'Difference'} tone={RC_KIND[row.kind]?.[1] ?? 'neutral'}/> },
+      { key: 'what', label: 'What', cell: row => { const [label, tone] = rcBadge(row); return <Badge label={label} tone={tone}/>; } },
       ...(all ? [{ key: 'account', label: 'Account', cell: (row: RcCompareRow) => row.sides ? row.sides.map(side => accountName(accounts.find(entry => entry.key === side.account))).join(' and ') : row.account === null ? 'None' : accountName(accounts.find(entry => entry.key === row.account)) }] : []),
       { key: 'number', label: 'Number', primary: true, cell: row => { const [number, extension] = rcNumber(row).split(' · '); return <span className="inline-flex flex-col whitespace-nowrap max-sm:flex-row max-sm:gap-1.5"><span>{number}</span>{extension && <span className="font-normal text-muted-foreground">{extension}</span>}</span>; } },
       { key: 'here', label: 'Here', cell: row => <span className="flex flex-col">{rcHere(row)}{row.known && <span className="text-xs text-muted-foreground">Known: {row.known.note}{row.known.by ? ` · ${row.known.by}` : ''}, <LocalTime iso={row.known.at} format="date"/></span>}</span> },
@@ -149,7 +149,7 @@ export function RcComparePage({ data, what, from }: { data: RcCompare; what: str
           {/* A phone picks the list here; its tabs would scroll out of sight (RcComparePhoneScreen). */}
           <TabsSelect id="rc-show" value={tab} onValueChange={setTab} items={tabs}/>
           <Input id="rc-search" label="Search" placeholder="Number, extension or person" width="md" value={search} onChange={event => setSearch(event.currentTarget.value)}/>
-          {tile && tab === 'look' && <Button asChild size="sm" variant="outline"><Link href={`/it/accounts-register/ringcentral#${LIST}`} scroll={false}>Showing {tile.label.charAt(0).toLowerCase() + tile.label.slice(1)}: show all</Link></Button>}
+          {tile && tab === 'look' && <Button asChild size="sm" variant="outline" className="max-sm:min-h-10"><Link href={`/it/accounts-register/ringcentral#${LIST}`} scroll={false}>Showing {tile.label.replace(/^In RingCentral, /, '').replace(/^./, letter => letter.toLowerCase())}: show all</Link></Button>}
         </div>
         <Tabs label="Compared with RingCentral" value={tab} onValueChange={setTab} className="px-4 sm:px-5 max-sm:[&_[role=tablist]]:hidden" items={tabs}
           panels={{ look: table(lists.look, 'Differences between the workspace and RingCentral'), known: table(lists.known, 'Differences marked as known'),

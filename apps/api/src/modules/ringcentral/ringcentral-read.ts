@@ -46,6 +46,23 @@ export const otherCompany = (email: string | null, domain: string | undefined) =
 /** The MC a number or email is expected to be at: the person's open account there, else the MC with the email's Google domain. The one rule, for a checklist and for Compared with RingCentral. */
 export const expectedMc = (accounts: OpenMcAccount[], domains: Map<string, { id: string; name: string }>, target: Target) =>
   openAccountMc(accounts, target) ?? (target.email ? domains.get(target.email.slice(target.email.lastIndexOf('@') + 1)) ?? null : null);
+/** The company emails recorded with each person's own number, by person: never an account at another company's, whose number is at that company. */
+export function ownEmailsOf(accounts: { kind: string; value: string; holders: { memberId: string; sources: string[] }[] }[]): Map<string, string[]> {
+  const own = new Map<string, string[]>();
+  for (const account of accounts) if (account.kind === 'EMAIL') for (const holder of account.holders) if (ownNumber(holder)) own.set(holder.memberId, [...own.get(holder.memberId) ?? [], account.value.trim().toLowerCase()]);
+  return own;
+}
+const ownNumber = (holder: { sources: string[] }) => holder.sources.some(source => source !== 'OTHER_COMPANY');
+/** The emails that say where this holder's number is. One held only through an account at another company is at that company, whatever their own email's. */
+export const emailsWith = (holder: { memberId: string; sources: string[] }, ownEmails: Map<string, string[]>) => ownNumber(holder) ? ownEmails.get(holder.memberId) ?? [] : [];
+/** expectedMc for a number of the Accounts register, by the first of its holders that says. Compared with RingCentral and the register's Company filter ask it alike. */
+export function expectedFor(numberKey: string, holders: { memberId: string; sources: string[] }[], { openAt, domains, ownEmails }: { openAt: Map<string, OpenMcAccount[]>; domains: Map<string, { id: string; name: string }>; ownEmails: Map<string, string[]> }) {
+  for (const holder of holders) for (const email of [null, ...emailsWith(holder, ownEmails)]) {
+    const mc = expectedMc(openAt.get(holder.memberId) ?? [], domains, { numberKey, email });
+    if (mc) return mc;
+  }
+  return null;
+}
 /**
  * When neither an account nor a domain says whose an email is: the one MC whose last read has a user with it, of the accounts (having) that
  * do. In two of them, nobody knows. The one rule, for a checklist and for Compared with RingCentral.
