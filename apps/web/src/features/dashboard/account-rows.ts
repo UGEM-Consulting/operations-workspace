@@ -1,0 +1,12 @@
+import type { AccountsNeedYou } from '../../lib/api-schemas.ts';
+import { listHref } from '../it/register-link.ts';
+
+export interface AccountRow { key: 'google-left' | 'rc-left' | 'by-hand'; title: string; detail: string; href: string; action: string }
+const left = (count: number) => count === 1 ? 'someone who left' : 'people who left';
+/** Section 99 slice 4: Needs you's rows for accounts of people who left. on: still on, by the last reads (urgent); byHand: no read can check them. */
+export function accountRows({ google, ringcentral, byHand }: Pick<AccountsNeedYou, 'google' | 'ringcentral' | 'byHand'>): { on: AccountRow[]; byHand: AccountRow[] } {
+  return {
+    on: [...(google ? [{ key: 'google-left' as const, title: `${google} Google ${google === 1 ? 'account' : 'accounts'} still active for ${left(google)}`, detail: `They may still be able to sign in and read mail. The register says what to do${google === 1 ? '' : ' with each'}.`, href: listHref('STILL_ON'), action: 'Open' }] : []),
+      ...(ringcentral ? [{ key: 'rc-left' as const, title: `${ringcentral} ${ringcentral === 1 ? 'number' : 'numbers'} still enabled in RingCentral for ${left(ringcentral)}`, detail: 'They may still be able to call and text. Disable the user in the Admin Portal.', href: '/it/accounts-register/ringcentral?what=left', action: 'Open' }] : [])],
+    byHand: byHand ? [{ key: 'by-hand', title: `${byHand} ${byHand === 1 ? 'account' : 'accounts'} of ${left(byHand)} to check by hand`, detail: `The workspace can’t see whether ${byHand === 1 ? 'it is' : 'they are'} off`, href: listHref('BY_HAND'), action: 'Open' }] : [] };
+}

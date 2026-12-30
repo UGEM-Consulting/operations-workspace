@@ -1,5 +1,5 @@
 import { apiRequest } from '@/lib/auth';
-import { itTasksSchema, needsYouJobsSchema, needsYouSchema, rcStatusSchema, readResponse, staffSecuritySchema, type NeedsYou, type NeedsYouJobs, type StaffSecurity } from '@/lib/api-schemas';
+import { accountsNeedYouSchema, itTasksSchema, needsYouJobsSchema, needsYouSchema, rcStatusSchema, readResponse, staffSecuritySchema, type AccountsNeedYou, type NeedsYou, type NeedsYouJobs, type StaffSecurity } from '@/lib/api-schemas';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
 import { dayLabel } from '@/lib/navigation';
 import type { RcStatus } from '@/features/ringcentral/types';
@@ -15,6 +15,13 @@ async function read<T>(path: string, schema?: Parameters<typeof readResponse>[2]
   // Each part is extra: an answer it can't read (a newer or older API) leaves that part out instead of failing the home page.
   return response?.ok ? readResponse<T>(response, path, schema).catch(() => null) : null;
 }
+/** Section 99 slice 4. An older API, or a failure, leaves the row RingCentral's own page counts. */
+async function leftAccounts(): Promise<AccountsNeedYou | null> {
+  const answer = await read<AccountsNeedYou>('accounts-register/needs-you', accountsNeedYouSchema);
+  if (answer) return answer;
+  const ringcentral = await read<RcStatus>('ringcentral/status', rcStatusSchema);
+  return ringcentral && { google: 0, ringcentral: ringcentral.leftEnabled, byHand: 0 };
+}
 interface DispatchCounts { leaving: number; onLeave: number; nextLastDay: string | null; nextBack: string | null; seatAsks?: number }
 type Stats = ItTasks['stats'];
 const ALL_KINDS = 'pageSize=1&signIns=1&leave=1&accounts=1&seats=1&help=1';
@@ -25,19 +32,19 @@ const ALL_KINDS = 'pageSize=1&signIns=1&leave=1&accounts=1&seats=1&help=1';
  * A part that can't load is left out, never shown as zero.
  */
 export async function AdminItHome({ userId, firstName, admin, reviews: showReviews, dispatch: showDispatch }: { userId: string; firstName: string; admin: boolean; reviews: boolean; dispatch: boolean }) {
-  const [needs, security, tasks, reviews, dispatch, ringcentral, jobs] = await Promise.all([
+  const [needs, security, tasks, reviews, dispatch, left, jobs] = await Promise.all([
     read<NeedsYou>('it/tasks/needs-you', needsYouSchema),
     admin ? read<StaffSecurity>('security', staffSecuritySchema) : Promise.resolve(null),
     // An older API refuses the newer kinds (400): ask again with only the original ones.
     read<ItTasks>(`it/tasks?${ALL_KINDS}`, itTasksSchema).then(answer => answer ?? read<ItTasks>('it/tasks?pageSize=1', itTasksSchema)),
     showReviews ? read<ReviewSummary>('onboarding/summary') : Promise.resolve(null),
     showDispatch ? read<DispatchCounts>('dispatch/summary') : Promise.resolve(null),
-    read<RcStatus>('ringcentral/status', rcStatusSchema),
+    leftAccounts(),
     admin ? read<NeedsYouJobs>('system-health/needs-you', needsYouJobsSchema) : Promise.resolve(null)]);
   const stats: Stats | null = tasks?.stats ?? null;
   const undelivered = needs?.messages ? undeliveredTotal(needs.messages, jobs?.waiting) : null;
   const it = (view: string) => `/it/tasks?view=${view}`;
-  const rows = needsYouRows(needs, security, ringcentral?.leftEnabled, jobs?.jobs, jobs?.waiting);
+  const rows = needsYouRows(needs, security, left, jobs?.jobs, jobs?.waiting);
   return <div className="space-y-6">
     <PageHeader title={`Welcome back, ${firstName}`} description="Everything waiting for IT and administration, most urgent first." />
     {stats && <section aria-label="IT at a glance" className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">

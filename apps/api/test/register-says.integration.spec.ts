@@ -111,6 +111,11 @@ integration('The register with what Google and RingCentral say (disposable Postg
     await removal(casey, 'casey', true, '(555) 010-0144'); await removal(noa, 'noa', false); expect(kai).toBeTruthy();
     const { rows, line, extras } = await answer();
     const compared = [...(await google.compare(admin)).rows.filter(row => row.kind === 'LEFT_ACTIVE').map(row => `EMAIL:${row.email}`), ...(await rc.compare(admin)).rows.filter(row => row.kind === 'LEFT_ENABLED').map(row => row.key)].filter(id => id.includes(DOMAIN) || id.startsWith('5550100') || id.startsWith('62'));
+    // And the home page counts what each page then lists.
+    const home = await says.needsYou(admin), leftEnabled = (await rc.compare(admin)).rows.filter(row => row.kind === 'LEFT_ENABLED' && !row.known).length;
+    expect(home).toEqual({ google: (await google.compare(admin)).rows.filter(row => row.kind === 'LEFT_ACTIVE' && !row.known).length, ringcentral: leftEnabled, byHand: (await answer()).lists.find(entry => entry.key === 'BY_HAND')?.rows.length ?? 0 });
+    // Casey twice (a second number), and Noa's own user once.
+    expect((await rc.status(admin)).leftEnabled).toBe(leftEnabled); expect(leftEnabled).toBeGreaterThanOrEqual(3); expect(home.google).toBeGreaterThanOrEqual(2);
     // Each by the account it is: an extra by its row there, a number by its digits, an own user by its number's row.
     expect(compared).toHaveLength(5); expect(rows.STILL_ON.map(id => id.replace(/^EXTRA:.*:/, '').replace(/^NUMBER:5550100145$/, '6202').replace(/^NUMBER:/, '')).sort()).toEqual([...compared].sort());
     // A finished removal lists it, and it is on: flagged again, and never offered as a company mailbox.
@@ -177,6 +182,7 @@ integration('The register with what Google and RingCentral say (disposable Postg
     await person('Drew', { number: '(555) 010-0145' }); await inRc('6202', 'drew', 'Disabled', '5550100145');
     const normal = await answer(); expect(normal.extras).toHaveLength(1);
     const seen = await answer({ ...admin, emergency: true } as User);
+    const home = await says.needsYou(admin); expect(home.ringcentral).toBeGreaterThanOrEqual(2); expect(await says.needsYou({ ...admin, emergency: true } as User)).toEqual({ google: home.google, ringcentral: 0, byHand: seen.counts.byHand });
     expect(seen.line('NUMBER:5550100144')).toEqual(expect.objectContaining({ list: 'NUMBERS_OPEN', state: null, read: null, unread: null, known: null, account: null, button: null, menu: [] }));
     expect(seen.line(email('casey'))).toMatchObject({ list: 'STILL_ON', button: 'COMPARE', menu: [] }); expect(seen.extras).toEqual([]);
     expect([...seen.reads, ...seen.exceptions].map(one => one.service)).not.toContain('RINGCENTRAL'); expect(seen.list.canChange).toBe(false);
@@ -460,7 +466,7 @@ integration('The register with what Google and RingCentral say (disposable Postg
   });
 
   it('Check by hand and Records to correct hold seats, two holders and accounts over their seats, and the counts leave out what is marked as known', async () => {
-    const before = (await answer()).counts, casey = await person('Casey', { leftDays: 9 }); await person('Drew', { email: 'drew@lakeside.example.test' }); await inGoogle('casey');
+    const homeBefore = await says.needsYou(admin), before = (await answer()).counts, casey = await person('Casey', { leftDays: 9 }); await person('Drew', { email: 'drew@lakeside.example.test' }); await inGoogle('casey');
     const riley = await person('Riley', { status: 'ACTIVE', email: `desk@${DOMAIN}` }), kai = await person('Kai', { status: 'ACTIVE', email: `desk@${DOMAIN}` });
     const [board] = await db.query(`INSERT INTO load_board_accounts (provider, name, "nameKey", "paidSeats") VALUES ('DAT', '${LAST} DAT', 'regsays dat', 2) RETURNING id`);
     for (const [who, address] of [[casey, 'casey.board'], [riley, 'casey'], [kai, 'kai.board']]) await db.query(`INSERT INTO member_load_board_seats ("memberId","accountId","signInEmail","startedAt") VALUES ($1,$2,$3,now() - interval '5 days')`, [who, board.id, `${address}@${DOMAIN}`]);
@@ -468,9 +474,12 @@ integration('The register with what Google and RingCentral say (disposable Postg
     expect(found.lists.find(entry => entry.key === 'BY_HAND')!.rows.filter(row => row.id === seat.id || row.id.includes('drew@lakeside'))).toEqual([{ type: 'SEAT', id: seat.id }, { type: 'ACCOUNT', id: 'EMAIL:drew@lakeside.example.test' }]);
     expect(found.rows.FIX).toEqual([email('desk'), board.id]); expect(found.line(email('casey'))!.signsIn).toEqual([{ name: `Riley ${LAST}`, board: `${LAST} DAT` }]);
     expect(found.counts).toEqual({ ...before, stillOn: before.stillOn + 1, byHand: before.byHand + 2, fix: before.fix + 2 });
+    // On the home page a seat counts as one to check; two holders and seats over the number never do.
+    expect(await says.needsYou(admin)).toEqual({ ...homeBefore, google: homeBefore.google + 1, byHand: homeBefore.byHand + 2 });
     const row = (await google.compare(admin)).rows.find(one => one.email === `casey@${DOMAIN}`)! as { email: string; fingerprint?: string; seen?: string };
     await db.query(`INSERT INTO google_known (kind,"valueKey",fingerprint,note,"markedBy","connectionId") VALUES ('LEFT_ACTIVE',$1,$2,'kept for a vendor',$3,$4)`, [row.email, row.fingerprint ?? row.seen, admin.id, connection]);
     expect((await answer()).counts).toMatchObject({ stillOn: before.stillOn, marked: before.marked + 1 });
+    expect((await says.needsYou(admin)).google).toBe(homeBefore.google);
   });
 
   it('dates what rests on an old read, and says which accounts can’t be read', async () => {

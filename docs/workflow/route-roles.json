@@ -787,6 +787,7 @@
   "IT_SPECIALIST": [
     "GET /api/access/:page",
     "GET /api/accounts-register",
+    "GET /api/accounts-register/needs-you",
     "GET /api/accounts-register/says",
     "GET /api/auth/google",
     "GET /api/auth/google/setup",
@@ -1489,6 +1490,7 @@
   "SYSTEM_ADMIN": [
     "GET /api/access/:page",
     "GET /api/accounts-register",
+    "GET /api/accounts-register/needs-you",
     "GET /api/accounts-register/says",
     "GET /api/accounts-register/turning-off/:service/:connection/:how",
     "GET /api/announcements",

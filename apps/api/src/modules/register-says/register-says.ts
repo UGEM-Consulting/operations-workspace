@@ -159,6 +159,15 @@ export function without(service: ServiceSays, account: string, removed: boolean)
 export class RegisterSaysService {
   constructor(private readonly register: AccountsRegisterService, private readonly google: GoogleChecksService, private readonly ringcentral: RingCentralCompareService) {}
   async says(user: User, now = new Date()) { return (await this.read(user, now)).answer; }
+  /**
+   * Slice 4: Needs you on IT's home, from the same one read, so each number is the one its page then shows. google: the emails in
+   * Still on; ringcentral: the rows of Compared with RingCentral's own list, a leaver's own user once; byHand: that list.
+   * What is marked as known isn't counted.
+   */
+  async needsYou(user: User, now = new Date()): Promise<{ google: number; ringcentral: number; byHand: number }> {
+    const { rc, answer: { says } } = await this.read(user, now);
+    return { google: says.lines.filter(line => line.list === 'STILL_ON' && line.id.startsWith('EMAIL:') && !line.known).length, ringcentral: (rc?.extra ?? []).filter(item => !item.ended && !item.known).length, byHand: says.counts.byHand };
+  }
   private async inputs(user: User) {
     const read = await this.register.register();
     // MCs' RingCentral isn't the emergency administrator's to see: nothing of it is asked for, so nothing can be answered.
@@ -235,7 +244,7 @@ export class RegisterSaysService {
     const accounts = list.accounts.map(account => !list.canChange || account.state === 'CLOSED' && !['CLOSE', 'CLOSE_RECORD'].includes(lineBy.get(idOf(account))?.button ?? '') ? { ...account, closing: null }
       // What the reads say of each email or number a window names: only that it is off, and how.
       : { ...account, closing: account.closing && { ...account.closing, values: account.closing.values.map(value => { const says = half(value); return { ...value, read: says, state: says === 'OFF' ? said(value.kind, value.value)?.state ?? null : null }; }) } });
-    return { others, answer: { ...list, accounts, says: { lists, lines, extras, counts: { stillOn: stillOn.length - marked, marked, numbersOpen: inList('NUMBERS_OPEN').length, byHand: byHand.length, fix: fix.length }, reads, exceptions, oldReads } } };
+    return { others, rc, answer: { ...list, accounts, says: { lists, lines, extras, counts: { stillOn: stillOn.length - marked, marked, numbersOpen: inList('NUMBERS_OPEN').length, byHand: byHand.length, fix: fix.length }, reads, exceptions, oldReads } } };
   }
   /**
    * Before a connection's checks go off, or it is removed: whose accounts it read are still on, and how many the register then moves to
@@ -278,6 +287,7 @@ export class RegisterSaysService {
 export class RegisterSaysController {
   constructor(private readonly service: RegisterSaysService) {}
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Get('says') says(@Req() req: AuthRequest) { return this.service.says(req.currentUser); }
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Get('needs-you') needsYou(@Req() req: AuthRequest) { return this.service.needsYou(req.currentUser); }
   /** Asked when the switch goes off or Remove opens, never with the Settings page. main: the main company's Google. */
   @Roles(Role.SYSTEM_ADMIN) @Get('turning-off/:service/:connection/:how') turningOff(@Req() req: AuthRequest, @Param('service') service: string, @Param('connection') connection: string, @Param('how') how: string) {
     const main = service === 'google' && connection === 'main' && how === 'checks';

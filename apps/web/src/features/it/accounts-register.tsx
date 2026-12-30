@@ -14,6 +14,7 @@ import { Badge, type StatusTone } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { Tabs, TabsSelect } from '@/components/ui/tabs';
 import { focusRow, rowButton } from '@/components/row-focus';
+import { listId } from './register-link';
 import { csvCell } from '@/features/dispatch/existing-csv';
 import { seatState, seatWords } from '@/features/load-boards/seat-count';
 import type { AccountsRegister, RegisterSays } from '@/lib/api-schemas';
@@ -75,6 +76,9 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     next.current = null;
     if (ids && (!at || at === document.body)) focusRow(ids, LIST);
   }, [data]);
+  // Opened from Needs you or the window before checks go off: that list's title has the focus (a headingRef makes a title focusable).
+  const landing = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (window.location.hash.startsWith(`#${listId('')}`)) document.getElementById(window.location.hash.slice(1))?.focus({ preventScroll: true }); }, []);
   // Refused because an open removal lists it: once the list is fresh, the dialog leads there.
   const fresh = refused && (asking?.as === 'close' || asking?.as === 'record') ? data.accounts.find(account => accountId(account) === asking.row) : undefined, toRemoval = fresh?.reason === 'ON_REMOVAL' || fresh?.reason === 'USED_HERE' ? fresh.removalId : null;
   // Refused: the save button is gone, so the dialog's last button gets the focus: Close, or Open removal.
@@ -213,7 +217,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
       {/* A phone picks the list here; its tabs would scroll out of sight (RegisterPhoneScreen). */}
       <TabsSelect id="register-show" value={tab} onValueChange={setTab} items={tabs} />
       <Tabs label="Accounts register" value={tab} onValueChange={setTab} className="max-sm:[&_[role=tablist]]:hidden" items={tabs} panels={{
-        attention: says ? <div className="space-y-5">{reads}{lists.map(entry => <Card key={entry.key} id={`reg-list-${entry.key}`} className="scroll-mt-20"><CardHeader title={`${listTitle(entry.key)} (${entry.found.length})`} description={listText({ key: entry.key, rows: entry.found }, !canChange)} />{listTable(entry.found, listTitle(entry.key))}</Card>)}
+        attention: says ? <div className="space-y-5">{reads}{lists.map(entry => <Card key={entry.key}><CardHeader headingRef={landing} headingId={listId(entry.key)} title={`${listTitle(entry.key)} (${entry.found.length})`} description={listText({ key: entry.key, rows: entry.found }, !canChange)} />{listTable(entry.found, listTitle(entry.key))}</Card>)}
           {!lists.length && <Card>{nothing}</Card>}{alert?.tone !== 'success' && uncheckedList}</div> : <div className="space-y-4"><Card><CardHeader title="Needs attention" description="Still open for someone who left, used with no owner, held by 2 or more people, or more sign-ins than seats." />
           {(found.attention.length > 0 || found.over.length + found.seats.length === 0) && accountTable(found.attention, 'Needs attention', true)}
           {found.over.length + found.seats.length > 0 && <ul aria-label="Load boards" className={found.attention.length ? undefined : 'mt-3'}>

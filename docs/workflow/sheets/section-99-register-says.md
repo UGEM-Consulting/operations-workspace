@@ -1,6 +1,6 @@
 # Section 99: Accounts register, what Google and RingCentral say
 
-**Status:** approved by the user Dec 29, 2026, with all nine defaults. Slices 1, 2 and 3 are on dev (Dec 29); the window before checks go off is built after them, on its own branch. The first group (what the reads say, the lists, the home page) was reviewed first; the user then asked for all the groups, and what "Record as closed" means.
+**Status:** approved by the user Dec 29, 2026, with all nine defaults. Slices 1, 2 and 3 are on dev (Dec 29); the window before checks go off is on dev too (Dec 30). Slice 4 is built (Dec 30), not merged. The first group (what the reads say, the lists, the home page) was reviewed first; the user then asked for all the groups, and what "Record as closed" means.
 
 **Why:** the user looked for an email the register called "Still open for someone who left" and Google no longer had it. The workspace already knew: its hourly read of Google said so, but only on Compared with Google. The review of the register on Dec 29 gave nine improvements in three groups: make it tell you (what the reads say, the home page, urgent rows first), make it easier to look things up (extensions, a filter by company, one person's accounts), and catch what it misses (nothing recorded, load board sign-ins with a leaver's email, replaced accounts and ones turned off early).
 
@@ -194,6 +194,7 @@ An account at another company is one record on the person's page. While it is op
 | "1 number still enabled in RingCentral for someone who left" (red) | as today, and a leaver's user that is on without a number of its own, once per user | Compared with RingCentral, as today |
 | "2 accounts of people who left to check by hand" (amber) | everything in Check by hand, not marked as known | the register, at that list |
 
+- **As built:** one route, GET accounts-register/needs-you, answers the three counts from one read of the register, so each number is the one its page then shows. An older API has no such route: the RingCentral row then shows as before, alone.
 - An account an open removal lists is counted too. The home page shows a removal only when it is overdue, due today or blocked, so leaving these out could hide an account that is still on.
 - Under the Google row: "They may still be able to sign in and read mail. The register says what to do with each." In the register, when Still on holds an account people here still use, the list's text says "Turn each one off in Google or RingCentral, unless its row says people here still use it."
 - The register opens with the focus on that list's heading. If the list is empty by then, it opens as usual.

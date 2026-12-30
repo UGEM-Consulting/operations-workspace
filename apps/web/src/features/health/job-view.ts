@@ -139,17 +139,17 @@ export const undeliveredRows = (boxes: { outbox: string; failed: number; stuck: 
 /** The morning plan never gets the jobs' row or one with only waiting messages, so with nothing else in Needs you there is nothing to plan. */
 export const rowsToPlan = <T extends Keyed>(rows: T[]) => rows.filter(row => row.key !== JOBS_ROW && !row.key.startsWith(WAITING_ROW));
 /**
- * Whether Claude would get any row: two-step verification (worked out on the page), leavers in RingCentral and locks after wrong
- * passwords (sections 85 and 92) are never sent, so they alone give nothing to plan.
+ * Whether Claude would get any row: two-step verification (worked out on the page), accounts of people who left and locks after wrong
+ * passwords (sections 85, 99 and 92) are never sent, so they alone give nothing to plan.
  */
-export const canPlan = (rows: Keyed[]) => rowsToPlan(rows).some(row => row.key !== 'mfa' && row.key !== 'rc-left' && !row.key.startsWith('passwords-'));
+export const canPlan = (rows: Keyed[]) => rowsToPlan(rows).some(row => !['mfa', 'google-left', 'rc-left', 'by-hand'].includes(row.key) && !row.key.startsWith('passwords-'));
 /** The Needs you card's text, in the order its rows come. jobs: how many the row counts; loaded: whether IT's own list could be read. */
 export function needsYouText(rows: Keyed[], jobs = 1, loaded = true) {
   const one = jobs === 1, first = rows[0]?.key === JOBS_ROW;
   if (!loaded) return `${one ? 'A background job needs' : 'Background jobs need'} a look. The rest of this list couldn’t be loaded.`;
   if (!rows.length) return 'Nothing overdue, due today or blocked.';
   if (first && rows.length === 1) return `Nothing overdue, due today or blocked, but ${one ? 'a background job needs' : 'background jobs need'} a look.`;
-  return first ? 'Background jobs first, then overdue, due today, blocked, messages that didn’t go and security.' : 'Overdue first, then due today, blocked, messages that didn’t go and security.';
+  return `${first ? 'Background jobs first, then overdue, ' : 'Overdue first, then '}accounts still on for people who left, due today, blocked, accounts to check by hand, messages that didn’t go and security.`;
 }
 
 /** Section 93 slice 4: one line under Alerts that reached nobody. */
