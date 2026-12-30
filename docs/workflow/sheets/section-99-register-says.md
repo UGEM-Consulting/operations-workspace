@@ -1,6 +1,6 @@
 # Section 99: Accounts register, what Google and RingCentral say
 
-**Status:** approved by the user Dec 29, 2026, with all nine defaults. Slices 1, 2 and 3 are on dev (Dec 29); the window before checks go off is on dev too (Dec 30). Slice 4 is on dev (Dec 30). Slice 5 is built (Dec 30), not merged. The first group (what the reads say, the lists, the home page) was reviewed first; the user then asked for all the groups, and what "Record as closed" means.
+**Status:** approved by the user Dec 29, 2026, with all nine defaults. Slices 1, 2 and 3 are on dev (Dec 29); the window before checks go off is on dev too (Dec 30). Slice 4 is on dev (Dec 30). Slice 5 is on dev (Dec 30). The first group (what the reads say, the lists, the home page) was reviewed first; the user then asked for all the groups, and what "Record as closed" means.
 
 **Why:** the user looked for an email the register called "Still open for someone who left" and Google no longer had it. The workspace already knew: its hourly read of Google said so, but only on Compared with Google. The review of the register on Dec 29 gave nine improvements in three groups: make it tell you (what the reads say, the home page, urgent rows first), make it easier to look things up (extensions, a filter by company, one person's accounts), and catch what it misses (nothing recorded, load board sign-ins with a leaver's email, replaced accounts and ones turned off early).
 
