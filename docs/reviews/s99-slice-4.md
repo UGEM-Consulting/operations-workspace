@@ -11,3 +11,6 @@ Range 6742ce6d..c8795008, Dec 30, 2026. Reviewers: engineer (with the architect'
 5. S99-4-5 wording (Later): Still on counted accounts marked as known without saying so, unlike the home row. Now: fixed.
 6. S99-4-6 test-gap (Later): Google on an open removal wasn’t tested in the home count. Now: fixed.
 7. S99-4-7 test-gap (Later): The order and colour of Needs you’s rows have no automated test. Now: later: needsYouRows is in a page file the web’s tests can’t load.
+
+## Pass 2 (c8795008..fb2ef4db)
+Engineer and tests: every finding is fixed, nothing new broke. One Later, fixed: the "marked as known" words were tested for a leaver's own user only, now for an email too.
