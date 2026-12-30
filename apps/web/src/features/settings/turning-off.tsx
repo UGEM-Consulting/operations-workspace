@@ -4,6 +4,7 @@ import { Alert } from '@/components/ui/alert';
 import { LocalTime } from '@/components/ui/local-time';
 import { readApi } from '@/lib/client-api';
 import { turningOffSchema, type TurningOff } from '@/lib/api-schemas';
+import { listHref } from '@/features/it/register-link';
 import { heardWords, restWords, rowWords, stillOnText, stillOnTitle, type Service } from './turning-off-words';
 
 type Asked = { key: string; answer: TurningOff | null };
@@ -24,7 +25,7 @@ export function useTurningOff(path: string | null): { waiting: boolean; failed: 
 }
 
 function RegisterLink({ children }: { children: ReactNode }) {
-  return <a href="/it/accounts-register#reg-list-STILL_ON" target="_blank" rel="noopener" className="inline-block underline underline-offset-4 max-sm:min-h-10">{children} (opens in a new tab)</a>;
+  return <a href={listHref('STILL_ON')} target="_blank" rel="noopener" className="inline-block underline underline-offset-4 max-sm:min-h-10">{children} (opens in a new tab)</a>;
 }
 /** What the window says first: who is still on, then how many go to Check by hand. Nothing when it changes nothing. id: linked to the window, so it is heard as it opens. */
 export function TurningOffWords({ id, service, failed, answer, removed = false }: { id: string; service: Service; failed: boolean; answer: TurningOff | null; removed?: boolean }) {

@@ -14,7 +14,7 @@ import { securityHistory } from './security.ts';
 import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
-import { accountsRegisterSays, turningOff } from './register-says.ts';
+import { accountsNeedYou, accountsRegisterSays, turningOff } from './register-says.ts';
 import { googleCheck, googleCompare, googleConnection, googleConnections, googleSettings, googleStatus } from './google.ts';
 import { rcCheck, rcCompare, rcConnection, rcConnections, rcRead, rcReadAll } from './ringcentral.ts';
 import { dispatchReport, insuranceReport, itReport, overviewReport, safetyReport } from './reports.ts';
@@ -159,6 +159,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['system-health', ['SYSTEM_ADMIN'], () => systemHealth()],
   ['system-health/needs-you', ['SYSTEM_ADMIN'], () => ({ jobs: systemHealth().jobs.filter(job => job.needsLook), waiting: [{ outbox: 'SAFETY', waiting: 4, inJobs: true }] })],
   ['accounts-register', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => withMemberLinks(accountsRegister(), role)],
+  ['accounts-register/needs-you', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => accountsNeedYou(role)],
   ['accounts-register/says', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => withMemberLinks(accountsRegisterSays(role), role)],
   ['accounts-register/turning-off/:id/:id/:id', ['SYSTEM_ADMIN'], ({ params }) => turningOff(params[0], params[1], params[2])],
   // Section 71 part 2: Google Workspace read-only checks.
