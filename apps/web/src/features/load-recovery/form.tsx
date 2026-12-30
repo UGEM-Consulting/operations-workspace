@@ -2,15 +2,14 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { PageCrumb, useUnsavedChanges } from '@/components/shell-context';
+import { Plus } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
+import { EmptyState } from '@/components/ui/feedback';
 import { Input, RadioGroup, Select, Textarea } from '@/components/ui/field';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { useToast } from '@/components/ui/toast';
-import { PageHeader } from '@/components/workspace-ui';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { busyWords, FORM_ORDER, formProblems, PROBLEMS, REASON_HINT, REASONS, type Choice, type RecoveryOptions, type RecoveryRow, type RecoveryWarnings } from './types';
 
@@ -129,44 +128,42 @@ export function Refusal({ message, reload = false }: { message: string; /** The 
 export const isStale = (failure: unknown) => failure instanceof ApiError && failure.kind === 'conflict';
 
 const WORDS = {
-  new: { title: 'New load recovery', description: 'You become its recovery manager. The Load recovery group in Telegram gets a message.', leave: 'Leave without starting this load recovery? What you entered isn’t saved.', path: 'load-recoveries', done: 'started', failed: 'It couldn’t be started.', submit: 'Start load recovery', sending: 'Starting…' },
-  report: { title: 'Report a stopped load', description: 'Recovery managers are told in Telegram. In an emergency, call them.', leave: 'Leave without sending this report? What you entered isn’t saved.', path: 'load-recoveries/report', done: 'reported', failed: 'The report couldn’t be sent.', submit: 'Send report', sending: 'Sending…' } } as const;
-/** New load recovery: whoever starts it is its recovery manager. */
-export const NewLoadRecovery = ({ options }: { options: RecoveryOptions }) => <StartForm options={options} mode="new" />;
-/** Report a stopped load (LrReportScreen): it waits as New until a recovery manager starts on it. */
-export const ReportStoppedLoad = ({ options }: { options: RecoveryOptions }) => <StartForm options={options} mode="report" />;
-function StartForm({ options, mode }: { options: RecoveryOptions; mode: 'new' | 'report' }) {
+  new: { title: 'New load recovery', description: 'You become its recovery manager. The Load recovery group in Telegram gets a message.', path: 'load-recoveries', done: 'started', failed: 'It couldn’t be started.', submit: 'Start load recovery', sending: 'Starting…' },
+  report: { title: 'Report a stopped load', description: 'Recovery managers are told in Telegram. In an emergency, call them.', path: 'load-recoveries/report', done: 'reported', failed: 'The report couldn’t be sent.', submit: 'Send report', sending: 'Sending…' } } as const;
+/** The list's main button and its window: New load recovery, whose starter is its recovery manager, or for those who only read, Report a stopped load (LrReportScreen), which waits as New. */
+export function StartRecovery({ options }: { options: RecoveryOptions }) {
+  const [open, setOpen] = useState(false), mode = options.reader ? 'report' : 'new', { title } = WORDS[mode], close = () => setOpen(false);
+  return <><Button type="button" onClick={() => setOpen(true)}><Plus aria-hidden="true" className="size-4" />{title}</Button>
+    {open && (options.needsDispatcher && !options.dispatchers.length
+      // A team lead's report needs one of their dispatchers: without any, the form could never be sent.
+      ? <Dialog open onClose={close} closeLabel="Close" title={title}><EmptyState compact title="You have no dispatchers to report for" description="A report needs an active dispatcher from a team you lead. Call a recovery manager, or ask a dispatch manager to report this load." /></Dialog>
+      : <StartDialog options={options} mode={mode} onClose={close} />)}</>;
+}
+/** The dialog asks before closing with changes. */
+function StartDialog({ options, mode, onClose }: { options: RecoveryOptions; mode: 'new' | 'report'; onClose: () => void }) {
   const words = WORDS[mode];
   const router = useRouter(), toast = useToast(), form = useRef<HTMLFormElement>(null), state = useRecoveryForm(form, mode, undefined, options.needsDispatcher);
-  const [changed, setChanged] = useState(false), [pending, setPending] = useState(false), [saved, setSaved] = useState(false), [error, setError] = useState('');
-  useUnsavedChanges(changed && !pending && !saved, words.leave);
+  const [pending, setPending] = useState(false), [error, setError] = useState('');
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (pending || saved) return;
+    if (pending) return;
     setError('');
     const values = state.check();
     if (!values) return;
     setPending(true);
     try {
       const { id, numberLabel } = await mutate<{ id: string; numberLabel: string }>(words.path, 'POST', bodyOf(values));
-      setSaved(true); toast({ title: `${numberLabel} ${words.done}` }); router.push(`/load-recovery/${id}`);
+      toast({ title: `${numberLabel} ${words.done}` }); onClose(); router.push(`/load-recovery/${id}`);
     } catch (failure) { setError(errorMessage(failure, `${words.failed} Your entries are kept. Try again.`)); }
     finally { setPending(false); }
   }
-  return <div className="space-y-6">
-    <PageCrumb label={words.title} />
-    <PageHeader title={words.title} description={words.description} />
-    <Card className="max-w-2xl p-4 sm:p-5">
-      <form ref={form} noValidate className="space-y-5" onSubmit={submit} onChange={event => { setChanged(true); state.typed(event); }}>
-        <Fields options={options} mode={mode} errors={state.errors} problem={state.problem} setProblem={state.setProblem} />
-        <div role="status" className="space-y-3 empty:sr-only"><RecoveryWarningList warnings={state.warnings} inForm={mode} /></div>
-        <Refusal message={error} />
-        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end"><Button asChild variant="outline"><Link href="/load-recovery">Cancel</Link></Button>
-          <Button type="submit" disabled={pending || saved}>{pending || saved ? words.sending : words.submit}</Button></div>
-        <PendingHint pending={pending} />
-      </form>
-    </Card>
-  </div>;
+  return <Dialog open onClose={onClose} busy={pending} title={words.title} description={words.description} actions={<Button type="submit" form="start-recovery" disabled={pending}>{pending ? words.sending : words.submit}</Button>}>
+    <form id="start-recovery" ref={form} noValidate className="space-y-5" onSubmit={submit} onChange={state.typed}>
+      <Fields options={options} mode={mode} errors={state.errors} problem={state.problem} setProblem={state.setProblem} />
+      <div role="status" className="space-y-3 empty:sr-only"><RecoveryWarningList warnings={state.warnings} inForm={mode} /></div>
+      <Refusal message={error} /><PendingHint pending={pending} />
+    </form>
+  </Dialog>;
 }
 
 /** Edit details: everything typed but the places. The dialog asks before closing with changes. */
