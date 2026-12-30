@@ -19,9 +19,9 @@ function rowFor(item: RecoveryRow, role: string): ReaderRow {
 function eventsFor(item: RecoveryRow, role: string): ReaderEvent[] {
   const again = history(item).find(event => event.kind === 'FIRST_STOPPED_AGAIN')?.id;
   return history(item).filter(event => KINDS.includes(event.kind) && (event.kind !== 'NOTE' || event.shared)).map(event => {
-    const asked = isSafety(role) && event.metadata.safetyOk === true, { problem, to } = event.metadata;
-    return { id: event.id, kind: event.kind, by: event.by, own: role === 'DISPATCHER_MANAGER' && event.by === staffName('manager'), createdAt: event.createdAt, body: event.kind === 'NOTE' ? event.body : null, shared: event.shared, driver: event.driver ?? null, safety: asked ? event.safety : null, clearedAt: event.clearedAt, clearedBy: event.clearedBy,
-      metadata: { ...(problem === undefined ? {} : { problem }), ...(to === undefined ? {} : { to }), ...(asked ? { safetyOk: true, truckNumber: event.metadata.truckNumber } : {}), ...(isSafety(role) && event.id === again && item.firstStopReason ? { reason: item.firstStopReason } : {}) } };
+    const { problem, to } = event.metadata;
+    return { id: event.id, kind: event.kind, by: event.by, own: role === 'DISPATCHER_MANAGER' && event.by === staffName('manager'), createdAt: event.createdAt, body: event.kind === 'NOTE' ? event.body : null, shared: event.shared, driver: event.driver ?? null, clearedAt: event.clearedAt, clearedBy: event.clearedBy,
+      metadata: { ...(problem === undefined ? {} : { problem }), ...(to === undefined ? {} : { to }), ...(isSafety(role) && event.id === again && item.firstStopReason ? { reason: item.firstStopReason } : {}) } };
   });
 }
 /** GET load-recoveries, for those who only read it */
@@ -36,7 +36,7 @@ export function readerLoadRecovery(id: string, role: string): ReaderDetail | nul
 }
 export function readerLoadRecoveryOptions(role: string): RecoveryOptions {
   const { mcs, dispatchers } = loadRecoveryOptions();
-  return { reader: true, needsDispatcher: isLead(role), mcs, dispatchers: isLead(role) ? dispatchers.filter(person => THEIRS.has(person.id)) : dispatchers, safety: [] };
+  return { reader: true, needsDispatcher: isLead(role), mcs, dispatchers: isLead(role) ? dispatchers.filter(person => THEIRS.has(person.id)) : dispatchers };
 }
 /** POST load-recoveries/check: only the same load, and never who is busy. */
 export function readerLoadRecoveryCheck(body: Record<string, unknown>, role: string): RecoveryWarnings {

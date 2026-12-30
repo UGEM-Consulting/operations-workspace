@@ -7,11 +7,11 @@
 | # | Sign in as | Do | You should see | Where |
 |---|---|---|---|---|
 | 1 | Administrator | Admin › Telegram › Link a group, choose Load recovery, send the code in the new group | The group under Linked groups, and a reply in it | Computer |
-| 2 | Dispatch manager | Dispatch › Load recovery › Report a stopped load, for the team's dispatcher | "LR-… reported", its page with no phone or exact place, and one message in the group: number, city, when it is due | Phone |
+| 2 | Dispatch manager | Recovery › Load recovery › Report a stopped load, for the team's dispatcher | "LR-… reported", its page with no phone or exact place, and one message in the group: number, city, when it is due | Phone |
 | 3 | Team lead | Open Load recovery | That load. Once a recovery manager chooses another team’s dispatcher in Edit details, it is gone | Computer |
 | 4 | Recovery manager | Press the button in the group's message, then Start | The recovery in Finding a driver with you as its manager; the menu's number goes down | Phone |
 | 5 | Recovery manager | Price and miles: $5,000, 1,000, 500. Add a driver you asked, then Give the load | $2,500 to offer; On the way | Computer |
-| 6 | Safety Director | Open it | Who in Safety was asked, and no amounts | Computer |
+| 6 | Safety Director | Open it | The load given to Jo, and no amounts | Computer |
 | 7 | Recovery manager | Add a cost, Mark as delivered, choose who pays, Approve amounts, Copy amounts | A "delivered" message in the group; Finished; the amounts as text | Computer |
 | 8 | Dispatch manager | Open it again | Finished and delivered, with no amounts | Phone |
 

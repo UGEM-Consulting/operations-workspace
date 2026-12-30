@@ -2299,6 +2299,12 @@ From S90 slice 2 (Dec 23):
 | 2026-12-30 | S99 slice 6 | tests | test-gap | Later | S99-6-8 Which filter Show clears, and its status line, had no repo test | fixed for the line; the choice stays in the page |
 | 2026-12-30 | S99 slice 6 | database, architect | scope-value | Later | S99-6-9 leftDays and openItWork are read again for everyone | fixed (S99 slice 7: read once and passed on) |
 | 2026-12-30 | S99 slice 6 | ux | design-mismatch | Later | S99-6-10 State and advice on the right, unlike the screen, not in the sheet | fixed (in the sheet) |
+| 2026-12-30 | S98 own heading, no Safety | wording, ux, architect | wording | Should fix | “Another truck: ask Jo about this one” didn’t say what to ask | fixed |
+| 2026-12-30 | S98 own heading, no Safety | tests | test-gap | Should fix | The readers’ LOAD_GIVEN check passed whatever metadata was sent | fixed |
+| 2026-12-30 | S98 own heading, no Safety | tests | test-gap | Later | No test read an event kept from when Safety was asked | fixed |
+| 2026-12-30 | S98 own heading, no Safety | architect, ux, wording | design-mismatch | Later | The screens’ source and the sheet’s slice 8 notes still told the old way | fixed (said beside them) |
+| 2026-12-30 | S98 own heading, no Safety | architect | scope-value | Later | Correcting only the truck asks for the hours tick again | kept: the user removed only Safety’s part |
+| 2026-12-30 | S98 own heading, no Safety | engineer | deploy-overlap | Later | On staging the older web and the new API don’t fit for some minutes | accepted: staging only |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.

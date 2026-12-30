@@ -58,7 +58,7 @@ export function DrivingCard({ row, driver, busy, onEdit }: { row: RecoveryRow; d
   const name = row.driverName ?? 'A former driver', expected = dueWords(driver.expectedAt);
   return <Card><CardHeader title={onEdit ? 'First driver is driving again' : 'First driver drove again'} actions={onEdit && <Button size="sm" variant="outline" className={small} disabled={busy} aria-label="Edit first driver is driving again" onClick={onEdit}>Edit</Button>} />
     <CardBody><DescriptionList layout="rows" items={[{ label: 'Driver', value: `${name}${row.truckNumber ? ` · Truck ${row.truckNumber}` : ''}` }, { label: 'Phone', value: row.phone && <Tel phone={row.phone} name={name} />, emptyLabel: 'No phone given' },
-      { label: 'Expected', value: expected && `${expected}, receiver’s time` }, SAFETY(driver)]} /></CardBody></Card>;
+      { label: 'Expected', value: expected && `${expected}, receiver’s time` }]} /></CardBody></Card>;
 }
 
 /** A carrier the broker found and pays. */
@@ -71,7 +71,6 @@ export function CarrierCard({ carrier, busy, onEdit }: { carrier: RecoveryDriver
       ...(carrier.payCents !== null && carrier.payCents !== carrier.agreedCents ? [{ label: 'Price for those miles', value: money(carrier.payCents) }] : [])]} /></CardBody></Card>;
 }
 
-const SAFETY = (driver: RecoveryDriver) => ({ label: 'Safety', value: driver.safety && `${driver.safety} said yes, asked by ${driver.safetyAskedBy ?? 'someone who left'}`, emptyLabel: 'Someone who left said yes' });
 /** Who has, or had, the load. */
 export function RecoveryDriverCard({ driver, busy, onEdit }: { driver: RecoveryDriver; busy: boolean; onEdit?: () => void }) {
   const name = driver.name ?? 'A former driver', expected = dueWords(driver.expectedAt);
@@ -80,6 +79,5 @@ export function RecoveryDriverCard({ driver, busy, onEdit }: { driver: RecoveryD
       { label: 'Driver', value: `${name}${driver.truckNumber ? ` · Truck ${driver.truckNumber}` : ''}` }, { label: 'Phone', value: driver.phone && <Tel phone={driver.phone} name={name} />, emptyLabel: 'No phone' }, { label: 'MC', value: driver.mc },
       ...(driver.miles === null ? [{ label: 'Expected', value: expected && `${expected}, receiver’s time` }] : [{ label: 'Drove with the load', value: <>{milesWords(driver.miles)}<MilesFrom of={driver} /></> }]),
       { label: 'Agreed', value: `${money(driver.agreedCents)}${driver.emptyMiles ? `, and ${driver.emptyMiles.toLocaleString('en-US')} empty miles at ${money(driver.emptyRateCents)}` : ''}` },
-      ...(driver.payCents !== null && driver.payCents !== driver.agreedCents ? [{ label: 'Pay for those miles', value: money(driver.payCents) }] : []),
-      SAFETY(driver)]} /></CardBody></Card>;
+      ...(driver.payCents !== null && driver.payCents !== driver.agreedCents ? [{ label: 'Pay for those miles', value: money(driver.payCents) }] : [])]} /></CardBody></Card>;
 }
