@@ -2478,6 +2478,7 @@ From S99 slice 7 (Dec 30):
 | 2026-12-30 | S99 slice 9 | wording | wording | Later | S99-9c-10 The compare pages' help on Keep it on is hard to follow and doesn't name the menu item | fixed |
 | 2026-12-30 | S99 slice 9 | architect | duplicated-rule | Later | S99-9c-11 The page repeats the API's "changed meanwhile" words | fixed |
 | 2026-12-30 | S99 slice 9 | tests | test-gap | Later | S99-9c-12 Two endings and an open setup are untested for Keep it on | fixed, except kept open for someone: its holders change with it |
+| 2026-12-30 | S99 slice 9 | accessibility | missing-state | Later | S99-9c-13 (pass 2, older) On Compared with Google a failed Not known any more says nothing | open |
 
 ### Section 101 slice 2, Add one person and Add one existing driver (Dec 30)
 

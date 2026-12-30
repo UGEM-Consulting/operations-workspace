@@ -18,3 +18,5 @@ Range 4aae1685..2d2bb26d, Dec 30, 2026. Reviewers: engineer, architect, database
 12. S99-9c-12 test-gap (Later; tests): Two endings and an open setup are untested for Keep it on. Now: fixed, except kept open for someone: its holders change with it.
 
 Dropped: the undo's own network sentence (architect: deliberate, nothing was entered), and Google's service not refusing the emergency administrator itself (security: the guard does).
+
+Pass 2 (engineer, database, ux, accessibility, tests; the fixes only, 2d2bb26d..4b19d5c2): every one fixed, nothing new in them. One older gap, Later: on Compared with Google a failed Not known any more says nothing (S99-9c-13).
