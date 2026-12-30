@@ -29,3 +29,11 @@ Pass 1, Dec 29, 2026, range 1860ea10..1d90c4b0. Reviewers: engineer, architect, 
 20. S99-off-20 missing-state: Checks already off, then Remove: accounts last seen on aren’t named. Now: later: told to the user.
 
 Found while checking the fixes in the browser: after Cancel, the second Save changes opened an empty window with another title. Fixed: the bar waits until the new read has started.
+
+## Pass 2 (Dec 30, 1d90c4b0..c1053adf)
+Engineer, accessibility, wording, tests and ux: every Should fix is fixed. No Blockers.
+21. S99-off-21 wording (Should fix): A screen reader heard that no account is on when the workspace can’t know. Now: fixed.
+22. S99-off-22 accessibility (Should fix): After Checking…, an old Saved could be announced again. Now: fixed.
+23. S99-off-23 late-response (Later): A window whose question went away could open by itself later. Now: fixed.
+24. S99-off-24 test-gap (Later): A second own user under one number is untested. Now: later: needs a person with two company emails.
+25. S99-off-25 wording (Later): Two own users of one number read as 1 of these 2 goes. Now: later.

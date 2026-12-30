@@ -48,7 +48,7 @@ export function restWords(service: Service, { counts, since }: TurningOff, remov
 /** What a screen reader hears once Remove has its answer: the same as the window shows, never that an old read's account is on now. */
 export function heardWords(service: Service, answer: TurningOff): string {
   if (answer.counts.stillOn) return stillOnTitle(answer).replace(/, $/, '.');
-  return restWords(service, answer, true).join(' ') || 'No account is still on for people who left.';
+  return restWords(service, answer, true).join(' ') || 'This moves no account of someone who left to Check by hand.';
 }
 /** What else stops with an MC's Google checks: only what is on now. */
 export function partsWords(parts: { actions: boolean; signIn: boolean }, mcName: string | null, removed = false): string | null {

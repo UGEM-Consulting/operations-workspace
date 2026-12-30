@@ -87,12 +87,14 @@ export function SettingsForm({ children }: { children: ReactNode }) {
   // Save changes was pressed while what to ask was still being read: it asks, or saves, once that is known.
   // Read again after Cancel: until its card says it is waiting, the bar still holds the old question.
   const reading = changed.some(part => part.waiting), waiting = reading || rereading, checking = wanted && waiting;
+  // The page was refreshed to someone else's version meanwhile: there is nothing left to ask.
+  if (asking && !confirms.length) setAsking(false);
   if (rereading && (reading || !changed.some(part => part.readAgain && !!part.confirm))) setRereading(false);
   const dirty = count > 0;
   useUnsavedChanges(dirty);
   // Save changes from elsewhere on the page (a waiting Danger zone row), through the same checks as the bar's button.
   const pressSave = useRef<() => void>(() => {});
-  useEffect(() => { pressSave.current = () => { if (busy || checking) return; if (invalid) { jump(); return; } if (cancelled && !waiting && changed.some(part => part.readAgain && !!part.confirm)) { setCancelled(false); setRereading(true); setWanted(true); for (const part of changed) if (part.confirm) part.readAgain?.(); } else if (waiting) setWanted(true); else if (confirms.length) setAsking(true); else void saveAll(); }; });
+  useEffect(() => { pressSave.current = () => { if (busy || checking) return; if (invalid) { jump(); return; } if (cancelled && !waiting && changed.some(part => part.readAgain && !!part.confirm)) { setCancelled(false); setRereading(true); setWanted(true); setSaid(''); for (const part of changed) if (part.confirm) part.readAgain?.(); } else if (waiting) { setWanted(true); setSaid(''); } else if (confirms.length) setAsking(true); else void saveAll(); }; });
   useEffect(() => { if (!wanted || waiting) return; const next = setTimeout(() => { setWanted(false); if (dirty) pressSave.current(); }, 0); return () => clearTimeout(next); }, [wanted, waiting, dirty]);
   const saveNow = useCallback(() => pressSave.current(), []);
   const registry = useMemo(() => ({ set, dirty, saveNow }), [set, dirty, saveNow]);
@@ -136,7 +138,7 @@ export function SettingsForm({ children }: { children: ReactNode }) {
               : <Button disabled={busy} aria-disabled={checking || undefined} className={checking ? 'opacity-50' : undefined} onClick={saveNow}>{busy ? 'Saving…' : checking ? 'Checking…' : 'Save changes'}</Button>}</>}
       </div>
     </div>}
-    {asking && confirms.length > 0 && <Dialog open size="md" onClose={() => { setAsking(false); setCancelled(true); }} protectChanges={false} title={words.title} describedBy={words.describedBy}
+    {asking && <Dialog open size="md" onClose={() => { setAsking(false); setCancelled(true); }} protectChanges={false} title={words.title} describedBy={words.describedBy}
       description={words.description ?? 'Check it before saving. It can’t be taken back.'}
       actions={<Button onClick={() => void saveAll()}>{words.action}</Button>}>
       <div className="space-y-4 text-sm">{confirms.map((item, index) => typeof item === 'string' ? <p key={index} className="whitespace-pre-line">{item}</p> : <div key={index}>{item}</div>)}</div>

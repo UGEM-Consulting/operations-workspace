@@ -40,7 +40,7 @@ test('a user IT can’t confirm stays until the checks are on again', () => {
 test('a screen reader hears what the window shows', () => {
   assert.equal(heardWords('GOOGLE', of({ stillOn: 1 }, { since: '2026-12-10T15:00:00Z' })), '1 account was still on for someone who left, at the last read.');
   assert.equal(heardWords('GOOGLE', of({ stillOn: 2 })), '2 accounts are still on for people who left'); assert.match(heardWords('GOOGLE', of({ off: 1, byHand: 1 })), /^1 account of someone who left was off/);
-  assert.equal(heardWords('GOOGLE', of({})), 'No account is still on for people who left.');
+  assert.equal(heardWords('GOOGLE', of({})), 'This moves no account of someone who left to Check by hand.');
 });
 test('one, some and none', () => {
   assert.deepEqual(restWords('RINGCENTRAL', of({ off: 1, byHand: 1 }), false), ['1 account of someone who left was off at the last read. Without the checks, the workspace can’t be sure it stays off.', 'It goes to Check by hand on the Accounts register until IT confirms it, or until the checks are on again.', 'Nothing changes in RingCentral.']);

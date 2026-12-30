@@ -1760,6 +1760,11 @@ From S90 slice 2 (Dec 23):
 | 2026-12-30 | S99 checks off | accessibility | accessibility | Later | S99-off-18 A slow answer pushes Remove’s field down on a phone | later |
 | 2026-12-30 | S99 checks off | tests | test-gap | Later | S99-off-19 The save bar’s waiting has no automated test | later: on the staging test list |
 | 2026-12-30 | S99 checks off | engineer | missing-state | Later | S99-off-20 Checks already off, then Remove: accounts last seen on aren’t named | later: told to the user |
+| 2026-12-30 | S99 checks off, pass 2 | wording | wording | Should fix | S99-off-21 A screen reader heard that no account is on when the workspace can’t know | fixed |
+| 2026-12-30 | S99 checks off, pass 2 | accessibility | accessibility | Should fix | S99-off-22 After Checking…, an old Saved could be announced again | fixed |
+| 2026-12-30 | S99 checks off, pass 2 | ux | late-response | Later | S99-off-23 A window whose question went away could open by itself later | fixed |
+| 2026-12-30 | S99 checks off, pass 2 | tests | test-gap | Later | S99-off-24 A second own user under one number is untested | later: needs a person with two company emails |
+| 2026-12-30 | S99 checks off, pass 2 | engineer | wording | Later | S99-off-25 Two own users of one number read as 1 of these 2 goes | later |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
