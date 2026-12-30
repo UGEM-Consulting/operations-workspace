@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readCompareFrom } from './compare-link.ts';
+import { asideBadge, readCompareFrom } from './compare-link.ts';
 import type { Account } from './register-words.ts';
-import { alertOf, badgeOf, compareHref, extraWords, lineMatches, lineWords, listsOf, listText, listTitle, saysCell, signInWords, readsLines, readWords, saysId, type Extra, type Line, type Words } from './says-words.ts';
+import { alertOf, badgeOf, compareHref, extraWords, knownWords, lineMatches, lineWords, listsOf, listText, listTitle, saysCell, signInWords, readsLines, readWords, saysId, type Extra, type Line, type Words } from './says-words.ts';
 
 const AT = '2026-12-27T15:00:00.000Z', text = (words: Words | null | undefined) => (words ?? []).map(part => typeof part === 'string' ? part : `<${part.at.slice(0, 10)}>`).join('');
 const account = (over: object = {}) => ({ kind: 'EMAIL', value: 'casey.hart@example.test', state: 'LEFT_OPEN', reason: 'NO_REMOVAL', holders: [{ memberId: 'm1', name: 'Casey Hart', status: 'LEFT', leftOn: '2026-12-20', sources: [], closed: false }], users: [], closure: null, removalId: null, ...over }) as unknown as Account;
@@ -68,9 +68,9 @@ test('a leaver’s user with no row of its own says what the workspace has of th
   const extra = (over: object) => ({ id: 'e', number: '5550100199', extension: '205', name: 'Casey Hart', state: 'ENABLED', since: null, known: null, why: 'NO_RECORD', names: [], ...over }) as unknown as Extra;
   const ended = (why: string) => extraWords(extra({ why, names: ['Riley Stone'], unread: { why: 'NOT_AGAIN', service: 'RINGCENTRAL', mcName: 'Cedar Line', since: null } }));
   assert.equal(text(ended('NO_RECORD').read), 'Not checked: Cedar Line’s RingCentral hasn’t been read again yet'); assert.equal(ended('NO_RECORD').on, false);
-  assert.doesNotMatch(ended('RECORDED').why, /no record/);
-  for (const why of ['NO_RECORD', 'RECORDED', 'RECORDED_HERE', 'MOVED']) assert.match(ended(why).why, /was still on .*when it was last read\. .*Check it in Cedar Line’s RingCentral\. It stays here until RingCentral is read again\.$/);
-  assert.equal(extraWords(extra({})).why, 'The workspace has no record of this number.'); assert.equal(extraWords(extra({ why: 'RECORDED_HERE', names: ['Riley Stone'] })).why, 'The number is recorded for Riley Stone now, but it is still on Casey’s user.');
+  assert.doesNotMatch(text(ended('RECORDED').why), /no record/);
+  for (const why of ['NO_RECORD', 'RECORDED', 'RECORDED_HERE', 'MOVED']) assert.match(text(ended(why).why), /was still on .*when it was last read\. .*Check it in Cedar Line’s RingCentral\. It stays here until RingCentral is read again\.$/);
+  assert.equal(text(extraWords(extra({})).why), 'The workspace has no record of this number.'); assert.equal(text(extraWords(extra({ why: 'RECORDED_HERE', names: ['Riley Stone'] })).why), 'The number is recorded for Riley Stone now, but it is still on Casey’s user.');
 });
 test('the alert shows the worst first, counts the rest, and names no RingCentral to the emergency administrator', () => {
   assert.deepEqual([alertOf(says({ stillOn: 1, byHand: 2, fix: 1, marked: 1 }), false).title, text(alertOf(says({ stillOn: 1, byHand: 2, fix: 1, marked: 1 }), false).words)], ['1 account is still on for someone who left', 'Also: 2 to check by hand, 1 record to correct and 1 marked as known.']);
@@ -112,6 +112,16 @@ test('one replaced: whose main one it isn’t, which is, and what to do only whi
   assert.equal(text(lineWords(riley(), unread)), 'Not Riley’s main number now: (202) 555-0192 is.'); assert.equal(text(lineWords(riley())), 'Not Riley’s main number now: (202) 555-0192 is.');
   assert.equal(text(lineWords(riley({}, null), line({ list: null, state: 'SOMEONE_ELSE', read: read({ now: { name: 'Riley Stone', by: 'USER' } }) }))), 'Not Riley’s main number now. Now on Riley Stone’s RingCentral user.');
   assert.equal(compareHref('NUMBER', 'a', false, true), '/it/accounts-register/ringcentral?list=matching&account=a'); assert.deepEqual(readCompareFrom({ list: 'matching', account: 'a' }), { list: 'matching', account: 'a' });
+});
+test('one IT keeps on: grey, with who, when and why, and nothing to do', () => {
+  const riley = account({ kind: 'NUMBER', value: '(202) 555-0118', state: 'IN_USE', reason: null, holders: [{ memberId: 'm2', name: 'Riley Stone', status: 'ACTIVE', sources: ['IT'], closed: false }], aside: { why: 'REPLACED', people: [{ name: 'Riley Stone', main: '2025550192', lastDay: null }] } });
+  const known = { note: 'Drivers still call it', by: 'Taylor Brooks', at: '2026-12-30T18:00:00Z' }, kept = (over: object = {}) => line({ list: null, known, read: read({ service: 'RINGCENTRAL', state: 'ENABLED' }), ...over });
+  assert.deepEqual(badgeOf(riley, kept()), { label: 'Replaced, still on', tone: 'neutral' }); assert.equal(readWords(riley, kept())?.kept, true); assert.equal(readWords(riley, kept({ known: null }))?.kept, undefined);
+  assert.equal(text(lineWords(riley, kept())), 'Not Riley’s main number now: (202) 555-0192 is. Kept on by Taylor Brooks, <2026-12-30>: Drivers still call it');
+  assert.equal(text(lineWords(riley, kept({ signsIn: [{ name: 'Riley Stone', board: 'Bluebird DAT' }] }))), 'Not Riley’s main number now: (202) 555-0192 is. Riley Stone signs in to Bluebird DAT with it. Kept on by Taylor Brooks, <2026-12-30>: Drivers still call it');
+  // Every mark reads the same: with nobody's name, and with no date from an older API.
+  assert.deepEqual([knownWords(known), knownWords({ ...known, by: null }), knownWords({ ...known, by: null }, true), knownWords({ note: 'A vendor.', by: 'Morgan Ellis' }), knownWords(null)].map(text), ['Marked as known by Taylor Brooks, <2026-12-30>: Drivers still call it', 'Marked as known <2026-12-30>: Drivers still call it', 'Kept on <2026-12-30>: Drivers still call it', 'Marked as known by Morgan Ellis: A vendor.', '']);
+  assert.deepEqual([asideBadge({ aside: 'REPLACED' }, 'active')?.[1], asideBadge({ aside: 'REPLACED', known }, 'active')?.[1], asideBadge({ aside: 'TURNED_OFF', known }, 'active')?.[1]], ['warning', 'neutral', 'danger']);
 });
 test('one turned off before the last day: never of someone who left, on again or not', () => {
   const casey = (lastDay: string | null) => account({ state: 'IN_USE', reason: null, holders: [{ memberId: 'm1', name: 'Casey Hart', status: 'ACTIVE', sources: ['IT'], closed: true }], aside: { why: 'TURNED_OFF', people: [{ name: 'Casey Hart', main: null, lastDay }] } });

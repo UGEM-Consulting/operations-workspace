@@ -188,8 +188,8 @@ export function accountsRegister(): AccountsRegister {
     row('owen.loads@bluebird.example.test', 'LEFT_OPEN', { reason: 'NO_REMOVAL', holders: [holder(OWEN, ['RECORD'])], closing: closing([['owen.loads@bluebird.example.test', true]]) }),
     row('owen.nights@bluebird.example.test', 'LEFT_OPEN', { reason: 'NO_REMOVAL', holders: [holder(OWEN, ['OTHER_COMPANY'])], closing: closing([['owen.nights@bluebird.example.test', true, ['Bluebird DAT']]], [{ name: owen, company: 'Bluebird Logistics' }]) }),
     row('owen.price@bluebird.example.test', 'CLOSED', { reason: 'CLOSED_ELSEWHERE', holders: [holder(OWEN, ['OTHER_COMPANY'], { closed: true })], closure: { id: null, version: null, note: null, by: IT, on: day(-1) } }),
-    // Slice 8: of people working here, and not theirs to use now: a number and an email replaced (one on, one off), and an email IT’s finished removal lists before the last day.
-    aside('(202) 555-0118', 'REPLACED', JORDAN), aside('jordan.l@northwind.example.test', 'REPLACED', JORDAN), aside('avery.nights@northwind.example.test', 'TURNED_OFF', AVERY),
+    // Slice 8: of people working here, and not theirs to use now: two numbers and an email replaced (two on, one of them kept on by IT, and one off), and an email IT’s finished removal lists before the last day.
+    aside('(202) 555-0118', 'REPLACED', JORDAN), aside('(202) 555-0140', 'REPLACED', AVERY), aside('jordan.l@northwind.example.test', 'REPLACED', JORDAN), aside('avery.nights@northwind.example.test', 'TURNED_OFF', AVERY),
     row('dispatch.desk@northwind.example.test', 'MAILBOX', { mailbox: { id: uid(32, 2), note: 'Shared dispatch desk', without: 'NO_OWNER' }, users: using }),
     row('(202) 555-0150', 'MAILBOX', { mailbox: { id: uid(32, 3), note: 'Front desk', without: null } }),
     // Slice 3: a number two people here both have: on an open setup, on a manager's record, at another company, and on finished setups (not counted).

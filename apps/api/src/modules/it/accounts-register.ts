@@ -174,7 +174,7 @@ export class AccountsRegisterService {
     }
     // Every mailbox is listed, also one no record names, so it can be seen and removed.
     for (const box of mailboxes) row(box.kind, box.valueKey, box.valueKey);
-    const aside = await this.asides(db, [...rows.values()].map(account => ({ ...account, holders: [...account.holders.values()], mailbox: mailboxes.some(box => box.kind === account.kind && box.valueKey === account.key) })));
+    const { found: aside, waiting } = await this.asides(db, [...rows.values()].map(account => ({ ...account, holders: [...account.holders.values()], mailbox: mailboxes.some(box => box.kind === account.kind && box.valueKey === account.key) })));
     const accounts = [...rows.values()].map(account => {
       const holders = [...account.holders.values()];
       const owners = holders.filter(holder => holder.status !== 'LEFT');
@@ -218,41 +218,43 @@ export class AccountsRegisterService {
     const counts = { leftOpen: accounts.filter(a => a.state === 'LEFT_OPEN').length, noOwner: accounts.filter(a => a.state === 'NO_OWNER').length,
       overPaid: boards.filter(b => b.paidSeats !== null && b.used > b.paidSeats).length,
       seatsLeft: seats.filter(s => s.memberStatus === 'LEFT').length };
-    return { accounts, boards, seats, counts };
+    return { accounts, boards, seats, counts, waiting };
   }
   /**
    * Slice 8: the accounts of people working here that aren't theirs to use now (Aside). Everyone here who holds one must be done with
    * it, and nobody here uses it; a company mailbox, one kept open for someone, and one a leaver's open removal lists stay as they are.
    * Replaced: on their own records only (never at another company, or handed over), with another main one, and no setup or move open.
+   * waiting: not asked about only because someone who holds it has a setup or move open, so what was said of it before is judged after that.
    */
   private async asides(db: Pick<EntityManager, 'query'>, accounts: { kind: Kind; key: string; mailbox: boolean; users: unknown[]; keptFor: unknown[]; holders: { memberId: string; name: string; status: string; closed: boolean; sources: Set<string>; removalId: string | null }[] }[]) {
-    const found = new Map<string, Aside>(), here = (account: (typeof accounts)[number]) => account.holders.filter(holder => holder.status !== 'LEFT');
+    const found = new Map<string, Aside>(), waiting = new Set<string>(), here = (account: (typeof accounts)[number]) => account.holders.filter(holder => holder.status !== 'LEFT');
     const own = (holder: { sources: Set<string> }) => [...holder.sources].every(source => source === 'RECORD' || source === 'IT');
     const asked = accounts.filter(account => !account.mailbox && !account.users.length && !account.keptFor.length && here(account).length > 0 && here(account).every(holder => holder.closed || own(holder)) && !account.holders.some(holder => holder.status === 'LEFT' && holder.removalId));
     // Only who may have one: listed by a finished removal, or with two or more of a kind on their own records.
     const kinds = new Map<string, number>();
     for (const account of accounts) for (const holder of here(account)) kinds.set(`${account.kind}:${holder.memberId}`, (kinds.get(`${account.kind}:${holder.memberId}`) ?? 0) + 1);
     const maybe = asked.filter(account => here(account).every(holder => holder.closed || kinds.get(`${account.kind}:${holder.memberId}`)! > 1));
-    if (!maybe.length) return found;
+    if (!maybe.length) return { found, waiting };
     const people = new Map((await db.query(`SELECT d.id, ${mainKeySql('EMAIL')} AS "EMAIL", ${mainKeySql('NUMBER')} AS "NUMBER", ${lastDaySql('d')},
       EXISTS(SELECT 1 FROM it_onboarding_requests r WHERE ${openSetupSql('d')}) OR EXISTS(SELECT 1 FROM it_account_requests q WHERE ${openMoveSql('d')}) AS busy
       FROM dispatch_members d WHERE d.id = ANY($1)`, [[...new Set(maybe.flatMap(account => here(account).map(holder => holder.memberId)))]]) as { id: string; EMAIL: string | null; NUMBER: string | null; lastDay: string | null; busy: boolean }[]).map(person => [person.id, person]));
     for (const account of maybe) {
       const working = here(account), off = account.holders.every(holder => holder.closed), of = (holder: { memberId: string }) => people.get(holder.memberId)!;
       const replaced = (holder: (typeof working)[number]) => !holder.closed && !!of(holder)[account.kind] && of(holder)[account.kind] !== account.key && !of(holder).busy;
+      if (!off && working.some(holder => !holder.closed && of(holder).busy)) waiting.add(`${account.kind}:${account.key}`);
       const theirs = off ? working : working.every(holder => holder.closed || replaced(holder)) ? working.filter(replaced) : [];
       if (theirs.length) found.set(`${account.kind}:${account.key}`, { why: off ? 'TURNED_OFF' : 'REPLACED', people: theirs.map(holder => ({ memberId: holder.memberId, name: holder.name, main: off ? null : of(holder)[account.kind], lastDay: off ? of(holder).lastDay : null })) });
     }
-    return found;
+    return { found, waiting };
   }
   /** The register as its page shows it (section 87): why each row is flagged, the open removal to go to, and what the reader may do. again (section 99, for RegisterSaysService only, which takes out what the reader may not see): a closed row answers what confirming it again needs too. shared: open work and last days it has read already. */
   async list(user: User, read?: Awaited<ReturnType<AccountsRegisterService['register']>>, again = false, shared?: { work: Awaited<ReturnType<typeof openItWork>>; leftOn: Awaited<ReturnType<typeof leftDays>> }) {
     const access = registerAccess(user);
-    const [{ accounts, seats, ...rest }, work, leftOn, records, elsewhere, coverage] = await Promise.all([read ?? this.register(), shared?.work ?? openItWork(this.db), shared?.leftOn ?? leftDays(this.db), openCompanyRecords(this.db), closedCompanyRecords(this.db),
+    const [{ accounts, seats, boards, counts }, work, leftOn, records, elsewhere, coverage] = await Promise.all([read ?? this.register(), shared?.work ?? openItWork(this.db), shared?.leftOn ?? leftDays(this.db), openCompanyRecords(this.db), closedCompanyRecords(this.db),
       readCoverage(this.db, this.config.get('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64') ? this.config.get<string>('GOOGLE_WORKSPACE_DOMAIN') ?? null : null)]);
     // The load board accounts each email still signs in to (open seats), as the person's page warns before closing one.
     const signsInTo = new Map<string, string[]>();
-    for (const seat of seats) { const key = seat.signInEmail?.toLowerCase(), names = signsInTo.get(key ?? '') ?? [], name = rest.boards.find(board => board.id === seat.accountId)?.name; if (key && name && !names.includes(name)) signsInTo.set(key, [...names, name]); }
+    for (const seat of seats) { const key = seat.signInEmail?.toLowerCase(), names = signsInTo.get(key ?? '') ?? [], name = boards.find(board => board.id === seat.accountId)?.name; if (key && name && !names.includes(name)) signsInTo.set(key, [...names, name]); }
     // Two people here with the same one on their own records: its own field, since the row stays In use and the compare pages read that.
     const two = await heldByTwo(this.db, accounts, memberId => !!work.get(memberId)?.removalId), idOf = (account: { kind: Kind; value: string }) => `${account.kind}:${keyOf(account.kind, account.value)}`;
     // A leaver's only by a closed account: register() names it for the two compares, and here it is the Closed row below, with who and when.
@@ -275,7 +277,7 @@ export class AccountsRegisterService {
       closedRows.set(id, row);
     }
     const listed = open.map(({ without, mailbox, ...account }) => ({ ...account, closure: account.closure as Closure | null, mailbox: mailbox && { ...mailbox, without: without ?? (closedKeys.has(idOf(account)) ? 'CLOSED' as const : null) }, ...flagOf(account, work), heldBy: two.get(idOf(account)) ?? null, closing: closing(account), canRecordMailbox: (account.state === 'LEFT_OPEN' || account.state === 'NO_OWNER') && !listingRemoval(account), holders: account.holders.map(holder => ({ memberId: holder.memberId, name: holder.name, status: holder.status, sources: holder.sources, closed: holder.closed, leftOn: leftOn.get(holder.memberId) ?? null })) }));
-    return { ...rest, ...access,
+    return { boards, counts, ...access,
       accounts: [...listed, ...[...closedRows.values()].map(row => ({ ...row, state: 'CLOSED' as const, reason: 'CLOSED_ELSEWHERE' as const, aside: null, removalId: null, mailbox: null, users: [], heldBy: null, closing: closing(row), canRecordMailbox: false }))]
         .sort((a, b) => a.kind.localeCompare(b.kind) || a.value.localeCompare(b.value)),
       // An open removal shows their seats as they are now, so it lists every seat still open.

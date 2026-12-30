@@ -63,7 +63,7 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'GET' && match(`users/${ID}/ways-in`, path)) || (method === 'POST' && match(`users/${ID}/(secure|sign-out)`, path)) ||
     // Section 67: the Security page's Unlock.
     (method === 'POST' && match(`users/${ID}/mfa/unlock`, path)) ||
-    (method === 'POST' && ['system-health/retry', 'accounts-register/mailboxes', 'accounts-register/closures', 'accounts-register/paid-seats'].includes(path)) ||
+    (method === 'POST' && ['system-health/retry', 'accounts-register/mailboxes', 'accounts-register/closures', 'accounts-register/kept-on', 'accounts-register/kept-on/remove', 'accounts-register/paid-seats'].includes(path)) ||
     // Section 99: whose accounts the workspace stops seeing, asked before checks go off or a connection is removed.
     (method === 'GET' && (path === 'accounts-register/turning-off/google/main/checks' || match(`accounts-register/turning-off/(google|ringcentral)/${ID}/(checks|remove)`, path))) ||
     // IT help requests from Telegram (section 69).

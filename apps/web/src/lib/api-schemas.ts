@@ -633,12 +633,12 @@ export const accountsRegisterSchema = z.looseObject({
   canChange: z.boolean().optional().catch(undefined), canOpenMember: z.boolean().optional().catch(undefined) });
 export type AccountsRegister = z.infer<typeof accountsRegisterSchema>;
 /** GET accounts-register/says (section 99, slice 2): the same register, with what the last read of Google and RingCentral says of leavers' accounts. */
-const markSchema = z.looseObject({ note: text, by: nullableText }).nullable();
+const markSchema = z.looseObject({ note: text, by: nullableText, /** Since slice 9. */ at: text.optional().catch(undefined) }).nullable();
 const registerSaysOnly = z.looseObject({
   lists: z.array(z.looseObject({ key: text, rows: z.array(z.looseObject({ type: text, id: text })) })),
   lines: z.array(z.looseObject({ id: text, list: nullableText, state: nullableText,
     read: z.looseObject({ service: text, state: text, main: nullableText, signedIn: nullableText, signedInAfter: z.boolean(), since: nullableText, at: text, ownUser: z.looseObject({ extension: nullableText }).nullable(), now: z.looseObject({ name: text, by: text }).nullable() }).nullable(),
-    unread: z.looseObject({ service: text, why: text, mcName: nullableText, since: nullableText }).nullable(), known: markSchema, ownSeen: z.boolean().optional(), usedOff: z.boolean(), signsIn: z.array(z.looseObject({ name: text, board: text })), half: nullableText, other: z.looseObject({ kind: text, on: z.boolean(), ownUser: z.boolean() }).nullable().optional(), openAt: nullableText,
+    unread: z.looseObject({ service: text, why: text, mcName: nullableText, since: nullableText }).nullable(), known: markSchema, /** Slice 9: what Keep it on sends back, only when it is offered. */ keep: nullableText.optional().catch(undefined), ownSeen: z.boolean().optional(), usedOff: z.boolean(), signsIn: z.array(z.looseObject({ name: text, board: text })), half: nullableText, other: z.looseObject({ kind: text, on: z.boolean(), ownUser: z.boolean() }).nullable().optional(), openAt: nullableText,
     button: nullableText, menu: z.array(text), account: nullableText })),
   extras: z.array(z.looseObject({ id: text, memberId: text.optional().catch(undefined), number: text, extension: nullableText, name: text, leftOn: nullableText, removalId: nullableText, state: text, since: nullableText, known: markSchema, account: nullableText, why: text, names: z.array(text), unread: z.looseObject({ service: text, why: text, mcName: nullableText, since: nullableText }).nullable().optional() })),
   // Slice 8: seats of someone here that sign in with an email only people who left have. An older API sends none.

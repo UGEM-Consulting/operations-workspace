@@ -91,7 +91,7 @@ export class RingCentralConnectionsService {
       lastReadAt: row.lastReadAt, lastGoodReadAt: row.lastGoodReadAt, lastFailureCode: row.lastFailureCode, lastReadUsers: row.lastReadUsers, lastReadNumbers: row.lastReadNumbers,
       // When the stored copy is emptied if no read succeeds before then, and how many marks go with it.
       emptiesAt: row.lastGoodReadAt ? new Date(row.lastGoodReadAt.getTime() + COPY_DAYS * 86_400_000) : null,
-      marks: (await this.db.query(`SELECT count(*)::integer AS n FROM rc_known WHERE ${accountIs(row.id)}`))[0].n as number };
+      marks: (await this.db.query(`SELECT count(DISTINCT "valueKey")::integer AS n FROM rc_known WHERE ${accountIs(row.id)}`))[0].n as number };
   }
 
   /** Settings › RingCentral: every MC's connection that isn't removed, and the MCs that can get one. */

@@ -255,7 +255,7 @@ const UNTIL = 'on the Accounts register until IT confirms each one';
 const FIRST = 'Turn them off in Google first, unless a line below says someone here still uses it. After this, the workspace can’t see that they are on.';
 const BULLETS = (...items) => `h('ul', { style: { margin: 0, paddingLeft: 20, fontSize: 14, lineHeight: '22px' } }, ${items.map(item => `h('li', null, ${T(item)})`).join(', ')})`;
 const TYPE = "h(U.Input, { label: 'Type the domain to confirm', width: 'full', hint: 'Remove connection waits until it matches.' })";
-const REMOVES = BULLETS('Its staff can’t sign in with Google any more, and one-click actions stop.', 'Deleted now: the key, the sign-in secret, what the workspace read from this Google account, and 1 email marked as known.', 'Kept: who added and removed this connection, in the security history.', 'Nothing changes in the MC’s Google account. Remove the service account’s roles there, and delete its key.');
+const REMOVES = BULLETS('Its staff can’t sign in with Google any more, and one-click actions stop.', 'Deleted now: the key, the sign-in secret, what the workspace read from this Google account, and 1 email marked as known or kept on.', 'Kept: who added and removed this connection, in the security history.', 'Nothing changes in the MC’s Google account. Remove the service account’s roles there, and delete its key.');
 const REMOVE = (...body) => DLG('Remove Lakeside Logistics’ connection?', 'lakeside.example.test goes back to checked by hand.', 'Remove connection', [...body, REMOVES, TYPE].join(', ')).replace("h(U.Button, { key: 'a' }", "h(U.Button, { key: 'a', disabled: true }");
 const OFF_GOOGLE = DLG('Turn off Google checks?', 'UGEM Consulting’s Google account', 'Turn off', [
   STILLON('2 accounts are still on for people who left', FIRST, [['casey.moss@example.test', 'Casey Moss, left Dec 19'], ['robin.cole@example.test', 'Robin Cole, left Nov 28', 'Riley Stone still uses it, so don’t turn it off.']]),
@@ -264,7 +264,7 @@ const OFF_GOOGLE = DLG('Turn off Google checks?', 'UGEM Consulting’s Google ac
   P('One-click actions turn off too.')].join(', '));
 const OFF_RC = DLG('Turn off Bluebird Logistics’ checks?', 'RingCentral', 'Turn off and clear', [
   P('1 account of someone who left was off at the last read. Without the checks, the workspace can’t be sure it stays off. It goes to Check by hand on the Accounts register until IT confirms it, or until the checks are on again.'),
-  P('This also clears 2 numbers marked as known. Turning the checks on again doesn’t bring them back. Nothing changes in RingCentral.')].join(', '));
+  P('This also clears 2 numbers marked as known or kept on. Turning the checks on again doesn’t bring them back. Nothing changes in RingCentral.')].join(', '));
 const OFF_MC = DLG('Turn off Lakeside Logistics’ checks?', 'Google', 'Turn off', [
   P(`3 accounts of people who left were off at the last read. Without the checks, the workspace can’t be sure they stay off. They go to Check by hand ${UNTIL}, or until the checks are on again. Nothing changes in Google.`),
   P('One-click actions and Sign in with Google for Lakeside Logistics turn off too: its staff then sign in with their password.')].join(', '));
@@ -286,12 +286,12 @@ const CHECKSOFF = settings(shell(`h(U.PageHeader, { title: 'Section 99: turning 
 const FIVE = [['casey.moss@lakeside.example.test', 'Casey Moss, left Dec 19'], ['robin.cole@lakeside.example.test', 'Robin Cole, left Nov 28', 'Riley Stone still uses it, so don’t turn it off.'], ['drew.park@lakeside.example.test', 'Drew Park, left Oct 4'], ['alex.kim@lakeside.example.test', 'Alex Kim, left Sep 30', 'Sam Rivera signs in to Bluebird DAT with it. Move that sign-in first.'], ['pat.lowe@lakeside.example.test', 'Pat Lowe, left Sep 12']];
 const CHECKSOFFPHONE = settings(shell("h(U.PageHeader, { title: 'Lakeside Logistics' })")).replace(/\)\s*$/, `,\n  h('div', { className: 'dlgover dlgfull' }, ${REMOVE(STILLON('9 accounts are still on for people who left', FIRST, FIVE, 'and 4 more'), P(`2 more were off at the last read. All 11 go to Check by hand ${UNTIL}.`))}))`);
 
-// ── Slice 9 (drawn Dec 30, 2026, for approval): Mark as known for a replaced account still in use ───────────────────────────
-const MARK = ['Mark as known', 'check'], KNOWNBY = 'Marked as known by Taylor Brooks, Dec 30, 2026: Drivers still call it.';
-const REPLACEDON = OFF('Replaced, still on'), NOTKNOWN = ['Not known any more', 'undo-2'];
+// ── Slice 9 (approved Dec 30, 2026): Keep it on, for a replaced account still in use ───────────────────────────
+const MARK = ['Keep it on', 'check'], KNOWNBY = 'Kept on by Taylor Brooks, Dec 30, 2026: Drivers still call it.';
+const REPLACEDON = OFF('Replaced, still on'), NOTKNOWN = ['Don’t keep it on', 'undo-2'];
 const SAVED = text => `h('div', { role: 'status', style: { display: 'flex', gap: '8px', font: '500 14px/20px var(--font-sans)' } }, h('span', { style: { color: 'var(--success)' } }, h(U.Icon, { name: 'circle-check' })), h('span', null, ${T(text)}))`;
 const WHY = value => `h(U.Textarea, { label: 'Why', rows: 3, width: 'full', hint: 'Say who still uses it and for what. IT and administrators see it. Never a password.'${value ? `, value: ${T(value)}, onChange: () => {}` : ''} })`;
-const KNOWN_DLG = (value, about, where, whose, extra, filled = 'Drivers still call it.') => DLG(`Mark ${value} as known?`, about, 'Mark as known', [
+const KNOWN_DLG = (value, about, where, whose, extra, filled = 'Drivers still call it.') => DLG(`Keep ${value} on?`, about, 'Keep it on', [
   P(`Use this when someone still needs it, such as ${where === 'Google' ? 'for a load board sign-in' : 'drivers who call it'}. It leaves Needs attention until ${where} or ${whose}’s record changes, and stays on the ${where === 'Google' ? 'Company emails' : 'RingCentral numbers'} tab. Nothing changes in ${where}.`), ...(extra ? [extra] : []), WHY(filled)].join(', '));
 const KNOWN_NUMBER = KNOWN_DLG('(202) 555-0118, ext. 204', 'RingCentral number · Riley Stone', 'RingCentral', 'Riley');
 const OPENMENU = items => `h('div', { className: 'uo-menu', role: 'menu', style: { position: 'static', maxWidth: '280px' } }, ${items.map(([label, icon]) => `h('button', { type: 'button', role: 'menuitem', className: 'uo-menu__item' }, h(U.Icon, { name: '${icon}' }), h('span', null, ${T(label)}))`).join(', ')})`;
@@ -306,21 +306,21 @@ const KNOWNNUMBERS = shell(`${HEADER},
   h('div', { className: 'lists' }, h(U.Card, { title: 'RingCentral numbers', description: 'Each with its extension, who holds it and where it is recorded. For one that should be off, or was replaced, also what RingCentral says.', flush: true },
     ${TABLE('RingCentral numbers', [['(202) 555-0192, ext. 204', ['Riley Stone', 'IT setup'], USE, null, '', null, null], ['(202) 555-0163', ['Riley Stone', 'IT setup', 'Jordan Vale', 'Manager’s record'], TWO, null, 'Ask Jordan Vale’s manager to remove it from Jordan’s record. If Jordan uses it too, they then add it again as shared.', null, null], MARKED], false)}))`);
 const ROWNOW = [FIXK[4][0], FIXK[4][1], FIXK[4][2], FIXK[4][3], FIXK[4][4], RINGCENTRAL, FIXK[4][6]];
-const KNOWNSTATES = shell(`h(U.PageHeader, { title: 'Section 99: Mark as known, rarer cases', meta: ['A design page'] }),
+const KNOWNSTATES = shell(`h(U.PageHeader, { title: 'Section 99: Keep it on, rarer cases', meta: ['A design page'] }),
   h('div', { className: 'dstates' },
-    ${STATE('The row’s menu, open: Mark as known is new and comes first', `h('div', { className: 'stack' }, ${CARDS(ROWNOW)}, ${OPENMENU([MARK, ...LINE])})`)},
+    ${STATE('The row’s menu, open: Keep it on is new and comes first', `h('div', { className: 'stack' }, ${CARDS(ROWNOW)}, ${OPENMENU([MARK, ...LINE])})`)},
     ${STATE('The menu of a marked row', `h('div', { className: 'stack' }, ${CARDS(MARKED)}, ${OPENMENU([NOTKNOWN, ...LINE])})`)},
-    ${STATE('After Mark as known: the line above the lists, read out too', SAVED('(202) 555-0118, ext. 204 is marked as known. It is under RingCentral numbers.'))},
-    ${STATE('After Not known any more', SAVED('(202) 555-0118, ext. 204 isn’t marked as known any more. It is under Needs attention.'))},
-    ${STATE('Not known any more couldn’t be saved: above the lists, and the row stays as it was', `h(U.Alert, { tone: 'danger', title: 'Nothing changed for (202) 555-0118, ext. 204' }, 'The workspace couldn’t be reached. Try again.')`)},
+    ${STATE('After Keep it on: the line above the lists, read out too', SAVED('(202) 555-0118, ext. 204 is kept on. It is under RingCentral numbers.'))},
+    ${STATE('After Don’t keep it on', SAVED('(202) 555-0118, ext. 204 isn’t kept on any more. It is under Needs attention.'))},
+    ${STATE('Don’t keep it on couldn’t be saved: above the lists, and the row stays as it was', `h(U.Alert, { tone: 'danger', title: 'Nothing changed for (202) 555-0118, ext. 204' }, 'The workspace couldn’t be reached. Try again.')`)},
     ${STATE('Closed with a reason typed: it asks first', KNOWN_DLG('riley.old@example.test', 'Company email · Riley Stone', 'Google', 'Riley', null, 'Only for DAT.').replace("h('div', { className: 'stack' }, ", () => `h('div', { className: 'stack' }, h(U.Alert, { tone: 'warning', title: 'Discard unsaved changes?' }, h('div', { className: 'stack' }, 'Your changes have not been saved.', h('div', { className: 'row' }, h(U.Button, { size: 'sm', variant: 'outline' }, 'Keep editing'), h(U.Button, { size: 'sm', variant: 'destructive' }, 'Discard changes')))), `))},
-    ${STATE('Someone signs in to a load board with it: that stays on the row, marked or not', CARDS(['riley.old@example.test', ['Riley Stone', 'Manager’s record'], REPLACEDON, ['k', 'Active in Google'], 'Not Riley’s main email now: riley.stone@example.test is. Riley Stone signs in to Bluebird DAT with it. Marked as known by Taylor Brooks, Dec 30, 2026: Only for DAT.', GOOGLE, [NOTKNOWN, ...MAILBOX]]))},
+    ${STATE('Someone signs in to a load board with it: that stays on the row, marked or not', CARDS(['riley.old@example.test', ['Riley Stone', 'Manager’s record'], REPLACEDON, ['k', 'Active in Google'], 'Not Riley’s main email now: riley.stone@example.test is. Riley Stone signs in to Bluebird DAT with it. Kept on by Taylor Brooks, Dec 30, 2026: Only for DAT.', GOOGLE, [NOTKNOWN, ...MAILBOX]]))},
     ${STATE('An email', KNOWN_DLG('riley.old@example.test', 'Company email · Riley Stone', 'Google', 'Riley', null, 'Only for DAT.'))},
     ${STATE('No reason typed: the button waits', KNOWN_DLG('riley.old@example.test', 'Company email · Riley Stone', 'Google', 'Riley', null, '').replace("h(U.Button, { key: 'a' }", "h(U.Button, { key: 'a', disabled: true }"))},
-    ${STATE('It changed while the window was open: nothing is marked', `h(U.Dialog, { title: 'Mark (202) 555-0118, ext. 204 as known?', description: 'RingCentral number · Riley Stone', cancelLabel: 'Close' }, h(U.Alert, { tone: 'danger', title: 'Nothing was marked' }, 'This account changed meanwhile. Close this and check the row again.'))`)},
+    ${STATE('It changed while the window was open: nothing is saved', `h(U.Dialog, { title: 'Keep (202) 555-0118, ext. 204 on?', description: 'RingCentral number · Riley Stone', cancelLabel: 'Close' }, h(U.Alert, { tone: 'danger', title: 'Nothing was saved' }, 'This account changed meanwhile. Close this and check the row again.'))`)},
     ${STATE('In Riley’s Accounts window: no link to Needs attention', PERSON_DLG('Riley Stone’s accounts', 'Dispatcher · UGEM Consulting', [ACC('(202) 555-0192, ext. 204', 'RingCentral number · IT setup', USE), ACC('(202) 555-0118, ext. 204', 'RingCentral number · IT setup', REPLACEDON, `Enabled in RingCentral. Not Riley’s main number now: (202) 555-0192 is. ${KNOWNBY}`)], OPENPAGE))},
     ${STATE('Riley leaves: the mark ends, and it is flagged like any leaver’s account', CARDS(['(202) 555-0118, ext. 204', ['Riley Stone', 'Left Jan 8 · IT setup'], ON, ['d', 'Enabled in RingCentral'], 'No removal lists it.', RINGCENTRAL, LINE]))},
-    ${STATE('On Compared with RingCentral, under Matching: the same words, nothing to press there', `h('ul', { className: 'regcards' }, h('li', null, h('span', null, ${REPLACEDON}), h('span', { className: 'big' }, '(202) 555-0118'), h('span', { className: 'small muted' }, 'Riley Stone · Enabled, ext. 204'), h('span', { className: 'small muted' }, ${T(KNOWNBY)})))`)})`, 'Mark as known');
+    ${STATE('On Compared with RingCentral, under Matching: the same words, nothing to press there', `h('ul', { className: 'regcards' }, h('li', null, h('span', null, ${REPLACEDON}), h('span', { className: 'big' }, '(202) 555-0118'), h('span', { className: 'small muted' }, 'Riley Stone · Enabled, ext. 204'), h('span', { className: 'small muted' }, ${T(KNOWNBY)})))`)})`, 'Keep it on');
 const PHONEKNOWN = shell(`h(U.PageHeader, { title: 'Accounts register' }),
   h(U.Input, { 'aria-label': 'Search email, number, extension, person or load board account', icon: 'search', placeholder: 'Search email, number or person', value: 'riley', onChange: () => {} }),
   ${SHOWLIST('r', [1, 2, 2, 1, 1])},
@@ -344,8 +344,8 @@ module.exports = [
   page('RegisterSaysPeoplePhoneScreen', 390, 2100, 'Phone: People as cards', PEOPLEPHONE),
   page('RegisterSaysPersonPhoneScreen', 390, 900, 'Phone: one leaver’s accounts, as an IT specialist sees them', over(PEOPLEPHONE, CASEY)),
   page('RegisterSaysHomePhoneScreen', 390, 1300, 'Phone: the home rows', PHONEHOME, true),
-  page('RegisterKnownScreen', 1440, 2300, 'Slice 9 · Mark as known on a replaced number that is still in use; it asks why', KNOWN),
-  page('RegisterKnownNumbersScreen', 1440, 1000, 'Slice 9 · After it: the row is only on its own tab, says who marked it and why, and can be taken back', KNOWNNUMBERS),
+  page('RegisterKnownScreen', 1440, 2300, 'Slice 9 · Keep it on, on a replaced number that is still in use; it asks why', KNOWN),
+  page('RegisterKnownNumbersScreen', 1440, 1000, 'Slice 9 · After it: the row is only on its own tab, says who kept it on and why, and can be taken back', KNOWNNUMBERS),
   page('RegisterKnownStatesScreen', 1440, 3150, 'Slice 9 · The menu, an email, no reason, changed meanwhile, the person’s window, after they leave, and the compare page', KNOWNSTATES),
   page('RegisterKnownPhoneScreen', 390, 900, 'Slice 9 · Phone: the window', PHONEDLG),
   page('RegisterKnownNumbersPhoneScreen', 390, 900, 'Slice 9 · Phone: the marked row', PHONEKNOWN),

@@ -3,13 +3,16 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useFocusList, type CompareFrom } from '@/features/it/compare-from';
+import { MarkDialog } from '@/features/it/mark-dialog';
+import { Said } from '@/features/it/register-state';
+import { knownWords } from '@/features/it/says-words';
 import { Check, Ellipsis, RefreshCw, Undo2, User } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu } from '@/components/ui/dropdown-menu';
-import { Input, Select, Textarea } from '@/components/ui/field';
+import { Input, Select } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
@@ -111,7 +114,7 @@ export function RcComparePage({ data, what, from }: { data: RcCompare; what: str
       { key: 'what', label: 'What', cell: row => { const [label, tone] = rcBadge(row); return <Badge label={label} tone={tone} wrap={!!row.aside}/>; } },
       ...(all ? [{ key: 'account', label: 'Account', cell: (row: RcCompareRow) => row.sides ? row.sides.map(side => accountName(accounts.find(entry => entry.key === side.account))).join(' and ') : row.account === null ? 'None' : accountName(accounts.find(entry => entry.key === row.account)) }] : []),
       { key: 'number', label: 'Number', primary: true, cell: row => { const [number, extension] = rcNumber(row).split(' · '); return <span className="inline-flex flex-col whitespace-nowrap max-sm:flex-row max-sm:gap-1.5"><span>{number}</span>{extension && <span className="font-normal text-muted-foreground">{extension}</span>}</span>; } },
-      { key: 'here', label: 'Here', cell: row => <span className="flex flex-col">{rcHere(row)}{row.known && <span className="text-xs text-muted-foreground">Known: {row.known.note}{row.known.by ? ` · ${row.known.by}` : ''}, <LocalTime iso={row.known.at} format="date"/></span>}</span> },
+      { key: 'here', label: 'Here', cell: row => <span className="flex flex-col">{rcHere(row)}{row.known && <span className="text-xs text-muted-foreground"><Said words={knownWords(row.known, row.aside === 'REPLACED')}/></span>}</span> },
       { key: 'rc', label: chosen ? `${possessive(chosen.mcName)} RingCentral says` : 'RingCentral says', cell: row => <span className="[overflow-wrap:anywhere]">{rcSays(row, accounts)}</span> },
       { key: 'action', label: 'Actions', srOnly: true, align: 'right', cell: action },
     ]}/>;
@@ -157,14 +160,12 @@ export function RcComparePage({ data, what, from }: { data: RcCompare; what: str
       </Card>
     </>}
     <div className="grid gap-4 text-sm text-muted-foreground lg:grid-cols-2">
-      <div><h2 className="mb-1 text-sm font-semibold text-foreground">Matching rules</h2><p>Numbers are compared by their digits, each with the RingCentral account that has it. If no account has it, the person’s company email, or their account at another company, says which one to compare. If neither does, it is the one MC whose RingCentral has a user with that email. A number in two accounts shows as In two accounts and goes away by itself when only one has it. If the person left and is still enabled, it shows as Left, still enabled in each account instead. Who holds a number here comes from the Accounts register: setups, managers’ records, accounts at other companies, hand-overs and company lines. A record is corrected by the person’s manager on their page, or by IT on an open setup. When RingCentral is wrong, IT changes it in the Admin Portal. A number of someone who left isn’t listed once IT has answered for it (confirmed off, or on a finished removal), until the next read. Removal done, still enabled: IT’s finished removal lists it, but it is still on. Replaced, still on: its person has another main number now. It is under Matching, and to turn off if nobody needs it.</p></div>
-      <div><h2 className="mb-1 text-sm font-semibold text-foreground">What is read, and kept</h2><p>Each user’s name, email, extension and whether it is enabled, and the direct numbers. Never calls, messages, recordings or forwarding. Only each account’s latest read is kept, and it is emptied when its checks are turned off, with the marks made here. Someone who left, or whose removal IT finished before their last day, and could still use their number stays, without a name, until a new read or until IT confirms it is off. One whose number isn’t recorded here stays until a new read. A mark is deleted once its difference changes or goes.</p></div>
+      <div><h2 className="mb-1 text-sm font-semibold text-foreground">Matching rules</h2><p>Numbers are compared by their digits, each with the RingCentral account that has it. If no account has it, the person’s company email, or their account at another company, says which one to compare. If neither does, it is the one MC whose RingCentral has a user with that email. A number in two accounts shows as In two accounts and goes away by itself when only one has it. If the person left and is still enabled, it shows as Left, still enabled in each account instead. Who holds a number here comes from the Accounts register: setups, managers’ records, accounts at other companies, hand-overs and company lines. A record is corrected by the person’s manager on their page, or by IT on an open setup. When RingCentral is wrong, IT changes it in the Admin Portal. A number of someone who left isn’t listed once IT has answered for it (confirmed off, or on a finished removal), until the next read. Removal done, still enabled: IT’s finished removal lists it, but it is still on. Replaced, still on: its person has another main number now. It is under Matching, and to turn off if nobody needs it. If IT keeps it on, on the Accounts register, it says so, with the reason. Take that back there.</p></div>
+      <div><h2 className="mb-1 text-sm font-semibold text-foreground">What is read, and kept</h2><p>Each user’s name, email, extension and whether it is enabled, and the direct numbers. Never calls, messages, recordings or forwarding. Only each account’s latest read is kept, and it is emptied when its checks are turned off, with the marks made here and on the Accounts register. Someone who left, or whose removal IT finished before their last day, and could still use their number stays, without a name, until a new read or until IT confirms it is off. One whose number isn’t recorded here stays until a new read. A mark is deleted once its difference changes or goes.</p></div>
     </div>
     {asking && (asking.as === 'known'
-      ? <Dialog open size="sm" onClose={() => close(asking.row)} busy={busy} title="Mark as known?" description={`${rcNumber(asking.row)} leaves Needs a look until RingCentral or the record changes. Nothing changes in RingCentral or here.`}
-        actions={<Button disabled={busy || !note.trim()} onClick={() => void run(asking.row, 'ringcentral/known', { kind: asking.row.kind, key: asking.row.key, ...(asking.row.account ? { account: asking.row.account } : {}), seen: asking.row.seen, note: note.trim() }, 'marked as known.')}>{busy ? 'Saving…' : 'Mark as known'}</Button>}>
-        <div className="space-y-3"><Textarea id="rc-known-note" label="Why" rows={3} maxLength={500} value={note} onChange={event => setNote(event.currentTarget.value)} hint="Staff text, shown to IT and administrators. Never passwords."/><Notice message={error} error/></div>
-      </Dialog>
+      ? <MarkDialog title="Mark as known?" action="Mark as known" busy={busy} error={error} onClose={() => close(asking.row)} description={`${rcNumber(asking.row)} leaves Needs a look until RingCentral or the record changes. Nothing changes in RingCentral or here.`}
+        onSave={why => void run(asking.row, 'ringcentral/known', { kind: asking.row.kind, key: asking.row.key, ...(asking.row.account ? { account: asking.row.account } : {}), seen: asking.row.seen, note: why }, 'marked as known.')}/>
       : <Dialog open size="sm" onClose={() => setAsking(null)} busy={busy} protectChanges={false} title="Record as a company line?" description={`${phoneLabel(asking.row.number)} belongs to no person (a front desk and the like). It joins the Accounts register as a company line; nothing changes in RingCentral.`}
         actions={<Button disabled={busy} onClick={() => void run(asking.row, 'accounts-register/mailboxes', { kind: 'NUMBER', value: asking.row.number, note: note.trim() || undefined }, 'recorded as a company line.')}>{busy ? 'Saving…' : 'Record'}</Button>}>
         <div className="space-y-3"><Input id="rc-line-note" label="What it is for" optional maxLength={200} value={note} onChange={event => setNote(event.currentTarget.value)}/><Notice message={error} error/></div>

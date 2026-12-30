@@ -4,13 +4,16 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFocusList, type CompareFrom } from '@/features/it/compare-from';
 import { asideBadge, closedWhenMoved } from '@/features/it/compare-link';
+import { MarkDialog } from '@/features/it/mark-dialog';
+import { Said } from '@/features/it/register-state';
+import { knownWords } from '@/features/it/says-words';
 import { Check, Ellipsis, ExternalLink, Mail, RefreshCw, Undo2, UserMinus, UserPlus } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu } from '@/components/ui/dropdown-menu';
-import { Input, Select, Textarea } from '@/components/ui/field';
+import { Input, Select } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { DescriptionList } from '@/components/ui/description-list';
 import { Badge, type StatusTone } from '@/components/ui/status-badge';
@@ -136,7 +139,7 @@ export function GoogleComparePage({ data, from }: { data: GoogleCompare; from?: 
     const items = [
       ...(groupButton && opening ? [{ label: opening.label, icon: ExternalLink, onSelect: () => router.push(opening.href) }] : []),
       ...(row.known ? [{ label: 'Not known any more', icon: Undo2, onSelect: () => void run('google/known/remove', { kind: row.kind, email: row.email, ...(row.account ? { account: row.account } : {}) }, 'Back in Needs a look') }]
-        : [{ label: 'Mark as known', icon: Check, onSelect: () => { setMarking(row); setNote(''); setError(''); } }]),
+        : [{ label: 'Mark as known', icon: Check, onSelect: () => { setMarking(row); setError(''); } }]),
       ...(row.kind === 'NOBODY_HERE' ? [{ label: 'Record as company mailbox', icon: Mail, onSelect: () => { setMailbox(row); setNote(''); setError(''); } }] : []),
     ];
     return <span className="flex items-center justify-end gap-2">{groupButton}{open}<DropdownMenu label={`Actions for ${row.email}`} triggerIcon={Ellipsis} align="end" items={items}/></span>;
@@ -145,7 +148,7 @@ export function GoogleComparePage({ data, from }: { data: GoogleCompare; from?: 
     empty={<p className="px-5 py-6 text-sm text-muted-foreground">Nothing here.</p>} columns={[
       { key: 'what', label: 'What', cell: row => { const [label, tone] = asideBadge(row, 'active') ?? KIND[row.kind] ?? ['Difference', 'neutral' as const]; return <Badge label={closedWhenMoved(row) ? 'Closed here, still active' : label} tone={tone} wrap={!!row.aside}/>; } },
       { key: 'email', label: 'Email', primary: true, cell: row => <span className="[overflow-wrap:anywhere]">{wrapEmail(row.email)}</span> },
-      { key: 'here', label: 'Here', cell: row => <span className="flex flex-col">{hereWords(row)}{row.known && <span className="text-xs text-muted-foreground">Known: {row.known.note}{row.known.by ? ` · ${row.known.by}` : ''}, <LocalTime iso={row.known.at} format="date"/></span>}</span> },
+      { key: 'here', label: 'Here', cell: row => <span className="flex flex-col">{hereWords(row)}{row.known && <span className="text-xs text-muted-foreground"><Said words={knownWords(row.known, row.aside === 'REPLACED')}/></span>}</span> },
       { key: 'google', label: chosen?.mcName ? `${possessive(chosen.mcName)} Google says` : 'Google says', cell: row => <span className="[overflow-wrap:anywhere]">{googleSays(row)}</span> },
       { key: 'action', label: 'Actions', srOnly: true, align: 'right', cell: row => action(row) },
     ]}/>;
@@ -205,14 +208,12 @@ export function GoogleComparePage({ data, from }: { data: GoogleCompare; from?: 
       </Card>
     </>}
     <div className="grid gap-4 lg:grid-cols-2 text-sm text-muted-foreground">
-      <div><h2 className="mb-1 text-sm font-semibold text-foreground">Matching rules</h2><p>Emails are compared ignoring capitals; Google aliases count as the same user. People here are everyone with a recorded company email: setups, managers’ records, accounts at other companies and hand-overs, plus staff sign-ins. The Dispatch group should hold every dispatcher working here, once IT finished their setup, and nobody who left; supports, updaters and accounts at other companies aren’t in it. An account of someone who left isn’t listed once IT has answered for it (confirmed off, or on a finished removal), until the next read; nor is one that isn’t in Google, unless someone here uses it. Removal done, still active: IT’s finished removal lists it, but it is still on. Replaced, still on: its person has another main email now. It is under Matching, and to turn off if nobody needs it.</p></div>
+      <div><h2 className="mb-1 text-sm font-semibold text-foreground">Matching rules</h2><p>Emails are compared ignoring capitals; Google aliases count as the same user. People here are everyone with a recorded company email: setups, managers’ records, accounts at other companies and hand-overs, plus staff sign-ins. The Dispatch group should hold every dispatcher working here, once IT finished their setup, and nobody who left; supports, updaters and accounts at other companies aren’t in it. An account of someone who left isn’t listed once IT has answered for it (confirmed off, or on a finished removal), until the next read; nor is one that isn’t in Google, unless someone here uses it. Removal done, still active: IT’s finished removal lists it, but it is still on. Replaced, still on: its person has another main email now. It is under Matching, and to turn off if nobody needs it. If IT keeps it on, on the Accounts register, it says so, with the reason. Take that back there.</p></div>
       <div><h2 className="mb-1 text-sm font-semibold text-foreground">What is read, and kept</h2><p>Each user’s primary email, aliases, unit, suspended and archived state, whether 2-step is on and the last sign-in, and the Dispatch group’s members. Not mail, files, phone numbers, recovery details or anything else Google holds. Only the latest read is kept.</p></div>
     </div>
-    {marking && <Dialog open size="sm" onClose={() => setMarking(null)} busy={busy} protectChanges={false} title="Mark as known?"
+    {marking && <MarkDialog title="Mark as known?" action="Mark as known" busy={busy} error={error} onClose={() => setMarking(null)}
       description={`${marking.email} leaves Needs a look until Google or the record changes. Nothing changes in Google or here.`}
-      actions={<Button disabled={busy || !note.trim()} onClick={() => void run('google/known', { kind: marking.kind, email: marking.email, note: note.trim(), ...(marking.account ? { account: marking.account } : {}) }, 'Marked as known')}>{busy ? 'Saving…' : 'Mark as known'}</Button>}>
-      <div className="space-y-3"><Textarea id="known-note" label="Why" rows={3} maxLength={500} value={note} onChange={event => setNote(event.currentTarget.value)} hint="Staff text, shown to IT and administrators. Never passwords."/><Notice message={error} error/></div>
-    </Dialog>}
+      onSave={why => void run('google/known', { kind: marking.kind, email: marking.email, note: why, ...(marking.account ? { account: marking.account } : {}) }, 'Marked as known')}/>}
     {grouping && <Dialog open size="sm" onClose={() => setGrouping(null)} busy={busy} protectChanges={false}
       title={grouping.group === 'ADD' ? `Add ${grouping.email} to the Dispatch group?` : `Remove ${grouping.email} from the Dispatch group?`}
       description={`${whoIs(grouping)}This runs in Google now.`}
