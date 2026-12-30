@@ -140,7 +140,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     const name = nameWithExtension(account);
     setPending(true); setFailed(null); setSaved('');
     try { await mutate('accounts-register/kept-on/remove', 'POST', { kind: account.kind, value: account.value }); setSaved(`${name} isn’t kept on any more. It is under Needs attention.`); router.refresh(); }
-    catch (failure) { setFailed({ name, text: errorMessage(failure, 'That didn’t work. Try again.') }); }
+    catch (failure) { setFailed({ name, text: failure instanceof ApiError && failure.kind === 'network' ? 'The workspace couldn’t be reached. Try again.' : errorMessage(failure, 'That didn’t work. Try again.') }); }
     finally { setPending(false); }
   }
   function exportCsv() {
