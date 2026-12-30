@@ -15,12 +15,15 @@ import { Badge } from '@/components/ui/status-badge';
 import { TabLinks } from '@/components/ui/tabs';
 import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
-import { PageCrumb, useUnsavedChanges } from '@/components/shell-context';
+import { Refusal } from '@/components/ui/refusal';
+import { PageCrumb, useKeepWindowOpen, useUnsavedChanges, useWindowChanges } from '@/components/shell-context';
+import { TaskHeader, WindowFoot } from '@/components/task-window';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
 import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import { dueWords } from './claim-workflow';
 import { CLAIMS_FILL_EVENT, type ClaimsFillDetail, type ClaimsFillField, type DetailsPrefill } from '@/features/co-driver/claims-fill';
 import { FilterChips, listHref, rangeLabel } from '@/features/reports/list-filter';
+import { cn } from '@/lib/utils';
 import { CLAIM_AGE_WORDS, CLAIM_DEFAULTS, chargeBases, chargeDecisions, OPEN_CLAIM_STATUSES, FILED_STATUSES, chargeWords, claimEvidence, claimKindHints, claimKinds, claimLabel, claimStatuses, dollars, evidenceNames, policiesForClaim, policyName, readAmount, type ChargeList, type ClaimDetail, type ClaimKind, type ClaimList, type ClaimRow } from './types';
 
 const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="date" />;
@@ -246,9 +249,14 @@ export function ClaimForm({ claim, options, start, onDone, onEditState, prefill 
   // A refusal (a filed claim can't change to a kind whose items aren't on file) shows on the form, brought into view, since Save is in the bar below.
   const notice = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error && onEditState) notice.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, [error, onEditState]);
-  // New claim asks too, until it is started (saved stays true while the page moves to the new claim).
+  // New claim's window asks itself, until the claim is started (saved stays true while the page moves to the new claim).
   const [saved, setSaved] = useState(false);
-  useUnsavedChanges(changes > 0 && !pending && !saved, claim ? 'Leave without saving your changes to this claim?' : 'Leave without starting this claim? What you entered isn’t saved.');
+  useUnsavedChanges(!!claim && changes > 0 && !pending, 'Leave without saving your changes to this claim?');
+  useWindowChanges(!claim && changes > 0 && !pending && !saved);
+  useKeepWindowOpen(!claim && (pending || saved));
+  // Filled in from the report: the chat closed, so what to do next is said and seen here.
+  const filled = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (prepared && !claim) { filled.current?.focus({ preventScroll: true }); filled.current?.scrollIntoView({ block: 'nearest' }); } }, [prepared, claim]);
   function readForm(element: HTMLFormElement) {
     setTextChanges(countText(element)); const form = new FormData(element);
     setTyped({ occurredOn: String(form.get('occurredOn') ?? ''), driverName: String(form.get('driverName') ?? ''), truckNumber: String(form.get('truckNumber') ?? ''), loadNumber: String(form.get('loadNumber') ?? '') });
@@ -276,7 +284,11 @@ export function ClaimForm({ claim, options, start, onDone, onEditState, prefill 
       else {
         // Section 80: the fields still as Co-driver filled them go with the claim, so its timeline says who checked them.
         const made = await mutate<{ id: string; number: string }>('claims', 'POST', { ...body, ...(start?.reportId ? { reportId: start.reportId } : {}), ...(prepared && marked.length ? { coDriver: { useId: prepared.useId, fields: marked } } : {}) });
-        setSaved(true); toast({ title: `Claim ${made.number} started` }); router.push(`/insurance/claims/${made.id}`);
+        setSaved(true); toast({ title: `Claim ${made.number} started` }); 
+        // In place of the form's address, so Back never brings back an empty form.
+        router.replace(`/insurance/claims/${made.id}`);
+        // Back restores the list from the router's memory: read again, so the claim is in it and its report is handled.
+        router.refresh();
       }
     } catch (failure) { setError(errorMessage(failure, 'Unable to save. Your entries have been kept.')); }
     finally { setPending(false); }
@@ -287,23 +299,25 @@ export function ClaimForm({ claim, options, start, onDone, onEditState, prefill 
   const chosen = options.policies.find(policy => policy.id === policyId);
   const inForce = (policy: Options['policies'][number]) => !typed.occurredOn || !policy.effectiveOn || (policy.effectiveOn <= typed.occurredOn && typed.occurredOn < policy.expiresOn);
   const notInForce = chosen && !inForce(chosen) ? chosen : null, better = notInForce ? policies.find(policy => policy.id !== notInForce.id && inForce(policy)) : undefined;
+  // As in Edit amounts: a row's fields stand on one line whatever hint is above one; an error under one starts them at the top.
+  const level = (columns: string, wrong: boolean) => cn('grid gap-4', columns, !claim && !wrong && 'sm:items-end');
   return <form ref={formRef} id="claim-form" onSubmit={submit} onChange={event => readForm(event.currentTarget)} noValidate className="space-y-6">
-    {prepared && !claim && <Alert tone="info" title="Filled in by Co-driver from the report"><p>Check each field. A field you change loses its mark. Nothing is saved until you press Start claim, and the timeline will say the fields Co-driver filled were checked by you.</p></Alert>}
+    {prepared && !claim && <div ref={filled} tabIndex={-1} className="outline-none"><Alert tone="info" title="Filled in by Co-driver from the report"><p>Check each field. A field you change loses its mark. Nothing is saved until you press Start claim, and the timeline will say the fields Co-driver filled were checked by you.</p></Alert></div>}
     {prepared && claim && prefill && skipped.length > 0 && <Alert tone="warning" title={`${claimLabel(claim.number)} changed since Co-driver read it`}><p>Check each field. Left as they are now: {skipped.map(field => FIELD_WORDS[field]).join(', ')}.</p></Alert>}
     {prepared && claim && <Alert tone="info" title="Filled in by Co-driver"><p>Each change is marked with what it was. A field you change loses its mark. Nothing is saved until you press Save, and the timeline will say the fields Co-driver filled were checked by you.</p></Alert>}
-    {!!shownDuplicates.length && <Alert tone="warning" title="This may already be a claim" action={<Button type="button" size="sm" variant="ghost" onClick={() => setDifferent(true)}>It’s a different claim</Button>}>
-      <ul className="space-y-1">{shownDuplicates.map(item => <li key={item.id}><Link href={`/insurance/claims/${item.id}`} className="font-medium underline">{item.numberLabel}</Link> · {claimKinds[item.kind]}
+    {!!shownDuplicates.length && <Alert tone="warning" title="This may already be a claim" actions={<Button type="button" size="sm" variant="outline" onClick={() => { setDifferent(true); formRef.current?.querySelector<HTMLElement>('[name=kind]:checked')?.focus(); }}>It’s a different claim</Button>}>
+      <ul className="space-y-1">{shownDuplicates.map(item => <li key={item.id}><Link href={`/insurance/claims/${item.id}`} target="_blank" className="font-medium underline">{item.numberLabel}<span className="sr-only"> (opens in a new tab)</span></Link> · {claimKinds[item.kind]}
         {item.driverName || item.truckNumber ? ` · ${[item.driverName, item.truckNumber ? `Truck ${item.truckNumber}` : null].filter(Boolean).join(' · ')}` : ''}{item.occurredOn ? <> · {day(item.occurredOn)}</> : null}{item.sameLoad ? ' · same load' : ''}</li>)}</ul>
       <p className="mt-1 text-[13px]">The same driver or truck within 3 days, or the same load. It never stops you; it only asks.</p></Alert>}
     {/* Edit details can change the kind too; what the claim needs follows it. */}
-    <RadioGroup name="kind" label="Kind" hint={mark('kind')} value={kind} onChange={value => choose(value as ClaimKind, mcId, 'kind')} cards
+    <RadioGroup name="kind" label="Kind" hint={mark('kind')} value={kind} onChange={value => choose(value as ClaimKind, mcId, 'kind')} cards across={!claim}
       options={(Object.keys(claimKinds) as ClaimKind[]).map(value => ({ value, label: claimKinds[value], description: claimKindHints[value] }))} />
     {claim && kind !== claim.kind && <Alert tone="warning" title="Changing the kind changes what the claim needs">
       <p>{claimKinds[kind]} needs:</p>
       <ul className="list-disc pl-4">{(claimEvidence[kind] ?? []).map(item => <li key={item}>{evidenceNames[item]}</li>)}</ul>
       <p>Files already added stay, tagged as they are; a policy of another kind is cleared.{FILED_STATUSES.includes(claim.status) ? ' A filed claim can’t change to a kind whose items aren’t on file.' : ''}</p>
     </Alert>}
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className={level('sm:grid-cols-2', !!errors.mcId)}>
       <Select name="mcId" label="MC" width="full" value={mcId} onChange={event => { choose(kind, event.target.value, 'mc'); setErrors(current => ({ ...current, mcId: '' })); }} placeholder="Choose an MC"
         optional={!mcRequired} error={errors.mcId} options={options.mcs.map(mc => ({ value: mc.id, label: mc.name }))} />
       <Input name="occurredOn" label="When it happened" type="date" width="full" defaultValue={initial.occurredOn ?? ''} optional />
@@ -311,12 +325,12 @@ export function ClaimForm({ claim, options, start, onDone, onEditState, prefill 
       <Input name="loadNumber" label="Load number" maxLength={60} width="full" defaultValue={initial.loadNumber ?? ''} optional hint={mark('loadNumber')} />
     </div>
     <Textarea name="description" label="What happened" required maxLength={2000} rows={4} defaultValue={initial.description ?? ''} error={errors.description} hint={mark('description')} />
-    <div className="grid gap-4 sm:grid-cols-3">
+    <div className={level('sm:grid-cols-3', false)}>
       <Input name="driverName" label="Driver" maxLength={120} width="full" defaultValue={initial.driverName ?? ''} optional hint="Typed until Safety adds them." />
       <Input name="truckNumber" label="Truck number" maxLength={40} width="full" defaultValue={initial.truckNumber ?? ''} optional />
       <Input name="dispatcherName" label="Dispatcher" maxLength={120} width="full" defaultValue={initial.dispatcherName ?? ''} optional />
     </div>
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className={level('sm:grid-cols-2', !!errors.amountClaimed || !!notInForce)}>
       <Input name="broker" label="Broker" maxLength={160} width="full" defaultValue={initial.broker ?? ''} optional />
       <Input name="brokerContact" label="Broker’s claims contact" maxLength={200} width="full" defaultValue={initial.brokerContact ?? ''} optional hint={mark('brokerContact') ?? 'A name, phone or email.'} />
       <Input name="amountClaimed" label="Amount claimed" inputMode="decimal" width="full" defaultValue={initial.amountClaimed ?? ''} optional hint="Often known later." error={errors.amountClaimed} />
@@ -325,26 +339,26 @@ export function ClaimForm({ claim, options, start, onDone, onEditState, prefill 
           : policyCleared === 'kind' ? 'The policy chosen doesn’t fit this kind of claim, so it was cleared.' : 'Only this MC’s policies that fit the kind of claim are listed.'}
         options={policies.map(policy => ({ value: policy.id, label: `${policyName(policy)} · ${policy.insurer} · ${policy.policyNumber}` }))} error={notInForce ? `${notInForce.policyNumber} wasn’t in force on ${typed.occurredOn}.` : undefined} />
     </div>
-    {notInForce && better && <Alert tone="info" action={<Button type="button" size="sm" variant="outline" onClick={() => setPolicyId(better.id)}>Use {better.policyNumber}</Button>}>
+    {notInForce && better && <Alert tone="info" {...{ [claim ? 'action' : 'actions']: <Button type="button" size="sm" variant="outline" onClick={() => { setPolicyId(better.id); formRef.current?.querySelector<HTMLElement>('[name=policyId]')?.focus(); }}>Use {better.policyNumber}</Button> }}>
       <p>In force on {day(typed.occurredOn)}: {policyName(better)} · {better.policyNumber} ({better.insurer}).</p></Alert>}
-    <div ref={notice}><Notice message={error} error /></div><PendingHint pending={pending} />
-    {!onEditState && <div className="flex flex-wrap gap-2"><Button type="submit" disabled={pending}>{pending ? 'Saving…' : claim ? 'Save changes' : 'Start claim'}</Button>
-      {claim && onDone && <Button type="button" variant="ghost" onClick={onDone}>Cancel</Button>}
-      {!claim && <Button asChild variant="ghost"><Link href={start?.reportId ? '/insurance/claims/reports' : '/insurance/claims'}>Cancel</Link></Button>}</div>}
+    {claim ? <div ref={notice}><Notice message={error} error /></div> : <Refusal message={error} />}<PendingHint pending={pending} />
+    {!claim && <WindowFoot><Button type="submit" form="claim-form" disabled={pending || saved}>{pending || saved ? 'Starting…' : 'Start claim'}</Button></WindowFoot>}
+    {claim && !onEditState && <div className="flex flex-wrap gap-2"><Button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save changes'}</Button>
+      {onDone && <Button type="button" variant="ghost" onClick={onDone}>Cancel</Button>}</div>}
   </form>;
 }
+/** New claim, in the large window over Claims or From Telegram (section 100: FormWindowClaimScreen, FormWindowClaimReportScreen). */
 export function NewClaimView({ options, start, handled }: { options: Options; start?: Partial<ClaimRow> & { reportId?: string }; handled?: 'HANDLED' | 'GONE' }) {
   if (handled === 'HANDLED') return <div className="space-y-6">
-    <PageCrumb label="New claim" />
-    <PageHeader title="New claim" />
-    <Alert tone="warning" title="This report was already handled"><p>Someone started a claim from it, added it to a claim or marked it Not a claim. <Link href="/insurance/claims/reports?tab=DONE" className="font-medium underline">See it in From Telegram</Link>.</p></Alert>
+    <TaskHeader noTask title="New claim" />
+    <Alert tone="warning" role="status" title="This report was already handled"><p>Someone started a claim from it, added it to a claim or marked it Not a claim. <Link href="/insurance/claims/reports?tab=DONE" className="font-medium underline">See it in From Telegram</Link>.</p></Alert>
+    <WindowFoot closeLabel="Close" />
   </div>;
   return <div className="space-y-6">
-    <PageCrumb label="New claim" />
-    <PageHeader title="New claim" description={start?.reportId ? 'From a report sent in Telegram. You can change anything.' : 'Start with what you know; the rest can be added on the claim.'} />
+    <TaskHeader noTask title="New claim" description={start?.reportId ? 'From a report sent in Telegram. You can change anything.' : 'Start with what you know; the rest can be added on the claim.'} />
     {/* Section 70: the report isn't there any more (Claude ignored it, or it joined another report in the group; nothing says which). The form starts empty. */}
-    {handled === 'GONE' && <Alert tone="warning" title="This message isn’t here any more"><p>It may have been added to another report in the group, or Claude may have ignored it as clearly not a claim. <Link href="/insurance/claims/reports" className="font-medium underline">Back to From Telegram</Link>, or start a claim below without it.</p></Alert>}
-    <Card className="p-4 sm:p-5"><ClaimForm options={options} start={start} /></Card>
+    {handled === 'GONE' && <Alert tone="warning" role="status" title="This message isn’t here any more"><p>It may have been added to another report in the group, or Claude may have ignored it as clearly not a claim. <Link href="/insurance/claims/reports" className="font-medium underline">Back to From Telegram</Link>, or start a claim below without it.</p></Alert>}
+    <ClaimForm options={options} start={start} />
     <p className="flex items-center gap-2 text-[13px] text-muted-foreground"><Clock aria-hidden="true" className="size-4" />A claim with no change for 30 days is flagged in the list.</p>
   </div>;
 }

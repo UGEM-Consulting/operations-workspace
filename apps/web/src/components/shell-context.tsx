@@ -2,33 +2,38 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import { usePathname, useSelectedLayoutSegments } from 'next/navigation';
 import type { Crumb } from '@/lib/navigation';
-import { comesBack, confirmOnce, guardLeaving, leftRecently, mayLeave, wasAsked } from './back-guard';
+import { comesBack, confirmOnce, guardLeaving, leftRecently, mayLeave, wasAsked, type BackGuard } from './back-guard';
 
 /** Return false to keep the person on the page (for example to confirm discarding unsaved changes). */
 export type LeaveGuard = (href: string) => boolean;
 interface ShellState { pageLabel: string | null; /** The record a page below it belongs to. */ pageParent: Crumb | null; setPageLabel: (label: string | null, path?: string, parent?: Crumb) => void; mayLeave: (href: string) => boolean;
   /** The page's path: while an IT task's window is open, the page behind it (the address is the task's). */ page: string;
-  windowOpen: boolean; setWindowOpen: (open: boolean) => void; /** Where the window is drawn: beside the page, which is inert meanwhile. */ windowHost: HTMLElement | null; setWindowHost: (host: HTMLElement | null) => void;
+  windowOpen: boolean; /** over: the page a form's window belongs over, for when its address was opened directly. */ setWindowOpen: (open: boolean, over?: string) => void;
+  /** The window's own address was opened directly: no page was under it, so closing can't go Back. */ windowDirect: boolean; /** Where the window is drawn: beside the page, which is inert meanwhile. */ windowHost: HTMLElement | null; setWindowHost: (host: HTMLElement | null) => void;
   /** Co-driver open over the window: Esc closes it before the window. */ closeFirstRef: RefObject<(() => void) | null> }
 const ShellContext = createContext<ShellState | null>(null);
 /** Set inside an IT task's window (components/task-window.tsx); null on a page. */
-export const TaskWindowContext = createContext<{ title: HTMLElement | null; tools: HTMLElement | null; says: HTMLElement | null; phone: boolean; saving: boolean; setSaves: Dispatch<SetStateAction<number>> } | null>(null);
+export const TaskWindowContext = createContext<{ title: HTMLElement | null; tools: HTMLElement | null; says: HTMLElement | null; phone: boolean; saving: boolean; setSaves: Dispatch<SetStateAction<number>>;
+  /** A form's window (section 100): its footer, closing it, and its question about what was typed. */ foot: HTMLElement | null; close: () => void; asking: boolean; ask: BackGuard } | null>(null);
 
 export function ShellProvider({ children }: { children: ReactNode }) {
   const [label, setLabel] = useState<{ path: string; label: string | null; parent?: Crumb } | null>(null);
   const pathname = usePathname();
-  const [windowOpen, setWindowOpen] = useState(false), [windowHost, setWindowHost] = useState<HTMLElement | null>(null), closeFirstRef = useRef<(() => void) | null>(null);
+  const [openOver, setOpenOver] = useState<{ over?: string } | null>(null), windowOpen = openOver !== null;
+  const setWindowOpen = useCallback((open: boolean, over?: string) => setOpenOver(open ? { over } : null), []);
+  const [windowHost, setWindowHost] = useState<HTMLElement | null>(null), closeFirstRef = useRef<(() => void) | null>(null);
   // The router's own answer for the page behind a window, right after Back too. This provider is in the workspace's layout, whose
   // segments follow the page and never the window's slot; a route group's name isn't part of the address.
   const behind = '/' + useSelectedLayoutSegments().filter(segment => !segment.startsWith('(')).join('/');
-  const page = windowOpen ? behind : pathname;
+  const windowDirect = !!openOver?.over && behind === pathname;
+  const page = windowOpen ? (windowDirect ? openOver.over! : behind) : pathname;
   // A label belongs to the page that set it, so it never leaks into the next page's breadcrumbs.
   const pageLabel = label?.path === page ? label.label : null, pageParent = label?.path === page ? label.parent ?? null : null;
   const setPageLabel = useCallback((next: string | null, path = window.location.pathname, parent?: Crumb) => setLabel(previous => {
     return previous?.path === path && previous.label === next && previous.parent?.href === parent?.href && previous.parent?.label === parent?.label ? previous : { path, label: next, parent };
   }), []);
   // Every guard on the page lives in back-guard.ts, so links, Back and code that navigates ask them in one order.
-  const value = useMemo(() => ({ pageLabel, pageParent, setPageLabel, mayLeave, page, windowOpen, setWindowOpen, windowHost, setWindowHost, closeFirstRef }), [pageLabel, pageParent, setPageLabel, page, windowOpen, windowHost]);
+  const value = useMemo(() => ({ pageLabel, pageParent, setPageLabel, mayLeave, page, windowOpen, setWindowOpen, windowDirect, windowHost, setWindowHost, closeFirstRef }), [pageLabel, pageParent, setPageLabel, page, windowOpen, setWindowOpen, windowDirect, windowHost]);
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }
 export function useShell() {
@@ -89,6 +94,12 @@ export function useUnsavedChanges(active: boolean, message = 'Leave without savi
   const shell = useContext(ShellContext)?.page, page = useContext(TaskWindowContext) ? undefined : shell;
   const guard = useCallback<LeaveGuard>(href => comesBack(href, page, window.location) || confirmOnce(message), [message, page]);
   useLeaveGuard(active ? guard : null);
+  useWarnOnUnload(active);
+}
+/** What was typed in a form's window (section 100): every way out asks in the window itself, as a Dialog does. */
+export function useWindowChanges(active: boolean) {
+  const ask = useContext(TaskWindowContext)?.ask;
+  useEffect(() => active && ask ? guardLeaving(ask, true) : undefined, [active, ask]);
   useWarnOnUnload(active);
 }
 /** Pages outside the workspace shell (the applicant and driver forms): closing or reloading the tab, and Back or Forward, ask first. */

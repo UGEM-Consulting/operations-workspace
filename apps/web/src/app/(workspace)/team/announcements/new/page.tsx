@@ -1,6 +1,3 @@
-import { TEAM, NewPage } from '@/features/announcements/pages';
-export const metadata = { title: 'New announcement' };
-export default async function NewAnnouncementPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { team } = await searchParams;
-  return NewPage(TEAM, typeof team === 'string' ? team : undefined);
-}
+import { redirect } from 'next/navigation';
+/** New announcement is a window over Announcements (section 100); its old address goes there. */
+export default function NewAnnouncementPage() { redirect('/team/announcements'); }

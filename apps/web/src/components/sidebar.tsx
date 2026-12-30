@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { useEffect, useSyncExternalStore } from 'react';
 import { Activity, CalendarClock, KeyRound, ChartColumn, ChevronsUpDown, Container, FileSignature, Files, Headset, Layers, LayoutDashboard, ListChecks, LogOut, Mail, Megaphone, Monitor, PanelLeftClose, PanelLeftOpen, Route, Settings, ShieldCheck, TrendingUp, Truck, UserPlus, Users, UsersRound } from 'lucide-react';
 import type { Identity } from '@/lib/auth';
@@ -32,16 +32,16 @@ function useWide() {
 export function Sidebar({ identity, counts, drawer = false, collapsed = false, onToggle, onNavigate }: {
   identity: Identity; counts: Record<string, number>; drawer?: boolean; collapsed?: boolean; onToggle?: () => void; onNavigate?: () => void;
 }) {
-  const pathname = usePathname();
   const router = useRouter();
   const toast = useToast();
-  const { mayLeave } = useShell();
+  // The page behind an open window, as in the breadcrumbs: its address can belong to another item.
+  const { mayLeave, page } = useShell();
   const guarded = useGuardedLink();
   const { signOut, pending, error } = useSignOut();
   const isWide = useWide();
   const railNow = !drawer && (collapsed || !isWide);
   useEffect(() => { if (error) toast({ tone: 'danger', title: error }); }, [error, toast]);
-  const activeHref = activeNavigationItem(identity.navigation, pathname)?.href;
+  const activeHref = activeNavigationItem(identity.navigation, page)?.href;
   const security = identity.navigation.find(item => item.key === 'security');
   const name = `${identity.user.firstName} ${identity.user.lastName}`;
   // Classes for the rail: hidden visually (not from screen readers) on the desktop when narrow or collapsed.

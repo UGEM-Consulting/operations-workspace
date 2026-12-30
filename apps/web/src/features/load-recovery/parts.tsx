@@ -7,7 +7,8 @@ import { Checkbox } from '@/components/ui/field';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { phoneLabel, telHref } from '@/lib/phone';
-import { isStale, Refusal } from './form';
+import { Refusal } from '@/components/ui/refusal';
+import { isStale } from './form';
 import type { Calculation } from './types';
 
 /** A phone that calls; 44px high on phones. */

@@ -1,12 +1,13 @@
 'use client';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Maximize2, X } from 'lucide-react';
 import { Button } from './ui/button';
+import { DiscardQuestion } from './ui/discard-question';
 import { PageHeader } from './workspace-ui';
 import { SessionEndedAlert } from './session-ended-alert';
-import { guardedBack, guardLeaving, mayReload } from './back-guard';
+import { guardedBack, guardLeaving, mayReload, type BackGuard } from './back-guard';
 import { TaskWindowContext, useShell } from './shell-context';
 
 const TITLE = 'task-window-title';
@@ -19,23 +20,48 @@ const usePhone = () => useSyncExternalStore(watchPhone, () => window.matchMedia(
  * a refresh, a new tab or a link from elsewhere shows the full page. Not a browser dialog, which would switch off Co-driver and
  * messages: the shell makes the page behind inert instead (globals.css stops it scrolling, and hides the window while a dialog is
  * open). X and Esc go Back, so all three do the same.
+ * Section 100: over makes it a form's window (New claim). It has a footer (WindowFoot), asks about what was typed in the window
+ * itself (useWindowChanges), and, opened by its own address, closes to over instead of going Back.
  */
-export function TaskWindow({ children }: { children: ReactNode }) {
-  const router = useRouter(), pathname = usePathname(), phone = usePhone();
-  const { windowHost, setWindowOpen, page, closeFirstRef } = useShell();
+export function TaskWindow({ children, over }: { children: ReactNode; over?: string }) {
+  const router = useRouter(), pathname = usePathname(), query = useSearchParams().toString(), phone = usePhone();
+  const { windowHost, setWindowOpen, windowDirect, page, closeFirstRef } = useShell();
+  const [foot, setFoot] = useState<HTMLElement | null>(null);
+  const [asking, setAsking] = useState<{ go: () => void } | null>(null), keep = useRef<HTMLButtonElement>(null), lastField = useRef<HTMLElement | null>(null), agreed = useRef(false);
   const [title, setTitle] = useState<HTMLElement | null>(null), [tools, setTools] = useState<HTMLElement | null>(null), [says, setSays] = useState<HTMLElement | null>(null);
   const [saves, setSaves] = useState(0), saving = saves > 0;
-  const closing = useRef(false), place = useRef({ task: pathname, page });
-  useLayoutEffect(() => { setWindowOpen(true); return () => setWindowOpen(false); }, [setWindowOpen]);
-  useEffect(() => { place.current = { task: pathname, page }; closing.current = false; }, [pathname, page]);
+  const closing = useRef(false), place = useRef({ task: pathname, query, page });
+  useLayoutEffect(() => { setWindowOpen(true, over); return () => setWindowOpen(false); }, [setWindowOpen, over]);
+  useEffect(() => { place.current = { task: pathname, query, page }; closing.current = false; }, [pathname, query, page]);
   // While something saves the window stays open, whichever way out is tried.
   useEffect(() => saving ? guardLeaving(() => false) : undefined, [saving]);
+  const leave = useCallback(() => { if (windowDirect) router.replace(place.current.page); else router.back(); }, [router, windowDirect]);
+  const ask = useCallback<BackGuard>((href, retry) => {
+    if (agreed.current) return true;
+    // An open Co-driver closes first where it would hide the question: up to 1279px it covers the window (globals.css makes room
+    // from there), and at any width its own dialog hides it.
+    if (document.querySelector('dialog[open]') || !window.matchMedia('(min-width: 1280px)').matches) closeFirstRef.current?.();
+    setAsking({ go: retry ?? (() => { if (href === place.current.page) leave(); else router.push(href); }) });
+    return false;
+  }, [closeFirstRef, leave, router]);
+  // Again in the next frame: Co-driver, just closed, gives the focus to its button.
+  useEffect(() => { if (!asking) return; keep.current?.focus(); const frame = requestAnimationFrame(() => keep.current?.focus()); return () => cancelAnimationFrame(frame); }, [asking]);
+  function keepEditing() {
+    setAsking(null);
+    requestAnimationFrame(() => { lastField.current?.focus(); if (document.activeElement !== lastField.current) document.getElementById(TITLE)?.focus(); });
+  }
+  function discard() {
+    const go = asking?.go;
+    // The Back or link that was stopped runs again; its guards are asked once more and now say yes.
+    agreed.current = true; setTimeout(() => { agreed.current = false; }, 1000);
+    setAsking(null); go?.();
+  }
   const close = useCallback(() => {
     // Once per task: a second Esc before Back is done would leave the list as well.
     if (saving || closing.current) return;
-    if (!guardedBack(() => router.back(), place.current.page)) return;
+    if (!guardedBack(leave, place.current.page)) return;
     closing.current = true; setTimeout(() => { closing.current = false; }, 1000);
-  }, [router, saving]);
+  }, [leave, saving]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // A menu has already taken its Esc, and an open dialog takes its own.
@@ -47,17 +73,19 @@ export function TaskWindow({ children }: { children: ReactNode }) {
     return () => document.removeEventListener('keydown', onKey);
   }, [close, closeFirstRef]);
   // Closed: the list behind shows what changed, and the focus goes back to the task's row or card, or the page's title without one.
-  useEffect(() => () => { const { task, page: behind } = place.current; requestAnimationFrame(() => {
+  useEffect(() => () => { const { task, query: asked, page: behind } = place.current; requestAnimationFrame(() => {
     if (document.querySelector('[data-task-window]') || window.location.pathname !== behind) return;
-    const link = [...document.querySelectorAll<HTMLElement>('main a[href]')].find(item => item.getAttribute('href') === task && item.checkVisibility());
+    // By its whole address first: From Telegram has a Start a claim for each report.
+    const links = [...document.querySelectorAll<HTMLElement>('main a[href]')].filter(item => item.checkVisibility());
+    const link = links.find(item => item.getAttribute('href') === `${task}?${asked}`) ?? links.find(item => item.getAttribute('href') === task);
     const heading = document.querySelector<HTMLElement>('main h1');
     if (!link && heading) heading.tabIndex = -1;
     (link ?? heading)?.focus({ preventScroll: true });
     router.refresh();
   }); }, [router]);
-  const value = useMemo(() => ({ title, tools, says, phone, saving, setSaves }), [title, tools, says, phone, saving]);
+  const value = useMemo(() => ({ title, tools, says, phone, saving, setSaves, foot, close, asking: asking !== null, ask }), [title, tools, says, phone, saving, foot, close, asking, ask]);
   if (!windowHost) return null;
-  return createPortal(<div data-task-window className="fixed inset-0 z-30 grid grid-cols-1 place-items-center bg-overlay sm:p-6">
+  return createPortal(<div data-task-window data-form-window={over ? '' : undefined} className="fixed inset-0 z-30 grid grid-cols-1 place-items-center bg-overlay sm:p-6">
     <div role="dialog" aria-labelledby={TITLE} aria-busy={saving} className="flex h-dvh w-full min-w-0 max-w-6xl flex-col overflow-hidden bg-background shadow-lg sm:h-auto sm:max-h-[90dvh] sm:rounded-lg sm:border">
       <div className="flex shrink-0 items-start gap-4 border-b bg-card px-4 py-4 sm:px-6">
         <div ref={setTitle} className="min-w-0 flex-1" />
@@ -72,10 +100,22 @@ export function TaskWindow({ children }: { children: ReactNode }) {
       <div ref={setSays} className="shrink-0 bg-card px-4 has-[p]:border-b has-[p]:pb-3 sm:px-6" />
       {/* Room at the end for the Co-driver button, as under a page. */}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-24 pt-4 sm:px-6 sm:pt-6">
-        <TaskWindowContext.Provider value={value}>{title && tools && says && children}</TaskWindowContext.Provider>
+        {asking && <DiscardQuestion keepRef={keep} onKeep={keepEditing} onDiscard={discard} />}
+        <div inert={asking !== null} onFocusCapture={event => { /* Cancel and the title are drawn elsewhere, though React sends their focus here. */ if (event.target instanceof HTMLElement && event.currentTarget.contains(event.target)) lastField.current = event.target; }}>
+          <TaskWindowContext.Provider value={value}>{title && tools && says && (!over || foot) && children}</TaskWindowContext.Provider>
+        </div>
       </div>
+      {over && <div ref={setFoot} className="flex shrink-0 items-center justify-between gap-3 border-t bg-card px-4 py-4 empty:hidden sm:px-6" />}
     </div>
   </div>, windowHost);
+}
+
+/** A form's window: closing on the left, always in sight, and its main button on the right. */
+export function WindowFoot({ closeLabel = 'Cancel', children }: { closeLabel?: string; children?: ReactNode }) {
+  const place = useContext(TaskWindowContext);
+  if (!place?.foot) return null;
+  return createPortal(<><Button type="button" variant="outline" disabled={place.saving} onClick={place.close}>{closeLabel}</Button>
+    {children && <fieldset disabled={place.saving || place.asking} className="min-w-0 max-sm:flex-1 [&_button]:w-full sm:[&_button]:w-auto">{children}</fieldset>}</>, place.foot);
 }
 
 /**
