@@ -13,6 +13,7 @@ import { RingCentralCompareService } from '../ringcentral/ringcentral-compare';
 import { RingCentralModule } from '../ringcentral/ringcentral.module';
 import { Role, type User } from '../users/user.entity';
 import { MAIN, ofMc, readCompanies, type RegisterCompany } from './register-companies';
+import { readPeople } from './register-people';
 
 const DAY_MS = 86_400_000, CONNECTION = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 type Listed = Awaited<ReturnType<AccountsRegisterService['list']>>;
@@ -49,7 +50,7 @@ export interface RegisterLine {
 }
 /** A leaver's RingCentral user that is on, with a number the register has no leaver's row for. removalId: their open removal, only when it lists this number. unread: set when only a copy that has ended saw it on (Check by hand). */
 export interface RegisterExtra {
-  id: string; number: string; extension: string | null; name: string; leftOn: string | null; removalId: string | null; state: Said['state']; since: Date | null; known: RegisterLine['known']; account: string | null; unread: RegisterLine['unread'];
+  id: string; memberId: string; number: string; extension: string | null; name: string; leftOn: string | null; removalId: string | null; state: Said['state']; since: Date | null; known: RegisterLine['known']; account: string | null; unread: RegisterLine['unread'];
   /** NO_RECORD: the workspace has no record of the number. RECORDED: it has, for people who left. RECORDED_HERE: it is recorded for others here (names), and still on the leaver's user. MOVED: it isn't on their user, which is still on. */
   why: 'NO_RECORD' | 'RECORDED' | 'RECORDED_HERE' | 'MOVED'; names: string[];
 }
@@ -167,7 +168,12 @@ export class RegisterSaysService {
     private readonly db: DataSource, private readonly config: ConfigService) {}
   async says(user: User, now = new Date()) {
     const { google, rc, answer } = await this.read(user, now);
-    return { ...answer, says: { ...answer.says, ...await this.places(answer, google, rc) } };
+    const [places, people] = await Promise.all([this.places(answer, google, rc), this.people(answer)]);
+    return { ...answer, says: { ...answer.says, ...places, people } };
+  }
+  /** Slice 6: everyone the register names, for the window their name opens. */
+  private people({ accounts, seats, says: { extras } }: Listed & { says: { extras: RegisterExtra[] } }) {
+    return readPeople(this.db, [...new Set([...accounts.flatMap(account => [...account.holders, ...account.users, ...('keptFor' in account ? account.keptFor : [])]), ...seats, ...extras].map(person => person.memberId))]);
   }
   /** Slice 5: each row's companies and extension, the companies there are, and the accounts that aren't in the workspace. rc is null for the emergency administrator: then the records and the email domains say alone. */
   private async places(list: Listed & { says: { extras: RegisterExtra[] } }, google: ServiceSays, rc: ServiceSays | null) {
@@ -222,7 +228,7 @@ export class RegisterSaysService {
     const spoken = (item: Extra) => { const line = lineBy.get(`NUMBER:${item.key}`); return item.ended ? line?.state === 'ON' || line?.list === 'BY_HAND' : line?.state === 'ON' && (!item.ownUser || rc?.said.get(item.key)?.row === item.id); };
     const extras: RegisterExtra[] = (rc?.extra ?? []).filter(item => !spoken(item)).map(item => {
       const recorded = raw.get(`NUMBER:${item.key}`), names = recorded ? [...recorded.holders.filter(holder => holder.status !== 'LEFT'), ...recorded.users].map(person => person.name) : [];
-      return { id: `EXTRA:${item.id}`, number: item.number, extension: item.extension, name: item.name, leftOn: item.leftOn, removalId: recorded?.holders.find(holder => holder.memberId === item.memberId)?.removalId ?? null, state: item.state, since: !item.ended && old(item.readAt, now) ? item.readAt : null, known: item.known, account: item.account,
+      return { id: `EXTRA:${item.id}`, memberId: item.memberId, number: item.number, extension: item.extension, name: item.name, leftOn: item.leftOn, removalId: recorded?.holders.find(holder => holder.memberId === item.memberId)?.removalId ?? null, state: item.state, since: !item.ended && old(item.readAt, now) ? item.readAt : null, known: item.known, account: item.account,
         unread: item.ended && { ...item.ended, service: 'RINGCENTRAL', since: null },
         why: item.ownUser ? 'MOVED' : names.length ? 'RECORDED_HERE' : recorded?.holders.length ? 'RECORDED' : 'NO_RECORD', names: [...new Set(names)] };
     });

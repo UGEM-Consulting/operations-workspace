@@ -11,7 +11,7 @@ export type Seat = AccountsRegister['seats'][number];
 
 const STATE: Record<string, [string, StatusTone]> = { IN_USE: ['In use', 'success'], LEFT_OPEN: ['Still open for someone who left', 'danger'], NO_OWNER: ['No owner', 'warning'],
   MAILBOX: ['Company mailbox', 'info'], CLOSED: ['Off', 'neutral'] };
-const SOURCE: Record<string, string> = { RECORD: 'Manager’s record', IT: 'IT setup', OTHER_COMPANY: 'At another company', HANDED_OVER: 'Handed over' };
+const SOURCE: Record<string, string> = { RECORD: 'Manager’s record', IT: 'IT setup', OTHER_COMPANY: 'At another company', HANDED_OVER: 'Handed over to them' };
 export const accountId = (account: Pick<Account, 'kind' | 'value'>) => `reg-${account.kind}-${account.value.toLowerCase()}`;
 export const showAccount = (account: { kind: string; value: string }) => account.kind === 'NUMBER' ? phoneLabel(account.value) : account.value;
 export const kindWords = (kind: string) => kind === 'EMAIL' ? 'Company email' : 'RingCentral number';
@@ -79,11 +79,17 @@ export function withoutMailbox(account: Account): { says: string; then: string }
   }
 }
 export const tabOf = (account: Pick<Account, 'kind'>) => account.kind === 'EMAIL' ? 'Company emails' : 'RingCentral numbers';
+/** "Left Dec 19": a last day in another year shows its year; one that isn't known is only "Left". */
+export const leftOnWords = (leftOn: string | null | undefined, year = new Date().getFullYear()) => `Left${leftOn ? ` ${dayLabel(leftOn, !leftOn.startsWith(String(year)))}` : ''}`;
+/** Where it is recorded for them. */
+export function sourceWords(holder: Holder, heldBy: Account['heldBy']): string {
+  const openSetup = heldBy?.fix === 'SETUP' && heldBy.people.some(person => person.memberId === holder.memberId);
+  return holder.sources.map(source => source === 'IT' && openSetup ? 'IT setup, open' : SOURCE[source] ?? 'Recorded').join(', ');
+}
 /** "Left Dec 19 · IT setup": the line under a holder's name; a last day in another year shows its year. */
 export function heldWords(holder: Holder, { state, heldBy }: Pick<Account, 'state' | 'heldBy'>, year = new Date().getFullYear()): string {
-  const openSetup = heldBy?.fix === 'SETUP' && heldBy.people.some(person => person.memberId === holder.memberId);
-  const left = holder.status === 'LEFT' ? `Left${holder.leftOn ? ` ${dayLabel(holder.leftOn, !holder.leftOn.startsWith(String(year)))}` : ''}${holder.closed && state !== 'CLOSED' ? ', IT removed access' : ''}` : '';
-  return [left, holder.sources.map(source => source === 'IT' && openSetup ? 'IT setup, open' : SOURCE[source] ?? 'Recorded').join(', ')].filter(Boolean).join(' · ');
+  const left = holder.status === 'LEFT' ? `${leftOnWords(holder.leftOn, year)}${holder.closed && state !== 'CLOSED' ? ', IT removed access' : ''}` : '';
+  return [left, sourceWords(holder, heldBy)].filter(Boolean).join(' · ');
 }
 /** "Also used by …", or "Used by …" with no holder. */
 export const usedWords = (account: Account) => account.users.length ? `${account.holders.length ? 'Also used' : 'Used'} by ${account.users.map(user => user.name).join(', ')}` : null;

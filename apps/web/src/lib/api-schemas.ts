@@ -638,7 +638,7 @@ const registerSaysOnly = z.looseObject({
     read: z.looseObject({ service: text, state: text, main: nullableText, signedIn: nullableText, signedInAfter: z.boolean(), since: nullableText, at: text, ownUser: z.looseObject({ extension: nullableText }).nullable(), now: z.looseObject({ name: text, by: text }).nullable() }).nullable(),
     unread: z.looseObject({ service: text, why: text, mcName: nullableText, since: nullableText }).nullable(), known: markSchema, ownSeen: z.boolean().optional(), usedOff: z.boolean(), signsIn: z.array(z.looseObject({ name: text, board: text })), half: nullableText, other: z.looseObject({ kind: text, on: z.boolean(), ownUser: z.boolean() }).nullable().optional(), openAt: nullableText,
     button: nullableText, menu: z.array(text), account: nullableText })),
-  extras: z.array(z.looseObject({ id: text, number: text, extension: nullableText, name: text, leftOn: nullableText, removalId: nullableText, state: text, since: nullableText, known: markSchema, account: nullableText, why: text, names: z.array(text), unread: z.looseObject({ service: text, why: text, mcName: nullableText, since: nullableText }).nullable().optional() })),
+  extras: z.array(z.looseObject({ id: text, memberId: text.optional().catch(undefined), number: text, extension: nullableText, name: text, leftOn: nullableText, removalId: nullableText, state: text, since: nullableText, known: markSchema, account: nullableText, why: text, names: z.array(text), unread: z.looseObject({ service: text, why: text, mcName: nullableText, since: nullableText }).nullable().optional() })),
   counts: z.looseObject({ stillOn: z.number(), marked: z.number(), numbersOpen: z.number(), byHand: z.number(), fix: z.number() }),
   reads: z.array(z.looseObject({ service: text, at: text, several: z.boolean() })),
   exceptions: z.array(z.looseObject({ service: text, mcName: nullableText, why: text, since: nullableText })),
@@ -646,7 +646,9 @@ const registerSaysOnly = z.looseObject({
   // Slice 5: the companies, whose each row is with its extension, and what Google or RingCentral has and the workspace doesn't. An older API sends none.
   companies: z.array(z.looseObject({ key: text, name: text })).optional().catch(undefined),
   places: z.array(z.looseObject({ id: text, extension: nullableText, companies: z.array(text) })).optional().catch(undefined),
-  outside: z.array(z.looseObject({ service: text, value: text, state: text, account: text, company: text, known: z.boolean(), former: nullableText, moved: nullableText })).optional().catch(undefined) });
+  outside: z.array(z.looseObject({ service: text, value: text, state: text, account: text, company: text, known: z.boolean(), former: nullableText, moved: nullableText })).optional().catch(undefined),
+  // Slice 6: everyone the register names, for the window with one person's accounts. An older API sends none.
+  people: z.array(z.looseObject({ memberId: text, name: text, position: text, company: nullableText, status: text, leftOn: nullableText, setupId: nullableText, removalId: nullableText })).optional().catch(undefined) });
 export const registerSaysSchema = accountsRegisterSchema.extend({ says: registerSaysOnly });
 export type RegisterSays = z.infer<typeof registerSaysOnly>;
 export type AccountsRegisterSays = z.infer<typeof registerSaysSchema>;

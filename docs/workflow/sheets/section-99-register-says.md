@@ -1,6 +1,6 @@
 # Section 99: Accounts register, what Google and RingCentral say
 
-**Status:** approved by the user Dec 29, 2026, with all nine defaults. Slices 1, 2 and 3 are on dev (Dec 29); the window before checks go off is on dev too (Dec 30). Slice 4 is on dev (Dec 30). Slice 5 is built (Dec 30), not merged. The first group (what the reads say, the lists, the home page) was reviewed first; the user then asked for all the groups, and what "Record as closed" means.
+**Status:** approved by the user Dec 29, 2026, with all nine defaults. Slices 1, 2 and 3 are on dev (Dec 29); the window before checks go off is on dev too (Dec 30). Slice 4 is on dev (Dec 30). Slice 5 is on dev (Dec 30). The first group (what the reads say, the lists, the home page) was reviewed first; the user then asked for all the groups, and what "Record as closed" means.
 
 **Why:** the user looked for an email the register called "Still open for someone who left" and Google no longer had it. The workspace already knew: its hourly read of Google said so, but only on Compared with Google. The review of the register on Dec 29 gave nine improvements in three groups: make it tell you (what the reads say, the home page, urgent rows first), make it easier to look things up (extensions, a filter by company, one person's accounts), and catch what it misses (nothing recorded, load board sign-ins with a leaver's email, replaced accounts and ones turned off early).
 
@@ -287,6 +287,18 @@ Each goes through review, dev, staging and main on its own.
    - The search looks for accounts that aren't in the workspace when the open list has no match, whatever another tab holds.
    - A number nobody has that is on in two MCs' RingCentral accounts is one row, In two accounts, on Compared with RingCentral. It is not in the card or the search.
 6. **One person's accounts** (1 to 2 days): the window, opened from a name.
+   **As built** (Dec 30, 2026):
+   - The API says who everyone the register names is (`says.people`, register-says/register-people.ts): name, position, company, status, last day, open setup and open removal. The window's rows are the ones the page already has.
+   - Names under Held by open it, and so do the names on Load boards. The "Used by" line stays plain text. For an administrator a name used to lead to the person's page; Open their page in the window does that now.
+   - The order: their own accounts, then those at other companies, then what they share, then load board seats. A RingCentral user of theirs with no record is among their own.
+   - A shared account says who holds it: "Company email · Shared with them · held by Jordan Vale". An email kept open for them says so.
+   - With both an open removal and an open setup, the window has Open removal.
+   - A support or updater is at the company of the team or dispatcher they help. Someone who left shows their last day instead of a company.
+   - The window is wider than drawn (720px), so an email isn't cut in two.
+   - What the read says, the advice and Show in Needs attention are under the badge on the right, like the register's State column, not under the account as drawn.
+   - From the review (docs/reviews/s99-slice-6.md): an account two people have says "also held by Avery Chen". On the window of someone who left, one that is someone else's now says "held by Jordan Vale now", with "IT removed access" when a removal closed it. "Handed over" is now "Handed over to them", also in Held by.
+   - The company is where they work now, by open periods only, as IT's removals read it. Someone here with only an ended period has none.
+   - "Nothing recorded yet." is built, but a name on the register always has something: it is first seen with slice 7's People tab, which also adds everyone the register doesn't name.
 7. **People** (1 to 2 days): the tab, and No email or number.
 8. **Records it now catches** (1 to 2 days): sign-ins with the email of someone who left, replaced accounts, turned off early. The compare pages list an account that is on although a finished removal lists it, before the last day too.
 

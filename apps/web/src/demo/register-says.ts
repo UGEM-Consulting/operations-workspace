@@ -2,7 +2,7 @@ import type { AccountsNeedYou, AccountsRegisterSays, TurningOff } from '../lib/a
 import { accountsRegister } from './admin.ts';
 import { googleCompare, googleConnection, googleSettings } from './google.ts';
 import { rcCompare } from './ringcentral.ts';
-import { MCS } from './world.ts';
+import { fullName, MCS, PEOPLE, TEAMS, uid } from './world.ts';
 
 type Says = AccountsRegisterSays['says'];
 type Line = Says['lines'][number];
@@ -50,7 +50,7 @@ export function accountsRegisterSays(role: string): AccountsRegisterSays {
     return { ...base, ...over, ...(over.list === 'BY_HAND' ? { button: account.closing ? 'CLOSE' : 'MAILBOX', menu: account.closing && account.canRecordMailbox ? ['MAILBOX'] : [] } : {}) };
   });
   const has = new Set(lines.filter(line => line.list === 'STILL_ON').map(line => line.id));
-  const extras = rc.rows.filter(row => row.kind === 'LEFT_ENABLED' && !has.has(`NUMBER:${key(row.number)}`)).map(row => ({ id: `EXTRA:${row.account}:${row.key}`, number: row.number, extension: row.rc!.extension, name: row.here!.name, leftOn: row.here!.leftOn ?? null,
+  const extras = rc.rows.filter(row => row.kind === 'LEFT_ENABLED' && !has.has(`NUMBER:${key(row.number)}`)).map(row => ({ id: `EXTRA:${row.account}:${row.key}`, memberId: row.here!.memberId ?? undefined, number: row.number, extension: row.rc!.extension, name: row.here!.name, leftOn: row.here!.leftOn ?? null,
     removalId: null, unread: null, state: row.rc!.state, since: null, known: row.known ? { note: row.known.note, by: row.known.by } : null, account: row.account ?? null, why: 'NO_RECORD', names: [] }));
   const leftOn = new Map(data.accounts.flatMap(account => account.holders.map(holder => [holder.memberId, holder.leftOn ?? ''] as const)));
   const leftOf = (line: Line) => data.accounts.find(account => `${account.kind}:${account.kind === 'EMAIL' ? account.value : key(account.value)}` === line.id)!.holders[0].leftOn ?? '';
@@ -64,11 +64,20 @@ export function accountsRegisterSays(role: string): AccountsRegisterSays {
   // What a window is told of each email or number: that a read says it is off, and how.
   const accounts = data.accounts.map(item => { const line = lines.find(one => one.id === `${item.kind}:${item.kind === 'EMAIL' ? item.value : key(item.value)}`);
     return !item.closing || !line?.read || line.state === 'ON' ? item : { ...item, closing: { ...item.closing, values: item.closing.values.map(value => value.value === item.value ? { ...value, read: 'OFF', state: line.state } : value) } }; });
-  return { ...data, accounts, says: { ...placesOf(data, google, rc, extras), lines, extras, lists: [{ key: 'STILL_ON', rows: stillOn.map(ref) }, { key: 'BY_HAND', rows: hand.map(ref) }, { key: 'FIX', rows: fix.map(ref) }].filter(entry => entry.rows.length),
+  return { ...data, accounts, says: { ...placesOf(data, google, rc, extras), people: peopleOf(data, extras), lines, extras, lists: [{ key: 'STILL_ON', rows: stillOn.map(ref) }, { key: 'BY_HAND', rows: hand.map(ref) }, { key: 'FIX', rows: fix.map(ref) }].filter(entry => entry.rows.length),
     counts: { stillOn: stillOn.length - marked, marked, numbersOpen: 0, byHand: hand.length, fix: fix.length },
     reads: services.map(([service, accounts]) => { const good = accounts.flatMap(one => one.lastGoodReadAt ?? []); return { service, at: [...good].sort()[0], several: good.length > 1 }; }),
     exceptions: services.flatMap(([service, accounts]) => accounts.flatMap((one): Says['exceptions'] => !one.lastGoodReadAt ? [{ service, mcName: one.mcName, why: 'NOT_READ', since: null }] : one.paused || one.failureCode ? [{ service, mcName: one.mcName, why: 'FAILING', since: one.lastGoodReadAt }] : [])),
     oldReads: [] } };
+}
+
+/** Slice 6: everyone the register names. A support is at the company of whoever they help. */
+function peopleOf(data: ReturnType<typeof accountsRegister>, extras: Says['extras']): Says['people'] {
+  const left = new Map(data.accounts.flatMap(account => account.holders.filter(holder => holder.status === 'LEFT').map(holder => [holder.memberId, holder.leftOn ?? null] as const)));
+  const ids = new Set([...data.accounts.flatMap(account => [...account.holders, ...account.users, ...(account.keptFor ?? [])]), ...data.seats, ...extras].map(one => one.memberId)), find = (id: string | undefined) => PEOPLE.find(person => person.id === id);
+  return PEOPLE.filter(person => ids.has(person.id)).map(person => ({ memberId: person.id, name: fullName(person), position: person.position === 'SUPPORT' ? person.supportType ?? 'SUPPORT' : 'DISPATCHER',
+    company: left.has(person.id) ? null : (person.position === 'SUPPORT' ? TEAMS.find(team => team.id === person.assists?.teamId)?.mc ?? find(person.assists?.dispatcherId)?.mc : person.mc)?.name ?? null,
+    status: left.has(person.id) ? 'LEFT' : person.status, leftOn: left.get(person.id) ?? null, setupId: person.status === 'ONBOARDING' ? uid(14, 6) : null, removalId: data.accounts.find(account => account.removalId && account.holders.some(holder => holder.memberId === person.id))?.removalId ?? null }));
 }
 
 /** Slice 5: whose each account is, its extension, and what isn't in the workspace, from the same two compare pages. The demo's main company is Northwind's Google. */
