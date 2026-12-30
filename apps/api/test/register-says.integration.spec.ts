@@ -1,13 +1,15 @@
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
+import { GoogleConnectionsModule, GoogleConnectionsService } from '../src/modules/google/google-connections';
 import { GoogleChecksService } from '../src/modules/google/google.service';
 import { AccountsRegisterService } from '../src/modules/it/accounts-register';
-import { RegisterSaysModule, RegisterSaysService } from '../src/modules/register-says/register-says';
+import { idOf, RegisterSaysController, RegisterSaysModule, RegisterSaysService } from '../src/modules/register-says/register-says';
 import { RingCentralCompareService } from '../src/modules/ringcentral/ringcentral-compare';
 import { RingCentralConnectionsModule } from '../src/modules/ringcentral/ringcentral-connections';
 import { RingCentralConnectionsService } from '../src/modules/ringcentral/ringcentral-connections';
@@ -18,19 +20,20 @@ import { connectRcAccount, RC_ACCOUNT as HOME, RC_KEY, removeRcAccount } from '.
 // Section 99, slice 2: the Accounts register with what the last read of Google and RingCentral says, in a dedicated *_test database.
 // Both copies are written directly: nothing calls Google or RingCentral. Fictional people, example.test and 555-01xx only.
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
-const LAST = 'Regsays', DOMAIN = 'regsays.example.test', OTHER = '00000000-0000-4000-8000-00000000008a';
+const LAST = 'Regsays', DOMAIN = 'regsays.example.test', OTHER = '00000000-0000-4000-8000-00000000008a', MAIN = 'mainco.regsays.example.test';
 
 integration('The register with what Google and RingCentral say (disposable PostgreSQL)', () => {
-  let db: DataSource, says: RegisterSaysService, register: AccountsRegisterService, google: GoogleChecksService, rc: RingCentralCompareService, reads: RingCentralReadService, connections: RingCentralConnectionsService, close: () => Promise<void>, connection = '';
+  let db: DataSource, says: RegisterSaysService, register: AccountsRegisterService, google: GoogleChecksService, rc: RingCentralCompareService, reads: RingCentralReadService, connections: RingCentralConnectionsService, close: () => Promise<void>, app: INestApplication, connection = '';
   const admin = { id: '', role: Role.SYSTEM_ADMIN, status: UserStatus.ACTIVE } as User;
 
   beforeAll(async () => {
     const env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL, CORS_ORIGINS: 'http://localhost:3000', WEB_ORIGIN: 'http://localhost:3000',
-      SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600, RINGCENTRAL_KEYS_ENCRYPTION_KEY: RC_KEY, RINGCENTRAL_API_BASE: 'http://127.0.0.1:9' });
+      SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600, RINGCENTRAL_KEYS_ENCRYPTION_KEY: RC_KEY, GOOGLE_WORKSPACE_DOMAIN: MAIN, GOOGLE_API_BASE: 'http://127.0.0.1:9',
+      GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: Buffer.from(JSON.stringify({ type: 'service_account', client_email: 'reader@regsays.example.test', private_key: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }) })).toString('base64'), RINGCENTRAL_API_BASE: 'http://127.0.0.1:9' });
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
-    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), RegisterSaysModule, RingCentralConnectionsModule] }).compile();
-    const app = module.createNestApplication(); await app.init();
+    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), RegisterSaysModule, RingCentralConnectionsModule, GoogleConnectionsModule] }).compile();
+    app = module.createNestApplication(); await app.init();
     const get = <T>(type: new (...args: never[]) => T) => app.get(type, { strict: false });
     says = get(RegisterSaysService); register = get(AccountsRegisterService); google = get(GoogleChecksService); rc = get(RingCentralCompareService); reads = get(RingCentralReadService); connections = get(RingCentralConnectionsService);
     close = async () => { await app.close(); };
@@ -361,6 +364,98 @@ integration('The register with what Google and RingCentral say (disposable Postg
       await expect(close('EMAIL', `casey.there@${DOMAIN}`, hash, true)).rejects.toThrow(`This is on Casey ${LAST}’s open removal. Finish it there.`);
       expect([(await db.query(`SELECT status FROM member_company_accounts WHERE "memberId" = $1`, [casey]))[0].status, await closures()]).toEqual(['ACTIVE', 0]);
       await expect(close('EMAIL', `drew@${DOMAIN}`, await seen('EMAIL', `drew@${DOMAIN}`), true)).rejects.toThrow('This changed meanwhile. Check the row again.');
+    });
+  });
+
+  describe('Before checks go off, or a connection is removed (slice 3)', () => {
+    const handIds = async () => new Set((await says.says(admin)).says.lists.find(entry => entry.key === 'BY_HAND')?.rows.map(row => row.id) ?? []);
+    /** The window's answer against what the register then shows: the same rows, by doing it. */
+    const proves = async (service: 'GOOGLE' | 'RINGCENTRAL', removed: boolean, act: () => Promise<unknown>) => {
+      const told = await says.turningOff(admin, service, service === 'GOOGLE' ? connection : HOME, removed), before = await handIds(); await act();
+      const after = await handIds(); expect([...after].filter(id => !before.has(id))).toHaveLength(told.counts.byHand); expect([...before].filter(id => !after.has(id))).toEqual([]);
+      const { says: now } = await says.says(admin);
+      for (const row of told.stillOn) {
+        const id = idOf(row), line = now.lines.find(one => one.id === id);
+        if (row.after === 'BY_HAND') expect(line?.list === 'BY_HAND' || now.extras.some(extra => extra.unread && extra.number.replace(/\D/g, '').slice(-10) === row.value.replace(/\D/g, '').slice(-10))).toBe(true);
+        else if (row.after === 'KEPT') expect(line).toBeUndefined();
+        else if (row.after === 'GONE') { expect(line).toBeUndefined(); expect(now.extras).toEqual([]); } else expect(line).toMatchObject(row.after === 'FIX' ? { list: 'FIX' } : { list: null, state: 'OFF' });
+      }
+      return told;
+    };
+    const removeGoogle = async () => app.get(GoogleConnectionsService, { strict: false }).remove(admin, connection, { version: (await db.query(`SELECT version FROM google_connections WHERE id = $1`, [connection]))[0].version, domain: DOMAIN });
+    const googleOff = () => db.query(`UPDATE google_connections SET "checksOn" = false WHERE id = $1`, [connection]);
+    const inBoth = async () => {
+      await person('Drew', { number: '(555) 010-0145' }); const casey = await person('Casey', { number: '(555) 010-0144' }), robin = await person('Robin', { number: '(555) 010-0146' }); await person('Emery', { number: '(555) 010-0147' }); await person('Pat', { number: '(555) 010-0148' });
+      const riley = await person('Riley', { status: 'ACTIVE' });
+      await removal(casey, 'casey', true, '(555) 010-0144');
+      for (const [kind, value] of [['EMAIL', `robin@${DOMAIN}`], ['RINGCENTRAL', '(555) 010-0146']]) await db.query(`INSERT INTO member_shared_accounts ("memberId","ownerMemberId",kind,value,"createdBy") VALUES ($1,$2,$3,$4,$5)`, [riley, robin, kind, value, admin.id]);
+      await inGoogle('casey'); await inGoogle('drew'); await inGoogle('robin'); await inGoogle('emery', { suspended: true }); await inGoogle('riley', { aliases: [`pat@${DOMAIN}`] });
+      await inRc('6201', 'casey', 'Enabled', '5550100144'); await inRc('6202', 'drew', 'Enabled'); await inRc('6203', 'robin', 'Enabled', '5550100146'); await inRc('6204', 'emery', 'Disabled', '5550100147'); await inRc('6205', 'riley', 'Enabled', '5550100148'); await inRc('6206', 'casey', 'Enabled', '5550100199');
+    };
+    const rowOf = (told: { stillOn: { value: string }[] }, value: string) => told.stillOn.find(row => row.value === value);
+
+    it('Google’s checks off: what is on and what is off all go to Check by hand', async () => {
+      await inBoth(); const told = await proves('GOOGLE', false, googleOff);
+      expect(told).toMatchObject({ counts: { stillOn: 3, off: 1, someoneElse: 1, byHand: 5 }, since: null });
+      expect(rowOf(told, `robin@${DOMAIN}`)).toMatchObject({ users: [`Riley ${LAST}`], after: 'BY_HAND' }); expect(rowOf(told, `casey@${DOMAIN}`)).toMatchObject({ why: 'REMOVAL', after: 'BY_HAND', people: [{ name: `Casey ${LAST}` }] });
+    });
+    it('removing Google’s connection: one a finished removal lists shows as Off after it, and the window says so', async () => {
+      await inBoth(); const told = await proves('GOOGLE', true, removeGoogle);
+      expect(told.counts).toEqual({ stillOn: 3, off: 1, someoneElse: 1, byHand: 4, untilRead: 0 });
+      expect(rowOf(told, `casey@${DOMAIN}`)).toMatchObject({ why: 'REMOVAL', after: 'OFF' }); expect(rowOf(told, `robin@${DOMAIN}`)).toMatchObject({ after: 'BY_HAND' }); expect(rowOf(told, `drew@${DOMAIN}`)).toMatchObject({ after: 'BY_HAND' });
+    });
+    it('RingCentral’s checks off, also a leaver’s own user and one with no record', async () => {
+      await inBoth(); const told = await proves('RINGCENTRAL', false, checksOff);
+      expect(told.counts).toEqual({ stillOn: 4, off: 1, someoneElse: 1, byHand: 6, untilRead: 1 }); expect(rowOf(told, '(555) 010-0145')).toMatchObject({ ownUser: true, after: 'BY_HAND' });
+      expect(JSON.stringify(told)).not.toMatch(/Name in RingCentral|@/);
+    });
+    it('removing RingCentral’s connection: a user only it had leaves the register', async () => {
+      await inBoth(); const told = await proves('RINGCENTRAL', true, async () => connections.remove(admin, HOME, { version: (await db.query(`SELECT version FROM rc_connections WHERE id = $1`, [HOME]))[0].version, name: 'Aspen Regsays' }));
+      expect(told.counts.stillOn).toBe(4); expect(told.stillOn.map(row => row.after).sort()).toEqual(['BY_HAND', 'BY_HAND', 'GONE', 'OFF']);
+    });
+    it('a company line’s leaver whose own user is on is one account, on, and never called closed', async () => {
+      const companyLine = async () => { await person('Casey', { number: '(555) 010-0144' }); await inRc('6201', 'casey', 'Enabled'); await db.query(`INSERT INTO company_mailboxes (kind, "valueKey", note, "createdBy", "createdAt") VALUES ('NUMBER','5550100144','front desk',$1,now() - interval '1 hour')`, [admin.id]); };
+      await companyLine(); const told = await proves('RINGCENTRAL', false, checksOff);
+      expect(told).toMatchObject({ stillOn: [{ value: '(555) 010-0144', ownUser: true, after: 'BY_HAND', why: null }], counts: { stillOn: 1, off: 0, someoneElse: 0, byHand: 1, untilRead: 1 } });
+    });
+    it('and the register keeps it as a company line once the connection is removed', async () => {
+      await person('Casey', { number: '(555) 010-0144' }); await inRc('6201', 'casey', 'Enabled'); await db.query(`INSERT INTO company_mailboxes (kind, "valueKey", note, "createdBy", "createdAt") VALUES ('NUMBER','5550100144','front desk',$1,now() - interval '1 hour')`, [admin.id]);
+      const told = await proves('RINGCENTRAL', true, async () => connections.remove(admin, HOME, { version: (await db.query(`SELECT version FROM rc_connections WHERE id = $1`, [HOME]))[0].version, name: 'Aspen Regsays' }));
+      expect(told).toMatchObject({ stillOn: [{ after: 'KEPT', why: null }], counts: { stillOn: 1, off: 0, byHand: 0 } });
+    });
+    it('says who confirmed it, who signs in with it, and puts one marked as known last', async () => {
+      await person('Casey'); await person('Drew', { leftDays: 60 }); const riley = await person('Riley', { status: 'ACTIVE' }); for (const name of ['casey', 'drew', 'riley']) await inGoogle(name);
+      await db.query(`INSERT INTO account_closures (kind,"valueKey","checkedBy","checkedAt") VALUES ('EMAIL',$1,$2,now() - interval '1 hour')`, [`casey@${DOMAIN}`, admin.id]);
+      const [board] = await db.query(`INSERT INTO load_board_accounts (provider, name, "nameKey") VALUES ('DAT', '${LAST} DAT', 'regsays dat') RETURNING id`); await db.query(`INSERT INTO member_load_board_seats ("memberId","accountId","signInEmail","startedAt") VALUES ($1,$2,$3,now() - interval '5 days')`, [riley, board.id, `casey@${DOMAIN}`]);
+      const marked = (await google.compare(admin)).rows.find(row => row.email === `drew@${DOMAIN}`)!; await db.query(`INSERT INTO google_known (kind,"valueKey",fingerprint,note,"markedBy","connectionId") VALUES ('LEFT_ACTIVE',$1,$2,'kept for a vendor',$3,$4)`, [marked.email, (marked as { fingerprint?: string }).fingerprint ?? 'x', admin.id, connection]);
+      const told = await proves('GOOGLE', true, removeGoogle);
+      expect(told.stillOn).toMatchObject([{ value: `casey@${DOMAIN}`, why: 'CONFIRMED', after: 'OFF', known: false, signsIn: [{ name: `Riley ${LAST}`, board: `${LAST} DAT` }] }, { value: `drew@${DOMAIN}`, known: true, after: 'BY_HAND' }]);
+    });
+    it('the main company’s Google, also for the emergency administrator', async () => {
+      try {
+        await db.query(`UPDATE google_settings SET "checksOn" = true, "lastReadAt" = now(), "lastGoodReadAt" = now() WHERE id = 1`);
+        await person('Casey', { email: `casey@${MAIN}` }); await db.query(`INSERT INTO google_directory_users ("googleId","primaryEmail",aliases,suspended,archived,"readAt") VALUES ('main-regsays',$1,'{}',false,false,now())`, [`casey@${MAIN}`]);
+        const before = await handIds(), told = await says.turningOff(admin, 'GOOGLE', null, false); expect(told).toMatchObject({ stillOn: [{ value: `casey@${MAIN}`, after: 'BY_HAND' }], counts: { stillOn: 1, byHand: 1 } });
+        expect(await says.turningOff({ ...admin, emergency: true } as User, 'GOOGLE', null, false)).toMatchObject({ stillOn: [{ value: `casey@${MAIN}` }] }); expect((await says.turningOff(admin, 'GOOGLE', connection, false)).counts.stillOn).toBe(0);
+        await db.query(`UPDATE google_settings SET "checksOn" = false WHERE id = 1`); expect([...await handIds()].filter(id => !before.has(id))).toEqual([`EMAIL:casey@${MAIN}`]);
+      } finally { await db.query(`UPDATE google_settings SET "checksOn" = false, "lastReadAt" = NULL, "lastGoodReadAt" = NULL WHERE id = 1`); }
+    });
+    it('the address says which connection, and whether it is removed', () => {
+      const asked = jest.spyOn(says, 'turningOff').mockResolvedValue({} as never), controller = new RegisterSaysController(says), req = { currentUser: admin } as never;
+      void controller.turningOff(req, 'google', 'main', 'checks'); void controller.turningOff(req, 'google', connection, 'remove'); void controller.turningOff(req, 'ringcentral', HOME, 'checks');
+      expect(asked.mock.calls.map(call => call.slice(1))).toEqual([['GOOGLE', null, false], ['GOOGLE', connection, true], ['RINGCENTRAL', HOME, false]]);
+      for (const [service, id, how] of [['google', 'main', 'remove'], ['ringcentral', 'main', 'checks'], ['google', 'not-an-id', 'checks'], ['dat', HOME, 'checks'], ['google', connection, 'other']]) expect(() => controller.turningOff(req, service, id, how)).toThrow();
+    });
+    it('names the first 5 and counts the rest, dates an old read, and has nothing to say of an account nobody left', async () => {
+      expect(await says.turningOff(admin, 'GOOGLE', connection, false)).toEqual({ stillOn: [], counts: { stillOn: 0, off: 0, someoneElse: 0, byHand: 0, untilRead: 0 }, since: null });
+      for (const name of ['Ash', 'Bay', 'Cam', 'Dee', 'Eli', 'Fay']) { await person(name, { leftDays: 40 }); await inGoogle(name.toLowerCase()); }
+      await db.query(`UPDATE google_directory_users SET "readAt" = now() - interval '19 days'`); await db.query(`UPDATE google_connections SET "lastGoodReadAt" = now() - interval '19 days' WHERE id = $1`, [connection]);
+      const told = await says.turningOff(admin, 'GOOGLE', connection, false); expect(told.stillOn).toHaveLength(5); expect(told.counts).toMatchObject({ stillOn: 6, byHand: 6 }); expect(Date.now() - told.since!.getTime()).toBeGreaterThan(18 * 86_400_000);
+    });
+    it('is only for administrators, and never tells the emergency administrator of an MC', async () => {
+      const emergency = { ...admin, emergency: true } as User, it = { ...admin, role: Role.IT_SPECIALIST } as User;
+      for (const [service, id] of [['GOOGLE', connection], ['RINGCENTRAL', HOME]] as const) await expect(says.turningOff(emergency, service, id, false)).rejects.toMatchObject({ status: 404 });
+      await expect(says.turningOff(it, 'GOOGLE', null, false)).rejects.toMatchObject({ status: 404 }); await expect(says.turningOff(emergency, 'GOOGLE', null, false)).resolves.toMatchObject({ counts: { stillOn: 0 } });
     });
   });
 

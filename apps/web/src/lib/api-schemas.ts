@@ -646,6 +646,10 @@ const registerSaysOnly = z.looseObject({
 export const registerSaysSchema = accountsRegisterSchema.extend({ says: registerSaysOnly });
 export type RegisterSays = z.infer<typeof registerSaysOnly>;
 export type AccountsRegisterSays = z.infer<typeof registerSaysSchema>;
+/** GET accounts-register/turning-off/:service/:connection/:how (section 99, slice 3): whose accounts the workspace stops seeing when checks go off or a connection is removed. */
+export const turningOffSchema = z.looseObject({ stillOn: z.array(z.looseObject({ kind: text, value: text, people: z.array(z.looseObject({ name: text, leftOn: nullableText })), users: z.array(text), signsIn: z.array(z.looseObject({ name: text, board: text })), ownUser: z.boolean(), known: z.boolean(), after: text, why: nullableText })),
+  counts: z.looseObject({ stillOn: z.number(), off: z.number(), someoneElse: z.number(), byHand: z.number(), untilRead: z.number().catch(0) }), since: nullableText });
+export type TurningOff = z.infer<typeof turningOffSchema>;
 
 /** GET settings/it-targets and settings/it-cover (section 67 part 2). */
 export const itTargetsSchema = z.looseObject({ setupDays: z.number(), accountDays: z.number(), signInDays: z.number(), seatDays: z.number(), version: z.number(), updatedAt: nullableText, updatedBy: nullableText });

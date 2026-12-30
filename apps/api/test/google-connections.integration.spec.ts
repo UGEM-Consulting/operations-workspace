@@ -284,6 +284,10 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     const off = await connections.update(admin, id, { version: await version(), checksOn: false });
     expect(off.parts).toEqual({ checks: false, actions: false, signIn: false }); expect((await checks.compare(itUser)).accounts).toEqual([]);
     await connections.test(admin, id);
+    // The window before Remove counts this connection's marks only.
+    await db.query(`INSERT INTO google_known (kind,"valueKey",fingerprint,note,"markedBy","connectionId") VALUES ('LEFT_ACTIVE','one@lakeside.example.test','x','kept',$1,$2), ('LEFT_ACTIVE','two@example.test','x','kept',$1,NULL)`, [admin.id, id]);
+    const marks = Number((await db.query(`SELECT count(*)::int AS n FROM google_known WHERE "connectionId" = $1`, [id]))[0].n); expect((await connections.one(admin, id)).marks).toBe(marks);
+    await db.query(`DELETE FROM google_known WHERE "connectionId" IS NULL AND "valueKey" = 'two@example.test'`);
     // Removing deletes what the reads kept and the marks.
     await connections.remove(admin, id, { version: await version(), domain: 'lakeside.example.test' });
     expect((await db.query(`SELECT "dispatchGroup", "lastReadUsers", "lastTest" FROM google_connections WHERE id = $1`, [id]))[0]).toEqual({ dispatchGroup: null, lastReadUsers: null, lastTest: null });

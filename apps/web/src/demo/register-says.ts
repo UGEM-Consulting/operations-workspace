@@ -1,6 +1,6 @@
-import type { AccountsRegisterSays } from '../lib/api-schemas.ts';
+import type { AccountsRegisterSays, TurningOff } from '../lib/api-schemas.ts';
 import { accountsRegister } from './admin.ts';
-import { googleCompare } from './google.ts';
+import { googleCompare, googleConnection, googleSettings } from './google.ts';
 import { rcCompare } from './ringcentral.ts';
 
 type Says = AccountsRegisterSays['says'];
@@ -63,4 +63,22 @@ export function accountsRegisterSays(role: string): AccountsRegisterSays {
     reads: services.map(([service, accounts]) => { const good = accounts.flatMap(one => one.lastGoodReadAt ?? []); return { service, at: [...good].sort()[0], several: good.length > 1 }; }),
     exceptions: services.flatMap(([service, accounts]) => accounts.flatMap((one): Says['exceptions'] => !one.lastGoodReadAt ? [{ service, mcName: one.mcName, why: 'NOT_READ', since: null }] : one.paused || one.failureCode ? [{ service, mcName: one.mcName, why: 'FAILING', since: one.lastGoodReadAt }] : [])),
     oldReads: [] } };
+}
+
+/** Section 99, slice 3: what turning a connection's checks off, or removing it, does to the leavers' accounts above. A finished removal's account shows as Off once the connection is removed. */
+export function turningOff(service: string, connection: string, how: string): TurningOff | null {
+  const google = service === 'google', domain = connection === 'main' ? googleSettings().domain : googleConnection(connection)?.domain, removed = how === 'remove';
+  const { says, ...data } = accountsRegisterSays('SYSTEM_ADMIN'), id = (account: { kind: string; value: string }) => `${account.kind}:${account.kind === 'EMAIL' ? account.value : account.value.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '')}`;
+  if (google && !domain) return null;
+  // Every OFF number in the demo is in Northwind's account, the first one compared.
+  const first = says.lines.find(line => line.state === 'ON' && line.read?.service === 'RINGCENTRAL' && !line.read.since)?.account;
+  const mine = says.lines.filter(line => line.read && (google ? line.read.service === 'GOOGLE' && line.id.endsWith(`@${domain}`) : line.read.service === 'RINGCENTRAL' && (line.account ?? first) === connection));
+  const on = mine.filter(line => line.state === 'ON'), extras = google ? [] : says.extras.filter(extra => extra.account === connection), rest = mine.filter(line => line.state !== 'ON' && !line.openAt);
+  const rows = [...on.map((line): TurningOff['stillOn'][number] => {
+    const account = data.accounts.find(one => id(one) === line.id)!, closed = removed && account.state === 'CLOSED';
+    return { kind: account.kind, value: account.value, people: account.holders.map(holder => ({ name: holder.name, leftOn: holder.leftOn ?? null })), users: account.users.map(user => user.name), signsIn: line.signsIn, ownUser: !!line.read!.ownUser, known: !!line.known,
+      after: closed ? 'OFF' : 'BY_HAND', why: account.reason === 'CLOSED_BY_REMOVAL' ? 'REMOVAL' : null };
+  }), ...extras.map((extra): TurningOff['stillOn'][number] => ({ kind: 'NUMBER', value: extra.number, people: [{ name: extra.name, leftOn: extra.leftOn }], users: [], signsIn: [], ownUser: false, known: !!extra.known, after: removed ? 'GONE' : 'BY_HAND', why: null }))].sort((a, b) => Number(a.known) - Number(b.known));
+  const someoneElse = rest.filter(line => line.state === 'SOMEONE_ELSE').length;
+  return { stillOn: rows.slice(0, 5), counts: { untilRead: removed ? 0 : extras.length, stillOn: rows.length, off: rest.length - someoneElse, someoneElse, byHand: rows.filter(row => row.after === 'BY_HAND').length + rest.length }, since: on.find(line => line.read!.since)?.read!.since ?? null };
 }
