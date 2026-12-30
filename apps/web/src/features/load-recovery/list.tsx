@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/feedback';
@@ -10,7 +9,8 @@ import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { PageHeader } from '@/components/workspace-ui';
 import { LOAD_RECOVERY_DEFAULTS, queueHref } from '@/lib/navigation';
-import { deliveredWords, dueWords, statusOf, type ReaderList, type ReaderRow, type RecoveryList, type RecoveryRow } from './types';
+import { StartRecovery } from './form';
+import { deliveredWords, dueWords, statusOf, type ReaderList, type ReaderRow, type RecoveryList, type RecoveryOptions, type RecoveryRow } from './types';
 
 const PATH = '/load-recovery';
 function Two({ first, second }: { first: React.ReactNode; second?: React.ReactNode }) {
@@ -21,14 +21,14 @@ const who = (row: ReaderRow | RecoveryRow, reader: boolean) => row.status === 'N
   : row.status === 'FINISHED' ? [deliveredWords(row), 'approvals' in row && (row.approvals ?? 0) > 1 && 'Approved again'].filter(Boolean).join(' · ') : reader && row.status === 'AMOUNTS' ? row.deliveredAt ? 'Delivered' : 'Not delivered' : row.manager && `Recovery manager: ${row.manager}`;
 
 /** Load recovery's list (LrListScreen, LrReadersScreen): open ones in the order they need someone. Those who only read it report a stopped load instead of starting one. */
-export function LoadRecoveryList({ data, filters }: { data: RecoveryList | ReaderList; filters: Record<string, string> }) {
-  const reader = 'reader' in data, rows: (ReaderRow | RecoveryRow)[] = data.items, start = reader ? 'Report a stopped load' : 'New load recovery', begin = reader ? 'When a driver can’t deliver a load, tell the recovery managers with Report a stopped load.' : 'When a driver can’t deliver a load, start one with New load recovery.';
+export function LoadRecoveryList({ data, options, filters }: { data: RecoveryList | ReaderList; options: RecoveryOptions; filters: Record<string, string> }) {
+  const reader = 'reader' in data, rows: (ReaderRow | RecoveryRow)[] = data.items, begin = reader ? 'When a driver can’t deliver a load, tell the recovery managers with Report a stopped load.' : 'When a driver can’t deliver a load, start one with New load recovery.';
   const filtered = !!filters.search, count = (key: string) => data.counts[key] ?? 0;
   if (reader && data.noTeam) return <div className="space-y-6"><PageHeader title="Load recovery" />
     <Card><CardBody><EmptyState title="You don’t lead a team right now" description="Loads show here while your dispatcher record leads a team. If a driver can’t deliver a load now, call a recovery manager or ask a dispatch manager to report it." /></CardBody></Card></div>;
   return <div className="space-y-6">
     <PageHeader title="Load recovery" description={reader ? 'Loads whose driver can’t deliver them, and who takes them now.' : 'Loads whose driver can’t deliver them: another driver, and who pays for what.'}
-      action={<Button asChild><Link href={`${PATH}/${reader ? 'report' : 'new'}`}><Plus aria-hidden="true" className="size-4" />{start}</Link></Button>} />
+      action={<StartRecovery options={options} />} />
     <Card>
       <FilterBar path={PATH} filters={filters} defaults={LOAD_RECOVERY_DEFAULTS} searchLabel="Search driver, load or broker" phoneSelect
         statuses={[{ key: 'OPEN', label: 'Open', count: count('OPEN') }, { key: 'FINISHED', label: 'Finished', count: count('FINISHED') }, { key: 'NOT_NEEDED', label: 'Not needed', count: count('NOT_NEEDED') }, { key: 'ALL', label: 'All', count: count('ALL') }]} />
