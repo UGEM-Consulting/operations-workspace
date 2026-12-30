@@ -564,6 +564,8 @@ integration('Emails at other companies on a removal (disposable PostgreSQL)', ()
     expect(await registered(HARBOR)).toMatchObject({ state: 'CLOSED', reason: 'CLOSED_ELSEWHERE' });
     expect(await registered('desk@mesa.example.test')).toMatchObject({ state: 'IN_USE', reason: 'KEPT_FOR', keptFor: [{ memberId: blake, name: 'Blake Hart' }] });
     expect(await registered(RIDGE)).toMatchObject({ state: 'IN_USE', reason: 'KEPT_FOR', keptFor: [{ memberId: jordan, name: 'Jordan Hart' }] });
+    // Someone named only because it is kept for them still opens their accounts (section 99, slice 6).
+    expect((await agents.it.get('/api/accounts-register/says').set(headers).expect(200)).body.says.people.map((one: Row) => one.memberId)).toEqual(expect.arrayContaining([blake, jordan]));
     // Confirm it’s off (section 87) never closes one kept for someone; once nobody needs it, it does.
     const recordClosed = (seen: string, recordOnly?: unknown) => agents.it.post('/api/accounts-register/closures').set(headers).send({ kind: 'EMAIL', value: 'desk@mesa.example.test', seen, recordOnly });
     expect((await registered('desk@mesa.example.test'))!.closing).toBeNull();
