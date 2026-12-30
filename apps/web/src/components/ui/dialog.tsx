@@ -8,7 +8,8 @@ import { useRouter } from 'next/navigation';
 import { guardedPush, guardLeaving, leftRecently } from '../back-guard';
 import { useKeepWindowOpen } from '../shell-context';
 
-// sm for confirmations, md for forms, lg for document review and signing, wide for a form with cards or something beside it
+// Chosen by the fields the dialog shows at once (section 101). sm: a question or a confirmation. md: up to 8 fields. lg: 9 to 12,
+// or document review and signing. wide: more than 12, in FormColumns; also a result beside its form or a table of rows to check
 // (section 100), as wide as an IT task's window. Under 640px every dialog is a full-height sheet.
 const sizes = { sm: 'sm:max-w-[440px]', md: 'sm:max-w-[560px]', lg: 'sm:max-w-[720px]', wide: 'sm:max-w-6xl' };
 

@@ -233,8 +233,6 @@ export const isMiles = (value: string, most = 9999, least = 0) => { const miles 
 export const isPercent = (value: string) => /^\d{1,2} ?%?$/.test(value) && parseInt(value, 10) > 0;
 const PERCENT = 'Type a whole number from 1 to 99, like 35.';
 export const bare = (value: string, word: string) => value.replace(new RegExp(`^(?:${word}\\b)?\\s*#?\\s*`, 'i'), '');
-/** The form's fields in reading order, for the first one to fix. */
-export const FORM_ORDER = ['driverName', 'truckNumber', 'mcId', 'dispatcherId', 'phone', 'trailerNumber', 'problemReason', 'claimNumber', 'stoppedAt', 'loadNumber', 'origin', 'deliversTo', 'price', 'wholeMiles', 'deliveryDue'];
 const PLACE = 'Type a city and state, or a ZIP. Like Lincoln, NE. Leave out streets and names of places.', PRICE = 'Type the price in dollars, like 5000 or 4,870.50.', WHOLE = 'Type the whole trip in whole miles, like 1000.';
 const isPhone = (value: string) => /^\+?[\d\s().-]*$/.test(value) && value.replace(/\D/g, '').length >= 7 && value.replace(/\D/g, '').length <= 15;
 export const placeProblem = (value: string) => isPlace(value) ? null : PLACE;

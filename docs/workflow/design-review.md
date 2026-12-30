@@ -19,6 +19,7 @@ Run it with `/review-design` ([review-panel.md](review-panel.md)): the UX, acces
 - **Alignment:** columns, labels and buttons line up; card padding matches its title; nothing runs off the edge or wraps where it shouldn't (badges, tabs, table cells).
 - **Hierarchy:** one page title, section headings on one scale, the main number or status visible first.
 - **Accessibility:** contrast, keyboard focus, labels on inputs and icon buttons, and nothing that relies on colour alone.
+- **Window width** follows the fields it shows at once: a question 440px, up to 8 fields 560px, 9 to 12 720px, more than 12 the wide window with `FormColumns`; a result beside its form or a table of rows is wide too (section 101).
 - **Components:** existing components are used; any new one is named with the reason it's needed.
 
 ## Output
