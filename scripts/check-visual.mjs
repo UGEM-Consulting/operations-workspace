@@ -144,6 +144,8 @@ function received(m) {
   if (!tab) return;
   if (m.method === 'Network.requestWillBeSent') { tab.inflight.add(m.params.requestId); tab.lastNet = Date.now(); }
   if (m.method === 'Network.loadingFinished' || m.method === 'Network.loadingFailed') { tab.inflight.delete(m.params.requestId); tab.lastNet = Date.now(); }
+  // The browser's own Leave site? (a step that failed with something typed) would hold the tab for good.
+  if (m.method === 'Page.javascriptDialogOpening') void tab.send('Page.handleJavaScriptDialog', { accept: true });
   if (m.method === 'Runtime.exceptionThrown') tab.errors.push(m.params.exceptionDetails.exception?.description?.split('\n')[0] ?? m.params.exceptionDetails.text);
   if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') tab.errors.push(m.params.args.map(a => a.value ?? a.description ?? '').join(' ').split('\n')[0]);
 }
@@ -201,8 +203,8 @@ const MEASURE = `(() => {
     if (el.matches('input,select,textarea')) return false;
     return !!(el.textContent.trim() || [...el.querySelectorAll('img[alt],svg[aria-label]')].some(i => (i.getAttribute('alt') || i.getAttribute('aria-label') || '').trim()));
   };
-  // An IT task's window (section 95) is over the page, which is inert behind it.
-  const inWindow = document.querySelector('[data-task-window]'), scope = inWindow || document.querySelector('main') || document.body;
+  // An IT task's window (section 95) or an open dialog is over the page, which is inert behind it.
+  const inWindow = document.querySelector('[data-task-window]') || document.querySelector('dialog[open]'), scope = inWindow || document.querySelector('main') || document.body;
   const unnamed = [...scope.querySelectorAll('button,a[href],input:not([type=hidden]),select,textarea,[role=button],[role=tab],[role=checkbox],[role=switch],[role=combobox]')]
     .filter(el => visible(el) && !named(el)).map(el => el.outerHTML.replace(/\\s+/g, ' ').slice(0, 90));
   const primary = el => el.matches('[data-slot=button]') && el.classList.contains('bg-primary') && visible(el);
@@ -335,6 +337,7 @@ async function check(tab, { role, path, width }) {
     return [];
   }
   if (path === '/it/tasks') failed = await checkWindow(tab, role, width) || failed;
+  if (path === '/load-recovery' && role === 'RECOVERY_MANAGER' && !STAGING) failed = await checkAmounts(tab, role, width) || failed;
   if (failed) {
     const shot = screenshots ? await tab.send('Page.captureScreenshot', { format: 'png' }) : {};
     if (shot.result) writeFileSync(join(out, `${role}_${k}_${width}`.replace(/[^\w@-]+/g, '_') + '.png'), Buffer.from(shot.result.data, 'base64'));
@@ -391,6 +394,42 @@ async function checkWindow(tab, role, width) {
     if (!(await until(`!document.querySelector('[data-task-window]') && !document.querySelector('main').inert && location.href === ${JSON.stringify(before)}`, 10000))) { wrong("Esc didn't close the window back to the list"); return true; }
     if (!(await until(`document.activeElement?.getAttribute('href') === ${JSON.stringify(href)}`, 3000))) wrong("after closing, the focus isn't on the task it came from");
   }
+  return failed;
+}
+
+/** Section 100: Edit amounts, a form in a wide Dialog, on a load whose amounts wait for approval. Opened from what is missing, it
+ * starts on that field; opened from its button it is measured, asks once about typed text, keeps it, and gives the focus back. */
+async function checkAmounts(tab, role, width) {
+  let failed = false;
+  const until = async (what, ms = 5000) => { for (let t = 0; t < ms; t += 150) { if (await tab.js(what)) return true; await sleep(150); } return !!(await tab.js(what)); };
+  const wrong = what => { add('form window: Edit amounts', `${role} @${width}: ${what}`); failed = true; };
+  const press = async (label, root = 'document') => tab.js(`(() => { const b = [...${root}.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(label)} && !b.disabled && b.checkVisibility()); b?.focus(); b?.click(); return !!b; })()`);
+  const esc = async () => { for (const type of ['keyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); };
+  const WINDOW = `document.querySelector('dialog[open]')`, PRICE = `${WINDOW}?.querySelector('[name=price]')`, closed = `!${WINDOW} && document.body.style.overflow !== 'hidden'`;
+  // The demo's LR-0020: delivered short, with nobody chosen for what the broker still pays.
+  if (!(await open(tab, role, '/load-recovery/00000000-0000-4000-8000-004000000020', width))) { wrong('the demo’s load recovery didn’t open'); return true; }
+  const missing = `[...document.querySelectorAll('main h3')].find(h => h.textContent === 'Add these before you approve')?.parentElement.querySelector('button')`;
+  if (!(await until(`!!${missing} && !${missing}.disabled`, 15000))) { wrong('nothing is listed under Add these before you approve'); return true; }
+  await tab.js(`(() => { const b = ${missing}; b.focus(); b.click(); })()`);
+  if (!(await until(`document.activeElement?.id.startsWith('amounts-') && ${WINDOW}?.contains(document.activeElement)`))) wrong('a missing amount didn’t open the window on its field');
+  await esc();
+  if (!(await until(closed))) { wrong('Esc didn’t close the window'); return true; }
+  tab.errors = [];
+  if (!(await press('Edit amounts')) || !(await until(`!!${PRICE}`))) { wrong('Edit amounts didn’t open its window'); return true; }
+  await sleep(500);
+  failed = await report(tab, role, 'Edit amounts window', width, await tab.js(MEASURE)) || failed;
+  await tab.js(`${PRICE}.focus()`); await tab.send('Input.insertText', { text: '9' }); await sleep(200);
+  const typed = await tab.js(`${PRICE}.value`);
+  await esc();
+  if (!(await until(`${WINDOW}?.innerText.includes('Discard unsaved changes?')`))) { wrong('Esc with something typed didn’t ask'); return true; }
+  // The browser lets a page stop only one Esc per click or typed key: a second one must not close the window behind our back.
+  await esc(); await sleep(300);
+  if (!(await tab.js(`!!${WINDOW}?.innerText.includes('Discard unsaved changes?')`))) { wrong('a second Esc closed the window without an answer'); return true; }
+  await press('Keep editing', WINDOW);
+  if (!(await until(`document.activeElement === ${PRICE} && ${PRICE}?.value === ${JSON.stringify(typed)}`))) wrong('Keep editing must keep what was typed and go back to its field');
+  await esc(); await until(`${WINDOW}?.innerText.includes('Discard unsaved changes?')`); await press('Discard changes', WINDOW);
+  if (!(await until(closed))) { wrong('Discard changes didn’t close the window and let the page scroll'); return true; }
+  if (!(await until(`document.activeElement?.textContent.trim() === 'Edit amounts'`))) wrong('after closing, the focus isn’t on Edit amounts');
   return failed;
 }
 

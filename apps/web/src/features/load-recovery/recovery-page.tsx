@@ -23,6 +23,7 @@ import { ApprovalAlert, ApprovalDialog, ApproveDialog, DriverToldCard, ReopenDia
 import { asApproved, ASK_SOMEONE_ELSE, copyText } from './approved';
 import { CarrierCard, DriversAsked, DrivingCard, EarlierCard, PriceMilesCard, RecoveryDriverCard } from './cards';
 import { AskedDriverDialog, ChangeDriverDialog, DeliveredDialog, GiveLoadDialog, NotDeliveredDialog, PriceMilesDialog } from './dialogs';
+import { EditAmounts } from './edit-amounts';
 import { EditDetailsDialog, isStale, RecoveryWarningList, Refusal } from './form';
 import { AskDialog, Tel } from './parts';
 import { ClearReceiptDialog, ReceiptsDialog } from './receipts';
@@ -30,7 +31,7 @@ import { RouteCard } from './route-map';
 import { CarrierDialog, ContinueDialog, StoppedDialog } from './stop-dialogs';
 import { eventDetail, eventTitle, firstName, headingOf, holderName, metaOf, isOver, lower, problemWords, statusOf, stepOf, STEPS, truckWords, type Approval, type Receipt, type RecoveryDetail, type RecoveryDriver, type RecoveryEvent, type RecoveryOptions } from './types';
 
-type Open = { kind: 'edit'; focus?: string } | { kind: 'not-needed' } | { kind: 'note' } | { kind: 'clear'; event?: RecoveryEvent }
+type Open = { kind: 'edit'; focus?: string } | { kind: 'amounts'; /** Opens on this field. */ field?: string; /** From the page's menu. */ menu?: boolean } | { kind: 'not-needed' } | { kind: 'note' } | { kind: 'clear'; event?: RecoveryEvent }
   | { kind: 'price-miles'; /** From a dialog the page's menu opened. */ menu?: boolean } | { kind: 'ask' } | { kind: 'answer' | 'give' | 'remove'; driver: RecoveryDriver; /** From the row's menu. */ menu?: boolean } | { kind: 'change' } | { kind: 'delivered' } | { kind: 'broker' } | { kind: 'not-delivered' }
   | { kind: 'stopped' | 'did-not-go' | 'put-back' } | { kind: 'continue' | 'carrier'; edit?: boolean }
   | { kind: 'receipts'; costId: string; /** From one approval: only what it was based on. */ approval?: Approval } | { kind: 'clear-receipt'; receipt: Receipt; /** The dialog it was opened from. */ back: Open }
@@ -43,7 +44,7 @@ const typed = (event?: RecoveryEvent) => event && !['NOTE', 'DRIVER_TOLD'].inclu
 
 /** One load recovery (LrNewScreen, LrFindScreen, LrWayScreen): who to call, the drivers asked, who has the load, the amounts, what happened and its history. */
 export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; options: RecoveryOptions }) {
-  const router = useRouter(), toast = useToast(), title = useRef<HTMLHeadingElement>(null);
+  const router = useRouter(), toast = useToast(), title = useRef<HTMLHeadingElement>(null), actions = useRef<HTMLDivElement>(null);
   const { recovery, offer, given, driving, earlier, stopped } = data, later = earlier.reduce((sum, one) => sum + (one.miles ?? 0), 0), putBack = data.can.putBack;
   const finding = recovery.status === 'FINDING', way = recovery.status === 'ON_THE_WAY', [open, setOpenAs] = useState<(Open & { row: RecoveryDetail['recovery'] }) | null>(null), [acting, setActing] = useState(false), [refreshing, startRefresh] = useTransition(), [error, setError] = useState(''), [stale, setStale] = useState(false), [done, setDone] = useState(0);
   const missing = useRef<HTMLHeadingElement>(null), [copied, setCopied] = useState<'yes' | 'no' | null>(null);
@@ -78,11 +79,12 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
     const from = open && 'driver' in open && open.menu ? open.driver.id : null, page = open && (FROM_MENU.includes(open.kind) && !('edit' in open && open.edit) || open.kind === 'price-miles' && open.menu);
     setOpen(null);
     if (page) requestAnimationFrame(() => title.current?.focus());
+    if (open?.kind === 'amounts' && open.menu) requestAnimationFrame(() => actions.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus());
     if (from) requestAnimationFrame(() => document.getElementById(`asked-${from}`)?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus());
   }
   const menu: MenuEntry[] = [
     ...(data.can.reopen ? [{ label: 'Reopen the amounts', icon: RotateCcw, disabled: busy, onSelect: () => setOpen({ kind: 'reopen' }) }] : []),
-    ...(data.can.editAmounts ? [{ label: 'Edit amounts', icon: PenLine, disabled: busy, onSelect: () => router.push(`/load-recovery/${recovery.id}/amounts`) }] : []),
+    ...(data.can.editAmounts ? [{ label: 'Edit amounts', icon: PenLine, disabled: busy, onSelect: () => setOpen({ kind: 'amounts', menu: true }) }] : []),
     ...(!data.mine && !['NEW', 'NOT_NEEDED'].includes(recovery.status) ? [{ label: 'Become its recovery manager', icon: UserCheck, disabled: busy, onSelect: () => void act('manager', 'You are its recovery manager') }] : []),
     ...(finding ? [{ label: 'The broker found a carrier', icon: Truck, disabled: busy, onSelect: () => setOpen({ kind: 'carrier' }) }, { label: 'First driver can continue', icon: Play, disabled: busy, onSelect: () => setOpen({ kind: 'continue' }) }] : []),
     ...(way ? [{ label: driving ? 'First driver stopped again' : given?.kind === 'CARRIER' ? 'Carrier stopped too' : 'Recovery driver stopped too', icon: TriangleAlert, disabled: busy, onSelect: () => setOpen({ kind: 'stopped' }) }] : []),
@@ -115,7 +117,7 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
   const priceMiles = !isNew && !settling && recovery.status !== 'NOT_NEEDED' && <PriceMilesCard drawn={!!data.route} row={recovery} offer={offer} earlier={earlier} busy={busy} onEdit={finding || way ? () => setOpen({ kind: 'price-miles' }) : undefined} />;
   const route = data.route && <RouteCard route={data.route} origin={recovery.origin} />;
   // While a driver is being found, What to offer says it all until there is a cost, the broker's money or an earlier driver.
-  const amounts = (way || settling || finding && (earlier.length > 0 || data.money.costs.length > 0 || data.money.broker.answer === 'AGREED')) && <AmountsCard data={data} busy={busy} missingRef={missing} onLoadNumber={() => setOpen({ kind: 'edit', focus: 'loadNumber' })} onApproval={approval => setOpen({ kind: 'approval', approval })} onClearName={costId => setOpen({ kind: 'clear-name', costId })} onReceipts={costId => setOpen({ kind: 'receipts', costId })} />;
+  const amounts = (way || settling || finding && (earlier.length > 0 || data.money.costs.length > 0 || data.money.broker.answer === 'AGREED')) && <AmountsCard data={data} busy={busy} missingRef={missing} onEdit={field => setOpen({ kind: 'amounts', field })} onLoadNumber={() => setOpen({ kind: 'edit', focus: 'loadNumber' })} onApproval={approval => setOpen({ kind: 'approval', approval })} onClearName={costId => setOpen({ kind: 'clear-name', costId })} onReceipts={costId => setOpen({ kind: 'receipts', costId })} />;
   const told = finished && <DriverToldCard data={data} busy={busy} onOpen={id => setOpen({ kind: 'told', id })} />;
   // Once the load ended, its amounts are what is left to do, so they come first on a phone too.
   // Not needed keeps who agreed at the broker, so it can be cleared there too.
@@ -127,7 +129,7 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
     <PageCrumb label={recovery.numberLabel} />
     <PageHeader headingRef={title} title={headingOf(recovery)} badge={<Badge label={label} tone={tone} />}
       meta={metaOf(recovery)}
-      action={(isNew || finding || way || finished || menu.length > 0) && <div className="flex flex-wrap gap-2">
+      action={(isNew || finding || way || finished || menu.length > 0) && <div ref={actions} className="flex flex-wrap gap-2">
         {isNew && <Button disabled={busy} onClick={() => void act('start', 'Started. You are its recovery manager')}>{acting ? 'Starting…' : 'Start'}</Button>}
         {finding && <Button disabled={busy} onClick={() => setOpen({ kind: 'ask' })}><UserPlus aria-hidden="true" className="size-4" />Add a driver you asked</Button>}
         {way && <Button disabled={busy} onClick={() => setOpen({ kind: 'delivered' })}>Mark as delivered</Button>}
@@ -167,6 +169,7 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
       </div>
     </div>
     {open?.kind === 'edit' && <EditDetailsDialog row={recovery} options={options} focus={open.focus} onClose={() => setOpen(null)} onReload={reload} onSaved={finish} />}
+    {open?.kind === 'amounts' && <EditAmounts data={data} field={open.field} onClose={close} onReload={reload} onSaved={finish} />}
     {open?.kind === 'price-miles' && <PriceMilesDialog {...ways} stretch={data.stretch} route={data.route ?? null} had={!!given || later > 0 || earlier.length > 0} later={later} last={recovery.firstStoppedAt ? stopped.name ?? 'the last driver' : null} />}
     {open?.kind === 'ask' && <AskedDriverDialog {...ways} options={options} offer={offer} />}
     {open?.kind === 'answer' && <AskedDriverDialog {...ways} options={options} offer={offer} driver={open.driver} />}

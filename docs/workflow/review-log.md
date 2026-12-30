@@ -1525,6 +1525,33 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-29 | S98 who agreed | architect | deploy-overlap | Later | The Monday rule was missing from the one-release note | fixed |
 | 2026-12-29 | S98 who agreed | tests | test-gap | Later | Readers’ history was never checked for a clearing | fixed |
 
+### Section 100 design, creating something opens in a window (Dec 30)
+
+| Date | Change | Reviewer | Type | Severity | Finding | Outcome |
+|---|---|---|---|---|---|---|
+| 2026-12-30 | S100 design | architect | scope-value | Should fix | Window routes for all four forms; only New claim needs one | fixed |
+| 2026-12-30 | S100 design | ux, accessibility | missing-state | Should fix | Refusal out of sight under a fixed footer | fixed |
+| 2026-12-30 | S100 design | wording, ux | wording | Should fix | Two Cancels with opposite meanings | fixed |
+| 2026-12-30 | S100 design | architect | missing-state | Should fix | New claim from a link has nowhere to close to | fixed |
+| 2026-12-30 | S100 design | ux, architect | missing-state | Should fix | Back after saving reopens an empty form | fixed |
+| 2026-12-30 | S100 design | ux, architect | missing-state | Should fix | Team lead address and amount field links missing | fixed |
+| 2026-12-30 | S100 design | accessibility, architect | accessibility | Should fix | Focus on closing and on a new step | fixed |
+| 2026-12-30 | S100 design | ux, wording | design-mismatch | Should fix | The last upload step lost its rows left out | fixed |
+| 2026-12-30 | S100 design | ux, wording | missing-state | Should fix | Upload a different file replaces Cancel and clears choices | fixed |
+| 2026-12-30 | S100 design | ux, judge | design-mismatch | Should fix | Links drawn as text; chat drawn open after filling in | fixed |
+| 2026-12-30 | S100 design | architect | scope-value | Should fix | Three extra uploads moved by default | fixed |
+| 2026-12-30 | S100 design | wording | wording | Later | Load failure text; import page names | fixed |
+| 2026-12-30 | S100 design | accessibility | accessibility | Later | Small buttons on phones | fixed |
+| 2026-12-30 | S100 slice 1 | engineer | stale-version | Should fix | Reload in a dialog over the window left the page unable to scroll | fixed |
+| 2026-12-30 | S100 slice 1 | ux, accessibility, engineer | missing-state | Should fix | Reload’s warning out of sight when the change is found while typing | fixed |
+| 2026-12-30 | S100 slice 1 | tests | test-gap | Should fix | The visual check no longer opened Edit amounts | fixed |
+| 2026-12-30 | S100 slice 1 | accessibility, ux | accessibility | Later | Keep editing went to the top of a long form | fixed |
+| 2026-12-30 | S100 slice 1 | ux | stale-version | Later | Closing an outdated window left the page behind old | fixed |
+| 2026-12-30 | S100 slice 1 | tests | test-gap | Later | A missing amount’s button and its field could drift apart | fixed |
+| 2026-12-30 | S100 slice 1 | architect | scope-value | Later | The old address, to delete once load recovery is on main | open |
+| 2026-12-30 | S100 slice 1 | visual check | missing-state | Should fix | A second Esc closed any Dialog without an answer and locked the page (older) | fixed |
+| 2026-12-30 | S100 slice 1 | visual check | test-gap | Should fix | The browser’s Leave site? question held the visual check | fixed |
+
 ## Proposed checks
 
 Proposed, not built: each waits for the user's word. Ordered by how many findings it would have caught.
@@ -1806,6 +1833,10 @@ From S98 slice 2a (Dec 29):
 - **role-scope:** check:branch’s quick checks fail when a controller gains a route that route-roles.json lacks, so it shows before the review (also S95 slice 2).
 - **late-response:** a hook that asks while someone types returns the input it answered, with a test that an answer for other input is never shown or sent (also S76 slice 4, S81 slice 5, S89 slices 2a and 2b).
 - **duplicated-rule:** the table of good and bad form values proposed in slice 1a is built (docs/load-recovery/form-values.json); add tick cases, run by both the page’s and the API’s checks.
+
+From S100 design (Dec 30):
+- **missing-state:** extend the proposed "expect its answer in view" check: at 390px and 1366x768 a refused press in each form window shows its reason on screen (S95 slices 3 and 4, S98 slice 5b).
+- **accessibility:** extend the proposed window check: open each form from a link with a query and from a menu, close it, and expect the focus on the opener (S95 slice 3, S98 slices 1a and 2a).
 
 ## Built checks
 
