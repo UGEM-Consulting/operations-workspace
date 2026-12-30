@@ -1,6 +1,6 @@
 ## Section 100: Creating something opens in a window
 
-**Status:** drawn and reviewed Dec 30, 2026, waiting for the user's approval.
+**Status:** approved by the user Dec 30, 2026, with both defaults.
 
 **Why:** the user's rule, repeated Dec 30, 2026: creating something opens in a window over the page you are on, never on a page of its own. New load recovery and Report a stopped load follow it since that day. Asked about the four forms that are still pages, the user said "Yes, all four".
 
