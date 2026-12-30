@@ -9,3 +9,4 @@ Approved Dec 29, 2026 (docs/workflow/sheets/section-99-register-says.md). Each r
 - **RegisterSaysAlertsScreen:** the alert on top in every case, the line about the reads, a search or company with no match, and the emergency administrator's view.
 - **RegisterSaysHomeScreen:** the new rows in Needs you.
 - **Phones** (RegisterSaysPhoneScreen, RegisterSaysPeoplePhoneScreen, RegisterSaysPersonPhoneScreen, RegisterSaysHomePhoneScreen).
+- **Mark as known** (RegisterKnownScreen, RegisterKnownNumbersScreen, RegisterKnownStatesScreen, phones RegisterKnownPhoneScreen, RegisterKnownNumbersPhoneScreen): a replaced email or number someone here still needs leaves Needs attention, with who said so and why. Waiting for approval.

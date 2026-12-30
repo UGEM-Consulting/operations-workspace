@@ -1608,6 +1608,28 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-30 | S99 slice 8 | architect | duplicated-rule | Later | S99-8-20 The demo copies the API’s lists and order | later: after the section |
 | 2026-12-30 | S99 slice 8 | wording | wording | Should fix | S99-8-21 Matching rules said on again of an account never known to be off | fixed |
 | 2026-12-30 | S99 slice 8 | tests | test-gap | Should fix | S99-8-22 A replaced email that is their own staff sign-in untested | fixed |
+| 2026-12-30 | S99 slice 9 design | judge | missing-state | Should fix | S99-9-1 A mark was said to outlast an open setup or move, but the clean-up would have deleted it | fixed |
+| 2026-12-30 | S99 slice 9 design | security, architect, database | db-integrity | Should fix | S99-9-2 An ended Google mark was only hidden and could come back; its fingerprint held no holder or main email | fixed |
+| 2026-12-30 | S99 slice 9 design | database | db-integrity | Should fix | S99-9-3 RingCentral’s clean-up would delete marks of the new kind within the hour | fixed |
+| 2026-12-30 | S99 slice 9 design | database | deploy-overlap | Should fix | S99-9-4 What an older web shows and the deploy order weren’t stated | fixed |
+| 2026-12-30 | S99 slice 9 design | architect | duplicated-rule | Should fix | S99-9-5 Who writes the marks wasn’t said | fixed |
+| 2026-12-30 | S99 slice 9 design | ux | design-mismatch | Should fix | S99-9-6 Not known any more was the row’s visible button | fixed |
+| 2026-12-30 | S99 slice 9 design | ux | design-mismatch | Should fix | S99-9-7 A marked row lost its link to the compare page | fixed |
+| 2026-12-30 | S99 slice 9 design | ux, accessibility, wording | missing-state | Should fix | S99-9-8 No saved line, focus rule or failure state | fixed |
+| 2026-12-30 | S99 slice 9 design | ux | design-mismatch | Should fix | S99-9-9 The icon said not read and the badge said off, for an account read as on | fixed |
+| 2026-12-30 | S99 slice 9 design | wording | wording | Should fix | S99-9-10 One mark worded three ways | fixed |
+| 2026-12-30 | S99 slice 9 design | wording | wording | Should fix | S99-9-11 The window didn’t cover drivers calling, or say where the row stays | fixed |
+| 2026-12-30 | S99 slice 9 design | wording | wording | Should fix | S99-9-12 The refusal didn’t say what to do next | fixed |
+| 2026-12-30 | S99 slice 9 design | wording | wording | Should fix | S99-9-13 The compare pages’ help text became untrue | fixed |
+| 2026-12-30 | S99 slice 9 design | ux | missing-state | Later | S99-9-14 A typed reason could be lost on closing | fixed |
+| 2026-12-30 | S99 slice 9 design | accessibility, wording | accessibility | Later | S99-9-15 The window’s text wasn’t linked to it; "accounts marked as known" wasn’t true of every mark | fixed |
+| 2026-12-30 | S99 slice 9 design | architect, database | db-integrity | Later | S99-9-16 Two RingCentral accounts, one shared window, a hash that fits the column, the other endings | fixed |
+| 2026-12-30 | S99 slice 9 design | ux | missing-state | Later | S99-9-17 Nothing lists the marked replaced accounts | the user’s choice |
+| 2026-12-30 | S99 slice 9 design | judge | design-mismatch | Later | S99-9-18 The phone window was drawn small, the sheet says full height | fixed |
+| 2026-12-30 | S99 slice 9 design | judge | db-integrity | Later | S99-9-19 Google’s mark takes no lock today, the sheet said it does | fixed |
+| 2026-12-30 | S99 slice 9 design | judge | wording | Later | S99-9-20 Approved screens still showed the old mark sentence and "differences" | fixed |
+| 2026-12-30 | S99 slice 9 design | judge | wording | Later | S99-9-21 An email marked twice would count as 2 emails | fixed |
+| 2026-12-30 | S99 slice 9 design | judge | design-mismatch | Later | S99-9-22 The last case on the states screen was cut off | fixed |
 
 ## Proposed checks
 
