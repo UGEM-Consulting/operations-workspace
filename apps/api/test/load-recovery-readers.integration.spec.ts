@@ -40,7 +40,7 @@ integration('Load recovery for those who report and read it (disposable PostgreS
   const told = async () => (await db.query(`SELECT kind, "recipientId", "referenceId" FROM notification_deliveries ORDER BY "createdAt"`)) as { kind: string; recipientId: string; referenceId: string }[];
   const START = { price: '$5,000.00', wholeMiles: '1,000', milesDriven: '500', stoppedAt: 'Lincoln, NE', origin: 'Denver, CO', deliversTo: 'Chicago, IL' };
   const asked = (over: Row = {}): Row => ({ driverName: 'Jo Kim', truckNumber: '207', truckType: 'SEMI', mcId: northwind, phone: '(202) 555-0127', place: 'Omaha, NE', emptyMiles: '80', answer: 'YES', pay: '3111', ...over });
-  const giving = (): Row => ({ take: 'OWN', pay: '3111', expectedAt: '2026-12-29T07:00', emptyMiles: '80', emptyRate: '5', safetyUserId: users.director.id, safetyOk: true, hoursOk: true, brokerOk: true });
+  const giving = (): Row => ({ take: 'OWN', pay: '3111', expectedAt: '2026-12-29T07:00', emptyMiles: '80', emptyRate: '5', hoursOk: true, brokerOk: true });
   /** Reported, started, two drivers asked and the load given to Jo. */
   async function onTheWay(over: Row = {}) {
     const { id } = await report(over); await step(id, 'post', '/start', {}); await step(id, 'patch', '/price-miles', START);
@@ -99,7 +99,7 @@ integration('Load recovery for those who report and read it (disposable PostgreS
   it('offers a team lead only their teams’ dispatchers, needs one, and refuses another team’s', async () => {
     const names = (options: Row) => (options.dispatchers as Row[]).map(one => one.name);
     const theirs = await get('/options', 'lead'), all = await get('/options', 'manager');
-    expect(theirs).toMatchObject({ reader: true, needsDispatcher: true, safety: [] }); expect(names(theirs)).toEqual(['Riley Santos']); expect(all).toMatchObject({ needsDispatcher: false, safety: [] }); expect(names(all)).toEqual(['Harper Santos', 'Lee Santos', 'Riley Santos']);
+    expect(theirs).toMatchObject({ reader: true, needsDispatcher: true }); expect(names(theirs)).toEqual(['Riley Santos']); expect(all).toMatchObject({ needsDispatcher: false }); expect(names(all)).toEqual(['Harper Santos', 'Lee Santos', 'Riley Santos']);
     expect((await send('post', '/report', form({ dispatcherId: '' }), 400, 'lead')).body.message).toBe('Choose the dispatcher.'); await send('post', '/report', form({ dispatcherId: other }), 404, 'lead'); await send('post', '/report', form({ dispatcherId: randomUUID() }), 404, 'lead');
     expect((await get('?status=ALL')).total).toBe(0);
   });
@@ -154,9 +154,9 @@ integration('Load recovery for those who report and read it (disposable PostgreS
     expect(dispatch.events.map((event: Row) => event.kind)).toEqual(['DELIVERED', 'CARRIER_GIVEN', 'PUT_BACK', 'NOT_DELIVERED', 'DRIVER_STOPPED', 'DRIVER_CHANGED', 'NOTE', 'LOAD_GIVEN', 'STARTED', 'REPORTED']);
     const find = (page: Row, kind: string) => (page.events as Row[]).find(event => event.kind === kind)!;
     expect(find(dispatch, 'NOTE')).toMatchObject({ body: 'Receiver opens at 6.', by: 'Riley Stone', own: false }); expect(find(dispatch, 'REPORTED')).toMatchObject({ own: true }); expect(find(lead, 'REPORTED')).toMatchObject({ own: false });
-    // Why a driver can't go on, and who in Safety was asked, are only Safety's.
-    for (const word of ['HEALTH', 'HOURS', 'Morgan Hale', 'safetyOk', 'problemReason', 'firstStopReason']) for (const page of [dispatch, lead]) expect(JSON.stringify(page)).not.toContain(word);
-    expect(safety.recovery).toMatchObject({ problem: 'DRIVER', problemReason: 'HEALTH' }); expect(find(safety, 'LOAD_GIVEN')).toMatchObject({ driver: 'Jo Kim', safety: 'Morgan Hale', metadata: { safetyOk: true, truckNumber: '207' } }); expect(find(safety, 'DRIVER_STOPPED').metadata).toEqual({ problem: 'DRIVER', reason: 'HOURS' }); expect(find(dispatch, 'DRIVER_STOPPED').metadata).toEqual({ problem: 'DRIVER' });
+    // Why a driver can't go on is only Safety's.
+    for (const word of ['HEALTH', 'HOURS', 'problemReason', 'firstStopReason']) for (const page of [dispatch, lead]) expect(JSON.stringify(page)).not.toContain(word);
+    expect(safety.recovery).toMatchObject({ problem: 'DRIVER', problemReason: 'HEALTH' }); expect(find(safety, 'LOAD_GIVEN')).toMatchObject({ driver: 'Jo Kim', metadata: {} }); expect(find(safety, 'DRIVER_STOPPED').metadata).toEqual({ problem: 'DRIVER', reason: 'HOURS' }); expect(find(dispatch, 'DRIVER_STOPPED').metadata).toEqual({ problem: 'DRIVER' });
   });
 
   it('keeps a claim number a recovery manager linked from every reader', async () => {
@@ -167,7 +167,7 @@ integration('Load recovery for those who report and read it (disposable PostgreS
 
   it('shows Safety a reason only on the stop it belongs to, when the first driver stopped more than once', async () => {
     const { id } = await report(); await step(id, 'post', '/start', {}); await step(id, 'patch', '/price-miles', START);
-    const again = async (over: Row) => { await step(id, 'post', '/first-continues', { expectedAt: '2026-12-29T09:00', truckNumber: '112', truckType: 'SEMI', safetyUserId: users.director.id, safetyOk: true, hoursOk: true, brokerOk: true }); await step(id, 'post', '/first-stopped', { stoppedAt: 'Des Moines, IA', ...over }); };
+    const again = async (over: Row) => { await step(id, 'post', '/first-continues', { expectedAt: '2026-12-29T09:00', truckNumber: '112', truckType: 'SEMI', hoursOk: true, brokerOk: true }); await step(id, 'post', '/first-stopped', { stoppedAt: 'Des Moines, IA', ...over }); };
     const stops = async (key: Key) => (await get(`/${id}`, key)).events.filter((event: Row) => event.kind === 'FIRST_STOPPED_AGAIN').map((event: Row) => event.metadata);
     await again({ problem: 'DRIVER', problemReason: 'HOURS', miles: '600' }); expect(await stops('safety')).toEqual([{ problem: 'DRIVER', reason: 'HOURS' }]);
     await again({ problem: 'DRIVER', problemReason: 'HEALTH', miles: '700' }); expect(await stops('safety')).toEqual([{ problem: 'DRIVER', reason: 'HEALTH' }, { problem: 'DRIVER' }]);

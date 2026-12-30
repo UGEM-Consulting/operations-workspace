@@ -397,7 +397,7 @@ export const loadRecoveryReaderListSchema = loadRecoveryListSchema.extend({ read
 export const loadRecoveryListsSchema = z.union([loadRecoveryReaderListSchema, loadRecoveryListSchema]);
 /** GET /load-recoveries/options */
 const choice = z.looseObject({ id: text, name: text });
-export const loadRecoveryOptionsSchema = z.looseObject({ mcs: z.array(choice), dispatchers: z.array(choice), safety: z.array(z.looseObject({ id: text, name: text, role: text })) });
+export const loadRecoveryOptionsSchema = z.looseObject({ mcs: z.array(choice), dispatchers: z.array(choice) });
 // Slice 3a: the amounts.
 const person = z.looseObject({ id: text, miles: z.number(), byMilesCents: z.number(), payCents: z.number(), keptCents: z.number(), emptyCents: z.number(), extraCents: z.number(), costsCents: z.number(), savedCents: z.number(), brokerCents: z.number(), nobodyDroveCents: z.number(), getsCents: z.number() });
 const amounts = z.looseObject({ people: z.array(person).min(1), carriers: z.array(z.looseObject({ id: text, miles: z.number(), byMilesCents: z.number(), priceCents: z.number(), extraCents: z.number() })), billsCents: z.number(), cutCents: z.number(), cuts: z.array(z.looseObject({ id: text, paidCents: z.number() })), companyPaysCents: z.number(), companyGetsCents: z.number(), companyKeepsCents: z.number(), ownerPaysCents: z.number(),

@@ -37,7 +37,7 @@ integration('Estimate miles (disposable PostgreSQL)', () => {
   const start = async (over: Row = {}) => (await send('post', '', { driverName: 'Sam Rivera', truckNumber: '112', truckType: 'SEMI', mcId, problem: 'TRUCK', loadNumber: '448812', exactPlace: 'Truck stop, I-80 exit 401', broker: 'Fictional Brokerage', ...places, ...over }, 201)).id as string;
   const estimate = async (id: string, body: Row = about, key: Key = 'riley') => send('post', `/${id}/estimates`, body, 200, key);
   const priceMiles = async (id: string, over: Row = {}, status = 200) => send('patch', `/${id}/price-miles`, { version: await version(id), price: '5000', wholeMiles: '1000', milesDriven: '500', ...places, ...over }, status);
-  const continues = async (id: string, over: Row = {}) => send('post', `/${id}/first-continues`, { version: await version(id), expectedAt: '2026-12-29T07:00', truckNumber: '112', truckType: 'SEMI', safetyUserId: users.safety.id, safetyOk: true, hoursOk: true, ...over });
+  const continues = async (id: string, over: Row = {}) => send('post', `/${id}/first-continues`, { version: await version(id), expectedAt: '2026-12-29T07:00', truckNumber: '112', truckType: 'SEMI', hoursOk: true, ...over });
   const uses = async (who: string) => (await db.query('SELECT attempts FROM login_attempts WHERE key = $1', [attemptKey('load-recovery-estimates', who)]))[0]?.attempts ?? 0;
   const calculate = async (id: string, body: Row) => (await send('post', `/${id}/calculate`, body)).split;
   const rows = () => db.query(`SELECT "fromPlace", "stopPlace", "toPlace", "drivenMiles", "leftMiles" FROM load_recovery_estimates ORDER BY "createdAt"`);
@@ -48,7 +48,7 @@ integration('Estimate miles (disposable PostgreSQL)', () => {
   }
   async function gives(id: string) {
     const { driverId } = await send('post', `/${id}/drivers`, { ...jo(), version: await version(id) });
-    await send('post', `/${id}/drivers/${driverId}/give`, { version: await version(id), take: 'OWN', pay: '3000', expectedAt: '2026-12-29T07:00', safetyUserId: users.safety.id, safetyOk: true, hoursOk: true, brokerOk: true });
+    await send('post', `/${id}/drivers/${driverId}/give`, { version: await version(id), take: 'OWN', pay: '3000', expectedAt: '2026-12-29T07:00', hoursOk: true, brokerOk: true });
     return driverId as string;
   }
   const stopped = async (id: string, driverId: string, over: Row = {}) => send('post', `/${id}/drivers/${driverId}/stopped`, { version: await version(id), problem: 'TRUCK', stoppedAt: 'Des Moines, IA', miles: '193', pay: '1158', ...over });
@@ -253,7 +253,7 @@ integration('Estimate miles (disposable PostgreSQL)', () => {
 
   it('keeps the map’s miles after the load is delivered, and says who typed them when it wasn’t', async () => {
     const id = await start(), made = await estimate(id); await priceMiles(id, { estimateId: made.id });
-    const { driverId } = await send('post', `/${id}/drivers`, { ...jo(), version: await version(id) }); await send('post', `/${id}/drivers/${driverId}/give`, { version: await version(id), take: 'OWN', pay: '3000', expectedAt: '2026-12-29T07:00', safetyUserId: users.safety.id, safetyOk: true, hoursOk: true, brokerOk: true });
+    const { driverId } = await send('post', `/${id}/drivers`, { ...jo(), version: await version(id) }); await send('post', `/${id}/drivers/${driverId}/give`, { version: await version(id), take: 'OWN', pay: '3000', expectedAt: '2026-12-29T07:00', hoursOk: true, brokerOk: true });
     await send('post', `/${id}/not-delivered`, { version: await version(id), reason: 'The load was lost.', miles: '200', pay: '1200' });
     expect((await get(id)).given).toMatchObject({ miles: 200, milesFrom: 'TYPED', milesBy: 'Riley Stone' });
     await send('post', `/${id}/put-back`, { version: await version(id), reason: 'Pressed by mistake.' }); expect((await get(id)).given).toMatchObject({ miles: null, milesFrom: null, milesAt: null });

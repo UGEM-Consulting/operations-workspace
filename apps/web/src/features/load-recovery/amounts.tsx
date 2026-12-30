@@ -79,8 +79,6 @@ function stretch({ recovery, ...data }: RecoveryDetail, id: Who): string | undef
 }
 const missing = (amounts: Amounts) => amounts.broker.leftCents > 0 && amounts.undecidedCents > 0 || (amounts.nobodyDrove?.leftCents ?? 0) > 0 && amounts.undecidedCents > 0;
 
-/** Someone couldn't go on: before money is taken from them, the page says to check. */
-export const wasUnable = ({ recovery, earlier }: Pick<RecoveryDetail, 'recovery' | 'earlier'>) => [recovery.problem, recovery.firstStopProblem, ...earlier.map(driver => driver.stopProblem)].includes('DRIVER');
 /** The estimate while the load is being recovered, a draft once it ended, and the newest approval once it is finished (LrWayScreen, LrAmountsScreen, LrFinishedScreen). */
 export function AmountsCard({ data, busy, missingRef, onEdit, onLoadNumber, onApproval, onClearName, onReceipts }: { data: RecoveryDetail; busy: boolean; /** Approve amounts moves here while something is missing. */ missingRef?: Ref<HTMLHeadingElement>; /** Edit amounts, on one field when it names it. */ onEdit: (field?: string) => void; onLoadNumber: () => void; onApproval: (approval: Approval) => void; onClearName: ClearName; onReceipts: (costId: string) => void }) {
   const { recovery, money: saved, approvals } = data, { amounts } = saved, finished = recovery.status === 'FINISHED', over = finished || recovery.status === 'AMOUNTS', newest = approvals.at(-1), older = finished ? approvals.slice(0, -1) : approvals;
@@ -90,7 +88,6 @@ export function AmountsCard({ data, busy, missingRef, onEdit, onLoadNumber, onAp
     <CardHeader className="sm:flex-nowrap" title={over ? <span className="inline-flex flex-wrap items-center gap-2">Amounts{finished ? <Badge label="Approved" tone="success" /> : <Badge label="Draft" tone="warning" />}</span> : 'Estimate so far'} actions={edit}
       description={finished && newest ? <>Approved by {newest.by ?? LEFT}, <LocalTime iso={newest.approvedAt} />. {price}</> : over ? price : amounts && 'Changes with every cost you add. You approve it after delivery.'} />
     <CardBody className="space-y-6">
-      {over && wasUnable(data) && <UnableReminder />}
       {data.missing.length > 0 && <section className="rounded-md border border-warning-border bg-warning-background px-4 py-3 text-sm leading-6"><h3 ref={missingRef} tabIndex={-1} className="font-semibold">Add these before you approve</h3>
         <ul className="list-disc pl-5">{data.missing.map((item, index) => { const { words, field } = missingWords(data, item); return <li key={index}><Button type="button" variant="link" className={`${link} whitespace-normal text-left`} disabled={busy} onClick={field ? () => onEdit(field) : onLoadNumber}>{words}</Button></li>; })}</ul></section>}
       {amounts ? <AmountsBody data={data} onClearName={onClearName} onReceipts={onReceipts} /> : over ? <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{['FIRST', ...hadLoad(data).map(driver => driver.id)].map(id => <Figure key={id} label={`${nameOf(data, id)} gets`} cents={null} detail="Not worked out yet" />)}</dl>
@@ -152,7 +149,6 @@ export function AmountsBody({ data, onClearName, onReceipts }: { data: RecoveryD
       </>}
     </div>;
 }
-export const UnableReminder = () => <Alert tone="warning" title="Check before taking money from this driver"><p>Charging a driver who was sick, out of hours or felt unsafe may break US rules. Ask the company’s lawyer if you aren’t sure.</p></Alert>;
 
 const brokerWords = (broker: Broker) => broker.answer === 'AGREED' ? `Agreed to ${money(broker.agreedCents)}${broker.askedCents ? ` of the ${money(broker.askedCents)} you asked for` : ''}` : broker.answer === 'REFUSED' ? `Refused${broker.askedCents ? ` the ${money(broker.askedCents)} you asked for` : ' to pay more'}` : `Asked for ${money(broker.askedCents)}, no answer yet`;
 const BrokerWhen = ({ broker, at }: { broker: Broker; at: string | null }) => <>{broker.agreedBy && `${broker.agreedBy}${at ? ` at ${at}` : ''}, `}<LocalTime iso={broker.answeredAt ?? broker.askedAt} format="dayTime" /></>;

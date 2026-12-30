@@ -56,20 +56,20 @@ export class LoadRecoveryStopsService {
   return changeLoad(this.db, user, id, dto.version, async (em, recovery) => {
    if (recovery.status !== 'FINDING') throw new ConflictException(recovery.status === 'NEW' ? 'Press Start to work on it first.' : 'Someone already has this load, or it is over.');
    const row = await firstDriver(em, id);
-   await checkTicks(em, dto, { name: row.name, mcId: recovery.mcId }, dto.truckNumber, await lastStopped(em, recovery));
-   await this.saveFirst(em, user, row.id, dto, true);
+   checkTicks(dto, { name: row.name, mcId: recovery.mcId }, dto.truckNumber, await lastStopped(em, recovery));
+   await this.saveFirst(em, row.id, dto);
    await em.query(`UPDATE load_recoveries SET status = 'ON_THE_WAY' WHERE id = $1`, [id]);
    await addEvent(em, user, id, 'FIRST_CONTINUES', null, { driverId: row.id, ...ticksKept(dto, dto.truckNumber) });
   });
  }
- /** Edit while the first driver drives: the time, or another truck, which asks Safety and the rest again. */
+ /** Edit while the first driver drives: the time, or another truck, which asks for the ticks again. */
  async changeFirst(user: User, id: string, dto: ContinueDto): Promise<Saved> {
   return changeLoad(this.db, user, id, dto.version, async (em, recovery) => {
    const row = await this.firstDriving(em, recovery), next = { expectedAt: dto.expectedAt, truckNumber: dto.truckNumber, truckType: dto.truckType };
    const fields = (Object.keys(next) as (keyof typeof next)[]).filter(field => next[field] !== row[field]), newTruck = same(next.truckNumber) !== same(row.truckNumber) || fields.includes('truckType');
    if (!fields.length) return false;
-   if (newTruck) await checkTicks(em, dto, { name: row.name, mcId: recovery.mcId }, dto.truckNumber, await lastStopped(em, recovery));
-   await this.saveFirst(em, user, row.id, dto, newTruck);
+   if (newTruck) checkTicks(dto, { name: row.name, mcId: recovery.mcId }, dto.truckNumber, await lastStopped(em, recovery));
+   await this.saveFirst(em, row.id, dto);
    await addEvent(em, user, id, 'DRIVER_CHANGED', null, { driverId: row.id, first: true, fields, ...(newTruck ? ticksKept(dto, dto.truckNumber) : {}) });
   });
  }
@@ -170,8 +170,8 @@ export class LoadRecoveryStopsService {
   if (recovery.status !== 'ON_THE_WAY' || !row.expectedAt) throw new ConflictException('This is only while the first driver has the load again.');
   return row;
  }
- private saveFirst(em: Q, user: User, driverId: string, dto: ContinueDto, asked: boolean) {
-  return em.query(`UPDATE load_recovery_drivers SET "expectedAt" = $2, "truckNumber" = $3, "truckType" = $4${asked ? ', "safetyUserId" = $5, "safetyAskedBy" = $6' : ''} WHERE id = $1`, [driverId, dto.expectedAt, dto.truckNumber, dto.truckType, ...(asked ? [dto.safetyUserId, user.id] : [])]);
+ private saveFirst(em: Q, driverId: string, dto: ContinueDto) {
+  return em.query(`UPDATE load_recovery_drivers SET "expectedAt" = $2, "truckNumber" = $3, "truckType" = $4 WHERE id = $1`, [driverId, dto.expectedAt, dto.truckNumber, dto.truckType]);
  }
  private who(row: DriverRow) { return row.kind === 'CARRIER' ? row.name ?? 'the carrier' : first(row.name); }
  /** Why a driver couldn't go on can be about their health: it is on their row only, never in the history. */

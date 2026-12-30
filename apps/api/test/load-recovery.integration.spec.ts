@@ -54,7 +54,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   // Slice 2a: Sam drove 500 of 1,000 miles for $5,000; Jo Kim, asked by phone, wants $3,000 for the rest.
   const trip = (over: Row = {}): Row => ({ price: '$5,000.00', wholeMiles: '1,000', milesDriven: '500', ...places, ...over });
   const jo = (over: Row = {}): Row => ({ driverName: 'Jo Kim', truckNumber: '207', truckType: 'SEMI', mcId: lakeside, phone: '(202) 555-0127', place: 'Omaha, NE', emptyMiles: '80', answer: 'YES', pay: '3000', ...over });
-  const giving = (over: Row = {}): Row => ({ take: 'OWN', pay: '3000', expectedAt: '2026-12-29T07:00', emptyMiles: '80', emptyRate: '5', safetyUserId: users.safety.id, safetyOk: true, hoursOk: true, brokerOk: true, ...over });
+  const giving = (over: Row = {}): Row => ({ take: 'OWN', pay: '3000', expectedAt: '2026-12-29T07:00', emptyMiles: '80', emptyRate: '5', hoursOk: true, brokerOk: true, ...over });
   /** A recovery with its price and miles, and Jo asked. */
   const asked = async (over: Row = {}) => { const { id } = await start(); await send('patch', `/${id}/price-miles`, { ...trip(), version: 1 }, 200); return { id, driver: (await send('post', `/${id}/drivers`, { ...jo(over), version: 2 }, 200)).body.driverId as string }; };
   const given = async (over: Row = {}) => { const made = await asked(); await send('post', `/${made.id}/drivers/${made.driver}/give`, { ...giving(over), version: 3 }, 200); return made; };
@@ -63,7 +63,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   // Slice 2b. Jo has the load at version 4: 500 miles left of 1,000, for $3,000.
   const stop = (over: Row = {}): Row => ({ problem: 'TRUCK', stoppedAt: 'Des Moines, IA', miles: '200', pay: '1200', ...over });
   const carrying = (over: Row = {}): Row => ({ carrier: 'Granite Haul', price: '1600', phone: '(202) 555-0166', expectedAt: '2026-12-29T09:00', notOurs: true, ...over });
-  const going = (over: Row = {}): Row => ({ expectedAt: '2026-12-29T07:00', truckNumber: '112', truckType: 'SEMI', safetyUserId: users.safety.id, safetyOk: true, hoursOk: true, ...over });
+  const going = (over: Row = {}): Row => ({ expectedAt: '2026-12-29T07:00', truckNumber: '112', truckType: 'SEMI', hoursOk: true, ...over });
   const kinds = async (id: string) => (await get(`/${id}`)).events.map((event: Row) => event.kind);
 
   // Slice 3a. The rules sheet's first examples: parking, and a tow the company pays.
@@ -428,11 +428,11 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     expect(JSON.stringify((await send('post', `/${id}/drivers`, { ...jo(over), version: 1 }, 400)).body.message)).toContain(words); expect(await version(id)).toBe(1);
   });
 
-  it('gives the load to a driver who wants to go: on the way, the driver busy, and Safety’s answer kept', async () => {
+  it('gives the load to a driver who wants to go: on the way, the driver busy, and the ticks kept, without asking Safety', async () => {
     const { id, driver } = await given(), page = await get(`/${id}`);
     expect(page).toMatchObject({ recovery: { status: 'ON_THE_WAY', version: 4, givenTo: 'Jo Kim', givenTruck: '207' }, asked: [], can: { notNeeded: false },
-      given: { id: driver, kind: 'RECOVERY', name: 'Jo Kim', mc: 'Lakeside Carriers', truckNumber: '207', agreedCents: 300000, emptyMiles: 80, emptyRateCents: 500, expectedAt: '2026-12-29T07:00', safety: 'Morgan Hale', safetyAskedBy: 'Riley Stone', payCents: null } });
-    expect(page.events[0]).toMatchObject({ kind: 'LOAD_GIVEN', by: 'Riley Stone', driver: 'Jo Kim', safety: 'Morgan Hale', metadata: { agreedCents: 300000, truckNumber: '207', safetyOk: true, hoursOk: true, brokerOk: true } });
+      given: { id: driver, kind: 'RECOVERY', name: 'Jo Kim', mc: 'Lakeside Carriers', truckNumber: '207', agreedCents: 300000, emptyMiles: 80, emptyRateCents: 500, expectedAt: '2026-12-29T07:00', payCents: null } });
+    expect(page.events[0]).toMatchObject({ kind: 'LOAD_GIVEN', by: 'Riley Stone', driver: 'Jo Kim', metadata: { agreedCents: 300000, truckNumber: '207', hoursOk: true, brokerOk: true } });
     expect((await send('post', '/check', { driverName: 'Jo Kim' }, 200)).body.busy).toEqual([expect.objectContaining({ id, sameName: true })]);
     // Another load with the same driver: a warning on both pages, never a refusal.
     const other = await start({ driverName: 'Jo Kim', truckNumber: '9', phone: '', loadNumber: 'X-1' });
@@ -440,18 +440,17 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     for (const [path, body] of [['/drivers', jo()], [`/drivers/${driver}/give`, giving()], ['/not-needed', { reason: 'Fixed' }]] as [string, Row][]) await refused(id, 'post', path, { ...body, version: 4 });
   });
 
-  it('gives nobody the load without the price and miles, a yes, someone in Safety and every tick that applies', async () => {
+  it('gives nobody the load without the price and miles, a yes and every tick that applies', async () => {
     const { id } = await start(), driver = (await send('post', `/${id}/drivers`, { ...jo({ answer: 'WAITING' }), version: 1 }, 200)).body.driverId, path = `/drivers/${driver}/give`;
     expect(((await refused(id, 'post', path, { ...giving(), version: 2 })) as unknown as { body: Row }).body.message).toBe('Record that Jo wants to go first.');
     await send('patch', `/${id}/drivers/${driver}`, { ...jo(), version: 2 }, 200);
     expect(((await refused(id, 'post', path, { ...giving(), version: 3 })) as unknown as { body: Row }).body.message).toBe('Add the price and miles first.');
     await send('patch', `/${id}/price-miles`, { ...trip(), version: 3 }, 200);
-    const before = await get(`/${id}`), [inactive] = await db.query(`INSERT INTO users ("firstName", "lastName", email, role, status, "passwordHash") VALUES ('Old', 'Safety', $1, 'SAFETY_LEAD', 'INACTIVE', 'x') RETURNING id`, [`lr.${randomUUID()}@example.test`]);
-    for (const [over, words] of [[{ safetyOk: false }, 'Ask Safety if Jo can drive this truck, then tick this.'], [{ hoursOk: undefined }, 'Ask Jo about driving hours, then tick this.'], [{ brokerOk: false }, 'Ask the broker, then tick this.'], [{ ownersTruck: true }, 'Ask the owner, then tick this.'],
-      [{ safetyUserId: null }, 'Choose who in Safety'], [{ safetyUserId: users.gm.id }, 'Choose who in Safety'], [{ safetyUserId: inactive.id }, 'Choose who in Safety'], [{ pay: '' }, 'Type the pay in dollars'], [{ expectedAt: '' }, 'Type the day and time'], [{ emptyRate: '' }, 'an empty mile pays'], [{ take: 'PLANE' }, 'Choose how']] as [Row, string][])
+    const before = await get(`/${id}`);
+    for (const [over, words] of [[{ hoursOk: undefined }, 'Ask Jo about driving hours, then tick this.'], [{ brokerOk: false }, 'Ask the broker, then tick this.'], [{ ownersTruck: true }, 'Ask the owner, then tick this.'],
+      [{ pay: '' }, 'Type the pay in dollars'], [{ expectedAt: '' }, 'Type the day and time'], [{ emptyRate: '' }, 'an empty mile pays'], [{ take: 'PLANE' }, 'Choose how']] as [Row, string][])
       expect(JSON.stringify((await send('post', `/${id}${path}`, { ...giving(over), version: 4 }, 400)).body.message)).toContain(words);
     expect(await get(`/${id}`)).toEqual(before);
-    expect((await get('/options')).safety).toEqual([{ id: users.safety.id, name: 'Morgan Hale', role: Role.SAFETY_MANAGER }]);
     // By driving the stopped truck: that truck's number, and the broker is asked only because the MC is another one.
     await send('post', `/${id}${path}`, { ...giving({ take: 'STOPPED', brokerOk: false }), version: 4 }, 400);
     await send('patch', `/${id}`, { ...form({ mcId: lakeside }), version: 4 }, 200);
@@ -489,17 +488,17 @@ integration('Load recovery (disposable PostgreSQL)', () => {
       await expectStaleVersion(() => agents.gm[method](`/api/load-recoveries/${id}${path}`).set(headers).send({ ...body, version: 4 }), () => get(`/${id}`));
   });
 
-  it('changes the recovery driver on the way, and asks Safety and the broker again only for another truck', async () => {
+  it('changes the recovery driver on the way, and asks for the ticks again only for another truck', async () => {
     const { id, driver } = await given(), path = `/${id}/drivers/${driver}/given`;
     const body = (over: Row = {}): Row => ({ phone: '(202) 555-0127', truckNumber: '207', truckType: 'SEMI', pay: '3000', expectedAt: '2026-12-29T07:00', emptyMiles: '80', emptyRate: '5', ...over });
     expect((await send('patch', path, { ...body(), version: 4 }, 200)).body.version).toBe(4);
     await send('patch', path, { ...body({ pay: '3200', expectedAt: '2026-12-29T09:30' }), version: 4 }, 200);
     let page = await get(`/${id}`);
-    expect(page.given).toMatchObject({ agreedCents: 320000, expectedAt: '2026-12-29T09:30', safety: 'Morgan Hale' }); expect(page.events[0]).toMatchObject({ kind: 'DRIVER_CHANGED', metadata: { fields: ['agreedCents', 'expectedAt'], agreedCents: 320000 } });
+    expect(page.given).toMatchObject({ agreedCents: 320000, expectedAt: '2026-12-29T09:30' }); expect(page.events[0]).toMatchObject({ kind: 'DRIVER_CHANGED', metadata: { fields: ['agreedCents', 'expectedAt'], agreedCents: 320000 } });
     const message = JSON.stringify((await send('patch', path, { ...body({ truckNumber: '300' }), version: 5 }, 400)).body.message);
-    for (const words of ['Choose who in Safety', 'Ask Safety if Jo', 'driving hours', 'Ask the broker']) expect(message).toContain(words);
-    await send('patch', path, { ...body({ pay: '3200', truckNumber: '300', safetyUserId: users.safety.id, safetyOk: true, hoursOk: true, brokerOk: true }), version: 5 }, 200, 'gm');
-    page = await get(`/${id}`); expect(page.given).toMatchObject({ truckNumber: '300', safetyAskedBy: 'Gale Marsh' }); expect(page.events[0].metadata).toMatchObject({ truckNumber: '300', safetyOk: true });
+    for (const words of ['driving hours', 'Ask the broker']) expect(message).toContain(words);
+    await send('patch', path, { ...body({ pay: '3200', truckNumber: '300', hoursOk: true, brokerOk: true }), version: 5 }, 200, 'gm');
+    page = await get(`/${id}`); expect(page.given).toMatchObject({ truckNumber: '300' }); expect(page.events[0].metadata).toMatchObject({ truckNumber: '300', hoursOk: true });
     // The price and miles can be corrected on the way, never emptied.
     await send('patch', `/${id}/price-miles`, { ...trip({ price: '' }), version: 6 }, 400); await send('patch', `/${id}/price-miles`, { ...trip({ milesDriven: '480' }), version: 6 }, 200);
     expect((await get(`/${id}`)).offer.milesLeft).toBe(520);
@@ -595,15 +594,15 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     await send('post', `/${id}/not-needed`, { reason: 'Truck repaired', version: 5 }, 200);
   });
 
-  it('lets the first driver go on after Safety says yes, stop again, and be paid by miles in all when it ends', async () => {
+  it('lets the first driver go on, stop again, and be paid by miles in all when it ends', async () => {
     const { id } = await asked(), at = `/${id}/first-continues`;
-    for (const over of [{ safetyOk: false }, { hoursOk: false }, { safetyUserId: users.gm.id }, { truckNumber: '300' }, { expectedAt: '' }]) await send('post', at, { ...going(over), version: 3 }, 400);
+    for (const over of [{ hoursOk: false }, { truckNumber: '300' }, { expectedAt: '' }]) await send('post', at, { ...going(over), version: 3 }, 400);
     await send('post', at, { ...going(), version: 3 }, 200);
     let page = await get(`/${id}`);
-    expect(page).toMatchObject({ recovery: { status: 'ON_THE_WAY', givenTo: null }, given: null, driving: { expectedAt: '2026-12-29T07:00', safety: expect.any(String) }, can: { notNeeded: false } });
-    expect(page.events[0]).toMatchObject({ kind: 'FIRST_CONTINUES', metadata: { truckNumber: '112', safetyOk: true, hoursOk: true } });
+    expect(page).toMatchObject({ recovery: { status: 'ON_THE_WAY', givenTo: null }, given: null, driving: { expectedAt: '2026-12-29T07:00' }, can: { notNeeded: false } });
+    expect(page.events[0]).toMatchObject({ kind: 'FIRST_CONTINUES', metadata: { truckNumber: '112', hoursOk: true } });
     await refused(id, 'post', '/first-continues', { ...going(), version: 4 }); await refused(id, 'post', '/carrier', { ...carrying(), version: 4 });
-    // The time alone asks nobody; another truck asks Safety and the broker again, and Edit details can't slip one in.
+    // The time alone asks nobody; another truck asks the broker again, and Edit details can't slip one in.
     await send('patch', at, { expectedAt: '2026-12-29T08:00', truckNumber: '#112', truckType: 'SEMI', version: 4 }, 200);
     await refused400(id, 'patch', '/first-continues', { expectedAt: '2026-12-29T08:00', truckNumber: '300', truckType: 'SEMI', version: 5 }, 'Ask the broker');
     await refused400(id, 'patch', '', { ...form({ truckNumber: '300' }), version: 5 }, 'Sam is driving again');
@@ -622,7 +621,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     expect(page).toMatchObject({ recovery: { status: 'ON_THE_WAY', milesDriven: 700 }, driving: { expectedAt: '2026-12-29T07:00' } });
     expect(await itRequestOpen(db, 'LR_NOT_DELIVERED', id)).toBe(false);
     await send('post', `/${id}/delivered`, { deliveredAt: '2026-01-02T08:00', version: 10 }, 200); expect((await get(`/${id}`)).recovery).toMatchObject({ status: 'AMOUNTS', milesDriven: 1000 });
-    // Put back would have Sam driving the truck, so another one still needs Safety; the rest can be corrected.
+    // Put back would have Sam driving the truck, so another one is changed there; the rest can be corrected.
     await refused400(id, 'patch', '', { ...form({ truckNumber: '112' }), version: 11 }, 'put the load back to On the way'); await send('patch', `/${id}`, { ...form({ truckNumber: '300', broker: 'Corrected Brokerage' }), version: 11 }, 200);
   });
 
@@ -682,7 +681,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     await send('post', `/${lost}/put-back`, { reason: 'Found one', version: 2 }, 200); expect((await get(`/${lost}`)).recovery.status).toBe('FINDING');
   });
 
-  it('never changes a truck Safety said yes to from Edit details', async () => {
+  it('never changes a truck someone drives the load in from Edit details', async () => {
     const { id, driver } = await given({ take: 'STOPPED', brokerOk: true }), corrected = { ...form({ truckNumber: '121' }) };
     for (const over of [{ truckNumber: '121' }, { truckType: 'PICKUP' }]) await refused400(id, 'patch', '', { ...form(over), version: 4 }, 'Edit under Recovery driver first');
     await send('patch', `/${id}/drivers/${driver}/given`, { ...giving({ take: undefined, brokerOk: true }), phone: '(202) 555-0127', truckNumber: '121', truckType: 'SEMI', version: 4 }, 200);
