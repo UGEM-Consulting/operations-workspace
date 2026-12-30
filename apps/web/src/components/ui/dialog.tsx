@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CircleAlert, TriangleAlert, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from './button';
+import { DiscardQuestion } from './discard-question';
 import { useRouter } from 'next/navigation';
 import { guardedPush, guardLeaving, leftRecently } from '../back-guard';
 import { useKeepWindowOpen } from '../shell-context';
@@ -112,7 +113,7 @@ export function Dialog({ open, onClose, title, description, describedBy, size = 
     </div>
     <div className={cn('relative min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 [&:has(>fieldset:only-child:empty)]:py-0 [&:has(>fieldset:only-child>.sr-only:only-child)]:py-0', wide && 'bg-background')} aria-busy={busy}>
       {leaving?.waiting && busy && <p role="status" className="mb-5 text-sm text-muted-foreground">Saving. You can leave once it’s done.</p>}
-      {asking && <div role="alert" className="mb-5 space-y-3 rounded-md border border-warning-border bg-warning-background p-4 text-sm"><p className="font-semibold">Discard unsaved changes?</p><p>Your changes have not been saved.</p><div className="flex flex-wrap gap-3"><Button ref={keep} type="button" variant="outline" onClick={() => { kept.current = true; setDiscard(false); setLeaving(null); }}>Keep editing</Button><Button type="button" variant="destructive" onClick={discardChanges}>Discard changes</Button></div></div>}
+      {asking && <DiscardQuestion keepRef={keep} onKeep={() => { kept.current = true; setDiscard(false); setLeaving(null); }} onDiscard={discardChanges} />}
       {/* Links that leave the page ask through back-guard.ts, like every other way out; new tabs, phone and email links lose nothing. */}
       <fieldset disabled={busy || asking} className="min-w-0" onFocusCapture={event => { if (event.target instanceof HTMLElement) lastField.current = event.target; }} onChangeCapture={() => setDirty(true)}>
         {children}

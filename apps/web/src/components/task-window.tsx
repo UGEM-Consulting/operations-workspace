@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Maximize2, X } from 'lucide-react';
 import { Button } from './ui/button';
+import { DiscardQuestion } from './ui/discard-question';
 import { PageHeader } from './workspace-ui';
 import { SessionEndedAlert } from './session-ended-alert';
 import { guardedBack, guardLeaving, mayReload, type BackGuard } from './back-guard';
@@ -37,10 +38,14 @@ export function TaskWindow({ children, over }: { children: ReactNode; over?: str
   const leave = useCallback(() => { if (windowDirect) router.replace(place.current.page); else router.back(); }, [router, windowDirect]);
   const ask = useCallback<BackGuard>((href, retry) => {
     if (agreed.current) return true;
+    // An open Co-driver closes first where it would hide the question: up to 1279px it covers the window (globals.css makes room
+    // from there), and at any width its own dialog hides it.
+    if (document.querySelector('dialog[open]') || !window.matchMedia('(min-width: 1280px)').matches) closeFirstRef.current?.();
     setAsking({ go: retry ?? (() => { if (href === place.current.page) leave(); else router.push(href); }) });
     return false;
-  }, [leave, router]);
-  useEffect(() => { if (asking) keep.current?.focus(); }, [asking]);
+  }, [closeFirstRef, leave, router]);
+  // Again in the next frame: Co-driver, just closed, gives the focus to its button.
+  useEffect(() => { if (!asking) return; keep.current?.focus(); const frame = requestAnimationFrame(() => keep.current?.focus()); return () => cancelAnimationFrame(frame); }, [asking]);
   function keepEditing() {
     setAsking(null);
     requestAnimationFrame(() => { lastField.current?.focus(); if (document.activeElement !== lastField.current) document.getElementById(TITLE)?.focus(); });
@@ -95,9 +100,8 @@ export function TaskWindow({ children, over }: { children: ReactNode; over?: str
       <div ref={setSays} className="shrink-0 bg-card px-4 has-[p]:border-b has-[p]:pb-3 sm:px-6" />
       {/* Room at the end for the Co-driver button, as under a page. */}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-24 pt-4 sm:px-6 sm:pt-6">
-        {asking && <div role="alert" className="mb-5 space-y-3 rounded-md border border-warning-border bg-warning-background p-4 text-sm"><p className="font-semibold">Discard unsaved changes?</p><p>Your changes have not been saved.</p>
-          <div className="flex flex-wrap gap-3"><Button ref={keep} type="button" variant="outline" onClick={keepEditing}>Keep editing</Button><Button type="button" variant="destructive" onClick={discard}>Discard changes</Button></div></div>}
-        <div inert={asking !== null} onFocusCapture={event => { if (event.target instanceof HTMLElement) lastField.current = event.target; }}>
+        {asking && <DiscardQuestion keepRef={keep} onKeep={keepEditing} onDiscard={discard} />}
+        <div inert={asking !== null} onFocusCapture={event => { /* Cancel and the title are drawn elsewhere, though React sends their focus here. */ if (event.target instanceof HTMLElement && event.currentTarget.contains(event.target)) lastField.current = event.target; }}>
           <TaskWindowContext.Provider value={value}>{title && tools && says && (!over || foot) && children}</TaskWindowContext.Provider>
         </div>
       </div>

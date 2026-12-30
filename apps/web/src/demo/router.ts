@@ -11,7 +11,7 @@ import { announcementDetail, announcementList, announcementOptions, notification
 import { accountRequest, coDriverAnswer, coDriverLines, coDriverReply, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson, staffCoDriverAnswer, staffCoDriverPanel, staffCoDriverSend, withEmailsLeft } from './it.ts';
 import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users, waysIn } from './admin.ts';
 import { securityHistory } from './security.ts';
-import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
+import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportHandled, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
 import { accountsNeedYou, accountsRegisterSays, turningOff } from './register-says.ts';
@@ -137,7 +137,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['claim-reports', CLAIMS, ({ query }) => reports(query.get('tab') ?? 'WAITING')],
   ['claim-reports/groups', CLAIMS, () => claimGroups()],
   ['claim-reports/keyword-results', CLAIMS, () => keywordResults()],
-  ['claim-reports/:id/start', CLAIMS, ({ params }) => reportStart(params[0])],
+  ['claim-reports/:id/start', CLAIMS, ({ params }) => reportHandled(params[0]) ? json({ message: 'This report was already handled.' }, 409) : reportStart(params[0])],
   ['claim-reports/:id/photos/:id', CLAIMS, () => placeholderPhoto('Photo from Telegram')],
   // Admin (phase 3).
   ['telegram/groups', ['SYSTEM_ADMIN', 'GENERAL_MANAGER'], () => telegramGroups()],

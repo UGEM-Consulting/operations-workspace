@@ -327,7 +327,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   function submit(event: FormEvent) { event.preventDefault(); void ask(question); }
   function keys(event: KeyboardEvent<HTMLTextAreaElement>) { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void ask(question); } }
 
-  if (!open) return <button ref={opener} type="button" onClick={() => setOpen(true)} aria-label={pageTicketId ? 'Co-driver, about this ticket' : pageSetupId || pageRemovalId ? 'Co-driver, about this checklist' : 'Co-driver'}
+  if (!open) return <button ref={opener} type="button" data-chat-button onClick={() => setOpen(true)} aria-label={pageTicketId ? 'Co-driver, about this ticket' : pageSetupId || pageRemovalId ? 'Co-driver, about this checklist' : 'Co-driver'}
     className="fixed bottom-6 right-6 z-40 inline-flex size-14 items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-primary-foreground shadow-lg hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:h-12 sm:w-auto sm:pl-3.5 sm:pr-4.5">
     <CoDriverIcon className="size-6 sm:size-5" /><span className="hidden sm:inline">Co-driver</span>
     {conversation.turns.length > 0 && <span className="hidden font-normal opacity-85 sm:inline">· {conversation.subject ? subjectName(conversation.subject) : 'open'}</span>}
@@ -343,7 +343,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   const chipNote = !reading ? '' : reading.kind === 'TICKET' ? 'Its messages and notes masked, with the names the workspace knows hidden; account states (Google 2-step and last sign-in, no addresses); checked guides; similar closed tickets. Never a message hidden as a password. A name the workspace doesn’t know can still be in a message or note.'
     : reading.kind === 'HELP_LIST' ? `Up to 60 requests${state?.helpList ? ` (${state.helpList.requests} now)` : ''} as Ticket 1, 2…: what each is about, the kind of group, the time and the first line, masked, with the names the workspace knows hidden. A name the workspace doesn’t know can still be in a first line.`
     : 'The step, the manager’s choice, your notes on it (masked, with the names the workspace knows hidden), the checked guide and other open IT tasks as kinds only. The workspace never adds the person’s name; a name it doesn’t know can still be in your notes.';
-  return <section aria-label="Co-driver" className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-card text-card-foreground sm:inset-auto sm:bottom-6 sm:right-6 sm:h-[calc(100dvh-10rem)] sm:max-h-205 sm:w-110 sm:rounded-2xl sm:border sm:border-border sm:shadow-xl">
+  return <section aria-label="Co-driver" data-chat-open className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-card text-card-foreground sm:inset-auto sm:bottom-6 sm:right-6 sm:h-[calc(100dvh-10rem)] sm:max-h-205 sm:w-110 sm:rounded-2xl sm:border sm:border-border sm:shadow-xl">
     <header className="flex items-center gap-2.5 border-b border-border py-3 pl-4 pr-2">
       <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"><CoDriverIcon className="size-5" /></span>
       <div className="min-w-0 flex-1"><h2 className="text-sm font-semibold">Co-driver</h2><p className="text-xs text-muted-foreground">Claude · suggests, you decide</p></div>

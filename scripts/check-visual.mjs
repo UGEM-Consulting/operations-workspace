@@ -319,8 +319,10 @@ async function signIn(tab, role) {
 }
 const CSV = 'first_name,last_name,position,mc,team,job_title,started_on,company_email,ringcentral_number,personal_email,personal_phone,supports,nda_signed_on,sop_signed_on\nCasey,Example,Dispatcher,Northwind Frieght,,,,,,,,,,\nRiley,Example,Dispatcher,Northwind Freight,,,soon,,,,,,,\nAvery,Example,Dispatcher,Northwind Freight,,,,,,,,,,';
 const TEXT = `document.querySelector('dialog[open] textarea')`, WEEKLY = 'Weekly check-in moves to Thursday.';
-/** The page's own reads and saves answer 503 until it is taken off. */
-const REFUSE = `(() => { window.__fetch ??= window.fetch; window.fetch = (url, options) => String(url).includes('announcements') ? Promise.resolve(new Response('{"message":"x"}', { status: 503, headers: { 'content-type': 'application/json' } })) : window.__fetch(url, options); })()`, ALLOW = `(() => { if (window.__fetch) window.fetch = window.__fetch; })()`;
+/** The page's own reads and saves whose address matches answer 503 until it is taken off. */
+const refuse = (address, method = '') => `(() => { window.__fetch ??= window.fetch; window.fetch = (url, options) => ${address}.test(String(url)) && (options?.method ?? 'GET').includes('${method}') ? Promise.resolve(new Response('{"message":"x"}', { status: 503, headers: { 'content-type': 'application/json' } })) : window.__fetch(url, options); })()`, REFUSE = refuse('/announcements/'), ALLOW = `(() => { if (window.__fetch) window.fetch = window.__fetch; })()`;
+/** The focus is on a refusal, not on a title. */
+const ON_REFUSAL = `(document.activeElement?.matches('dialog[open] [tabindex="-1"], [data-task-window] [tabindex="-1"]') && document.activeElement.tagName !== 'H2')`;
 const ANNOUNCE = { name: 'New announcement', button: 'New announcement', ready: `!!${TEXT}`, fill: { js: `${TEXT}.focus()`, text: WEEKLY }, filled: `${TEXT}?.value === '${WEEKLY}'` };
 const FORMS = {
   '/dispatch/announcements': { role: 'DISPATCHER_MANAGER', ...ANNOUNCE,
@@ -331,7 +333,7 @@ const FORMS = {
     async after({ until, press, esc, closed, asks, inView }, tab) {
       await tab.js(`${WINDOW}.querySelector('input[type=checkbox]:not([disabled])').click()`);
       await tab.js(REFUSE); await press('Send to 1 group', WINDOW);
-      const refused = await until(`document.activeElement?.matches('dialog[open] [tabindex="-1"]') && document.activeElement.tagName !== 'H2'`), seen = refused && await tab.js(inView(await tab.js('document.activeElement.innerText')));
+      const refused = await until(ON_REFUSAL), seen = refused && await tab.js(inView(await tab.js('document.activeElement.innerText')));
       if (!seen || !(await tab.js(ANNOUNCE.filled))) { await tab.js(ALLOW); return 'a refused send must say why on screen and keep the text'; }
       await esc(); await until(asks); await press('Discard changes', WINDOW); await until(closed);
       await press('New announcement');
@@ -343,7 +345,7 @@ const FORMS = {
       const team = await tab.js(`fetch('/dispatch/teams').then(page => page.text()).then(text => text.match(/\\/dispatch\\/teams\\/[0-9a-f-]{36}/)?.[0])`);
       if (!team || !(await open(tab, 'DISPATCHER_MANAGER', team, tab.width ?? 1366)) || !(await until(`[...document.querySelectorAll('main button')].some(b => b.textContent.trim() === 'Send announcement')`))) return 'the team’s page has no Send announcement';
       await press('Send announcement');
-      if (!(await until(`${WINDOW}?.querySelectorAll('input[type=checkbox]:checked').length === 1 && ${WINDOW}.innerText.includes('Send to 1 group')`))) return 'from a team’s page, that team must be ticked';
+      if (!(await until(`${WINDOW}?.querySelectorAll('input[type=checkbox]:checked').length === 1 && ${WINDOW}.innerText.includes('Send to 1 group') && ${WINDOW}.querySelector('input[type=checkbox]:checked').closest('label').innerText.includes(document.querySelector('main h1').textContent)`))) return 'from a team’s page, that team must be ticked';
     } },
   '/team/announcements': { role: 'TEAM_LEAD', ...ANNOUNCE,
     async before(_, tab) { if (!(await tab.js(`!${WINDOW}.querySelector('input[type=checkbox]') && /Send to (?!\\d)/.test(${WINDOW}.innerText)`))) return 'a lead of one team chooses nothing, and the button names the team'; } },
@@ -355,20 +357,29 @@ const FORMS = {
       await tab.js(`${WINDOW}.querySelector('input[type=file]').dispatchEvent(new Event('cancel', { bubbles: true }))`); await sleep(300);
       if (!(await until(`!!${WINDOW}`, 300))) return 'choosing no file closed the window';
     },
-    async after({ until, press, esc, closed }, tab, measure) {
+    async after({ until, press, esc, closed, inView, openIt }, tab, measure) {
       const count = `document.querySelectorAll('dialog[open]').length`;
       await tab.js(`(() => { const s = ${WINDOW}.querySelector('select'); s.focus(); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'Northwind Freight'); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-      if (!(await until(`${WINDOW}.innerText.includes('Add 2 people')`))) return 'a choice must fix its rows';
+      if (!(await until(`${WINDOW}.innerText.includes('Add 2 people') && ${WINDOW}.contains(document.activeElement)`))) return 'a choice must fix its rows and keep the focus in the window';
       await press('Upload a different file', WINDOW);
       if (!(await until(`${count} === 2 && ${WINDOW}.innerText.includes('The choices you made here are lost')`))) return 'Upload a different file must ask once a choice was made';
       await esc(); await until(`${count} === 1`);
       await press('Add 2 people', WINDOW);
       if (!(await until(`${count} === 2`))) return 'Add 2 people must ask first';
+      await tab.js(refuse('/existing/', 'POST')); await press('Add them', WINDOW);
+      const said = await until(`${count} === 1 && ${ON_REFUSAL}`) && await tab.js(inView(await tab.js('document.activeElement.innerText')));
+      await tab.js(ALLOW);
+      if (!said || !(await tab.js(`${WINDOW}.innerText.includes('Add 2 people')`))) return 'a refused add must say why on screen and keep the rows';
+      await press('Add 2 people', WINDOW); await until(`${count} === 2`);
       await press('Add them', WINDOW);
       if (!(await until(`${count} === 1 && ${WINDOW}.innerText.includes('Added 2 people') && ${WINDOW}.innerText.includes('isn’t a date')`))) return 'the last step must say who was added and which rows were left out';
       await sleep(300); await measure('added');
       await esc();
       if (!(await until(closed))) return 'closing after people were added must not ask';
+      await tab.js(refuse('/existing/'));
+      const lists = await openIt(`!!${WINDOW}?.querySelector('[role=alert]')?.innerText.includes('couldn’t be loaded')`);
+      await tab.js(ALLOW); await press('Try again', WINDOW);
+      if (!lists || !(await until(`!!${WINDOW}?.querySelector('input[type=file]')`))) return 'lists that couldn’t be loaded must be said, and Try again must load them';
     } },
 };
 async function check(tab, { role, path, width }) {
@@ -509,7 +520,7 @@ async function checkAmounts(tab, role, width) {
 async function checkClaim(tab, role, width) {
   let failed = false;
   const CLAIM = `document.querySelector('[data-task-window]')`, FORM = `${CLAIM}?.querySelector('#claim-form')`, WHERE = `${CLAIM}?.querySelector('[name=location]')`;
-  const { until, press, esc, closed, asksOnce } = formSteps(tab, CLAIM, `!document.querySelector('[data-task-window]') && !document.querySelector('main').inert`);
+  const { until, press, esc, closed, asks, inView, asksOnce } = formSteps(tab, CLAIM, `!document.querySelector('[data-task-window]') && !document.querySelector('main').inert`);
   const wrong = what => { add('form window: New claim', `${role} @${width}: ${what}`); failed = true; };
   const follow = href => tab.js(`(() => { const a = [...document.querySelectorAll('main a')].find(a => a.getAttribute('href') === ${JSON.stringify(href)}); a?.focus(); a?.click(); return !!a; })()`);
   const at = href => `location.pathname + location.search === ${JSON.stringify(href)}`, focused = href => `document.activeElement?.getAttribute('href') === ${JSON.stringify(href)}`;
@@ -524,24 +535,52 @@ async function checkClaim(tab, role, width) {
   const problem = await asksOnce(`document.activeElement === ${WHERE} && ${WHERE}.value === 'Tulsa, OK'`, 'New claim');
   if (problem) { wrong(problem); return true; }
   if (!(await until(at(LIST)))) wrong('closing must keep the list’s filters');
-  // Started: the claim takes the form's place, so Back goes to the list.
+  // Back, with typed text and Co-driver open: on a phone the chat would hide the question, so it closes first.
+  await follow(NEW); await until(`!!${FORM}`);
+  await tab.js(`${WHERE}.focus()`); await tab.send('Input.insertText', { text: 'Tulsa, OK' }); await sleep(200);
+  const CHAT = "document.querySelector('[data-chat-open]')", chat = async () => { await tab.js("document.querySelector('[data-chat-button]').click()"); return until(`!!${CHAT}`); };
+  if (!(await chat())) wrong('Co-driver didn’t open beside the form');
+  if (width >= 1280 && !(await until(`${CLAIM}.querySelector('[role=dialog]').getBoundingClientRect().right <= ${CHAT}?.getBoundingClientRect().left`, 2000))) wrong('the open Co-driver covers the form');
+  await esc();
+  if (!(await until(`!${CHAT} && !!${FORM} && !(${asks}) && document.activeElement?.matches('[data-chat-button]')`))) wrong('Esc must close Co-driver first and nothing else');
+  await chat(); await tab.js('setTimeout(() => history.back(), 0)');
+  if (!(await until(`${asks} && ${at(NEW)} && document.activeElement?.textContent === 'Keep editing' && (() => { const b = document.activeElement.getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === document.activeElement; })()`))) wrong('Back with typed text must ask, in sight');
+  await press('Discard changes', CLAIM);
+  if (!(await until(`${closed} && ${at(LIST)}`))) { wrong('Discard changes after Back must go back once, to the list'); return true; }
+  await tab.js(`${CHAT}?.querySelector('[title=Close]').click()`);
+  // Started: the claim takes the form's place, so Back goes to the list. A refused one says why and keeps the text.
   await follow(NEW); await until(`!!${FORM}`);
   await tab.js(`(() => { const s = ${CLAIM}.querySelector('[name=mcId]'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, [...s.options].find(o => o.value).value); s.dispatchEvent(new Event('change', { bubbles: true })); ${CLAIM}.querySelector('[name=description]').focus(); })()`);
-  await tab.send('Input.insertText', { text: 'Two pallets damaged.' }); await sleep(200); await press('Start claim', CLAIM);
+  await tab.send('Input.insertText', { text: 'Two pallets damaged.' }); await sleep(200);
+  await tab.js(refuse('/\\/claims$/', 'POST')); await press('Start claim', CLAIM);
+  const said = await until(ON_REFUSAL) && await tab.js(inView(await tab.js('document.activeElement.innerText')));
+  await tab.js(ALLOW);
+  if (!said || !(await tab.js(`${CLAIM}?.querySelector('[name=description]')?.value === 'Two pallets damaged.'`))) wrong('a refused claim must say why on screen and keep the text');
+  await press('Start claim', CLAIM);
   if (!(await until(`${closed} && /claims\\/[0-9a-f-]{36}$/.test(location.pathname)`, 20000))) { wrong('Start claim didn’t open the claim'); return true; }
-  await tab.js('setTimeout(() => history.back(), 0)');
+  await sleep(600); await tab.js('window.__left = performance.now(); setTimeout(() => history.back(), 0)');
   if (!(await until(`${at(LIST)} && ${closed}`))) wrong('Back from the new claim must go to the list, not to an empty form');
+  if (!(await until(`performance.getEntriesByType('resource').some(e => e.startTime > window.__left && e.name.includes('/insurance/claims') && e.name.includes('_rsc'))`))) wrong('after a claim is started, Back must read the list again');
   // From a report, then the same address opened directly.
   const REPORTS = '/insurance/claims/reports';
   const last = await open(tab, role, REPORTS, width) && await until(`!!document.querySelector('main a[href*="/new?report="]')`) && await tab.js(`[...document.querySelectorAll('main a[href*="/new?report="]')].at(-1).getAttribute('href')`);
   if (!last || !(await follow(last)) || !(await until(`!!${FORM}`, 20000))) { wrong('Start a claim didn’t open over From Telegram'); return true; }
+  if (!(await tab.js(`${CLAIM}.querySelector('[name=description]').value.length > 10 && !!${CLAIM}.querySelector('[name=driverName]').value`))) wrong('from a report, the form must start with its words and driver');
   await esc();
   if (!(await until(`${closed} && ${focused(last)}`))) wrong('closing must go back to the same report’s Start a claim');
   for (const [address, behind] of [[NEW, '/insurance/claims'], [last, REPORTS]]) {
+    const heading = behind === REPORTS ? 'From Telegram' : 'Claims';
     if (!(await open(tab, role, address, width)) || !(await until(`!!${FORM}`, 20000))) { wrong(`${address} opened directly shows no form`); continue; }
-    await sleep(400); await esc();
-    if (!(await until(`${closed} && ${at(behind)}`))) wrong(`opened directly, closing must go to ${behind}`);
+    await sleep(400);
+    // Drawn apart from the window, so on a busy computer it can come later.
+    if (!(await until(`document.querySelector('main h1')?.textContent === '${heading}'`, 20000))) wrong(`${heading} must be the page behind when opened directly`);
+    await esc();
+    if (!(await until(`${closed} && ${at(behind)}`, 20000))) wrong(`opened directly, closing must go to ${behind}`);
   }
+  // A report someone took has only Close; one that is gone starts an empty form.
+  const handled = last.replace(/[0-9a-f]{12}$/, '003000000030');
+  if (!(await open(tab, role, handled, width)) || !(await until(`${CLAIM}?.innerText.includes('already handled')`, 20000)) || await tab.js(`!!${FORM} || !!${CLAIM}.querySelector('button[type=submit]') || ![...${CLAIM}.querySelectorAll('button')].some(b => b.textContent === 'Close')`)) wrong('a handled report must say so, with only Close');
+  if (!(await open(tab, role, `${NEW}?report=${NOBODY}`, width)) || !(await until(`!!${FORM} && ${CLAIM}.innerText.includes('isn’t here any more')`, 20000))) wrong('a report that is gone must say so and start empty');
   return failed;
 }
 
@@ -555,10 +594,10 @@ async function checkForm(tab, role, width, path, { name, button, item = button, 
   if (!(await open(tab, role, path, width))) { wrong('the list didn’t open'); return true; }
   // On a phone the button may be one item of the list's Add menu, which opens on a real press or a key, not on a scripted click.
   const direct = await until(`[...document.querySelectorAll('main button')].some(b => b.textContent.trim() === ${JSON.stringify(item)} && b.checkVisibility())`, 3000), opener = direct ? item : button;
-  const openIt = async () => {
+  const openIt = async (shows = ready) => {
     if (!(await press(opener))) return false;
     if (!direct) { for (const type of ['keyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await sleep(400); await press(item); }
-    return until(ready);
+    return until(shows);
   };
   if (!(await openIt())) { wrong('it didn’t open'); return true; }
   await sleep(400);
@@ -572,7 +611,7 @@ async function checkForm(tab, role, width, path, { name, button, item = button, 
   if (problem) { wrong(problem); return true; }
   if (after) {
     if (!(await openIt()) || !(await fillIt())) { wrong('it didn’t open and fill in a second time'); return true; }
-    const next = await after(steps, tab, async state => { failed = await report(tab, role, `${name} window, ${state}`, width, await tab.js(MEASURE)) || failed; });
+    const next = await after({ ...steps, openIt }, tab, async state => { failed = await report(tab, role, `${name} window, ${state}`, width, await tab.js(MEASURE)) || failed; });
     if (next) wrong(next);
   }
   return failed;

@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/status-badge';
 import { useCloseBeforeWindow } from '@/components/shell-context';
 import { useToast } from '@/components/ui/toast';
 import { ApiError, errorMessage, mutate, readApi } from '@/lib/client-api';
+import { isReportId } from '@/features/insurance/types';
 import { cn } from '@/lib/utils';
 import { CLAIM_PAGE, CLAIMS_DETAILS_EVENT, CLAIMS_FILL_EVENT, claimsAnswerText, FIELD_LABELS, KIND_LABELS, type ClaimsFillDetail, type DetailsPrefill, type PreparedField } from './claims-fill';
 export { isClaimsPage } from './claims-fill';
@@ -70,7 +71,7 @@ function kept(userId: string): { open: boolean; conversation: Conversation } {
 
 function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   const pathname = usePathname(), search = useSearchParams();
-  const pageReportId = pathname === NEW_CLAIM_PAGE && /^[0-9a-f-]{36}$/.test(search.get('report') ?? '') ? search.get('report') : null;
+  const pageReportId = pathname === NEW_CLAIM_PAGE && isReportId(search.get('report')) ? search.get('report') : null;
   const pageClaimId = pathname.match(CLAIM_PAGE)?.[1] ?? null;
   const pageQuery = pageReportId ? `?reportId=${pageReportId}` : pageClaimId ? `?claimId=${pageClaimId}` : '';
   const [open, setOpen] = useState(() => kept(userId).open);
@@ -91,7 +92,8 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
     .then(next => { if (currentQuery.current !== pageQuery) return; setState(next); setProblem(''); }, error => { if (currentQuery.current === pageQuery) setProblem(errorMessage(error, 'Co-driver couldn’t open. Try again.')); }), [pageQuery]);
   useEffect(() => { if (open) void load(); }, [open, load]);
   // Beside New claim's window (section 100): Esc closes the chat first, then the window.
-  useCloseBeforeWindow(open, () => { setOpen(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-chat-button]')?.focus()); });
+  function close() { setOpen(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-chat-button]')?.focus()); }
+  useCloseBeforeWindow(open, close);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [conversation.turns.length, open]);
 
   const pageReport = state?.report && state.report.id === pageReportId ? state.report : null;
@@ -158,7 +160,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
       <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"><CoDriverIcon className="size-5" /></span>
       <div className="min-w-0 flex-1"><h2 className="text-sm font-semibold">Co-driver</h2><p className="text-xs text-muted-foreground">Claims · fills in, you save</p></div>
       <Button variant="ghost" size="icon" aria-label="New conversation" title="New conversation" onClick={startOver}><RotateCcw aria-hidden="true" className="size-4" /></Button>
-      <Button variant="ghost" size="icon" aria-label="Close (the conversation stays until New conversation)" title="Close" onClick={() => setOpen(false)}><span className="sm:hidden"><X aria-hidden="true" className="size-4" /></span><ChevronDown aria-hidden="true" className="hidden size-4 sm:block" /></Button>
+      <Button variant="ghost" size="icon" aria-label="Close (the conversation stays until New conversation)" title="Close" onClick={close}><span className="sm:hidden"><X aria-hidden="true" className="size-4" /></span><ChevronDown aria-hidden="true" className="hidden size-4 sm:block" /></Button>
     </header>
 
     {reading && <div className="grid gap-1.5 border-b border-border bg-muted px-4 py-2.5">
