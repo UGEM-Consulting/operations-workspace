@@ -114,7 +114,7 @@ function RemoveDialog({ connection, onClose }: { connection: RcConnection; onClo
     <div className="space-y-4">
       <RemovingWords id="rc-mc-remove-says" service="RINGCENTRAL" asked={asked}/>
       <ul className="list-disc space-y-2 pl-5 text-sm">
-        <li>Deleted now: the client secret, the JWT and the last test’s result{read && `, and the stored copy of its ${n(connection.lastReadUsers, 'user')} and ${n(connection.lastReadNumbers, 'number')}`}{marks ? `, and ${marks === 1 ? '1 difference' : `${marks} differences`} marked as known` : ''}.</li>
+        <li>Deleted now: the client secret, the JWT and the last test’s result{read && `, and the stored copy of its ${n(connection.lastReadUsers, 'user')} and ${n(connection.lastReadNumbers, 'number')}`}{marks ? `, and ${marks === 1 ? '1 number' : `${marks} numbers`} marked as known or kept on` : ''}.</li>
         <li>Kept: the MC, the Client ID, who added and removed this connection, and when.</li>
         <li>Nothing changes in RingCentral: delete the app and the JWT in {mc} developer console too.</li>
       </ul>
@@ -298,7 +298,7 @@ function ChecksSwitch({ connection }: { connection: RcConnection }) {
   const [checksOn, setChecksOn] = useState(connection.checksOn);
   // Whose accounts the workspace stops seeing, asked at Save changes (RegisterSaysChecksOffScreen).
   const { waiting, confirm, describedBy, readAgain } = useTurningOffQuestion({ path: connection.checksOn && !checksOn ? `ringcentral/${connection.id}/checks` : null, service: 'RINGCENTRAL',
-    also: marks ? `This also clears ${marks} ${marks === 1 ? 'difference' : 'differences'} marked as known. Turning the checks on again doesn’t bring ${marks === 1 ? 'it' : 'them'} back.` : null });
+    also: marks ? `This also clears ${marks} ${marks === 1 ? 'number' : 'numbers'} marked as known or kept on. Turning the checks on again doesn’t bring ${marks === 1 ? 'it' : 'them'} back.` : null });
   useSettingsPart({ label: `${mc} checks`, order: 10, changes: +(checksOn !== connection.checksOn), discard: () => setChecksOn(connection.checksOn),
     waiting, readAgain, confirm, confirmWords: { title: `Turn off ${mc} checks?`, action: marks ? 'Turn off and clear' : 'Turn off', description: 'RingCentral', describedBy },
     save: () => mutate(`ringcentral/connections/${connection.id}/checks`, 'PATCH', { version: connection.version, checksOn }).then(() => undefined) });

@@ -8,6 +8,7 @@ import { SecurityEventType } from '../auth/mfa.entity';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { AccountsRegisterService } from '../it/accounts-register';
 import { answeredSince, askedOf, besides, latest, putSaid, type Aside, type Said, type ServiceRead, type ServiceSays, type WorkingHere } from '../it/last-read';
+import { KEPT_ON, keptChanged, keptIn, keptNote, keptSeen } from '../it/kept-on';
 import { openItWork } from '../it/open-work';
 import { emailHandedOver, ItRemovalRequest, removalScheduled, type RemovalProfile } from '../it/it.entity';
 import { ItAccountRequest } from '../company-accounts/account-requests.entity';
@@ -375,6 +376,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
         // A group that couldn't be read is unknown (groupReadAt NULL), so nothing claims who is or isn't in it meanwhile.
       });
       if (!saved) return { read: false, gone: true };
+      await this.endKept(source).catch(() => this.logger.warn('Google accounts kept on were not checked after a read'));
       return { read: true as const, users: users.length, members: membersSaved ? members!.length : null, at };
     } catch (error) {
       const code = (error instanceof GoogleError ? error.code : 'FAILED').slice(0, 40);
@@ -387,6 +389,17 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       await failed.catch(() => undefined);
       throw error;
     }
+  }
+
+  /** Section 99, slice 9: after a good read, deletes what was kept on in this account and no longer holds, so it never comes back by itself. The page's own marks are only hidden, as before. */
+  private async endKept(source: GoogleSource) {
+    const marks: { id: string; valueKey: string; fingerprint: string }[] = await this.db.query(`SELECT id, "valueKey", fingerprint FROM google_known WHERE kind = $2 AND ${GoogleChecksService.owned(1)}`, [source.id, KEPT_ON]);
+    if (!marks.length) return;
+    const key = source.id ?? 'main', { page: { rows, accounts }, waiting } = await this.compared(null);
+    // Its checks went off while it was being read, so nothing was compared: that ends no mark.
+    if (!accounts.some(account => account.key === key && account.lastGoodReadAt)) return;
+    const now = new Set(rows.filter(row => row.aside === 'REPLACED' && row.account === key).map(row => `${row.email}:${row.fingerprint}`));
+    for (const mark of marks) if (!waiting.has(`EMAIL:${mark.valueKey}`) && !now.has(`${mark.valueKey}:${mark.fingerprint}`)) await this.db.query('DELETE FROM google_known WHERE id = $1 AND fingerprint = $2', [mark.id, mark.fingerprint]);
   }
 
   /**
@@ -608,7 +621,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
   /** Section 99, slice 2: the same pass for the Accounts register, which has read itself already: what Google says of each leaver's email. */
   async registerSays(user: User, read: RegisterRead): Promise<ServiceSays> {
     const { page: { rows }, said, seenOn, reads, mcs } = await this.compared(user, read);
-    for (const row of rows) if (row.kind === 'LEFT_ACTIVE' && row.known) { const entry = said.get(row.email); if (entry) entry.known = { note: row.known.note, by: row.known.by }; }
+    for (const row of rows) { const entry = row.kind === 'LEFT_ACTIVE' || row.aside === 'REPLACED' ? said.get(row.email) : undefined; if (entry) Object.assign(entry, row.aside === 'REPLACED' ? keptIn([{ ...row, seen: row.fingerprint }]) : { known: row.known }); }
     return { mcOf: account => mcs.get(account ?? '') ?? null,
       outside: rows.filter(row => row.kind === 'NOBODY_HERE').map(row => ({ value: row.email, state: row.google!.state as Said['state'], account: row.account, known: !!row.known, former: row.here?.userId ? row.here.name : null, moved: row.here?.memberId ? row.here.name : null })),
       said, seenOn, reads: reads.map(({ mcName, on, goodAt, failing }) => ({ mcName, on, goodAt, failing })), unread: email => {
@@ -616,8 +629,9 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       return { why: !one ? 'NO_ACCOUNT' : !one.on ? 'CHECKS_OFF' : 'NOT_READ', mcName: one?.mcName ?? null };
     } };
   }
-  private async compared(user: User, read?: RegisterRead) {
-    if (!READERS.includes(user.role)) throw new NotFoundException();
+  /** user: null for the clean-up after a read (endKept), which offers nobody a button. */
+  private async compared(user: User | null, read?: RegisterRead) {
+    if (user && !READERS.includes(user.role)) throw new NotFoundException();
     const said = new Map<string, Said>(), seenOn = new Set<string>();
     const settings = await this.settingsRow();
     const main = this.sources.main();
@@ -642,8 +656,8 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     // Each Google account and its last good read, also one whose checks are off: the register names them all.
     const reads: (ServiceRead & { domain: string })[] = [...(main ? [{ mcName: null, domain: main.domain, on: settings.checksOn, goodAt: settings.lastGoodReadAt, failing: !!settings.lastFailureCode }] : []),
       ...connections.map(({ state, paused }) => ({ mcName: state.mcName, domain: state.domain, on: state.checksOn, goodAt: state.lastGoodReadAt, failing: state.checksOn && (!!paused || !!state.lastFailureCode) }))];
-    if (!accounts.length && !read) return { page: { ...head, rows: [] as CompareRow[], counts: none, accounts: [], notChecked }, said, seenOn, reads, mcs };
-    const { accounts: recordedAccounts } = read ?? await this.register.register();
+    if (!accounts.length && !read) return { page: { ...head, rows: [] as CompareRow[], counts: none, accounts: [], notChecked }, said, seenOn, reads, mcs, waiting: new Set<string>() };
+    const { accounts: recordedAccounts, waiting } = read ?? await this.register.register();
     const staff: { id: string; email: string; name: string; role: string; status: string }[] = await this.db.query(`SELECT id, lower(email) AS email, "firstName" || ' ' || "lastName" AS name, role::text AS role, status::text AS status FROM users`);
     const staffBy = new Map(staff.map(person => [person.email, person]));
     const known: { connectionId: string | null; kind: string; valueKey: string; fingerprint: string; note: string; markedAt: Date; by: string | null }[] = await this.db.query(`SELECT k."connectionId", k.kind, k."valueKey", k.fingerprint, k.note, k."markedAt",
@@ -670,6 +684,12 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       // Marked as known holds until Google or the record changes (a new fingerprint).
       const fingerprint = `${google?.state ?? 'NOT_FOUND'}:${google?.member ?? null}:${hereState}`;
       rows.push({ account, kind, email, here, google: kind === 'OTHER_DOMAIN' ? null : google, known: mark && mark.fingerprint === fingerprint ? { note: mark.note, by: mark.by, at: mark.markedAt } : null, fingerprint });
+    };
+    // Slice 9: one kept on (the register's Keep it on) is matched by its own hash, not by the compare page's kinds.
+    const keepable = (row: CompareRow, entry: Stored, account: (typeof recordedAccounts)[number]) => {
+      const mark = knownBy.get(`${row.account}:${KEPT_ON}:${row.email}`);
+      row.fingerprint = keptSeen([entry.googleId, stateOf(entry), entry.primaryEmail], account.aside!, account.holders);
+      if (mark?.fingerprint === row.fingerprint) row.known = { note: mark.note, by: mark.by, at: mark.markedAt };
     };
     const hereOf = (holders: Holder[], left: Holder[], users: (typeof recordedAccounts)[number]['users']): Here => {
       const person = holders[0] ?? left[0] ?? users[0];
@@ -737,7 +757,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
           putSaid(said, email, { says, state: entry ? stateOf(entry) : 'NOT_FOUND', readAt: readOf(email), mcName: source.mcName, account: key, main: entry && entry.primaryEmail !== email ? entry.primaryEmail : null,
             signedIn: signInDay(entry?.lastLoginDay), ...(who ? { now: { name: who, by: now === email ? 'SIGN_IN' : 'ALIAS' } } : {}) });
           // Slice 8: of someone working here. Turned off early and on again is a difference before their last day too; a replaced one is as it should be, on or off (the register says it is on).
-          if (account.aside) { if (says === 'ON' && account.aside.why === 'TURNED_OFF') put('LEFT_ACTIVE', email, here, entry, fingerprint); else if (entry) put('MATCHING', email, here, entry, fingerprint); if (says === 'ON') rows.at(-1)!.aside = account.aside.why; }
+          if (account.aside) { if (says === 'ON' && account.aside.why === 'TURNED_OFF') put('LEFT_ACTIVE', email, here, entry, fingerprint); else if (entry) put('MATCHING', email, here, entry, fingerprint); if (says === 'ON') { const row = rows.at(-1)!; row.aside = account.aside.why; if (row.aside === 'REPLACED') keepable(row, entry!, account); } }
           // Theirs who work here now: named, and nothing to do. A staff sign-in that is suspended has its own row below.
           else if (now && active) { const owner = heldHere.get(now), person = staffBy.get(now); if (open) put('MATCHING', email, owner ? hereOf([owner], [], []) : person ? { userId: person.id, name: person.name, status: person.role } : here, entry, fingerprint); }
           else if (says === 'ON') put('LEFT_ACTIVE', email, here, entry, fingerprint);
@@ -803,7 +823,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     }
     // Section 83 slice 2: the Dispatch group buttons, for the accounts whose buttons run now. Add only for an active user;
     // Remove only for the account's own users (an outside member of a group stays by hand).
-    const groupKeys = await this.actions.groupAccounts(user);
+    const groupKeys = user ? await this.actions.groupAccounts(user) : new Set<string>();
     const domains = new Map(summaries.map(summary => [summary.key, summary.domain]));
     for (const row of rows) {
       // A row marked as known was left alone on purpose: no button (Not known any more brings it back to Needs a look).
@@ -818,7 +838,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       return { needsLook: differs.filter(row => !row.known).length, known: differs.filter(row => row.known).length,
         matching: list.filter(row => row.kind === 'MATCHING').length, otherDomain: list.filter(row => row.kind === 'OTHER_DOMAIN').length };
     };
-    return { page: { ...head, rows, counts: countsOf(rows), accounts: summaries.map(summary => ({ ...summary, counts: countsOf(rows.filter(row => row.account === summary.key)) })), notChecked }, said, seenOn, reads, mcs };
+    return { page: { ...head, rows, counts: countsOf(rows), accounts: summaries.map(summary => ({ ...summary, counts: countsOf(rows.filter(row => row.account === summary.key)) })), notChecked }, said, seenOn, reads, mcs, waiting };
   }
 
   /** Mark as known: keeps a difference out of Needs a look, with why, until Google or the record changes. */
@@ -857,6 +877,27 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     await this.db.query(`DELETE FROM google_known WHERE kind = $1 AND "valueKey" = $2${dto.account ? ' AND "connectionId" IS NOT DISTINCT FROM $3::uuid' : ''}`,
       dto.account ? [dto.kind, emailKey(dto.email), dto.account === 'main' ? null : dto.account] : [dto.kind, emailKey(dto.email)]);
     return { marked: false };
+  }
+  /** Section 99, slice 9: Keep it on, for a replaced email. */
+  async keepOn(user: User, email: string, seen: string, text: string) {
+    if (!READERS.includes(user.role)) throw new NotFoundException();
+    const note = keptNote(text), { rows, accounts } = await this.compare(user), row = rows.find(one => one.email === email && one.aside === 'REPLACED');
+    if (!row || keptIn([{ ...row, seen: row.fingerprint }]).keep !== seen) throw keptChanged();
+    const owner = row.account === 'main' ? null : row.account, readAt = accounts.find(one => one.key === row.account)!.lastGoodReadAt;
+    await this.db.transaction(async em => {
+      // The account's own row first, as a read and Remove take it: no mark is left behind by either. A read since then may say something else.
+      const [live] = await em.query(`SELECT "lastGoodReadAt" FROM ${owner ? 'google_connections WHERE id = $1 AND "removedAt" IS NULL' : 'google_settings WHERE id = 1'} AND "checksOn" FOR UPDATE`, owner ? [owner] : []) as { lastGoodReadAt: Date | null }[];
+      if (!live || live.lastGoodReadAt?.getTime() !== readAt?.getTime()) throw keptChanged();
+      // One Google account reads an email's domain, so a mark another one left is an old one.
+      await em.query(`INSERT INTO google_known (kind, "valueKey", fingerprint, note, "markedBy", "connectionId") VALUES ($1, $2, $3, $4, $5, $6)
+        ON CONFLICT (kind, "valueKey") DO UPDATE SET fingerprint = $3, note = $4, "markedBy" = $5, "markedAt" = now(), "connectionId" = $6`, [KEPT_ON, email, row.fingerprint, note, user.id, owner]);
+    });
+    return { kept: true };
+  }
+  async notKeptOn(user: User, email: string) {
+    if (!READERS.includes(user.role)) throw new NotFoundException();
+    await this.db.query('DELETE FROM google_known WHERE kind = $1 AND "valueKey" = $2', [KEPT_ON, email]);
+    return { kept: false };
   }
 }
 

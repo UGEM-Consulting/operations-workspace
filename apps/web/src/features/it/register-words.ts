@@ -88,6 +88,12 @@ export function withoutMailbox(account: Account): { says: string; then: string }
     default: return { says: `The register treats it like any other ${what} again, and flags it if it was replaced and is still on.`, then: `It is under ${tabOf(account)}.` };
   }
 }
+/** Keep it on (section 99, slice 9): the window for a replaced account someone still needs. name: with its extension. */
+export function keepWords(account: Account, name: string): { title: string; description: string; text: string } {
+  const people = account.aside?.people ?? [], email = account.kind === 'EMAIL', where = email ? 'Google' : 'RingCentral';
+  return { title: `Keep ${name} on?`, description: `${kindWords(account.kind)} · ${new Intl.ListFormat('en-US').format(people.map(one => one.name))}`,
+    text: `Use this when someone still needs it, such as ${email ? 'for a load board sign-in' : 'drivers who call it'}. It leaves Needs attention until ${where} or ${new Intl.ListFormat('en-US', { type: 'disjunction' }).format(people.map(one => whose(one.name.split(' ')[0])))} record changes, and stays on the ${tabOf(account)} tab. Nothing changes in ${where}.` };
+}
 export const tabOf = (account: Pick<Account, 'kind'>) => account.kind === 'EMAIL' ? 'Company emails' : 'RingCentral numbers';
 /** "Left Dec 19": a last day in another year shows its year; one that isn't known is only "Left". */
 export const leftOnWords = (leftOn: string | null | undefined, year = new Date().getFullYear()) => `Left${leftOn ? ` ${dayLabel(leftOn, !leftOn.startsWith(String(year)))}` : ''}`;

@@ -7,6 +7,7 @@ import { openMcAccounts } from '../company-accounts/accounts';
 import { mcDomains } from '../google/google-sources';
 import { AccountsRegisterService, registerAccess } from '../it/accounts-register';
 import { answeredSince, askedOf, besides, putSaid, type Aside, type LeftHolder, type Said, type ServiceSays, type Unread, type WorkingHere } from '../it/last-read';
+import { KEPT_ON, keptChanged, keptIn, keptNote, keptSeen } from '../it/kept-on';
 import { leftDays, openItWork } from '../it/open-work';
 import { recordedExtensions } from '../it/recorded-extensions';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
@@ -70,6 +71,8 @@ export interface RcCompareRow {
 interface Copy { key: string; mcId: string; mcName: string; /** When its last good read began. */ readFrom: Date; /** Every user was read, not only staging's test users. */ complete: boolean; domain: string | undefined; userBy: Map<string, CopyUser>; numberBy: Map<string, CopyNumber>; emails: Set<string>; byExtension: Map<string, CopyUser>; numbers: CopyNumber[] }
 /** One row of the page: its account and its key. */
 const rowKey = (row: { account: string | null; key: string }) => `${row.account}:${row.key}`;
+/** The kind a row's mark is kept under: a replaced one is kept on from the register (section 99, slice 9), a difference is marked here. */
+const markKind = (row: Pick<RcCompareRow, 'kind' | 'aside'>) => row.aside === 'REPLACED' ? KEPT_ON : row.kind;
 interface CopyUser { id: string; extension: string | null; name: string | null; email: string | null; status: string; readAt: Date }
 interface CopyNumber { numberKey: string; usageType: string; userId: string | null }
 const READERS = [Role.IT_SPECIALIST, Role.SYSTEM_ADMIN];
@@ -94,9 +97,9 @@ export class RingCentralCompareService implements OnModuleInit {
   private async endMarks({ id }: RcSource) {
     const marks: { id: string; kind: string; valueKey: string; fingerprint: string }[] = await this.db.query(`SELECT id, kind, "valueKey", fingerprint FROM rc_known WHERE ${accountIs(id)}`);
     if (!marks.length) return;
-    const now = new Set((await this.rows(await this.sources.connections())).filter(row => row.account === id).map(row => `${row.kind}:${row.key}:${row.seen}`));
-    // With its fingerprint: one marked again meanwhile stays.
-    for (const mark of marks) if (!now.has(`${mark.kind}:${mark.valueKey}:${mark.fingerprint}`)) await this.db.query(`DELETE FROM rc_known WHERE ${accountIs(id)} AND id = $1 AND fingerprint = $2`, [mark.id, mark.fingerprint]);
+    const { rows, waiting } = await this.look(await this.sources.connections()), now = new Set(rows.filter(row => row.account === id).map(row => `${markKind(row)}:${row.key}:${row.seen}`));
+    // With its fingerprint: one marked again meanwhile stays. One kept on whose holder has a setup or move open is judged at the first read after it.
+    for (const mark of marks) if (!(mark.kind === KEPT_ON && waiting.has(mark.valueKey)) && !now.has(`${mark.kind}:${mark.valueKey}:${mark.fingerprint}`)) await this.db.query(`DELETE FROM rc_known WHERE ${accountIs(id)} AND id = $1 AND fingerprint = $2`, [mark.id, mark.fingerprint]);
   }
 
   /** Section 99: one account's stored users that are a leaver's and still on, whom its copy keeps when it is emptied: "still on" never turns into "off" by losing its read. */
@@ -110,15 +113,16 @@ export class RingCentralCompareService implements OnModuleInit {
     const sources = await this.sources.connections(), { rows, said, userOf, unread, companies } = await this.look(sources, { read });
     const extra: NonNullable<ServiceSays['extra']> = [], stillOn = rows.filter(row => row.kind === 'LEFT_ENABLED');
     const extraOf = (row: RcCompareRow, readAt: Date, ended: Unread | null) => ({ id: rowKey(row), key: phoneKey(row.number)!, number: row.number, extension: row.rc!.extension, memberId: row.here!.memberId!, name: row.here!.name, leftOn: row.here!.leftOn, ended,
-      state: row.rc!.state as Said['state'], readAt, known: row.known && { note: row.known.note, by: row.known.by }, account: row.account!, ownUser: !!row.ownUser && !row.onIt });
+      state: row.rc!.state as Said['state'], readAt, known: row.known, account: row.account!, ownUser: !!row.ownUser && !row.onIt });
     for (const row of stillOn) {
-      const key = phoneKey(row.number)!, theirs = userOf.get(rowKey(row))!, known = row.known && { note: row.known.note, by: row.known.by }, id = rowKey(row), extension = row.rc!.extension, state = row.rc!.state as Said['state'];
+      const key = phoneKey(row.number)!, theirs = userOf.get(rowKey(row))!, known = row.known, id = rowKey(row), extension = row.rc!.extension, state = row.rc!.state as Said['state'];
       putSaid(said, key, { says: 'ON', state, readAt: theirs.readAt, mcName: sources.find(source => source.id === row.account)!.mcName, account: row.account!, known, row: id, ...(row.ownUser ? { ownUser: { extension } } : {}) });
       // On in two accounts: known only once both are.
       const has = said.get(key)!;
       if (has.row === id) has.known = stillOn.every(other => other.key !== row.key || other.known) ? known : null;
       extra.push(extraOf(row, theirs.readAt, null));
     }
+    for (const key of new Set(rows.flatMap(row => row.aside === 'REPLACED' ? [row.key] : []))) Object.assign(said.get(key)!, keptIn(rows.filter(row => row.key === key && row.aside === 'REPLACED')));
     // An account whose copy has ended keeps only the leavers' users that were still on: which account it was says why nothing is read.
     const ended = sources.filter(source => !copyShown(source)), last = ended.length ? await this.look(ended, { read, stored: true }) : null, lastOn = new Map<string, Unread>(), itself = new Set<string>();
     for (const row of last?.rows ?? []) if (row.kind === 'LEFT_ENABLED') {
@@ -146,10 +150,10 @@ export class RingCentralCompareService implements OnModuleInit {
   private async rows(sources: RcSource[]) { return (await this.look(sources)).rows; }
   /** said: what the read says of each number only people who left hold, by its key; unread: why none does. userOf: the user behind each "Left, still enabled" row (rowKey). */
   private async look(sources: RcSource[], { read, stored = false }: { read?: RegisterRead; stored?: boolean } = {}) {
-    const said = new Map<string, Said>(), unread = new Map<string, Unread>(), userOf = new Map<string, CopyUser>();
+    const said = new Map<string, Said>(), unread = new Map<string, Unread>(), userOf = new Map<string, CopyUser>(), waiting = new Set<string>();
     const domains = await mcDomains(this.db), copies = await this.copies(sources, domains, stored);
-    if (stored ? !copies.some(copy => copy.userBy.size) : !copies.length && !read) return { rows: [] as RcCompareRow[], said, unread, userOf, companies: new Map<string, { id: string; name: string }[]>() };
-    const { accounts } = read ?? await this.register.register(), openAt = await openMcAccounts(this.db);
+    if (stored ? !copies.some(copy => copy.userBy.size) : !copies.length && !read) return { rows: [] as RcCompareRow[], said, unread, userOf, waiting, companies: new Map<string, { id: string; name: string }[]>() };
+    const { accounts, waiting: waits } = read ?? await this.register.register(), openAt = await openMcAccounts(this.db);
     const extensions = await recordedExtensions(this.db);
     const work = await openItWork(this.db);
     const leftOn = await leftDays(this.db);
@@ -188,14 +192,14 @@ export class RingCentralCompareService implements OnModuleInit {
     // A leaver's users already listed, and the users a company line is on: neither is listed again as someone's own.
     const listedUsers = new Set<string>();
     const withMark = (row: Omit<RcCompareRow, 'known'>): RcCompareRow => {
-      const mark = marks.get(`${row.account}:${row.kind}:${row.key}`);
+      const mark = marks.get(`${row.account}:${markKind(row)}:${row.key}`);
       return { ...row, known: mark?.fingerprint === row.seen ? { note: mark.note, by: mark.by, at: mark.markedAt } : null };
     };
-    const add = (row: Omit<RcCompareRow, 'known' | 'seen'>, hereState: string, userId: string | null) => {
+    const add = (row: Omit<RcCompareRow, 'known' | 'seen'>, hereState: string, userId: string | null, kept?: string) => {
       if (userId && (row.kind === 'LEFT_ENABLED' || row.companyLine)) listedUsers.add(`${row.account}:${userId}`);
       if (userId && row.kind === 'LEFT_ENABLED') userOf.set(rowKey(row), copies.find(copy => copy.key === row.account)!.userBy.get(userId)!);
       // A mark holds until RingCentral (its user, or whose user it is) or the record changes.
-      const seen = createHash('sha256').update(JSON.stringify([row.kind, userId, row.rc?.state, row.rc?.extension, row.rc?.name, row.rc?.email, hereState, row.here?.memberId ?? row.here?.userId, row.extension])).digest('hex');
+      const seen = kept ?? createHash('sha256').update(JSON.stringify([row.kind, userId, row.rc?.state, row.rc?.extension, row.rc?.name, row.rc?.email, hereState, row.here?.memberId ?? row.here?.userId, row.extension])).digest('hex');
       rows.push(withMark({ ...row, seen }));
     };
     const says = (copy: Copy | null, userId: string | null | undefined): RcSays => {
@@ -245,7 +249,7 @@ export class RingCentralCompareService implements OnModuleInit {
       const extension = person ? extensions.get(`${person.memberId}:${key}`) ?? null : null;
       const row: Omit<RcCompareRow, 'kind' | 'known' | 'seen'> = { account: copy?.key ?? null, key, number: numberOf(key), extension, rc, extensionHas: null, reason: null, companyLine: state === 'MAILBOX', usedBy: account.users.map(user => user.name),
         here: person ? { memberId: person.memberId, name: person.name, status: 'status' in person ? person.status : 'ACTIVE', leftOn: leftOn.get(person.memberId) ?? null, removalId: at?.removalId ?? null, setupId: at?.setupId ?? null } : null };
-      const put = (kind: RcCompareRow['kind'], over: Partial<typeof row> = {}) => add({ ...row, ...over, kind }, state, userId);
+      const put = (kind: RcCompareRow['kind'], over: Partial<typeof row> = {}) => add({ ...row, ...over, kind }, state, userId, over.aside === 'REPLACED' ? keptSeen([userId, rc?.state, rc?.extension, rc?.name, rc?.email], aside!, entry.holders) : undefined);
       if (!held) {
         // Someone who left and no user has their number: nobody can use it, as on their removal (the register still lists it). A company line nobody holds or uses may be a queue's.
         if (!working.length && !account.users.length && (!row.companyLine || !account.holders.length)) return;
@@ -287,6 +291,7 @@ export class RingCentralCompareService implements OnModuleInit {
       const key = entry.kind === 'NUMBER' ? phoneKey(entry.value) : null;
       if (!key) continue;
       const holding = copies.filter(copy => copy.numberBy.has(key)), theirs = holding.length ? holding : [expected(key, entry.holders, true).theirs ?? []].flat();
+      if (waits.has(`NUMBER:${key}`)) waiting.add(key);
       companies.set(key, theirs.map(copy => ({ id: copy.mcId, name: copy.mcName })));
       for (const copy of holding.length ? holding : [null]) compareEntry(entry, key, copy);
     }
@@ -347,7 +352,7 @@ export class RingCentralCompareService implements OnModuleInit {
       return [withMark({ ...base, kind: 'TWO_ACCOUNTS', account: first, sides, rc: sides.find(side => side.account === base.account)?.rc ?? sides[0].rc, extensionHas: null, reason: null, seen })];
     });
     const order = [...RC_COMPARE_KINDS, 'NOT_CHECKED', 'MATCHING'] as string[];
-    return { rows: merged.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || Number(!!b.aside) - Number(!!a.aside) || a.key.localeCompare(b.key)), said, unread, userOf, companies };
+    return { rows: merged.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || Number(!!b.aside) - Number(!!a.aside) || a.key.localeCompare(b.key)), said, unread, userOf, waiting, companies };
   }
 
   /** Compared with RingCentral (IT and administrators). Before the first good read there are no rows: nothing is missing yet. */
@@ -394,6 +399,26 @@ export class RingCentralCompareService implements OnModuleInit {
     if (!READERS.includes(user.role)) throw new NotFoundException();
     await this.db.query(`DELETE FROM rc_known WHERE ${accountIs(dto.account)} AND kind = $1 AND "valueKey" = $2`, [dto.kind, dto.key]);
     return { marked: false };
+  }
+  /** Section 99, slice 9: Keep it on, for a replaced number, in every account that has it on together. */
+  async keepOn(user: User, key: string, seen: string, text: string) {
+    if (!READERS.includes(user.role) || user.emergency) throw new NotFoundException();
+    const note = keptNote(text), sources = await this.sources.connections(), rows = (await this.rows(sources)).filter(row => row.key === key && row.aside === 'REPLACED');
+    if (!rows.length || keptIn(rows).keep !== seen) throw keptChanged();
+    await this.db.transaction(async em => {
+      const ids = rows.map(row => row.account!), read = new Map(sources.map(source => [source.id, source.lastGoodReadAt?.getTime()]));
+      // The accounts' own rows first, always in one order, as every write of a copy takes them. A read since then may say something else.
+      const live = await em.query('SELECT id, "lastGoodReadAt" FROM rc_connections WHERE id = ANY($1) AND "removedAt" IS NULL AND "checksOn" ORDER BY id FOR UPDATE', [ids]) as { id: string; lastGoodReadAt: Date | null }[];
+      if (live.length !== ids.length || live.some(one => one.lastGoodReadAt?.getTime() !== read.get(one.id))) throw keptChanged();
+      for (const row of rows) await em.query(`INSERT INTO rc_known (kind, "valueKey", fingerprint, note, "markedBy", "connectionId") VALUES ($1, $2, $3, $4, $5, $6)
+        ON CONFLICT (kind, "valueKey", "connectionId") DO UPDATE SET fingerprint = $3, note = $4, "markedBy" = $5, "markedAt" = now()`, [KEPT_ON, key, row.seen, note, user.id, row.account]);
+    });
+    return { kept: true };
+  }
+  async notKeptOn(user: User, key: string) {
+    if (!READERS.includes(user.role) || user.emergency) throw new NotFoundException();
+    await this.db.query('DELETE FROM rc_known WHERE kind = $1 AND "valueKey" = $2', [KEPT_ON, key]);
+    return { kept: false };
   }
   /**
    * Read now: a full read of one account, or of every one whose checks are on (all), unless it was read within the last minute.

@@ -38,7 +38,8 @@ export function accountsRegisterSays(role: string): AccountsRegisterSays {
   const kept = data.accounts.flatMap((account): Line[] => {
     if (account.aside?.why !== 'REPLACED') return [];
     const row = rc.rows.find(one => one.aside && key(one.number) === key(account.value)), id = `${account.kind}:${account.kind === 'EMAIL' ? account.value : key(account.value)}`;
-    return [{ id, list: row ? 'FIX' : null, state: row ? 'ON' : 'SUSPENDED', read: row ? read('RINGCENTRAL', 'ENABLED', northwind) : read('GOOGLE', 'SUSPENDED', 'main'), unread: null, known: null, usedOff: false, signsIn: [], half: null, openAt: null, button: row ? 'COMPARE' : null, menu: row ? ['MAILBOX'] : [], account: row?.account ?? null }];
+    const known = row?.known ?? null;
+    return [{ id, list: row && !known ? 'FIX' : null, state: row ? 'ON' : 'SUSPENDED', read: row ? read('RINGCENTRAL', 'ENABLED', northwind) : read('GOOGLE', 'SUSPENDED', 'main'), unread: null, known, keep: row && !known ? '0'.repeat(64) : null, usedOff: false, signsIn: [], half: null, openAt: null, button: row ? 'COMPARE' : null, menu: row ? [known ? 'NOT_KEPT_ON' : 'KEEP_ON', 'MAILBOX'] : [], account: row?.account ?? null }];
   });
   const lines = [...kept, ...data.accounts.filter(account => account.aside?.why === 'TURNED_OFF' || account.holders.length && account.holders.every(holder => holder.status === 'LEFT') && account.state !== 'IN_USE').map((account): Line => {
     const early = !!account.aside;
@@ -49,7 +50,7 @@ export function accountsRegisterSays(role: string): AccountsRegisterSays {
     const known = (inGoogle ?? inRc)?.known, found = (inGoogle ?? inRc)?.account ?? null;
     if (inGoogle || inRc) {
       const listed = account.reason === 'ON_REMOVAL', signedIn = inGoogle?.google?.lastLoginDay ?? null;
-      return { ...base, list: 'STILL_ON', state: 'ON', known: known ? { note: known.note, by: known.by } : null, account: found, button: listed ? 'REMOVAL' : 'COMPARE',
+      return { ...base, list: 'STILL_ON', state: 'ON', known: known ?? null, account: found, button: listed ? 'REMOVAL' : 'COMPARE',
         menu: listed || early || account.state === 'CLOSED' ? [] : ['MAILBOX'],
         read: inGoogle ? read('GOOGLE', 'ACTIVE', found!, { main: inGoogle.google?.main ?? null, signedIn, signedInAfter: !!signedIn && !early && signedIn > left }) : read('RINGCENTRAL', inRc!.rc!.state, found!, { ownUser: inRc!.ownUser ? { extension: inRc!.rc!.extension } : null }) };
     }

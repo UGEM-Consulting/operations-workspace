@@ -40,8 +40,10 @@ export interface Said {
   now?: { name: string; by: 'SIGN_IN' | 'ALIAS' | 'USER' };
   /** The compare page's row it comes from (RingCentral). */
   row?: string;
-  /** Marked as known on the compare page. */
-  known?: { note: string; by: string | null } | null;
+  /** Marked as known on the compare page; for a replaced one, kept on here (slice 9). */
+  known?: { note: string; by: string | null; at: Date } | null;
+  /** A replaced one that is on: what Keep it on is for (keptIn). */
+  keep?: string;
 }
 /** Why no read covers an account. TEST_USERS: only its test users are read, so a missing one proves nothing. */
 /** NOT_AGAIN: its copy has ended, and nothing was read since. */

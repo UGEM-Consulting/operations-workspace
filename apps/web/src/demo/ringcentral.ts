@@ -99,7 +99,7 @@ export function rcCompare(role: string): RcCompare {
     row('NOT_CHECKED', '2025550150', { here: here(others[5]), reason: 'OTHER_COMPANY', mcName: 'Lakeside Carriers', account: null }),
     row('NOT_CHECKED', '2025550151', { here: here(others[6 % others.length]), reason: 'NO_EMAIL', account: null }),
     ...ofBluebird,
-    ...register.filter(account => account.aside).map(account => row('MATCHING', digits(account.value), { extension: '204', here: here({ id: account.holders[0].memberId, name: account.holders[0].name }), rc: rc('204', account.holders[0].name), aside: 'REPLACED' })),
+    ...register.filter(account => account.aside).map((account, index) => row('MATCHING', digits(account.value), { extension: String(204 + index), here: here({ id: account.holders[0].memberId, name: account.holders[0].name }), rc: rc(String(204 + index), account.holders[0].name), aside: 'REPLACED', known: index ? { note: 'Two brokers still call it.', by: 'Taylor Brooks', at: at(-4) } : null })),
     ...register.filter(account => account.state === 'IN_USE' && !account.aside).map((account, index) => row('MATCHING', digits(account.value), { extension: String(240 + index),
       here: here({ id: account.holders[0].memberId, name: account.holders[0].name }), rc: rc(String(240 + index), account.holders[0].name) }))];
   return { on: true, canChange: true, canOpenMember: role === 'SYSTEM_ADMIN', rows: rows.sort((a, b) => Number(!!b.aside) - Number(!!a.aside)), accounts: compared(), checksOff: [] };

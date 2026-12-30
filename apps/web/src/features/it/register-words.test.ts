@@ -1,12 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accountMatches, asideWords, boardMatches, closedWords, closeWords, flagged, heldWords, offersMailbox, olderAnswer, recordWords, seatMatches, stateOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words.ts';
+import { accountMatches, asideWords, boardMatches, closedWords, closeWords, flagged, heldWords, keepWords, offersMailbox, olderAnswer, recordWords, seatMatches, stateOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words.ts';
 
 const holder = { memberId: 'm', name: 'Casey Hart', status: 'LEFT', sources: ['IT'], closed: false, leftOn: '2026-12-19' };
 const account = (over: Partial<Account> = {}): Account => ({ kind: 'NUMBER', value: '+1 202 555 0181', state: 'LEFT_OPEN', reason: 'ON_REMOVAL', removalId: 'r', mailbox: null, holders: [holder], users: [], ...over });
 const board = (over: Partial<Board> = {}): Board => ({ id: 'b', provider: 'DAT', name: 'Bluebird DAT', placeholder: false, paidSeats: 11, billing: 'FIXED', version: 1, company: 'Bluebird Logistics', archived: false, used: 12, ...over });
 const seat: Seat = { id: 's', accountId: 'b', signInEmail: 'loads@example.test', status: 'ACTIVE', memberId: 'm', name: 'Riley Stone', memberStatus: 'ACTIVE' };
 
+test('Keep it on says what it is for, how long it lasts and that nothing changes there', () => {
+  const people = (...names: string[]) => ({ why: 'REPLACED' as const, people: names.map(name => ({ name, main: null, lastDay: null })) });
+  assert.deepEqual(keepWords(account({ aside: people('Riley Stone') }), '(202) 555-0118, ext. 204'), { title: 'Keep (202) 555-0118, ext. 204 on?', description: 'RingCentral number · Riley Stone',
+    text: 'Use this when someone still needs it, such as drivers who call it. It leaves Needs attention until RingCentral or Riley’s record changes, and stays on the RingCentral numbers tab. Nothing changes in RingCentral.' });
+  const both = keepWords(account({ kind: 'EMAIL', aside: people('Riley Stone', 'Alex Kim') }), 'loads@example.test'); assert.equal(both.description, 'Company email · Riley Stone and Alex Kim');
+  assert.equal(both.text, 'Use this when someone still needs it, such as for a load board sign-in. It leaves Needs attention until Google or Riley’s or Alex’s record changes, and stays on the Company emails tab. Nothing changes in Google.');
+});
 test('every reason has its words, and an API that sends none shows nothing', () => {
   assert.deepEqual(['ON_REMOVAL', 'NOT_ON_REMOVAL', 'MISSED_BY_REMOVAL', 'NO_REMOVAL', 'NO_OWNER', 'CLOSED_BY_REMOVAL'].map(reason => whyWords(account({ reason }))), ['On their open removal.', 'Their open removal doesn’t list it.',
     'IT’s finished removal didn’t list it.', 'No removal lists it.', 'People here use it, but it is on nobody’s record.', 'On IT’s finished removal.']);

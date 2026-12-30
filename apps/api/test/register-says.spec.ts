@@ -1,4 +1,8 @@
+import { validate } from 'class-validator';
+import { COMPARE_KINDS } from '../src/modules/google/google.service';
+import { KEPT_ON, KeepOnDto } from '../src/modules/it/kept-on';
 import type { LeftHolder } from '../src/modules/it/last-read';
+import { RC_COMPARE_KINDS } from '../src/modules/ringcentral/ringcentral-compare';
 import { lineOf, readRefusal, type RegisterLine } from '../src/modules/register-says/register-says';
 
 // Section 99, slice 2: every state of the register against every state a read can find: the list, the badge and the button.
@@ -38,12 +42,26 @@ describe('A leaver’s row on the Accounts register (section 99)', () => {
   // Slice 8: accounts of someone working here that aren't theirs to use now.
   const ASIDE: Record<string, Record<string, string>> = {
     TURNED_OFF: { on: 'STILL_ON ON COMPARE -', suspended: '- SUSPENDED - -', 'someone else’s': '- SOMEONE_ELSE - -', answered: '- OFF - -', 'too old': '- OFF - -', 'no read': '- OFF - -' },
-    REPLACED: { on: 'FIX ON COMPARE MAILBOX', suspended: '- SUSPENDED - -', 'someone else’s': '- SOMEONE_ELSE - -', answered: '- - - -', 'too old': '- - - -', 'no read': '- - - -' } };
+    REPLACED: { on: 'FIX ON COMPARE KEEP_ON,MAILBOX', suspended: '- SUSPENDED - -', 'someone else’s': '- SOMEONE_ELSE - -', answered: '- - - -', 'too old': '- - - -', 'no read': '- - - -' } };
   const aside = (why: string, read: string, over: Partial<Record<keyof Ask, unknown>> = {}) => {
     const people = [holder({ status: 'ACTIVE', leftOn: null, closed: why === 'TURNED_OFF' })], account = { ...base, state: 'IN_USE', reason: null, closing: null, canRecordMailbox: false, holders: people };
     return line('nothing recorded', read, { account, raw: { holders: people, aside: { why, people: [] } }, ...over });
   };
   for (const [why, reads] of Object.entries(ASIDE)) for (const [read, words] of Object.entries(reads)) it(`of someone working here, ${why}, ${read}`, () => expect(brief(aside(why, read))).toBe(words));
+  it('a replaced one kept on leaves Needs attention, says why, and can be taken back; one turned off early that is marked stays listed', () => {
+    const known = { note: 'Drivers still call it.', by: 'Taylor Brooks', at: NOW };
+    expect(aside('REPLACED', '', { said: said('ON', 'ACTIVE', { keep: 'a'.repeat(64) }) })).toMatchObject({ list: 'FIX', known: null, keep: 'a'.repeat(64) });
+    expect(aside('REPLACED', '', { said: said('ON', 'ACTIVE', { known, keep: 'a'.repeat(64) }) })).toMatchObject({ list: null, state: 'ON', known, keep: null, button: 'COMPARE', menu: ['NOT_KEPT_ON', 'MAILBOX'] });
+    expect(aside('REPLACED', '', { said: said('ON', 'ACTIVE', { known, keep: 'a'.repeat(64) }), canChange: false })).toMatchObject({ list: null, known, keep: null, menu: [] });
+    expect(aside('TURNED_OFF', '', { said: said('ON', 'ACTIVE', { known }) })).toMatchObject({ list: 'STILL_ON', known, menu: [] });
+  });
+  it('asks for a reason without an SSN, at most 500 characters, and the state the row showed', async () => {
+    const good = { kind: 'NUMBER', value: '(202) 555-0118', note: 'Drivers still call it.', seen: 'a'.repeat(64) }, wrong = async (over: object) => (await validate(Object.assign(new KeepOnDto(), good, over))).map(error => error.property);
+    expect(await wrong({})).toEqual([]);
+    for (const over of [{ kind: 'SEAT' }, { note: 'SSN 123-45-6789' }, { note: 'x'.repeat(501) }, { note: undefined }, { seen: 'x' }, { value: 1 }]) expect(await wrong(over)).toEqual(Object.keys(over));
+    // The compare pages' own requests never touch what was kept on here.
+    expect(COMPARE_KINDS).not.toContain(KEPT_ON); expect(RC_COMPARE_KINDS).not.toContain(KEPT_ON);
+  });
   it('one turned off early that a read which has ended saw on is to check by hand; a replaced one is never flagged without a read', () => {
     expect(aside('TURNED_OFF', 'no read', { seenOn: true })).toMatchObject({ list: 'BY_HAND', state: null, unread: { why: 'NO_ACCOUNT' }, button: null });
     expect(aside('TURNED_OFF', 'answered', { seenOn: true })).toMatchObject({ list: null, state: 'OFF', unread: null });

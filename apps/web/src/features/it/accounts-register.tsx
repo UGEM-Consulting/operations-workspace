@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { CircleCheck, Ellipsis, ExternalLink, Mail, PenLine, Phone, Search, Undo2 } from 'lucide-react';
+import { Check, CircleCheck, Ellipsis, ExternalLink, Mail, PenLine, Phone, Search, Undo2 } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { Tabs, TabsSelect } from '@/components/ui/tabs';
 import { focusRow, rowButton } from '@/components/row-focus';
+import { MarkDialog } from './mark-dialog';
 import { listId } from './register-link';
 import { csvCell } from '@/features/dispatch/existing-csv';
 import { seatState, seatWords } from '@/features/load-boards/seat-count';
@@ -27,7 +28,7 @@ import { PersonAccounts } from './person-accounts';
 import { clearedWords, personRows } from './person-words';
 import { RowState, Said } from './register-state';
 import { accountRow, alertOf, badgeOf, compareHref, lineMatches, listsOf, listText, listTitle, readsLines, rowName, saysCell, saysId, seatRow, showNumber, type Extra, type Line, type ListRow } from './says-words';
-import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagged, hasSeatNumber, heldWords, isOver, kindWords, leavers, leftOnWords, nobodyHere, offersMailbox, olderAnswer, owned, provider, recordWords, seatMatches, showAccount, tabOf, unchecked, usedWords, whyWords, whose, withoutMailbox, type Account, type Board, type Seat } from './register-words';
+import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagged, hasSeatNumber, heldWords, isOver, keepWords, kindWords, leavers, leftOnWords, nobodyHere, offersMailbox, olderAnswer, owned, provider, recordWords, seatMatches, showAccount, tabOf, unchecked, usedWords, whyWords, whose, withoutMailbox, type Account, type Board, type Seat } from './register-words';
 
 /** What an account's seats are (section 86): Truckstop bills per seat; a DAT account has a number of seats, or none recorded yet. */
 const seatsOf = (board: Board) => board.placeholder ? { text: `${board.used} used`, note: 'Not a real account' } : board.billing === 'PER_SEAT' ? { text: `${board.used} used`, note: 'Billed per seat' }
@@ -37,7 +38,7 @@ const LIST = 'register-list', SEARCH = 'register-search', COMPANY = 'register-co
 /** On a phone a row's button gets its own line (RegisterPhoneScreen). */
 const wide = 'max-sm:min-h-10 max-sm:flex-1';
 /** row: the row that asked, whose button gets the focus back. menu: it was asked from its menu, whose item is gone by then. */
-type Asking = { row: string; menu?: boolean } & ({ as: 'mailbox' | 'notMailbox' | 'close' | 'record' | 'notClosed'; account: Account } | { as: 'seats'; board: Board });
+type Asking = { row: string; menu?: boolean } & ({ as: 'mailbox' | 'notMailbox' | 'close' | 'record' | 'notClosed'; account: Account } | { as: 'keep'; account: Account; seen: string } | { as: 'seats'; board: Board });
 
 /**
  * Section 67 part 2 and section 87: the Accounts register. Each flagged row says why, with one button for what to do next; the API
@@ -54,6 +55,10 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
   const [whoseId, setWhoseId] = useState<string | null>(null);
   /** What was just recorded, and where the row is now: it stays until the next save or search. */
   const [saved, setSaved] = useState('');
+  /** Don't keep it on asks nothing first, so what went wrong is said above the lists. */
+  const [failed, setFailed] = useState<{ name: string; text: string } | null>(null), failedBox = useRef<HTMLDivElement>(null);
+  // The row can be far below it on a phone. The focus stays on the row.
+  useEffect(() => { if (failed) failedBox.current?.scrollIntoView({ block: 'nearest' }); }, [failed]);
   // An older API sends neither: its buttons stay as they were, and names stay plain.
   const canChange = data.canChange !== false, canOpenMember = data.canOpenMember === true;
   const boardOf = (seat: Seat) => data.boards.find(board => board.id === seat.accountId);
@@ -62,7 +67,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
   const says = data.says, lines = new Map(says?.lines.map(line => [line.id, line])), lineOf = (account: Pick<Account, 'kind' | 'value'>) => lines.get(saysId(account));
   // Slice 5: the company is in the address, so Back keeps it; the search, which can be an email, isn't.
   const options = companyOptions(says), company = companyAsked(options, asked), companyName = options?.find(option => option.value === company)?.label, at = atWords(company, companyName), places = placesOf(says);
-  const placeOf = (account: Account) => places.get(saysId(account)), here = (id: string) => atCompany(places.get(id), company);
+  const placeOf = (account: Account) => places.get(saysId(account)), nameWithExtension = (account: Account) => `${showAccount(account)}${placeOf(account)?.extension ? `, ext. ${placeOf(account)!.extension}` : ''}`, here = (id: string) => atCompany(places.get(id), company);
   const hit = (account: Account) => here(saysId(account)) && lineMatches(account, lineOf(account), search, placeOf(account)?.extension);
   const rowHere = (row: ListRow) => here(row.type === 'ACCOUNT' ? saysId(row.account) : row.type === 'SEAT' ? row.seat.accountId : row.type === 'BOARD' ? row.board.id : row.extra.id);
   const searched = (row: ListRow) => row.type === 'ACCOUNT' ? lineMatches(row.account, lineOf(row.account), search, placeOf(row.account)?.extension) : row.type === 'SEAT' ? seatMatches(row.seat, row.board, search) : row.type === 'BOARD' ? boardMatches(row.board, data.seats, search)
@@ -83,7 +88,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
   function choose(key: string) {
     const params = new URLSearchParams(window.location.search);
     if (key === ALL) params.delete('company'); else params.set('company', key);
-    window.history.replaceState(null, '', `${pathname}${params.size ? `?${params}` : ''}`); setSaved(''); next.current = null;
+    window.history.replaceState(null, '', `${pathname}${params.size ? `?${params}` : ''}`); setSaved(''); setFailed(null); next.current = null;
   }
 
   // After a save the row's own button gets the focus, or the next row's when it left the list, or the list itself.
@@ -113,10 +118,10 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     const words = !searched(row), at = !rowHere(row);
     if (at) choose(ALL);
     if (words) setSearch('');
-    setSaved(clearedWords(words, at, rowName(row)));
+    setFailed(null); setSaved(clearedWords(words, at, rowName(row)));
     setTab('attention'); setWhoseId(null); target.current = `${row.id}-row`;
   }
-  function ask(what: Asking) { setAsking(what); setValue(what.as === 'seats' && what.board.paidSeats !== null ? String(what.board.paidSeats) : ''); setError(''); setRefused(false); }
+  function ask(what: Asking) { setAsking(what); setFailed(null); setValue(what.as === 'seats' && what.board.paidSeats !== null ? String(what.board.paidSeats) : ''); setError(''); setRefused(false); }
   function close() { const { row, menu } = asking!; setAsking(null); if (refused) requestAnimationFrame(() => focusRow(left.current, LIST)); else if (menu) requestAnimationFrame(() => rowButton(row, true)?.focus()); }
   async function run(path: string, body: unknown, done: string) {
     const { row } = asking!, rows = [...document.querySelectorAll(`#${LIST} [data-row]`)].map(element => element.id), at = rows.indexOf(row);
@@ -126,10 +131,19 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     catch (failure) {
       // Someone changed it meanwhile (409), or undid it already (404): the list refreshes behind the dialog, which can only be closed.
       const changed = failure instanceof ApiError && (failure.status === 409 || failure.status === 404);
-      // A mailbox, Confirm it's off and Close the record say why they are refused: who holds it now, the open removal that lists it, or what the read says.
-      setError(changed && !['mailbox', 'close', 'record'].includes(asking!.as) ? CHANGED : errorMessage(failure, 'That didn’t work. Try again.'));
+      // A mailbox, Confirm it's off, Close the record and Keep it on say why they are refused: who holds it now, the open removal that lists it, or what the read says.
+      setError(changed && !['mailbox', 'close', 'record', 'keep'].includes(asking!.as) ? CHANGED : errorMessage(failure, 'That didn’t work. Try again.'));
       if (changed) { setRefused(true); router.refresh(); }
     } finally { setPending(false); }
+  }
+  /** Slice 9: the row goes back to Records to correct. Its menu gave the focus back to its button, which stays. */
+  async function dontKeep(account: Account) {
+    if (pending) return;
+    const name = nameWithExtension(account);
+    setPending(true); setFailed(null); setSaved('');
+    try { await mutate('accounts-register/kept-on/remove', 'POST', { kind: account.kind, value: account.value }); setSaved(`${name} isn’t kept on any more. It is under Needs attention.`); router.refresh(); }
+    catch (failure) { setFailed({ name, text: failure instanceof ApiError && failure.kind === 'network' ? 'The workspace couldn’t be reached. Try again.' : errorMessage(failure, 'That didn’t work. Try again.') }); }
+    finally { setPending(false); }
   }
   function exportCsv() {
     const lines = [['Kind', 'Email or number', ...(options ? ['Extension', 'Company'] : []), 'State', 'Held by', 'Used by', ...(says ? ['Google or RingCentral says'] : [])].join(','), ...data.accounts.map(account => [kindWords(account.kind), showAccount(account), ...(options ? [placeOf(account)?.extension ?? '', (placeOf(account)?.companies ?? []).map(key => options.find(option => option.value === key)?.label ?? '').join('; ')] : []),
@@ -157,6 +171,8 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
       MAILBOX: { label: `Record as ${owned(account.kind)}`, icon: account.kind === 'NUMBER' ? Phone : Mail, run: menu => ask({ as: 'mailbox', account, row, menu }) },
       CLOSE: account.closing ? { label: 'Confirm it’s off', icon: CircleCheck, run: menu => ask({ as: 'close', account, row, menu }) } : null,
       CLOSE_RECORD: account.closing ? { label: 'Close the record', icon: CircleCheck, run: menu => ask({ as: 'record', account, row, menu }) } : null,
+      KEEP_ON: line.keep ? { label: 'Keep it on', icon: Check, run: menu => ask({ as: 'keep', account, seen: line.keep!, row, menu }) } : null,
+      NOT_KEPT_ON: { label: 'Don’t keep it on', icon: Undo2, run: () => void dontKeep(account) },
       NOT_CLOSED: account.closure?.id ? { label: 'It isn’t off', icon: Undo2, run: menu => ask({ as: 'notClosed', account, row, menu }) } : null };
     const main = line.button ? all[line.button] : null;
     return actions(row, about, main && (main.href ? open(main.href, main.label, about) : <Button size="sm" variant="outline" className={wide} aria-label={`${main.label}: ${about}`} onClick={() => main.run(false)}>{main.label}</Button>),
@@ -179,7 +195,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     return account.mailbox && canChange ? actions(row, about, <Button size="sm" variant="outline" className={wide} aria-label={`${words}: ${about}`} onClick={() => ask({ as: 'notMailbox', account, row })}>{words}</Button>) : null;
   };
   const nothing = <NothingFound found={others} text={missing ? nobodyMissing(q, company, at) : nothingWords(tab, q, at)} onClearSearch={q ? () => { setSearch(''); document.getElementById(SEARCH)?.focus(); } : undefined} onAllCompanies={at ? () => { choose(ALL); document.getElementById(COMPANY)?.focus(); } : undefined} />;
-  const valueCell = (account: Account, kinds: boolean) => <span className="flex flex-col xl:min-w-72"><span className={account.kind === 'EMAIL' ? 'break-all' : 'sm:whitespace-nowrap'}>{showAccount(account)}{placeOf(account)?.extension && `, ext. ${placeOf(account)!.extension}`}</span>{kinds && <span className="text-xs font-normal text-muted-foreground">{kindWords(account.kind)}</span>}</span>;
+  const valueCell = (account: Account, kinds: boolean) => <span className="flex flex-col xl:min-w-72"><span className={account.kind === 'EMAIL' ? 'break-all' : 'sm:whitespace-nowrap'}>{nameWithExtension(account)}</span>{kinds && <span className="text-xs font-normal text-muted-foreground">{kindWords(account.kind)}</span>}</span>;
   const holdersCell = (account: Account) => <ul className="space-y-1">{account.holders.map(holder => <li key={holder.memberId}>{person(holder)}<span className="block text-xs text-muted-foreground">{heldWords(holder, account)}</span></li>)}
     {!account.holders.length && <li className="text-muted-foreground">Nobody</li>}{account.users.length > 0 && <li className="text-xs text-muted-foreground">{usedWords(account)}</li>}</ul>;
   const accountTable = (rows: Account[], caption: string, kinds = false) => <Table caption={caption} rows={rows} rowKey={accountId} className="mt-3 border-t border-border" empty={nothing} columns={[
@@ -219,6 +235,8 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
   const closing = asking?.as === 'close' && asking.account.closing ? { ...closeWords(asking.account, asking.account.closing, { mcName: lineOf(asking.account)?.unread?.mcName, ownSeen: value => !!lineOf(value)?.ownSeen }), saved: closedWords(asking.account, asking.account.closing), seen: asking.account.closing.seen, note: asking.account.closing.note } : null;
   const record = asking?.as === 'record' && asking.account.closing ? { ...recordWords(asking.account, asking.account.closing), saved: closedWords(asking.account, asking.account.closing, true), seen: asking.account.closing.seen } : null;
   const openRemoval = toRemoval && <Button asChild className="w-full sm:w-auto"><Link href={`/it/tasks/removals/${toRemoval}`}>Open removal</Link></Button>;
+  // What the row showed when it was opened: the list may be read again behind the window.
+  const keeping = asking?.as === 'keep' ? asking : null;
   const staysOn = asking?.as === 'mailbox' && lineOf(asking.account)?.state === 'ON';
   /** It isn't off, on a row already under a list: the answer goes, the row stays. */
   const under = asking?.as === 'notClosed' ? { STILL_ON: 'Still on', BY_HAND: 'Check by hand' }[lineOf(asking.account)?.list ?? ''] : undefined;
@@ -235,11 +253,12 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     <div className="flex flex-wrap items-center gap-3">
       <div role="search" className="relative w-full sm:w-96">
         <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <input id={SEARCH} type="search" aria-label={`Search email, number, ${options ? 'extension, ' : ''}person or load board account`} placeholder={options ? 'Email, number, extension or person' : 'Search email, number, person or account'} maxLength={100} value={search} onChange={event => { setSearch(event.currentTarget.value); setSaved(''); next.current = null; }} className={cn(inputClass, 'mt-0 w-full pl-8 sm:text-sm')} />
+        <input id={SEARCH} type="search" aria-label={`Search email, number, ${options ? 'extension, ' : ''}person or load board account`} placeholder={options ? 'Email, number, extension or person' : 'Search email, number, person or account'} maxLength={100} value={search} onChange={event => { setSearch(event.currentTarget.value); setSaved(''); setFailed(null); next.current = null; }} className={cn(inputClass, 'mt-0 w-full pl-8 sm:text-sm')} />
       </div>
       {options && <Select id={COMPANY} label={<span className="sm:sr-only">Company</span>} width="full" className="sm:w-56 sm:gap-0" value={company} onChange={event => choose(event.currentTarget.value)} options={options} />}
       <Button variant="outline" className="max-sm:w-full sm:ml-auto" onClick={exportCsv}>Export CSV</Button>
     </div>
+    {failed && <div ref={failedBox} className="scroll-mt-20"><Alert tone="danger" role="alert" title={`Nothing changed for ${failed.name}`}>{failed.text}</Alert></div>}
     <div role="status" className={saved ? 'flex items-start gap-2 text-sm font-medium' : 'sr-only'}>{saved ? <><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" /><span className="min-w-0 [overflow-wrap:anywhere]">{saved}</span></> : (q || at || missing ? `${countWords(missing?.length ?? count, missing ? 'No email or number' : shown.label, at)}${others.length ? `. ${others.slice(0, 5).map(outsideHeard).join('. ')}` : ''}` : '')}</div>
     <div id={LIST} role="group" aria-label="Accounts register lists" tabIndex={-1} className="space-y-5">
       {/* Below 1100px the list is picked here; the tabs would scroll out of sight (RegisterPhoneScreen, slice 5). */}
@@ -263,10 +282,12 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
             { key: 'holders', label: 'Who', hideBelow: 'md', cell: board => data.seats.filter(seat => seat.accountId === board.id).map(seat => <span key={seat.id} className="block">{person(seat)}{seat.memberStatus === 'LEFT' ? ' (left)' : ''}<span className="break-all text-xs text-muted-foreground"> · {seat.signInEmail}{seat.status === 'SUSPENDED' ? ' · suspended' : ''}</span></span>) },
             { key: 'edit', label: 'Actions', srOnly: true, align: 'right', cell: board => hasSeatNumber(board) && canChange ? actions(`reg-board-${board.id}`, board.name, <Button size="sm" variant="outline" className={wide} onClick={() => editSeats(board, `reg-board-${board.id}`)}>Edit<span className="sr-only"> number of seats for {board.name}</span></Button>) : null },
           ]} /></Card>,
-        ...(folks ? { people: <PeopleTab found={folks} who={who} onWho={value => { setWho(value); setSaved(''); }} onOpen={setWhoseId} at={named} empty={nothing} /> } : {}),
+        ...(folks ? { people: <PeopleTab found={folks} who={who} onWho={value => { setWho(value); setSaved(''); setFailed(null); }} onOpen={setWhoseId} at={named} empty={nothing} /> } : {}),
       }} />
     </div>
     {says && whoseOpen && <PersonAccounts person={whoseOpen} rows={personRows(data, says, whoseOpen.memberId)} canOpenMember={canOpenMember} onShow={show} onClose={() => setWhoseId(null)} />}
+    {keeping && <MarkDialog {...keepWords(keeping.account, nameWithExtension(keeping.account))} action="Keep it on" ask="Say who still uses it and for what." busy={pending} error={refused ? '' : error} refused={refused ? error : null} onClose={close}
+      onSave={note => void run('accounts-register/kept-on', { kind: keeping.account.kind, value: keeping.account.value, note, seen: keeping.seen }, `${nameWithExtension(keeping.account)} is kept on. It is under ${tabOf(keeping.account)}.`)} />}
     {asking?.as === 'mailbox' && <Dialog {...dialog} title={`Record as a ${owned(asking.account.kind)}?`}
       description={`${showAccount(asking.account)} belongs to no person (${asking.account.kind === 'NUMBER' ? 'a front desk' : 'a shared desk address'} and the like). The register stops flagging it; nothing changes in Google or RingCentral.`}
       actions={button('Record', () => void run('accounts-register/mailboxes', { kind: asking.account.kind, value: asking.account.value, note: value.trim() || undefined }, `${showAccount(asking.account)}: recorded as a ${owned(asking.account.kind)}. It is under ${tabOf(asking.account)}.`))}>

@@ -288,7 +288,7 @@ function RemoveDialog({ connection, onClose, onRemoved }: { connection: GoogleCo
       <RemovingWords id="mc-google-remove-says" service="GOOGLE" asked={asked}/>
       <ul className="list-disc space-y-2 pl-5 text-sm">
         {parts && <li>{parts}</li>}
-        <li>Deleted now: the key, the sign-in secret, {marks ? '' : 'and '}what the workspace read from this Google account{marks ? `, and ${marks === 1 ? '1 difference' : `${marks} differences`} marked as known` : ''}.</li>
+        <li>Deleted now: the key, the sign-in secret, {marks ? '' : 'and '}what the workspace read from this Google account{marks ? `, and ${marks === 1 ? '1 email' : `${marks} emails`} marked as known or kept on` : ''}.</li>
         <li>Kept: who added and removed this connection, in the security history.</li>
         <li>Nothing changes in the MC’s Google account. Remove the service account’s roles there, and delete its key.</li>
       </ul>
