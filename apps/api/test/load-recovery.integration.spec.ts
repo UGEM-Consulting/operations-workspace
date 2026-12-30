@@ -201,11 +201,11 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     expect((await db.query(`SELECT count(*)::int AS events FROM load_recovery_events`))[0].events).toBe(events);
   });
 
-  it('gives a recovery manager Load recovery only, with two-step verification required, and the others the item in their own section', async () => {
+  it('gives a recovery manager Load recovery only, with two-step verification required, and the others the item under Recovery', async () => {
     const me = async (key: Key) => (await agents[key].get('/api/auth/me').set(headers).expect(200)).body;
     const riley = await me('riley');
     expect(riley.navigation.map((item: Row) => item.key)).toEqual(['loadrecovery', 'security']); expect(riley.landingPage).toBe('/load-recovery');
-    const sections: [Key, string | null | undefined][] = [['riley', null], ['lead', null], ['gm', 'Dispatch'], ['admin', 'Dispatch'], ['manager', 'Dispatch'], ['safety', 'Safety'], ['emergency', undefined], ['it', undefined], ['viewer', undefined], ['claims', undefined]];
+    const sections: [Key, string | null | undefined][] = [['riley', null], ['lead', null], ['gm', 'Recovery'], ['admin', 'Recovery'], ['manager', 'Recovery'], ['safety', 'Recovery'], ['emergency', undefined], ['it', undefined], ['viewer', undefined], ['claims', undefined]];
     for (const [key, section] of sections) expect((await me(key)).navigation.filter((item: Row) => item.key === 'loadrecovery').map((item: Row) => item.section)).toEqual(section === undefined ? [] : [section]);
     await db.query(`DELETE FROM staff_mfa WHERE "userId" = $1`, [users.riley.id]);
     const again = request.agent(app.getHttpServer());

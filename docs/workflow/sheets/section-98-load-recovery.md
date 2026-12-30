@@ -51,10 +51,10 @@
 | Role | Menu | Report a stopped load |
 |---|---|---|
 | Recovery manager | Load recovery. The number counts New and Amounts to approve | New load recovery, on the list |
-| GM, administrators | Dispatch › Load recovery, the same number | the same |
-| Dispatch managers | Dispatch › Load recovery, no number | on the list (from slice 8 also in a driver's menu on Drivers) |
+| GM, administrators | Recovery › Load recovery (its own heading, the user, Dec 30, 2026), the same number | the same |
+| Dispatch managers | Recovery › Load recovery, no number | on the list (from slice 8 also in a driver's menu on Drivers) |
 | Team leads | My team › Load recovery, no number | on the list (from slice 8 also in a driver's menu on Drivers) |
-| Safety | Safety › Load recovery, no number | on the list (from slice 8 also in the menu of the driver's page) |
+| Safety | Recovery › Load recovery, no number | on the list (from slice 8 also in the menu of the driver's page) |
 
 Nothing is added to dashboards or Needs you.
 
