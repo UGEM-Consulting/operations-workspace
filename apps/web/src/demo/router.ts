@@ -5,7 +5,7 @@
 import { demoRole, identityFor, LOAD_RECOVERY_ROLES } from './access.ts';
 import { LOAD_RECOVERY_READERS, readerLoadRecoveries, readerLoadRecovery, readerLoadRecoveryCheck, readerLoadRecoveryOptions, reportedLoad } from './load-recovery-readers.ts';
 import { loadRecoveries, loadRecovery, loadRecoveryAmounts, loadRecoveryCalculation, loadRecoveryEstimate, loadRecoveryCheck, loadRecoveryOptions, startedLoadRecovery } from './load-recovery.ts';
-import { bringBack, dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
+import { bringBack, dispatchDrivers, dispatchSummary, driverOptions, existingAdd, existingCheck, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, returning, reviewDetail, reviewQueue, reviewSummary, unsentInvitation } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
 import { accountRequest, coDriverAnswer, coDriverLines, coDriverReply, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson, staffCoDriverAnswer, staffCoDriverPanel, staffCoDriverSend, withEmailsLeft } from './it.ts';
@@ -330,6 +330,9 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (path === 'co-driver/reply') return json(coDriverReply(body));
   if (path === 'co-driver/note') return json(typeof body.ticketId === 'string' ? { version: (typeof body.version === 'number' ? body.version : 1) + 1 } : { saved: true });
   if (match('co-driver/uses/:id/useful', path)) return json({ useful: body.useful === true, reason: body.useful === true ? null : typeof body.reason === 'string' ? body.reason : null, note: body.useful === true ? null : typeof body.note === 'string' ? body.note : null });
+  // Section 100: Add existing dispatchers checks and adds the rows sent; nothing is kept.
+  if (path === 'dispatch/existing/check') return json(existingCheck(body));
+  if (path === 'dispatch/existing/add') return json(existingAdd(body), 201);
   // Section 98: the form's warnings, and a new one opens a recovery that is there.
   if (path === 'load-recoveries/check') return json(LOAD_RECOVERY_READERS.includes(role) ? readerLoadRecoveryCheck(body, role) : loadRecoveryCheck(body));
   if (path === 'load-recoveries/report') return json(reportedLoad(), 201);

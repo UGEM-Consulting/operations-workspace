@@ -317,6 +317,14 @@ async function signIn(tab, role) {
   const said = await tab.js(`[...document.querySelectorAll('[role=alert]')].map(e => e.textContent.trim()).filter(Boolean).join(' ').slice(0, 120)`);
   return `stopped at ${now}${said ? `: ${said}` : ''}`;
 }
+const CSV = 'first_name,last_name,position,mc,team,job_title,started_on,company_email,ringcentral_number,personal_email,personal_phone,supports,nda_signed_on,sop_signed_on\nCasey,Example,Dispatcher,Northwind Frieght,,,,,,,,,,\nRiley,Example,Dispatcher,Northwind Freight,,,soon,,,,,,,\nAvery,Example,Dispatcher,Northwind Freight,,,,,,,,,,';
+const FORMS = {
+  '/dispatch/announcements': { role: 'DISPATCHER_MANAGER', name: 'New announcement', button: 'New announcement', ready: `!!document.querySelector('dialog[open] textarea')`,
+    fill: { js: `document.querySelector('dialog[open] textarea').focus()`, text: 'Weekly check-in moves to Thursday.' }, filled: `document.querySelector('dialog[open] textarea')?.value === 'Weekly check-in moves to Thursday.'` },
+  '/dispatch/dispatchers': { role: 'DISPATCHER_MANAGER', name: 'Add existing dispatchers', button: 'Add', item: 'Upload a file', ready: `!!document.querySelector('dialog[open] input[type=file]')`,
+    fill: { js: `(() => { const input = document.querySelector('dialog[open] input[type=file]'), files = new DataTransfer(); files.items.add(new File([${JSON.stringify(CSV)}], 'example.csv', { type: 'text/csv' })); input.files = files.files; input.dispatchEvent(new Event('change', { bubbles: true })); })()` },
+    filled: `!!document.querySelector('dialog[open]')?.innerText.includes('Choose what these mean')` },
+};
 async function check(tab, { role, path, width }) {
   // A page that never drew has nothing to measure, which must not read as nothing wrong: once more, then it is a problem.
   const measured = async () => { if (!(await open(tab, role, path, width))) return null; const m = await tab.js(MEASURE), dead = await tab.js(DEAD); return m && dead ? { m, dead } : null; };
@@ -338,6 +346,7 @@ async function check(tab, { role, path, width }) {
   }
   if (path === '/it/tasks') failed = await checkWindow(tab, role, width) || failed;
   if (path === '/load-recovery' && role === 'RECOVERY_MANAGER' && !STAGING) failed = await checkAmounts(tab, role, width) || failed;
+  if (FORMS[path]?.role === role && !STAGING) failed = await checkForm(tab, role, width, path, FORMS[path]) || failed;
   if (failed) {
     const shot = screenshots ? await tab.send('Page.captureScreenshot', { format: 'png' }) : {};
     if (shot.result) writeFileSync(join(out, `${role}_${k}_${width}`.replace(/[^\w@-]+/g, '_') + '.png'), Buffer.from(shot.result.data, 'base64'));
@@ -430,6 +439,41 @@ async function checkAmounts(tab, role, width) {
   await esc(); await until(`${WINDOW}?.innerText.includes('Discard unsaved changes?')`); await press('Discard changes', WINDOW);
   if (!(await until(closed))) { wrong('Discard changes didn’t close the window and let the page scroll'); return true; }
   if (!(await until(`document.activeElement?.textContent.trim() === 'Edit amounts'`))) wrong('after closing, the focus isn’t on Edit amounts');
+  return failed;
+}
+
+/** Section 100: a form that opens in a wide Dialog over its list. It is opened from its button, measured, filled in and measured again;
+ * Esc then asks once, a second Esc changes nothing, and after Discard the focus is back on the button. */
+async function checkForm(tab, role, width, path, { name, button, item = button, ready, fill, filled }) {
+  let failed = false;
+  const until = async (what, ms = 8000) => { for (let t = 0; t < ms; t += 150) { if (await tab.js(what)) return true; await sleep(150); } return !!(await tab.js(what)); };
+  const wrong = what => { add(`form window: ${name}`, `${role} @${width}: ${what}`); failed = true; };
+  const press = async (label, root = 'document') => tab.js(`(() => { const b = [...${root}.querySelectorAll('button,[role=menuitem]')].find(b => b.textContent.trim() === ${JSON.stringify(label)} && !b.disabled && b.checkVisibility()); b?.focus(); b?.click(); return !!b; })()`);
+  const esc = async () => { for (const type of ['keyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await sleep(300); };
+  const WINDOW = `document.querySelector('dialog[open]')`, asks = `!!${WINDOW}?.innerText.includes('Discard unsaved changes?')`, closed = `!${WINDOW} && document.body.style.overflow !== 'hidden'`;
+  if (!(await open(tab, role, path, width))) { wrong('the list didn’t open'); return true; }
+  // On a phone the button may be one item of the list's Add menu.
+  const direct = await until(`[...document.querySelectorAll('main button')].some(b => b.textContent.trim() === ${JSON.stringify(item)} && b.checkVisibility())`, 3000);
+  const opener = direct ? item : button;
+  if (!(await press(opener))) { wrong(`${opener} isn’t on the page`); return true; }
+  // The menu opens on a real press or a key, not on a scripted click.
+  if (!direct) { for (const type of ['keyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await sleep(400); await press(item); }
+  if (!(await until(ready))) { wrong('it didn’t open'); return true; }
+  await sleep(400);
+  failed = await report(tab, role, `${name} window`, width, await tab.js(MEASURE)) || failed;
+  await tab.js(fill.js); if (fill.text) await tab.send('Input.insertText', { text: fill.text });
+  if (!(await until(filled))) { wrong('it couldn’t be filled in'); return true; }
+  await sleep(400);
+  failed = await report(tab, role, `${name} window, filled in`, width, await tab.js(MEASURE)) || failed;
+  await esc();
+  if (!(await until(asks))) { wrong('Esc didn’t ask before closing'); return true; }
+  await esc();
+  if (!(await tab.js(asks))) { wrong('a second Esc closed the window without an answer'); return true; }
+  await press('Keep editing', WINDOW);
+  if (!(await until(`!(${asks}) && (${filled})`))) wrong('Keep editing must keep what was entered');
+  await esc(); await press('Discard changes', WINDOW);
+  if (!(await until(closed))) { wrong('Discard changes didn’t close the window and let the page scroll'); return true; }
+  if (!(await until(`document.activeElement?.textContent.trim() === ${JSON.stringify(opener)}`))) wrong(`after closing, the focus isn’t on ${opener}`);
   return failed;
 }
 

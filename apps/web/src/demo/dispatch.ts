@@ -4,7 +4,8 @@ import type { HistoryEntry, MemberTimeline } from '@/features/dispatch/history';
 import type { PromotionRow } from '@/features/dispatch/promotions';
 import type { DispatchDriverOptions, DispatchDriverRow } from '@/features/dispatch/drivers';
 import type { TeamView } from '@/features/dispatch/my-team';
-import type { ExistingOptions } from '@/features/dispatch/add-existing';
+import type { Added, Checked, ExistingOptions } from '@/features/dispatch/add-existing';
+import type { ExistingRow } from '@/features/dispatch/existing-csv';
 import { BLUEBIRD, DRIVERS, JOB_TITLES, MCS, PEOPLE, TEAMS, at, byId, day, fullName, leads, midday, onLeave, placeOf, staffName, uid, type Person } from './world.ts';
 
 const dispatcherDrivers = (item: Person) => DRIVERS.filter(driver => (driver.coveredBy ?? driver.dispatcherId) === item.id).length || (item.drivers ?? 0);
@@ -287,6 +288,26 @@ export function leadTeam(): TeamView {
     supports: PEOPLE.filter(item => item.position === 'SUPPORT' && dispatchers.some(other => other.id === item.assists?.dispatcherId)).map(item => ({ id: item.id, name: fullName(item), status: item.status, dispatcherId: item.assists?.dispatcherId ?? null,
       since: midday(item.joined), supportType: item.supportType, pending: null, hasApplication: !!item.applicationId, contacts: contacts(item) })),
     requests: [{ id: uid(10, 2), status: 'DECLINED', reason: 'Ready to take on two drivers of his own.', note: 'Let’s look again after the holidays, once he has three months with Jordan.', createdAt: at(-30), decidedAt: at(-28), support: 'Kai Morales' }] };
+}
+
+/** Rows from a file, for Add existing dispatchers: an MC the lists don't have needs a choice, and a start date that isn't one is a problem. */
+const rowsOf = (body: Record<string, unknown>) => (Array.isArray(body.rows) ? body.rows : []) as ExistingRow[];
+function existingRow(row: ExistingRow): Checked['rows'][number] {
+  const known = !row.mc || row.mc === 'No MC yet' || MCS.some(mc => mc.name.toLowerCase() === row.mc!.trim().toLowerCase()), dated = !row.startedOn || !Number.isNaN(Date.parse(row.startedOn));
+  return { row: row.row, name: [row.firstName, row.lastName].filter(Boolean).join(' '), position: /support|updater/i.test(row.position ?? '') ? 'SUPPORT' : 'DISPATCHER', status: !dated ? 'PROBLEM' : known ? 'READY' : 'CHOICE',
+    problems: dated ? [] : [`Started on “${row.startedOn}” isn’t a date.`], sameName: false };
+}
+/** POST dispatch/existing/check: nothing is kept. */
+export function existingCheck(body: Record<string, unknown>): Checked {
+  const from = rowsOf(body), rows = from.map(existingRow), count = (status: string) => rows.filter(row => row.status === status).length;
+  const unknown = from.filter((_, index) => rows[index].status === 'CHOICE');
+  return { rows, choices: [...new Set(unknown.map(row => row.mc!.trim()))].map(text => ({ field: 'mc' as const, text, rows: unknown.filter(row => row.mc!.trim() === text).map(row => row.row) })),
+    counts: { ready: count('READY'), choice: count('CHOICE'), problem: count('PROBLEM'), already: 0 } };
+}
+/** POST dispatch/existing/add: each row added opens someone who is there; nothing is kept. */
+export function existingAdd(body: Record<string, unknown>): Added {
+  const rows = rowsOf(body).map(existingRow), ready = rows.filter(row => row.status === 'READY'), someone = PEOPLE.find(item => item.position === 'DISPATCHER' && item.status !== 'LEFT')!;
+  return { added: ready.length, members: ready.map(row => ({ row: row.row, id: someone.id })), left: rows.filter(row => row.status !== 'READY').map(({ row, name, status, problems }) => ({ row, name, status, problems })) };
 }
 
 /** GET dispatch/existing/options: the lists Add one person picks from (section 58: it opens over Dispatchers). */

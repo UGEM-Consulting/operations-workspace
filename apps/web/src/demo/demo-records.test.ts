@@ -106,6 +106,13 @@ describe('live demo records', () => {
     for (const person of PEOPLE) valid(memberProfileSchema, await read(`dispatch/members/${person.id}`), `profile of ${person.firstName}`);
     valid(paperworkSchema, await read('dispatch/paperwork'), 'paperwork');
     valid(existingOptionsSchema, await read('dispatch/existing/options'), 'add one person options');
+    // Section 100: a file with an MC the lists don't have asks what it means; once chosen, the row is added and the wrong date is left out.
+    const upload = async (path: string, mc: string) => (await demoResponse('POST', path, 'DISPATCHER_MANAGER', JSON.stringify({ rows: [{ row: 2, firstName: 'Casey', lastName: 'Example', mc }, { row: 3, firstName: 'Riley', lastName: 'Example', startedOn: 'soon' }] }))).json();
+    const checked = await upload('dispatch/existing/check', 'Northwind Frieght');
+    assert.deepEqual(checked.counts, { ready: 0, choice: 1, problem: 1, already: 0 });
+    assert.deepEqual(checked.choices, [{ field: 'mc', text: 'Northwind Frieght', rows: [2] }]);
+    const added = await upload('dispatch/existing/add', 'Northwind Freight');
+    assert.equal(added.added, 1); assert.deepEqual(added.left.map((row: { row: number }) => row.row), [3]);
     valid(promotionListSchema, await read('dispatch/promotions'), 'promotions');
     valid(dispatchDriverListSchema, await read('dispatch/drivers'), 'drivers');
     valid(dispatchDriverOptionsSchema, await read('dispatch/drivers/options'), 'driver options');

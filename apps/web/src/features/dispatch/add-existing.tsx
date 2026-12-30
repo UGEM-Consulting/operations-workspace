@@ -1,8 +1,8 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
-import { ArrowLeft, Download, Plus, Upload, UserPlus, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Download, Plus, Upload, UserPlus, X } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Person } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -12,10 +12,11 @@ import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu } from '@/components/ui/dropdown-menu';
 import { Checkbox, Input, RadioGroup, Select, Textarea } from '@/components/ui/field';
 import { PendingHint } from '@/components/ui/pending-hint';
+import { Refusal } from '@/components/ui/refusal';
 import { Badge } from '@/components/ui/status-badge';
+import { Stepper } from '@/components/ui/stepper';
 import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
-import { useUnsavedChanges } from '@/components/shell-context';
 import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import { existingOptionsSchema } from '@/lib/api-schemas';
 import { existingCsv, MAX_ROWS, readExistingFile, TEMPLATE, type ExistingRow, type SharedAction } from './existing-csv';
@@ -39,8 +40,8 @@ function sharedLabel(option: SharedAction, person: string, owner: string, both: 
   const them = both ? 'them' : 'it';
   return option === 'SHARED' ? `Add ${person}, using ${owner}’s (shared)` : option === 'MOVE_SHARED' ? `${person}’s, and ${owner} uses ${them} too` : option === 'MOVE' ? `${person}’s: move ${them} from ${owner}` : `Add ${person} without ${them}`;
 }
-interface Checked { rows: CheckedRow[]; choices: { field: 'mc' | 'team' | 'jobTitle' | 'datAccount' | 'truckstopAccount'; text: string; mc?: string; forSupports?: boolean; rows: number[] }[]; counts: { ready: number; choice: number; problem: number; already: number; noStartDate?: number; noMc?: number; mcFromTeam?: number; wholeTeam?: number; sharedSignIn?: number; left?: number; noLastDay?: number; fill?: number } }
-interface Added { added: number; accounts?: number; filled?: number; members: { row: number; id: string }[]; left: { row: number; name: string; status: Status; problems: string[]; sameName?: boolean; previous?: { field: 'companyEmail' | 'ringCentralNumber'; name: string; until: string | null }[] | null }[] }
+export interface Checked { rows: CheckedRow[]; choices: { field: 'mc' | 'team' | 'jobTitle' | 'datAccount' | 'truckstopAccount'; text: string; mc?: string; forSupports?: boolean; rows: number[] }[]; counts: { ready: number; choice: number; problem: number; already: number; noStartDate?: number; noMc?: number; mcFromTeam?: number; wholeTeam?: number; sharedSignIn?: number; left?: number; noLastDay?: number; fill?: number } }
+export interface Added { added: number; accounts?: number; filled?: number; members: { row: number; id: string }[]; left: { row: number; name: string; status: Status; problems: string[]; sameName?: boolean; previous?: { field: 'companyEmail' | 'ringCentralNumber'; name: string; until: string | null }[] | null }[] }
 const STEPS = ['Upload the file', 'Check the rows', 'Add dispatchers'];
 const key = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 // Independent is a team choice under an MC (no team), never an MC; the API reads it the same in a file's team column.
@@ -58,25 +59,37 @@ function download(name: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' })), link = document.createElement('a');
   link.href = url; link.download = name; link.click(); URL.revokeObjectURL(url);
 }
-function Steps({ current }: { current: number }) {
-  return <ol className="grid gap-2 sm:grid-cols-3" aria-label="Steps">{STEPS.map((label, index) => <li key={label} aria-current={index === current ? 'step' : undefined}
-    className={`rounded-md border px-3 py-2 text-xs ${index === current ? 'border-primary bg-brand-subtle font-semibold text-brand-subtle-foreground' : 'border-border text-muted-foreground'}`}>{index + 1}. {label}</li>)}</ol>;
-}
 function Stat({ label, value }: { label: string; value: number }) {
   return <div className="rounded-lg border bg-card p-4 shadow-xs"><p className="text-xs font-medium text-muted-foreground">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p></div>;
 }
 
-/** Dispatch › Dispatchers › Add existing dispatchers. The browser reads the file; only its rows go to the API, which checks them and keeps only the records. */
-export function AddExisting({ options }: { options: ExistingOptions }) {
-  const router = useRouter(), input = useRef<HTMLInputElement>(null);
+/**
+ * Dispatchers › Upload a file: Add existing dispatchers, in a window over the list (section 100: FormWindowFileScreen, FormWindowCheckScreen,
+ * FormWindowDoneScreen). The browser reads the file; only its rows go to the API, which checks them and keeps only the records.
+ */
+function AddExisting({ onClose }: { onClose: () => void }) {
+  const router = useRouter(), input = useRef<HTMLInputElement>(null), start = useRef<HTMLDivElement>(null);
+  // The lists the choices are made from, read as it opens.
+  const [options, setOptions] = useState<ExistingOptions | null>(null), [unread, setUnread] = useState(''), [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    readApi('dispatch/existing/options').then(found => existingOptionsSchema.parse(found) as unknown as ExistingOptions).then(found => { if (current) setOptions(found); }, failure => { if (current) setUnread(errorMessage(failure, 'Try again in a minute.')); });
+    return () => { current = false; };
+  }, [attempt]);
   const [fileName, setFileName] = useState(''), [rows, setRows] = useState<ExistingRow[]>([]), [checked, setChecked] = useState<Checked | null>(null), [done, setDone] = useState<Added | null>(null);
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [adding, setAdding] = useState(false), [saving, setSaving] = useState(false);
+  // A choice made here: another file asks first. swapping: that question is open.
+  const [touched, setTouched] = useState(false), [swapping, setSwapping] = useState(false);
   const [chosen, setChosen] = useState<Record<number, Match>>({});
-  // Rows checked and choices made are lost on leaving, until they're added.
-  useUnsavedChanges(!!checked && !done, 'Leave without adding the checked rows? Nothing has been saved yet.');
+  // Each step starts at its top, with the focus on what it says; the first keeps the window's title.
+  const step = done ? 2 : checked ? 1 : 0, shown = useRef(step);
+  useEffect(() => { if (shown.current === step) return; shown.current = step; start.current?.focus({ preventScroll: true }); start.current?.scrollIntoView({ block: 'end' }); }, [step]);
+  function startAgain() { setDone(null); setChecked(null); setRows([]); setFileName(''); setChosen({}); setError(''); setTouched(false); setSwapping(false); }
   async function check(next: ExistingRow[]) {
     setBusy(true); setError('');
-    try { setChecked(await mutate<Checked>('dispatch/existing/check', 'POST', { rows: next })); setRows(next); }
+    try { setChecked(await mutate<Checked>('dispatch/existing/check', 'POST', { rows: next })); setRows(next);
+      // The choice just made is often gone from the page, and the focus with it.
+      requestAnimationFrame(() => { if (document.activeElement === document.body) start.current?.focus({ preventScroll: true }); }); }
     catch (failure) { setError(errorMessage(failure, 'Unable to check the rows. Your file hasn’t been saved.')); }
     finally { setBusy(false); }
   }
@@ -91,26 +104,28 @@ export function AddExisting({ options }: { options: ExistingOptions }) {
   function choose(choice: Checked['choices'][number], value: string) {
     if (!value) return;
     const field = choice.field === 'mc' ? 'mc' : choice.field === 'team' ? 'team' : choice.field === 'datAccount' || choice.field === 'truckstopAccount' ? choice.field : 'jobTitle';
-    void check(rows.map(row => !choice.rows.includes(row.row) ? row : value === NO_MC ? { ...row, mc: NO_MC, team: '' } : { ...row, [field]: value }));
+    change(rows.map(row => !choice.rows.includes(row.row) ? row : value === NO_MC ? { ...row, mc: NO_MC, team: '' } : { ...row, [field]: value }));
   }
+  /** A choice: the rows are checked again with it. */
+  function change(next: ExistingRow[]) { setTouched(true); void check(next); }
   async function add() {
-    setBusy(true); setError('');
+    setBusy(true); setSaving(true); setError('');
     try {
       const result = await mutate<Added>('dispatch/existing/add', 'POST', { rows, sourceName: fileName });
       setDone(result); setAdding(false); router.refresh();
     } catch (failure) { setError(errorMessage(failure, 'Unable to add them. Nothing was saved.')); setAdding(false); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setSaving(false); }
   }
   /** What to do with a row that matches someone recorded: Skip clears the choice, and the row is checked again. */
   function decide(row: number, match: Match, value: string) {
     setChosen(current => { const next = { ...current }; if (value === 'SKIP') delete next[row]; else next[row] = match; return next; });
-    void check(rows.map(item => item.row !== row ? item : { ...item, alreadyAction: value === 'FILL' || value === 'CAME_BACK' || value === 'ACCOUNT' ? value : undefined, differentPerson: value === 'DIFFERENT' ? true : undefined }));
+    change(rows.map(item => item.row !== row ? item : { ...item, alreadyAction: value === 'FILL' || value === 'CAME_BACK' || value === 'ACCOUNT' ? value : undefined, differentPerson: value === 'DIFFERENT' ? true : undefined }));
   }
   /** Someone else's email or number: the row is checked again with the choice, or without one to skip it. */
-  function share(row: number, value: string) { void check(rows.map(item => item.row !== row ? item : { ...item, sharedAction: value ? value as SharedAction : undefined })); }
+  function share(row: number, value: string) { change(rows.map(item => item.row !== row ? item : { ...item, sharedAction: value ? value as SharedAction : undefined })); }
   const sharedRows = (checked?.rows ?? []).flatMap(row => row.shared ? [{ ...row, shared: row.shared }] : []);
   const previousRows = (checked?.rows ?? []).flatMap(row => row.previous?.length ? [{ ...row, previous: row.previous }] : []);
-  function previousChoice(row: number, value: string) { void check(rows.map(item => item.row !== row ? item : { ...item, previousOwnerAction: value ? value as 'WITHOUT' | 'CONFIRMED' : undefined })); }
+  function previousChoice(row: number, value: string) { change(rows.map(item => item.row !== row ? item : { ...item, previousOwnerAction: value ? value as 'WITHOUT' | 'CONFIRMED' : undefined })); }
   const matched = (checked?.rows ?? []).flatMap(row => { const match = row.match ?? chosen[row.row]; return match ? [{ ...row, match }] : []; });
   const choiceOf = (row: number) => { const item = rows.find(entry => entry.row === row); return item?.alreadyAction ?? (item?.differentPerson && chosen[row] ? 'DIFFERENT' : 'SKIP'); };
   const leaving = checked?.rows.filter(row => row.left && row.status === 'READY' && !chosen[row.row]) ?? [];
@@ -120,17 +135,20 @@ export function AddExisting({ options }: { options: ExistingOptions }) {
   const tones: Record<Status, 'danger' | 'neutral' | 'warning' | 'success'> = { PROBLEM: 'danger', ALREADY: 'neutral', CHOICE: 'warning', READY: 'success' };
   const labels: Record<Status, string> = { PROBLEM: 'Problem', ALREADY: 'Already here', CHOICE: 'Needs a choice', READY: 'Ready' };
 
-  if (done) return <div className="space-y-6">
-    <Steps current={2} />
-    <Alert tone="success" title={`Added ${plural(done.added, 'person', 'people')}${done.filled ? `, filled in ${done.filled}` : ''}${done.accounts ? `, ${plural(done.accounts, 'account', 'accounts')} at other companies` : ''}`}><p>People who work here are Active and people who left are under the Left tab. Nobody was messaged, and IT was asked only to close the accounts you ticked.</p></Alert>
+  const doneView = done && <div className="space-y-6">
+    <Stepper label="Steps" steps={STEPS} current={2} />
+    <div ref={start} tabIndex={-1} className="outline-none"><Alert tone="success" title={`Added ${plural(done.added, 'person', 'people')}${done.filled ? `, filled in ${done.filled}` : ''}${done.accounts ? `, ${plural(done.accounts, 'account', 'accounts')} at other companies` : ''}`}><p>People who work here are Active and people who left are under the Left tab. Nobody was messaged, and IT was asked only to close the accounts you ticked.</p></Alert></div>
+    {/* The same page behind with other filters, so the window has to close itself. */}
+    <div className="flex flex-wrap gap-2"><Button asChild variant="outline"><Link href="/dispatch/dispatchers?status=LEFT" onClick={onClose}>See who left</Link></Button><Button asChild variant="outline"><Link href="/dispatch/dispatchers?status=MISSING" onClick={onClose}>See missing details</Link></Button><Button variant="outline" onClick={startAgain}>Upload another file</Button></div>
     {done.left.length > 0 && <Card><CardHeader title={`${done.left.length} ${done.left.length === 1 ? 'row' : 'rows'} left out`} description="Correct these and upload them again. Rows already added show as Already here." />
-      <Table caption="Rows left out" rows={done.left} rowKey={row => String(row.row)} columns={[{ key: 'row', label: 'Row', nowrap: true, cell: row => row.row }, { key: 'name', label: 'Person', primary: true, cell: row => row.name || 'No name' }, { key: 'why', label: 'Why', cell: row => row.problems.join(' ') || 'It still needs a choice.' }]} /></Card>}
-    <div className="flex flex-wrap gap-2"><Button asChild><Link href="/dispatch/dispatchers?status=PAPERWORK">Go to Paperwork</Link></Button><Button asChild variant="outline"><Link href="/dispatch/dispatchers?status=LEFT">See who left</Link></Button><Button asChild variant="outline"><Link href="/dispatch/dispatchers?status=MISSING">See missing details</Link></Button><Button variant="outline" onClick={() => { setDone(null); setChecked(null); setRows([]); setFileName(''); setChosen({}); }}>Upload another file</Button></div>
+      <Table className="mt-3 border-t border-border" caption="Rows left out" rows={done.left} rowKey={row => String(row.row)} columns={[{ key: 'row', label: 'Row', nowrap: true, cell: row => row.row }, { key: 'name', label: 'Person', primary: true, cell: row => row.name || 'No name' }, { key: 'why', label: 'Why', cell: row => row.problems.join(' ') || 'It still needs a choice.' }]} /></Card>}
   </div>;
 
-  if (checked) return <div className="space-y-6">
-    <p className="text-sm text-muted-foreground">{fileName}, {checked.rows.length} {checked.rows.length === 1 ? 'row' : 'rows'}. Nothing is saved yet.</p>
-    <Steps current={1} />
+  const addWords = checked ? `Add ${plural(checked.counts.ready, 'person', 'people')}${checked.counts.fill ? `, fill in ${checked.counts.fill}` : ''}` : '';
+  const checkView = checked && options && <div className="space-y-6">
+    <Stepper label="Steps" steps={STEPS} current={1} />
+    <div className="flex flex-wrap items-center justify-between gap-3"><div ref={start} tabIndex={-1} className="min-w-0 text-sm text-muted-foreground outline-none wrap-anywhere">{fileName}, {plural(checked.rows.length, 'row')}.</div>
+      <Button size="sm" variant="outline" className="max-sm:min-h-10" disabled={busy} onClick={() => touched ? setSwapping(true) : startAgain()}><Upload aria-hidden="true" className="size-4" />Upload a different file</Button></div>
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-4"><Stat label="Ready to add" value={checked.counts.ready} /><Stat label="Need a choice" value={checked.counts.choice} /><Stat label="Have a problem" value={checked.counts.problem} /><Stat label="Already here" value={checked.counts.already} /></div>
     {!!checked.counts.left && <Alert tone="info" title={`${plural(checked.counts.left, 'person who left', 'people who left')} will be added as Left`}><p>They show under the Left tab with the reason from the file. Nobody is messaged and they get no sign-in.{checked.counts.noLastDay ? ` ${checked.counts.noLastDay} ${checked.counts.noLastDay === 1 ? 'has' : 'have'} no last day; you can add it on their page.` : ''}</p></Alert>}
     {(!!checked.counts.noStartDate || !!checked.counts.noMc || !!checked.counts.mcFromTeam) && <Alert tone="info" title={missingNote(checked.counts).title}><p>{missingNote(checked.counts).body}</p></Alert>}
@@ -159,7 +177,7 @@ export function AddExisting({ options }: { options: ExistingOptions }) {
         { key: 'why', label: 'Why they left', cell: row => fileRow(row.row)?.leftReason || <span className="text-muted-foreground">—</span> },
         { key: 'it', label: 'Ask IT to close their accounts', cell: row => row.hasAccounts ? <Checkbox label="Ask IT" checked={!!fileRow(row.row)?.askIt} disabled={busy}
           description={[fileRow(row.row)?.companyEmail && 'Company email', fileRow(row.row)?.ringCentralNumber && 'number', (fileRow(row.row)?.datEmail || fileRow(row.row)?.truckstopEmail) && 'load board sign-in'].filter(Boolean).join(', ').replace(/^./, letter => letter.toUpperCase()) + ' recorded'}
-          onChange={event => { const ask = event.target.checked; setRows(list => list.map(item => item.row === row.row ? { ...item, askIt: ask || undefined } : item)); }} /> : <span className="text-[13px] text-muted-foreground">No accounts recorded</span> }]} /></Card>}
+          onChange={event => { const ask = event.target.checked; setTouched(true); setRows(list => list.map(item => item.row === row.row ? { ...item, askIt: ask || undefined } : item)); }} /> : <span className="text-[13px] text-muted-foreground">No accounts recorded</span> }]} /></Card>}
     {sharedRows.length > 0 && <Card><CardHeader title="Someone else’s email or number" description="These rows name a different person but use an email or number already recorded. Choose for each; a row without a choice is skipped." />
       <ul className="mt-3 divide-y divide-border border-t border-border">{sharedRows.map(row => {
         const first = row.name.split(' ')[0] || 'them', owner = row.shared.owners[0], both = row.shared.owners.flatMap(item => item.fields).length > 1;
@@ -190,19 +208,15 @@ export function AddExisting({ options }: { options: ExistingOptions }) {
       <Table className="mt-3 border-t border-border" caption="Rows with a problem or already recorded" rows={lookAt} rowKey={row => String(row.row)} columns={[
         { key: 'row', label: 'Row', nowrap: true, cell: row => row.row },
         { key: 'person', label: 'Person', primary: true, cell: row => <Person name={row.name || 'No name'} secondary={row.position === 'SUPPORT' ? supportName(row) : 'Dispatcher'} /> },
-        { key: 'why', label: 'What’s wrong', cell: row => <>{row.problems.join(' ')}{row.sameName && <Button size="sm" variant="ghost" className="ml-1" disabled={busy} onClick={() => void check(rows.map(item => item.row === row.row ? { ...item, differentPerson: true } : item))}>They’re different people</Button>}</> },
+        { key: 'why', label: 'What’s wrong', cell: row => <>{row.problems.join(' ')}{row.sameName && <Button size="sm" variant="ghost" className="ml-1" disabled={busy} onClick={() => change(rows.map(item => item.row === row.row ? { ...item, differentPerson: true } : item))}>They’re different people</Button>}</> },
         { key: 'status', label: 'Status', cell: row => <Badge label={labels[row.status]} tone={tones[row.status]} /> }]} /></Card>}
     {(checked.counts.choice > 0 || checked.counts.problem > 0) && <Alert tone="info" title="You don’t have to fix everything now"><p>You can add the rows that are ready, then correct the others and upload them again. A row already added shows as Already here.</p></Alert>}
-    <Notice message={error} error /><PendingHint pending={busy} />
-    <div className="flex flex-wrap justify-between gap-3"><Button variant="ghost" disabled={busy} onClick={() => { setChecked(null); setRows([]); setError(''); }}><ArrowLeft aria-hidden="true" className="size-4" />Upload a different file</Button>
-      <Button disabled={busy || !(checked.counts.ready + (checked.counts.fill ?? 0))} onClick={() => setAdding(true)}><Plus aria-hidden="true" className="size-4" />Add {plural(checked.counts.ready, 'person', 'people')}{checked.counts.fill ? `, fill in ${checked.counts.fill}` : ''}</Button></div>
-    {adding && <Dialog open onClose={() => setAdding(false)} busy={busy} title={`Add ${plural(checked.counts.ready, 'person', 'people')}${checked.counts.fill ? `, fill in ${checked.counts.fill}` : ''}?`} description={`${checked.counts.left ? 'People who left are added as Left; everyone else is Active straight away. ' : 'They become Active straight away, '}with no application and no IT setup, and nobody is messaged. Rows that aren’t ready are left out.`}
-      actions={<Button disabled={busy} onClick={() => void add()}>{busy ? 'Adding…' : 'Add them'}</Button>}><PendingHint pending={busy} /><p className="text-sm text-muted-foreground">Paper dates you entered confirm that signed copies are on file with the company.</p></Dialog>}
+    <Refusal message={error} /><PendingHint pending={busy} />
   </div>;
 
-  return <div className="space-y-6">
-    <Steps current={0} />
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
+  const fileView = <div className="space-y-6">
+    <div ref={start} tabIndex={-1} className="outline-none"><Stepper label="Steps" steps={STEPS} current={0} /></div>
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
       <Card><CardHeader title="Upload your list" description="For people already working here, or who worked here before. Add MCs and teams first, in Admin › Lists and Dispatch › Teams. Nothing is saved until you confirm on the last step, and the file itself is never kept." />
         <CardBody className="space-y-4">
           <div className="rounded-md border border-dashed border-border-strong p-6 text-center">
@@ -210,7 +224,7 @@ export function AddExisting({ options }: { options: ExistingOptions }) {
             <Button disabled={busy} onClick={() => input.current?.click()}><Upload aria-hidden="true" className="size-4" />{busy ? 'Checking…' : 'Choose a CSV file'}</Button>
             <p className="mt-2 text-[13px] text-muted-foreground">CSV · up to {MAX_ROWS} rows. One row per person. Use the template so the columns match.</p>
           </div>
-          <Notice message={error} error /><PendingHint pending={busy} />
+          <Refusal message={error} /><PendingHint pending={busy} />
           <Button variant="outline" onClick={() => download('existing-dispatchers-template.csv', TEMPLATE)}><Download aria-hidden="true" className="size-4" />Download template</Button>
         </CardBody></Card>
       <Card><CardHeader title="What goes in the file" /><CardBody className="space-y-3">
@@ -222,17 +236,35 @@ export function AddExisting({ options }: { options: ExistingOptions }) {
         <p className="text-[13px] text-muted-foreground">No SSNs, ID numbers, birth dates or pay.</p></CardBody></Card>
     </div>
   </div>;
+
+  // Rows checked and choices made are lost on leaving, until they're added.
+  const unsaved = !!checked && !done;
+  return <>
+    <Dialog open size="wide" focusTitle title="Add existing dispatchers" onClose={onClose} busy={saving} changed={unsaved} protectChanges={unsaved} onAsk={() => { setAdding(false); setSwapping(false); }} closeLabel={done ? 'Close' : undefined}
+      description={done ? fileName : checked ? 'Nothing is saved yet.' : 'For people who work here now, added as Active, and for people who left, added as Left. No application and no IT setup, and nobody is messaged.'}
+      actions={done ? <Button asChild className="max-sm:w-full"><Link href="/dispatch/dispatchers?status=PAPERWORK" onClick={onClose}>Go to Paperwork</Link></Button>
+        : checked ? <Button disabled={busy || !(checked.counts.ready + (checked.counts.fill ?? 0))} onClick={() => setAdding(true)}><Plus aria-hidden="true" className="size-4" />{addWords}</Button> : undefined}>
+      {doneView || checkView || (options ? fileView : unread ? <div className="space-y-4"><Alert tone="danger" title="The lists couldn’t be loaded"><p>{unread}</p></Alert><Button type="button" variant="outline" onClick={event => { event.currentTarget.closest('dialog')?.querySelector('h2')?.focus(); setUnread(''); setAttempt(attempt + 1); }}>Try again</Button></div>
+        : <p role="status" className="text-sm text-muted-foreground">Loading the lists…</p>)}
+    </Dialog>
+    {adding && checked && <Dialog open onClose={() => setAdding(false)} busy={busy} title={`${addWords}?`} description={`${checked.counts.left ? 'People who left are added as Left; everyone else is Active straight away. ' : 'They become Active straight away, '}with no application and no IT setup, and nobody is messaged. Rows that aren’t ready are left out.`}
+      actions={<Button disabled={busy} onClick={() => void add()}>{busy ? 'Adding…' : 'Add them'}</Button>}><PendingHint pending={busy} /><p className="text-sm text-muted-foreground">Paper dates you entered confirm that signed copies are on file with the company.</p></Dialog>}
+    {swapping && <Dialog open size="sm" focusTitle onClose={() => setSwapping(false)} title="Upload a different file?" description="The choices you made here are lost. Nothing has been saved." actions={<Button onClick={startAgain}>Upload a different file</Button>}>{null}</Dialog>}
+  </>;
 }
 
 /**
  * Dispatchers' two ways in (DispatchersAddChoiceScreen, section 58): Add one person opens the form over the list and then
- * their page; Upload a file goes to the import page. On a phone they are one Add button with a menu.
+ * their page; Upload a file opens Add existing dispatchers over it. On a phone they are one Add button with a menu.
  */
 export function AddDispatcherActions() {
   const router = useRouter(), toast = useToast();
   // The lists the form picks from load each time it opens, so a failure never hides Upload a file, most visits never ask, and
   // a team added or an MC archived meanwhile shows when it opens again.
-  const [options, setOptions] = useState<ExistingOptions | null>(null), [opening, setOpening] = useState(false), [one, setOne] = useState(false);
+  const [options, setOptions] = useState<ExistingOptions | null>(null), [opening, setOpening] = useState(false), [one, setOne] = useState(false), [file, setFile] = useState(false);
+  // A phone's menu item is gone once it's chosen, so closing goes back to the menu's button.
+  const menu = useRef<HTMLDivElement>(null);
+  function closed() { requestAnimationFrame(() => { const button = menu.current?.querySelector('button'); if (button?.checkVisibility()) button.focus(); }); }
   async function openOne() {
     setOpening(true);
     try { setOptions(existingOptionsSchema.parse(await readApi('dispatch/existing/options')) as unknown as ExistingOptions); setOne(true); }
@@ -241,13 +273,14 @@ export function AddDispatcherActions() {
   }
   return <>
     <div className="flex gap-2 max-sm:hidden">
-      <Button asChild variant="outline"><Link href="/dispatch/dispatchers/add"><Upload aria-hidden="true" className="size-4" />Upload a file</Link></Button>
+      <Button variant="outline" onClick={() => setFile(true)}><Upload aria-hidden="true" className="size-4" />Upload a file</Button>
       <Button disabled={opening} onClick={() => void openOne()}><Plus aria-hidden="true" className="size-4" />{opening ? 'Opening…' : 'Add one person'}</Button>
     </div>
-    <DropdownMenu className="sm:hidden" triggerIcon={Plus} triggerLabel="Add" align="end" items={[
+    <div ref={menu} className="sm:hidden"><DropdownMenu triggerIcon={Plus} triggerLabel="Add" align="end" items={[
       { label: 'Add one person', icon: UserPlus, disabled: opening, onSelect: () => void openOne() },
-      { label: 'Upload a file', icon: Upload, onSelect: () => router.push('/dispatch/dispatchers/add') }]} />
-    {one && options && <AddOne options={options} onClose={() => { setOne(false); setOptions(null); }} onAdded={(id, left, position) => { toast({ title: `${position} added`, description: left ? 'Added as Left. Nobody was messaged.' : 'They’re Active now. Nobody was messaged.' }); router.push(`/dispatch/dispatchers/${id}`); }} />}
+      { label: 'Upload a file', icon: Upload, onSelect: () => setFile(true) }]} /></div>
+    {file && <AddExisting onClose={() => { setFile(false); closed(); }} />}
+    {one && options && <AddOne options={options} onClose={() => { setOne(false); setOptions(null); closed(); }} onAdded={(id, left, position) => { toast({ title: `${position} added`, description: left ? 'Added as Left. Nobody was messaged.' : 'They’re Active now. Nobody was messaged.' }); router.push(`/dispatch/dispatchers/${id}`); }} />}
   </>;
 }
 
