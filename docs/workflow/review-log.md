@@ -2489,3 +2489,6 @@ From S99 slice 7 (Dec 30):
 | Dec 30 | S101 slice 2 | ux | accessibility | Should fix | S101-2-3: the notes on whose an email or number is or was weren't read out (older than the slice) | fixed |
 | Dec 30 | S101 slice 2 | engineer, ux | missing-state | Later | S101-2-4: "different people" could stand under a refusal it doesn't answer | fixed |
 | Dec 30 | S101 slice 2 | ux | accessibility | Later | S101-2-5: a small answer button on a phone; a group's description not linked to the group | fixed |
+| Dec 30 | S101 slice 2 | staging test | wording | Should fix | S101-2-6: two people with the same first name couldn't be told apart in "Whose is it?" (older than the slice) | fixed |
+| Dec 30 | S101 slice 2 | staging test | wording | Should fix | S101-2-7: a form for one person or driver said "This row is left out", a file's words (older than the slice) | fixed |
+| Dec 30 | S101 slice 2 | staging check | missing-state | Later | S101-2-8: once, a setup clicked on IT tasks (GM, 390px) did not open its window within 45 seconds; opened 6 of 6 times when tried again, cause not known, page not touched by this slice | open, watch the next staging check |

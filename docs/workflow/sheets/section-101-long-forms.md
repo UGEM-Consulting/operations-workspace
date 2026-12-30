@@ -1,6 +1,6 @@
 ## Section 101: One layout for long forms
 
-**Status:** approved Dec 30, 2026 with its two defaults. Slice 1 built Dec 30, 2026, on dev. Slice 2 built Dec 30, 2026, not merged.
+**Status:** approved Dec 30, 2026 with its two defaults. Slice 1 built Dec 30, 2026, on dev. Slice 2 built Dec 30, 2026, on dev and tested on staging. Neither is on main.
 
 **Why:** the user asked why New load recovery opens in a small window, and why each new form is laid out again. The workspace has one shared window (Dialog), but no rule for its width and no shared layout for a long form, so a form nobody chose a width for gets 560px. New load recovery shows about 20 fields that way.
 

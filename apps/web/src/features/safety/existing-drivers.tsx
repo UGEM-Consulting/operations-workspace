@@ -12,6 +12,7 @@ import { useToast } from '@/components/ui/toast';
 import { PageCrumb } from '@/components/shell-context';
 import { PageHeader } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
+import { forOnePerson } from '@/lib/one-row';
 import { CsvImport, type Added, type ImportSetup } from './csv-import';
 import { useToday } from './driver-documents';
 import { driverTypes, licenseTypes, US_STATES, workAuthorizationTypes } from './types';
@@ -76,7 +77,7 @@ function AddOne({ options, onClose, onAdded }: { options: ExistingDriverOptions;
         workPermitExpiresOn: data.workPermitExpiresOn, lastReviewOn: data.lastReviewOn, unit: data.unit ? `@${data.unit}` : '', mc: at(mcId), dispatcher: mcId ? at(data.dispatcher) : '' };
       const result = await mutate<{ drivers: { row: number; id: string }[]; left: { problems: string[] }[] }>('safety/drivers/existing/add', 'POST', { rows: [row] });
       if (result.drivers[0]) onAdded(result.drivers[0].id);
-      else setError(result.left[0]?.problems.join(' ') || 'Check the details and try again.');
+      else setError(forOnePerson(result.left[0]?.problems) || 'Check the details and try again.');
     } catch (failure) { setError(errorMessage(failure, 'Unable to add them. Your entries have been kept.')); }
     finally { setBusy(false); }
   }

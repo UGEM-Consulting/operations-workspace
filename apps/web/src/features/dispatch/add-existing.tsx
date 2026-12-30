@@ -21,6 +21,7 @@ import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import { existingOptionsSchema } from '@/lib/api-schemas';
+import { forOnePerson } from '@/lib/one-row';
 import { existingCsv, MAX_ROWS, readExistingFile, TEMPLATE, type ExistingRow, type SharedAction } from './existing-csv';
 import { PreviousOwnerWarning, type PreviousOwnerItem, useAccountOwners } from './shared-accounts';
 import { supportName } from './types';
@@ -326,6 +327,8 @@ function AddOne({ options, onClose, onAdded }: { options: ExistingOptions; onClo
   const formerItems = lookedUp.length ? lookedUp : checkedPrevious?.key === typedKey ? checkedPrevious.items : [], former = formerItems.length > 0;
   const formerConfirmed = confirmedFor === typedKey, setFormerConfirmed = (value: boolean) => { setConfirmedFor(value ? typedKey : null); setUnanswered(null); };
   const them = holderFields.length > 1 ? 'them' : 'it', person = typed.firstName.trim() || 'this person', holderFirst = holder?.name.split(' ')[0] ?? '';
+  // Two people with the same first name are told apart by their full names.
+  const alike = holderFirst.toLowerCase() === person.toLowerCase(), mine = alike ? `${person} ${typed.lastName.trim()}`.trim() : person, theirs = alike ? holder?.name ?? '' : holderFirst;
   // Someone who left may have last worked at an MC or team archived since, or at an MC now kept for accounts only.
   const allMcs = [...options.mcs.map(item => ({ ...item, archived: false, accountsOnly: false })), ...(options.accountsOnlyMcs ?? []).map(item => ({ ...item, archived: false, accountsOnly: true })),
     ...(options.archivedMcs ?? []).map(item => ({ ...item, archived: true, accountsOnly: false }))];
@@ -356,7 +359,7 @@ function AddOne({ options, onClose, onAdded }: { options: ExistingOptions; onClo
           // It waits for IT's confirmation of an email or number someone who left had: say so, with the tick.
           setCheckedPrevious({ key: typedKey, items: previous.map(item => ({ kind: item.field === 'companyEmail' ? 'EMAIL' as const : 'RINGCENTRAL' as const, former: { id: '', name: item.name, until: item.until } })) });
           setUnanswered(checkWithIt);
-        } else setError(skipped?.problems.join(' ') || 'Check the MC, team and job title against the lists.');
+        } else setError(forOnePerson(skipped?.problems) || 'Check the MC, team and job title against the lists.');
         setSameName(!!skipped?.sameName);
       }
     } catch (failure) { setError(errorMessage(failure, 'Unable to add them. Your entries have been kept.')); }
@@ -406,14 +409,14 @@ function AddOne({ options, onClose, onAdded }: { options: ExistingOptions; onClo
         {/* Always there, so whose it is or was is read out when it's found, without the questions under it. */}
         <p role="status" className="sr-only">{[holder && `${holder.name} has this ${fieldsWord(holderFields)} on their record.`, ...formerItems.map(item => `This ${item.kind === 'EMAIL' ? 'email' : 'number'} was ${item.former.name}’s.`)].filter(Boolean).join(' ')}</p>
         {holder && <div ref={unanswered?.about === 'holder' ? question : undefined} className="space-y-4 sm:col-span-2">
-          <Alert tone="warning" title={`${holder.name} has this ${fieldsWord(holderFields)} on their record`}><p>{movable ? `If ${holderFields.length > 1 ? 'they’re' : 'it’s'} ${person}’s, move ${them}. Nothing is retyped and ${holderFirst}’s history keeps the change.` : 'It’s from IT’s records, so it can’t be moved here.'}</p></Alert>
+          <Alert tone="warning" title={`${holder.name} has this ${fieldsWord(holderFields)} on their record`}><p>{movable ? `If ${holderFields.length > 1 ? 'they’re' : 'it’s'} ${mine}’s, move ${them}. Nothing is retyped and ${theirs}’s history keeps the change.` : 'It’s from IT’s records, so it can’t be moved here.'}</p></Alert>
           {unanswered?.about === 'holder' && <Notice message={unanswered.words} error />}
           <RadioGroup name="sharedAction" label={`Whose ${holderFields.length > 1 ? 'are they' : 'is it'}?`} cards value={sharedAction} onChange={value => { setSharedAction(value as SharedAction); setUnanswered(null); }} options={[
-            ...(movable ? [{ value: 'MOVE_SHARED', label: `${person}’s, and ${holderFirst} uses ${them} too`, description: `Move to ${person} and record ${holderFirst} as using ${them}, shared.` },
-              { value: 'MOVE', label: `${person}’s, and ${holderFirst} doesn’t use ${them}`, description: `Move to ${person}. ${holderFirst}’s record is left without ${them}.` }] : []),
-            { value: 'SHARED', label: `${holderFirst}’s, and ${person} uses ${them} too`, description: 'Recorded as shared: it stays where it is, and both pages say who else uses it.' },
-            { value: 'WITHOUT', label: `${holderFirst}’s only`, description: `Leave ${them} with ${holderFirst} and add ${person} without ${them}.` }]} />
-          <p className="text-[13px] text-muted-foreground">If they’re the same person, close this and use Correct details on {holderFirst}’s page instead.</p>
+            ...(movable ? [{ value: 'MOVE_SHARED', label: `${mine}’s, and ${theirs} uses ${them} too`, description: `Move to ${mine} and record ${theirs} as using ${them}, shared.` },
+              { value: 'MOVE', label: `${mine}’s, and ${theirs} doesn’t use ${them}`, description: `Move to ${mine}. ${theirs}’s record is left without ${them}.` }] : []),
+            { value: 'SHARED', label: `${theirs}’s, and ${mine} uses ${them} too`, description: 'Recorded as shared: it stays where it is, and both pages say who else uses it.' },
+            { value: 'WITHOUT', label: `${theirs}’s only`, description: `Leave ${them} with ${theirs} and add ${mine} without ${them}.` }]} />
+          <p className="text-[13px] text-muted-foreground">If they’re the same person, close this and use Correct details on {theirs}’s page instead.</p>
         </div>}
         {former && <div ref={unanswered?.about === 'former' ? question : undefined} className="space-y-3 sm:col-span-2"><PreviousOwnerWarning firstName={person} items={formerItems} confirmed={formerConfirmed} onChange={setFormerConfirmed} />
           {unanswered?.about === 'former' && <Notice message={unanswered.words} error />}</div>}
