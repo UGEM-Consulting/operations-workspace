@@ -61,7 +61,7 @@ Two more windows show over 12 fields at once, both at 720px:
 | Add one person | Person (names, working here now), Work (position, dates, MC, team, job title, or whom they assist), Names | Accounts, Contact, Signed documents |
 | Add one existing driver | Driver, with the note on what never to type | From the paper file, Working now |
 
-Only places change here too. "They're different people, add them" stands under the refusal it answers, above the groups. A refusal said twice takes the focus again.
+Only places change here too. "They're different people, add them" stands under the refusal it answers, above the groups. A refusal said twice takes the focus again. A question about an email or number that nobody answered is said beside it and takes the focus, not at the top.
 
 ### Not included
 - Adding older recoveries, one by one or from a spreadsheet: it needs its own approval.
