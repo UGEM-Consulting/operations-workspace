@@ -299,6 +299,9 @@ describe('live demo records', () => {
       assert.deepEqual(own.closing!.values.filter(value => value.value === own.value).map(value => [value.read, value.state]), [['OFF', 'SUSPENDED']]);
       const inRc = rcCompareSchema.parse(await read('ringcentral/compare', role)), red = inGoogle.rows.filter(row => row.kind === 'LEFT_ACTIVE').length + inRc.rows.filter(row => row.kind === 'LEFT_ENABLED').length;
       assert.equal(says.lists[0].rows.length, red); assert.equal(says.counts.stillOn + says.counts.marked, red);
+      // Slice 8: one of someone who hasn't left yet, one replaced and on (Matching there, listed in Records to correct), one replaced and off, and a sign-in with a leaver's email.
+      assert.equal(says.counts.leaving, 1); assert.deepEqual(list.accounts.filter(account => account.aside).map(account => { const line = by.get(`${account.kind}:${account.kind === 'EMAIL' ? account.value : account.value.replace(/\D/g, '')}`)!; return [account.aside!.why, line.state, line.list]; }).sort(), [['REPLACED', 'ON', 'FIX'], ['REPLACED', 'SUSPENDED', null], ['TURNED_OFF', 'ON', 'STILL_ON']]);
+      assert.deepEqual(inRc.rows.filter(row => row.aside).map(row => [row.kind, row.aside]), [['MATCHING', 'REPLACED']]); assert.ok(says.signIns!.length === 1 && says.lists[2].rows.some(row => row.id === says.signIns![0].id));
       const ids = new Set([...list.accounts.map(account => `${account.kind}:${account.kind === 'EMAIL' ? account.value : account.value.replace(/\D/g, '').slice(-10)}`), ...says.extras.map(extra => extra.id), ...list.seats.map(seat => seat.id), ...list.boards.map(board => board.id)]);
       for (const row of says.lists.flatMap(entry => entry.rows)) assert.ok(ids.has(row.id), row.id);
       for (const id of says.lists[1].rows.filter(row => row.type === 'ACCOUNT').map(row => row.id)) assert.ok(by.get(id)?.unread, id);

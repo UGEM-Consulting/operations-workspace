@@ -1,6 +1,6 @@
 import type { TurningOff } from '../../lib/api-schemas.ts';
 import { dayLabel } from '../../lib/navigation.ts';
-import { showAccount, whose } from '../it/register-words.ts';
+import { showAccount, whose, whoWords } from '../it/register-words.ts';
 
 // Section 99, slice 3: the words of the window before a connection's checks go off, or it is removed. The API counts, by the
 // register's own rows; this only words it.
@@ -13,7 +13,7 @@ const day = (value: string, year: number) => dayLabel(value, !value.startsWith(S
 /** The red part's title; a read more than 24 hours old gives its date after it. */
 export function stillOnTitle({ counts, since }: TurningOff): string {
   const one = counts.stillOn === 1, be = since ? one ? 'was' : 'were' : one ? 'is' : 'are';
-  return `${counts.stillOn} ${one ? 'account' : 'accounts'} ${be} still on for ${one ? 'someone' : 'people'} who left${since ? ', at the last read, ' : ''}`;
+  return `${counts.stillOn} ${one ? 'account' : 'accounts'} ${be} still on for ${whoWords(counts.stillOn, counts.leaving)}${since ? ', at the last read, ' : ''}`;
 }
 /** What to do first. used: a row names someone here who still uses it; unnamed: some have no line here, so only the register can say. */
 export function stillOnText(service: Service, { counts, since, stillOn }: TurningOff): string {
@@ -24,12 +24,12 @@ export function stillOnText(service: Service, { counts, since, stillOn }: Turnin
 /** One account still on: whose it was, then what else to know before turning it off. */
 export function rowWords(row: Row, year = new Date().getFullYear()): { value: string; who: string; lines: string[] } {
   const users = row.users.length ? `${list(row.users)} still ${row.users.length === 1 ? 'uses' : 'use'}` : '', theirs = row.people[0] ? whose(first(row.people[0].name)) : 'Their';
-  const why = row.why === 'REMOVAL' ? 'IT’s finished removal lists it' : row.why === 'CONFIRMED' ? 'IT confirmed it off' : row.why === 'CLOSED' ? 'Its record is closed' : '';
+  const why = row.why === 'REMOVAL' || row.why === 'EARLY' ? 'IT’s finished removal lists it' : row.why === 'CONFIRMED' ? 'IT confirmed it off' : row.why === 'CLOSED' ? 'Its record is closed' : '';
   return { value: showAccount(row), who: list(row.people.map(person => `${person.name}${person.leftOn ? `, left ${day(person.leftOn, year)}` : ''}`)), lines: [
     row.ownUser ? `${theirs} own RingCentral user is on, without this number. Disable that user, not the one with this number.${users ? ` ${users} the number.` : ''}` : users ? `${users} it, so don’t turn it off.` : '',
     ...row.signsIn.map(seat => `${seat.name} signs in to ${seat.board} with it. Move that sign-in first.`),
     row.known ? 'Marked as known.' : '',
-    row.after === 'OFF' ? why && `${why}, so after this the register shows it as Off.` : row.after === 'FIX' ? 'After this it is under Records to correct on the register.' : row.after === 'GONE' ? 'After this the register no longer lists it.' : row.after === 'KEPT' ? 'After this the register no longer asks about it.' : '',
+    row.after === 'OFF' ? why && `${why}, so after this the register shows it as ${row.why === 'EARLY' ? 'Turned off by IT' : 'Off'}.` : row.after === 'FIX' ? 'After this it is under Records to correct on the register.' : row.after === 'GONE' ? 'After this the register no longer lists it.' : row.after === 'KEPT' ? 'After this the register no longer asks about it.' : '',
   ].filter(Boolean) };
 }
 /** How many the read has as off, and where every one of them goes. dated: the read's day comes after the first sentence. */

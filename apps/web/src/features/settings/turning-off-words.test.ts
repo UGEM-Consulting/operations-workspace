@@ -9,7 +9,7 @@ const of = (counts: Partial<TurningOff['counts']>, over: Partial<TurningOff> = {
 
 test('says how many are still on, and what to do first', () => {
   const two = of({ stillOn: 2, off: 7, byHand: 9 }, { stillOn: [CASEY, { ...CASEY, users: ['Riley Stone'] }] });
-  assert.equal(stillOnTitle(two), '2 accounts are still on for people who left');
+  assert.equal(stillOnTitle(two), '2 accounts are still on for people who left'); assert.equal(stillOnTitle({ ...two, counts: { ...two.counts, leaving: 1 } }), '2 accounts are still on for people who left or are leaving');
   assert.equal(stillOnText('GOOGLE', two), 'Turn them off in Google first, unless a line below says someone here still uses it. After this, the workspace can’t see that they are on.');
   assert.deepEqual(restWords('GOOGLE', two, false), ['7 more were off at the last read. Without the checks, the workspace can’t be sure they stay off.', 'All 9 go to Check by hand on the Accounts register until IT confirms each one, or until the checks are on again.', 'Nothing changes in Google.']);
   assert.equal(stillOnText('RINGCENTRAL', of({ stillOn: 1, byHand: 1 }, { stillOn: [CASEY] })), 'Turn it off in RingCentral first. After this, the workspace can’t see that it is on.');
@@ -24,6 +24,7 @@ test('each account says whose it was, who still uses it, and what the register d
   assert.deepEqual(rowWords(CASEY, 2026), { value: 'casey.moss@example.test', who: 'Casey Moss, left Dec 19', lines: [] });
   assert.deepEqual(rowWords({ ...CASEY, users: ['Riley Stone'], signsIn: [{ name: 'Sam Rivera', board: 'Bluebird DAT' }], known: true }, 2026).lines, ['Riley Stone still uses it, so don’t turn it off.', 'Sam Rivera signs in to Bluebird DAT with it. Move that sign-in first.', 'Marked as known.']);
   assert.deepEqual((['REMOVAL', 'CONFIRMED', 'CLOSED'] as const).map(why => rowWords({ ...CASEY, after: 'OFF', why }, 2026).lines[0]), ['IT’s finished removal lists it, so after this the register shows it as Off.', 'IT confirmed it off, so after this the register shows it as Off.', 'Its record is closed, so after this the register shows it as Off.']);
+  assert.deepEqual(rowWords({ ...CASEY, after: 'OFF', why: 'EARLY' }, 2026).lines, ['IT’s finished removal lists it, so after this the register shows it as Turned off by IT.']);
   assert.deepEqual((['FIX', 'GONE'] as const).map(after => rowWords({ ...CASEY, after }, 2026).lines[0]), ['After this it is under Records to correct on the register.', 'After this the register no longer lists it.']);
   // The leaver's own user is what is on: never "don't turn it off", and never the user with the number.
   assert.deepEqual(rowWords({ ...CASEY, kind: 'NUMBER', value: '(202) 555-0122', ownUser: true, users: ['Riley Stone'] }, 2026).lines, ['Casey’s own RingCentral user is on, without this number. Disable that user, not the one with this number. Riley Stone still uses the number.']);

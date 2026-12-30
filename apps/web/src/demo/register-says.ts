@@ -10,8 +10,9 @@ const DAY = 86_400_000;
 
 /** Slice 4: what IT's home counts, from the same records as the pages its rows open. */
 export function accountsNeedYou(role: string): AccountsNeedYou {
-  const { says } = accountsRegisterSays(role);
-  return { google: says.lines.filter(line => line.list === 'STILL_ON' && line.id.startsWith('EMAIL:') && !line.known).length, ringcentral: rcCompare(role).rows.filter(row => row.kind === 'LEFT_ENABLED' && !row.known).length, byHand: says.counts.byHand };
+  const { says } = accountsRegisterSays(role), google = googleCompare();
+  return { google: says.lines.filter(line => line.list === 'STILL_ON' && line.id.startsWith('EMAIL:') && !line.known).length, ringcentral: rcCompare(role).rows.filter(row => row.kind === 'LEFT_ENABLED' && !row.known).length, byHand: says.counts.byHand,
+    leaving: { google: google.rows.filter(row => row.aside === 'TURNED_OFF' && !row.known).length, ringcentral: 0 } };
 }
 /**
  * Section 99, slice 2: the register with what Google and RingCentral say. What is on, marked as known and signed in comes from the demo's
@@ -34,7 +35,13 @@ export function accountsRegisterSays(role: string): AccountsRegisterSays {
     'owen.price@cedar.example.test': { state: 'SUSPENDED', read: read('GOOGLE', 'SUSPENDED', cedar) },
     'owen.nights@bluebird.example.test': { state: 'SUSPENDED', read: read('GOOGLE', 'SUSPENDED', bluebird), openAt: 'Bluebird Logistics', button: 'CLOSE_RECORD' },
     'owen.loads@bluebird.example.test': { state: 'SOMEONE_ELSE', read: read('GOOGLE', 'ACTIVE', bluebird, { now: { name: 'Diego Alvarez', by: 'ALIAS' } }) } };
-  const lines = data.accounts.filter(account => account.holders.length && account.holders.every(holder => holder.status === 'LEFT') && account.state !== 'IN_USE').map((account): Line => {
+  const kept = data.accounts.flatMap((account): Line[] => {
+    if (account.aside?.why !== 'REPLACED') return [];
+    const row = rc.rows.find(one => one.aside && key(one.number) === key(account.value)), id = `${account.kind}:${account.kind === 'EMAIL' ? account.value : key(account.value)}`;
+    return [{ id, list: row ? 'FIX' : null, state: row ? 'ON' : 'SUSPENDED', read: row ? read('RINGCENTRAL', 'ENABLED', northwind) : read('GOOGLE', 'SUSPENDED', 'main'), unread: null, known: null, usedOff: false, signsIn: [], half: null, openAt: null, button: row ? 'COMPARE' : null, menu: row ? ['MAILBOX'] : [], account: row?.account ?? null }];
+  });
+  const lines = [...kept, ...data.accounts.filter(account => account.aside?.why === 'TURNED_OFF' || account.holders.length && account.holders.every(holder => holder.status === 'LEFT') && account.state !== 'IN_USE').map((account): Line => {
+    const early = !!account.aside;
     const id = `${account.kind}:${account.kind === 'EMAIL' ? account.value : key(account.value)}`, left = account.holders[0].leftOn ?? '';
     const base: Line = { id, list: null, state: null, read: null, unread: null, known: null, usedOff: false, signsIn: [], half: null, openAt: null, button: null, menu: [], account: null };
     const inGoogle = account.kind === 'EMAIL' ? google.rows.find(row => row.kind === 'LEFT_ACTIVE' && row.email === account.value) : undefined;
@@ -43,29 +50,30 @@ export function accountsRegisterSays(role: string): AccountsRegisterSays {
     if (inGoogle || inRc) {
       const listed = account.reason === 'ON_REMOVAL', signedIn = inGoogle?.google?.lastLoginDay ?? null;
       return { ...base, list: 'STILL_ON', state: 'ON', known: known ? { note: known.note, by: known.by } : null, account: found, button: listed ? 'REMOVAL' : 'COMPARE',
-        menu: listed || account.state === 'CLOSED' ? [] : ['MAILBOX'],
-        read: inGoogle ? read('GOOGLE', 'ACTIVE', found!, { main: inGoogle.google?.main ?? null, signedIn, signedInAfter: !!signedIn && signedIn > left }) : read('RINGCENTRAL', inRc!.rc!.state, found!, { ownUser: inRc!.ownUser ? { extension: inRc!.rc!.extension } : null }) };
+        menu: listed || early || account.state === 'CLOSED' ? [] : ['MAILBOX'],
+        read: inGoogle ? read('GOOGLE', 'ACTIVE', found!, { main: inGoogle.google?.main ?? null, signedIn, signedInAfter: !!signedIn && !early && signedIn > left }) : read('RINGCENTRAL', inRc!.rc!.state, found!, { ownUser: inRc!.ownUser ? { extension: inRc!.rc!.extension } : null }) };
     }
     const over = OFF[account.value] ?? byHand(account.kind === 'EMAIL' ? 'GOOGLE' : 'RINGCENTRAL');
     return { ...base, ...over, ...(over.list === 'BY_HAND' ? { button: account.closing ? 'CLOSE' : 'MAILBOX', menu: account.closing && account.canRecordMailbox ? ['MAILBOX'] : [] } : {}) };
-  });
+  })];
   const has = new Set(lines.filter(line => line.list === 'STILL_ON').map(line => line.id));
   const extras = rc.rows.filter(row => row.kind === 'LEFT_ENABLED' && !has.has(`NUMBER:${key(row.number)}`)).map(row => ({ id: `EXTRA:${row.account}:${row.key}`, memberId: row.here!.memberId ?? undefined, number: row.number, extension: row.rc!.extension, name: row.here!.name, leftOn: row.here!.leftOn ?? null,
     removalId: null, unread: null, state: row.rc!.state, since: null, known: row.known ? { note: row.known.note, by: row.known.by } : null, account: row.account ?? null, why: 'NO_RECORD', names: [] }));
   const leftOn = new Map(data.accounts.flatMap(account => account.holders.map(holder => [holder.memberId, holder.leftOn ?? ''] as const)));
-  const leftOf = (line: Line) => data.accounts.find(account => `${account.kind}:${account.kind === 'EMAIL' ? account.value : key(account.value)}` === line.id)!.holders[0].leftOn ?? '';
+  const leftOf = (line: Line) => data.accounts.find(account => `${account.kind}:${account.kind === 'EMAIL' ? account.value : key(account.value)}` === line.id)!.holders[0].leftOn ?? '9999';
   const stillOn = [...lines.filter(line => line.list === 'STILL_ON').map(line => ({ type: 'ACCOUNT', id: line.id, known: !!line.known, after: !!line.read?.signedInAfter, left: leftOf(line) })), ...extras.map(extra => ({ type: 'EXTRA', id: extra.id, known: !!extra.known, after: false, left: extra.leftOn ?? '' }))]
     .sort((a, b) => Number(a.known) - Number(b.known) || Number(b.after) - Number(a.after) || a.left.localeCompare(b.left));
   const hand = [...lines.filter(line => line.list === 'BY_HAND').map(line => ({ type: 'ACCOUNT', id: line.id, left: leftOf(line) })), ...data.seats.filter(seat => seat.memberStatus === 'LEFT').map(seat => ({ type: 'SEAT', id: seat.id, left: leftOn.get(seat.memberId) ?? '' }))].sort((a, b) => a.left.localeCompare(b.left));
+  const signIns = data.seats.flatMap(seat => { const item = seat.memberStatus === 'LEFT' ? undefined : data.accounts.find(one => one.value === seat.signInEmail && one.holders.length && one.holders.every(holder => holder.status === 'LEFT')); return item ? [{ id: seat.id, left: item.holders.map(holder => ({ name: holder.name, leftOn: holder.leftOn ?? null })) }] : []; });
   const account = (item: { kind: string; value: string }) => ({ type: 'ACCOUNT', id: `${item.kind}:${item.kind === 'EMAIL' ? item.value : key(item.value)}` });
-  const fix = [...data.accounts.filter(item => item.state === 'NO_OWNER').map(account), ...data.accounts.filter(item => item.heldBy?.counted).map(account), ...data.boards.filter(board => board.paidSeats !== null && board.used > board.paidSeats).map(board => ({ type: 'BOARD', id: board.id }))];
+  const fix = [...data.accounts.filter(item => item.state === 'NO_OWNER').map(account), ...data.accounts.filter(item => item.heldBy?.counted).map(account), ...data.boards.filter(board => board.paidSeats !== null && board.used > board.paidSeats).map(board => ({ type: 'BOARD', id: board.id })), ...signIns.map(({ id }) => ({ type: 'SEAT', id })), ...kept.filter(line => line.list === 'FIX').map(({ id }) => ({ type: 'ACCOUNT', id }))];
   const ref = ({ type, id }: { type: string; id: string }) => ({ type, id }), marked = stillOn.filter(row => row.known).length;
   const services = [['GOOGLE', google.accounts!], ['RINGCENTRAL', rc.accounts!]] as const;
   // What a window is told of each email or number: that a read says it is off, and how.
   const accounts = data.accounts.map(item => { const line = lines.find(one => one.id === `${item.kind}:${item.kind === 'EMAIL' ? item.value : key(item.value)}`);
     return !item.closing || !line?.read || line.state === 'ON' ? item : { ...item, closing: { ...item.closing, values: item.closing.values.map(value => value.value === item.value ? { ...value, read: 'OFF', state: line.state } : value) } }; });
-  return { ...data, accounts, says: { ...placesOf(data, google, rc, extras), people: peopleOf(data, extras), lines, extras, lists: [{ key: 'STILL_ON', rows: stillOn.map(ref) }, { key: 'BY_HAND', rows: hand.map(ref) }, { key: 'FIX', rows: fix.map(ref) }].filter(entry => entry.rows.length),
-    counts: { stillOn: stillOn.length - marked, marked, numbersOpen: 0, byHand: hand.length, fix: fix.length },
+  return { ...data, accounts, says: { ...placesOf(data, google, rc, extras), people: peopleOf(data, extras), lines, extras, signIns, lists: [{ key: 'STILL_ON', rows: stillOn.map(ref) }, { key: 'BY_HAND', rows: hand.map(ref) }, { key: 'FIX', rows: fix.map(ref) }].filter(entry => entry.rows.length),
+    counts: { stillOn: stillOn.length - marked, leaving: data.accounts.filter(item => item.aside?.why === 'TURNED_OFF').length, marked, numbersOpen: 0, byHand: hand.length, fix: fix.length },
     reads: services.map(([service, accounts]) => { const good = accounts.flatMap(one => one.lastGoodReadAt ?? []); return { service, at: [...good].sort()[0], several: good.length > 1 }; }),
     exceptions: services.flatMap(([service, accounts]) => accounts.flatMap((one): Says['exceptions'] => !one.lastGoodReadAt ? [{ service, mcName: one.mcName, why: 'NOT_READ', since: null }] : one.paused || one.failureCode ? [{ service, mcName: one.mcName, why: 'FAILING', since: one.lastGoodReadAt }] : [])),
     oldReads: [] } };
@@ -108,13 +116,13 @@ export function turningOff(service: string, connection: string, how: string): Tu
   if (google && !domain) return null;
   // Every OFF number in the demo is in Northwind's account, the first one compared.
   const first = says.lines.find(line => line.state === 'ON' && line.read?.service === 'RINGCENTRAL' && !line.read.since)?.account;
-  const mine = says.lines.filter(line => line.read && (google ? line.read.service === 'GOOGLE' && line.id.endsWith(`@${domain}`) : line.read.service === 'RINGCENTRAL' && (line.account ?? first) === connection));
+  const mine = says.lines.filter(line => line.read && data.accounts.find(one => id(one) === line.id)!.aside?.why !== 'REPLACED' && (google ? line.read.service === 'GOOGLE' && line.id.endsWith(`@${domain}`) : line.read.service === 'RINGCENTRAL' && (line.account ?? first) === connection));
   const on = mine.filter(line => line.state === 'ON'), extras = google ? [] : says.extras.filter(extra => extra.account === connection), rest = mine.filter(line => line.state !== 'ON' && !line.openAt);
   const rows = [...on.map((line): TurningOff['stillOn'][number] => {
     const account = data.accounts.find(one => id(one) === line.id)!, closed = removed && account.state === 'CLOSED';
     return { kind: account.kind, value: account.value, people: account.holders.map(holder => ({ name: holder.name, leftOn: holder.leftOn ?? null })), users: account.users.map(user => user.name), signsIn: line.signsIn, ownUser: !!line.read!.ownUser, known: !!line.known,
-      after: closed ? 'OFF' : 'BY_HAND', why: account.reason === 'CLOSED_BY_REMOVAL' ? 'REMOVAL' : null };
+      after: closed ? 'OFF' : 'BY_HAND', why: account.aside ? 'EARLY' : account.reason === 'CLOSED_BY_REMOVAL' ? 'REMOVAL' : null };
   }), ...extras.map((extra): TurningOff['stillOn'][number] => ({ kind: 'NUMBER', value: extra.number, people: [{ name: extra.name, leftOn: extra.leftOn }], users: [], signsIn: [], ownUser: false, known: !!extra.known, after: removed ? 'GONE' : 'BY_HAND', why: null }))].sort((a, b) => Number(a.known) - Number(b.known));
   const someoneElse = rest.filter(line => line.state === 'SOMEONE_ELSE').length;
-  return { stillOn: rows.slice(0, 5), counts: { untilRead: removed ? 0 : extras.length, stillOn: rows.length, off: rest.length - someoneElse, someoneElse, byHand: rows.filter(row => row.after === 'BY_HAND').length + rest.length }, since: on.find(line => line.read!.since)?.read!.since ?? null };
+  return { stillOn: rows.slice(0, 5), counts: { untilRead: removed ? 0 : extras.length, stillOn: rows.length, leaving: on.filter(line => data.accounts.find(one => id(one) === line.id)!.aside).length, off: rest.length - someoneElse, someoneElse, byHand: rows.filter(row => row.after === 'BY_HAND').length + rest.length }, since: on.find(line => line.read!.since)?.read!.since ?? null };
 }

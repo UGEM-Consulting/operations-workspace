@@ -1579,13 +1579,35 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-30 | S99 slice 7 | ux, engineer | missing-state | Should fix | S99-7-2 No email or number broke the page when a refresh lost what Google and RingCentral say | fixed (missingShown; seen in the demo with the answer lost and back) |
 | 2026-12-30 | S99 slice 7 | database, ux, engineer | missing-state | Should fix | S99-7-3 An email kept open for someone showed as their Company email and hid Not recorded | fixed |
 | 2026-12-30 | S99 slice 7 | tests | test-gap | Should fix | S99-7-4 Company listing where someone works and no account is had no test | fixed |
-| 2026-12-30 | S99 slice 7 | engineer | missing-state | Later | S99-7-5 An open move with new accounts still says to ask the manager | later: with slice 8 |
+| 2026-12-30 | S99 slice 7 | engineer | missing-state | Later | S99-7-5 An open move with new accounts still says to ask the manager | fixed in slice 8 |
 | 2026-12-30 | S99 slice 7 | wording | wording | Later | S99-7-6 Someone here with no MC shows only their position, not No MC yet | fixed |
 | 2026-12-30 | S99 slice 7 | ux | scope-value | Later | S99-7-7 A row can match a search or company on an account it doesn’t show | fixed for a search; a company’s stay in Accounts |
 | 2026-12-30 | S99 slice 7 | ux | design-mismatch | Later | S99-7-8 Phone rows differ from the approved cards, not in the sheet | fixed (in the sheet) |
 | 2026-12-30 | S99 slice 7 | architect | duplicated-rule | Later | S99-7-9 The provider names and the company filter are written again in people-words.ts | fixed |
 | 2026-12-30 | S99 slice 7 | tests | test-gap | Later | S99-7-10 The order of main, own, another company’s and shared is only partly tested | fixed |
 | 2026-12-30 | S99 slice 7 | tests | test-gap | Later | S99-7-11 Search never by who else has it, and an extra number, are untested | fixed |
+| 2026-12-30 | S99 slice 8 | engineer | missing-state | Should fix | S99-8-1 The People tab asked the manager for an account IT had made on an open move; recording it would make IT close it | fixed |
+| 2026-12-30 | S99 slice 8 | ux | missing-state | Should fix | S99-8-2 A replaced number recorded as a company line still read In use | fixed |
+| 2026-12-30 | S99 slice 8 | wording, ux, architect, engineer | wording | Should fix | S99-8-3 Check by hand said someone who left of someone still here | fixed |
+| 2026-12-30 | S99 slice 8 | ux, engineer | missing-state | Should fix | S99-8-4 Turned off by IT, check it had no instruction and no end | fixed |
+| 2026-12-30 | S99 slice 8 | accessibility | accessibility | Should fix | S99-8-5 Removal done badges spilled out at 390 | fixed |
+| 2026-12-30 | S99 slice 8 | accessibility | accessibility | Should fix | S99-8-6 Compared with Google opened at Matching with its tab out of sight on a phone | fixed |
+| 2026-12-30 | S99 slice 8 | privacy | wording | Should fix | S99-8-7 After their last day used an earlier holder’s date | fixed |
+| 2026-12-30 | S99 slice 8 | engineer | wording | Should fix | S99-8-8 Last day is or was used the renderer’s time zone | fixed |
+| 2026-12-30 | S99 slice 8 | privacy | privacy-scope | Should fix | S99-8-9 What is kept left out people turned off early | fixed |
+| 2026-12-30 | S99 slice 8 | wording | wording | Should fix | S99-8-10 Tiles said Left of people still here | fixed |
+| 2026-12-30 | S99 slice 8 | tests | test-gap | Should fix | S99-8-11 Staff sign-in, Google checks off, handed over and kept open untested | fixed |
+| 2026-12-30 | S99 slice 8 | ux, engineer | missing-state | Later | S99-8-12 Replaced may be the one they really use, with no answer for it on the row | later: the user’s choice |
+| 2026-12-30 | S99 slice 8 | architect | missing-state | Later | S99-8-13 A replaced number on a user with the holder’s staff email isn’t flagged | fixed |
+| 2026-12-30 | S99 slice 8 | engineer | missing-state | Later | S99-8-14 A replaced number in two accounts has the wrong badge and link | fixed |
+| 2026-12-30 | S99 slice 8 | architect | duplicated-rule | Later | S99-8-15 Open work and last day SQL written again | fixed |
+| 2026-12-30 | S99 slice 8 | wording | wording | Later | S99-8-16 Remove’s window says Off, the register Turned off by IT | fixed |
+| 2026-12-30 | S99 slice 8 | wording, accessibility | wording | Later | S99-8-17 List name, rules, descriptions and caption don’t follow the new cases | fixed |
+| 2026-12-30 | S99 slice 8 | database | deploy-overlap | Later | S99-8-18 The sheet’s older page sentence is untrue | fixed |
+| 2026-12-30 | S99 slice 8 | tests | test-gap | Later | S99-8-19 Two aside combinations untested | fixed for a leaver’s open removal; two holders later |
+| 2026-12-30 | S99 slice 8 | architect | duplicated-rule | Later | S99-8-20 The demo copies the API’s lists and order | later: after the section |
+| 2026-12-30 | S99 slice 8 | wording | wording | Should fix | S99-8-21 Matching rules said on again of an account never known to be off | fixed |
+| 2026-12-30 | S99 slice 8 | tests | test-gap | Should fix | S99-8-22 A replaced email that is their own staff sign-in untested | fixed |
 
 ## Proposed checks
 
@@ -2397,3 +2419,7 @@ From S99 slice 6 (Dec 30):
 From S99 slice 7 (Dec 30):
 - **missing-state:** render the register on each tab, then again without `says`, and expect Needs attention, not an error; or a lint rule against non-null assertions in apps/web/src/features (S99-4-3, S99-7-2).
 - Built with slice 7, in demo-records.test.ts: what the API says is missing is exactly what the row can’t show (S99-6-7, S99-7-3), and every person’s company is in the Company list (S99-5-7, S99-5-8, S99-7-4).
+- **accessibility:** at 390px, fail when a badge’s text is wider than its box, and open each `?list=` link and expect the chosen list to be named in view (S81 slice 2, S86 slice 1, S99-8-5, S99-8-6).
+- **missing-state:** every Check by hand row has a button or an instruction, also for accounts of someone still here (S99-8-4).
+- **wording:** a table test over left or still here × every count, title and tile: never "left" of someone here (S99-8-3, S99-8-7, S99-8-10).
+- **wording:** a lint rule against `toLocaleDateString('en-CA')` with no `timeZone` in apps/web/src (S99-8-8).

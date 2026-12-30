@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFocusList, type CompareFrom } from '@/features/it/compare-from';
-import { closedWhenMoved } from '@/features/it/compare-link';
+import { asideBadge, closedWhenMoved } from '@/features/it/compare-link';
 import { Check, Ellipsis, ExternalLink, Mail, RefreshCw, Undo2, UserMinus, UserPlus } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -15,7 +15,7 @@ import { LocalTime } from '@/components/ui/local-time';
 import { DescriptionList } from '@/components/ui/description-list';
 import { Badge, type StatusTone } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
-import { Tabs } from '@/components/ui/tabs';
+import { Tabs, TabsSelect } from '@/components/ui/tabs';
 import { useToast } from '@/components/ui/toast';
 import { StatCard } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
@@ -61,7 +61,7 @@ const hereWords = (row: CompareRow) => row.here ? `${row.here.name} · ${STATUS[
 
 export function GoogleComparePage({ data, from }: { data: GoogleCompare; from?: CompareFrom }) {
   const router = useRouter(), toast = useToast();
-  const [tab, setTab] = useState(from?.list === 'known' ? 'known' : 'look'), [search, setSearch] = useState('');
+  const [tab, setTab] = useState(from?.list === 'known' || from?.list === 'matching' ? from.list : 'look'), [search, setSearch] = useState('');
   // Section 75: one comparison per Google account (the main company's and each MC's whose checks are on); All shows every one.
   const accounts = data.accounts ?? [];
   const [account, setAccount] = useState(accounts.length === 1 ? accounts[0].key : accounts.find(entry => entry.key === from?.account)?.key ?? 'all');
@@ -143,7 +143,7 @@ export function GoogleComparePage({ data, from }: { data: GoogleCompare; from?: 
   };
   const table = (rows: CompareRow[], caption: string) => <Table caption={caption} rows={rows.filter(match)} rowKey={row => `${row.account ?? ''}:${row.kind}:${row.email}`} className="border-t border-border"
     empty={<p className="px-5 py-6 text-sm text-muted-foreground">Nothing here.</p>} columns={[
-      { key: 'what', label: 'What', cell: row => <Badge label={closedWhenMoved(row) ? 'Closed here, still active' : KIND[row.kind]?.[0] ?? 'Difference'} tone={KIND[row.kind]?.[1] ?? 'neutral'}/> },
+      { key: 'what', label: 'What', cell: row => { const [label, tone] = asideBadge(row, 'active') ?? KIND[row.kind] ?? ['Difference', 'neutral' as const]; return <Badge label={closedWhenMoved(row) ? 'Closed here, still active' : label} tone={tone} wrap={!!row.aside}/>; } },
       { key: 'email', label: 'Email', primary: true, cell: row => <span className="[overflow-wrap:anywhere]">{wrapEmail(row.email)}</span> },
       { key: 'here', label: 'Here', cell: row => <span className="flex flex-col">{hereWords(row)}{row.known && <span className="text-xs text-muted-foreground">Known: {row.known.note}{row.known.by ? ` · ${row.known.by}` : ''}, <LocalTime iso={row.known.at} format="date"/></span>}</span> },
       { key: 'google', label: chosen?.mcName ? `${possessive(chosen.mcName)} Google says` : 'Google says', cell: row => <span className="[overflow-wrap:anywhere]">{googleSays(row)}</span> },
@@ -151,12 +151,14 @@ export function GoogleComparePage({ data, from }: { data: GoogleCompare; from?: 
     ]}/>;
   if (!data.on) return <Alert tone="info" title="Google checks are turned off">An administrator turns them on in Settings › Google Workspace, once the service account is set up.</Alert>;
   const tiles: [string, number, string, StatusTone][] = [
-    ['Left, still active in Google', count('LEFT_ACTIVE'), 'Their removal may need another look', 'danger'],
+    ['Left or leaving, still active in Google', count('LEFT_ACTIVE'), 'Their removal may need another look', 'danger'],
     ['Recorded, not in Google', count('NOT_IN_GOOGLE'), 'A typo, or deleted in Google', 'warning'],
     [NOT_HERE, count('NOBODY_HERE'), 'Or a company mailbox to record', 'warning'],
     ['Suspended in Google, still here', count('STAFF_SUSPENDED', 'HELD_SUSPENDED'), 'Staff sign-ins and people working here', 'warning'],
     ...((head ? head.hasGroup : accounts.some(entry => entry.hasGroup)) ? [['Dispatch group differs', count('GROUP_MISSING', 'GROUP_EXTRA'), 'Missing, or shouldn’t be there', 'info'] as [string, number, string, StatusTone]] : []),
   ];
+  const listTabs = [{ key: 'look', label: 'Needs a look', count: lists.look.length }, { key: 'known', label: 'Marked as known', count: lists.known.length },
+    { key: 'matching', label: 'Matching', count: lists.matching.length }, { key: 'other', label: 'Not checked: another company', shortLabel: 'Not checked', count: lists.other.length }];
   // The accounts whose read failed or whose group couldn't be read: the chosen one, or every one under All.
   const shown = head ? [head] : accounts;
   const named = (entry: { mcName: string | null }) => accounts.length > 1 ? `${entry.mcName ?? 'Main company'}: ` : '';
@@ -192,18 +194,18 @@ export function GoogleComparePage({ data, from }: { data: GoogleCompare; from?: 
         {overview && notChecked.length > 0 && <>Not read now: {notChecked.map(entry => `${entry.mcName} (${NOT_CHECKED[entry.reason] ?? 'not read'})`).join(', ')}.</>}</Alert>}
       <Card>
         <div id="google-differences" role="group" aria-label="The list’s search" tabIndex={-1} className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
+          {/* A phone picks the list here; its tabs would scroll out of sight. */}
+          <TabsSelect id="google-show" value={tab} onValueChange={setTab} items={listTabs}/>
           <Input id="google-search" label="Search" placeholder="Email or person" width="md" value={search} onChange={event => setSearch(event.currentTarget.value)}/>
           {only && tab === 'look' && <Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => { setOnly(false); document.getElementById('google-differences')?.focus(); }}>Showing not in the workspace: show all</Button>}
         </div>
-        <Tabs label="Compared with Google" value={tab} onValueChange={setTab} className="px-4 sm:px-5" items={[{ key: 'look', label: 'Needs a look', count: lists.look.length },
-          { key: 'known', label: 'Marked as known', count: lists.known.length }, { key: 'matching', label: 'Matching', count: lists.matching.length },
-          { key: 'other', label: 'Not checked: another company', shortLabel: 'Not checked', count: lists.other.length }]}
+        <Tabs label="Compared with Google" value={tab} onValueChange={setTab} className="px-4 sm:px-5 max-sm:[&_[role=tablist]]:hidden" items={listTabs}
           panels={{ look: table(only ? lists.look.filter(row => row.kind === 'NOBODY_HERE') : lists.look, 'Differences between the workspace and Google'), known: table(lists.known, 'Differences marked as known'),
             matching: table(lists.matching, 'Emails that match Google'), other: table(lists.other, 'Emails at other companies’ domains') }}/>
       </Card>
     </>}
     <div className="grid gap-4 lg:grid-cols-2 text-sm text-muted-foreground">
-      <div><h2 className="mb-1 text-sm font-semibold text-foreground">Matching rules</h2><p>Emails are compared ignoring capitals; Google aliases count as the same user. People here are everyone with a recorded company email: setups, managers’ records, accounts at other companies and hand-overs, plus staff sign-ins. The Dispatch group should hold every dispatcher working here, once IT finished their setup, and nobody who left; supports, updaters and accounts at other companies aren’t in it. An account of someone who left isn’t listed once IT has answered for it (confirmed off, or on a finished removal), until the next read; nor is one that isn’t in Google, unless someone here uses it.</p></div>
+      <div><h2 className="mb-1 text-sm font-semibold text-foreground">Matching rules</h2><p>Emails are compared ignoring capitals; Google aliases count as the same user. People here are everyone with a recorded company email: setups, managers’ records, accounts at other companies and hand-overs, plus staff sign-ins. The Dispatch group should hold every dispatcher working here, once IT finished their setup, and nobody who left; supports, updaters and accounts at other companies aren’t in it. An account of someone who left isn’t listed once IT has answered for it (confirmed off, or on a finished removal), until the next read; nor is one that isn’t in Google, unless someone here uses it. Removal done, still active: IT’s finished removal lists it, but it is still on. Replaced, still on: its person has another main email now. It is under Matching, and to turn off if nobody needs it.</p></div>
       <div><h2 className="mb-1 text-sm font-semibold text-foreground">What is read, and kept</h2><p>Each user’s primary email, aliases, unit, suspended and archived state, whether 2-step is on and the last sign-in, and the Dispatch group’s members. Not mail, files, phone numbers, recovery details or anything else Google holds. Only the latest read is kept.</p></div>
     </div>
     {marking && <Dialog open size="sm" onClose={() => setMarking(null)} busy={busy} protectChanges={false} title="Mark as known?"

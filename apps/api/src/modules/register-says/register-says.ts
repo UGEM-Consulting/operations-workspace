@@ -9,7 +9,7 @@ import { AccountsRegisterService, ClosureDto } from '../it/accounts-register';
 import { CHANGED, keyOf, type AccountKind } from '../it/account-closures';
 import { ItModule } from '../it/it.module';
 import { leftDays, openItWork } from '../it/open-work';
-import { askedAbout, type Said, type ServiceSays, type Unread } from '../it/last-read';
+import { askedAbout, type Aside, type Said, type ServiceSays, type Unread } from '../it/last-read';
 import { RingCentralCompareService } from '../ringcentral/ringcentral-compare';
 import { RingCentralModule } from '../ringcentral/ringcentral.module';
 import { Role, type User } from '../users/user.entity';
@@ -33,7 +33,7 @@ interface Read {
   /** The number is off, moved or gone, and their own RingCentral user is on: its extension. */ ownUser: { extension: string | null } | null;
   /** Someone else's now: whose, and what says so. */ now: Said['now'] | null;
 }
-/** One leaver's row. A row with no line keeps its own state, reason and button, as the register itself answers them. */
+/** One leaver's row, or one of someone here that isn't theirs to use now (Aside). A row with no line keeps its own state, reason and button, as the register itself answers them. */
 export interface RegisterLine {
   id: string; list: RegisterList | null;
   /** The badge: on, off by no read (OFF), or what the read calls it; null: the register's own state. */
@@ -55,6 +55,8 @@ export interface RegisterExtra {
   /** NO_RECORD: the workspace has no record of the number. RECORDED: it has, for people who left. RECORDED_HERE: it is recorded for others here (names), and still on the leaver's user. MOVED: it isn't on their user, which is still on. */
   why: 'NO_RECORD' | 'RECORDED' | 'RECORDED_HERE' | 'MOVED'; names: string[];
 }
+/** Slice 8: someone here signs in to a load board with an email only people who left have. id: the seat's; its row is in Records to correct. */
+export interface RegisterSignIn { id: string; left: { name: string; leftOn: string | null }[] }
 type Ref = { type: 'ACCOUNT' | 'EXTRA' | 'SEAT' | 'BOARD'; id: string };
 
 /** Slice 5: an account that isn't in the workspace, as the page may show it. */
@@ -76,6 +78,15 @@ const otherOf = (halves: Half[]): RegisterLine['other'] => {
   return found ? { kind: found.kind, on: !!on, ownUser: !!on?.ownUser } : null;
 };
 
+/** The row of an account of someone here that isn't theirs to use now. Turned off early: on again is flagged at once, as a leaver's. Replaced: a record to correct only while a read says it is on. */
+function asideLine(aside: Aside, line: RegisterLine, { said, unread, seenOn, signsIn, canChange, shown }: { said: Said | undefined; unread: Unread; seenOn: boolean; signsIn: RegisterLine['signsIn']; canChange: boolean; shown: boolean }): RegisterLine {
+  const says = shown ? said?.says ?? 'NOT_CHECKED' : 'NOT_CHECKED', early = aside.why === 'TURNED_OFF', service: Service = line.id.startsWith('EMAIL:') ? 'GOOGLE' : 'RINGCENTRAL';
+  if (says === 'ON') return { ...line, list: early ? 'STILL_ON' : 'FIX', state: 'ON', known: early ? said!.known ?? null : null, signsIn, account: said!.account, button: 'COMPARE', menu: !early && canChange ? ['MAILBOX'] : [] };
+  if (says === 'OFF' || says === 'SOMEONE_ELSE') return { ...line, state: says === 'OFF' ? said!.state : 'SOMEONE_ELSE' };
+  // A read that has ended saw it on after the removal: losing the read never turns it off.
+  const byHand = early && shown && seenOn && says !== 'ANSWERED';
+  return { ...line, list: byHand ? 'BY_HAND' : null, state: early && !byHand ? 'OFF' : null, unread: shown && (byHand || !early) ? said ? { why: 'OLD', mcName: said.mcName, service, since: said.readAt } : { ...unread, service, since: null } : null };
+}
 /** What one leaver's row says and offers. Pure, so every register state against every read state is one table in the tests. */
 export function lineOf({ account, raw, said, unread, seenOn, ownSeen = false, others, signsIn, canChange, shown, now }: {
   account: ListedAccount; raw: RawAccount | undefined; said: Said | undefined; unread: Unread; /** A copy that has ended last saw it on. */ seenOn: boolean; ownSeen?: boolean;
@@ -83,18 +94,19 @@ export function lineOf({ account, raw, said, unread, seenOn, ownSeen = false, ot
   signsIn: { name: string; board: string }[]; canChange: boolean; /** false: a number, for the emergency administrator. */ shown: boolean; now: Date;
 }): RegisterLine | null {
   const holders = raw?.holders ?? [], left = holders.filter(holder => holder.status === 'LEFT');
-  if (holders.some(holder => holder.status !== 'LEFT') || !left.length) return null;
+  if (!raw?.aside && (holders.some(holder => holder.status !== 'LEFT') || !left.length)) return null;
   const says = shown ? said?.says ?? 'NOT_CHECKED' : 'NOT_CHECKED', on = says === 'ON', service: Service = account.kind === 'EMAIL' ? 'GOOGLE' : 'RINGCENTRAL';
   // A company mailbox, or one IT kept open for someone here, is only ever a leaver's again when a compare page says so too.
-  if (!on && !askedAbout(account.state)) return null;
+  if (!on && !raw?.aside && !askedAbout(account.state)) return null;
   const users = account.users.length > 0, lastDay = account.holders.map(holder => holder.leftOn ?? '').sort().at(-1) || null;
   const line: RegisterLine = { id: idOf(account), list: null, state: null, read: null, unread: null, known: null, ownSeen: false, usedOff: false, signsIn: [], half: null, other: null, openAt: null, button: null, menu: [], account: null };
   line.other = otherOf(others);
   // The open removal that lists it: IT finishes it there, whatever the read says.
   const listed = (account.reason === 'ON_REMOVAL' || account.reason === 'USED_HERE') && !!account.removalId, confirmed = !!account.closure?.id, removed = left.some(holder => holder.closed);
   if (said && shown && says !== 'NOT_CHECKED' && says !== 'ANSWERED') // The address and the sign-in day only while it is theirs and on: on someone else's account they are that person's.
-    line.read = { service, state: said.state, main: on ? said.main ?? null : null, signedIn: on ? said.signedIn ?? null : null, signedInAfter: on && !!said.signedIn && !!lastDay && said.signedIn > lastDay,
+    line.read = { service, state: said.state, main: on ? said.main ?? null : null, signedIn: on ? said.signedIn ?? null : null, signedInAfter: on && !raw?.aside && !!said.signedIn && !!lastDay && said.signedIn > lastDay,
     since: old(said.readAt, now) ? said.readAt : null, at: said.readAt, ownUser: said.ownUser ?? null, now: said.now ?? null };
+  if (raw?.aside) return asideLine(raw.aside, { ...line, other: null }, { said, unread, seenOn, signsIn, canChange, shown });
   const allowed = (...items: (RowButton | false)[]) => items.filter((item): item is RowButton => !!item && (canChange || item === 'REMOVAL' || item === 'COMPARE'));
   const offer = (button: RowButton | false, ...menu: (RowButton | false)[]) => { const [first] = allowed(button); line.button = first ?? null; line.menu = allowed(...menu).filter(item => item !== first); };
   if (on) {
@@ -146,9 +158,9 @@ export function readRefusal(kind: AccountKind, line: Pick<RegisterLine, 'state' 
 }
 
 /** One account still on, as the window before checks go off names it: what its row on the register shows. after: where it goes; GONE: nowhere, only that connection had it; KEPT: a company line or a colleague's, which the register then asks nothing about. */
-export interface TurningOffRow { kind: AccountKind; value: string; people: { name: string; leftOn: string | null }[]; users: string[]; signsIn: RegisterLine['signsIn']; ownUser: boolean; known: boolean; after: 'BY_HAND' | 'FIX' | 'OFF' | 'GONE' | 'KEPT'; why: 'REMOVAL' | 'CONFIRMED' | 'CLOSED' | null }
+export interface TurningOffRow { kind: AccountKind; value: string; people: { name: string; leftOn: string | null }[]; users: string[]; signsIn: RegisterLine['signsIn']; ownUser: boolean; known: boolean; after: 'BY_HAND' | 'FIX' | 'OFF' | 'GONE' | 'KEPT'; why: 'REMOVAL' | 'EARLY' | 'CONFIRMED' | 'CLOSED' | null }
 /** stillOn: the first few by name. untilRead: how many of byHand IT can't confirm (a user with no row of its own): they stay until a read. since: when it was last read, once that is more than 24 hours ago. */
-export interface TurningOff { stillOn: TurningOffRow[]; counts: { stillOn: number; off: number; someoneElse: number; byHand: number; untilRead: number }; since: Date | null }
+export interface TurningOff { stillOn: TurningOffRow[]; counts: { stillOn: number; /** Of those, turned off before the last day: their holder still works here. */ leaving: number; off: number; someoneElse: number; byHand: number; untilRead: number }; since: Date | null }
 const NAMED = 5;
 
 /** What a service says once one connection's read is gone. Turned off, it keeps who was still on, as both services do; removed, it keeps nothing. */
@@ -197,9 +209,10 @@ export class RegisterSaysService {
    * Still on; ringcentral: the rows of Compared with RingCentral's own list, a leaver's own user once; byHand: that list.
    * What is marked as known isn't counted.
    */
-  async needsYou(user: User, now = new Date()): Promise<{ google: number; ringcentral: number; byHand: number }> {
-    const { rc, answer: { says } } = await this.read(user, now);
-    return { google: says.lines.filter(line => line.list === 'STILL_ON' && line.id.startsWith('EMAIL:') && !line.known).length, ringcentral: (rc?.extra ?? []).filter(item => !item.ended && !item.known).length, byHand: says.counts.byHand };
+  async needsYou(user: User, now = new Date()): Promise<{ google: number; ringcentral: number; byHand: number; leaving: { google: number; ringcentral: number } }> {
+    const { rc, early, answer: { says } } = await this.read(user, now), emails = says.lines.filter(line => line.list === 'STILL_ON' && line.id.startsWith('EMAIL:') && !line.known), users = (rc?.extra ?? []).filter(item => !item.ended && !item.known);
+    // leaving: how many of them IT turned off before the last day, so their holder hasn't left yet (slice 8).
+    return { google: emails.length, ringcentral: users.length, byHand: says.counts.byHand, leaving: { google: emails.filter(early).length, ringcentral: users.filter(item => early({ id: `NUMBER:${item.key}` })).length } };
   }
   private async inputs(user: User) {
     const [read, work, leftOn] = await Promise.all([this.register.register(), openItWork(this.db), leftDays(this.db)]);
@@ -209,7 +222,7 @@ export class RegisterSaysService {
     return { read, list, google, rc, rcShown, work, leftOn };
   }
   /** Each leaver's row, and every one still on in the order that matters: the one rule, for the page and for what turning a connection off would change. */
-  private pass({ read, list, google, rc, rcShown }: Awaited<ReturnType<RegisterSaysService['inputs']>>, now: Date) {
+  private pass({ read, list, google, rc, rcShown, leftOn }: Awaited<ReturnType<RegisterSaysService['inputs']>>, now: Date) {
     const raw = new Map(read.accounts.map(account => [idOf(account), account]));
     const of = (kind: AccountKind): ServiceSays | null => kind === 'EMAIL' ? google : rc;
     const said = (kind: AccountKind, value: string) => of(kind)?.said.get(keyOf(kind, value));
@@ -241,19 +254,28 @@ export class RegisterSaysService {
     // Who left longest ago, by the last day each row shows.
     const day = (value: string | null | undefined) => value ? Date.parse(value) : 0, lastDays = new Map(list.accounts.flatMap(account => account.holders.map(holder => [holder.memberId, day(holder.leftOn)] as const)));
     const byId = new Map(list.accounts.map(account => [idOf(account), account])), at = (line: RegisterLine) => Math.max(0, ...byId.get(line.id)!.holders.map(holder => day(holder.leftOn)));
+    // One turned off early comes after everyone who has left: its holder still works here.
+    const early = (line: { id: string }) => raw.get(line.id)?.aside?.why === 'TURNED_OFF';
     const inList = (which: RegisterList) => lines.filter(line => line.list === which);
     const ref = (type: Ref['type']) => (item: { id: string }): Ref => ({ type, id: item.id });
-    const stillOn = [...inList('STILL_ON').map(line => ({ ref: ref('ACCOUNT')(line), known: !!line.known, after: !!line.read?.signedInAfter, at: at(line) })), ...extras.filter(extra => !extra.unread).map(extra => ({ ref: ref('EXTRA')(extra), known: !!extra.known, after: false, at: day(extra.leftOn) }))]
+    const stillOn = [...inList('STILL_ON').map(line => ({ ref: ref('ACCOUNT')(line), known: !!line.known, after: !!line.read?.signedInAfter, at: early(line) ? Number.MAX_SAFE_INTEGER : at(line) })), ...extras.filter(extra => !extra.unread).map(extra => ({ ref: ref('EXTRA')(extra), known: !!extra.known, after: false, at: day(extra.leftOn) }))]
       .sort((a, b) => Number(a.known) - Number(b.known) || Number(b.after) - Number(a.after) || a.at - b.at);
-    return { lines, lineBy, extras, others, half, said, byId, lastDays, day, at, inList, ref, stillOn };
+    // Slice 8: a seat of someone here that signs in with an email only people who left have; not a company mailbox, kept open for them, shared with them, or a colleague's sign-in by now.
+    const signIns: RegisterSignIn[] = list.seats.flatMap(seat => {
+      const row = seat.memberStatus !== 'LEFT' && seat.signInEmail ? raw.get(idOf({ kind: 'EMAIL', value: seat.signInEmail })) : undefined;
+      if (!row?.holders.length || row.holders.some(holder => holder.status !== 'LEFT') || row.state === 'MAILBOX' || [...row.users, ...row.keptFor].some(person => person.memberId === seat.memberId) || said('EMAIL', row.value)?.says === 'SOMEONE_ELSE') return [];
+      return [{ id: seat.id, left: row.holders.map(holder => ({ name: holder.name, leftOn: leftOn.get(holder.memberId) ?? null })) }];
+    });
+    return { lines, lineBy, extras, others, half, said, byId, lastDays, day, at, inList, ref, stillOn, signIns, early };
   }
   private async read(user: User, now = new Date()) {
-    const inputs = await this.inputs(user), { list, google, rc } = inputs, { lines, lineBy, extras, others, half, said, lastDays, day, at, inList, ref, stillOn } = this.pass(inputs, now);
+    const inputs = await this.inputs(user), { list, google, rc } = inputs, { lines, lineBy, extras, others, half, said, lastDays, day, at, inList, ref, stillOn, signIns, early } = this.pass(inputs, now);
     const byHand = [...inList('BY_HAND').map(line => ({ ref: ref('ACCOUNT')(line), at: at(line) })), ...extras.filter(extra => extra.unread).map(extra => ({ ref: ref('EXTRA')(extra), at: day(extra.leftOn) })), ...list.seats.filter(seat => seat.memberStatus === 'LEFT').map(seat => ({ ref: ref('SEAT')(seat), at: lastDays.get(seat.memberId) ?? 0 }))].sort((a, b) => a.at - b.at);
-    // No owner, then held by two people, then a load board account over its seats.
-    const noOwner = list.accounts.filter(account => lineBy.get(idOf(account))?.list === 'FIX' || (!lineBy.has(idOf(account)) && account.state === 'NO_OWNER'));
+    // No owner, then held by two people, a load board account over its seats, a sign-in with the email of someone who left, and a replaced account still on.
+    const replaced = list.accounts.filter(account => account.aside && lineBy.get(idOf(account))?.list === 'FIX');
+    const noOwner = list.accounts.filter(account => !account.aside && lineBy.get(idOf(account))?.list === 'FIX' || (!lineBy.has(idOf(account)) && account.state === 'NO_OWNER'));
     const two = list.accounts.filter(account => account.heldBy?.counted), over = list.boards.filter(board => board.paidSeats !== null && board.used > board.paidSeats);
-    const fix = [...[...noOwner, ...two].map(account => ref('ACCOUNT')({ id: idOf(account) })), ...over.map(ref('BOARD'))];
+    const fix = [...[...noOwner, ...two].map(account => ref('ACCOUNT')({ id: idOf(account) })), ...over.map(ref('BOARD')), ...signIns.map(ref('SEAT')), ...replaced.map(account => ref('ACCOUNT')({ id: idOf(account) }))];
     const lists = [{ key: 'STILL_ON' as const, rows: stillOn.map(row => row.ref) }, { key: 'NUMBERS_OPEN' as const, rows: inList('NUMBERS_OPEN').sort((a, b) => at(a) - at(b)).map(ref('ACCOUNT')) },
       { key: 'BY_HAND' as const, rows: byHand.map(row => row.ref) }, { key: 'FIX' as const, rows: fix }].filter(entry => entry.rows.length);
     const marked = stillOn.filter(row => row.known).length;
@@ -277,7 +299,7 @@ export class RegisterSaysService {
     const accounts = list.accounts.map(account => !list.canChange || account.state === 'CLOSED' && !['CLOSE', 'CLOSE_RECORD'].includes(lineBy.get(idOf(account))?.button ?? '') ? { ...account, closing: null }
       // What the reads say of each email or number a window names: only that it is off, and how.
       : { ...account, closing: account.closing && { ...account.closing, values: account.closing.values.map(value => { const says = half(value); return { ...value, read: says, state: says === 'OFF' ? said(value.kind, value.value)?.state ?? null : null }; }) } });
-    return { others, google, rc, work: inputs.work, leftOn: inputs.leftOn, answer: { ...list, accounts, says: { lists, lines, extras, counts: { stillOn: stillOn.length - marked, marked, numbersOpen: inList('NUMBERS_OPEN').length, byHand: byHand.length, fix: fix.length }, reads, exceptions, oldReads } } };
+    return { others, google, rc, early, work: inputs.work, leftOn: inputs.leftOn, answer: { ...list, accounts, says: { lists, lines, extras, signIns, counts: { stillOn: stillOn.length - marked, leaving: stillOn.filter(row => !row.known && early(row.ref)).length, marked, numbersOpen: inList('NUMBERS_OPEN').length, byHand: byHand.length, fix: fix.length }, reads, exceptions, oldReads } } };
   }
   /**
    * Before a connection's checks go off, or it is removed: whose accounts it read are still on, and how many the register then moves to
@@ -299,12 +321,12 @@ export class RegisterSaysService {
       // Its number's own row can speak for it from here on.
       if (extra) return { kind, value: extra.number, people: [{ name: extra.name, leftOn: extra.leftOn }], users: [], signsIn: [], ownUser: extra.why === 'MOVED', known: !!extra.known, after: then ?? (after.lineBy.get(`NUMBER:${keyOf('NUMBER', extra.number)}`)?.list === 'BY_HAND' && !removed ? 'BY_HAND' : 'GONE'), why: null };
       const line = before.lineBy.get(id)!, row = before.byId.get(id)!, left = after.lineBy.get(id);
-      return { kind, value: row.value, people: row.holders.filter(holder => holder.status === 'LEFT').map(holder => ({ name: holder.name, leftOn: holder.leftOn ?? null })), users: row.users.map(person => person.name), signsIn: line.signsIn, ownUser: !!line.read?.ownUser, known: !!line.known,
-        after: then ?? (!left ? 'KEPT' : left.list === 'FIX' ? 'FIX' : 'OFF'), why: row.reason === 'CLOSED_BY_REMOVAL' ? 'REMOVAL' : row.reason === 'CHECKED' ? 'CONFIRMED' : row.reason === 'CLOSED_ELSEWHERE' ? 'CLOSED' : null };
+      return { kind, value: row.value, people: row.holders.filter(holder => row.aside || holder.status === 'LEFT').map(holder => ({ name: holder.name, leftOn: holder.leftOn ?? null })), users: row.users.map(person => person.name), signsIn: line.signsIn, ownUser: !!line.read?.ownUser, known: !!line.known,
+        after: then ?? (!left ? 'KEPT' : left.list === 'FIX' ? 'FIX' : 'OFF'), why: row.aside ? 'EARLY' : row.reason === 'CLOSED_BY_REMOVAL' ? 'REMOVAL' : row.reason === 'CHECKED' ? 'CONFIRMED' : row.reason === 'CLOSED_ELSEWHERE' ? 'CLOSED' : null };
     });
     const someoneElse = rest.filter(id => before.lineBy.get(id)?.state === 'SOMEONE_ELSE').length;
     const readAt = Math.max(0, ...[...mine.values()].map(said => said.readAt.getTime()), ...(of.extra ?? []).filter(item => item.account === account && !item.ended).map(item => item.readAt.getTime()));
-    return { stillOn, counts: { stillOn: on.length, off: rest.length - someoneElse, someoneElse, byHand: goes.length, untilRead: goes.filter(id => id.startsWith('EXTRA:')).length }, since: readAt && old(new Date(readAt), now) ? new Date(readAt) : null };
+    return { stillOn, counts: { stillOn: on.length, leaving: on.filter(id => before.early({ id })).length, off: rest.length - someoneElse, someoneElse, byHand: goes.length, untilRead: goes.filter(id => id.startsWith('EXTRA:') || before.early({ id })).length }, since: readAt && old(new Date(readAt), now) ? new Date(readAt) : null };
   }
   /** Confirm it's off and Close the record (slice 3): the records' own refusals first, then what the last read says of every part of the account, whatever page asked. */
   async close(user: User, dto: ClosureDto) {

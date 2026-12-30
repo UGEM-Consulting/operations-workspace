@@ -29,7 +29,7 @@ function RegisterLink({ children }: { children: ReactNode }) {
 }
 /** What the window says first: who is still on, then how many go to Check by hand. Nothing when it changes nothing. id: linked to the window, so it is heard as it opens. */
 export function TurningOffWords({ id, service, failed, answer, removed = false }: { id: string; service: Service; failed: boolean; answer: TurningOff | null; removed?: boolean }) {
-  if (failed) return <div id={id}><Alert tone="warning" title="Couldn’t load the accounts of people who left"><p>Before you go on, look at Still on for people who left on the Accounts register.</p><RegisterLink>Open the Accounts register</RegisterLink></Alert></div>;
+  if (failed) return <div id={id}><Alert tone="warning" title="Couldn’t load the accounts of people who left"><p>Before you go on, look at the Still on list on the Accounts register.</p><RegisterLink>Open the Accounts register</RegisterLink></Alert></div>;
   if (!answer) return null;
   const { counts, stillOn, since } = answer, rest = restWords(service, answer, removed), more = counts.stillOn - stillOn.length;
   if (!counts.stillOn && !rest.length) return null;

@@ -46,10 +46,10 @@ export function missingWords(person: Pick<Person, 'name' | 'missing'>): string |
   const what = [person.missing?.includes('EMAIL') ? 'email' : '', person.missing?.includes('NUMBER') ? 'number' : ''].filter(Boolean).join(' and ');
   return what ? `Ask ${whose(person.name)} manager to record the ${what}.` : null;
 }
-/** What a cell with no email or number says; missing: in amber. */
-export function emptyWords(person: Pick<Person, 'missing' | 'setupId' | 'status'>, kind: 'EMAIL' | 'NUMBER'): { text: string; missing: boolean } {
+/** What a cell with no email or number says; missing: in amber. One IT is making, for a setup or a move, is not yet there. */
+export function emptyWords(person: Pick<Person, 'missing' | 'coming' | 'setupId' | 'status'>, kind: 'EMAIL' | 'NUMBER'): { text: string; missing: boolean } {
   const missing = !!person.missing?.includes(kind);
-  return { missing, text: missing ? 'Not recorded' : person.setupId && person.status !== 'LEFT' ? 'Not yet' : 'None' };
+  return { missing, text: missing ? 'Not recorded' : person.coming?.includes(kind) || (person.setupId && person.status !== 'LEFT') ? 'Not yet' : 'None' };
 }
 /** When No email or number has nobody. */
 export const nobodyMissing = (search: string, company: string, at: string) => search ? `Nobody missing an email or number matches “${search}”${at}.` : company === ALL ? 'Nobody is missing an email or number.' : company === NOT_KNOWN ? `Nobody is missing an email or number${at}.` : `Nobody${at} is missing an email or number.`;

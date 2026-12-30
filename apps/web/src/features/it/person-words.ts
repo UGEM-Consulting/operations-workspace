@@ -42,9 +42,12 @@ export function rowsReader(data: AccountsRegister, says: RegisterSays): (memberI
     }
     const extras = says.extras.filter(extra => extra.memberId === memberId).map((extra): PersonRow => { const row = extraRow(extra); return { row, value: showNumber(extra), kind: 'RingCentral number', flagged: flagged.has(row.id) }; });
     const seats = data.seats.filter(seat => seat.memberId === memberId).map((seat): PersonRow => {
-      const board = data.boards.find(one => one.id === seat.accountId), row = seatRow(seat, board);
+      const board = data.boards.find(one => one.id === seat.accountId), row = seatRow(seat, board, says);
       return { row, value: board?.name ?? 'A load board account', kind: `Load board seat · signs in with ${seat.signInEmail}`, flagged: flagged.has(row.id) };
     });
+    // One that isn't theirs to use now comes after the ones of its kind that are.
+    const aside = ({ row }: PersonRow) => row.type === 'ACCOUNT' && row.account.aside ? 1 : 0, number = ({ row }: PersonRow) => row.type === 'ACCOUNT' && row.account.kind === 'NUMBER' ? 1 : 0;
+    own.sort((a, b) => number(a) - number(b) || aside(a) - aside(b));
     return [...own, ...extras, ...elsewhere, ...shared, ...seats];
   };
 }

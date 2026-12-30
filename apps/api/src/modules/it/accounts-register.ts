@@ -5,8 +5,9 @@ import { DataSource, EntityManager } from 'typeorm';
 import { canOpenMemberPage, Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { Role, type User } from '../users/user.entity';
-import { leftDays, openItWork, type OpenWork } from './open-work';
-import { latest } from './last-read';
+import { leftDays, openItWork, openMoveSql, openSetupSql, type OpenWork } from './open-work';
+import { lastDaySql } from '../dispatch/create-member';
+import { latest, type Aside } from './last-read';
 import { keptAccounts, type EmailKeeper } from './other-emails';
 import { phoneSqlOf } from '../onboarding/already-here';
 import { NoSsn } from '../safety/pii';
@@ -173,6 +174,7 @@ export class AccountsRegisterService {
     }
     // Every mailbox is listed, also one no record names, so it can be seen and removed.
     for (const box of mailboxes) row(box.kind, box.valueKey, box.valueKey);
+    const aside = await this.asides(db, [...rows.values()].map(account => ({ ...account, holders: [...account.holders.values()], mailbox: mailboxes.some(box => box.kind === account.kind && box.valueKey === account.key) })));
     const accounts = [...rows.values()].map(account => {
       const holders = [...account.holders.values()];
       const owners = holders.filter(holder => holder.status !== 'LEFT');
@@ -192,7 +194,7 @@ export class AccountsRegisterService {
       // Kept open on purpose for someone here who still needs it: in use, never flagged (section 88).
       const state: RegisterState = owners.length ? 'IN_USE' : unanswered.length ? 'LEFT_OPEN'
         : mailbox ? 'MAILBOX' : account.keptFor.length ? 'IN_USE' : account.users.length ? 'NO_OWNER' : 'CLOSED';
-      return { kind: account.kind, value: account.value, state, keptFor: owners.length ? [] : account.keptFor.map(({ id, name }) => ({ memberId: id, name })),
+      return { kind: account.kind, value: account.value, state, aside: aside.get(`${account.kind}:${account.key}`) ?? null, keptFor: owners.length ? [] : account.keptFor.map(({ id, name }) => ({ memberId: id, name })),
         closure: state === 'CLOSED' && closure && (leftOpen.length || again) ? { id: closure.id, version: closure.version, note: closure.note, by: closure.by, on: closure.on } : null,
         // Where the row goes when it is no longer a company mailbox; null: it leaves the register, because no record names it.
         without: !mailbox ? undefined : owners.length ? 'IN_USE' as const : leftOpen.length ? 'LEFT_OPEN' as const : account.keptFor.length ? 'IN_USE' as const : account.users.length ? 'NO_OWNER' as const : holders.length ? 'CLOSED' as const : null,
@@ -217,6 +219,31 @@ export class AccountsRegisterService {
       overPaid: boards.filter(b => b.paidSeats !== null && b.used > b.paidSeats).length,
       seatsLeft: seats.filter(s => s.memberStatus === 'LEFT').length };
     return { accounts, boards, seats, counts };
+  }
+  /**
+   * Slice 8: the accounts of people working here that aren't theirs to use now (Aside). Everyone here who holds one must be done with
+   * it, and nobody here uses it; a company mailbox, one kept open for someone, and one a leaver's open removal lists stay as they are.
+   * Replaced: on their own records only (never at another company, or handed over), with another main one, and no setup or move open.
+   */
+  private async asides(db: Pick<EntityManager, 'query'>, accounts: { kind: Kind; key: string; mailbox: boolean; users: unknown[]; keptFor: unknown[]; holders: { memberId: string; name: string; status: string; closed: boolean; sources: Set<string>; removalId: string | null }[] }[]) {
+    const found = new Map<string, Aside>(), here = (account: (typeof accounts)[number]) => account.holders.filter(holder => holder.status !== 'LEFT');
+    const own = (holder: { sources: Set<string> }) => [...holder.sources].every(source => source === 'RECORD' || source === 'IT');
+    const asked = accounts.filter(account => !account.mailbox && !account.users.length && !account.keptFor.length && here(account).length > 0 && here(account).every(holder => holder.closed || own(holder)) && !account.holders.some(holder => holder.status === 'LEFT' && holder.removalId));
+    // Only who may have one: listed by a finished removal, or with two or more of a kind on their own records.
+    const kinds = new Map<string, number>();
+    for (const account of accounts) for (const holder of here(account)) kinds.set(`${account.kind}:${holder.memberId}`, (kinds.get(`${account.kind}:${holder.memberId}`) ?? 0) + 1);
+    const maybe = asked.filter(account => here(account).every(holder => holder.closed || kinds.get(`${account.kind}:${holder.memberId}`)! > 1));
+    if (!maybe.length) return found;
+    const people = new Map((await db.query(`SELECT d.id, ${mainKeySql('EMAIL')} AS "EMAIL", ${mainKeySql('NUMBER')} AS "NUMBER", ${lastDaySql('d')},
+      EXISTS(SELECT 1 FROM it_onboarding_requests r WHERE ${openSetupSql('d')}) OR EXISTS(SELECT 1 FROM it_account_requests q WHERE ${openMoveSql('d')}) AS busy
+      FROM dispatch_members d WHERE d.id = ANY($1)`, [[...new Set(maybe.flatMap(account => here(account).map(holder => holder.memberId)))]]) as { id: string; EMAIL: string | null; NUMBER: string | null; lastDay: string | null; busy: boolean }[]).map(person => [person.id, person]));
+    for (const account of maybe) {
+      const working = here(account), off = account.holders.every(holder => holder.closed), of = (holder: { memberId: string }) => people.get(holder.memberId)!;
+      const replaced = (holder: (typeof working)[number]) => !holder.closed && !!of(holder)[account.kind] && of(holder)[account.kind] !== account.key && !of(holder).busy;
+      const theirs = off ? working : working.every(holder => holder.closed || replaced(holder)) ? working.filter(replaced) : [];
+      if (theirs.length) found.set(`${account.kind}:${account.key}`, { why: off ? 'TURNED_OFF' : 'REPLACED', people: theirs.map(holder => ({ memberId: holder.memberId, name: holder.name, main: off ? null : of(holder)[account.kind], lastDay: off ? of(holder).lastDay : null })) });
+    }
+    return found;
   }
   /** The register as its page shows it (section 87): why each row is flagged, the open removal to go to, and what the reader may do. again (section 99, for RegisterSaysService only, which takes out what the reader may not see): a closed row answers what confirming it again needs too. shared: open work and last days it has read already. */
   async list(user: User, read?: Awaited<ReturnType<AccountsRegisterService['register']>>, again = false, shared?: { work: Awaited<ReturnType<typeof openItWork>>; leftOn: Awaited<ReturnType<typeof leftDays>> }) {
@@ -249,7 +276,7 @@ export class AccountsRegisterService {
     }
     const listed = open.map(({ without, mailbox, ...account }) => ({ ...account, closure: account.closure as Closure | null, mailbox: mailbox && { ...mailbox, without: without ?? (closedKeys.has(idOf(account)) ? 'CLOSED' as const : null) }, ...flagOf(account, work), heldBy: two.get(idOf(account)) ?? null, closing: closing(account), canRecordMailbox: (account.state === 'LEFT_OPEN' || account.state === 'NO_OWNER') && !listingRemoval(account), holders: account.holders.map(holder => ({ memberId: holder.memberId, name: holder.name, status: holder.status, sources: holder.sources, closed: holder.closed, leftOn: leftOn.get(holder.memberId) ?? null })) }));
     return { ...rest, ...access,
-      accounts: [...listed, ...[...closedRows.values()].map(row => ({ ...row, state: 'CLOSED' as const, reason: 'CLOSED_ELSEWHERE' as const, removalId: null, mailbox: null, users: [], heldBy: null, closing: closing(row), canRecordMailbox: false }))]
+      accounts: [...listed, ...[...closedRows.values()].map(row => ({ ...row, state: 'CLOSED' as const, reason: 'CLOSED_ELSEWHERE' as const, aside: null, removalId: null, mailbox: null, users: [], heldBy: null, closing: closing(row), canRecordMailbox: false }))]
         .sort((a, b) => a.kind.localeCompare(b.kind) || a.value.localeCompare(b.value)),
       // An open removal shows their seats as they are now, so it lists every seat still open.
       seats: seats.map(seat => ({ ...seat, removalId: seat.memberStatus === 'LEFT' ? work.get(seat.memberId)?.removalId ?? null : null })) };

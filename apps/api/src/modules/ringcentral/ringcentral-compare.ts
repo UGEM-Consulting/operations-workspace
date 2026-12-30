@@ -6,7 +6,7 @@ import { DataSource } from 'typeorm';
 import { openMcAccounts } from '../company-accounts/accounts';
 import { mcDomains } from '../google/google-sources';
 import { AccountsRegisterService, registerAccess } from '../it/accounts-register';
-import { answeredSince, leaversOnly, putSaid, type LeftHolder, type Said, type ServiceSays, type Unread, type WorkingHere } from '../it/last-read';
+import { answeredSince, askedOf, besides, putSaid, type Aside, type LeftHolder, type Said, type ServiceSays, type Unread, type WorkingHere } from '../it/last-read';
 import { leftDays, openItWork } from '../it/open-work';
 import { recordedExtensions } from '../it/recorded-extensions';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
@@ -56,6 +56,8 @@ export interface RcCompareRow {
   companyLine: boolean;
   /** Working people who use the number without holding it (section 35). */
   usedBy: string[];
+  /** Slice 8: on, and it isn't the one its holder, who works here, should use: a finished removal lists it (Left, still enabled), or they have another one now (Matching, listed first). */
+  aside?: Aside['why'];
   /** Section 99: a leaver's own user that is still on, while the number recorded for them isn't on it. The row is the user's (its key is the user's id); number: the one recorded. */
   ownUser?: true;
   /** With ownUser: the number is on that user after all, and recorded for someone working here now. */
@@ -224,15 +226,19 @@ export class RingCentralCompareService implements OnModuleInit {
       const working = account.holders.filter(holder => holder.status !== 'LEFT'), person = working[0] ?? (state === 'NO_OWNER' ? account.users[0] : undefined) ?? left[0] ?? account.users[0];
       const at = person ? work.get(person.memberId) : undefined;
       if (userId) for (const holder of account.holders) { ownUser.add(`${copy!.key}:${holder.memberId}:${userId}`); if (!working.length) judged.add(`${copy!.key}:${holder.memberId}:${userId}`); }
-      const lone = !working.length && left.length > 0 && leaversOnly({ state, holders: account.holders }), leaver = left[0];
-      const verdict = lone && held ? ringCentralSays(account.holders, { held: true, user: rc, readAt: rc ? copy!.userBy.get(userId!)!.readAt : copy!.readFrom, complete: true }, workNow) : null;
+      // Slice 8: also one of someone working here that they aren't meant to use now. Only what others here have makes it someone else's, or, for a replaced one, their main number being on the same user: turning that user off would stop their work.
+      const aside = account.aside ?? null, asked = askedOf({ state, holders: account.holders, aside }), lone = !!asked, leaver = left[0];
+      const same = aside?.why === 'REPLACED' && userId ? aside.people.find(one => one.main && copy!.numberBy.get(one.main)?.userId === userId) : undefined;
+      const hereNow = besides(workNow, aside, (email, people) => (holdersOf.get(email) ?? []).some(holder => holder.status !== 'LEFT' && !people.has(holder.memberId)), (email, people) => (holdersOf.get(email) ?? []).some(holder => people.has(holder.memberId)));
+      const judgedAs = asked && held ? ringCentralSays(asked, { held: true, user: rc, readAt: rc ? copy!.userBy.get(userId!)!.readAt : copy!.readFrom, complete: true }, hereNow) : null;
+      const verdict = judgedAs && same && judgedAs.says === 'ON' ? { says: 'SOMEONE_ELSE' as const, now: null } : judgedAs;
       if (verdict) {
-        const who = verdict.now === 'STAFF' ? staff.get(rc!.email!)?.name : verdict.now === 'HERE' ? holdersOf.get(rc!.email!)?.find(holder => holder.status !== 'LEFT')?.name : undefined;
+        const who = verdict.now === 'STAFF' ? staff.get(rc!.email!)?.name : verdict.now === 'HERE' ? holdersOf.get(rc!.email!)?.find(holder => holder.status !== 'LEFT' && !aside?.people.some(one => one.memberId === holder.memberId))?.name : verdict !== judgedAs ? same?.name : undefined;
         putSaid(said, key, { says: verdict.says, state: rc ? rc.state as Said['state'] : 'NO_USER', readAt: rc ? copy!.userBy.get(userId!)!.readAt : copy!.readFrom, mcName: copy!.mcName, account: copy!.key, row: `${copy!.key}:${key}`, ...(who ? { now: { name: who, by: 'USER' } } : {}) });
       } else if (lone && !stored) {
         // In none of those read: gone only when it is known whose account it was in, and all of that one was read.
         const { mc, theirs } = expected(key, account.holders, true);
-        if (theirs?.complete) putSaid(said, key, { says: ringCentralSays(account.holders, { held: false, user: null, readAt: theirs.readFrom, complete: true }, workNow).says, state: 'NOT_FOUND', readAt: theirs.readFrom, mcName: theirs.mcName, account: theirs.key });
+        if (theirs?.complete) putSaid(said, key, { says: ringCentralSays(asked, { held: false, user: null, readAt: theirs.readFrom, complete: true }, hereNow).says, state: 'NOT_FOUND', readAt: theirs.readFrom, mcName: theirs.mcName, account: theirs.key });
         else if (theirs) unread.set(key, { why: 'TEST_USERS', mcName: theirs.mcName });
         else if (mc) { const source = sources.find(one => one.mcId === mc.id); unread.set(key, { why: !source ? 'NO_ACCOUNT' : source.checksOn ? 'NOT_READ' : 'CHECKS_OFF', mcName: mc.name }); }
       }
@@ -250,9 +256,12 @@ export class RingCentralCompareService implements OnModuleInit {
         const { mc, theirs } = expected(key, working.length ? working : account.holders, working.length > 0);
         const ofMain = !mc && !elsewhere && emails.some(email => !otherCompany(email, mainDomain));
         if (!theirs) { put('NOT_CHECKED', mc ? { reason: 'OTHER_COMPANY', mcName: mc.name } : { reason: ofMain || row.companyLine ? 'NO_ACCOUNT' : elsewhere || emails.length ? 'OTHER_COMPANY' : 'NO_EMAIL' }); return; }
+        // Gone is what one they aren't meant to use should be.
+        if (aside) return;
         const instead = extension ? theirs.byExtension.get(extension) : undefined;
         put('NOT_IN_RC', { account: theirs.key, extensionHas: instead ? theirs.numbers.filter(number => number.userId === instead.id).map(number => numberOf(number.numberKey))[0] ?? null : null });
       } else if (row.companyLine) put('MATCHING');
+      else if (aside && (!verdict?.now || rc?.state === 'DISABLED')) put(verdict?.says === 'ON' && aside.why === 'TURNED_OFF' ? 'LEFT_ENABLED' : 'MATCHING', verdict?.says === 'ON' ? { aside: aside.why } : {});
       else if (verdict && rc && rc.state !== 'DISABLED') {
         const { says: what, now } = verdict;
         // The user may be someone else's by now: a staff member's (theirs, nothing to do) or a working dispatcher's (not recorded for them yet).
@@ -328,7 +337,8 @@ export class RingCentralCompareService implements OnModuleInit {
     const merged = [...byKey].flatMap(([key, found]) => {
       const holding = copies.filter(copy => copy.numberBy.has(key));
       if (holding.length < 2) return found;
-      const left = found.filter(row => row.kind === 'LEFT_ENABLED');
+      // A replaced one still on is said the same way: its own row, under Matching, where the register's button opens it.
+      const left = found.filter(row => row.kind === 'LEFT_ENABLED' || row.aside);
       if (left.length) return left;
       // Its mark is kept in one of them, always the same: the first by its id.
       const [first] = holding.map(copy => copy.key).sort((a, b) => a.localeCompare(b));
@@ -337,7 +347,7 @@ export class RingCentralCompareService implements OnModuleInit {
       return [withMark({ ...base, kind: 'TWO_ACCOUNTS', account: first, sides, rc: sides.find(side => side.account === base.account)?.rc ?? sides[0].rc, extensionHas: null, reason: null, seen })];
     });
     const order = [...RC_COMPARE_KINDS, 'NOT_CHECKED', 'MATCHING'] as string[];
-    return { rows: merged.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.key.localeCompare(b.key)), said, unread, userOf, companies };
+    return { rows: merged.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || Number(!!b.aside) - Number(!!a.aside) || a.key.localeCompare(b.key)), said, unread, userOf, companies };
   }
 
   /** Compared with RingCentral (IT and administrators). Before the first good read there are no rows: nothing is missing yet. */

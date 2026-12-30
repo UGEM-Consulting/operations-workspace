@@ -35,6 +35,29 @@ describe('A leaver’s row on the Accounts register (section 99)', () => {
   };
   for (const [register, reads] of Object.entries(expected)) for (const [read, words] of Object.entries(reads)) it(`${register}, ${read}`, () => expect(brief(line(register, read))).toBe(words));
 
+  // Slice 8: accounts of someone working here that aren't theirs to use now.
+  const ASIDE: Record<string, Record<string, string>> = {
+    TURNED_OFF: { on: 'STILL_ON ON COMPARE -', suspended: '- SUSPENDED - -', 'someone else’s': '- SOMEONE_ELSE - -', answered: '- OFF - -', 'too old': '- OFF - -', 'no read': '- OFF - -' },
+    REPLACED: { on: 'FIX ON COMPARE MAILBOX', suspended: '- SUSPENDED - -', 'someone else’s': '- SOMEONE_ELSE - -', answered: '- - - -', 'too old': '- - - -', 'no read': '- - - -' } };
+  const aside = (why: string, read: string, over: Partial<Record<keyof Ask, unknown>> = {}) => {
+    const people = [holder({ status: 'ACTIVE', leftOn: null, closed: why === 'TURNED_OFF' })], account = { ...base, state: 'IN_USE', reason: null, closing: null, canRecordMailbox: false, holders: people };
+    return line('nothing recorded', read, { account, raw: { holders: people, aside: { why, people: [] } }, ...over });
+  };
+  for (const [why, reads] of Object.entries(ASIDE)) for (const [read, words] of Object.entries(reads)) it(`of someone working here, ${why}, ${read}`, () => expect(brief(aside(why, read))).toBe(words));
+  it('one turned off early that a read which has ended saw on is to check by hand; a replaced one is never flagged without a read', () => {
+    expect(aside('TURNED_OFF', 'no read', { seenOn: true })).toMatchObject({ list: 'BY_HAND', state: null, unread: { why: 'NO_ACCOUNT' }, button: null });
+    expect(aside('TURNED_OFF', 'answered', { seenOn: true })).toMatchObject({ list: null, state: 'OFF', unread: null });
+    expect(aside('REPLACED', 'no read', { seenOn: true })).toMatchObject({ list: null, unread: { why: 'NO_ACCOUNT' } });
+  });
+  it('a sign-in is never after the last day of someone who still works here, also when someone who left had it before', () => {
+    const people = [holder({ leftOn: '2026-11-10', closed: true }), holder({ memberId: 'm2', name: 'Riley Stone', status: 'ACTIVE', leftOn: null, closed: true })], account = { ...base, state: 'IN_USE', reason: null, closing: null, canRecordMailbox: false, holders: people };
+    for (const why of Object.keys(ASIDE)) expect(line('nothing recorded', '', { account, raw: { holders: people, aside: { why, people: [] } }, said: said('ON', 'ACTIVE', { signedIn: '2026-12-27' }) })!.read).toMatchObject({ signedIn: '2026-12-27', signedInAfter: false });
+  });
+  it('the emergency administrator learns nothing of RingCentral from either, and records nothing', () => {
+    for (const why of Object.keys(ASIDE)) expect(aside(why, 'on', { shown: false, seenOn: true, canChange: false })).toMatchObject({ list: null, read: null, unread: null, button: null });
+    expect(aside('REPLACED', 'on', { canChange: false })).toMatchObject({ button: 'COMPARE', menu: [] });
+  });
+
   it('while it is on, no row offers to say it is off', () => {
     for (const register of Object.keys(REGISTER)) expect([line(register, 'on')!.button, ...line(register, 'on')!.menu]).not.toEqual(expect.arrayContaining([expect.stringMatching(/^CLOSE/)]));
   });

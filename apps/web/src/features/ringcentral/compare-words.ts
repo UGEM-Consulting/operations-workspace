@@ -1,7 +1,7 @@
 import type { StatusTone } from '../../components/ui/status-badge.tsx';
 import { dayLabel } from '../../lib/navigation.ts';
 import { phoneKeyOf, phoneLabel } from '../../lib/phone.ts';
-import { closedWhenMoved } from '../it/compare-link.ts';
+import { asideBadge, closedWhenMoved } from '../it/compare-link.ts';
 import { n, possessive, readFailureWords } from './connection-words.ts';
 import { STATUS as RC_STATUS } from './words.ts';
 import { type RcCompare, type RcCompareAccount, type RcCompareKind, type RcCompareRow, type RcReadNow, type RcReadOne } from './types.ts';
@@ -10,10 +10,10 @@ import { type RcCompare, type RcCompareAccount, type RcCompareKind, type RcCompa
 export const RC_KIND: Record<string, [string, StatusTone]> = {
   LEFT_ENABLED: ['Left, still enabled', 'danger'], NOT_IN_RC: ['Not in RingCentral', 'warning'], DISABLED_WORKING: ['Disabled, still working', 'warning'], ON_OTHER_USER: ['On another user', 'warning'],
   EXT_DIFFERS: ['Extension differs', 'warning'], NOT_RECORDED: ['Number not recorded', 'warning'], TWO_ACCOUNTS: ['In two accounts', 'info'], NOBODY_HERE: ['Not in the workspace', 'info'], MATCHING: ['Matches', 'success'], NOT_CHECKED: ['Not checked', 'neutral'] };
-export const rcBadge = (row: RcCompareRow): [string, StatusTone] => closedWhenMoved(row) ? ['Closed here, still enabled', 'warning'] : RC_KIND[row.kind] ?? ['Difference', 'neutral'];
+export const rcBadge = (row: RcCompareRow): [string, StatusTone] => closedWhenMoved(row) ? ['Closed here, still enabled', 'warning'] : asideBadge(row, 'enabled') ?? RC_KIND[row.kind] ?? ['Difference', 'neutral'];
 /** The tiles, each a filter of Needs a look (?what=…); Needs you on IT's home opens the first. */
 export const RC_TILES: { what: string; label: string; detail: string; tone: 'danger' | 'warning' | 'info'; kinds: RcCompareKind[] }[] = [
-  { what: 'left', label: 'Left, still enabled', detail: 'They may still be able to use RingCentral', tone: 'danger', kinds: ['LEFT_ENABLED'] },
+  { what: 'left', label: 'Left or leaving, still enabled', detail: 'They may still be able to use RingCentral', tone: 'danger', kinds: ['LEFT_ENABLED'] },
   { what: 'missing', label: 'Not in RingCentral', detail: 'A typo, or a number released', tone: 'warning', kinds: ['NOT_IN_RC'] },
   { what: 'differs', label: 'Differs or disabled', detail: 'Extension, user, number not recorded, two accounts, or disabled while working', tone: 'warning', kinds: ['DISABLED_WORKING', 'ON_OTHER_USER', 'EXT_DIFFERS', 'NOT_RECORDED', 'TWO_ACCOUNTS'] },
   { what: 'nobody', label: 'In RingCentral, not in the workspace', detail: 'Or a company line to record', tone: 'info', kinds: ['NOBODY_HERE'] }];
