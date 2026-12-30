@@ -22,9 +22,9 @@ import { cn } from '@/lib/utils';
 import { ALL, atCompany, atWords, companyAsked, companyOptions, countWords, extensionMatches, NOT_KNOWN, nothingWords, outsideCard, outsideMatches, outsideHeard, placesOf } from './outside-words';
 import { NothingFound, OutsideCard } from './outside-card';
 import { PersonAccounts } from './person-accounts';
-import { personRows } from './person-words';
+import { clearedWords, personRows } from './person-words';
 import { RowState, Said } from './register-state';
-import { alertOf, badgeOf, compareHref, lineMatches, listsOf, listText, listTitle, readsLines, rowName, saysCell, saysId, showNumber, type Extra, type Line, type ListRow } from './says-words';
+import { accountRow, alertOf, badgeOf, compareHref, lineMatches, listsOf, listText, listTitle, readsLines, rowName, saysCell, saysId, seatRow, showNumber, type Extra, type Line, type ListRow } from './says-words';
 import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagged, hasSeatNumber, heldWords, isOver, kindWords, leavers, leftOnWords, nobodyHere, offersMailbox, olderAnswer, owned, provider, recordWords, seatMatches, showAccount, tabOf, unchecked, usedWords, whyWords, whose, withoutMailbox, type Account, type Board, type Seat } from './register-words';
 
 /** What an account's seats are (section 86): Truckstop bills per seat; a DAT account has a number of seats, or none recorded yet. */
@@ -108,7 +108,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     const words = !searched(row), at = !rowHere(row);
     if (at) choose(ALL);
     if (words) setSearch('');
-    setSaved(words || at ? `${words && at ? 'The search and the company were' : words ? 'The search was' : 'The company was'} cleared to show ${rowName(row)}.` : '');
+    setSaved(clearedWords(words, at, rowName(row)));
     setTab('attention'); setWhoseId(null); target.current = `${row.id}-row`;
   }
   function ask(what: Asking) { setAsking(what); setValue(what.as === 'seats' && what.board.paidSeats !== null ? String(what.board.paidSeats) : ''); setError(''); setRefused(false); }
@@ -177,11 +177,10 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
   const valueCell = (account: Account, kinds: boolean) => <span className="flex flex-col xl:min-w-72"><span className={account.kind === 'EMAIL' ? 'break-all' : 'sm:whitespace-nowrap'}>{showAccount(account)}{placeOf(account)?.extension && `, ext. ${placeOf(account)!.extension}`}</span>{kinds && <span className="text-xs font-normal text-muted-foreground">{kindWords(account.kind)}</span>}</span>;
   const holdersCell = (account: Account) => <ul className="space-y-1">{account.holders.map(holder => <li key={holder.memberId}>{person(holder)}<span className="block text-xs text-muted-foreground">{heldWords(holder, account)}</span></li>)}
     {!account.holders.length && <li className="text-muted-foreground">Nobody</li>}{account.users.length > 0 && <li className="text-xs text-muted-foreground">{usedWords(account)}</li>}</ul>;
-  const accountRow = (account: Account): ListRow => ({ id: accountId(account), type: 'ACCOUNT', account, line: lineOf(account) });
   const accountTable = (rows: Account[], caption: string, kinds = false) => <Table caption={caption} rows={rows} rowKey={accountId} className="mt-3 border-t border-border" empty={nothing} columns={[
     { key: 'value', label: 'Email or number', primary: true, cell: account => valueCell(account, kinds) },
     { key: 'holders', label: 'Held by', cell: holdersCell },
-    { key: 'state', label: 'State', cell: account => <RowState row={accountRow(account)} /> },
+    { key: 'state', label: 'State', cell: account => <RowState row={accountRow(account, lineOf(account))} /> },
     { key: 'action', label: 'Actions', srOnly: true, align: 'right', cell: accountActions },
   ]} />;
   /** Section 99: one list of Needs attention. Load board seats and accounts are rows like the rest. */
@@ -199,7 +198,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
   ]} />;
   const leftOn = new Map(data.accounts.flatMap(account => account.holders.map(holder => [holder.memberId, holder.leftOn])));
   const editSeats = (board: Board, row: string, menu = false) => ask({ as: 'seats', board, row, menu });
-  const seatRow = (key: string, title: ReactNode, why: string | null, buttons: ReactNode) => <li key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border px-4 py-3 text-sm sm:px-5"><span className="min-w-0"><span className="block">{title}</span>{why && <span className="block text-xs text-muted-foreground">{why}</span>}</span>{buttons}</li>;
+  const attentionItem = (key: string, title: ReactNode, why: string | null, buttons: ReactNode) => <li key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border px-4 py-3 text-sm sm:px-5"><span className="min-w-0"><span className="block">{title}</span>{why && <span className="block text-xs text-muted-foreground">{why}</span>}</span>{buttons}</li>;
   const uncheckedOf = (blind: typeof blindAll) => (blind.noSeats.length > 0 || blind.unknown.length > 0) && <div className="text-sm text-muted-foreground"><p>Not checked by the register:</p><ul className="list-disc space-y-1 pl-5">
     {blind.noSeats.length > 0 && <li>{blind.noSeats.length} DAT {blind.noSeats.length === 1 ? 'account has' : 'accounts have'} no number of seats: {blind.noSeats.map((board, index) => <span key={board.id} id={`reg-blank-${board.id}`}>{index > 0 && ', '}{canChange
       ? <button type="button" className="cursor-pointer text-foreground underline underline-offset-4" onClick={() => editSeats(board, `reg-blank-${board.id}`)}><span className="sr-only">Number of seats for </span>{board.name}</button> : <Link className="text-foreground underline underline-offset-4" href={boardHref(board.id)}>{board.name}</Link>}</span>)}</li>}
@@ -245,10 +244,10 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
           {!lists.length && (q || at || !card?.count) && <Card>{nothing}</Card>}{!!card?.count && <OutsideCard card={card} emergency={!canChange} />}{alert?.tone !== 'success' && uncheckedList}</div> : <div className="space-y-4"><Card><CardHeader title="Needs attention" description="Still open for someone who left, used with no owner, held by 2 or more people, or more sign-ins than seats." />
           {(found.attention.length > 0 || found.over.length + found.seats.length === 0) && accountTable(found.attention, 'Needs attention', true)}
           {found.over.length + found.seats.length > 0 && <ul aria-label="Load boards" className={found.attention.length ? undefined : 'mt-3'}>
-            {found.over.map(board => seatRow(board.id, `${board.name} · ${seatWords({ used: board.used, seats: board.paidSeats ?? 0 })}`, 'End a seat nobody needs, or change the number of seats.', actions(`reg-over-${board.id}`, board.name, open(boardHref(board.id), 'Open account', board.name),
+            {found.over.map(board => attentionItem(board.id, `${board.name} · ${seatWords({ used: board.used, seats: board.paidSeats ?? 0 })}`, 'End a seat nobody needs, or change the number of seats.', actions(`reg-over-${board.id}`, board.name, open(boardHref(board.id), 'Open account', board.name),
               canChange ? [{ label: 'Edit number of seats', icon: PenLine, onSelect: () => editSeats(board, `reg-over-${board.id}`, true) }] : [])))}
-            {found.seats.map(seat => { const name = boardOf(seat)?.name ?? 'a load board account', about = `${seat.name}’s seat on ${name}`; return seatRow(seat.id, <>{person(seat)} left and still holds a seat on {name}</>, seat.removalId ? 'On their open removal.' : seat.removalId === null ? 'No open removal lists it.' : null,
-              actions(`reg-seat-${seat.id}`, about, seat.removalId ? open(`/it/tasks/removals/${seat.removalId}`, 'Open removal', about) : open(boardHref(seat.accountId), 'Open account', about))); })}</ul>}</Card>
+            {found.seats.map(seat => { const name = boardOf(seat)?.name ?? 'a load board account', about = `${seat.name}’s seat on ${name}`; return attentionItem(seat.id, <>{person(seat)} left and still holds a seat on {name}</>, seat.removalId ? 'On their open removal.' : seat.removalId === null ? 'No open removal lists it.' : null,
+              actions(seatRow(seat).id, about, seat.removalId ? open(`/it/tasks/removals/${seat.removalId}`, 'Open removal', about) : open(boardHref(seat.accountId), 'Open account', about))); })}</ul>}</Card>
           {total > 0 && uncheckedList}</div>,
         emails: <div className="space-y-5">{reads}<Card><CardHeader title={`Company emails${named}`} description={`Each with who holds it and where it is recorded.${says ? ' For someone who left, also what Google says.' : ''}`} />{accountTable(found.emails, 'Company emails')}</Card></div>,
         numbers: <div className="space-y-5">{reads}<Card><CardHeader title={`RingCentral numbers${named}`} description={`Each with ${options ? 'its extension, ' : ''}who holds it and where it is recorded.${says && canChange ? ' For someone who left, also what RingCentral says.' : ''}`} />{accountTable(found.numbers, 'RingCentral numbers')}</Card></div>,

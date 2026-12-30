@@ -11,7 +11,7 @@ export type Seat = AccountsRegister['seats'][number];
 
 const STATE: Record<string, [string, StatusTone]> = { IN_USE: ['In use', 'success'], LEFT_OPEN: ['Still open for someone who left', 'danger'], NO_OWNER: ['No owner', 'warning'],
   MAILBOX: ['Company mailbox', 'info'], CLOSED: ['Off', 'neutral'] };
-const SOURCE: Record<string, string> = { RECORD: 'Manager’s record', IT: 'IT setup', OTHER_COMPANY: 'At another company', HANDED_OVER: 'Handed over' };
+const SOURCE: Record<string, string> = { RECORD: 'Manager’s record', IT: 'IT setup', OTHER_COMPANY: 'At another company', HANDED_OVER: 'Handed over to them' };
 export const accountId = (account: Pick<Account, 'kind' | 'value'>) => `reg-${account.kind}-${account.value.toLowerCase()}`;
 export const showAccount = (account: { kind: string; value: string }) => account.kind === 'NUMBER' ? phoneLabel(account.value) : account.value;
 export const kindWords = (kind: string) => kind === 'EMAIL' ? 'Company email' : 'RingCentral number';

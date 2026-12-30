@@ -574,30 +574,34 @@ integration('The register with what Google and RingCentral say (disposable Postg
   describe('One person’s accounts (slice 6)', () => {
     const SECRET = 'never.shown@example.test';
     const where = (memberId: string, { team = null as string | null, ended = false } = {}) => db.query(`INSERT INTO member_assignments ("memberId","mcId","teamId","startedAt","endedAt") VALUES ($1,(SELECT "mcId" FROM rc_connections WHERE id = $2),$3,now() - interval '60 days',CASE WHEN $4 THEN now() - interval '5 days' END)`, [memberId, HOME, team, ended]);
-    const helps = async (id: string, dispatcherId: string | null, teamId: string | null) => { await db.query(`UPDATE dispatch_members SET position = 'SUPPORT', "supportType" = $2 WHERE id = $1`, [id, teamId ? 'UPDATER' : 'SUPPORT']); await db.query(`INSERT INTO member_support_links ("supportId","dispatcherId","teamId","startedAt") VALUES ($1,$2,$3,now() - interval '9 days')`, [id, dispatcherId, teamId]); };
+    const helps = async (id: string, dispatcherId: string | null, teamId: string | null, ended = false) => { await db.query(`UPDATE dispatch_members SET position = 'SUPPORT', "supportType" = $2 WHERE id = $1`, [id, teamId ? 'UPDATER' : 'SUPPORT']); await db.query(`INSERT INTO member_support_links ("supportId","dispatcherId","teamId","startedAt","endedAt") VALUES ($1,$2,$3,now() - interval '9 days',CASE WHEN $4 THEN now() - interval '2 days' END)`, [id, dispatcherId, teamId, ended]); };
     const tidy = async () => { const ours = `SELECT id FROM dispatch_members WHERE "lastName" = '${LAST}'`; await db.query(`DELETE FROM member_support_links WHERE "supportId" IN (${ours})`); await db.query(`DELETE FROM member_assignments WHERE "memberId" IN (${ours})`); await db.query(`DELETE FROM teams WHERE name = '${LAST} team'`); };
     afterEach(tidy);
     it('says what each person does, where they work now, and their open setup or removal', async () => {
-      const casey = await person('Casey'), riley = await person('Riley', { status: 'ACTIVE' }), sam = await person('Sam', { status: 'ACTIVE' }), uma = await person('Uma', { status: 'ACTIVE' }), noa = await person('Noa', { status: 'ONBOARDING' });
+      const casey = await person('Casey'), riley = await person('Riley', { status: 'ACTIVE' }), sam = await person('Sam', { status: 'ACTIVE' }), uma = await person('Uma', { status: 'ACTIVE' }), noa = await person('Noa', { status: 'ONBOARDING' }), kai = await person('Kai', { status: 'ACTIVE' }), pat = await person('Pat', { status: 'ACTIVE' });
       const team = (await db.query(`INSERT INTO teams (name, "nameKey", "mcId") VALUES ('${LAST} team', lower('${LAST} team'),(SELECT "mcId" FROM rc_connections WHERE id = $1)) RETURNING id`, [HOME]))[0].id;
-      await where(casey, { ended: true }); await where(riley); await helps(sam, riley, null); await helps(uma, null, team);
+      await where(casey, { ended: true }); await where(riley); await helps(sam, riley, null); await helps(uma, null, team); await where(kai, { ended: true }); await helps(pat, riley, null, true);
       const open = await removal(casey, 'casey', false), setup = (await db.query(`INSERT INTO it_onboarding_requests (purpose,"memberId","managerId","requestedBy",profile,"companyEmail") VALUES ('RESTORE',$1,$3,$3,'{}',$2) RETURNING id`, [noa, `noa@${DOMAIN}`, admin.id]))[0].id;
       const { people } = await answer(), of = (id: string) => people.find(one => one.memberId === id), here = { status: 'ACTIVE', leftOn: null, setupId: null, removalId: null };
       expect(of(casey)).toEqual({ memberId: casey, name: `Casey ${LAST}`, position: 'DISPATCHER', company: null, status: 'LEFT', leftOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), setupId: null, removalId: open });
       expect(of(riley)).toEqual({ ...here, memberId: riley, name: `Riley ${LAST}`, position: 'DISPATCHER', company: 'Aspen Regsays' });
       // A support is at the company of whoever they help: a dispatcher, or a whole team.
       expect(of(sam)).toMatchObject({ position: 'SUPPORT', company: 'Aspen Regsays' }); expect(of(uma)).toMatchObject({ position: 'UPDATER', company: 'Aspen Regsays' });
+      // Here, with only an ended period or link: where they were is not where they are.
+      expect(of(kai)).toMatchObject({ status: 'ACTIVE', company: null }); expect(of(pat)).toMatchObject({ position: 'SUPPORT', status: 'ACTIVE', company: null });
       expect(of(noa)).toMatchObject({ company: null, status: 'ONBOARDING', setupId: setup, removalId: null });
     });
     it('names everyone on the register once, and nobody else', async () => {
-      const casey = await person('Casey', { number: '(555) 010-0144' }), user = await person('Riley', { status: 'ACTIVE', email: null }), seat = await person('Sam', { email: null }), extra = await person('Uma', { number: null }), nothing = await person('Noa', { status: 'ACTIVE', email: null });
+      const casey = await person('Casey', { number: '(555) 010-0144' }), user = await person('Riley', { status: 'ACTIVE', email: null }), seat = await person('Sam', { email: null }), extra = await person('Uma'), nothing = await person('Noa', { status: 'ACTIVE', email: null });
       await db.query(`INSERT INTO member_shared_accounts ("memberId",kind,value,"createdBy") VALUES ($1,'EMAIL',$2,$3)`, [user, `casey@${DOMAIN}`, admin.id]);
       const board = (await db.query(`INSERT INTO load_board_accounts (provider, name, "nameKey") VALUES ('DAT', $1::text, lower($1::text)) RETURNING id`, [`${LAST} A`]))[0].id;
       await db.query(`INSERT INTO member_load_board_seats ("memberId","accountId","signInEmail",status,"startedAt") VALUES ($1,$2,'sam@example.test','ACTIVE',now())`, [seat, board]);
       await inRc('6201', 'uma', 'Enabled', '5550100199');
-      const { people, extras } = await answer(), ours = people.filter(one => one.name.endsWith(LAST)).map(one => one.memberId);
+      const { people, extras, list } = await answer(), ours = people.filter(one => one.name.endsWith(LAST)).map(one => one.memberId);
       expect([...ours].sort()).toEqual([casey, user, seat, extra].sort()); expect(ours).not.toContain(nothing);
       expect(extras.find(one => one.number.replace(/\D/g, '').endsWith('5550100199'))).toMatchObject({ memberId: extra });
+      const known = new Set(people.map(one => one.memberId));
+      for (const one of [...list.accounts.flatMap(account => [...account.holders, ...account.users, ...('keptFor' in account ? account.keptFor : [])]), ...list.seats, ...extras]) expect(known).toContain(one.memberId);
       expect((await answer({ ...admin, emergency: true } as User)).people.filter(one => one.name.endsWith(LAST)).map(one => one.memberId).sort()).toEqual([...ours].sort());
     });
     it('answers nothing personal of them', async () => {

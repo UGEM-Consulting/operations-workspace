@@ -2149,7 +2149,7 @@ From S90 slice 2 (Dec 23):
 | 2026-12-29 | S99 slice 2 | ux | design-mismatch | Later | S99-2-21 Over by 1 shown twice | fixed |
 | 2026-12-29 | S99 slice 2 | wording | wording | Later | S99-2-22 RingCentral named to the emergency administrator; two hard sentences | fixed |
 | 2026-12-29 | S99 slice 2 | architect | scope-value | Later | S99-2-23 Comparison ran twice per page (fixed); the old Needs attention has no end date | later (slice 3) |
-| 2026-12-29 | S99 slice 2 | architect | duplicated-rule | Later | S99-2-24 Row key written several times | later |
+| 2026-12-29 | S99 slice 2 | architect | duplicated-rule | Later | S99-2-24 Row key written several times | fixed (S99 slice 6) |
 | 2026-12-29 | S99 slice 2 | tests | test-gap | Later | S99-2-25 listsOf, readCompareFrom, numbersOpen untested; agreement test compared lengths | fixed |
 | 2026-12-29 | S99 slice 2 (2nd) | ux, architect, engineer | missing-state | Should fix | S99-2-26 A Check by hand row offered a compare page that can't show it | fixed |
 | 2026-12-29 | S99 slice 2 (2nd) | engineer | wording | Should fix | S99-2-27 Two windows named nobody on a row closed already | fixed |
@@ -2227,7 +2227,17 @@ From S90 slice 2 (Dec 23):
 | 2026-12-30 | S99 slice 5 | wording | wording | Later | S99-5-14 A search result marked as known didn’t say so | fixed |
 | 2026-12-30 | S99 slice 5 | wording | wording | Later | S99-5-15 The RingCentral area doc still said Nobody here | fixed |
 | 2026-12-30 | S99 slice 5 | ux | missing-state | Later | S99-5-16 The compare pages’ breadcrumb loses the chosen company | later: the browser’s Back keeps it |
-| 2026-12-30 | S99 slice 5 | architect | scope-value | Later | S99-5-17 Split accounts-register.tsx | later: when slice 6 starts |
+| 2026-12-30 | S99 slice 5 | architect | scope-value | Later | S99-5-17 Split accounts-register.tsx | fixed in part (S99 slice 6: the cards, a row’s state and the window are their own files) |
+| 2026-12-30 | S99 slice 6 | wording | wording | Should fix | S99-6-1 The window didn’t say who else holds an account, or whose a leaver’s account is now | fixed |
+| 2026-12-30 | S99 slice 6 | wording | wording | Should fix | S99-6-2 Handed over read as if the person gave it away | fixed |
+| 2026-12-30 | S99 slice 6 | tests | test-gap | Should fix | S99-6-3 The company “now” had no test for someone here with only an ended period or support link | fixed (shown to fail without the rule) |
+| 2026-12-30 | S99 slice 6 | architect | duplicated-rule | Later | S99-6-4 The company-now rule is written again; one open-periods fragment, not mcSql | later: first step of slice 7 |
+| 2026-12-30 | S99 slice 6 | architect | duplicated-rule | Later | S99-6-5 Row ids typed again in person-words.ts (with S99-2-24) | fixed |
+| 2026-12-30 | S99 slice 6 | accessibility | accessibility | Later | S99-6-6 The hidden value split the visible words of Show in Needs attention | fixed |
+| 2026-12-30 | S99 slice 6 | tests | test-gap | Later | S99-6-7 People named only through an extra or keptFor were untested | fixed (every name is checked; nobody is there through an extra alone, since a user is matched by a recorded email) |
+| 2026-12-30 | S99 slice 6 | tests | test-gap | Later | S99-6-8 Which filter Show clears, and its status line, had no repo test | fixed for the line; the choice stays in the page |
+| 2026-12-30 | S99 slice 6 | database, architect | scope-value | Later | S99-6-9 leftDays and openItWork are read again for everyone | later: with slice 7 |
+| 2026-12-30 | S99 slice 6 | ux | design-mismatch | Later | S99-6-10 State and advice on the right, unlike the screen, not in the sheet | fixed (in the sheet) |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.
@@ -2334,3 +2344,7 @@ From S99 slice 5 (Dec 30):
 - **test-gap:** the demo records test fails when a field a schema marks `.optional().catch(…)` is missing from the demo’s answer, unless it is on a short named list (S99 slice 1, S99 slice 5).
 - **test-gap:** a lint rule against `expect.any(Number)` on count fields in the API suites (S99 slices 1, 2 and 5).
 - **accessibility:** the proposed “controls under 40px at 390px” was met again (S99 slice 5): worth building now.
+
+From S99 slice 6 (Dec 30):
+- **wording:** a table test over account state × holder here or left × another holder here: a leaver’s row never reads only “In use”, and “Held by N people” names the others (S99 slices 1, 2 and 6; its main cases are in person-words.test.ts).
+- **duplicated-rule, test-gap:** one API table test of the company someone works at now, run against readPeople and memberPlace (S99 slices 5 and 6); with slice 7’s one rule.

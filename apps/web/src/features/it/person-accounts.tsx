@@ -15,7 +15,7 @@ export function PersonAccounts({ person, rows, canOpenMember, onShow, onClose }:
     {rows.length ? <ul className="-my-3 divide-y divide-border">{rows.map(({ row, value, kind, flagged }) => <li key={row.id} className="grid gap-x-4 gap-y-2 py-3 text-sm sm:grid-cols-2">
       <span className="min-w-0"><span className="block font-medium [overflow-wrap:anywhere]">{value}</span><span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{kind}</span></span>
       <span className="flex min-w-0 flex-col items-start gap-1"><RowState row={row} />
-        {flagged && <button type="button" className="cursor-pointer text-left underline underline-offset-4 max-sm:min-h-10" onClick={() => onShow(row)}>Show<span className="sr-only"> {value}</span> in Needs attention</button>}</span></li>)}</ul>
+        {flagged && <button type="button" className="cursor-pointer text-left underline underline-offset-4 max-sm:min-h-10" onClick={() => onShow(row)}>Show in Needs attention<span className="sr-only">: {value}</span></button>}</span></li>)}</ul>
       : <p className="text-sm text-muted-foreground">Nothing recorded yet.</p>}
   </Dialog>;
 }

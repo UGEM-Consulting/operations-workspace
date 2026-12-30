@@ -295,6 +295,9 @@ Each goes through review, dev, staging and main on its own.
    - With both an open removal and an open setup, the window has Open removal.
    - A support or updater is at the company of the team or dispatcher they help. Someone who left shows their last day instead of a company.
    - The window is wider than drawn (720px), so an email isn't cut in two.
+   - What the read says, the advice and Show in Needs attention are under the badge on the right, like the register's State column, not under the account as drawn.
+   - From the review (docs/reviews/s99-slice-6.md): an account two people have says "also held by Avery Chen". On the window of someone who left, one that is someone else's now says "held by Jordan Vale now", with "IT removed access" when a removal closed it. "Handed over" is now "Handed over to them", also in Held by.
+   - The company is where they work now, by open periods only, as IT's removals read it. Someone here with only an ended period has none.
    - "Nothing recorded yet." is built, but a name on the register always has something: it is first seen with slice 7's People tab, which also adds everyone the register doesn't name.
 7. **People** (1 to 2 days): the tab, and No email or number.
 8. **Records it now catches** (1 to 2 days): sign-ins with the email of someone who left, replaced accounts, turned off early. The compare pages list an account that is on although a finished removal lists it, before the last day too.

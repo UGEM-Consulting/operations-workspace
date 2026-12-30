@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AccountsRegister, RegisterSays } from '../../lib/api-schemas.ts';
-import { personLine, personRows, personWork, type Person } from './person-words.ts';
+import { clearedWords, personLine, personRows, personWork, type Person } from './person-words.ts';
 
 const person = (over: object = {}) => ({ memberId: 'm1', name: 'Riley Stone', position: 'DISPATCHER', company: 'Lakeside Logistics', status: 'ACTIVE', leftOn: null, setupId: null, removalId: null, ...over }) as Person;
 const holder = (memberId: string, name: string, sources: string[], over: object = {}) => ({ memberId, name, status: 'ACTIVE', sources, closed: false, leftOn: null, ...over });
@@ -40,3 +40,14 @@ test('one in Needs attention says so, also their own RingCentral user and a seat
   assert.deepEqual(rows.map(row => [row.value, row.row.id, row.flagged]), [['riley@example.test', 'reg-EMAIL-riley@example.test', true], ['old@example.test', 'reg-EMAIL-old@example.test', false], ['(202) 555-0171, ext. 119', 'reg-EXTRA:1', true], ['A load board account', 'reg-seat-s1', true]]);
 });
 test('someone with nothing recorded has no rows', () => assert.deepEqual(personRows(data([account('other@example.test', { holders: [JORDAN] })]), says(), 'm1'), []));
+test('it says who else has it, and whose a leaver’s account is now', () => {
+  const kind = (mine: object, others: object[], over: object = {}, places: object[] = []) => personRows(data([account('riley@example.test', { holders: [holder('m1', 'Riley Stone', ['IT'], mine), ...others], ...over })]), says({ places }), 'm1')[0].kind;
+  const LEFT = { status: 'LEFT' }, NOA = holder('m3', 'Noa Birch', ['IT'], LEFT), there = [{ id: 'EMAIL:riley@example.test', extension: null, companies: ['mc'] }];
+  assert.equal(kind({}, [JORDAN]), 'Company email · IT setup · also held by Jordan Vale'); assert.equal(kind({}, [JORDAN, { ...JORDAN, memberId: 'm4', name: 'Alex Kim' }]), 'Company email · IT setup · also held by Jordan Vale and Alex Kim');
+  assert.equal(kind(LEFT, [JORDAN]), 'Company email · IT setup · held by Jordan Vale now'); assert.equal(kind({ ...LEFT, closed: true }, [JORDAN]), 'Company email · IT setup · IT removed access · held by Jordan Vale now');
+  // Someone else who left has nothing to say of whose it is now, and an account that is off says so itself.
+  assert.equal(kind({}, [NOA]), 'Company email · IT setup'); assert.equal(kind({ ...LEFT, closed: true }, [NOA], { state: 'CLOSED' }), 'Company email · IT setup');
+  // Also at another company, and for one handed over to them.
+  assert.equal(kind({ ...LEFT, sources: ['OTHER_COMPANY'] }, [JORDAN], {}, there), 'Email at Lakeside Logistics · held by Jordan Vale now'); assert.equal(kind({ sources: ['HANDED_OVER'] }, [NOA]), 'Company email · Handed over to them');
+});
+test('Show in Needs attention says what it cleared', () => assert.deepEqual([clearedWords(false, false, 'x'), clearedWords(true, false, 'x'), clearedWords(false, true, 'x'), clearedWords(true, true, 'x')], ['', 'The search was cleared to show x.', 'The company was cleared to show x.', 'The search and the company were cleared to show x.']));

@@ -13,6 +13,10 @@ export type Extra = RegisterSays['extras'][number];
 export type Words = (string | { at: string })[];
 /** One row of a list on Needs attention: an account with its line, a leaver's RingCentral user with no row of its own, a load board seat or account. */
 export type ListRow = { id: string } & ({ type: 'ACCOUNT'; account: Account; line?: Line } | { type: 'EXTRA'; extra: Extra } | { type: 'SEAT'; seat: Seat; board?: Board } | { type: 'BOARD'; board: Board });
+/** Each kind of row and its id on the page: the lists, and one person's window, which leads to the row by it. */
+export const accountRow = (account: Account, line?: Line): ListRow => ({ id: accountId(account), type: 'ACCOUNT', account, line });
+export const extraRow = (extra: Extra): ListRow => ({ id: `reg-${extra.id}`, type: 'EXTRA', extra });
+export const seatRow = (seat: Seat, board?: Board): ListRow => ({ id: `reg-seat-${seat.id}`, type: 'SEAT', seat, board });
 export interface RegisterListRows { key: string; rows: ListRow[] }
 
 const list = (items: string[]) => new Intl.ListFormat('en-US').format(items), first = (name: string) => name.split(' ')[0];
@@ -154,9 +158,9 @@ export function listsOf(data: AccountsRegister, says: RegisterSays): RegisterLis
   const accounts = new Map(data.accounts.map(account => [saysId(account), account])), lines = new Map(says.lines.map(line => [line.id, line]));
   return says.lists.map(({ key, rows }) => ({ key, rows: rows.flatMap(({ type, id }): ListRow[] => {
     const account = accounts.get(id), extra = says.extras.find(item => item.id === id), seat = data.seats.find(item => item.id === id), board = data.boards.find(item => item.id === id);
-    if (type === 'ACCOUNT') return account ? [{ id: accountId(account), type, account, line: lines.get(id) }] : [];
-    if (type === 'EXTRA') return extra ? [{ id: `reg-${id}`, type, extra }] : [];
-    if (type === 'SEAT') return seat ? [{ id: `reg-seat-${id}`, type, seat, board: data.boards.find(item => item.id === seat.accountId) }] : [];
+    if (type === 'ACCOUNT') return account ? [accountRow(account, lines.get(id))] : [];
+    if (type === 'EXTRA') return extra ? [extraRow(extra)] : [];
+    if (type === 'SEAT') return seat ? [seatRow(seat, data.boards.find(item => item.id === seat.accountId))] : [];
     return type === 'BOARD' && board ? [{ id: `reg-over-${id}`, type, board }] : [];
   }) })).filter(entry => entry.rows.length);
 }
