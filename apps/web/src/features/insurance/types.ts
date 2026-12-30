@@ -214,3 +214,5 @@ export function claudePeriods(now = new Date()): { value: string; label: string 
 }
 /** A period the API takes, or none (this month). */
 export const claudePeriod = (value: string | string[] | undefined) => typeof value === 'string' && /^(\d{4}-(0[1-9]|1[0-2])|last3)$/.test(value) ? value : undefined;
+/** A Telegram report's id, as New claim's address carries it (?report=). */
+export const isReportId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f-]{36}$/.test(value);

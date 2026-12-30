@@ -344,6 +344,8 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   const worked = match('load-recoveries/:id/calculate', path);
   if (worked) { const found = loadRecoveryCalculation(worked[0], body); return found ? json(found) : notFound(); }
   // Section 80: a claims question answers fixed fictional words; a report already handled is refused as the API does.
+  // Section 100: Start claim opens a claim that is there; nothing is kept.
+  if (path === 'claims') { const [first] = claims(new URLSearchParams()).items; return json({ id: first.id, number: `C-${String(first.number).padStart(4, '0')}` }, 201); }
   if (path === 'claims-co-driver/ask') {
     const answer = claimsCoDriverAnswer(body, role);
     if ('refused' in answer) return 'reason' in answer ? json({ message: 'This claim is in suit or on hold: Co-driver doesn’t read it. Nothing was sent.', reason: 'ON_HOLD' }, 409)

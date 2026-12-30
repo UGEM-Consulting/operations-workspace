@@ -392,6 +392,7 @@ async function check(tab, { role, path, width }) {
   }
   if (path === '/it/tasks') failed = await checkWindow(tab, role, width) || failed;
   if (path === '/load-recovery' && role === 'RECOVERY_MANAGER' && !STAGING) failed = await checkAmounts(tab, role, width) || failed;
+  if (path === '/insurance/claims' && role === 'INSURANCE_CLAIMS_MANAGER' && !STAGING) failed = await checkClaim(tab, role, width) || failed;
   if (FORMS[path]?.role === role && !STAGING) failed = await checkForm(tab, role, width, path, FORMS[path]) || failed;
   if (failed) {
     const shot = screenshots ? await tab.send('Page.captureScreenshot', { format: 'png' }) : {};
@@ -499,6 +500,48 @@ async function checkAmounts(tab, role, width) {
   const typed = await tab.js(`${PRICE}.value`);
   const problem = await asksOnce(`document.activeElement === ${PRICE} && ${PRICE}?.value === ${JSON.stringify(typed)}`, 'Edit amounts');
   if (problem) wrong(problem);
+  return failed;
+}
+
+/** Section 100: New claim, in the large window IT tasks use, with a footer. It opens over Claims with its filters kept, asks once about
+ * what was typed, and starts the claim; from a report it goes back to that report's own link; opened by its address, closing goes to
+ * the page behind it. Co-driver's button never covers the footer. */
+async function checkClaim(tab, role, width) {
+  let failed = false;
+  const CLAIM = `document.querySelector('[data-task-window]')`, FORM = `${CLAIM}?.querySelector('#claim-form')`, WHERE = `${CLAIM}?.querySelector('[name=location]')`;
+  const { until, press, esc, closed, asksOnce } = formSteps(tab, CLAIM, `!document.querySelector('[data-task-window]') && !document.querySelector('main').inert`);
+  const wrong = what => { add('form window: New claim', `${role} @${width}: ${what}`); failed = true; };
+  const follow = href => tab.js(`(() => { const a = [...document.querySelectorAll('main a')].find(a => a.getAttribute('href') === ${JSON.stringify(href)}); a?.focus(); a?.click(); return !!a; })()`);
+  const at = href => `location.pathname + location.search === ${JSON.stringify(href)}`, focused = href => `document.activeElement?.getAttribute('href') === ${JSON.stringify(href)}`;
+  const NEW = '/insurance/claims/new', LIST = '/insurance/claims?status=CLOSED';
+  if (!(await open(tab, role, LIST, width)) || !(await follow(NEW)) || !(await until(`!!${FORM}`, 20000))) { wrong('New claim didn’t open over Claims'); return true; }
+  await sleep(500);
+  failed = await report(tab, role, 'New claim window', width, await tab.js(MEASURE)) || failed;
+  if (!(await tab.js(`(() => { const c = document.querySelector('[data-chat-button]')?.getBoundingClientRect(), f = ${CLAIM}.querySelector('button[form=claim-form]').getBoundingClientRect(); return !!c && (c.bottom <= f.top || c.left >= f.right); })()`))) wrong('Co-driver’s button covers Start claim');
+  await press('Start claim', CLAIM);
+  if (!(await until(`document.activeElement?.name === 'mcId'`))) wrong('starting without an MC must go to that field');
+  await tab.js(`${WHERE}.focus()`); await tab.send('Input.insertText', { text: 'Tulsa, OK' }); await sleep(200);
+  const problem = await asksOnce(`document.activeElement === ${WHERE} && ${WHERE}.value === 'Tulsa, OK'`, 'New claim');
+  if (problem) { wrong(problem); return true; }
+  if (!(await until(at(LIST)))) wrong('closing must keep the list’s filters');
+  // Started: the claim takes the form's place, so Back goes to the list.
+  await follow(NEW); await until(`!!${FORM}`);
+  await tab.js(`(() => { const s = ${CLAIM}.querySelector('[name=mcId]'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, [...s.options].find(o => o.value).value); s.dispatchEvent(new Event('change', { bubbles: true })); ${CLAIM}.querySelector('[name=description]').focus(); })()`);
+  await tab.send('Input.insertText', { text: 'Two pallets damaged.' }); await sleep(200); await press('Start claim', CLAIM);
+  if (!(await until(`${closed} && /claims\\/[0-9a-f-]{36}$/.test(location.pathname)`, 20000))) { wrong('Start claim didn’t open the claim'); return true; }
+  await tab.js('setTimeout(() => history.back(), 0)');
+  if (!(await until(`${at(LIST)} && ${closed}`))) wrong('Back from the new claim must go to the list, not to an empty form');
+  // From a report, then the same address opened directly.
+  const REPORTS = '/insurance/claims/reports';
+  const last = await open(tab, role, REPORTS, width) && await until(`!!document.querySelector('main a[href*="/new?report="]')`) && await tab.js(`[...document.querySelectorAll('main a[href*="/new?report="]')].at(-1).getAttribute('href')`);
+  if (!last || !(await follow(last)) || !(await until(`!!${FORM}`, 20000))) { wrong('Start a claim didn’t open over From Telegram'); return true; }
+  await esc();
+  if (!(await until(`${closed} && ${focused(last)}`))) wrong('closing must go back to the same report’s Start a claim');
+  for (const [address, behind] of [[NEW, '/insurance/claims'], [last, REPORTS]]) {
+    if (!(await open(tab, role, address, width)) || !(await until(`!!${FORM}`, 20000))) { wrong(`${address} opened directly shows no form`); continue; }
+    await sleep(400); await esc();
+    if (!(await until(`${closed} && ${at(behind)}`))) wrong(`opened directly, closing must go to ${behind}`);
+  }
   return failed;
 }
 

@@ -8,6 +8,7 @@ import { CoDriverIcon } from '@/components/ui/co-driver-icon';
 import { Dialog } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/field';
 import { Badge } from '@/components/ui/status-badge';
+import { useCloseBeforeWindow } from '@/components/shell-context';
 import { useToast } from '@/components/ui/toast';
 import { ApiError, errorMessage, mutate, readApi } from '@/lib/client-api';
 import { cn } from '@/lib/utils';
@@ -89,6 +90,8 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   const load = useCallback(() => readApi<PanelState>(`claims-co-driver${pageQuery}`)
     .then(next => { if (currentQuery.current !== pageQuery) return; setState(next); setProblem(''); }, error => { if (currentQuery.current === pageQuery) setProblem(errorMessage(error, 'Co-driver couldn’t open. Try again.')); }), [pageQuery]);
   useEffect(() => { if (open) void load(); }, [open, load]);
+  // Beside New claim's window (section 100): Esc closes the chat first, then the window.
+  useCloseBeforeWindow(open, () => { setOpen(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-chat-button]')?.focus()); });
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [conversation.turns.length, open]);
 
   const pageReport = state?.report && state.report.id === pageReportId ? state.report : null;
@@ -143,14 +146,14 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   function submit(event: FormEvent) { event.preventDefault(); void ask(question); }
   function keys(event: KeyboardEvent<HTMLTextAreaElement>) { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void ask(question); } }
 
-  if (!open) return <button type="button" onClick={() => setOpen(true)} aria-label={pageReportId ? 'Co-driver, about this report' : pageClaimId ? 'Co-driver, about this claim' : 'Co-driver'}
+  if (!open) return <button type="button" data-chat-button onClick={() => setOpen(true)} aria-label={pageReportId ? 'Co-driver, about this report' : pageClaimId ? 'Co-driver, about this claim' : 'Co-driver'}
     className="fixed bottom-6 right-6 z-40 inline-flex size-14 items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-primary-foreground shadow-lg hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:h-12 sm:w-auto sm:pl-3.5 sm:pr-4.5">
     <CoDriverIcon className="size-6 sm:size-5" /><span className="hidden sm:inline">Co-driver</span>
     {conversation.turns.length > 0 && <span className="hidden font-normal opacity-85 sm:inline">· {conversation.subject ? conversation.subject.number : 'open'}</span>}
   </button>;
 
   const noWords = !!reading && pageReport?.id === reading.id && !pageReport.hasWords;
-  return <section aria-label="Co-driver" className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-card text-card-foreground sm:inset-auto sm:bottom-6 sm:right-6 sm:h-[calc(100dvh-10rem)] sm:max-h-205 sm:w-110 sm:rounded-2xl sm:border sm:border-border sm:shadow-xl">
+  return <section aria-label="Co-driver" data-chat-open className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-card text-card-foreground sm:inset-auto sm:bottom-6 sm:right-6 sm:h-[calc(100dvh-10rem)] sm:max-h-205 sm:w-110 sm:rounded-2xl sm:border sm:border-border sm:shadow-xl">
     <header className="flex items-center gap-2.5 border-b border-border py-3 pl-4 pr-2">
       <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"><CoDriverIcon className="size-5" /></span>
       <div className="min-w-0 flex-1"><h2 className="text-sm font-semibold">Co-driver</h2><p className="text-xs text-muted-foreground">Claims · fills in, you save</p></div>

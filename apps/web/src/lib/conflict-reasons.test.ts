@@ -57,7 +57,7 @@ const REVIEWED: Record<string, string> = {
   'web/src/lib/client-api.ts': 'makes every 409 an ApiError with the server’s message and its reason, for the pages to read',
   'web/src/app/(workspace)/dispatch/dispatchers/[id]/paperwork/page.tsx': 'GET onboarding/applications/:id: its 409 (not ready) carries no code',
   'web/src/app/(workspace)/onboarding/applications/[id]/page.tsx': 'GET onboarding/applications/:id: its 409 (not sent yet) carries no code',
-  'web/src/app/(workspace)/insurance/claims/new/page.tsx': 'GET claim-reports/:id/start: its 409 (report handled) carries no code',
+  'web/src/features/insurance/new-claim-page.tsx': 'GET claim-reports/:id/start: its 409 (report handled) carries no code',
   // Dec 19 (section 81 slice 6 made the it module send codes): these call only IT routes whose 409s carry no code.
   'web/src/features/co-driver/co-driver.tsx': 'IT’s Co-driver and it/guides: a 409 there carries no code (shows the server’s words or reads the guide again); Co-driver for staff’s codes are read in staff-co-driver.tsx',
   'web/src/features/settings/help-settings.tsx': 'settings/help: its 409 (changed meanwhile) carries no code; shows the server’s words and refreshes',
