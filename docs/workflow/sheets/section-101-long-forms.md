@@ -1,6 +1,6 @@
 ## Section 101: One layout for long forms
 
-**Status:** approved Dec 30, 2026 with its two defaults. Slice 1 built Dec 30, 2026, not merged.
+**Status:** approved Dec 30, 2026 with its two defaults. Slice 1 built Dec 30, 2026, on dev. Slice 2 built Dec 30, 2026, not merged.
 
 **Why:** the user asked why New load recovery opens in a small window, and why each new form is laid out again. The workspace has one shared window (Dialog), but no rule for its width and no shared layout for a long form, so a form nobody chose a width for gets 560px. New load recovery shows about 20 fields that way.
 
@@ -55,6 +55,13 @@ Two more windows show over 12 fields at once, both at 720px:
 |---|---|---|
 | Add one person | about 20 | Dispatch › Dispatchers |
 | Add one existing driver | 17 | Safety › Drivers |
+
+| Form | Left | Right |
+|---|---|---|
+| Add one person | Person (names, working here now), Work (position, dates, MC, team, job title, or whom they assist), Names | Accounts, Contact, Signed documents |
+| Add one existing driver | Driver, with the note on what never to type | From the paper file, Working now |
+
+Only places change here too. "They're different people, add them" stands under the refusal it answers, above the groups. A refusal said twice takes the focus again.
 
 ### Not included
 - Adding older recoveries, one by one or from a spreadsheet: it needs its own approval.
