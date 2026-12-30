@@ -3,12 +3,13 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
-import { Alert, Notice } from '@/components/ui/alert';
+import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/feedback';
 import { Input, RadioGroup, Select, Textarea } from '@/components/ui/field';
 import { PendingHint } from '@/components/ui/pending-hint';
+import { Refusal } from '@/components/ui/refusal';
 import { useToast } from '@/components/ui/toast';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { busyWords, FORM_ORDER, formProblems, PROBLEMS, REASON_HINT, REASONS, type Choice, type RecoveryOptions, type RecoveryRow, type RecoveryWarnings } from './types';
@@ -117,12 +118,6 @@ function useRecoveryForm(form: React.RefObject<HTMLFormElement | null>, mode: Mo
     return null;
   }
   return { problem, setProblem, errors, warnings, typed, check };
-}
-/** A refusal without a field gets the focus where it is said. */
-export function Refusal({ message, reload = false }: { message: string; /** The dialog offers Reload in place of its button. */ reload?: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (message) { ref.current?.focus(); ref.current?.scrollIntoView({ block: 'nearest' }); } }, [message]);
-  return <div ref={ref} tabIndex={-1} className="outline-none"><Notice message={message && reload ? `${message} Reloading clears what you typed here.` : message} error /></div>;
 }
 /** Someone else changed it first: only a reload helps, so the button that would fail again goes. */
 export const isStale = (failure: unknown) => failure instanceof ApiError && failure.kind === 'conflict';

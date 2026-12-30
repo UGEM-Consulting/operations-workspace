@@ -1,12 +1,12 @@
 import Link from 'next/link';
 import { Megaphone } from 'lucide-react';
-import { buttonVariants } from '@/components/ui/button';
 import { Card, CardBody } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/feedback';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { PageHeader } from '@/components/workspace-ui';
+import { WriteAnnouncement } from './compose';
 import { firstLine, rowBadge, type AnnouncementRow } from './shared';
 
 // The link's name for screen readers and its hover text: the first line, cut short, never the whole message.
@@ -15,7 +15,7 @@ const by = (row: AnnouncementRow) => row.authorRole === 'Team lead' ? `${row.aut
 
 /** Dispatch › Announcements and a team lead's Announcements (AnnounceListScreen, AnnounceEmptyScreen): newest first. */
 export function AnnouncementList({ items, base, lead }: { items: AnnouncementRow[]; base: string; lead: boolean }) {
-  const write = <Link href={`${base}/new`} className={buttonVariants()}><Megaphone aria-hidden="true" className="size-4" />New announcement</Link>;
+  const write = <WriteAnnouncement base={base} lead={lead} />;
   return <div className="space-y-6">
     <PageHeader title="Announcements" description={lead ? 'Messages to your team’s Telegram group, written here and sent by the workspace bot.' : 'Messages to teams’ Telegram groups, written here and sent by the workspace bot.'} action={write} />
     {items.length ? <Card>
