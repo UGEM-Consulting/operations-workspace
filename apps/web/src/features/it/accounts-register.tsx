@@ -21,6 +21,8 @@ import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { cn } from '@/lib/utils';
 import { ALL, atCompany, atWords, companyAsked, companyOptions, countWords, extensionMatches, NOT_KNOWN, nothingWords, outsideCard, outsideMatches, outsideHeard, placesOf } from './outside-words';
 import { NothingFound, OutsideCard } from './outside-card';
+import { PeopleTab, type Who } from './people-tab';
+import { everyone, nobodyMissing, peopleEntries, peopleFound } from './people-words';
 import { PersonAccounts } from './person-accounts';
 import { clearedWords, personRows } from './person-words';
 import { RowState, Said } from './register-state';
@@ -41,7 +43,7 @@ type Asking = { row: string; menu?: boolean } & ({ as: 'mailbox' | 'notMailbox' 
  * Section 67 part 2 and section 87: the Accounts register. Each flagged row says why, with one button for what to do next; the API
  * decides the reason. Load board accounts show seats, never "paid" (section 86). The export never includes load board sign-ins.
  * Section 99: with says, what the last read of Google and RingCentral says decides each leaver's list, state and button, the most
- * urgent first; without it (an older API, or a failed answer) the page is as it was. A name opens that person's accounts (slice 6).
+ * urgent first; without it (an older API, or a failed answer) the page is as it was. A name opens that person's accounts (slice 6); People lists everyone (slice 7).
  */
 export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says?: RegisterSays } }) {
   const router = useRouter(), pathname = usePathname(), asked = useSearchParams().get('company');
@@ -72,7 +74,10 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     boards: data.boards.filter(board => here(board.id) && boardMatches(board, data.seats, search)) };
   const tabs = [{ key: 'attention', label: 'Needs attention', count: says ? lists.reduce((sum, entry) => sum + entry.found.length, 0) : found.attention.length + found.over.length + found.seats.length }, { key: 'emails', label: 'Company emails', count: found.emails.length },
     { key: 'numbers', label: 'RingCentral numbers', count: found.numbers.length }, { key: 'boards', label: 'Load boards', count: found.boards.length }];
-  const q = search.trim(), shown = tabs.find(item => item.key === tab)!, count = shown.count;
+  // Slice 7: the People tab, when the API says who works here.
+  const [who, setWho] = useState<Who>('all'), entries = says && everyone(says) ? peopleEntries(data, says) : null, folks = entries && says ? peopleFound(entries, says, search, company) : null, missing = tab === 'people' && who === 'missing';
+  if (folks) tabs.push({ key: 'people', label: 'People', count: folks.all.length });
+  const q = search.trim(), shown = tabs.find(item => item.key === tab) ?? tabs[0], count = shown.count;
   // What Google or RingCentral has and nobody here does: a card on Needs attention, and the answer to a search no row here matches.
   const outside = says?.outside ?? [], card = q ? null : outsideCard(outside, company), others = q && !count ? outside.filter(one => atCompany({ extension: null, companies: [one.company] }, company) && outsideMatches(one, q)) : [];
   function choose(key: string) {
@@ -173,7 +178,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     if (account.heldBy) return actions(row, about, setup && open(setupHref(setup), 'Open setup', `${setup.name}, ${about}`), [...more.map(item => ({ label: `Open ${whose(item.name)} setup`, icon: ExternalLink, onSelect: () => router.push(setupHref(item)) })), ...(account.mailbox && canChange ? [{ label: words, icon: account.kind === 'NUMBER' ? Phone : Mail, onSelect: () => ask({ as: 'notMailbox', account, row, menu: true }) }] : [])]);
     return account.mailbox && canChange ? actions(row, about, <Button size="sm" variant="outline" className={wide} aria-label={`${words}: ${about}`} onClick={() => ask({ as: 'notMailbox', account, row })}>{words}</Button>) : null;
   };
-  const nothing = <NothingFound found={others} text={nothingWords(tab, q, at)} onClearSearch={q ? () => { setSearch(''); document.getElementById(SEARCH)?.focus(); } : undefined} onAllCompanies={at ? () => { choose(ALL); document.getElementById(COMPANY)?.focus(); } : undefined} />;
+  const nothing = <NothingFound found={others} text={missing ? nobodyMissing(q, company, at) : nothingWords(tab, q, at)} onClearSearch={q ? () => { setSearch(''); document.getElementById(SEARCH)?.focus(); } : undefined} onAllCompanies={at ? () => { choose(ALL); document.getElementById(COMPANY)?.focus(); } : undefined} />;
   const valueCell = (account: Account, kinds: boolean) => <span className="flex flex-col xl:min-w-72"><span className={account.kind === 'EMAIL' ? 'break-all' : 'sm:whitespace-nowrap'}>{showAccount(account)}{placeOf(account)?.extension && `, ext. ${placeOf(account)!.extension}`}</span>{kinds && <span className="text-xs font-normal text-muted-foreground">{kindWords(account.kind)}</span>}</span>;
   const holdersCell = (account: Account) => <ul className="space-y-1">{account.holders.map(holder => <li key={holder.memberId}>{person(holder)}<span className="block text-xs text-muted-foreground">{heldWords(holder, account)}</span></li>)}
     {!account.holders.length && <li className="text-muted-foreground">Nobody</li>}{account.users.length > 0 && <li className="text-xs text-muted-foreground">{usedWords(account)}</li>}</ul>;
@@ -235,11 +240,11 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
       {options && <Select id={COMPANY} label={<span className="sm:sr-only">Company</span>} width="full" className="sm:w-56 sm:gap-0" value={company} onChange={event => choose(event.currentTarget.value)} options={options} />}
       <Button variant="outline" className="max-sm:w-full sm:ml-auto" onClick={exportCsv}>Export CSV</Button>
     </div>
-    <div role="status" className={saved ? 'flex items-start gap-2 text-sm font-medium' : 'sr-only'}>{saved ? <><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" /><span className="min-w-0 [overflow-wrap:anywhere]">{saved}</span></> : (q || at ? `${countWords(count, shown.label, at)}${others.length ? `. ${others.slice(0, 5).map(outsideHeard).join('. ')}` : ''}` : '')}</div>
+    <div role="status" className={saved ? 'flex items-start gap-2 text-sm font-medium' : 'sr-only'}>{saved ? <><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" /><span className="min-w-0 [overflow-wrap:anywhere]">{saved}</span></> : (q || at || missing ? `${countWords(missing ? folks!.missing.length : count, missing ? 'No email or number' : shown.label, at)}${others.length ? `. ${others.slice(0, 5).map(outsideHeard).join('. ')}` : ''}` : '')}</div>
     <div id={LIST} role="group" aria-label="Accounts register lists" tabIndex={-1} className="space-y-5">
       {/* Below 1100px the list is picked here; the tabs would scroll out of sight (RegisterPhoneScreen, slice 5). */}
-      <TabsSelect className="sm:max-w-sm min-[1100px]:hidden" id="register-show" value={tab} onValueChange={setTab} items={tabs} />
-      <Tabs label="Accounts register" value={tab} onValueChange={setTab} className="max-[1100px]:[&_[role=tablist]]:hidden" items={tabs} panels={{
+      <TabsSelect className="sm:max-w-sm min-[1100px]:hidden" id="register-show" value={shown.key} onValueChange={setTab} items={tabs} />
+      <Tabs label="Accounts register" value={shown.key} onValueChange={setTab} className="max-[1100px]:[&_[role=tablist]]:hidden" items={tabs} panels={{
         attention: says ? <div className="space-y-5">{reads}{lists.map(entry => <Card key={entry.key}><CardHeader headingRef={landing} headingId={listId(entry.key)} title={`${listTitle(entry.key)} (${entry.found.length})`} description={listText({ key: entry.key, rows: entry.found }, !canChange)} />{listTable(entry.found, listTitle(entry.key))}</Card>)}
           {!lists.length && (q || at || !card?.count) && <Card>{nothing}</Card>}{!!card?.count && <OutsideCard card={card} emergency={!canChange} />}{alert?.tone !== 'success' && uncheckedList}</div> : <div className="space-y-4"><Card><CardHeader title="Needs attention" description="Still open for someone who left, used with no owner, held by 2 or more people, or more sign-ins than seats." />
           {(found.attention.length > 0 || found.over.length + found.seats.length === 0) && accountTable(found.attention, 'Needs attention', true)}
@@ -258,6 +263,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
             { key: 'holders', label: 'Who', hideBelow: 'md', cell: board => data.seats.filter(seat => seat.accountId === board.id).map(seat => <span key={seat.id} className="block">{person(seat)}{seat.memberStatus === 'LEFT' ? ' (left)' : ''}<span className="break-all text-xs text-muted-foreground"> · {seat.signInEmail}{seat.status === 'SUSPENDED' ? ' · suspended' : ''}</span></span>) },
             { key: 'edit', label: 'Actions', srOnly: true, align: 'right', cell: board => hasSeatNumber(board) && canChange ? actions(`reg-board-${board.id}`, board.name, <Button size="sm" variant="outline" className={wide} onClick={() => editSeats(board, `reg-board-${board.id}`)}>Edit<span className="sr-only"> number of seats for {board.name}</span></Button>) : null },
           ]} /></Card>,
+        ...(folks ? { people: <PeopleTab found={folks} who={who} onWho={value => { setWho(value); setSaved(''); }} onOpen={setWhoseId} at={named} empty={nothing} /> } : {}),
       }} />
     </div>
     {says && whoseOpen && <PersonAccounts person={whoseOpen} rows={personRows(data, says, whoseOpen.memberId)} canOpenMember={canOpenMember} onShow={show} onClose={() => setWhoseId(null)} />}

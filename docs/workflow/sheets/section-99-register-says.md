@@ -300,6 +300,16 @@ Each goes through review, dev, staging and main on its own.
    - The company is where they work now, by open periods only, as IT's removals read it. Someone here with only an ended period has none.
    - "Nothing recorded yet." is built, but a name on the register always has something: it is first seen with slice 7's People tab, which also adds everyone the register doesn't name.
 7. **People** (1 to 2 days): the tab, and No email or number.
+   **As built** (Dec 30, 2026):
+   - The API's `says.people` is now everyone working here and whoever else the register names, each with their company's key, the register's row of their main email and number, and `missing` (EMAIL, NUMBER). It decides who has something missing; the page filters and words it. Without `missing` (an older API) there is no People tab.
+   - The main one is the one IT's removals call main: IT's newest setup, else the manager's record. When that isn't on the register: one of their own, then one at another company, then one they share.
+   - "In Needs attention" is under the name of anyone with something there, not only of people who left.
+   - When both are missing, "Ask Avery Cole's manager to record the email and number." is said once, under the email.
+   - Someone who left and has no email or number says "None": there is nothing left to record.
+   - Company also lists a company where someone works and no account is, because that is where a person with nothing recorded is looked for.
+   - The People tab's name is plain: Accounts, on the same row, opens the window.
+   - "None" for a load board means no open seat. The provider shows once, however many seats.
+   - Where someone works now is one rule for the whole list (`mcNowSql`, dispatch/create-member.ts), tested against the one IT's removals use.
 8. **Records it now catches** (1 to 2 days): sign-ins with the email of someone who left, replaced accounts, turned off early. The compare pages list an account that is on although a finished removal lists it, before the last day too.
 
 ### Defaults, approved

@@ -2259,12 +2259,12 @@ From S90 slice 2 (Dec 23):
 | 2026-12-30 | S99 slice 6 | wording | wording | Should fix | S99-6-1 The window didn’t say who else holds an account, or whose a leaver’s account is now | fixed |
 | 2026-12-30 | S99 slice 6 | wording | wording | Should fix | S99-6-2 Handed over read as if the person gave it away | fixed |
 | 2026-12-30 | S99 slice 6 | tests | test-gap | Should fix | S99-6-3 The company “now” had no test for someone here with only an ended period or support link | fixed (shown to fail without the rule) |
-| 2026-12-30 | S99 slice 6 | architect | duplicated-rule | Later | S99-6-4 The company-now rule is written again; one open-periods fragment, not mcSql | later: first step of slice 7 |
+| 2026-12-30 | S99 slice 6 | architect | duplicated-rule | Later | S99-6-4 The company-now rule is written again; one open-periods fragment, not mcSql | fixed (S99 slice 7: mcNowSql, tested against memberPlace) |
 | 2026-12-30 | S99 slice 6 | architect | duplicated-rule | Later | S99-6-5 Row ids typed again in person-words.ts (with S99-2-24) | fixed |
 | 2026-12-30 | S99 slice 6 | accessibility | accessibility | Later | S99-6-6 The hidden value split the visible words of Show in Needs attention | fixed |
 | 2026-12-30 | S99 slice 6 | tests | test-gap | Later | S99-6-7 People named only through an extra or keptFor were untested | fixed (every name is checked, and one named only by keptFor; nobody is there through an extra alone, since a user is matched by a recorded email) |
 | 2026-12-30 | S99 slice 6 | tests | test-gap | Later | S99-6-8 Which filter Show clears, and its status line, had no repo test | fixed for the line; the choice stays in the page |
-| 2026-12-30 | S99 slice 6 | database, architect | scope-value | Later | S99-6-9 leftDays and openItWork are read again for everyone | later: with slice 7 |
+| 2026-12-30 | S99 slice 6 | database, architect | scope-value | Later | S99-6-9 leftDays and openItWork are read again for everyone | fixed (S99 slice 7: read once and passed on) |
 | 2026-12-30 | S99 slice 6 | ux | design-mismatch | Later | S99-6-10 State and advice on the right, unlike the screen, not in the sheet | fixed (in the sheet) |
 
 From S92 slice 4 (Dec 23):

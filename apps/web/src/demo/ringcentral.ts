@@ -66,9 +66,9 @@ export function rcCompare(role: string): RcCompare {
   const digits = (value: string) => value.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
   const row = (kind: RcCompareRow['kind'], number: string, over: Partial<RcCompareRow> = {}): RcCompareRow => ({ kind, key: number, number, extension: null, here: null, rc: null, extensionHas: null, reason: null, companyLine: false, usedBy: [], seen: '0'.repeat(64), known: null, account: NORTHWIND_RC, ...over });
   const here = (person: { id: string; name: string }, over: Partial<NonNullable<RcCompareRow['here']>> = {}) => ({ memberId: person.id, name: person.name, status: 'ACTIVE', leftOn: null, removalId: null, setupId: null, ...over });
-  // People with a page in the demo, so administrators' links open: someone who left, and those whose number isn't in the register.
+  // People with a page in the demo, so administrators' links open: someone who left, and the ones the register's own examples don't use.
   const register = accountsRegister().accounts.filter(account => account.kind === 'NUMBER'), named = (person: Person) => ({ id: person.id, name: fullName(person) });
-  const goneOn = midday(-40).slice(0, 10), gone = named(PEOPLE.find(person => person.status === 'LEFT')!), others = PEOPLE.filter(person => person.status === 'ACTIVE' && person.id !== leaver.id && !register.some(account => account.holders.some(holder => holder.memberId === person.id))).map(named);
+  const goneOn = midday(-40).slice(0, 10), gone = named(PEOPLE.find(person => person.status === 'LEFT')!), others = PEOPLE.filter(person => person.status === 'ACTIVE' && ![1, 2, 3, 4, 5, 7].some(n => person.id === uid(5, n))).map(named);
   const rc = (extension: string, name: string, state: 'ENABLED' | 'DISABLED' = 'ENABLED') => ({ state, extension, name, email: `${name.toLowerCase().replace(' ', '.')}@northwind.example.test` });
   // Bluebird's own account: one of each kind, in its own user names, and a number still in Northwind's too.
   const blue = uid(89, 1), at2 = (index: number) => here(others[index % others.length]), rcAt = (extension: string, name: string, state: 'ENABLED' | 'DISABLED' = 'ENABLED') => ({ ...rc(extension, name, state), email: `${name.toLowerCase().replace(' ', '.')}@bluebird.example.test` });
