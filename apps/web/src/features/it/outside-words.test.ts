@@ -36,7 +36,11 @@ test('a search finds one that isn’t in the workspace by the whole or a part, a
   assert.deepEqual(outsideWords(one()), { title: 'sam.old@example.test isn’t in the workspace', text: 'It is active in Google, but nobody in the workspace has it.' });
   assert.match(outsideWords(one({ state: 'SUSPENDED' })).text, /^It is suspended in Google,/); assert.match(outsideWords(one({ state: 'NEWER' })).text, /^It is in Google,/);
   assert.deepEqual(outsideWords(number()), { title: '(202) 555-0149 isn’t in the workspace', text: 'It is enabled in RingCentral, but nobody in the workspace has it.' });
-  assert.equal(outsideWords(one({ value: 'robin.cole@example.test', former: 'Robin Cole' })).text, 'Robin Cole’s sign-in here is turned off, but robin.cole@example.test is still active in Google.');
+  const robin = one({ value: 'robin.cole@example.test', former: 'Robin Cole' });
+  assert.ok(outsideMatches(robin, 'Robin Cole')); assert.deepEqual(outsideWords(robin), { title: 'Robin Cole’s sign-in here is turned off', text: 'robin.cole@example.test is still active in Google.' });
+  assert.deepEqual(formerLines([robin]), ['Robin Cole’s sign-in here is turned off, but robin.cole@example.test is still active in Google.']);
+  assert.ok(outsideMatches(number({ moved: 'Kai Lane' }), 'kai')); assert.equal(outsideMatches(number(), 'kai'), false);
+  assert.match(outsideWords(number({ known: true })).text, / It is marked as known\.$/);
   assert.doesNotMatch(outsideWords(number({ moved: 'Kai Lane' })).title + outsideWords(number({ moved: 'Kai Lane' })).text, /isn’t in the workspace|nobody/);
 });
 test('the card counts what isn’t marked as known, follows the company, and its buttons open a list of that many', () => {

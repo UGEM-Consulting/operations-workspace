@@ -33,15 +33,16 @@ export const serviceOf = (one: Pick<Outside, 'service'>) => SERVICE[one.service]
 export const showOutside = (one: Outside) => one.service === 'RINGCENTRAL' ? phoneLabel(one.value) : one.value;
 export function outsideMatches(one: Outside, search: string): boolean {
   const q = search.trim().toLowerCase(), digits = one.service === 'RINGCENTRAL' && /^[\d\s()+.-]+$/.test(q) ? phoneKeyOf(q) : '';
-  return !!q && (one.value.toLowerCase().includes(q) || (!!digits && phoneKeyOf(one.value).includes(digits)));
+  return !!q && (one.value.toLowerCase().includes(q) || [one.former, one.moved].some(name => name?.toLowerCase().includes(q)) || (!!digits && phoneKeyOf(one.value).includes(digits)));
 }
 const STATE: Record<string, string> = { ACTIVE: 'active', SUSPENDED: 'suspended', ARCHIVED: 'archived', ENABLED: 'enabled', NOT_ACTIVATED: 'not activated' };
 const isIn = (one: Outside) => STATE[one.state] ? `${STATE[one.state]} in ${serviceOf(one)}` : `in ${serviceOf(one)}`;
 const formerWords = (one: Outside) => `${whose(one.former!)} sign-in here is turned off, but ${showOutside(one)} is still ${isIn(one)}.`;
 /** What a search says of one with no row. moved: closed here when they changed company, so the workspace does know it. */
-export const outsideWords = (one: Outside): { title: string; text: string } => one.former ? { title: `${showOutside(one)} isn’t in the workspace`, text: formerWords(one) }
+export const outsideWords = (one: Outside): { title: string; text: string } => ((words: { title: string; text: string }) => one.known ? { ...words, text: `${words.text} It is marked as known.` } : words)(
+  one.former ? { title: `${whose(one.former)} sign-in here is turned off`, text: `${showOutside(one)} is still ${isIn(one)}.` }
   : one.moved ? { title: `${showOutside(one)} is closed in the workspace`, text: `It was closed here when ${one.moved} moved, but it is still ${isIn(one)}.` }
-    : { title: `${showOutside(one)} isn’t in the workspace`, text: `It is ${isIn(one)}, but nobody in the workspace has it.` };
+    : { title: `${showOutside(one)} isn’t in the workspace`, text: `It is ${isIn(one)}, but nobody in the workspace has it.` });
 
 /** Former office staff, by name; more than 3 are counted. */
 export function formerLines(outside: Outside[]): string[] {

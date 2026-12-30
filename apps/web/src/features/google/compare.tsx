@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFocusList, type CompareFrom } from '@/features/it/compare-from';
+import { closedWhenMoved } from '@/features/it/compare-link';
 import { Check, Ellipsis, ExternalLink, Mail, RefreshCw, Undo2, UserMinus, UserPlus } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -31,6 +32,7 @@ const KIND: Record<string, [string, StatusTone]> = {
   NOBODY_HERE: ['Not in the workspace', 'warning'], GROUP_MISSING: ['Not in Dispatch group', 'info'], GROUP_EXTRA: ['In group, shouldn’t be', 'info'],
   MATCHING: ['Matches', 'success'], OTHER_DOMAIN: ['Another company', 'neutral'],
 };
+const NOT_HERE = 'In Google, not in the workspace';
 const STATE: Record<string, string> = { ACTIVE: 'Active', SUSPENDED: 'Suspended', ARCHIVED: 'Archived', NOT_FOUND: 'No user' };
 const STATUS: Record<string, string> = { ACTIVE: 'Active', ONBOARDING: 'Onboarding', LEFT: 'Left', INACTIVE: 'Staff sign-in turned off', SYSTEM_ADMIN: 'Administrator', IT_SPECIALIST: 'IT',
   DISPATCHER_MANAGER: 'Dispatch manager', GENERAL_MANAGER: 'General manager', TEAM_LEAD: 'Team lead', SAFETY_MANAGER: 'Safety Director', SAFETY_STAFF: 'Safety Manager',
@@ -141,7 +143,7 @@ export function GoogleComparePage({ data, from }: { data: GoogleCompare; from?: 
   };
   const table = (rows: CompareRow[], caption: string) => <Table caption={caption} rows={rows.filter(match)} rowKey={row => `${row.account ?? ''}:${row.kind}:${row.email}`} className="border-t border-border"
     empty={<p className="px-5 py-6 text-sm text-muted-foreground">Nothing here.</p>} columns={[
-      { key: 'what', label: 'What', cell: row => <Badge label={KIND[row.kind]?.[0] ?? 'Difference'} tone={KIND[row.kind]?.[1] ?? 'neutral'}/> },
+      { key: 'what', label: 'What', cell: row => <Badge label={closedWhenMoved(row) ? 'Closed here, still active' : KIND[row.kind]?.[0] ?? 'Difference'} tone={KIND[row.kind]?.[1] ?? 'neutral'}/> },
       { key: 'email', label: 'Email', primary: true, cell: row => <span className="[overflow-wrap:anywhere]">{wrapEmail(row.email)}</span> },
       { key: 'here', label: 'Here', cell: row => <span className="flex flex-col">{hereWords(row)}{row.known && <span className="text-xs text-muted-foreground">Known: {row.known.note}{row.known.by ? ` · ${row.known.by}` : ''}, <LocalTime iso={row.known.at} format="date"/></span>}</span> },
       { key: 'google', label: chosen?.mcName ? `${possessive(chosen.mcName)} Google says` : 'Google says', cell: row => <span className="[overflow-wrap:anywhere]">{googleSays(row)}</span> },
@@ -151,7 +153,7 @@ export function GoogleComparePage({ data, from }: { data: GoogleCompare; from?: 
   const tiles: [string, number, string, StatusTone][] = [
     ['Left, still active in Google', count('LEFT_ACTIVE'), 'Their removal may need another look', 'danger'],
     ['Recorded, not in Google', count('NOT_IN_GOOGLE'), 'A typo, or deleted in Google', 'warning'],
-    ['In Google, not in the workspace', count('NOBODY_HERE'), 'Or a company mailbox to record', 'warning'],
+    [NOT_HERE, count('NOBODY_HERE'), 'Or a company mailbox to record', 'warning'],
     ['Suspended in Google, still here', count('STAFF_SUSPENDED', 'HELD_SUSPENDED'), 'Staff sign-ins and people working here', 'warning'],
     ...((head ? head.hasGroup : accounts.some(entry => entry.hasGroup)) ? [['Dispatch group differs', count('GROUP_MISSING', 'GROUP_EXTRA'), 'Missing, or shouldn’t be there', 'info'] as [string, number, string, StatusTone]] : []),
   ];
@@ -183,14 +185,15 @@ export function GoogleComparePage({ data, from }: { data: GoogleCompare; from?: 
     {shown.filter(entry => entry.groupFailureCode).map(entry => <Alert key={`g-${entry.connectionId ?? 'main'}`} tone="warning" title={`${named(entry)}Couldn’t read the Dispatch group`}>{failureWords(entry.groupFailureCode)}. Users were still read; the group’s differences wait until it can be read. Check the group’s email in Settings › Google Workspace.</Alert>)}
     {shown.filter(entry => entry.failureCode && !('paused' in entry && entry.paused)).map(entry => <Alert key={`f-${entry.connectionId ?? 'main'}`} tone="warning" title={`${named(entry)}The last read failed`}>{failureWords(entry.failureCode)}. {entry.lastGoodReadAt ? 'What’s shown is from the last good read.' : ''} The workspace tries again in 15 minutes.</Alert>)}
     {!read ? <Alert tone="info" title="Nothing read yet">The first read runs within the hour in business hours, or now with Read Google now.</Alert> : <>
-      <div className={`grid gap-4 sm:grid-cols-2 ${tiles.length > 4 ? 'lg:grid-cols-3 xl:grid-cols-5' : 'xl:grid-cols-4'}`}>{tiles.map(([label, value, detail, tone]) => <StatCard key={label} label={label} value={value} detail={detail} tone={tone} href="#google-differences"/>)}</div>
+      {/* A tile opens Needs a look with its rows in it: the register's filter stays only for the tile that counts the same rows. */}
+      <div onClick={event => { const pressed = (event.target as HTMLElement).closest('a'); if (event.ctrlKey || event.metaKey || event.shiftKey || !pressed) return; setTab('look'); setSearch(''); if (!pressed.textContent?.includes(NOT_HERE)) setOnly(false); }} className={`grid gap-4 sm:grid-cols-2 ${tiles.length > 4 ? 'lg:grid-cols-3 xl:grid-cols-5' : 'xl:grid-cols-4'}`}>{tiles.map(([label, value, detail, tone]) => <StatCard key={label} label={label} value={value} detail={detail} tone={tone} href="#google-differences"/>)}</div>
       {(lists.other.length > 0 || (overview && notChecked.length > 0)) && <Alert tone="info" title={`Checks ${accounts.length ? accounts.map(entry => entry.domain).join(', ') : data.domain ?? 'the company domain'} only`}>
         {lists.other.length > 0 && <>{lists.other.length} {lists.other.length === 1 ? 'email is' : 'emails are'} at other domains, in Google accounts the workspace doesn’t read. They’re listed under Not checked, never as missing from Google; their steps stay by hand. </>}
         {overview && notChecked.length > 0 && <>Not read now: {notChecked.map(entry => `${entry.mcName} (${NOT_CHECKED[entry.reason] ?? 'not read'})`).join(', ')}.</>}</Alert>}
       <Card>
         <div id="google-differences" role="group" aria-label="The list’s search" tabIndex={-1} className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
           <Input id="google-search" label="Search" placeholder="Email or person" width="md" value={search} onChange={event => setSearch(event.currentTarget.value)}/>
-          {only && tab === 'look' && <Button size="sm" variant="outline" onClick={() => { setOnly(false); document.getElementById('google-differences')?.focus(); }}>Showing not in the workspace: show all</Button>}
+          {only && tab === 'look' && <Button size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => { setOnly(false); document.getElementById('google-differences')?.focus(); }}>Showing not in the workspace: show all</Button>}
         </div>
         <Tabs label="Compared with Google" value={tab} onValueChange={setTab} className="px-4 sm:px-5" items={[{ key: 'look', label: 'Needs a look', count: lists.look.length },
           { key: 'known', label: 'Marked as known', count: lists.known.length }, { key: 'matching', label: 'Matching', count: lists.matching.length },

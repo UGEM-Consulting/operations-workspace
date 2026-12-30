@@ -295,6 +295,14 @@ describe('live demo records', () => {
       for (const row of says.lists.flatMap(entry => entry.rows)) assert.ok(ids.has(row.id), row.id);
       for (const id of says.lists[1].rows.filter(row => row.type === 'ACCOUNT').map(row => row.id)) assert.ok(by.get(id)?.unread, id);
       assert.equal(list.canOpenMember, role === 'SYSTEM_ADMIN');
+      // Slice 5: these three are optional for an older API, so the schema alone would let a broken one pass.
+      const { companies, places, outside } = says; assert.ok(companies && places && outside);
+      const keys = new Set(companies.map(company => company.key));
+      for (const key of [...places.flatMap(place => place.companies), ...outside.map(one => one.company)]) assert.ok(keys.has(key), key);
+      assert.ok(places.some(place => place.extension) && places.some(place => !place.companies.length) && outside.some(one => one.former));
+      for (const place of places) assert.ok(ids.has(place.id), place.id);
+      const notHere = (rows: { kind: string; known: unknown }[]) => rows.filter(row => row.kind === 'NOBODY_HERE' && !row.known).length, open = (service: string) => outside.filter(one => one.service === service && !one.known).length;
+      assert.deepEqual([open('GOOGLE'), open('RINGCENTRAL')], [notHere(inGoogle.rows), notHere(inRc.rows)]);
     }
     // Slice 3: what the window before checks go off says, for each connection: names, and no count the register doesn't have.
     const asked = async (path: string) => turningOffSchema.parse(await read(`accounts-register/turning-off/${path}`, 'SYSTEM_ADMIN'));

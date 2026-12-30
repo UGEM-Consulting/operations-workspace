@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accountName, compareAccounts, fromRingCentral, inAccount, readAllWords, readOneWords, RC_KIND, RC_TILES, rcFix, rcHere, rcMatches, rcNumber, rcSays } from './compare-words.ts';
+import { accountName, compareAccounts, fromRingCentral, inAccount, rcBadge, readAllWords, readOneWords, RC_KIND, RC_TILES, rcFix, rcHere, rcMatches, rcNumber, rcSays } from './compare-words.ts';
 import type { RcCompare, RcCompareRow } from './types.ts';
 
 const row = (over: Partial<RcCompareRow> = {}): RcCompareRow => ({ kind: 'LEFT_ENABLED', key: '2025550177', number: '2025550177', extension: '231', extensionHas: null, reason: null, companyLine: false, usedBy: [], seen: '', known: null,
@@ -67,6 +67,9 @@ test('search finds a number however typed, an extension, and a person here or in
 test('every difference is counted on exactly one tile, and has a label', () => {
   const kinds = RC_TILES.flatMap(tile => tile.kinds);
   assert.equal(new Set(kinds).size, kinds.length);
+  // The register's See N in RingCentral opens this tile with its own count.
+  assert.deepEqual(RC_TILES.find(tile => tile.what === 'nobody')?.kinds, ['NOBODY_HERE']);
+  assert.deepEqual([rcBadge(row({ kind: 'NOBODY_HERE', here: null }))[0], rcBadge(row({ kind: 'NOBODY_HERE' }))[0], rcBadge(row({ kind: 'NEWER' as never }))[0]], ['Not in the workspace', 'Closed here, still enabled', 'Difference']);
   assert.deepEqual([...kinds, 'MATCHING', 'NOT_CHECKED'].sort(), Object.keys(RC_KIND).sort());
 });
 test('Use these covers each of that user’s numbers however typed, and nothing typed instead', () => {

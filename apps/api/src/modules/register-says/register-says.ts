@@ -12,7 +12,7 @@ import { askedAbout, type Said, type ServiceSays, type Unread } from '../it/last
 import { RingCentralCompareService } from '../ringcentral/ringcentral-compare';
 import { RingCentralModule } from '../ringcentral/ringcentral.module';
 import { Role, type User } from '../users/user.entity';
-import { MAIN, readCompanies, type RegisterCompany } from './register-companies';
+import { MAIN, ofMc, readCompanies, type RegisterCompany } from './register-companies';
 
 const DAY_MS = 86_400_000, CONNECTION = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 type Listed = Awaited<ReturnType<AccountsRegisterService['list']>>;
@@ -172,7 +172,7 @@ export class RegisterSaysService {
   /** Slice 5: each row's companies and extension, the companies there are, and the accounts that aren't in the workspace. rc is null for the emergency administrator: then the records and the email domains say alone. */
   private async places(list: Listed & { says: { extras: RegisterExtra[] } }, google: ServiceSays, rc: ServiceSays | null) {
     const recorded = await readCompanies(this.db, list, this.config.get<string>('GOOGLE_WORKSPACE_DOMAIN') ?? null, key => rc?.companies?.get(key) ?? []);
-    const at = (service: ServiceSays, account: string | null): RegisterCompany => { const mc = service.mcOf(account); return mc ? { key: mc.id, name: mc.name } : MAIN; };
+    const at = (service: ServiceSays, account: string | null): RegisterCompany => { const mc = service.mcOf(account); return mc ? ofMc(mc) : MAIN; };
     const rows = [...list.accounts.map(account => ({ id: idOf(account), companies: recorded.of(account), extension: recorded.extension(account) })), ...list.boards.map(board => ({ id: board.id, companies: recorded.board(board.id), extension: null })),
       ...list.says.extras.map(extra => ({ id: extra.id, companies: [at(rc!, extra.account)], extension: extra.extension }))];
     const found = ([['GOOGLE', google], ['RINGCENTRAL', rc]] as const).flatMap(([service, answer]) => (answer?.outside ?? []).map(one => ({ service, ...one, company: at(answer!, one.account) })));

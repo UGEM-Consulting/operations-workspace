@@ -9,6 +9,7 @@ import { databaseOptions } from '../src/database/options';
 import { GoogleConnectionsModule, GoogleConnectionsService } from '../src/modules/google/google-connections';
 import { GoogleChecksService } from '../src/modules/google/google.service';
 import { AccountsRegisterService } from '../src/modules/it/accounts-register';
+import { readCompanies } from '../src/modules/register-says/register-companies';
 import { idOf, RegisterSaysController, RegisterSaysModule, RegisterSaysService } from '../src/modules/register-says/register-says';
 import { RingCentralCompareService } from '../src/modules/ringcentral/ringcentral-compare';
 import { RingCentralConnectionsModule } from '../src/modules/ringcentral/ringcentral-connections';
@@ -527,9 +528,25 @@ integration('The register with what Google and RingCentral say (disposable Postg
       const emergency = await answer({ ...admin, emergency: true } as User);
       expect(placeOf(emergency, 'NUMBER:5550100145')).toEqual({ companies: [], extension: null }); expect(placeOf(emergency, 'NUMBER:5550100144')).toEqual({ companies: ['Aspen Regsays'], extension: '231' });
     });
+    it('a load board account and a leaver’s own user are under their own company', async () => {
+      const casey = await person('Casey', { number: '(555) 010-0144' }), boards: string[] = [];
+      for (const [name, mc, typed] of [['A', true, null], ['B', false, 'Regsays Harbor'], ['C', false, null]] as const) boards.push((await db.query(`INSERT INTO load_board_accounts (provider, name, "nameKey", "mcId", "companyName") VALUES ('DAT', $1::text, lower($1::text), CASE WHEN $2 THEN (SELECT "mcId" FROM rc_connections WHERE id = $4) END, $3) RETURNING id`, [`${LAST} ${name}`, mc, typed, HOME]))[0].id);
+      await inRc('6201', 'casey', 'Enabled', '5550100199'); expect(casey).toBeTruthy();
+      const found = await answer(), extra = found.extras.find(one => one.number.replace(/\D/g, '').endsWith('5550100199'))!;
+      expect(boards.map(id => placeOf(found, id)!.companies)).toEqual([['Aspen Regsays'], ['Regsays Harbor'], []]);
+      expect(placeOf(found, extra.id)).toEqual({ companies: ['Aspen Regsays'], extension: '201' });
+    });
+    it('a number handed over keeps the best recorded extension, never an old closed one before it', async () => {
+      const drew = await person('Drew'), casey = await person('Casey', { number: '(555) 010-0144' }), riley = await person('Riley', { status: 'ACTIVE' });
+      await db.query(`UPDATE existing_member_records SET "ringCentralExtension" = '231' WHERE "memberId" = $1`, [casey]); await account(casey, '(555) 010-0144', '100', 'CLOSED'); await account(drew, '(555) 010-0144', '110', 'CLOSED');
+      const { extension } = await readCompanies(db, await register.list(admin), MAIN, () => []);
+      expect(extension({ kind: 'NUMBER', value: '(555) 010-0144', holders: [{ memberId: riley, status: 'ACTIVE', sources: ['HANDED_OVER'] }], users: [] })).toBe('231');
+      expect(extension({ kind: 'NUMBER', value: '(555) 010-0144', holders: [{ memberId: riley, status: 'ACTIVE', sources: ['RECORD'] }], users: [] })).toBeNull();
+    });
     it('names what nobody in the workspace has, as many as each compare page lists, and never the name the service has', async () => {
       await person('Riley', { status: 'ACTIVE' }); const moved = await person('Kai', { status: 'ACTIVE', email: `kai.new@${DOMAIN}`, number: '(555) 010-0144' }); await account(moved, '(555) 010-0149', '9', 'CLOSED');
       const [{ id }] = await db.query(`INSERT INTO users ("firstName","lastName",email,role,status,"passwordHash") VALUES ('Robin','Cole',$1,'IT_SPECIALIST','INACTIVE','x') RETURNING id`, [`robin.cole@${DOMAIN}`]);
+      const before = (await answer()).counts, homeBefore = await says.needsYou(admin);
       try {
         await inGoogle('riley'); await inGoogle('sam.old'); await inGoogle('sue.old', { suspended: true }); await inGoogle('robin.cole');
         await inRc('6201', null, 'Enabled', '5550100199'); await inRc('6202', null, 'Disabled', '5550100198'); await inRc('6203', null, 'Enabled', '5550100149');
@@ -540,12 +557,15 @@ integration('The register with what Google and RingCentral say (disposable Postg
         const listed = async () => [(await google.compare(admin)).rows, (await rc.compare(admin)).rows].map(list => (list as { kind: string }[]).filter(row => row.kind === 'NOBODY_HERE').length);
         expect(['GOOGLE', 'RINGCENTRAL'].map(service => outside.filter(one => one.service === service).length)).toEqual(await listed());
         // Never flagged, nor counted.
-        expect(counts).toMatchObject({ stillOn: 0, byHand: expect.any(Number) }); expect(Object.values(rows).flat().filter(id => /\.old@|robin|5550100199/.test(id))).toEqual([]);
+        expect(counts).toEqual(before); expect(await says.needsYou(admin)).toEqual(homeBefore); expect(Object.values(rows).flat().filter(id => /\.old@|robin|5550100199/.test(id))).toEqual([]);
         expect((await answer({ ...admin, emergency: true } as User)).outside.filter(one => one.service === 'RINGCENTRAL')).toEqual([]);
         // Marked as known on the compare page: still answered, for the search, and said to be.
         const row = (await google.compare(admin)).rows.find(one => one.email === `sam.old@${DOMAIN}`)! as { fingerprint?: string };
         await db.query(`INSERT INTO google_known (kind,"valueKey",fingerprint,note,"markedBy","connectionId") VALUES ('NOBODY_HERE',$1,$2,'a vendor',$3,$4)`, [`sam.old@${DOMAIN}`, row.fingerprint ?? 'x', admin.id, connection]);
         expect((await answer()).outside.find(one => one.value.startsWith('sam.old'))).toMatchObject({ known: true });
+        const line = (await rc.compare(admin)).rows.find(one => one.kind === 'NOBODY_HERE' && one.number.replace(/\D/g, '').endsWith('5550100199'))!;
+        await db.query(`INSERT INTO rc_known (kind,"valueKey",fingerprint,note,"markedBy","connectionId") VALUES ('NOBODY_HERE',$1,$2,'front desk',$3,$4)`, [line.key, line.seen, admin.id, HOME]);
+        expect((await answer()).outside.filter(one => one.service === 'RINGCENTRAL').map(one => [one.value.slice(-4), one.known])).toEqual([['0149', false], ['0199', true]]);
       } finally { await db.query(`DELETE FROM users WHERE id = $1`, [id]); }
     });
   });

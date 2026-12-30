@@ -12,5 +12,8 @@ export async function recordedExtensions(db: Pick<DataSource | EntityManager, 'q
       UNION ALL SELECT d.id, ${phoneSqlOf('r."assignedRingCentralPhoneNumber"')}, r."ringCentralExtension", 3, r."updatedAt" FROM it_onboarding_requests r
         JOIN dispatch_members d ON d.id = r."memberId" OR (r."memberId" IS NULL AND d."applicationId" = r."applicationId") WHERE r."cancelledAt" IS NULL
       ) o WHERE key IS NOT NULL AND extension IS NOT NULL ORDER BY rank, at`, [closed]) as { memberId: string; key: string; extension: string }[];
-  return new Map(rows.map(row => [`${row.memberId}:${row.key}`, row.extension]));
+  // In the order of what counts most, last: a stronger record also takes the later place.
+  const found = new Map<string, string>();
+  for (const row of rows) { const id = `${row.memberId}:${row.key}`; found.delete(id); found.set(id, row.extension); }
+  return found;
 }

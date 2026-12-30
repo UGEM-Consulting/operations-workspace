@@ -38,5 +38,8 @@ describe('The company of an account on the register', () => {
     expect(companyNamed(mcs, 'aspen', null)).toEqual({ key: 'aspen', name: 'Aspen' }); expect(companyNamed(mcs, null, ' aspen ')).toEqual({ key: 'aspen', name: 'Aspen' });
     expect(companyNamed(mcs, null, 'Harbor Line')).toEqual({ key: 'other:harbor line', name: 'Harbor Line' }); expect(companyNamed(mcs, null, 'ugem consulting')).toEqual(MAIN);
     expect(companyNamed(mcs, null, ' ')).toBeNull();
+    // Also when the MC list has the main company, by its RingCentral or its domain.
+    const main = { id: 'ugem', name: 'UGEM Consulting' }, email = { kind: 'EMAIL' as const, value: 'kim@ugem.example.test', holders: [holder()], users: [] };
+    expect(keys(number(), sources({ inRingCentral: () => [main] }))).toEqual(['main']); expect(keys(email, sources({ domains: new Map([['ugem.example.test', main]]) }))).toEqual(['main']);
   });
 });

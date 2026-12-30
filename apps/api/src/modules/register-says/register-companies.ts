@@ -16,13 +16,14 @@ export interface CompanyHeld { memberId: string; closed: boolean; mcId: string |
 export interface CompanySources { held: CompanyHeld[]; mcs: Map<string, string>; openAt: Map<string, OpenMcAccount[]>; domains: Map<string, { id: string; name: string }>; ownEmails: Map<string, string[]>; mainDomain: string | null;
   /** The MCs whose RingCentral has the number, by the last read; none for the emergency administrator. */ inRingCentral: (key: string) => { id: string; name: string }[] }
 
+/** An MC as a company of the list. One with the main company's name is the main company, wherever it is found. */
+export const ofMc = ({ id, name }: { id: string; name: string }): RegisterCompany => name.trim().toLowerCase() === MAIN.name.toLowerCase() ? MAIN : { key: id, name };
 /** One name is one company, also when it was typed instead of chosen. */
 export function companyNamed(mcs: Map<string, string>, mcId: string | null, name: string | null): RegisterCompany | null {
   const words = (mcId ? mcs.get(mcId) : null) ?? name?.trim(), same = words?.toLowerCase();
   if (!words) return null;
-  if (same === MAIN.name.toLowerCase()) return MAIN;
   const id = mcId ?? [...mcs].find(([, mc]) => mc.toLowerCase() === same)?.[0];
-  return { key: id ?? `other:${same}`, name: id ? mcs.get(id) ?? words : words };
+  return ofMc({ id: id ?? `other:${same}`, name: id ? mcs.get(id) ?? words : words });
 }
 /**
  * The companies an email or number belongs to, by the removal checklist's rule: the person's account at that company, then the email's
@@ -39,12 +40,12 @@ export function companiesOf(account: ListedAccount, { held, mcs, openAt, domains
   return [...new Map(found.map(company => [company.key, company])).values()];
   function byNumber(): RegisterCompany[] {
     const mc = expectedFor(key, people.length ? people : account.users.map(user => ({ ...user, sources: ['RECORD'] })), { openAt, domains, ownEmails });
-    return (mc ? [mc] : inRingCentral(key)).map(({ id, name }) => ({ key: id, name }));
+    return (mc ? [mc] : inRingCentral(key)).map(ofMc);
   }
 }
 function domainOf(email: string, domains: CompanySources['domains'], mainDomain: string | null): RegisterCompany[] {
   const domain = email.slice(email.lastIndexOf('@') + 1), mc = domains.get(domain);
-  return domain === mainDomain?.toLowerCase() ? [MAIN] : mc ? [{ key: mc.id, name: mc.name }] : [];
+  return domain === mainDomain?.toLowerCase() ? [MAIN] : mc ? [ofMc(mc)] : [];
 }
 
 /** What the workspace has recorded of companies and extensions, read once for the whole register. */
@@ -59,12 +60,12 @@ export async function readCompanies(db: DataSource, list: Listed, mainDomain: st
   return {
     of: (account: ListedAccount) => companiesOf(account, sources),
     board: (id: string) => { const board = boards.find(one => one.id === id), company = board && companyNamed(mcs, board.mcId, board.name); return company ? [company] : []; },
-    /** Of who has it here first. One handed over keeps the extension of whose it was. */
+    /** Of who has it here first. One handed over keeps the extension of whose it was: the last of them, since a setup's comes after the rest. */
     extension: (account: ListedAccount): string | null => {
       if (account.kind !== 'NUMBER') return null;
       const key = keyOf(account.kind, account.value), people = [...account.holders].sort((a, b) => Number(a.status === 'LEFT') - Number(b.status === 'LEFT'));
       const own = people.map(holder => extensions.get(`${holder.memberId}:${key}`)).find(Boolean);
-      return own ?? (people.some(holder => holder.sources.includes('HANDED_OVER')) ? [...extensions].find(([id]) => id.endsWith(`:${key}`))?.[1] : undefined) ?? null;
+      return own ?? (people.some(holder => holder.sources.includes('HANDED_OVER')) ? [...extensions].reverse().find(([id]) => id.endsWith(`:${key}`))?.[1] : undefined) ?? null;
     },
   };
 }
