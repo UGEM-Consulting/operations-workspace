@@ -1,6 +1,5 @@
-// Which checks a feature branch needs. npm run check:branch (scripts/check-branch.mjs) uses it on this computer. GitHub runs CI
-// only on dev and main since Dec 29, 2026 (.github/workflows/ci.yml, job "scope"), where the answer is always everything; there it
-// prints it to GITHUB_OUTPUT and the run's summary.
+// Which checks a feature branch needs. GitHub's CI uses it on every push (.github/workflows/ci.yml, job "scope") and prints the
+// answer to GITHUB_OUTPUT and the run's summary; npm run check:branch (scripts/check-branch.mjs) uses it on this computer.
 //
 // The rule is "skip only what the change can't break", never "check only the newest commit":
 //   - dev, main, pull requests, tags and anything unexpected run everything. dev and main deploy (Render waits for every
