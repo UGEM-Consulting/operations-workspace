@@ -3,7 +3,7 @@
 Read this file before working in this area, and record changes to this area here. AGENTS.md keeps the rules that apply everywhere.
 
 ## Load recovery
-Section 98, approved by the user on Dec 28, 2026, and built in slices. The rules sheet is docs/workflow/sheets/section-98-load-recovery.md; the screens' source is docs/load-recovery/pages109.cjs. **It is the exception to "no finance until that department exists":** the workspace works out who pays for what on a load another driver finishes, and moves no money.
+Section 98, approved by the user on Dec 28, 2026, and built in slices. The rules sheet is docs/workflow/sheets/section-98-load-recovery.md; the screens' source is docs/load-recovery/pages109.cjs (its Safety question, lawyer reminder and menu place under Dispatch and Safety were dropped by the user on Dec 30, 2026). **It is the exception to "no finance until that department exists":** the workspace works out who pays for what on a load another driver finishes, and moves no money.
 
 **Who:** `LOAD_RECOVERY_ROLES` (users/user.entity.ts): Recovery manager (RECOVERY_MANAGER), the GM and everyday administrators. `requireLoadRecovery` refuses the emergency administrator, who is let in to read elsewhere. Two-step verification is required for the role. `LOAD_RECOVERY_READERS` (dispatch managers, team leads and every Safety role) report a stopped load, read recoveries without amounts and add notes: see slice 4. The menu item has a heading of its own, Recovery, between Safety and Insurance (the user, Dec 30, 2026), and is without a heading for team leads and recovery managers; the emergency administrator has none.
 

@@ -35,6 +35,8 @@ describe('load recovery words', () => {
     assert.equal(edited(['driverName', 'answer']), 'Answer changed: Jo Kim wants $3,000.00. Also changed: the driver’s name');
     const given = event({ ...jo, kind: 'LOAD_GIVEN', metadata: { agreedCents: 300000, truckNumber: '207', hoursOk: true } });
     assert.equal(eventTitle(given), 'Load given to Jo Kim, $3,000.00'); assert.equal(eventDetail(given), 'Truck 207');
+    // Kept from when Safety was asked (until Dec 30, 2026).
+    assert.equal(eventDetail(event({ ...jo, kind: 'LOAD_GIVEN', metadata: { truckNumber: '207', safetyUserId: 'morgan', safetyOk: true } })), 'Truck 207');
     assert.equal(eventTitle(event({ ...jo, kind: 'DRIVER_CHANGED', metadata: { fields: ['agreedCents', 'expectedAt'], agreedCents: 320000 } })), 'Recovery driver changed: the pay, when they’re expected. The pay is now $3,200.00');
     assert.equal(eventTitle(event({ kind: 'PRICE_MILES_CHANGED', metadata: { fields: ['priceCents', 'milesDriven'] } })), 'Price and miles changed: the price, the miles driven');
     const now = new Date('2026-12-28T12:00:00Z'), row = { status: 'AMOUNTS' as const, deliveredAt: '2026-12-27T07:20', late: true };

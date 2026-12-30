@@ -156,7 +156,13 @@ integration('Load recovery for those who report and read it (disposable PostgreS
     expect(find(dispatch, 'NOTE')).toMatchObject({ body: 'Receiver opens at 6.', by: 'Riley Stone', own: false }); expect(find(dispatch, 'REPORTED')).toMatchObject({ own: true }); expect(find(lead, 'REPORTED')).toMatchObject({ own: false });
     // Why a driver can't go on is only Safety's.
     for (const word of ['HEALTH', 'HOURS', 'problemReason', 'firstStopReason']) for (const page of [dispatch, lead]) expect(JSON.stringify(page)).not.toContain(word);
-    expect(safety.recovery).toMatchObject({ problem: 'DRIVER', problemReason: 'HEALTH' }); expect(find(safety, 'LOAD_GIVEN')).toMatchObject({ driver: 'Jo Kim', metadata: {} }); expect(find(safety, 'DRIVER_STOPPED').metadata).toEqual({ problem: 'DRIVER', reason: 'HOURS' }); expect(find(dispatch, 'DRIVER_STOPPED').metadata).toEqual({ problem: 'DRIVER' });
+    expect(safety.recovery).toMatchObject({ problem: 'DRIVER', problemReason: 'HEALTH' }); expect(find(safety, 'LOAD_GIVEN').driver).toBe('Jo Kim');
+    // The ticks are for those who work on recoveries, and so is an event kept from when Safety was asked (until Dec 30, 2026).
+    for (const page of [dispatch, lead, safety]) expect(find(page, 'LOAD_GIVEN').metadata).toEqual({});
+    await db.query(`UPDATE load_recovery_events SET metadata = metadata || jsonb_build_object('safetyOk', true, 'safetyUserId', $2::text) WHERE "recoveryId" = $1 AND kind = 'LOAD_GIVEN'`, [id, users.director.id]);
+    for (const key of ['manager', 'lead', 'safety'] as Key[]) expect(find(await get(`/${id}`, key), 'LOAD_GIVEN').metadata).toEqual({});
+    expect(find(await get(`/${id}`, 'riley'), 'LOAD_GIVEN')).toMatchObject({ driver: 'Jo Kim', metadata: { truckNumber: '207' } });
+    expect(find(safety, 'DRIVER_STOPPED').metadata).toEqual({ problem: 'DRIVER', reason: 'HOURS' }); expect(find(dispatch, 'DRIVER_STOPPED').metadata).toEqual({ problem: 'DRIVER' });
   });
 
   it('keeps a claim number a recovery manager linked from every reader', async () => {

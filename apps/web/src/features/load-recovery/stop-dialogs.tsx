@@ -45,7 +45,7 @@ export function ContinueDialog({ row, stopped, driving, onSaved, ...ways }: Ways
         <Input name="truckNumber" label="Truck number" width="full" defaultValue={row.truckNumber ?? ''} error={errors.truckNumber} maxLength={20} autoComplete="off" required />
         <Select name="truckType" label="Truck type" width="full" defaultValue={row.truckType ?? 'SEMI'} options={TRUCK_TYPES} />
       </div>
-      <Worked>{newTruck && <p>Another truck: ask {who}{another ? ' and the broker' : ''} about this one.</p>}</Worked>
+      <Worked>{newTruck && <p>Another truck: ask {who} about driving hours{another ? ', and the broker about this truck' : ''}.</p>}</Worked>
       {asks && <TakeTicks who={who} truck={number ? `Truck ${number}` : 'the truck'} about={`${number.toLowerCase()} ${typed.type}`} broker={broker} ownersTruck={ownersTruck} onOwnersTruck={setOwnersTruck} errors={errors} />}
       {busy}
     </>}
