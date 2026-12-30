@@ -34,7 +34,7 @@ import { accountId, accountMatches, boardMatches, closedWords, closeWords, flagg
 const seatsOf = (board: Board) => board.placeholder ? { text: `${board.used} used`, note: 'Not a real account' } : board.billing === 'PER_SEAT' ? { text: `${board.used} used`, note: 'Billed per seat' }
   : board.paidSeats === null ? { text: `${board.used} used`, note: 'Number of seats not recorded' } : { text: `${board.used} of ${board.paidSeats}`, badge: seatState({ used: board.used, seats: board.paidSeats }) };
 const boardHref = (id: string) => `/lists/load-board-accounts/${id}`;
-const LIST = 'register-list', SEARCH = 'register-search', COMPANY = 'register-company', CHANGED = 'This changed meanwhile. Check the row again.', KEPT_CHANGED = 'This account changed meanwhile. Close this and check the row again.';
+const LIST = 'register-list', SEARCH = 'register-search', COMPANY = 'register-company', CHANGED = 'This changed meanwhile. Check the row again.';
 /** On a phone a row's button gets its own line (RegisterPhoneScreen). */
 const wide = 'max-sm:min-h-10 max-sm:flex-1';
 /** row: the row that asked, whose button gets the focus back. menu: it was asked from its menu, whose item is gone by then. */
@@ -56,7 +56,9 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
   /** What was just recorded, and where the row is now: it stays until the next save or search. */
   const [saved, setSaved] = useState('');
   /** Don't keep it on asks nothing first, so what went wrong is said above the lists. */
-  const [failed, setFailed] = useState<{ name: string; text: string } | null>(null);
+  const [failed, setFailed] = useState<{ name: string; text: string } | null>(null), failedBox = useRef<HTMLDivElement>(null);
+  // The row can be far below it on a phone. The focus stays on the row.
+  useEffect(() => { if (failed) failedBox.current?.scrollIntoView({ block: 'nearest' }); }, [failed]);
   // An older API sends neither: its buttons stay as they were, and names stay plain.
   const canChange = data.canChange !== false, canOpenMember = data.canOpenMember === true;
   const boardOf = (seat: Seat) => data.boards.find(board => board.id === seat.accountId);
@@ -86,7 +88,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
   function choose(key: string) {
     const params = new URLSearchParams(window.location.search);
     if (key === ALL) params.delete('company'); else params.set('company', key);
-    window.history.replaceState(null, '', `${pathname}${params.size ? `?${params}` : ''}`); setSaved(''); next.current = null;
+    window.history.replaceState(null, '', `${pathname}${params.size ? `?${params}` : ''}`); setSaved(''); setFailed(null); next.current = null;
   }
 
   // After a save the row's own button gets the focus, or the next row's when it left the list, or the list itself.
@@ -116,7 +118,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     const words = !searched(row), at = !rowHere(row);
     if (at) choose(ALL);
     if (words) setSearch('');
-    setSaved(clearedWords(words, at, rowName(row)));
+    setFailed(null); setSaved(clearedWords(words, at, rowName(row)));
     setTab('attention'); setWhoseId(null); target.current = `${row.id}-row`;
   }
   function ask(what: Asking) { setAsking(what); setFailed(null); setValue(what.as === 'seats' && what.board.paidSeats !== null ? String(what.board.paidSeats) : ''); setError(''); setRefused(false); }
@@ -129,8 +131,8 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     catch (failure) {
       // Someone changed it meanwhile (409), or undid it already (404): the list refreshes behind the dialog, which can only be closed.
       const changed = failure instanceof ApiError && (failure.status === 409 || failure.status === 404);
-      // A mailbox, Confirm it's off and Close the record say why they are refused: who holds it now, the open removal that lists it, or what the read says.
-      setError(changed && asking!.as === 'keep' ? KEPT_CHANGED : changed && !['mailbox', 'close', 'record'].includes(asking!.as) ? CHANGED : errorMessage(failure, 'That didn’t work. Try again.'));
+      // A mailbox, Confirm it's off, Close the record and Keep it on say why they are refused: who holds it now, the open removal that lists it, or what the read says.
+      setError(changed && !['mailbox', 'close', 'record', 'keep'].includes(asking!.as) ? CHANGED : errorMessage(failure, 'That didn’t work. Try again.'));
       if (changed) { setRefused(true); router.refresh(); }
     } finally { setPending(false); }
   }
@@ -256,7 +258,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
       {options && <Select id={COMPANY} label={<span className="sm:sr-only">Company</span>} width="full" className="sm:w-56 sm:gap-0" value={company} onChange={event => choose(event.currentTarget.value)} options={options} />}
       <Button variant="outline" className="max-sm:w-full sm:ml-auto" onClick={exportCsv}>Export CSV</Button>
     </div>
-    {failed && <Alert tone="danger" role="alert" title={`Nothing changed for ${failed.name}`}>{failed.text}</Alert>}
+    {failed && <div ref={failedBox} className="scroll-mt-20"><Alert tone="danger" role="alert" title={`Nothing changed for ${failed.name}`}>{failed.text}</Alert></div>}
     <div role="status" className={saved ? 'flex items-start gap-2 text-sm font-medium' : 'sr-only'}>{saved ? <><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" /><span className="min-w-0 [overflow-wrap:anywhere]">{saved}</span></> : (q || at || missing ? `${countWords(missing?.length ?? count, missing ? 'No email or number' : shown.label, at)}${others.length ? `. ${others.slice(0, 5).map(outsideHeard).join('. ')}` : ''}` : '')}</div>
     <div id={LIST} role="group" aria-label="Accounts register lists" tabIndex={-1} className="space-y-5">
       {/* Below 1100px the list is picked here; the tabs would scroll out of sight (RegisterPhoneScreen, slice 5). */}
@@ -280,7 +282,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
             { key: 'holders', label: 'Who', hideBelow: 'md', cell: board => data.seats.filter(seat => seat.accountId === board.id).map(seat => <span key={seat.id} className="block">{person(seat)}{seat.memberStatus === 'LEFT' ? ' (left)' : ''}<span className="break-all text-xs text-muted-foreground"> · {seat.signInEmail}{seat.status === 'SUSPENDED' ? ' · suspended' : ''}</span></span>) },
             { key: 'edit', label: 'Actions', srOnly: true, align: 'right', cell: board => hasSeatNumber(board) && canChange ? actions(`reg-board-${board.id}`, board.name, <Button size="sm" variant="outline" className={wide} onClick={() => editSeats(board, `reg-board-${board.id}`)}>Edit<span className="sr-only"> number of seats for {board.name}</span></Button>) : null },
           ]} /></Card>,
-        ...(folks ? { people: <PeopleTab found={folks} who={who} onWho={value => { setWho(value); setSaved(''); }} onOpen={setWhoseId} at={named} empty={nothing} /> } : {}),
+        ...(folks ? { people: <PeopleTab found={folks} who={who} onWho={value => { setWho(value); setSaved(''); setFailed(null); }} onOpen={setWhoseId} at={named} empty={nothing} /> } : {}),
       }} />
     </div>
     {says && whoseOpen && <PersonAccounts person={whoseOpen} rows={personRows(data, says, whoseOpen.memberId)} canOpenMember={canOpenMember} onShow={show} onClose={() => setWhoseId(null)} />}

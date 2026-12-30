@@ -833,6 +833,7 @@ integration('The register with what Google and RingCentral say (disposable Postg
         ['turned off, then on again', both(G.replace('%s', 'suspended = true'), R.replace('%s', "status = 'Disabled'")), both(G.replace('%s', 'suspended = false'), R.replace('%s', "status = 'Enabled'"))],
         ['on another user', both(G.replace('%s', `"googleId" = 'other'`), `UPDATE rc_numbers SET "userId" = '6300' WHERE "numberKey" = '5550100118'`), both(G.replace('%s', `"googleId" = 'other2'`), `UPDATE rc_numbers SET "userId" = '6204' WHERE "numberKey" = '5550100118'`)],
         ['renamed in Google, or another extension', both(G.replace('%s', `"primaryEmail" = 'renamed@${DOMAIN}', aliases = '{riley@${DOMAIN}}'`), R.replace('%s', "extension = '999'")), both(`UPDATE google_directory_users SET "primaryEmail" = 'riley@${DOMAIN}', aliases = '{}' WHERE "primaryEmail" = 'renamed@${DOMAIN}'`, R.replace('%s', "extension = '204'"))],
+        ['on another email in RingCentral, and archived in Google', both(G.replace('%s', 'archived = true'), R.replace('%s', "email = 'desk@regsays.example.test'")), both(G.replace('%s', 'archived = false'), R.replace('%s', "email = 'riley.old@regsays.example.test'"))],
         ['their main one changed', riley => db.query(`UPDATE it_onboarding_requests SET "companyEmail" = 'riley.third@${DOMAIN}', "assignedRingCentralPhoneNumber" = '(555) 010-0193' WHERE "memberId" = $1`, [riley]), riley => db.query(`UPDATE it_onboarding_requests SET "companyEmail" = 'riley.new@${DOMAIN}', "assignedRingCentralPhoneNumber" = $2 WHERE "memberId" = $1`, [riley, NEW])],
         ['recorded as a company mailbox or line', async () => { for (const id of [OLD, NUMBER]) await register.addMailbox(admin, valueOf(id)); }, () => db.query(`DELETE FROM company_mailboxes WHERE "valueKey" IN ('riley@${DOMAIN}', '5550100118')`)],
         ['shared with someone else here', async () => { const jordan = await person('Jordan', { status: 'ACTIVE', email: null }); await db.query(`INSERT INTO member_shared_accounts ("memberId",kind,value,"createdBy") VALUES ($1,'EMAIL','riley@${DOMAIN}',$2), ($1,'RINGCENTRAL','(555) 010-0118',$2)`, [jordan, admin.id]); }, () => db.query(`DELETE FROM member_shared_accounts WHERE value IN ('riley@${DOMAIN}', '(555) 010-0118')`)],
@@ -852,11 +853,33 @@ integration('The register with what Google and RingCentral say (disposable Postg
       });
       it('an open setup or move leaves it alone, and it is judged at the first read after that', async () => {
         const riley = await replaced(); await keep(OLD); await keep(NUMBER);
+        const done = (await db.query('SELECT id FROM it_onboarding_requests WHERE "memberId" = $1', [riley]))[0].id as string;
+        await setup(riley, { email: 'riley.new', number: NEW, open: true }); await goodRead(); expect((await answer()).line(OLD)).toBeUndefined(); expect(await marks()).toEqual(['EMAIL', 'NUMBER']);
+        await db.query('DELETE FROM it_onboarding_requests WHERE "memberId" = $1 AND id <> $2', [riley, done]);
         const move = async () => (await db.query(`INSERT INTO it_account_requests ("memberId",kind,profile,"managerId") VALUES ($1,'MOVE','{"displayName":"Riley","fromMc":null,"toMc":null,"create":[],"close":[],"keep":[]}',$2) RETURNING id`, [riley, admin.id]))[0].id as string;
         const first = await move(); await goodRead(); expect((await answer()).line(OLD)).toBeUndefined(); expect(await marks()).toEqual(['EMAIL', 'NUMBER']);
         await db.query('DELETE FROM it_account_requests WHERE id = $1', [first]); await goodRead(); expect((await answer()).line(OLD)).toMatchObject({ list: null, known: { note: WHY } }); expect(await marks()).toEqual(['EMAIL', 'NUMBER']);
         const second = await move(); await db.query(R.replace('%s', "name = 'Night desk'")); await db.query(G.replace('%s', 'suspended = true')); await goodRead(); expect(await marks()).toEqual(['EMAIL', 'NUMBER']);
         await db.query('DELETE FROM it_account_requests WHERE id = $1', [second]); await goodRead(); expect(await marks()).toEqual([]);
+      });
+      it('Google’s checks turned off while it was being read end nothing', async () => {
+        await replaced(); await keep(OLD); await db.query('UPDATE google_connections SET "checksOn" = false WHERE id = $1', [connection]); await goodRead(); expect(await marks()).toEqual(['EMAIL']);
+        await db.query('UPDATE google_connections SET "checksOn" = true WHERE id = $1', [connection]); expect((await answer()).line(OLD)).toMatchObject({ list: null, known: { note: WHY } });
+      });
+      it('an email of the main company’s Google: kept, refused once read again, and ended by its own reads', async () => {
+        const id = `EMAIL:riley@${MAIN}`, value = { kind: 'EMAIL' as const, value: `riley@${MAIN}` }, endMain = () => (google as unknown as { endKept: (source: { id: null }) => Promise<void> }).endKept({ id: null });
+        try {
+          await db.query(`UPDATE google_settings SET "checksOn" = true, "lastReadAt" = now(), "lastGoodReadAt" = now() WHERE id = 1`);
+          const riley = await person('Riley', { status: 'ACTIVE', email: `riley@${MAIN}` }); await setup(riley, { email: 'riley.new', number: NEW }); await db.query(`UPDATE it_onboarding_requests SET "companyEmail" = $2 WHERE "memberId" = $1`, [riley, `riley.new@${MAIN}`]);
+          for (const name of ['riley', 'riley.new']) await db.query(`INSERT INTO google_directory_users ("googleId","primaryEmail",aliases,suspended,archived,"readAt") VALUES ($1,$2,'{}',false,false,now())`, [name, `${name}@${MAIN}`]);
+          const seen = (await answer()).line(id)!.keep!, theirs = app.get(DataSource), real = theirs.transaction.bind(theirs) as (work: never) => Promise<unknown>;
+          const spy = jest.spyOn(theirs, 'transaction').mockImplementation((async (work: never) => { if (String(work).includes('FOR UPDATE')) await db.query(`UPDATE google_settings SET "lastGoodReadAt" = now() + interval '1 second' WHERE id = 1`); return real(work); }) as never);
+          await expect(says.keepOn(admin, { ...value, note: WHY, seen })).rejects.toMatchObject({ status: 409 }); spy.mockRestore(); expect(await marks()).toEqual([]);
+          await says.keepOn(admin, { ...value, note: WHY, seen: (await answer()).line(id)!.keep! }); expect((await answer()).line(id)).toMatchObject({ list: null, known: { note: WHY }, menu: ['NOT_KEPT_ON', 'MAILBOX'] }); expect(await db.query('SELECT "connectionId" FROM google_known')).toEqual([{ connectionId: null }]);
+          // An MC's read doesn't judge it; its own does.
+          await goodRead(); await endMain(); expect(await marks()).toEqual(['EMAIL']);
+          await db.query(`UPDATE google_directory_users SET suspended = true WHERE "primaryEmail" = $1`, [value.value]); await goodRead(); expect(await marks()).toEqual(['EMAIL']); await endMain(); expect(await marks()).toEqual([]);
+        } finally { await db.query(`UPDATE google_settings SET "checksOn" = false, "lastReadAt" = NULL, "lastGoodReadAt" = NULL WHERE id = 1`); }
       });
       it('only ends its own kind: the compare pages’ own marks in Google stay as they were', async () => {
         await replaced(); await db.query(`INSERT INTO google_known (kind,"valueKey",fingerprint,note,"markedBy","connectionId") VALUES ('NOBODY_HERE','gone@${DOMAIN}','x','a vendor',$1,$2)`, [admin.id, connection]); await keep(OLD); await db.query(G.replace('%s', 'suspended = true')); await goodRead();

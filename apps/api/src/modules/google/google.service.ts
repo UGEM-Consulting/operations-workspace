@@ -395,7 +395,10 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
   private async endKept(source: GoogleSource) {
     const marks: { id: string; valueKey: string; fingerprint: string }[] = await this.db.query(`SELECT id, "valueKey", fingerprint FROM google_known WHERE kind = $2 AND ${GoogleChecksService.owned(1)}`, [source.id, KEPT_ON]);
     if (!marks.length) return;
-    const { page: { rows }, waiting } = await this.compared(null), now = new Set(rows.filter(row => row.aside === 'REPLACED' && row.account === (source.id ?? 'main')).map(row => `${row.email}:${row.fingerprint}`));
+    const key = source.id ?? 'main', { page: { rows, accounts }, waiting } = await this.compared(null);
+    // Its checks went off while it was being read, so nothing was compared: that ends no mark.
+    if (!accounts.some(account => account.key === key && account.lastGoodReadAt)) return;
+    const now = new Set(rows.filter(row => row.aside === 'REPLACED' && row.account === key).map(row => `${row.email}:${row.fingerprint}`));
     for (const mark of marks) if (!waiting.has(`EMAIL:${mark.valueKey}`) && !now.has(`${mark.valueKey}:${mark.fingerprint}`)) await this.db.query('DELETE FROM google_known WHERE id = $1 AND fingerprint = $2', [mark.id, mark.fingerprint]);
   }
 

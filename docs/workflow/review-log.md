@@ -1783,6 +1783,9 @@ From the section 88 slice 2 code review (Dec 23, 2026):
 - missing-state: build "Compared pages", adding closed accounts of a leaver whose number or address is now someone else's (seen in: S85 slices 2 and 3; now S88 slice 2).
 - role-scope: build "Emergency administrator's buttons"; this is its third case (seen in: S85 slices 2 and 3; now S88 slice 2).
 - missing-state (new): a web test that each checklist page with a `google` or `rc` prop calls `router.refresh()` after a save and on Refresh (seen in: S88 slice 2; build it if it repeats).
+- accessibility: "To check 4 (visual)" and "Focus after a refused dialog" again: open each dialog from a row's menu, press Cancel, then save, then answer 409; fail when the focus is on the page body, the save button is still on or closing asks to discard (now also: S99-9c-2, S99-9c-3).
+- db-integrity: one table test of every clean-up after a read (Google main, Google MC, RingCentral) with checks off, key refused, connection removed and an open move: only the marks the sheet says end are deleted (S99-9-1, S99-9-3, S99-9c-1).
+- test-gap: run the register's Google saves once for the main company and once for an MC (S99-5-11, S99-9c-5).
 - accessibility: build "Focus after a row's button removes itself" and "Focus after a refused dialog", with the account request page (seen in: S76 slice 5, S82, S84, S85, S87, S88 slice 1; now S88 slice 2).
 - missing-state (new): one table test for `requestOffers` over Google state, the choice, forwarding and refusal, one answer each (seen in: S88 slice 2, twice).
 
@@ -2463,3 +2466,15 @@ From S99 slice 7 (Dec 30):
 |---|---|---|---|---|---|---|
 | Dec 30 | S101 slice 1 | architect | scope-value | Later | S101-1-1: the shared parts need a group description and a place beside the refusal for the next two forms | slice 2 |
 | Dec 30 | S101 slice 1 | engineer, accessibility | accessibility | Later | S101-1-2: on one column a late warning can move the fields after it on an iPhone | open, staging test |
+| 2026-12-30 | S99 slice 9 | engineer, database | db-integrity | Should fix | S99-9c-1 A Google read ending after its checks went off deleted every kept-on mark | fixed |
+| 2026-12-30 | S99 slice 9 | ux | missing-state | Should fix | S99-9c-2 A refused Mark as known on Compared with Google kept its button and asked to discard the reason | fixed |
+| 2026-12-30 | S99 slice 9 | accessibility | accessibility | Should fix | S99-9c-3 Closing or saving Mark as known on Compared with Google lost the focus | fixed |
+| 2026-12-30 | S99 slice 9 | ux | design-mismatch | Should fix | S99-9c-4 A kept row's read line was bold, not grey as approved | fixed |
+| 2026-12-30 | S99 slice 9 | tests | test-gap | Should fix | S99-9c-5 Keep it on was never saved for the main company's Google in a test | fixed |
+| 2026-12-30 | S99 slice 9 | ux, wording | wording | Later | S99-9c-6 After Don't keep it on, the line says Needs attention even if the account was turned off meanwhile | open: approved words |
+| 2026-12-30 | S99 slice 9 | ux | missing-state | Later | S99-9c-7 The failed-undo alert stays after a company, Show or People change | fixed |
+| 2026-12-30 | S99 slice 9 | accessibility | accessibility | Later | S99-9c-8 The failed-undo alert may be off screen on a phone | fixed |
+| 2026-12-30 | S99 slice 9 | wording | wording | Later | S99-9c-9 "Nothing changed for" also shows when the answer was lost | open: approved words |
+| 2026-12-30 | S99 slice 9 | wording | wording | Later | S99-9c-10 The compare pages' help on Keep it on is hard to follow and doesn't name the menu item | fixed |
+| 2026-12-30 | S99 slice 9 | architect | duplicated-rule | Later | S99-9c-11 The page repeats the API's "changed meanwhile" words | fixed |
+| 2026-12-30 | S99 slice 9 | tests | test-gap | Later | S99-9c-12 Two endings and an open setup are untested for Keep it on | fixed, except kept open for someone: its holders change with it |
