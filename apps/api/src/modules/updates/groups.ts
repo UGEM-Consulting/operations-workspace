@@ -10,8 +10,17 @@ import { IT_ALERT_RECIPIENTS_SQL } from '../users/user.entity';
  * group or both. A group gets what is waiting and a link to the workspace, never who it is about.
  */
 // ONBOARDING (section 48): the onboarding and offboarding group with the GM, which gets updates with names (the user's decision).
-export type GroupPurpose = 'IT' | 'SAFETY' | 'DISPATCH_MANAGERS' | 'ONBOARDING' | 'TEAM';
-export const GROUP_PURPOSES = ['IT', 'SAFETY', 'DISPATCH_MANAGERS', 'ONBOARDING', 'TEAM'] as const;
+// LOAD_RECOVERY (section 98): the recovery managers' group. It only gets messages: nothing written in it is read or kept.
+export const GROUP_PURPOSES = ['IT', 'SAFETY', 'DISPATCH_MANAGERS', 'ONBOARDING', 'TEAM', 'LOAD_RECOVERY'] as const;
+export type GroupPurpose = typeof GROUP_PURPOSES[number];
+/**
+ * The groups that can have IT help, and the ones read for IT's problem words. Lists of the allowed ones, so a new purpose has neither
+ * until it is added here.
+ */
+export const HELP_PURPOSES: readonly GroupPurpose[] = ['IT', 'SAFETY', 'DISPATCH_MANAGERS', 'ONBOARDING', 'TEAM'];
+const sqlList = (purposes: readonly GroupPurpose[]) => `(${purposes.map(purpose => `'${purpose}'`).join(',')})`;
+export const HELP_PURPOSES_SQL = sqlList(HELP_PURPOSES);
+export const KEYWORD_PURPOSES_SQL = sqlList(HELP_PURPOSES.filter(purpose => purpose !== 'IT'));
 export type SendTo = 'PEOPLE' | 'GROUP' | 'BOTH';
 export const SEND_TO = ['PEOPLE', 'GROUP', 'BOTH'] as const;
 /** What a group can be told about. People alerts keep their own kinds in notification_deliveries. */
@@ -24,10 +33,15 @@ export type GroupAlertKind = 'IT_SETUP_WAITING' | 'IT_REMOVAL_WAITING' | 'IT_REM
   // Section 56: an accident reported from a truck's group or a claim, for Safety to record as an incident.
   | 'ACCIDENT_REPORTED'
   // Section 74: a possible request for IT from a group message.
-  | 'IT_HELP_POSSIBLE';
+  | 'IT_HELP_POSSIBLE'
+  | LoadRecoveryKind;
 /** The onboarding and offboarding group's updates (section 48), each naming the person at send time. */
 export const ONBOARDING_KINDS = ['ONB_REVIEW', 'ONB_APPROVED', 'ONB_SETUP_DONE', 'ONB_LEAVING', 'ONB_LAST_DAY', 'ONB_REMOVED'] as const;
 export type OnboardingKind = typeof ONBOARDING_KINDS[number];
+/** Section 98: a load recovery was reported or started, and how its load ended (load-recovery-group.ts words them when they are sent). */
+export const LOAD_RECOVERY_KINDS = ['LR_NEW', 'LR_DELIVERED', 'LR_NOT_DELIVERED'] as const;
+export type LoadRecoveryKind = typeof LOAD_RECOVERY_KINDS[number];
+export const isLoadRecoveryKind = (kind: string): kind is LoadRecoveryKind => (LOAD_RECOVERY_KINDS as readonly string[]).includes(kind);
 
 interface Route { alert: string; label: string; kinds: GroupAlertKind[]; group: Exclude<GroupPurpose, 'TEAM'>; people: string | null; default: SendTo; choices: readonly SendTo[] }
 /** Who IT's people alerts go to (IT_ALERT_RECIPIENTS_SQL in users/user.entity.ts). */
@@ -56,6 +70,8 @@ export const ALERT_ROUTES: readonly Route[] = [
   // Section 56 (approved 2026-12-11): an accident reported from a truck group or a claim, once per report and the claim it becomes.
   { alert: 'ACCIDENT', label: 'An accident was reported (from a truck group or a claim)', kinds: ['ACCIDENT_REPORTED'], group: 'SAFETY', people: 'The driver’s Safety Manager, else the Safety Director and the GM', default: 'GROUP', choices: SEND_TO },
   { alert: 'ONBOARDING', label: 'Onboarding and offboarding updates', kinds: [...ONBOARDING_KINDS], group: 'ONBOARDING', people: null, default: 'GROUP', choices: ['GROUP'] },
+  // Section 98 (approved 2026-12-28): the group, and recovery managers while it isn't linked or was lost.
+  { alert: 'LOAD_RECOVERY', label: 'New load recovery, or its load is delivered or not', kinds: ['LR_NEW', 'LR_DELIVERED', 'LR_NOT_DELIVERED'], group: 'LOAD_RECOVERY', people: 'Every recovery manager', default: 'GROUP', choices: SEND_TO },
 ];
 export const routeOf = (kind: GroupAlertKind) => ALERT_ROUTES.find(route => route.kinds.includes(kind))!;
 
@@ -140,6 +156,10 @@ export function groupLine(kind: GroupAlertKind, count: number): string {
     case 'ONB_LEAVING': return `${plural(count, 'person', 'people')} leaving.`;
     case 'ONB_LAST_DAY': return `Last day today for ${plural(count, 'person', 'people')}.`;
     case 'ONB_REMOVED': return `Access removed for ${plural(count, 'person', 'people')}.`;
+    // Each named by its number when sent (load-recovery-group.ts); never sent as these are.
+    case 'LR_NEW': return `${plural(count, 'new load recovery', 'new load recoveries')}.`;
+    case 'LR_DELIVERED': return `${plural(count, 'load')} delivered.`;
+    case 'LR_NOT_DELIVERED': return `${plural(count, 'load')} not delivered.`;
   }
 }
 /** Where a group's button opens, by the first kind in the message. */
@@ -149,6 +169,7 @@ export function groupButton(kind: GroupAlertKind): { text: string; path: string 
   if (kind === 'IT_HELP_WAITING' || kind === 'IT_HELP_URGENT' || kind === 'IT_HELP_POSSIBLE') return { text: 'Open IT tasks', path: '/it/tasks?view=help' };
   if (kind === 'IT_REMOVAL_OVERDUE' || kind === 'IT_OVERDUE_TO_GM') return { text: 'Open IT tasks', path: '/it/tasks?view=removal' };
   if (kind === 'LB_SEAT_ASKED' || kind.startsWith('ONB_')) return { text: 'Open dispatchers', path: '/dispatch/dispatchers' };
+  if (isLoadRecoveryKind(kind)) return { text: 'Open Load recovery', path: '/load-recovery' };
   if (kind.startsWith('IT_')) return { text: 'Open IT tasks', path: '/it/tasks' };
   if (kind === 'REVIEW_WAITING') return { text: 'Open applications', path: '/onboarding/applications' };
   if (kind === 'SAFETY_WEEKLY') return { text: 'Open Expiring documents', path: '/safety/expiring' };
@@ -156,7 +177,19 @@ export function groupButton(kind: GroupAlertKind): { text: string; path: string 
   return { text: 'Open Safety', path: '/safety/drivers' };
 }
 
-export const PURPOSE_NAMES: Record<GroupPurpose, string> = { IT: 'IT', SAFETY: 'Safety', DISPATCH_MANAGERS: 'Dispatch managers', ONBOARDING: 'Onboarding and offboarding', TEAM: 'A team' };
+export const PURPOSE_NAMES: Record<GroupPurpose, string> = { IT: 'IT', SAFETY: 'Safety', DISPATCH_MANAGERS: 'Dispatch managers', ONBOARDING: 'Onboarding and offboarding', TEAM: 'A team', LOAD_RECOVERY: 'Load recovery' };
+/** Whether a chat is linked as the Load recovery group now, also after the bot was removed from it: the one rule, as SQL and as a check. */
+export const recoveryChatSql = (chatId: string) => `EXISTS(SELECT 1 FROM telegram_groups t WHERE t."chatId" = ${chatId} AND t.purpose = 'LOAD_RECOVERY' AND t."unlinkedAt" IS NULL)`;
+export async function isRecoveryChat(q: Pick<EntityManager, 'query'>, chatId: string): Promise<boolean> {
+  const [row]: { recovery: boolean }[] = await q.query(`SELECT ${recoveryChatSql('$1::varchar')} AS recovery`, [chatId]);
+  return row.recovery;
+}
+/** Claim reports turned off in the Load recovery group: when it is linked, and when Telegram gives it a new id. Reports sent before stay. */
+export async function stopClaimsIn(q: Pick<EntityManager, 'query'>, chatId: string) {
+  await q.query(`UPDATE claim_chats SET enabled = false, "looksLikeId" = NULL, version = version + 1, "updatedAt" = now() WHERE "chatId" = $1 AND (enabled OR "looksLikeId" IS NOT NULL)`, [chatId]);
+}
+/** The answer to /it or /claim there, so nobody thinks someone read it. */
+export const RECOVERY_GROUP_ONLY = 'This group only gets load recovery messages. Nothing written here is saved or sent to anyone. For IT help, write /it in your team or department group. Send a claim report in the truck or team group.';
 export const codeHash = (digits: string) => createHash('sha256').update(`telegram-group:${digits}`).digest('hex');
 
 /**
@@ -174,13 +207,20 @@ export async function linkGroup(em: EntityManager, db: DataSource, chat: { id: n
   const chatId = String(chat.id), title = (chat.title ?? '').slice(0, 255) || null;
   // One link per group, per department and per team: a new one takes the place of the earlier one.
   await em.query(`UPDATE telegram_groups SET "unlinkedAt" = now(), "unlinkedBy" = $4 WHERE "unlinkedAt" IS NULL AND ("chatId" = $1 OR (purpose = $2 AND purpose <> 'TEAM') OR ("teamId" = $3))`, [chatId, code.purpose, code.teamId, code.createdBy]);
-  const [group]: { id: string }[] = await em.query(`INSERT INTO telegram_groups ("chatId", title, purpose, "teamId", "linkedBy") VALUES ($1, $2, $3, $4, $5) RETURNING id`, [chatId, title, code.purpose, code.teamId, code.createdBy]);
+  const [group]: { id: string }[] = await em.query(`INSERT INTO telegram_groups ("chatId", title, purpose, "teamId", "linkedBy", "helpOn") VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, [chatId, title, code.purpose, code.teamId, code.createdBy, HELP_PURPOSES.includes(code.purpose)]);
   await em.query(`UPDATE telegram_group_link_codes SET "consumedAt" = now(), "groupId" = $2 WHERE id = $1`, [code.id, group.id]);
+  if (code.purpose === 'LOAD_RECOVERY') {
+    await stopClaimsIn(em, chatId);
+    return 'Linked. This group gets a message about each new load recovery (its number, where the load stopped and when it is due), and when the load is delivered or not. Keep only recovery managers in it. Nothing written here is saved.';
+  }
   if (code.purpose === 'ONBOARDING') return 'Linked. This group gets UGEM Workspace onboarding and offboarding updates.';
   return code.purpose === 'TEAM' ? 'Linked. This team’s group is now part of UGEM Workspace.' : `Linked. This group gets UGEM Workspace alerts for ${PURPOSE_NAMES[code.purpose]}: what’s waiting, never who it’s about.`;
 }
 
 
+/** Section 98: how the load ended, as its history last says: putting it back undoes it, so the message about it isn't sent. */
+const endedAs = (kind: string) => `SELECT 1 FROM load_recoveries r WHERE r.id = $1 AND r.status IN ('AMOUNTS','FINISHED')
+    AND (SELECT e.kind FROM load_recovery_events e WHERE e."recoveryId" = r.id AND e.kind IN ('DELIVERED','NOT_DELIVERED','PUT_BACK') ORDER BY e.seq DESC LIMIT 1) = '${kind}'`;
 // The SQL itRequestOpen runs per kind (section 69 adds help tickets).
 const OPEN_SQL: Record<string, string> = {
   IT_SIGN_IN_WAITING: `SELECT 1 FROM team_lead_sign_ins WHERE id = $1 AND "doneAt" IS NULL AND "cancelledAt" IS NULL`,
@@ -191,10 +231,13 @@ const OPEN_SQL: Record<string, string> = {
     AND NOT EXISTS(SELECT 1 FROM help_messages m WHERE m."ticketId" = t.id AND m.author = 'IT')`,
   // Section 74: any possible request still waiting for IT (the alert counts them when it is sent).
   IT_HELP_POSSIBLE: `SELECT 1 FROM help_possible WHERE status = 'WAITING' AND $1::uuid IS NOT NULL LIMIT 1`,
+  // Section 98: a new recovery while its load still needs someone.
+  LR_NEW: `SELECT 1 FROM load_recoveries WHERE id = $1 AND status IN ('NEW','FINDING','ON_THE_WAY')`,
+  LR_DELIVERED: endedAs('DELIVERED'), LR_NOT_DELIVERED: endedAs('NOT_DELIVERED'),
 };
 /**
  * Whether the request an IT alert is about still waits (the user's decision 2026-12-09): a team lead sign-in not done or
- * cancelled, a company account request not finished or cancelled, a help ticket waiting for IT. Other kinds always still apply.
+ * cancelled, a company account request not finished or cancelled, a help ticket waiting for IT. Section 98's messages too, about a load recovery. Other kinds always still apply.
  */
 export async function itRequestOpen(db: Pick<EntityManager, 'query'>, kind: string, referenceId: string | null) {
   if (!OPEN_SQL[kind]) return true;

@@ -51,7 +51,7 @@ export const mfaStatusSchema = z.looseObject({ enabled: z.boolean(), required: z
 export const staffTelegramSchema = z.looseObject({ available: z.boolean(), connected: z.boolean(), username: nullableText, alerts: z.array(z.string()).transform(list => list.filter((kind): kind is StaffAlert => (STAFF_ALERTS as readonly string[]).includes(kind))) });
 /** Staff alert kinds this page can describe; an unknown kind from a newer API is left out. */
 // IT_LEAVE, IT_ACCOUNT_WAITING, IT_SIGN_IN_WAITING, IT_REMOVAL_OVERDUE and IT_OVERDUE_TO_GM: IT people (an IT specialist, else an administrator) and the GM's escalation, 2026-12-09.
-export const STAFF_ALERTS = ['REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_HELP_POSSIBLE', 'IT_HELP_PASSWORD', 'IT_OVERDUE_TO_GM', 'EMERGENCY_SIGN_IN', 'ADMIN_CHANGED', 'LB_SEAT_ASKED', 'CLAIM_REPORT', 'INSURANCE_EXPIRING', 'CLAIM_DUE', 'ACCIDENT_REPORTED', 'INCIDENT_ASKED', 'SAFETY_REMINDER', 'SAFETY_WEEKLY'] as const;
+export const STAFF_ALERTS = ['REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_HELP_POSSIBLE', 'IT_HELP_PASSWORD', 'IT_OVERDUE_TO_GM', 'EMERGENCY_SIGN_IN', 'ADMIN_CHANGED', 'LB_SEAT_ASKED', 'CLAIM_REPORT', 'INSURANCE_EXPIRING', 'CLAIM_DUE', 'ACCIDENT_REPORTED', 'INCIDENT_ASKED', 'SAFETY_REMINDER', 'SAFETY_WEEKLY', 'LOAD_RECOVERY'] as const;
 export type StaffAlert = typeof STAFF_ALERTS[number];
 
 /** GET /onboarding/applications/:id/returning (section 42) */
@@ -385,6 +385,47 @@ export const dispatchDriverOptionsSchema = z.looseObject({ mcs: z.array(z.looseO
 export const existingDriverOptionsSchema = z.looseObject({ staff: z.array(z.looseObject({ id: text, name: text })), units: z.array(z.looseObject({ id: text, number: text, kind: text, ownerOperator: z.boolean(), owner: text })),
   mcs: z.array(z.looseObject({ id: text, name: text, dispatchers: z.array(z.looseObject({ id: text, name: text, team: nullableText })) })) });
 
+// Section 98: load recovery. Only the fields the pages rely on are checked.
+const loadRecoveryRow = z.looseObject({ id: text, numberLabel: text, status: text, problem: text, stoppedAt: text, mcId: text, mc: text, version: z.number(), createdAt: text, driverName: nullableText, truckNumber: nullableText,
+  loadNumber: nullableText, deliveryDue: nullableText, managerId: nullableText, manager: nullableText, priceCents: z.number().nullable(), wholeMiles: z.number().nullable(), milesDriven: z.number().nullable(), deliveredAt: nullableText, late: z.boolean(), asked: z.number() });
+const recoveryDriver = z.looseObject({ id: text, name: nullableText, phone: nullableText, truckNumber: nullableText, mcId: nullableText, emptyMiles: z.number().nullable(), answer: nullableText, wantsCents: z.number().nullable(), agreedCents: z.number().nullable(), expectedAt: nullableText, miles: z.number().nullable(), payCents: z.number().nullable() });
+// Slice 4: what Dispatch, team leads and Safety get, told apart by `reader`.
+const readerRow = z.looseObject({ id: text, numberLabel: text, status: text, problem: text, stoppedAt: text, mc: text, createdAt: text, driverName: nullableText, truckNumber: nullableText, loadNumber: nullableText, broker: nullableText, deliveryDue: nullableText, expectedAt: nullableText, manager: nullableText, createdBy: nullableText, deliveredAt: nullableText, givenTo: nullableText, firstDrives: z.boolean(), late: z.boolean(), asked: z.number() });
+/** GET /load-recoveries */
+export const loadRecoveryListSchema = z.looseObject({ items: z.array(loadRecoveryRow), counts: z.record(z.string(), z.number()), page: z.number(), pageCount: z.number(), pageSize: z.number(), total: z.number() });
+export const loadRecoveryReaderListSchema = loadRecoveryListSchema.extend({ reader: z.literal(true), items: z.array(readerRow) });
+export const loadRecoveryListsSchema = z.union([loadRecoveryReaderListSchema, loadRecoveryListSchema]);
+/** GET /load-recoveries/options */
+const choice = z.looseObject({ id: text, name: text });
+export const loadRecoveryOptionsSchema = z.looseObject({ mcs: z.array(choice), dispatchers: z.array(choice), safety: z.array(z.looseObject({ id: text, name: text, role: text })) });
+// Slice 3a: the amounts.
+const person = z.looseObject({ id: text, miles: z.number(), byMilesCents: z.number(), payCents: z.number(), keptCents: z.number(), emptyCents: z.number(), extraCents: z.number(), costsCents: z.number(), savedCents: z.number(), brokerCents: z.number(), nobodyDroveCents: z.number(), getsCents: z.number() });
+const amounts = z.looseObject({ people: z.array(person).min(1), carriers: z.array(z.looseObject({ id: text, miles: z.number(), byMilesCents: z.number(), priceCents: z.number(), extraCents: z.number() })), billsCents: z.number(), cutCents: z.number(), cuts: z.array(z.looseObject({ id: text, paidCents: z.number() })), companyPaysCents: z.number(), companyGetsCents: z.number(), companyKeepsCents: z.number(), ownerPaysCents: z.number(),
+  broker: z.looseObject({ addedCents: z.number(), coversCents: z.number(), leftCents: z.number() }), nobodyDrove: z.looseObject({ miles: z.number(), payCents: z.number(), offCents: z.number(), leftCents: z.number() }).nullable(), notYet: z.looseObject({ miles: z.number(), payCents: z.number() }).nullable(),
+  undecidedCents: z.number(), driversGetCents: z.number(), driversOweCents: z.number(), outCents: z.number(), inCents: z.number() });
+const recoveryMoney = z.looseObject({ amounts: amounts.nullable(), milesOff: z.number().nullable(), costs: z.array(z.looseObject({ id: text, kind: text, name: nullableText, amountCents: z.number(), who: text, reason: nullableText })), choices: z.array(z.looseObject({ about: text, driverId: nullableText, who: text, reason: nullableText })),
+  broker: z.looseObject({ answer: text, askedCents: z.number().nullable(), askedAt: nullableText, agreedCents: z.number().nullable(), agreedBy: nullableText, answeredAt: nullableText }) });
+// Slice 5a: the last stretch and the map's miles behind it.
+const mapEstimate = z.looseObject({ id: text, from: text, stop: nullableText, to: text, found: z.array(text), drivenMiles: z.number(), leftMiles: z.number() });
+/** GET /load-recoveries/:id */
+// Slice 5b: the route to draw. One that can't be read leaves the page without its map.
+const linePoints = z.array(z.tuple([z.number(), z.number()])).min(2);
+const recoveryRoute = z.looseObject({ legs: z.array(z.looseObject({ driverId: text, kind: text, name: nullableText, from: text, stop: text, inAll: z.boolean(), miles: z.number().nullable(), milesFrom: nullableText, line: linePoints })).min(1), left: z.looseObject({ to: text, miles: z.number().nullable(), line: linePoints }) });
+export const loadRecoveryDetailSchema = z.looseObject({ recovery: loadRecoveryRow, route: recoveryRoute.nullish().catch(null), stretch: z.looseObject({ driverId: text, from: nullableText, stop: nullableText, to: nullableText, estimate: mapEstimate.nullable() }).nullable(), mine: z.boolean(), asked: z.array(recoveryDriver), given: recoveryDriver.nullable(),
+  // Slice 2b.
+  driving: recoveryDriver.nullable(), earlier: z.array(recoveryDriver), firstPayCents: z.number().nullable(), money: recoveryMoney, stopped: z.looseObject({ id: text, name: nullableText, carrier: z.boolean(), truckNumber: nullableText, truckType: nullableText, mcId: nullableText, mc: nullableText }),
+  can: z.looseObject({ notNeeded: z.boolean(), putBack: z.looseObject({ to: text, blockedBy: z.looseObject({ id: text, numberLabel: text, name: text }).nullable() }).nullable(), editAmounts: z.boolean(), approve: z.boolean(), reopen: z.boolean() }),
+  // Slice 6: from an older API, or one that can’t be read, the page has no receipts.
+  receipts: z.looseObject({ most: z.number(), storage: z.boolean(), takes: z.boolean(), items: z.array(z.looseObject({ id: text, costId: text, cost: text, number: z.number(), pages: z.number().nullable(), by: nullableText, createdAt: text, clearedAt: nullableText, clearedBy: nullableText, someoneElse: z.boolean() })) }).nullish().catch(null),
+  // Slice 3b.
+  approvals: z.array(recoveryMoney.omit({ milesOff: true }).extend({ id: text, number: z.number(), by: nullableText, approvedAt: text, priceCents: z.number(), wholeMiles: z.number(), milesDriven: z.number(), amounts, drivers: z.array(z.looseObject({ id: text })), tell: z.array(z.looseObject({ id: text, driverId: text, told: z.looseObject({ toldAt: text, how: text, disputed: z.boolean(), said: nullableText, version: z.number(), by: nullableText }).nullable() })) })),
+  changes: z.looseObject({ since: z.number(), items: z.array(z.looseObject({ id: text, wasCents: z.number(), nowCents: z.number(), byCents: z.number() })) }).nullable(), missing: z.array(z.looseObject({ what: text })), clearNames: z.array(text), clearAgreedBy: z.boolean(),
+  offer: z.looseObject({ milesLeft: z.number(), payCents: z.number(), perMileCents: z.number() }).nullable(),
+  events: z.array(z.looseObject({ id: text, kind: text, body: nullableText, shared: z.boolean(), metadata: fields, by: nullableText, createdAt: text, clearedAt: nullableText, clearable: z.boolean() })),
+  warnings: z.looseObject({ reported: z.array(z.looseObject({ id: text, numberLabel: text })), busy: z.array(z.looseObject({ id: text, numberLabel: text, name: text })) }) });
+/** GET /load-recoveries/:id for those who only read it. */
+export const loadRecoveryReaderDetailSchema = z.looseObject({ reader: z.literal(true), recovery: readerRow, events: z.array(z.looseObject({ id: text, kind: text, createdAt: text, own: z.boolean(), metadata: z.record(z.string(), z.unknown()) })) });
+export const loadRecoveryDetailsSchema = z.union([loadRecoveryReaderDetailSchema, loadRecoveryDetailSchema]);
 // Section 50: insurance, claims and company documents. Only the fields the pages rely on are checked.
 const mcDocument = z.looseObject({ id: text, kind: text, createdAt: text, replacedAt: nullableText, pageCount: z.number() });
 const mcDocumentSlot = z.looseObject({ kind: text, state: text, current: mcDocument.nullable(), earlier: z.array(mcDocument).optional() });

@@ -8,12 +8,13 @@ import { EmailService } from '../email/email.service';
 import { type MessageReason, NEVER_RETRY } from '../../common/delivery-reasons';
 import { DispatcherApplication, Invitation } from '../onboarding/entities';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { CLAIMS_ALERT_RECIPIENTS_SQL, EMERGENCY_ALERT_RECIPIENTS_SQL, GM_ESCALATION_SQL, IT_ALERT_RECIPIENTS_SQL, Role, SAFETY_LEADERS, User, UserStatus } from '../users/user.entity';
+import { CLAIMS_ALERT_RECIPIENTS_SQL, EMERGENCY_ALERT_RECIPIENTS_SQL, GM_ESCALATION_SQL, IT_ALERT_RECIPIENTS_SQL, RECOVERY_ALERT_RECIPIENTS_SQL, Role, SAFETY_LEADERS, User, UserStatus } from '../users/user.entity';
 import { claimDueMessage, overdueMessage, setupCompleteMessage, staffAlertMessage, type StaffAlertKind } from './notification-messages';
 import { accidentDriver, stillSafetyRecipient } from './accident-alert';
 import { FOOTAGE_NEEDED_SQL, OPEN_STATUSES_SQL } from '../insurance/insurance.dto';
 import { holdOwnSignIn } from '../auth/administration';
-import { alertTargets, itPeople, queueGroupAlert, itRequestOpen, seatRequestOpen } from './groups';
+import { alertTargets, isLoadRecoveryKind, itPeople, type LoadRecoveryKind, queueGroupAlert, itRequestOpen, seatRequestOpen } from './groups';
+import { recoveryPersonMessage } from './load-recovery-group';
 import { passwordNoticeText, possibleAlertText, possibleWaiting } from './help-keywords';
 import { overdueRemovals } from './overdue';
 import { TelegramClient, TelegramError } from './telegram.client';
@@ -112,6 +113,23 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
   /** A team lead's ask: the person's responsible manager when they came through onboarding, else every active dispatch manager. */
   async queueSeatAsked(em: EntityManager, request: { id: string }, managerIds: string[]) {
     return this.routed(em, 'LB_SEAT_ASKED', managerIds, request.id);
+  }
+  /** Section 98: a new load recovery, or its load is delivered or not: the Load recovery group, or every recovery manager while it can't get it. */
+  async queueLoadRecovery(em: EntityManager, recovery: { id: string }, kind: LoadRecoveryKind) {
+    const managers: { id: string }[] = await em.query(`SELECT u.id FROM users u WHERE ${RECOVERY_ALERT_RECIPIENTS_SQL}`);
+    return this.routed(em, kind, managers.map(manager => manager.id), recovery.id);
+  }
+  /**
+   * Section 98: a message the Load recovery group didn't get goes to every recovery manager instead, unless they have their own already
+   * (the alert goes to both). In the step that records it, and dated as the group's was: System health reads the two as one alert.
+   */
+  async queueRecoveryInstead(em: EntityManager, groupDeliveryId: string): Promise<string[]> {
+    const rows: { id: string; status: string }[] = await em.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, "failureCode", "createdAt")
+      SELECT d.kind, p.id, d."referenceId", 'TELEGRAM', CASE WHEN p.linked THEN 'PENDING' ELSE 'SKIPPED' END, CASE WHEN p.linked THEN NULL ELSE 'NOT_CONNECTED' END, d."createdAt"
+      FROM telegram_group_deliveries d, (SELECT u.id, EXISTS(SELECT 1 FROM staff_telegram_links l WHERE l."userId" = u.id) AS linked FROM users u WHERE ${RECOVERY_ALERT_RECIPIENTS_SQL}) p
+      WHERE d.id = $1 AND NOT EXISTS(SELECT 1 FROM notification_deliveries n WHERE n.kind = d.kind AND n."recipientId" = p.id AND n."referenceId" = d."referenceId" AND n."createdAt" >= d."createdAt")
+      RETURNING id, status`, [groupDeliveryId]);
+    return rows.filter(row => row.status === 'PENDING').map(row => row.id);
   }
   /** After the causing transaction commits. Never throws into the request. */
   dispatch(ids: string[]) { if (ids.length) this.email.runInBackground(() => this.deliver(ids)); }
@@ -224,7 +242,8 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
       FROM insurance_reminders r WHERE r.id = $1`, [delivery.referenceId]) : [];
     // IT's alerts only while they're still IT people (an IT specialist, or an administrator while there is none), and the GM's
     // escalation only while they're a GM: someone may have been added as IT, or changed role, since it was queued.
-    const recipientRule = IT_KINDS.has(delivery.kind) ? IT_ALERT_RECIPIENTS_SQL : delivery.kind === 'IT_OVERDUE_TO_GM' ? GM_ESCALATION_SQL : delivery.kind === 'EMERGENCY_SIGN_IN' || delivery.kind === 'ADMIN_CHANGED' ? EMERGENCY_ALERT_RECIPIENTS_SQL : null;
+    const recipientRule = IT_KINDS.has(delivery.kind) ? IT_ALERT_RECIPIENTS_SQL : delivery.kind === 'IT_OVERDUE_TO_GM' ? GM_ESCALATION_SQL : delivery.kind === 'EMERGENCY_SIGN_IN' || delivery.kind === 'ADMIN_CHANGED' ? EMERGENCY_ALERT_RECIPIENTS_SQL
+      : isLoadRecoveryKind(delivery.kind) ? RECOVERY_ALERT_RECIPIENTS_SQL : null;
     if (recipientRule) {
       const [{ recipient }]: { recipient: boolean }[] = await this.db.query(`SELECT EXISTS(SELECT 1 FROM users u WHERE u.id = $1 AND ${recipientRule}) AS recipient`, [user.id]);
       if (!recipient) return 'NOT_RECIPIENT';
@@ -249,6 +268,10 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     if ((delivery.kind === 'LB_SEAT_WAITING' || delivery.kind === 'LB_SEAT_ASKED') && !await seatRequestOpen(this.db, delivery.kind, delivery.referenceId)) return 'NO_LONGER_DUE';
     const link = await this.db.getRepository(StaffTelegramLink).findOneBy({ userId: user.id });
     if (!link) return 'NOT_CONNECTED';
+    if (isLoadRecoveryKind(delivery.kind)) {
+      const text = await recoveryPersonMessage(this.db, delivery.kind, delivery.referenceId, this.origin());
+      return text ? telegram(link.chatId, text) : 'NO_LONGER_DUE';
+    }
     const [asked]: { memberId: string }[] = delivery.kind === 'LB_SEAT_ASKED' ? await this.db.query(`SELECT "memberId" FROM load_board_seat_requests WHERE id = $1`, [delivery.referenceId]) : [];
     const path = delivery.kind === 'TRUCK_GROUP_CHANGE' ? `/safety/drivers/${delivery.referenceId}` : delivery.kind === 'REVIEW_WAITING' ? `/onboarding/applications/${delivery.referenceId}` : delivery.kind.startsWith('IT_REMOVAL') ? `/it/tasks/removals/${delivery.referenceId}` : delivery.kind.startsWith('IT_LEAVE') ? `/it/tasks/leave/${delivery.referenceId}` : delivery.kind === 'LB_SEAT_WAITING' ? `/it/tasks/seats/${delivery.referenceId}`
       : delivery.kind === 'LB_SEAT_ASKED' ? (asked ? `/dispatch/dispatchers/${asked.memberId}` : '/dispatch/dispatchers') : delivery.kind === 'CLAIM_REPORT' ? '/insurance/claims/reports' : delivery.kind === 'INSURANCE_EXPIRING' ? (reminded?.kind === 'POLICY' ? '/insurance/policies' : '/insurance/company-documents') : `/it/tasks/${delivery.referenceId}`;
@@ -282,6 +305,8 @@ export function alertsFor(role: Role, claimsRecipient: boolean, itRecipient = ro
   return [...(responsible ? ['REVIEW_WAITING'] : []),
     ...(itRecipient ? ['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_HELP_POSSIBLE', 'IT_HELP_PASSWORD'] : []),
     ...(role === Role.GENERAL_MANAGER ? ['IT_OVERDUE_TO_GM'] : []), ...(role === Role.SYSTEM_ADMIN && !emergency ? ['EMERGENCY_SIGN_IN', 'ADMIN_CHANGED'] : []), ...(responsible ? ['LB_SEAT_ASKED'] : []),
+    // Section 98: a new load recovery, or its load ends, while the Load recovery group can't get it.
+    ...(role === Role.RECOVERY_MANAGER ? ['LOAD_RECOVERY'] : []),
     // Claims alerts: the claims manager's, and the GM's while there is no claims manager (CLAIMS_ALERT_RECIPIENTS_SQL, read by the caller).
     ...(claimsRecipient ? ['CLAIM_REPORT', 'INSURANCE_EXPIRING', 'CLAIM_DUE'] : []),
     // Section 56: Safety's accident alerts (the driver's Safety Manager, else the Safety Director and the GM).

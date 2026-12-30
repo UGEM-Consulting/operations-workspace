@@ -21,12 +21,12 @@ import { errorMessage, mutate } from '@/lib/client-api';
  * department's or a team's group with a one-time code typed in the group, and choose where each alert goes.
  */
 // ONBOARDING (section 48): the onboarding and offboarding group with the GM, whose updates name the person.
-type Purpose = 'IT' | 'SAFETY' | 'DISPATCH_MANAGERS' | 'ONBOARDING' | 'TEAM';
+type Purpose = 'IT' | 'SAFETY' | 'DISPATCH_MANAGERS' | 'ONBOARDING' | 'TEAM' | 'LOAD_RECOVERY';
 type SendTo = 'PEOPLE' | 'GROUP' | 'BOTH';
 export interface TelegramGroup { id: string; title: string | null; purpose: Purpose; teamId: string | null; team: string | null; linkedAt: string; linkedBy: string; lastMessageAt: string | null; lostAt: string | null }
 export interface AlertRoute { alert: string; label: string; people: string | null; group: string; choices: SendTo[]; sendTo: SendTo; groupLinked: boolean }
 export interface TelegramData { available: boolean; botUsername: string | null; groups: TelegramGroup[]; routes: AlertRoute[]; teams: { id: string; name: string }[] }
-const PURPOSES: { value: Purpose; label: string }[] = [{ value: 'IT', label: 'IT' }, { value: 'SAFETY', label: 'Safety' }, { value: 'DISPATCH_MANAGERS', label: 'Dispatch managers' }, { value: 'ONBOARDING', label: 'Onboarding and offboarding' }, { value: 'TEAM', label: 'A team' }];
+const PURPOSES: { value: Purpose; label: string }[] = [{ value: 'IT', label: 'IT' }, { value: 'SAFETY', label: 'Safety' }, { value: 'DISPATCH_MANAGERS', label: 'Dispatch managers' }, { value: 'ONBOARDING', label: 'Onboarding and offboarding' }, { value: 'LOAD_RECOVERY', label: 'Load recovery' }, { value: 'TEAM', label: 'A team' }];
 const SEND_LABELS: Record<SendTo, string> = { PEOPLE: 'People only', GROUP: 'Group only', BOTH: 'Group and people' };
 const forLabel = (group: TelegramGroup) => group.purpose === 'TEAM' ? `Team: ${group.team ?? 'archived team'}` : PURPOSES.find(item => item.value === group.purpose)?.label ?? group.purpose;
 
@@ -42,7 +42,7 @@ export function TelegramGroups({ data }: { data: TelegramData }) {
   return <div className="space-y-6">
     <PageHeader title="Telegram" description="Alerts to Telegram groups and to staff who connected their own Telegram." action={<Button disabled={!data.available} onClick={() => setLinking(true)}><Plus aria-hidden="true" className="size-4" />Link a group</Button>} />
     {!data.available && <Alert tone="warning" title="Telegram isn’t set up for this workspace"><p>Groups can be linked once the bot is set up on the server.</p></Alert>}
-    <Alert tone="info" title="What a group gets"><p>Alerts: what’s waiting and a link to the workspace, where permissions are checked. Never names of the people involved, phone numbers, emails, documents or test results. A team’s group also gets the announcements dispatch managers and its team lead write (Dispatch › Announcements). The onboarding and offboarding group gets an update, with the person’s name and a button to their page, when an application is sent for review, someone is approved, IT finishes their setup, someone is marked as leaving, their last day comes and IT removes their access: their position, MC and team, who did it, and which accounts IT set up or closed, by name only. Never contact details, sign-ins, reasons or application answers.</p></Alert>
+    <Alert tone="info" title="What a group gets"><p>Alerts: what’s waiting and a link to the workspace, where permissions are checked. Never names of the people involved, phone numbers, emails, documents or test results. A team’s group also gets the announcements dispatch managers and its team lead write (Dispatch › Announcements). The onboarding and offboarding group gets an update, with the person’s name and a button to their page, when an application is sent for review, someone is approved, IT finishes their setup, someone is marked as leaving, their last day comes and IT removes their access: their position, MC and team, who did it, and which accounts IT set up or closed, by name only. Never contact details, sign-ins, reasons or application answers. The Load recovery group gets a load recovery’s number, the city the load stopped in, when it is due, and whether it was delivered.</p></Alert>
     <Notice message={error} error />
     <Card><CardHeader title="Linked groups" />
       {data.groups.length ? <Table className="mt-3 border-t border-border" caption="Telegram groups" rows={data.groups} rowKey={row => row.id} columns={[
@@ -98,6 +98,8 @@ function LinkGroupDialog({ data, onClose }: { data: TelegramData; onClose: () =>
       <Select label="This group is for" value={purpose} disabled={!!code && !expired} width="full" onChange={event => { setPurpose(event.target.value as Purpose); setCode(null); }} options={PURPOSES} />
       {/* What the onboarding group gets (TgOnboardingLinkScreen). */}
       {purpose === 'ONBOARDING' && <p className="text-[13px] leading-5 text-muted-foreground">An update when an application is sent for review, someone is approved, IT finishes their setup, someone is marked as leaving, their last day comes, and IT removes their access, with names, their position, MC and team, and which accounts by name. Never contact details, sign-ins, reasons or application answers.</p>}
+      {/* Section 98: it never reads this group, and keeps nothing from it. */}
+      {purpose === 'LOAD_RECOVERY' && <p className="text-sm leading-6 text-muted-foreground">A message when a load recovery is new and when its load is delivered or not: its number, the city it stopped in and when it is due. Never names, the truck, why the driver stopped or amounts. Use a group of its own with only recovery managers in it, not one that was linked for something else.</p>}
       {purpose === 'TEAM' && <Select label="Team" value={teamId} placeholder="Choose a team" disabled={!!code && !expired} width="full" onChange={event => { setTeamId(event.target.value); setCode(null); }} options={data.teams.map(team => ({ value: team.id, label: team.name }))} />}
       {replaces && !code && <Alert tone="info"><p>{replaces.title ?? 'A group'} is linked for this now. The new group takes its place.</p></Alert>}
       {code && !expired && <><ol className="list-decimal space-y-2 pl-5 text-sm">

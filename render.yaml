@@ -78,6 +78,9 @@ services:
       # Changing or losing it makes stored credentials unreadable: each MC's then have to be entered again.
       - key: RINGCENTRAL_KEYS_ENCRYPTION_KEY
         sync: false
+      # Section 98: openrouteservice's key for Estimate miles on a load recovery. Without it miles are typed.
+      - key: OPENROUTESERVICE_API_KEY
+        sync: false
 databases:
   - name: operations-postgres
     plan: basic-256mb

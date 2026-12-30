@@ -1179,6 +1179,352 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-28 | Handed-over accounts, leaving sent twice | architect | scope-value | Later | Why one save reached the API twice isn’t known; other saves have no such answer | open |
 | 2026-12-28 | Handed-over accounts, leaving sent twice | architect | scope-value | Later | On leave and moving to another MC don’t cover handed-over accounts | open |
 
+### Section 98 design, load recovery (Dec 28)
+
+Report: [section-98-load-recovery-design.md](../reviews/section-98-load-recovery-design.md).
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| 2026-12-28 | S98 design | architect | scope-value | Should fix | Undelivered load charges the first driver for miles nobody drove | fixed |
+| 2026-12-28 | S98 design | architect, ux, wording | scope-value | Should fix | “It adds up” fails when someone else pays | fixed |
+| 2026-12-28 | S98 design | architect, ux | design-mismatch | Should fix | Rules and Edit can’t hold promised payers and splits | fixed |
+| 2026-12-28 | S98 design | architect | missing-state | Should fix | No rule for pay agreed below pay by miles | fixed |
+| 2026-12-28 | S98 design | privacy, security, wording | privacy-scope | Should fix | Notes and history can show readers pay or health details | fixed |
+| 2026-12-28 | S98 design | database, security, ux | db-integrity | Should fix | Reopening blurs what was approved and told | fixed |
+| 2026-12-28 | S98 design | security, privacy | security-boundary | Should fix | Finished not locked; Remove contradicts never deleted | fixed |
+| 2026-12-28 | S98 design | security, wording, privacy | security-boundary | Should fix | Copy amounts offered on a draft | fixed |
+| 2026-12-28 | S98 design | database, architect | db-integrity | Should fix | Busy-driver rule too long and not enforced | fixed |
+| 2026-12-28 | S98 design | architect, ux, privacy | missing-state | Should fix | States with no way out or undo | fixed |
+| 2026-12-28 | S98 design | architect | duplicated-rule | Should fix | Rate cut counted on claim and recovery | fixed |
+| 2026-12-28 | S98 design | security, ux, wording, database | role-scope | Should fix | Claims access and linking unbounded | fixed |
+| 2026-12-28 | S98 design | security | role-scope | Should fix | Emergency administrator could read everything | fixed |
+| 2026-12-28 | S98 design | security, privacy, architect | role-scope | Should fix | Team lead scope covers viewing only | fixed |
+| 2026-12-28 | S98 design | privacy | privacy-scope | Should fix | Free-text place reaches Telegram | fixed |
+| 2026-12-28 | S98 design | database | privacy-scope | Should fix | Recovery group read for IT keywords and Claude | fixed |
+| 2026-12-28 | S98 design | privacy, database | privacy-scope | Should fix | Names survive a driver’s deletion | fixed |
+| 2026-12-28 | S98 design | architect, database | scope-value | Should fix | Slices can’t go live alone; message kinds ship late | fixed |
+| 2026-12-28 | S98 design | database | stale-version | Should fix | What the version covers isn’t stated | fixed |
+| 2026-12-28 | S98 design | database | migration-rollback | Should fix | Rollback refusals miss codes, routes and outbox rows | fixed |
+| 2026-12-28 | S98 design | ux, wording | missing-state | Should fix | Step dialogs and just-started page not drawn | fixed |
+| 2026-12-28 | S98 design | ux, wording | missing-state | Should fix | Driver rows can’t record answers; phone numbers missing | fixed |
+| 2026-12-28 | S98 design | accessibility, ux | missing-state | Should fix | Phones lose cards and actions | fixed |
+| 2026-12-28 | S98 design | accessibility, ux, architect | accessibility | Should fix | Edit on phones: Save and result far apart | fixed |
+| 2026-12-28 | S98 design | accessibility | accessibility | Should fix | Cost lines share the same labels | fixed |
+| 2026-12-28 | S98 design | accessibility, ux, wording | accessibility | Should fix | Focus, refusals and incomplete draft undefined | fixed |
+| 2026-12-28 | S98 design | wording | wording | Should fix | Broker and “extra” wording misleads | fixed |
+| 2026-12-28 | S98 design | wording | wording | Should fix | “Take over” has three meanings; “Recovery” alone | fixed |
+| 2026-12-28 | S98 design | ux, accessibility | missing-state | Should fix | Receipts hidden and not openable | fixed |
+| 2026-12-28 | S98 design | ux | missing-state | Should fix | Where each role finds it not written | fixed |
+| 2026-12-28 | S98 design | wording | wording | Should fix | “Started” message is sent on report | fixed |
+| 2026-12-28 | S98 design | architect | scope-value | Later | Fewer tables: asked and recovery drivers together, approval as a snapshot | one drivers table, said in the sheet |
+| 2026-12-28 | S98 design | architect | duplicated-rule | Later | Name the existing rules to reuse: onHoldSql, driverLicenseRules, alertTargets | later |
+| 2026-12-28 | S98 design | ux | missing-state | Later | Add a cost from the estimate card | later |
+| 2026-12-28 | S98 design | ux | design-mismatch | Later | Empty miles as miles × rate in Edit too | later |
+| 2026-12-28 | S98 design | security, database | security-boundary | Later | Receipts: caps, open limits, own folder and sweeper rule; AGENTS.md entry | said in the sheet; AGENTS.md with its slice |
+| 2026-12-28 | S98 design | privacy | privacy-scope | Later | What Start claim copies follows the claim’s Claude rules | said in the sheet |
+| 2026-12-28 | S98 design, pass 2 | database, ux | missing-state | Should fix | Undoing a wrong “not delivered” put a load nobody has On the way, and could book a driver twice | fixed |
+| 2026-12-28 | S98 design, pass 2 | database, security | privacy-scope | Should fix | Deleting the file of a driver only asked removed the whole recovery’s notes and receipts | fixed |
+| 2026-12-28 | S98 design, pass 2 | security, ux | missing-state | Should fix | A finished recovery refused clearing, the claim link and its own menu item | fixed |
+| 2026-12-28 | S98 design, pass 2 | security | privacy-scope | Should fix | The Note under What happened is seen by readers, and its field didn’t say so | fixed |
+| 2026-12-28 | S98 design, pass 2 | architect | scope-value | Should fix | The check counted a driver’s cost twice | fixed |
+| 2026-12-28 | S98 design, pass 2 | architect, ux | design-mismatch | Should fix | Part of the broker’s money promised, with no field | fixed |
+| 2026-12-28 | S98 design, pass 2 | architect | missing-state | Should fix | What is left after a small rate cut had no field | fixed |
+| 2026-12-28 | S98 design, pass 2 | ux | missing-state | Should fix | No step for a first driver who stops again | fixed |
+| 2026-12-28 | S98 design, pass 2 | ux | missing-state | Should fix | Driver told offered before any approval; the approved page left out how the amount was worked out | fixed |
+| 2026-12-28 | S98 design, pass 2 | ux | missing-state | Should fix | No control to clear a note | fixed |
+| 2026-12-28 | S98 design, pass 2 | wording | wording | Should fix | “Not delivered yet” beside “Mark as not delivered”; How choices differ from a claim’s | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | security | privacy-scope | Should fix | Free text places could reach the map service | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | security, architect | privacy-scope | Should fix | Open map sends places to Google; the sheet said nothing else was sent | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | security | security-boundary | Should fix | A held driver could be typed as the broker’s carrier | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | architect | scope-value | Should fix | Who bears the company’s percent wasn’t asked | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | architect | scope-value | Should fix | The broker’s carrier could be paid twice | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | architect | db-integrity | Should fix | How a carrier is stored and cleared wasn’t said | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | architect, ux | missing-state | Should fix | No estimate for a second stop, or after the whole trip changes | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | architect | scope-value | Should fix | Slice 2 too big; the percent was in no slice | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | ux | missing-state | Should fix | Map dialog drawn only when it works; a wrong place was hidden; Edit had no places | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | ux | missing-state | Should fix | No result shown for empty miles or the percent; phone list lacked load and search | fixed |
+| 2026-12-28 | S98 design, map and spreadsheet | ux | accessibility | Should fix | Miles left was a disabled field | fixed |
+| 2026-12-28 | S98 design, typed drivers and map | architect | security-boundary | Should fix | A held driver could get a load by being typed: Safety must be asked in all three places | fixed |
+| 2026-12-28 | S98 design, typed drivers and map | architect, ux | role-scope | Should fix | Name and busy warnings leaked or pointed to recoveries a team lead can’t open | fixed |
+| 2026-12-28 | S98 design, typed drivers and map | architect | db-integrity | Should fix | Keeping records would stop on a dispatcher link; typed drivers kept their reasons and places | fixed |
+| 2026-12-28 | S98 design, typed drivers and map | architect | missing-state | Should fix | Typed and recorded drivers weren’t compared for busy; no claims offered for a typed driver | fixed |
+| 2026-12-28 | S98 design, typed drivers and map | architect | missing-state | Should fix | Not said whether the route line is kept | fixed |
+| 2026-12-28 | S98 design, typed drivers and map | architect | demo-gap | Should fix | Typed drivers and carriers not in the demo; its map would reach the network | fixed |
+| 2026-12-28 | S98 design, typed drivers and map | ux | missing-state | Should fix | No phone, wrong required dispatcher, and miles changed by hand weren’t drawn | fixed |
+| 2026-12-28 | S98 design, typed drivers and map | ux | accessibility | Should fix | Moving the map by touch and keyboard, and a second stop told apart by colour | fixed |
+| 2026-12-28 | S98 design, full pass | privacy, security, database | privacy-scope | Should fix | Recovery group still readable for IT help and claims | fixed |
+| 2026-12-28 | S98 design, full pass | privacy, security | privacy-scope | Should fix | Places checked by shape, truck number not at all, before leaving the workspace | fixed; the sheet says what the check can’t tell |
+| 2026-12-28 | S98 design, full pass | privacy | privacy-masking | Should fix | Typed drivers’ names not in knownNames | fixed |
+| 2026-12-28 | S98 design, full pass | security, ux, wording, privacy | security-boundary | Should fix | Safety question is a typed name Safety never sees | fixed |
+| 2026-12-28 | S98 design, full pass | privacy, security, database | security-boundary | Should fix | Clearing after approval: what, by whom, what stays | fixed |
+| 2026-12-28 | S98 design, full pass | ux, wording, architect, privacy, security, database | role-scope | Should fix | Claim link: two offer rules, nobody named, no way back | fixed (one rule, claims roles only); decision 15 |
+| 2026-12-28 | S98 design, full pass | architect, database, privacy | privacy-scope | Should fix | Typed drivers’ removal stated three ways, built by no slice | said once; decision 17 |
+| 2026-12-28 | S98 design, full pass | privacy, wording | privacy-scope | Should fix | Group message’s truck points to a driver; screen and sheet differ | screen and sheet agree; decision 4 |
+| 2026-12-28 | S98 design, full pass | privacy, architect | privacy-scope | Should fix | Receipt opens “recorded as on claims”, which record nothing | fixed |
+| 2026-12-28 | S98 design, full pass | database | role-scope | Should fix | Role can be given through the API before slice 4 | fixed |
+| 2026-12-28 | S98 design, full pass | architect, database | scope-value | Should fix | Slices 1–3 too big; parts in no slice | fixed |
+| 2026-12-28 | S98 design, full pass | architect, wording, privacy | scope-value | Should fix | Slice 8 is a second design with a “must” that can’t be kept | sentence and words fixed; decision 14 |
+| 2026-12-28 | S98 design, full pass | architect, privacy | scope-value | Should fix | Map tested after the build; OpenFreeMap gets more than the area | fixed, 5a and 5b; decision 16 |
+| 2026-12-28 | S98 design, full pass | security, database, ux | security-boundary | Should fix | Map answers unchecked; no workspace limit | fixed |
+| 2026-12-28 | S98 design, full pass | architect, database | duplicated-rule | Should fix | “Already reported” has three keys; busy warning has no comparison | fixed |
+| 2026-12-28 | S98 design, full pass | architect | missing-state | Should fix | Not delivered mid-way, Put back after approval, Not needed after driving | fixed |
+| 2026-12-28 | S98 design, full pass | database, security, ux, wording, architect | stale-version | Should fix | Driver told doesn’t name its approval or driver | fixed |
+| 2026-12-28 | S98 design, full pass | ux, database | stale-version | Should fix | Receipts inside the unsaved Edit amounts form | fixed |
+| 2026-12-28 | S98 design, full pass | architect | duplicated-rule | Should fix | Dialog amounts not promised from the API’s calculation | fixed |
+| 2026-12-28 | S98 design, full pass | architect, database | test-gap | Should fix | Rounding unset; examples all round numbers | fixed |
+| 2026-12-28 | S98 design, full pass | ux, architect | design-mismatch | Should fix | The check drawn only for the plain case; leftover choices differ from rule 6 | fixed; the carrier’s card is in words only |
+| 2026-12-28 | S98 design, full pass | database, wording | missing-state | Should fix | Group messages decided when queued, not when sent | fixed |
+| 2026-12-28 | S98 design, full pass | database | migration-rollback | Should fix | Later rollbacks miss rows written into slice 1’s tables | fixed |
+| 2026-12-28 | S98 design, full pass | ux, architect | missing-state | Should fix | “See it at once” untrue without Telegram | the form says Telegram; decision 18 |
+| 2026-12-28 | S98 design, full pass | wording, database | wording | Should fix | Typed times have no time zone | receiver’s time; decision 19 |
+| 2026-12-28 | S98 design, full pass | wording, ux | missing-state | Should fix | Copy amounts’ text not written; costs could come off twice | fixed |
+| 2026-12-28 | S98 design, full pass | ux, wording | missing-state | Should fix | Reason list for “Driver can’t continue” written nowhere | fixed |
+| 2026-12-28 | S98 design, full pass | ux, architect | missing-state | Should fix | Edit details has no rule or screen | ruled in the sheet, not drawn |
+| 2026-12-28 | S98 design, full pass | ux | missing-state | Should fix | Giving the load with no price and miles | fixed |
+| 2026-12-28 | S98 design, full pass | ux | missing-state | Should fix | No way to add a cost while Finding a driver | fixed |
+| 2026-12-28 | S98 design, full pass | ux | design-mismatch | Should fix | Finished has no What happened card | fixed |
+| 2026-12-28 | S98 design, full pass | ux, security | scope-value | Should fix | New load recovery is a second, half-drawn form | fixed |
+| 2026-12-28 | S98 design, full pass | wording, accessibility, ux | missing-state | Should fix | Stepper names, phone form and three undrawn pages | fixed |
+| 2026-12-28 | S98 design, full pass | ux, privacy | missing-state | Should fix | The list: no order, pagination or search scope | fixed |
+| 2026-12-28 | S98 design, full pass | accessibility | accessibility | Should fix | Phone call targets, field-less place refusal, save bar under Co-driver, Show whole route | fixed |
+| 2026-12-28 | S98 design, full pass | wording | wording | Should fix | Wording batch: Open map, carrier, load’s pay, extra pay, Left, The check, sheet against screens | fixed; the role’s name is decision 20 |
+| 2026-12-28 | S98 design, full pass | privacy | privacy-scope | Later | A recovery’s own hold | later |
+| 2026-12-28 | S98 design, full pass | privacy | privacy-scope | Later | Asked-only drivers’ phone and place kept after Finished | later |
+| 2026-12-28 | S98 design, full pass | accessibility | accessibility | Later | Final-step warnings not read on opening | later |
+| 2026-12-28 | S98 design, full pass | accessibility | accessibility | Later | h4 under h2; bare “—” | later |
+| 2026-12-28 | S98 design, full pass | accessibility | accessibility | Later | Source order and both forms of Drivers asked | later |
+| 2026-12-28 | S98 design, full pass | wording | wording | Later | “Clear” and “Cleared” clash with Safety’s status | later |
+| 2026-12-28 | S98 design, full pass | wording | wording | Later | Six small wordings | later |
+| 2026-12-28 | S98 design, full pass | architect | scope-value | Later | Whole design large for 20 a month | later; decisions 14 to 16 |
+| 2026-12-28 | S98 design, full pass | architect | duplicated-rule | Later | Helpers to reuse still not named (second time) | later |
+| 2026-12-28 | S98 design, full pass | privacy | test-gap | Later | Screens’ surnames are English words; company names unconfirmed | later |
+| 2026-12-28 | S98 design, full pass | security, accessibility | security-boundary | Later | Map style source, theme, labels, one-finger moving | later |
+| 2026-12-28 | S98 design, full pass | security | role-scope | Later | One read helper for counts, search, Claims row, Safety card | later |
+| 2026-12-28 | S98 design, full pass | security | role-scope | Later | Own options route for MC and dispatcher pickers | later |
+| 2026-12-28 | S98 design, full pass | security | security-boundary | Later | Receipts: sweeper, page and upload limits, reader rows | later |
+| 2026-12-28 | S98 design, full pass | database | db-integrity | Later | Column types, lock strength and order | later |
+| 2026-12-28 | S98 design, full pass | wording | missing-state | Later | No group message when a reported load is not needed | later |
+
+### Section 98 slice 1a, load recovery (Dec 28)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| 2026-12-28 | S98 slice 1a | engineer, ux | stale-version | Should fix | A refresh behind Edit details lets old values overwrite new ones; Start enabled before the refresh lands | fixed |
+| 2026-12-28 | S98 slice 1a | accessibility | missing-state | Should fix | A half-typed Delivery due is dropped, or erases the stored one | fixed |
+| 2026-12-28 | S98 slice 1a | privacy, engineer | privacy-masking | Should fix | A typed name’s word with a period isn’t in knownNames | fixed |
+| 2026-12-28 | S98 slice 1a | architect, wording | duplicated-rule | Should fix | Web form checks looser than the API’s; two place messages | fixed |
+| 2026-12-28 | S98 slice 1a | ux, architect | stale-version | Should fix | A 409 says Reload with no Reload button | fixed |
+| 2026-12-28 | S98 slice 1a | accessibility | accessibility | Should fix | Danger dialogs open past their warning | fixed |
+| 2026-12-28 | S98 slice 1a | accessibility | accessibility | Should fix | Cancelling a dialog opened from the menu loses the focus | fixed |
+| 2026-12-28 | S98 slice 1a | accessibility | accessibility | Should fix | Call link under 44px and small buttons 32px on phones | fixed |
+| 2026-12-28 | S98 slice 1a | ux, accessibility | design-mismatch | Should fix | Phone list hides who reported or runs it | fixed |
+| 2026-12-28 | S98 slice 1a | ux | design-mismatch | Should fix | Call first has no Add phone | fixed |
+| 2026-12-28 | S98 slice 1a | wording, ux | design-mismatch | Should fix | Dispatcher hint missing | fixed |
+| 2026-12-28 | S98 slice 1a | wording | wording | Should fix | Edit details’ warning says “start this one” | fixed |
+| 2026-12-28 | S98 slice 1a | accessibility | accessibility | Should fix | Warnings’ live region is display:none until filled | fixed |
+| 2026-12-28 | S98 slice 1a | database | test-gap | Should fix | Auth suite leaves an account that blocks other suites’ rollbacks | fixed |
+| 2026-12-28 | S98 slice 1a | tests | test-gap | Should fix | SSN refusal tested on one field only | fixed |
+| 2026-12-28 | S98 slice 1a | tests | test-gap | Later | List rules, 404s, unchanged on 409, search, dispatcherRemoved, masking kinds and Cyrillic untested | fixed |
+| 2026-12-28 | S98 slice 1a | ux | design-mismatch | Later | Menu number is in no slice | fixed: named in slice 4 |
+| 2026-12-28 | S98 slice 1a | wording, accessibility | wording | Later | Semi or Semi truck; empty All tab; Clear note for a reason, and which note | fixed |
+| 2026-12-28 | S98 slice 1a | ux | missing-state | Later | Edit details’ warnings appear out of view | open |
+| 2026-12-28 | S98 slice 1a | accessibility | accessibility | Later | Focused title can stop under the top bar | fixed |
+| 2026-12-28 | S98 slice 1a | database | stale-version | Later | Keeping records empties the dispatcher without moving the version | fixed |
+| 2026-12-28 | S98 slice 1a | database | deploy-overlap | Later | Monday deploy can skip a week’s deletion | fixed: in the sheet’s deploy note |
+| 2026-12-28 | S98 slice 1a | architect | duplicated-rule | Later | Not-needed rule, name comparison and telHref repeated (the truck clean-up in the warning is gone) | open |
+| 2026-12-28 | S98 slice 1a | privacy | privacy-scope | Later | Exact place can’t be cleared once over | open: ask the user before slice 4 |
+
+### Section 98 slice 1b, the Load recovery group (Dec 29)
+Report: docs/reviews/section-98-slice-1b.md.
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| 2026-12-29 | S98 slice 1b | engineer, architect, database, tests, security | missing-state | Should fix | A group message whose fifth try is cut off is marked failed and recovery managers aren’t told; five failed tries untested | fixed |
+| 2026-12-29 | S98 slice 1b | database | deploy-overlap | Should fix | The “slice 4 not in the same deploy” note isn’t printed by release:list | fixed |
+| 2026-12-29 | S98 slice 1b | tests | test-gap | Should fix | No test taps a button in the Load recovery group | fixed |
+| 2026-12-29 | S98 slice 1b | privacy | missing-state | Should fix | /claim or /it in a photo’s caption gets no answer there | fixed |
+| 2026-12-29 | S98 slice 1b | wording | wording | Should fix | “Starts” clashes with the Start button; the alerts card is untrue when people or both are chosen | fixed |
+| 2026-12-29 | S98 slice 1b | engineer, privacy, architect | missing-state | Later | A group linked after claims or IT used it keeps its pin, old buttons and open tickets | open: slice 4 |
+| 2026-12-29 | S98 slice 1b | privacy, security | privacy-scope | Later | Not the same group? can set claims on again in the Load recovery group | fixed |
+| 2026-12-29 | S98 slice 1b | tests | test-gap | Later | GM and turned-off managers, Continue it’s refusal and group labels untested | fixed |
+| 2026-12-29 | S98 slice 1b | architect | duplicated-rule | Later | Two switches for “not open until slice 4”; the group’s rule in SQL twice | fixed |
+| 2026-12-29 | S98 slice 1b | wording | wording | Later | “Another group” doesn’t say which; “No delivery time yet”; a refusal without Reload | fixed |
+
+### Section 98 slice 2a, drivers asked and giving the load (Dec 29)
+
+Report: docs/reviews/section-98-slice-2a.md.
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| 2026-12-29 | S98 slice 2a | ux, engineer | missing-state | Should fix | Safety’s answer and the ticks stay when the truck changes | fixed |
+| 2026-12-29 | S98 slice 2a | ux, engineer | late-response | Should fix | Not delivered can save the pay worked out for earlier miles | fixed |
+| 2026-12-29 | S98 slice 2a | wording, engineer, privacy | wording | Should fix | “Answer changed” for any save, and a replaced name isn’t said | fixed |
+| 2026-12-29 | S98 slice 2a | engineer | missing-state | Should fix | Busy warnings on Amounts to approve, when its drivers are free | fixed |
+| 2026-12-29 | S98 slice 2a | engineer | missing-state | Should fix | One recovery warned about twice when both drivers have one truck | fixed |
+| 2026-12-29 | S98 slice 2a | accessibility | accessibility | Should fix | Cancelling a dialog opened from a row’s menu loses the focus | fixed |
+| 2026-12-29 | S98 slice 2a | security | role-scope | Should fix | Nine new routes missing from route-roles.json | fixed |
+| 2026-12-29 | S98 slice 2a | tests | test-gap | Should fix | Stale, archived MC and group message tests don’t check what they say | fixed |
+| 2026-12-29 | S98 slice 2a | tests | test-gap | Should fix | Broker tick for a truck alone, wrong-state refusals and an SSN in the reason untested | fixed |
+| 2026-12-29 | S98 slice 2a | wording | wording | Later | Four small wordings, “City only” included | fixed |
+| 2026-12-29 | S98 slice 2a | ux | missing-state | Later | Delivered says late for a time still to come | fixed |
+| 2026-12-29 | S98 slice 2a | accessibility | accessibility | Later | An error stays after another field makes it right | fixed |
+| 2026-12-29 | S98 slice 2a | architect, engineer | duplicated-rule | Later | Truck numbers compared two ways | fixed |
+| 2026-12-29 | S98 slice 2a | architect | duplicated-rule | Later | Safety’s people in SQL twice | fixed |
+| 2026-12-29 | S98 slice 2a | privacy | privacy-scope | Later | Area doc says history holds no values; 2a’s events do | fixed |
+| 2026-12-29 | S98 slice 2a | engineer | missing-state | Later | Correcting the stopped truck leaves the recovery driver’s copy | fixed in 2b |
+| 2026-12-29 | S98 slice 2a | architect | duplicated-rule | Later | No tick cases in the form table; two debounced callers and error handlers | open: slice 3a |
+| 2026-12-29 | S98 slice 2a | ux | demo-gap | Later | LR-0011 delivered with no price or miles | fixed |
+| 2026-12-29 | S98 slice 2a | engineer, architect, ux | stale-version | Later | Dialogs send the live version; no trigger found | fixed |
+| 2026-12-29 | S98 slice 2a | tests | test-gap | Later | Late never tested false on time; three forms not in the table | fixed |
+| 2026-12-29 | S98 slice 2a (pass 2) | wording | wording | Should fix | “By miles” in Not delivered means something else than Pay by miles | fixed |
+| 2026-12-29 | S98 slice 2a (pass 2) | wording | wording | Later | “Of the 500 miles for $3,000.00” doesn’t say it is what was agreed | fixed |
+
+### Section 98 slice 2b, another stop, a carrier and Put back (Dec 29)
+| Date | Reference | Reviewer | Type | Severity | Finding | Fix |
+|---|---|---|---|---|---|---|
+| 2026-12-29 | S98 slice 2b | architect, engineer | refusal-order | Should fix | Edit details changes a truck without asking Safety; its 409 drops what was typed | fixed |
+| 2026-12-29 | S98 slice 2b | engineer | missing-state | Should fix | First driver’s pay disappears once they finish the load | fixed |
+| 2026-12-29 | S98 slice 2b | ux, architect | missing-state | Should fix | What happened mixes the first stop with the next one | fixed |
+| 2026-12-29 | S98 slice 2b | ux, engineer | missing-state | Should fix | A later stop’s place can’t be corrected | fixed; its miles and pay with 3a |
+| 2026-12-29 | S98 slice 2b | engineer, architect, security | missing-state | Should fix | A carrier named like an accounts-only MC can’t be recorded | fixed |
+| 2026-12-29 | S98 slice 2b | wording, ux | wording | Should fix | Stop dialog doesn’t say answers are removed | fixed |
+| 2026-12-29 | S98 slice 2b | wording | wording | Should fix | Not needed names a menu item New doesn’t have | fixed |
+| 2026-12-29 | S98 slice 2b | wording | wording | Should fix | Miles refusals differ on page and API | fixed |
+| 2026-12-29 | S98 slice 2b | privacy | privacy-scope | Should fix | Who sees a stop’s reason missing from field and doc | fixed: also out of the history |
+| 2026-12-29 | S98 slice 2b | accessibility | accessibility | Should fix | Focus lost after Carrier, Add price and miles, Cancel | fixed |
+| 2026-12-29 | S98 slice 2b | tests | test-gap | Should fix | Put back after a second stop, first driver after others, carrier endings untested | fixed |
+| 2026-12-29 | S98 slice 2b | tests | test-gap | Should fix | 8 new routes missing from 403, 404 and wrong-state tests | fixed |
+| 2026-12-29 | S98 slice 2b | database | db-integrity | Later | One open holder per recovery isn’t a unique index | fixed |
+| 2026-12-29 | S98 slice 2b | tests | test-gap | Later | Stale version on 7 routes, two at once | fixed |
+| 2026-12-29 | S98 slice 2b | privacy | privacy-scope | Later | A stop’s reason can’t be corrected | open: slice 8 |
+| 2026-12-29 | S98 slice 2b | ux | demo-gap | Later | Three new states not in the demo | fixed for stopped again; open for Put back blocked and to Finding a driver |
+| 2026-12-29 | S98 slice 2b | accessibility | accessibility | Later | Changing the truck clears ticks silently | fixed |
+| 2026-12-29 | S98 slice 2b | wording | wording | Later | Drove on, miles from before, where it stopped | fixed |
+| 2026-12-29 | S98 slice 2b | architect | duplicated-rule | Later | Busy condition and clearable kinds written twice | fixed |
+| 2026-12-29 | S98 slice 2b pass 2 | architect | missing-state | Should fix | Edit details still refused a truck type already corrected on the recovery driver | fixed |
+| 2026-12-29 | S98 slice 2b pass 2 | wording | wording | Should fix | History calls the last stop’s place the first driver’s | fixed |
+| 2026-12-29 | S98 slice 2b pass 2 | ux, wording, tests | wording | Later | Edit details’ labels after stopped again; two sentences for another truck; four small tests | fixed |
+| 2026-12-29 | S98 slice 2b | architect | scope-value | Later | Share `change()` before 3a | open: slice 3a |
+| 2026-12-29 | S98 slice 3a | engineer, architect, database | duplicated-rule | Should fix | An old choice and its reason return with another amount after changes outside Edit amounts | fixed |
+| 2026-12-29 | S98 slice 3a | wording | wording | Should fix | Broker’s extra money reads as the new total; “When” doesn’t say when what | fixed |
+| 2026-12-29 | S98 slice 3a | engineer, ux, wording | missing-state | Should fix | Too many miles says to add the price and miles | fixed |
+| 2026-12-29 | S98 slice 3a | ux | design-mismatch | Should fix | Price and miles card contradicts the amounts once the load ended | fixed |
+| 2026-12-29 | S98 slice 3a | ux | design-mismatch | Should fix | On the way, the estimate comes fourth on a phone | fixed |
+| 2026-12-29 | S98 slice 3a | engineer, wording | wording | Should fix | Pay for a part of the trip is called agreed | fixed |
+| 2026-12-29 | S98 slice 3a | ux, wording | missing-state | Should fix | Every failed calculation says “Finish typing”, with no retry | fixed |
+| 2026-12-29 | S98 slice 3a | privacy | privacy-scope | Should fix | “Why not the first driver?” lacks “No medical details” | fixed |
+| 2026-12-29 | S98 slice 3a | accessibility | accessibility | Should fix | Driver cards’ fields don’t name the driver | fixed |
+| 2026-12-29 | S98 slice 3a | engineer, architect | db-integrity | Should fix | Zero empty miles saved as 0 or null: false history line and 409 | fixed |
+| 2026-12-29 | S98 slice 3a | engineer, database | db-integrity | Should fix | Put back with no miles left, then delivered, gives wrong amounts | fixed |
+| 2026-12-29 | S98 slice 3a | tests | test-gap | Should fix | Balance test’s generator almost always picks the first driver | fixed |
+| 2026-12-29 | S98 slice 3a | tests | test-gap | Should fix | Moved empty miles, another load’s cost, removed text, driving on and two drivers untested | fixed |
+| 2026-12-29 | S98 slice 3a | architect, tests | test-gap | Should fix | Broker and Edit amounts forms not in the form table | fixed |
+| 2026-12-29 | S98 slice 3a | database, privacy, wording, security, accessibility, tests | several | Later | Broker checks in the database, who sees the new history lines, three wordings, body limit, half a date, focus at 20 costs, refusal tests | fixed |
+| 2026-12-29 | S98 slice 3a | architect | duplicated-rule | Later | States, payers and the 20 costs repeated in the web; start with can.editAmounts | open: slice 3b |
+| 2026-12-29 | S98 slice 3a | privacy, wording | missing-state | Later | Clear for an Other cost’s name; the finished refusal says to reopen | open: slice 3b |
+| 2026-12-29 | S98 slice 3a | architect, engineer | duplicated-rule | Later | Two checks of price and miles; Price and miles can go below a saved rate cut | open: before slice 5a |
+| 2026-12-29 | S98 slice 3a | ux | missing-state | Later | An answered broker card has no way to correct it | open |
+| 2026-12-29 | S98 slice 3a | accessibility | accessibility | Later | The phone’s save bar can cover a focused field | open |
+| 2026-12-29 | S98 slice 3a pass 2 | architect, database | duplicated-rule | Should fix | Give the load keeps a choice about nothing | fixed |
+| 2026-12-29 | S98 slice 3a pass 2 | accessibility | accessibility | Should fix | Focus lost after Try again works | fixed |
+| 2026-12-29 | S98 slice 3a pass 2 | wording, accessibility, engineer | wording | Later | A saving on a carrier’s price, the reload words, which miles to correct | fixed |
+| 2026-12-29 | S98 slice 3a pass 2 | engineer | missing-state | Later | Not delivered drops a choice Put back would need again | open: slice 3b |
+| 2026-12-29 | S98 slice 3a | database | db-integrity | Later | One page open starts many queries on a pool of 10; the amounts now read one after another | open |
+| 2026-12-29 | S98 slice 3a | architect | duplicated-rule | Later | The percent split written twice; transactions outside changeRecovery | open |
+| 2026-12-29 | S98 slice 3a | architect | demo-gap | Later | No moved extra pay or empty miles in the demo | open |
+| 2026-12-29 | S98 slice 3b | engineer, architect, tests | duplicated-rule | Should fix | Copy amounts names a rate cut nobody paid on an undelivered load | fixed |
+| 2026-12-29 | S98 slice 3b | engineer, privacy, security | stale-version | Should fix | Driver told overwrites a newer record and restores cleared text | fixed |
+| 2026-12-29 | S98 slice 3b | ux, wording | missing-state | Should fix | Copy amounts has no way by hand when the browser refuses | fixed |
+| 2026-12-29 | S98 slice 3b | engineer | missing-state | Should fix | Truck refusal says to put back after an approval | fixed |
+| 2026-12-29 | S98 slice 3b | accessibility | accessibility | Should fix | Copy result’s status region hidden while empty | fixed |
+| 2026-12-29 | S98 slice 3b | wording | wording | Should fix | Approver not told who can clear | fixed |
+| 2026-12-29 | S98 slice 3b | wording | wording | Should fix | Told correction reads as a changed amount | fixed |
+| 2026-12-29 | S98 slice 3b | wording | wording | Should fix | “A former user” beside “someone who left” | fixed |
+| 2026-12-29 | S98 slice 3b | tests | test-gap | Should fix | Clearing, told minute, undelivered approval, who is told, Reopen version untested | fixed |
+| 2026-12-29 | S98 slice 3b | privacy | privacy-scope | Later | Area doc says approvals hold no names | fixed |
+| 2026-12-29 | S98 slice 3b | architect | deploy-overlap | Later | Stored approval shape permanent, not written down | fixed |
+| 2026-12-29 | S98 slice 3b | ux | missing-state | Later | Finished list doesn’t show a driver not told | open |
+| 2026-12-29 | S98 slice 3b | wording | wording | Later | Earlier approvals omits the truck owner and “pays” | fixed |
+| 2026-12-29 | S98 slice 3b | architect | duplicated-rule | Later | Editable states and choices with no usual receiver written twice (TOLD_HOW fixed) | open |
+| 2026-12-29 | S98 slice 3b | accessibility | accessibility | Later | Link underline only on hover; Clear name’s label | fixed |
+| 2026-12-29 | S98 slice 3b | ux | demo-gap | Later | Two approve dialog states not in the demo | open |
+| 2026-12-29 | S98 slice 3b | tests | test-gap | Later | No form-values rows for how and said | fixed |
+| 2026-12-29 | S98 slice 4 | engineer | missing-state | Should fix | Staff accounts’ role list leaves out Recovery manager | fixed |
+| 2026-12-29 | S98 slice 4 | architect, database, engineer | deploy-overlap | Should fix | Sheet forbids 1b and 4 in one deploy; the staging list does it | fixed |
+| 2026-12-29 | S98 slice 4 | security, tests, architect, ux, wording, engineer | limit-accounting | Should fix | The sheet’s 20 reports an hour isn’t built | fixed |
+| 2026-12-29 | S98 slice 4 | ux, wording | missing-state | Should fix | A team lead with no dispatchers gets a form that can’t be sent | fixed |
+| 2026-12-29 | S98 slice 4 | wording | wording | Should fix | The recovery manager’s bare name reads as the driver found | fixed |
+| 2026-12-29 | S98 slice 4 | wording, engineer | wording | Should fix | Readers’ driver card untrue once the load ended | fixed |
+| 2026-12-29 | S98 slice 4 | tests | test-gap | Should fix | Readers’ list rows and Safety’s page have no fixed field list; claim number check can’t fail | fixed |
+| 2026-12-29 | S98 slice 4 | privacy, engineer | privacy-scope | Should fix | An older stop shows a later stop’s reason | fixed |
+| 2026-12-29 | S98 slice 4 | architect | role-scope | Later | isSafety is “not Dispatch, not team lead” | fixed |
+| 2026-12-29 | S98 slice 4 | tests | test-gap | Later | No test from a report to a linked group’s row | fixed |
+| 2026-12-29 | S98 slice 4 | tests | test-gap | Later | Changing an account to the role untested | fixed |
+| 2026-12-29 | S98 slice 4 | architect | duplicated-rule | Later | “Same load” SQL in two services | fixed |
+| 2026-12-29 | S98 slice 4 | ux | missing-state | Later | A reporter can’t correct the phone or exact place | open |
+| 2026-12-29 | S98 slice 4 | wording | wording | Later | Add note leaves out the GM and administrators | fixed |
+| 2026-12-29 | S98 slice 5a | engineer | late-response | Should fix | A late map answer overwrites newer places and miles | fixed |
+| 2026-12-29 | S98 slice 5a | ux, engineer | missing-state | Should fix | Price and miles blocks Save as “still being split” when nothing is asked | fixed |
+| 2026-12-29 | S98 slice 5a | engineer | missing-state | Should fix | First driver’s unknown miles count as 0 at a second stop | fixed |
+| 2026-12-29 | S98 slice 5a | engineer, database, wording, ux | db-integrity | Should fix | “Estimated by map” or “Typed” on miles that aren’t | fixed |
+| 2026-12-29 | S98 slice 5a | architect | ai-output-trust | Should fix | The API guesses another stop from the places | fixed |
+| 2026-12-29 | S98 slice 5a | ux | design-mismatch | Should fix | Edit amounts asks the map again instead of splitting the kept miles | fixed |
+| 2026-12-29 | S98 slice 5a | wording | wording | Should fix | Stale map hint, advice that can’t be followed, 0 miles as no route, map total called the rate confirmation’s | fixed |
+| 2026-12-29 | S98 slice 5a | accessibility, wording | accessibility | Should fix | Place error not on its field; focus lost after using the map’s total | fixed |
+| 2026-12-29 | S98 slice 5a | ux, accessibility | missing-state | Should fix | Filled-in miles close without the Discard question | fixed |
+| 2026-12-29 | S98 slice 5a | engineer, tests | limit-accounting | Should fix | The day’s refusal spends a person’s hourly use | fixed |
+| 2026-12-29 | S98 slice 5a | tests | test-gap | Should fix | Redirect, query, no key, approval, clean-up, production host and answer limits untested | fixed |
+| 2026-12-29 | S98 slice 5a | ux | demo-gap | Should fix | LR-0013’s second stop contradicts its page | fixed |
+| 2026-12-29 | S98 slice 5a | all but security | several | Later | Twelve Later items, see docs/reviews/section-98-slice-5a.md | most fixed |
+| 2026-12-29 | S98 slice 5a pass 2 | engineer, ux | stale-version | Should fix | Price and miles names an estimate of other places and refuses to save | fixed |
+| 2026-12-29 | S98 slice 5a pass 2 | database, engineer | db-integrity | Should fix | Map label stays on earlier drivers when the first driver drove the rest | fixed |
+| 2026-12-29 | S98 slice 5a pass 2 | ux, accessibility, wording | missing-state | Later | Reload without its reason, a failed split not spoken, a card’s wrong name | fixed |
+| 2026-12-29 | S98 slice 5b | ux, accessibility | missing-state | Should fix | Estimate refusal, “places changed” and Reload are under the map | fixed |
+| 2026-12-29 | S98 slice 5b | engineer | late-response | Should fix | Any refresh puts a moved map back to the whole route | fixed |
+| 2026-12-29 | S98 slice 5b | ux | design-mismatch | Should fix | The picture’s own city names double ours in the light theme | fixed |
+| 2026-12-29 | S98 slice 5b | engineer | missing-state | Should fix | A map opened in a background tab fails after 15 s and stays failed | fixed |
+| 2026-12-29 | S98 slice 5b | ux, wording, engineer | design-mismatch | Should fix | First driver who stopped twice: miles in all beside the last stretch’s line | fixed |
+| 2026-12-29 | S98 slice 5b | wording | wording | Should fix | A carrier’s name on the map is cut to its first word | fixed |
+| 2026-12-29 | S98 slice 5b | engineer, database, ux, wording | missing-state | Should fix | “Press Estimate miles” beside a failed map or an estimate with no line, and no route credit then | fixed |
+| 2026-12-29 | S98 slice 5b | tests | test-gap | Should fix | Origin-only correction and first driver stopping last untested in routeOf | fixed |
+| 2026-12-29 | S98 slice 5b | architect | duplicated-rule | Later | Miles left worked out in two places; none in the dialog’s list without a price | fixed |
+| 2026-12-29 | S98 slice 5b | ux | missing-state | Later | No loading state or Try again for the map | loading fixed; Try again open |
+| 2026-12-29 | S98 slice 5b | accessibility | accessibility | Later | A failed map isn’t announced and can lose focus | fixed |
+| 2026-12-29 | S98 slice 5b | tests | test-gap | Later | Staging list lacks the map service blocked | fixed |
+| 2026-12-29 | S98 slice 5b | tests | test-gap | Later | An unreadable route is untested | fixed |
+| 2026-12-29 | S98 slice 5b | security | security-boundary | Later | Map requests not held to OpenFreeMap’s host | fixed |
+| 2026-12-29 | S98 slice 5b | architect | scope-value | Later | Last stretch read twice; route states in API and page | states fixed; second read open |
+| 2026-12-29 | S98 slice 5b | architect | scope-value | Later | Own theme observer though next-themes is installed | fixed |
+| 2026-12-29 | S98 slice 5b | privacy | privacy-scope | Later | Sheet line 226 says less than what OpenFreeMap sees | fixed |
+| 2026-12-29 | S98 slice 5b | architect | wording | Later | The map’s credit lacks the sheet’s © | fixed |
+| 2026-12-29 | S98 slice 5b (fix check) | engineer | missing-state | Should fix | A map that comes after its failure takes the message away and leaves an empty box | fixed |
+| 2026-12-29 | S98 slice 5b (fix check) | tests | test-gap | Should fix | The demo’s calculate test failed after the miles left were added | fixed |
+| 2026-12-29 | S98 slice 6 | security, ux, accessibility | design-mismatch | Should fix | Receipts open and download through raw links; Download replaces the page | fixed |
+| 2026-12-29 | S98 slice 6 | engineer | stale-version | Should fix | A receipt is renamed when its cost’s kind changes, also in approvals | fixed |
+| 2026-12-29 | S98 slice 6 | engineer | db-integrity | Should fix | A lost commit answer deletes a saved receipt’s file | fixed |
+| 2026-12-29 | S98 slice 6 | ux, engineer, accessibility | missing-state | Should fix | Clear silently drops a chosen file | fixed |
+| 2026-12-29 | S98 slice 6 | wording, privacy | wording | Should fix | Receipt hints name the wrong card and leave out bank numbers and broker papers | fixed |
+| 2026-12-29 | S98 slice 6 | tests | test-gap | Should fix | Storage failures, Reopen, Not needed and limits untested | fixed |
+| 2026-12-29 | S98 slice 6 | engineer | wording | Later | Two costs of one kind both have “receipt 1” | fixed |
+| 2026-12-29 | S98 slice 6 | architect | duplicated-rule | Later | “Costs can change” written again (also 3a, 3b) | fixed |
+| 2026-12-29 | S98 slice 6 | ux, accessibility | accessibility | Later | Closing an approval’s receipts closes the approval | fixed |
+| 2026-12-29 | S98 slice 6 | accessibility | accessibility | Later | Receipts link’s label lacks the amount | fixed |
+| 2026-12-29 | S98 slice 6 | wording | wording | Later | Removed-cost refusal and Clear description | fixed |
+| 2026-12-29 | S98 slice 6 | security | design-mismatch | Later | Clear during a claim’s hold waits for linking; said in the area doc | fixed |
+| 2026-12-29 | S98 slice 6 | tests | test-gap | Later | Administrator and older-API receipts untested (the lead’s page still is) | open |
+| 2026-12-29 | S98 slice 6 | ux | scope-value | Later | Dialog closes after each receipt | open |
+| 2026-12-29 | S98 slice 6 | accessibility | accessibility | Later | File button 36px high on phones | fixed |
+| 2026-12-29 | S98 slice 6 | architect | duplicated-rule | Later | Hand-written PDF or photo checks; copied file response helper | open |
+| 2026-12-29 | S98 slice 6 (fix check) | engineer, ux, accessibility | missing-state | Should fix | A refused download is said in a toast under the open dialog | fixed |
+| 2026-12-29 | S98 slice 6 (fix check) | security, privacy | privacy-scope | Later | Saving from the document window is recorded as an open; said in the area doc | fixed |
+| 2026-12-29 | S98 who agreed | privacy | missing-state | Should fix | Clear name was offered only after an approval, and never on a load marked Not needed | fixed |
+| 2026-12-29 | S98 who agreed | tests | test-gap | Should fix | No web test that Edit amounts stops asking for a cleared name | fixed |
+| 2026-12-29 | S98 who agreed | tests | test-gap | Should fix | No test of clearing a name only an earlier approval holds | fixed |
+| 2026-12-29 | S98 who agreed | ux | missing-state | Later | Edit amounts didn’t say the name was cleared | fixed |
+| 2026-12-29 | S98 who agreed | ux | design-mismatch | Later | Clear name’s Cancel didn’t go back to the approval | fixed |
+| 2026-12-29 | S98 who agreed | architect | deploy-overlap | Later | The Monday rule was missing from the one-release note | fixed |
+| 2026-12-29 | S98 who agreed | tests | test-gap | Later | Readers’ history was never checked for a clearing | fixed |
+
 ## Proposed checks
 
 Proposed, not built: each waits for the user's word. Ordered by how many findings it would have caught.
@@ -1393,11 +1739,73 @@ From the S97 design (Dec 28):
 - **missing-state:** the proposed refusal-code table test also covers the jobs’ failure codes, and RESTORED on every page that shows a message’s state.
 - **migration-rollback:** run restore:prepare twice on a schema walked back with undoTo.
 
+From the S98 design (Dec 28):
+- **scope-value (amounts), with its slice 3:** a table test runs the one check over every payer, delivered or not, one or two recovery drivers, and each broker choice.
+- **role-scope:** every load recovery GET as the emergency administrator answers 403 (also S75 slices 1 and 2).
+- **deploy-overlap:** build the waiting rule that a sender claims only kinds it knows (sheets/deploy-overlap.md).
+- **accessibility:** check 9 also covers header buttons that change the state (also S94, S95 slice 1).
+- **privacy-scope:** a typed list of every group purpose saying whether keyword reading may read it, so a new purpose fails typecheck until answered.
+
+From the S98 design, full pass (Dec 28):
+- **privacy-scope:** the list above also answers IT help and claims reading for every group purpose, with a test that fails until a new purpose is listed (second finding of this kind on S98).
+- **privacy-masking:** a test listing every column that holds a person's name against knownNames' sources and an exempt list, as KNOWN_REFERENCES does for Keeping records (also S76 slices 2 and 4).
+- **wording:** a script that compares each quoted line in a sheet's "Refused, and why" and "Messages" with the screens' source, and fails on a near match that differs (also S98 pass 2).
+- **missing-state:** a script that lists every button and menu label in a section's screens with no drawn dialog or page, and every state in the sheet's table with no screen (also S98 pass 1, twice).
+- **test-gap:** a script that checks names in pages*.cjs, demo records and tests against a short list of English words (also S76 slice 2).
 From the S95 slice 3 review (Dec 28):
 - **late-response:** in the visual check, from an open window follow a link to a full page, press Back, then close: the breadcrumbs say IT tasks and the focus is on the row (S76 slice 4, S81 slice 5, S89 slices 2a and 2b, S95 slice 3).
 - **missing-state:** a web test that every folder whose layout has a parallel slot has its own error.tsx; built for it/tasks with S95 slice 3.
 - **design-mismatch:** the visual check scrolls IT tasks, opens a task and a dialog, and the sidebar and top bar are still at the top (S95 slices 2 and 3).
 - **stale-version:** every 409 that says Reload has a Reload button on its page (S92 design and slice 4, S95 slices 1 and 3).
+
+From S98 slice 1a (Dec 28):
+- **accessibility:** four proposed checks were met again: a Dialog with an input and no focusTitle; focus after cancelling a dialog opened from a menu; controls under 40px at 390px; `empty:hidden` on a live region.
+- **stale-version:** every 409 that says Reload has a Reload button (also S92, S95 slices 1, 3 and 5).
+- **privacy-masking:** every name shape a DTO accepts, periods included, comes out of knownNames whole (also S98 design, full pass).
+- **test-gap:** the API test run fails when a suite leaves rows in users.
+- **duplicated-rule:** one table of good and bad form values run through both formProblems and the DTO; build it before slice 2a adds fields.
+
+From S98 slice 1b (Dec 29):
+- **deploy-overlap:** a script that fails when an added docs line says “same deploy” or “must not reach production” and release:list wouldn't print it (also S94 design and S97 slice 1).
+- **missing-state:** one test over every outbox that a row given up while being claimed has the same follow-up as one that fails its fifth try.
+- **test-gap, privacy-scope:** the list of every group purpose (S98 design) also answers what a tap and a captioned command do there.
+
+From S98 slice 2b (Dec 29):
+- **accessibility:** the focus check on cancelling a dialog opened from a menu also follows a dialog that opens another (also S98 slices 1a and 2a, S83 slice 2, S85 slice 3, S92).
+- **test-gap:** for each controller, every changing route in route-roles.json appears in its suite’s 403 and older-version tables (also S98 slice 2a).
+- **wording, duplicated-rule:** form-values.json also holds the expected sentence for each bad value, checked on the page and the API (also S98 slices 1a and 2a).
+- **stale-version:** `isStale` accepts only the “changed since you opened it” refusal, with a test that other 409s keep Save (also S98 slice 1a, S92, S95 slices 1, 3 and 5).
+
+From S98 slice 3a (Dec 29):
+- **test-gap:** fail when a load recovery DTO field, nested ones included, has no row in form-values.json or a short allowlist (also S98 slice 2a, twice).
+- **privacy-scope:** every free-text Why or note field in Load recovery has the “No medical details” hint (also S98 slice 2b).
+- **duplicated-rule:** one table test over every route that changes pay, miles, price or the broker’s answer: no saved choice has a zero amount after it; built with the fixes, add a new route to it.
+- **wording:** the proposed expected sentence in form-values.json also catches the miles message that drifted (also S98 slices 1a, 2a and 2b).
+
+From S98 slice 5a (Dec 29):
+- **late-response:** build the proposed hook that returns the input it answered, with a test that an answer for other input is never used (S76 slice 4, S81 slice 5, S89 slices 2a and 2b, S98 slice 2a).
+- **limit-accounting:** every limited route’s 429 and “not set up” refusals go through `expectRefusalSpendsNothing` (S76 slice 2, S98 slice 4).
+- **accessibility:** build “Focus after a row’s button removes itself” (S81 slice 5, S98 slice 3a).
+- **test-gap:** a stand-in for an outside service records the whole request, and one shared test covers redirects, the key and the exact parameters (new; build it if it repeats).
+
+From S98 slice 4 (Dec 29):
+- **test-gap, privacy-scope:** build "Fields sent only to some roles" (above): role by route, list and detail, with the exact keys each gets (third time).
+- **deploy-overlap:** the "same deploy" script (below) again; it wouldn't catch a staging list that contradicts the rule.
+- **missing-state:** built with the fixes: features/users/roles.test.ts, every role in the API's list is offered in Staff accounts.
+
+From S98 slice 3b (Dec 29):
+- **test-gap:** build the proposed check that fails when a load recovery DTO field has no row in form-values.json (S98 slices 2a, 3a, 3b).
+- **test-gap:** build the proposed table putting every changing route in its suite’s older-version test (S98 slices 2a, 2b, 3b: Reopen).
+- **duplicated-rule:** for every amounts fixture, pay less “taken off” plus “added” in copyText equals what the driver gets (S98 slices 3a, 3b).
+- **accessibility:** a script that fails on role="status" with empty:hidden, if it repeats (S98 slice 3b).
+
+From S98 slice 2a (Dec 29):
+- **accessibility:** build the focus check on cancelling a dialog opened from a row’s menu (also S83 slice 2, S85 slice 3, S92 design, S92 slice 1, S98 slice 1a).
+- **test-gap:** `expectStaleVersion` also requires the “changed since you opened it” words, so a 409 for the status can’t pass as a stale version (extends built check 2).
+- **test-gap:** a test that lists every free-text DTO field and fails when one lacks `@NoSsn`, with an allowlist (also S98 slice 1a).
+- **role-scope:** check:branch’s quick checks fail when a controller gains a route that route-roles.json lacks, so it shows before the review (also S95 slice 2).
+- **late-response:** a hook that asks while someone types returns the input it answered, with a test that an answer for other input is never shown or sent (also S76 slice 4, S81 slice 5, S89 slices 2a and 2b).
+- **duplicated-rule:** the table of good and bad form values proposed in slice 1a is built (docs/load-recovery/form-values.json); add tick cases, run by both the page’s and the API’s checks.
 
 ## Built checks
 
@@ -1793,6 +2201,10 @@ From the S89 guide correction (Dec 24):
 - **deploy-overlap:** backup-image.yml builds the nightly copy's image, starts its tools, and locks and opens a file with two fresh age keys; built with S97 slice 1.
 - **missing-state:** every hint for a tool's message is tested with the tool's real words; built for the nightly copy with S97 slice 1 (also S97 design).
 - **privacy-scope:** a docs script that fails when `age -d` or `--decrypt` in docs/backups writes to a file or the screen (S97 design, S97 slice 1).
+
+From the S98 design (Dec 28): name the existing rules to reuse (onHoldSql, driverLicenseRules, alertTargets) and put “may drive this unit” in one function; Add a cost from the estimate card; empty miles as miles × rate on Edit amounts.
+
+From the S98 design, full pass (Dec 28): a recovery's own hold (reason, who, when) for disputes and before a claim is linked; empty the phone and place of drivers who were only asked, at Finished; final-step dialogs read their warning on opening; the Amounts card's headings as h3 and hidden words for “—”; the page's source order is the phone's, with both forms of Drivers asked rendered; “Clear” and “Cleared” clash with Safety's status; six small wordings (Give the load's "doesn't message anyone", Start saying you become its recovery manager, "Whoever pays the drivers does", the Safety card's "Couldn't deliver", "Driver didn't go", "Took over at"); name the helpers to reuse, for the second time (alertTargets, TOLD_HOW, uploadedPdf, ledTeams, mfaRequired); the screens' surnames are English words, and the invented company names should be checked against real carriers; if the map picture stays, bundle MapLibre and its style, allow only OpenFreeMap's host, a quiet style for each theme, labels always shown; one exported "who reads a recovery" helper for counts, search, the Claims row and the Safety card; an options route of its own for the MC and dispatcher pickers; receipts: the sweeper removes a cleared file, a page limit, an upload limit; integer cents with a cap, FOR NO KEY UPDATE, the recovery locked before drivers and before a claim; a group message when a reported load is marked as not needed.
 From S95 slice 4 (Dec 28):
 - **accessibility:** "Focus after a self-removing button" also presses each Google button and follow-up in an open window (S76 slice 5, S82, S84, S85, S87 to S89, S93 to S95).
 - **design-mismatch:** the proposed window-and-dialog check opens each dialog and expects the window's title (the person) in its header (S95 design, S95 slice 4).
@@ -1801,6 +2213,10 @@ From S95 slice 4 (Dec 28):
 From S95 slice 5 (Dec 28):
 - **stale-version:** the proposed "every 409 that says Reload has a Reload button" check also accepts a page that refreshes itself and keeps the typed text (S92, S95 slices 1, 3 and 5).
 - **late-response:** the proposed window check also follows a Co-driver ticket link from a scrolled page outside IT tasks and expects the title in view (S95 slices 3 and 5).
+
+From S98 slice 5b (Dec 29):
+- **missing-state:** the proposed "expect its answer in view" check also presses Estimate miles: at 390px and 1366x768 a refused press shows its reason on screen (S95 slices 3 and 4, S98 slice 5b).
+- **wording:** one test runs a carrier, a driver and a missing name through every place Load recovery names a holder (S98 slice 5a pass 2 and 5b).
 
 From S99 design (Dec 29):
 - **role-scope:** the proposed "unique marker values per MC" test also covers the register's new route, read as the emergency administrator (S75 slice 1, S89 slice 2b).
@@ -1820,6 +2236,12 @@ From S99 slice 2 (Dec 29):
 - **role-scope:** built for the register: the emergency administrator's answers are compared with and without RingCentral's copy (register-says.integration); the same for the other pages they read (S75 slice 1, S89 slice 2b).
 - **missing-state:** every Check by hand row in the lineOf table has a button, a named other half or an instruction, and the save accepts each offered answer (S99 design, S99 slice 2).
 - **wording:** built for own-user rows (says-words.test.ts): reason × own user × people here; no row says both on and off, or both on and don't turn it off (S99 slices 1 and 2).
+
+From S98 slice 6 (Dec 29):
+- **design-mismatch:** a script that fails on an `<a href>` to a web server `/file` or `/download` route; use the shared viewer or `DownloadButton`.
+- **limit-accounting, test-gap:** every limited route's refusals go through `expectRefusalSpendsNothing`, receipts included (S76 slice 2, S98 slices 4, 5a and 6).
+- **accessibility:** the proposed “controls under 40px at 390px” also covers file buttons (S94 design, S95 slice 1, S98 slice 6).
+- **db-integrity:** one shared test helper that makes a commit's answer fail after saving, and expects the row and its file to stay; build it if it repeats.
 - **duplicated-rule:** built for the register: the save refuses while the other half is on, for a leaver’s row, one a removal closed, one answered for and a company mailbox (register-says.spec, S99 slice 3).
 - **accessibility:** the visual check opens windows at 390px with a 45-character address and fails when the title meets the close button (S99 slices 1 and 3).
 - **test-gap:** every optional DTO field the web sends is posted once over HTTP (S90 slices 1 and 2, S99 slice 3).

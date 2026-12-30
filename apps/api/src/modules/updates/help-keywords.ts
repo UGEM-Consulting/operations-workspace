@@ -3,7 +3,7 @@ import { attemptKey, countAttempt } from '../auth/attempts';
 import { IT_ALERT_RECIPIENTS_SQL } from '../users/user.entity';
 import { claudeContext } from './claim-intake';
 import { reserveHelpKeyword, type ClaudeFallback, type HelpKeywordAnswer } from './claude';
-import { alertTargets, queueGroupAlert } from './groups';
+import { alertTargets, KEYWORD_PURPOSES_SQL, queueGroupAlert } from './groups';
 import { addBusinessHours, inBusinessHours } from './help-hours';
 import { matchAsker, type HelpAction, type HelpResult } from './help-intake';
 import { mentionRules, secretIn, suggestKind } from './help-words';
@@ -54,7 +54,7 @@ export async function keywordIntake(q: Q, message: TelegramMessage, telegramEnab
   const found = problemWord(text, set.problemWords);
   if (!found) return NONE;
   const chatId = String(message.chat.id);
-  const [group]: { id: string; purpose: string }[] = await q.query(`SELECT id, purpose FROM telegram_groups WHERE "chatId" = $1 AND "unlinkedAt" IS NULL AND "lostAt" IS NULL AND "helpOn" AND purpose <> 'IT'`, [chatId]);
+  const [group]: { id: string; purpose: string }[] = await q.query(`SELECT id, purpose FROM telegram_groups WHERE "chatId" = $1 AND "unlinkedAt" IS NULL AND "lostAt" IS NULL AND "helpOn" AND purpose IN ${KEYWORD_PURPOSES_SQL}`, [chatId]);
   if (!group) return NONE;
   // A group on for claims keeps its own how-to ("nothing else in this chat is saved"), so IT words are never read there.
   const [claims] = await q.query(`SELECT 1 FROM claim_chats WHERE "chatId" = $1 AND enabled AND "leftAt" IS NULL`, [chatId]);
@@ -250,7 +250,7 @@ export async function groupsToTell(q: Q): Promise<{ chatId: string; missing: str
   const [on] = await q.query(`SELECT "keywordsOn" FROM help_settings WHERE id = 1`);
   if (!on?.keywordsOn) return [];
   const rows: { chatId: string; posted: string[] | null }[] = await q.query(`SELECT g."chatId", n.languages AS posted FROM telegram_groups g LEFT JOIN help_group_notices n ON n."chatId" = g."chatId"
-    WHERE g."unlinkedAt" IS NULL AND g."lostAt" IS NULL AND g."helpOn" AND g.purpose <> 'IT'
+    WHERE g."unlinkedAt" IS NULL AND g."lostAt" IS NULL AND g."helpOn" AND g.purpose IN ${KEYWORD_PURPOSES_SQL}
     AND NOT EXISTS(SELECT 1 FROM claim_chats c WHERE c."chatId" = g."chatId" AND c.enabled AND c."leftAt" IS NULL)
     AND (n."failedAt" IS NULL OR n."failedAt" < now() - interval '${NOTICE_RETRY_HOURS} hours')`);
   return rows.map(row => ({ chatId: row.chatId, missing: NOTICE_WORDS.map(words => words.language).filter(language => !(row.posted ?? []).includes(language)) }))

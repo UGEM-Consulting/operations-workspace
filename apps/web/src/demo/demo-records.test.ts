@@ -9,6 +9,8 @@ import { announcementDetailSchema, announcementListSchema, announcementOptionsSc
   itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, securityHistorySchema, waysInSchema, needsYouJobsSchema, systemHealthSchema, accountsRegisterSchema, registerSaysSchema, itTargetsSchema, itCoverSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
+import type { Calculation, Estimate, RecoveryDetail } from '@/features/load-recovery/types';
+import { loadRecoveryDetailSchema, loadRecoveryListSchema, loadRecoveryListsSchema, loadRecoveryDetailsSchema, loadRecoveryOptionsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
 import type { SecurityHistory, StaffSecurity } from '../lib/api-schemas.ts';
 import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema, rcCheckSchema, rcCompareSchema, rcConnectionSchema, rcConnectionsSchema, rcStatusSchema } from '../lib/api-schemas.ts';
@@ -19,7 +21,7 @@ import { DEMO_HISTORY_TABS } from './security.ts';
 import { lockOf } from '../features/users/lock-words.ts';
 import { peopleFilters, peopleShown } from '../features/users/people-list.ts';
 import { HELP_ID } from './it.ts';
-import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
+import { CEDAR, DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
 
 async function read(path: string, role = 'SYSTEM_ADMIN') {
   const response = await demoResponse('GET', path, role);
@@ -338,6 +340,68 @@ describe('live demo records', () => {
     valid(helpSettingsSchema, await read('settings/help'), 'help settings');
     for (const path of ['telegram/groups', 'users', 'settings/security', 'retention', 'retention/due', 'retention/runs']) assert.equal((await demoResponse('GET', path, 'SYSTEM_ADMIN')).status, 200, path);
     assert.equal((await demoResponse('GET', 'it/tasks', 'DISPATCHER_MANAGER')).status, 403);
+  });
+  it('reads every Load recovery answer with its page’s schema, for its own roles only', async () => {
+    for (const role of ['RECOVERY_MANAGER', 'SYSTEM_ADMIN', 'GENERAL_MANAGER']) {
+      valid(loadRecoveryOptionsSchema, await read('load-recoveries/options', role), 'options');
+      const list = loadRecoveryListSchema.parse(await read('load-recoveries?status=ALL', role));
+      assert.deepEqual([...new Set(list.items.map(item => item.status))].sort(), ['AMOUNTS', 'FINDING', 'FINISHED', 'NEW', 'NOT_NEEDED', 'ON_THE_WAY']);
+      for (const item of list.items) valid(loadRecoveryDetailSchema, await read(`load-recoveries/${item.id}`, role), item.numberLabel);
+      // An older API has no receipts, and ones that can't be read leave the page without them.
+      const one = await read(`load-recoveries/${list.items[0].id}`, role) as Record<string, unknown>, { receipts, ...older } = one;
+      assert.ok(receipts); assert.equal(loadRecoveryDetailSchema.parse(older).receipts, undefined); assert.equal(loadRecoveryDetailSchema.parse({ ...older, receipts: { items: 'x' } }).receipts, null);
+      // Every receipt is on one of its costs, opens, and is for these roles only.
+      const kept = (await Promise.all(list.items.map(async item => ((await read(`load-recoveries/${item.id}`, role)) as RecoveryDetail).receipts!.items.filter(one => !one.clearedAt).map(one => `load-recoveries/${item.id}/receipts/${one.id}/file`)))).flat();
+      assert.ok(kept.length > 3); for (const path of kept) { const file = await demoResponse('GET', path, role); assert.deepEqual([file.status, file.headers.get('content-type')], [200, 'application/pdf']); assert.equal((await demoResponse('GET', path, 'DISPATCHER_MANAGER')).status, 403); }
+      for (const item of list.items) assert.equal((await demoResponse('POST', `load-recoveries/${item.id}/amounts/calculate`, role, '{}')).status, 200, item.numberLabel);
+      assert.equal((await demoResponse('GET', 'access/loadrecovery', role)).status, 200, role);
+    }
+    for (const role of ['IT_SPECIALIST', 'INSURANCE_CLAIMS_MANAGER']) for (const path of ['load-recoveries', 'access/loadrecovery']) assert.equal((await demoResponse('GET', path, role)).status, 403, `${path} as ${role}`);
+    const check = async (body: object) => await (await demoResponse('POST', 'load-recoveries/check', 'RECOVERY_MANAGER', JSON.stringify(body))).json() as { busy: { numberLabel: string }[] };
+    assert.deepEqual((await check({ truckNumber: '#112' })).busy.map(item => item.numberLabel), ['LR-0014']);
+    // The driver who has a load is busy too, and a dialog's amounts are the example's own.
+    assert.deepEqual((await check({ driverName: 'Drew Patel' })).busy.map(item => item.numberLabel), ['LR-0013']);
+    const finding = loadRecoveryListSchema.parse(await read('load-recoveries', 'RECOVERY_MANAGER')).items.find(item => item.numberLabel === 'LR-0014');
+    // Estimate miles: every split is of the miles that load has left, or of its whole trip, and fills in the pay for them.
+    const post = async (path: string, body: object) => await (await demoResponse('POST', `load-recoveries/${path}`, 'RECOVERY_MANAGER', JSON.stringify(body))).json();
+    for (const item of loadRecoveryListSchema.parse(await read('load-recoveries', 'RECOVERY_MANAGER')).items) {
+      const page = loadRecoveryDetailSchema.parse(await read(`load-recoveries/${item.id}`, 'RECOVERY_MANAGER')) as unknown as RecoveryDetail, { given, offer, recovery } = page;
+      // A route that can't be read is only left out, so the demo's own are named: each line begins where the one before it ends.
+      assert.deepEqual(page.route?.legs.map(leg => leg.stop), { 14: ['Lincoln, NE'], 16: ['Lincoln, NE', 'Des Moines, IA'], 18: ['Lincoln, NE'] }[recovery.number], item.numberLabel);
+      if (page.route) { // A line that can't be drawn, or an older API, leaves the page without its map.
+        const raw = await read(`load-recoveries/${item.id}`, 'RECOVERY_MANAGER') as Record<string, unknown> & { route: { left: object } };
+        for (const route of [{ ...raw.route, left: { ...raw.route.left, line: [[1, 2]] } }, undefined]) { const left = loadRecoveryDetailSchema.parse({ ...raw, route }); assert.ok(!left.route && left.recovery); }
+      }
+      if (page.route) assert.deepEqual([...page.route.legs.slice(1), page.route.left].map(next => next.line[0]), page.route.legs.map(leg => leg.line.at(-1)), item.numberLabel);
+      if (recovery.status === 'FINDING') {
+        const made = await post(`${item.id}/estimates`, { about: 'EMPTY', place: 'Omaha, NE' }) as Estimate; assert.deepEqual([made.from, made.stop, made.to], ['Omaha, NE', null, recovery.stoppedAt]);
+      }
+      if (recovery.status !== 'ON_THE_WAY') continue;
+      const made = await post(`${item.id}/estimates`, { about: 'STOP', stoppedAt: 'Joplin, MO' }) as Estimate; assert.deepEqual([made.from, made.stop, made.to], [recovery.stoppedAt, 'Joplin, MO', recovery.deliversTo], item.numberLabel);
+      const { split } = await post(`${item.id}/calculate`, { estimateId: made.id, about: 'STOP' }) as Calculation; assert.ok(split && offer, item.numberLabel);
+      assert.deepEqual([split.total, split.driven + split.left, split.mapMiles], [offer.milesLeft, offer.milesLeft, made.drivenMiles + made.leftMiles], item.numberLabel);
+      if (given) assert.equal((await post(`${item.id}/calculate`, { pay: String(given.agreedCents! / 100), miles: String(split.miles) }) as Calculation).partCents, Math.round(given.agreedCents! * split.driven / offer.milesLeft), item.numberLabel);
+    }
+    assert.deepEqual(await (await demoResponse('POST', `load-recoveries/${finding?.id}/calculate`, 'RECOVERY_MANAGER', JSON.stringify({ pay: '$3,000.00', emptyMiles: '80', emptyRate: '$5.00' }))).json(), { split: null, offer: { milesLeft: 500, payCents: 250_000, perMileCents: 500 }, milesLeft: 500, extraCents: 50_000, emptyCents: 40_000, partCents: null, keepsCents: null, driverCents: null });
+  });
+  it('answers Load recovery’s readers without amounts, phones or who was asked, and a team lead only their team’s', async () => {
+    const counts: Record<string, number> = {};
+    for (const role of ['DISPATCHER_MANAGER', 'TEAM_LEAD', 'SAFETY_MANAGER', 'SAFETY_STAFF']) {
+      valid(loadRecoveryOptionsSchema, await read('load-recoveries/options', role), 'options');
+      const list = loadRecoveryListsSchema.parse(await read('load-recoveries?status=ALL', role)); assert.ok('reader' in list); counts[role] = list.total;
+      if (!role.startsWith('SAFETY_')) assert.doesNotMatch(JSON.stringify(list), /problemReason|firstStopReason|HOURS/, role);
+      for (const item of list.items) {
+        const page = loadRecoveryDetailsSchema.parse(await read(`load-recoveries/${item.id}`, role)); assert.ok('reader' in page);
+        assert.doesNotMatch(JSON.stringify(page), /Cents|555-01|exactPlace|"phone|wholeMiles|Hotel|Medical|cancelled/, item.numberLabel);
+        if (!role.startsWith('SAFETY_')) assert.doesNotMatch(JSON.stringify(page), /problemReason|firstStopReason|HOURS|safetyOk/, item.numberLabel);
+        assert.ok(page.events.every(event => !/AMOUNTS|BROKER|APPROVED|REOPENED|TOLD|ASKED|ANSWER|PRICE/.test(event.kind)));
+      }
+      assert.equal((await demoResponse('GET', 'access/loadrecovery', role)).status, 200, role);
+    }
+    assert.ok(counts.TEAM_LEAD > 0 && counts.TEAM_LEAD < counts.DISPATCHER_MANAGER); assert.equal(counts.SAFETY_MANAGER, counts.DISPATCHER_MANAGER);
+    const check = async (role: string, over: object = {}) => (await demoResponse('POST', 'load-recoveries/check', role, JSON.stringify({ driverName: 'Kai Lund', truckNumber: '61', loadNumber: '90455', mcId: CEDAR.id, ...over }))).json();
+    assert.deepEqual(await check('DISPATCHER_MANAGER'), { reported: [{ id: uid(40, 12), numberLabel: 'LR-0012' }], busy: [], elsewhere: false });
+    assert.deepEqual(await check('TEAM_LEAD', { dispatcherId: uid(5, 1) }), { reported: [], busy: [], elsewhere: true });
   });
   it('reads every Insurance answer with its page’s schema, for the claims roles only', async () => {
     for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'INSURANCE_CLAIMS_MANAGER']) {

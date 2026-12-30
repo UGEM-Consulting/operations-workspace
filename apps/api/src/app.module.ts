@@ -26,6 +26,7 @@ import { AnnouncementsModule } from './modules/announcements/announcements.modul
 import { ViewModule } from './modules/view/view.module';
 import { RegisterSaysModule } from './modules/register-says/register-says';
 import { InsuranceModule } from './modules/insurance/insurance.module';
+import { LoadRecoveryModule } from './modules/load-recovery/load-recovery.module';
 @Module({ imports: [
   ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }),
   TypeOrmModule.forRootAsync({ inject: [ConfigService], useFactory: (config: ConfigService) => ({
@@ -33,6 +34,6 @@ import { InsuranceModule } from './modules/insurance/insurance.module';
       DATABASE_URL: config.get('DATABASE_URL'), DATABASE_SSL: config.get('DATABASE_SSL'),
       CORS_ORIGINS: config.get('CORS_ORIGINS'), SESSION_SECRET: config.get('SESSION_SECRET'), BFF_SHARED_SECRET: config.get('BFF_SHARED_SECRET'), WEB_ORIGIN: config.get('WEB_ORIGIN'), SESSION_TTL_SECONDS: config.get('SESSION_TTL_SECONDS'),
       DEPLOYMENT_PURPOSE: config.get('DEPLOYMENT_PURPOSE'), PHONE_HASH_KEY: config.get('PHONE_HASH_KEY') })), retryAttempts: 3,
-  }) }), HealthModule, SystemHealthModule, AuthModule, OnboardingModule, ItModule, RegisterSaysModule, DocumentsModule, WorkspaceModule, ReportsModule, ListsModule, LoadBoardsModule, CompanyAccountsModule, DispatchModule, SafetyModule, RetentionModule, SearchModule, AnnouncementsModule, ViewModule, InsuranceModule, GoogleModule, GoogleConnectionsModule, RingCentralModule, RingCentralConnectionsModule,
+  }) }), LoadRecoveryModule, HealthModule, SystemHealthModule, AuthModule, OnboardingModule, ItModule, RegisterSaysModule, DocumentsModule, WorkspaceModule, ReportsModule, ListsModule, LoadBoardsModule, CompanyAccountsModule, DispatchModule, SafetyModule, RetentionModule, SearchModule, AnnouncementsModule, ViewModule, InsuranceModule, GoogleModule, GoogleConnectionsModule, RingCentralModule, RingCentralConnectionsModule,
 ] })
 export class AppModule {}

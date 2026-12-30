@@ -1,0 +1,144 @@
+{
+  "about": "Typed values each load recovery form takes and refuses. The page's own checks (apps/web, types.test.ts) and the API's DTOs (apps/api, load-recovery-forms.spec.ts) both run through this table, so they can't drift apart. Add a row with a new field. Fictional values only.",
+  "forms": {
+    "new": {
+      "good": { "driverName": "Sam Rivera", "truckNumber": "112", "truckType": "SEMI", "mcId": "11111111-1111-4111-8111-111111111111", "problem": "TRUCK", "loadNumber": "448812", "stoppedAt": "Lincoln, NE" },
+      "fields": {
+        "driverName": { "takes": ["Sam Rivera", "Anne-Marie O’Neil", "J. R. Cole"], "refuses": ["", "Sam", "Sam 5550100"] },
+        "truckNumber": { "takes": ["112", "#112", "Truck 112", "A-7"], "refuses": ["", "12345678901", "1 12", "-"] },
+        "trailerNumber": { "takes": ["", "T-14", "trailer 14"], "refuses": ["T 14 B", "12345678901"] },
+        "phone": { "takes": ["", "(202) 555-0119", "+1 202 555 0119", "555-0119"], "refuses": ["555", "call Sam", "+1 202 555 0119 ext 5", "1234567890123456"] },
+        "loadNumber": { "takes": ["448812", "PO-7"], "refuses": [""] },
+        "stoppedAt": { "takes": ["Lincoln, NE", "lincoln, ne", "68501", "St. Louis, MO"], "refuses": ["", "Lincoln", "Lincoln, XX", "12 Main St, Lincoln, NE", "685"] },
+        "origin": { "takes": ["", "Denver, CO"], "refuses": ["Denver"] },
+        "deliversTo": { "takes": ["", "Chicago, IL"], "refuses": ["Chicago"] },
+        "price": { "takes": ["", "5000", "$5,000.00", "4,870.5", "1000000"], "refuses": ["0", "5k", "5,00", "1.234", "-5", "1000000.01"] },
+        "wholeMiles": { "takes": ["", "1", "1,137", "9999"], "refuses": ["0", "80.5", "10000", "1000 mi"] }
+      }
+    },
+    "report": {
+      "good": { "driverName": "Kai Lund", "truckNumber": "61", "truckType": "SEMI", "mcId": "11111111-1111-4111-8111-111111111111", "problem": "TRUCK", "stoppedAt": "Amarillo, TX" },
+      "fields": {
+        "driverName": { "takes": ["Kai Lund"], "refuses": ["", "Kai"] },
+        "truckNumber": { "takes": ["61", "Truck #61"], "refuses": [""] },
+        "phone": { "takes": ["", "(202) 555-0148"], "refuses": ["call Kai"] },
+        "loadNumber": { "takes": ["", "551907"], "refuses": [] },
+        "stoppedAt": { "takes": ["Amarillo, TX", "79101"], "refuses": ["", "Truck stop, I-40 exit 70"] },
+        "origin": { "takes": ["", "Phoenix, AZ"], "refuses": ["Phoenix"] },
+        "deliversTo": { "takes": ["", "Memphis, TN"], "refuses": ["Memphis"] }
+      }
+    },
+    "priceMiles": {
+      "good": { "price": "$5,000.00", "wholeMiles": "1000", "milesDriven": "500", "stoppedAt": "Lincoln, NE" },
+      "fields": {
+        "price": { "takes": ["", "5000", "1000000"], "refuses": ["0", "cash", "1000001"] },
+        "wholeMiles": { "takes": ["", "1,137"], "refuses": ["0", "10000"] },
+        "milesDriven": { "takes": ["", "0", "412"], "refuses": ["80.5", "-1"] },
+        "stoppedAt": { "takes": ["68501"], "refuses": ["", "Lincoln"] },
+        "origin": { "takes": ["", "Denver, CO"], "refuses": ["Denver"] },
+        "deliversTo": { "takes": ["", "Chicago, IL"], "refuses": ["Chicago"] }
+      }
+    },
+    "asked": {
+      "good": { "driverName": "Jo Kim", "truckNumber": "207", "truckType": "SEMI", "mcId": "11111111-1111-4111-8111-111111111111", "phone": "(202) 555-0127", "answer": "YES" },
+      "fields": {
+        "driverName": { "takes": ["Jo Kim"], "refuses": ["", "Jo"] },
+        "truckNumber": { "takes": ["#207"], "refuses": ["", "2 07"] },
+        "phone": { "takes": ["202-555-0127"], "refuses": ["", "555"] },
+        "place": { "takes": ["", "Omaha, NE"], "refuses": ["Omaha"] },
+        "emptyMiles": { "takes": ["", "0", "80"], "refuses": ["80.5", "10000"] },
+        "pay": { "takes": ["", "3000", "$2,850.50"], "refuses": ["0", "3k", "1000001"] }
+      }
+    },
+    "agreed": {
+      "good": { "pay": "$3,000.00", "expectedAt": "2026-12-29T07:00", "emptyMiles": "80", "emptyRate": "$5.00" },
+      "fields": {
+        "pay": { "takes": ["3000"], "refuses": ["", "0", "3k", "1000001"] },
+        "expectedAt": { "takes": ["2026-12-29T07:00"], "refuses": [""] },
+        "emptyMiles": { "takes": ["", "0", "80"], "refuses": ["80.5"] },
+        "emptyRate": { "takes": ["0", "4.28"], "refuses": ["", "five"] },
+        "keeps": { "takes": ["", "35", "35%", "1", "99"], "refuses": ["0", "100", "12.5", "a third"] }
+      }
+    },
+    "change": {
+      "good": { "phone": "(202) 555-0127", "truckNumber": "207", "pay": "$3,000.00", "expectedAt": "2026-12-29T07:00" },
+      "fields": {
+        "phone": { "takes": ["202-555-0127"], "refuses": ["", "555"] },
+        "truckNumber": { "takes": ["Truck 207"], "refuses": ["", "2 07"] },
+        "pay": { "takes": ["3100"], "refuses": ["", "0"] },
+        "keeps": { "takes": ["", "35"], "refuses": ["0"] }
+      }
+    },
+    "delivered": {
+      "good": { "deliveredAt": "2026-01-02T08:00" },
+      "fields": { "deliveredAt": { "takes": ["2026-01-02T23:59"], "refuses": [""] } }
+    },
+    "notDelivered": {
+      "good": { "reason": "The broker cancelled it", "miles": "200", "pay": "$1,200.00" },
+      "fields": {
+        "reason": { "takes": ["Lost"], "refuses": [""] },
+        "miles": { "takes": ["0", "500"], "refuses": ["80.5", "10000"] },
+        "pay": { "takes": ["0", "1200"], "refuses": ["1k", "1000001"] }
+      }
+    },
+    "stopped": {
+      "good": { "problem": "TRUCK", "stoppedAt": "Des Moines, IA", "miles": "200", "pay": "$1,200.00" },
+      "fields": {
+        "stoppedAt": { "takes": ["50301"], "refuses": ["", "Des Moines"] },
+        "miles": { "takes": ["0", "499"], "refuses": ["", "80.5", "10000"] },
+        "pay": { "takes": ["0", "1200"], "refuses": ["", "1k", "1000001"] }
+      }
+    },
+    "stoppedAgain": {
+      "good": { "problem": "DRIVER", "problemReason": "HOURS", "stoppedAt": "Des Moines, IA", "miles": "700" },
+      "fields": {
+        "problemReason": { "takes": ["HEALTH"], "refuses": [""] },
+        "stoppedAt": { "takes": ["50301"], "refuses": ["", "Des Moines"] },
+        "miles": { "takes": ["500", "999"], "refuses": ["", "80.5"] }
+      }
+    },
+    "continues": {
+      "good": { "expectedAt": "2026-12-29T07:00", "truckNumber": "112" },
+      "fields": {
+        "expectedAt": { "takes": ["2026-12-29T07:00"], "refuses": [""] },
+        "truckNumber": { "takes": ["Truck 112", "A-7"], "refuses": ["", "1 12"] }
+      }
+    },
+    "carrier": {
+      "good": { "carrier": "Granite Haul", "price": "$1,600.00", "expectedAt": "2026-12-29T07:00", "notOurs": "on" },
+      "fields": {
+        "carrier": { "takes": ["Granite Haul, LLC", "7 Hills Freight"], "refuses": [""] },
+        "price": { "takes": ["1600"], "refuses": ["", "0", "1.6k", "1000001"] },
+        "phone": { "takes": ["", "202-555-0166"], "refuses": ["555"] },
+        "expectedAt": { "takes": ["2026-12-29T07:00"], "refuses": [""] }
+      }
+    },
+    "broker": {
+      "good": { "answer": "AGREED", "asked": "$800.00", "agreed": "$500.00", "agreedBy": "Lee Park", "answeredAt": "2026-01-02T08:00" },
+      "fields": {
+        "asked": { "takes": ["", "800.50"], "refuses": ["0", "8h", "1000001"] },
+        "agreed": { "takes": ["500"], "refuses": ["0", "5k", "1000001"] },
+        "agreedBy": { "takes": ["Lee Park", "Lee, night desk"], "refuses": [] },
+        "answeredAt": { "takes": ["2026-01-02T23:59"], "refuses": [] }
+      }
+    },
+    "cost": {
+      "good": { "kind": "TOW", "who": "FIRST", "amount": "$600.00" },
+      "fields": { "amount": { "takes": ["85.50", "1,000"], "refuses": ["0", "6h", "-5", "1000001"] } }
+    },
+    "driverAmounts": {
+      "good": { "miles": "200", "pay": "$1,200.00", "emptyMiles": "80", "emptyRate": "$5.00", "keeps": "35" },
+      "fields": {
+        "miles": { "takes": ["0", "300"], "refuses": ["80.5", "10000"] },
+        "pay": { "takes": ["0", "1200"], "refuses": ["1k", "1000001"] },
+        "emptyMiles": { "takes": ["", "0", "1,000"], "refuses": ["80.5", "10000"] },
+        "emptyRate": { "takes": ["0", "4.28"], "refuses": ["five", "1000001"] },
+        "keeps": { "takes": ["", "1", "35%", "99"], "refuses": ["0", "100", "12.5"] }
+      }
+    },
+    "told": {
+      "good": { "toldAt": "2026-01-02T16:10", "how": "PHONE", "said": "" },
+      "fields": { "toldAt": { "takes": ["2026-01-02T16:10"], "refuses": [""] }, "how": { "takes": ["IN_PERSON", "WRITING"], "refuses": [] }, "said": { "takes": ["Says the parking was not theirs."], "refuses": [] } }
+    }
+  }
+}

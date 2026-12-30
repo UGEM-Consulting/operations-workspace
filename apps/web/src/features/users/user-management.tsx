@@ -27,7 +27,7 @@ import { Box, JustMade, justMade } from './secure-dialogs';
 import { PasswordReadyDialog, type ReadyPassword } from './password-ready-dialog';
 import { ViewAccessFields } from './view-access';
 import { chosenGrants, viewChoice, viewLabel, type ViewChoice, type ViewGrant } from './view-grants';
-const roles = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'DISPATCHER_MANAGER', 'IT_SPECIALIST', 'TEAM_LEAD', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF', 'INSURANCE_CLAIMS_MANAGER', 'VIEWER'];
+const roles = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'DISPATCHER_MANAGER', 'IT_SPECIALIST', 'TEAM_LEAD', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF', 'INSURANCE_CLAIMS_MANAGER', 'RECOVERY_MANAGER', 'VIEWER'];
 // Roles that can be responsible for invitations and applications; losing them (or the account) hands those records over.
 const RESPONSIBLE = ['DISPATCHER_MANAGER', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'];
 interface OpenRecords { invitations: number; applications: number; changes: number; itSetup: number; removals?: number; leave?: number; forwarding?: number; total: number }

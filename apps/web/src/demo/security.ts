@@ -12,7 +12,7 @@ export const DEMO_HISTORY_TABS: Record<string, string[]> = {
   SETTINGS: ['MFA_POLICY_CHANGED', 'GOOGLE_SETTINGS_CHANGED', 'GOOGLE_CONNECTION_ADDED', 'GOOGLE_CONNECTION_KEY_REPLACED', 'GOOGLE_CONNECTION_CHANGED', 'GOOGLE_CONNECTION_REMOVED', 'RC_SETTINGS_CHANGED', 'RC_CONNECTION_ADDED', 'RC_CONNECTION_CHANGED', 'RC_CREDENTIALS_REPLACED', 'RC_CONNECTION_REMOVED', 'GOOGLE_GROUP_CHANGED'],
 };
 // Staff accounts by their place in users(): the everyday administrator, the GM, two dispatch managers, IT, Safety, claims, a team lead, a View only account and a second administrator.
-const [ALEX, JAMIE, CASEY, ROBIN, TAYLOR, DIRECTOR, QUINN, DREW, LEAD, DEVON, JESSE, LEE, REED] = Array.from({ length: 13 }, (_, index) => index);
+const [ALEX, JAMIE, CASEY, ROBIN, TAYLOR, DIRECTOR, QUINN, DREW, RILEY, LEAD, DEVON, JESSE, LEE, REED] = Array.from({ length: 14 }, (_, index) => index);
 type Row = [daysAgo: number, type: string, account: number, actor: number | null, metadata?: Record<string, unknown>];
 const mc = 'Bluebird Logistics', domain = 'bluebird.example.test';
 const ROWS: Row[] = [
@@ -31,7 +31,7 @@ const ROWS: Row[] = [
   [70, 'GOOGLE_CONNECTION_ADDED', REED, REED, { domain }], [75, 'PASSWORD_CHANGED', QUINN, QUINN], [80, 'MFA_DISABLED', QUINN, QUINN], [90, 'GOOGLE_CONNECTION_REMOVED', ALEX, ALEX, { domain: 'cedar.example.test', links: 3 }], [95, 'RC_CONNECTION_REMOVED', ALEX, ALEX, { mc: 'Cedar Line Carriers' }],
   [110, 'STAFF_SIGNATURE_DELETED', CASEY, CASEY], [120, 'GOOGLE_LINKED', REED, REED], [121, 'MFA_ENROLLED', REED, REED], [121.1, 'USER_ROLE_CHANGED', REED, ALEX, { fields: ['role'], from: 'DISPATCHER_MANAGER', to: 'SYSTEM_ADMIN' }], [130, 'USER_ROLE_CHANGED', LEAD, ALEX, { fields: ['memberId'] }],
   [140, 'TRUSTED_DEVICE_ADDED', ROBIN, ROBIN], [141, 'TRUSTED_DEVICE_ADDED', CASEY, CASEY],
-  ...[JAMIE, CASEY, ROBIN, TAYLOR, DIRECTOR, QUINN, DREW, LEAD, DEVON, JESSE, LEE, REED].flatMap((who, index): Row[] => [[200 + index * 13, 'USER_CREATED', who, ALEX, { role: who === REED ? 'DISPATCHER_MANAGER' : who === LEE ? 'SYSTEM_ADMIN' : users()[who].role }], [199.9 + index * 13, 'PASSWORD_CHANGED', who, who]]),
+  ...[JAMIE, CASEY, ROBIN, TAYLOR, DIRECTOR, QUINN, DREW, RILEY, LEAD, DEVON, JESSE, LEE, REED].flatMap((who, index): Row[] => [[200 + index * 13, 'USER_CREATED', who, ALEX, { role: who === REED ? 'DISPATCHER_MANAGER' : who === LEE ? 'SYSTEM_ADMIN' : users()[who].role }], [199.9 + index * 13, 'PASSWORD_CHANGED', who, who]]),
   // Sign-ins on trusted devices: most of a real history.
   ...Array.from({ length: 56 }, (_, index): Row => { const who = [ROBIN, CASEY, LEAD, QUINN][index % 4]; return [0.5 + index * 2.4, 'TRUSTED_DEVICE_USED', who, who]; }),
 ];

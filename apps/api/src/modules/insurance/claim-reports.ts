@@ -20,6 +20,7 @@ import { claimFileKey, LINK_SECONDS, reportPhotoKey, reportVideoKey, StorageServ
 import { sha256 } from '../documents/images';
 import { continueEarlier, forgetMessages, hasAccidentSteps, readSettings, reportNumber } from '../updates/claim-intake';
 import { releaseDraft, reserveTranslate, translateState } from '../updates/claude';
+import { isRecoveryChat, recoveryChatSql } from '../updates/groups';
 import { KYRGYZ_CHECKED, type ReportLang } from '../updates/language';
 import { checkedKeywords, MAX_KEYWORD_LENGTH, MAX_KEYWORDS } from '../updates/keywords';
 import { MAX_TELEGRAM_PDF_BYTES, MAX_TELEGRAM_VIDEO_BYTES, TelegramClient, TelegramError } from '../updates/telegram.client';
@@ -532,6 +533,8 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    -- Section 66: the language learned from the driver (driver groups only), shown, never picked; never on Safety's pages.
    CASE WHEN g.purpose = 'DRIVER' THEN g.language END AS language, CASE WHEN g.purpose = 'DRIVER' THEN g."languageAt" END AS "languageAt",
    (SELECT count(*)::int FROM claim_reports r WHERE r."chatId" = g.id) AS reports FROM claim_chats g LEFT JOIN mcs m ON m.id = g."mcId" LEFT JOIN claim_chats e ON e.id = g."continuesFromId" LEFT JOIN claim_chats l ON l.id = g."looksLikeId"
+   -- Never the Load recovery group (section 98): nothing written there is read, so there is nothing to turn on.
+   WHERE NOT ${recoveryChatSql('g."chatId"')}
    ORDER BY (g.enabled AND g.purpose = 'DRIVER' AND g."confirmedAt" IS NULL) DESC, g."leftAt" IS NOT NULL, lower(g.title)`);
   const [settings] = await this.db.query(`SELECT keywords, "keywordsOn", "autoDriverGroups", "driverPattern", "askKeyword", "askKind", "askFollowUp", "showStatus", "pinOn", "pinText", "accidentSteps", "photoLists",
    "languageWords", version FROM claim_settings WHERE id = 1`);
@@ -540,11 +543,17 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   const mcs = await this.db.query(`SELECT id, name FROM mcs WHERE "archivedAt" IS NULL OR id IN (SELECT "mcId" FROM claim_chats WHERE "mcId" IS NOT NULL) ORDER BY lower(name)`);
   return { chats, settings, mcs, telegramEnabled: this.telegram.enabled, botUsername: this.telegram.botUsername };
  }
+ /** Section 98: the Load recovery group never has claim reports. The page doesn't list it, but one opened before it was linked may. */
+ private async refuseRecoveryGroup(q: Pick<EntityManager, 'query'>, id: string) {
+  const [chat]: { chatId: string }[] = await q.query(`SELECT "chatId" FROM claim_chats WHERE id = $1`, [id]);
+  if (chat && await isRecoveryChat(q, chat.chatId)) throw new BadRequestException('This is the Load recovery group now, so it can’t send claim reports. Reload the page.');
+ }
  /** Turns a group on or off and says whose it is. Confirming a driver group records who confirmed it; reports keep who it was then. */
  async updateChat(user: User, id: string, dto: ClaimChatDto) {
   requireClaims(user);
   const purpose = dto.purpose ?? null;
   if (dto.enabled && !purpose) throw new BadRequestException('Say whether this group is for one driver or something else.');
+  if (dto.enabled) await this.refuseRecoveryGroup(this.db, id);
   // Picked from Safety (section 57): an approved or cleared driver, or the one already linked; their name, and their truck when none is given, come from Safety.
   if (purpose === 'DRIVER' && dto.driverId) {
    const [picked]: { name: string; truck: string | null }[] = await this.db.query(`SELECT d."firstName" || ' ' || d."lastName" AS name,
@@ -590,6 +599,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    if (chat?.looksLikeId) await em.query(`SELECT 1 FROM claim_chats WHERE id = $1 FOR UPDATE`, [chat.looksLikeId]);
    if (!chat) throw new NotFoundException();
    if (chat.version !== version) throw new ConflictException('This group changed since you opened it. Reload the page and try again.');
+   await this.refuseRecoveryGroup(em, id);
    if (!chat.looksLikeId || chat.leftAt) throw new BadRequestException('This group isn’t waiting to continue an earlier one.');
    // Read after the earlier group's lock (a new statement sees a continue that committed while waiting for it).
    // Still true: left within 90 days and named like this group now (it may have been renamed since it was marked).
@@ -638,8 +648,9 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    // on them are in this chat, not the earlier one the bot left: forgotten, as on an upgrade.
    await forgetMessages(em, id, chat.continuesFromId);
    await em.query(`UPDATE claim_reports SET "chatId" = $2, "movedFromChatId" = NULL, version = version + 1 WHERE "chatId" = $1 AND "movedFromChatId" = $2`, [id, chat.continuesFromId]);
-   // The earlier record, turned off when this one continued it, is on for claims again as it was (this group copied that setting).
-   await em.query(`UPDATE claim_chats o SET enabled = n.enabled, version = o.version + 1, "updatedAt" = now() FROM claim_chats n WHERE o.id = $1 AND n.id = $2`, [chat.continuesFromId, id]);
+   // The earlier record, turned off when this one continued it, is on for claims again as it was (this group copied that setting), but never
+   // when it is the Load recovery group now (section 98).
+   await em.query(`UPDATE claim_chats o SET enabled = n.enabled AND NOT ${recoveryChatSql('o."chatId"')}, version = o.version + 1, "updatedAt" = now() FROM claim_chats n WHERE o.id = $1 AND n.id = $2`, [chat.continuesFromId, id]);
    const [row] = await updatedRows(em, `UPDATE claim_chats SET enabled = false, purpose = NULL, "driverName" = NULL, "driverId" = NULL, "truckNumber" = NULL, "mcId" = NULL, "autoEnabled" = false,
     "confirmedAt" = NULL, "confirmedBy" = NULL, "continuesFromId" = NULL, "continuedAt" = NULL,
     -- Section 66: the language copied from the earlier group (and whose messages it counted) goes too; this group learns its own.

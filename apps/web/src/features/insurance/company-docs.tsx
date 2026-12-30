@@ -19,8 +19,8 @@ import { PageCrumb } from '@/components/shell-context';
 import { PageHeader } from '@/components/workspace-ui';
 import { ViewDocumentButton } from '@/features/documents/document-modal';
 import { imageForUpload, PhotoError } from '@/features/onboarding/photo';
-import { downloadBlob } from '@/features/documents/pdf';
-import { errorMessage, mutate, responseError } from '@/lib/client-api';
+import { DownloadButton } from '@/features/documents/download-button';
+import { errorMessage, mutate } from '@/lib/client-api';
 import { fileToBase64, MAX_PDF_BYTES } from '@/lib/files';
 import { ExpiringBadge, ExpiryWords } from './expiry';
 import { documentNames, documentStates, readable, type CompanyDocsList, type McDocument, type McDocumentKind, type McDocumentsDetail, type McDocumentSlot } from './types';
@@ -29,36 +29,6 @@ const fileUrl = (id: string) => `/api/backend/company-documents/${id}/file`;
 const downloadPath = (id: string) => `company-documents/${id}/download`;
 const packetPath = (mcId: string) => `company-documents/mcs/${mcId}/packet`;
 
-/** The name the API gives the file (Content-Disposition), else the fallback. */
-function fileName(response: Response, fallback: string) {
-  const header = response.headers.get('content-disposition') ?? '';
-  const star = /filename\*=UTF-8''([^;]+)/i.exec(header)?.[1], plain = /filename="?([^";]+)"?/i.exec(header)?.[1];
-  try { return star ? decodeURIComponent(star) : plain ?? fallback; } catch { return plain ?? fallback; }
-}
-/**
- * Download and Carrier packet. The file is fetched first and saved only when it is a PDF, so a refusal (too many downloads,
- * a document replaced meanwhile) shows as a message instead of being saved as the document.
- */
-function DownloadButton({ path, name, size, variant, children }: { path: string; name: string; size?: 'sm'; variant?: 'ghost' | 'outline'; children: React.ReactNode }) {
-  const toast = useToast();
-  const [pending, setPending] = useState(false);
-  async function download() {
-    if (pending) return;
-    setPending(true);
-    try {
-      const response = await fetch(`/api/backend/${path}`, { credentials: 'same-origin' });
-      const type = response.headers.get('content-type') ?? '';
-      if (!response.ok) {
-        const json = type.includes('application/json');
-        throw responseError(path, response.status, json ? await response.json().catch(() => null) : null, json);
-      }
-      if (!type.includes('application/pdf')) throw new Error('not a PDF');
-      downloadBlob(await response.blob(), fileName(response, name));
-    } catch (failure) { toast({ tone: 'danger', title: 'Not downloaded', description: errorMessage(failure, 'The file couldn’t be downloaded. Try again.') }); }
-    finally { setPending(false); }
-  }
-  return <Button type="button" size={size} variant={variant} disabled={pending} onClick={() => void download()}>{children}{pending ? <span className="sr-only"> (preparing)</span> : null}</Button>;
-}
 function StateBadge({ slot }: { slot: McDocumentSlot }) {
   // An expiring COI says when ("Expires in 2 days"), not only that it will.
   if (slot.state === 'EXPIRING' && slot.current?.expiresOn) return <ExpiringBadge expiresOn={slot.current.expiresOn} />;
