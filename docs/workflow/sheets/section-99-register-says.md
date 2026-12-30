@@ -287,6 +287,15 @@ Each goes through review, dev, staging and main on its own.
    - The search looks for accounts that aren't in the workspace when the open list has no match, whatever another tab holds.
    - A number nobody has that is on in two MCs' RingCentral accounts is one row, In two accounts, on Compared with RingCentral. It is not in the card or the search.
 6. **One person's accounts** (1 to 2 days): the window, opened from a name.
+   **As built** (Dec 30, 2026):
+   - The API says who everyone the register names is (`says.people`, register-says/register-people.ts): name, position, company, status, last day, open setup and open removal. The window's rows are the ones the page already has.
+   - Names under Held by open it, and so do the names on Load boards. The "Used by" line stays plain text. For an administrator a name used to lead to the person's page; Open their page in the window does that now.
+   - The order: their own accounts, then those at other companies, then what they share, then load board seats. A RingCentral user of theirs with no record is among their own.
+   - A shared account says who holds it: "Company email · Shared with them · held by Jordan Vale". An email kept open for them says so.
+   - With both an open removal and an open setup, the window has Open removal.
+   - A support or updater is at the company of the team or dispatcher they help. Someone who left shows their last day instead of a company.
+   - The window is wider than drawn (720px), so an email isn't cut in two.
+   - "Nothing recorded yet." is built, but a name on the register always has something: it is first seen with slice 7's People tab, which also adds everyone the register doesn't name.
 7. **People** (1 to 2 days): the tab, and No email or number.
 8. **Records it now catches** (1 to 2 days): sign-ins with the email of someone who left, replaced accounts, turned off early. The compare pages list an account that is on although a finished removal lists it, before the last day too.
 

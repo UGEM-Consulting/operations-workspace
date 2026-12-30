@@ -79,11 +79,17 @@ export function withoutMailbox(account: Account): { says: string; then: string }
   }
 }
 export const tabOf = (account: Pick<Account, 'kind'>) => account.kind === 'EMAIL' ? 'Company emails' : 'RingCentral numbers';
+/** "Left Dec 19": a last day in another year shows its year; one that isn't known is only "Left". */
+export const leftOnWords = (leftOn: string | null | undefined, year = new Date().getFullYear()) => `Left${leftOn ? ` ${dayLabel(leftOn, !leftOn.startsWith(String(year)))}` : ''}`;
+/** Where it is recorded for them. */
+export function sourceWords(holder: Holder, heldBy: Account['heldBy']): string {
+  const openSetup = heldBy?.fix === 'SETUP' && heldBy.people.some(person => person.memberId === holder.memberId);
+  return holder.sources.map(source => source === 'IT' && openSetup ? 'IT setup, open' : SOURCE[source] ?? 'Recorded').join(', ');
+}
 /** "Left Dec 19 · IT setup": the line under a holder's name; a last day in another year shows its year. */
 export function heldWords(holder: Holder, { state, heldBy }: Pick<Account, 'state' | 'heldBy'>, year = new Date().getFullYear()): string {
-  const openSetup = heldBy?.fix === 'SETUP' && heldBy.people.some(person => person.memberId === holder.memberId);
-  const left = holder.status === 'LEFT' ? `Left${holder.leftOn ? ` ${dayLabel(holder.leftOn, !holder.leftOn.startsWith(String(year)))}` : ''}${holder.closed && state !== 'CLOSED' ? ', IT removed access' : ''}` : '';
-  return [left, holder.sources.map(source => source === 'IT' && openSetup ? 'IT setup, open' : SOURCE[source] ?? 'Recorded').join(', ')].filter(Boolean).join(' · ');
+  const left = holder.status === 'LEFT' ? `${leftOnWords(holder.leftOn, year)}${holder.closed && state !== 'CLOSED' ? ', IT removed access' : ''}` : '';
+  return [left, sourceWords(holder, heldBy)].filter(Boolean).join(' · ');
 }
 /** "Also used by …", or "Used by …" with no holder. */
 export const usedWords = (account: Account) => account.users.length ? `${account.holders.length ? 'Also used' : 'Used'} by ${account.users.map(user => user.name).join(', ')}` : null;

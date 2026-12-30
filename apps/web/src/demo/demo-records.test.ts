@@ -296,6 +296,10 @@ describe('live demo records', () => {
       for (const id of says.lists[1].rows.filter(row => row.type === 'ACCOUNT').map(row => row.id)) assert.ok(by.get(id)?.unread, id);
       assert.equal(list.canOpenMember, role === 'SYSTEM_ADMIN');
       // Slice 5: these three are optional for an older API, so the schema alone would let a broken one pass.
+      // Slice 6: every name on the register opens a window, someone who left, a support and an open setup among them.
+      const people = new Map(says.people!.map(one => [one.memberId, one])), named = [...list.accounts.flatMap(account => [...account.holders, ...account.users, ...(account.keptFor ?? [])]), ...list.seats, ...says.extras];
+      for (const one of named) assert.ok(people.has(one.memberId!), one.name);
+      assert.ok(says.people!.some(one => one.leftOn && one.removalId) && says.people!.some(one => one.position === 'SUPPORT' && one.company) && says.people!.some(one => one.setupId));
       const { companies, places, outside } = says; assert.ok(companies && places && outside);
       const keys = new Set(companies.map(company => company.key));
       for (const key of [...places.flatMap(place => place.companies), ...outside.map(one => one.company)]) assert.ok(keys.has(key), key);
