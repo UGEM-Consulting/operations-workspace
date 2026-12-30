@@ -42,7 +42,7 @@ export function rowsReader(data: AccountsRegister, says: RegisterSays): (memberI
     }
     const extras = says.extras.filter(extra => extra.memberId === memberId).map((extra): PersonRow => { const row = extraRow(extra); return { row, value: showNumber(extra), kind: 'RingCentral number', flagged: flagged.has(row.id) }; });
     const seats = data.seats.filter(seat => seat.memberId === memberId).map((seat): PersonRow => {
-      const board = data.boards.find(one => one.id === seat.accountId), row = seatRow(seat, board);
+      const board = data.boards.find(one => one.id === seat.accountId), row = seatRow(seat, board, says);
       return { row, value: board?.name ?? 'A load board account', kind: `Load board seat · signs in with ${seat.signInEmail}`, flagged: flagged.has(row.id) };
     });
     return [...own, ...extras, ...elsewhere, ...shared, ...seats];

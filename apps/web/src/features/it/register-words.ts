@@ -19,6 +19,7 @@ export const kindWords = (kind: string) => kind === 'EMAIL' ? 'Company email' : 
 export const owned = (kind: string) => kind === 'NUMBER' ? 'company line' : 'company mailbox';
 export const stateOf = (account: Account): { label: string; tone: StatusTone } => {
   if (account.heldBy) return { label: `Held by ${account.heldBy.count} people`, tone: 'warning' };
+  if (account.aside) return { label: account.aside.why === 'REPLACED' ? 'Replaced' : 'Turned off by IT', tone: 'neutral' };
   const [label, tone] = STATE[account.state] ?? ['Recorded', 'neutral' as const];
   return { label: account.state === 'MAILBOX' && account.kind === 'NUMBER' ? 'Company line' : label, tone };
 };
@@ -34,6 +35,7 @@ const recordedBy = (what: string, closure: Account['closure']) => `${what}${clos
 /** Why a row is in its state; nothing when the state says it all, or from an API that sends no reason. */
 export function whyWords(account: Account): string | null {
   if (account.heldBy) return heldByWords(account.heldBy);
+  if (account.aside) return asideWords(account, account.aside);
   switch (account.reason) {
     case 'ON_REMOVAL': return 'On their open removal.';
     case 'NOT_ON_REMOVAL': return 'Their open removal doesn’t list it.';
@@ -53,6 +55,13 @@ export function whyWords(account: Account): string | null {
     default: return null;
   }
 }
+/** Section 99, slice 8: whose main one it isn't now, and which is; or that a finished removal lists it, and when they leave. lists: how the removal is named first. */
+export function asideWords(account: Pick<Account, 'kind'>, { why, people }: NonNullable<Account['aside']>, lists = 'On IT’s finished removal.', today = new Date().toLocaleDateString('en-CA')): string {
+  if (why === 'REPLACED') return people.map(({ name, main }) => `Not ${whose(name.split(' ')[0])} main ${account.kind === 'EMAIL' ? 'email' : 'number'} now${main ? `: ${showAccount({ kind: account.kind, value: main })} is` : ''}.`).join(' ');
+  return [lists, ...people.flatMap(({ name, lastDay }) => lastDay ? `${people.length > 1 ? whose(name.split(' ')[0]) : 'Their'} last day ${lastDay < today ? 'was' : 'is'} ${dayLabel(lastDay, !lastDay.startsWith(today.slice(0, 4)))}.` : [])].join(' ');
+}
+/** Whose accounts a count is of; leaving: how many of them are of someone who hasn't left yet (an older API doesn't say). */
+export const whoWords = (count: number, leaving = 0) => !leaving ? count === 1 ? 'someone who left' : 'people who left' : leaving < count ? 'people who left or are leaving' : count === 1 ? 'someone who is leaving' : 'people who are leaving';
 /** Two people here have it on their own records: who corrects it, and where. */
 function heldByWords({ fix, count, people }: NonNullable<Account['heldBy']>): string | null {
   const [first, ...more] = people;

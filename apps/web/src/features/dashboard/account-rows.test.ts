@@ -22,5 +22,6 @@ describe('accounts of people who left, in Needs you (section 99 slice 4)', () =>
     assert.equal(await leftAccounts(async () => 'OLDER', async () => null), null); assert.equal(await leftAccounts(async () => null, status), null);
     assert.deepEqual(await leftAccounts(async () => ({ google: 1, ringcentral: 0, byHand: 3 }), status), { google: 1, ringcentral: 0, byHand: 3 }); assert.equal(asked, 1);
   });
+  it('says who hasn’t left yet', () => assert.deepEqual(accountRows({ google: 1, ringcentral: 3, byHand: 0, leaving: { google: 1, ringcentral: 1 } }).on.map(row => row.title), ['1 Google account still active for someone who is leaving', '3 numbers still enabled in RingCentral for people who left or are leaving']));
   it('has no row for nothing', () => assert.deepEqual(accountRows({ google: 0, ringcentral: 0, byHand: 0 }), { on: [], byHand: [] }));
 });

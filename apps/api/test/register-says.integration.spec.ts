@@ -47,11 +47,12 @@ integration('The register with what Google and RingCentral say (disposable Postg
   const clear = async () => {
     await db.query(`DELETE FROM it_onboarding_tasks WHERE "requestId" IN (SELECT id FROM it_onboarding_requests WHERE "memberId" IN (SELECT id FROM dispatch_members WHERE "lastName" = '${LAST}'))`);
     const ours = `SELECT id FROM dispatch_members WHERE "lastName" = '${LAST}'`;
-    for (const table of ['it_onboarding_requests', 'it_removal_requests', 'member_shared_accounts', 'member_company_accounts', 'member_load_board_seats', 'existing_member_records']) await db.query(`DELETE FROM ${table} WHERE "memberId" IN (${ours})`);
+    await db.query(`DELETE FROM it_account_tasks WHERE "requestId" IN (SELECT id FROM it_account_requests WHERE "memberId" IN (${ours}))`);
+    for (const table of ['it_onboarding_requests', 'it_removal_requests', 'member_shared_accounts', 'member_company_accounts', 'member_load_board_seats', 'existing_member_records', 'it_account_requests', 'member_notices']) await db.query(`DELETE FROM ${table} WHERE "memberId" IN (${ours})`);
     await db.query(`DELETE FROM dispatch_events WHERE "memberId" IN (${ours})`);
     await db.query(`DELETE FROM dispatch_members WHERE "lastName" = '${LAST}'`); await db.query(`DELETE FROM load_board_accounts WHERE name LIKE '${LAST}%'`); await db.query(`DELETE FROM rc_connections WHERE id = '${OTHER}'`);
     await db.query(`DELETE FROM company_mailboxes WHERE "valueKey" LIKE '55501001%' OR "valueKey" LIKE '%@${DOMAIN}'`); await db.query(`DELETE FROM account_closures WHERE "valueKey" LIKE '55501001%' OR "valueKey" LIKE '%@${DOMAIN}'`);
-    if (admin.id) await db.query(`DELETE FROM list_events WHERE list = 'ACCOUNT_CLOSED' AND "actorId" = $1`, [admin.id]);
+    if (admin.id) await db.query(`DELETE FROM list_events WHERE list IN ('ACCOUNT_CLOSED', 'COMPANY_MAILBOX') AND "actorId" = $1`, [admin.id]);
     for (const table of ['google_known', 'google_directory_users', 'google_missed', 'rc_directory_users', 'rc_numbers', 'rc_known']) await db.query(`DELETE FROM ${table}`);
   };
   beforeEach(async () => {
@@ -84,6 +85,8 @@ integration('The register with what Google and RingCentral say (disposable Postg
   const checksOff = async () => { const [{ version }] = await db.query(`SELECT version FROM rc_connections WHERE id = $1`, [HOME]); await connections.update(admin, HOME, { version, checksOn: false }); };
   const removal = async (memberId: string, email: string, done: boolean, number: string | null = null) => (await db.query(`INSERT INTO it_removal_requests ("memberId","managerId","createdBy",profile,"emailAfter","dueOn","completedAt","ringCentralOff") VALUES ($1,$2,$2,$3,'SUSPEND',current_date,CASE WHEN $4 THEN now() - interval '1 day' END,$5) RETURNING id`,
     [memberId, admin.id, JSON.stringify({ companyEmail: `${email}@${DOMAIN}`, ...(number ? { ringCentralNumber: number } : {}) }), done, number ? '{USER,SMS,INBOUND_RECORDING,OUTBOUND_RECORDING}' : '{}']))[0].id as string;
+  /** Every finished removal of theirs is reversed, as Bring back does it. */
+  const reversed = () => db.query(`UPDATE it_removal_requests SET "cancelledAt" = now(), "reversedAt" = now() WHERE "completedAt" IS NOT NULL AND "memberId" IN (SELECT id FROM dispatch_members WHERE "lastName" = '${LAST}')`);
   const email = (name: string) => `EMAIL:${name}@${DOMAIN}`;
   /** Only this suite's rows: the shared test database may hold other suites' people. */
   const answer = async (user = admin) => {
@@ -116,7 +119,7 @@ integration('The register with what Google and RingCentral say (disposable Postg
     const compared = [...(await google.compare(admin)).rows.filter(row => row.kind === 'LEFT_ACTIVE').map(row => `EMAIL:${row.email}`), ...(await rc.compare(admin)).rows.filter(row => row.kind === 'LEFT_ENABLED').map(row => row.key)].filter(id => id.includes(DOMAIN) || id.startsWith('5550100') || id.startsWith('62'));
     // And the home page counts what each page then lists.
     const home = await says.needsYou(admin), leftEnabled = (await rc.compare(admin)).rows.filter(row => row.kind === 'LEFT_ENABLED' && !row.known).length;
-    expect(home).toEqual({ google: (await google.compare(admin)).rows.filter(row => row.kind === 'LEFT_ACTIVE' && !row.known).length, ringcentral: leftEnabled, byHand: (await answer()).lists.find(entry => entry.key === 'BY_HAND')?.rows.length ?? 0 });
+    expect(home).toEqual({ google: (await google.compare(admin)).rows.filter(row => row.kind === 'LEFT_ACTIVE' && !row.known).length, ringcentral: leftEnabled, byHand: (await answer()).lists.find(entry => entry.key === 'BY_HAND')?.rows.length ?? 0, leaving: { google: 0, ringcentral: 0 } });
     // Casey twice (a second number), and Noa's own user once.
     expect((await rc.status(admin)).leftEnabled).toBe(leftEnabled); expect(leftEnabled).toBeGreaterThanOrEqual(3); expect(home.google).toBeGreaterThanOrEqual(2);
     // Each by the account it is: an extra by its row there, a number by its digits, an own user by its number's row.
@@ -187,7 +190,7 @@ integration('The register with what Google and RingCentral say (disposable Postg
     await person('Drew', { number: '(555) 010-0145' }); await inRc('6202', 'drew', 'Disabled', '5550100145');
     const normal = await answer(); expect(normal.extras).toHaveLength(1);
     const seen = await answer({ ...admin, emergency: true } as User);
-    const home = await says.needsYou(admin); expect(home.ringcentral).toBeGreaterThanOrEqual(2); expect(await says.needsYou({ ...admin, emergency: true } as User)).toEqual({ google: home.google, ringcentral: 0, byHand: seen.counts.byHand });
+    const home = await says.needsYou(admin); expect(home.ringcentral).toBeGreaterThanOrEqual(2); expect(await says.needsYou({ ...admin, emergency: true } as User)).toEqual({ google: home.google, ringcentral: 0, byHand: seen.counts.byHand, leaving: { google: 0, ringcentral: 0 } });
     expect(seen.line('NUMBER:5550100144')).toEqual(expect.objectContaining({ list: 'NUMBERS_OPEN', state: null, read: null, unread: null, known: null, account: null, button: null, menu: [] }));
     expect(seen.line(email('casey'))).toMatchObject({ list: 'STILL_ON', button: 'COMPARE', menu: [] }); expect(seen.extras).toEqual([]);
     expect([...seen.reads, ...seen.exceptions].map(one => one.service)).not.toContain('RINGCENTRAL'); expect(seen.list.canChange).toBe(false);
@@ -232,7 +235,9 @@ integration('The register with what Google and RingCentral say (disposable Postg
       const home = await says.needsYou(admin); expect(home.ringcentral).toBe(0); expect(home.byHand).toBeGreaterThan(0);
       const { extras, rows, counts } = await answer(); expect(rows.STILL_ON).toBeUndefined(); expect(counts.stillOn).toBe(0);
       expect(rows.BY_HAND).toContain(`EXTRA:${HOME}:5550100199`); expect(extras).toEqual([expect.objectContaining({ why: 'NO_RECORD', extension: null, unread: { why: 'CHECKS_OFF', mcName: 'Aspen Regsays', service: 'RINGCENTRAL', since: null } })]);
-      await db.query(`UPDATE dispatch_members SET status = 'ACTIVE', "leftAt" = NULL WHERE "firstName" = 'Casey' AND "lastName" = '${LAST}'`); await reads.tick(); expect(await kept()).toEqual([]);
+      await db.query(`UPDATE dispatch_members SET status = 'ACTIVE', "leftAt" = NULL WHERE "firstName" = 'Casey' AND "lastName" = '${LAST}'`);
+      // Back, as Bring back does it: their finished removal is reversed. While it stands, the user is kept (slice 8).
+      await reads.tick(); expect(await kept()).toHaveLength(1); await reversed(); await reads.tick(); expect(await kept()).toEqual([]);
     });
     it('says when it was only their own user, not the number', async () => {
       await db.query(`DELETE FROM rc_numbers WHERE "numberKey" = '5550100144'`); expect((await answer()).line('NUMBER:5550100144')).toMatchObject({ state: 'ON', ownSeen: false, read: { ownUser: { extension: '201' } } });
@@ -417,12 +422,12 @@ integration('The register with what Google and RingCentral say (disposable Postg
     });
     it('removing Google’s connection: one a finished removal lists shows as Off after it, and the window says so', async () => {
       await inBoth(); const told = await proves('GOOGLE', true, removeGoogle);
-      expect(told.counts).toEqual({ stillOn: 3, off: 1, someoneElse: 1, byHand: 4, untilRead: 0 });
+      expect(told.counts).toEqual({ stillOn: 3, leaving: 0, off: 1, someoneElse: 1, byHand: 4, untilRead: 0 });
       expect(rowOf(told, `casey@${DOMAIN}`)).toMatchObject({ why: 'REMOVAL', after: 'OFF' }); expect(rowOf(told, `robin@${DOMAIN}`)).toMatchObject({ after: 'BY_HAND' }); expect(rowOf(told, `drew@${DOMAIN}`)).toMatchObject({ after: 'BY_HAND' });
     });
     it('RingCentral’s checks off, also a leaver’s own user and one with no record', async () => {
       await inBoth(); const told = await proves('RINGCENTRAL', false, checksOff);
-      expect(told.counts).toEqual({ stillOn: 4, off: 1, someoneElse: 1, byHand: 6, untilRead: 1 }); expect(rowOf(told, '(555) 010-0145')).toMatchObject({ ownUser: true, after: 'BY_HAND' });
+      expect(told.counts).toEqual({ stillOn: 4, leaving: 0, off: 1, someoneElse: 1, byHand: 6, untilRead: 1 }); expect(rowOf(told, '(555) 010-0145')).toMatchObject({ ownUser: true, after: 'BY_HAND' });
       expect(JSON.stringify(told)).not.toMatch(/Name in RingCentral|@/);
     });
     it('removing RingCentral’s connection: a user only it had leaves the register', async () => {
@@ -463,7 +468,7 @@ integration('The register with what Google and RingCentral say (disposable Postg
       for (const [service, id, how] of [['google', 'main', 'remove'], ['ringcentral', 'main', 'checks'], ['google', 'not-an-id', 'checks'], ['dat', HOME, 'checks'], ['google', connection, 'other']]) expect(() => controller.turningOff(req, service, id, how)).toThrow();
     });
     it('names the first 5 and counts the rest, dates an old read, and has nothing to say of an account nobody left', async () => {
-      expect(await says.turningOff(admin, 'GOOGLE', connection, false)).toEqual({ stillOn: [], counts: { stillOn: 0, off: 0, someoneElse: 0, byHand: 0, untilRead: 0 }, since: null });
+      expect(await says.turningOff(admin, 'GOOGLE', connection, false)).toEqual({ stillOn: [], counts: { stillOn: 0, leaving: 0, off: 0, someoneElse: 0, byHand: 0, untilRead: 0 }, since: null });
       for (const name of ['Ash', 'Bay', 'Cam', 'Dee', 'Eli', 'Fay']) { await person(name, { leftDays: 40 }); await inGoogle(name.toLowerCase()); }
       await db.query(`UPDATE google_directory_users SET "readAt" = now() - interval '19 days'`); await db.query(`UPDATE google_connections SET "lastGoodReadAt" = now() - interval '19 days' WHERE id = $1`, [connection]);
       const told = await says.turningOff(admin, 'GOOGLE', connection, false); expect(told.stillOn).toHaveLength(5); expect(told.counts).toMatchObject({ stillOn: 6, byHand: 6 }); expect(Date.now() - told.since!.getTime()).toBeGreaterThan(18 * 86_400_000);
@@ -482,8 +487,9 @@ integration('The register with what Google and RingCentral say (disposable Postg
     for (const [who, address] of [[casey, 'casey.board'], [riley, 'casey'], [kai, 'kai.board']]) await db.query(`INSERT INTO member_load_board_seats ("memberId","accountId","signInEmail","startedAt") VALUES ($1,$2,$3,now() - interval '5 days')`, [who, board.id, `${address}@${DOMAIN}`]);
     const found = await answer(), seat = found.list.seats.find(one => one.memberId === casey)!;
     expect(found.lists.find(entry => entry.key === 'BY_HAND')!.rows.filter(row => row.id === seat.id || row.id.includes('drew@lakeside'))).toEqual([{ type: 'SEAT', id: seat.id }, { type: 'ACCOUNT', id: 'EMAIL:drew@lakeside.example.test' }]);
-    expect(found.rows.FIX).toEqual([email('desk'), board.id]); expect(found.line(email('casey'))!.signsIn).toEqual([{ name: `Riley ${LAST}`, board: `${LAST} DAT` }]);
-    expect(found.counts).toEqual({ ...before, stillOn: before.stillOn + 1, byHand: before.byHand + 2, fix: before.fix + 2 });
+    // Riley signs in with the email of Casey, who left (slice 8).
+    expect(found.rows.FIX).toEqual([email('desk'), board.id, found.list.seats.find(one => one.memberId === riley)!.id]); expect(found.line(email('casey'))!.signsIn).toEqual([{ name: `Riley ${LAST}`, board: `${LAST} DAT` }]);
+    expect(found.counts).toEqual({ ...before, stillOn: before.stillOn + 1, byHand: before.byHand + 2, fix: before.fix + 3 });
     // On the home page a seat counts as one to check; two holders and seats over the number never do.
     expect(await says.needsYou(admin)).toEqual({ ...homeBefore, google: homeBefore.google + 1, byHand: homeBefore.byHand + 2 });
     const row = (await google.compare(admin)).rows.find(one => one.email === `casey@${DOMAIN}`)! as { email: string; fingerprint?: string; seen?: string };
@@ -586,8 +592,8 @@ integration('The register with what Google and RingCentral say (disposable Postg
       const open = await removal(casey, 'casey', false), setup = (await db.query(`INSERT INTO it_onboarding_requests (purpose,"memberId","managerId","requestedBy",profile,"companyEmail") VALUES ('RESTORE',$1,$3,$3,'{}',$2) RETURNING id`, [noa, `noa@${DOMAIN}`, admin.id]))[0].id;
       const { people } = await answer(), of = (id: string) => people.find(one => one.memberId === id), here = { status: 'ACTIVE', leftOn: null, setupId: null, removalId: null };
       const mc = (await db.query('SELECT "mcId" FROM rc_connections WHERE id = $1', [HOME]))[0].mcId, row = (name: string) => `EMAIL:${name}@${DOMAIN}`;
-      expect(of(casey)).toEqual({ memberId: casey, name: `Casey ${LAST}`, position: 'DISPATCHER', company: null, status: 'LEFT', leftOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), setupId: null, removalId: open, companyKey: null, email: row('casey'), number: null, missing: [] });
-      expect(of(riley)).toEqual({ ...here, memberId: riley, name: `Riley ${LAST}`, position: 'DISPATCHER', company: 'Aspen Regsays', companyKey: mc, email: row('riley'), number: null, missing: ['NUMBER'] });
+      expect(of(casey)).toEqual({ memberId: casey, name: `Casey ${LAST}`, position: 'DISPATCHER', company: null, status: 'LEFT', leftOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), setupId: null, removalId: open, companyKey: null, email: row('casey'), number: null, missing: [], coming: [] });
+      expect(of(riley)).toEqual({ ...here, memberId: riley, name: `Riley ${LAST}`, position: 'DISPATCHER', company: 'Aspen Regsays', companyKey: mc, email: row('riley'), number: null, missing: ['NUMBER'], coming: [] });
       // The same place IT's removals read, wherever both have one.
       for (const id of [riley, sam, uma]) expect((await memberPlace(db.manager, id)).mcName).toBe(of(id)!.company);
       for (const id of [kai, pat]) expect(['No MC yet', null]).toContain((await memberPlace(db.manager, id)).mcName);
@@ -642,7 +648,100 @@ integration('The register with what Google and RingCentral say (disposable Postg
     it('answers nothing personal of them', async () => {
       const casey = await person('Casey'); await db.query(`UPDATE existing_member_records SET "personalEmail" = $2, "personalPhone" = '(555) 010-0777' WHERE "memberId" = $1`, [casey, SECRET]);
       const { people } = await answer();
-      expect(Object.keys(people.find(one => one.memberId === casey)!).sort()).toEqual(['company', 'companyKey', 'email', 'leftOn', 'memberId', 'missing', 'name', 'number', 'position', 'removalId', 'setupId', 'status']); expect(JSON.stringify(people)).not.toMatch(/never\.shown|0777/);
+      expect(Object.keys(people.find(one => one.memberId === casey)!).sort()).toEqual(['company', 'companyKey', 'email', 'leftOn', 'memberId', 'missing', 'name', 'number', 'position', 'removalId', 'setupId', 'status'].concat('coming').sort()); expect(JSON.stringify(people)).not.toMatch(/never\.shown|0777/);
+    });
+  });
+
+  describe('Records it now catches (slice 8)', () => {
+    const NEW = '(555) 010-0192', NUMBER = 'NUMBER:5550100118';
+    /** IT's newest setup gave them other accounts than their manager's record has. */
+    const setup = async (memberId: string, over: { email?: string; number?: string; open?: boolean } = {}) => (await db.query(`INSERT INTO it_onboarding_requests (purpose,"memberId","managerId","requestedBy",profile,"companyEmail","assignedRingCentralPhoneNumber","completedAt") VALUES ('RESTORE',$1,$2,$2,'{}',$3,$4,CASE WHEN $5 THEN NULL ELSE now() - interval '2 days' END) RETURNING id`,
+      [memberId, admin.id, over.email ? `${over.email}@${DOMAIN}` : null, over.number ?? null, !!over.open]))[0].id as string;
+    const lastDay = (memberId: string, days: number) => db.query(`INSERT INTO member_notices ("memberId","lastDay",reason,"recordedBy") VALUES ($1,current_date + $2::int,'Moving away.',$3)`, [memberId, days, admin.id]);
+    const board = async (name: string) => (await db.query(`INSERT INTO load_board_accounts (provider, name, "nameKey") VALUES ('DAT', $1::text, lower($1::text)) RETURNING id`, [`${LAST} ${name}`]))[0].id as string;
+    const seat = async (memberId: string, account: string, signIn: string) => (await db.query(`INSERT INTO member_load_board_seats ("memberId","accountId","signInEmail",status,"startedAt") VALUES ($1,$2,$3,'ACTIVE',now()) RETURNING id`, [memberId, account, signIn]))[0].id as string;
+    const asideOf = async (id: string) => (await register.register()).accounts.find(account => `${account.kind}:${account.kind === 'EMAIL' ? account.value.toLowerCase() : account.value.replace(/\D/g, '')}` === id)?.aside ?? null;
+
+    it('a replaced number that is still on is a record to correct, and leaves once a read says it is off', async () => {
+      const riley = await person('Riley', { status: 'ACTIVE', number: '(555) 010-0118' }); await setup(riley, { number: NEW });
+      await inRc('6204', 'riley.old', 'Enabled', '5550100118'); await inRc('6211', 'riley', 'Enabled', '5550100192');
+      let now = await answer();
+      expect(now.line(NUMBER)).toMatchObject({ list: 'FIX', state: 'ON', button: 'COMPARE', menu: ['MAILBOX'], account: HOME, read: { service: 'RINGCENTRAL', state: 'ENABLED' } }); expect(now.rows.FIX).toEqual([NUMBER]);
+      expect(await asideOf(NUMBER)).toEqual({ why: 'REPLACED', people: [{ memberId: riley, name: `Riley ${LAST}`, main: '5550100192', lastDay: null }] });
+      // Their main one is in use: nothing is said of it. And it never counts as someone's who left.
+      expect(now.line('NUMBER:5550100192')).toBeUndefined(); expect(now.rows.STILL_ON ?? []).toEqual([]);
+      expect((await rc.compare(admin)).rows.find(row => row.key === '5550100118')).toMatchObject({ kind: 'MATCHING', aside: 'REPLACED' });
+      await db.query(`UPDATE rc_directory_users SET status = 'Disabled' WHERE id = '6204'`); now = await answer();
+      expect(now.line(NUMBER)).toMatchObject({ list: null, state: 'DISABLED', button: null, menu: [] }); expect(now.rows.FIX ?? []).toEqual([]);
+      const row = (await rc.compare(admin)).rows.find(one => one.key === '5550100118')!; expect(row.kind).toBe('MATCHING'); expect(row.aside).toBeUndefined();
+      // Gone from RingCentral is as it should be too: never a difference to look into.
+      await db.query(`DELETE FROM rc_numbers WHERE "numberKey" = '5550100118'`); expect((await answer()).line(NUMBER)).toMatchObject({ list: null, state: 'NOT_FOUND' });
+      expect((await rc.compare(admin)).rows.find(one => one.key === '5550100118')).toBeUndefined();
+    });
+    it('a second number on the same user as their main one is never asked to be turned off: that would stop their work', async () => {
+      const riley = await person('Riley', { status: 'ACTIVE', number: '(555) 010-0118' }); await setup(riley, { number: NEW }); await inRc('6211', 'riley', 'Enabled', '5550100118', '5550100192');
+      const { line, rows } = await answer(); expect(line(NUMBER)).toMatchObject({ list: null, state: 'SOMEONE_ELSE', button: null, read: { now: { name: `Riley ${LAST}`, by: 'USER' } } }); expect(rows.FIX ?? []).toEqual([]);
+    });
+    it('a replaced email still on is flagged; one that became another address of their account now is not', async () => {
+      const riley = await person('Riley', { status: 'ACTIVE' }), jordan = await person('Jordan', { status: 'ACTIVE' }); await setup(riley, { email: 'riley.new' }); await setup(jordan, { email: 'jordan.new' });
+      await inGoogle('riley'); await inGoogle('riley.new'); await inGoogle('jordan.new', { aliases: [`jordan@${DOMAIN}`] });
+      const { line, rows } = await answer(); expect(rows.FIX).toEqual([email('riley')]); expect(line(email('riley'))).toMatchObject({ state: 'ON', button: 'COMPARE', account: connection });
+      expect(line(email('jordan'))).toMatchObject({ list: null, state: 'SOMEONE_ELSE', read: { now: { name: `Jordan ${LAST}`, by: 'ALIAS' } } });
+      expect((await google.compare(admin)).rows.find(row => row.email === `riley@${DOMAIN}`)).toMatchObject({ kind: 'MATCHING', aside: 'REPLACED' });
+      expect((await says.needsYou(admin)).google).toBe((await google.compare(admin)).rows.filter(row => row.kind === 'LEFT_ACTIVE' && !row.known).length);
+    });
+    it('is not replaced while it is someone’s main one, shared, at another company, recorded as the company’s, or a setup or move is open', async () => {
+      const riley = await person('Riley', { status: 'ACTIVE' }), jordan = await person('Jordan', { status: 'ACTIVE', email: null }), old = email('riley'); await inGoogle('riley'); await setup(riley, { email: 'riley.new' });
+      const none = async () => { expect(await asideOf(old)).toBeNull(); expect((await answer()).line(old)).toBeUndefined(); }, back = async () => expect(await asideOf(old)).toMatchObject({ why: 'REPLACED' });
+      await back();
+      await db.query(`UPDATE existing_member_records SET "companyEmail" = $2 WHERE "memberId" = $1`, [jordan, `riley@${DOMAIN}`]); await none(); await db.query(`UPDATE existing_member_records SET "companyEmail" = NULL WHERE "memberId" = $1`, [jordan]); await back();
+      await db.query(`INSERT INTO member_shared_accounts ("memberId",kind,value,"createdBy") VALUES ($1,'EMAIL',$2,$3)`, [jordan, `riley@${DOMAIN}`, admin.id]); await none(); await db.query('DELETE FROM member_shared_accounts WHERE "memberId" = $1', [jordan]); await back();
+      await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail","createdBy") VALUES ($1,'Regsays Freight',$2,$3)`, [riley, `riley@${DOMAIN}`, admin.id]); await none(); await db.query('DELETE FROM member_company_accounts WHERE "memberId" = $1', [riley]); await back();
+      const open = await setup(riley, { email: 'riley.next', open: true }); await none(); await db.query('DELETE FROM it_onboarding_requests WHERE id = $1', [open]); await back();
+      const [move] = await db.query(`INSERT INTO it_account_requests ("memberId",kind,profile,"managerId") VALUES ($1,'MOVE','{"displayName":"Riley","fromMc":null,"toMc":null,"create":[],"close":[],"keep":[]}',$2) RETURNING id`, [riley, admin.id]); await none(); await db.query('DELETE FROM it_account_requests WHERE id = $1', [move.id]); await back();
+      await register.addMailbox(admin, { kind: 'EMAIL', value: `riley@${DOMAIN}` }); await none();
+    });
+    it('turned off early: quiet while it is off, and on the list, the compare page and the home page at once when it is on again', async () => {
+      const kim = await person('Kim', { status: 'ACTIVE', number: '(555) 010-0118' }), casey = await person('Casey', { leftDays: 40 }); await lastDay(kim, 3); await removal(kim, 'kim', true, '(555) 010-0118'); expect(casey).toBeTruthy();
+      await inGoogle('kim', { suspended: true }); await inGoogle('casey'); await inRc('6207', 'kim', 'Disabled', '5550100118');
+      let now = await answer(); const before = await says.needsYou(admin), day = (await db.query(`SELECT (current_date + 3)::text AS day`))[0].day;
+      expect(now.line(email('kim'))).toMatchObject({ list: null, state: 'SUSPENDED', button: null }); expect(now.line(NUMBER)).toMatchObject({ list: null, state: 'DISABLED' });
+      expect(await asideOf(email('kim'))).toEqual({ why: 'TURNED_OFF', people: [{ memberId: kim, name: `Kim ${LAST}`, main: null, lastDay: day }] });
+      await db.query(`UPDATE google_directory_users SET suspended = false`); await db.query(`UPDATE rc_directory_users SET status = 'Enabled'`); now = await answer();
+      // Their own user, by its own email: never "someone else's" because they still work here. After everyone who has left.
+      expect(now.rows.STILL_ON).toEqual([email('casey'), ...[email('kim'), NUMBER].sort()]); expect(now.line(NUMBER)).toMatchObject({ state: 'ON', button: 'COMPARE', menu: [] }); expect(now.extras.filter(extra => extra.memberId === kim)).toEqual([]);
+      expect((await google.compare(admin)).rows.find(row => row.email === `kim@${DOMAIN}`)).toMatchObject({ kind: 'LEFT_ACTIVE', aside: 'TURNED_OFF', here: { status: 'ACTIVE' } });
+      expect((await rc.compare(admin)).rows.find(row => row.key === '5550100118')).toMatchObject({ kind: 'LEFT_ENABLED', aside: 'TURNED_OFF', here: { status: 'ACTIVE' } });
+      const home = await says.needsYou(admin); expect([home.google - before.google, home.ringcentral - before.ringcentral, home.leaving]).toEqual([1, 1, { google: 1, ringcentral: 1 }]); expect(now.counts.leaving).toBe(2);
+      // Losing the read never turns it off.
+      const window = await says.turningOff(admin, 'RINGCENTRAL', HOME, false); expect(window.stillOn).toEqual([expect.objectContaining({ people: [{ name: `Kim ${LAST}`, leftOn: null }], after: 'BY_HAND', why: 'REMOVAL' })]); expect(window.counts).toMatchObject({ stillOn: 1, leaving: 1 });
+      await checksOff(); expect((await answer()).line(NUMBER)).toMatchObject({ list: 'BY_HAND', state: null, unread: { why: 'CHECKS_OFF' } });
+    });
+    it('a read from before the removal finished flags nothing yet', async () => {
+      const kim = await person('Kim', { status: 'ACTIVE' }); await removal(kim, 'kim', true); await inGoogle('kim'); await db.query(`UPDATE google_directory_users SET "readAt" = now() - interval '2 days'`);
+      expect((await answer()).line(email('kim'))).toMatchObject({ list: null, state: 'OFF', button: null });
+      // Put back to work: that removal is reversed, and the email is theirs again.
+      await reversed(); expect((await answer()).line(email('kim'))).toBeUndefined(); expect(await asideOf(email('kim'))).toBeNull();
+    });
+    it('a load board sign-in with the email of someone who left, unless it is the company’s, shared with them, or a colleague’s now', async () => {
+      const casey = await person('Casey'), alex = await person('Alex', { status: 'ACTIVE' }), account = await board('A'), id = await seat(alex, account, `Casey@${DOMAIN}`.toLowerCase()), day = (await answer()).people.find(one => one.memberId === casey)!.leftOn;
+      const mine = async () => { const { signIns, rows } = await answer(); return [signIns.filter(one => one.id === id), (rows.FIX ?? []).includes(id)]; };
+      expect(await mine()).toEqual([[{ id, left: [{ name: `Casey ${LAST}`, leftOn: day }] }], true]);
+      const [shared] = await db.query(`INSERT INTO member_shared_accounts ("memberId",kind,value,"createdBy") VALUES ($1,'EMAIL',$2,$3) RETURNING id`, [alex, `casey@${DOMAIN}`, admin.id]); expect(await mine()).toEqual([[], false]); await db.query('DELETE FROM member_shared_accounts WHERE id = $1', [shared.id]);
+      const riley = await person('Riley', { status: 'ACTIVE' }); await inGoogle('riley', { aliases: [`casey@${DOMAIN}`] }); expect(await mine()).toEqual([[], false]); await db.query('DELETE FROM google_directory_users'); expect(riley).toBeTruthy(); expect((await mine())[1]).toBe(true);
+      await register.addMailbox(admin, { kind: 'EMAIL', value: `casey@${DOMAIN}` }); expect(await mine()).toEqual([[], false]);
+      // One in use here is nobody's who left.
+      await db.query('UPDATE member_load_board_seats SET "signInEmail" = $2 WHERE id = $1', [id, `riley@${DOMAIN}`]); expect(await mine()).toEqual([[], false]);
+    });
+    it('keeps the order: a sign-in, then a replaced account', async () => {
+      await person('Casey'); const alex = await person('Alex', { status: 'ACTIVE' }), id = await seat(alex, await board('A'), `casey@${DOMAIN}`); await setup(alex, { email: 'alex.new' }); await inGoogle('alex');
+      expect((await answer()).rows.FIX).toEqual([id, email('alex')]);
+    });
+    it('an open move that is making a new number doesn’t ask the manager for one', async () => {
+      const riley = await person('Riley', { status: 'ACTIVE', email: null }), of = async () => { const { missing, coming } = (await answer()).people.find(one => one.memberId === riley)!; return { missing, coming }; };
+      expect(await of()).toEqual({ missing: ['EMAIL', 'NUMBER'], coming: [] });
+      const [move] = await db.query(`INSERT INTO it_account_requests ("memberId",kind,profile,"managerId") VALUES ($1,'MOVE','{"displayName":"Riley","fromMc":null,"toMc":null,"create":[],"close":[],"keep":[]}',$2) RETURNING id`, [riley, admin.id]);
+      await db.query(`INSERT INTO it_account_tasks ("requestId",key,status) VALUES ($1,'NEW_NUMBER','PENDING'), ($1,'NEW_EMAIL','COMPLETED')`, [move.id]); expect(await of()).toEqual({ missing: ['EMAIL'], coming: ['NUMBER'] });
     });
   });
 

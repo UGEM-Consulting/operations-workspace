@@ -68,3 +68,19 @@ export function putSaid(all: Map<string, Said>, key: string, said: Said) {
 export const askedAbout = (state: string) => ['LEFT_OPEN', 'CLOSED', 'NO_OWNER'].includes(state);
 /** A leaver's account nobody working here holds: what a read is asked about. */
 export const leaversOnly = (account: { state: string; holders: { status: string }[] }) => askedAbout(account.state) && account.holders.length > 0 && account.holders.every(holder => holder.status === 'LEFT');
+/**
+ * Slice 8: an account of someone working here that they aren't meant to use now. TURNED_OFF: IT's finished removal lists it, before
+ * their last day. REPLACED: they have another main one (main: its key). people: whose; lastDay: their open notice's.
+ */
+export interface Aside { why: 'TURNED_OFF' | 'REPLACED'; people: { memberId: string; name: string; main: string | null; lastDay: string | null }[] }
+/** Whom a read of an account is judged by (lastRead); null: it is in use, so nothing is asked. A finished removal answers for one turned off early, as for a leaver's; nothing answers for a replaced one. */
+export function askedOf<T extends LeftHolder>(account: { state: string; holders: T[]; aside?: Aside | null }): T[] | null {
+  if (account.aside) return account.holders.map(holder => ({ ...holder, status: 'LEFT', open: account.aside!.why === 'REPLACED' }));
+  return leaversOnly(account) ? account.holders : null;
+}
+/** Who works here now, as one account sees it: what its own people have doesn't make it someone else's. others: the working people who hold an email; own: whether an email is one of theirs. */
+export const besides = (here: WorkingHere, aside: Aside | null | undefined, others: (email: string, people: Set<string>) => boolean, own: (email: string, people: Set<string>) => boolean): WorkingHere => {
+  if (!aside) return here;
+  const people = new Set(aside.people.map(person => person.memberId));
+  return { staff: email => here.staff(email) && !(aside.why === 'TURNED_OFF' && own(email, people)), holds: email => others(email, people) };
+};

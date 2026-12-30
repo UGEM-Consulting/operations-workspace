@@ -58,6 +58,8 @@ export interface RcCompareRow {
   account?: string | null; sides?: { account: string; rc: RcCompareRow['rc'] }[]; mcName?: string;
   /** Section 99: a leaver's own user that is still on, while the number recorded for them (number) isn't on it; key is the user's id then. */
   ownUser?: boolean;
+  /** Slice 8: on, and not its holder's to use now, who works here: a finished removal lists it, or they have another main one. */
+  aside?: 'TURNED_OFF' | 'REPLACED';
 }
 /** One account compared: its checks are on. paused: why it isn't read now, showing its last good read. */
 export interface RcCompareAccount {

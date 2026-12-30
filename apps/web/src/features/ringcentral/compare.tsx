@@ -33,7 +33,7 @@ const LIST = 'rc-differences';
  */
 export function RcComparePage({ data, what, from }: { data: RcCompare; what: string | null; from?: CompareFrom }) {
   const router = useRouter();
-  const [tab, setTab] = useState(from?.list === 'known' ? 'known' : 'look'), [search, setSearch] = useState(''), [account, setAccount] = useState(from?.account ?? 'all');
+  const [tab, setTab] = useState(from?.list === 'known' || from?.list === 'matching' ? from.list : 'look'), [search, setSearch] = useState(''), [account, setAccount] = useState(from?.account ?? 'all');
   useFocusList(from, LIST);
   const accounts = compareAccounts(data), chosen = accounts.length === 1 ? accounts[0] : accounts.find(entry => entry.key === account) ?? null, all = !chosen;
   const mcOf = (row: RcCompareRow) => accounts.find(entry => entry.key === row.account)?.mcName ?? null;

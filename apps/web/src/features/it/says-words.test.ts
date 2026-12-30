@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readCompareFrom } from './compare-link.ts';
 import type { Account } from './register-words.ts';
-import { alertOf, badgeOf, compareHref, extraWords, lineMatches, lineWords, listsOf, listText, saysCell, readsLines, readWords, saysId, type Extra, type Line, type Words } from './says-words.ts';
+import { alertOf, badgeOf, compareHref, extraWords, lineMatches, lineWords, listsOf, listText, listTitle, saysCell, signInWords, readsLines, readWords, saysId, type Extra, type Line, type Words } from './says-words.ts';
 
 const AT = '2026-12-27T15:00:00.000Z', text = (words: Words | null | undefined) => (words ?? []).map(part => typeof part === 'string' ? part : `<${part.at.slice(0, 10)}>`).join('');
 const account = (over: object = {}) => ({ kind: 'EMAIL', value: 'casey.hart@example.test', state: 'LEFT_OPEN', reason: 'NO_REMOVAL', holders: [{ memberId: 'm1', name: 'Casey Hart', status: 'LEFT', leftOn: '2026-12-20', sources: [], closed: false }], users: [], closure: null, removalId: null, ...over }) as unknown as Account;
@@ -100,4 +100,33 @@ test('the CSV’s column: only the state, and nothing for who works here', () =>
   const cells = [line({ state: 'ON', read: read('GOOGLE', 'ACTIVE') }), line({ state: 'ON', read: read('RINGCENTRAL', 'ENABLED', { ownUser: { extension: '201' } }) }), line({ state: 'SUSPENDED', read: read('GOOGLE', 'SUSPENDED') }), line({ state: 'NOT_FOUND', read: read('RINGCENTRAL', 'NOT_FOUND') }),
     line({ state: 'SOMEONE_ELSE', read: read('GOOGLE', 'ACTIVE', { now: { name: 'Riley Stone', by: 'ALIAS' } }) }), line({ state: null, read: null, unread: { service: 'GOOGLE', why: 'CHECKS_OFF', mcName: 'Bluebird', since: null } }), line({ state: 'OFF', read: null, unread: null }), undefined];
   assert.deepEqual(cells.map(saysCell), ['Active in Google', 'Their own RingCentral user is on', 'Suspended in Google', 'Not in RingCentral', 'Someone else’s now', 'Not checked', '', '']);
+});
+test('one replaced: whose main one it isn’t, which is, and what to do only while it is on', () => {
+  const riley = (over: object = {}, main: string | null = '2025550192') => account({ kind: 'NUMBER', value: '(202) 555-0118', state: 'IN_USE', reason: null, holders: [{ memberId: 'm2', name: 'Riley Stone', status: 'ACTIVE', sources: ['IT'], closed: false }], aside: { why: 'REPLACED', people: [{ name: 'Riley Stone', main, lastDay: null }] }, ...over });
+  const on = line({ list: 'FIX', read: read({ service: 'RINGCENTRAL', state: 'ENABLED' }) }), off = line({ list: null, state: 'DISABLED', read: read({ service: 'RINGCENTRAL', state: 'DISABLED' }) }), unread = line({ list: null, state: null, read: null, unread: { service: 'RINGCENTRAL', why: 'CHECKS_OFF', mcName: null, since: null } });
+  assert.deepEqual([on, off, unread, undefined].map(one => Object.values(badgeOf(riley(), one)).join()), ['Replaced, still on,warning', 'Replaced,neutral', 'Replaced,neutral', 'Replaced,neutral']);
+  assert.equal(text(readWords(riley(), on)?.words), 'Enabled in RingCentral'); assert.equal(text(readWords(riley(), unread)?.words), 'Not checked: RingCentral checks are off');
+  assert.equal(text(lineWords(riley(), on)), 'Not Riley’s main number now: (202) 555-0192 is. Turn it off if nobody needs it.');
+  assert.equal(text(lineWords(riley(), line({ list: 'FIX', signsIn: [{ name: 'Alex Kim', board: 'Bluebird DAT' }] }))), 'Not Riley’s main number now: (202) 555-0192 is. Alex Kim signs in to Bluebird DAT with it. Move that sign-in first. Turn it off if nobody needs it.');
+  assert.equal(text(lineWords(riley(), off)), 'Not Riley’s main number now: (202) 555-0192 is. Disabled in RingCentral.');
+  assert.equal(text(lineWords(riley(), unread)), 'Not Riley’s main number now: (202) 555-0192 is.'); assert.equal(text(lineWords(riley())), 'Not Riley’s main number now: (202) 555-0192 is.');
+  assert.equal(text(lineWords(riley({}, null), line({ list: null, state: 'SOMEONE_ELSE', read: read({ now: { name: 'Riley Stone', by: 'USER' } }) }))), 'Not Riley’s main number now. Now on Riley Stone’s RingCentral user.');
+  assert.equal(compareHref('NUMBER', 'a', false, true), '/it/accounts-register/ringcentral?list=matching&account=a'); assert.deepEqual(readCompareFrom({ list: 'matching', account: 'a' }), { list: 'matching', account: 'a' });
+});
+test('one turned off before the last day: never of someone who left, on again or not', () => {
+  const casey = (lastDay: string | null) => account({ state: 'IN_USE', reason: null, holders: [{ memberId: 'm1', name: 'Casey Hart', status: 'ACTIVE', sources: ['IT'], closed: true }], aside: { why: 'TURNED_OFF', people: [{ name: 'Casey Hart', main: null, lastDay }] } });
+  const byHand = line({ list: 'BY_HAND', state: null, read: null, unread: { service: 'GOOGLE', why: 'CHECKS_OFF', mcName: null, since: null } }), off = line({ list: null, state: 'OFF', read: null });
+  assert.deepEqual([line(), byHand, off, undefined].map(one => Object.values(badgeOf(casey(null), one)).join()), ['Still on,danger', 'Turned off by IT, check it,warning', 'Turned off by IT,neutral', 'Turned off by IT,neutral']);
+  assert.equal(text(lineWords(casey('2099-12-31'), line())), 'IT’s finished removal lists it, but it is still on. Their last day is Dec 31, 2099.'); assert.equal(text(lineWords(casey('2020-01-02'), off)), 'On IT’s finished removal. Their last day was Jan 2, 2020.');
+  assert.equal(text(lineWords(casey(null), byHand)), 'IT’s finished removal lists it, but it was still on when it was last read.');
+  assert.equal(text(lineWords(casey(null), line({ list: null, state: 'SUSPENDED', read: read({ state: 'SUSPENDED' }) }))), 'On IT’s finished removal. Suspended in Google.');
+  assert.match(text(lineWords(casey(null), line({ known: { note: 'Kept for a vendor.', by: null } }))), /Marked as known: Kept for a vendor\.$/);
+  const early = { id: 'a', type: 'ACCOUNT', account: casey(null) } as never, left = { id: 'b', type: 'ACCOUNT', account: account() } as never;
+  assert.deepEqual([[early], [early, left], [left], []].map(rows => listTitle('STILL_ON', rows)), ['Still on for people who are leaving', 'Still on for people who left or are leaving', 'Still on for people who left', 'Still on for people who left']);
+  assert.deepEqual([[1, 1], [2, 1], [2, 2], [2, 0]].map(([stillOn, leaving]) => alertOf(says({ stillOn, leaving }), false).title), ['1 account is still on for someone who is leaving', '2 accounts are still on for people who left or are leaving', '2 accounts are still on for people who are leaving', '2 accounts are still on for people who left']);
+});
+test('a sign-in with the email of someone who left names them, the load board and what puts it right', () => {
+  const seat = { signInEmail: 'casey.hart@example.test' } as never, year = new Date().getFullYear();
+  assert.equal(signInWords(seat, { name: 'Bluebird DAT' } as never, [{ name: 'Casey Hart', leftOn: `${year}-12-19` }]), 'Signs in with casey.hart@example.test, the email of Casey Hart, who left Dec 19. Change the sign-in on Bluebird DAT, then record it.');
+  assert.equal(signInWords(seat, undefined, [{ name: 'Casey Hart', leftOn: null }]), 'Signs in with casey.hart@example.test, the email of Casey Hart, who left. Change the sign-in on the load board, then record it.');
 });

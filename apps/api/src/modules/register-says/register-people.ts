@@ -9,8 +9,9 @@ export interface RegisterPerson {
   memberId: string; name: string; position: 'DISPATCHER' | 'SUPPORT' | 'UPDATER'; /** Where they work now; null for someone who left. companyKey: that company in the register's filter. */ company: string | null; companyKey: string | null;
   status: string; leftOn: string | null; setupId: string | null; removalId: string | null;
   /** The register's row of their main email and number. */ email: string | null; number: string | null; /** What their manager should record: never while their setup is open, or for someone who left. */ missing: AccountKind[];
+  /** Slice 8: missing, and IT is making it for their open move. */ coming: AccountKind[];
 }
-export interface KnownWork { work: Map<string, Pick<OpenWork, 'setupId' | 'removalId'>>; leftOn: Map<string, string> }
+export interface KnownWork { work: Map<string, Pick<OpenWork, 'setupId' | 'removalId' | 'moving'>>; leftOn: Map<string, string> }
 export interface PeopleAccount { id: string; kind: AccountKind; value: string; holders: { memberId: string; sources: string[] }[]; users: { memberId: string }[] }
 
 /** Their main one, when it is on the register, else their own, else one at another company, else one they share. */
@@ -35,6 +36,7 @@ export async function readPeople(db: DataSource, named: string[], accounts: Peop
     const company = mcId && mc ? ofMc({ id: mcId, name: mc }) : null, mine = theirs.get(row.memberId) ?? [];
     const person = { ...row, company: company?.name ?? null, companyKey: company?.key ?? null, leftOn: leftOn.get(row.memberId) ?? null, setupId: work.get(row.memberId)?.setupId ?? null, removalId: work.get(row.memberId)?.removalId ?? null,
       email: mainOf(row.memberId, 'EMAIL', mainEmail, mine), number: mainOf(row.memberId, 'NUMBER', mainNumber, mine) };
-    return { ...person, missing: missingOf(person) };
+    const none = missingOf(person), step = { EMAIL: 'NEW_EMAIL', NUMBER: 'NEW_NUMBER' }, coming = none.filter(kind => work.get(row.memberId)?.moving?.includes(step[kind]));
+    return { ...person, missing: none.filter(kind => !coming.includes(kind)), coming };
   });
 }

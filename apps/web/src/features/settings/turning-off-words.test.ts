@@ -9,7 +9,7 @@ const of = (counts: Partial<TurningOff['counts']>, over: Partial<TurningOff> = {
 
 test('says how many are still on, and what to do first', () => {
   const two = of({ stillOn: 2, off: 7, byHand: 9 }, { stillOn: [CASEY, { ...CASEY, users: ['Riley Stone'] }] });
-  assert.equal(stillOnTitle(two), '2 accounts are still on for people who left');
+  assert.equal(stillOnTitle(two), '2 accounts are still on for people who left'); assert.equal(stillOnTitle({ ...two, counts: { ...two.counts, leaving: 1 } }), '2 accounts are still on for people who left or are leaving');
   assert.equal(stillOnText('GOOGLE', two), 'Turn them off in Google first, unless a line below says someone here still uses it. After this, the workspace can’t see that they are on.');
   assert.deepEqual(restWords('GOOGLE', two, false), ['7 more were off at the last read. Without the checks, the workspace can’t be sure they stay off.', 'All 9 go to Check by hand on the Accounts register until IT confirms each one, or until the checks are on again.', 'Nothing changes in Google.']);
   assert.equal(stillOnText('RINGCENTRAL', of({ stillOn: 1, byHand: 1 }, { stillOn: [CASEY] })), 'Turn it off in RingCentral first. After this, the workspace can’t see that it is on.');

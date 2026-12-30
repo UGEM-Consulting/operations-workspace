@@ -13,11 +13,13 @@ import { MCS, PEOPLE, STAFF, TEAMS, at, day, fullName, midday, placeOf, staffNam
 /** Who uses an account: people at its MC with that provider, on the MC's first account of it only. */
 const holdersOf = (account: typeof LOAD_BOARD_ACCOUNTS[number]) => account.placeholder ? PEOPLE.filter(item => [uid(5, 7), uid(5, 12)].includes(item.id)) : LOAD_BOARD_ACCOUNTS.find(entry => entry.mc === account.mc && entry.provider === account.provider) !== account || !account.mc ? []
   : PEOPLE.filter(item => item.status !== 'LEFT' && (item.loadBoards ?? []).includes(account.provider === 'DAT' ? 'DAT' : 'Truckstop') && placeOf(item).mc?.name === account.mc);
+/** What they sign in with: their own email; one still uses the email of someone who left (section 99, slice 8). */
+const signInOf = (account: typeof LOAD_BOARD_ACCOUNTS[number], item: typeof PEOPLE[number]) => account.name === 'Bluebird DAT' && item.id === uid(5, 7) ? 'owen.nights@bluebird.example.test' : (item.companyEmail ?? item.personalEmail);
 /** An account's seats for the seat lines (section 86), for IT and administrators; extra adds a sign-in the demo's people don't hold. */
 export function seatPool(accountId: string, extra?: string): SeatPool | null {
   const account = LOAD_BOARD_ACCOUNTS.find(entry => entry.id === accountId);
   if (!account || account.placeholder) return null;
-  const signIns = holdersOf(account).map(item => (item.companyEmail ?? item.personalEmail).toLowerCase());
+  const signIns = holdersOf(account).map(item => signInOf(account, item).toLowerCase());
   if (extra && !signIns.includes(extra)) signIns.push(extra);
   return { billing: account.provider === 'TRUCKSTOP' ? 'PER_SEAT' : 'FIXED', seats: LOAD_BOARD_SEATS[accountId] ?? null, used: new Set(signIns).size, signIns };
 }
@@ -34,7 +36,7 @@ export function loadBoardAccount(id: string, role = 'SYSTEM_ADMIN'): AccountPage
   // Managers never see sign-ins here, as the API sends them.
   const seesSignIns = ['SYSTEM_ADMIN', 'IT_SPECIALIST'].includes(role);
   const using = holdersOf(account).map((item, index) => ({ id: `${item.id}-seat${index}`, memberId: item.id, name: fullName(item),
-    position: item.position, supportType: item.supportType ?? 'SUPPORT', memberStatus: item.status, signInEmail: seesSignIns ? item.companyEmail ?? item.personalEmail : null, status: 'ACTIVE' as const, startedAt: midday(item.joined + 5), suspendedAt: null, endedAt: null, endedHow: null,
+    position: item.position, supportType: item.supportType ?? 'SUPPORT', memberStatus: item.status, signInEmail: seesSignIns ? signInOf(account, item) : null, status: 'ACTIVE' as const, startedAt: midday(item.joined + 5), suspendedAt: null, endedAt: null, endedHow: null,
     version: 1, mcName: account.mc, teamName: placeOf(item).team?.name ?? null, sharedWith: [] }));
   // Section 86: DAT only, for IT and administrators.
   const seats = LOAD_BOARD_SEATS[account.id] ?? null, by = staffName('it');
@@ -165,6 +167,8 @@ export function accountsRegister(): AccountsRegister {
   const JORDAN = uid(5, 2), AVERY = uid(5, 3), NINA = uid(5, 6), DIEGO = uid(5, 7);
   const held = (value: string, fix: string, holders: Row['holders'], who: string, { setupId = null, company = null }: { setupId?: string | null; company?: string | null } = {}) => row(value, 'IN_USE', { holders,
     heldBy: { count: 2, fix, counted: fix !== 'IT', people: holders.filter(item => fix === 'IT' || item.memberId === who).map(item => ({ memberId: item.memberId, name: item.name, company, setupId })) } });
+  const aside = (value: string, why: 'TURNED_OFF' | 'REPLACED', id: string) => { const who = PEOPLE.find(item => item.id === id)!, early = why === 'TURNED_OFF', main = value.includes('@') ? who.companyEmail : who.ringCentral?.replace(/\D/g, '').slice(-10);
+    return row(value, 'IN_USE', { holders: [holder(id, ['IT'], { closed: early })], aside: { why, people: [{ memberId: id, name: fullName(who), main: early ? null : main ?? null, lastDay: early ? day(9) : null }] } }); };
   const accounts = [
     ...PEOPLE.filter(item => item.companyEmail && item.status !== 'LEFT').flatMap(item => [item.companyEmail!, item.ringCentral].filter(value => !!value).map(value => item.id === LEAVER
       ? row(value!, 'LEFT_OPEN', { reason: 'ON_REMOVAL', removalId: REMOVAL, holders: [holder(item.id, ['IT'])] }) : row(value!, 'IN_USE', { holders: [holder(item.id, ['IT'])] }))),
@@ -182,8 +186,10 @@ export function accountsRegister(): AccountsRegister {
     row('(202) 555-0173', 'CLOSED', { reason: 'CLOSED_BY_REMOVAL', holders: [holder(OWEN, ['IT'], { closed: true })] }),
     row('owen.desk@northwind.example.test', 'LEFT_OPEN', { reason: 'NO_REMOVAL', holders: [holder(OWEN, ['RECORD'])], closing: closing([['owen.desk@northwind.example.test', true]]) }),
     row('owen.loads@bluebird.example.test', 'LEFT_OPEN', { reason: 'NO_REMOVAL', holders: [holder(OWEN, ['RECORD'])], closing: closing([['owen.loads@bluebird.example.test', true]]) }),
-    row('owen.nights@bluebird.example.test', 'LEFT_OPEN', { reason: 'NO_REMOVAL', holders: [holder(OWEN, ['OTHER_COMPANY'])], closing: closing([['owen.nights@bluebird.example.test', true]], [{ name: owen, company: 'Bluebird Logistics' }]) }),
+    row('owen.nights@bluebird.example.test', 'LEFT_OPEN', { reason: 'NO_REMOVAL', holders: [holder(OWEN, ['OTHER_COMPANY'])], closing: closing([['owen.nights@bluebird.example.test', true, ['Bluebird DAT']]], [{ name: owen, company: 'Bluebird Logistics' }]) }),
     row('owen.price@bluebird.example.test', 'CLOSED', { reason: 'CLOSED_ELSEWHERE', holders: [holder(OWEN, ['OTHER_COMPANY'], { closed: true })], closure: { id: null, version: null, note: null, by: IT, on: day(-1) } }),
+    // Slice 8: of people working here, and not theirs to use now: a number and an email replaced (one on, one off), and an email IT’s finished removal lists before the last day.
+    aside('(202) 555-0118', 'REPLACED', JORDAN), aside('jordan.l@northwind.example.test', 'REPLACED', JORDAN), aside('avery.nights@northwind.example.test', 'TURNED_OFF', AVERY),
     row('dispatch.desk@northwind.example.test', 'MAILBOX', { mailbox: { id: uid(32, 2), note: 'Shared dispatch desk', without: 'NO_OWNER' }, users: using }),
     row('(202) 555-0150', 'MAILBOX', { mailbox: { id: uid(32, 3), note: 'Front desk', without: null } }),
     // Slice 3: a number two people here both have: on an open setup, on a manager's record, at another company, and on finished setups (not counted).

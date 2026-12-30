@@ -49,6 +49,8 @@ export interface CompareRow {
   known: { note: string; by: string | null; at: string } | null;
   /** Section 83 slice 2: the Dispatch group button this row offers now; an older API sends none. */
   group?: 'ADD' | 'REMOVE';
+  /** Section 99, slice 8: on, and not its holder's to use now, who works here: a finished removal lists it, or they have another main one. An older API sends none. */
+  aside?: 'TURNED_OFF' | 'REPLACED';
 }
 export interface GoogleCompare {
   on: boolean; domain: string | null; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null; users: number | null; readMs: number | null; hasGroup: boolean; groupFailureCode?: string | null;

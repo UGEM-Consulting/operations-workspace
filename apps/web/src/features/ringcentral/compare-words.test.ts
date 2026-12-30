@@ -70,6 +70,8 @@ test('every difference is counted on exactly one tile, and has a label', () => {
   // The register's See N in RingCentral opens this tile with its own count.
   assert.deepEqual(RC_TILES.find(tile => tile.what === 'nobody')?.kinds, ['NOBODY_HERE']);
   assert.deepEqual([rcBadge(row({ kind: 'NOBODY_HERE', here: null }))[0], rcBadge(row({ kind: 'NOBODY_HERE' }))[0], rcBadge(row({ kind: 'NEWER' as never }))[0]], ['Not in the workspace', 'Closed here, still enabled', 'Difference']);
+  // Section 99, slice 8: of someone working here, and not theirs to use now.
+  assert.deepEqual([rcBadge(row({ aside: 'TURNED_OFF' })), rcBadge(row({ kind: 'MATCHING', aside: 'REPLACED' }))], [['Removal done, still enabled', 'danger'], ['Replaced, still on', 'warning']]);
   assert.deepEqual([...kinds, 'MATCHING', 'NOT_CHECKED'].sort(), Object.keys(RC_KIND).sort());
 });
 test('Use these covers each of that user’s numbers however typed, and nothing typed instead', () => {

@@ -39,6 +39,8 @@ test('what is missing, and who records it', () => {
   const words = (missing: string[]) => missingWords({ name: 'Avery Cole', missing });
   assert.deepEqual([words([]), words(['EMAIL']), words(['NUMBER']), words(['EMAIL', 'NUMBER'])], [null, 'Ask Avery Cole’s manager to record the email.', 'Ask Avery Cole’s manager to record the number.', 'Ask Avery Cole’s manager to record the email and number.']);
   const none = (over: object) => emptyWords({ missing: [], setupId: null, status: 'ACTIVE', ...over }, 'NUMBER');
+  // IT is making it for a move: nobody is asked to record it.
+  assert.deepEqual(none({ coming: ['NUMBER'] }), { text: 'Not yet', missing: false }); assert.deepEqual(none({ coming: ['EMAIL'] }), { text: 'None', missing: false });
   assert.deepEqual([none({ missing: ['NUMBER'] }), none({ setupId: 's' }), none({}), none({ status: 'LEFT', setupId: 's' })], [{ missing: true, text: 'Not recorded' }, { missing: false, text: 'Not yet' }, { missing: false, text: 'None' }, { missing: false, text: 'None' }]);
 });
 test('when nobody is missing one', () => assert.deepEqual([nobodyMissing('', 'all', ''), nobodyMissing('', 'lake', ' at Lakeside'), nobodyMissing('', 'none', ' where the company isn’t known'), nobodyMissing('harper', 'lake', ' at Lakeside')],

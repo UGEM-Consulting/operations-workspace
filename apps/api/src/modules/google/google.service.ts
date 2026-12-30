@@ -7,7 +7,7 @@ import { webOrigins } from '../../config/environment';
 import { SecurityEventType } from '../auth/mfa.entity';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { AccountsRegisterService } from '../it/accounts-register';
-import { answeredSince, latest, leaversOnly, putSaid, type Said, type ServiceRead, type ServiceSays, type WorkingHere } from '../it/last-read';
+import { answeredSince, askedOf, besides, latest, putSaid, type Aside, type Said, type ServiceRead, type ServiceSays, type WorkingHere } from '../it/last-read';
 import { openItWork } from '../it/open-work';
 import { emailHandedOver, ItRemovalRequest, removalScheduled, type RemovalProfile } from '../it/it.entity';
 import { ItAccountRequest } from '../company-accounts/account-requests.entity';
@@ -680,12 +680,16 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       FROM member_company_accounts c JOIN dispatch_members d ON d.id = c."memberId" WHERE c.status = 'CLOSED' AND c."companyEmail" IS NOT NULL`) as { email: string; memberId: string; name: string; status: string }[]).map(({ email, ...person }) => [email, person]));
     const heldHere = new Map(recordedAccounts.filter(account => account.kind === 'EMAIL').map(account => [emailKey(account.value), account.holders.find(holder => holder.status !== 'LEFT')]));
     const workNow: WorkingHere = { staff: email => staffBy.get(email)?.status === 'ACTIVE', holds: email => !!heldHere.get(email) };
+    // Section 99, slice 8: a replaced email that is now another address of its holder's account in use is that account's; one turned off early is judged without what its holder still has.
+    const holdersOf = new Map(recordedAccounts.filter(account => account.kind === 'EMAIL').map(account => [emailKey(account.value), account]));
+    const hereFor = (account: (typeof recordedAccounts)[number]) => besides(workNow, account.aside, (email, people) => { const held = holdersOf.get(email); return !!held?.holders.some(holder => holder.status !== 'LEFT' && (account.aside!.why === 'REPLACED' ? !held.aside : !people.has(holder.memberId))); },
+      (email, people) => !!holdersOf.get(email)?.holders.some(holder => people.has(holder.memberId)));
     const summaries = [];
     // An account whose checks are off keeps its last read, never shown as current: it only says who was still on then (section 99).
     const off = [...(main && !settings.checksOn ? [{ id: null as string | null, domain: main.domain }] : []), ...connections.filter(({ state }) => !state.checksOn).map(({ state }) => ({ id: state.id as string | null, domain: state.domain }))];
     if (read) for (const { id, domain } of off) for (const entry of await this.db.query(`SELECT * FROM google_directory_users WHERE ${GoogleChecksService.owned(1)}`, [id]) as Stored[]) for (const email of [entry.primaryEmail, ...entry.aliases]) {
-      const account = this.domainOf(email) === domain ? recordedAccounts.find(one => one.kind === 'EMAIL' && emailKey(one.value) === email && leaversOnly(one)) : undefined;
-      if (account && googleSays(email, account.holders, { user: entry, readAt: entry.readAt }, workNow).says === 'ON') seenOn.add(email);
+      const account = this.domainOf(email) === domain ? holdersOf.get(email) : undefined, asked = account && askedOf(account);
+      if (asked && googleSays(email, asked, { user: entry, readAt: entry.readAt }, hereFor(account)).says === 'ON') seenOn.add(email);
     }
     for (const { source, settings: state, paused } of accounts) {
       const key = source.id ?? 'main';
@@ -712,7 +716,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       // One a checklist looked for since, and Google didn't have, was read then.
       const missed = new Map((await this.db.query(`SELECT email, "missedAt" FROM google_missed WHERE ${GoogleChecksService.owned(1)}`, [source.id]) as { email: string; missedAt: Date }[]).map(row => [row.email, row.missedAt]));
       const readOf = (email: string) => byEmail.get(email)?.readAt ?? latest([readFrom, missed.get(email)])!;
-      const saysOf = (account: (typeof recordedAccounts)[number]) => { const email = emailKey(account.value); return googleSays(email, account.holders, { user: byEmail.get(email) ?? null, readAt: readOf(email) }, workNow); };
+      const saysOf = (account: (typeof recordedAccounts)[number]) => { const email = emailKey(account.value); return googleSays(email, askedOf(account) ?? account.holders, { user: byEmail.get(email) ?? null, readAt: readOf(email) }, hereFor(account)); };
       const workingHere = new Set<string>();
       for (const account of recordedAccounts.filter(entry => entry.kind === 'EMAIL')) {
         const email = emailKey(account.value);
@@ -727,12 +731,14 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
         // A company mailbox nobody here holds or uses is listed only while Google has it active: it may be a Google group.
         if (account.state === 'MAILBOX' && !account.holders.length && !account.users.length && !active) continue;
         const fingerprint = account.state;
-        if (leaversOnly(account)) {
+        if (askedOf(account)) {
           const { says, now } = saysOf(account), who = now ? heldHere.get(now)?.name ?? staffBy.get(now)?.name : undefined;
           putSaid(said, email, { says, state: entry ? stateOf(entry) : 'NOT_FOUND', readAt: readOf(email), mcName: source.mcName, account: key, main: entry && entry.primaryEmail !== email ? entry.primaryEmail : null,
             signedIn: signInDay(entry?.lastLoginDay), ...(who ? { now: { name: who, by: now === email ? 'SIGN_IN' : 'ALIAS' } } : {}) });
+          // Slice 8: of someone working here. Turned off early and on again is a difference before their last day too; a replaced one is as it should be, on or off (the register says it is on).
+          if (account.aside) { if (says === 'ON' && account.aside.why === 'TURNED_OFF') put('LEFT_ACTIVE', email, here, entry, fingerprint); else if (entry) put('MATCHING', email, here, entry, fingerprint); if (says === 'ON') rows.at(-1)!.aside = account.aside.why; }
           // Theirs who work here now: named, and nothing to do. A staff sign-in that is suspended has its own row below.
-          if (now && active) { const owner = heldHere.get(now), person = staffBy.get(now); if (open) put('MATCHING', email, owner ? hereOf([owner], [], []) : person ? { userId: person.id, name: person.name, status: person.role } : here, entry, fingerprint); }
+          else if (now && active) { const owner = heldHere.get(now), person = staffBy.get(now); if (open) put('MATCHING', email, owner ? hereOf([owner], [], []) : person ? { userId: person.id, name: person.name, status: person.role } : here, entry, fingerprint); }
           else if (says === 'ON') put('LEFT_ACTIVE', email, here, entry, fingerprint);
           // Gone from Google is what a leaver's account should be: a difference only while someone here still uses it.
           else if (!entry) { if (open && account.users.length) put('NOT_IN_GOOGLE', email, here, entry, fingerprint); }
@@ -805,7 +811,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       if (row.kind === 'GROUP_EXTRA' && row.google.state !== 'NOT_FOUND' && this.domainOf(row.email) === domains.get(row.account) && !keepByHand.has(`${row.account}:${row.email}`)) row.group = 'REMOVE';
     }
     const order: Record<string, number> = { LEFT_ACTIVE: 0, STAFF_SUSPENDED: 1, HELD_SUSPENDED: 2, NOT_IN_GOOGLE: 3, NOBODY_HERE: 4, GROUP_MISSING: 5, GROUP_EXTRA: 6, OTHER_DOMAIN: 7, MATCHING: 8 };
-    rows.sort((a, b) => order[a.kind] - order[b.kind] || a.email.localeCompare(b.email));
+    rows.sort((a, b) => order[a.kind] - order[b.kind] || Number(!!b.aside) - Number(!!a.aside) || a.email.localeCompare(b.email));
     const countsOf = (list: CompareRow[]) => {
       const differs = list.filter(row => row.kind !== 'MATCHING' && row.kind !== 'OTHER_DOMAIN');
       return { needsLook: differs.filter(row => !row.known).length, known: differs.filter(row => row.known).length,
@@ -858,4 +864,6 @@ export type Here = { memberId?: string; userId?: string; name: string; status: s
 export interface CompareRow { account: string; kind: CompareKind | 'MATCHING' | 'OTHER_DOMAIN'; email: string; here: Here;
   google: { state: UserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null; twoStepOn: boolean | null; lastLoginAt: Date | string | null; /** Section 99: the account's main address, when the row's email is another one of it. */ main?: string | null } | null; known: { note: string; by: string | null; at: Date } | null; fingerprint: string;
   /** Section 83 slice 2: the Dispatch group button this row offers now (Add on Not in Dispatch group, Remove on In group, shouldn't be). */
-  group?: 'ADD' | 'REMOVE' }
+  group?: 'ADD' | 'REMOVE';
+  /** Section 99, slice 8: on, and it isn't the one its holder, who works here, should use: a finished removal lists it (a difference), or they have another one now (Matching, listed first). */
+  aside?: Aside['why'] }

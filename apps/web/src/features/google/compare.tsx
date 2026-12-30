@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFocusList, type CompareFrom } from '@/features/it/compare-from';
-import { closedWhenMoved } from '@/features/it/compare-link';
+import { asideBadge, closedWhenMoved } from '@/features/it/compare-link';
 import { Check, Ellipsis, ExternalLink, Mail, RefreshCw, Undo2, UserMinus, UserPlus } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -61,7 +61,7 @@ const hereWords = (row: CompareRow) => row.here ? `${row.here.name} · ${STATUS[
 
 export function GoogleComparePage({ data, from }: { data: GoogleCompare; from?: CompareFrom }) {
   const router = useRouter(), toast = useToast();
-  const [tab, setTab] = useState(from?.list === 'known' ? 'known' : 'look'), [search, setSearch] = useState('');
+  const [tab, setTab] = useState(from?.list === 'known' || from?.list === 'matching' ? from.list : 'look'), [search, setSearch] = useState('');
   // Section 75: one comparison per Google account (the main company's and each MC's whose checks are on); All shows every one.
   const accounts = data.accounts ?? [];
   const [account, setAccount] = useState(accounts.length === 1 ? accounts[0].key : accounts.find(entry => entry.key === from?.account)?.key ?? 'all');
@@ -143,7 +143,7 @@ export function GoogleComparePage({ data, from }: { data: GoogleCompare; from?: 
   };
   const table = (rows: CompareRow[], caption: string) => <Table caption={caption} rows={rows.filter(match)} rowKey={row => `${row.account ?? ''}:${row.kind}:${row.email}`} className="border-t border-border"
     empty={<p className="px-5 py-6 text-sm text-muted-foreground">Nothing here.</p>} columns={[
-      { key: 'what', label: 'What', cell: row => <Badge label={closedWhenMoved(row) ? 'Closed here, still active' : KIND[row.kind]?.[0] ?? 'Difference'} tone={KIND[row.kind]?.[1] ?? 'neutral'}/> },
+      { key: 'what', label: 'What', cell: row => { const [label, tone] = asideBadge(row, 'active') ?? KIND[row.kind] ?? ['Difference', 'neutral' as const]; return <Badge label={closedWhenMoved(row) ? 'Closed here, still active' : label} tone={tone}/>; } },
       { key: 'email', label: 'Email', primary: true, cell: row => <span className="[overflow-wrap:anywhere]">{wrapEmail(row.email)}</span> },
       { key: 'here', label: 'Here', cell: row => <span className="flex flex-col">{hereWords(row)}{row.known && <span className="text-xs text-muted-foreground">Known: {row.known.note}{row.known.by ? ` · ${row.known.by}` : ''}, <LocalTime iso={row.known.at} format="date"/></span>}</span> },
       { key: 'google', label: chosen?.mcName ? `${possessive(chosen.mcName)} Google says` : 'Google says', cell: row => <span className="[overflow-wrap:anywhere]">{googleSays(row)}</span> },
