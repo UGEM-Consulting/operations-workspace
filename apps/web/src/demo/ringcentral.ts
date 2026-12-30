@@ -102,5 +102,5 @@ export function rcCompare(role: string): RcCompare {
     ...register.filter(account => account.aside).map(account => row('MATCHING', digits(account.value), { extension: '204', here: here({ id: account.holders[0].memberId, name: account.holders[0].name }), rc: rc('204', account.holders[0].name), aside: 'REPLACED' })),
     ...register.filter(account => account.state === 'IN_USE' && !account.aside).map((account, index) => row('MATCHING', digits(account.value), { extension: String(240 + index),
       here: here({ id: account.holders[0].memberId, name: account.holders[0].name }), rc: rc(String(240 + index), account.holders[0].name) }))];
-  return { on: true, canChange: true, canOpenMember: role === 'SYSTEM_ADMIN', rows, accounts: compared(), checksOff: [] };
+  return { on: true, canChange: true, canOpenMember: role === 'SYSTEM_ADMIN', rows: rows.sort((a, b) => Number(!!b.aside) - Number(!!a.aside)), accounts: compared(), checksOff: [] };
 }
