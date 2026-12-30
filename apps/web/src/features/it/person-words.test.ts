@@ -13,7 +13,7 @@ const kinds = (rows: ReturnType<typeof personRows>) => rows.map(row => [row.valu
 
 test('under the name: what they do, and that they left, their open setup, or their company', () => {
   assert.equal(personLine(person()), 'Dispatcher · Lakeside Logistics');
-  assert.equal(personLine(person({ position: 'UPDATER', company: null })), 'Updater');
+  assert.equal(personLine(person({ position: 'UPDATER', company: null })), 'Updater · No MC yet');
   assert.equal(personLine(person({ status: 'ONBOARDING', setupId: 's1' })), 'Dispatcher · Setup open');
   assert.equal(personLine(person({ status: 'LEFT', leftOn: '2026-12-19', company: null }), 2026), 'Dispatcher · Left Dec 19');
   assert.equal(personLine(person({ status: 'LEFT', company: null, position: 'NEWER' })), 'Left');

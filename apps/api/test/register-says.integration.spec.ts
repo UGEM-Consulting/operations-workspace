@@ -10,6 +10,8 @@ import { GoogleConnectionsModule, GoogleConnectionsService } from '../src/module
 import { GoogleChecksService } from '../src/modules/google/google.service';
 import { AccountsRegisterService } from '../src/modules/it/accounts-register';
 import { readCompanies } from '../src/modules/register-says/register-companies';
+import { mainOf } from '../src/modules/register-says/register-people';
+import { memberPlace } from '../src/modules/dispatch/create-member';
 import { idOf, RegisterSaysController, RegisterSaysModule, RegisterSaysService } from '../src/modules/register-says/register-says';
 import { RingCentralCompareService } from '../src/modules/ringcentral/ringcentral-compare';
 import { RingCentralConnectionsModule } from '../src/modules/ringcentral/ringcentral-connections';
@@ -583,31 +585,64 @@ integration('The register with what Google and RingCentral say (disposable Postg
       await where(casey, { ended: true }); await where(riley); await helps(sam, riley, null); await helps(uma, null, team); await where(kai, { ended: true }); await helps(pat, riley, null, true);
       const open = await removal(casey, 'casey', false), setup = (await db.query(`INSERT INTO it_onboarding_requests (purpose,"memberId","managerId","requestedBy",profile,"companyEmail") VALUES ('RESTORE',$1,$3,$3,'{}',$2) RETURNING id`, [noa, `noa@${DOMAIN}`, admin.id]))[0].id;
       const { people } = await answer(), of = (id: string) => people.find(one => one.memberId === id), here = { status: 'ACTIVE', leftOn: null, setupId: null, removalId: null };
-      expect(of(casey)).toEqual({ memberId: casey, name: `Casey ${LAST}`, position: 'DISPATCHER', company: null, status: 'LEFT', leftOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), setupId: null, removalId: open });
-      expect(of(riley)).toEqual({ ...here, memberId: riley, name: `Riley ${LAST}`, position: 'DISPATCHER', company: 'Aspen Regsays' });
+      const mc = (await db.query('SELECT "mcId" FROM rc_connections WHERE id = $1', [HOME]))[0].mcId, row = (name: string) => `EMAIL:${name}@${DOMAIN}`;
+      expect(of(casey)).toEqual({ memberId: casey, name: `Casey ${LAST}`, position: 'DISPATCHER', company: null, status: 'LEFT', leftOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), setupId: null, removalId: open, companyKey: null, email: row('casey'), number: null, missing: [] });
+      expect(of(riley)).toEqual({ ...here, memberId: riley, name: `Riley ${LAST}`, position: 'DISPATCHER', company: 'Aspen Regsays', companyKey: mc, email: row('riley'), number: null, missing: ['NUMBER'] });
+      // The same place IT's removals read, wherever both have one.
+      for (const id of [riley, sam, uma]) expect((await memberPlace(db.manager, id)).mcName).toBe(of(id)!.company);
+      for (const id of [kai, pat]) expect(['No MC yet', null]).toContain((await memberPlace(db.manager, id)).mcName);
       // A support is at the company of whoever they help: a dispatcher, or a whole team.
       expect(of(sam)).toMatchObject({ position: 'SUPPORT', company: 'Aspen Regsays' }); expect(of(uma)).toMatchObject({ position: 'UPDATER', company: 'Aspen Regsays' });
       // Here, with only an ended period or link: where they were is not where they are.
       expect(of(kai)).toMatchObject({ status: 'ACTIVE', company: null }); expect(of(pat)).toMatchObject({ position: 'SUPPORT', status: 'ACTIVE', company: null });
       expect(of(noa)).toMatchObject({ company: null, status: 'ONBOARDING', setupId: setup, removalId: null });
     });
-    it('names everyone on the register once, and nobody else', async () => {
-      const casey = await person('Casey', { number: '(555) 010-0144' }), user = await person('Riley', { status: 'ACTIVE', email: null }), seat = await person('Sam', { email: null }), extra = await person('Uma'), nothing = await person('Noa', { status: 'ACTIVE', email: null });
+    it('names everyone working here and everyone on the register once, and nobody else', async () => {
+      const casey = await person('Casey', { number: '(555) 010-0144' }), user = await person('Riley', { status: 'ACTIVE', email: null }), seat = await person('Sam', { email: null }), extra = await person('Uma'), nothing = await person('Noa', { status: 'ACTIVE', email: null }), gone = await person('Kai', { email: null });
       await db.query(`INSERT INTO member_shared_accounts ("memberId",kind,value,"createdBy") VALUES ($1,'EMAIL',$2,$3)`, [user, `casey@${DOMAIN}`, admin.id]);
       const board = (await db.query(`INSERT INTO load_board_accounts (provider, name, "nameKey") VALUES ('DAT', $1::text, lower($1::text)) RETURNING id`, [`${LAST} A`]))[0].id;
       await db.query(`INSERT INTO member_load_board_seats ("memberId","accountId","signInEmail",status,"startedAt") VALUES ($1,$2,'sam@example.test','ACTIVE',now())`, [seat, board]);
       await inRc('6201', 'uma', 'Enabled', '5550100199');
       const { people, extras, list } = await answer(), ours = people.filter(one => one.name.endsWith(LAST)).map(one => one.memberId);
-      expect([...ours].sort()).toEqual([casey, user, seat, extra].sort()); expect(ours).not.toContain(nothing);
+      expect([...ours].sort()).toEqual([casey, user, seat, extra, nothing].sort()); expect(ours).not.toContain(gone);
       expect(extras.find(one => one.number.replace(/\D/g, '').endsWith('5550100199'))).toMatchObject({ memberId: extra });
       const known = new Set(people.map(one => one.memberId));
       for (const one of [...list.accounts.flatMap(account => [...account.holders, ...account.users, ...('keptFor' in account ? account.keptFor : [])]), ...list.seats, ...extras]) expect(known).toContain(one.memberId);
       expect((await answer({ ...admin, emergency: true } as User)).people.filter(one => one.name.endsWith(LAST)).map(one => one.memberId).sort()).toEqual([...ours].sort());
     });
+    it('says who has no email or number recorded anywhere, and which one is their main one', async () => {
+      const at = (value: string) => `EMAIL:${value}@${DOMAIN}`, of = async () => { const { people } = await answer(); return (id: string) => people.find(one => one.memberId === id)!; };
+      const both = await person('Avery', { status: 'ACTIVE', number: '(555) 010-0141' }), none = await person('Blake', { status: 'ACTIVE', email: null }), support = await person('Sam', { status: 'ACTIVE' }), updater = await person('Uma', { status: 'ACTIVE', email: null }), setup = await person('Noa', { status: 'ONBOARDING', email: null });
+      await helps(support, both, null); await helps(updater, both, null);
+      await db.query(`UPDATE dispatch_members SET "supportType" = 'UPDATER' WHERE id = $1`, [updater]);
+      await db.query(`INSERT INTO it_onboarding_requests (purpose,"memberId","managerId","requestedBy",profile) VALUES ('RESTORE',$1,$2,$2,'{}')`, [setup, admin.id]);
+      // Blake works at a company no account is at: it is in the Company list all the same, once.
+      const mc = (await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Cedar Regsays', 'cedar regsays') ON CONFLICT ("nameKey") DO UPDATE SET "archivedAt" = NULL RETURNING id`))[0].id;
+      await db.query(`UPDATE member_assignments SET "endedAt" = now() WHERE "memberId" = $1 AND "endedAt" IS NULL`, [none]);
+      await db.query(`INSERT INTO member_assignments ("memberId","mcId","startedAt") VALUES ($1,$2,now())`, [none, mc]);
+      const { companies, people, places } = await answer(), cedar = companies.filter(company => company.name === 'Cedar Regsays');
+      expect(cedar).toEqual([{ key: people.find(one => one.memberId === none)!.companyKey, name: 'Cedar Regsays' }]); expect(places.flatMap(place => place.companies)).not.toContain(cedar[0].key);
+      let find = await of();
+      expect([both, none, support, updater, setup].map(id => find(id).missing)).toEqual([[], ['EMAIL', 'NUMBER'], [], ['EMAIL'], []]);
+      expect(find(both)).toMatchObject({ email: at('avery'), number: expect.stringMatching(/^NUMBER:\d*5550100141$/) });
+      // One at another company counts, and so does one they share.
+      await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail","createdBy") VALUES ($1,'Regsays Freight',$2,$3)`, [none, `blake.other@${DOMAIN}`, admin.id]);
+      await db.query(`INSERT INTO member_shared_accounts ("memberId",kind,value,"createdBy") VALUES ($1,'RINGCENTRAL','(555) 010-0141',$2), ($1,'EMAIL',$3,$2)`, [none, admin.id, `aa.shared@${DOMAIN}`]);
+      // IT's newest setup is the main one, before the manager's record, whatever the alphabet says.
+      await db.query(`INSERT INTO it_onboarding_requests (purpose,"memberId","managerId","requestedBy",profile,"companyEmail","completedAt") VALUES ('RESTORE',$1,$3,$3,'{}',$2,now())`, [both, `zz.avery@${DOMAIN}`, admin.id]);
+      find = await of();
+      expect(find(none)).toMatchObject({ missing: [], email: at('blake.other'), number: expect.stringMatching(/5550100141$/) });
+      expect(find(both).email).toBe(at('zz.avery'));
+    });
+    it('their main one comes first, then their own, then one at another company, then a shared one', () => {
+      const account = (id: string, ...sources: string[]) => ({ id, kind: 'EMAIL' as const, value: `${id}@${DOMAIN}`, holders: sources.length ? [{ memberId: 'm', sources }] : [], users: sources.length ? [] : [{ memberId: 'm' }] });
+      const all = [account('shared'), account('other', 'OTHER_COMPANY'), account('own', 'IT'), account('main', 'OTHER_COMPANY')], found = [`main@${DOMAIN}`, null].map(main => mainOf('m', 'EMAIL', main, all));
+      expect([...found, mainOf('m', 'EMAIL', null, all.slice(0, 2)), mainOf('m', 'EMAIL', null, all.slice(0, 1)), mainOf('m', 'NUMBER', null, all)]).toEqual(['main', 'own', 'other', 'shared', null]);
+    });
     it('answers nothing personal of them', async () => {
       const casey = await person('Casey'); await db.query(`UPDATE existing_member_records SET "personalEmail" = $2, "personalPhone" = '(555) 010-0777' WHERE "memberId" = $1`, [casey, SECRET]);
       const { people } = await answer();
-      expect(Object.keys(people.find(one => one.memberId === casey)!).sort()).toEqual(['company', 'leftOn', 'memberId', 'name', 'position', 'removalId', 'setupId', 'status']); expect(JSON.stringify(people)).not.toMatch(/never\.shown|0777/);
+      expect(Object.keys(people.find(one => one.memberId === casey)!).sort()).toEqual(['company', 'companyKey', 'email', 'leftOn', 'memberId', 'missing', 'name', 'number', 'position', 'removalId', 'setupId', 'status']); expect(JSON.stringify(people)).not.toMatch(/never\.shown|0777/);
     });
   });
 

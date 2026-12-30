@@ -23,7 +23,7 @@ export function extensionMatches(value: string, extension: string | null | undef
 
 /** " at Bluebird", or where the company isn't known; nothing with every company. */
 export const atWords = (company: string, name: string | undefined) => company === ALL ? '' : company === NOT_KNOWN ? ' where the company isn’t known' : ` at ${name}`;
-const NONE: Record<string, string> = { attention: 'Nothing needs attention', emails: 'No company emails', numbers: 'No RingCentral numbers', boards: 'No load board accounts' };
+const NONE: Record<string, string> = { attention: 'Nothing needs attention', emails: 'No company emails', numbers: 'No RingCentral numbers', boards: 'No load board accounts', people: 'Nobody' };
 export const nothingWords = (tab: string, search: string, at: string) => search ? `Nothing matches “${search}”${at || ' here'}.` : at ? `${NONE[tab] ?? 'Nothing'}${at}.` : 'Nothing here.';
 /** The rows a search or a company leaves, for screen readers. */
 export const countWords = (count: number, label: string, at: string) => `${count} found under ${label}${at}`;

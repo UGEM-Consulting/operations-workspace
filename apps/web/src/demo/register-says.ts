@@ -71,13 +71,17 @@ export function accountsRegisterSays(role: string): AccountsRegisterSays {
     oldReads: [] } };
 }
 
-/** Slice 6: everyone the register names. A support is at the company of whoever they help. */
+/** Slices 6 and 7: everyone working here, and whoever else the register names. A support is at the company of whoever they help. */
 function peopleOf(data: ReturnType<typeof accountsRegister>, extras: Says['extras']): Says['people'] {
   const left = new Map(data.accounts.flatMap(account => account.holders.filter(holder => holder.status === 'LEFT').map(holder => [holder.memberId, holder.leftOn ?? null] as const)));
   const ids = new Set([...data.accounts.flatMap(account => [...account.holders, ...account.users, ...(account.keptFor ?? [])]), ...data.seats, ...extras].map(one => one.memberId)), find = (id: string | undefined) => PEOPLE.find(person => person.id === id);
-  return PEOPLE.filter(person => ids.has(person.id)).map(person => ({ memberId: person.id, name: fullName(person), position: person.position === 'SUPPORT' ? person.supportType ?? 'SUPPORT' : 'DISPATCHER',
+  const rowOf = (id: string, kind: string) => { const mine = data.accounts.filter(account => account.kind === kind && [...account.holders, ...account.users].some(one => one.memberId === id)), who = find(id), last = (value: string | undefined) => value?.replace(/\D/g, '').slice(-10), own = mine.find(account => kind === 'EMAIL' ? account.value === who?.companyEmail : last(account.value) === last(who?.ringCentral)) ?? mine.find(account => account.holders.some(one => one.memberId === id && !one.sources.every(source => source === 'OTHER_COMPANY'))) ?? mine[0];
+    return own ? `${kind}:${kind === 'EMAIL' ? own.value : own.value.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '')}` : null; };
+  const listed = PEOPLE.filter(person => ids.has(person.id) || person.status !== 'LEFT').map(person => ({ memberId: person.id, name: fullName(person), position: person.position === 'SUPPORT' ? person.supportType ?? 'SUPPORT' : 'DISPATCHER',
     company: left.has(person.id) ? null : (person.position === 'SUPPORT' ? TEAMS.find(team => team.id === person.assists?.teamId)?.mc ?? find(person.assists?.dispatcherId)?.mc : person.mc)?.name ?? null,
     status: left.has(person.id) ? 'LEFT' : person.status, leftOn: left.get(person.id) ?? null, setupId: person.status === 'ONBOARDING' ? uid(14, 6) : null, removalId: data.accounts.find(account => account.removalId && account.holders.some(holder => holder.memberId === person.id))?.removalId ?? null }));
+  return listed.map(person => { const email = rowOf(person.memberId, 'EMAIL'), number = rowOf(person.memberId, 'NUMBER'), mc = MCS.find(one => one.name === person.company), asked = person.status !== 'LEFT' && !person.setupId;
+    return { ...person, companyKey: mc?.id ?? null, email, number, missing: [...(asked && !email ? ['EMAIL'] : []), ...(asked && !number && person.position === 'DISPATCHER' ? ['NUMBER'] : [])] }; }).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Slice 5: whose each account is, its extension, and what isn't in the workspace, from the same two compare pages. The demo's main company is Northwind's Google. */

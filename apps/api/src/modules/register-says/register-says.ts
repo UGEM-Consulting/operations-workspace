@@ -8,12 +8,13 @@ import { GoogleChecksService } from '../google/google.service';
 import { AccountsRegisterService, ClosureDto } from '../it/accounts-register';
 import { CHANGED, keyOf, type AccountKind } from '../it/account-closures';
 import { ItModule } from '../it/it.module';
+import { leftDays, openItWork } from '../it/open-work';
 import { askedAbout, type Said, type ServiceSays, type Unread } from '../it/last-read';
 import { RingCentralCompareService } from '../ringcentral/ringcentral-compare';
 import { RingCentralModule } from '../ringcentral/ringcentral.module';
 import { Role, type User } from '../users/user.entity';
 import { MAIN, ofMc, readCompanies, type RegisterCompany } from './register-companies';
-import { readPeople } from './register-people';
+import { readPeople, type KnownWork } from './register-people';
 
 const DAY_MS = 86_400_000, CONNECTION = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 type Listed = Awaited<ReturnType<AccountsRegisterService['list']>>;
@@ -60,6 +61,8 @@ type Ref = { type: 'ACCOUNT' | 'EXTRA' | 'SEAT' | 'BOARD'; id: string };
 export interface RegisterOutside { service: Service; value: string; state: Said['state']; account: string; company: string; known: boolean; former: string | null; moved: string | null }
 
 export const idOf = (account: { kind: AccountKind; value: string }) => `${account.kind}:${keyOf(account.kind, account.value)}`;
+/** Each company once, the main one first. */
+const sorted = (companies: RegisterCompany[]) => [...new Map(companies.map(company => [company.key, company])).values()].sort((a, b) => Number(b.key === MAIN.key) - Number(a.key === MAIN.key) || a.name.localeCompare(b.name));
 const old = (at: Date, now: Date) => now.getTime() - at.getTime() > DAY_MS;
 
 /** What is known of the other half of an account at another company. MAILBOX: IT recorded it as the company's own, so no read is asked. */
@@ -167,13 +170,16 @@ export class RegisterSaysService {
   constructor(private readonly register: AccountsRegisterService, private readonly google: GoogleChecksService, private readonly ringcentral: RingCentralCompareService,
     private readonly db: DataSource, private readonly config: ConfigService) {}
   async says(user: User, now = new Date()) {
-    const { google, rc, answer } = await this.read(user, now);
-    const [places, people] = await Promise.all([this.places(answer, google, rc), this.people(answer)]);
-    return { ...answer, says: { ...answer.says, ...places, people } };
+    const { google, rc, answer, work, leftOn } = await this.read(user, now);
+    const [places, people] = await Promise.all([this.places(answer, google, rc), this.people(answer, { work, leftOn })]);
+    // Someone's own company is on the list too when no account is there: that is where one who has none is looked for.
+    const companies = sorted([...places.companies, ...people.flatMap(({ company, companyKey }) => company && companyKey ? [{ key: companyKey, name: company }] : [])]);
+    return { ...answer, says: { ...answer.says, ...places, companies, people } };
   }
-  /** Slice 6: everyone the register names, for the window their name opens. */
-  private people({ accounts, seats, says: { extras } }: Listed & { says: { extras: RegisterExtra[] } }) {
-    return readPeople(this.db, [...new Set([...accounts.flatMap(account => [...account.holders, ...account.users, ...('keptFor' in account ? account.keptFor : [])]), ...seats, ...extras].map(person => person.memberId))]);
+  /** Slices 6 and 7: everyone working here, and whoever else the register names. */
+  private people({ accounts, seats, says: { extras } }: Listed & { says: { extras: RegisterExtra[] } }, known: KnownWork) {
+    const named = [...new Set([...accounts.flatMap(account => [...account.holders, ...account.users, ...('keptFor' in account ? account.keptFor : [])]), ...seats, ...extras].map(person => person.memberId))];
+    return readPeople(this.db, named, accounts.map(account => ({ ...account, id: idOf(account) })), known);
   }
   /** Slice 5: each row's companies and extension, the companies there are, and the accounts that aren't in the workspace. rc is null for the emergency administrator: then the records and the email domains say alone. */
   private async places(list: Listed & { says: { extras: RegisterExtra[] } }, google: ServiceSays, rc: ServiceSays | null) {
@@ -182,8 +188,7 @@ export class RegisterSaysService {
     const rows = [...list.accounts.map(account => ({ id: idOf(account), companies: recorded.of(account), extension: recorded.extension(account) })), ...list.boards.map(board => ({ id: board.id, companies: recorded.board(board.id), extension: null })),
       ...list.says.extras.map(extra => ({ id: extra.id, companies: [at(rc!, extra.account)], extension: extra.extension }))];
     const found = ([['GOOGLE', google], ['RINGCENTRAL', rc]] as const).flatMap(([service, answer]) => (answer?.outside ?? []).map(one => ({ service, ...one, company: at(answer!, one.account) })));
-    const companies = [...new Map([...rows.flatMap(row => row.companies), ...found.map(one => one.company)].map(company => [company.key, company])).values()];
-    return { companies: companies.sort((a, b) => Number(b.key === MAIN.key) - Number(a.key === MAIN.key) || a.name.localeCompare(b.name)), places: rows.map(row => ({ ...row, companies: row.companies.map(company => company.key) })),
+    return { companies: [...rows.flatMap(row => row.companies), ...found.map(one => one.company)], places: rows.map(row => ({ ...row, companies: row.companies.map(company => company.key) })),
       // Who used to work in the office first: their sign-in here is off, and the account isn't.
       outside: found.map((one): RegisterOutside => ({ ...one, company: one.company.key })).sort((a, b) => Number(!!b.former) - Number(!!a.former)) };
   }
@@ -197,11 +202,11 @@ export class RegisterSaysService {
     return { google: says.lines.filter(line => line.list === 'STILL_ON' && line.id.startsWith('EMAIL:') && !line.known).length, ringcentral: (rc?.extra ?? []).filter(item => !item.ended && !item.known).length, byHand: says.counts.byHand };
   }
   private async inputs(user: User) {
-    const read = await this.register.register();
+    const [read, work, leftOn] = await Promise.all([this.register.register(), openItWork(this.db), leftDays(this.db)]);
     // MCs' RingCentral isn't the emergency administrator's to see: nothing of it is asked for, so nothing can be answered.
     const rcShown = !user.emergency;
-    const [list, google, rc] = await Promise.all([this.register.list(user, read, true), this.google.registerSays(user, read), rcShown ? this.ringcentral.registerSays(user, read) : null]);
-    return { read, list, google, rc, rcShown };
+    const [list, google, rc] = await Promise.all([this.register.list(user, read, true, { work, leftOn }), this.google.registerSays(user, read), rcShown ? this.ringcentral.registerSays(user, read) : null]);
+    return { read, list, google, rc, rcShown, work, leftOn };
   }
   /** Each leaver's row, and every one still on in the order that matters: the one rule, for the page and for what turning a connection off would change. */
   private pass({ read, list, google, rc, rcShown }: Awaited<ReturnType<RegisterSaysService['inputs']>>, now: Date) {
@@ -272,7 +277,7 @@ export class RegisterSaysService {
     const accounts = list.accounts.map(account => !list.canChange || account.state === 'CLOSED' && !['CLOSE', 'CLOSE_RECORD'].includes(lineBy.get(idOf(account))?.button ?? '') ? { ...account, closing: null }
       // What the reads say of each email or number a window names: only that it is off, and how.
       : { ...account, closing: account.closing && { ...account.closing, values: account.closing.values.map(value => { const says = half(value); return { ...value, read: says, state: says === 'OFF' ? said(value.kind, value.value)?.state ?? null : null }; }) } });
-    return { others, google, rc, answer: { ...list, accounts, says: { lists, lines, extras, counts: { stillOn: stillOn.length - marked, marked, numbersOpen: inList('NUMBERS_OPEN').length, byHand: byHand.length, fix: fix.length }, reads, exceptions, oldReads } } };
+    return { others, google, rc, work: inputs.work, leftOn: inputs.leftOn, answer: { ...list, accounts, says: { lists, lines, extras, counts: { stillOn: stillOn.length - marked, marked, numbersOpen: inList('NUMBERS_OPEN').length, byHand: byHand.length, fix: fix.length }, reads, exceptions, oldReads } } };
   }
   /**
    * Before a connection's checks go off, or it is removed: whose accounts it read are still on, and how many the register then moves to
