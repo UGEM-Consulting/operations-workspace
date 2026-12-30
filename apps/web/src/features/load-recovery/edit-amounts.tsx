@@ -1,15 +1,11 @@
 'use client';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plus, Route, Trash2 } from 'lucide-react';
-import { PageCrumb, useUnsavedChanges } from '@/components/shell-context';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
+import { Dialog } from '@/components/ui/dialog';
 import { Input, RadioGroup, Select } from '@/components/ui/field';
 import { PendingHint } from '@/components/ui/pending-hint';
-import { useToast } from '@/components/ui/toast';
-import { PageHeader } from '@/components/workspace-ui';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { ANSWERED_AT, ASKED_AT, Balance, CUT_FROM, EXTRA_ONLY, getsWords, Lines, whyNot, workedOut, YOUR_TIME, type LineItem } from './amounts';
 import { fieldId, nameOf } from './approved';
@@ -20,29 +16,26 @@ import { amountsBody, amountsForm, amountsProblems, choiceKey, choiceOf, COST_KI
 
 const PAIR = 'grid gap-4 sm:grid-cols-2', ROW = 'grid gap-4 border-t border-border pt-4 first:border-t-0 first:pt-0 sm:grid-cols-3', MOST_COSTS = 20;
 const SAID = [{ value: 'NOT_ASKED', label: 'Not asked' }, { value: 'ASKED', label: 'Asked, no answer yet', description: 'Not counted in the amounts.' }, { value: 'AGREED', label: 'Agreed' }, { value: 'REFUSED', label: 'Refused' }];
-const noChange = () => () => {};
 /** Fields of one row stand on one line whatever is above them; one with an error under it starts them all at the top. */
 const level = (wrong: unknown) => wrong ? ROW : `${ROW} sm:items-end`;
 /** A small amount beside who pays or gets it. */
 const Beside = ({ label, cents }: { label: string; cents: number }) => <div className="self-end text-sm leading-6"><p className="text-xs text-muted-foreground">{label}</p><p className="font-semibold tabular-nums">{money(cents)}</p></div>;
 
-/** Edit amounts (LrEditScreen): the price and miles, each driver's pay, the costs and the broker's money. Every amount beside it is the API's answer. */
-export function EditAmounts(props: { data: RecoveryDetail }) {
+/** Edit amounts (LrEditScreen), in a window over the load (FormWindowAmountsScreen): the price and miles, each driver's pay, the costs and the broker's money. Every amount beside it is the API's answer. */
+export function EditAmounts({ field, onClose, onReload, onSaved, ...props }: { data: RecoveryDetail; /** Opens on this field: a link from what is missing before approving. */ field?: string; onClose: () => void; onReload: () => void; onSaved: (says: string) => void }) {
   // As it was opened: a page refreshed behind the form must be refused, not overwritten.
   const [data] = useState(props.data);
-  const { recovery, money: saved } = data, drivers = hadLoad(data), home = `/load-recovery/${recovery.id}`;
-  const router = useRouter(), toast = useToast(), page = useRef<HTMLFormElement>(null), result = useRef<HTMLHeadingElement>(null), retried = useRef(false), made = useRef(0);
-  const [start] = useState(() => amountsForm(data)), [form, setForm] = useState(start), [errors, setErrors] = useState<Record<string, string>>({}), [pending, setPending] = useState(false), [done, setDone] = useState(false), [error, setError] = useState(''), [stale, setStale] = useState(false), [focus, setFocus] = useState({ on: '', turn: 0 });
+  const { recovery, money: saved } = data, drivers = hadLoad(data);
+  const page = useRef<HTMLFormElement>(null), result = useRef<HTMLHeadingElement>(null), retried = useRef(false), made = useRef(0);
+  const [start] = useState(() => amountsForm(data)), [form, setForm] = useState(start), [errors, setErrors] = useState<Record<string, string>>({}), [pending, setPending] = useState(false), [error, setError] = useState(''), [stale, setStale] = useState(false), [focus, setFocus] = useState({ on: '', turn: 0 });
   const [worked, ask, failure, again] = useAsk<Worked>(`load-recoveries/${recovery.id}/amounts/calculate`, { start: saved, keep: true }), amounts = worked?.amounts ?? null;
-  // The server doesn't know the reader's time zone, so saved times show once the page runs in their browser.
-  const here = useSyncExternalStore(noChange, () => true, () => false), moment = (typed: string | null, iso: string | null) => typed ?? (here ? localText(iso) : '');
+  const moment = (typed: string | null, iso: string | null) => typed ?? localText(iso);
   const changed = JSON.stringify(form) !== JSON.stringify(start);
   // What is typed can't be read yet; the load changed, which only a reload helps; or the answer never came.
   const reading = failure instanceof ApiError && failure.status === 400, moved = isStale(failure), outdated = stale || moved;
-  useUnsavedChanges(changed && !pending && !done && !outdated, 'Leave without saving these amounts?');
   useEffect(() => { if (focus.turn) page.current?.querySelector<HTMLElement>(focus.on)?.focus(); }, [focus]);
-  // A link from what is missing before approving opens on its field.
-  useEffect(() => { if (window.location.hash) document.getElementById(window.location.hash.slice(1))?.focus(); }, []);
+  // The window opens on its title, and a link from what is missing before approving on its field.
+  useEffect(() => { if (field) document.getElementById(fieldId(field))?.focus(); }, [field]);
   // Try again goes away once it works, so the keyboard moves to what it brought.
   useEffect(() => { if (!failure && retried.current) { retried.current = false; if (document.activeElement === document.body) result.current?.focus(); } }, [failure]);
   // The estimate behind the last driver's miles: the saved one, or one just used; saving names only a new one.
@@ -95,14 +88,14 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    if (pending || done || outdated) return;
+    if (pending || outdated) return;
     const wrong = amountsProblems(form, data, shownKeys());
     // A day without a time reads as empty, so only the browser knows something was typed.
     for (const field of page.current?.querySelectorAll<HTMLInputElement>('[type="datetime-local"]') ?? []) if (field.validity.badInput) wrong[field.name] = 'Type both the day and the time.';
     setErrors(wrong); setError('');
     if (Object.keys(wrong).length) { focusOn('[aria-invalid="true"]'); return; }
     setPending(true);
-    try { await mutate(`load-recoveries/${recovery.id}/amounts`, 'PATCH', { version: recovery.version, ...amountsBody(form, saved.broker), estimateId: used.id }); setDone(true); toast({ title: 'Amounts saved' }); router.push(home); router.refresh(); }
+    try { await mutate(`load-recoveries/${recovery.id}/amounts`, 'PATCH', { version: recovery.version, ...amountsBody(form, saved.broker), estimateId: used.id }); onSaved('Amounts saved'); }
     catch (failure) { setStale(isStale(failure)); setError(errorMessage(failure, 'It couldn’t be saved. Your entries are kept. Try again.')); }
     finally { setPending(false); }
   }
@@ -118,11 +111,11 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
     ...(amounts.notYet ? [{ label: 'Pay for the miles left', detail: `${milesWords(amounts.notYet.miles)}, no driver yet`, amount: money(amounts.notYet.payCents), total: true }] : []), ...(amounts.undecidedCents ? [{ label: 'Nobody chosen yet', amount: money(amounts.undecidedCents), total: true }] : [])] : [];
   const { broker } = form, theirs: Broker = saved.broker, cover = choiceOf(form, 'BROKER'), gone = amounts?.nobodyDrove;
   const unread = !failure ? null : reading ? 'Finish typing to see who gets what.' : moved ? `${errorMessage(failure)} Reloading clears what you typed here.` : 'The amounts couldn’t be worked out. Your entries are kept.';
-  return <div className="space-y-6">
-    <PageCrumb label="Edit amounts" parent={{ label: recovery.numberLabel, href: home }} />
-    <PageHeader title="Edit amounts" description={`${recovery.numberLabel} · ${sam}${recovery.truckNumber ? `, Truck ${recovery.truckNumber}` : ''}. Nothing is final until you approve.`} />
-    <form ref={page} noValidate onSubmit={save} className="space-y-6">
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
+  const footer = outdated ? 'This load changed' : !unread && first ? <>{sam} {getsWords(first)} <strong className="font-semibold tabular-nums">{money(Math.abs(first.getsCents))}</strong></> : reading || !unread ? unread ?? 'Nothing worked out yet' : 'Amounts not worked out';
+  return <><Dialog open size="wide" focusTitle title="Edit amounts" description={`${recovery.numberLabel} · ${sam}${recovery.truckNumber ? `, Truck ${recovery.truckNumber}` : ''}. Nothing is final until you approve.`} onClose={onClose} busy={pending} changed={changed} protectChanges={!outdated} onAsk={() => setEstimating(false)}
+    status={footer} actions={outdated ? <Button type="button" onClick={onReload}>Reload</Button> : <Button type="submit" form="edit-amounts" disabled={pending}>{pending ? 'Saving…' : 'Save draft'}</Button>}>
+    <form id="edit-amounts" ref={page} noValidate onSubmit={save} className="space-y-6">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
         <div className="min-w-0 space-y-6">
           <Card><CardHeader title="Price and miles" /><CardBody className="space-y-4">
             <div className={PAIR}><Input label="Load’s price" {...typed('price', form.price, price => set({ price }))} /><Input label="Whole trip, miles" {...typed('wholeMiles', form.wholeMiles, wholeMiles => set({ wholeMiles }), { most: 7 })} /></div>
@@ -173,22 +166,17 @@ export function EditAmounts(props: { data: RecoveryDetail }) {
               {!!sums.BROKER_LEFT && leftover('BROKER_LEFT', `The ${money(sums.BROKER_LEFT)} goes to`)}</>}
           </CardBody></Card>
         </div>
-        <Card><CardHeader title="With these changes" headingRef={result} /><CardBody className="space-y-4">
+        <Card className="lg:sticky lg:top-0"><CardHeader title="With these changes" headingRef={result} /><CardBody className="space-y-4">
           {!unread && amounts && first ? <><div><Lines items={workedOut(data, first)} /><Lines items={others} /></div><Balance amounts={amounts} long /></> : <p className="text-sm leading-6 text-muted-foreground">{unread ?? whyNot(data, { milesOff: worked?.milesOff ?? null }, miles)}</p>}
           {!!unread && !reading && !moved && <Button type="button" size="sm" variant="outline" className="max-sm:min-h-10" onClick={() => { retried.current = true; again(); }}>Try again</Button>}
         </CardBody></Card>
       </div>
       <Refusal message={error} reload={stale} />
-      <div className="sticky bottom-24 z-20 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-3 shadow-md sm:px-5">
-        <span className="text-sm" role="status">{!unread && first ? <>{sam} {getsWords(first)} <strong className="font-semibold tabular-nums">{money(Math.abs(first.getsCents))}</strong></> : reading || !unread ? unread ?? 'Nothing worked out yet' : moved ? 'This load changed' : 'Amounts not worked out'}</span>
-        <div className="flex flex-wrap gap-2">{outdated ? <Button type="button" onClick={() => window.location.reload()}>Reload</Button> : <><Button asChild variant="outline"><Link href={home}>Cancel</Link></Button>
-          <Button type="submit" disabled={pending || done}>{pending || done ? 'Saving…' : 'Save draft'}</Button></>}</div>
-      </div>
       <PendingHint pending={pending} />
-    </form>
-    {estimating && stretch && <StretchDialog row={recovery} stretch={stretch} who={stopped ? holderName(stopped) : sam} onClose={() => setEstimating(false)} onReload={() => window.location.reload()}
+    </form></Dialog>
+    {estimating && stretch && <StretchDialog row={recovery} stretch={stretch} who={stopped ? holderName(stopped) : sam} onClose={() => setEstimating(false)} onReload={onReload}
       splitOf={async estimate => (await mutate<Worked>(`load-recoveries/${recovery.id}/amounts/calculate`, 'POST', { version: recovery.version, ...amountsBody(form, saved.broker), estimateId: estimate.id }))?.split ?? null}
       onUse={(estimate, split) => { const now = String(split.miles), wholeMiles = split.total === null ? String(split.whole) : form.wholeMiles; setUsed({ id: estimate.id, miles: now, from: splitFrom({ ...form, wholeMiles }) }); setEstimating(false);
         set({ wholeMiles, ...(stopped ? { drivers: form.drivers.map(driver => driver.id === stopped.id ? { ...driver, miles: now } : driver) } : { milesDriven: now }) }); }} />}
-  </div>;
+  </>;
 }
