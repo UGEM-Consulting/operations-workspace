@@ -1,6 +1,6 @@
 # Section 99: Accounts register, what Google and RingCentral say
 
-**Status:** approved by the user Dec 29, 2026, with all nine defaults. Slices 1 and 2 are on dev (Dec 29); slice 3 is built, not merged. The first group (what the reads say, the lists, the home page) was reviewed first; the user then asked for all the groups, and what "Record as closed" means.
+**Status:** approved by the user Dec 29, 2026, with all nine defaults. Slices 1, 2 and 3 are on dev (Dec 29); the window before checks go off is built after them, on its own branch. The first group (what the reads say, the lists, the home page) was reviewed first; the user then asked for all the groups, and what "Record as closed" means.
 
 **Why:** the user looked for an email the register called "Still open for someone who left" and Google no longer had it. The workspace already knew: its hourly read of Google said so, but only on Compared with Google. The review of the register on Dec 29 gave nine improvements in three groups: make it tell you (what the reads say, the home page, urgent rows first), make it easier to look things up (extensions, a filter by company, one person's accounts), and catch what it misses (nothing recorded, load board sign-ins with a leaver's email, replaced accounts and ones turned off early).
 
@@ -167,7 +167,7 @@ Nothing in a Still on row hides it by saying it is off. Record as company mailbo
 - **It isn't off** asks first, "Take back the answer for (202) 555-0144?": "The register flags it again as still open for Robin Shaw. The note is deleted.", or for a row already in Still on "It stays under Still on. Only the answer and its note are deleted."
 
 ### Turning checks off, or removing a connection
-Drawn and reviewed Dec 29, 2026 (RegisterSaysChecksOffScreen and its phone screen); **waiting for the user's approval, not built.**
+Drawn and reviewed Dec 29, 2026 (RegisterSaysChecksOffScreen and its phone screen); approved by the user the same day, then built.
 - **Where:** Settings › Google and Settings › RingCentral, when Read-only checks go off (asked at Save changes), and in Remove connection. Administrators only; the emergency administrator doesn't reach MCs' connections.
 - **One rule, the register's own:** the number is the rows the register itself moves to Check by hand once this connection's read is gone, worked out by the same function (lineOf run again without that read), so the window and the register can't differ. That includes one that is someone else's now by the read, if nobody answered for it. A number two RingCentral accounts hold may be counted although the other still reads it.
 - **Still on comes first**, in red: every row under Still on that this connection reads, with the email or number, who had it and when they left. "Turn them off in Google first, unless a line below says someone here still uses it. After this, the workspace can't see that they are on." A row says so when people here still use it ("Riley Stone still uses it, so don't turn it off.") or sign in to a load board with it ("Move that sign-in first."). The first 5, then "and 4 more". Ones marked as known come last, with "Marked as known".
@@ -177,7 +177,7 @@ Drawn and reviewed Dec 29, 2026 (RegisterSaysChecksOffScreen and its phone scree
 - **What else goes off** is said in the same window, only what is on now: one-click actions with the main company's Google checks; one-click actions and Sign in with Google with an MC's; the differences marked as known where they are deleted.
 - **It never stops anyone:** Turn off and Remove connection work as today, and Remove still asks for the name or domain.
 - **Nothing to say:** with no such account and nothing else going off, checks go off without a question, as today.
-- **When it is counted:** when the switch is turned off and when Remove opens, never with the Settings page. Save changes waits for it. Remove shows "Checking accounts of people who left…" in its place, announced, and its button waits for the answer or the failure.
+- **When it is counted:** when the switch is turned off and when Remove opens, never with the Settings page. Save changes waits for it, and reads again after Cancel. Remove shows "Checking accounts of people who left…" in its place, announced, and its button waits for the answer or the failure.
 - **If it can't be loaded:** "Couldn't load the accounts of people who left. Before you go on, look at Still on for people who left on the Accounts register.", and the button works.
 - **Focus:** the windows open at the top with focus on the title, and what is still on is linked to the window, so it is heard first. On a phone it is a full-height sheet whose body scrolls.
 - **The save bar's own question** takes this content and its description; "It can't be taken back" isn't said of checks. With another question on the same page, both are shown in one window.
@@ -255,7 +255,7 @@ Each goes through review, dev, staging and main on its own.
    - A leaver's address that is now another address of a company mailbox's account still counts as on, as slice 1 has it: nothing proves whose it is. Marking it as known on Compared with Google keeps it out of the count.
 3. **Confirm it's off** (1 to 2 days): the window for turning checks off (how many come back, those still on by name), the new names and windows, Close the record, the refusal and the CSV.
    As built (Dec 29, 2026), where the sheet left a choice:
-   - The window for turning checks off or removing a connection waits for a drawn screen the user approves; it isn't in this build.
+   - The window for turning checks off or removing a connection was drawn and approved after this build, and built on its own (below).
    - Close the record saves no answer and no note: the read is the answer, and a later read flags the account again if it comes on.
    - When one half of an account at another company is off by a read, Confirm it's off asks only about the other half, and says the first is off already.
    - The CSV gains "Google or RingCentral says" now; Extension and Company come with slice 5, which adds them to the page.
@@ -264,6 +264,12 @@ Each goes through review, dev, staging and main on its own.
    - Three sentences the sheet didn't have: a company mailbox or line in the Confirm window "is recorded as a company line, so leave it on in RingCentral"; Close the record on an account with an email and a number says what the read says of the other one, then "The record holds both, so both are closed."; and a row held back by the leaver's own user says "Their own RingCentral user is still on. Disable it there first, then confirm the email."
    - As in section 87, an account answered for meanwhile is answered again, and the last answer counts, unless a read says any part of it is on.
    - Close the record is also offered when a finished removal lists the account and an administrator opened its record again.
+   **Turning checks off, as built** (Dec 29, 2026):
+   - RegisterSaysService.turningOff runs the register's own pass twice, with and without that connection's read; a test turns the checks off, and removes the connection, for real and compares.
+   - The question's title stays the action ("Turn off Google checks?"); the count is the red part's title, as drawn.
+   - The save bar's button says "Checking…" while it waits, then asks or saves by itself. When another card on the page asks something too, the window's title is "Check this before saving".
+   - Remove waits for the answer, but a failed read never blocks it: it says to look at the Accounts register first.
+   - Not said: accounts last seen on, when the connection's checks are already off and it is then removed. They are under Check by hand already.
 4. **The home page** (about 1 day): the two new rows.
 5. **Extensions, Company and Not in the workspace** (2 to 3 days).
 6. **One person's accounts** (1 to 2 days): the window, opened from a name.

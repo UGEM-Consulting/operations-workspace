@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Injectable, Module, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Injectable, Module, NotFoundException, Param, Post, Req } from '@nestjs/common';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { GoogleModule } from '../google/google.module';
@@ -11,7 +11,7 @@ import { RingCentralCompareService } from '../ringcentral/ringcentral-compare';
 import { RingCentralModule } from '../ringcentral/ringcentral.module';
 import { Role, type User } from '../users/user.entity';
 
-const DAY_MS = 86_400_000;
+const DAY_MS = 86_400_000, CONNECTION = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 type Listed = Awaited<ReturnType<AccountsRegisterService['list']>>;
 type ListedAccount = Listed['accounts'][number];
 type RawAccount = Awaited<ReturnType<AccountsRegisterService['register']>>['accounts'][number];
@@ -135,6 +135,21 @@ export function readRefusal(kind: AccountKind, line: Pick<RegisterLine, 'state' 
   return other ? `The workspace can’t check its ${word(other.kind)}. Use Confirm it’s off on the ${word(other.kind)}’s row.` : CHANGED;
 }
 
+/** One account still on, as the window before checks go off names it: what its row on the register shows. after: where it goes; GONE: nowhere, only that connection had it; KEPT: a company line or a colleague's, which the register then asks nothing about. */
+export interface TurningOffRow { kind: AccountKind; value: string; people: { name: string; leftOn: string | null }[]; users: string[]; signsIn: RegisterLine['signsIn']; ownUser: boolean; known: boolean; after: 'BY_HAND' | 'FIX' | 'OFF' | 'GONE' | 'KEPT'; why: 'REMOVAL' | 'CONFIRMED' | 'CLOSED' | null }
+/** stillOn: the first few by name. untilRead: how many of byHand IT can't confirm (a user with no row of its own): they stay until a read. since: when it was last read, once that is more than 24 hours ago. */
+export interface TurningOff { stillOn: TurningOffRow[]; counts: { stillOn: number; off: number; someoneElse: number; byHand: number; untilRead: number }; since: Date | null }
+const NAMED = 5;
+
+/** What a service says once one connection's read is gone. Turned off, it keeps who was still on, as both services do; removed, it keeps nothing. */
+export function without(service: ServiceSays, account: string, removed: boolean): ServiceSays {
+  const gone = new Map([...service.said].filter(([, said]) => said.account === account)), mcName = [...gone.values()][0]?.mcName ?? null, why: Unread = { why: removed ? 'NO_ACCOUNT' : 'CHECKS_OFF', mcName };
+  const on = removed ? [] : [...gone].filter(([, said]) => said.says === 'ON');
+  return { ...service, said: new Map([...service.said].filter(([key]) => !gone.has(key))), unread: key => gone.has(key) ? why : service.unread(key),
+    seenOn: new Set([...service.seenOn, ...on.map(([key]) => key)]), ownSeen: new Set([...service.ownSeen ?? [], ...on.flatMap(([key, said]) => said.ownUser ? [key] : [])]),
+    extra: service.extra?.flatMap(item => item.account !== account || item.ended ? [item] : removed ? [] : [{ ...item, ended: why }]) };
+}
+
 /**
  * Section 99, slice 2: the Accounts register with what the last read of Google and RingCentral says of leavers' accounts. The
  * register is read once; the reads come from the same pass as the two compare pages, so a row still on here is a row there. It
@@ -144,11 +159,15 @@ export function readRefusal(kind: AccountKind, line: Pick<RegisterLine, 'state' 
 export class RegisterSaysService {
   constructor(private readonly register: AccountsRegisterService, private readonly google: GoogleChecksService, private readonly ringcentral: RingCentralCompareService) {}
   async says(user: User, now = new Date()) { return (await this.read(user, now)).answer; }
-  private async read(user: User, now = new Date()) {
+  private async inputs(user: User) {
     const read = await this.register.register();
     // MCs' RingCentral isn't the emergency administrator's to see: nothing of it is asked for, so nothing can be answered.
     const rcShown = !user.emergency;
     const [list, google, rc] = await Promise.all([this.register.list(user, read, true), this.google.registerSays(user, read), rcShown ? this.ringcentral.registerSays(user, read) : null]);
+    return { read, list, google, rc, rcShown };
+  }
+  /** Each leaver's row, and every one still on in the order that matters: the one rule, for the page and for what turning a connection off would change. */
+  private pass({ read, list, google, rc, rcShown }: Awaited<ReturnType<RegisterSaysService['inputs']>>, now: Date) {
     const raw = new Map(read.accounts.map(account => [idOf(account), account]));
     const of = (kind: AccountKind): ServiceSays | null => kind === 'EMAIL' ? google : rc;
     const said = (kind: AccountKind, value: string) => of(kind)?.said.get(keyOf(kind, value));
@@ -184,6 +203,10 @@ export class RegisterSaysService {
     const ref = (type: Ref['type']) => (item: { id: string }): Ref => ({ type, id: item.id });
     const stillOn = [...inList('STILL_ON').map(line => ({ ref: ref('ACCOUNT')(line), known: !!line.known, after: !!line.read?.signedInAfter, at: at(line) })), ...extras.filter(extra => !extra.unread).map(extra => ({ ref: ref('EXTRA')(extra), known: !!extra.known, after: false, at: day(extra.leftOn) }))]
       .sort((a, b) => Number(a.known) - Number(b.known) || Number(b.after) - Number(a.after) || a.at - b.at);
+    return { lines, lineBy, extras, others, half, said, byId, lastDays, day, at, inList, ref, stillOn };
+  }
+  private async read(user: User, now = new Date()) {
+    const inputs = await this.inputs(user), { list, google, rc } = inputs, { lines, lineBy, extras, others, half, said, lastDays, day, at, inList, ref, stillOn } = this.pass(inputs, now);
     const byHand = [...inList('BY_HAND').map(line => ({ ref: ref('ACCOUNT')(line), at: at(line) })), ...extras.filter(extra => extra.unread).map(extra => ({ ref: ref('EXTRA')(extra), at: day(extra.leftOn) })), ...list.seats.filter(seat => seat.memberStatus === 'LEFT').map(seat => ({ ref: ref('SEAT')(seat), at: lastDays.get(seat.memberId) ?? 0 }))].sort((a, b) => a.at - b.at);
     // No owner, then held by two people, then a load board account over its seats.
     const noOwner = list.accounts.filter(account => lineBy.get(idOf(account))?.list === 'FIX' || (!lineBy.has(idOf(account)) && account.state === 'NO_OWNER'));
@@ -214,6 +237,33 @@ export class RegisterSaysService {
       : { ...account, closing: account.closing && { ...account.closing, values: account.closing.values.map(value => { const says = half(value); return { ...value, read: says, state: says === 'OFF' ? said(value.kind, value.value)?.state ?? null : null }; }) } });
     return { others, answer: { ...list, accounts, says: { lists, lines, extras, counts: { stillOn: stillOn.length - marked, marked, numbersOpen: inList('NUMBERS_OPEN').length, byHand: byHand.length, fix: fix.length }, reads, exceptions, oldReads } } };
   }
+  /**
+   * Before a connection's checks go off, or it is removed: whose accounts it read are still on, and how many the register then moves to
+   * Check by hand. The register's own rows, worked out again without that read, so the window and the register can't differ. Nothing is stored.
+   */
+  async turningOff(user: User, service: Service, connection: string | null, removed: boolean, now = new Date()): Promise<TurningOff> {
+    // MCs' connections, and RingCentral, aren't the emergency administrator's to see.
+    if (user.role !== Role.SYSTEM_ADMIN || (user.emergency && (service === 'RINGCENTRAL' || connection))) throw new NotFoundException();
+    const inputs = await this.inputs(user), account = connection ?? 'main', google = service === 'GOOGLE', of = google ? inputs.google : inputs.rc!, kind: AccountKind = google ? 'EMAIL' : 'NUMBER';
+    const before = this.pass(inputs, now), after = this.pass({ ...inputs, [google ? 'google' : 'rc']: without(of, account, removed) }, now);
+    const byHand = (pass: typeof before) => new Set([...pass.inList('BY_HAND').map(line => line.id), ...pass.extras.filter(extra => extra.unread).map(extra => extra.id)]);
+    const was = byHand(before), goes = [...byHand(after)].filter(id => !was.has(id)), mine = new Map([...of.said].filter(([, said]) => said.account === account).map(([key, said]) => [`${kind}:${key}`, said]));
+    const extras = new Map(before.extras.filter(extra => extra.account === account && !extra.unread).map(extra => [extra.id, extra]));
+    const on = before.stillOn.map(row => row.ref.id).filter(id => mine.has(id) || extras.has(id)), onNow = new Set(on);
+    // A leaver's own user, which its number's row spoke for while on, can go to Check by hand as a row of its own: still the same account.
+    const same = new Set(after.extras.flatMap(extra => { const id = `NUMBER:${keyOf('NUMBER', extra.number)}`; return goes.includes(extra.id) && !onNow.has(extra.id) && onNow.has(id) ? [extra.id, id] : []; })), rest = goes.filter(id => !onNow.has(id) && !same.has(id));
+    const stillOn = on.slice(0, NAMED).map((id): TurningOffRow => {
+      const extra = extras.get(id), then = goes.includes(id) || same.has(id) ? 'BY_HAND' as const : null;
+      // Its number's own row can speak for it from here on.
+      if (extra) return { kind, value: extra.number, people: [{ name: extra.name, leftOn: extra.leftOn }], users: [], signsIn: [], ownUser: extra.why === 'MOVED', known: !!extra.known, after: then ?? (after.lineBy.get(`NUMBER:${keyOf('NUMBER', extra.number)}`)?.list === 'BY_HAND' && !removed ? 'BY_HAND' : 'GONE'), why: null };
+      const line = before.lineBy.get(id)!, row = before.byId.get(id)!, left = after.lineBy.get(id);
+      return { kind, value: row.value, people: row.holders.filter(holder => holder.status === 'LEFT').map(holder => ({ name: holder.name, leftOn: holder.leftOn ?? null })), users: row.users.map(person => person.name), signsIn: line.signsIn, ownUser: !!line.read?.ownUser, known: !!line.known,
+        after: then ?? (!left ? 'KEPT' : left.list === 'FIX' ? 'FIX' : 'OFF'), why: row.reason === 'CLOSED_BY_REMOVAL' ? 'REMOVAL' : row.reason === 'CHECKED' ? 'CONFIRMED' : row.reason === 'CLOSED_ELSEWHERE' ? 'CLOSED' : null };
+    });
+    const someoneElse = rest.filter(id => before.lineBy.get(id)?.state === 'SOMEONE_ELSE').length;
+    const readAt = Math.max(0, ...[...mine.values()].map(said => said.readAt.getTime()), ...(of.extra ?? []).filter(item => item.account === account && !item.ended).map(item => item.readAt.getTime()));
+    return { stillOn, counts: { stillOn: on.length, off: rest.length - someoneElse, someoneElse, byHand: goes.length, untilRead: goes.filter(id => id.startsWith('EXTRA:')).length }, since: readAt && old(new Date(readAt), now) ? new Date(readAt) : null };
+  }
   /** Confirm it's off and Close the record (slice 3): the records' own refusals first, then what the last read says of every part of the account, whatever page asked. */
   async close(user: User, dto: ClosureDto) {
     const { answer, others } = await this.read(user), id = idOf(dto), line = answer.says.lines.find(one => one.id === id);
@@ -228,6 +278,12 @@ export class RegisterSaysService {
 export class RegisterSaysController {
   constructor(private readonly service: RegisterSaysService) {}
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Get('says') says(@Req() req: AuthRequest) { return this.service.says(req.currentUser); }
+  /** Asked when the switch goes off or Remove opens, never with the Settings page. main: the main company's Google. */
+  @Roles(Role.SYSTEM_ADMIN) @Get('turning-off/:service/:connection/:how') turningOff(@Req() req: AuthRequest, @Param('service') service: string, @Param('connection') connection: string, @Param('how') how: string) {
+    const main = service === 'google' && connection === 'main' && how === 'checks';
+    if (!['google', 'ringcentral'].includes(service) || !['checks', 'remove'].includes(how) || !(main || CONNECTION.test(connection))) throw new NotFoundException();
+    return this.service.turningOff(req.currentUser, service === 'google' ? 'GOOGLE' : 'RINGCENTRAL', main ? null : connection, how === 'remove');
+  }
   /** Here, not in ItModule: the refusal needs both reads. */
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('closures') @HttpCode(200) close(@Req() req: AuthRequest, @Body() dto: ClosureDto) { return this.service.close(req.currentUser, dto); }
 }

@@ -110,6 +110,8 @@ export interface GoogleConnection {
   /** Slice 3: the change role's last passed test and the two Admin console ticks; an older API sends none. */
   /** Slice 4: how many staff linked their Google account at this MC; an older API sends none. */
   signIn?: { linked: number };
+  /** Section 99: differences marked as known, which go with the connection; an older API sends none. */
+  marks?: number;
   actions?: { changeRolePassedAt: string | null; licensesConfirmedAt: string | null; licensesConfirmedBy: string | null; forwardingOffConfirmedAt: string | null; forwardingOffConfirmedBy: string | null;
     /** Section 83 slice 2: the last test found the service account a Manager of this MC's Dispatch group; an older API sends none. */
     groupManagePassedAt?: string | null };

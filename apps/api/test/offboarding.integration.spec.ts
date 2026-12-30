@@ -447,6 +447,9 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect(row).toMatchObject({ kind: 'EMAIL', state: 'LEFT_OPEN', holders: [expect.objectContaining({ memberId: gone.memberId, status: 'LEFT', sources: ['IT'] })] });
     await agents.manager.get('/api/accounts-register').set(headers).expect(403);
     await agents.manager.get('/api/accounts-register/says').set(headers).expect(403); expect((await agents.it.get('/api/accounts-register/says').set(headers).expect(200)).body.says.lists).toBeInstanceOf(Array);
+    // Section 99: whose accounts go unseen when checks go off is Settings' own question, so administrators only.
+    const turning = '/api/accounts-register/turning-off/google/main'; await agents.it.get(`${turning}/checks`).set(headers).expect(403); await agents.manager.get(`${turning}/checks`).set(headers).expect(403);
+    expect((await agents.admin.get(`${turning}/checks`).set(headers).expect(200)).body.counts).toMatchObject({ stillOn: 0 }); await agents.admin.get(`${turning}/remove`).set(headers).expect(404);
     // Names link to the dispatcher's page only for those it opens for: IT specialists are refused there, so the page shows plain names.
     expect(register.canOpenMember).toBe(false); await agents.it.get(`/api/dispatch/members/${gone.memberId}`).set(headers).expect(403); await agents.it.get('/api/access/dispatchers').set(headers).expect(403);
     expect((await agents.admin.get('/api/accounts-register').set(headers).expect(200)).body.canOpenMember).toBe(true); await agents.admin.get('/api/access/dispatchers').set(headers).expect(200);
