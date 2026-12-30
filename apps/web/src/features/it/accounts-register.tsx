@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { CircleCheck, Ellipsis, ExternalLink, Mail, PenLine, Phone, Search, Undo2 } from 'lucide-react';
@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils';
 import { ALL, atCompany, atWords, companyAsked, companyOptions, countWords, extensionMatches, NOT_KNOWN, nothingWords, outsideCard, outsideMatches, outsideHeard, placesOf } from './outside-words';
 import { NothingFound, OutsideCard } from './outside-card';
 import { PeopleTab, type Who } from './people-tab';
-import { everyone, nobodyMissing, peopleEntries, peopleFound } from './people-words';
+import { everyone, missingShown, nobodyMissing, peopleEntries, peopleFound } from './people-words';
 import { PersonAccounts } from './person-accounts';
 import { clearedWords, personRows } from './person-words';
 import { RowState, Said } from './register-state';
@@ -74,8 +74,8 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     boards: data.boards.filter(board => here(board.id) && boardMatches(board, data.seats, search)) };
   const tabs = [{ key: 'attention', label: 'Needs attention', count: says ? lists.reduce((sum, entry) => sum + entry.found.length, 0) : found.attention.length + found.over.length + found.seats.length }, { key: 'emails', label: 'Company emails', count: found.emails.length },
     { key: 'numbers', label: 'RingCentral numbers', count: found.numbers.length }, { key: 'boards', label: 'Load boards', count: found.boards.length }];
-  // Slice 7: the People tab, when the API says who works here.
-  const [who, setWho] = useState<Who>('all'), entries = says && everyone(says) ? peopleEntries(data, says) : null, folks = entries && says ? peopleFound(entries, says, search, company) : null, missing = tab === 'people' && who === 'missing';
+  // Slice 7: the People tab, when the API says who works here. Its rows are made once per answer, not on every key press.
+  const [who, setWho] = useState<Who>('all'), entries = useMemo(() => says && everyone(says) ? peopleEntries(data, says) : null, [data, says]), folks = entries && says ? peopleFound(entries, says, search, company) : null, missing = missingShown(folks, tab, who);
   if (folks) tabs.push({ key: 'people', label: 'People', count: folks.all.length });
   const q = search.trim(), shown = tabs.find(item => item.key === tab) ?? tabs[0], count = shown.count;
   // What Google or RingCentral has and nobody here does: a card on Needs attention, and the answer to a search no row here matches.
@@ -240,7 +240,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
       {options && <Select id={COMPANY} label={<span className="sm:sr-only">Company</span>} width="full" className="sm:w-56 sm:gap-0" value={company} onChange={event => choose(event.currentTarget.value)} options={options} />}
       <Button variant="outline" className="max-sm:w-full sm:ml-auto" onClick={exportCsv}>Export CSV</Button>
     </div>
-    <div role="status" className={saved ? 'flex items-start gap-2 text-sm font-medium' : 'sr-only'}>{saved ? <><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" /><span className="min-w-0 [overflow-wrap:anywhere]">{saved}</span></> : (q || at || missing ? `${countWords(missing ? folks!.missing.length : count, missing ? 'No email or number' : shown.label, at)}${others.length ? `. ${others.slice(0, 5).map(outsideHeard).join('. ')}` : ''}` : '')}</div>
+    <div role="status" className={saved ? 'flex items-start gap-2 text-sm font-medium' : 'sr-only'}>{saved ? <><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" /><span className="min-w-0 [overflow-wrap:anywhere]">{saved}</span></> : (q || at || missing ? `${countWords(missing?.length ?? count, missing ? 'No email or number' : shown.label, at)}${others.length ? `. ${others.slice(0, 5).map(outsideHeard).join('. ')}` : ''}` : '')}</div>
     <div id={LIST} role="group" aria-label="Accounts register lists" tabIndex={-1} className="space-y-5">
       {/* Below 1100px the list is picked here; the tabs would scroll out of sight (RegisterPhoneScreen, slice 5). */}
       <TabsSelect className="sm:max-w-sm min-[1100px]:hidden" id="register-show" value={shown.key} onValueChange={setTab} items={tabs} />

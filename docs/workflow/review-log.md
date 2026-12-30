@@ -1575,7 +1575,18 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-30 | S100 slice 3 | tests | test-gap | Should fix | Refusal, Back with typed text, handled and gone reports, and the page behind weren’t checked | fixed |
 | 2026-12-30 | S100 slice 3 | architect | duplicated-rule | Later | The Discard question and the report id check were written twice | fixed |
 | 2026-12-30 | S100 slice 3 | engineer, accessibility | accessibility | Later | Focus lost or misplaced after Cancel, Co-driver’s Close and two alert buttons | fixed |
-| 2026-12-30 | S100 slices 2 and 4 | tests (pass 2) | test-gap | Should fix | Add existing dispatchers’ refusals weren’t tested | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | tests (pass 2) | test-gap | Should fix | Add existing dispatchers’ refusals weren’t tested | fixed || 2026-12-30 | S99 slice 7 | architect, engineer | scope-value | Should fix | S99-7-1 The People list was rebuilt on every render, on every tab | fixed (built once per answer; 500 people from 158 to 15 ms) |
+| 2026-12-30 | S99 slice 7 | ux, engineer | missing-state | Should fix | S99-7-2 No email or number broke the page when a refresh lost what Google and RingCentral say | fixed (missingShown; seen in the demo with the answer lost and back) |
+| 2026-12-30 | S99 slice 7 | database, ux, engineer | missing-state | Should fix | S99-7-3 An email kept open for someone showed as their Company email and hid Not recorded | fixed |
+| 2026-12-30 | S99 slice 7 | tests | test-gap | Should fix | S99-7-4 Company listing where someone works and no account is had no test | fixed |
+| 2026-12-30 | S99 slice 7 | engineer | missing-state | Later | S99-7-5 An open move with new accounts still says to ask the manager | later: with slice 8 |
+| 2026-12-30 | S99 slice 7 | wording | wording | Later | S99-7-6 Someone here with no MC shows only their position, not No MC yet | fixed |
+| 2026-12-30 | S99 slice 7 | ux | scope-value | Later | S99-7-7 A row can match a search or company on an account it doesn’t show | fixed for a search; a company’s stay in Accounts |
+| 2026-12-30 | S99 slice 7 | ux | design-mismatch | Later | S99-7-8 Phone rows differ from the approved cards, not in the sheet | fixed (in the sheet) |
+| 2026-12-30 | S99 slice 7 | architect | duplicated-rule | Later | S99-7-9 The provider names and the company filter are written again in people-words.ts | fixed |
+| 2026-12-30 | S99 slice 7 | tests | test-gap | Later | S99-7-10 The order of main, own, another company’s and shared is only partly tested | fixed |
+| 2026-12-30 | S99 slice 7 | tests | test-gap | Later | S99-7-11 Search never by who else has it, and an extra number, are untested | fixed |
+
 ## Proposed checks
 
 Proposed, not built: each waits for the user's word. Ordered by how many findings it would have caught.
@@ -2376,3 +2387,7 @@ From S99 slice 5 (Dec 30):
 From S99 slice 6 (Dec 30):
 - **wording:** a table test over account state × holder here or left × another holder here: a leaver’s row never reads only “In use”, and “Held by N people” names the others (S99 slices 1, 2 and 6; its main cases are in person-words.test.ts).
 - **duplicated-rule, test-gap:** one API table test of the company someone works at now, run against readPeople and memberPlace (S99 slices 5 and 6); with slice 7’s one rule.
+
+From S99 slice 7 (Dec 30):
+- **missing-state:** render the register on each tab, then again without `says`, and expect Needs attention, not an error; or a lint rule against non-null assertions in apps/web/src/features (S99-4-3, S99-7-2).
+- Built with slice 7, in demo-records.test.ts: what the API says is missing is exactly what the row can’t show (S99-6-7, S99-7-3), and every person’s company is in the Company list (S99-5-7, S99-5-8, S99-7-4).

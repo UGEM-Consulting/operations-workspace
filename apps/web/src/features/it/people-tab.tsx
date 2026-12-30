@@ -3,18 +3,18 @@ import { Card, CardHeader } from '@/components/ui/card';
 import { Select } from '@/components/ui/field';
 import { Table } from '@/components/ui/table';
 import type { ReactNode } from 'react';
-import { emptyWords, missingWords, type PersonEntry } from './people-words';
+import { emptyWords, missingWords, moreWords, type PersonEntry } from './people-words';
 import { personLine } from './person-words';
 
 export type Who = 'all' | 'missing';
 /** Section 99, slice 7: everyone's email, number and load boards, and who has none recorded. Accounts opens the window with all of theirs. */
 export function PeopleTab({ found, who, onWho, onOpen, at, empty }: { found: Record<Who, PersonEntry[]>; who: Who; onWho: (who: Who) => void; onOpen: (memberId: string) => void; at: string; empty: ReactNode }) {
-  const cell = ({ person, moreEmails, moreNumbers, ...entry }: PersonEntry, kind: 'EMAIL' | 'NUMBER') => {
-    const value = kind === 'EMAIL' ? entry.email : entry.number, more = kind === 'EMAIL' ? moreEmails : moreNumbers, none = emptyWords(person, kind);
+  const cell = ({ person, moreEmails, moreNumbers, also, ...entry }: PersonEntry, kind: 'EMAIL' | 'NUMBER') => {
+    const value = kind === 'EMAIL' ? entry.email : entry.number, more = moreWords(kind === 'EMAIL' ? moreEmails : moreNumbers, also?.[kind]), none = emptyWords(person, kind);
     // Said once, under the first one missing.
     const ask = none.missing && !value && person.missing?.[0] === kind ? missingWords(person) : null;
     return <span className="flex flex-col">{value ? <span className={kind === 'EMAIL' ? '[overflow-wrap:anywhere]' : 'sm:whitespace-nowrap'}>{value}</span> : <span className={none.missing ? 'font-medium text-warning' : 'text-muted-foreground'}>{none.text}</span>}
-      {(ask || more > 0) && <span className="text-xs text-muted-foreground">{ask ?? `${more} more`}</span>}</span>;
+      {(ask || more) && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{ask ?? more}</span>}</span>;
   };
   return <div className="space-y-5">
     <Select id="register-who" label="Who" width="full" className="sm:w-72" value={who} onChange={event => onWho(event.currentTarget.value as Who)} options={[{ value: 'all', label: `Everyone (${found.all.length})` }, { value: 'missing', label: `No email or number (${found.missing.length})` }]} />
