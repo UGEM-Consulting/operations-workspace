@@ -135,12 +135,12 @@ const LISTS: Record<string, [string, string]> = {
   BY_HAND: ['Check by hand', 'The workspace can’t see whether these are off. Check each one in Google, RingCentral or the load board.'],
   FIX: ['Records to correct', 'A record is missing, wrong or out of date.'] };
 export const listTitle = (key: string) => LISTS[key]?.[0] ?? 'More to check';
-/** What a list is; Still on says how many of each it holds. */
+/** What a list is; Still on says how many of each it holds, and how many are marked as known, which the home page doesn't count. */
 export function listText({ key, rows }: RegisterListRows, emergency: boolean): string {
   const text = LISTS[key]?.[1] ?? '';
   if (key !== 'STILL_ON') return emergency ? text.replace('Google, RingCentral or', 'Google or') : text;
-  const emails = rows.filter(row => row.type === 'ACCOUNT' && row.account.kind === 'EMAIL').length, numbers = rows.length - emails;
-  return `${list([emails ? n(emails, 'email', 'emails') : '', numbers ? n(numbers, 'number', 'numbers') : ''].filter(Boolean))}. ${emergency ? text.replace(' or call', '').replace('Google or RingCentral', 'Google') : text}`;
+  const emails = rows.filter(row => row.type === 'ACCOUNT' && row.account.kind === 'EMAIL').length, numbers = rows.length - emails, marked = rows.filter(row => row.type === 'ACCOUNT' ? row.line?.known : row.type === 'EXTRA' && row.extra.known).length;
+  return `${list([emails ? n(emails, 'email', 'emails') : '', numbers ? n(numbers, 'number', 'numbers') : ''].filter(Boolean))}${marked ? `, ${marked} of them marked as known` : ''}. ${emergency ? text.replace(' or call', '').replace('Google or RingCentral', 'Google') : text}`;
 }
 /** An account found by who holds it, its email or number, or the address its row shows it under in Google. */
 export const lineMatches = (account: Account, line: Line | undefined, search: string) => accountMatches(account, search) || !!line?.read?.main?.toLowerCase().includes(search.trim().toLowerCase());

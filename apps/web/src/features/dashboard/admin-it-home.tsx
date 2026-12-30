@@ -7,6 +7,7 @@ import type { ItTasks } from '@/features/it/types';
 import type { ReviewSummary } from '@/features/onboarding/types';
 import { Panel } from './gm-home';
 import { rowsToPlan, undeliveredTotal } from '@/features/health/job-view';
+import { leftAccounts } from './account-rows';
 import { NeedsYouCard, needsYouRows } from './needs-you';
 import { MorningPlan } from './morning-plan';
 
@@ -15,12 +16,11 @@ async function read<T>(path: string, schema?: Parameters<typeof readResponse>[2]
   // Each part is extra: an answer it can't read (a newer or older API) leaves that part out instead of failing the home page.
   return response?.ok ? readResponse<T>(response, path, schema).catch(() => null) : null;
 }
-/** Section 99 slice 4. An older API, or a failure, leaves the row RingCentral's own page counts. */
-async function leftAccounts(): Promise<AccountsNeedYou | null> {
-  const answer = await read<AccountsNeedYou>('accounts-register/needs-you', accountsNeedYouSchema);
-  if (answer) return answer;
-  const ringcentral = await read<RcStatus>('ringcentral/status', rcStatusSchema);
-  return ringcentral && { google: 0, ringcentral: ringcentral.leftEnabled, byHand: 0 };
+/** Accounts of people who left (section 99 slice 4). */
+async function needsYouAccounts(): Promise<AccountsNeedYou | 'OLDER' | null> {
+  const path = 'accounts-register/needs-you', response = await apiRequest(path).catch(() => null);
+  if (response?.status === 404) return 'OLDER';
+  return response?.ok ? readResponse<AccountsNeedYou>(response, path, accountsNeedYouSchema).catch(() => null) : null;
 }
 interface DispatchCounts { leaving: number; onLeave: number; nextLastDay: string | null; nextBack: string | null; seatAsks?: number }
 type Stats = ItTasks['stats'];
@@ -39,7 +39,7 @@ export async function AdminItHome({ userId, firstName, admin, reviews: showRevie
     read<ItTasks>(`it/tasks?${ALL_KINDS}`, itTasksSchema).then(answer => answer ?? read<ItTasks>('it/tasks?pageSize=1', itTasksSchema)),
     showReviews ? read<ReviewSummary>('onboarding/summary') : Promise.resolve(null),
     showDispatch ? read<DispatchCounts>('dispatch/summary') : Promise.resolve(null),
-    leftAccounts(),
+    leftAccounts(needsYouAccounts, () => read<RcStatus>('ringcentral/status', rcStatusSchema)),
     admin ? read<NeedsYouJobs>('system-health/needs-you', needsYouJobsSchema) : Promise.resolve(null)]);
   const stats: Stats | null = tasks?.stats ?? null;
   const undelivered = needs?.messages ? undeliveredTotal(needs.messages, jobs?.waiting) : null;

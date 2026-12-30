@@ -76,9 +76,9 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     next.current = null;
     if (ids && (!at || at === document.body)) focusRow(ids, LIST);
   }, [data]);
-  // Opened from Needs you or the window before checks go off: that list's title has the focus (a headingRef makes a title focusable).
+  // Opened from Needs you or the window before checks go off: that list's title is scrolled to (the router looks for it while the page still loads) and has the focus (a headingRef makes a title focusable).
   const landing = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { if (window.location.hash.startsWith(`#${listId('')}`)) document.getElementById(window.location.hash.slice(1))?.focus({ preventScroll: true }); }, []);
+  useEffect(() => { if (window.location.hash.startsWith(`#${listId('')}`)) { const title = document.getElementById(window.location.hash.slice(1)); title?.scrollIntoView(); title?.focus({ preventScroll: true }); } }, []);
   // Refused because an open removal lists it: once the list is fresh, the dialog leads there.
   const fresh = refused && (asking?.as === 'close' || asking?.as === 'record') ? data.accounts.find(account => accountId(account) === asking.row) : undefined, toRemoval = fresh?.reason === 'ON_REMOVAL' || fresh?.reason === 'USED_HERE' ? fresh.removalId : null;
   // Refused: the save button is gone, so the dialog's last button gets the focus: Close, or Open removal.

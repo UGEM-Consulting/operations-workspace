@@ -194,7 +194,7 @@ An account at another company is one record on the person's page. While it is op
 | "1 number still enabled in RingCentral for someone who left" (red) | as today, and a leaver's user that is on without a number of its own, once per user | Compared with RingCentral, as today |
 | "2 accounts of people who left to check by hand" (amber) | everything in Check by hand, not marked as known | the register, at that list |
 
-- **As built:** one route, GET accounts-register/needs-you, answers the three counts from one read of the register, so each number is the one its page then shows. An older API has no such route: the RingCentral row then shows as before, alone.
+- **As built:** one route, GET accounts-register/needs-you, answers the three counts from one read of the register, so the numbers agree with the pages they open. Still on also lists what is marked as known, so its text says how many: "5 emails and 4 numbers, 1 of them marked as known." An older API has no such route: the RingCentral row then shows as before, alone.
 - An account an open removal lists is counted too. The home page shows a removal only when it is overdue, due today or blocked, so leaving these out could hide an account that is still on.
 - Under the Google row: "They may still be able to sign in and read mail. The register says what to do with each." In the register, when Still on holds an account people here still use, the list's text says "Turn each one off in Google or RingCentral, unless its row says people here still use it."
 - The register opens with the focus on that list's heading. If the list is empty by then, it opens as usual.

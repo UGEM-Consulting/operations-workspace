@@ -2173,6 +2173,13 @@ From S90 slice 2 (Dec 23):
 | 2026-12-30 | S99 checks off, pass 2 | ux | late-response | Later | S99-off-23 A window whose question went away could open by itself later | fixed |
 | 2026-12-30 | S99 checks off, pass 2 | tests | test-gap | Later | S99-off-24 A second own user under one number is untested | later: needs a person with two company emails |
 | 2026-12-30 | S99 checks off, pass 2 | engineer | wording | Later | S99-off-25 Two own users of one number read as 1 of these 2 goes | later |
+| 2026-12-30 | S99 slice 4 | engineer | missing-state | Should fix | S99-4-1 A home row focused its list without scrolling there itself, so with a loading screen it could land off screen | fixed |
+| 2026-12-30 | S99 slice 4 | tests | test-gap | Should fix | S99-4-2 RingCentral’s home count had no test for marked as known or for checks turned off | fixed |
+| 2026-12-30 | S99 slice 4 | tests | test-gap | Should fix | S99-4-3 The older API’s fallback had no test | fixed |
+| 2026-12-30 | S99 slice 4 | engineer | deploy-overlap | Later | S99-4-4 Any failure, not only an older API, asked a second slow route | fixed |
+| 2026-12-30 | S99 slice 4 | ux | wording | Later | S99-4-5 Still on counted accounts marked as known without saying so, unlike the home row | fixed |
+| 2026-12-30 | S99 slice 4 | tests | test-gap | Later | S99-4-6 Google on an open removal wasn’t tested in the home count | fixed |
+| 2026-12-30 | S99 slice 4 | tests | test-gap | Later | S99-4-7 The order and colour of Needs you’s rows have no automated test | later: needsYouRows is in a page file the web’s tests can’t load |
 
 From S92 slice 4 (Dec 23):
 - **deploy-overlap:** "Missing isn't null", now seen four times (S86 design, S87 slice 1, S92 design, S92 slice 4): parse a saved answer from main's API with each changed page's schema.

@@ -3,6 +3,13 @@ import { listHref } from '../it/register-link.ts';
 
 export interface AccountRow { key: 'google-left' | 'rc-left' | 'by-hand'; title: string; detail: string; href: string; action: string }
 const left = (count: number) => count === 1 ? 'someone who left' : 'people who left';
+/** The counts; an older API (OLDER: it has no such route) has only RingCentral's own. Any other failure leaves the rows out, as the home page does with every part it can't load. */
+export async function leftAccounts(ask: () => Promise<AccountsNeedYou | 'OLDER' | null>, ringcentral: () => Promise<{ leftEnabled: number } | null>): Promise<Pick<AccountsNeedYou, 'google' | 'ringcentral' | 'byHand'> | null> {
+  const answer = await ask();
+  if (answer !== 'OLDER') return answer;
+  const status = await ringcentral();
+  return status && { google: 0, ringcentral: status.leftEnabled, byHand: 0 };
+}
 /** Section 99 slice 4: Needs you's rows for accounts of people who left. on: still on, by the last reads (urgent); byHand: no read can check them. */
 export function accountRows({ google, ringcentral, byHand }: Pick<AccountsNeedYou, 'google' | 'ringcentral' | 'byHand'>): { on: AccountRow[]; byHand: AccountRow[] } {
   return {

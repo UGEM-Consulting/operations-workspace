@@ -78,6 +78,8 @@ test('the alert shows the worst first, counts the rest, and names no RingCentral
   assert.equal(alertOf(says({}, { oldReads: [{ service: 'GOOGLE', mcName: null, since: AT }] }), false).tone, 'warning');
   assert.equal(alertOf(says({}, { reads: [{ service: 'GOOGLE', at: AT, several: false }] }), false).title, 'Nothing flagged');
   const clear = alertOf(says({}), true); assert.equal(clear.tone, 'success'); assert.doesNotMatch(clear.title + text(clear.words), /RingCentral/);
+  const mark = (known: object | null) => ({ id: 'x', type: 'EXTRA', extra: { known } }) as never;
+  assert.match(listText({ key: 'STILL_ON', rows: [mark(null), mark({ note: '', by: null })] }, false), /^2 numbers, 1 of them marked as known\. They may/); assert.match(listText({ key: 'STILL_ON', rows: [mark(null)] }, false), /^1 number\. They may/);
   assert.doesNotMatch(listText({ key: 'STILL_ON', rows: [] }, true), /RingCentral|call/); assert.doesNotMatch(listText({ key: 'BY_HAND', rows: [] }, true), /RingCentral/); assert.match(listText({ key: 'BY_HAND', rows: [] }, false), /Google, RingCentral or/);
   const open = alertOf(says({ numbersOpen: 2 }), true); assert.deepEqual([open.tone, open.title, text(open.words)], ['warning', '2 numbers still open for people who left', 'This goes by the workspace’s records only.']);
 });

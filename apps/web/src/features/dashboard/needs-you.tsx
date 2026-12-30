@@ -6,7 +6,7 @@ import { taskHref } from '@/features/it/task-href';
 import { lockRows } from '@/features/users/lock-words';
 import { missingTwoStep, NEEDS_ATTENTION_HREF } from '@/features/users/people-list';
 import { JOBS_ROW, type Line, needsYouJobs, needsYouText, placeJobsRow, undeliveredRows } from '@/features/health/job-view';
-import type { AccountsNeedYou, NeedsYou as NeedsYouData, NeedsYouJobs, StaffSecurity } from '@/lib/api-schemas';
+import type { NeedsYou as NeedsYouData, NeedsYouJobs, StaffSecurity } from '@/lib/api-schemas';
 import { accountRows } from './account-rows';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -23,7 +23,7 @@ export type Row = { key: string; tone: 'danger' | 'warning' | 'info'; icon: type
  * and security problems (administrators). Most urgent first; each row opens what it names. Without data (IT's list couldn't be
  * read) only the jobs' own row is left.
  */
-export function needsYouRows(data: NeedsYouData | null, security: StaffSecurity | null, left: AccountsNeedYou | null, backgroundJobs: NeedsYouJobs['jobs'] = [], waits: NeedsYouJobs['waiting'] = []): Row[] {
+export function needsYouRows(data: NeedsYouData | null, security: StaffSecurity | null, left: Parameters<typeof accountRows>[0] | null, backgroundJobs: NeedsYouJobs['jobs'] = [], waits: NeedsYouJobs['waiting'] = []): Row[] {
   const rows: Row[] = [], jobs = needsYouJobs(backgroundJobs), accounts = accountRows(left ?? { google: 0, ringcentral: 0, byHand: 0 });
   const jobsRow: Row | null = jobs && { key: JOBS_ROW, tone: jobs.urgent ? 'danger' : 'warning', icon: ServerOff, title: jobs.title, detail: jobs.detail, href: '/system-health#background-jobs', action: 'Open System health' };
   if (!data) return jobsRow ? [jobsRow] : [];

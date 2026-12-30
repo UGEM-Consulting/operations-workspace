@@ -137,7 +137,9 @@ integration('The register with what Google and RingCentral say (disposable Postg
   });
 
   it('a number the open removal doesn’t list never leads to that removal', async () => {
-    const casey = await person('Casey', { number: '(555) 010-0144' }), id = await removal(casey, 'casey', false, '(555) 010-0144'); await inRc('6201', 'casey', 'Enabled', '5550100144'); await inRc('6205', 'casey', 'Enabled', '5550100199');
+    const casey = await person('Casey', { number: '(555) 010-0144' }), id = await removal(casey, 'casey', false, '(555) 010-0144'), homeBefore = (await says.needsYou(admin)).google;
+    // One an open removal lists counts on the home page too: that page shows a removal only once it is due.
+    await inGoogle('casey'); expect((await says.needsYou(admin)).google).toBe(homeBefore + 1); await inRc('6201', 'casey', 'Enabled', '5550100144'); await inRc('6205', 'casey', 'Enabled', '5550100199');
     const { line, extras, list } = await answer(); expect(line('NUMBER:5550100144')).toMatchObject({ button: 'REMOVAL' }); expect(list.accounts.find(account => account.value === '(555) 010-0144')!.removalId).toBe(id);
     expect(extras).toEqual([expect.objectContaining({ why: 'NO_RECORD', removalId: null })]);
   });
@@ -221,7 +223,10 @@ integration('The register with what Google and RingCentral say (disposable Postg
     });
     it('a user the workspace has no number for goes to Check by hand too, until the person is back', async () => {
       await inRc('6205', 'casey', 'Enabled', '5550100199'); expect((await answer()).rows.STILL_ON).toEqual(expect.arrayContaining([`EXTRA:${HOME}:5550100199`]));
+      expect((await says.needsYou(admin)).ringcentral).toBeGreaterThan(0);
       await checksOff(); await reads.tick();
+      // On the home page it moves too: to check by hand, and no longer still enabled.
+      const home = await says.needsYou(admin); expect(home.ringcentral).toBe(0); expect(home.byHand).toBeGreaterThan(0);
       const { extras, rows, counts } = await answer(); expect(rows.STILL_ON).toBeUndefined(); expect(counts.stillOn).toBe(0);
       expect(rows.BY_HAND).toContain(`EXTRA:${HOME}:5550100199`); expect(extras).toEqual([expect.objectContaining({ why: 'NO_RECORD', extension: null, unread: { why: 'CHECKS_OFF', mcName: 'Aspen Regsays', service: 'RINGCENTRAL', since: null } })]);
       await db.query(`UPDATE dispatch_members SET status = 'ACTIVE', "leftAt" = NULL WHERE "firstName" = 'Casey' AND "lastName" = '${LAST}'`); await reads.tick(); expect(await kept()).toEqual([]);
@@ -275,7 +280,9 @@ integration('The register with what Google and RingCentral say (disposable Postg
     }
     const both = (await rc.compare(admin)).rows.filter(row => row.kind === 'LEFT_ENABLED' && row.key === '5550100144'); expect(both).toHaveLength(2);
     for (const [index, row] of both.entries()) {
+      const before = (await says.needsYou(admin)).ringcentral;
       await db.query(`INSERT INTO rc_known (kind,"valueKey",fingerprint,note,"markedBy","connectionId") VALUES ('LEFT_ENABLED',$1,$2,'kept for a vendor',$3,$4)`, [row.key, row.seen, admin.id, row.account]);
+      const home = (await says.needsYou(admin)).ringcentral; expect(home).toBe(before - 1); expect(home).toBe((await rc.status(admin)).leftEnabled);
       const known = (await answer()).line(id)!.known; if (index) expect(known).toMatchObject({ note: 'kept for a vendor' }); else expect(known).toBeNull();
     }
   });
