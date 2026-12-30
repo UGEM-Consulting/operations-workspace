@@ -104,7 +104,7 @@ export function lineOf({ account, raw, said, unread, seenOn, ownSeen = false, ot
   // The open removal that lists it: IT finishes it there, whatever the read says.
   const listed = (account.reason === 'ON_REMOVAL' || account.reason === 'USED_HERE') && !!account.removalId, confirmed = !!account.closure?.id, removed = left.some(holder => holder.closed);
   if (said && shown && says !== 'NOT_CHECKED' && says !== 'ANSWERED') // The address and the sign-in day only while it is theirs and on: on someone else's account they are that person's.
-    line.read = { service, state: said.state, main: on ? said.main ?? null : null, signedIn: on ? said.signedIn ?? null : null, signedInAfter: on && !!said.signedIn && !!lastDay && said.signedIn > lastDay,
+    line.read = { service, state: said.state, main: on ? said.main ?? null : null, signedIn: on ? said.signedIn ?? null : null, signedInAfter: on && !raw?.aside && !!said.signedIn && !!lastDay && said.signedIn > lastDay,
     since: old(said.readAt, now) ? said.readAt : null, at: said.readAt, ownUser: said.ownUser ?? null, now: said.now ?? null };
   if (raw?.aside) return asideLine(raw.aside, { ...line, other: null }, { said, unread, seenOn, signsIn, canChange, shown });
   const allowed = (...items: (RowButton | false)[]) => items.filter((item): item is RowButton => !!item && (canChange || item === 'REMOVAL' || item === 'COMPARE'));
@@ -158,7 +158,7 @@ export function readRefusal(kind: AccountKind, line: Pick<RegisterLine, 'state' 
 }
 
 /** One account still on, as the window before checks go off names it: what its row on the register shows. after: where it goes; GONE: nowhere, only that connection had it; KEPT: a company line or a colleague's, which the register then asks nothing about. */
-export interface TurningOffRow { kind: AccountKind; value: string; people: { name: string; leftOn: string | null }[]; users: string[]; signsIn: RegisterLine['signsIn']; ownUser: boolean; known: boolean; after: 'BY_HAND' | 'FIX' | 'OFF' | 'GONE' | 'KEPT'; why: 'REMOVAL' | 'CONFIRMED' | 'CLOSED' | null }
+export interface TurningOffRow { kind: AccountKind; value: string; people: { name: string; leftOn: string | null }[]; users: string[]; signsIn: RegisterLine['signsIn']; ownUser: boolean; known: boolean; after: 'BY_HAND' | 'FIX' | 'OFF' | 'GONE' | 'KEPT'; why: 'REMOVAL' | 'EARLY' | 'CONFIRMED' | 'CLOSED' | null }
 /** stillOn: the first few by name. untilRead: how many of byHand IT can't confirm (a user with no row of its own): they stay until a read. since: when it was last read, once that is more than 24 hours ago. */
 export interface TurningOff { stillOn: TurningOffRow[]; counts: { stillOn: number; /** Of those, turned off before the last day: their holder still works here. */ leaving: number; off: number; someoneElse: number; byHand: number; untilRead: number }; since: Date | null }
 const NAMED = 5;
@@ -322,11 +322,11 @@ export class RegisterSaysService {
       if (extra) return { kind, value: extra.number, people: [{ name: extra.name, leftOn: extra.leftOn }], users: [], signsIn: [], ownUser: extra.why === 'MOVED', known: !!extra.known, after: then ?? (after.lineBy.get(`NUMBER:${keyOf('NUMBER', extra.number)}`)?.list === 'BY_HAND' && !removed ? 'BY_HAND' : 'GONE'), why: null };
       const line = before.lineBy.get(id)!, row = before.byId.get(id)!, left = after.lineBy.get(id);
       return { kind, value: row.value, people: row.holders.filter(holder => row.aside || holder.status === 'LEFT').map(holder => ({ name: holder.name, leftOn: holder.leftOn ?? null })), users: row.users.map(person => person.name), signsIn: line.signsIn, ownUser: !!line.read?.ownUser, known: !!line.known,
-        after: then ?? (!left ? 'KEPT' : left.list === 'FIX' ? 'FIX' : 'OFF'), why: row.aside || row.reason === 'CLOSED_BY_REMOVAL' ? 'REMOVAL' : row.reason === 'CHECKED' ? 'CONFIRMED' : row.reason === 'CLOSED_ELSEWHERE' ? 'CLOSED' : null };
+        after: then ?? (!left ? 'KEPT' : left.list === 'FIX' ? 'FIX' : 'OFF'), why: row.aside ? 'EARLY' : row.reason === 'CLOSED_BY_REMOVAL' ? 'REMOVAL' : row.reason === 'CHECKED' ? 'CONFIRMED' : row.reason === 'CLOSED_ELSEWHERE' ? 'CLOSED' : null };
     });
     const someoneElse = rest.filter(id => before.lineBy.get(id)?.state === 'SOMEONE_ELSE').length;
     const readAt = Math.max(0, ...[...mine.values()].map(said => said.readAt.getTime()), ...(of.extra ?? []).filter(item => item.account === account && !item.ended).map(item => item.readAt.getTime()));
-    return { stillOn, counts: { stillOn: on.length, leaving: on.filter(id => before.early({ id })).length, off: rest.length - someoneElse, someoneElse, byHand: goes.length, untilRead: goes.filter(id => id.startsWith('EXTRA:')).length }, since: readAt && old(new Date(readAt), now) ? new Date(readAt) : null };
+    return { stillOn, counts: { stillOn: on.length, leaving: on.filter(id => before.early({ id })).length, off: rest.length - someoneElse, someoneElse, byHand: goes.length, untilRead: goes.filter(id => id.startsWith('EXTRA:') || before.early({ id })).length }, since: readAt && old(new Date(readAt), now) ? new Date(readAt) : null };
   }
   /** Confirm it's off and Close the record (slice 3): the records' own refusals first, then what the last read says of every part of the account, whatever page asked. */
   async close(user: User, dto: ClosureDto) {

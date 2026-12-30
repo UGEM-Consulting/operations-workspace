@@ -5,7 +5,8 @@ import { DataSource, EntityManager } from 'typeorm';
 import { canOpenMemberPage, Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { Role, type User } from '../users/user.entity';
-import { leftDays, openItWork, type OpenWork } from './open-work';
+import { leftDays, openItWork, openMoveSql, openSetupSql, type OpenWork } from './open-work';
+import { lastDaySql } from '../dispatch/create-member';
 import { latest, type Aside } from './last-read';
 import { keptAccounts, type EmailKeeper } from './other-emails';
 import { phoneSqlOf } from '../onboarding/already-here';
@@ -233,9 +234,8 @@ export class AccountsRegisterService {
     for (const account of accounts) for (const holder of here(account)) kinds.set(`${account.kind}:${holder.memberId}`, (kinds.get(`${account.kind}:${holder.memberId}`) ?? 0) + 1);
     const maybe = asked.filter(account => here(account).every(holder => holder.closed || kinds.get(`${account.kind}:${holder.memberId}`)! > 1));
     if (!maybe.length) return found;
-    const people = new Map((await db.query(`SELECT d.id, ${mainKeySql('EMAIL')} AS "EMAIL", ${mainKeySql('NUMBER')} AS "NUMBER", (SELECT n."lastDay"::text FROM member_notices n WHERE n."memberId" = d.id AND n."cancelledAt" IS NULL AND n."finishedAt" IS NULL LIMIT 1) AS "lastDay",
-      EXISTS(SELECT 1 FROM it_onboarding_requests r WHERE (r."memberId" = d.id OR (r."memberId" IS NULL AND r."applicationId" = d."applicationId")) AND r."cancelledAt" IS NULL AND r."completedAt" IS NULL)
-        OR EXISTS(SELECT 1 FROM it_account_requests q WHERE q."memberId" = d.id AND q.kind = 'MOVE' AND q."cancelledAt" IS NULL AND q."completedAt" IS NULL) AS busy
+    const people = new Map((await db.query(`SELECT d.id, ${mainKeySql('EMAIL')} AS "EMAIL", ${mainKeySql('NUMBER')} AS "NUMBER", ${lastDaySql('d')},
+      EXISTS(SELECT 1 FROM it_onboarding_requests r WHERE ${openSetupSql('d')}) OR EXISTS(SELECT 1 FROM it_account_requests q WHERE ${openMoveSql('d')}) AS busy
       FROM dispatch_members d WHERE d.id = ANY($1)`, [[...new Set(maybe.flatMap(account => here(account).map(holder => holder.memberId)))]]) as { id: string; EMAIL: string | null; NUMBER: string | null; lastDay: string | null; busy: boolean }[]).map(person => [person.id, person]));
     for (const account of maybe) {
       const working = here(account), off = account.holders.every(holder => holder.closed), of = (holder: { memberId: string }) => people.get(holder.memberId)!;

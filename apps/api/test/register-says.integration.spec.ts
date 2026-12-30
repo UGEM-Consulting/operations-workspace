@@ -18,6 +18,7 @@ import { RingCentralConnectionsModule } from '../src/modules/ringcentral/ringcen
 import { RingCentralConnectionsService } from '../src/modules/ringcentral/ringcentral-connections';
 import { RingCentralReadService } from '../src/modules/ringcentral/ringcentral-read';
 import { Role, UserStatus, type User } from '../src/modules/users/user.entity';
+import { OTHER_EMAIL_EVENT } from '../src/modules/it/other-emails';
 import { connectRcAccount, RC_ACCOUNT as HOME, RC_KEY, removeRcAccount } from './rc-account';
 
 // Section 99, slice 2: the Accounts register with what the last read of Google and RingCentral says, in a dedicated *_test database.
@@ -48,6 +49,7 @@ integration('The register with what Google and RingCentral say (disposable Postg
     await db.query(`DELETE FROM it_onboarding_tasks WHERE "requestId" IN (SELECT id FROM it_onboarding_requests WHERE "memberId" IN (SELECT id FROM dispatch_members WHERE "lastName" = '${LAST}'))`);
     const ours = `SELECT id FROM dispatch_members WHERE "lastName" = '${LAST}'`;
     await db.query(`DELETE FROM it_account_tasks WHERE "requestId" IN (SELECT id FROM it_account_requests WHERE "memberId" IN (${ours}))`);
+    await db.query(`DELETE FROM it_removal_activity WHERE "requestId" IN (SELECT id FROM it_removal_requests WHERE "memberId" IN (${ours}))`);
     for (const table of ['it_onboarding_requests', 'it_removal_requests', 'member_shared_accounts', 'member_company_accounts', 'member_load_board_seats', 'existing_member_records', 'it_account_requests', 'member_notices']) await db.query(`DELETE FROM ${table} WHERE "memberId" IN (${ours})`);
     await db.query(`DELETE FROM dispatch_events WHERE "memberId" IN (${ours})`);
     await db.query(`DELETE FROM dispatch_members WHERE "lastName" = '${LAST}'`); await db.query(`DELETE FROM load_board_accounts WHERE name LIKE '${LAST}%'`); await db.query(`DELETE FROM rc_connections WHERE id = '${OTHER}'`);
@@ -699,6 +701,9 @@ integration('The register with what Google and RingCentral say (disposable Postg
       await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail","createdBy") VALUES ($1,'Regsays Freight',$2,$3)`, [riley, `riley@${DOMAIN}`, admin.id]); await none(); await db.query('DELETE FROM member_company_accounts WHERE "memberId" = $1', [riley]); await back();
       const open = await setup(riley, { email: 'riley.next', open: true }); await none(); await db.query('DELETE FROM it_onboarding_requests WHERE id = $1', [open]); await back();
       const [move] = await db.query(`INSERT INTO it_account_requests ("memberId",kind,profile,"managerId") VALUES ($1,'MOVE','{"displayName":"Riley","fromMc":null,"toMc":null,"create":[],"close":[],"keep":[]}',$2) RETURNING id`, [riley, admin.id]); await none(); await db.query('DELETE FROM it_account_requests WHERE id = $1', [move.id]); await back();
+      // Handed over to them: IT keeps it open for them on purpose. And one a leaver's open removal lists is that removal's to answer.
+      await db.query(`INSERT INTO member_shared_accounts ("memberId",kind,value,"createdBy","handedOverAt") VALUES ($1,'EMAIL',$2,$3,now())`, [riley, `riley@${DOMAIN}`, admin.id]); await none(); await db.query('DELETE FROM member_shared_accounts WHERE "memberId" = $1', [riley]); await back();
+      const casey = await person('Casey', { email: `riley@${DOMAIN}` }), leaving = await removal(casey, 'riley', false); expect(await asideOf(old)).toBeNull(); await db.query('DELETE FROM it_removal_requests WHERE id = $1', [leaving]); await back();
       await register.addMailbox(admin, { kind: 'EMAIL', value: `riley@${DOMAIN}` }); await none();
     });
     it('turned off early: quiet while it is off, and on the list, the compare page and the home page at once when it is on again', async () => {
@@ -714,8 +719,29 @@ integration('The register with what Google and RingCentral say (disposable Postg
       expect((await rc.compare(admin)).rows.find(row => row.key === '5550100118')).toMatchObject({ kind: 'LEFT_ENABLED', aside: 'TURNED_OFF', here: { status: 'ACTIVE' } });
       const home = await says.needsYou(admin); expect([home.google - before.google, home.ringcentral - before.ringcentral, home.leaving]).toEqual([1, 1, { google: 1, ringcentral: 1 }]); expect(now.counts.leaving).toBe(2);
       // Losing the read never turns it off.
-      const window = await says.turningOff(admin, 'RINGCENTRAL', HOME, false); expect(window.stillOn).toEqual([expect.objectContaining({ people: [{ name: `Kim ${LAST}`, leftOn: null }], after: 'BY_HAND', why: 'REMOVAL' })]); expect(window.counts).toMatchObject({ stillOn: 1, leaving: 1 });
+      const window = await says.turningOff(admin, 'RINGCENTRAL', HOME, false); expect(window.stillOn).toEqual([expect.objectContaining({ people: [{ name: `Kim ${LAST}`, leftOn: null }], after: 'BY_HAND', why: 'EARLY' })]); expect(window.counts).toMatchObject({ stillOn: 1, leaving: 1 });
       await checksOff(); expect((await answer()).line(NUMBER)).toMatchObject({ list: 'BY_HAND', state: null, unread: { why: 'CHECKS_OFF' } });
+    });
+    it('turned off early, also when the email is their own staff sign-in; and Google’s checks off keep it to check', async () => {
+      const kim = await person('Kim', { status: 'ACTIVE', number: '(555) 010-0118' }); await lastDay(kim, 3); await removal(kim, 'kim', true, '(555) 010-0118'); await inGoogle('kim'); await inRc('6207', 'kim', 'Enabled', '5550100118');
+      const [{ id }] = await db.query(`INSERT INTO users ("firstName","lastName",email,role,status,"passwordHash") VALUES ('Kim','Cole',$1,'IT_SPECIALIST','ACTIVE','x') RETURNING id`, [`kim@${DOMAIN}`]);
+      try {
+        expect((await answer()).rows.STILL_ON).toEqual([email('kim'), NUMBER].sort()); expect((await says.needsYou(admin)).leaving).toEqual({ google: 1, ringcentral: 1 });
+        expect((await google.compare(admin)).rows.find(row => row.email === `kim@${DOMAIN}` && row.kind === 'LEFT_ACTIVE')).toMatchObject({ aside: 'TURNED_OFF' });
+      } finally { await db.query('DELETE FROM users WHERE id = $1', [id]); }
+      const told = await says.turningOff(admin, 'GOOGLE', connection, false); await db.query(`UPDATE google_connections SET "checksOn" = false WHERE id = $1`, [connection]);
+      expect(told.counts).toMatchObject({ stillOn: 1, leaving: 1, byHand: 1, untilRead: 1 }); expect(told.stillOn[0]).toMatchObject({ after: 'BY_HAND', why: 'EARLY' });
+      expect((await answer()).line(email('kim'))).toMatchObject({ list: 'BY_HAND', state: null, unread: { why: 'CHECKS_OFF' } });
+    });
+    it('a replaced number on a user with their own staff email, or in two RingCentral accounts, is still a record to correct', async () => {
+      const riley = await person('Riley', { status: 'ACTIVE', number: '(555) 010-0118' }); await setup(riley, { number: NEW }); await inRc('6204', 'riley', 'Enabled', '5550100118');
+      const [{ id }] = await db.query(`INSERT INTO users ("firstName","lastName",email,role,status,"passwordHash") VALUES ('Riley','Stone',$1,'IT_SPECIALIST','ACTIVE','x') RETURNING id`, [`riley@${DOMAIN}`]);
+      try { expect((await answer()).rows.FIX).toEqual([NUMBER]); } finally { await db.query('DELETE FROM users WHERE id = $1', [id]); }
+      const mc = (await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Birch Regsays', 'birch regsays') ON CONFLICT ("nameKey") DO UPDATE SET "archivedAt" = NULL RETURNING id`))[0].id;
+      await db.query(`INSERT INTO rc_connections (id,"mcId","clientId","secretCiphertext","jwtCiphertext","checksOn","testPassedAt","lastReadAt","lastGoodReadAt","lastReadMs") VALUES ($1,$2,'fictional-client-5678','x','x',true,now(),now(),now(),0)`, [OTHER, mc]);
+      await db.query('DELETE FROM rc_numbers'); await inRcAt(HOME, '6205', 'riley.old', 'Enabled', '5550100118'); await inRcAt(OTHER, '7204', 'riley.old', 'Disabled', '5550100118');
+      // Its own row, in the account where it is on: under Matching, where the register's button opens it.
+      expect((await answer()).line(NUMBER)).toMatchObject({ list: 'FIX', account: HOME }); expect((await rc.compare(admin)).rows.filter(row => row.key === '5550100118')).toEqual([expect.objectContaining({ kind: 'MATCHING', aside: 'REPLACED', account: HOME })]);
     });
     it('a read from before the removal finished flags nothing yet', async () => {
       const kim = await person('Kim', { status: 'ACTIVE' }); await removal(kim, 'kim', true); await inGoogle('kim'); await db.query(`UPDATE google_directory_users SET "readAt" = now() - interval '2 days'`);
@@ -730,6 +756,10 @@ integration('The register with what Google and RingCentral say (disposable Postg
       const [shared] = await db.query(`INSERT INTO member_shared_accounts ("memberId",kind,value,"createdBy") VALUES ($1,'EMAIL',$2,$3) RETURNING id`, [alex, `casey@${DOMAIN}`, admin.id]); expect(await mine()).toEqual([[], false]); await db.query('DELETE FROM member_shared_accounts WHERE id = $1', [shared.id]);
       const riley = await person('Riley', { status: 'ACTIVE' }); await inGoogle('riley', { aliases: [`casey@${DOMAIN}`] }); expect(await mine()).toEqual([[], false]); await db.query('DELETE FROM google_directory_users'); expect(riley).toBeTruthy(); expect((await mine())[1]).toBe(true);
       await register.addMailbox(admin, { kind: 'EMAIL', value: `casey@${DOMAIN}` }); expect(await mine()).toEqual([[], false]);
+      // One IT kept open for whoever signs in with it is theirs to use.
+      const [desk] = await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail",status,"createdBy") VALUES ($1,'Regsays Freight',$2,'KEPT_FOR_LOAD_BOARDS',$3) RETURNING id`, [casey, `desk@${DOMAIN}`, admin.id]);
+      await db.query(`INSERT INTO it_removal_activity ("requestId","actorId",event,metadata) VALUES ($1,$2,$3,$4)`, [await removal(casey, 'casey', true), admin.id, OTHER_EMAIL_EVENT, JSON.stringify({ accountId: desk.id, result: 'DONE', by: 'HAND', did: 'PASSWORD_CHANGED', changes: 0 })]);
+      await db.query('UPDATE member_load_board_seats SET "signInEmail" = $2 WHERE id = $1', [id, `desk@${DOMAIN}`]); expect((await register.register()).accounts.find(one => one.value === `desk@${DOMAIN}`)!.keptFor).toEqual([expect.objectContaining({ memberId: alex })]); expect(await mine()).toEqual([[], false]);
       // One in use here is nobody's who left.
       await db.query('UPDATE member_load_board_seats SET "signInEmail" = $2 WHERE id = $1', [id, `riley@${DOMAIN}`]); expect(await mine()).toEqual([[], false]);
     });
@@ -741,7 +771,9 @@ integration('The register with what Google and RingCentral say (disposable Postg
       const riley = await person('Riley', { status: 'ACTIVE', email: null }), of = async () => { const { missing, coming } = (await answer()).people.find(one => one.memberId === riley)!; return { missing, coming }; };
       expect(await of()).toEqual({ missing: ['EMAIL', 'NUMBER'], coming: [] });
       const [move] = await db.query(`INSERT INTO it_account_requests ("memberId",kind,profile,"managerId") VALUES ($1,'MOVE','{"displayName":"Riley","fromMc":null,"toMc":null,"create":[],"close":[],"keep":[]}',$2) RETURNING id`, [riley, admin.id]);
-      await db.query(`INSERT INTO it_account_tasks ("requestId",key,status) VALUES ($1,'NEW_NUMBER','PENDING'), ($1,'NEW_EMAIL','COMPLETED')`, [move.id]); expect(await of()).toEqual({ missing: ['EMAIL'], coming: ['NUMBER'] });
+      await db.query(`INSERT INTO it_account_tasks ("requestId",key,status) VALUES ($1,'NEW_NUMBER','PENDING'), ($1,'NEW_EMAIL','COMPLETED')`, [move.id]); // IT has made the email: it is theirs only once the whole move is finished, so the manager still isn't asked.
+      expect(await of()).toEqual({ missing: [], coming: ['EMAIL', 'NUMBER'] });
+      await db.query(`DELETE FROM it_account_tasks WHERE "requestId" = $1 AND key = 'NEW_EMAIL'`, [move.id]); expect(await of()).toEqual({ missing: ['EMAIL'], coming: ['NUMBER'] });
     });
   });
 

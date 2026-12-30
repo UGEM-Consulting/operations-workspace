@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accountMatches, boardMatches, closedWords, closeWords, flagged, heldWords, offersMailbox, olderAnswer, recordWords, seatMatches, stateOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words.ts';
+import { accountMatches, asideWords, boardMatches, closedWords, closeWords, flagged, heldWords, offersMailbox, olderAnswer, recordWords, seatMatches, stateOf, unchecked, usedWords, whyWords, withoutMailbox, type Account, type Board, type Seat } from './register-words.ts';
 
 const holder = { memberId: 'm', name: 'Casey Hart', status: 'LEFT', sources: ['IT'], closed: false, leftOn: '2026-12-19' };
 const account = (over: Partial<Account> = {}): Account => ({ kind: 'NUMBER', value: '+1 202 555 0181', state: 'LEFT_OPEN', reason: 'ON_REMOVAL', removalId: 'r', mailbox: null, holders: [holder], users: [], ...over });
@@ -46,10 +46,18 @@ test('a company mailbox is never offered while an open removal lists the account
   // An older API doesn't say: today's button stays on flagged rows.
   assert.deepEqual([offersMailbox(account()), offersMailbox(account({ state: 'IN_USE' }))], [true, false]);
 });
+test('a last day is or was by the US Eastern date, wherever the page is drawn', t => {
+  // 8 PM Eastern on Dec 31: already Jan 1 in UTC.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-01-01T01:00:00Z') });
+  assert.equal(asideWords({ kind: 'EMAIL' }, { why: 'TURNED_OFF', people: [{ name: 'Casey Hart', main: null, lastDay: '2026-12-31' }] }), 'On IT’s finished removal. Their last day is Dec 31.');
+});
 test('says what Not a mailbox does to the row, as the API tells it', () => {
   const box = (without?: string | null, kind = 'NUMBER') => withoutMailbox(account({ kind, state: 'MAILBOX', mailbox: { id: 'm', note: null, without } }));
   assert.match(box(null).says, /^Nobody here holds or uses this number, so it leaves the register\.$/);
   assert.deepEqual([box('NO_OWNER'), box('LEFT_OPEN'), box('CLOSED'), box('IN_USE', 'EMAIL')].map(words => words.then), ['It is under Needs attention.', 'It is under Needs attention.', 'It is under RingCentral numbers.', 'It is under Company emails.']);
+  assert.match(box('IN_USE').says, /flags it if it was replaced and is still on\.$/);
+  // Someone here still has it: what was recorded shows, unless two people hold it.
+  assert.deepEqual([['NUMBER', {}], ['EMAIL', {}], ['EMAIL', { mailbox: null }]].map(([kind, over]) => stateOf(account({ kind: kind as string, state: 'IN_USE', mailbox: { id: 'm', note: null }, ...(over as object) })).label), ['Company line', 'Company mailbox', 'In use']);
   // An older API doesn't say: no promise about where it goes.
   assert.equal(box().then, '');
 });

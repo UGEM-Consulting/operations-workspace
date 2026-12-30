@@ -316,14 +316,15 @@ Each goes through review, dev, staging and main on its own.
    - Where someone works now is one rule for the whole list (`mcNowSql`, dispatch/create-member.ts), tested against the one IT's removals use.
 8. **Records it now catches** (1 to 2 days): sign-ins with the email of someone who left, replaced accounts, turned off early. The compare pages list an account that is on although a finished removal lists it, before the last day too.
    **As built** (Dec 30, 2026):
-   - The register itself says which accounts of people working here aren't theirs to use now (`aside` on the account: TURNED_OFF or REPLACED, whose, their main one and last day). Its state stays IN_USE, so an older page shows them as before. The seats with a leaver's email are `says.signIns`.
+   - The register itself says which accounts of people working here aren't theirs to use now (`aside` on the account: TURNED_OFF or REPLACED, whose, their main one and last day). Its state stays IN_USE. Between the two deploys an older page lists these rows without their reason; there is no migration, and any order works. The seats with a leaver's email are `says.signIns`.
    - The three share Records to correct with what was there. Order: no owner, held by two, over its seats, sign-ins with a leaver's email, replaced ones.
    - Turned off early and on again is the last of its group in Still on. With one there, the title, the alert, the home page and the window before checks go off say "people who left or are leaving", or "who are leaving" when it is only them (`leaving` in the counts).
-   - Turned off early, seen on by a read that has since ended: it goes to Check by hand as "Turned off by IT, check it", with no button.
+   - Turned off early, seen on by a read that has since ended: it goes to Check by hand as "Turned off by IT, check it", with no button: the row says to check it there, and that it leaves after the next read, or once they have left and IT confirms it. The alert and the home page say "to check by hand" without saying who.
    - A replaced number on the same RingCentral user as the main one, or a replaced email that is now another address of the holder's own Google account, isn't asked about: turning it off would stop their work.
-   - On the compare pages a replaced one that is on is under Matching, first, with "Replaced, still on": it is allowed to be on, so it isn't counted as a difference. The register's button opens that tab. One turned off early that is on is a difference, "Removal done, still active" or "still enabled".
+   - On the compare pages a replaced one that is on is under Matching, first, with "Replaced, still on": it is allowed to be on, so it isn't counted as a difference. The register's button opens that tab. One that two RingCentral accounts hold is there too, not under In two accounts. One turned off early that is on is a difference, "Removal done, still active" or "still enabled".
    - A replaced one that a load board sign-in uses also says "Riley Stone signs in to Bluebird DAT with it. Move that sign-in first."
-   - The People tab no longer asks the manager to record an email or number IT is making for an open move: it says "Not yet" (`coming`; S99-7-5).
+   - The People tab no longer asks the manager to record an email or number IT is making for an open move: it says "Not yet" (`coming`; S99-7-5), until the whole move is finished: only then is it theirs.
+   - One recorded as a company line or mailbox while someone here still has it shows that as its badge, not In use.
 
 ### Defaults, approved
 1. When a read says a leaver's account is off, the register shows that and stops flagging it. Nobody presses anything. If that connection is removed later, those accounts come back to Check by hand **(approved Dec 29)**.

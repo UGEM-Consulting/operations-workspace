@@ -82,5 +82,5 @@ export function askedOf<T extends LeftHolder>(account: { state: string; holders:
 export const besides = (here: WorkingHere, aside: Aside | null | undefined, others: (email: string, people: Set<string>) => boolean, own: (email: string, people: Set<string>) => boolean): WorkingHere => {
   if (!aside) return here;
   const people = new Set(aside.people.map(person => person.memberId));
-  return { staff: email => here.staff(email) && !(aside.why === 'TURNED_OFF' && own(email, people)), holds: email => others(email, people) };
+  return { staff: email => here.staff(email) && !own(email, people), holds: email => others(email, people) };
 };

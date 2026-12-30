@@ -337,7 +337,8 @@ export class RingCentralCompareService implements OnModuleInit {
     const merged = [...byKey].flatMap(([key, found]) => {
       const holding = copies.filter(copy => copy.numberBy.has(key));
       if (holding.length < 2) return found;
-      const left = found.filter(row => row.kind === 'LEFT_ENABLED');
+      // A replaced one still on is said the same way: its own row, under Matching, where the register's button opens it.
+      const left = found.filter(row => row.kind === 'LEFT_ENABLED' || row.aside);
       if (left.length) return left;
       // Its mark is kept in one of them, always the same: the first by its id.
       const [first] = holding.map(copy => copy.key).sort((a, b) => a.localeCompare(b));

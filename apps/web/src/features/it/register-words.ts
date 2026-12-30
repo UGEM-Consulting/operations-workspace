@@ -20,8 +20,9 @@ export const owned = (kind: string) => kind === 'NUMBER' ? 'company line' : 'com
 export const stateOf = (account: Account): { label: string; tone: StatusTone } => {
   if (account.heldBy) return { label: `Held by ${account.heldBy.count} people`, tone: 'warning' };
   if (account.aside) return { label: account.aside.why === 'REPLACED' ? 'Replaced' : 'Turned off by IT', tone: 'neutral' };
-  const [label, tone] = STATE[account.state] ?? ['Recorded', 'neutral' as const];
-  return { label: account.state === 'MAILBOX' && account.kind === 'NUMBER' ? 'Company line' : label, tone };
+  // Recorded as the company's while someone here still has it: what was recorded shows, not only that it is in use.
+  const state = account.state === 'IN_USE' && account.mailbox ? 'MAILBOX' : account.state, [label, tone] = STATE[state] ?? ['Recorded', 'neutral' as const];
+  return { label: state === 'MAILBOX' && account.kind === 'NUMBER' ? 'Company line' : label, tone };
 };
 const names = (people: { name: string }[]) => new Intl.ListFormat('en-US').format(people.map(person => person.name));
 /** Flagged because nobody working here holds it. */
@@ -55,8 +56,8 @@ export function whyWords(account: Account): string | null {
     default: return null;
   }
 }
-/** Section 99, slice 8: whose main one it isn't now, and which is; or that a finished removal lists it, and when they leave. lists: how the removal is named first. */
-export function asideWords(account: Pick<Account, 'kind'>, { why, people }: NonNullable<Account['aside']>, lists = 'On IT’s finished removal.', today = new Date().toLocaleDateString('en-CA')): string {
+/** Section 99, slice 8 (today: US Eastern, as every last day here): whose main one it isn't now, and which is; or that a finished removal lists it, and when they leave. lists: how the removal is named first. */
+export function asideWords(account: Pick<Account, 'kind'>, { why, people }: NonNullable<Account['aside']>, lists = 'On IT’s finished removal.', today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })): string {
   if (why === 'REPLACED') return people.map(({ name, main }) => `Not ${whose(name.split(' ')[0])} main ${account.kind === 'EMAIL' ? 'email' : 'number'} now${main ? `: ${showAccount({ kind: account.kind, value: main })} is` : ''}.`).join(' ');
   return [lists, ...people.flatMap(({ name, lastDay }) => lastDay ? `${people.length > 1 ? whose(name.split(' ')[0]) : 'Their'} last day ${lastDay < today ? 'was' : 'is'} ${dayLabel(lastDay, !lastDay.startsWith(today.slice(0, 4)))}.` : [])].join(' ');
 }
@@ -84,7 +85,7 @@ export function withoutMailbox(account: Account): { says: string; then: string }
     case undefined: return { says: `The register treats it like any other ${what} again, and flags it if nobody here holds it.`, then: '' };
     case null: return { says: `Nobody here holds or uses this ${what}, so it leaves the register.`, then: 'It left the register, because no record names it.' };
     case 'LEFT_OPEN': case 'NO_OWNER': return { says: 'The register flags it again, because nobody here holds it.', then: 'It is under Needs attention.' };
-    default: return { says: `The register treats it like any other ${what} again.`, then: `It is under ${tabOf(account)}.` };
+    default: return { says: `The register treats it like any other ${what} again, and flags it if it was replaced and is still on.`, then: `It is under ${tabOf(account)}.` };
   }
 }
 export const tabOf = (account: Pick<Account, 'kind'>) => account.kind === 'EMAIL' ? 'Company emails' : 'RingCentral numbers';

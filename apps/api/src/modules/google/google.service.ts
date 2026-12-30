@@ -683,7 +683,8 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     // Section 99, slice 8: a replaced email that is now another address of its holder's account in use is that account's; one turned off early is judged without what its holder still has.
     const holdersOf = new Map(recordedAccounts.filter(account => account.kind === 'EMAIL').map(account => [emailKey(account.value), account]));
     const hereFor = (account: (typeof recordedAccounts)[number]) => besides(workNow, account.aside, (email, people) => { const held = holdersOf.get(email); return !!held?.holders.some(holder => holder.status !== 'LEFT' && (account.aside!.why === 'REPLACED' ? !held.aside : !people.has(holder.memberId))); },
-      (email, people) => !!holdersOf.get(email)?.holders.some(holder => people.has(holder.memberId)));
+      // Their own staff sign-in with a replaced email stays theirs: turning it off would end it.
+      (email, people) => account.aside!.why === 'TURNED_OFF' && !!holdersOf.get(email)?.holders.some(holder => people.has(holder.memberId)));
     const summaries = [];
     // An account whose checks are off keeps its last read, never shown as current: it only says who was still on then (section 99).
     const off = [...(main && !settings.checksOn ? [{ id: null as string | null, domain: main.domain }] : []), ...connections.filter(({ state }) => !state.checksOn).map(({ state }) => ({ id: state.id as string | null, domain: state.domain }))];

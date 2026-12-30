@@ -16,5 +16,5 @@ export function accountRows({ google, ringcentral, byHand, leaving }: Counts): {
   return {
     on: [...(google ? [{ key: 'google-left' as const, title: `${google} Google ${google === 1 ? 'account' : 'accounts'} still active for ${whoWords(google, leaving?.google)}`, detail: `They may still be able to sign in and read mail. The register says what to do${google === 1 ? '' : ' with each'}.`, href: listHref('STILL_ON'), action: 'Open' }] : []),
       ...(ringcentral ? [{ key: 'rc-left' as const, title: `${ringcentral} ${ringcentral === 1 ? 'number' : 'numbers'} still enabled in RingCentral for ${whoWords(ringcentral, leaving?.ringcentral)}`, detail: 'They may still be able to call and text. Disable the user in the Admin Portal.', href: '/it/accounts-register/ringcentral?what=left', action: 'Open' }] : [])],
-    byHand: byHand ? [{ key: 'by-hand', title: `${byHand} ${byHand === 1 ? 'account' : 'accounts'} of ${whoWords(byHand)} to check by hand`, detail: `The workspace can’t see whether ${byHand === 1 ? 'it is' : 'they are'} off`, href: listHref('BY_HAND'), action: 'Open' }] : [] };
+    byHand: byHand ? [{ key: 'by-hand', title: `${byHand} ${byHand === 1 ? 'account' : 'accounts'} to check by hand`, detail: `The workspace can’t see whether ${byHand === 1 ? 'it is' : 'they are'} off`, href: listHref('BY_HAND'), action: 'Open' }] : [] };
 }

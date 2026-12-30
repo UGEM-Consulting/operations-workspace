@@ -118,7 +118,8 @@ test('one turned off before the last day: never of someone who left, on again or
   const byHand = line({ list: 'BY_HAND', state: null, read: null, unread: { service: 'GOOGLE', why: 'CHECKS_OFF', mcName: null, since: null } }), off = line({ list: null, state: 'OFF', read: null });
   assert.deepEqual([line(), byHand, off, undefined].map(one => Object.values(badgeOf(casey(null), one)).join()), ['Still on,danger', 'Turned off by IT, check it,warning', 'Turned off by IT,neutral', 'Turned off by IT,neutral']);
   assert.equal(text(lineWords(casey('2099-12-31'), line())), 'IT’s finished removal lists it, but it is still on. Their last day is Dec 31, 2099.'); assert.equal(text(lineWords(casey('2020-01-02'), off)), 'On IT’s finished removal. Their last day was Jan 2, 2020.');
-  assert.equal(text(lineWords(casey(null), byHand)), 'IT’s finished removal lists it, but it was still on when it was last read.');
+  assert.equal(text(lineWords(casey(null), byHand)), 'IT’s finished removal lists it, but it was still on when it was last read. Check it in Google. It leaves this list after the next read, or once they have left and you confirm it.');
+  assert.deepEqual([1, 3].map(count => alertOf(says({ byHand: count }), false).title), ['1 account to check by hand', '3 accounts to check by hand']);
   assert.equal(text(lineWords(casey(null), line({ list: null, state: 'SUSPENDED', read: read({ state: 'SUSPENDED' }) }))), 'On IT’s finished removal. Suspended in Google.');
   assert.match(text(lineWords(casey(null), line({ known: { note: 'Kept for a vendor.', by: null } }))), /Marked as known: Kept for a vendor\.$/);
   const early = { id: 'a', type: 'ACCOUNT', account: casey(null) } as never, left = { id: 'b', type: 'ACCOUNT', account: account() } as never;

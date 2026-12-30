@@ -8,11 +8,11 @@ describe('accounts of people who left, in Needs you (section 99 slice 4)', () =>
     assert.deepEqual([...on, ...byHand].map(row => [row.key, row.title, row.href]), [
       ['google-left', '2 Google accounts still active for people who left', '/it/accounts-register#reg-list-STILL_ON'],
       ['rc-left', '3 numbers still enabled in RingCentral for people who left', '/it/accounts-register/ringcentral?what=left'],
-      ['by-hand', '2 accounts of people who left to check by hand', '/it/accounts-register#reg-list-BY_HAND']]);
+      ['by-hand', '2 accounts to check by hand', '/it/accounts-register#reg-list-BY_HAND']]);
   });
   it('says one as one', () => {
     const { on, byHand } = accountRows({ google: 1, ringcentral: 1, byHand: 1 });
-    assert.deepEqual([...on, ...byHand].map(row => row.title), ['1 Google account still active for someone who left', '1 number still enabled in RingCentral for someone who left', '1 account of someone who left to check by hand']);
+    assert.deepEqual([...on, ...byHand].map(row => row.title), ['1 Google account still active for someone who left', '1 number still enabled in RingCentral for someone who left', '1 account to check by hand']);
     assert.equal(byHand[0].detail, 'The workspace can’t see whether it is off');
   });
   it('shows RingCentral’s row alone with an older API, and asks for it only then', async () => {

@@ -121,7 +121,7 @@ export function turningOff(service: string, connection: string, how: string): Tu
   const rows = [...on.map((line): TurningOff['stillOn'][number] => {
     const account = data.accounts.find(one => id(one) === line.id)!, closed = removed && account.state === 'CLOSED';
     return { kind: account.kind, value: account.value, people: account.holders.map(holder => ({ name: holder.name, leftOn: holder.leftOn ?? null })), users: account.users.map(user => user.name), signsIn: line.signsIn, ownUser: !!line.read!.ownUser, known: !!line.known,
-      after: closed ? 'OFF' : 'BY_HAND', why: account.aside || account.reason === 'CLOSED_BY_REMOVAL' ? 'REMOVAL' : null };
+      after: closed ? 'OFF' : 'BY_HAND', why: account.aside ? 'EARLY' : account.reason === 'CLOSED_BY_REMOVAL' ? 'REMOVAL' : null };
   }), ...extras.map((extra): TurningOff['stillOn'][number] => ({ kind: 'NUMBER', value: extra.number, people: [{ name: extra.name, leftOn: extra.leftOn }], users: [], signsIn: [], ownUser: false, known: !!extra.known, after: removed ? 'GONE' : 'BY_HAND', why: null }))].sort((a, b) => Number(a.known) - Number(b.known));
   const someoneElse = rest.filter(line => line.state === 'SOMEONE_ELSE').length;
   return { stillOn: rows.slice(0, 5), counts: { untilRead: removed ? 0 : extras.length, stillOn: rows.length, leaving: on.filter(line => data.accounts.find(one => id(one) === line.id)!.aside).length, off: rest.length - someoneElse, someoneElse, byHand: rows.filter(row => row.after === 'BY_HAND').length + rest.length }, since: on.find(line => line.read!.since)?.read!.since ?? null };

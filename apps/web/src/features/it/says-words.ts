@@ -89,7 +89,7 @@ function asideLine(account: Account, aside: NonNullable<Account['aside']>, line:
   const on = line.state === 'ON', off = line.state === 'SOMEONE_ELSE' ? nowWords(line) : !on && line.read ? `${line.read.state === 'NOT_FOUND' ? `Not in ${nameOf(line.read.service)}` : OFF[line.read.state] ?? 'Off'}.` : '';
   if (aside.why === 'REPLACED') return [asideWords(account, aside), ...(on ? [...moveFirst(line), 'Turn it off if nobody needs it.'] : [off])].filter(Boolean).join(' ');
   const lists = on ? 'IT’s finished removal lists it, but it is still on.' : line.list === 'BY_HAND' ? 'IT’s finished removal lists it, but it was still on when it was last read.' : undefined;
-  return [asideWords(account, aside, lists), off, ...(on ? moveFirst(line) : [])].filter(Boolean).join(' ') + (on ? knownWords(line.known) : '');
+  return [asideWords(account, aside, lists), off, ...(on ? moveFirst(line) : line.list === 'BY_HAND' ? [`Check it in ${account.kind === 'EMAIL' ? 'Google' : 'RingCentral'}. It leaves this list after the next read, or once they have left and you confirm it.`] : [])].filter(Boolean).join(' ') + (on ? knownWords(line.known) : '');
 }
 /** Someone here signs in to a load board with the email of someone who left: whose it is, and what puts it right. */
 export const signInWords = (seat: Seat, board: Board | undefined, left: SignIn['left']) => `Signs in with ${seat.signInEmail}, the email of ${list(left.map(one => `${one.name}, who ${leftOnWords(one.leftOn).replace('Left', 'left')}`))}. Change the sign-in on ${board?.name ?? 'the load board'}, then record it.`;
@@ -139,7 +139,7 @@ function alertFor(says: RegisterSays, emergency: boolean): { tone: 'danger' | 'w
   const text = (key: string, before = '') => [[before, also(key).replace(/, and /, ' and ')].filter(Boolean).join(' ')].filter(Boolean);
   if (stillOn) return { tone: 'danger', title: `${n(stillOn, 'account is', 'accounts are')} still on for ${whoWords(stillOn, leaving)}`, words: text('stillOn') };
   if (numbersOpen) return { tone: 'warning', title: n(numbersOpen, 'number still open for someone who left', 'numbers still open for people who left'), words: text('numbersOpen', 'This goes by the workspace’s records only.') };
-  if (byHand) return { tone: 'warning', title: n(byHand, 'account of someone who left to check by hand', 'accounts of people who left to check by hand'), words: text('byHand') };
+  if (byHand) return { tone: 'warning', title: n(byHand, 'account to check by hand', 'accounts to check by hand'), words: text('byHand') };
   if (fix) return { tone: 'warning', title: n(fix, 'record to correct', 'records to correct'), words: text('fix', 'A record is missing, wrong or out of date.') };
   if (marked) return { tone: 'info', title: n(marked, 'account is still on, marked as known', 'accounts are still on, marked as known'), words: ['Its row says who marked it, and why.'] };
   if (says.oldReads.length) return { tone: 'warning', title: 'Nothing flagged, but not everything was read', words: says.oldReads.flatMap((old, index) => [`${index ? ' ' : ''}${ofMc(old.service, old.mcName)} hasn’t been read since `, { at: old.since }, '.']) };

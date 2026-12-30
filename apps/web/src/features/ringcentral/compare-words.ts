@@ -13,7 +13,7 @@ export const RC_KIND: Record<string, [string, StatusTone]> = {
 export const rcBadge = (row: RcCompareRow): [string, StatusTone] => closedWhenMoved(row) ? ['Closed here, still enabled', 'warning'] : asideBadge(row, 'enabled') ?? RC_KIND[row.kind] ?? ['Difference', 'neutral'];
 /** The tiles, each a filter of Needs a look (?what=…); Needs you on IT's home opens the first. */
 export const RC_TILES: { what: string; label: string; detail: string; tone: 'danger' | 'warning' | 'info'; kinds: RcCompareKind[] }[] = [
-  { what: 'left', label: 'Left, still enabled', detail: 'They may still be able to use RingCentral', tone: 'danger', kinds: ['LEFT_ENABLED'] },
+  { what: 'left', label: 'Left or leaving, still enabled', detail: 'They may still be able to use RingCentral', tone: 'danger', kinds: ['LEFT_ENABLED'] },
   { what: 'missing', label: 'Not in RingCentral', detail: 'A typo, or a number released', tone: 'warning', kinds: ['NOT_IN_RC'] },
   { what: 'differs', label: 'Differs or disabled', detail: 'Extension, user, number not recorded, two accounts, or disabled while working', tone: 'warning', kinds: ['DISABLED_WORKING', 'ON_OTHER_USER', 'EXT_DIFFERS', 'NOT_RECORDED', 'TWO_ACCOUNTS'] },
   { what: 'nobody', label: 'In RingCentral, not in the workspace', detail: 'Or a company line to record', tone: 'info', kinds: ['NOBODY_HERE'] }];

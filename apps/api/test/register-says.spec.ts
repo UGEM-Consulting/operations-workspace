@@ -49,6 +49,10 @@ describe('A leaver’s row on the Accounts register (section 99)', () => {
     expect(aside('TURNED_OFF', 'answered', { seenOn: true })).toMatchObject({ list: null, state: 'OFF', unread: null });
     expect(aside('REPLACED', 'no read', { seenOn: true })).toMatchObject({ list: null, unread: { why: 'NO_ACCOUNT' } });
   });
+  it('a sign-in is never after the last day of someone who still works here, also when someone who left had it before', () => {
+    const people = [holder({ leftOn: '2026-11-10', closed: true }), holder({ memberId: 'm2', name: 'Riley Stone', status: 'ACTIVE', leftOn: null, closed: true })], account = { ...base, state: 'IN_USE', reason: null, closing: null, canRecordMailbox: false, holders: people };
+    for (const why of Object.keys(ASIDE)) expect(line('nothing recorded', '', { account, raw: { holders: people, aside: { why, people: [] } }, said: said('ON', 'ACTIVE', { signedIn: '2026-12-27' }) })!.read).toMatchObject({ signedIn: '2026-12-27', signedInAfter: false });
+  });
   it('the emergency administrator learns nothing of RingCentral from either, and records nothing', () => {
     for (const why of Object.keys(ASIDE)) expect(aside(why, 'on', { shown: false, seenOn: true, canChange: false })).toMatchObject({ list: null, read: null, unread: null, button: null });
     expect(aside('REPLACED', 'on', { canChange: false })).toMatchObject({ button: 'COMPARE', menu: [] });
