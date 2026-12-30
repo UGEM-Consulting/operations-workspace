@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Download, Plus, Upload, UserPlus, X } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Person } from '@/components/ui/avatar';
@@ -11,6 +12,7 @@ import { DescriptionList } from '@/components/ui/description-list';
 import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu } from '@/components/ui/dropdown-menu';
 import { Checkbox, Input, RadioGroup, Select, Textarea } from '@/components/ui/field';
+import { FormColumns, FormGroup } from '@/components/ui/form-columns';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { Refusal } from '@/components/ui/refusal';
 import { Badge } from '@/components/ui/status-badge';
@@ -304,13 +306,17 @@ function AddOne({ options, onClose, onAdded }: { options: ExistingOptions; onClo
   const [names, setNames] = useState<{ name: string; mcId: string }[]>([{ name: '', mcId: '' }]);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [sameName, setSameName] = useState(false);
   const left = here === 'left', support = position !== 'Dispatcher';
+  // A question about an email or number nobody answered: said beside it, and it takes the focus once it can.
+  const [unanswered, setUnanswered] = useState<{ about: 'holder' | 'former'; words: string } | null>(null), question = useRef<HTMLDivElement>(null), differentPerson = useRef(false);
+  useEffect(() => { if (unanswered && !busy) question.current?.querySelector('input')?.focus(); }, [unanswered, busy]);
+  function addAnyway(form: HTMLFormElement | null) { differentPerson.current = true; form?.requestSubmit(); differentPerson.current = false; }
   // Someone else's email or number (SharedMoveToOwnerScreen): asked as soon as it's typed, unless it's the same person by name.
   const [typed, setTyped] = useState({ firstName: '', lastName: '', companyEmail: '', ringCentralNumber: '' }), [sharedAction, setSharedAction] = useState<SharedAction | ''>('');
   const found = useAccountOwners(null, typed), fullName = `${typed.firstName} ${typed.lastName}`.trim().replace(/\s+/g, ' ').toLowerCase();
   const others = left ? [] : [...new Map([...found.companyEmail, ...found.ringCentralNumber].filter(owner => owner.name.toLowerCase() !== fullName).map(owner => [owner.id, owner])).values()];
   const holder = others[0] ?? null, holderFields = holder ? [...(found.companyEmail.some(item => item.id === holder.id) ? ['companyEmail'] : []), ...(found.ringCentralNumber.some(item => item.id === holder.id) ? ['ringCentralNumber'] : [])] : [];
   const movable = !!holder && [...found.companyEmail, ...found.ringCentralNumber].filter(item => item.id === holder.id).every(item => item.onRecord);
-  const typing = (field: keyof typeof typed) => (event: React.ChangeEvent<HTMLInputElement>) => { const value = event.target.value; setTyped(current => ({ ...current, [field]: value })); if (field === 'companyEmail' || field === 'ringCentralNumber') setSharedAction(''); };
+  const typing = (field: keyof typeof typed) => (event: React.ChangeEvent<HTMLInputElement>) => { const value = event.target.value; setTyped(current => ({ ...current, [field]: value })); if (field === 'companyEmail' || field === 'ringCentralNumber') { setSharedAction(''); setUnanswered(null); } };
   // Section 44: one that was someone's who left (and nobody holds now) needs IT's confirmation.
   // The values as typed: a tick, or what the API said about them, holds only while they stay the same.
   const typedKey = `${typed.companyEmail.trim().toLowerCase()}|${typed.ringCentralNumber.trim()}`;
@@ -318,7 +324,7 @@ function AddOne({ options, onClose, onAdded }: { options: ExistingOptions; onClo
   const lookedUp: PreviousOwnerItem[] = [...(found.former.companyEmail[0] ? [{ kind: 'EMAIL' as const, former: found.former.companyEmail[0] }] : []), ...(found.former.ringCentralNumber[0] ? [{ kind: 'RINGCENTRAL' as const, former: found.former.ringCentralNumber[0] }] : [])];
   // Added before the lookup answered: the API's answer names them instead.
   const formerItems = lookedUp.length ? lookedUp : checkedPrevious?.key === typedKey ? checkedPrevious.items : [], former = formerItems.length > 0;
-  const formerConfirmed = confirmedFor === typedKey, setFormerConfirmed = (value: boolean) => setConfirmedFor(value ? typedKey : null);
+  const formerConfirmed = confirmedFor === typedKey, setFormerConfirmed = (value: boolean) => { setConfirmedFor(value ? typedKey : null); setUnanswered(null); };
   const them = holderFields.length > 1 ? 'them' : 'it', person = typed.firstName.trim() || 'this person', holderFirst = holder?.name.split(' ')[0] ?? '';
   // Someone who left may have last worked at an MC or team archived since, or at an MC now kept for accounts only.
   const allMcs = [...options.mcs.map(item => ({ ...item, archived: false, accountsOnly: false })), ...(options.accountsOnlyMcs ?? []).map(item => ({ ...item, archived: false, accountsOnly: true })),
@@ -328,17 +334,20 @@ function AddOne({ options, onClose, onAdded }: { options: ExistingOptions; onClo
   const mcLabel = (item: { name: string; archived: boolean; accountsOnly?: boolean }) => item.archived ? `${item.name} (archived)` : item.accountsOnly ? `${item.name} (accounts only)` : item.name;
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (busy) return;
+    // Gone first, so the same refusal again takes the focus again: it stands above the groups, out of sight from the button.
+    const different = differentPerson.current;
+    flushSync(() => { setError(''); setSameName(false); setUnanswered(null); });
     const data = Object.fromEntries(new FormData(event.currentTarget).entries()) as Record<string, string>;
-    const differentPerson = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('name') === 'differentPerson';
-    if (holder && !sharedAction) { setError(`Say whose the ${fieldsWord(holderFields)} ${holderFields.length > 1 ? 'are' : 'is'}.`); return; }
-    if (former && !formerConfirmed) { setError(`Check with IT, then tick that it’s ${person}’s now, or change it.`); return; }
-    setBusy(true); setError(''); setSameName(false);
+    if (holder && !sharedAction) { setUnanswered({ about: 'holder', words: `Say whose the ${fieldsWord(holderFields)} ${holderFields.length > 1 ? 'are' : 'is'}.` }); return; }
+    const checkWithIt = { about: 'former' as const, words: `Check with IT, then tick that it’s ${person}’s now, or change it.` };
+    if (former && !formerConfirmed) { setUnanswered(checkWithIt); return; }
+    setBusy(true);
     try {
       const where = support ? (left ? {} : assisting === 'TEAM' ? { supportsTeamId: data.supportsTeam } : { supportsMemberId: data.supports }) : { mc: mc === NO_MC ? '' : mc, team: data.team ?? '', jobTitle: data.jobTitle ?? '' };
       const row: ExistingRow = { row: 1, firstName: data.firstName, lastName: data.lastName, position, startedOn: data.startedOn, companyEmail: data.companyEmail, ringCentralNumber: data.ringCentralNumber, personalEmail: data.personalEmail, personalPhone: data.personalPhone,
         ringCentralExtension: data.ringCentralExtension, datEmail: data.datEmail, truckstopEmail: data.truckstopEmail, ...(data.datAccount && data.datEmail ? { datAccount: data.datAccount } : {}), ...(data.truckstopAccount && data.truckstopEmail ? { truckstopAccount: data.truckstopAccount } : {}), telegram: data.telegram, legalFirstName: data.legalFirstName, legalLastName: data.legalLastName,
         otherNameList: names.filter(item => item.name.trim()).map(item => ({ name: item.name.trim(), ...(item.mcId ? { mcId: item.mcId } : {}) })), ...where,
-        ...(left ? { status: 'Left', leftOn: data.leftOn, leftReason: data.leftReason } : { ...(nda === 'PAPER' ? { ndaSignedOn: data.ndaSignedOn } : {}), ...(sop === 'PAPER' ? { sopSignedOn: data.sopSignedOn } : {}) }), ...(differentPerson ? { differentPerson } : {}), ...(holder && sharedAction ? { sharedAction } : {}), ...(former && formerConfirmed ? { previousOwnerAction: 'CONFIRMED' as const } : {}) };
+        ...(left ? { status: 'Left', leftOn: data.leftOn, leftReason: data.leftReason } : { ...(nda === 'PAPER' ? { ndaSignedOn: data.ndaSignedOn } : {}), ...(sop === 'PAPER' ? { sopSignedOn: data.sopSignedOn } : {}) }), ...(different ? { differentPerson: true } : {}), ...(holder && sharedAction ? { sharedAction } : {}), ...(former && formerConfirmed ? { previousOwnerAction: 'CONFIRMED' as const } : {}) };
       const result = await mutate<Added>('dispatch/existing/add', 'POST', { rows: [row] });
       if (result.members[0]) onAdded(result.members[0].id, left, position);
       else {
@@ -346,7 +355,7 @@ function AddOne({ options, onClose, onAdded }: { options: ExistingOptions; onClo
         if (previous?.length) {
           // It waits for IT's confirmation of an email or number someone who left had: say so, with the tick.
           setCheckedPrevious({ key: typedKey, items: previous.map(item => ({ kind: item.field === 'companyEmail' ? 'EMAIL' as const : 'RINGCENTRAL' as const, former: { id: '', name: item.name, until: item.until } })) });
-          setError(`Check with IT, then tick that it’s ${person}’s now, or change it.`);
+          setUnanswered(checkWithIt);
         } else setError(skipped?.problems.join(' ') || 'Check the MC, team and job title against the lists.');
         setSameName(!!skipped?.sameName);
       }
@@ -356,11 +365,14 @@ function AddOne({ options, onClose, onAdded }: { options: ExistingOptions; onClo
   const paper = [{ value: 'PAPER', label: 'Signed on paper' }, { value: 'SIGN', label: 'Sign in the workspace' }];
   const usedAt = [{ value: '', label: 'Not known' }, ...allMcs.map(item => ({ value: item.id, label: mcLabel(item) }))];
   const change = (index: number, value: Partial<{ name: string; mcId: string }>) => setNames(list => list.map((item, at) => at === index ? { ...item, ...value } : item));
-  return <Dialog open onClose={onClose} busy={busy} size="lg" title="Add one person" description={left ? 'Added as Left: nobody is messaged, they get no sign-in, and IT isn’t asked to do anything.' : 'They become Active straight away. Nobody is messaged, and IT isn’t asked to set anything up.'}
+  return <Dialog open onClose={onClose} busy={busy} size="wide" title="Add one person" description={left ? 'Added as Left: nobody is messaged, they get no sign-in, and IT isn’t asked to do anything.' : 'They become Active straight away. Nobody is messaged, and IT isn’t asked to set anything up.'}
     actions={<Button form="add-existing" type="submit" disabled={busy}><Plus aria-hidden="true" className="size-4" />{busy ? 'Adding…' : left ? 'Add as Left' : `Add ${position.toLowerCase()}`}</Button>}>
-    <form id="add-existing" onSubmit={submit} className="space-y-5"><fieldset disabled={busy} className="min-w-0 space-y-5">
+    <form id="add-existing" onSubmit={submit}><FormColumns error={error} pending={busy} answer={sameName && <Button type="button" variant="outline" size="sm" className="max-sm:min-h-10" onClick={event => addAnyway(event.currentTarget.form)}>They’re different people, add them</Button>} left={<>
+      <FormGroup title="Person">
       <div className="grid gap-4 sm:grid-cols-2"><Input name="firstName" label="First name" hint="As they use it at work." required maxLength={100} width="full" onChange={typing('firstName')} /><Input name="lastName" label="Last name" hint="As they use it at work." required maxLength={100} width="full" onChange={typing('lastName')} /></div>
       <RadioGroup name="here" label="Do they work here now?" cards value={here} onChange={value => { setHere(value); setMc(''); }} options={[{ value: 'here', label: 'Yes, they work here', description: 'Added as Active.' }, { value: 'left', label: 'No, they already left', description: 'Added as Left, kept for the future: for example to know them if they come back.' }]} />
+      </FormGroup>
+      <FormGroup title="Work">
       {left ? <>
         <div className="grid gap-4 sm:grid-cols-2"><Input name="leftOn" label="Last day" optional type="date" width="full" hint="Leave empty if you don’t know. Add it later from their page." /><Input name="startedOn" label="Started on" optional type="date" width="full" /></div>
         <Textarea name="leftReason" label="Why they left" optional maxLength={500} rows={2} hint="Staff only. Never health, family or other private details." />
@@ -379,37 +391,41 @@ function AddOne({ options, onClose, onAdded }: { options: ExistingOptions; onClo
               options={chosenMc ? [{ value: INDEPENDENT, label: 'Independent (no team)' }, ...teams.map(item => ({ value: item.name, label: item.lead ? `${item.name} · ${item.lead}` : item.name }))] : []} /></div>
             <Select name="jobTitle" label="Job title" required placeholder="Choose a job title" options={options.jobTitles.map(item => ({ value: item.name, label: item.name }))} /></>}
       </>}
-      <Card><CardHeader title="Names" description="So search finds them by any name they used." /><CardBody className="space-y-4">
+      </FormGroup>
+      <FormGroup title="Names" description="So search finds them by any name they used.">
         <div className="grid gap-4 sm:grid-cols-2"><Input name="legalFirstName" label="Legal first name" optional maxLength={100} width="full" /><Input name="legalLastName" label="Legal last name" optional maxLength={100} width="full" /></div>
         {names.map((item, index) => <div key={index} className="flex flex-wrap items-end gap-3">
           <Input label="Other name" optional value={item.name} maxLength={100} hint={index ? undefined : 'Another American name they use or used.'} onChange={event => change(index, { name: event.target.value })} width="full" className="min-w-0 flex-[2_1_200px]" />
           <Select label="Used at" optional value={item.mcId} onChange={event => change(index, { mcId: event.target.value })} options={usedAt} width="full" className="min-w-0 flex-[1_1_160px]" />
           {names.length > 1 && <Button type="button" size="sm" variant="ghost" onClick={() => setNames(list => list.filter((_, at) => at !== index))}><X aria-hidden="true" className="size-4" />Remove<span className="sr-only"> {item.name}</span></Button>}
         </div>)}
-        <Button type="button" size="sm" variant="outline" disabled={names.length >= 10} onClick={() => setNames(list => [...list, { name: '', mcId: '' }])}><Plus aria-hidden="true" className="size-4" />Add another name</Button>
+        <Button type="button" size="sm" variant="outline" className="justify-self-start" disabled={names.length >= 10} onClick={() => setNames(list => [...list, { name: '', mcId: '' }])}><Plus aria-hidden="true" className="size-4" />Add another name</Button>
         <p className="text-[13px] text-muted-foreground">Latin letters only.</p>
-      </CardBody></Card>
-      <Card><CardHeader title="Accounts" description={left ? 'What they had, if you know it. Nothing is closed unless you ask IT later from their page.' : 'What you know now. IT uses these when they leave, so add them if you can.'} /><CardBody className="grid gap-4 sm:grid-cols-2"><Input name="companyEmail" label="Company email" optional type="email" maxLength={254} width="full" onChange={typing('companyEmail')} /><Input name="ringCentralNumber" label="RingCentral number" optional type="tel" maxLength={40} width="full" onChange={typing('ringCentralNumber')} />
-        {holder && <div className="space-y-4 sm:col-span-2">
+      </FormGroup></>} right={<>
+      <FormGroup title="Accounts" description={left ? 'What they had, if you know it. Nothing is closed unless you ask IT later from their page.' : 'What you know now. IT uses these when they leave, so add them if you can.'}><div className="grid gap-4 sm:grid-cols-2"><Input name="companyEmail" label="Company email" optional type="email" maxLength={254} width="full" onChange={typing('companyEmail')} /><Input name="ringCentralNumber" label="RingCentral number" optional type="tel" maxLength={40} width="full" onChange={typing('ringCentralNumber')} />
+        {/* Always there, so whose it is or was is read out when it's found, without the questions under it. */}
+        <p role="status" className="sr-only">{[holder && `${holder.name} has this ${fieldsWord(holderFields)} on their record.`, ...formerItems.map(item => `This ${item.kind === 'EMAIL' ? 'email' : 'number'} was ${item.former.name}’s.`)].filter(Boolean).join(' ')}</p>
+        {holder && <div ref={unanswered?.about === 'holder' ? question : undefined} className="space-y-4 sm:col-span-2">
           <Alert tone="warning" title={`${holder.name} has this ${fieldsWord(holderFields)} on their record`}><p>{movable ? `If ${holderFields.length > 1 ? 'they’re' : 'it’s'} ${person}’s, move ${them}. Nothing is retyped and ${holderFirst}’s history keeps the change.` : 'It’s from IT’s records, so it can’t be moved here.'}</p></Alert>
-          <RadioGroup name="sharedAction" label={`Whose ${holderFields.length > 1 ? 'are they' : 'is it'}?`} cards value={sharedAction} onChange={value => setSharedAction(value as SharedAction)} options={[
+          {unanswered?.about === 'holder' && <Notice message={unanswered.words} error />}
+          <RadioGroup name="sharedAction" label={`Whose ${holderFields.length > 1 ? 'are they' : 'is it'}?`} cards value={sharedAction} onChange={value => { setSharedAction(value as SharedAction); setUnanswered(null); }} options={[
             ...(movable ? [{ value: 'MOVE_SHARED', label: `${person}’s, and ${holderFirst} uses ${them} too`, description: `Move to ${person} and record ${holderFirst} as using ${them}, shared.` },
               { value: 'MOVE', label: `${person}’s, and ${holderFirst} doesn’t use ${them}`, description: `Move to ${person}. ${holderFirst}’s record is left without ${them}.` }] : []),
             { value: 'SHARED', label: `${holderFirst}’s, and ${person} uses ${them} too`, description: 'Recorded as shared: it stays where it is, and both pages say who else uses it.' },
             { value: 'WITHOUT', label: `${holderFirst}’s only`, description: `Leave ${them} with ${holderFirst} and add ${person} without ${them}.` }]} />
           <p className="text-[13px] text-muted-foreground">If they’re the same person, close this and use Correct details on {holderFirst}’s page instead.</p>
         </div>}
-        <PreviousOwnerWarning firstName={person} items={formerItems} confirmed={formerConfirmed} onChange={setFormerConfirmed} />
+        {former && <div ref={unanswered?.about === 'former' ? question : undefined} className="space-y-3 sm:col-span-2"><PreviousOwnerWarning firstName={person} items={formerItems} confirmed={formerConfirmed} onChange={setFormerConfirmed} />
+          {unanswered?.about === 'former' && <Notice message={unanswered.words} error />}</div>}
         {!left && <><Input name="ringCentralExtension" label="Extension" optional inputMode="numeric" pattern="[0-9]{1,6}" maxLength={6} width="full" hint="Digits only." /><span className="max-sm:hidden" />
           {/* Each sign-in with the account it signs in to (section 48), so the seat is on its real account, not "account not recorded". */}
           {(['DAT', 'TRUCKSTOP'] as const).map(provider => { const listed = (options.loadBoardAccounts ?? []).filter(item => item.provider === provider && !item.placeholder), label = provider === 'DAT' ? 'DAT' : 'Truckstop';
             return <div key={provider} className="grid gap-4 sm:col-span-2 sm:grid-cols-2">{listed.length > 0 && <Select name={provider === 'DAT' ? 'datAccount' : 'truckstopAccount'} label={`${label} account`} optional width="full" placeholder="Not recorded" options={listed.map(item => ({ value: item.name, label: item.name }))} />}
-              <Input name={provider === 'DAT' ? 'datEmail' : 'truckstopEmail'} label={`${label} sign-in email`} optional type="email" maxLength={254} width="full" hint="The email only. Never a password." /></div>; })}</>}</CardBody></Card>
-      <Card><CardHeader title="Contact" description={left ? undefined : 'The catch-up link is checked against the personal email.'} /><CardBody className="grid gap-4 sm:grid-cols-2"><Input name="personalEmail" label="Personal email" optional type="email" maxLength={254} width="full" /><Input name="personalPhone" label="Personal phone" optional type="tel" maxLength={40} width="full" />{!left && <Input name="telegram" label="Telegram" optional maxLength={100} width="full" autoComplete="off" />}</CardBody></Card>
-      {!left && <Card><CardHeader title="Signed documents" description="A date confirms that a signed paper copy is on file with the company." /><CardBody className="grid gap-4 sm:grid-cols-2">
+              <Input name={provider === 'DAT' ? 'datEmail' : 'truckstopEmail'} label={`${label} sign-in email`} optional type="email" maxLength={254} width="full" hint="The email only. Never a password." /></div>; })}</>}</div></FormGroup>
+      <FormGroup title="Contact" description={left ? undefined : 'The catch-up link is checked against the personal email.'}><div className="grid gap-4 sm:grid-cols-2"><Input name="personalEmail" label="Personal email" optional type="email" maxLength={254} width="full" /><Input name="personalPhone" label="Personal phone" optional type="tel" maxLength={40} width="full" />{!left && <Input name="telegram" label="Telegram" optional maxLength={100} width="full" autoComplete="off" />}</div></FormGroup>
+      {!left && <FormGroup title="Signed documents" description="A date confirms that a signed paper copy is on file with the company."><div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-3"><Select label="NDA" value={nda} onChange={event => setNda(event.target.value)} options={paper} width="full" />{nda === 'PAPER' && <Input name="ndaSignedOn" label="NDA signed on" type="date" required width="full" />}</div>
-        <div className="space-y-3"><Select label="SOP" value={sop} onChange={event => setSop(event.target.value)} options={paper} width="full" />{sop === 'PAPER' && <Input name="sopSignedOn" label="SOP signed on" type="date" required width="full" />}</div></CardBody></Card>}
-      <Notice message={error} error />{sameName && <Button type="submit" name="differentPerson" variant="outline" size="sm">They’re different people, add them</Button>}<PendingHint pending={busy} />
-    </fieldset></form>
+        <div className="space-y-3"><Select label="SOP" value={sop} onChange={event => setSop(event.target.value)} options={paper} width="full" />{sop === 'PAPER' && <Input name="sopSignedOn" label="SOP signed on" type="date" required width="full" />}</div></div></FormGroup>}</>} />
+    </form>
   </Dialog>;
 }
