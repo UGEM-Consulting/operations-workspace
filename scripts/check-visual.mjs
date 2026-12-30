@@ -166,7 +166,6 @@ async function newTab() {
   // Scrollbars that take no room, as on phones and Macs: a desktop scrollbar (14px on Linux) would make every page that is
   // exactly the screen wide look 14px too wide.
   await tab.send('Emulation.setScrollbarsHidden', { hidden: true });
-  if (STAGING && accounts.STAGE_VERCEL_BYPASS) await tab.send('Network.setExtraHTTPHeaders', { headers: { 'x-vercel-protection-bypass': accounts.STAGE_VERCEL_BYPASS } });
   return tab;
 }
 async function playRole(tab, role) { if (!STAGING && tab.role !== role) { await tab.send('Network.setCookie', { name: COOKIE, value: role, url: base }); tab.role = role; } }
@@ -290,8 +289,13 @@ async function signIn(tab, role) {
   // Sets a field as typing would (React reads the input event); typed keys would only reach the one tab that has focus.
   const type = (selector, text) => tab.js(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   const path = async () => new URL(await tab.js('location.href')).pathname;
+  // The staging access key goes only with the sign-in page, which answers with a cookie of staging's own. These headers go with every
+  // request a page makes, and a load recovery's page asks OpenFreeMap for its map, so they are taken off before any other page opens.
+  const bypass = headers => tab.send('Network.setExtraHTTPHeaders', { headers });
+  if (accounts.STAGE_VERCEL_BYPASS) await bypass({ 'x-vercel-protection-bypass': accounts.STAGE_VERCEL_BYPASS, 'x-vercel-set-bypass-cookie': 'true' });
   await tab.send('Page.navigate', { url: `${base}/login` });
   for (let t = 0; t < 60000 && !(await tab.js(`!!document.querySelector('input[name=password]')`)); t += 250) await sleep(250);
+  await bypass({});
   await type('input[name=email]', email); await type('input[name=password]', password);
   await tab.js(`document.querySelector('button[type=submit]').click()`);
   // Staging's API may be waking up (the BFF allows 90 seconds).
