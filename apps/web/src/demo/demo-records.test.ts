@@ -19,6 +19,7 @@ import { taskHref } from '../features/it/task-href.ts';
 import { demoResponse } from './router.ts';
 import { DEMO_HISTORY_TABS } from './security.ts';
 import { lockOf } from '../features/users/lock-words.ts';
+import { peopleEntries, peopleFound } from '../features/it/people-words.ts';
 import { peopleFilters, peopleShown } from '../features/users/people-list.ts';
 import { HELP_ID } from './it.ts';
 import { CEDAR, DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
@@ -306,10 +307,14 @@ describe('live demo records', () => {
       // Slice 6: every name on the register opens a window, someone who left, a support and an open setup among them.
       const people = new Map(says.people!.map(one => [one.memberId, one])), named = [...list.accounts.flatMap(account => [...account.holders, ...account.users, ...(account.keptFor ?? [])]), ...list.seats, ...says.extras];
       for (const one of named) assert.ok(people.has(one.memberId!), one.name);
+      // Slice 7: everyone working here, two of them with an email or number to record.
+      const tab = peopleFound(peopleEntries(list, says), says, '', 'all'); assert.equal(tab.missing.length, 2); assert.ok(tab.all.length > tab.missing.length && tab.all.every(entry => entry.email || entry.person.missing!.includes('EMAIL') || entry.person.setupId));
+      // What the API says is missing is exactly what the row can't show.
+      for (const { person: one, ...row } of tab.all) if (one.status !== 'LEFT' && !one.setupId) assert.deepEqual([!row.email, !row.number && one.position === 'DISPATCHER'], [one.missing!.includes('EMAIL'), one.missing!.includes('NUMBER')], one.name);
       assert.ok(says.people!.some(one => one.leftOn && one.removalId) && says.people!.some(one => one.position === 'SUPPORT' && one.company) && says.people!.some(one => one.setupId));
       const { companies, places, outside } = says; assert.ok(companies && places && outside);
       const keys = new Set(companies.map(company => company.key));
-      for (const key of [...places.flatMap(place => place.companies), ...outside.map(one => one.company)]) assert.ok(keys.has(key), key);
+      for (const key of [...places.flatMap(place => place.companies), ...outside.map(one => one.company), ...says.people!.flatMap(one => one.companyKey ?? [])]) assert.ok(keys.has(key), key);
       assert.ok(places.some(place => place.extension) && places.some(place => !place.companies.length) && outside.some(one => one.former));
       for (const place of places) assert.ok(ids.has(place.id), place.id);
       const notHere = (rows: { kind: string; known: unknown }[]) => rows.filter(row => row.kind === 'NOBODY_HERE' && !row.known).length, open = (service: string) => outside.filter(one => one.service === service && !one.known).length;

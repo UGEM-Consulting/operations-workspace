@@ -218,10 +218,10 @@ export class AccountsRegisterService {
       seatsLeft: seats.filter(s => s.memberStatus === 'LEFT').length };
     return { accounts, boards, seats, counts };
   }
-  /** The register as its page shows it (section 87): why each row is flagged, the open removal to go to, and what the reader may do. again (section 99, for RegisterSaysService only, which takes out what the reader may not see): a closed row answers what confirming it again needs too. */
-  async list(user: User, read?: Awaited<ReturnType<AccountsRegisterService['register']>>, again = false) {
+  /** The register as its page shows it (section 87): why each row is flagged, the open removal to go to, and what the reader may do. again (section 99, for RegisterSaysService only, which takes out what the reader may not see): a closed row answers what confirming it again needs too. shared: open work and last days it has read already. */
+  async list(user: User, read?: Awaited<ReturnType<AccountsRegisterService['register']>>, again = false, shared?: { work: Awaited<ReturnType<typeof openItWork>>; leftOn: Awaited<ReturnType<typeof leftDays>> }) {
     const access = registerAccess(user);
-    const [{ accounts, seats, ...rest }, work, leftOn, records, elsewhere, coverage] = await Promise.all([read ?? this.register(), openItWork(this.db), leftDays(this.db), openCompanyRecords(this.db), closedCompanyRecords(this.db),
+    const [{ accounts, seats, ...rest }, work, leftOn, records, elsewhere, coverage] = await Promise.all([read ?? this.register(), shared?.work ?? openItWork(this.db), shared?.leftOn ?? leftDays(this.db), openCompanyRecords(this.db), closedCompanyRecords(this.db),
       readCoverage(this.db, this.config.get('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64') ? this.config.get<string>('GOOGLE_WORKSPACE_DOMAIN') ?? null : null)]);
     // The load board accounts each email still signs in to (open seats), as the person's page warns before closing one.
     const signsInTo = new Map<string, string[]>();

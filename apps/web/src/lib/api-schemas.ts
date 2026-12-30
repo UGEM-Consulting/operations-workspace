@@ -648,7 +648,9 @@ const registerSaysOnly = z.looseObject({
   places: z.array(z.looseObject({ id: text, extension: nullableText, companies: z.array(text) })).optional().catch(undefined),
   outside: z.array(z.looseObject({ service: text, value: text, state: text, account: text, company: text, known: z.boolean(), former: nullableText, moved: nullableText })).optional().catch(undefined),
   // Slice 6: everyone the register names, for the window with one person's accounts. An older API sends none.
-  people: z.array(z.looseObject({ memberId: text, name: text, position: text, company: nullableText, status: text, leftOn: nullableText, setupId: nullableText, removalId: nullableText })).optional().catch(undefined) });
+  // Slice 7: also everyone working here, with their company's key, the rows of their main email and number, and what their manager should record. An API from before it sends none of these.
+  people: z.array(z.looseObject({ memberId: text, name: text, position: text, company: nullableText, status: text, leftOn: nullableText, setupId: nullableText, removalId: nullableText,
+    companyKey: nullableText.optional().catch(undefined), email: nullableText.optional().catch(undefined), number: nullableText.optional().catch(undefined), missing: z.array(z.string()).optional().catch(undefined) })).optional().catch(undefined) });
 export const registerSaysSchema = accountsRegisterSchema.extend({ says: registerSaysOnly });
 export type RegisterSays = z.infer<typeof registerSaysOnly>;
 export type AccountsRegisterSays = z.infer<typeof registerSaysSchema>;

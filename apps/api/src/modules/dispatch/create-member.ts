@@ -5,6 +5,14 @@ import { EmploymentAssignments } from '../onboarding/entities';
 import { JobTitle, listNameKey, Mc } from '../lists/lists.entity';
 import { DispatchMember, MemberAssignment, MemberSupportLink, NO_MC, Team, SupportType } from './dispatch.entity';
 
+/**
+ * The same place as memberPlace, for a whole list: the id of the MC where someone (d) works now, by open periods only. Null with no
+ * open period, or no MC. mcSql (onboarding/here-now.ts) also answers where they were last; this never does.
+ */
+export const mcNowSql = (d: string) => `coalesce(
+ (SELECT a."mcId" FROM member_assignments a WHERE a."memberId" = ${d}.id AND a."endedAt" IS NULL LIMIT 1),
+ (SELECT coalesce(t."mcId", (SELECT a."mcId" FROM member_assignments a WHERE a."memberId" = l."dispatcherId" AND a."endedAt" IS NULL LIMIT 1))
+   FROM member_support_links l LEFT JOIN teams t ON t.id = l."teamId" WHERE l."supportId" = ${d}.id AND l."endedAt" IS NULL AND ${d}.position = 'SUPPORT' LIMIT 1))`;
 /** Where someone works now, for IT's removal. A support or updater works where their dispatcher or team works; a dispatcher with no period has no MC yet, which IT mustn't read as Independent. */
 export async function memberPlace(em: EntityManager, id: string): Promise<{ mcName: string | null; teamName: string | null }> {
  const current = await em.getRepository(MemberAssignment).findOneBy({ memberId: id, endedAt: IsNull() });

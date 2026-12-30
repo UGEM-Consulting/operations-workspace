@@ -1,6 +1,6 @@
 # Section 99: Accounts register, what Google and RingCentral say
 
-**Status:** approved by the user Dec 29, 2026, with all nine defaults. Slices 1, 2 and 3 are on dev (Dec 29); the window before checks go off is on dev too (Dec 30). Slice 4 is on dev (Dec 30). Slice 5 is on dev (Dec 30). The first group (what the reads say, the lists, the home page) was reviewed first; the user then asked for all the groups, and what "Record as closed" means.
+**Status:** approved by the user Dec 29, 2026, with all nine defaults. Slices 1, 2 and 3 are on dev (Dec 29); the window before checks go off is on dev too (Dec 30). Slice 4 is on dev (Dec 30). Slices 5 and 6 are on dev (Dec 30). Slice 7 is built, not merged. The first group (what the reads say, the lists, the home page) was reviewed first; the user then asked for all the groups, and what "Record as closed" means.
 
 **Why:** the user looked for an email the register called "Still open for someone who left" and Google no longer had it. The workspace already knew: its hourly read of Google said so, but only on Compared with Google. The review of the register on Dec 29 gave nine improvements in three groups: make it tell you (what the reads say, the home page, urgent rows first), make it easier to look things up (extensions, a filter by company, one person's accounts), and catch what it misses (nothing recorded, load board sign-ins with a leaver's email, replaced accounts and ones turned off early).
 
@@ -300,6 +300,20 @@ Each goes through review, dev, staging and main on its own.
    - The company is where they work now, by open periods only, as IT's removals read it. Someone here with only an ended period has none.
    - "Nothing recorded yet." is built, but a name on the register always has something: it is first seen with slice 7's People tab, which also adds everyone the register doesn't name.
 7. **People** (1 to 2 days): the tab, and No email or number.
+   **As built** (Dec 30, 2026):
+   - The API's `says.people` is now everyone working here and whoever else the register names, each with their company's key, the register's row of their main email and number, and `missing` (EMAIL, NUMBER). It decides who has something missing; the page filters and words it. Without `missing` (an older API) there is no People tab.
+   - The main one is the one IT's removals call main: IT's newest setup, else the manager's record. When that isn't on the register: one of their own, then one at another company, then one they share.
+   - "In Needs attention" is under the name of anyone with something there, not only of people who left.
+   - When both are missing, "Ask Avery Cole's manager to record the email and number." is said once, under the email.
+   - Someone who left and has no email or number says "None": there is nothing left to record.
+   - Company also lists a company where someone works and no account is, because that is where a person with nothing recorded is looked for.
+   - The People tab's name is plain: Accounts, on the same row, opens the window.
+   - An email IT only kept open for someone isn't theirs: the row says Not recorded, and the window lists it.
+   - While a search is on, a row names the other email or number it found: "also (202) 555-0163, ext. 218 · 3 more".
+   - Someone working here at no company says "No MC yet", as on Dispatchers; in the window too.
+   - On a phone the rows are the shared table's label and value rows, as on the register's other tabs, not the screen's shorter cards.
+   - "None" for a load board means no open seat. The provider shows once, however many seats.
+   - Where someone works now is one rule for the whole list (`mcNowSql`, dispatch/create-member.ts), tested against the one IT's removals use.
 8. **Records it now catches** (1 to 2 days): sign-ins with the email of someone who left, replaced accounts, turned off early. The compare pages list an account that is on although a finished removal lists it, before the last day too.
 
 ### Defaults, approved
