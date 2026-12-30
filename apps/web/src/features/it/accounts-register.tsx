@@ -230,7 +230,7 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister & { says
     <div className="flex flex-wrap items-center gap-3">
       <div role="search" className="relative w-full sm:w-96">
         <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <input id={SEARCH} type="search" aria-label={`Search email, number, ${options ? 'extension, ' : ''}person or load board account`} placeholder={options ? 'Search email, number, extension or person' : 'Search email, number, person or account'} maxLength={100} value={search} onChange={event => { setSearch(event.currentTarget.value); setSaved(''); next.current = null; }} className={cn(inputClass, 'mt-0 w-full pl-8 sm:text-sm')} />
+        <input id={SEARCH} type="search" aria-label={`Search email, number, ${options ? 'extension, ' : ''}person or load board account`} placeholder={options ? 'Email, number, extension or person' : 'Search email, number, person or account'} maxLength={100} value={search} onChange={event => { setSearch(event.currentTarget.value); setSaved(''); next.current = null; }} className={cn(inputClass, 'mt-0 w-full pl-8 sm:text-sm')} />
       </div>
       {options && <Select id={COMPANY} label={<span className="sm:sr-only">Company</span>} width="full" className="sm:w-56 sm:gap-0" value={company} onChange={event => choose(event.currentTarget.value)} options={options} />}
       <Button variant="outline" className="max-sm:w-full sm:ml-auto" onClick={exportCsv}>Export CSV</Button>

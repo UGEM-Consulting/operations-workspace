@@ -78,7 +78,7 @@ function placesOf(data: ReturnType<typeof accountsRegister>, google: ReturnType<
   const at = (accounts: readonly { key: string; mcName: string | null }[] | undefined, account: string | null | undefined) => { const one = accounts?.find(item => item.key === account); return !one ? null : one.mcName ? named(one.mcName) : MAIN; };
   const ofEmail = (email: string) => at(google.accounts, google.accounts?.find(one => email.endsWith(`@${one.domain}`))?.key) ?? (email.endsWith('@harborline.example.test') ? named('Harbor Line') : null);
   const inRc = (number: string) => rc.rows.find(row => key(row.number) === key(number) && row.account);
-  const rows = [...data.accounts.map(account => { const row = account.kind === 'NUMBER' ? inRc(account.value) : undefined;
+  const rows = [...data.accounts.map(account => { const row = account.kind === 'NUMBER' && account.value !== '(202) 555-0181' ? inRc(account.value) : undefined; // One no connected account covers.
     return { id: `${account.kind}:${account.kind === 'EMAIL' ? account.value : key(account.value)}`, extension: row?.extension ?? null, company: account.kind === 'EMAIL' ? ofEmail(account.value) : at(rc.accounts, row?.account) }; }),
   ...data.boards.map(board => ({ id: board.id, extension: null, company: board.company ? named(board.company) : null })), ...extras.map(extra => ({ id: extra.id, extension: extra.extension, company: at(rc.accounts, extra.account) }))];
   const outside = [...google.rows.filter(row => row.kind === 'NOBODY_HERE').map(row => ({ service: 'GOOGLE', value: row.email, state: row.google!.state as string, account: row.account!, company: at(google.accounts, row.account) ?? MAIN, known: !!row.known, former: row.here?.userId ? row.here.name : null, moved: null })),

@@ -190,7 +190,7 @@ export function GoogleComparePage({ data, from }: { data: GoogleCompare; from?: 
       <Card>
         <div id="google-differences" role="group" aria-label="The list’s search" tabIndex={-1} className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
           <Input id="google-search" label="Search" placeholder="Email or person" width="md" value={search} onChange={event => setSearch(event.currentTarget.value)}/>
-          {only && tab === 'look' && <Button size="sm" variant="outline" onClick={() => { setOnly(false); document.getElementById('google-differences')?.focus(); }}>Showing In Google, not in the workspace: show all</Button>}
+          {only && tab === 'look' && <Button size="sm" variant="outline" onClick={() => { setOnly(false); document.getElementById('google-differences')?.focus(); }}>Showing not in the workspace: show all</Button>}
         </div>
         <Tabs label="Compared with Google" value={tab} onValueChange={setTab} className="px-4 sm:px-5" items={[{ key: 'look', label: 'Needs a look', count: lists.look.length },
           { key: 'known', label: 'Marked as known', count: lists.known.length }, { key: 'matching', label: 'Matching', count: lists.matching.length },
