@@ -63,7 +63,11 @@ export function Dialog({ open, onClose, title, description, describedBy, size = 
   }, [open, focusTitle]);
   useEffect(() => {
     if (asking) keep.current?.focus();
-    else if (kept.current) { kept.current = false; (lastField.current?.isConnected ? lastField.current : heading.current)?.focus(); }
+    else if (kept.current) {
+      kept.current = false; lastField.current?.focus();
+      // Gone, hidden or disabled since: the title.
+      if (document.activeElement !== lastField.current) heading.current?.focus();
+    }
   }, [asking]);
   useEffect(() => {
     if (!open || !dirty || !protectChanges) return;
@@ -94,6 +98,9 @@ export function Dialog({ open, onClose, title, description, describedBy, size = 
   if (!open) return null;
   const Icon = tone === 'danger' ? CircleAlert : TriangleAlert;
   return <dialog ref={ref} role={tone ? 'alertdialog' : undefined} aria-labelledby={`${id}-title`} aria-describedby={[description && `${id}-description`, describedBy].filter(Boolean).join(' ') || undefined}
+    // Esc is taken here, before the browser's own: a page may stop that only once per click or typed key, and a second Esc would
+    // close the dialog with no question and leave the page locked. onCancel is for the other ways (a phone's Back gesture).
+    onKeyDown={event => { if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return; event.preventDefault(); event.stopPropagation(); close(); }}
     onCancel={event => { event.preventDefault(); close(); }}
     // text-left: a dialog opened from a right-aligned table cell (row actions) would otherwise inherit that alignment.
     className={cn('fixed inset-0 m-auto h-dvh max-h-dvh w-full max-w-none flex-col border-0 bg-card p-0 text-left text-card-foreground shadow-lg backdrop:bg-overlay open:flex sm:h-fit sm:max-h-[90dvh] sm:w-[calc(100%_-_2rem)] sm:rounded-lg sm:border', sizes[size])}>

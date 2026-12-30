@@ -1549,6 +1549,8 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-30 | S100 slice 1 | ux | stale-version | Later | Closing an outdated window left the page behind old | fixed |
 | 2026-12-30 | S100 slice 1 | tests | test-gap | Later | A missing amount’s button and its field could drift apart | fixed |
 | 2026-12-30 | S100 slice 1 | architect | scope-value | Later | The old address, to delete once load recovery is on main | open |
+| 2026-12-30 | S100 slice 1 | visual check | missing-state | Should fix | A second Esc closed any Dialog without an answer and locked the page (older) | fixed |
+| 2026-12-30 | S100 slice 1 | visual check | test-gap | Should fix | The browser’s Leave site? question held the visual check | fixed |
 
 ## Proposed checks
 

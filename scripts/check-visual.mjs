@@ -144,6 +144,8 @@ function received(m) {
   if (!tab) return;
   if (m.method === 'Network.requestWillBeSent') { tab.inflight.add(m.params.requestId); tab.lastNet = Date.now(); }
   if (m.method === 'Network.loadingFinished' || m.method === 'Network.loadingFailed') { tab.inflight.delete(m.params.requestId); tab.lastNet = Date.now(); }
+  // The browser's own Leave site? (a step that failed with something typed) would hold the tab for good.
+  if (m.method === 'Page.javascriptDialogOpening') void tab.send('Page.handleJavaScriptDialog', { accept: true });
   if (m.method === 'Runtime.exceptionThrown') tab.errors.push(m.params.exceptionDetails.exception?.description?.split('\n')[0] ?? m.params.exceptionDetails.text);
   if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') tab.errors.push(m.params.args.map(a => a.value ?? a.description ?? '').join(' ').split('\n')[0]);
 }
@@ -412,13 +414,17 @@ async function checkAmounts(tab, role, width) {
   if (!(await until(`document.activeElement?.id.startsWith('amounts-') && ${WINDOW}?.contains(document.activeElement)`))) wrong('a missing amount didn’t open the window on its field');
   await esc();
   if (!(await until(closed))) { wrong('Esc didn’t close the window'); return true; }
+  tab.errors = [];
   if (!(await press('Edit amounts')) || !(await until(`!!${PRICE}`))) { wrong('Edit amounts didn’t open its window'); return true; }
-  tab.errors = []; await sleep(500);
+  await sleep(500);
   failed = await report(tab, role, 'Edit amounts window', width, await tab.js(MEASURE)) || failed;
   await tab.js(`${PRICE}.focus()`); await tab.send('Input.insertText', { text: '9' }); await sleep(200);
   const typed = await tab.js(`${PRICE}.value`);
   await esc();
   if (!(await until(`${WINDOW}?.innerText.includes('Discard unsaved changes?')`))) { wrong('Esc with something typed didn’t ask'); return true; }
+  // The browser lets a page stop only one Esc per click or typed key: a second one must not close the window behind our back.
+  await esc(); await sleep(300);
+  if (!(await tab.js(`!!${WINDOW}?.innerText.includes('Discard unsaved changes?')`))) { wrong('a second Esc closed the window without an answer'); return true; }
   await press('Keep editing', WINDOW);
   if (!(await until(`document.activeElement === ${PRICE} && ${PRICE}?.value === ${JSON.stringify(typed)}`))) wrong('Keep editing must keep what was typed and go back to its field');
   await esc(); await until(`${WINDOW}?.innerText.includes('Discard unsaved changes?')`); await press('Discard changes', WINDOW);

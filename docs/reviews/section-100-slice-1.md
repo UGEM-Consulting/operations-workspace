@@ -13,3 +13,12 @@ Range 873013ed..4adcf226. Reviewers: engineer, architect, ux, accessibility, tes
 | 5 | Later | stale-version | Closing an outdated window left the page behind old | fixed: it refreshes. The other load recovery dialogs still do this | 
 | 6 | Later | test-gap | A missing amount's button and its field could drift apart | fixed: the new check presses one |
 | 7 | Later | scope-value | The old address is kept only for dev and staging tabs | open: delete it once load recovery is on main |
+
+**Pass 2 (the fixes, by the engineer reviewer):** all fixed; 2 small leftovers, also fixed: Keep editing goes to the title when the last field was disabled since, and the visual check keeps errors thrown while the window opens.
+
+**Found by the new visual check step:**
+
+| # | Severity | Type | Finding | Outcome |
+|---|---|---|---|---|
+| 8 | Should fix | state | A second Esc with no click or key between closed any Dialog without an answer and left the page locked (there before this change) | fixed: Dialog takes Esc itself; the check presses it twice |
+| 9 | Should fix | test-gap | The browser's own Leave site? question held the visual check for good | fixed: the check answers it |
