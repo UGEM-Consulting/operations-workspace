@@ -1,7 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { SAFETY_PEOPLE_SQL } from '../safety/driver-records';
 import { type PriceMiles, priceMilesOf } from './amounts';
-import type { SafetyCheckDto } from './load-recovery.dto';
+import type { TakesLoadDto } from './load-recovery.dto';
 import { type LoadRecoveryRow, type Q, same } from './store';
 
 // Who has the load, who had it, and what everyone who takes it is asked (section 98, slices 2a and 2b).
@@ -44,16 +43,13 @@ export async function milesBy(em: Q, id: string): Promise<{ milesDriven: number 
  return { milesDriven: rows.find(row => row.kind === 'FIRST')?.miles ?? null, others: rows.filter(row => row.kind !== 'FIRST').map(row => row.miles ?? 0) };
 }
 
-/** Nobody of ours gets the load, or another truck, without someone in Safety and every tick that applies. The broker is asked when the truck or the MC isn't the last one's. */
-export async function checkTicks(em: Q, dto: SafetyCheckDto, driver: Pick<DriverRow, 'name' | 'mcId'>, truckNumber: string | null, stopped: Stopped) {
+/** Nobody of ours gets the load, or another truck, without every tick that applies. Safety isn't asked (the user, Dec 30, 2026). The broker is asked when the truck or the MC isn't the last one's. */
+export function checkTicks(dto: TakesLoadDto, driver: Pick<DriverRow, 'name' | 'mcId'>, truckNumber: string | null, stopped: Stopped) {
  const who = first(driver.name), missing: string[] = [];
- // Only Safety's own people: the GM can't answer instead (decision 13).
- if (!dto.safetyUserId || !(await em.query(`SELECT 1 FROM users WHERE id = $1 AND ${SAFETY_PEOPLE_SQL}`, [dto.safetyUserId])).length) missing.push('Choose who in Safety you asked.');
- if (!dto.safetyOk) missing.push(`Ask Safety if ${who} can drive this truck, then tick this.`);
  if (!dto.hoursOk) missing.push(`Ask ${who} about driving hours, then tick this.`);
  if ((stopped.carrier || same(truckNumber) !== same(stopped.truckNumber) || driver.mcId !== stopped.mcId) && !dto.brokerOk) missing.push('Ask the broker, then tick this.');
  if (dto.ownersTruck && !dto.ownerOk) missing.push('Ask the owner, then tick this.');
  if (missing.length) throw new BadRequestException(missing);
 }
-export const ticksKept = (dto: SafetyCheckDto, truckNumber: string | null) =>
- ({ truckNumber, safetyUserId: dto.safetyUserId, safetyOk: true, hoursOk: true, ...(dto.brokerOk ? { brokerOk: true } : {}), ...(dto.ownersTruck ? { ownerOk: true } : {}) });
+export const ticksKept = (dto: TakesLoadDto, truckNumber: string | null) =>
+ ({ truckNumber, hoursOk: true, ...(dto.brokerOk ? { brokerOk: true } : {}), ...(dto.ownersTruck ? { ownerOk: true } : {}) });

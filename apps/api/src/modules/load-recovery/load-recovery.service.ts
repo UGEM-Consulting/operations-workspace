@@ -2,7 +2,6 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { loadRecoveryNumber } from './number';
 import { DataSource } from 'typeorm';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
-import { SAFETY_PEOPLE_SQL } from '../safety/driver-records';
 import { NotificationsService } from '../updates/notifications.service';
 import { LOAD_RECOVERY_ROLES, type User } from '../users/user.entity';
 import { firstPayOf, offerOf, priceMilesOf } from './amounts';
@@ -53,12 +52,11 @@ export class LoadRecoveryService {
   return { items: rows.map(row => ({ ...row, numberLabel: loadRecoveryNumber(row.number) })), counts, page, pageCount, pageSize: PAGE_SIZE, total };
  }
 
- /** The MCs, dispatchers and Safety's people the forms offer. A recovery whose own was archived or has left keeps it (the page adds it). */
+ /** The MCs and dispatchers the forms offer. A recovery whose own was archived or has left keeps it (the page adds it). */
  async options(user: User) {
   requireLoadRecovery(user);
-  const [mcs, dispatchers, safety] = await Promise.all([this.db.query(MCS), this.db.query(dispatchersSql()),
-   this.db.query(`SELECT u.id, ${NAME('u')} AS name, u.role FROM users u WHERE ${SAFETY_PEOPLE_SQL} ORDER BY lower(u."firstName"), lower(u."lastName")`)]);
-  return { mcs, dispatchers, safety };
+  const [mcs, dispatchers] = await Promise.all([this.db.query(MCS), this.db.query(dispatchersSql())]);
+  return { mcs, dispatchers };
  }
 
  /** The number beside the menu item: reports nobody works on yet, and amounts to approve. */
@@ -94,10 +92,10 @@ export class LoadRecoveryService {
   if (!row) throw new NotFoundException();
   const over = ['FINISHED', 'NOT_NEEDED'].includes(row.status), [{ asked, given, earlier, driving }, stretch, had, stopped, putBack, { state, worked, money: live }, route] = await Promise.all([this.drivers.read(id), this.drivers.lastStretch(row), milesBy(this.db, id), lastStopped(this.db, row), this.stops.putBackTo(row), this.amounts.read(id), routeOf(this.db, row)]), miles = priceMilesOf({ ...row, others: had.others });
   const { money: approved, someoneElse, someoneElseReceipt, ...approving } = await this.approvals.read(user, row, state, worked), receipts = await this.receipts.read(row, someoneElseReceipt), money = approved ?? live, settling = row.status === 'AMOUNTS';
-  // The history keeps a driver's and a Safety person's row, never their name, so a name that is emptied goes from it too.
-  const [events, own, theirs] = await Promise.all([this.db.query(`SELECT e.id, e.kind, e.body, e.shared, e.metadata, dr.name AS driver, pd.name AS payer, ${NAME('sa')} AS safety, ${NAME('a')} AS "by", e."createdAt", e."clearedAt", ${NAME('b')} AS "clearedBy", e."clearReason", (e.body IS NOT NULL AND e.kind = ANY($2)) AS clearable
+  // The history keeps a driver's row, never their name, so a name that is emptied goes from it too.
+  const [events, own, theirs] = await Promise.all([this.db.query(`SELECT e.id, e.kind, e.body, e.shared, e.metadata, dr.name AS driver, pd.name AS payer, ${NAME('a')} AS "by", e."createdAt", e."clearedAt", ${NAME('b')} AS "clearedBy", e."clearReason", (e.body IS NOT NULL AND e.kind = ANY($2)) AS clearable
     FROM load_recovery_events e LEFT JOIN users a ON a.id = e."actorId" LEFT JOIN users b ON b.id = e."clearedBy"
-     LEFT JOIN load_recovery_drivers dr ON dr.id = (e.metadata->>'driverId')::uuid LEFT JOIN load_recovery_drivers pd ON pd.id = (e.metadata->>'payerId')::uuid LEFT JOIN users sa ON sa.id = (e.metadata->>'safetyUserId')::uuid WHERE e."recoveryId" = $1 ORDER BY e.seq DESC`, [id, CLEARABLE]),
+     LEFT JOIN load_recovery_drivers dr ON dr.id = (e.metadata->>'driverId')::uuid LEFT JOIN load_recovery_drivers pd ON pd.id = (e.metadata->>'payerId')::uuid WHERE e."recoveryId" = $1 ORDER BY e.seq DESC`, [id, CLEARABLE]),
    // Once it is finished or not needed, neither warning asks anything of anyone.
    // Waiting for its amounts keeps nobody busy, so only the same load is still worth saying.
    over ? { reported: [], busy: [] } : this.matches(row.status === 'AMOUNTS' ? { loadNumber: row.loadNumber, mcId: row.mcId } : row, id),
@@ -143,18 +141,18 @@ export class LoadRecoveryService {
   });
  }
 
- /** Safety said yes to the truck someone drives the load in, so Edit details can't change that one. A 400: nothing is stale, and the rest can still be saved. */
+ /** The broker may have agreed to the truck someone drives the load in, so Edit details can't change that one. A 400: nothing is stale, and the rest can still be saved. */
  private async truckNotAsked(em: Q, recovery: LoadRecoveryRow, was: string | null, typed: { truckNumber: string | null; truckType: string | null }) {
   if (!['ON_THE_WAY', 'AMOUNTS'].includes(recovery.status)) return;
   const sam = await firstDriver(em, recovery.id), way = recovery.status === 'ON_THE_WAY';
   const approved = !way && !!(await em.query(`SELECT 1 FROM load_recovery_approvals WHERE "recoveryId" = $1 LIMIT 1`, [recovery.id])).length;
-  if (sam.expectedAt) throw new BadRequestException(approved ? 'Safety said yes to this truck and the amounts were approved once, so it can’t be changed any more. Add a note instead.' : way ? `${first(sam.name)} is driving again. Change the truck with Edit under First driver is driving again, so Safety is asked.`
-   : `${first(sam.name)} drove this truck with the load, and Safety said yes to it. To correct it, put the load back to On the way and use Edit under First driver is driving again.`);
+  if (sam.expectedAt) throw new BadRequestException(approved ? `${first(sam.name)} drove this truck with the load and the amounts were approved once, so it can’t be changed any more. Add a note instead.` : way ? `${first(sam.name)} is driving again. Change the truck with Edit under First driver is driving again.`
+   : `${first(sam.name)} drove this truck with the load. To correct it, put the load back to On the way and use Edit under First driver is driving again.`);
   const jo = way && !recovery.stoppedDriverId ? await holder(em, recovery.id) : null;
   // Once theirs says what is typed here, it was corrected there first.
   if (!jo || same(jo.truckNumber) !== same(was) || same(jo.truckNumber) === same(typed.truckNumber) && jo.truckType === typed.truckType) return;
   const [took]: unknown[] = await em.query(`SELECT 1 FROM load_recovery_events WHERE "recoveryId" = $1 AND kind = 'LOAD_GIVEN' AND metadata->>'driverId' = $2 AND metadata->>'take' = 'STOPPED'`, [recovery.id, jo.id]);
-  if (took) throw new BadRequestException(`${first(jo.name)} took the load in this truck. Correct it with Edit under Recovery driver first, so Safety is asked about it.`);
+  if (took) throw new BadRequestException(`${first(jo.name)} took the load in this truck. Correct it with Edit under Recovery driver first.`);
  }
 
  /** Start on a report: whoever presses it is its recovery manager. */

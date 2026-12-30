@@ -10,16 +10,16 @@ import { addEvent, freeDrivers, type LoadRecoveryRow, lockRecovery, movedVersion
 import { dropIdleChoices } from './worked';
 
 const DRIVER = `d.id, d.kind, d.name, d.phone, d."truckNumber", d."truckType", d."mcId", m.name AS mc, d.place, d."emptyMiles", d."emptyRateCents", d.answer, d.outcome, d."wantsCents", d."agreedCents",
- to_char(d."expectedAt", 'YYYY-MM-DD"T"HH24:MI') AS "expectedAt", d.miles, d."payCents", d."keepsPercent", d."stoppedAt", d."stopProblem", d."stopReason", ${NAME('s')} AS safety, ${NAME('b')} AS "safetyAskedBy",
+ to_char(d."expectedAt", 'YYYY-MM-DD"T"HH24:MI') AS "expectedAt", d.miles, d."payCents", d."keepsPercent", d."stoppedAt", d."stopProblem", d."stopReason",
  d."milesFrom", ${NAME('mb')} AS "milesBy", d."milesAt", d."milesEstimateId",
  CASE WHEN e."drivenMiles" = d."emptyMiles" AND e."fromPlace" = d.place AND (d.kind <> 'ASKED' OR e."toPlace" = r."stoppedAt") THEN jsonb_build_object('id', e.id, 'from', e."fromPlace", 'stop', NULL, 'to', e."toPlace", 'found', e.found, 'drivenMiles', e."drivenMiles", 'leftMiles', 0) END AS "emptyEstimate"`;
-const FROM = `load_recovery_drivers d LEFT JOIN mcs m ON m.id = d."mcId" LEFT JOIN users s ON s.id = d."safetyUserId" LEFT JOIN users b ON b.id = d."safetyAskedBy" LEFT JOIN users mb ON mb.id = d."milesBy" LEFT JOIN load_recovery_estimates e ON e.id = d."emptyEstimateId" JOIN load_recoveries r ON r.id = d."recoveryId"`;
+const FROM = `load_recovery_drivers d LEFT JOIN mcs m ON m.id = d."mcId" LEFT JOIN users mb ON mb.id = d."milesBy" LEFT JOIN load_recovery_estimates e ON e.id = d."emptyEstimateId" JOIN load_recoveries r ON r.id = d."recoveryId"`;
 const FINDING_ONLY = 'Drivers are asked only while this load recovery is in Finding a driver.';
 
 /**
  * Finding another driver (section 98, slice 2a): the price and miles, who was asked, who gets the load, and how it ended. The one who
  * gets it is the same row as when they were asked, so their details are typed and kept once. The workspace can't see holds, licenses
- * or hours for a typed driver: the control is a named person in Safety and the ticks, kept in the history.
+ * or hours for a typed driver: the recovery manager answers for them, and the ticks are kept in the history.
  */
 @Injectable()
 export class LoadRecoveryDriversService {
@@ -140,9 +140,9 @@ export class LoadRecoveryDriversService {
    const stopped = await lastStopped(em, recovery);
    if (dto.take === 'STOPPED' && stopped.carrier) throw new BadRequestException('The load stopped with a carrier, so there is no truck of ours to drive.');
    const truck = dto.take === 'STOPPED' ? stopped : { truckNumber: row.truckNumber, truckType: row.truckType };
-   await checkTicks(em, dto, row, truck.truckNumber, stopped);
-   await em.query(`UPDATE load_recovery_drivers SET kind = 'RECOVERY', "truckNumber" = $2, "truckType" = $3, "agreedCents" = $4, "expectedAt" = $5, "emptyMiles" = $6, "emptyRateCents" = $7, "safetyUserId" = $8, "safetyAskedBy" = $9, "keepsPercent" = $10, "busyAt" = now() WHERE id = $1`,
-    [driverId, truck.truckNumber, truck.truckType, dto.pay, dto.expectedAt, dto.emptyMiles || null, dto.emptyMiles ? dto.emptyRate : null, dto.safetyUserId, user.id, dto.keeps ?? null]);
+   checkTicks(dto, row, truck.truckNumber, stopped);
+   await em.query(`UPDATE load_recovery_drivers SET kind = 'RECOVERY', "truckNumber" = $2, "truckType" = $3, "agreedCents" = $4, "expectedAt" = $5, "emptyMiles" = $6, "emptyRateCents" = $7, "keepsPercent" = $8, "busyAt" = now() WHERE id = $1`,
+    [driverId, truck.truckNumber, truck.truckType, dto.pay, dto.expectedAt, dto.emptyMiles || null, dto.emptyMiles ? dto.emptyRate : null, dto.keeps ?? null]);
    await em.query(`UPDATE load_recoveries SET status = 'ON_THE_WAY' WHERE id = $1`, [id]);
    await addEvent(em, user, id, 'LOAD_GIVEN', null, { driverId, agreedCents: dto.pay, take: dto.take, ...ticksKept(dto, truck.truckNumber) });
    await dropIdleChoices(em, id);
@@ -150,7 +150,7 @@ export class LoadRecoveryDriversService {
   });
  }
 
- /** Edit on the recovery driver: the time, the pay, the phone and the truck. Another truck asks Safety and the rest again. */
+ /** Edit on the recovery driver: the time, the pay, the phone and the truck. Another truck asks for the ticks again. */
  async change(user: User, id: string, driverId: string, dto: ChangeDriverDto): Promise<Saved> {
   requireLoadRecovery(user);
   return this.db.transaction(async em => {
@@ -160,7 +160,7 @@ export class LoadRecoveryDriversService {
    const next = { phone: dto.phone, truckNumber: dto.truckNumber, truckType: dto.truckType, agreedCents: dto.pay, expectedAt: dto.expectedAt, emptyMiles: dto.emptyMiles || null, emptyRateCents: dto.emptyMiles ? dto.emptyRate! : null, keepsPercent: dto.keeps ?? null };
    const fields = (Object.keys(next) as (keyof typeof next)[]).filter(field => next[field] !== row[field]), newTruck = same(next.truckNumber) !== same(row.truckNumber) || fields.includes('truckType');
    if (!fields.length) return { id, version: recovery.version };
-   if (newTruck) { await checkTicks(em, dto, row, dto.truckNumber, await lastStopped(em, recovery)); await em.query(`UPDATE load_recovery_drivers SET "safetyUserId" = $2, "safetyAskedBy" = $3 WHERE id = $1`, [driverId, dto.safetyUserId, user.id]); }
+   if (newTruck) checkTicks(dto, row, dto.truckNumber, await lastStopped(em, recovery));
    await em.query(`UPDATE load_recovery_drivers SET ${fields.map((field, index) => `"${field}" = $${index + 2}`).join(', ')} WHERE id = $1`, [driverId, ...fields.map(field => next[field])]);
    await addEvent(em, user, id, 'DRIVER_CHANGED', null, { driverId, fields, ...(fields.includes('agreedCents') ? { agreedCents: dto.pay } : {}), ...(newTruck ? ticksKept(dto, dto.truckNumber) : {}) });
    await dropIdleChoices(em, id);

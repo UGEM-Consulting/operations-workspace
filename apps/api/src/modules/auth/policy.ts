@@ -23,7 +23,7 @@ const navigation = [
   { key: 'teamdrivers', href: '/team/drivers', label: 'Drivers', section: null, roles: [Role.TEAM_LEAD] },
   // Announcements to the Telegram groups of the teams they lead (section 37).
   { key: 'teamannouncements', href: '/team/announcements', label: 'Announcements', section: null, roles: [Role.TEAM_LEAD] },
-  // Load recovery (section 98): for a team lead, their dispatchers' loads; the same page in Dispatch's and Safety's sections below.
+  // Load recovery (section 98): for a team lead, their dispatchers' loads; everyone else with sections has it under its own, Recovery, below.
   { key: 'loadrecovery', href: '/load-recovery', label: 'Load recovery', section: null, roles: [Role.TEAM_LEAD, Role.RECOVERY_MANAGER] },
   { key: 'invitations', href: '/onboarding/invitations', label: 'Invitations', section: 'Onboarding', roles: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER] },
   { key: 'applications', href: '/onboarding/applications', label: 'Applications', section: 'Onboarding', roles: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER] },
@@ -33,7 +33,6 @@ const navigation = [
   { key: 'promotions', href: '/dispatch/promotions', label: 'Promotions', section: 'Dispatch', roles: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER] },
   // Drivers Safety has cleared, assigned to an MC and a dispatcher.
   { key: 'dispatchdrivers', href: '/dispatch/drivers', label: 'Drivers', section: 'Dispatch', roles: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER] },
-  { key: 'loadrecovery', href: '/load-recovery', label: 'Load recovery', section: 'Dispatch', roles: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER] },
   // Announcements to teams' Telegram groups (section 37).
   { key: 'announcements', href: '/dispatch/announcements', label: 'Announcements', section: 'Dispatch', roles: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER] },
   // Safety's home (section 59): what waits for the person today, by role. Administrators and the GM have the dashboard.
@@ -48,7 +47,8 @@ const navigation = [
   { key: 'expiring', href: '/safety/expiring', label: 'Expiring documents', section: 'Safety', roles: [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.GENERAL_MANAGER] },
   // The consent forms drivers sign; the Safety manager publishes them.
   { key: 'consents', href: '/safety/consents', label: 'Forms and letters', section: 'Safety', roles: [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.GENERAL_MANAGER] },
-  { key: 'loadrecovery', href: '/load-recovery', label: 'Load recovery', section: 'Safety', roles: [Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF] },
+  // A section of its own (the user, Dec 30, 2026): recovery is its own department, not Dispatch's or Safety's.
+  { key: 'loadrecovery', href: '/load-recovery', label: 'Load recovery', section: 'Recovery', roles: [Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER, Role.DISPATCHER_MANAGER, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF] },
   // Insurance (section 50): claims (with Driver charges), policies and each MC's company documents.
   { key: 'claims', href: '/insurance/claims', label: 'Claims', section: 'Insurance', roles: CLAIMS_ROLES },
   // Reports sent in Telegram groups, waiting to become claims (section 50 part 5).

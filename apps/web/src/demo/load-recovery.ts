@@ -2,7 +2,7 @@
 // broker here is made up; phones use 555-01xx.
 import type { Approval, Calculation, Estimate, MadeEstimate, Missing, Point, Split, Offer, RecoveryDetail, RecoveryDriver, RecoveryEvent, RecoveryList, RecoveryOptions, RecoveryRow, RecoveryWarnings, Route, Worked } from '@/features/load-recovery/types';
 import { BROKERS, CHANGES, COSTS, FIRST_APPROVED, moneyOf, RECEIPTS } from './load-recovery-money.ts';
-import { BLUEBIRD, CEDAR, MCS, NORTHWIND, PEOPLE, STAFF, at, day, staffName, uid } from './world.ts';
+import { BLUEBIRD, CEDAR, MCS, NORTHWIND, PEOPLE, at, day, staffName, uid } from './world.ts';
 
 const RILEY = staffName('recovery'), CASEY = staffName('manager');
 const row = (n: number, over: Partial<RecoveryRow> & Pick<RecoveryRow, 'status' | 'driverName' | 'truckNumber' | 'stoppedAt' | 'loadNumber'>, mc = NORTHWIND, dispatcher = PEOPLE[0]): RecoveryRow => ({
@@ -55,16 +55,15 @@ const routeFor = (recovery: RecoveryRow): Route | null => {
 const byMap = (item: RecoveryRow, milesFrom: string) => ({ milesFrom, milesBy: RILEY, milesAt: new Date(new Date(item.createdAt).getTime() + 2.1 * 3_600_000).toISOString() });
 const LR14 = ROWS.find(item => item.number === 14)!, LR16 = ROWS.find(item => item.number === 16)!, LR18 = ROWS.find(item => item.number === 18)!;
 Object.assign(LR14, byMap(LR14, 'MAP')); Object.assign(LR16, byMap(LR16, 'HAND')); Object.assign(LR18, byMap(LR18, 'MAP'));
-const SAFETY = staffName('safetyManager');
 const driver = (n: number, over: Partial<RecoveryDriver> & Pick<RecoveryDriver, 'name' | 'phone' | 'truckNumber'>, mc = NORTHWIND): RecoveryDriver => ({ id: uid(42, n), kind: 'ASKED', truckType: 'SEMI', mcId: mc.id, mc: mc.name, place: null, emptyMiles: null, emptyRateCents: null, answer: 'WAITING', wantsCents: null,
-  agreedCents: null, expectedAt: null, miles: null, payCents: null, safety: null, safetyAskedBy: null, ...over });
+  agreedCents: null, expectedAt: null, miles: null, payCents: null, ...over });
 // The amounts are fixed, as the API would answer them: the demo works nothing out.
 const OFFERS: Record<number, Offer> = { 20: { milesLeft: 500, payCents: 250_000, perMileCents: 500 }, 19: { milesLeft: 300, payCents: 150_000, perMileCents: 500 }, 18: { milesLeft: 500, payCents: 250_000, perMileCents: 500 }, 17: { milesLeft: 170, payCents: 51_000, perMileCents: 300 }, 16: { milesLeft: 300, payCents: 150_000, perMileCents: 500 }, 14: { milesLeft: 500, payCents: 250_000, perMileCents: 500 }, 13: { milesLeft: 395, payCents: 124_737, perMileCents: 316 }, 12: { milesLeft: 300, payCents: 90_000, perMileCents: 300 }, 11: { milesLeft: 320, payCents: 80_000, perMileCents: 250 } };
 const ASKED: Record<number, RecoveryDriver[]> = { 14: [
   driver(1, { name: 'Jo Kim', phone: '(202) 555-0127', truckNumber: '207', place: 'Omaha, NE', emptyMiles: 80, answer: 'YES', wantsCents: 300_000 }, CEDAR),
   driver(2, { name: 'Drew Patel', phone: '(202) 555-0133', truckNumber: '233', place: 'Des Moines, IA', emptyMiles: 190, emptyEstimate: mapped(3, 'Des Moines, IA', null, 'Lincoln, NE', 190) }),
   driver(3, { name: 'Robin Cole', phone: '(202) 555-0151', truckNumber: '77', place: 'Kansas City, MO', emptyMiles: 340, answer: 'NO' })], 16: [driver(11, { name: 'Ezra Pike', phone: '(202) 555-0195', truckNumber: '91', place: 'Omaha, NE' })] };
-const has = (n: number, over: Parameters<typeof driver>[1], mc = NORTHWIND) => driver(n, { kind: 'RECOVERY', answer: 'YES', safety: SAFETY, safetyAskedBy: RILEY, ...over }, mc);
+const has = (n: number, over: Parameters<typeof driver>[1], mc = NORTHWIND) => driver(n, { kind: 'RECOVERY', answer: 'YES', ...over }, mc);
 export const GIVEN: Record<number, RecoveryDriver> = {
   18: { ...driver(12, { kind: 'CARRIER', name: 'Granite Haul', phone: '(202) 555-0166', truckNumber: null, truckType: null, answer: null, agreedCents: 160_000, expectedAt: `${day(1)}T09:00` }), mcId: null, mc: null },
   20: has(16, { name: 'Ines Vale', phone: '(202) 555-0159', truckNumber: '95', wantsCents: 300_000, agreedCents: 300_000, expectedAt: `${day(-1)}T14:00`, miles: 200, payCents: 120_000 }),
@@ -98,15 +97,15 @@ export function history(item: RecoveryRow): RecoveryEvent[] {
   const early = EARLIER[item.number]?.[0], drives = DRIVING[item.number], carrier = GIVEN[item.number]?.kind === 'CARRIER';
   const costs = (COSTS[item.number] ?? []).map((cost, index) => event(400 + n + index, 'AMOUNTS_CHANGED', RILEY, hours(item.number in FIRST_APPROVED && cost.kind === 'HOTEL' ? REOPENED_AT + 0.1 : 21 + index), { body: cost.reason, payer: EARLIER[item.number]?.find(one => one.id === cost.who)?.name ?? null, metadata: { what: 'COST', change: 'ADDED', costId: cost.id, cost: cost.kind, amountCents: cost.amountCents, who: ['FIRST', 'COMPANY', 'OWNER'].includes(cost.who) ? cost.who : 'DRIVER' } })).reverse();
   costs.unshift(...receiptsOf(item).flatMap((one, index) => { const metadata = { receiptId: one.id, costId: one.costId, cost: one.cost, number: one.number }, added = event(600 + n + index, 'RECEIPT_ADDED', RILEY, one.createdAt, { metadata }); return one.clearedAt ? [event(700 + n + index, 'RECEIPT_CLEARED', RILEY, one.clearedAt, { body: 'Shows a card number', metadata, clearable: false }), added] : [added]; }));
-  if (early) return [...costs, ...broker, event(n + 8, 'DRIVER_STOPPED', RILEY, hours(20), { driver: early.name, metadata: { problem: 'TRUCK', miles: early.miles, payCents: early.payCents } }), event(n + 7, 'LOAD_GIVEN', RILEY, hours(2), { driver: early.name, safety: SAFETY, metadata: { agreedCents: early.agreedCents, truckNumber: early.truckNumber, safetyOk: true, hoursOk: true, brokerOk: true } }), event(n + 1, 'STARTED', RILEY, hours(0.2)), reported];
-  if (drives) return [event(n + 7, 'FIRST_CONTINUES', RILEY, hours(11), { driver: drives.name, safety: SAFETY, metadata: { truckNumber: drives.truckNumber, safetyOk: true, hoursOk: true } }), event(n + 1, 'STARTED', RILEY, hours(0.2)), reported];
-  if (item.firstStopProblem) return [event(n + 8, 'FIRST_STOPPED_AGAIN', RILEY, hours(20), { driver: item.driverName, metadata: { problem: item.firstStopProblem, miles: item.milesDriven } }), event(n + 7, 'FIRST_CONTINUES', RILEY, hours(11), { driver: item.driverName, safety: SAFETY, metadata: { truckNumber: item.truckNumber, safetyOk: true, hoursOk: true } }), event(n + 1, 'STARTED', RILEY, hours(0.2)), reported];
+  if (early) return [...costs, ...broker, event(n + 8, 'DRIVER_STOPPED', RILEY, hours(20), { driver: early.name, metadata: { problem: 'TRUCK', miles: early.miles, payCents: early.payCents } }), event(n + 7, 'LOAD_GIVEN', RILEY, hours(2), { driver: early.name, metadata: { agreedCents: early.agreedCents, truckNumber: early.truckNumber, hoursOk: true, brokerOk: true } }), event(n + 1, 'STARTED', RILEY, hours(0.2)), reported];
+  if (drives) return [event(n + 7, 'FIRST_CONTINUES', RILEY, hours(11), { driver: drives.name, metadata: { truckNumber: drives.truckNumber, hoursOk: true } }), event(n + 1, 'STARTED', RILEY, hours(0.2)), reported];
+  if (item.firstStopProblem) return [event(n + 8, 'FIRST_STOPPED_AGAIN', RILEY, hours(20), { driver: item.driverName, metadata: { problem: item.firstStopProblem, miles: item.milesDriven } }), event(n + 7, 'FIRST_CONTINUES', RILEY, hours(11), { driver: item.driverName, metadata: { truckNumber: item.truckNumber, hoursOk: true } }), event(n + 1, 'STARTED', RILEY, hours(0.2)), reported];
   if (carrier) return [event(n + 7, 'CARRIER_GIVEN', RILEY, hours(2), { driver: item.givenTo, metadata: { agreedCents: 160_000, notOurs: true } }), event(n + 1, 'STARTED', RILEY, hours(0.2)), reported];
   const approved = approvalsOf(item), approving = [...approved.flatMap(({ number, approvedAt, amounts, tell: [{ driverId, told }] }) => [event(n + 1 + number * 2, 'APPROVED', RILEY, approvedAt, { metadata: { approval: number } }),
     ...(told ? [event(n + 2 + number * 2, 'DRIVER_TOLD', RILEY, told.toldAt, { driver: item.driverName, body: told.said, metadata: { approval: number, driverId, getsCents: amounts.people[0].getsCents, how: told.how, toldAt: told.toldAt, disputed: told.disputed } })] : [])]),
     ...(item.number in FIRST_APPROVED ? [event(n + 2, 'REOPENED', RILEY, hours(REOPENED_AT), { body: 'Hotel bill came late' })] : [])];
   const mine = GIVEN[item.number], steps = [...approving, ...(item.status === 'AMOUNTS' && !item.deliveredAt ? [event(n + 8, 'NOT_DELIVERED', RILEY, hours(30), { body: 'The broker cancelled the load.' })] : []), ...costs, ...broker, ...(item.deliveredAt ? [event(n + 8, 'DELIVERED', RILEY, hours(item.number === 12 ? 72 : 48), { metadata: { from: 'ON_THE_WAY' } })] : []),
-    ...(mine ? [event(n + 7, 'LOAD_GIVEN', RILEY, hours(2), { driver: mine.name, safety: SAFETY, metadata: { agreedCents: mine.agreedCents, truckNumber: mine.truckNumber, safetyOk: true, hoursOk: true, brokerOk: true } })] : []),
+    ...(mine ? [event(n + 7, 'LOAD_GIVEN', RILEY, hours(2), { driver: mine.name, metadata: { agreedCents: mine.agreedCents, truckNumber: mine.truckNumber, hoursOk: true, brokerOk: true } })] : []),
     ...(item.status === 'FINDING' ? [event(n + 6, 'DRIVER_ASKED', RILEY, hours(2.4), { driver: 'Jo Kim', metadata: { answer: 'YES', wantsCents: 300_000, emptyMiles: 80 } }), event(n + 5, 'PRICE_MILES_CHANGED', RILEY, hours(2.1), { metadata: { fields: ['priceCents', 'wholeMiles', 'milesDriven'] } })] : [])];
   return [...steps, ...(item.status === 'FINDING' ? [event(n + 4, 'NOTE', RILEY, hours(1.5), { clearedAt: hours(2), clearedBy: RILEY, clearReason: 'Medical details' }),
     event(n + 3, 'NOTE', RILEY, hours(1), { body: 'Receiver opens at 6 AM.', shared: true }), event(n + 2, 'DETAILS_CHANGED', RILEY, hours(0.5), { metadata: { fields: ['broker', 'phone'] } })] : []),
@@ -126,8 +125,7 @@ export function loadRecoveries(query: URLSearchParams, sees: (item: RecoveryRow)
   return { items, counts: Object.fromEntries(['OPEN', 'FINISHED', 'NOT_NEEDED', 'ALL'].map(key => [key, found.filter(item => inTab(item, key)).length])), page: 1, pageCount: 1, pageSize: 25, total: items.length };
 }
 export const loadRecoveryOptions = (): RecoveryOptions => ({ mcs: MCS.map(({ id, name }) => ({ id, name })),
-  dispatchers: PEOPLE.filter(person => person.position === 'DISPATCHER' && person.status === 'ACTIVE').map(person => ({ id: person.id, name: `${person.firstName} ${person.lastName}` })),
-  safety: (['safetyDirector', 'safetyManager'] as const).map(key => ({ id: STAFF[key].id, name: staffName(key), role: STAFF[key].role })) });
+  dispatchers: PEOPLE.filter(person => person.position === 'DISPATCHER' && person.status === 'ACTIVE').map(person => ({ id: person.id, name: `${person.firstName} ${person.lastName}` })) });
 /** GET load-recoveries/:id */
 export function loadRecovery(id: string, role: string): RecoveryDetail | null {
   const recovery = ROWS.find(item => item.id === id), earlier = EARLIER[recovery?.number ?? 0] ?? [], last = earlier.at(-1);

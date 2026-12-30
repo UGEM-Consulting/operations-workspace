@@ -150,17 +150,15 @@ export class AskedDriverDto extends LoadRecoveryVersionDto {
  @Maybe() @Money(PAY) pay?: number | null;
  @EstimateId() estimateId?: string | null;
 }
-/** Who in Safety was asked, and the ticks. The service says which ticks are needed and what to do about a missing one. */
-export class SafetyCheckDto extends LoadRecoveryVersionDto {
- @Maybe() @IsUUID(undefined, { message: 'Choose who in Safety you asked.' }) safetyUserId?: string | null;
- @IsOptional() @IsBoolean() safetyOk?: boolean;
+/** The ticks of whoever takes the load. The service says which ticks are needed and what to do about a missing one. */
+export class TakesLoadDto extends LoadRecoveryVersionDto {
  @IsOptional() @IsBoolean() hoursOk?: boolean;
  @IsOptional() @IsBoolean() brokerOk?: boolean;
  /** The recovery manager says the truck is a truck owner's, so the owner must agree. */
  @IsOptional() @IsBoolean() ownersTruck?: boolean;
  @IsOptional() @IsBoolean() ownerOk?: boolean;
 }
-class AgreedDto extends SafetyCheckDto {
+class AgreedDto extends TakesLoadDto {
  @Money(PAY) pay!: number;
  @LocalTime('Type the day and time the driver is expected at the receiver.') expectedAt!: string;
  @Maybe() @Miles(EMPTY_MILES) emptyMiles?: number | null;
@@ -196,7 +194,7 @@ export class ClearNameDto { @text() @IsString() @IsNotEmpty({ message: 'Say why.
 /** Slice 6: a receipt of a cost: one PDF, or photos of it. */
 export class ReceiptDto extends ScanUploadDto {}
 export class ClearReceiptDto { @text() @IsString() @IsNotEmpty({ message: 'Say why.' }) @MaxLength(300) @NoSsn() reason!: string; }
-export class ContinueDto extends SafetyCheckDto {
+export class ContinueDto extends TakesLoadDto {
  @LocalTime('Type the day and time the driver is expected at the receiver.') expectedAt!: string;
  @TruckNumber() truckNumber!: string;
  @IsIn(TRUCK_TYPES, { message: 'Choose the truck type.' }) truckType!: (typeof TRUCK_TYPES)[number];

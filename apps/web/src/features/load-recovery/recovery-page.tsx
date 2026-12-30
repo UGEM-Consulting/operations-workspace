@@ -174,13 +174,13 @@ export function LoadRecoveryPage({ data, options }: { data: RecoveryDetail; opti
     {open?.kind === 'price-miles' && <PriceMilesDialog {...ways} stretch={data.stretch} route={data.route ?? null} had={!!given || later > 0 || earlier.length > 0} later={later} last={recovery.firstStoppedAt ? stopped.name ?? 'the last driver' : null} />}
     {open?.kind === 'ask' && <AskedDriverDialog {...ways} options={options} offer={offer} />}
     {open?.kind === 'answer' && <AskedDriverDialog {...ways} options={options} offer={offer} driver={open.driver} />}
-    {open?.kind === 'give' && <GiveLoadDialog {...ways} options={options} offer={offer} driver={open.driver} stopped={stopped} onPriceMiles={() => setOpen({ kind: 'price-miles' })} />}
-    {open?.kind === 'change' && given && <ChangeDriverDialog {...ways} options={options} offer={offer} driver={given} stopped={stopped} />}
+    {open?.kind === 'give' && <GiveLoadDialog {...ways} offer={offer} driver={open.driver} stopped={stopped} onPriceMiles={() => setOpen({ kind: 'price-miles' })} />}
+    {open?.kind === 'change' && given && <ChangeDriverDialog {...ways} offer={offer} driver={given} stopped={stopped} />}
     {open?.kind === 'broker' && <BrokerDialog {...ways} broker={data.money.broker} />}
     {open?.kind === 'delivered' && <DeliveredDialog {...ways} />}
     {open?.kind === 'not-delivered' && <NotDeliveredDialog {...ways} offer={offer} driver={given} later={later} />}
     {open?.kind === 'stopped' && <StoppedDialog {...ways} offer={offer} driver={given} others={later} />}
-    {open?.kind === 'continue' && <ContinueDialog {...ways} options={options} stopped={stopped} driving={open.edit ? driving : null} />}
+    {open?.kind === 'continue' && <ContinueDialog {...ways} stopped={stopped} driving={open.edit ? driving : null} />}
     {open?.kind === 'carrier' && <CarrierDialog {...ways} offer={offer} carrier={open.edit ? given : null} onPriceMiles={() => setOpen({ kind: 'price-miles', menu: true })} />}
     {open?.kind === 'did-not-go' && given && <AskDialog title={`${given.name ?? 'The driver'} didn’t go?`} submit="Find another driver" sending="Saving…" onClose={close} onReload={reload}
       onSend={form => send(`drivers/${given.id}/did-not-go`, { version: ways.row.version, reason: form.reason }, `${given.name ?? 'The driver'} didn’t go. Find another driver`)}

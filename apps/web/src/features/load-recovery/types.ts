@@ -29,7 +29,7 @@ export interface RecoveryRow extends MilesSource {
 }
 /** A driver asked, or the one who has the load. */
 export interface RecoveryDriver extends MilesSource { /** Behind their empty miles, while they are still the map's. */ emptyEstimate?: Estimate | null; id: string; kind: string; name: string | null; phone: string | null; truckNumber: string | null; truckType: string | null; mcId: string | null; mc: string | null; place: string | null; emptyMiles: number | null; emptyRateCents: number | null;
-  answer: string | null; wantsCents: number | null; agreedCents: number | null; expectedAt: string | null; miles: number | null; payCents: number | null; /** The percent of the pay agreed the company keeps. */ keepsPercent?: number | null; safety: string | null; safetyAskedBy: string | null;
+  answer: string | null; wantsCents: number | null; agreedCents: number | null; expectedAt: string | null; miles: number | null; payCents: number | null; /** The percent of the pay agreed the company keeps. */ keepsPercent?: number | null;
   /** STOPPED with the load, where and why; it isn't theirs any more. */ outcome?: string | null; stoppedAt?: string | null; stopProblem?: string | null; stopReason?: string | null }
 /** Who stopped last, whose truck another driver could drive. A carrier's truck isn't ours. */
 export interface StoppedTruck { id: string; name: string | null; carrier: boolean; truckNumber: string | null; truckType: string | null; mcId: string | null; mc: string | null }
@@ -37,7 +37,7 @@ export interface PutBack { to: string; /** Someone it would keep busy is on anot
 /** The miles left and their pay by miles, worked out by the API. */
 export interface Offer { milesLeft: number; payCents: number; perMileCents: number }
 export interface Calculation { split?: Split | null; /** Known without a price too. */ milesLeft?: number | null; offer: Offer | null; /** Below zero is a saving. */ extraCents: number | null; emptyCents: number | null; partCents: number | null; /** What the company keeps of the pay, and what is left for the driver. */ keepsCents?: number | null; driverCents?: number | null }
-export interface RecoveryEvent { id: string; kind: string; body: string | null; shared: boolean; metadata: Record<string, unknown>; /** Named by the event; empty once a driver's name was removed. */ driver?: string | null; safety?: string | null; /** The recovery driver who pays or gets it. */ payer?: string | null; by: string | null; createdAt: string; clearedAt: string | null; clearedBy: string | null; clearReason: string | null; /** Its typed text can be cleared for good. */ clearable: boolean; /** Only by someone else: an approval of this person holds it. */ someoneElse?: boolean }
+export interface RecoveryEvent { id: string; kind: string; body: string | null; shared: boolean; metadata: Record<string, unknown>; /** Named by the event; empty once a driver's name was removed. */ driver?: string | null; /** The recovery driver who pays or gets it. */ payer?: string | null; by: string | null; createdAt: string; clearedAt: string | null; clearedBy: string | null; clearReason: string | null; /** Its typed text can be cleared for good. */ clearable: boolean; /** Only by someone else: an approval of this person holds it. */ someoneElse?: boolean }
 export interface RecoveryWarnings {
   /** The same load is on a recovery this team lead can't open. */ elsewhere?: boolean;
   reported: { id: string; numberLabel: string }[];
@@ -82,7 +82,7 @@ type Step = Omit<RecoveryEvent, 'clearReason' | 'clearable'>;
 export type ReaderEvent = Step & { /** The reader's own step. */ own: boolean };
 export interface ReaderList extends Omit<RecoveryList, 'items'> { reader: true; /** A team lead who leads no team now. */ noTeam?: boolean; items: ReaderRow[] }
 export interface Choice { id: string; name: string }
-export interface RecoveryOptions { /** They report a stopped load; they don't start one. */ reader?: boolean; /** A team lead: only their teams' dispatchers, and one is needed. */ needsDispatcher?: boolean; mcs: Choice[]; dispatchers: Choice[]; /** Who in Safety can be named as asked. */ safety: (Choice & { role: string })[] }
+export interface RecoveryOptions { /** They report a stopped load; they don't start one. */ reader?: boolean; /** A team lead: only their teams' dispatchers, and one is needed. */ needsDispatcher?: boolean; mcs: Choice[]; dispatchers: Choice[]; }
 
 export const STEPS = ['New', 'Finding a driver', 'On the way', 'Amounts to approve', 'Finished'] as const;
 const STEP: Partial<Record<string, number>> = { NEW: 0, FINDING: 1, ON_THE_WAY: 2, AMOUNTS: 3, FINISHED: 4 };
@@ -204,17 +204,16 @@ export function eventTitle(event: Step): string {
     CARRIER_CHANGED: `Carrier changed${what && `: ${what.replace('the pay', 'its price').replace('they’re', 'it’s')}`}${agreed ? `. The price is now ${agreed}` : ''}`, REOPENED: 'Reopened', PUT_BACK: `Put back to ${statusOf(String(event.metadata.to ?? ''))[0]}`, DELIVERED: 'Marked as delivered', NOT_DELIVERED: 'Marked as not delivered', REPORTED: 'Reported', STARTED: 'Started', STARTED_DIRECT: 'Started without a report', MANAGER_CHANGED: `${event.by ?? 'Someone'} became its recovery manager`, NOT_NEEDED: 'Marked as not needed', NOTE: 'Note',
     NOTE_CLEARED: 'Note under What happened cleared' }[event.kind] ?? 'Changed';
 }
-/** The second line of an event for those who only read it. Only Safety is sent who in Safety was asked, and why a driver couldn't go on. */
+/** The second line of an event for those who only read it. Only Safety is sent why a driver couldn't go on. */
 export function readerDetail(event: ReaderEvent): string | null {
-  if (event.metadata.safetyOk) return `${event.by ?? 'Someone'} recorded that ${event.safety ?? 'someone in Safety'} said ${event.driver ?? 'the driver'} can drive Truck ${String(event.metadata.truckNumber ?? '')}`;
   const reason = REASONS.find(item => item.value === event.metadata.reason);
   return reason ? `Reason: ${lower(reason.label)}` : null;
 }
-/** The second line of an event: who in Safety said yes, the miles of a stop, and the empty miles of a driver asked. */
+/** The second line of an event: the truck, the miles of a stop, and the empty miles of a driver asked. */
 export function eventDetail(event: RecoveryEvent): string | null {
   if (['DRIVER_STOPPED', 'FIRST_STOPPED_AGAIN'].includes(event.kind) && typeof event.metadata.miles === 'number') return event.kind === 'FIRST_STOPPED_AGAIN' ? `${milesWords(event.metadata.miles)} in all` : [milesWords(event.metadata.miles), cents(event, 'payCents')].filter(Boolean).join(', ');
   if (event.kind === 'CARRIER_GIVEN') return `${event.by ?? 'Someone'} ticked that it isn’t one of our drivers or MCs`;
-  if (['LOAD_GIVEN', 'DRIVER_CHANGED', 'FIRST_CONTINUES'].includes(event.kind) && event.metadata.safetyOk) return `${event.safety ?? 'Someone in Safety'} said ${event.driver ? firstName(event.driver) : 'the driver'} can drive Truck ${String(event.metadata.truckNumber ?? '')}`;
+  if (['LOAD_GIVEN', 'DRIVER_CHANGED', 'FIRST_CONTINUES'].includes(event.kind) && typeof event.metadata.truckNumber === 'string') return `Truck ${event.metadata.truckNumber}`;
   if ((event.kind === 'DRIVER_ASKED' || event.kind === 'ANSWER_CHANGED') && typeof event.metadata.emptyMiles === 'number') return `${event.metadata.emptyMiles.toLocaleString('en-US')} empty ${event.metadata.emptyMiles === 1 ? 'mile' : 'miles'}`;
   return null;
 }
@@ -260,7 +259,7 @@ export const deliveredProblems = (value: Record<string, string>, now = new Date(
 export const notDeliveredProblems = (value: Record<string, string>, who: string | null, left: number, inAll?: number): Record<string, string> => only({ reason: !value.reason && 'Say what happened to the load.',
   miles: who !== null && !isMiles(value.miles, left, inAll) && (inAll === undefined ? `Type the miles ${who} drove with the load, up to ${milesWords(left)}.` : `Type the miles ${who} drove in all, from ${inAll.toLocaleString('en-US')} to ${left.toLocaleString('en-US')}.`), pay: who !== null && inAll === undefined && !isAmount(value.pay) && `Type ${who}’s pay for those miles in dollars, like 1200.` });
 /** Each tick that is missing, in the API's own words. */
-export const tickProblems = (value: Record<string, string>, who: string, broker: boolean): Record<string, string> => only({ safetyUserId: !value.safetyUserId && 'Choose who in Safety you asked.', safetyOk: value.safetyOk !== 'on' && `Ask Safety if ${who} can drive this truck, then tick this.`,
+export const tickProblems = (value: Record<string, string>, who: string, broker: boolean): Record<string, string> => only({
   hoursOk: value.hoursOk !== 'on' && `Ask ${who} about driving hours, then tick this.`, brokerOk: broker && value.brokerOk !== 'on' && 'Ask the broker, then tick this.', ownerOk: value.ownersTruck === 'on' && value.ownerOk !== 'on' && 'Ask the owner, then tick this.' });
 /** A stop: what happened, where and the miles. `most` leaves at least one mile for the next driver. */
 export const stopProblems = (value: Record<string, string>, who: string, least: number, most: number, paid: boolean): Record<string, string> => only({ problemReason: value.problem === 'DRIVER' && !value.problemReason && 'Choose why the driver can’t continue.', stoppedAt: !isPlace(value.stoppedAt) && PLACE,

@@ -8,7 +8,7 @@ import { Checkbox, Input, Select, Textarea } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge } from '@/components/ui/status-badge';
 import { mutate } from '@/lib/client-api';
-import { AmountsBody, type ClearName, UnableReminder, wasUnable, YOUR_TIME } from './amounts';
+import { AmountsBody, type ClearName, YOUR_TIME } from './amounts';
 import { approveWords, asApproved, changeWords, LEFT, nameOf, sentence, tellWords } from './approved';
 import type { Ways } from './dialogs';
 import { AskDialog } from './parts';
@@ -28,7 +28,6 @@ export function ApproveDialog({ data, row, onSaved, ...ways }: Ways & { data: Re
   const { broker } = data.money, waiting = broker.answer === 'ASKED';
   return <AskDialog {...ways} title={waiting ? 'Approve without the broker’s answer?' : 'Approve the amounts?'} submit="Approve amounts" sending="Approving…" closeLabel={waiting ? 'Wait' : undefined} focusTitle
     onSend={async () => { await mutate(`load-recoveries/${row.id}/approve`, 'POST', { version: row.version, ...(waiting ? { withoutBroker: true } : {}) }); onSaved('Amounts approved'); }}>
-    {wasUnable(data) && <UnableReminder />}
     <div className="space-y-3 text-sm leading-6">{waiting && <p>You asked for {money(broker.askedCents)} on <LocalTime iso={broker.askedAt} format="monthDay" />. If they agree later, reopen the amounts and add it.</p>}
       <p>{approveWords(data)}</p><p>This finishes the recovery. No money moves. You can still add a late bill with Reopen the amounts.</p></div>
   </AskDialog>;

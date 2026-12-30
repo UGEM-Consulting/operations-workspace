@@ -4,7 +4,6 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, Input, RadioGroup, Select, Textarea } from '@/components/ui/field';
-import { roleLabel } from '@/components/ui/status-badge';
 import { RouteMap } from './route-map';
 import { ApiError, mutate } from '@/lib/client-api';
 import { EstimateMiles, SplitWords, useEstimate, usualRoute } from './estimate';
@@ -107,22 +106,19 @@ export function AskedDriverDialog({ row, options, offer, driver, onSaved, ...way
   </AskDialog>;
 }
 
-/** Who in Safety was asked, and the ticks: the workspace can't see holds, licenses or hours for a typed driver. What was answered about one truck
+/** What everyone who takes the load is asked: the workspace can't see a typed driver's hours. What was answered about one truck
  *  isn't an answer about another, so all but the hours start again when `about` changes. */
-export function SafetyTicks({ who, truck, about, options, broker, ownersTruck, onOwnersTruck, errors }: { who: string; truck: string; about: string; options: RecoveryOptions; /** Why the broker is asked; null when nothing changes for them. */ broker: string | null;
+export function TakeTicks({ who, truck, about, broker, ownersTruck, onOwnersTruck, errors }: { who: string; truck: string; about: string; /** Why the broker is asked; null when nothing changes for them. */ broker: string | null;
   /** Null when the truck isn't the one that stopped. */ ownersTruck: boolean | null; onOwnersTruck: (yes: boolean) => void; errors: Record<string, string> }) {
   return <>
-    <Select key={`who ${about}`} name="safetyUserId" label="Who in Safety did you ask?" width="full" placeholder="Choose who you asked" options={options.safety.map(person => ({ value: person.id, label: `${person.name}, ${roleLabel(person.role)}` }))} error={errors.safetyUserId} required
-      hint={options.safety.length ? 'Safety sees this in the history. The workspace can’t check holds or licenses yet.' : 'Nobody in Safety has an account yet. Ask an administrator to add one.'} />
-    <Tick key={`safety ${about}`} name="safetyOk" label={`Safety says ${who} can drive this truck`} description={`Ask all three: ${who} isn’t on hold, has the license for this truck, and ${truck} isn’t out of service.`} error={errors.safetyOk} />
     <Tick name="hoursOk" label={`${who} has enough driving hours left`} description={`Ask ${who}. The workspace can’t see hours.`} error={errors.hoursOk} />
     {broker && <Tick key={`broker ${about}`} name="brokerOk" label="The broker agreed to the change" description={broker} error={errors.brokerOk} />}
     {ownersTruck !== null && <Checkbox name="ownersTruck" label={`${truck} belongs to a truck owner`} checked={ownersTruck} onChange={event => onOwnersTruck(event.target.checked)} />}
     {ownersTruck && <Tick name="ownerOk" label="The truck’s owner agreed" description={`Ask if ${who} may drive it.`} error={errors.ownerOk} />}
   </>;
 }
-const TICKS = ['safetyOk', 'hoursOk', 'brokerOk', 'ownersTruck', 'ownerOk'];
-export const ticksBody = (values: Values) => ({ safetyUserId: values.safetyUserId || null, ...Object.fromEntries(TICKS.map(name => [name, values[name] === 'on'])) });
+const TICKS = ['hoursOk', 'brokerOk', 'ownersTruck', 'ownerOk'];
+export const ticksBody = (values: Values) => Object.fromEntries(TICKS.map(name => [name, values[name] === 'on']));
 /** Nobody gets the load before the price and miles are in. */
 export const NeedsPrice = ({ title, onClose, onPriceMiles }: { title: string; onClose: () => void; onPriceMiles: () => void }) => <Dialog open size="sm" focusTitle title={title} onClose={onClose} actions={<Button type="button" onClick={onPriceMiles}>Add price and miles</Button>}>
   <Alert tone="warning" title="Add the price and miles first"><p>The pay by miles can’t be worked out without them.</p></Alert></Dialog>;
@@ -156,8 +152,8 @@ function AgreedFields({ row, name, offer, pay, expectedAt, emptyMiles, emptyRate
   </>;
 }
 
-/** Give the load to a driver who wants to go. Refused by the API without Safety's answer and every tick that applies. */
-export function GiveLoadDialog({ row, options, offer, driver, stopped, onSaved, onPriceMiles, ...ways }: Ways & { options: RecoveryOptions; stopped: StoppedTruck; offer: Offer | null; driver: RecoveryDriver; onPriceMiles: () => void }) {
+/** Give the load to a driver who wants to go. Refused by the API without every tick that applies. */
+export function GiveLoadDialog({ row, offer, driver, stopped, onSaved, onPriceMiles, ...ways }: Ways & { stopped: StoppedTruck; offer: Offer | null; driver: RecoveryDriver; onPriceMiles: () => void }) {
   const [take, setTake] = useState('OWN'), [ownersTruck, setOwnersTruck] = useState(false), [busy] = useBusy(row.id, driver), who = firstName(driver.name ?? 'The driver');
   const [found, ask] = useCalculation(row.id, { pay: money(driver.wantsCents), emptyMiles: driver.emptyMiles === null ? null : String(driver.emptyMiles), emptyRate: money(offer?.perMileCents) });
   const own = take === 'OWN', truck = `Truck ${own ? driver.truckNumber : stopped.truckNumber}`, broker = brokerWhy(who, stopped, driver, own && !sameTruck(driver.truckNumber, stopped.truckNumber));
@@ -172,14 +168,14 @@ export function GiveLoadDialog({ row, options, offer, driver, stopped, onSaved, 
         // A carrier's truck isn't ours to drive.
         ...(stopped.carrier ? [] : [{ value: 'STOPPED', label: `By driving Truck ${stopped.truckNumber}`, description: 'They fly or drive there. Add the ticket under costs.' }])]} />
       <AgreedFields row={row} name={driver.name ?? 'The driver'} offer={offer} pay={driver.wantsCents} emptyMiles={driver.emptyMiles} emptyRate={offer.perMileCents} found={found} errors={errors} />
-      <SafetyTicks who={who} truck={truck} about={take} options={options} broker={broker} ownersTruck={own ? null : ownersTruck} onOwnersTruck={setOwnersTruck} errors={errors} />
+      <TakeTicks who={who} truck={truck} about={take} broker={broker} ownersTruck={own ? null : ownersTruck} onOwnersTruck={setOwnersTruck} errors={errors} />
       <Alert tone="info"><p>The workspace doesn’t message anyone. Call {who} and the dispatcher yourself.</p></Alert>
     </>}
   </AskDialog>;
 }
 
-/** Edit on the recovery driver. Another truck asks Safety and the rest again. */
-export function ChangeDriverDialog({ row, options, offer, driver, stopped, onSaved, ...ways }: Ways & { options: RecoveryOptions; stopped: StoppedTruck; offer: Offer | null; driver: RecoveryDriver }) {
+/** Edit on the recovery driver. Another truck asks for the ticks again. */
+export function ChangeDriverDialog({ row, offer, driver, stopped, onSaved, ...ways }: Ways & { stopped: StoppedTruck; offer: Offer | null; driver: RecoveryDriver }) {
   const who = firstName(driver.name ?? 'The driver');
   const [typed, setTyped] = useState({ number: driver.truckNumber ?? '', type: driver.truckType ?? 'SEMI' }), [ownersTruck, setOwnersTruck] = useState(false), [busy, look] = useBusy(row.id, driver);
   const [found, ask] = useCalculation(row.id, { pay: money(driver.agreedCents), emptyMiles: driver.emptyMiles === null ? null : String(driver.emptyMiles), emptyRate: money(driver.emptyRateCents), keeps: driver.keepsPercent ? String(driver.keepsPercent) : null });
@@ -195,8 +191,8 @@ export function ChangeDriverDialog({ row, options, offer, driver, stopped, onSav
         <Input name="truckNumber" label="Truck number" width="full" defaultValue={driver.truckNumber ?? ''} error={errors.truckNumber} maxLength={20} autoComplete="off" required />
         <Select name="truckType" label="Truck type" width="full" defaultValue={driver.truckType ?? 'SEMI'} options={TRUCK_TYPES} />
       </div>
-      <Worked>{newTruck && <p>Another truck: ask Safety{broker ? ' and the broker' : ''} about this one.</p>}</Worked>
-      {newTruck && <SafetyTicks who={who} truck={number ? `Truck ${number}` : 'the truck'} about={`${number.toLowerCase()} ${typed.type}`} options={options} broker={broker} ownersTruck={another ? null : ownersTruck} onOwnersTruck={setOwnersTruck} errors={errors} />}
+      <Worked>{newTruck && <p>Another truck: ask {who} about driving hours{broker ? ', and the broker about this truck' : ''}.</p>}</Worked>
+      {newTruck && <TakeTicks who={who} truck={number ? `Truck ${number}` : 'the truck'} about={`${number.toLowerCase()} ${typed.type}`} broker={broker} ownersTruck={another ? null : ownersTruck} onOwnersTruck={setOwnersTruck} errors={errors} />}
       {busy}
     </>}
   </AskDialog>;

@@ -3,10 +3,10 @@ import { useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Input, Select } from '@/components/ui/field';
 import { mutate } from '@/lib/client-api';
-import { NeedsPrice, SafetyTicks, ticksBody, useBusy, usePart, Worked, type Ways } from './dialogs';
+import { NeedsPrice, TakeTicks, ticksBody, useBusy, usePart, Worked, type Ways } from './dialogs';
 import { EstimateMiles, SplitWords, useEstimate, usualRoute } from './estimate';
 import { AskDialog, textBody, Tick, useCalculation } from './parts';
-import { bare, brokerWhy, carrierProblems, continueProblems, dueWords, firstName, holderName, milesWords, money, PROBLEMS, REASON_HINT, REASONS, sameTruck, stopProblems, TRUCK_TYPES, type Offer, type RecoveryDriver, type Calculation, type RecoveryOptions, type Split, type StoppedTruck } from './types';
+import { bare, brokerWhy, carrierProblems, continueProblems, dueWords, firstName, holderName, milesWords, money, PROBLEMS, REASON_HINT, REASONS, sameTruck, stopProblems, TRUCK_TYPES, type Offer, type RecoveryDriver, type Calculation, type Split, type StoppedTruck } from './types';
 
 const PAIR = 'grid gap-4 sm:grid-cols-2';
 
@@ -31,8 +31,8 @@ export function StoppedDialog({ row, offer, driver, others, onSaved, ...ways }: 
   </AskDialog>;
 }
 
-/** The first driver, repaired or rested, drives on; and Edit while they do, where another truck asks Safety again. */
-export function ContinueDialog({ row, options, stopped, driving, onSaved, ...ways }: Ways & { options: RecoveryOptions; stopped: StoppedTruck; /** They drive already: Edit. */ driving: RecoveryDriver | null }) {
+/** The first driver, repaired or rested, drives on; and Edit while they do, where another truck asks for the ticks again. */
+export function ContinueDialog({ row, stopped, driving, onSaved, ...ways }: Ways & { stopped: StoppedTruck; /** They drive already: Edit. */ driving: RecoveryDriver | null }) {
   const name = row.driverName ?? 'The first driver', who = firstName(name), due = dueWords(row.deliveryDue), [typed, setTyped] = useState({ number: row.truckNumber ?? '', type: row.truckType ?? 'SEMI' }), [ownersTruck, setOwnersTruck] = useState(false);
   const [busy, look] = useBusy(row.id), number = bare(typed.number, 'truck'), newTruck = !sameTruck(number, row.truckNumber) || typed.type !== row.truckType, asks = !driving || newTruck, another = !sameTruck(number, stopped.truckNumber);
   const broker = brokerWhy(who, stopped, row, another);
@@ -45,8 +45,8 @@ export function ContinueDialog({ row, options, stopped, driving, onSaved, ...way
         <Input name="truckNumber" label="Truck number" width="full" defaultValue={row.truckNumber ?? ''} error={errors.truckNumber} maxLength={20} autoComplete="off" required />
         <Select name="truckType" label="Truck type" width="full" defaultValue={row.truckType ?? 'SEMI'} options={TRUCK_TYPES} />
       </div>
-      <Worked>{newTruck && <p>Another truck: ask Safety{another ? ' and the broker' : ''} about this one.</p>}</Worked>
-      {asks && <SafetyTicks who={who} truck={number ? `Truck ${number}` : 'the truck'} about={`${number.toLowerCase()} ${typed.type}`} options={options} broker={broker} ownersTruck={ownersTruck} onOwnersTruck={setOwnersTruck} errors={errors} />}
+      <Worked>{newTruck && <p>Another truck: ask {who} about driving hours{another ? ', and the broker about this truck' : ''}.</p>}</Worked>
+      {asks && <TakeTicks who={who} truck={number ? `Truck ${number}` : 'the truck'} about={`${number.toLowerCase()} ${typed.type}`} broker={broker} ownersTruck={ownersTruck} onOwnersTruck={setOwnersTruck} errors={errors} />}
       {busy}
     </>}
   </AskDialog>;
@@ -69,7 +69,7 @@ export function CarrierDialog({ row, offer, carrier, onSaved, onPriceMiles, ...w
         <Input name="price" label="Its price" width="full" hint="Comes out of the load’s price." inputMode="decimal" defaultValue={money(carrier?.agreedCents) ?? ''} error={errors.price} maxLength={20} autoComplete="off" required />
         <Input name="expectedAt" type="datetime-local" label="Expected at the receiver" width="full" hint={`Receiver’s time.${due ? ` Due ${due}.` : ''}`} defaultValue={carrier?.expectedAt ?? ''} error={errors.expectedAt} required />
       </div>
-      {asks && <Tick name="notOurs" label="This isn’t one of our drivers or MCs" description="For one of ours, choose Add a driver you asked instead, so Safety is asked." error={errors.notOurs} />}
+      {asks && <Tick name="notOurs" label="This isn’t one of our drivers or MCs" description="For one of ours, choose Add a driver you asked instead." error={errors.notOurs} />}
       <Alert tone="info"><p>The broker pays the carrier from the load’s price. Don’t add it as a rate cut too.</p></Alert>
       <Worked><p>Pay by miles is {money(offer.payCents)}.{!!extra && (extra < 0 ? ` The ${money(-extra)} saved goes to ${sam} unless you change it.` : ` ${sam} pays the ${money(extra)} above it unless you change it.`)}</p></Worked>
     </>}
