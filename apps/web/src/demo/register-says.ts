@@ -1,4 +1,4 @@
-import type { AccountsRegisterSays, TurningOff } from '../lib/api-schemas.ts';
+import type { AccountsNeedYou, AccountsRegisterSays, TurningOff } from '../lib/api-schemas.ts';
 import { accountsRegister } from './admin.ts';
 import { googleCompare, googleConnection, googleSettings } from './google.ts';
 import { rcCompare } from './ringcentral.ts';
@@ -7,6 +7,11 @@ type Says = AccountsRegisterSays['says'];
 type Line = Says['lines'][number];
 const DAY = 86_400_000;
 
+/** Slice 4: what IT's home counts, from the same records as the pages its rows open. */
+export function accountsNeedYou(role: string): AccountsNeedYou {
+  const { says } = accountsRegisterSays(role);
+  return { google: says.lines.filter(line => line.list === 'STILL_ON' && line.id.startsWith('EMAIL:') && !line.known).length, ringcentral: rcCompare(role).rows.filter(row => row.kind === 'LEFT_ENABLED' && !row.known).length, byHand: says.counts.byHand };
+}
 /**
  * Section 99, slice 2: the register with what Google and RingCentral say. What is on, marked as known and signed in comes from the demo's
  * own two compare pages, so a red row here is a red row there; the rest has one row of each other state.
