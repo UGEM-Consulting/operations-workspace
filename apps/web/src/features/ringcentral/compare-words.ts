@@ -8,13 +8,13 @@ import { type RcCompare, type RcCompareAccount, type RcCompareKind, type RcCompa
 /** Section 85, slice 3 (RcCompareScreen): each difference's badge. */
 export const RC_KIND: Record<string, [string, StatusTone]> = {
   LEFT_ENABLED: ['Left, still enabled', 'danger'], NOT_IN_RC: ['Not in RingCentral', 'warning'], DISABLED_WORKING: ['Disabled, still working', 'warning'], ON_OTHER_USER: ['On another user', 'warning'],
-  EXT_DIFFERS: ['Extension differs', 'warning'], NOT_RECORDED: ['Number not recorded', 'warning'], TWO_ACCOUNTS: ['In two accounts', 'info'], NOBODY_HERE: ['Nobody here', 'info'], MATCHING: ['Matches', 'success'], NOT_CHECKED: ['Not checked', 'neutral'] };
+  EXT_DIFFERS: ['Extension differs', 'warning'], NOT_RECORDED: ['Number not recorded', 'warning'], TWO_ACCOUNTS: ['In two accounts', 'info'], NOBODY_HERE: ['Not in the workspace', 'info'], MATCHING: ['Matches', 'success'], NOT_CHECKED: ['Not checked', 'neutral'] };
 /** The tiles, each a filter of Needs a look (?what=…); Needs you on IT's home opens the first. */
 export const RC_TILES: { what: string; label: string; detail: string; tone: 'danger' | 'warning' | 'info'; kinds: RcCompareKind[] }[] = [
   { what: 'left', label: 'Left, still enabled', detail: 'They may still be able to use RingCentral', tone: 'danger', kinds: ['LEFT_ENABLED'] },
   { what: 'missing', label: 'Not in RingCentral', detail: 'A typo, or a number released', tone: 'warning', kinds: ['NOT_IN_RC'] },
-  { what: 'differs', label: 'Differs or disabled', detail: 'Extension, user, two accounts, or disabled while working', tone: 'warning', kinds: ['DISABLED_WORKING', 'ON_OTHER_USER', 'EXT_DIFFERS', 'TWO_ACCOUNTS'] },
-  { what: 'nobody', label: 'In RingCentral, nobody here', detail: 'Not recorded, or a company line', tone: 'info', kinds: ['NOT_RECORDED', 'NOBODY_HERE'] }];
+  { what: 'differs', label: 'Differs or disabled', detail: 'Extension, user, number not recorded, two accounts, or disabled while working', tone: 'warning', kinds: ['DISABLED_WORKING', 'ON_OTHER_USER', 'EXT_DIFFERS', 'NOT_RECORDED', 'TWO_ACCOUNTS'] },
+  { what: 'nobody', label: 'In RingCentral, not in the workspace', detail: 'Or a company line to record', tone: 'info', kinds: ['NOBODY_HERE'] }];
 
 /** Section 89 slice 2b: each account compared. */
 export const compareAccounts = (data: RcCompare): RcCompareAccount[] => data.accounts ?? [];

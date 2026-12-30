@@ -642,7 +642,11 @@ const registerSaysOnly = z.looseObject({
   counts: z.looseObject({ stillOn: z.number(), marked: z.number(), numbersOpen: z.number(), byHand: z.number(), fix: z.number() }),
   reads: z.array(z.looseObject({ service: text, at: text, several: z.boolean() })),
   exceptions: z.array(z.looseObject({ service: text, mcName: nullableText, why: text, since: nullableText })),
-  oldReads: z.array(z.looseObject({ service: text, mcName: nullableText, since: text })) });
+  oldReads: z.array(z.looseObject({ service: text, mcName: nullableText, since: text })),
+  // Slice 5: the companies, whose each row is with its extension, and what Google or RingCentral has and the workspace doesn't. An older API sends none.
+  companies: z.array(z.looseObject({ key: text, name: text })).optional().catch(undefined),
+  places: z.array(z.looseObject({ id: text, extension: nullableText, companies: z.array(text) })).optional().catch(undefined),
+  outside: z.array(z.looseObject({ service: text, value: text, state: text, account: text, company: text, known: z.boolean(), former: nullableText, moved: nullableText })).optional().catch(undefined) });
 export const registerSaysSchema = accountsRegisterSchema.extend({ says: registerSaysOnly });
 export type RegisterSays = z.infer<typeof registerSaysOnly>;
 export type AccountsRegisterSays = z.infer<typeof registerSaysSchema>;

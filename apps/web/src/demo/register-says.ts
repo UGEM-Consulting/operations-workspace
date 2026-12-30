@@ -2,6 +2,7 @@ import type { AccountsNeedYou, AccountsRegisterSays, TurningOff } from '../lib/a
 import { accountsRegister } from './admin.ts';
 import { googleCompare, googleConnection, googleSettings } from './google.ts';
 import { rcCompare } from './ringcentral.ts';
+import { MCS } from './world.ts';
 
 type Says = AccountsRegisterSays['says'];
 type Line = Says['lines'][number];
@@ -63,11 +64,28 @@ export function accountsRegisterSays(role: string): AccountsRegisterSays {
   // What a window is told of each email or number: that a read says it is off, and how.
   const accounts = data.accounts.map(item => { const line = lines.find(one => one.id === `${item.kind}:${item.kind === 'EMAIL' ? item.value : key(item.value)}`);
     return !item.closing || !line?.read || line.state === 'ON' ? item : { ...item, closing: { ...item.closing, values: item.closing.values.map(value => value.value === item.value ? { ...value, read: 'OFF', state: line.state } : value) } }; });
-  return { ...data, accounts, says: { lines, extras, lists: [{ key: 'STILL_ON', rows: stillOn.map(ref) }, { key: 'BY_HAND', rows: hand.map(ref) }, { key: 'FIX', rows: fix.map(ref) }].filter(entry => entry.rows.length),
+  return { ...data, accounts, says: { ...placesOf(data, google, rc, extras), lines, extras, lists: [{ key: 'STILL_ON', rows: stillOn.map(ref) }, { key: 'BY_HAND', rows: hand.map(ref) }, { key: 'FIX', rows: fix.map(ref) }].filter(entry => entry.rows.length),
     counts: { stillOn: stillOn.length - marked, marked, numbersOpen: 0, byHand: hand.length, fix: fix.length },
     reads: services.map(([service, accounts]) => { const good = accounts.flatMap(one => one.lastGoodReadAt ?? []); return { service, at: [...good].sort()[0], several: good.length > 1 }; }),
     exceptions: services.flatMap(([service, accounts]) => accounts.flatMap((one): Says['exceptions'] => !one.lastGoodReadAt ? [{ service, mcName: one.mcName, why: 'NOT_READ', since: null }] : one.paused || one.failureCode ? [{ service, mcName: one.mcName, why: 'FAILING', since: one.lastGoodReadAt }] : [])),
     oldReads: [] } };
+}
+
+/** Slice 5: whose each account is, its extension, and what isn't in the workspace, from the same two compare pages. The demo's main company is Northwind's Google. */
+function placesOf(data: ReturnType<typeof accountsRegister>, google: ReturnType<typeof googleCompare>, rc: ReturnType<typeof rcCompare>, extras: Says['extras']): Pick<Says, 'companies' | 'places' | 'outside'> {
+  const key = (value: string) => value.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''), MAIN = { key: 'main', name: 'UGEM Consulting' };
+  const named = (name: string) => { const mc = MCS.find(one => one.name === name); return { key: mc?.id ?? `other:${name.toLowerCase()}`, name }; };
+  const at = (accounts: readonly { key: string; mcName: string | null }[] | undefined, account: string | null | undefined) => { const one = accounts?.find(item => item.key === account); return !one ? null : one.mcName ? named(one.mcName) : MAIN; };
+  const ofEmail = (email: string) => at(google.accounts, google.accounts?.find(one => email.endsWith(`@${one.domain}`))?.key) ?? (email.endsWith('@harborline.example.test') ? named('Harbor Line') : null);
+  const inRc = (number: string) => rc.rows.find(row => key(row.number) === key(number) && row.account);
+  const rows = [...data.accounts.map(account => { const row = account.kind === 'NUMBER' ? inRc(account.value) : undefined;
+    return { id: `${account.kind}:${account.kind === 'EMAIL' ? account.value : key(account.value)}`, extension: row?.extension ?? null, company: account.kind === 'EMAIL' ? ofEmail(account.value) : at(rc.accounts, row?.account) }; }),
+  ...data.boards.map(board => ({ id: board.id, extension: null, company: board.company ? named(board.company) : null })), ...extras.map(extra => ({ id: extra.id, extension: extra.extension, company: at(rc.accounts, extra.account) }))];
+  const outside = [...google.rows.filter(row => row.kind === 'NOBODY_HERE').map(row => ({ service: 'GOOGLE', value: row.email, state: row.google!.state as string, account: row.account!, company: at(google.accounts, row.account) ?? MAIN, known: !!row.known, former: row.here?.userId ? row.here.name : null, moved: null })),
+    ...rc.rows.filter(row => row.kind === 'NOBODY_HERE').map(row => ({ service: 'RINGCENTRAL', value: row.number, state: row.rc!.state as string, account: row.account!, company: at(rc.accounts, row.account) ?? MAIN, known: !!row.known, former: null, moved: row.here?.name ?? null }))]
+    .sort((a, b) => Number(!!b.former) - Number(!!a.former));
+  const companies = [...new Map([...rows.flatMap(row => row.company ?? []), ...outside.map(one => one.company)].map(company => [company.key, company])).values()].sort((a, b) => Number(b.key === 'main') - Number(a.key === 'main') || a.name.localeCompare(b.name));
+  return { companies, places: rows.map(({ company, ...row }) => ({ ...row, companies: company ? [company.key] : [] })), outside: outside.map(one => ({ ...one, company: one.company.key })) };
 }
 
 /** Section 99, slice 3: what turning a connection's checks off, or removing it, does to the leavers' accounts above. A finished removal's account shows as Off once the connection is removed. */

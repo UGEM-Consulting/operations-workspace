@@ -149,7 +149,7 @@ export function RcComparePage({ data, what, from }: { data: RcCompare; what: str
           {/* A phone picks the list here; its tabs would scroll out of sight (RcComparePhoneScreen). */}
           <TabsSelect id="rc-show" value={tab} onValueChange={setTab} items={tabs}/>
           <Input id="rc-search" label="Search" placeholder="Number, extension or person" width="md" value={search} onChange={event => setSearch(event.currentTarget.value)}/>
-          {tile && tab === 'look' && <Button asChild size="sm" variant="outline"><Link href={`/it/accounts-register/ringcentral#${LIST}`} scroll={false}>Showing {tile.label.charAt(0).toLowerCase() + tile.label.slice(1)}: show all</Link></Button>}
+          {tile && tab === 'look' && <Button asChild size="sm" variant="outline"><Link href={`/it/accounts-register/ringcentral#${LIST}`} scroll={false}>Showing {tile.label.replace(/^(?!In RingCentral)./, letter => letter.toLowerCase())}: show all</Link></Button>}
         </div>
         <Tabs label="Compared with RingCentral" value={tab} onValueChange={setTab} className="px-4 sm:px-5 max-sm:[&_[role=tablist]]:hidden" items={tabs}
           panels={{ look: table(lists.look, 'Differences between the workspace and RingCentral'), known: table(lists.known, 'Differences marked as known'),

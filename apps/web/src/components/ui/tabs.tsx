@@ -39,9 +39,9 @@ export function Tabs({ items, value, defaultValue, onValueChange, label, panels,
   </RadixTabs.Root>;
 }
 
-/** The same choice as a Show list on a phone, where counted tabs don't fit; the tabs themselves hide below 640px. */
-export function TabsSelect({ id, items, value, onValueChange }: { id: string; items: TabItem[]; value: string; onValueChange: (value: string) => void }) {
-  return <div className="w-full sm:hidden"><Select id={id} label="Show" width="full" value={value} onChange={event => onValueChange(event.currentTarget.value)} options={items.map(item => ({ value: item.key, label: item.count === undefined ? item.label : `${item.label} (${item.count})` }))} /></div>;
+/** The same choice as a Show list on a phone, where counted tabs don't fit; the tabs themselves hide below 640px. className: another width to stop at. */
+export function TabsSelect({ id, items, value, onValueChange, className = 'sm:hidden' }: { id: string; items: TabItem[]; value: string; onValueChange: (value: string) => void; className?: string }) {
+  return <div className={cn('w-full', className)}><Select id={id} label="Show" width="full" value={value} onChange={event => onValueChange(event.currentTarget.value)} options={items.map(item => ({ value: item.key, label: item.count === undefined ? item.label : `${item.label} (${item.count})` }))} /></div>;
 }
 
 /** Views kept in the URL: underline tabs for record sections, `segmented` for queue filters (replaces a status select).

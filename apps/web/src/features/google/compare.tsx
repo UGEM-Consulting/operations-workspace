@@ -28,7 +28,7 @@ import { failureWords, possessive, type CompareAccount, type CompareKind, type C
  */
 const KIND: Record<string, [string, StatusTone]> = {
   LEFT_ACTIVE: ['Left, still active', 'danger'], STAFF_SUSPENDED: ['Staff sign-in, suspended', 'warning'], HELD_SUSPENDED: ['Suspended, still working', 'warning'], NOT_IN_GOOGLE: ['Not in Google', 'warning'],
-  NOBODY_HERE: ['Nobody here', 'warning'], GROUP_MISSING: ['Not in Dispatch group', 'info'], GROUP_EXTRA: ['In group, shouldn’t be', 'info'],
+  NOBODY_HERE: ['Not in the workspace', 'warning'], GROUP_MISSING: ['Not in Dispatch group', 'info'], GROUP_EXTRA: ['In group, shouldn’t be', 'info'],
   MATCHING: ['Matches', 'success'], OTHER_DOMAIN: ['Another company', 'neutral'],
 };
 const STATE: Record<string, string> = { ACTIVE: 'Active', SUSPENDED: 'Suspended', ARCHIVED: 'Archived', NOT_FOUND: 'No user' };
@@ -64,6 +64,8 @@ export function GoogleComparePage({ data, from }: { data: GoogleCompare; from?: 
   const accounts = data.accounts ?? [];
   const [account, setAccount] = useState(accounts.length === 1 ? accounts[0].key : accounts.find(entry => entry.key === from?.account)?.key ?? 'all');
   useFocusList(from, 'google-differences');
+  // From the register's Not in the workspace: only those rows of Needs a look, until Show all.
+  const [only, setOnly] = useState(from?.list === 'outside');
   const chosen = accounts.find(entry => entry.key === account) ?? null;
   // The read shown at the top: the chosen account's, or the main company's (an older API, or All with the main company only).
   const head = chosen ?? (accounts.length ? null : { ...data, connectionId: null, mcName: null });
@@ -149,7 +151,7 @@ export function GoogleComparePage({ data, from }: { data: GoogleCompare; from?: 
   const tiles: [string, number, string, StatusTone][] = [
     ['Left, still active in Google', count('LEFT_ACTIVE'), 'Their removal may need another look', 'danger'],
     ['Recorded, not in Google', count('NOT_IN_GOOGLE'), 'A typo, or deleted in Google', 'warning'],
-    ['In Google, nobody here', count('NOBODY_HERE'), 'Or a company mailbox to record', 'warning'],
+    ['In Google, not in the workspace', count('NOBODY_HERE'), 'Or a company mailbox to record', 'warning'],
     ['Suspended in Google, still here', count('STAFF_SUSPENDED', 'HELD_SUSPENDED'), 'Staff sign-ins and people working here', 'warning'],
     ...((head ? head.hasGroup : accounts.some(entry => entry.hasGroup)) ? [['Dispatch group differs', count('GROUP_MISSING', 'GROUP_EXTRA'), 'Missing, or shouldn’t be there', 'info'] as [string, number, string, StatusTone]] : []),
   ];
@@ -188,11 +190,12 @@ export function GoogleComparePage({ data, from }: { data: GoogleCompare; from?: 
       <Card>
         <div id="google-differences" role="group" aria-label="The list’s search" tabIndex={-1} className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
           <Input id="google-search" label="Search" placeholder="Email or person" width="md" value={search} onChange={event => setSearch(event.currentTarget.value)}/>
+          {only && tab === 'look' && <Button size="sm" variant="outline" onClick={() => { setOnly(false); document.getElementById('google-differences')?.focus(); }}>Showing In Google, not in the workspace: show all</Button>}
         </div>
         <Tabs label="Compared with Google" value={tab} onValueChange={setTab} className="px-4 sm:px-5" items={[{ key: 'look', label: 'Needs a look', count: lists.look.length },
           { key: 'known', label: 'Marked as known', count: lists.known.length }, { key: 'matching', label: 'Matching', count: lists.matching.length },
           { key: 'other', label: 'Not checked: another company', shortLabel: 'Not checked', count: lists.other.length }]}
-          panels={{ look: table(lists.look, 'Differences between the workspace and Google'), known: table(lists.known, 'Differences marked as known'),
+          panels={{ look: table(only ? lists.look.filter(row => row.kind === 'NOBODY_HERE') : lists.look, 'Differences between the workspace and Google'), known: table(lists.known, 'Differences marked as known'),
             matching: table(lists.matching, 'Emails that match Google'), other: table(lists.other, 'Emails at other companies’ domains') }}/>
       </Card>
     </>}

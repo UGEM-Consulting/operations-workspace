@@ -2,6 +2,7 @@ import type { AccountsRegister, RegisterSays } from '../../lib/api-schemas.ts';
 import type { StatusTone } from '../../components/ui/status-badge.tsx';
 import { dayLabel } from '../../lib/navigation.ts';
 import { phoneKeyOf, phoneLabel } from '../../lib/phone.ts';
+import { extensionMatches } from './outside-words.ts';
 import { accountId, accountMatches, showAccount, stateOf, whose, whyWords, type Account, type Board, type Seat } from './register-words.ts';
 
 // Section 99, slice 2: the words of what Google and RingCentral say on the Accounts register. The API decides each row's list, state
@@ -106,8 +107,12 @@ export function extraWords(extra: Extra): { on: boolean; read: Words; why: strin
 }
 
 const n = (count: number, one: string, many: string) => count === 1 ? `1 ${one}` : `${count} ${many}`;
-/** The alert on top: the first that fits, and what else there is. emergency: RingCentral isn't theirs to see, so it isn't named. */
-export function alertOf(says: RegisterSays, emergency: boolean): { tone: 'danger' | 'warning' | 'info' | 'success'; title: string; words: Words } {
+/** The alert on top: the first that fits, and what else there is. emergency: RingCentral isn't theirs to see, so it isn't named. inAll: a company is chosen, and the alert still counts every one. */
+export function alertOf(says: RegisterSays, emergency: boolean, inAll = false): ReturnType<typeof alertFor> {
+  const alert = alertFor(says, emergency);
+  return inAll ? { ...alert, words: [...alert.words, `${alert.words.length ? ' ' : ''}In all companies.`] } : alert;
+}
+function alertFor(says: RegisterSays, emergency: boolean): { tone: 'danger' | 'warning' | 'info' | 'success'; title: string; words: Words } {
   const { stillOn, marked, numbersOpen, byHand, fix } = says.counts;
   const rest = [{ key: 'numbersOpen', words: numbersOpen ? n(numbersOpen, 'number still open', 'numbers still open') : '' }, { key: 'byHand', words: byHand ? `${byHand} to check by hand` : '' }, { key: 'fix', words: fix ? n(fix, 'record to correct', 'records to correct') : '' }, { key: 'marked', words: marked ? `${marked} marked as known` : '' }];
   const also = (key: string) => { const others = rest.filter(item => item.words && item.key !== key).map(item => item.words); return others.length ? `Also: ${list(others)}.` : ''; };
@@ -142,8 +147,8 @@ export function listText({ key, rows }: RegisterListRows, emergency: boolean): s
   const emails = rows.filter(row => row.type === 'ACCOUNT' && row.account.kind === 'EMAIL').length, numbers = rows.length - emails, marked = rows.filter(row => row.type === 'ACCOUNT' ? row.line?.known : row.type === 'EXTRA' && row.extra.known).length;
   return `${list([emails ? n(emails, 'email', 'emails') : '', numbers ? n(numbers, 'number', 'numbers') : ''].filter(Boolean))}${marked ? `, ${marked} of them marked as known` : ''}. ${emergency ? text.replace(' or call', '').replace('Google or RingCentral', 'Google') : text}`;
 }
-/** An account found by who holds it, its email or number, or the address its row shows it under in Google. */
-export const lineMatches = (account: Account, line: Line | undefined, search: string) => accountMatches(account, search) || !!line?.read?.main?.toLowerCase().includes(search.trim().toLowerCase());
+/** An account found by who holds it, its email, number or extension, or the address its row shows it under in Google. */
+export const lineMatches = (account: Account, line: Line | undefined, search: string, extension?: string | null) => accountMatches(account, search) || extensionMatches(account.value, extension, search) || !!line?.read?.main?.toLowerCase().includes(search.trim().toLowerCase());
 /** The API's lists, each row found; one the page doesn't have (a newer kind) is left out. */
 export function listsOf(data: AccountsRegister, says: RegisterSays): RegisterListRows[] {
   const accounts = new Map(data.accounts.map(account => [saysId(account), account])), lines = new Map(says.lines.map(line => [line.id, line]));
