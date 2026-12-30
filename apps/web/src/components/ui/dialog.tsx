@@ -11,6 +11,15 @@ import { useKeepWindowOpen } from '../shell-context';
 // (section 100), as wide as an IT task's window. Under 640px every dialog is a full-height sheet.
 const sizes = { sm: 'sm:max-w-[440px]', md: 'sm:max-w-[560px]', lg: 'sm:max-w-[720px]', wide: 'sm:max-w-6xl' };
 
+// The page behind stays still while any dialog is open. Counted, because two can close at once in either order: Reload in a
+// dialog over a window (section 100).
+let openDialogs = 0, scrolling = '';
+function holdPage() {
+  if (!openDialogs++) scrolling = document.body.style.overflow;
+  document.body.style.overflow = 'hidden';
+  return () => { if (!--openDialogs) document.body.style.overflow = scrolling; };
+}
+
 /** Native modal semantics, focus restoration and one consistent discard guard. A tone makes it an alert dialog with an icon. */
 export function Dialog({ open, onClose, title, description, describedBy, size = 'md', tone, busy = false, protectChanges = true, changed = false, closeLabel = 'Cancel', focusTitle = false, onAsk, status, actions, children }: {
   open: boolean; onClose: () => void; title: string; description?: ReactNode; /** Ids of the text inside that must be heard as it opens, when no field links it. */ describedBy?: string; size?: keyof typeof sizes; tone?: 'danger' | 'warning';
@@ -20,6 +29,8 @@ export function Dialog({ open, onClose, title, description, describedBy, size = 
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
+  // The field typed in last: Keep editing goes back to it, not to the top of a long form.
+  const lastField = useRef<HTMLElement | null>(null), kept = useRef(false);
   const router = useRouter(), wide = size === 'wide', whenAsked = useRef(onAsk);
   useEffect(() => { whenAsked.current = onAsk; });
   const [typed, setDirty] = useState(false);
@@ -44,14 +55,16 @@ export function Dialog({ open, onClose, title, description, describedBy, size = 
     discarded.current = false;
     const dialog = ref.current;
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const overflow = document.body.style.overflow;
     dialog?.showModal();
-    document.body.style.overflow = 'hidden';
+    const letGo = holdPage();
     const first = dialog?.querySelector<HTMLElement>('input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])');
     (focusTitle ? heading.current : first ?? heading.current)?.focus();
-    return () => { dialog?.close(); document.body.style.overflow = overflow; trigger?.focus(); };
+    return () => { dialog?.close(); letGo(); trigger?.focus(); };
   }, [open, focusTitle]);
-  useEffect(() => { if (asking) keep.current?.focus(); }, [asking]);
+  useEffect(() => {
+    if (asking) keep.current?.focus();
+    else if (kept.current) { kept.current = false; (lastField.current?.isConnected ? lastField.current : heading.current)?.focus(); }
+  }, [asking]);
   useEffect(() => {
     if (!open || !dirty || !protectChanges) return;
     const warn = (event: BeforeUnloadEvent) => { if (!leftRecently()) event.preventDefault(); };
@@ -91,9 +104,9 @@ export function Dialog({ open, onClose, title, description, describedBy, size = 
     </div>
     <div className={cn('relative min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 [&:has(>fieldset:only-child:empty)]:py-0 [&:has(>fieldset:only-child>.sr-only:only-child)]:py-0', wide && 'bg-background')} aria-busy={busy}>
       {leaving?.waiting && busy && <p role="status" className="mb-5 text-sm text-muted-foreground">Saving. You can leave once it’s done.</p>}
-      {asking && <div role="alert" className="mb-5 space-y-3 rounded-md border border-warning-border bg-warning-background p-4 text-sm"><p className="font-semibold">Discard unsaved changes?</p><p>Your changes have not been saved.</p><div className="flex flex-wrap gap-3"><Button ref={keep} type="button" variant="outline" onClick={() => { setDiscard(false); setLeaving(null); heading.current?.focus(); }}>Keep editing</Button><Button type="button" variant="destructive" onClick={discardChanges}>Discard changes</Button></div></div>}
+      {asking && <div role="alert" className="mb-5 space-y-3 rounded-md border border-warning-border bg-warning-background p-4 text-sm"><p className="font-semibold">Discard unsaved changes?</p><p>Your changes have not been saved.</p><div className="flex flex-wrap gap-3"><Button ref={keep} type="button" variant="outline" onClick={() => { kept.current = true; setDiscard(false); setLeaving(null); }}>Keep editing</Button><Button type="button" variant="destructive" onClick={discardChanges}>Discard changes</Button></div></div>}
       {/* Links that leave the page ask through back-guard.ts, like every other way out; new tabs, phone and email links lose nothing. */}
-      <fieldset disabled={busy || asking} className="min-w-0" onChangeCapture={() => setDirty(true)}>
+      <fieldset disabled={busy || asking} className="min-w-0" onFocusCapture={event => { if (event.target instanceof HTMLElement) lastField.current = event.target; }} onChangeCapture={() => setDirty(true)}>
         {children}
       </fieldset>
     </div>

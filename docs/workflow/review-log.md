@@ -1542,6 +1542,13 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-30 | S100 design | architect | scope-value | Should fix | Three extra uploads moved by default | fixed |
 | 2026-12-30 | S100 design | wording | wording | Later | Load failure text; import page names | fixed |
 | 2026-12-30 | S100 design | accessibility | accessibility | Later | Small buttons on phones | fixed |
+| 2026-12-30 | S100 slice 1 | engineer | stale-version | Should fix | Reload in a dialog over the window left the page unable to scroll | fixed |
+| 2026-12-30 | S100 slice 1 | ux, accessibility, engineer | missing-state | Should fix | Reload’s warning out of sight when the change is found while typing | fixed |
+| 2026-12-30 | S100 slice 1 | tests | test-gap | Should fix | The visual check no longer opened Edit amounts | fixed |
+| 2026-12-30 | S100 slice 1 | accessibility, ux | accessibility | Later | Keep editing went to the top of a long form | fixed |
+| 2026-12-30 | S100 slice 1 | ux | stale-version | Later | Closing an outdated window left the page behind old | fixed |
+| 2026-12-30 | S100 slice 1 | tests | test-gap | Later | A missing amount’s button and its field could drift apart | fixed |
+| 2026-12-30 | S100 slice 1 | architect | scope-value | Later | The old address, to delete once load recovery is on main | open |
 
 ## Proposed checks
 
