@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CircleAlert, TriangleAlert, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from './button';
+import { DiscardQuestion } from './discard-question';
 import { useRouter } from 'next/navigation';
 import { guardedPush, guardLeaving, leftRecently } from '../back-guard';
 import { useKeepWindowOpen } from '../shell-context';
@@ -46,7 +47,7 @@ export function Dialog({ open, onClose, title, description, describedBy, size = 
   const [wasBusy, setWasBusy] = useState(busy);
   if (wasBusy !== busy) {
     setWasBusy(busy);
-    if (!busy && leaving?.waiting) { if (dirty) { setLeaving({ ...leaving, waiting: false }); setDiscard(true); } else setLeaving(null); }
+    if (!busy && leaving?.waiting) { if (dirty && protectChanges) { setLeaving({ ...leaving, waiting: false }); setDiscard(true); } else setLeaving(null); }
   }
   const asking = discard;
   const id = useId();
@@ -101,7 +102,8 @@ export function Dialog({ open, onClose, title, description, describedBy, size = 
     // Esc is taken here, before the browser's own: a page may stop that only once per click or typed key, and a second Esc would
     // close the dialog with no question and leave the page locked. onCancel is for the other ways (a phone's Back gesture).
     onKeyDown={event => { if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return; event.preventDefault(); event.stopPropagation(); close(); }}
-    onCancel={event => { event.preventDefault(); close(); }}
+    // Its own only: a file field inside sends a cancel too, when the computer's file window is closed with nothing chosen.
+    onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); close(); }}
     // text-left: a dialog opened from a right-aligned table cell (row actions) would otherwise inherit that alignment.
     className={cn('fixed inset-0 m-auto h-dvh max-h-dvh w-full max-w-none flex-col border-0 bg-card p-0 text-left text-card-foreground shadow-lg backdrop:bg-overlay open:flex sm:h-fit sm:max-h-[90dvh] sm:w-[calc(100%_-_2rem)] sm:rounded-lg sm:border', sizes[size])}>
     <div className="flex shrink-0 items-start justify-between gap-4 border-b px-4 py-4 sm:px-6">
@@ -111,7 +113,7 @@ export function Dialog({ open, onClose, title, description, describedBy, size = 
     </div>
     <div className={cn('relative min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 [&:has(>fieldset:only-child:empty)]:py-0 [&:has(>fieldset:only-child>.sr-only:only-child)]:py-0', wide && 'bg-background')} aria-busy={busy}>
       {leaving?.waiting && busy && <p role="status" className="mb-5 text-sm text-muted-foreground">Saving. You can leave once it’s done.</p>}
-      {asking && <div role="alert" className="mb-5 space-y-3 rounded-md border border-warning-border bg-warning-background p-4 text-sm"><p className="font-semibold">Discard unsaved changes?</p><p>Your changes have not been saved.</p><div className="flex flex-wrap gap-3"><Button ref={keep} type="button" variant="outline" onClick={() => { kept.current = true; setDiscard(false); setLeaving(null); }}>Keep editing</Button><Button type="button" variant="destructive" onClick={discardChanges}>Discard changes</Button></div></div>}
+      {asking && <DiscardQuestion keepRef={keep} onKeep={() => { kept.current = true; setDiscard(false); setLeaving(null); }} onDiscard={discardChanges} />}
       {/* Links that leave the page ask through back-guard.ts, like every other way out; new tabs, phone and email links lose nothing. */}
       <fieldset disabled={busy || asking} className="min-w-0" onFocusCapture={event => { if (event.target instanceof HTMLElement) lastField.current = event.target; }} onChangeCapture={() => setDirty(true)}>
         {children}

@@ -291,6 +291,17 @@ describe('changing a name through the BFF (section 45)', () => {
   });
 });
 
+describe('announcements through the BFF', () => {
+  it('reads the teams for the New announcement window, sends and takes back, and nothing else (sections 37 and 100)', () => {
+    assert.equal(allowedEndpoint('GET', 'announcements/options'), true);
+    assert.equal(allowedEndpoint('POST', 'announcements/options'), false);
+    assert.equal(allowedEndpoint('POST', 'announcements'), true);
+    assert.equal(allowedEndpoint('GET', 'announcements'), false);
+    assert.equal(allowedEndpoint('GET', `announcements/${ID}`), false);
+    assert.equal(allowedEndpoint('POST', `announcements/${ID}/take-back`), true);
+  });
+});
+
 describe('the Dispatchers list through the BFF', () => {
   it('reads the list with its filters, so the filter sheet can say how many match, and nothing else under it', () => {
     assert.equal(allowedEndpoint('GET', 'dispatch/members'), true);

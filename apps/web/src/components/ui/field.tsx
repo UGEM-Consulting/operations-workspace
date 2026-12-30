@@ -63,13 +63,13 @@ export function Checkbox({ label, description, error, className, ...props }: { l
 }
 export interface RadioOption { value: string; label: string; description?: string; disabled?: boolean }
 /** One choice from 2–5 visible options; `cards` gives each option a tile for a sentence of explanation. */
-export function RadioGroup({ name, label, hint, options, value, defaultValue, onChange, cards = false, className }: {
-  name: string; label: string; hint?: string; options: RadioOption[]; value?: string; defaultValue?: string; onChange?: (value: string) => void; cards?: boolean; className?: string;
+export function RadioGroup({ name, label, hint, options, value, defaultValue, onChange, cards = false, across = false, className }: {
+  name: string; label: string; hint?: string; options: RadioOption[]; value?: string; defaultValue?: string; onChange?: (value: string) => void; cards?: boolean; /** Three cards side by side, from a tablet up. */ across?: boolean; className?: string;
 }) {
   return <fieldset className={cn('grid min-w-0 gap-2', className)} aria-describedby={hint ? `${name}-hint` : undefined}>
     <legend className="mb-1 text-sm font-medium">{label}</legend>
     {hint && <p id={`${name}-hint`} className="text-[13px] leading-5 text-muted-foreground">{hint}</p>}
-    <div className={cn('grid', cards ? 'gap-2' : 'gap-3')}>
+    <div className={cn('grid', cards ? 'gap-2' : 'gap-3', across && 'sm:grid-cols-3')}>
       {options.map(option => <label key={option.value} className={cn('flex items-start gap-3 text-sm', cards && 'rounded-md border border-border p-3 has-checked:border-primary has-checked:bg-brand-subtle', option.disabled && 'cursor-not-allowed opacity-65')}>
         <input type="radio" name={name} value={option.value} disabled={option.disabled}
           {...(value !== undefined ? { checked: value === option.value, onChange: () => onChange?.(option.value) } : { defaultChecked: defaultValue === option.value })} />

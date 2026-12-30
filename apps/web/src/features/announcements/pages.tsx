@@ -4,11 +4,10 @@ import { EmptyState } from '@/components/ui/feedback';
 import { PageCrumb } from '@/components/shell-context';
 import { PageHeader } from '@/components/workspace-ui';
 import { apiRequest, requirePage } from '@/lib/auth';
-import { announcementDetailSchema, announcementListSchema, announcementOptionsSchema, readResponse } from '@/lib/api-schemas';
-import { ComposeAnnouncement } from './compose';
+import { announcementDetailSchema, announcementListSchema, readResponse } from '@/lib/api-schemas';
 import { AnnouncementPage } from './detail';
 import { AnnouncementList } from './list';
-import type { AnnouncementDetail, AnnouncementOptions, AnnouncementRow } from './shared';
+import type { AnnouncementDetail, AnnouncementRow } from './shared';
 
 // The same pages serve managers (Dispatch › Announcements) and team leads (/team/announcements); the API decides the scope.
 type Where = { key: 'announcements' | 'teamannouncements'; base: string; lead: boolean };
@@ -25,15 +24,6 @@ export async function ListPage(where: Where) {
   if (!response.ok) throw new Error('Unable to load announcements');
   const data = await readResponse<{ items: AnnouncementRow[] }>(response, 'announcements', announcementListSchema);
   return <><PageCrumb label="Announcements" /><AnnouncementList items={data.items} base={where.base} lead={where.lead} /></>;
-}
-export async function NewPage(where: Where, team: string | undefined) {
-  await requirePage(where.key);
-  const response = await apiRequest('announcements/options');
-  if (response.status === 403 && where.lead) return noTeam;
-  if (!response.ok) throw new Error('Unable to load teams');
-  const options = await readResponse<AnnouncementOptions>(response, 'teams', announcementOptionsSchema);
-  // The API sends the header the groups will see (name and role), so the preview matches it exactly.
-  return <><PageCrumb label="New" /><ComposeAnnouncement options={options} base={where.base} lead={where.lead} presetTeam={team && /^[0-9a-f-]{36}$/.test(team) ? team : null} /></>;
 }
 export async function DetailPage(where: Where, id: string) {
   await requirePage(where.key);

@@ -5,13 +5,13 @@
 import { demoRole, identityFor, LOAD_RECOVERY_ROLES } from './access.ts';
 import { LOAD_RECOVERY_READERS, readerLoadRecoveries, readerLoadRecovery, readerLoadRecoveryCheck, readerLoadRecoveryOptions, reportedLoad } from './load-recovery-readers.ts';
 import { loadRecoveries, loadRecovery, loadRecoveryAmounts, loadRecoveryCalculation, loadRecoveryEstimate, loadRecoveryCheck, loadRecoveryOptions, startedLoadRecovery } from './load-recovery.ts';
-import { bringBack, dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
+import { bringBack, dispatchDrivers, dispatchSummary, driverOptions, existingAdd, existingCheck, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, returning, reviewDetail, reviewQueue, reviewSummary, unsentInvitation } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
 import { accountRequest, coDriverAnswer, coDriverLines, coDriverReply, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson, staffCoDriverAnswer, staffCoDriverPanel, staffCoDriverSend, withEmailsLeft } from './it.ts';
 import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users, waysIn } from './admin.ts';
 import { securityHistory } from './security.ts';
-import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
+import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportHandled, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
 import { accountsNeedYou, accountsRegisterSays, turningOff } from './register-says.ts';
@@ -137,7 +137,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['claim-reports', CLAIMS, ({ query }) => reports(query.get('tab') ?? 'WAITING')],
   ['claim-reports/groups', CLAIMS, () => claimGroups()],
   ['claim-reports/keyword-results', CLAIMS, () => keywordResults()],
-  ['claim-reports/:id/start', CLAIMS, ({ params }) => reportStart(params[0])],
+  ['claim-reports/:id/start', CLAIMS, ({ params }) => reportHandled(params[0]) ? json({ message: 'This report was already handled.' }, 409) : reportStart(params[0])],
   ['claim-reports/:id/photos/:id', CLAIMS, () => placeholderPhoto('Photo from Telegram')],
   // Admin (phase 3).
   ['telegram/groups', ['SYSTEM_ADMIN', 'GENERAL_MANAGER'], () => telegramGroups()],
@@ -330,6 +330,9 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (path === 'co-driver/reply') return json(coDriverReply(body));
   if (path === 'co-driver/note') return json(typeof body.ticketId === 'string' ? { version: (typeof body.version === 'number' ? body.version : 1) + 1 } : { saved: true });
   if (match('co-driver/uses/:id/useful', path)) return json({ useful: body.useful === true, reason: body.useful === true ? null : typeof body.reason === 'string' ? body.reason : null, note: body.useful === true ? null : typeof body.note === 'string' ? body.note : null });
+  // Section 100: Add existing dispatchers checks and adds the rows sent; nothing is kept.
+  if (path === 'dispatch/existing/check') return json(existingCheck(body));
+  if (path === 'dispatch/existing/add') return json(existingAdd(body), 201);
   // Section 98: the form's warnings, and a new one opens a recovery that is there.
   if (path === 'load-recoveries/check') return json(LOAD_RECOVERY_READERS.includes(role) ? readerLoadRecoveryCheck(body, role) : loadRecoveryCheck(body));
   if (path === 'load-recoveries/report') return json(reportedLoad(), 201);
@@ -341,6 +344,8 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   const worked = match('load-recoveries/:id/calculate', path);
   if (worked) { const found = loadRecoveryCalculation(worked[0], body); return found ? json(found) : notFound(); }
   // Section 80: a claims question answers fixed fictional words; a report already handled is refused as the API does.
+  // Section 100: Start claim opens a claim that is there; nothing is kept.
+  if (path === 'claims') { const [first] = claims(new URLSearchParams()).items; return json({ id: first.id, number: `C-${String(first.number).padStart(4, '0')}` }, 201); }
   if (path === 'claims-co-driver/ask') {
     const answer = claimsCoDriverAnswer(body, role);
     if ('refused' in answer) return 'reason' in answer ? json({ message: 'This claim is in suit or on hold: Co-driver doesn’t read it. Nothing was sent.', reason: 'ON_HOLD' }, 409)

@@ -1552,6 +1552,30 @@ Report: docs/reviews/section-98-slice-2a.md.
 | 2026-12-30 | S100 slice 1 | visual check | missing-state | Should fix | A second Esc closed any Dialog without an answer and locked the page (older) | fixed |
 | 2026-12-30 | S100 slice 1 | visual check | test-gap | Should fix | The browser’s Leave site? question held the visual check | fixed |
 
+| 2026-12-30 | S100 slices 2 and 4 | engineer | missing-state | Should fix | Closing the file picker with nothing chosen closed the window around it | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | engineer | missing-state | Should fix | Back while saving asked about changes that had just been saved | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | accessibility | accessibility | Should fix | A choice that re-checks the rows lost the focus | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | accessibility | accessibility | Should fix | A result that replaces Loading wasn’t announced | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | accessibility | accessibility | Should fix | Two small buttons under 40px on a phone | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | tests | test-gap | Should fix | The window’s later steps and its refusals weren’t opened by the visual check | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | tests, engineer, architect | missing-state | Should fix | An answer read in the browser no longer went through its schema | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | ux, engineer | missing-state | Later | Refreshing the page that holds an open window could take its result away | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | accessibility | accessibility | Later | The same refusal twice wasn’t said again | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | tests | test-gap | Later | A team lead’s and a team page’s way in weren’t opened | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | architect | scope-value | Later | Reading options with Try again is written in two windows | open |
+| 2026-12-30 | S100 slices 2 and 4 | ux | design-mismatch | Later | The approved drop area is a button; dropping a file isn’t handled | open: the user’s choice |
+| 2026-12-30 | S100 slice 3 | engineer, ux, accessibility | missing-state | Should fix | A question drawn in the window was hidden behind an open Co-driver | fixed |
+| 2026-12-30 | S100 slice 3 | engineer, accessibility | missing-state | Should fix | IT’s Co-driver, the fallback on Insurance pages, covered the main button | fixed |
+| 2026-12-30 | S100 slice 3 | engineer | stale-version | Should fix | Back after starting a claim showed the old list | fixed |
+| 2026-12-30 | S100 slice 3 | architect | missing-state | Should fix | A list behind that can’t load took the window away | fixed |
+| 2026-12-30 | S100 slice 3 | ux | design-mismatch | Should fix | The menu marked another page than the one behind the window | fixed |
+| 2026-12-30 | S100 slice 3 | ux, accessibility | accessibility | Should fix | Two alert buttons small and squeezed on a phone (again) | fixed |
+| 2026-12-30 | S100 slice 3 | ux | design-mismatch | Should fix | Fields of one row at different heights | fixed |
+| 2026-12-30 | S100 slice 3 | accessibility | accessibility | Should fix | A handled or gone report wasn’t announced (again) | fixed |
+| 2026-12-30 | S100 slice 3 | tests | test-gap | Should fix | Refusal, Back with typed text, handled and gone reports, and the page behind weren’t checked | fixed |
+| 2026-12-30 | S100 slice 3 | architect | duplicated-rule | Later | The Discard question and the report id check were written twice | fixed |
+| 2026-12-30 | S100 slice 3 | engineer, accessibility | accessibility | Later | Focus lost or misplaced after Cancel, Co-driver’s Close and two alert buttons | fixed |
+| 2026-12-30 | S100 slices 2 and 4 | tests (pass 2) | test-gap | Should fix | Add existing dispatchers’ refusals weren’t tested | fixed |
 ## Proposed checks
 
 Proposed, not built: each waits for the user's word. Ordered by how many findings it would have caught.
@@ -1833,6 +1857,10 @@ From S98 slice 2a (Dec 29):
 - **role-scope:** check:branch’s quick checks fail when a controller gains a route that route-roles.json lacks, so it shows before the review (also S95 slice 2).
 - **late-response:** a hook that asks while someone types returns the input it answered, with a test that an answer for other input is never shown or sent (also S76 slice 4, S81 slice 5, S89 slices 2a and 2b).
 - **duplicated-rule:** the table of good and bad form values proposed in slice 1a is built (docs/load-recovery/form-values.json); add tick cases, run by both the page’s and the API’s checks.
+
+From S100 slices 2 to 4 (Dec 30):
+- **accessibility:** the visual check measures small buttons inside open windows at 390px, not only on pages (S100 slices 2, 3 and 4).
+- **accessibility:** an `Alert` that replaces Loading or takes a form’s place without a `role` fails a script check (S100 slices 2 and 3).
 
 From S100 design (Dec 30):
 - **missing-state:** extend the proposed "expect its answer in view" check: at 390px and 1366x768 a refused press in each form window shows its reason on screen (S95 slices 3 and 4, S98 slice 5b).

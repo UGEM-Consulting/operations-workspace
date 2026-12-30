@@ -301,5 +301,10 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 body:has([data-task-window]) { overflow: hidden; }
 html:has(dialog[open]) [data-task-window] { visibility: hidden; }
 [data-task-window] dialog[open] { visibility: visible; }
+/* A form's window (section 100) has a footer: Co-driver's button sits above it, and the window makes room for the open chat where
+   there is some. Below 1280px the chat covers the window until it is closed. */
+body:has([data-form-window]) [data-chat-button] { bottom: 6rem; }
+@media (min-width: 640px) { body:has([data-form-window]) [data-chat-button] { bottom: calc(5dvh + 6rem); } }
+@media (min-width: 1280px) { body:has([data-chat-open]) [data-form-window] { padding-right: 30.5rem; } }
 /* On its own page a task's side cards stay in sight below the top bar. The window has one scroll, so they move with the steps. */
 [data-task-window] [data-task-rail] { position: static; max-height: none; overflow: visible; }

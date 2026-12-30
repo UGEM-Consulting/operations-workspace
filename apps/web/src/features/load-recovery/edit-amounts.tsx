@@ -10,7 +10,8 @@ import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { ANSWERED_AT, ASKED_AT, Balance, CUT_FROM, EXTRA_ONLY, getsWords, Lines, whyNot, workedOut, YOUR_TIME, type LineItem } from './amounts';
 import { fieldId, nameOf } from './approved';
 import { MapCredit, StretchDialog } from './estimate';
-import { isStale, Refusal } from './form';
+import { Refusal } from '@/components/ui/refusal';
+import { isStale } from './form';
 import { useAsk } from './parts';
 import { amountsBody, amountsForm, amountsProblems, choiceKey, choiceOf, COST_KINDS, costLabel, hadLoad, holderName, isDriving, isPart, localText, milesWords, money, nameless, receiptsWords, type About, type AmountsForm, type Broker, type BrokerForm, type CostForm, type DriverAmounts, type RecoveryDetail, type RecoveryDriver, type Who, type Worked } from './types';
 
