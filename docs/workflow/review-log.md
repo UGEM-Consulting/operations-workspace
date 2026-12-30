@@ -2445,3 +2445,21 @@ From S99 slice 7 (Dec 30):
 - **missing-state:** every Check by hand row has a button or an instruction, also for accounts of someone still here (S99-8-4).
 - **wording:** a table test over left or still here × every count, title and tile: never "left" of someone here (S99-8-3, S99-8-7, S99-8-10).
 - **wording:** a lint rule against `toLocaleDateString('en-CA')` with no `timeZone` in apps/web/src (S99-8-8).
+
+### Section 101 design, one layout for long forms (Dec 30)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| Dec 30 | S101 design | ux, accessibility, architect | missing-state | Should fix | S101-D-1: warnings above the fields that trigger them; phone and truck matches not placed | fixed |
+| Dec 30 | S101 design | accessibility | accessibility | Should fix | S101-D-2: moved warnings might not be read out | fixed in the sheet |
+| Dec 30 | S101 design | ux | missing-state | Should fix | S101-D-3: a refused save wasn't drawn | fixed |
+| Dec 30 | S101 design | wording | wording | Should fix | S101-D-4 to 6: a wrong example, two changed messages, a second name for Price and miles | fixed |
+| Dec 30 | S101 design | wording, architect | design-mismatch | Should fix | S101-D-7: load number required in Edit details; the first stop's labels not named | fixed |
+| Dec 30 | S101 design | architect | scope-value | Should fix | S101-D-8 and 9: an automatic check that can't count well; Add unit listed as too narrow | fixed; the check is the user's decision |
+
+### Section 101 slice 1, Load recovery's three forms (Dec 30)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| Dec 30 | S101 slice 1 | architect | scope-value | Later | S101-1-1: the shared parts need a group description and a place beside the refusal for the next two forms | slice 2 |
+| Dec 30 | S101 slice 1 | engineer, accessibility | accessibility | Later | S101-1-2: on one column a late warning can move the fields after it on an iPhone | open, staging test |
