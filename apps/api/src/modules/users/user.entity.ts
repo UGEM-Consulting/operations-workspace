@@ -4,13 +4,21 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, Update
 // VIEWER: View only (section 39), someone with no department job here who reads the departments staff_view_access gives them.
 export enum Role { SYSTEM_ADMIN = 'SYSTEM_ADMIN', DISPATCHER_MANAGER = 'DISPATCHER_MANAGER', IT_SPECIALIST = 'IT_SPECIALIST', TEAM_LEAD = 'TEAM_LEAD',
   SAFETY_MANAGER = 'SAFETY_MANAGER', SAFETY_LEAD = 'SAFETY_LEAD', SAFETY_STAFF = 'SAFETY_STAFF', VIEWER = 'VIEWER',
-  GENERAL_MANAGER = 'GENERAL_MANAGER', INSURANCE_CLAIMS_MANAGER = 'INSURANCE_CLAIMS_MANAGER' }
+  GENERAL_MANAGER = 'GENERAL_MANAGER', INSURANCE_CLAIMS_MANAGER = 'INSURANCE_CLAIMS_MANAGER',
+  RECOVERY_MANAGER = 'RECOVERY_MANAGER' }
+// RECOVERY_MANAGER (section 98): load recoveries and their amounts, nothing else.
 // INSURANCE_CLAIMS_MANAGER (section 50): claims, insurance policies, claim reports from Telegram and the company documents.
 // GENERAL_MANAGER (section 51): does what a dispatch manager, the Safety Director and the claims manager do, for every record,
 // sees drug and alcohol test results (as the designated employer representative) and SSNs, and reads IT tasks; never staff
 // accounts, Settings or the deleting switch. everyRecord: roles whose scope is every record, not only their own.
 /** Who works claims, policies and company documents (section 50): the manager, the GM and administrators. */
 export const CLAIMS_ROLES = [Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER, Role.INSURANCE_CLAIMS_MANAGER];
+/** Who works on load recoveries (section 98); never the emergency administrator, whom the service refuses. */
+export const LOAD_RECOVERY_ROLES = [Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER, Role.RECOVERY_MANAGER];
+/** Who reports a stopped load, reads its recovery without amounts and adds notes; a team lead only their dispatchers' (readers.service.ts). */
+export const LOAD_RECOVERY_READERS = [Role.DISPATCHER_MANAGER, Role.TEAM_LEAD, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF];
+/** Of those, the only ones told why a driver can't go on, which can be about their health. */
+export const SAFETY_READERS = [Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF];
 /** Section 81 slice 6: who gets Co-driver for staff ("Ask IT how"): staff with a sign-in, never IT or administrators (IT's own Co-driver), the GM, View only or the claims manager. */
 export const STAFF_CO_DRIVER_ROLES = [Role.DISPATCHER_MANAGER, Role.TEAM_LEAD, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF];
 export const everyRecord = (role: Role) => role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER;
@@ -38,6 +46,8 @@ export const IT_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND (u.role::text = 
 export const EMERGENCY_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND u.role::text = 'SYSTEM_ADMIN' AND NOT u.emergency`;
 /** Overdue IT removals are escalated to every active GM (the user's agreement 2026-12-09, as cover while IT is away). */
 export const GM_ESCALATION_SQL = `u.status = 'ACTIVE' AND u.role::text = 'GENERAL_MANAGER'`;
+/** Section 98: who gets Load recovery's messages while their Telegram group can't: every active recovery manager. */
+export const RECOVERY_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND u.role::text = 'RECOVERY_MANAGER'`;
 export enum UserStatus { ACTIVE = 'ACTIVE', INACTIVE = 'INACTIVE' }
 @Entity('users')
 @Index('users_email_lower_unique', { synchronize: false })

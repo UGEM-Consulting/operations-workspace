@@ -17,7 +17,7 @@ import { TelegramClient, TelegramError, type TelegramMessage } from './telegram.
 import { chatMembership, claimIntake, claimTap, queueReportAlerts, type BotWork } from './claim-intake';
 import { ClaimBot } from './claim-bot';
 import { CLAUDE_TIMEOUT_MS, TRANSLATE_TIMEOUT_MS } from './claude';
-import { linkGroup } from './groups';
+import { isRecoveryChat, linkGroup, RECOVERY_GROUP_ONLY, stopClaimsIn } from './groups';
 import { ApplicantUpdateDelivery, ApplicantUpdateSettings, StaffTelegramLink, StaffTelegramLinkToken, TelegramLinkToken, TelegramPollState, type UpdateChannel } from './updates.entity';
 
 const LINK_TTL_MS = 30 * 60000;
@@ -270,9 +270,11 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
        // A tap on one of the claims bot's buttons (section 53).
        const tap = update.callback_query;
        // A tap on a help request's button (section 69), in a group or a private chat.
-       const helped = tap?.data?.startsWith('h:') ? await helpTap(em, tap as Parameters<typeof helpTap>[1], this.telegram.enabled) : null;
+       // Section 98: nor is a tap in the Load recovery group read (a button from before the group was linked as it).
+       const quiet = !!tap?.message && await isRecoveryChat(em, String(tap.message.chat.id));
+       const helped = !quiet && tap?.data?.startsWith('h:') ? await helpTap(em, tap as Parameters<typeof helpTap>[1], this.telegram.enabled) : null;
        if (helped) { help.push({ op: 'answer', callbackId: tap!.id, text: helped.answer }, ...helped.actions); queued.push(...helped.alerts); }
-       else if (tap?.message && ['group', 'supergroup'].includes(tap.message.chat.type)) {
+       else if (!quiet && tap?.message && ['group', 'supergroup'].includes(tap.message.chat.type)) {
         const tapped = await claimTap(em, tap);
         if (tapped.alertReportId) queued.push(...await queueReportAlerts(em, tapped.alertReportId, this.telegram.enabled));
         queued.push(...(tapped.accidentAlerts ?? []));
@@ -389,10 +391,14 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
  /** Applies one bot message inside the caller's transaction and returns the reply to send afterwards, if any. */
  private async handle(em: EntityManager, message: TelegramMessage | undefined, alerts: string[], work: GroupWork[] = [], help: HelpAction[] = []): Promise<Reply | null> {
   if (!message) return null;
-  // IT help requests (section 69) first, so /it in a claims group never becomes a possible claim.
-  const asked = await helpIntake(em, message, this.telegram.botUsername, this.telegram.enabled, this.helpBot.claudeConnected);
-  if (asked.handled) { help.push(...asked.actions); alerts.push(...asked.alerts); if (!asked.also) return null; }
   const text = (message.text ?? '').trim(), chatId = String(message.chat.id);
+  // Section 98: nothing written in the Load recovery group is read, kept or sent to Claude: not by IT help, nor by claims below.
+  const quiet = (message.chat.type === 'group' || message.chat.type === 'supergroup') && await isRecoveryChat(em, chatId);
+  // IT help requests (section 69) first, so /it in a claims group never becomes a possible claim.
+  if (!quiet) {
+   const asked = await helpIntake(em, message, this.telegram.botUsername, this.telegram.enabled, this.helpBot.claudeConnected);
+   if (asked.handled) { help.push(...asked.actions); alerts.push(...asked.alerts); if (!asked.also) return null; }
+  }
   // A group (section 34): only an administrator's one-time /link code does anything there.
   if (message.chat.type === 'group' || message.chat.type === 'supergroup') {
    // In a group with topics the reply goes to the message's topic, where the person who wrote it will see it.
@@ -406,9 +412,15 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
    if (moved) await em.query(`UPDATE help_group_notices SET "chatId" = $2 WHERE "chatId" = $1 AND NOT EXISTS(SELECT 1 FROM help_group_notices n WHERE n."chatId" = $2)`, moved);
    const reply = await linkGroup(em, this.db, message.chat, text);
    if (reply) return [chatId, reply, topic];
+   // /it and /claim are answered, so nobody thinks they were read. An upgrade still moves the group's claims record, which stays off.
+   if (quiet && !moved) {
+    const command = /^\/(?:it|claim)(?:@([A-Za-z0-9_]+))?(?![\w@])/i.exec((message.text ?? message.caption ?? '').trim());
+    return command && (!command[1] || command[1].toLowerCase() === this.telegram.botUsername?.toLowerCase()) ? [chatId, RECOVERY_GROUP_ONLY, topic] : null;
+   }
    if (message.from?.is_bot && !!this.telegram.botUsername && message.from.username?.toLowerCase() === this.telegram.botUsername.toLowerCase()) return null;
    // Claims (section 50): a claim report is kept, or the message is dropped here and nothing about it is saved.
    const intake = await claimIntake(em, message, this.telegram.botUsername, this.bot.claudeConnected);
+   if (moved && await isRecoveryChat(em, moved[1])) { await stopClaimsIn(em, moved[1]); return null; }
    if (intake.alertReportId) alerts.push(...await queueReportAlerts(em, intake.alertReportId, this.telegram.enabled));
    if (intake.work.length) work.push({ chatId, threadId: topic, work: intake.work });
    return null;

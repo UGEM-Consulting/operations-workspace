@@ -7,6 +7,8 @@ import { Role, User } from '../users/user.entity';
 import { CLOSED_STATUSES, Driver, DriverEvent, DriverEventType, DriverLink, DriverOwner, type RenewalKind } from './safety.entity';
 
 export const SAFETY_ROLES = [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.GENERAL_MANAGER];
+/** Safety's own active people, for a query on users alone: who can be picked as a lead or owner, or named as having said a driver may drive. */
+export const SAFETY_PEOPLE_SQL = `status = 'ACTIVE' AND NOT emergency AND role::text IN ('SAFETY_MANAGER','SAFETY_LEAD','SAFETY_STAFF')`;
 /** Who may add leads, change any driver, screen, withdraw and assign owners. Safety staff change only drivers they own. */
 export const SCREENERS = [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.GENERAL_MANAGER];
 /** Who decides on a screened driver: the Safety manager (and administrators). */

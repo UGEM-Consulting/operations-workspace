@@ -35,7 +35,7 @@ export function DocumentModal({ title, meta, file, failure, reload, zoom, onZoom
     return () => { dialog?.close(); document.body.style.overflow = overflow; trigger?.focus(); };
   }, []);
   const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
-  return createPortal(<dialog ref={ref} aria-labelledby="document-title" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }} onChange={stop} onInput={stop} onSubmit={stop} onKeyDown={stop}
+  return createPortal(<dialog ref={ref} aria-labelledby="document-title" onCancel={event => { event.preventDefault(); event.stopPropagation(); if (!busy) onClose(); }} onChange={stop} onInput={stop} onSubmit={stop} onKeyDown={stop}
     className="fixed inset-0 m-auto h-dvh max-h-dvh w-full max-w-none flex-col overflow-hidden border-0 bg-card p-0 text-card-foreground shadow-lg backdrop:bg-overlay open:flex sm:h-[calc(100dvh-3rem)] sm:max-h-[calc(100dvh-3rem)] sm:w-[calc(100%-3rem)] sm:rounded-lg short:h-dvh! short:max-h-dvh! short:w-full! short:rounded-none!">
     <header className="flex shrink-0 items-center gap-2 border-b py-2 pl-4 pr-2 short:py-0.5 sm:gap-3 sm:py-3 sm:pl-5 sm:pr-4">
       <div className="min-w-0 flex-1"><h2 ref={heading} id="document-title" tabIndex={-1} className="truncate text-[15px] font-semibold leading-[22px] outline-none">{title}</h2>

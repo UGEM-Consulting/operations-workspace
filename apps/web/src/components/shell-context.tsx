@@ -1,11 +1,12 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import { usePathname, useSelectedLayoutSegments } from 'next/navigation';
+import type { Crumb } from '@/lib/navigation';
 import { comesBack, confirmOnce, guardLeaving, leftRecently, mayLeave, wasAsked } from './back-guard';
 
 /** Return false to keep the person on the page (for example to confirm discarding unsaved changes). */
 export type LeaveGuard = (href: string) => boolean;
-interface ShellState { pageLabel: string | null; setPageLabel: (label: string | null, path?: string) => void; mayLeave: (href: string) => boolean;
+interface ShellState { pageLabel: string | null; /** The record a page below it belongs to. */ pageParent: Crumb | null; setPageLabel: (label: string | null, path?: string, parent?: Crumb) => void; mayLeave: (href: string) => boolean;
   /** The page's path: while an IT task's window is open, the page behind it (the address is the task's). */ page: string;
   windowOpen: boolean; setWindowOpen: (open: boolean) => void; /** Where the window is drawn: beside the page, which is inert meanwhile. */ windowHost: HTMLElement | null; setWindowHost: (host: HTMLElement | null) => void;
   /** Co-driver open over the window: Esc closes it before the window. */ closeFirstRef: RefObject<(() => void) | null> }
@@ -14,7 +15,7 @@ const ShellContext = createContext<ShellState | null>(null);
 export const TaskWindowContext = createContext<{ title: HTMLElement | null; tools: HTMLElement | null; says: HTMLElement | null; phone: boolean; saving: boolean; setSaves: Dispatch<SetStateAction<number>> } | null>(null);
 
 export function ShellProvider({ children }: { children: ReactNode }) {
-  const [label, setLabel] = useState<{ path: string; label: string | null } | null>(null);
+  const [label, setLabel] = useState<{ path: string; label: string | null; parent?: Crumb } | null>(null);
   const pathname = usePathname();
   const [windowOpen, setWindowOpen] = useState(false), [windowHost, setWindowHost] = useState<HTMLElement | null>(null), closeFirstRef = useRef<(() => void) | null>(null);
   // The router's own answer for the page behind a window, right after Back too. This provider is in the workspace's layout, whose
@@ -22,12 +23,12 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const behind = '/' + useSelectedLayoutSegments().filter(segment => !segment.startsWith('(')).join('/');
   const page = windowOpen ? behind : pathname;
   // A label belongs to the page that set it, so it never leaks into the next page's breadcrumbs.
-  const pageLabel = label?.path === page ? label.label : null;
-  const setPageLabel = useCallback((next: string | null, path = window.location.pathname) => setLabel(previous => {
-    return previous?.path === path && previous.label === next ? previous : { path, label: next };
+  const pageLabel = label?.path === page ? label.label : null, pageParent = label?.path === page ? label.parent ?? null : null;
+  const setPageLabel = useCallback((next: string | null, path = window.location.pathname, parent?: Crumb) => setLabel(previous => {
+    return previous?.path === path && previous.label === next && previous.parent?.href === parent?.href && previous.parent?.label === parent?.label ? previous : { path, label: next, parent };
   }), []);
   // Every guard on the page lives in back-guard.ts, so links, Back and code that navigates ask them in one order.
-  const value = useMemo(() => ({ pageLabel, setPageLabel, mayLeave, page, windowOpen, setWindowOpen, windowHost, setWindowHost, closeFirstRef }), [pageLabel, setPageLabel, page, windowOpen, windowHost]);
+  const value = useMemo(() => ({ pageLabel, pageParent, setPageLabel, mayLeave, page, windowOpen, setWindowOpen, windowHost, setWindowHost, closeFirstRef }), [pageLabel, pageParent, setPageLabel, page, windowOpen, windowHost]);
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }
 export function useShell() {
@@ -40,11 +41,12 @@ export function useShell() {
  * before the browser paints, so a client navigation never shows the generic label first; the shell leaves the crumb
  * blank until hydration for the same reason.
  */
-export function PageCrumb({ label }: { label: string }) {
+export function PageCrumb({ label, parent }: { label: string; /** The record this page is under, as a link before it. */ parent?: { label: string; href: string } }) {
   const { setPageLabel, page } = useShell();
   // In a window the breadcrumbs stay the page's behind it.
   const inWindow = useContext(TaskWindowContext) !== null;
-  useLayoutEffect(() => { if (inWindow) return; setPageLabel(label, page); return () => setPageLabel(null, page); }, [inWindow, label, page, setPageLabel]);
+  const parentLabel = parent?.label, parentHref = parent?.href;
+  useLayoutEffect(() => { if (inWindow) return; setPageLabel(label, page, parentLabel ? { label: parentLabel, href: parentHref } : undefined); return () => setPageLabel(null, page); }, [inWindow, label, page, parentLabel, parentHref, setPageLabel]);
   return null;
 }
 /** Keeps an IT task's window open while something saves; nothing outside it. A Dialog does it by itself with its busy. */

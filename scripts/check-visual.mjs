@@ -50,7 +50,7 @@ function stagingAccounts() {
 const accounts = STAGING ? stagingAccounts() : {};
 // Which staging account plays each demo role.
 const STAGE_ACCOUNT = { SYSTEM_ADMIN: 'SYSTEM_ADMIN', GENERAL_MANAGER: 'GENERAL_MANAGER', DISPATCHER_MANAGER: 'DISPATCH_MANAGER', IT_SPECIALIST: 'IT_SPECIALIST',
-  SAFETY_MANAGER: 'SAFETY_MANAGER', SAFETY_STAFF: 'SAFETY_STAFF1', TEAM_LEAD: 'TEAM_LEAD', INSURANCE_CLAIMS_MANAGER: 'CLAIMS_MANAGER' };
+  SAFETY_MANAGER: 'SAFETY_MANAGER', SAFETY_STAFF: 'SAFETY_STAFF1', TEAM_LEAD: 'TEAM_LEAD', INSURANCE_CLAIMS_MANAGER: 'CLAIMS_MANAGER', RECOVERY_MANAGER: 'RECOVERY_MANAGER' };
 const screenshots = !STAGING || process.env.VISUAL_SCREENSHOTS === '1';
 const out = process.env.VISUAL_OUT ?? join(root, '.visual-check');
 const update = process.argv.includes('--update');

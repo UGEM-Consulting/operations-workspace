@@ -42,7 +42,7 @@ import { GroupChangeAlert, readyMain, RoadReadyCard } from './road-ready';
 import { driverEventActor, driverEventTitle } from './driver-events';
 import { CLEARANCE_ITEMS, CLOSED, consentLabels, DECIDING, documentLabels, driverBadge, driverTypes, fieldLabels, license, OWNABLE, screeningChecks, testReasons, WITHDRAWABLE, type DocumentKind, type DriverEventRow, type DriverProfile, type DriverStatus,
   type AccidentToRecord, type RenewalKind, type RenewalScan, type SafetyPeople, type SafetyPerson } from './types';
-import { phoneLabel } from '@/lib/phone';
+import { phoneLabel, telHref } from '@/lib/phone';
 
 // Where a Safety lead still matters: until the driver is sent for a decision.
 const SCREENED: DriverStatus[] = ['LEAD', 'APPLYING', 'SCREENING'];
@@ -265,7 +265,7 @@ export function DriverProfileView({ driver, people, screener, decider, owns, las
           ...(assignment.trailer ? [{ label: 'Trailer', value: assignment.trailer }] : []), { label: 'Since', value: <LocalTime iso={assignment.startedAt} format="date" /> }]} />
           : <p className="text-sm text-muted-foreground">Waiting for Dispatch to assign an MC and a dispatcher.</p>}</CardBody>
       </Card>}
-        <Card><CardHeader title="Contact" /><CardBody><DescriptionList layout="rows" items={[{ label: 'Phone', value: driver.phone ? <a className="underline-offset-4 hover:underline" href={`tel:${driver.phone}`}>{phoneLabel(driver.phone)}</a> : null, emptyLabel: 'Not recorded' },
+        <Card><CardHeader title="Contact" /><CardBody><DescriptionList layout="rows" items={[{ label: 'Phone', value: driver.phone ? <a className="underline-offset-4 hover:underline" href={telHref(driver.phone)}>{phoneLabel(driver.phone)}</a> : null, emptyLabel: 'Not recorded' },
           { label: 'Email', value: emailLabel(driver.email), emptyLabel: 'Not recorded' }]} /></CardBody></Card>
       </div>
       <div className="order-3 min-w-0 space-y-6 xl:order-none xl:col-start-2 xl:row-start-2">

@@ -20,6 +20,8 @@ const securityHeaders = [
 const demoBuild = process.env.DEMO_MODE === '1' && process.env.NODE_ENV !== 'production';
 const config: NextConfig = {
  poweredByHeader: false,
+ // The demo's map is a still drawing, so nothing reaches the network; every other build is without it. DEMO_REAL_MAP=1 is only for working on the real one.
+ env: { NEXT_PUBLIC_STILL_MAP: demoBuild && process.env.DEMO_REAL_MAP !== '1' ? '1' : '' },
  // The visual check (scripts/check-visual.mjs) runs the demo with Turbopack, which needs less memory, and opens every page for
  // several roles: without onDemandEntries the server drops a page 60 seconds after its last visit and compiles it again.
  // The webpack replacement below isn't lost: it only applies when this is not the demo.

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { telHref } from '@/lib/phone';
 import { requirePage } from '@/lib/auth';
 import { Alert } from '@/components/ui/alert';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
@@ -82,7 +83,7 @@ export default async function ViewDriverPage({ params }: { params: Promise<{ id:
           { label: 'Unit', value: driver.work.unit ? `${driver.work.unit}${driver.work.unitKind ? ` · ${UNIT[driver.work.unitKind] ?? driver.work.unitKind}` : ''}${driver.work.trailer ? `, trailer ${driver.work.trailer}` : ''}` : '—' },
           { label: 'Dispatcher', value: `${driver.work.dispatcher} · ${driver.work.mc}` }, { label: 'Since', value: <LocalTime iso={driver.work.startedAt} format="date" /> }]} />
           : <p className="text-sm text-muted-foreground">Not assigned to a dispatcher.</p>}</CardBody></Card>
-        <Card><CardHeader title="Contact" /><CardBody><DescriptionList layout="rows" stacked items={[{ label: 'Phone', value: <a href={`tel:${driver.phone.replace(/[^\d+]/g, '')}`} className="hover:underline">{driver.phone}</a> },
+        <Card><CardHeader title="Contact" /><CardBody><DescriptionList layout="rows" stacked items={[{ label: 'Phone', value: <a href={telHref(driver.phone)} className="hover:underline">{driver.phone}</a> },
           ...(driver.paperFile?.hiredOn ? [{ label: 'Hired on', value: day(driver.paperFile.hiredOn) }] : driver.clearedAt ? [{ label: 'Cleared', value: <LocalTime iso={driver.clearedAt} format="date" /> }] : [])]} /></CardBody></Card>
         <LookNote>The application, SSN, reports, test results and notes stay with Safety.{driver.withFiles ? '' : ' So do the scans.'}</LookNote>
         <p className="text-sm"><Link href="/view/safety/drivers" className="font-medium text-primary hover:underline">Back to Drivers</Link></p>

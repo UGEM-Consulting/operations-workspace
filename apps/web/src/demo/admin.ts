@@ -51,6 +51,7 @@ export function telegramGroups(): TelegramData {
     linkedAt: at(-60 + n), linkedBy: staffName('admin'), lastMessageAt: at(-n % 3, -2), lostAt: n === 7 ? at(-4) : null });
   return { available: true, botUsername: 'ugem_demo_bot', teams: TEAMS.map(team => ({ id: team.id, name: team.name })),
     groups: [group(1, 'UGEM IT', 'IT'), group(2, 'Safety team', 'SAFETY'), group(3, 'Dispatch managers', 'DISPATCH_MANAGERS'), group(4, 'Onboarding and offboarding', 'ONBOARDING'),
+      group(9, 'Load recovery', 'LOAD_RECOVERY'),
       ...TEAMS.filter(team => team.telegram).map((team, index) => group(5 + index, team.telegram!, 'TEAM', team))],
     routes: [
       { alert: 'REVIEW_WAITING', label: 'An application is waiting for review', people: 'Its manager', group: 'Dispatch managers', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'PEOPLE', groupLinked: true },
@@ -62,6 +63,7 @@ export function telegramGroups(): TelegramData {
       { alert: 'IT_OVERDUE_GM', label: 'Removals a full day overdue (each business morning)', people: 'Every GM', group: 'IT', choices: ['PEOPLE'], sendTo: 'PEOPLE', groupLinked: true },
       { alert: 'SAFETY_WEEKLY', label: 'Safety’s weekly summary', people: 'The Safety Director and the GM', group: 'Safety', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'PEOPLE', groupLinked: true },
       { alert: 'ONBOARDING_UPDATES', label: 'Onboarding and offboarding updates', people: null, group: 'Onboarding and offboarding', choices: ['GROUP'], sendTo: 'GROUP', groupLinked: true },
+      { alert: 'LOAD_RECOVERY', label: 'New load recovery, or its load is delivered or not', people: 'Every recovery manager', group: 'Load recovery', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'GROUP', groupLinked: true },
     ] };
 }
 

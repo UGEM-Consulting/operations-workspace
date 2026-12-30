@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { EntityManager } from 'typeorm';
 import { IT_ALERT_RECIPIENTS_SQL } from '../users/user.entity';
-import { alertTargets, queueGroupAlert, type GroupAlertKind } from './groups';
+import { alertTargets, HELP_PURPOSES_SQL, queueGroupAlert, type GroupAlertKind } from './groups';
 import { addBusinessHours, businessDaysPassed, inBusinessHours } from './help-hours';
 import { reserveHelpSort } from './claude';
 import { maskText } from './keywords';
@@ -200,7 +200,7 @@ export async function helpIntake(q: Q, message: TelegramMessage, botUsername: st
   }
   let group: Group | null = null;
   if (!isPrivate) {
-    [group] = await q.query(`SELECT id, purpose FROM telegram_groups WHERE "chatId" = $1 AND "unlinkedAt" IS NULL AND "lostAt" IS NULL AND "helpOn"`, [chatId]);
+    [group] = await q.query(`SELECT id, purpose FROM telegram_groups WHERE "chatId" = $1 AND "unlinkedAt" IS NULL AND "lostAt" IS NULL AND "helpOn" AND purpose IN ${HELP_PURPOSES_SQL}`, [chatId]);
     // Replies to tickets already open here still count after /it is turned off; only new requests need it on.
     if (!group && command) return done([{ op: 'send', chatId, threadId: threadOf(message), replyTo: message.message_id, text: 'IT help requests aren’t turned on in this group. Ask IT or your manager.' }]);
   }
@@ -470,7 +470,7 @@ async function mentionIntake(q: Q, message: TelegramMessage, text: string, teleg
   const accounts = [...(message.entities ?? []), ...(message.caption_entities ?? [])].filter(entity => entity.type === 'text_mention' && entity.user?.id).map(entity => String(entity.user!.id));
   if (!handles.length && !accounts.length) return NONE;
   const chatId = String(message.chat.id);
-  const [group]: Group[] = await q.query(`SELECT id, purpose FROM telegram_groups WHERE "chatId" = $1 AND "unlinkedAt" IS NULL AND "lostAt" IS NULL AND "helpOn"`, [chatId]);
+  const [group]: Group[] = await q.query(`SELECT id, purpose FROM telegram_groups WHERE "chatId" = $1 AND "unlinkedAt" IS NULL AND "lostAt" IS NULL AND "helpOn" AND purpose IN ${HELP_PURPOSES_SQL}`, [chatId]);
   if (!group) return NONE;
   const set = await settings(q);
   if (!set.mentionsOn) return NONE;

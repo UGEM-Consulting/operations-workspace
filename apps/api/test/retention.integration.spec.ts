@@ -100,6 +100,13 @@ integration('Keeping records (disposable PostgreSQL)', () => {
     await managerAgent.get('/api/retention').set(headers).expect(403);
   });
 
+  it('removes a load recovery’s unsaved estimate each hour, though deleting is off (section 98)', async () => {
+    await db.query(`DELETE FROM load_recoveries`);
+    const [mc] = await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Northwind Freight', 'northwind freight') RETURNING id`), [{ id }] = await db.query(`INSERT INTO load_recoveries (status, problem, "stoppedAt", "mcId") VALUES ('FINDING', 'TRUCK', 'Lincoln, NE', $1) RETURNING id`, [mc.id]);
+    for (const hours of [1, 25]) await db.query(`INSERT INTO load_recovery_estimates ("recoveryId", "fromPlace", "toPlace", found, "drivenMiles", "createdAt") VALUES ($1, 'Omaha, NE', 'Lincoln, NE', '[]', $2::int, now() - $2::int * interval '1 hour')`, [id, hours]);
+    await app.get(RetentionService).tick(); expect(await db.query('SELECT "drivenMiles" FROM load_recovery_estimates')).toEqual([{ drivenMiles: 1 }]); await db.query('DELETE FROM load_recoveries');
+  });
+
   it('mentions backup copies only once a nightly copy has worked (section 97)', async () => {
     const inCopies = async () => (await agent.get('/api/retention').set(headers).expect(200)).body.inCopies;
     await db.query(`DELETE FROM job_runs WHERE job = 'DATABASE_COPY'`);

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { telHref } from '@/lib/phone';
 import { Mail, Phone, Send } from 'lucide-react';
 import { requirePage } from '@/lib/auth';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
@@ -29,7 +30,6 @@ const BASE = '/view/dispatch/dispatchers';
 const day = (value: string) => <LocalTime iso={middayIso(value)} format="date" />;
 const PROVIDER: Record<string, string> = { DAT: 'DAT', TRUCKSTOP: 'Truckstop' };
 const UNIT: Record<string, string> = { SEMI: 'Semi truck', PICKUP: 'Pickup', TRAILER: 'Trailer' };
-const tel = (number: string) => `tel:${number.replace(/[^\d+]/g, '')}`;
 
 /** One work contact: icon, the value (calls, writes or opens Telegram) and its copy button. */
 function ContactLine({ icon: Icon, href, text, copy, label, external }: { icon: typeof Phone; href: string; text: React.ReactNode; copy: string; label: string; external?: boolean }) {
@@ -64,7 +64,7 @@ export default async function ViewDispatcherPage({ params, searchParams }: { par
     ...(member.helpers?.length ? [{ label: 'Helped by', value: member.helpers.map(helper => `${helper.name} (${supportName(helper).toLowerCase()}${helper.wholeTeam ? ', whole team' : ''})`).join(', ') }] : []),
   ];
   const contacts = <Card><CardHeader title="Work contacts" /><CardBody><DescriptionList layout="rows" items={[
-    { label: 'RingCentral', value: c.number ? <ContactLine icon={Phone} href={tel(c.number)} text={<>{c.number}{c.extension && <span className="text-muted-foreground"> ext {c.extension}</span>}</>} copy={c.extension ? `${c.number} ext ${c.extension}` : c.number} label="number" />
+    { label: 'RingCentral', value: c.number ? <ContactLine icon={Phone} href={telHref(c.number)} text={<>{c.number}{c.extension && <span className="text-muted-foreground"> ext {c.extension}</span>}</>} copy={c.extension ? `${c.number} ext ${c.extension}` : c.number} label="number" />
       : <span className="text-muted-foreground">No number recorded</span> },
     { label: 'Company email', value: c.email ? <ContactLine icon={Mail} href={`mailto:${c.email}`} text={c.email} copy={c.email} label="email" /> : <span className="text-muted-foreground">No email recorded</span> },
     { label: 'Telegram', value: c.telegram ? <ContactLine icon={Send} href={`https://t.me/${encodeURIComponent(c.telegram.slice(1))}`} text={c.telegram} copy={c.telegram} label="Telegram" external /> : <span className="text-muted-foreground">Not recorded</span> },

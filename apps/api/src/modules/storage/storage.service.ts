@@ -15,6 +15,8 @@ const KEYS = [
  `photos/${U}/${U}\\.jpg`, `documents/${U}\\.pdf`, `drivers/${U}/${U}\\.pdf`, `driver-reports/${U}/${U}\\.pdf`, `driver-consents/${U}\\.pdf`,
  // Section 50: company documents per MC, policy declarations and claim files.
  `company-documents/mcs/${U}/(mc-certificate|w9|coi|noa)/${U}\\.pdf`, `insurance/policies/${U}/${U}\\.pdf`, `claims/${U}/(photos|files)/${U}\\.(jpg|pdf)`,
+ // Section 98: receipts of a load recovery's costs.
+ `load-recoveries/${U}/receipts/${U}\\.pdf`,
  // Section 54: videos of a claim, and of a claim report once someone played one (named by the report file's id, so it follows a move).
  `claims/${U}/videos/${U}\\.(mp4|mov)`, `claim-reports/videos/${U}\\.(mp4|mov)`, `claim-reports/photos/${U}\\.jpg`,
  // Layout 2.
@@ -171,7 +173,7 @@ export class StorageService {
     catch { /* logged by run() */ }
   }
   /** Stored objects under a prefix and when each was stored. Only API-generated keys are returned; anything else is never touched. */
-  async list(prefix: 'drivers/' | 'driver-reports/' | 'driver-consents/' | 'company-documents/driver-consents/' | 'company-documents/notice-letters/' | 'members/' | 'units/' | 'truck-owners/' | 'company-documents/mcs/' | 'insurance/policies/' | 'claims/' | 'claim-reports/'): Promise<{ key: string; storedAt: Date }[]> {
+  async list(prefix: 'drivers/' | 'driver-reports/' | 'driver-consents/' | 'company-documents/driver-consents/' | 'company-documents/notice-letters/' | 'members/' | 'units/' | 'truck-owners/' | 'company-documents/mcs/' | 'insurance/policies/' | 'claims/' | 'claim-reports/' | 'load-recoveries/'): Promise<{ key: string; storedAt: Date }[]> {
     const objects = await this.run('listing', async () => {
       if (!this.directory) return (await (await this.gcs()).getFiles({ prefix, autoPaginate: true }))[0].map(file => ({ key: file.name, storedAt: new Date(String(file.metadata.timeCreated)) }));
       const root = join(this.directory, prefix);
@@ -220,6 +222,8 @@ export const unitFileKey = (file: { id: string; kind: string; unitId: string }) 
 export const mcDocumentKey = (doc: { id: string; kind: string; mcId: string }) => `company-documents/mcs/${doc.mcId}/${folder(doc.kind)}/${doc.id}.pdf`;
 /** insurance/policies/<policy>/<file>.pdf (section 50) */
 export const policyFileKey = (policy: { id: string; fileId: string }) => `insurance/policies/${policy.id}/${policy.fileId}.pdf`;
+/** load-recoveries/<recovery>/receipts/<receipt>.pdf (section 98) */
+export const recoveryReceiptKey = (receipt: { id: string; recoveryId: string }) => `load-recoveries/${receipt.recoveryId}/receipts/${receipt.id}.pdf`;
 /** claims/<claim>/(photos|files)/<file>.(jpg|pdf) (section 50) */
 export const claimFileKey = (file: { id: string; claimId: string; contentType: string }) => file.contentType === 'image/jpeg' ? `claims/${file.claimId}/photos/${file.id}.jpg`
  : file.contentType.startsWith('video/') ? `claims/${file.claimId}/videos/${file.id}.${videoExtension(file.contentType)}` : `claims/${file.claimId}/files/${file.id}.pdf`;

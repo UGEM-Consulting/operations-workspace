@@ -51,12 +51,12 @@ function Shell({ identity, counts, initiallyCollapsed, children }: { identity: I
   const [open, setOpen] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
   const main = useRef<HTMLElement>(null);
-  const { pageLabel, page, windowOpen, setWindowHost } = useShell();
+  const { pageLabel, pageParent, page, windowOpen, setWindowHost } = useShell();
   const guarded = useGuardedLink();
   // The server cannot know a record page's name (its PageCrumb runs in the browser), so until hydration the record
   // crumb is a blank placeholder (see Breadcrumbs) instead of announcing the generic "Details" first.
   const hydrated = useSyncExternalStore(subscribeNothing, () => true, () => false);
-  const crumbs = breadcrumbTrail(identity.navigation, page, pageLabel ?? (hydrated ? null : ' '));
+  const crumbs = breadcrumbTrail(identity.navigation, page, pageLabel ?? (hydrated ? null : ' '), pageParent);
   useEffect(() => {
     const media = window.matchMedia('(min-width: 1024px)');
     const close = () => { if (media.matches) drawer.current?.close(); };
