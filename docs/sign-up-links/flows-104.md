@@ -1,0 +1,7 @@
+## 104. A sign-up link for new staff
+**Proposed Dec 31, 2026. Nothing is built.** Rules sheet: docs/workflow/sheets/section-104-sign-up-links.md.
+
+1. **Share.** An administrator chooses the role and makes a link, without typing who it is for (SignUpLinkShareScreen). They copy the message and send it privately (SignUpLinkReadyScreen, phone SignUpLinkReadyPhoneScreen).
+2. **Sign up.** The person types their name, work email and password (SignUpLinkOpenScreen, phone SignUpLinkOpenPhoneScreen). Two passwords that don't match use nothing up (SignUpLinkMismatchScreen). The page then shows a code they send to the administrator (SignUpLinkSentScreen, phone SignUpLinkSentPhoneScreen). When sending fails, what they typed stays (SignUpLinkBusyScreen, phone SignUpLinkLostPhoneScreen). Every other case is SignUpLinkPagesScreen (phone SignUpLinkPagesPhoneScreen).
+3. **Review.** Staff accounts lists sign-ups to review and links not used yet (SignUpLinkAccountsScreen, phone SignUpLinkAccountsPhoneScreen). The administrator types the code, checks the details and approves (SignUpLinkReviewScreen, phone SignUpLinkReviewPhoneScreen) or declines (SignUpLinkDeclineScreen). A link nobody used can be cancelled (SignUpLinkCancelScreen).
+4. **Start.** The administrator sends the message that the account is ready (SignUpLinkApprovedScreen). Two-step verification follows when it is required. Every other case is SignUpLinkStatesScreen.

@@ -9,9 +9,11 @@ Screens: Design System section 104 (SignUpLink*Screen, source docs/sign-up-links
 ### How it works
 1. An administrator presses Share sign-up link, chooses the role and copies a message with the link. **No name or email is asked.**
 2. The person opens it, types their name and work email, and chooses their own password.
-3. They wait in Staff accounts as a sign-up. **They have no account yet and can't sign in.**
-4. An administrator presses Review, checks or corrects the details, and approves or declines. Approving makes the account.
-5. The workspace shows a message to send them. Their first sign-in goes on as today: two-step verification when required, then the Google offer.
+3. The page shows them **a short code**, which they send to whoever gave them the link. They have no account yet and can't sign in.
+4. The administrator presses Review in Staff accounts, types the code, checks or corrects the details, and approves or declines. Approving makes the account.
+5. The workspace shows a message to send them. They sign in with their own password, and set up two-step verification when it is required. Google can be connected later, in Account security.
+
+The button Add staff member becomes **Add by hand**, and its window is titled Add a staff member by hand.
 
 ### Who can see and do what
 | Role | Can do |
@@ -20,100 +22,115 @@ Screens: Design System section 104 (SignUpLink*Screen, source docs/sign-up-links
 | Whoever has the link | see the role it is for, and send one sign-up |
 | Everyone else, IT, the GM and View only included | nothing (403), as for Staff accounts today |
 
-**Roles a link can be for:** every role except these, which are still added with Add by hand:
-- System administrator and General manager: too much access to start from a link.
-- Team lead: their account comes from their dispatcher record, and IT makes it.
-- View only: what they may see has to be chosen first.
+**Roles a link can be for:** Dispatch manager, Safety Director, Safety lead, Safety Manager, Insurance and claims manager, Recovery manager.
 
-The role can be changed in Review, to another role a link can be for. Also views and the load recovery tick are chosen there too, as in Add by hand.
+**Added by hand, as today:** System administrator, General manager and IT specialist (they can open or change other people's accounts), Team lead (needs a dispatcher record) and View only (what they see has to be chosen first).
+
+- **One list in the API,** beside CLAIMS_ROLES. It is checked when a link is made and again on the final role at approval (400 otherwise), and sent to the web, which shows what it is sent. A test fails until a new role is put on one side or the other.
+- Role names come from roleLabel, on /sign-up and in the messages too.
+- The role can be changed in Review, to another role on the list. Also views and Can also run load recoveries are set there, never by the person, with the same words as in the staff account window.
 
 ### States
 | State | In Staff accounts | What moves it on |
 |---|---|---|
 | Link not used yet | the role, your note, who made it and until when, with Cancel link | a sign-up, the end date, Cancel link |
-| Waiting for approval | name, email, role and since when, with Review | Approve, Decline, or 14 days |
+| Waiting for approval | name, email, role, since when and when it is deleted, with Review | Approve, Decline, or 14 days |
 | Approved | an ordinary account | final |
 | Declined, cancelled, expired | gone from the list | final. Share a new link |
 
-- **How long:** a link works for 7 days, as an applicant's invitation does **(default, confirm)**. It opens nothing by itself.
+- **How long:** a link can be used for 7 days, as an applicant's invitation can **(default, confirm)**. Once used, it keeps saying Waiting or Approved after those 7 days.
 - **One link, one sign-up.** A sent sign-up can't be changed by the person; the administrator corrects a typing mistake in Review.
-- **The Sign-ups card** is above the list, only while there is something in it: waiting ones first, oldest first.
-- **A note is optional:** "Who is it for?", seen by administrators only, to tell links apart.
+- **The Sign-ups card** is above the list, only while there is something in it: waiting ones first, oldest first, all shown. Links not used yet come after, 3 shown and the rest behind Show more.
+- **A note is optional,** seen by administrators only.
 - **Opening the page uses nothing up.** The secret is after the # in the address, which browsers and Telegram's link preview never send.
+- **Go back** in Decline returns to Review with what was typed. Closing Review with changes asks first, as every window does.
 
 ### Approving is the safety check
-The link proves only that someone had it. A person who got it by mistake could type somebody else's name and email with their own password. So:
-- Review says: "Approve only if you know this person sent it. Ask them if you're not sure."
-- Someone who opens a link that was already used is told so, and to tell their administrator if it wasn't them. A forwarded link is found out before anyone is approved.
-- Review warns when the email looks personal (gmail.com and similar) or was corrected by the administrator.
+The link proves only that someone had it. Someone who got it by mistake could type the right person's name and email with their own password, and the right person would honestly say "yes, I signed up". The code settles it:
+- **The code** has 6 letters and digits without look-alikes. The sign-up page makes it and sends it with the details, so the person still has it when the answer is lost. It is kept as an Argon2id hash. It is shown on that page only, and never again.
+- **Approve needs it.** The administrator gets it by phone, in person or in a chat they already use with the person, not from the email on the screen. After 5 wrong codes the sign-up can only be declined.
+- **No code** (page closed, or somebody else used the link): decline, and share a new link.
+- Someone who opens a link that was already used is told so, and to tell their administrator if it wasn't them.
 - An email that already has an account can't be approved. The person is never told that on their page.
 
 ### The link itself
 - 32 random bytes, written as 64 letters and digits as invitations are. Only its SHA-256 hash is stored. The address is the first WEB_ORIGIN, /sign-up. The page takes the secret out of the address bar at once, asks search engines to stay away and sends no referrer.
-- **Two public POST routes,** open and send, with the secret only in the JSON body, never in a path or a query. Each has its reviewed reason and its own exact line in the web's allowlist; the Origin, CSRF and server-secret checks stay. The other routes are System administrator only.
-- **Sending** takes no session and gives none. One transaction locks the link's row, checks it is unused and unexpired, saves the details and the password's Argon2id hash and marks it used. Two people pressing Send together: one succeeds. The link is checked before the slow password hashing.
-- **Approving** is one transaction under the user-administration lock: lock the sign-up, check it still waits, make the account through the same code as Add by hand (`UsersService.create`), remove the sign-up's details. The password is the person's own, so no change is asked at the first sign-in.
-- **Limits:** opening and sending count toward the sign-in limit, 100 from one address in 15 minutes, and 10 sends for one link in 15 minutes.
+- **Two public POST routes,** sign-up/open and sign-up/send, in a controller of their own, with the secret only in the JSON body. Each has its reviewed reason and its own exact line in the web's allowlist; the Origin, CSRF and server-secret checks stay. Everything else is under users/sign-ups, System administrator only, which the emergency administrator may already use.
+- **Sending** takes no session and gives none. In order: check the link without a lock, hash the password and the code, then one short transaction that locks the row, checks again that it is unused and unexpired, and saves. Two people pressing Send together: one succeeds.
+- **Approving** is one transaction inside AdministratorChanges.run: the administration lock, then the sign-up's row, checked again. **The part of UsersService.create that makes the account moves into one shared function** that takes a ready password hash and whether a password change is asked. Add by hand and Approve both use it. No change is asked here: the password is the person's own.
+- Sharing, cancelling and declining take the same lock, which checks that the administrator still is one.
+- **Limits of its own,** never the staff sign-in's: 100 opens and 20 sends from one address in 15 minutes, 10 sends for one link, and 60 sends a minute in all.
 
 ### Refused, and why
 | When | What the person sees |
 |---|---|
-| Their sign-up waits | "Waiting for approval." If you didn't send it, tell your administrator now |
-| It was approved | "You're approved." Go to sign in. If you didn't sign up, tell your administrator now |
+| Their sign-up waits | "Waiting for approval." Send your code; if it wasn't you or you lost the code, tell them now |
+| It was approved | "This sign-up is approved." Sign in with the email in your administrator's message |
 | Expired, cancelled, declined, unknown | "This link doesn't work any more." One answer for all, and never a name. Ask for a new one |
 | Part of the link is missing, or the page was refreshed | "Open the whole link again", from the message |
 | A password too short, two that don't match, a missing name or email | said on the field; nothing is used up |
-| Too many tries | "Try again in 15 minutes. Your link still works." |
-| The workspace is being updated or can't be reached | "Not ready yet. Your link still works. Try again in a few minutes." |
-| The answer was lost while sending | "We don't know if it was sent." Open the link again: it says if your sign-up is waiting |
+| Too many tries, or the workspace is being updated or can't be reached | on opening, a page with Try again. **On sending, a line above the button, and everything typed stays** |
+| The answer was lost while sending | "We don't know if it was sent." Check if it was sent asks again: if it was, the code is shown; if not, the form is still there to send |
 
 | When | What the administrator sees |
 |---|---|
+| The code is wrong | 409 on the code, with the tries left |
 | Another administrator approved or declined it first | 409 "Sam Reed already approved this." Reload |
 | The link was used while you pressed Cancel link | 409 "Someone has just signed up with it." Reload to review |
-| The email has an account | 409, on the email field: "Taylor Brooks already has an account with this email." Correct it or decline |
+| The email has an active account | 409, on the email: correct it or decline |
+| The email has an inactive account | 409, on the email: decline, then make that account active again, with a button to it |
 | The answer was lost while sharing | "We don't know if it worked." If a link was made it can't be shown again: cancel it and share a new one |
-| The answer was lost while approving | "We don't know if it worked." Reload to see |
+| The answer was lost while approving | "We don't know if it worked." Reload; if they are in the list, tell them they can sign in |
+
+### Keyboard and screen readers
+- When /sign-up changes to another state, focus goes to its heading. Checking your link… is a status line. A field error takes focus to its field.
+- Review opens with focus on its title. What it says about the link and the code is read with it. A changed email is said as a status line under the field.
+- After Approve, Decline or Cancel link, focus goes to the Sign-ups heading, or to Staff accounts when the card is gone. "Sign-up declined" and "Link cancelled" are said in a toast.
+- The sign-up fields can be filled in by a phone or a password manager: given-name, family-name, username, new-password.
+- Leaving asks first while the form is partly filled in, while a code isn't copied, and while an administrator's link isn't copied.
 
 ### Kept, and never kept
-- **One row for each link:** the hash, role, note, who made it and when, until when, and once used the name, email and password hash.
-- **Name, email, note and password hash are deleted** when the sign-up is approved (they are the account's then), declined, or not decided in 14 days. The daily clean-up does the last one. A finished row (role, who, when, how it ended) is deleted after 90 days.
-- **Security history:** Account created gains "from a sign-up link", with who shared it and who approved it. A link or a declined sign-up has no account, so it has no row there.
-- **Never** stored, logged or sent anywhere by the workspace: the link, its secret or a password. An uncopied link asks before you leave, as a password does today.
-- Nothing goes to Claude, Google or email.
+- **One row for each link:** the hash, role, note, who made it and when, until when. Once used: the name, email, password hash and code hash.
+- **The name, email, note, password hash and code hash are deleted when the link ends:** approved (they are the account's then), declined, cancelled, expired, or not decided in 14 days.
+- **What stays for 14 days more** is the link's hash, the role, who, when and how it ended, so an old link can still say "approved" and a second administrator is told who decided. Then the row is deleted.
+- **The clean-up** is a step in the hourly RetentionService.tick, beside removeUnsavedEstimates, whether deleting in Keeping records is on or off. The list and Approve check the 14 days themselves, so a late run changes nothing.
+- **Security history:** Link shared, Link cancelled and Sign-up declined, under the administrator who did it, with the role only. Account created gains "from a sign-up link", with who shared it and who approved it, as account ids.
+- **Never** stored, logged or sent anywhere by the workspace: the link, its secret, the code or a password. The help bot treats a message with a sign-up link as it treats a password: deleted where it can, never kept, with its own reply ("That was a sign-up link. Ask the administrator to cancel it and share a new one").
+- **Nothing goes to Claude, Google or email.** Names of waiting sign-ups join the names hidden from Claude (knownNames, through typedNames). The Needs you row isn't part of the morning plan.
+- Backup copies can hold these details for about 6 months, as for every deleted record.
 
 ### Messages and alerts
-- **Slice 1:** administrators see waiting sign-ups in Needs you on their home page, and as a count beside Staff accounts in the menu.
-- **Slice 2:** a Telegram message to the administrator who shared the link, or to every everyday administrator when that person is off: "Someone signed up with your link. Review it in Staff accounts." It names nobody.
+- The person's code is the notice: they send it to the administrator who gave them the link.
+- **Slice 2:** administrators also see waiting sign-ups in Needs you on their home page, urgent in the last 3 days, and as a count beside Staff accounts in the menu. Both use one count, from an administrator-only route. Unused links aren't counted.
+- **No Telegram message (choice 5).** It would need a new alert kind, a second migration and a quiet time for the deploy.
 - **Emailing isn't authorized** and isn't here: the administrator sends the link and the approval message themselves.
 
 ### Migration and rollback
-- **Slice 1:** one additive table, staff_sign_ups. The rollback refuses while a sign-up waits. Links that aren't used yet stop working.
-- **Slice 2:** a new alert kind, STAFF_SIGN_UP, in the deliveries' check. Its rollback refuses while such an alert exists.
+One additive table, staff_sign_ups, with a unique index on the link's hash. The rollback locks the table and refuses while it holds any row. Security history needs no migration: its kinds have no list in the database.
 
 ### During the deploy
-- **The API goes first.** A newer web with an older API gets no sign-ups in its answer and hides the button and the card. A link opened then says "Not ready yet"; that comes only from the older API's missing route, because the newer API gives each refusal its own reason.
-- An older web shows no sign-ups. They wait until it is updated.
-- **Slice 2 needs a quiet time:** an older API could send the new alert as a blank message.
+- **The API goes first.** GET /users keeps its shape, because three pages read it; sign-ups have their own route. When that route is missing (an older API) the web hides the button, the card, the Needs you row and the count. Any other failure is shown as an error, never as an empty list.
+- A link opened while the API is older says "Not ready yet"; that comes only from the missing route, because the newer API gives each refusal its own reason.
+- An older web shows no sign-ups. They wait until it is updated. An older API shows the new history rows as Recorded.
 
 ### Live demo
-One link not used yet and two sign-ups waiting, one with a personal email. /sign-up shows the form for a made-up role.
+One link not used yet and two sign-ups waiting. /sign-up shows the form for a made-up role, and any code is right.
 
 ### Not included
 - One link for many people, bulk approval, and emailing or texting a link.
-- Checking the email with a code (choice 3).
+- Checking the email with a code sent to it (choice 3).
 - A link for setting a new password, or for the first password of someone added by hand: both stay as they are today.
-- Showing a link again. Applicants' and drivers' links, which stay as they are.
+- Showing a link or a code again. Applicants' and drivers' links, which stay as they are.
 
 ### Slices
-1. **Sign up and approve** (3 days): the table, /sign-up, Share sign-up link, the Sign-ups card, Review, Needs you and the count, the demo.
-2. **The Telegram message** (1 day).
+1. **Sign up and approve,** in two parts, each through review, dev and staging on its own. 1a (3 days): the table, sharing and cancelling, /sign-up with the code, the clean-up, the help bot and masking rules; Share sign-up link stays hidden until 1b. 1b (3 days): the Sign-ups card, Review, approving and declining, history, the demo.
+2. **Needs you and the count** (1 day).
 
 Section 102 (on dev) changes the same Staff accounts window. Build after it is on main, from the newest dev.
 
 ### Decisions
-1. An administrator approves each sign-up. **Default: yes.** Without it, anyone the link is forwarded to gets in.
+1. An administrator approves each sign-up, with the person's code. **Default: yes.** Without approval, anyone the link is forwarded to gets in. Without the code, the administrator can approve a stranger who typed the right name.
 2. How long a link works. **Default: 7 days.** Or 3 days.
-3. The workspace emails a code to check that the email is really theirs. **Default: no.** It needs your authorization, and a new person may not have their work mailbox yet. Approving does this check instead.
-4. Which roles a link can't be for. **Default: administrator, GM, team lead and View only.**
-5. A Telegram message when someone signs up. **Default: yes, slice 2.**
+3. The workspace also emails a code to check the email is theirs. **Default: no.** It needs your authorization, and a new person may not have their work mailbox yet.
+4. Roles that are still added by hand. **Default: administrator, GM, IT specialist, team lead and View only.** IT can make other people's accounts, so a mistake there costs most.
+5. A Telegram message when someone signs up. **Default: no.** The person sends you their code, and Needs you shows who waits.
