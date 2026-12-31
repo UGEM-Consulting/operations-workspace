@@ -77,7 +77,7 @@ export function PriceMilesDialog({ row, stretch, route: saved, had, later, last,
 /** Add a driver you asked, and Record answer or Edit answer on one: the same fields, the answer first when it is what changes. */
 export function AskedDriverDialog({ row, options, offer, driver, onSaved, ...ways }: Ways & { options: RecoveryOptions; offer: Offer | null; driver?: RecoveryDriver }) {
   const fields = ['driverName', 'truckNumber', 'truckType', 'mcId', 'phone', 'place', 'emptyMiles', 'answer', 'pay'], [busy, look] = useBusy(row.id, driver), [empty, setEmpty] = useState(String(driver?.emptyMiles ?? ''));
-  const estimate = useEstimate(row.id, 'EMPTY', [{ name: 'place', label: 'Where are they now?' }], driver?.emptyEstimate, { place: driver?.place ?? '' }), { live } = estimate;
+  const estimate = useEstimate(row.id, 'EMPTY', [{ name: 'place', label: 'Where is this driver now?' }], driver?.emptyEstimate, { place: driver?.place ?? '' }), { live } = estimate;
   const left = [row.numberLabel, offer && `${milesWords(offer.milesLeft)} left. Pay by miles is ${money(offer.payCents)}.`].filter(Boolean).join(' · ');
   return <AskDialog {...ways} title={driver ? `${driver.name ?? 'The driver'}’s answer` : 'Add a driver you asked'} size="md" changed={estimate.filled} description={left} submit={driver ? 'Save' : 'Add driver'} sending="Saving…" check={askedProblems}
     onTyped={values => { look(values); estimate.typed(values); }}
@@ -93,12 +93,12 @@ export function AskedDriverDialog({ row, options, offer, driver, onSaved, ...way
         </div>
         <div className={PAIR}>
           <Select name="mcId" label="MC" width="full" placeholder="Choose the MC" defaultValue={driver?.mcId ?? ''} options={withOwn(options.mcs, driver?.mcId, driver?.mc)} error={errors.mcId} required />
-          <Input name="phone" label="Phone" type="tel" width="full" defaultValue={driver?.phone ?? ''} error={errors.phone} maxLength={40} autoComplete="off" required />
+          <Input name="phone" label="Phone" type="tel" optional width="full" defaultValue={driver?.phone ?? ''} error={errors.phone} maxLength={40} autoComplete="off" />
         </div>
       </div>;
       const where = <div key="where" className="space-y-4"><div className={PAIR}>
-        <Input name="place" label="Where are they now?" optional width="full" hint="City only, like Omaha, NE." defaultValue={driver?.place ?? ''} error={errors.place ?? estimate.wrong.place} maxLength={60} autoComplete="off" />
-        <Input name="emptyMiles" label="Empty miles to the load" optional width="full" hint={live && empty === String(live.drivenMiles) ? 'Estimated by map. You can change it.' : 'The closest driver shows first.'} inputMode="numeric" value={empty} onChange={event => setEmpty(event.target.value)} error={errors.emptyMiles} maxLength={7} autoComplete="off" />
+        <Input name="place" label="Where is this driver now?" optional width="full" hint="City only, like Omaha, NE." defaultValue={driver?.place ?? ''} error={errors.place ?? estimate.wrong.place} maxLength={60} autoComplete="off" />
+        <Input name="emptyMiles" label="Empty miles to the load" optional width="full" hint={live && empty === String(live.drivenMiles) ? 'Estimated by map. You can change it.' : 'Press Estimate miles, or type them.'} inputMode="numeric" value={empty} onChange={event => setEmpty(event.target.value)} error={errors.emptyMiles} maxLength={7} autoComplete="off" />
       </div>
         <EstimateMiles of={estimate} onReload={ways.onReload} onPress={form => void estimate.run(form, made => (now, asked) => { if (now.emptyMiles === asked.emptyMiles) setEmpty(String(made.drivenMiles)); })}>{live && <Alert tone="info" title={`The map estimates ${milesWords(live.drivenMiles)} to the load`}><p>Places found: {live.found.join('; ')}.</p></Alert>}</EstimateMiles></div>;
       return <>{driver ? [answer, where, details] : [details, where, answer]}{busy}</>;
@@ -186,7 +186,7 @@ export function ChangeDriverDialog({ row, offer, driver, stopped, onSaved, ...wa
     onSend={async values => { await mutate(path(row, `drivers/${driver.id}/given`), 'PATCH', { version: row.version, ...textBody(values, ['phone', 'truckNumber', 'truckType', ...PAY_FIELDS]), ...(newTruck ? ticksBody(values) : {}) }); onSaved('Recovery driver saved'); }}>
     {errors => <>
       <AgreedFields row={row} name={driver.name ?? 'The driver'} offer={offer} keeps={driver.keepsPercent} pay={driver.agreedCents} expectedAt={driver.expectedAt} emptyMiles={driver.emptyMiles} emptyRate={driver.emptyRateCents ?? offer?.perMileCents} found={found} errors={errors} />
-      <Input name="phone" label="Phone" type="tel" width="full" defaultValue={driver.phone ?? ''} error={errors.phone} maxLength={40} autoComplete="off" required />
+      <Input name="phone" label="Phone" type="tel" optional width="full" defaultValue={driver.phone ?? ''} error={errors.phone} maxLength={40} autoComplete="off" />
       <div className={PAIR}>
         <Input name="truckNumber" label="Truck number" width="full" defaultValue={driver.truckNumber ?? ''} error={errors.truckNumber} maxLength={20} autoComplete="off" required />
         <Select name="truckType" label="Truck type" width="full" defaultValue={driver.truckType ?? 'SEMI'} options={TRUCK_TYPES} />

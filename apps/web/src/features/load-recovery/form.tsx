@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Plus } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -29,12 +29,15 @@ const bodyOf = (values: Values) => Object.fromEntries(Object.entries(values).map
 /** Its own MC or dispatcher stays a choice after it was archived or left. */
 export const withOwn = (list: Choice[], id?: string | null, name?: string | null) => (id && !list.some(item => item.id === id) ? [...list, { id, name: name ?? 'Not listed' }] : list).map(item => ({ value: item.id, label: item.name }));
 
+const onFocus = (changed: () => void) => { document.addEventListener('focusin', changed); document.addEventListener('focusout', changed); return () => { document.removeEventListener('focusin', changed); document.removeEventListener('focusout', changed); }; };
+/** The driver's name is being typed. */
+const useTypingName = () => useSyncExternalStore(onFocus, () => (document.activeElement as HTMLInputElement | null)?.name === 'driverName', () => false);
 /** The same load, or a driver who looks busy. Never a refusal: two brokers can use one number, and two people one name. */
 export function RecoveryWarningList({ warnings, only, inForm }: { warnings: RecoveryWarnings; /** Just the same load, or just the busy drivers: each stands in its own group of the form. */ only?: 'load' | 'busy'; /** A form being typed: New load recovery, Report a stopped load, or Edit details. */ inForm?: Mode }) {
   // The form's links open a new tab, so what was typed stays.
   const link = (id: string, label: string) => <Button asChild size="sm" variant="outline"><Link href={`/load-recovery/${id}`} {...(inForm ? { target: '_blank' } : {})}>Open {label}{inForm && <span className="sr-only"> in a new tab</span>}</Link></Button>;
-  // A driver on the same load is that load reported twice, said once.
-  const busy = warnings.busy.filter(item => !warnings.reported.some(other => other.id === item.id));
+  // A driver on the same load is that load reported twice, said once. "Sam" may be half of a name still being typed, so a guess from one word waits until the field is left.
+  const typing = useTypingName(), busy = warnings.busy.filter(item => !warnings.reported.some(other => other.id === item.id) && !(typing && item.maybeSame));
   return <>
     {only !== 'busy' && warnings.reported.map(item => <Alert key={item.id} tone="warning" title={`This load may already be reported: ${item.numberLabel}`} actions={link(item.id, item.numberLabel)}>
       <p>It has the same load number and MC. {inForm === 'new' || inForm === 'report' ? `Open it and add what you know as a note, or ${inForm === 'new' ? 'start' : 'send'} this one if it is another load.` : 'Open it to compare. If it is the same load, mark one of them as not needed.'}</p></Alert>)}

@@ -81,6 +81,7 @@ describe('load recovery words', () => {
     const busy = { id: '1', numberLabel: 'LR-0013', name: 'Drew Patel', truckNumber: '233', sameName: false, samePhone: false, sameTruck: true };
     assert.equal(busyWords(busy), 'A Truck 233 is already on LR-0013');
     assert.equal(busyWords({ ...busy, sameName: true }), 'Drew Patel is already on LR-0013');
+    assert.equal(busyWords({ ...busy, sameName: true, sameTruck: false, maybeSame: true }), 'This driver may already be on LR-0013, as Drew Patel');
   });
 });
 describe('load recovery dialogs', () => {
@@ -119,8 +120,8 @@ describe('load recovery dialogs', () => {
     assert.equal(priceMilesProblems({ ...trip, milesDriven: '800' }, true, 200, 'Sam').milesDriven, 'The miles driven must be fewer than the whole trip. Count the 200 miles driven after Sam too.');
     assert.deepEqual(Object.keys(priceMilesProblems({ ...trip, lastStoppedAt: 'Ames' }, true)), ['lastStoppedAt']);
     const jo = { driverName: 'Jo Kim', truckNumber: '#207', mcId: 'mc', phone: '(202) 555-0127', place: '', emptyMiles: '', pay: '' };
-    assert.deepEqual(askedProblems(jo), {}); assert.deepEqual(askedProblems({ ...jo, driverName: 'Jo' }), {});
-    for (const [over, field] of [[{ phone: '' }, 'phone'], [{ place: 'Omaha' }, 'place'], [{ pay: 'cash' }, 'pay'], [{ emptyMiles: '80.5' }, 'emptyMiles'], [{ driverName: 'Jo 5550127' }, 'driverName'], [{ mcId: '' }, 'mcId'], [{ truckNumber: '' }, 'truckNumber']] as [object, string][]) assert.deepEqual(Object.keys(askedProblems({ ...jo, ...over })), [field]);
+    assert.deepEqual(askedProblems(jo), {}); assert.deepEqual(askedProblems({ ...jo, driverName: 'Jo', phone: '' }), {});
+    for (const [over, field] of [[{ phone: '555' }, 'phone'], [{ place: 'Omaha' }, 'place'], [{ pay: 'cash' }, 'pay'], [{ emptyMiles: '80.5' }, 'emptyMiles'], [{ driverName: 'Jo 5550127' }, 'driverName'], [{ mcId: '' }, 'mcId'], [{ truckNumber: '' }, 'truckNumber']] as [object, string][]) assert.deepEqual(Object.keys(askedProblems({ ...jo, ...over })), [field]);
     const pay = { pay: '$3,000.00', expectedAt: '2026-12-29T07:00', emptyMiles: '', emptyRate: '' };
     assert.deepEqual(agreedProblems(pay), {}); assert.deepEqual(Object.keys(agreedProblems({ ...pay, emptyMiles: '80' })), ['emptyRate']); assert.deepEqual(agreedProblems({ ...pay, emptyMiles: '80', emptyRate: '0' }), {});
     const ticks = { hoursOk: 'on' };

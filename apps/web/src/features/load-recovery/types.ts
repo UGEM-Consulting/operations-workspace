@@ -41,7 +41,7 @@ export interface RecoveryEvent { id: string; kind: string; body: string | null; 
 export interface RecoveryWarnings {
   /** The same load is on a recovery this team lead can't open. */ elsewhere?: boolean;
   reported: { id: string; numberLabel: string }[];
-  busy: { id: string; numberLabel: string; name: string; truckNumber?: string | null; sameName: boolean; samePhone: boolean; sameTruck: boolean }[];
+  busy: { id: string; numberLabel: string; name: string; truckNumber?: string | null; sameName: boolean; /** One of the two names is a single word, and nothing else agrees: a guess. An older API leaves it out. */ maybeSame?: boolean; samePhone: boolean; sameTruck: boolean }[];
 }
 export interface RecoveryDetail { recovery: RecoveryRow; events: RecoveryEvent[]; warnings: RecoveryWarnings; /** The person reading is its recovery manager. */ mine: boolean;
   asked: RecoveryDriver[]; given: RecoveryDriver | null; /** Null once the first driver drove the rest, and when it is over. */ stretch: Stretch | null; /** Null without an estimate of where the load stopped last. */ route?: Route | null; /** Null from an older API. */ receipts?: Receipts | null; /** Null until the price and miles are in. */ offer: Offer | null; /** The first driver, while they drive on themselves. */ driving: RecoveryDriver | null; /** Who stopped after the first driver, in order. */ earlier: RecoveryDriver[];
@@ -220,6 +220,7 @@ export function eventDetail(event: RecoveryEvent): string | null {
 }
 /** Why a possibly busy driver is named: "Truck 112" or the driver, whichever is the same. */
 export function busyWords(busy: RecoveryWarnings['busy'][number]): string {
+  if (busy.maybeSame) return `This driver may already be on ${busy.numberLabel}, as ${busy.name}`;
   if (busy.sameName) return `${busy.name} is already on ${busy.numberLabel}`;
   if (busy.samePhone) return `This phone number is already on ${busy.numberLabel}, for ${busy.name}`;
   return busy.truckNumber ? `A Truck ${busy.truckNumber} is already on ${busy.numberLabel}` : `This truck number is already on ${busy.numberLabel}`;
@@ -248,7 +249,7 @@ export function priceMilesProblems(value: Record<string, string>, needed: boolea
 }
 /** One truck however it is typed: "#a7", "Truck A7" and "A7". The API compares the same way. */
 export const sameTruck = (one: string | null, other: string | null) => bare(one ?? '', 'truck').toLowerCase() === bare(other ?? '', 'truck').toLowerCase();
-export const phoneTruckProblems = (value: Record<string, string>) => only({ phone: !isPhone(value.phone) && 'Enter a phone number with 7 to 15 digits.', truckNumber: !UNIT.test(bare(value.truckNumber, 'truck')) && 'Type the truck number: up to 10 letters, digits and hyphens.' });
+export const phoneTruckProblems = (value: Record<string, string>) => only({ phone: !!value.phone && !isPhone(value.phone) && 'Enter a phone number with 7 to 15 digits.', truckNumber: !UNIT.test(bare(value.truckNumber, 'truck')) && 'Type the truck number: up to 10 letters, digits and hyphens.' });
 export const askedProblems = (value: Record<string, string>): Record<string, string> => ({ ...only({ driverName: !NAME.test(value.driverName) && DRIVER_NAME, mcId: !value.mcId && 'Choose the MC.', place: !!value.place && !isPlace(value.place) && PLACE,
   emptyMiles: !!value.emptyMiles && !isMiles(value.emptyMiles) && 'Type the empty miles in whole miles, like 80.', pay: !!value.pay && !isAmount(value.pay, 0) && 'Type the pay in dollars, like 3000 or 2,850.50.' }), ...phoneTruckProblems(value) });
 export const agreedProblems = (value: Record<string, string>): Record<string, string> => only({ pay: !isAmount(value.pay, 0) && 'Type the pay in dollars, like 3000 or 2,850.50.', expectedAt: !value.expectedAt && 'Type the day and time the driver is expected at the receiver.',
