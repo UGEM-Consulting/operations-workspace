@@ -2619,3 +2619,9 @@ Nothing is built: each row is a gap in the drawing or the rules sheet. Report: d
 | Dec 31 | S104 design | architect | scope-value | Later | S104-D-29: no date for removing the old password fields | fixed in the design |
 | Dec 31 | S104 design | accessibility | accessibility | Later | S104-D-30: password manager fields weren't mentioned | fixed in the design |
 | Dec 31 | S104 design | wording | wording | Later | S104-D-31: two lines could name the next step better | fixed in the design |
+| Dec 31 | S104 design (fixes) | security, database, privacy | missing-state | Should fix | S104-D-32: clearing a used link’s hash would have hidden the page that says it was already used | fixed in the design |
+| Dec 31 | S104 design (fixes) | architect, security | security-boundary | Should fix | S104-D-33: Sign in with Google was covered while a reset link waits, not after it ended | fixed in the design |
+| Dec 31 | S104 design (fixes) | architect, privacy | deploy-overlap | Should fix | S104-D-34: the message for a used administrator link needed its own words, so a new alert kind, against the sheet’s no quiet time | fixed in the design |
+| Dec 31 | S104 design (fixes) | accessibility, ux | wording | Should fix | S104-D-35: unsaved changes always said saving ends the link; a name change doesn’t | fixed in the design |
+| Dec 31 | S104 design (fixes) | wording | wording | Should fix | S104-D-36: the Reset window didn’t say Google sign-in stops too, and a new reset link had no title | fixed in the design |
+| Dec 31 | S104 design (fixes) | ux | design-mismatch | Should fix | S104-D-37: the message after a save had a second main button beside Add staff member | fixed in the design |

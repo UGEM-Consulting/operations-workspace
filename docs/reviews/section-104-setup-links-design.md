@@ -4,6 +4,8 @@ Dec 31, 2026. `/review-design` on the rules sheet (docs/workflow/sheets/section-
 
 **Pass 1:** no Blocker, 22 Should fix, 9 Later. All 22 were fixed in the sheet and screens, and 8 of the 9 Later points too. The rows are in docs/workflow/review-log.md (S104-D-1 to S104-D-31).
 
+**Pass 2 (the fixes only):** the same seven reviewers. 21 of the 22 were fixed and one had a gap; the fixes caused 5 new Should fix points. No Blocker. All 6 (S104-D-32 to S104-D-37) are corrected in the sheet and screens; they were small and agreed, so the building session checked them itself, with no second judge and no third pass.
+
 What changed most:
 - What an account may do while a link waits is now written down, Sign in with Google included.
 - Saving is refused when someone else is signed in in that browser, and it ends every other session.

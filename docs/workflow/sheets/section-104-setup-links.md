@@ -28,10 +28,10 @@ Screens: Design System section 104 (SetupLink*Screen, source docs/setup-links/pa
 | No link (a change to the account ended it), and no password | "No link" | New link |
 | Used, or a password was made since | no badge; Edit says when a link was used | final. A lost password is Reset password |
 
-New link is in Edit, one place, on a computer and on a phone. For someone who has signed in before, the same states say "Reset link" and "No password" (SetupLinkResetStatesScreen).
+New link is in Edit, one place, on a computer and on a phone. For someone who has signed in before, the same states say "Reset link" and "No password" (SetupLinkResetStatesScreen), and a new one is "New reset link for Taylor Brooks".
 
 - **While a link waits,** the account has no password and is marked as needing one (`mustChangePassword` true, also the safe value for an older API). Only using the link, or a password an administrator makes, ends that. "No link" shows only while there is no password.
-- **Sign in with Google can't get past a reset:** while a reset link waits it answers "Use the link you were sent first", with no session, and never opens the change-password page (which asks for a password that doesn't exist).
+- **Sign in with Google can't get past a reset:** while the account has no password it answers "Use the link you were sent first", with no session, and never opens the change-password page (which asks for a password that doesn't exist).
 - **How long:** 3 days, to the minute. An administrator's account: 24 hours. **(default, confirm)**
 - **One link at a time.** A new one ends the old one at once. Sent to the wrong person: make a new link and don't send it yet. Not starting after all: turn the account off. So there is no separate Cancel link.
 - **New link on an expired or missing link makes it at once.** While one still works it asks first (SetupLinkNewScreen). An administrator's account always asks for the code.
@@ -41,7 +41,7 @@ New link is in Edit, one place, on a computer and on a phone. For someone who ha
 - **For keyboard and screen reader:** "Checking your link…" is a status line, and each answer moves the focus to its title. Fields work as today's password change: the error on the field, the button off with "Saving…", and the email in a hidden field for password managers. After the link window closes, the focus goes to that person's Edit.
 
 ### The link itself
-- 32 random bytes, written as 64 letters and digits (0–9, a–f) as invitations are. Only its SHA-256 hash is stored, and it is cleared when the link is used or ended. The address is the first WEB_ORIGIN, /login/set-up, as with invitations. The page takes the secret out of the address bar at once, asks search engines to stay away and sends no referrer.
+- 32 random bytes, written as 64 letters and digits (0–9, a–f) as invitations are. Only its SHA-256 hash is stored, and it is cleared when a change ends the link. A used link's hash stays until the next link replaces it: it opens nothing, and lets the page say "already used", which is how someone learns that another person used their link. The address is the first WEB_ORIGIN, /login/set-up, as with invitations. The page takes the secret out of the address bar at once, asks search engines to stay away and sends no referrer.
 - **How it is sent to the API:** two public POST routes, open and save, with the secret only in the JSON body, never in a path or a query. Each has its reviewed reason and its own exact line in the web's allowlist; the Origin, CSRF and server-secret checks stay. Making a link is a System administrator route under users.
 - **Used once, for certain:** one transaction locks the person and then the link, checks the account is on, marks the link used only if it is still unused, unexpired and made for the account as it is now, saves the password, ends every session (as every new password does) and writes the history row. New link locks in the same order. Two people pressing Save together: one succeeds.
 - **Never over someone's sign-in:** saving is refused, with the link unused, when the browser is signed in as anyone. Otherwise any half-finished sign-in is dropped and a new session starts.
@@ -83,7 +83,7 @@ Included, with stricter rules **(default, confirm)**: 24 hours; the acting admin
 - **Never** stored, logged, put in the history or sent anywhere by the workspace: the link, its secret or a password. An uncopied link asks before you leave, as a password does today. If someone forwards the message to the help bot, it is treated like a password: deleted there and never kept (`secretIn`, slice 1), and masked before anything reaches Claude.
 
 ### Messages and alerts
-One, for administrators' accounts only (slice 3): "Drew Palmer chose a password with a setup link." It uses the alert kind section 92 made, with its own words; if the build finds it needs a new kind, the deploy needs the usual quiet time. Everything else is told by the administrator, who sends the link themselves. The window gives them the words to send, with Copy message and Copy link only. The words give the end time in US Eastern time, because the reader may be elsewhere. **Emailing it from the workspace isn't authorized.** It is a choice below, not a default.
+No new kind. For an administrator's account (slice 3) the section 92 message goes out when the link is made and again when it is used. That message has one text and names nobody, so the text is widened: "An administrator account in UGEM Workspace was just added, changed or set up with a link. If you didn't expect that, check Security now." Security's history has the name. Everything else is told by the administrator, who sends the link themselves. The window gives them the words to send, with Copy message and Copy link only. The words give the end time in US Eastern time, because the reader may be elsewhere. **Emailing it from the workspace isn't authorized.** It is a choice below, not a default.
 
 ### Migration and rollback
 One additive table, staff_setup_links. No column changes: an account can already have no password, and sign-in refuses it exactly as a wrong password. The rollback refuses while any account that is on was sent a link and has no password. Dropping used rows loses nothing: the history keeps when each was used.
@@ -92,7 +92,7 @@ One additive table, staff_setup_links. No column changes: an account can already
 - **The API goes first.** No quiet time is needed.
 - A newer web with an older API: the accounts it reads say nothing about links, so Add staff member makes a password as today. A link opened then says "Not ready yet. Your link still works. Try again in a few minutes."
 - An older web with the newer API: it doesn't ask for a link, so it still gets a password. Once slice 3's web is in production, Add and Reset stop accepting a password.
-- "Not ready yet" comes only from an older API's missing route: the newer API gives each refusal its own reason.
+- "Not ready yet" shows for an older API's missing route and when the workspace can't be reached, never for a link that ended: the newer API gives each refusal its own reason.
 - An older API doesn't know the table, but every change that signs someone out raises their account's version. The link holds that version, so it stops working all the same.
 - First passwords already sent keep working.
 

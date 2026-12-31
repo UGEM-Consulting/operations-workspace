@@ -47,10 +47,10 @@ const STATES = `h('div', { className: 'sts' }, ${[
   CARD('Expired', BOX('Setup link: expired', 'It ended Dec 27, 9:40 AM without being used. Jamie can’t sign in yet.', NEW)),
   CARD('A change to the account ended it', BOX('No setup link', 'Robin can’t sign in until you send a new link.', NEW)),
   CARD('Used', BOX('Password', 'Chosen with a setup link on Dec 31, 3:40 PM. If that wasn’t Casey, use Secure account in Security.', RESET)),
-  CARD('You changed something and haven’t saved', BOX('Setup link: not used yet', 'Save your changes first, then make a new link: saving ends this one.')),
+  CARD('You changed something and haven’t saved', BOX('Setup link: not used yet', 'Save your changes first, then make a new link.')),
   CARD('The account is off', BOX('No setup link', 'Set Status to Active and save. Then make a link.')),
   CARD('Someone else made it', BOX('Setup link: not used yet', `Sam Reed made it Dec 31, 3:12 PM. It works until ${UNTIL}.`, NEW)),
-  CARD('After saving a change that ended it', WARN('Casey’s setup link stopped working', 'Casey can’t sign in until you send a new one.'), BTN('New link', "size: 'sm', icon: 'link'"), P('It stays on the page until you close it. If you turned the account off, it only says the link stopped.')),
+  CARD('After saving a change that ended it', WARN('Casey’s setup link stopped working', 'Casey can’t sign in until you send a new one.'), NEW, P('It stays on the page until you close it. If you turned the account off, it only says the link stopped.')),
   CARD('They used it while you were looking', WARN('Casey has already chosen a password', 'Nothing was changed. Reload to see it as it is now.', 'info'), BTN('Reload')),
   CARD('Another administrator just made one', WARN('Sam Reed made a link at 4:31 PM', 'Ask Sam for it. If you go on, that link stops working.'), BTN('Make it anyway')),
   CARD('The answer was lost', WARN('We don’t know if it worked', 'The connection was lost. If a link was made, it can’t be shown again. Reload, then make a new one.'), BTN('Reload')),
@@ -61,6 +61,7 @@ const RESET_STATES = `h('div', { className: 'sts' }, ${[
   CARD('Waiting', BOX('Reset link: not used yet', `You made it Dec 31, 3:12 PM. It works until ${UNTIL}. Taylor’s old password no longer works.`, NEW)),
   CARD('Expired', BOX('Reset link: expired', 'It ended Dec 27, 9:40 AM without being used. Taylor has no password until you send a new link.', NEW)),
   CARD('A change to the account ended it', BOX('No reset link', 'Taylor has no password until you send a new link.', NEW)),
+  CARD('After New link', P('New reset link for Taylor Brooks', 'strong'), P(`The earlier link no longer works. Send Taylor this one: it works once, until ${UNTIL}.`)),
   CARD('In the list', `h('div', { className: 'lk__a' }, h(U.Badge, { tone: 'info' }, 'Reset link not used yet'), h(U.Badge, { tone: 'warning' }, 'Reset link expired'), h(U.Badge, { tone: 'warning' }, 'No password'))`),
   CARD('Taylor tries Sign in with Google first', WARN('Use the link you were sent first', 'Your password was reset. Open the reset link, or ask your administrator for a new one.')),
 ].join(', ')})`;
@@ -92,7 +93,7 @@ const STOPPED = `h('div', { className: 'sts' }, ${[
 ].join(', ')})`;
 
 // 4. Slices 3 and 4 ----------------------------------------------------------------------------------------------------------------
-const RESET_ASK = DLG('Reset Taylor Brooks’s password?', 'Their current password stops working and they’re signed out everywhere.', BTN('Reset password', "variant: 'danger'"), STACK(P('You’ll get a reset link once, to send them. They choose the new password themselves.', 'small'), P('If someone else may be in the account, use Secure account in Security: this keeps Google and Telegram connected.', 'small')), "size: 'sm', tone: 'danger', ");
+const RESET_ASK = DLG('Reset Taylor Brooks’s password?', 'Their current password stops working and they’re signed out everywhere.', BTN('Reset password', "variant: 'danger'"), STACK(P('You’ll get a reset link once, to send them. They choose the new password themselves. Until they use it, they can’t sign in with Google either.', 'small'), P('If someone else may be in the account, use Secure account in Security: this keeps Google and Telegram connected.', 'small')), "size: 'sm', tone: 'danger', ");
 const RESET_READY = READY({ title: 'Reset link for Taylor Brooks', description: `Send Taylor this link. It works once, until ${UNTIL}.`, note: NOTE, message: MESSAGE('Taylor', 'taylor.brooks@example.test', UNTIL, 'your UGEM Workspace password was reset') });
 const RESET_OPEN = FRAME(`h('span', { className: 'mfa__icon', 'aria-hidden': 'true' }, h(U.Icon, { name: 'key-round' })), h('h1', { className: 'signin__title' }, 'Choose a new password'), h('p', { className: 'muted' }, 'An administrator reset your password. This link is for:'), ${WHO('Taylor Brooks', 'taylor.brooks@example.test')}, h('div', { className: 'stack' }, ${FIELDS}, h(U.Button, { size: 'lg', block: true }, 'Save password and continue'), h('p', { className: 'small muted' }, 'Not you? Close this page and tell the person who sent the link.'))`);
 const ADMIN_READY = READY({ title: 'Account created for Drew Palmer', description: 'Send Drew this link. It works once, until Fri, Jan 1, 3:12 PM.', note: 'Drew is an administrator, so it lasts 24 hours. Send it privately. Whoever opens it first can choose the password.', message: MESSAGE('Drew', 'drew.palmer@example.test', 'Fri, Jan 1, 3:12 PM') });
