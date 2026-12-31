@@ -2548,6 +2548,11 @@ From S99 slice 7 (Dec 30):
 | Dec 31 | S102 slice 1 | judge | test-gap | Later | S102-19: sending the tick only when it was changed had no test | fixed |
 | Dec 31 | S102 slice 1 | judge | test-gap | Later | S102-20: saving an account keeps a department this release doesn't know, with no test | fixed |
 
+Additions from section 103's design (Dec 31):
+- accessibility: extend the proposed window check: after any window opened from a row closes, the focus is on that row's link or button, never the page body (seen in: S87 slice 1, S92 slice 1, S89 slice 1b).
+- missing-state: with S103 slice 1, a web test of the shared row: presses on a button, a marked group, a window inside the row and selected text don't open it; a plain cell and a Status badge do (new; S103-1, S103-6).
+- design-mismatch: a script that compares a screen's tab and badge words with the web's label maps (seen in: S99-3-9, S102-V-6, a loose match).
+
 ### Section 102 slice 2 design, View Load recovery (Dec 31)
 
 | Date | Change | Source | Type | Severity | Finding | Now |
@@ -2564,3 +2569,24 @@ From S99 slice 7 (Dec 30):
 | Dec 31 | S102 slice 2 design | accessibility | accessibility | Should fix | S102-V-10: four departments in one label run off a phone | fixed in the sheet and screens |
 | Dec 31 | S102 slice 2 design | privacy | privacy-scope | Later | S102-V-11: no files choice for this department was not stated | fixed in the sheet and screens |
 | Dec 31 | S102 slice 2 design | architect | demo-gap | Later | S102-V-12: the cost of the demo menu copy was not stated | fixed in the sheet and screens |
+
+### Section 103 design, Rows open their record (Dec 31)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| Dec 31 | S103 design | accessibility, architect, ux | missing-state | Should fix | S103-1: the quiet area followed the table's action mark, which is on Status badges and missing on contact controls | fixed in the sheet and screens |
+| Dec 31 | S103 design | ux | missing-state | Should fix | S103-2: nothing showed that a row opens once its button is removed | fixed in the sheet and screens |
+| Dec 31 | S103 design | wording | wording | Should fix | S103-3: Applications' name is not a link today, so the rule left no way in | fixed in the sheet and screens |
+| Dec 31 | S103 design | architect, ux | design-mismatch | Should fix | S103-4: Getting ready's name and Open go to different places | fixed in the sheet |
+| Dec 31 | S103 design | wording, ux | wording | Should fix | S103-5: Next step words were invented and "Open" had no replacement | fixed in the sheet and screens |
+| Dec 31 | S103 design | architect | missing-state | Should fix | S103-6: a press inside a window opened from a row would open the row | fixed in the sheet |
+| Dec 31 | S103 design | ux, accessibility, architect | scope-value | Should fix | S103-7: rows that press a button need a second set of rules and lose the focus | fixed: not now by default |
+| Dec 31 | S103 design | architect, ux, wording | design-mismatch | Should fix | S103-8: Open unit and the connections' other Open buttons were not listed | fixed in the sheet |
+| Dec 31 | S103 design | accessibility, architect | accessibility | Should fix | S103-9: no focus ring drawn on return from a task | fixed in the sheet and screens |
+| Dec 31 | S103 design | wording | wording | Should fix | S103-10: "Buttons that go", "stays as it is", the register's tabs and Replace key were unclear or wrong | fixed in the sheet and screens |
+| Dec 31 | S103 design | wording, ux | design-mismatch | Should fix | S103-11: screens drew badges, tabs and columns the pages don't have | fixed in the screens |
+| Dec 31 | S103 design | architect | missing-state | Later | S103-12: middle button and double-click need a browser test | open (Later), first thing in slice 1 |
+| Dec 31 | S103 design | wording, ux | wording | Later | S103-13: some lists are hard to find from their names; view-only Units not named | fixed in the sheet and screens |
+| Dec 31 | S103 design | ux | design-mismatch | Later | S103-14: Supports and updaters is in neither list | fixed in the sheet |
+| Dec 31 | S103 design | accessibility | design-mismatch | Later | S103-15: phone screens draw tabs where the page has a select | fixed in the screens |
+| Dec 31 | S103 design | architect | scope-value | Later | S103-16: one listener for the workspace instead of one per table | open (Later) |
