@@ -81,7 +81,7 @@ export function AccountSecurity({ status, newAuthenticator = false, devices }: {
   const lost = viaEmail ? 'if you can’t get into your email' : 'if you lose your phone';
   return <>
     <Card>
-      <CardHeader title="Two-step verification" description={`${viaEmail ? 'A code by email' : 'A code from your phone'} after your password.${status.required ? ' Your role requires it.' : ''}`} actions={<Badge label={status.enabled ? 'On' : 'Off'} tone={status.enabled ? 'success' : 'neutral'} />} />
+      <CardHeader title="Two-step verification" description={`${viaEmail ? 'A code by email' : 'A code from your phone'} after your password.${status.required ? ' Your account requires it.' : ''}`} actions={<Badge label={status.enabled ? 'On' : 'Off'} tone={status.enabled ? 'success' : 'neutral'} />} />
       <CardBody>
         {status.enabled ? <DescriptionList layout="rows" items={[
           { label: 'Method', value: viaEmail ? `Email codes to ${status.email ?? 'your account email'}` : 'Authenticator app' },

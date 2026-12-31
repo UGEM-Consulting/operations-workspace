@@ -70,11 +70,14 @@ describe('recovery codes', () => {
 
 describe('MFA policy and configuration', () => {
   it('always requires administrators and other roles only under the all-staff policy', () => {
-    expect(mfaRequired(Role.SYSTEM_ADMIN, MfaPolicy.ADMINS)).toBe(true);
+    const needs = (role: Role, policy: MfaPolicy, runsLoadRecoveries = false) => mfaRequired({ role, runsLoadRecoveries }, policy);
+    expect(needs(Role.SYSTEM_ADMIN, MfaPolicy.ADMINS)).toBe(true);
     for (const role of [Role.DISPATCHER_MANAGER, Role.IT_SPECIALIST]) {
-      expect(mfaRequired(role, MfaPolicy.ADMINS)).toBe(false);
-      expect(mfaRequired(role, MfaPolicy.ALL_STAFF)).toBe(true);
+      expect(needs(role, MfaPolicy.ADMINS)).toBe(false);
+      expect(needs(role, MfaPolicy.ALL_STAFF)).toBe(true);
     }
+    // Section 102: the tick asks for it, but means nothing for a role it isn't offered to.
+    expect([needs(Role.TEAM_LEAD, MfaPolicy.ADMINS, true), needs(Role.TEAM_LEAD, MfaPolicy.ADMINS), needs(Role.IT_SPECIALIST, MfaPolicy.ADMINS, true)]).toEqual([true, false, false]);
   });
   it('validates the encryption key structurally without printing it', () => {
     expect(validateEnvironment({ ...baseEnv, MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64') }).MFA_ENCRYPTION_KEY).toBeDefined();

@@ -3,6 +3,7 @@ import { queueItAlert } from '../updates/groups';
 import type { EntityManager } from 'typeorm';
 import { revokeUserSessions } from '../auth/revoke';
 import { SecurityEventType, StaffSecurityEvent } from '../auth/mfa.entity';
+import { setRunsLoadRecoveries } from '../users/run-recoveries';
 import { User, UserStatus } from '../users/user.entity';
 import { onLeaveSql } from './create-member';
 
@@ -88,9 +89,24 @@ export async function lockAccount(em: EntityManager, userId: string | null) {
  return userId ? em.getRepository(User).createQueryBuilder('u').addSelect('u.authVersion').setLock('pessimistic_write').where('u.id = :id', { id: userId }).getOne() : null;
 }
 
-/** Turns a locked account off: it can't sign in and every session ends (metadata-only event: the field and why). */
-export async function turnOffAccount(em: EntityManager, account: User, actorId: string, reason: string) {
+/**
+ * Turns a locked account off: it can't sign in and every session ends (metadata-only event: the field and why). Someone who stops leading or
+ * leaves can't run load recoveries any more either (section 102); on leave it stays for their return.
+ */
+export async function turnOffAccount(em: EntityManager, account: User, actorId: string, reason: 'member-left' | 'member-on-leave' | 'no-longer-team-lead') {
+ if (reason !== 'member-on-leave') await setRunsLoadRecoveries(em, account, false, actorId, reason);
  account.status = UserStatus.INACTIVE; await em.getRepository(User).update(account.id, { status: UserStatus.INACTIVE });
  await revokeUserSessions(em, account);
  await em.insert(StaffSecurityEvent, { userId: account.id, actorId, type: SecurityEventType.USER_STATUS_CHANGED, metadata: { fields: ['status'], status: UserStatus.INACTIVE, sessionsRevoked: true, reason } });
+}
+
+/**
+ * Whether an account IT turns back on may still run load recoveries (section 102): only when it was turned off for their leave and they led a
+ * team all through it. Someone who stopped leading, or whose account an administrator turned off, gets it from an administrator again.
+ */
+export async function keptThroughLeave(em: EntityManager, account: User, memberId: string): Promise<boolean> {
+ const [off]: { kept: boolean }[] = await em.query(`SELECT coalesce(e.metadata->>'reason', '') = 'member-on-leave' AND NOT EXISTS(SELECT 1 FROM dispatch_events d
+    WHERE d."memberId" = $2 AND d.event = 'TEAM_LEAD_CLEARED' AND d."createdAt" >= e."createdAt") AS kept
+  FROM staff_security_events e WHERE e."userId" = $1 AND e.type = 'USER_STATUS_CHANGED' AND e.metadata->>'status' = 'INACTIVE' ORDER BY e."createdAt" DESC LIMIT 1`, [account.id, memberId]);
+ return !!off?.kept;
 }

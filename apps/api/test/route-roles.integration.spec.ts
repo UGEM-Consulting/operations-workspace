@@ -12,7 +12,7 @@ import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
 import { emergencyMay } from '../src/modules/auth/auth.guard';
 import { hashPassword } from '../src/modules/auth/password';
-import { PUBLIC, ROLES } from '../src/modules/auth/policy';
+import { PUBLIC, ROLES, RUNS_RECOVERIES } from '../src/modules/auth/policy';
 import { installSessions } from '../src/modules/auth/session';
 import { Role, User, UserStatus } from '../src/modules/users/user.entity';
 import { completeMfa, enrolForTest } from './mfa-helpers';
@@ -61,7 +61,7 @@ const KNOWN_PROBLEMS: string[] = [];
 
 const SNAPSHOT = join(__dirname, '..', '..', '..', 'docs', 'workflow', 'route-roles.json');
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
-type Route = { method: string; path: string; roles: Role[] | undefined; isPublic: boolean };
+type Route = { method: string; path: string; roles: Role[] | undefined; isPublic: boolean; orRuns: boolean };
 const key = (route: Pick<Route, 'method' | 'path'>) => `${route.method} ${route.path}`;
 const joinPath = (...parts: string[]) => '/' + parts.flatMap(part => part.split('/')).filter(Boolean).join('/');
 
@@ -156,7 +156,7 @@ function listRoutes(app: INestApplication): Route[] {
     const { instance, metatype } = wrapper as { instance: Record<string, unknown> | null; metatype: Type | null };
     // A request-scoped controller has no instance here; it would drop out of the inventory unseen.
     if (!metatype) continue;
-    if (!instance) { routes.push({ method: 'UNLISTED', path: metatype.name, roles: undefined, isPublic: false }); continue; }
+    if (!instance) { routes.push({ method: 'UNLISTED', path: metatype.name, roles: undefined, isPublic: false, orRuns: false }); continue; }
     const bases = [Reflect.getMetadata(PATH_METADATA, metatype) as string | string[] | undefined].flat().map(base => base ?? '');
     for (const name of scanner.getAllMethodNames(Object.getPrototypeOf(instance) as object)) {
       const handler = instance[name] as (...args: unknown[]) => unknown;
@@ -165,7 +165,7 @@ function listRoutes(app: INestApplication): Route[] {
       const method = RequestMethod[Reflect.getMetadata(METHOD_METADATA, handler) as RequestMethod];
       const roles = reflector.getAllAndOverride<Role[] | undefined>(ROLES, [handler, metatype]);
       const isPublic = !!reflector.getAllAndOverride<boolean>(PUBLIC, [handler, metatype]);
-      for (const base of bases) for (const path of [paths].flat()) routes.push({ method, path: joinPath('api', base, path), roles, isPublic });
+      for (const base of bases) for (const path of [paths].flat()) routes.push({ method, path: joinPath('api', base, path), roles, isPublic, orRuns: reflector.getAllAndOverride<boolean>(RUNS_RECOVERIES, [handler, metatype]) === true });
     }
   }
   return routes.sort((a, b) => key(a).localeCompare(key(b)));
@@ -184,14 +184,14 @@ function rolesProblems(routes: Route[]): string[] {
 
 /**
  * Role → its routes, sorted. PUBLIC holds the routes the staff guard lets through without a session; EMERGENCY_ALLOWED the
- * administrator writes the emergency administrator may still send.
+ * administrator writes the emergency administrator may still send, and OR_RUNS_LOAD_RECOVERIES what is also open to someone who can also run load recoveries (section 102).
  */
 function snapshotOf(routes: Route[]): Record<string, string[]> {
-  const snapshot: Record<string, string[]> = { PUBLIC: [], EMERGENCY_ALLOWED: [] };
+  const snapshot: Record<string, string[]> = { PUBLIC: [], EMERGENCY_ALLOWED: [], OR_RUNS_LOAD_RECOVERIES: [] };
   for (const role of Object.values(Role).sort()) snapshot[role] = [];
   for (const route of routes) {
     if (route.isPublic) snapshot.PUBLIC.push(key(route));
-    else for (const role of route.roles ?? []) (snapshot[role] ??= []).push(key(route));
+    else { if (route.orRuns) snapshot.OR_RUNS_LOAD_RECOVERIES.push(key(route)); for (const role of route.roles ?? []) (snapshot[role] ??= []).push(key(route)); }
     // The changes the guard lets the emergency administrator make (emergencyMay): a new match shows here.
     if (!route.isPublic && route.roles?.includes(Role.SYSTEM_ADMIN) && !['GET', 'HEAD'].includes(route.method) && emergencyMay(route.path.replace(/^\/api\//, '')))
       snapshot.EMERGENCY_ALLOWED.push(key(route));

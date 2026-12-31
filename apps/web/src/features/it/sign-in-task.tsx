@@ -6,12 +6,12 @@ import { Button } from '@/components/ui/button';
 import { DescriptionList } from '@/components/ui/description-list';
 import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, Input } from '@/components/ui/field';
-import { Notice } from '@/components/ui/alert';
+import { Alert, Notice } from '@/components/ui/alert';
 import { useToast } from '@/components/ui/toast';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { PasswordReadyDialog, type ReadyPassword } from '@/features/users/password-ready-dialog';
 
-export interface SignInTask { id: string; signIn: 'CREATE' | 'TURN_ON' | 'TURN_OFF'; name: string; email: string | null; team: string | null; mc: string | null }
+export interface SignInTask { id: string; signIn: 'CREATE' | 'TURN_ON' | 'TURN_OFF'; name: string; email: string | null; team: string | null; mc: string | null; /** Turning it off takes this away too (section 102). */ runs?: boolean }
 const LABELS = { CREATE: 'Create sign-in', TURN_ON: 'Turn back on', TURN_OFF: 'Turn off' } as const;
 
 /**
@@ -49,9 +49,10 @@ export function SignInTaskButton({ task }: { task: SignInTask }) {
   const who = [{ label: 'Dispatcher', value: task.name }, { label: 'Team', value: team }, { label: 'Role', value: 'Team lead' }];
   return <>
     <Button size="sm" variant="outline" onClick={() => { setOpen(true); setError(''); }}>{LABELS[task.signIn]}<span className="sr-only"> for {task.name}</span></Button>
-    {open && task.signIn === 'TURN_OFF' && <Dialog open onClose={() => setOpen(false)} busy={pending} size="sm" tone="danger" title={`Turn off ${task.name}’s sign-in?`}
+    {open && task.signIn === 'TURN_OFF' && <Dialog open onClose={() => setOpen(false)} busy={pending} size="sm" tone="danger" describedBy={task.runs ? 'sign-in-off-runs' : undefined} title={`Turn off ${task.name}’s sign-in?`}
       description={`${first} no longer leads a team. They’ll be signed out everywhere and won’t be able to sign in. Their dispatcher record doesn’t change.`}
       actions={<Button variant="destructive" onClick={() => void confirm()}>{pending ? 'Turning off…' : 'Turn off sign-in'}</Button>}>
+      {task.runs && <div id="sign-in-off-runs"><Alert tone="info" title="Also runs load recoveries"><p>{first} can’t run them after this. If {first} should go on, ask an administrator to change their role to Recovery manager first.</p></Alert></div>}
       <Notice message={error} error />
     </Dialog>}
     {open && task.signIn !== 'TURN_OFF' && <Dialog open onClose={() => setOpen(false)} busy={pending}

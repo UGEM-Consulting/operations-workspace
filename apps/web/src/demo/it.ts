@@ -231,6 +231,8 @@ export function itTasks(query: URLSearchParams): ItTasks {
   const leave = leaveDetail(LEAVE_ID)!, restore = leaveDetail(RESTORE_ID)!, account = accountRequest(ACCOUNT_ID)!;
   const signIns = TEAMS.filter(team => team.leadId).slice(0, 2).map((team, index): Row => { const lead = byId(team.leadId!)!; return { kind: 'SIGN_IN', id: uid(87, index + 1), signIn: index ? 'TURN_ON' : 'CREATE', name: fullName(lead), email: lead.companyEmail ?? null,
     mc: team.mc.name, team: team.name, status: index ? 'COMPLETED' : 'PENDING', done: index, total: 1, dueOn: null, scheduled: false, createdAt: at(-1), updatedAt: at(-1), completedAt: index ? at(-1) : null, memberId: lead.id }; });
+  // Section 102: someone who no longer leads a team and also runs load recoveries, so IT is told before turning them off.
+  signIns.push({ kind: 'SIGN_IN', id: uid(87, 3), signIn: 'TURN_OFF', purpose: 'RUNS_RECOVERIES', name: 'Harper Wells', email: 'harper.wells@example.test', mc: null, team: null, status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, createdAt: at(-1), updatedAt: at(-1), completedAt: null, memberId: null });
   const others: Row[] = [
     { kind: 'SUSPEND', id: LEAVE_ID, name: leave.request.profile.displayName, email: leave.request.profile.companyEmail, mc: leave.request.profile.mcName, status: 'COMPLETED', done: 3, total: 3, dueOn: leave.request.dueOn, scheduled: false, updatedAt: at(-5), completedAt: at(-5), memberId: leave.request.memberId },
     { kind: 'CLOSE_ACCOUNT', id: ACCOUNT_ID, name: account.request.profile.displayName, email: null, mc: 'Cedar Line Carriers', status: 'BLOCKED', done: 1, total: 3, dueOn: null, scheduled: false, updatedAt: at(-1), completedAt: null, memberId: account.request.memberId },

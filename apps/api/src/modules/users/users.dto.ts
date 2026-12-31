@@ -25,6 +25,8 @@ export class CreateUserDto {
   @ValidateIf((_object, value) => value !== undefined && value !== null) @IsUUID() memberId?: string | null;
   // The departments they may also read (section 39); omitted keeps theirs, so an older page's edit changes nothing here.
   @ValidateIf((_object, value) => value !== undefined) @IsArray() @ArrayMaxSize(VIEW_DEPARTMENTS.length) @ValidateNested({ each: true }) @Type(() => ViewGrantDto) viewAccess?: ViewGrantDto[];
+  // Can also run load recoveries (section 102); omitted keeps theirs, so an older page's edit changes nothing here.
+  @ValidateIf((_object, value) => value !== undefined) @IsBoolean() runsLoadRecoveries?: boolean;
   @AdministratorCode() code?: string;
 }
 export class UpdateUserDto extends PartialType(CreateUserDto, { skipNullProperties: false }) {

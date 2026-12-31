@@ -19,6 +19,7 @@ const { ACCOUNTS, WAYS_IN, SIGN_INS, SETTINGS } = HistoryTab;
 export const HISTORY_KINDS: Record<Kind, { tab: Exclude<HistoryTab, HistoryTab.ALL>; details: string[] }> = {
   [Kind.USER_CREATED]: row(ACCOUNTS, 'role'), [Kind.USER_STATUS_CHANGED]: row(ACCOUNTS, 'status'), [Kind.USER_ROLE_CHANGED]: row(ACCOUNTS, 'fields', 'from', 'to'),
   [Kind.USER_NAME_CHANGED]: row(ACCOUNTS), [Kind.USER_EMAIL_CHANGED]: row(ACCOUNTS), [Kind.USER_VIEW_ACCESS_CHANGED]: row(ACCOUNTS, 'added', 'removed', 'files', 'withFiles'),
+  [Kind.USER_RECOVERIES_CHANGED]: row(ACCOUNTS, 'on'),
   [Kind.USER_EMERGENCY_CHANGED]: row(ACCOUNTS, 'emergency'), [Kind.ACCOUNT_SECURED]: row(ACCOUNTS, 'devices', 'google', 'telegram', 'twoStep', 'signature'),
   [Kind.SIGNED_OUT_EVERYWHERE]: row(ACCOUNTS, 'devices'), [Kind.STAFF_SIGNATURE_SAVED]: row(ACCOUNTS), [Kind.STAFF_SIGNATURE_DELETED]: row(ACCOUNTS), [Kind.STAFF_SIGNATURE_CLEARED]: row(ACCOUNTS),
   [Kind.USER_PASSWORD_SET]: row(WAYS_IN), [Kind.PASSWORD_CHANGED]: row(WAYS_IN), [Kind.MFA_ENROLLED]: row(WAYS_IN), [Kind.MFA_DISABLED]: row(WAYS_IN),

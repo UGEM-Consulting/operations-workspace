@@ -184,6 +184,20 @@ integration('Receipts of a load recovery (disposable PostgreSQL)', () => {
     expect((await get(id)).approvals[0].amounts).toEqual(before); expect((await get(id)).recovery.status).toBe('FINISHED');
   });
 
+  it('lets someone who can also run load recoveries approve their own team’s load, but not clear what their approval names', async () => {
+    const { id, tow } = await made(); await add(id, tow); const [{ id: receipt }] = await items(id);
+    const [{ id: member }] = await db.query(`INSERT INTO dispatch_members ("firstName", "lastName", status, "joinedAt", "accountUserId") VALUES ('Lee', 'Ford', 'ACTIVE', now(), $1) RETURNING id`, [users.lead.id]);
+    const [{ id: team }] = await db.query(`INSERT INTO teams (name, "nameKey", "mcId", "leadMemberId") VALUES ('Red team', 'red team', $1, $2) RETURNING id`, [mcId, member]);
+    await db.query(`INSERT INTO member_assignments ("memberId", "mcId", "teamId", "startedAt") VALUES ($1, $2, $3, now())`, [member, mcId, team]);
+    await db.query('UPDATE load_recoveries SET "dispatcherId" = $1 WHERE id = $2', [member, id]); await settled(id);
+    await send(`/${id}/approve`, { version: await version(id) }, 403, 'lead');
+    await db.query('UPDATE users SET "runsLoadRecoveries" = true WHERE id = $1', [users.lead.id]);
+    await approve(id, 'lead'); expect((await get(id)).recovery.status).toBe('FINISHED');
+    expect((await send(`/${id}/receipts/${receipt}/clear`, { reason: 'Names a relative' }, 409, 'lead')).message).toContain('ask another recovery manager'); expect(stored(id)).toBe(1);
+    await send(`/${id}/receipts/${receipt}/clear`, { reason: 'Names a relative' }); expect(stored(id)).toBe(0);
+    await db.query('UPDATE users SET "runsLoadRecoveries" = false WHERE id = $1', [users.lead.id]); await db.query('UPDATE teams SET "leadMemberId" = NULL WHERE id = $1', [team]);
+  });
+
   it('stores nothing and says why without file storage, while the rest works, and takes the file back when saving fails', async () => {
     const { id, tow } = await made(); await add(id, tow);
     const off = jest.spyOn(StorageService.prototype, 'enabled', 'get').mockReturnValue(false);
@@ -248,8 +262,8 @@ integration('Receipts of a load recovery (disposable PostgreSQL)', () => {
 
   it('refuses to roll slice 6 back while a receipt was ever added, then rolls back and forward again', async () => {
     const names = migrationNames(db), mine = 'LoadRecoveryReceipts1794080000000', previous = names[names.indexOf(mine) - 1], refuses = () => expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
-    await clearTables(db, 'TRUNCATE load_recoveries CASCADE'); await undoTo(db, mine);
-    const { id, tow } = await made(); await db.query('DELETE FROM load_recovery_events');
+    await clearTables(db, 'TRUNCATE load_recoveries CASCADE');
+    const { id, tow } = await made(); await undoTo(db, mine); await db.query('DELETE FROM load_recovery_events');
     await expect(db.query(`INSERT INTO load_recovery_receipts (id, "recoveryId", "costId", cost, number) VALUES ($1, $2, $3, 'TOW', 1)`, [randomUUID(), id, tow])).rejects.toThrow('violates check constraint');
     await db.query(`INSERT INTO load_recovery_receipts (id, "recoveryId", "costId", cost, number, "clearedAt") VALUES ($1, $2, $3, 'TOW', 1, now())`, [randomUUID(), id, tow]); await refuses(); await db.query('DELETE FROM load_recovery_receipts');
     for (const kind of ['RECEIPT_ADDED', 'RECEIPT_CLEARED']) { await db.query(`INSERT INTO load_recovery_events ("recoveryId", kind) VALUES ($1, $2)`, [id, kind]); await refuses(); await db.query('DELETE FROM load_recovery_events'); }

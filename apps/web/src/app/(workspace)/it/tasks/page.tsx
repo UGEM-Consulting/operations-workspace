@@ -44,7 +44,7 @@ const HELP_KIND:Record<string,string>={EMAIL:'Email',RINGCENTRAL:'RingCentral',L
 const HELP_STATUS:Record<string,{label:string;tone:'warning'|'info'|'success'|'neutral'}>={WAITING_IT:{label:'Waiting for IT',tone:'warning'},WAITING_THEM:{label:'Waiting for them',tone:'info'},DONE:{label:'Done',tone:'success'},CLOSED:{label:'Closed',tone:'neutral'}};
 const taskName=(kind:string,purpose?:string|null)=>kind==='HELP'?'Help request':kind==='SEAT'?'Load board seat':purpose==='RESTORE'?'Restore access':purpose==='REHIRE'?'Rehire setup':({REMOVAL:'Removal',SIGN_IN:'Sign-in',SUSPEND:'Suspend',RESTORE:'Restore',CLOSE_ACCOUNT:'Close account',MOVE_ACCOUNTS:'New accounts'} as Record<string,string>)[kind]??'Setup';
 // What a team lead sign-in's dialog needs from its row.
-const signInTask=(task:ItTasks['items'][number])=>({id:task.id,signIn:(task.signIn==='TURN_ON'||task.signIn==='TURN_OFF'?task.signIn:'CREATE') as 'CREATE'|'TURN_ON'|'TURN_OFF',name:task.name??'Dispatcher',email:task.email,team:task.team??null,mc:task.mc});
+const signInTask=(task:ItTasks['items'][number])=>({id:task.id,signIn:(task.signIn==='TURN_ON'||task.signIn==='TURN_OFF'?task.signIn:'CREATE') as 'CREATE'|'TURN_ON'|'TURN_OFF',name:task.name??'Dispatcher',email:task.email,team:task.team??null,mc:task.mc,runs:task.purpose==='RUNS_RECOVERIES'});
 /**
  * IT tasks: accounts to set up for new dispatchers and to remove when someone leaves, in one list. Removals that are due
  * come first, removals not due yet last. Each row opens its checklist.

@@ -1,4 +1,4 @@
-import { type User, Role } from '../users/user.entity';
+import { isRecoveryManager, type User } from '../users/user.entity';
 import { type Amounts, type ChoiceAbout, FIRST, type Person } from './calculation';
 import type { DriverRow } from './holders';
 import { type LoadRecoveryRow, NAME, type Q } from './store';
@@ -63,7 +63,7 @@ export interface Typed { kind: string; body: string | null; metadata: { costId?:
 const linesWith = (content: Content, { body, metadata }: Typed) => body === null ? [] : [...content.costs.filter(cost => !!metadata.costId && cost.id === metadata.costId && cost.reason === body), ...content.choices.filter(choice => !!metadata.about && keyOf(choice) === keyOf(metadata) && choice.reason === body)];
 const names = (approval: ApprovalRow, event: Typed) => event.kind === 'DRIVER_TOLD' ? event.metadata.approval === approval.number : linesWith(approval.content, event).length > 0;
 /** Once an approval names it, whoever approved it can't clear it: the GM, an administrator or another recovery manager does. */
-const mine = (user: User, approval: ApprovalRow) => user.role === Role.RECOVERY_MANAGER && approval.approvedBy === user.id;
+const mine = (user: User, approval: ApprovalRow) => isRecoveryManager(user) && approval.approvedBy === user.id;
 export const clearsSomeoneElse = (user: User, approvals: ApprovalRow[], event: Typed) => approvals.some(approval => mine(user, approval) && names(approval, event));
 const namesCost = (approval: ApprovalRow, costId: string) => approval.content.costs.some(cost => cost.id === costId && !!cost.name);
 export const clearsSomeoneElseName = (user: User, approvals: ApprovalRow[], costId: string) => approvals.some(approval => mine(user, approval) && namesCost(approval, costId));
