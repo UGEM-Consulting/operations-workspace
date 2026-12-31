@@ -3,7 +3,7 @@
 const LR = require('./pages109.cjs'), AT = name => LR.find(p => p.name === name), GM = require('./pages60.cjs').find(p => p.name === 'GmRoleScreen');
 const G = 'Can also run load recoveries', LEAD = 'Taylor Brooks';
 const T = text => `'${String(text).replace(/'/g, '’')}'`;
-const SUBS = '.rolef{margin:-68px 0 36px 312px;max-width:220px}.rolef select{width:100%;min-height:32px;padding:0 var(--space-2);border:1px solid var(--border);border-radius:var(--radius-md);background:var(--card);color:var(--foreground);font:400 14px/20px var(--font-sans)}@media (max-width:640px){.rolef{margin:0 var(--space-3) var(--space-4);max-width:none}.rolef select{min-height:44px}}.uo-dialog ul.bl{margin:4px 0 0;padding-left:18px;display:grid;gap:2px}.also{display:grid;gap:var(--space-2)}.also>p{margin:0 0 0 30px}.pw{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;justify-content:space-between;padding:var(--space-3);border:1px solid var(--border);border-radius:var(--radius-md)}.pw p{margin:0}.two2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4)}.two2>*{min-width:0}.own{margin-top:var(--space-4)}@media (max-width:640px){.two2{grid-template-columns:minmax(0,1fr)}}';
+const SUBS = '.rolef{margin:-68px 0 36px 312px;max-width:220px}.rolef select{width:100%;min-height:32px;padding:0 var(--space-2);border:1px solid var(--border);border-radius:var(--radius-md);background:var(--card);color:var(--foreground);font:400 14px/20px var(--font-sans)}@media (max-width:640px){.rolef{margin:0 var(--space-3) var(--space-4);max-width:none}.rolef select{min-height:44px}}.uo-dialog ul.bl{margin:4px 0 0;padding-left:18px;display:grid;gap:2px}.also{display:grid;gap:var(--space-2)}.also>p{margin:0 0 0 30px}.pw{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;justify-content:space-between;padding:var(--space-3);border:1px solid var(--border);border-radius:var(--radius-md)}.pw p{margin:0}.two2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4)}.two2>*{min-width:0}.own{margin-top:var(--space-4)}.also>p:empty{display:none}.sts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-5);align-items:start;padding:var(--space-6)}.sts ul.bl{margin:4px 0 0;padding-left:18px;display:grid;gap:2px}@media (max-width:640px){.sts{grid-template-columns:minmax(0,1fr);padding:var(--space-4)}.two2{grid-template-columns:minmax(0,1fr)}}';
 const PRE = LR[0].pre + `
 var TLR = { name: '${LEAD}', role: 'Team lead' };
 var TLR_NAV = [{ items: [{ key: 'team', label: 'My team', icon: 'users' }, { key: 'tdrivers', label: 'Drivers', icon: 'truck' }, { key: 'ann', label: 'Announcements', icon: 'megaphone' }, { key: 'lr', label: 'Load recovery', icon: 'route', count: 2 }, { key: 'reports', label: 'Reports', icon: 'trending-up' }] }];`;
@@ -12,14 +12,14 @@ const page = (name, width, height, subtitle, body, from = LR[0]) => ({ name, gro
 // 1. Staff accounts ---------------------------------------------------------------------------------------------------------
 const IN = (label, value) => `h(U.Input, { label: ${T(label)}, value: ${T(value)}, width: 'full' })`, SEL = (label, value, hint) => `h(U.Select, { label: ${T(label)}, value: ${T(value)}, width: 'full', options: [${T(value)}]${hint ? `, hint: ${T(hint)}` : ''} })`;
 const TWO = (a, b) => `h('div', { className: 'two2' }, ${a}, ${b})`, P = (text, cls = 'small muted') => `h('p', { className: '${cls}' }, ${T(text)})`;
-const GIVES = ['Every team’s recoveries, not only theirs, with the price and what each driver is paid.', 'Why a driver can’t continue, which can be about their health.', 'They run recoveries and approve the amounts, as a recovery manager does.'];
-const TICK = (on, after) => `h('div', { className: 'also' }, h(U.Checkbox, { label: 'Can also run load recoveries', checked: ${on}, description: h('span', null, 'They keep their role. This adds:', h('ul', { className: 'bl' }, ${GIVES.map(line => `h('li', null, ${T(line)})`).join(', ')})) }), ${P(after)})`;
-const SET = 'Two-step verification is required for this. Taylor signs in again and sets it up.';
+const PRICE = 'See the price, what each driver is paid, phones, the exact place and receipts.', RUN = 'Run recoveries and approve the amounts, as a recovery manager does.', EVERY = 'See every team’s recoveries, not only their own team’s.', WHY = 'See why a driver can’t continue, which can be about their health.';
+const TICK = (on, after, gives = [EVERY, PRICE, WHY, RUN]) => `h('div', { className: 'also' }, h(U.Checkbox, { label: 'Can also run load recoveries', checked: ${on}, 'aria-describedby': 'run-after', description: h('span', null, 'They keep their role. In Load recovery they can also:', h('ul', { className: 'bl' }, ${gives.map(line => `h('li', null, ${T(line)})`).join(', ')})) }), h('p', { className: 'small muted', id: 'run-after', role: 'status' }, ${T(after || '')}))`;
+const NEEDS = 'Two-step verification is required for this. ', SET = NEEDS + 'After you save, Taylor is asked to sign in again and set it up.', NAMED = 'Taylor is still named on 2 open recoveries. Ask another recovery manager to press Become its recovery manager on each.';
 const VIEWS = `h('fieldset', { className: 'uo-fieldset' }, h('legend', { className: 'uo-label' }, 'Also view, read only'), h('p', { className: 'uo-hint' }, 'They can open these pages but change nothing there.'), h('div', { className: 'stack' }, h(U.Checkbox, { label: 'Dispatch', description: 'Teams, dispatchers and the drivers they work with.' }), h(U.Checkbox, { label: 'Safety', description: 'Drivers, units and expiring documents.' }), h(U.Checkbox, { label: 'Company documents', description: 'Each MC’s MC certificate, W-9, COI and NOA, for carrier setup with brokers.' })))`;
 const PASSWORD = `h('div', { className: 'pw' }, h('div', null, h('p', { className: 'strong' }, 'Password'), ${P('Forgotten, or the first one was lost? Create a new one to send them.')}), h(U.Button, { size: 'sm', variant: 'outline', icon: 'key-round' }, 'Reset password'))`;
 const EDIT = (on, after) => `h(U.Dialog, { title: 'Edit ${LEAD}', actions: h(U.Button, null, 'Save changes') }, h('div', { className: 'stack' },
   ${TWO(IN('First name', 'Taylor'), IN('Last name', 'Brooks'))}, ${IN('Email', 'taylor.brooks@example.test')}, ${TWO(SEL('Role', 'Team lead'), SEL('Status', 'Active'))},
-  ${SEL('Team lead’s dispatcher record', `${LEAD} · leads Falcon`, 'They see and act only for the team this dispatcher leads, except in Load recovery with the tick below. Changing it ends their sessions.')},
+  ${SEL('Team lead’s dispatcher record', `${LEAD} · leads Falcon`, 'They see and act only for the team this dispatcher leads. Changing it ends their sessions.')},
   ${TICK(on, after)}, ${VIEWS}, ${PASSWORD},
   h(U.Alert, { tone: 'warning' }, 'Changing the email, role or status ends this user’s existing sessions; name changes do not.')))`;
 const PEOPLE = [['Alex Morgan', 'System administrator', ''], ['Reese Taylor', 'General manager', ''], [LEAD, 'Team lead', 'Falcon', 1], ['Jordan Lee', 'Team lead', 'Osprey'], ['Riley Stone', 'Recovery manager', ''], ['Avery Quinn', 'Dispatch manager', '']];
@@ -35,12 +35,25 @@ const APPROVE = "h(U.Button, { key: 'a' }, 'Approve amounts'), ";
 const NOT_MINE = name => {
   const body = MINE(name);
   if (!body.includes(APPROVE) || !/h\(U\.Stepper, [^)]*\)/.test(body)) throw new Error('The amounts screen changed: its button or steps were not found.');
-  return body.replace(APPROVE, '').replace(/h\(U\.Stepper, [^)]*\)/, step => `${step}, h('div', { className: 'own' }, h(U.Alert, { tone: 'info', title: 'Someone else approves these amounts' }, 'This load is from your team, Falcon. Another recovery manager, the GM or an administrator approves it. You can still edit the amounts until then.'))`);
+  return body.replace(APPROVE, '').replace(/h\(U\.Stepper, [^)]*\)/, step => `${step}, h('div', { className: 'own' }, h(U.Alert, { tone: 'info', title: 'Someone else approves these amounts' }, 'This load is from your team. Another recovery manager, the GM or an administrator approves the amounts. You can still edit them until then.'))`);
 };
+
+// 3. The tick's other states ---------------------------------------------------------------------------------------------------
+const ST = (title, role, body) => `h(U.Card, { title: ${T(title)} }, h('div', { className: 'stack' }, ${SEL('Role', role)}, ${body}))`, GONE = (...lines) => `h('div', { role: 'status' }, h(U.Alert, { tone: 'info' }, ${T(lines.join(' '))}))`;
+const STATES = `h('div', { className: 'sts' }, ${[
+  ST('Never ticked: only what it adds', 'Team lead', TICK(false)),
+  ST('Ticked, and they already use two-step', 'Team lead', TICK(true, NEEDS + 'Taylor already uses it.')),
+  ST('Dispatch manager: they see every team already', 'Dispatch manager', TICK(false, '', [PRICE, WHY, RUN])),
+  ST('Safety: they see the reason already', 'Safety Manager', TICK(false, '', [PRICE, RUN])),
+  ST('Add staff member', 'Team lead', TICK(true, NEEDS + 'They set it up when they first sign in.')),
+  ST('Changed to a role that can’t have it', 'IT specialist', GONE('Taylor will no longer run load recoveries.', NAMED)),
+  ST('Changed to a role that includes it', 'Recovery manager', GONE('Load recovery is included in this role.')),
+].join(', ')})`;
 
 module.exports = [
   page('RunRecoveriesTickScreen', 1366, 1500, 'Staff accounts: Taylor stays a Team lead and is given the tick', ACCOUNTS(PEOPLE, 'Every role', EDIT(true, SET)), GM),
-  page('RunRecoveriesOffScreen', 1366, 1500, 'The tick is taken away: what happens to the recoveries they run', ACCOUNTS(PEOPLE, 'Every role', EDIT(false, 'When you save, Load recovery shows Taylor only what a team lead sees. Open recoveries keep Taylor’s name until someone presses Become its recovery manager.')), GM),
+  page('RunRecoveriesOffScreen', 1366, 1500, 'The tick is taken away: what happens to the recoveries they run', ACCOUNTS(PEOPLE, 'Every role', EDIT(false, `When you save, Load recovery shows Taylor only what a team lead sees. ${NAMED}`)), GM),
+  page('RunRecoveriesStatesScreen', 1366, 1100, 'What the window says in every other case: never ticked, two-step already on, other roles, a new account, a changed role', STATES, GM),
   page('RunRecoveriesAccountsScreen', 1366, 560, 'The list says who also runs load recoveries, and the Recovery manager filter finds them', ACCOUNTS([PEOPLE[2], PEOPLE[4]], 'Recovery manager'), GM),
   page('RunRecoveriesListScreen', 1366, 760, 'What Taylor sees then: My team stays, and Load recovery has every recovery, the amounts, its number and New load recovery', MINE('LoadRecoveryListScreen')),
   page('RunRecoveriesApproveScreen', 1366, 2630, 'Choice A, recommended: Taylor approves the amounts, as every recovery manager does', MINE('LoadRecoveryAmountsScreen')),
