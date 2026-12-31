@@ -103,7 +103,7 @@ integration('Applicant status updates by email and Telegram (disposable PostgreS
   // A reused link is refused and the processed updates are never read again.
   start(`/start ${token}`,888);messages.length=0;
   await applicant.post('/api/applicant/updates/telegram/check').set(headers).send({}).expect(201);
-  expect(messages).toEqual([{chat_id:'888',text:expect.stringMatching(/expired or was already used/)}]);
+  expect(messages).toEqual([{chat_id:'888',text:expect.stringMatching(/no longer works: it expired, was already used/)}]);
   expect(offsets.at(-1)).toBe(nextUpdate-1);expect(check.body.telegramConnected).toBe(true);
   expect(await events(invitationId)).toEqual(expect.arrayContaining(['UPDATE_PREFERENCES_CHANGED','TELEGRAM_CONNECTED']));
   messages.length=0;

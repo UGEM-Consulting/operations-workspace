@@ -2704,3 +2704,5 @@ Additions from section 105's design (Dec 31):
 | Dec 31 | S105 slice 1a | engineer | wording | Later | S105-1a-8: a Co-driver request said no Telegram after a change of Telegram | fixed |
 | Dec 31 | S105 slice 1a | engineer | db-integrity | Later | S105-1a-9: a request made in the same moment as a disconnect keeps the old chat | open |
 | Dec 31 | S105 slice 1a | security | missing-state | Later | S105-1a-10: chats disconnected before the release are not corrected | open |
+| Dec 31 | S105 slice 1a fixes | judge | test-gap | Should fix | S105-1a-11: the applicant updates test still expected the old words for a used link | fixed |
+| Dec 31 | S105 slice 1a fixes | judge | docs | Later | S105-1a-12: it.md said every private request goes back to IT with a note | fixed |
