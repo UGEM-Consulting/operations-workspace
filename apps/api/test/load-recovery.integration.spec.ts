@@ -131,7 +131,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   it.each([
     ['a street as the place', { stoppedAt: '1200 O Street, Lincoln, NE' }, 'Type a city and state, or a ZIP'], ['a city with no state', { stoppedAt: 'Lincoln' }, 'Type a city and state'], ['a state that isn’t one', { origin: 'Lincoln, ZZ' }, 'Type a city and state'],
     ['a link as a place', { deliversTo: 'https://example.test, NE' }, 'Type a city and state'], ['a ZIP of 4 digits', { stoppedAt: '6850' }, 'Type a city and state'], ['no place', { stoppedAt: undefined }, 'Type a city and state'],
-    ['one name', { driverName: 'Sam' }, 'first and last name'], ['a phone in the name', { driverName: 'Sam 202-555-0119' }, 'first and last name'],
+    ['no name', { driverName: ' ' }, 'Type the driver’s name'], ['a phone in the name', { driverName: 'Sam 202-555-0119' }, 'Type the driver’s name'],
     ['no load number', { loadNumber: undefined }, 'Type the load number.'], ['an empty load number', { loadNumber: ' ' }, 'Type the load number.'],
     ['a truck number too long', { truckNumber: '12345678901' }, 'Type the truck number'], ['a truck with spaces', { truckNumber: '112 red' }, 'Type the truck number'], ['a trailer in the wrong form', { trailerNumber: 'T/14' }, 'A trailer number'],
     ['a phone of 5 digits', { phone: '55501' }, '7 to 15 digits'], ['no truck type', { truckType: undefined }, 'Choose the truck type.'], ['no MC', { mcId: '' }, 'Choose the MC.'],
@@ -353,9 +353,9 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   it('empties the dispatcher when Keeping records deletes them, and gives typed drivers’ names to the masking list', async () => {
     const { id } = await start({ driverName: 'nurbek Ashyrkulov.' });
     // Any typed driver but a carrier; a period or small letters hide nothing from the list.
-    for (const [kind, name] of [['ASKED', 'Azamat St.Toktobek'], ['RECOVERY', 'бакыт сыдыков'], ['CARRIER', 'Granite Haulworks']]) await db.query(`INSERT INTO load_recovery_drivers ("recoveryId", kind, name, outcome) VALUES ($1, $2::text, $3, CASE WHEN $2::text <> 'ASKED' THEN 'DID_NOT_GO' END)`, [id, kind, name]);
+    for (const [kind, name] of [['ASKED', 'Azamat St.Toktobek'], ['ASKED', 'temirlan'], ['RECOVERY', 'бакыт сыдыков'], ['CARRIER', 'Granite Haulworks']]) await db.query(`INSERT INTO load_recovery_drivers ("recoveryId", kind, name, outcome) VALUES ($1, $2::text, $3, CASE WHEN $2::text <> 'ASKED' THEN 'DID_NOT_GO' END)`, [id, kind, name]);
     const { people } = await knownNames(db);
-    expect(people).toEqual(expect.arrayContaining(['Nurbek', 'Ashyrkulov', 'Azamat', 'Toktobek', 'Бакыт', 'Сыдыков']));
+    expect(people).toEqual(expect.arrayContaining(['Nurbek', 'Ashyrkulov', 'Azamat', 'Toktobek', 'Temirlan', 'Бакыт', 'Сыдыков']));
     expect(people).not.toEqual(expect.arrayContaining(['Haulworks'])); expect(people).not.toEqual(expect.arrayContaining(['Granite']));
     expect(KNOWN_REFERENCES.has('load_recoveries.dispatcherId')).toBe(true);
     await db.transaction(em => deleteMember(em, dispatcher));

@@ -24,6 +24,8 @@ describe('load recovery words', () => {
   it('names what changed, never a value, and an event it doesn’t know', () => {
     assert.equal(eventTitle(event({ kind: 'DETAILS_CHANGED', metadata: { fields: ['mcId', 'phone', 'later'] } })), 'Details changed: the MC, the phone');
     assert.equal(eventTitle(event({ kind: 'LATER' })), 'Changed');
+    // No “Reported” under it is what says nobody reported it.
+    assert.equal(eventTitle(event({ kind: 'STARTED_DIRECT' })), 'Started');
   });
   it('tells what was asked, given and how it ended, and no name once it was removed', () => {
     const jo = { driver: 'Jo Kim' };
@@ -117,8 +119,8 @@ describe('load recovery dialogs', () => {
     assert.equal(priceMilesProblems({ ...trip, milesDriven: '800' }, true, 200, 'Sam').milesDriven, 'The miles driven must be fewer than the whole trip. Count the 200 miles driven after Sam too.');
     assert.deepEqual(Object.keys(priceMilesProblems({ ...trip, lastStoppedAt: 'Ames' }, true)), ['lastStoppedAt']);
     const jo = { driverName: 'Jo Kim', truckNumber: '#207', mcId: 'mc', phone: '(202) 555-0127', place: '', emptyMiles: '', pay: '' };
-    assert.deepEqual(askedProblems(jo), {});
-    for (const [over, field] of [[{ phone: '' }, 'phone'], [{ place: 'Omaha' }, 'place'], [{ pay: 'cash' }, 'pay'], [{ emptyMiles: '80.5' }, 'emptyMiles'], [{ driverName: 'Jo' }, 'driverName'], [{ mcId: '' }, 'mcId'], [{ truckNumber: '' }, 'truckNumber']] as [object, string][]) assert.deepEqual(Object.keys(askedProblems({ ...jo, ...over })), [field]);
+    assert.deepEqual(askedProblems(jo), {}); assert.deepEqual(askedProblems({ ...jo, driverName: 'Jo' }), {});
+    for (const [over, field] of [[{ phone: '' }, 'phone'], [{ place: 'Omaha' }, 'place'], [{ pay: 'cash' }, 'pay'], [{ emptyMiles: '80.5' }, 'emptyMiles'], [{ driverName: 'Jo 5550127' }, 'driverName'], [{ mcId: '' }, 'mcId'], [{ truckNumber: '' }, 'truckNumber']] as [object, string][]) assert.deepEqual(Object.keys(askedProblems({ ...jo, ...over })), [field]);
     const pay = { pay: '$3,000.00', expectedAt: '2026-12-29T07:00', emptyMiles: '', emptyRate: '' };
     assert.deepEqual(agreedProblems(pay), {}); assert.deepEqual(Object.keys(agreedProblems({ ...pay, emptyMiles: '80' })), ['emptyRate']); assert.deepEqual(agreedProblems({ ...pay, emptyMiles: '80', emptyRate: '0' }), {});
     const ticks = { hoursOk: 'on' };
@@ -128,13 +130,13 @@ describe('load recovery dialogs', () => {
 });
 describe('load recovery form', () => {
   it('takes what the API takes', () => {
-    for (const over of [{}, { stoppedAt: '60601' }, { stoppedAt: 'coeur d’alene ,id' }, { truckNumber: 'Truck #112' }, { phone: '+1 (202) 555-0119' }, { problem: 'DRIVER', problemReason: 'QUIT' }, { problem: 'ACCIDENT', claimNumber: 'c-0013' }]) assert.deepEqual(formProblems({ ...good, ...over }, true), {});
+    for (const over of [{}, { driverName: 'Sam' }, { stoppedAt: '60601' }, { stoppedAt: 'coeur d’alene ,id' }, { truckNumber: 'Truck #112' }, { phone: '+1 (202) 555-0119' }, { problem: 'DRIVER', problemReason: 'QUIT' }, { problem: 'ACCIDENT', claimNumber: 'c-0013' }]) assert.deepEqual(formProblems({ ...good, ...over }, true), {});
     assert.deepEqual(formProblems({ ...good, loadNumber: '', stoppedAt: '' }, false), {});
     // A report can wait for its load number; a team lead names the dispatcher, everyone else may.
     assert.deepEqual(formProblems({ ...good, loadNumber: '', dispatcherId: '' }, true, {}), {}); assert.deepEqual(Object.keys(formProblems({ ...good, dispatcherId: '' }, true, { needsDispatcher: true })), ['dispatcherId']);
   });
   it('names the field to fix', () => {
-    for (const [over, field] of [[{ driverName: 'Sam' }, 'driverName'], [{ truckNumber: '112 red' }, 'truckNumber'], [{ mcId: '' }, 'mcId'], [{ phone: '55501' }, 'phone'], [{ trailerNumber: 'T/14' }, 'trailerNumber'], [{ problem: 'DRIVER' }, 'problemReason'],
+    for (const [over, field] of [[{ driverName: '' }, 'driverName'], [{ driverName: 'Sam 5550100' }, 'driverName'], [{ truckNumber: '112 red' }, 'truckNumber'], [{ mcId: '' }, 'mcId'], [{ phone: '55501' }, 'phone'], [{ trailerNumber: 'T/14' }, 'trailerNumber'], [{ problem: 'DRIVER' }, 'problemReason'],
       [{ problem: 'ACCIDENT', claimNumber: '13' }, 'claimNumber'], [{ stoppedAt: '1200 O Street, Lincoln, NE' }, 'stoppedAt'], [{ stoppedAt: 'Lincoln' }, 'stoppedAt'], [{ loadNumber: '' }, 'loadNumber'], [{ origin: '6850' }, 'origin'], [{ deliversTo: 'Chicago' }, 'deliversTo'],
       [{ stoppedAt: 'Amarillo, XX' }, 'stoppedAt'], [{ driverName: 'John Smith (cell)' }, 'driverName'], [{ driverName: 'John 2nd' }, 'driverName'], [{ driverName: 'One Two Three Four Five Six' }, 'driverName'], [{ truckNumber: '---' }, 'truckNumber']] as [object, string][])
       assert.deepEqual(Object.keys(formProblems({ ...good, ...over }, true)), [field]);

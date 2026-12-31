@@ -201,7 +201,7 @@ export function eventTitle(event: Step): string {
   return { PRICE_MILES_CHANGED: `Price and miles changed${what && `: ${what.replace('where it stopped', 'where the first driver stopped')}`}`, DRIVER_ASKED: said(event, who), ASKED_REMOVED: `${who} removed from Drivers asked`,
     LOAD_GIVEN: `Load given to ${who}${agreed ? `, ${agreed}` : ''}`, DRIVER_CHANGED: `Recovery driver changed${what && `: ${what}`}${agreed ? `. The pay is now ${agreed}` : ''}`, DRIVER_STOPPED: `${who} stopped too${happened}`, FIRST_STOPPED_AGAIN: `${who} stopped again${happened}`,
     DRIVER_DID_NOT_GO: `${who} didn’t go`, FIRST_CONTINUES: `${who} is driving again`, CARRIER_GIVEN: `The broker gave the load to ${who}${agreed ? `, ${agreed}` : ''}`,
-    CARRIER_CHANGED: `Carrier changed${what && `: ${what.replace('the pay', 'its price').replace('they’re', 'it’s')}`}${agreed ? `. The price is now ${agreed}` : ''}`, REOPENED: 'Reopened', PUT_BACK: `Put back to ${statusOf(String(event.metadata.to ?? ''))[0]}`, DELIVERED: 'Marked as delivered', NOT_DELIVERED: 'Marked as not delivered', REPORTED: 'Reported', STARTED: 'Started', STARTED_DIRECT: 'Started without a report', MANAGER_CHANGED: `${event.by ?? 'Someone'} became its recovery manager`, NOT_NEEDED: 'Marked as not needed', NOTE: 'Note',
+    CARRIER_CHANGED: `Carrier changed${what && `: ${what.replace('the pay', 'its price').replace('they’re', 'it’s')}`}${agreed ? `. The price is now ${agreed}` : ''}`, REOPENED: 'Reopened', PUT_BACK: `Put back to ${statusOf(String(event.metadata.to ?? ''))[0]}`, DELIVERED: 'Marked as delivered', NOT_DELIVERED: 'Marked as not delivered', REPORTED: 'Reported', STARTED: 'Started', STARTED_DIRECT: 'Started', MANAGER_CHANGED: `${event.by ?? 'Someone'} became its recovery manager`, NOT_NEEDED: 'Marked as not needed', NOTE: 'Note',
     NOTE_CLEARED: 'Note under What happened cleared' }[event.kind] ?? 'Changed';
 }
 /** The second line of an event for those who only read it. Only Safety is sent why a driver couldn't go on. */
@@ -225,7 +225,8 @@ export function busyWords(busy: RecoveryWarnings['busy'][number]): string {
 }
 
 // The API's own patterns (load-recovery.dto.ts), so what it refuses is said beside its field.
-const NAME = /^\p{L}[\p{L}'’.-]*(?:\s+\p{L}[\p{L}'’.-]*){1,4}$/u, UNIT = /^(?=.*[A-Za-z0-9])[A-Za-z0-9-]{1,10}$/;
+const NAME = /^\p{L}[\p{L}'’.-]*(?:\s+\p{L}[\p{L}'’.-]*){0,4}$/u, UNIT = /^(?=.*[A-Za-z0-9])[A-Za-z0-9-]{1,10}$/;
+const DRIVER_NAME = 'Type the driver’s name in letters. Leave out phone numbers.';
 const isPlace = (value: string) => { const [, state] = value.match(/^\p{L}[\p{L} .'’‘-]{0,39}?\s*,\s*([A-Za-z]{2})$/u) ?? []; return /^\d{5}$/.test(value) || (US_STATES as readonly string[]).includes((state ?? '').toUpperCase()); };
 /** Dollars as the API reads them, up to $1,000,000, and whole miles up to a limit. */
 export const isAmount = (value: string, over = -1) => /^\$?\s?(\d{1,3}(,\d{3})+|\d{1,7})(\.\d{1,2})?$/.test(value) && Number(value.replace(/[$,\s]/g, '')) > over && Number(value.replace(/[$,\s]/g, '')) <= 1_000_000;
@@ -247,7 +248,7 @@ export function priceMilesProblems(value: Record<string, string>, needed: boolea
 /** One truck however it is typed: "#a7", "Truck A7" and "A7". The API compares the same way. */
 export const sameTruck = (one: string | null, other: string | null) => bare(one ?? '', 'truck').toLowerCase() === bare(other ?? '', 'truck').toLowerCase();
 export const phoneTruckProblems = (value: Record<string, string>) => only({ phone: !isPhone(value.phone) && 'Enter a phone number with 7 to 15 digits.', truckNumber: !UNIT.test(bare(value.truckNumber, 'truck')) && 'Type the truck number: up to 10 letters, digits and hyphens.' });
-export const askedProblems = (value: Record<string, string>): Record<string, string> => ({ ...only({ driverName: !NAME.test(value.driverName) && 'Type the driver’s first and last name.', mcId: !value.mcId && 'Choose the MC.', place: !!value.place && !isPlace(value.place) && PLACE,
+export const askedProblems = (value: Record<string, string>): Record<string, string> => ({ ...only({ driverName: !NAME.test(value.driverName) && DRIVER_NAME, mcId: !value.mcId && 'Choose the MC.', place: !!value.place && !isPlace(value.place) && PLACE,
   emptyMiles: !!value.emptyMiles && !isMiles(value.emptyMiles) && 'Type the empty miles in whole miles, like 80.', pay: !!value.pay && !isAmount(value.pay, 0) && 'Type the pay in dollars, like 3000 or 2,850.50.' }), ...phoneTruckProblems(value) });
 export const agreedProblems = (value: Record<string, string>): Record<string, string> => only({ pay: !isAmount(value.pay, 0) && 'Type the pay in dollars, like 3000 or 2,850.50.', expectedAt: !value.expectedAt && 'Type the day and time the driver is expected at the receiver.',
   emptyMiles: !!value.emptyMiles && !isMiles(value.emptyMiles) && 'Type the empty miles in whole miles, like 80.', emptyRate: !!value.emptyMiles && Number(value.emptyMiles) !== 0 && !isAmount(value.emptyRate) && 'Type what an empty mile pays in dollars, like 5 or 4.28.', keeps: !!value.keeps && !isPercent(value.keeps) && PERCENT });
@@ -271,7 +272,7 @@ export const carrierProblems = (value: Record<string, string>, asks: boolean): R
 /** `report`: a stopped load reported by someone who won't work on it. A team lead names the dispatcher; the load number can come later. */
 export function formProblems(value: Record<string, string>, isNew: boolean, report?: { needsDispatcher?: boolean }): Record<string, string> {
   const wrong: Record<string, string> = {};
-  if (!NAME.test(value.driverName)) wrong.driverName = 'Type the driver’s first and last name.';
+  if (!NAME.test(value.driverName)) wrong.driverName = DRIVER_NAME;
   if (!UNIT.test(bare(value.truckNumber, 'truck'))) wrong.truckNumber = 'Type the truck number: up to 10 letters, digits and hyphens.';
   if (!value.mcId) wrong.mcId = 'Choose the MC.';
   if (report?.needsDispatcher && !value.dispatcherId) wrong.dispatcherId = 'Choose the dispatcher.';

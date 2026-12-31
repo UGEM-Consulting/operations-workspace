@@ -388,7 +388,7 @@ export class MfaService {
     const administratorsTold = await this.moduleRef.get(NotificationsService, { strict: false }).administratorsTold();
     return { policy: mfaRequiredFor, administratorsTold, events, people: people.map(person => {
       const { departments, googleSameEmail, runsLoadRecoveries, ...shown } = person;
-      return { ...shown, required: person.status === UserStatus.ACTIVE && required(person),
+      return { ...shown, required: person.status === UserStatus.ACTIVE && required({ ...person, departments, runsLoadRecoveries }),
         // Nobody can sign in to an account that is off, so its lock needs nothing (section 92).
         lockedUntil: person.status === UserStatus.ACTIVE ? lockedUntil.get(codeKeys(person.id).lock) ?? null : null,
         // 10 or more wrong passwords in 15 minutes (section 92 slice 3).
