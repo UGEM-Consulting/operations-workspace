@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import { canAlsoRunRecoveries, Role, User, UserStatus, publicUser } from './user.entity';
 import { setRunsLoadRecoveries } from './run-recoveries';
+import { endUnusedLinks } from './sign-up-rows';
 import { OPEN } from '../load-recovery/rows';
 import { CreateUserDto, UpdateUserDto } from './users.dto';
 import { generatePassword, hashPassword } from '../auth/password';
@@ -168,6 +169,8 @@ export class UsersService {
           await manager.getRepository(User).update(id, { emergency: dto.emergency }); user.emergency = dto.emergency;
           await this.audit(manager, id, actor.id, SecurityEventType.USER_EMERGENCY_CHANGED, { fields: ['emergency'], emergency: dto.emergency });
         }
+        // Section 104: nor do the sign-up links they shared go on working.
+        if (roleBefore === Role.SYSTEM_ADMIN && (user.role !== Role.SYSTEM_ADMIN || user.status !== UserStatus.ACTIVE)) await endUnusedLinks(manager, id, actor.id);
         // An account that stops being an active administrator is no longer the emergency account.
         if (user.emergency && (user.role !== Role.SYSTEM_ADMIN || user.status !== UserStatus.ACTIVE)) {
           await manager.getRepository(User).update(id, { emergency: false }); user.emergency = false;

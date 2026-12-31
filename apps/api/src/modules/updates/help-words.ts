@@ -70,14 +70,18 @@ function secretLike(rest: string) {
     return /\p{L}/u.test(word) && /[\d!#$%^&*+=?~]/.test(word);
   });
 }
+/** Section 104: a staff sign-up link, or its secret on its own (never another link's, which has a # before it). Whoever has it can sign up. */
+const SIGN_UP_LINK = /\/sign-up\/?#[0-9a-f]{16,}|(?<![0-9a-z#/])[0-9a-f]{64}(?![0-9a-z])/i;
+export const isSignUpLink = (text: string) => SIGN_UP_LINK.test(text);
+export const SIGN_UP_LINK_REPLY = 'That was a sign-up link. Ask the administrator to cancel it and share a new one.';
 /**
- * PASSWORD when the message clearly holds one (a password word next to something that looks like a password, or an SSN):
+ * PASSWORD when the message clearly holds one (a password word next to something that looks like a password, an SSN or a sign-up link):
  * deleted from the group, its text never stored. CODE when it may hold a code ("code 482913"): its text is hidden on the ticket
  * only, since code words are common ("error code 0x80070005"). Null otherwise.
  */
 export function secretIn(text: string): 'PASSWORD' | 'CODE' | null {
   if (!text) return null;
-  if (looksLikeSsn(text)) return 'PASSWORD';
+  if (looksLikeSsn(text) || isSignUpLink(text)) return 'PASSWORD';
   // Every password word is checked, not only the first ("Password reset didn't work. My new password: Xy7!pq9").
   for (const words of text.matchAll(new RegExp(PASSWORD_WORD.source, 'giu')))
     if (secretLike(text.slice(words.index + words[0].length))) return 'PASSWORD';

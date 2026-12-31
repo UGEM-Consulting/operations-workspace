@@ -7,6 +7,7 @@ const EVENT: Record<string, string> = { MFA_ENROLLED: 'Two-step verification set
   MFA_RECOVERY_CODE_USED: 'Recovery code used', MFA_RECOVERY_CODES_REGENERATED: 'New recovery codes', MFA_LOCKED_OUT: 'Locked out after wrong codes', MFA_UNLOCKED: 'Unlocked by an administrator', EMERGENCY_SIGN_IN: 'Emergency administrator signed in',
   MFA_POLICY_CHANGED: 'Two-step requirement changed', MFA_AUTHENTICATOR_REPLACED: 'New authenticator', USER_CREATED: 'Account created', USER_ROLE_CHANGED: 'Role changed', USER_STATUS_CHANGED: 'Turned on or off',
   USER_EMAIL_CHANGED: 'Email changed', USER_NAME_CHANGED: 'Name changed', USER_PASSWORD_SET: 'Password set by an administrator', PASSWORD_CHANGED: 'Password changed', USER_EMERGENCY_CHANGED: 'Emergency account changed',
+  SIGN_UP_LINK_SHARED: 'Sign-up link shared', SIGN_UP_LINK_CANCELLED: 'Sign-up link cancelled',
   USER_RECOVERIES_CHANGED: 'Can also run load recoveries: changed', USER_VIEW_ACCESS_CHANGED: 'View-only access changed', GOOGLE_LINKED: 'Google account linked', GOOGLE_UNLINKED: 'Google account unlinked', GOOGLE_SIGN_IN_REFUSED: 'Google sign-in refused', TRUSTED_DEVICE_ADDED: 'Device trusted', TRUSTED_DEVICE_USED: 'Signed in on a trusted device', TRUSTED_DEVICE_FORGOTTEN: 'Trusted devices forgotten', GOOGLE_SETTINGS_CHANGED: 'Google Workspace settings changed', RC_SETTINGS_CHANGED: 'RingCentral settings changed', RC_CONNECTION_ADDED: 'MC RingCentral account connected', RC_CONNECTION_CHANGED: 'MC RingCentral checks changed', RC_CREDENTIALS_REPLACED: 'MC RingCentral credentials replaced', RC_CONNECTION_REMOVED: 'MC RingCentral account removed', GOOGLE_CONNECTION_ADDED: 'MC Google account connected', GOOGLE_CONNECTION_KEY_REPLACED: 'MC Google key replaced', GOOGLE_CONNECTION_CHANGED: 'MC Google settings changed', GOOGLE_CONNECTION_REMOVED: 'MC Google account removed',
   MANY_WRONG_PASSWORDS: 'Many wrong passwords', ACCOUNT_SECURED: 'Account secured', SIGNED_OUT_EVERYWHERE: 'Signed out everywhere', STAFF_SIGNATURE_SAVED: 'Signature saved', STAFF_SIGNATURE_DELETED: 'Signature deleted', STAFF_SIGNATURE_CLEARED: 'Signature cleared', GOOGLE_GROUP_CHANGED: 'Dispatch group Add or Remove pressed (Compared with Google)' };
 type Details = Record<string, unknown>;
@@ -33,6 +34,8 @@ export function accountWords(type: string, details: Details | undefined, account
   // The MCs' own connections have their own events.
   if (MAIN.includes(type)) return 'Main company';
   if (ONE_MC.test(type)) return typeof details?.domain === 'string' ? details.domain : typeof details?.mc === 'string' ? details.mc : 'One MC';
+  // A sign-up link has no account yet (section 104).
+  if (type.startsWith('SIGN_UP_LINK_')) return 'No account yet';
   // Add or Remove in a Dispatch group for an email nobody here has.
   if (type === 'GOOGLE_GROUP_CHANGED' && details?.someoneElse === true) return 'Nobody here';
   return account ?? '—';
@@ -52,7 +55,7 @@ export function eventWords(type: string, details: Details | undefined, roleLabel
   // Only wrong passwords: true for Clear wrong passwords (10 to 19) and for Unlock after 20 alike; the event doesn't keep which.
   if (type === 'MFA_UNLOCKED' && kept.passwords === true && kept.codes !== true) return { what: 'Wrong passwords cleared by an administrator', detail: null };
   if (type === 'MFA_UNLOCKED') { const after = [kept.codes === true && 'codes', kept.passwords === true && 'passwords'].filter(Boolean).join(' and wrong '); return { what, detail: after ? `After wrong ${after}` : null }; }
-  if (type === 'USER_CREATED') return { what, detail: role(kept.role) };
+  if (type === 'USER_CREATED' || type === 'SIGN_UP_LINK_SHARED' || type === 'SIGN_UP_LINK_CANCELLED') return { what, detail: role(kept.role) };
   // The same event when only a team lead's dispatcher record changed: their role didn't.
   if (type === 'USER_ROLE_CHANGED' && Array.isArray(kept.fields) && kept.fields.includes('memberId') && !kept.fields.includes('role')) return { what: 'Team lead’s dispatcher record changed', detail: null };
   if (type === 'USER_ROLE_CHANGED') return { what, detail: role(kept.from) && role(kept.to) ? `From ${role(kept.from)} to ${role(kept.to)}` : null };

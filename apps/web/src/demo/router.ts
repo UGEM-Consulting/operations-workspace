@@ -235,6 +235,9 @@ function written(path: string, body: Record<string, unknown>, role: string) {
     return json({ kind: 'NONE' });
   }
   if (path === 'onboarding/invitations') return json({ id: uid(11, 900), url: 'http://localhost:3100/apply#demo-link-nothing-was-created', expiresAt: at(7), createdAt: at(0), status: 'PENDING', email: null, expectedEmail: body.expectedEmail ?? null }, 201);
+  // Section 104: any sign-up link opens the form for a made-up role, and sending it answers as sent; nothing is kept.
+  if (path === 'sign-up/open') return json({ state: 'OPEN', role: 'DISPATCHER_MANAGER' });
+  if (path === 'sign-up/send') return json({ state: 'WAITING' });
   // Sign in with Google can't go to Google in the demo: linking says so instead of opening a page that isn't there.
   if (path === 'auth/google/link' || path === 'auth/google/start') return json({ message: 'The demo doesn’t go to Google. Nothing was linked.' }, 400);
   if (path.startsWith('auth/') || path === 'notifications/read-all') return json({ ok: true, marked: 0 });

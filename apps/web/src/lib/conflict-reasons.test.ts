@@ -48,6 +48,8 @@ const REASON_CODES: Record<string, string[]> = {
   'api/src/modules/it/it.service.ts': ['RELOAD'],
   'api/src/modules/load-boards/requests.ts': ['RELOAD'],
   'api/src/modules/onboarding/onboarding.service.ts': ['ALREADY_HERE', 'ALREADY_HERE_EXPECTED', 'PHONE_ON_FILE', 'SUBMIT_LOCKED'],
+  // Section 104: LINK_USED is read by features/sign-up/sign-up-page.tsx; the other two come with the Sign-ups card.
+  'api/src/modules/users/sign-ups.service.ts': ['ALREADY_ENDED', 'JUST_USED', 'LINK_USED'],
   // Section 89: the field of Add an MC's RingCentral account the refusal is about; features/ringcentral/connections.tsx shows it there. REMOVED: it goes back to the list, which says so.
   'api/src/modules/ringcentral/ringcentral-connections.ts': ['CLIENT_ID', 'MC', 'REMOVED'],
 };
@@ -61,6 +63,8 @@ const REVIEWED: Record<string, string> = {
   // Dec 19 (section 81 slice 6 made the it module send codes): these call only IT routes whose 409s carry no code.
   'web/src/features/co-driver/co-driver.tsx': 'IT’s Co-driver and it/guides: a 409 there carries no code (shows the server’s words or reads the guide again); Co-driver for staff’s codes are read in staff-co-driver.tsx',
   'web/src/features/settings/help-settings.tsx': 'settings/help: its 409 (changed meanwhile) carries no code; shows the server’s words and refreshes',
+  // Dec 31 (section 104 made the users module send codes, for its sign-up links only).
+  'web/src/features/users/user-management.tsx': 'users and users/:id: their 409s carry no code; shows the server’s words and, for a hand-over, reads the open records again',
   'web/src/features/google/connections.tsx': 'shows the server’s words (errorMessage) and refreshes',
   'web/src/features/google/compare.tsx': 'google/known and accounts-register/mailboxes send no code; shows the server’s words, for the mark with only Close, and refreshes; the group button’s refusals show the server’s words',
   'web/src/features/google/settings.tsx': 'shows the server’s words (errorMessage) and refreshes',

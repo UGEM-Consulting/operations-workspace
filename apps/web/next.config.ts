@@ -46,6 +46,12 @@ const config: NextConfig = {
    { key: 'Cache-Control', value: 'no-store, private' },
    { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
   ] },
+  // A new staff member's sign-up link (section 104): the same rules.
+  { source: '/sign-up/:path*', headers: [
+   { key: 'Referrer-Policy', value: 'no-referrer' },
+   { key: 'Cache-Control', value: 'no-store, private' },
+   { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+  ] },
  ]; },
 };
 export default config;

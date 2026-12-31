@@ -66,7 +66,8 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
     staff_saved_signatures: () => db.query(`INSERT INTO staff_saved_signatures ("userId", "typedName", "signatureImage", "signatureMethod") VALUES ($1, 'Riley Example', '\\x00', 'DRAWN')`, [id()]),
   };
   const KEPT_IF_REFUSED = ['staff_trusted_devices', 'staff_google_links', 'staff_telegram_links', 'staff_telegram_link_tokens', 'staff_mfa', 'staff_saved_signatures'];
-  const NOT_A_WAY_IN = ['staff_security_events', 'staff_security_settings', 'staff_view_access'];
+  // staff_sign_ups holds people who have no account yet; an administrator's unused links do end (sign-ups.integration.spec.ts).
+  const NOT_A_WAY_IN = ['staff_security_events', 'staff_security_settings', 'staff_sign_ups', 'staff_view_access'];
   const left = async () => {
     const found: string[] = [];
     for (const table of Object.keys(WAYS_IN)) if (table === 'staff_sessions' ? await sessions() : await count(table)) found.push(table);

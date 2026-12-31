@@ -1,4 +1,4 @@
-import { helpLanguage, secretIn, suggestKind, mentionRules } from '../src/modules/updates/help-words';
+import { helpLanguage, isSignUpLink, secretIn, suggestKind, mentionRules } from '../src/modules/updates/help-words';
 import { addBusinessHours, businessDaysPassed } from '../src/modules/updates/help-hours';
 
 // Section 69: the help bot's fixed word rules, in English, Russian and Kyrgyz, with no Claude.
@@ -18,6 +18,11 @@ describe('help request words', () => {
     expect(helpLanguage('почта не работает')).toBe('ru');
     expect(helpLanguage('почта иштебей жатат')).toBe('ky');
     expect(helpLanguage('кирүү мүмкүн эмес')).toBe('ky');
+  });
+  it('treats a staff sign-up link, or its secret alone, as a password, and no other link', () => {
+    const secret = 'a1'.repeat(32);
+    for (const text of [`https://workspace.example.test/sign-up#${secret}`, `here: ${secret}`, `workspace.example.test/sign-up#${secret.slice(0, 40)}`]) { expect(isSignUpLink(text)).toBe(true); expect(secretIn(text)).toBe('PASSWORD'); }
+    for (const text of [`https://workspace.example.test/apply#${secret}`, 'the sign-up page is https://workspace.example.test/sign-up', 'how do I sign-up #3 for DAT?', 'a'.repeat(63)]) expect(isSignUpLink(text)).toBe(false);
   });
   it('deletes only a clear password, hides a possible code, and leaves error codes alone', () => {
     expect(secretIn('my password is Hunter22!')).toBe('PASSWORD');

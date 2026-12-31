@@ -2587,6 +2587,103 @@ Additions from section 103's design (Dec 31):
 | Dec 31 | S102 slice 2 | architect | scope-value | Later | S102-B-10: viewDepartments on every GET /users row is only for the deploy overlap; remove it once no older API can answer | open (Later) |
 | Dec 31 | S102 staging test | Claude | unhandled-state | Should fix | S102-T-1: after Reload, someone who lost the tick met a bare 404 on a load that isn't their team's; now the page says it isn't available, with a way back | fixed |
 
+### Section 104 design, Setup links (Dec 31)
+
+Nothing is built: each row is a gap in the drawing or the rules sheet. Report: docs/reviews/section-104-sign-up-links-design.md.
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| Dec 31 | S104 design | security, architect, database | security-boundary | Should fix | S104-D-1: the sheet didn't state the account's password state while a link waits, or what Google sign-in answers | fixed in the design |
+| Dec 31 | S104 design | privacy | privacy-scope | Should fix | S104-D-2: the sheet didn't cover a setup message forwarded to the help bot | fixed in the design |
+| Dec 31 | S104 design | security | security-boundary | Should fix | S104-D-3: the planned signed-in check covered opening, not saving | fixed in the design |
+| Dec 31 | S104 design | security, database | security-boundary | Should fix | S104-D-4: the planned save didn't list ending sessions, the history row or the lock order | fixed in the design |
+| Dec 31 | S104 design | security, privacy | security-boundary | Should fix | S104-D-5: the planned routes and how the secret is sent were not named | fixed in the design |
+| Dec 31 | S104 design | security, architect, ux | role-scope | Should fix | S104-D-6: slice 1 had no rule for someone with a link who becomes an administrator | fixed in the design |
+| Dec 31 | S104 design | database | missing-state | Should fix | S104-D-7: No link could show for someone who has a password | fixed in the design |
+| Dec 31 | S104 design | architect, database | stale-version | Should fix | S104-D-8: the 10-minute warning wasn't defined across links and passwords | fixed in the design |
+| Dec 31 | S104 design | ux, accessibility, wording | missing-state | Should fix | S104-D-9: checking and unreachable weren't drawn; two causes shared one card | fixed in the design |
+| Dec 31 | S104 design | accessibility | missing-state | Should fix | S104-D-10: password errors and saving weren't drawn | fixed in the design |
+| Dec 31 | S104 design | wording | wording | Should fix | S104-D-11: the stopped link's reason was untrue for a cancelled link or an account that is off | fixed in the design |
+| Dec 31 | S104 design | ux | missing-state | Should fix | S104-D-12: New link beside unsaved changes would make a link that the save ends | fixed in the design |
+| Dec 31 | S104 design | ux, database | missing-state | Should fix | S104-D-13: adding someone as Inactive promised a link | fixed in the design |
+| Dec 31 | S104 design | ux | design-mismatch | Should fix | S104-D-14: the link window's main button closed it instead of copying | fixed in the design |
+| Dec 31 | S104 design | wording | wording | Should fix | S104-D-15: the message's deadline had no time zone | fixed in the design |
+| Dec 31 | S104 design | privacy, wording | wording | Should fix | S104-D-16: screens stated who used or sent a link, which can't be known | fixed in the design |
+| Dec 31 | S104 design | accessibility, wording | accessibility | Should fix | S104-D-17: only a short toast said a link had ended, with wrong advice for an account that is off | fixed in the design |
+| Dec 31 | S104 design | wording, ux | missing-state | Should fix | S104-D-18: what New link shows afterwards wasn't drawn | fixed in the design |
+| Dec 31 | S104 design | accessibility | accessibility | Should fix | S104-D-19: no rule for focus when the pressed button disappears | fixed in the design |
+| Dec 31 | S104 design | ux | design-mismatch | Should fix | S104-D-20: the drawn list lacked Also views and the role filter | fixed in the design |
+| Dec 31 | S104 design | ux, wording | missing-state | Should fix | S104-D-21: reset links had no waiting, expired or cancelled words | fixed in the design |
+| Dec 31 | S104 design | ux | missing-state | Should fix | S104-D-22: slice 3 had no screen | fixed in the design |
+| Dec 31 | S104 design | architect | scope-value | Later | S104-D-23: slice 1 looks bigger than 3 days | fixed (the slice is split in two) |
+| Dec 31 | S104 design | architect | scope-value | Later | S104-D-24: Cancel link may not be needed | fixed (no Cancel link) |
+| Dec 31 | S104 design | ux | missing-state | Later | S104-D-25: an expired link is noticed only in the list | open (Later) |
+| Dec 31 | S104 design | privacy | privacy-scope | Later | S104-D-26: no end stated for the link's row | fixed in the design |
+| Dec 31 | S104 design | database | migration-rollback | Later | S104-D-27: the planned rollback also refuses for accounts that are off | fixed in the design |
+| Dec 31 | S104 design | security | security-boundary | Later | S104-D-28: the refusal for your own account wasn't listed | fixed in the design |
+| Dec 31 | S104 design | architect | scope-value | Later | S104-D-29: no date for removing the old password fields | fixed in the design |
+| Dec 31 | S104 design | accessibility | accessibility | Later | S104-D-30: password manager fields weren't mentioned | fixed in the design |
+| Dec 31 | S104 design | wording | wording | Later | S104-D-31: two lines could name the next step better | fixed in the design |
+| Dec 31 | S104 design (fixes) | security, database, privacy | missing-state | Should fix | S104-D-32: clearing a used link’s hash would have hidden the page that says it was already used | fixed in the design |
+| Dec 31 | S104 design (fixes) | architect, security | security-boundary | Should fix | S104-D-33: Sign in with Google was covered while a reset link waits, not after it ended | fixed in the design |
+| Dec 31 | S104 design (fixes) | architect, privacy | deploy-overlap | Should fix | S104-D-34: the message for a used administrator link needed its own words, so a new alert kind, against the sheet’s no quiet time | fixed in the design |
+| Dec 31 | S104 design (fixes) | accessibility, ux | wording | Should fix | S104-D-35: unsaved changes always said saving ends the link; a name change doesn’t | fixed in the design |
+| Dec 31 | S104 design (fixes) | wording | wording | Should fix | S104-D-36: the Reset window didn’t say Google sign-in stops too, and a new reset link had no title | fixed in the design |
+| Dec 31 | S104 design (fixes) | ux | design-mismatch | Should fix | S104-D-37: the message after a save had a second main button beside Add staff member | fixed in the design |
+
+### Section 104 design again, Sign-up links (Dec 31)
+
+The user chose one link per person that the person fills in, so the design was drawn again. The rows above belong to the first drawing.
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| Dec 31 | S104 design (sign-up links) | security | security-boundary | Should fix | S104-D-38: approval couldn't tell a stranger's sign-up from the real person's | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | accessibility, ux, wording | design-mismatch | Should fix | S104-D-39: Review had the safety check last, no load recovery tick, and didn't say Approve gives access | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | security, architect | role-scope | Should fix | S104-D-40: the roles a link can be for were a list of exceptions with no single owner | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | security | role-scope | Should fix | S104-D-41: an IT specialist could start from a link | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | ux, accessibility, wording | missing-state | Should fix | S104-D-42: a failure on Send wasn't said to keep the form | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | wording, ux | missing-state | Should fix | S104-D-43: a corrected email left the person signing in with the wrong one | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | ux, database, architect | missing-state | Should fix | S104-D-44: what a used link answers after 7 days or approval wasn't settled | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | wording, ux | wording | Should fix | S104-D-45: pages said the link still works without checking it | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | ux | missing-state | Should fix | S104-D-46: no way forward for someone without a work email | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | accessibility | accessibility | Should fix | S104-D-47: focus and announcements not stated for page changes and rows that go | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | database, architect | duplicated-rule | Should fix | S104-D-48: Approve can't use UsersService.create as it is | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | privacy, database, architect | privacy-scope | Should fix | S104-D-49: the daily clean-up named doesn't exist | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | privacy, database | privacy-scope | Should fix | S104-D-50: the note outlived a cancelled or expired link | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | privacy | privacy-scope | Should fix | S104-D-51: a link forwarded to the help bot would be kept on a ticket | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | privacy | privacy-masking | Should fix | S104-D-52: names of waiting sign-ups not in knownNames | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | security | security-boundary | Should fix | S104-D-53: the public page shared staff's sign-in limit | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | security | security-boundary | Should fix | S104-D-54: the promised Google offer only follows a forced password change | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | database | deploy-overlap | Should fix | S104-D-55: sign-ups had no route of their own; GET /users is a bare array | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | database | migration-rollback | Should fix | S104-D-56: the rollback could lose unused links and finished rows | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | ux, wording | missing-state | Should fix | S104-D-57: an inactive account with the same email was a dead end | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | ux | missing-state | Should fix | S104-D-58: the 14-day deletion wasn't shown | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | database, wording, architect | missing-state | Should fix | S104-D-59: the Telegram message could reach nobody, and "your link" was untrue for others | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | wording | wording | Should fix | S104-D-60: Safety role names weren't the workspace's | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | wording | wording | Should fix | S104-D-61: "Who is it for?" asked for a name | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | ux | design-mismatch | Should fix | S104-D-62: the menu count wasn't drawn | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | accessibility | accessibility | Should fix | S104-D-63: Cancel link's accessible name lacked its visible words and repeated | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | architect | scope-value | Later | S104-D-64: slice 1 looks bigger than 3 days | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | security | security-boundary | Later | S104-D-65: shared, cancelled and declined links leave no Security history | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | architect | scope-value | Later | S104-D-66: the personal-email warning needs a provider list | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | ux | missing-state | Later | S104-D-67: the approval message shows once, and the approver may not be the sharer | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | ux | missing-state | Later | S104-D-68: many unused links push the staff list down | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | database | db-integrity | Later | S104-D-69: hashing outside the transaction not stated | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | wording | wording | Later | S104-D-70: Add by hand renamed without saying so; "You're approved" differs from the screen | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | accessibility | accessibility | Later | S104-D-71: autofill values not mentioned | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | privacy | privacy-scope | Later | S104-D-72: backup copies not mentioned | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | security, architect, database | limit-accounting | Should fix | S104-D-73: a wrong code counted inside the refused approval would be undone, so 5 tries never ended | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | accessibility | accessibility | Should fix | S104-D-74: a failed send and the end of the tries were not read out | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | accessibility | missing-state | Should fix | S104-D-75: how a code may be typed (capitals, spaces, too short) was not stated | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | privacy | privacy-masking | Should fix | S104-D-76: a name typed in small letters would not join the hidden names | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | wording | wording | Should fix | S104-D-77: Check if it was sent also sends; now Send again | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | wording | wording | Should fix | S104-D-78: the wrong code warning missed the person who has no code | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | ux, security | late-response | Should fix | S104-D-79: after a lost answer the fields could still be changed | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | ux | design-mismatch | Should fix | S104-D-80: the load recovery tick was drawn without what it gives | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | database | db-integrity | Later | S104-D-81: the locked check did not compare the code when the first send was still saving | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | security | limit-accounting | Later | S104-D-82: made-up links could use up the limit for all sends | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | privacy | privacy-scope | Later | S104-D-83: "never stored" left out that the code is kept as a hash | fixed in the design |
+
 ### Section 103 design, Rows open their record (Dec 31)
 
 | Date | Change | Source | Type | Severity | Finding | Now |
@@ -2644,3 +2741,29 @@ Additions from section 103's slice 1 (Dec 31):
 - missing-state, test-gap: a web test that reads the lists with data-row-link and fails on something to press with no quiet mark, or a tick box (S103-1, S103-20, S103-21, S103-27, S103-33, S103-43). Built: apps/web/src/components/row-lists.test.ts.
 - design-mismatch: row-lists.test.ts names the lists that must open, from the sheet: today removing a file's only mark passes (S103-14, S103-32).
 - demo-gap: a demo test that the applications list has a submitted and an unsubmitted row (S102-6, S103-25). Built: apps/web/src/demo/demo-records.test.ts.
+
+### Section 104 slice 1a, the sign-up link and its page (Dec 31)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| Dec 31 | S104 slice 1a | engineer, privacy, wording | privacy-scope | Should fix | S104-1: the bot announced a sign-up link in the group when it couldn't delete it | fixed |
+| Dec 31 | S104 slice 1a | engineer, security, privacy, wording, architect | wording | Should fix | S104-2: IT's alert and the ticket spoke only of a password for a sign-up link | fixed |
+| Dec 31 | S104 slice 1a | engineer, ux | missing-state | Should fix | S104-3: after a lost answer, a refused email said "can't be reached" with no way back to the form | fixed |
+| Dec 31 | S104 slice 1a | tests | test-gap | Should fix | S104-4: what the page does with each failure had no test | fixed |
+| Dec 31 | S104 slice 1a | accessibility | accessibility | Should fix | S104-5: Try again and "Open the whole link again" didn't take the focus | fixed |
+| Dec 31 | S104 slice 1a | tests | test-gap | Should fix | S104-6: forwarded and private links, and the private message after a failed delete, untested | fixed |
+| Dec 31 | S104 slice 1a | tests | test-gap | Later | S104-7: a sign-up with an existing account's email untested | fixed |
+| Dec 31 | S104 slice 1a | architect | duplicated-rule | Later | S104-8: the password rule's words and check in two web files | fixed |
+| Dec 31 | S104 slice 1a | ux | design-mismatch | Later | S104-9: the sheet says the form stays when the workspace can't be reached; the build shows the lost state | fixed in the sheet |
+| Dec 31 | S104 slice 1a | accessibility | accessibility | Later | S104-10: a refused copy says nothing; the hidden code text may be selected too | selection fixed; the shared Copy button open |
+| Dec 31 | S104 slice 1a | accessibility | accessibility | Later | S104-11: an error on the already focused field may not be read | open |
+| Dec 31 | S104 slice 1a | tests | test-gap | Later | S104-12: cancel against send, and nothing written after refusals, untested | fixed |
+| Dec 31 | S104 slice 1a | wording | wording | Later | S104-13: the lost state's leave question is untrue | fixed |
+| Dec 31 | S104 slice 1a | wording | wording | Later | S104-14: a forwarded link's reply doesn't mention the original | fixed |
+| Dec 31 | S104 slice 1a | architect | duplicated-rule | Later | S104-15: more copies of oneLine and of reading a link's secret | open |
+| Dec 31 | S104 slice 1a | database | deploy-overlap | Later | S104-16: an administrator turned off through the older API keeps unused links | fixed in the sheet |
+| Dec 31 | S104 slice 1a, pass 2 | wording | wording | Later | S104-17: Account security described IT's alert as about a password only | fixed |
+
+Additions from section 104's slice 1a (Dec 31):
+- accessibility: build the already proposed "Focus after a self-removing button", with Try again on public pages (S76 slice 5, S81 slice 5, S82, S93 design, S104-5).
+- test-gap: a refused write also asserts that no row and no event was written (S102-B-5, S104-12).

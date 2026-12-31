@@ -58,6 +58,8 @@ export enum SecurityEventType {
   // Section 92: an administrator closed every way into someone's account (which ones, and how many trusted devices), or signed
   // them out everywhere (how many trusted devices).
   ACCOUNT_SECURED = 'ACCOUNT_SECURED', SIGNED_OUT_EVERYWHERE = 'SIGNED_OUT_EVERYWHERE',
+  // Section 104: a sign-up link for new staff shared, or cancelled before anyone used it, on the administrator who did it: the role only.
+  SIGN_UP_LINK_SHARED = 'SIGN_UP_LINK_SHARED', SIGN_UP_LINK_CANCELLED = 'SIGN_UP_LINK_CANCELLED',
   // 10 wrong passwords within 15 minutes, at most once a day for an account: never where they were typed.
   MANY_WRONG_PASSWORDS = 'MANY_WRONG_PASSWORDS',
   // Settings, on the administrator who changed them (user and actor alike): the main company's Google and RingCentral, and one MC's

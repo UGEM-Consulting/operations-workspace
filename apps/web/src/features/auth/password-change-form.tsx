@@ -6,8 +6,8 @@ import { Notice } from '@/components/ui/alert';
 import { mutate } from '@/lib/client-api';
 import { BackToSignIn, signInExpired } from './mfa-verify-form';
 import { DEVICES_CHANGED_EVENT } from './devices-changed';
+import { PASSWORD_RULE, PASSWORDS_DIFFER, passwordFits } from './password-rule';
 type FieldName = 'currentPassword' | 'newPassword' | 'confirmPassword';
-const RULE = 'Use 12–128 characters. A passphrase of several unrelated words works well.';
 
 /**
  * Own password change. `forced`: the step after signing in with an administrator-set password, which then continues
@@ -27,9 +27,9 @@ export function PasswordChangeForm({ forced = false, account }: { forced?: boole
     event.preventDefault(); setErrors({}); setNotice({ message: '', error: false });
     const data = new FormData(event.currentTarget);
     const [currentPassword, newPassword, confirmPassword] = (['currentPassword', 'newPassword', 'confirmPassword'] as const).map(name => String(data.get(name) ?? ''));
-    if (newPassword.length < 12 || newPassword.length > 128) return fail('newPassword', RULE);
+    if (!passwordFits(newPassword)) return fail('newPassword', PASSWORD_RULE);
     if (newPassword === currentPassword) return fail('newPassword', 'Choose a new password that differs from your current one.');
-    if (newPassword !== confirmPassword) return fail('confirmPassword', 'The passwords do not match.');
+    if (newPassword !== confirmPassword) return fail('confirmPassword', PASSWORDS_DIFFER);
     setPending(true);
     try {
       const result = await mutate<{ landingPage: string }>('auth/password', 'POST', { currentPassword, newPassword });
@@ -49,7 +49,7 @@ export function PasswordChangeForm({ forced = false, account }: { forced?: boole
     {account && <input type="text" name="username" autoComplete="username" value={account} readOnly hidden />}
     <Input label="Current password" name="currentPassword" type="password" autoComplete="current-password" required autoFocus={forced} maxLength={128} width={forced ? 'full' : 'md'}
       hint={forced ? 'The password you just signed in with.' : undefined} error={errors.currentPassword} />
-    <Input label="New password" name="newPassword" type="password" autoComplete="new-password" required minLength={12} maxLength={128} width={forced ? 'full' : 'md'} hint={RULE} error={errors.newPassword} />
+    <Input label="New password" name="newPassword" type="password" autoComplete="new-password" required minLength={12} maxLength={128} width={forced ? 'full' : 'md'} hint={PASSWORD_RULE} error={errors.newPassword} />
     <Input label="Confirm new password" name="confirmPassword" type="password" autoComplete="new-password" required maxLength={128} width={forced ? 'full' : 'md'} error={errors.confirmPassword} />
     <Notice message={notice.message} error={notice.error} />
     <Button type="submit" size={forced ? 'lg' : 'default'} disabled={pending} className={forced ? 'w-full' : undefined}>{pending ? 'Changing password…' : forced ? 'Change password and continue' : 'Change password'}</Button>

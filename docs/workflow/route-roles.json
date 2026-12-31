@@ -49,7 +49,9 @@
     "POST /api/driver/renewal",
     "POST /api/driver/telegram/check",
     "POST /api/driver/telegram/connect",
-    "POST /api/driver/verify"
+    "POST /api/driver/verify",
+    "POST /api/sign-up/open",
+    "POST /api/sign-up/send"
   ],
   "EMERGENCY_ALLOWED": [
     "PATCH /api/claude-settings",
@@ -112,7 +114,9 @@
     "POST /api/users/:id/mfa/reset",
     "POST /api/users/:id/mfa/unlock",
     "POST /api/users/:id/secure",
-    "POST /api/users/:id/sign-out"
+    "POST /api/users/:id/sign-out",
+    "POST /api/users/sign-ups",
+    "POST /api/users/sign-ups/:id/cancel"
   ],
   "OR_RUNS_LOAD_RECOVERIES": [
     "GET /api/load-recoveries",
@@ -2063,7 +2067,9 @@
     "POST /api/users/:id/mfa/reset",
     "POST /api/users/:id/mfa/unlock",
     "POST /api/users/:id/secure",
-    "POST /api/users/:id/sign-out"
+    "POST /api/users/:id/sign-out",
+    "POST /api/users/sign-ups",
+    "POST /api/users/sign-ups/:id/cancel"
   ],
   "TEAM_LEAD": [
     "GET /api/access/:page",

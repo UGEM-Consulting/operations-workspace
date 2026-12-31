@@ -50,6 +50,9 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && path === 'onboarding/invitations/expected-email') ||
     (method === 'POST' && /^onboarding\/invitations\/[0-9a-f-]{36}\/(let-through|undo-let-through)$/.test(path)) ||
     (method === 'POST'  && ['auth/login', 'auth/logout', 'users'].includes(path)) ||
+    // Section 104: the sign-up link's own page, for someone with no account yet; and sharing or cancelling a link.
+    (method === 'POST' && path === 'sign-up/open') || (method === 'POST' && path === 'sign-up/send') ||
+    (method === 'POST' && (path === 'users/sign-ups' || match(`users/sign-ups/${ID}/cancel`, path))) ||
     // Own password: the forced change after an administrator-set password, or a change from Account security.
     (method === 'POST' && path === 'auth/password') ||
     (method === 'GET' && ['auth/me', 'users'].includes(path)) ||

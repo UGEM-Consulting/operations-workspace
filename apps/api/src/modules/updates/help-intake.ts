@@ -6,7 +6,7 @@ import { addBusinessHours, businessDaysPassed, inBusinessHours } from './help-ho
 import { reserveHelpSort } from './claude';
 import { maskText } from './keywords';
 import { keywordIntake } from './help-keywords';
-import { HELP_KINDS, KIND_LABEL, helpLanguage, mentionRules, secretIn, suggestKind, type HelpKind } from './help-words';
+import { HELP_KINDS, isSignUpLink, KIND_LABEL, helpLanguage, mentionRules, secretIn, SIGN_UP_LINK_REPLY, suggestKind, type HelpKind } from './help-words';
 import type { TelegramMessage } from './telegram.client';
 
 /**
@@ -25,7 +25,7 @@ export type HelpAction =
   // A tap answered in the help queue, so its button never waits for the claims bot's work.
   | { op: 'answer'; callbackId: string; text: string | null }
   | { op: 'buttons'; chatId: string; messageId: number; keyboard: HelpKey[][] }
-  | { op: 'delete'; chatId: string; messageId: number; ticketId: string | null; privateChatId: string | null }
+  | { op: 'delete'; chatId: string; messageId: number; ticketId: string | null; privateChatId: string | null; /** A sign-up link (section 104), not a password: once deleted, the chat is told. */ link?: { threadId?: number } }
   // Section 69: Claude sorts a mention the rules couldn't (masked text only); HelpBot decides it after the update commits.
   | { op: 'sort'; ticketId: string; text: string }
   // Section 74: Claude judges a group message with a problem word (its masked text with the context lines); HelpBot applies it.
@@ -137,7 +137,8 @@ async function keep(q: Q, ticket: Ticket, message: TelegramMessage, author: 'ASK
   await q.query(`UPDATE help_tickets SET "lastActivityAt" = now(), "updatedAt" = now() WHERE id = $1`, [ticket.id]);
   if (secret !== 'PASSWORD' || !message.message_id) return [];
   const [link] = await q.query(`SELECT "chatId" FROM staff_telegram_links WHERE "chatId" = $1`, [String(message.from?.id ?? '')]);
-  return [{ op: 'delete', chatId: String(message.chat.id), messageId: message.message_id, ticketId: ticket.id, privateChatId: link?.chatId ?? null }];
+  const chatId = String(message.chat.id);
+  return [{ op: 'delete', chatId, messageId: message.message_id, ticketId: ticket.id, privateChatId: link?.chatId ?? null, ...(isSignUpLink(text) && { link: { threadId: threadOf(message) } }) }];
 }
 /** Who asked, when it isn't the sender: the author of a forwarded message, or of the message a tag replied to. */
 export type Asker = { id?: number | null; username?: string; first_name?: string; last_name?: string; name?: string | null };
@@ -308,7 +309,7 @@ async function forwardComment(q: Q, message: TelegramMessage, text: string): Pro
   const chatId = String(message.chat.id), secret = secretIn(text);
   // A password is never kept: deleted here, with the same warning as a forwarded one. A possible code isn't kept either.
   if (secret === 'PASSWORD') return done([...(message.message_id ? [{ op: 'delete', chatId, messageId: message.message_id, ticketId: null, privateChatId: null } as HelpAction] : []),
-    { op: 'send', chatId, text: 'That message looked like a password, so the bot deleted it and didn’t keep it. Have that password changed.' }]);
+    { op: 'send', chatId, text: isSignUpLink(text) ? SIGN_UP_LINK_REPLY : 'That message looked like a password, so the bot deleted it and didn’t keep it. Have that password changed.' }]);
   if (secret) return NONE;
   // Telegram sends a comment before the forwards it goes with, so it always waits for the next forward; one no forward follows
   // within a few seconds is a note on the forwarder's ticket from just before, else gets the how-to line (expireComments).
@@ -329,7 +330,7 @@ async function forwardIntake(q: Q, message: TelegramMessage, text: string, teleg
     text: 'Only people who connected Telegram in their workspace Account security can forward requests here. No workspace sign-in? Ask in your team’s group with /it, or ask your manager. Nothing was saved.' }]);
   if (!set.privateOn) return done([{ op: 'send', chatId, replyTo: message.message_id, text: 'Forwarding requests to IT is turned off right now. Ask IT another way. Nothing was saved.' }]);
   if (secretIn(text) === 'PASSWORD') return done([...(message.message_id ? [{ op: 'delete', chatId, messageId: message.message_id, ticketId: null, privateChatId: null } as HelpAction] : []),
-    { op: 'send', chatId, text: 'That message looked like a password, so the bot didn’t keep the message. The password is still in your chat with them: delete it there, and have it changed.' }]);
+    { op: 'send', chatId, text: isSignUpLink(text) ? 'That was a sign-up link, so the bot didn’t keep the message. The link is still in your chat with them: delete it there. Ask the administrator to cancel it and share a new one.' : 'That message looked like a password, so the bot didn’t keep the message. The password is still in your chat with them: delete it there, and have it changed.' }]);
   const origin = forwardedFrom(message);
   // A post from a channel, bot or group is the forwarder's own request, opened as a private /it of theirs.
   if (origin === 'SELF' || !origin) {
