@@ -48,3 +48,5 @@ The judge checked every finding and fix: ready to merge, no Blockers and no Shou
 - [ ] IT specialist, claims manager and View only accounts: no tick in the window.
 - [ ] Dispatch manager tries to open Staff accounts: refused.
 - [ ] With the tick off, no load recovery alert reaches the team lead.
+
+**Tested on staging by Claude, Dec 31, 2026 (`d775a823`):** steps 1 to 8 and the first two edge cases passed. One finding, S102-T-1: after Reload in step 5, a load that is not their team’s was a bare 404; it now says it isn’t available, with a way back. Not tested there: whether an alert reaches Telegram.
