@@ -28,7 +28,7 @@ export default async function ViewExpiringPage() {
     <Card>
       <CardHeader title="Drivers" />
       <Table caption="Driver documents" className="mt-3 border-t border-border" rows={data.items} rowKey={item => `${item.driverId}-${item.kind}-${item.truck ?? ''}`} columns={[
-        { key: 'driver', label: 'Driver', primary: true, cell: item => <Link href={`/view/safety/drivers/${item.driverId}`} className="font-medium text-foreground hover:underline">{item.firstName} {item.lastName}</Link> },
+        { key: 'driver', label: 'Driver', primary: true, cell: item => <Link href={`/view/safety/drivers/${item.driverId}`} data-row-link="" className="font-medium text-foreground">{item.firstName} {item.lastName}</Link> },
         { key: 'doc', label: 'Document', cell: item => item.truck ? `${OWNER_DOCS[item.kind] ?? item.kind} · truck ${item.truck}` : documentLabels[item.kind as DocumentKind] ?? item.kind },
         { key: 'expires', label: 'Expires', nowrap: true, cell: item => due(item.expiresOn, item.expired) },
         { key: 'owner', label: 'Safety Manager', hideBelow: 'md', cell: item => owner(item.owner) ?? <span className="text-muted-foreground">—</span> },

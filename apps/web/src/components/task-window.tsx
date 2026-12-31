@@ -80,6 +80,8 @@ export function TaskWindow({ children, over }: { children: ReactNode; over?: str
     const link = links.find(item => item.getAttribute('href') === `${task}?${asked}`) ?? links.find(item => item.getAttribute('href') === task);
     const heading = document.querySelector<HTMLElement>('main h1');
     if (!link && heading) heading.tabIndex = -1;
+    // A row's name shows where the list was left, however the window was closed: a browser draws no ring after a mouse press (section 103).
+    if (link?.matches('[data-row-link]')) { link.dataset.focusRing = ''; link.addEventListener('blur', () => { delete link.dataset.focusRing; }, { once: true }); }
     (link ?? heading)?.focus({ preventScroll: true });
     router.refresh();
   }); }, [router]);

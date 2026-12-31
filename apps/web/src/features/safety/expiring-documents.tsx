@@ -98,6 +98,7 @@ export function ExpiringDocuments({ data, reviews, meId, screener, ownsDrivers =
   // A scan waiting for its check is checked from Renewal scans to check (an older API sends no scans, so then from its row),
   // so one scan never has two Check it buttons.
   const checkedAbove = (item: ExpiringItem) => data.scans !== undefined && !!item.renewal?.scan && !item.renewal.scan.unreadable;
+  const renewsHere = (item: ExpiringItem) => renewable(item) && !checkedAbove(item);
   const renewalState = (item: ExpiringItem) => {
     // A scan to check first, then a link that is out (also after Not readable), then an unreadable scan.
     const scan = item.renewal?.scan, link = item.renewal?.link;
@@ -128,12 +129,12 @@ export function ExpiringDocuments({ data, reviews, meId, screener, ownsDrivers =
       <CardHeader title="Renewal scans to check" description="Sent by drivers through a renewal link. Until someone checks it, the earlier document still counts." />
       <Table<ScanToCheck> caption="Renewal scans to check" className="border-t border-border" rows={scans} rowKey={scan => scan.id}
         columns={[
-          { key: 'driver', label: 'Driver', primary: true, cell: scan => <Link className="font-medium underline" href={`/safety/drivers/${scan.driverId}`}>{name(scan)}</Link> },
+          { key: 'driver', label: 'Driver', primary: true, cell: scan => <Link data-row-link="" className="font-medium" href={`/safety/drivers/${scan.driverId}`}>{name(scan)}</Link> },
           { key: 'document', label: 'Document', cell: scan => `${documentLabels[scan.kind]} · ${scan.pageCount} ${scan.pageCount === 1 ? 'page' : 'pages'}` },
           { key: 'sent', label: 'Sent', nowrap: true, cell: scan => <LocalTime iso={scan.createdAt} /> },
           { key: 'replaces', label: 'Document it replaces', hideBelow: 'lg', cell: scan => scan.replacesExpiresOn ? <>Valid until {day(scan.replacesExpiresOn)}</> : '—' },
           { key: 'owner', label: 'Safety Manager', hideBelow: 'lg', cell: scan => scan.owner?.name ?? '—' },
-          { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: scan => checkable(scan) ? checkIt(scan) : null },
+          { key: 'action', label: 'Actions', srOnly: true, action: true, quiet: checkable, align: 'right', cell: scan => checkable(scan) ? checkIt(scan) : null },
         ]} />
     </Card>}
     <Card id="documents" className="scroll-mt-20">
@@ -143,7 +144,7 @@ export function ExpiringDocuments({ data, reviews, meId, screener, ownsDrivers =
       <Table<ExpiringItem> caption="Documents that have expired or expire soon" className="border-t border-border" rows={shown} rowKey={item => item.documentId}
         empty={empty}
         columns={[
-          { key: 'driver', label: 'Driver', primary: true, cell: item => <Link className="font-medium underline" href={`/safety/drivers/${item.driverId}`}>{`${item.firstName} ${item.lastName}`.trim()}</Link> },
+          { key: 'driver', label: 'Driver', primary: true, cell: item => <Link data-row-link="" className="font-medium" href={`/safety/drivers/${item.driverId}`}>{`${item.firstName} ${item.lastName}`.trim()}</Link> },
           { key: 'document', label: 'Document', cell: item => (documentLabels[item.kind as DocumentKind] ?? ownerDocumentLabels[item.kind as keyof typeof ownerDocumentLabels] ?? 'Document') + (item.truck ? ` · unit ${item.truck}` : '') },
           { key: 'expires', label: 'Expires', nowrap: true, cell: item => <>{day(item.expiresOn)} <Badge label={item.expired ? 'Expired' : 'Expiring'} tone={item.expired ? 'danger' : 'warning'} /></> },
           { key: 'renewal', label: 'Renewal', hideBelow: 'md', cell: renewalState },
@@ -152,7 +153,7 @@ export function ExpiringDocuments({ data, reviews, meId, screener, ownsDrivers =
             ? <>{reminderOutcome({ ...item.reminded, failureCode: item.reminded.failureCode ?? null })} · <LocalTime iso={item.reminded.at} format="date" /></>
             : item.truck || !['LICENSE', 'MEDICAL_CARD'].includes(item.kind) ? <span className="text-muted-foreground">Not sent to drivers: only staff are reminded about {item.truck ? 'truck papers' : 'this document'}</span> : '—' }] : []),
           { key: 'owner', label: 'Safety Manager', hideBelow: 'lg', cell: item => item.owner?.name ?? '—' },
-          { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: item => renewable(item) && !checkedAbove(item) ? <ExpiringRenewal kind={item.kind as RenewalKind} scan={item.renewal?.scan ?? null} link={item.renewal?.link ?? null} expired={item.expired}
+          { key: 'action', label: 'Actions', srOnly: true, action: true, quiet: renewsHere, align: 'right', cell: item => renewsHere(item) ? <ExpiringRenewal kind={item.kind as RenewalKind} scan={item.renewal?.scan ?? null} link={item.renewal?.link ?? null} expired={item.expired}
             name={`${item.firstName} ${item.lastName}`.trim()} driver={{ id: item.driverId, firstName: item.firstName, email: item.email ?? null, version: item.version! }} /> : null },
         ]} />
     </Card>
@@ -167,7 +168,7 @@ export function ExpiringDocuments({ data, reviews, meId, screener, ownsDrivers =
       <Table<DueReview> caption="Yearly reviews that are due" rows={reviews.items} rowKey={item => item.driverId}
         empty={<EmptyState title="No yearly review is due" description={`No cleared driver is due for a yearly review within ${reviews.warningDays} days.`} />}
         columns={[
-          { key: 'driver', label: 'Yearly review', primary: true, cell: item => <Link className="font-medium underline" href={`/safety/drivers/${item.driverId}`}>{`${item.firstName} ${item.lastName}`.trim()}</Link> },
+          { key: 'driver', label: 'Yearly review', primary: true, cell: item => <Link data-row-link="" className="font-medium" href={`/safety/drivers/${item.driverId}`}>{`${item.firstName} ${item.lastName}`.trim()}</Link> },
           { key: 'due', label: 'Due', cell: item => <>{day(item.dueOn)} <Badge label={item.notQualified ? 'Not qualified' : item.overdue ? 'Overdue' : 'Due soon'} tone={item.notQualified || item.overdue ? 'danger' : 'warning'} /></> },
           { key: 'last', label: 'Last review', hideBelow: 'md', cell: item => item.lastReviewedOn ? day(item.lastReviewedOn) : 'None yet' },
           { key: 'owner', label: 'Safety Manager', hideBelow: 'md', cell: item => item.owner ?? '—' },
@@ -176,7 +177,7 @@ export function ExpiringDocuments({ data, reviews, meId, screener, ownsDrivers =
     {reviews.tests && reviews.tests.length > 0 && <Card>
       <Table<DueTest> caption="Test results that need follow-up" rows={reviews.tests} rowKey={item => `${item.driverId}-${item.kind}`}
         columns={[
-          { key: 'driver', label: 'Test follow-up', primary: true, cell: item => <Link className="font-medium underline" href={`/safety/drivers/${item.driverId}`}>{`${item.firstName} ${item.lastName}`.trim()}</Link> },
+          { key: 'driver', label: 'Test follow-up', primary: true, cell: item => <Link data-row-link="" className="font-medium" href={`/safety/drivers/${item.driverId}`}>{`${item.firstName} ${item.lastName}`.trim()}</Link> },
           { key: 'test', label: 'Latest result', cell: item => <>{item.kind === 'DRUG' ? 'Drug' : 'Alcohol'} · {day(item.testedOn)} <Badge label={item.result === 'REFUSED' ? 'Refused' : 'Not negative'} tone="danger" /></> },
           { key: 'owner', label: 'Safety Manager', hideBelow: 'md', cell: item => item.owner ?? '—' },
         ]} />
@@ -184,7 +185,7 @@ export function ExpiringDocuments({ data, reviews, meId, screener, ownsDrivers =
     {reviews.incidents && reviews.incidents.length > 0 && <Card>
       <Table<DueIncident> caption="Incidents that need a decision" rows={reviews.incidents} rowKey={item => item.incidentId}
         columns={[
-          { key: 'driver', label: 'Open incidents', primary: true, cell: item => <Link className="font-medium underline" href={`/safety/drivers/${item.driverId}`}>{`${item.firstName} ${item.lastName}`.trim()}</Link> },
+          { key: 'driver', label: 'Open incidents', primary: true, cell: item => <Link data-row-link="" className="font-medium" href={`/safety/drivers/${item.driverId}`}>{`${item.firstName} ${item.lastName}`.trim()}</Link> },
           { key: 'what', label: 'What', cell: item => <>{item.kind === 'ACCIDENT' ? 'Accident' : 'Violation'} · {day(item.occurredOn)} <Badge label={item.kind === 'ACCIDENT' ? 'Preventability open' : 'Pending'} tone="warning" /></> },
           { key: 'owner', label: 'Safety Manager', hideBelow: 'md', cell: item => item.owner ?? '—' },
         ]} />
@@ -199,21 +200,21 @@ const unitDocument = (document: string) => document === 'REGISTRATION' ? 'Regist
 /** Units with a registration, yearly inspection or permit due (ExpiringUnitsScreen). Reminders go to the unit's responsible Safety Manager. */
 function UnitsDue({ units, today, meId, screener }: { units: NonNullable<ExpiringList['units']>; today: string; meId: string; screener: boolean }) {
   const mine = units.items.filter(item => item.responsibleId === meId).length;
+  const canDate = (item: UnitDue) => item.version !== undefined && (screener || item.responsibleId === meId);
   return <Card>
     <CardHeader title="Units" description={`Registrations, yearly inspections and permits that have expired or come due soon.${mine ? ` ${mine} on units you’re responsible for.` : ''}`}
       actions={<Button size="sm" variant="outline" asChild><Link href="/safety/units">All units</Link></Button>} />
     <Table<UnitDue> caption="Unit dates due" className="mt-3 border-t border-border" rows={units.items} rowKey={item => `${item.unitId}-${item.document}`}
       empty={<EmptyState compact title="Nothing due on units" description="No registration, inspection or permit has expired or comes due soon." />}
       columns={[
-        { key: 'unit', label: 'Unit', primary: true, cell: item => <Link className="font-medium underline" href={`/safety/units/${item.unitId}`}>{item.number}</Link> },
+        { key: 'unit', label: 'Unit', primary: true, cell: item => <Link data-row-link="" className="font-medium" href={`/safety/units/${item.unitId}`}>{item.number}</Link> },
         { key: 'what', label: 'What', cell: item => `${unitDocument(item.document)} · ${unitKinds[item.kind as UnitKind] ?? 'Unit'}` },
         { key: 'due', label: 'Due', nowrap: true, cell: item => <>{day(item.dueOn)} <Badge label={item.expired ? 'Expired' : item.dueOn === today ? 'Today' : 'Coming up'} tone={item.expired ? 'danger' : 'warning'} /></> },
         { key: 'driver', label: 'Driver now', hideBelow: 'lg', cell: item => item.driverNow ?? '—' },
         { key: 'responsible', label: 'Responsible', hideBelow: 'md', cell: item => item.responsible ?? '—' },
         // Record new date for Safety leads, the Safety Director, administrators and the unit's responsible Safety Manager (the API decides).
-        { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: item => <div className="flex flex-wrap justify-end gap-2">
-          {item.version !== undefined && (screener || item.responsibleId === meId) && <UnitDateButton unit={{ unitId: item.unitId, number: item.number, document: item.document, version: item.version }} expired={item.expired} />}
-          <Button size="sm" variant="outline" asChild><Link href={`/safety/units/${item.unitId}`}>Open unit<span className="sr-only"> {item.number}</span></Link></Button></div> },
+        { key: 'action', label: 'Actions', srOnly: true, action: true, quiet: canDate, align: 'right', cell: item => canDate(item)
+          ? <UnitDateButton unit={{ unitId: item.unitId, number: item.number, document: item.document, version: item.version! }} expired={item.expired} /> : null },
       ]} />
   </Card>;
 }

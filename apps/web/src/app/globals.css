@@ -318,6 +318,8 @@ body:has([data-form-window]) [data-chat-button] { bottom: 6rem; }
   /* The name only, not the line under it. */
   :is(tr, li):hover [data-row-link]:not(:has([data-row-name])), :is(tr, li):hover [data-row-link] [data-row-name] { text-decoration-line: underline; text-underline-offset: 4px; }
 }
+/* A window closed back to the row it was opened from: the ring shows even after a mouse press (components/task-window.tsx). */
+[data-row-link][data-focus-ring]:focus { outline: 2px solid var(--ring); outline-offset: 3px; }
 [data-row-quiet] { cursor: auto; }
 /* Phones: an arrow at the right of the name says the row opens; buttons, and a status, get a line of their own under it. */
 @media (width < 40rem) {

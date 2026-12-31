@@ -31,7 +31,7 @@ export function existingMissing(summary: ExistingSummary) {
   if (!parts.length) return null;
   const text = parts.join(' · ');
   return { text: text.charAt(0).toUpperCase() + text.slice(1),
-    next: summary.paperOnly && !summary.linkSentAt && !summary.catchUpSentAt ? 'Send catch-up link' : !summary.reviewed && !paper ? 'Record review' : 'Open' };
+    next: summary.paperOnly && !summary.linkSentAt && !summary.catchUpSentAt ? 'Send catch-up link' : !summary.reviewed && !paper ? 'Record review' : paper ? 'Finish the paper file' : 'Check the catch-up link' };
 }
 export interface DriverOwnerRow { id: string; startedAt: string; endedAt: string | null; reason: string | null; owner: SafetyPerson | null; assignedBy: string | null }
 export interface DriverEventRow { id: string; event: string; metadata: { fields?: string[]; from?: string; first?: boolean; resent?: boolean; emailChanged?: boolean; kind?: string; reopened?: boolean;

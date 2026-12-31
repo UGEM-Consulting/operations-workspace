@@ -76,7 +76,7 @@ export function OwnerPage({ owner, canArchive }: { owner: OwnerDetail; canArchiv
         <Card>
           <CardHeader title="Trucks" />
           <Table caption="Trucks" className="mt-3 border-t border-border" rows={owner.trucks} rowKey={row => row.id} columns={[
-            { key: 'unit', label: 'Unit', primary: true, cell: row => <Link href={`/safety/units/${row.id}`} className="block hover:underline"><Person name={row.number} secondary={`${unitKinds[row.kind]} · ${row.year} ${row.make}`} /></Link> },
+            { key: 'unit', label: 'Unit', primary: true, cell: row => <Link href={`/safety/units/${row.id}`} data-row-link="" className="block rounded-sm"><Person name={row.number} secondary={`${unitKinds[row.kind]} · ${row.year} ${row.make}`} /></Link> },
             { key: 'driver', label: 'Driver now', cell: row => row.archivedAt ? <Badge label="Archived" /> : row.driverNow ?? <span className="text-muted-foreground">No driver</span> },
             ...(owner.contracts !== undefined ? [{ key: 'ack', label: 'Acknowledgement', hideBelow: 'md' as const,
               cell: (row: OwnerDetail['trucks'][number]) => row.acknowledgement ? <Badge label={acknowledgements[row.acknowledgement][0]} tone={acknowledgements[row.acknowledgement][1]} /> : <span className="text-muted-foreground">—</span> }] : [])]}
