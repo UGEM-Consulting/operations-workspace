@@ -470,7 +470,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
    return [chatId, 'Connected. UGEM Safety will remind you here before your driver’s license or medical card expires. Send /stop to turn this off.'];
   }
   const link = await em.getRepository(TelegramLinkToken).findOne({ where: fresh, lock: { mode: 'pessimistic_write' } });
-  if (!link) return [chatId, 'This connect link has expired or was already used. Press Connect Telegram again to get a new one.'];
+  if (!link) return [chatId, 'This connect link no longer works: it expired, was already used, or a newer one replaced it. Use the newest link, or get a new one on the page where you connect Telegram.'];
   link.consumedAt = new Date(); await em.save(link);
   // An upsert, because the applicant may be saving preferences at the same moment.
   await em.query(`INSERT INTO applicant_update_settings ("applicationId",email,telegram,"telegramChatId","telegramUsername","telegramLinkedAt") VALUES ($1,true,true,$2,$3,now())

@@ -11,24 +11,27 @@ export async function lockHelpChat(manager: EntityManager, userId: string): Prom
   if (link) await manager.query(`SELECT 1 FROM help_tickets WHERE ${THEIRS} ORDER BY id FOR UPDATE`, [link.chatId]);
   return link?.chatId ?? null;
 }
-// Why a chat was cut off, as IT reads it on each open request.
+// Why a chat was cut off, as IT reads it on each open request: about whoever asked, or whoever forwarded it.
 const CUT_OFF = {
-  ADMINISTRATOR: 'An administrator disconnected their Telegram',
-  THEMSELVES: 'They disconnected their Telegram',
-  OTHER_CHAT: 'They connected a different Telegram',
-  OTHER_ACCOUNT: 'Their Telegram was connected to another workspace account',
+  ADMINISTRATOR: ['An administrator disconnected their Telegram', 'An administrator disconnected the Telegram of whoever forwarded this'],
+  THEMSELVES: ['They disconnected their Telegram', 'Whoever forwarded this disconnected their Telegram'],
+  OTHER_CHAT: ['They connected a different Telegram', 'Whoever forwarded this connected a different Telegram'],
+  OTHER_ACCOUNT: ['Their Telegram was connected to another workspace account', 'The Telegram of whoever forwarded this was connected to another workspace account'],
 } as const;
+const cutOffNote = (why: string) => `${why}, so answers are not sent there any more. Call them or see them in person.`;
 /**
  * Sections 92 and 105: a chat that is no longer someone's connection gets no more of IT's answers and can't answer or reopen a request. Its requests
  * stay for IT with no chat (kind NONE, as one added by hand), where answers are notes, and IT forgets whose Telegram it was.
+ * One IT forwarded itself (quiet) was never answered there, so it only loses the chat: no note, and it keeps waiting for them.
+ * Returns how many open requests stopped being answered there.
  */
 export async function cutOffHelpChat(manager: EntityManager, userId: string, chatId: string, why: keyof typeof CUT_OFF): Promise<number> {
-  const told: unknown[] = await manager.query(`INSERT INTO help_messages ("ticketId", author, text) SELECT id, 'BOT', $2
-    FROM help_tickets WHERE ${THEIRS} AND status IN ('WAITING_IT', 'WAITING_THEM') RETURNING id`, [chatId, `${CUT_OFF[why]}, so answers are not sent there any more. Call them or see them in person.`]);
+  const told: unknown[] = await manager.query(`INSERT INTO help_messages ("ticketId", author, text) SELECT id, 'BOT', CASE WHEN source = 'FORWARD' THEN $3 ELSE $2 END
+    FROM help_tickets WHERE ${THEIRS} AND NOT quiet AND status IN ('WAITING_IT', 'WAITING_THEM') RETURNING id`, [chatId, ...CUT_OFF[why].map(cutOffNote)]);
   await manager.query(`UPDATE help_messages SET delivery = NULL WHERE delivery = 'WAITING' AND "ticketId" IN (SELECT id FROM help_tickets WHERE ${THEIRS})`, [chatId]);
   // Nobody can answer in that chat any more, so one waiting for them is IT's turn again (as Back to IT), never closed for no answer.
   const hours = (await manager.query('SELECT "answerHours" FROM help_settings WHERE id = 1') as { answerHours: number }[])[0]?.answerHours ?? 4, now = new Date();
-  await manager.query(`UPDATE help_tickets SET status = 'WAITING_IT', "waitingSince" = NULL, "dueAt" = CASE WHEN urgent THEN $2::timestamptz ELSE $3::timestamptz END WHERE ${THEIRS} AND status = 'WAITING_THEM'`,
+  await manager.query(`UPDATE help_tickets SET status = 'WAITING_IT', "waitingSince" = NULL, "dueAt" = CASE WHEN urgent THEN $2::timestamptz ELSE $3::timestamptz END WHERE ${THEIRS} AND NOT quiet AND status = 'WAITING_THEM'`,
     [chatId, addBusinessHours(now, 1), addBusinessHours(now, hours)]);
   await manager.query(`UPDATE help_tickets SET "chatKind" = 'NONE', "chatId" = NULL, "privateChatId" = NULL, "threadId" = NULL, "botMessageId" = NULL, 
     -- One they forwarded keeps the person with the problem.

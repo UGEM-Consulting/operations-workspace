@@ -165,7 +165,7 @@ A dispatch manager who isn't connected, a claims manager who blocked the bot, ev
 ### Slices
 1. **Connecting:**
    - **1a** (1 day): disconnecting fully cuts the old chat off, and a new link cancels the older ones. Useful on its own.
-   - **1b** (3 days): the step, the window, Account security and the reminder.
+   - **1b** (3 days): the step, the window, Account security, the reminder, and the bot's answers for a chat that moved and a role with no alerts.
 2. **Blocked, and Staff accounts** (2 to 3 days).
 3. **Urgent alerts always reach a group:**
    - **3a** (2 days): one shared function that picks who gets an alert and writes both outboxes. Claims, Insurance's ask and administrator alerts write their own rows today, so they move to it, with their group lines. Rules 1 and 3.

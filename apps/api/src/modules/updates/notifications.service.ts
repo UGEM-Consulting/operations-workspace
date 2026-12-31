@@ -152,8 +152,9 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
   async telegramConnectLink(user: User) {
     if (!this.telegram.enabled) throw new BadRequestException('Telegram alerts are not available yet.');
     await onboardingLimit(this.db, 'staff-telegram-link:' + user.id, 10, 3600);
-    // Start pressed a moment ago with the link this one replaces still counts. Reading Telegram may fail; the new link works anyway.
-    await this.updates.pollTelegram().catch(() => undefined);
+    // Start pressed a moment ago with the link this one replaces still counts, also while another
+    // check is reading (waited for, as Check now does). Reading Telegram may fail; the new link works anyway.
+    await this.updates.pollTelegram(true).catch(() => undefined);
     const token = randomBytes(32).toString('base64url');
     // Under their row, still signed in as this request was: no link is made while an administrator signs them out (section 92).
     await this.db.transaction(async em => {

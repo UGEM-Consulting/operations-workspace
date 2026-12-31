@@ -217,7 +217,8 @@ integration('Stolen accounts (section 92, isolated PostgreSQL database only)', (
       expect((await helpIntake(db, reply as never, 'fictional_bot')).actions).toEqual([]);
       expect(await words()).toEqual(had);
       expect((await db.query('SELECT status, "waitingSince", "dueAt" FROM help_tickets WHERE id = $1', [own]))[0]).toEqual({ status: 'WAITING_IT', waitingSince: null, dueAt: expect.any(Date) });
-      expect(await db.query(`SELECT "ticketId" FROM help_messages WHERE author = 'BOT' AND "ticketId" = ANY($1) ORDER BY "ticketId"`, [all])).toEqual([own, team, forwarded].sort().map(ticketId => ({ ticketId })));
+      expect(await db.query(`SELECT "ticketId" FROM help_messages WHERE author = 'BOT' AND "ticketId" = ANY($1) ORDER BY "ticketId"`, [all])).toEqual([own, team].sort().map(ticketId => ({ ticketId })));
+      expect(await db.query(`SELECT DISTINCT text FROM help_messages WHERE author = 'BOT' AND "ticketId" = ANY($1)`, [all])).toEqual([{ text: expect.stringMatching(/^An administrator disconnected their Telegram, /) }]);
       expect(await db.query('SELECT 1 FROM help_telegram_people WHERE "userId" = $1', [id()])).toEqual([]);
     } finally { await db.query('DELETE FROM help_tickets WHERE id = ANY($1)', [all]); await db.query('DELETE FROM help_telegram_people WHERE "userId" = $1', [id()]); }
   }, 20000);

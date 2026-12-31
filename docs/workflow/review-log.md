@@ -2689,3 +2689,18 @@ Additions from section 105's design (Dec 31):
 - wording: a table test of role, saved choice and linked group: the reminder names only alerts that person would get (S105-10, S105-11, S105-15).
 - accessibility: extend the proposed check of the focus after a button that removes itself to Show them and the connect window (S105-18, S105-19).
 - design-mismatch: extend the proposed screen-words script to compare a redrawn page's filters and card titles with the built page (S105-17, S105-18).
+
+### Section 105 slice 1a (Dec 31)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| Dec 31 | S105 slice 1a | engineer | missing-state | Should fix | S105-1a-1: requests IT forwarded left Waiting for them, with a note about the wrong person | fixed |
+| Dec 31 | S105 slice 1a | architect, engineer | late-response | Should fix | S105-1a-2: Start being read by another check was lost when a new link was asked for | fixed |
+| Dec 31 | S105 slice 1a | tests | test-gap | Should fix | S105-1a-3: no test held the read while a link was asked for | fixed |
+| Dec 31 | S105 slice 1a | wording | wording | Should fix | S105-1a-4: the bot gave the wrong reason for a replaced link | fixed |
+| Dec 31 | S105 slice 1a | wording | wording | Should fix | S105-1a-5: the link hint contradicted itself | fixed |
+| Dec 31 | S105 slice 1a | tests | test-gap | Later | S105-1a-6: a failed Telegram read when making a link was not tested | fixed |
+| Dec 31 | S105 slice 1a | tests | test-gap | Later | S105-1a-7: the note after Secure account was not checked | fixed |
+| Dec 31 | S105 slice 1a | engineer | wording | Later | S105-1a-8: a Co-driver request said no Telegram after a change of Telegram | fixed |
+| Dec 31 | S105 slice 1a | engineer | db-integrity | Later | S105-1a-9: a request made in the same moment as a disconnect keeps the old chat | open |
+| Dec 31 | S105 slice 1a | security | missing-state | Later | S105-1a-10: chats disconnected before the release are not corrected | open |

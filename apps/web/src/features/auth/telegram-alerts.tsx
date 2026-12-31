@@ -77,7 +77,7 @@ export function TelegramAlerts({ initial, role }: { initial: StaffTelegram; role
             </> : <Button type="button" disabled={!!pending} onClick={connect}>{pending === 'link' ? 'Preparing…' : 'Connect Telegram'}</Button>}
             <Button type="button" variant="outline" disabled={!!pending} onClick={() => void run('check', () => mutate<StaffTelegram>('staff/telegram/check', 'POST'), updated => updated?.connected ? 'Telegram is connected.' : 'Not connected yet. Press Start in Telegram, then check again.')}>{pending === 'check' ? 'Checking…' : 'Check connection'}</Button>
           </div>
-          {link && <p className="text-[13px] text-muted-foreground">The link works once, for 30 minutes. If it stopped working, get a new one; the old one then stops.</p>}
+          {link && <p className="text-[13px] text-muted-foreground">The link works once, for 30 minutes. Getting a new link cancels this one.</p>}
         </div>}
       <PendingHint pending={!!pending} /><Notice message={error} error />
     </CardBody>

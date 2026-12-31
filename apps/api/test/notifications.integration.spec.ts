@@ -38,7 +38,7 @@ integration('New-hire and staff notifications (disposable PostgreSQL)', () => {
   const agents: Record<'manager' | 'it' | 'it2', Agent> = {} as never;
   const answers = { firstName: 'Fictional', lastName: 'Applicant', personalPhoneNumber: '+1 202 555 0123', preferredAmericanFirstName: 'Alex', preferredAmericanLastName: 'Demo',
     telegram: 'fictional_demo', mcName: 'Not listed', teamLead: 'Not listed', jobTitle: 'Dispatcher' };
-  let nextUpdate = 500;
+  let nextUpdate = 500, telegramDown = false;
   const send = (text: string, chat: number) => updates.push({ update_id: nextUpdate++, message: { text, chat: { id: chat, type: 'private' }, from: { username: `fictional_${chat}` } } });
   async function connectStaff(key: 'manager' | 'it' | 'it2', chat: number) {
     const link = await agents[key].post('/api/staff/telegram/connect').set(headers).send({}).expect(200);
@@ -63,6 +63,7 @@ integration('New-hire and staff notifications (disposable PostgreSQL)', () => {
     telegram = createServer((req, res) => { let body = ''; req.on('data', chunk => { body += chunk; }); req.on('end', () => {
       const input = JSON.parse(body || '{}'), method = req.url?.split('/').pop(), reply = (status: number, data: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
       if (req.url?.split('/')[1] !== `bot${botToken}`) return reply(401, { ok: false });
+      if (method === 'getUpdates' && telegramDown) return reply(500, { ok: false });
       if (method === 'getUpdates') return reply(200, { ok: true, result: updates.filter(update => update.update_id >= input.offset).slice(0, input.limit ?? 100) });
       if (method === 'sendMessage') { messages.push({ chat_id: String(input.chat_id), text: input.text }); return reply(200, { ok: true, result: {} }); }
       reply(404, { ok: false }); }); });
@@ -237,6 +238,19 @@ http://localhost:3000/it/tasks/${request.id}` }]);
     expect(await request105(stranger)).toEqual(kept(913));
   });
 
+  it('never says the asker disconnected when the forwarder did, and leaves what IT forwarded waiting for them', async () => {
+    await db.query('DELETE FROM help_tickets');
+    await connectStaff('it', 915); await connectStaff('manager', 916);
+    const forward = { source: 'FORWARD', askerTelegramId: '917', askerUserId: null, matchedBy: 'NONE', status: 'WAITING_THEM', waitingSince: new Date() };
+    const quiet = await askedIn(915, users.it.id, { ...forward, contactTelegramId: '915', quiet: true }), colleagues = await askedIn(916, users.manager.id, { ...forward, contactTelegramId: '916' });
+    messages.length = 0;
+    send('/stop', 915); await check('it');
+    expect(messages.map(message => message.text)).toEqual(['You will no longer get UGEM updates here.']);
+    expect(await request105(quiet)).toEqual({ status: 'WAITING_THEM', chatKind: 'NONE', chatId: null, privateChatId: null, note: null });
+    await agents.manager.post('/api/staff/telegram/disconnect').set(headers).send({}).expect(200);
+    expect(await request105(colleagues)).toEqual(cut('Whoever forwarded this disconnected their Telegram'));
+  });
+
   it('cuts off the old chat when someone connects a different one, or the chat moves to another account, never the same chat again', async () => {
     await db.query('DELETE FROM help_tickets');
     await connectStaff('manager', 921);
@@ -261,7 +275,7 @@ http://localhost:3000/it/tasks/${request.id}` }]);
     messages.length = 0;
     send(`/start ${older}`, 931);
     expect((await check('manager')).connected).toBe(false);
-    expect(messages.at(-1)?.text).toContain('expired or was already used');
+    expect(messages.at(-1)?.text).toContain('a newer one replaced it');
     send(`/start ${newest}`, 931);
     expect((await check('manager')).connected).toBe(true);
     // Someone else's link still works.
@@ -271,6 +285,24 @@ http://localhost:3000/it/tasks/${request.id}` }]);
     send(`/start ${await connect('it2')}`, 933);
     await connect('it2');
     expect((await agents.it2.get('/api/staff/telegram').set(headers).expect(200)).body.connected).toBe(true);
+  });
+
+  it('waits for a check that is reading Start on the link before, and makes a link when Telegram can’t be read', async () => {
+    const before = await connect('it2'), reading = db.createQueryRunner();
+    await reading.connect();
+    let asked: Promise<string>;
+    try {
+      await reading.query('SELECT pg_advisory_lock(42002031)');
+      send(`/start ${before}`, 941);
+      asked = connect('it2');
+      await new Promise(resolve => setTimeout(resolve, 700));
+      expect(await liveLinks(users.it2.id)).toBe(1);
+    } finally { await reading.query('SELECT pg_advisory_unlock(42002031)'); await reading.release(); }
+    await asked;
+    expect((await agents.it2.get('/api/staff/telegram').set(headers).expect(200)).body).toMatchObject({ connected: true, username: 'fictional_941' });
+    telegramDown = true;
+    try { await connect('manager'); } finally { telegramDown = false; }
+    expect(await liveLinks(users.manager.id)).toBe(1);
   });
 
   it('leaves one working link when two are asked for at once, and never waits for one the bot is using', async () => {
