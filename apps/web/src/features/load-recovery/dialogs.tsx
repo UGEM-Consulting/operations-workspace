@@ -97,8 +97,8 @@ export function AskedDriverDialog({ row, options, offer, driver, onSaved, ...way
         </div>
       </div>;
       const where = <div key="where" className="space-y-4"><div className={PAIR}>
-        <Input name="place" label="Where is this driver now?" optional width="full" hint="To work out the empty miles to the load. City only, like Omaha, NE." defaultValue={driver?.place ?? ''} error={errors.place ?? estimate.wrong.place} maxLength={60} autoComplete="off" />
-        <Input name="emptyMiles" label="Empty miles to the load" optional width="full" hint={live && empty === String(live.drivenMiles) ? 'Estimated by map. You can change it.' : 'The closest driver shows first.'} inputMode="numeric" value={empty} onChange={event => setEmpty(event.target.value)} error={errors.emptyMiles} maxLength={7} autoComplete="off" />
+        <Input name="place" label="Where is this driver now?" optional width="full" hint="City only, like Omaha, NE." defaultValue={driver?.place ?? ''} error={errors.place ?? estimate.wrong.place} maxLength={60} autoComplete="off" />
+        <Input name="emptyMiles" label="Empty miles to the load" optional width="full" hint={live && empty === String(live.drivenMiles) ? 'Estimated by map. You can change it.' : 'Press Estimate miles, or type them.'} inputMode="numeric" value={empty} onChange={event => setEmpty(event.target.value)} error={errors.emptyMiles} maxLength={7} autoComplete="off" />
       </div>
         <EstimateMiles of={estimate} onReload={ways.onReload} onPress={form => void estimate.run(form, made => (now, asked) => { if (now.emptyMiles === asked.emptyMiles) setEmpty(String(made.drivenMiles)); })}>{live && <Alert tone="info" title={`The map estimates ${milesWords(live.drivenMiles)} to the load`}><p>Places found: {live.found.join('; ')}.</p></Alert>}</EstimateMiles></div>;
       return <>{driver ? [answer, where, details] : [details, where, answer]}{busy}</>;

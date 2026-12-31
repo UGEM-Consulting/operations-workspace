@@ -24,7 +24,7 @@ export function DriversAsked({ asked, offer, busy, onGive, onAnswer, onRemove }:
         {driver.answer === 'YES' && <Button size="sm" variant="outline" className={small} disabled={busy} aria-label={`Give the load: ${name}`} onClick={() => onGive(driver)}>Give the load</Button>}
         {driver.answer === 'WAITING' && <Button size="sm" variant="outline" className={small} disabled={busy} aria-label={`Record answer: ${name}`} onClick={() => onAnswer(driver, false)}>Record answer</Button>}
         <DropdownMenu label={`More actions: ${name}`} triggerIcon={Ellipsis} align="end" items={[{ label: 'Edit answer', icon: PenLine, disabled: busy, onSelect: () => onAnswer(driver, true) }, { label: 'Remove', icon: Trash2, danger: true, disabled: busy, onSelect: () => onRemove(driver) }]} /></div>; } },
-    ]} empty={<EmptyState compact icon={UserPlus} title="Nobody asked yet" description="Call drivers, then add each one with their answer. The closest comes first." />} />
+    ]} empty={<EmptyState compact icon={UserPlus} title="Nobody asked yet" description="Ask drivers, then add each one with their answer. The closest comes first." />} />
     {asked.some(driver => driver.emptyEstimate) && <MapCredit className="border-t border-border px-5 py-3" />}
   </Card>;
 }

@@ -114,7 +114,7 @@ const FHIST = TIMELINE([ASKEDB, ['Jo Kim wants $3,000.00', RILEY('3:05 PM'), '80
 const LR14 = ['Load recovery', 'LR-0014'];
 const FINDP = SHELL(LR14, `${HEAD(FIND, ADDB, FMENU, 1)}, ${CASE([ASKED, HAPPENED(), FHIST], [OFFER, ROUTE, BASK])}`);
 const FINDPH = SHELL(LR14, `${HEAD(FIND, ADDB, FMENU, 1).replace("current: 1 }", 'current: 1, compact: true }')}, ${ONE(ASKEDPH, OFFER, ROUTE, BASK, HAPPENED(), FHIST)}`);
-const STARTP = SHELL(LR14, `${HEAD(FIND, ADDB, FMENU, 1)}, ${CASE([`h(U.Card, { title: 'Drivers asked' }, h(U.EmptyState, { icon: 'user-plus', title: 'Nobody asked yet', description: 'Call drivers, then add each one with their answer. The closest comes first.' }))`, HAPPENED(), TIMELINE([STARTED, REPORTED])],
+const STARTP = SHELL(LR14, `${HEAD(FIND, ADDB, FMENU, 1)}, ${CASE([`h(U.Card, { title: 'Drivers asked' }, h(U.EmptyState, { icon: 'user-plus', title: 'Nobody asked yet', description: 'Ask drivers, then add each one with their answer. The closest comes first.' }))`, HAPPENED(), TIMELINE([STARTED, REPORTED])],
   [`h(U.Card, { title: 'What to offer' }, h('div', { className: 'next' }, ${P('Add the price and the whole trip’s miles from the rate confirmation. The map estimates how far Sam drove.')}, h('div', null, ${SM('Add price and miles')})))`, `h(U.Card, { title: 'More money from the broker' }, h('div', { className: 'next' }, ${P('Not asked yet.')}, h('div', null, ${SM('Record what you asked')})))`])}`);
 
 // 4. Giving the load --------------------------------------------------------------------------------------------------------
