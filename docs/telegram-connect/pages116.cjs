@@ -30,7 +30,7 @@ const WAIT = WAITING('Waiting for you to press Start…');
 const SCANNED = lines => `h('div', { className: 'tgq2' }, ${QR}, h('ol', null, ${LI(lines)}))`, LISTED = lines => `h('ol', { className: 'nts', style: { fontSize: '14px' } }, ${LI(lines)})`;
 const SCAN = SCANNED(['Scan this with your phone’s camera.', 'Telegram opens the company bot. Press Start.', 'Come back here. This page notices by itself.']);
 const HERE = LISTED(['Press Open Telegram. It opens the company bot.', 'Press Start there.', 'Come back here. This page notices by itself.']);
-const PRIVATE = ['The workspace never sees your phone number or your private chats with other people.', 'In Staff accounts, administrators see only whether the bot can reach you.', 'The bot can keep what you write to it, and messages about IT problems and claims in company groups. The staff who work on them see your name.'];
+const PRIVATE = ['The workspace never sees your phone number or your private chats with other people.', 'In Staff accounts, administrators see only whether the bot can reach you.', 'The bot can keep what you write to it, and messages about IT problems and claims in company groups. The staff who work on them, administrators and the GM see your name and Telegram username.'];
 const NOTES = `h('ul', { className: 'nts' }, ${LI(PRIVATE)})`;
 const OFFER = phone => FRAME(`${STEPS('now')}, ${ICON('send')}, h('h1', { className: 'signin__title' }, 'Get your alerts in Telegram'), h('p', { className: 'muted' }, 'You hear when an application waits for your review, or a team lead asks for a load board seat. These alerts don’t come by email.'),
   h('div', { className: 'stack', style: { marginTop: 'var(--space-5)' } }, ${phone ? HERE : SCAN}, h(U.Button, { size: 'lg', block: true, icon: 'send'${phone ? '' : ", variant: 'outline'"} }, '${phone ? 'Open Telegram' : 'Open Telegram on this computer'}'), ${WAIT},
@@ -66,7 +66,7 @@ const ROLES = `h('div', { className: 'sts sts2' }, ${[
   CARD('System administrator', REM(MISS, 'You’d hear when an administrator account changes or the emergency account signs in, and about IT’s work while no IT specialist can be reached.')),
   CARD('Safety Director and Safety Manager', REM(MISS, 'You’d hear when Insurance asks you to record an accident, or a truck’s Telegram group needs a change. Until you connect, document reminders come by email.')),
   CARD('Insurance and claims manager', REM(MISS, 'You’d hear when a claim report comes in, a claim date is close, or a COI or insurance policy is about to expire.')),
-  CARD('Only a backup: a Recovery manager, while their group works', REM('Connect Telegram as a backup', 'You’d hear about load recoveries when the Load recovery group can’t get the message.', 'Connect Telegram', 'info')),
+  CARD('Only a backup: a Recovery manager, while alerts go to their group only', REM('Connect Telegram as a backup', 'You’d hear about load recoveries when the Load recovery group can’t get the message.', 'Connect Telegram', 'info')),
   CARD('Anyone who blocked the bot', REM(CANT, 'You blocked it, or that Telegram account was closed. Connect again to get your alerts.', 'Connect again')),
 ].join(', ')})`;
 
@@ -78,6 +78,7 @@ const SECURITY = `h('div', { className: 'sts sts2' }, ${[
   TCARD('Connected', 'success', 'Your alerts go to this Telegram account. Send /stop to the bot to turn them off from Telegram.', ACCT('@avery_example'), ROWB(BTN('Disconnect', "variant: 'outline'"))),
   TCARD('Blocked', 'danger', 'The bot can’t message you. You blocked it, or that Telegram account was closed.', ROWB(BTN('Connect again', "icon: 'send'"), BTN('Disconnect', "variant: 'outline'"))),
   TCARD('Not connected', 'neutral', 'Your role gets no alerts. Connect to ask IT for help: send /it and what’s wrong to the bot. IT, administrators and the GM can read it. Never send a password.', ROWB(BTN('Connect Telegram', "variant: 'outline', icon: 'send'"))),
+  TCARD('Connected', 'success', 'You can ask IT for help from this Telegram account: send /it and what’s wrong. Never send a password. Send /stop to disconnect.', ACCT('@jordan_example'), ROWB(BTN('Disconnect', "variant: 'outline'"))),
 ].join(', ')})`;
 
 // 4. Staff accounts ---------------------------------------------------------------------------------------------------------------------

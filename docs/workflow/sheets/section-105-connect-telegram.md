@@ -17,7 +17,7 @@ Screens: Design System section 105 (TgConnect*Screen, source docs/telegram-conne
 | Role | The step | The reminder on their home page |
 |---|---|---|
 | System administrator, GM, Dispatch manager, IT specialist, Safety Director, Safety Manager, Insurance and claims manager | yes | until they connect |
-| Recovery manager, and anyone who can also run load recoveries | yes | until they connect. While the Load recovery group works they are only a backup, and the reminder says so |
+| Recovery manager, and anyone who can also run load recoveries | yes | until they connect. They are only a backup while the choice is Group only and the group works, and the reminder says so. Otherwise they miss alerts like the others |
 | Team lead, Safety lead | no (choice 4) | no, because they get no alerts. They can connect in Account security |
 | View only, the emergency administrator | no | no |
 | Applicants and drivers | unchanged: Telegram stays their choice | no |
@@ -55,7 +55,7 @@ A skipped alert to a blocked person says BLOCKED, and System health explains it 
 - **Closing the page** loses nothing: they are signed in already.
 
 ### A connected chat is more than alerts
-It also counts as that person when it asks IT for help, and an IT specialist's chat can work on requests. So **Disconnect, Use another account and connecting a different chat** also stop IT's answers to the old chat, the same way Secure account does (section 92). Their open requests stay with IT, and the note on the ticket says that they changed their Telegram.
+It also counts as that person when it asks IT for help, and an IT specialist's chat can work on requests. So **Disconnect, /stop, Use another account and connecting a different chat** also stop IT's answers to the old chat, the same way Secure account does (section 92). Their open requests stay with IT, and the note on the ticket says that they changed their Telegram.
 
 An unlocked phone still can't sign in, approve, or open a record: every link in an alert needs a workspace sign-in.
 
@@ -70,7 +70,7 @@ An unlocked phone still can't sign in, approve, or open a record: every link in 
 ### The window, and Account security
 - Connect Telegram opens the same parts in a window. Once connected it stays open until they press Done, so they check the account first.
 - Account security uses the same words: Connected, Not connected, Blocked. Its button opens the same window. Check now replaces Check connection.
-- A role with no alerts reads what connecting is for: "send /it and what's wrong to the bot. IT, administrators and the GM can read it. Never send a password."
+- A role with no alerts reads what connecting is for: "send /it and what's wrong to the bot. IT, administrators and the GM can read it. Never send a password." Once connected: "You can ask IT for help from this Telegram account", never that alerts come there.
 
 ### Staff accounts
 - A Telegram column: Connected, Not connected, Blocked, or No alerts for a role that gets none and isn't connected. An inactive account shows a dash.
@@ -95,7 +95,7 @@ An unlocked phone still can't sign in, approve, or open a record: every link in 
    - Administrator alerts are always Group and people. Nobody can switch the people off.
 2. **An alert for people goes to its group when none of them can be reached.** Checked when it is queued, and again when the last person's message fails for good.
    - Only for kinds on a list that have a group line without names. Never: the daily Safety reminders (they name drivers), the password notice (it names a group), and Removals a full day overdue (IT gets its own line).
-3. **An alert the group didn't get goes to its people,** each with that alert's own rule for who. Unlinking a group counts too. Load recovery does this today.
+3. **An alert the group didn't get goes to its people,** each with that alert's own rule for who. Unlinking a group counts too. Load recovery does this today. Not for Safety's weekly summary, which has its own list of people, or for the onboarding updates, which have no people to go to.
 
 - **Once each way:** an alert moves from people to the group at most once, and from the group to people at most once. It keeps its first time, and a lock stops two failures from moving it twice.
 - **Before sending,** both senders ask if it is still needed, so a group isn't asked for something already done.
@@ -128,7 +128,7 @@ An unlocked phone still can't sign in, approve, or open a record: every link in 
 ### Kept, and never kept
 - **New:** when the chat was found blocked (`staff_telegram_links."blockedAt"`). It goes with the connection.
 - **As today:** the chat's number, the username if there is one, and when it was connected. Making an account inactive keeps them and stops the alerts.
-- **As today, and the step now says so:** the bot keeps what someone writes to it, and messages about IT problems and claims in company groups. The staff who work on them see the person's name.
+- **As today, and the step now says so:** the bot keeps what someone writes to it, and messages about IT problems and claims in company groups. The staff who work on them, administrators and the GM see the person's name and Telegram username.
 - **Never:** a phone number, a contact list, or private chats with other people. Telegram gives a bot none of these.
 - In Staff accounts, administrators see only whether the bot can reach someone.
 - The Safety roles and the GM also read that Safety reminders name drivers, so they keep their phone locked.
@@ -143,10 +143,10 @@ An unlocked phone still can't sign in, approve, or open a record: every link in 
 ### Migration and rollback
 - **Slice 2:** `staff_telegram_links."blockedAt"`, empty for everyone. The rollback refuses while any is set.
 - **Slice 4:** the new group purpose CLAIMS in the checks of telegram_groups and telegram_group_link_codes, with IT help refused for it. The rollback refuses while such a group (unlinked too), a code, a saved choice or a group message exists.
-- Slices 1, 3a and 3b need none.
+- Slices 1a, 1b, 3a and 3b need none.
 
 ### During the deploy
-- **Slice 1:** any order. An older API sends no `telegramStep`. An older web ignores it.
+- **Slices 1a and 1b:** any order. An older API sends no `telegramStep`. An older web ignores it.
 - **Slice 2:** the API first, at a quiet time. An older API can miss an unblock while both run; Connect again fixes it. Without the new field, Staff accounts hides the column.
 - **Slices 3a, 3b and 4:** an older API posts "undefined" for a group line it has no words for, so deploy at a quiet time.
 - **Slice 4:** make no Claims code and link no group until /api/health shows the new commit and the older API has stopped. The older one would read that group.
@@ -163,14 +163,18 @@ A dispatch manager who isn't connected, a claims manager who blocked the bot, ev
 - The GM's own page: the GM sees Admin › Telegram, not Staff accounts, as today.
 
 ### Slices
-1. **The step, the window, Account security and the reminder** (3 days). No migration.
+1. **Connecting:**
+   - **1a** (1 day): disconnecting fully cuts the old chat off, and a new link cancels the older ones. Useful on its own.
+   - **1b** (3 days): the step, the window, Account security and the reminder.
 2. **Blocked, and Staff accounts** (2 to 3 days).
 3. **Urgent alerts always reach a group:**
-   - **3a** (2 days): one shared function that picks who gets an alert and writes both outboxes. Claims, Insurance's ask and administrator alerts write their own rows today, so they move to it. Rules 1 and 3.
-   - **3b** (1 to 2 days): rule 2, the new group lines for Insurance's ask and administrators, and the GM while no claims manager can be reached.
+   - **3a** (2 days): one shared function that picks who gets an alert and writes both outboxes. Claims, Insurance's ask and administrator alerts write their own rows today, so they move to it, with their group lines. Rules 1 and 3.
+   - **3b** (1 day): rule 2, and the GM while no claims manager can be reached.
 4. **The Claims group** (1 to 2 days).
 
-Section 104 changes the first sign-in and Staff accounts too. Build slices 1 and 2 after it, from the newest dev.
+Section 104 changes the first sign-in and Staff accounts too. Build slices 1b and 2 after it, from the newest dev.
+
+About 10 to 13 days in all.
 
 ### Decisions
 1. Urgent claims alerts: **a Claims group (default),** or no new group. Slice 3b tells the GM either way while no claims manager can be reached. Without the group, slice 4 falls away, but a claims manager who is connected and simply doesn't look is still the only one who knows.

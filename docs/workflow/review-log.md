@@ -2644,3 +2644,48 @@ Additions from section 103's slice 1 (Dec 31):
 - missing-state, test-gap: a web test that reads the lists with data-row-link and fails on something to press with no quiet mark, or a tick box (S103-1, S103-20, S103-21, S103-27, S103-33, S103-43). Built: apps/web/src/components/row-lists.test.ts.
 - design-mismatch: row-lists.test.ts names the lists that must open, from the sheet: today removing a file's only mark passes (S103-14, S103-32).
 - demo-gap: a demo test that the applications list has a submitted and an unsubmitted row (S102-6, S103-25). Built: apps/web/src/demo/demo-records.test.ts.
+
+### Section 105 design, Connect Telegram (Dec 31)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| Dec 31 | S105 design | privacy, wording | privacy-scope | Should fix | S105-1: the step's privacy lines left out help requests, company groups and Blocked | fixed in the design |
+| Dec 31 | S105 design | security, architect, ux | missing-state | Should fix | S105-2: how the first sign-in is remembered past the Google step was not stated | fixed in the design |
+| Dec 31 | S105 design | security | security-boundary | Should fix | S105-3: Connected gave no check for an account without a username | fixed in the design |
+| Dec 31 | S105 design | security | security-boundary | Should fix | S105-4: the sheet didn't say what Use another account does to open IT requests | fixed in the design |
+| Dec 31 | S105 design | security | role-scope | Should fix | S105-5: the drawn administrator alert offered Group only | fixed in the design |
+| Dec 31 | S105 design | database, privacy, architect | duplicated-rule | Should fix | S105-6: the fallback rules lacked their moment, limit and exceptions | fixed in the design |
+| Dec 31 | S105 design | architect, database | scope-value | Should fix | S105-7: slice 3 needs one shared sender step first; split | fixed in the design |
+| Dec 31 | S105 design | architect, database | deploy-overlap | Should fix | S105-8: what saved alert choices become was not stated | fixed in the design |
+| Dec 31 | S105 design | architect, security, database | duplicated-rule | Should fix | S105-9: Blocked lacked its list of uses, what clears it and late results | fixed in the design |
+| Dec 31 | S105 design | wording | wording | Should fix | S105-10: role words promised alerts that go to the group, or no email | fixed in the design |
+| Dec 31 | S105 design | architect | scope-value | Should fix | S105-11: backup-only people counted as missing alerts | fixed in the design |
+| Dec 31 | S105 design | ux, architect | design-mismatch | Should fix | S105-12: the reminder's place contradicted itself | fixed in the design |
+| Dec 31 | S105 design | ux, accessibility | missing-state | Should fix | S105-13: the window's connected and blocked states not drawn | fixed in the design |
+| Dec 31 | S105 design | ux, wording | missing-state | Should fix | S105-14: the Account security card not drawn | fixed in the design |
+| Dec 31 | S105 design | ux, wording, privacy | wording | Should fix | S105-15: leads read two opposite things | fixed in the design |
+| Dec 31 | S105 design | wording, security, privacy | role-scope | Should fix | S105-16: a drawn group button led to a page the group can't open | fixed in the design |
+| Dec 31 | S105 design | ux, wording | design-mismatch | Should fix | S105-17: Admin › Telegram drawn without parts of the built page | fixed in the design |
+| Dec 31 | S105 design | ux, accessibility | design-mismatch | Should fix | S105-18: Staff accounts drawn without the Role filter; focus after Show them | fixed in the design |
+| Dec 31 | S105 design | accessibility | accessibility | Should fix | S105-19: announcements and focus missing for most states | fixed in the design |
+| Dec 31 | S105 design | accessibility | accessibility | Should fix | S105-20: how phones get their version not stated | fixed in the design |
+| Dec 31 | S105 design | security | security-boundary | Should fix | S105-21: the sheet didn't say a new code replaces earlier ones | fixed in the design |
+| Dec 31 | S105 design | architect | duplicated-rule | Should fix | S105-22: Expiring documents' own prompt not mentioned | fixed in the design |
+| Dec 31 | S105 design | wording | wording | Should fix | S105-23: Later and Skip for now; "code" on phones | fixed in the design |
+| Dec 31 | S105 design | database, privacy | missing-state | Should fix | S105-24: Claims group lines, quiet rule and deploy order incomplete | fixed in the design |
+| Dec 31 | S105 design | accessibility | accessibility | Later | S105-25: phone button height; check at once on return | fixed in the design |
+| Dec 31 | S105 design | wording | wording | Later | S105-26: "end" for "expire" | fixed in the design |
+| Dec 31 | S105 design | database | migration-rollback | Later | S105-27: slice 4's rollback left out saved choices | fixed in the design |
+| Dec 31 | S105 design | privacy | privacy-scope | Later | S105-28: the connection of an inactive account not stated | fixed in the design |
+| Dec 31 | S105 design, pass 2 | ux, wording | missing-state | Should fix | S105-29: the Connected card for a role with no alerts was not drawn | fixed in the design |
+| Dec 31 | S105 design, pass 2 | architect | missing-state | Should fix | S105-30: slice 3a sent alerts to a group before their lines existed in 3b | fixed in the design |
+| Dec 31 | S105 design, pass 2 | database | db-integrity | Should fix | S105-31: the fallback to people didn't leave out Safety's weekly summary and the onboarding updates | fixed in the design |
+| Dec 31 | S105 design, pass 2 | architect | design-mismatch | Should fix | S105-32: "a backup" is true only while the choice is Group only | fixed in the design |
+| Dec 31 | S105 design, pass 2 | privacy | privacy-scope | Should fix | S105-33: the step's line left out the Telegram username | fixed in the design |
+
+Additions from section 105's design (Dec 31):
+- role-scope: for each group alert, every role meant to be in that group can open its button's page (S105-16).
+- duplicated-rule: a script lists every query on staff_telegram_links as "can they be reached" or "who wrote this", and fails on an unlisted one (S105-9).
+- wording: a table test of role, saved choice and linked group: the reminder names only alerts that person would get (S105-10, S105-11, S105-15).
+- accessibility: extend the proposed check of the focus after a button that removes itself to Show them and the connect window (S105-18, S105-19).
+- design-mismatch: extend the proposed screen-words script to compare a redrawn page's filters and card titles with the built page (S105-17, S105-18).
