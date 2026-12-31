@@ -57,7 +57,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
   const reopenable = !!ticket.reopenable;
   // Section 73: answers are notes when IT forwarded it or added it by hand (IT talks to them directly).
   const quiet = !!ticket.quiet || ticket.chatKind === 'NONE';
-  // Section 92: a request from Telegram has no chat only after an administrator disconnected that Telegram.
+  // Section 92: a request from Telegram has no chat only after that Telegram was disconnected, by them or an administrator (section 105).
   const cutOff = ticket.chatKind === 'NONE' && ['PRIVATE', 'GROUP', 'MENTION', 'TAG'].includes(ticket.source ?? '');
   const group = cutOff ? 'Telegram group' : ticket.chatKind === 'TEAM' ? `${ticket.teamName ?? ticket.groupTitle ?? 'Team'} group` : ticket.groupTitle ?? 'Department group';
   const where = ticket.source === 'MANUAL' ? `Added by IT · ${ASKED_HOW[ticket.askedHow ?? ''] ?? 'Another way'}`

@@ -66,7 +66,7 @@ export class SecureAccountService {
       if (done.google) await manager.query('DELETE FROM staff_google_links WHERE "userId" = $1', [id]);
       if (done.telegram) {
         await manager.query('DELETE FROM staff_telegram_links WHERE "userId" = $1', [id]);
-        if (chatId) await cutOffHelpChat(manager, id, chatId);
+        if (chatId) await cutOffHelpChat(manager, id, chatId, 'ADMINISTRATOR');
       }
       // A setup never finished goes in any case, and so does a new authenticator waiting for its first code.
       if (!ways.twoStep || done.twoStep) await removeTwoStep(manager, id);

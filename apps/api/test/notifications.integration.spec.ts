@@ -199,6 +199,94 @@ http://localhost:3000/it/tasks/${request.id}` }]);
     } finally { await db.query('UPDATE users SET "authVersion" = "authVersion" - 1 WHERE id = $1', [users.it2.id]); }
   });
 
+  // Section 105 slice 1a.
+  const connect = async (key: 'manager' | 'it' | 'it2') => (await agents[key].post('/api/staff/telegram/connect').set(headers).send({}).expect(200)).body.url.split('start=')[1] as string;
+  const check = async (key: 'manager' | 'it' | 'it2') => (await agents[key].post('/api/staff/telegram/check').set(headers).send({}).expect(200)).body as { connected: boolean; username: string | null };
+  const liveLinks = async (id: string) => (await db.query('SELECT count(*)::int AS n FROM staff_telegram_link_tokens WHERE "userId" = $1 AND "consumedAt" IS NULL', [id]))[0].n as number;
+  /** A help request someone wrote in their private chat, open unless closed. */
+  async function askedIn(chat: number, userId: string, over: Record<string, unknown> = {}) {
+    const row = { status: 'WAITING_IT', chatKind: 'PRIVATE', chatId: String(chat), privateChatId: String(chat), askerTelegramId: String(chat), askerUserId: userId, matchedBy: 'STAFF', ...over }, keys = Object.keys(row);
+    const [ticket] = await db.query(`INSERT INTO help_tickets (${keys.map(key => `"${key}"`)}) VALUES (${keys.map((_, i) => '$' + (i + 1))}) RETURNING id`, Object.values(row));
+    return ticket.id as string;
+  }
+  const request105 = async (id: string) => (await db.query(`SELECT t.status, t."chatKind", t."chatId", t."privateChatId", (SELECT string_agg(m.text, '|') FROM help_messages m WHERE m."ticketId" = t.id AND m.author = 'BOT') AS note FROM help_tickets t WHERE t.id = $1`, [id]))[0];
+  const cut = (why: string) => ({ status: 'WAITING_IT', chatKind: 'NONE', chatId: null, privateChatId: null, note: `${why}, so answers are not sent there any more. Call them or see them in person.` });
+  const kept = (chat: number) => ({ status: 'WAITING_IT', chatKind: 'PRIVATE', chatId: String(chat), privateChatId: String(chat), note: null });
+
+  it('cuts the chat off from IT’s answers on Disconnect and /stop, and says which on the open requests', async () => {
+    await db.query('DELETE FROM help_tickets');
+    await connectStaff('manager', 911); await connectStaff('it', 912);
+    await db.query('INSERT INTO help_telegram_people ("telegramId", "userId") VALUES (911, $1)', [users.manager.id]);
+    const open = await askedIn(911, users.manager.id, { status: 'WAITING_THEM', waitingSince: new Date() }), closed = await askedIn(911, users.manager.id, { status: 'DONE', closedAt: new Date(), closedHow: 'FIXED' }), other = await askedIn(912, users.it.id);
+    expect((await agents.manager.post('/api/staff/telegram/disconnect').set(headers).send({}).expect(200)).body.connected).toBe(false);
+    expect(await request105(open)).toEqual(cut('They disconnected their Telegram'));
+    expect(await request105(closed)).toEqual({ status: 'DONE', chatKind: 'NONE', chatId: null, privateChatId: null, note: null });
+    expect(await request105(other)).toEqual(kept(912));
+    expect(await db.query('SELECT 1 FROM help_telegram_people WHERE "userId" = $1', [users.manager.id])).toEqual([]);
+    // Again, with nothing connected: nothing changes.
+    await agents.manager.post('/api/staff/telegram/disconnect').set(headers).send({}).expect(200);
+    messages.length = 0;
+    send('/stop', 912); await check('it');
+    expect(await request105(other)).toEqual(cut('They disconnected their Telegram'));
+    expect(messages.map(message => message.text)).toEqual(['You will no longer get UGEM updates here. IT’s answers stop coming here too. Your open requests stay with IT.']);
+    // With no open request, and in a chat that is nobody's, only the usual words.
+    messages.length = 0;
+    const stranger = await askedIn(913, users.it2.id);
+    send('/stop', 913); await check('it');
+    expect(messages.map(message => message.text)).toEqual(['You will no longer get UGEM updates here.']);
+    expect(await request105(stranger)).toEqual(kept(913));
+  });
+
+  it('cuts off the old chat when someone connects a different one, or the chat moves to another account, never the same chat again', async () => {
+    await db.query('DELETE FROM help_tickets');
+    await connectStaff('manager', 921);
+    const first = await askedIn(921, users.manager.id);
+    await connectStaff('manager', 921);
+    expect(await request105(first)).toEqual(kept(921));
+    // A different chat: the old one is cut off, the new one gets alerts.
+    expect(await connectStaff('manager', 922)).toMatchObject({ connected: true, username: 'fictional_922' });
+    expect(await request105(first)).toEqual(cut('They connected a different Telegram'));
+    // Both at once: the IT specialist leaves chat 923 for the manager's chat 922.
+    await connectStaff('it', 923);
+    const managers = await askedIn(922, users.manager.id), its = await askedIn(923, users.it.id);
+    expect(await connectStaff('it', 922)).toMatchObject({ connected: true });
+    expect(await request105(managers)).toEqual(cut('Their Telegram was connected to another workspace account'));
+    expect(await request105(its)).toEqual(cut('They connected a different Telegram'));
+    expect(await db.query('SELECT "userId", "chatId" FROM staff_telegram_links')).toEqual([{ userId: users.it.id, chatId: '922' }]);
+  });
+
+  it('lets only the newest connect link work, and still counts Start pressed on the one before', async () => {
+    const older = await connect('manager'), others = await connect('it'), newest = await connect('manager');
+    expect(await liveLinks(users.manager.id)).toBe(1);
+    messages.length = 0;
+    send(`/start ${older}`, 931);
+    expect((await check('manager')).connected).toBe(false);
+    expect(messages.at(-1)?.text).toContain('expired or was already used');
+    send(`/start ${newest}`, 931);
+    expect((await check('manager')).connected).toBe(true);
+    // Someone else's link still works.
+    send(`/start ${others}`, 932);
+    expect((await check('it')).connected).toBe(true);
+    // Start pressed, then a new link asked for before the bot read it.
+    send(`/start ${await connect('it2')}`, 933);
+    await connect('it2');
+    expect((await agents.it2.get('/api/staff/telegram').set(headers).expect(200)).body.connected).toBe(true);
+  });
+
+  it('leaves one working link when two are asked for at once, and never waits for one the bot is using', async () => {
+    await Promise.all([connect('manager'), connect('manager'), connect('manager')]);
+    expect(await liveLinks(users.manager.id)).toBe(1);
+    const bot = db.createQueryRunner();
+    await bot.connect(); await bot.startTransaction();
+    try {
+      const [using] = await bot.query('SELECT id FROM staff_telegram_link_tokens WHERE "userId" = $1 AND "consumedAt" IS NULL FOR UPDATE', [users.manager.id]);
+      await connect('manager');
+      await bot.query('UPDATE staff_telegram_link_tokens SET "consumedAt" = now() WHERE id = $1', [using.id]);
+      await bot.commitTransaction();
+    } finally { if (bot.isTransactionActive) await bot.rollbackTransaction(); await bot.release(); }
+    expect(await liveLinks(users.manager.id)).toBe(1);
+  });
+
   it('stops, moves and refuses connections safely, and does not alert someone who left', async () => {
     await connectStaff('manager', 904);
     // Connecting the same chat to another account moves it; /stop removes it.

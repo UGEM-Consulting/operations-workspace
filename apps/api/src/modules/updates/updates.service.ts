@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { HelpBot } from './help-bot';
+import { endConnections } from './help-disconnect';
 import { helpIntake, helpStart, helpTap, privateHelpLine, type HelpAction } from './help-intake';
 import { JOB_RULES, recordRun, trackJob } from '../health/job-runs';
 import { updatedRows } from '../../common/changed-rows';
@@ -18,7 +19,7 @@ import { chatMembership, claimIntake, claimTap, queueReportAlerts, type BotWork 
 import { ClaimBot } from './claim-bot';
 import { CLAUDE_TIMEOUT_MS, TRANSLATE_TIMEOUT_MS } from './claude';
 import { isRecoveryChat, linkGroup, RECOVERY_GROUP_ONLY, stopClaimsIn } from './groups';
-import { ApplicantUpdateDelivery, ApplicantUpdateSettings, StaffTelegramLink, StaffTelegramLinkToken, TelegramLinkToken, TelegramPollState, type UpdateChannel } from './updates.entity';
+import { ApplicantUpdateDelivery, ApplicantUpdateSettings, StaffTelegramLinkToken, TelegramLinkToken, TelegramPollState, type UpdateChannel } from './updates.entity';
 
 const LINK_TTL_MS = 30 * 60000;
 // Claim reports (section 50) come from group messages, so the bot reads its updates by itself as well as on demand. Section 53's
@@ -430,11 +431,11 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   if (/^\/link\b/.test(text)) return [chatId, 'Send this code in the group you want to link, not here. Add the bot to the group first.'];
   if (text === '/stop') {
    await em.getRepository(ApplicantUpdateSettings).update({ telegramChatId: chatId }, { telegramChatId: null, telegramUsername: null, telegramLinkedAt: null, telegram: false, email: true });
-   await em.getRepository(StaffTelegramLink).delete({ chatId });
+   const open = await endConnections(em, { chatId });
    // A driver's reminders (driver_telegram_links, in the safety module) stop the same way; the event names no chat.
    const [stopped]: [{ driverId: string }[], number] = await em.query('DELETE FROM driver_telegram_links WHERE "chatId" = $1 RETURNING "driverId"', [chatId]);
    for (const { driverId } of stopped) await em.query(`INSERT INTO driver_events ("driverId", "actorId", event, metadata) VALUES ($1, NULL, 'TELEGRAM_STOPPED', '{}')`, [driverId]);
-   return [chatId, 'You will no longer get UGEM updates here.'];
+   return [chatId, `You will no longer get UGEM updates here.${open ? ' IT’s answers stop coming here too. Your open requests stay with IT.' : ''}`];
   }
   // Section 69: the asker of a team group's help request opens the private chat IT's answers wait for.
   const helpToken = /^\/start h_([A-Za-z0-9_-]{32})$/.exec(text)?.[1];
@@ -451,8 +452,8 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   const staff = await em.getRepository(StaffTelegramLinkToken).findOne({ where: fresh, lock: { mode: 'pessimistic_write' } });
   if (staff) {
    staff.consumedAt = new Date(); await em.save(staff);
-   // One chat belongs to one staff member: connecting it to another account moves it.
-   await em.getRepository(StaffTelegramLink).delete({ chatId });
+   // One chat belongs to one staff member, and one person has one chat: connecting ends the others, IT's answers there too.
+   await endConnections(em, { userId: staff.userId, chatId });
    await em.query(`INSERT INTO staff_telegram_links ("userId","chatId",username,"linkedAt") VALUES ($1,$2,$3,now())
     ON CONFLICT ("userId") DO UPDATE SET "chatId"=EXCLUDED."chatId", username=EXCLUDED.username, "linkedAt"=now()`, [staff.userId, chatId, username]);
    return [chatId, 'Connected. You will get UGEM Workspace alerts here. Send /stop to turn them off.'];

@@ -1,6 +1,6 @@
 ## Section 105: Connect Telegram
 
-**Status:** approved by the user on Dec 31, 2026 as drawn, with the default for all four choices. Nothing is built yet.
+**Status:** approved by the user on Dec 31, 2026 as drawn, with the default for all four choices. Slice 1a is built (Dec 31); the rest is not.
 
 **Why:** most staff alerts go by Telegram only. The user agreed on Dec 31, 2026 that connecting is strongly prompted and never a condition for working: phones get lost, Telegram has outages, the accounts are personal, and anyone can block a bot.
 

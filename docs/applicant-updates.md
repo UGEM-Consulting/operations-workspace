@@ -40,7 +40,7 @@ Authorized on October 29, 2026. These use their own outbox (`notification_delive
 
 The new-hire message tells them to look for Google's invitation in their personal inbox and to check Spam; it never includes their new company address, names or phone numbers. Staff alerts contain only what is waiting and a link that needs a workspace sign-in.
 
-Staff connect Telegram under **Account security → Telegram alerts**: *Connect Telegram*, *Open Telegram*, press *Start*, then *Check connection*. The link works once for 30 minutes. One Telegram chat belongs to one staff member; connecting it to another account moves it. Sending `/stop` to the bot turns off both applicant and staff messages for that chat. Staff who have not connected Telegram are recorded as `SKIPPED` (`NOT_CONNECTED`), and alerts for deactivated accounts fail with `INACTIVE`.
+Staff connect Telegram under **Account security → Telegram alerts**: *Connect Telegram*, *Open Telegram*, press *Start*, then *Check connection*. The link works once for 30 minutes, and a new one cancels the ones before. One Telegram chat belongs to one staff member; connecting it to another account moves it. Disconnecting, or connecting a different chat, also stops IT's answers to the old chat; open requests stay with IT. Sending `/stop` to the bot turns off both applicant and staff messages for that chat. Staff who have not connected Telegram are recorded as `SKIPPED` (`NOT_CONNECTED`), and alerts for deactivated accounts fail with `INACTIVE`.
 
 ## Turning Telegram on (operator steps, not automated)
 

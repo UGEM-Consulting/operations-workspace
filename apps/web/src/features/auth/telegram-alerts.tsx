@@ -61,7 +61,7 @@ export function TelegramAlerts({ initial, role }: { initial: StaffTelegram; role
     <CardBody className="space-y-4">
       {!data.available ? <p className="text-sm text-muted-foreground">Telegram alerts are not switched on for this workspace yet.</p>
         : data.connected ? <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-          <p>Connected{data.username ? ` as @${data.username}` : ''}. Send /stop to the bot to turn alerts off from Telegram.</p>
+          <p>Connected{data.username ? ` as @${data.username}` : ''}. Send /stop to the bot to turn alerts off from Telegram. Disconnecting also stops IT’s answers there; your open requests stay with IT.</p>
           <Button type="button" variant="outline" disabled={!!pending} onClick={() => void run('disconnect', () => mutate<StaffTelegram>('staff/telegram/disconnect', 'POST'), () => 'Telegram alerts turned off.')}>{pending === 'disconnect' ? 'Disconnecting…' : 'Disconnect'}</Button>
         </div>
         : <div className="space-y-3 text-sm">
@@ -77,7 +77,7 @@ export function TelegramAlerts({ initial, role }: { initial: StaffTelegram; role
             </> : <Button type="button" disabled={!!pending} onClick={connect}>{pending === 'link' ? 'Preparing…' : 'Connect Telegram'}</Button>}
             <Button type="button" variant="outline" disabled={!!pending} onClick={() => void run('check', () => mutate<StaffTelegram>('staff/telegram/check', 'POST'), updated => updated?.connected ? 'Telegram is connected.' : 'Not connected yet. Press Start in Telegram, then check again.')}>{pending === 'check' ? 'Checking…' : 'Check connection'}</Button>
           </div>
-          {link && <p className="text-[13px] text-muted-foreground">The link works once, for 30 minutes. If it stopped working, get a new one.</p>}
+          {link && <p className="text-[13px] text-muted-foreground">The link works once, for 30 minutes. If it stopped working, get a new one; the old one then stops.</p>}
         </div>}
       <PendingHint pending={!!pending} /><Notice message={error} error />
     </CardBody>

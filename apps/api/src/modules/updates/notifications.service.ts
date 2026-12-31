@@ -18,6 +18,7 @@ import { recoveryPersonMessage } from './load-recovery-group';
 import { passwordNoticeText, possibleAlertText, possibleWaiting } from './help-keywords';
 import { overdueRemovals } from './overdue';
 import { TelegramClient, TelegramError } from './telegram.client';
+import { endConnections } from './help-disconnect';
 import { ApplicantUpdateSettings, NotificationDelivery, type NotificationKind, StaffTelegramLink, StaffTelegramLinkToken, type UpdateChannel } from './updates.entity';
 import { DELIVERY_RETRY, UpdatesService } from './updates.service';
 
@@ -151,10 +152,15 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
   async telegramConnectLink(user: User) {
     if (!this.telegram.enabled) throw new BadRequestException('Telegram alerts are not available yet.');
     await onboardingLimit(this.db, 'staff-telegram-link:' + user.id, 10, 3600);
+    // Start pressed a moment ago with the link this one replaces still counts. Reading Telegram may fail; the new link works anyway.
+    await this.updates.pollTelegram().catch(() => undefined);
     const token = randomBytes(32).toString('base64url');
     // Under their row, still signed in as this request was: no link is made while an administrator signs them out (section 92).
     await this.db.transaction(async em => {
+      // One at a time for a person, so only the newest link works. One the bot is using right now is left to it: waiting for it could block both.
+      await em.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['staff-telegram-link:' + user.id]);
       await holdOwnSignIn(em, user);
+      await em.query(`DELETE FROM staff_telegram_link_tokens WHERE id IN (SELECT id FROM staff_telegram_link_tokens WHERE "userId" = $1 AND "consumedAt" IS NULL FOR UPDATE SKIP LOCKED)`, [user.id]);
       await em.getRepository(StaffTelegramLinkToken).save({ userId: user.id, tokenHash: hash(token), expiresAt: new Date(Date.now() + LINK_TTL_MS), consumedAt: null });
     });
     return { url: `https://t.me/${this.telegram.botUsername}?start=${token}`, expiresAt: new Date(Date.now() + LINK_TTL_MS) };
@@ -166,7 +172,8 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     return this.telegramView(user);
   }
   async telegramDisconnect(user: User) {
-    await this.db.getRepository(StaffTelegramLink).delete({ userId: user.id });
+    // Section 105: IT's answers stop going to that chat too, as when an administrator disconnects it.
+    await this.db.transaction(em => endConnections(em, { userId: user.id }));
     return this.telegramView(user);
   }
 
