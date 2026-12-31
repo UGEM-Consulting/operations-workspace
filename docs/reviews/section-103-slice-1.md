@@ -13,5 +13,8 @@
 Fixed too: a 40px target for the team lead's link on view-only Teams, an unsubmitted application in the live demo, tests for fields, labels, forms and windows in a row, and the note about list items in AGENTS.md.
 Left for slice 2: a test that every list with rows that open marks its buttons quiet (S103-27).
 
+## Pass 2
+Engineer, tests and UX checked the fixes: every finding is closed. Three small ones came from the fixes and are fixed too: the right button's test, and the demo's unsubmitted applicant (more time and code limit, and search). No third pass: no Blocker.
+
 ## Dropped
 None. Shift with the middle button opens a tab, as the browser does on a link; the sheet doesn't refuse it.

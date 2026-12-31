@@ -139,7 +139,7 @@ export function invitations(role: string, userId: string): Invitation[] {
 export const unsentInvitation = (id: string, role: string, userId: string) => invitations(role, userId).find(item => item.applicationReference === id && item.status !== 'COMPLETED');
 /** GET onboarding/applications/:id/returning (section 42), for one not sent yet or already sent. */
 export function returning(id: string, role: string, userId: string): ReturningStatus | null {
-  const unsent = unsentInvitation(id, role, userId), sent = APPLICANTS.find(item => item.id === id && managed(item, role, userId));
+  const unsent = unsentInvitation(id, role, userId), sent = APPLICANTS.find(item => item.id === id && item.submitted !== null && managed(item, role, userId));
   if (!unsent && !sent) return null;
   const startedAt = unsent ? unsent.consumedAt : at((sent!.submitted ?? -1) - 2);
   return { applicationId: id, status: sent?.status ?? 'DRAFT', email: (unsent?.email ?? sent?.email)!, startedAt, invitedBy: staffName('manager'), catchUp: false, revoked: false, accessUntil: at(12), ended: false, codes: 1, limit: 5, limited: false,

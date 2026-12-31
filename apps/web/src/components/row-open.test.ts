@@ -93,10 +93,12 @@ describe('pressing a row (section 103)', () => {
     const beside = press(p.beside, { button: 1 }); p.opener.down(beside); p.opener.middle(press(p.beside, { button: 1 }));
     assert.equal(p.tabs.length, 3); assert.equal(beside.stopped, false);
   });
-  it('the middle button opens no tab for a press something else handled, or one begun elsewhere', () => {
+  it('the middle button opens no tab for a press something else handled, or one begun elsewhere, and the right button none at all', () => {
     const p = page(), middle = { button: 1 };
     p.opener.down(press(p.plain, middle)); p.opener.middle(press(p.plain, { ...middle, defaultPrevented: true }));
     for (const from of [p.button, p.beside, p.name, p.table.children[1].children[0]]) { p.opener.down(press(from, middle)); p.opener.middle(press(p.plain, middle)); }
+    // The browser sends the right button the same way.
+    p.opener.down(press(p.plain, { button: 2 })); p.opener.middle(press(p.plain, { button: 2 }));
     assert.deepEqual(p.tabs, []);
     p.opener.down(press(p.plain, middle)); p.opener.middle(press(p.plain, middle));
     assert.deepEqual(p.tabs, ['/teams/1']);

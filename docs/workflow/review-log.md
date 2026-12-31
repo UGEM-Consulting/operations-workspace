@@ -2624,6 +2624,9 @@ Additions from section 103's design (Dec 31):
 | Dec 31 | S103 slice 1 | tests | test-gap | Later | S103-26: inputs, labels, forms and role=dialog in a row have no test | fixed |
 | Dec 31 | S103 slice 1 | tests | test-gap | Later | S103-27: nothing checks that a list marks its buttons quiet or leaves tick-box rows unmarked | open (Later), before slice 2 |
 | Dec 31 | S103 slice 1 | architect | scope-value | Later | S103-28: AGENTS.md doesn't say a list item must be a flex row for the phone arrow | fixed |
+| Dec 31 | S103 slice 1, pass 2 | tests | test-gap | Should fix | S103-29: the fix dropped the check that the right button opens no tab | fixed |
+| Dec 31 | S103 slice 1, pass 2 | tests, engineer | demo-gap | Should fix | S103-30: the new unsubmitted applicant lost Give more time and Reset code limit in the live demo | fixed, with a test |
+| Dec 31 | S103 slice 1, pass 2 | tests, engineer | demo-gap | Later | S103-31: the demo's search showed that applicant without a name | fixed |
 
 Additions from section 103's slice 1 (Dec 31):
 - missing-state, test-gap: before slice 2, a web test that reads the lists with data-row-link and fails when a column or group with a button, Copy, tel: or mailto: has no quiet mark, or when the table has a tick box (new; S103-1, S103-20, S103-21, S103-27).

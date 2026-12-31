@@ -134,7 +134,9 @@ describe('live demo records', () => {
     assert.ok(open.length);
     for (const { applicationReference } of open) {
       assert.equal((await demoResponse('GET', `onboarding/applications/${applicationReference}`, 'SYSTEM_ADMIN')).status, 409);
-      valid(returningStatusSchema, await read(`onboarding/applications/${applicationReference}/returning`), `returning ${applicationReference}`);
+      const returning = await read(`onboarding/applications/${applicationReference}/returning`) as { canGiveTime: boolean; canReset: boolean };
+      valid(returningStatusSchema, returning, `returning ${applicationReference}`);
+      assert.ok(returning.canGiveTime && returning.canReset, 'an administrator can give more time and reset the code limit');
     }
     const announcements = await read('announcements') as { items: { id: string }[] };
     valid(announcementListSchema, announcements, 'announcements');
