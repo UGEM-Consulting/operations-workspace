@@ -25,7 +25,7 @@ Screens: Design System section 104 (SetupLink*Screen, source docs/setup-links/pa
 |---|---|---|
 | Not used yet | "Link not used yet", and until when | used, expired, cancelled or replaced |
 | Expired | "Link expired", with New link on the row | New link |
-| No link (cancelled, or ended by a change) | "No link", with New link on the row | New link |
+| No link (cancelled, or ended by a change) | "No link", with New link on the row (on a phone, in Edit) | New link |
 | Used | no badge; Edit says when it was used | final. A lost password is Reset password |
 
 - **How long:** 3 days, to the minute. An administrator's account: 24 hours. **(default, confirm)**
@@ -72,7 +72,7 @@ Included, with stricter rules **(default, confirm)**: 24 hours; the acting admin
 - **Never** stored, logged, put in the history or sent anywhere by the workspace: the link, its secret or a password. An uncopied link asks before you leave, as a password does today.
 
 ### Messages and alerts
-None new. The administrator sends the link themselves, and "Copy message" gives them words to send. **Emailing it from the workspace isn't authorized.** It is a choice below, not a default.
+None new. The administrator sends the link themselves, and The window gives them the words to send, with Copy message and Copy link only. **Emailing it from the workspace isn't authorized.** It is a choice below, not a default.
 
 ### Migration and rollback
 One additive table, staff_setup_links. No column changes: an account can already have no password, and sign-in refuses it exactly as a wrong password. The rollback refuses while any link still works, or anyone who was sent one has no password yet.
