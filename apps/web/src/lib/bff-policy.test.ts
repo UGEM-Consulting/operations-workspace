@@ -20,6 +20,16 @@ describe('driver consent forms through the BFF', () => {
   });
 });
 
+describe('staff sign-up links through the BFF', () => {
+  it('allows the link’s two routes and sharing or cancelling one, exactly', () => {
+    for (const path of ['sign-up/open', 'sign-up/send', 'users/sign-ups', `users/sign-ups/${ID}/cancel`]) {
+      assert.equal(allowedEndpoint('POST', path), true, path);
+      for (const method of ['GET', 'PATCH', 'DELETE']) assert.equal(allowedEndpoint(method, path), false, `${method} ${path}`);
+    }
+    for (const path of ['sign-up', 'sign-up/approve', 'sign-up/open/x', 'users/sign-ups/x/cancel', `users/sign-ups/${ID}/delete`]) assert.equal(allowedEndpoint('POST', path), false, path);
+  });
+});
+
 describe('driver screening through the BFF', () => {
   it('allows the screening and decision mutations, and nothing beside them', () => {
     for (const path of [`safety/drivers/${ID}/checks/IDENTITY`, `safety/drivers/${ID}/mvr`, `safety/drivers/${ID}/left`, `safety/drivers/${ID}/annual-reviews`, `safety/drivers/${ID}/tests`, `safety/drivers/${ID}/trucks`, `safety/drivers/${ID}/trucks/${ID}`, `safety/drivers/${ID}/trucks/${ID}/archive`, `safety/drivers/${ID}/trucks/${ID}/documents`, `safety/drivers/${ID}/tests/${ID}/void`, `safety/drivers/${ID}/incidents`, `safety/drivers/${ID}/incidents/${ID}/settle`, `safety/drivers/${ID}/incidents/${ID}/void`, `safety/drivers/${ID}/corrections`, `safety/drivers/${ID}/send-for-decision`, `safety/drivers/${ID}/decision`])

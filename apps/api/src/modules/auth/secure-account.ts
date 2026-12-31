@@ -2,6 +2,7 @@ import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode
 import { DataSource, type EntityManager } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
 import { StaffSavedSignature } from '../documents/documents.entity';
+import { endUnusedLinks } from '../users/sign-up-rows';
 import { Role, User } from '../users/user.entity';
 import { refuseIfOff } from './administration';
 import { AdministratorChanges } from './administrator-changes';
@@ -75,6 +76,8 @@ export class SecureAccountService {
       done.signature = !!(await manager.getRepository(StaffSavedSignature).delete({ userId: id })).affected;
       await revokeUserSessions(manager, user);
       await clearAttempts(manager, personLimits(id));
+      // Section 104: a thief may have shared them.
+      await endUnusedLinks(manager, id, actor.id);
       // One row says all of it: which ways in were closed, never a value.
       await manager.insert(StaffSecurityEvent, { userId: id, actorId: actor.id, type: SecurityEventType.ACCOUNT_SECURED, metadata: done });
       return { result: { generatedPassword, email: user.email, done }, administrator: administratorOf(user) };

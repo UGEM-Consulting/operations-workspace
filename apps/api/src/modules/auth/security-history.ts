@@ -22,6 +22,7 @@ export const HISTORY_KINDS: Record<Kind, { tab: Exclude<HistoryTab, HistoryTab.A
   [Kind.USER_RECOVERIES_CHANGED]: row(ACCOUNTS, 'on'),
   [Kind.USER_EMERGENCY_CHANGED]: row(ACCOUNTS, 'emergency'), [Kind.ACCOUNT_SECURED]: row(ACCOUNTS, 'devices', 'google', 'telegram', 'twoStep', 'signature'),
   [Kind.SIGNED_OUT_EVERYWHERE]: row(ACCOUNTS, 'devices'), [Kind.STAFF_SIGNATURE_SAVED]: row(ACCOUNTS), [Kind.STAFF_SIGNATURE_DELETED]: row(ACCOUNTS), [Kind.STAFF_SIGNATURE_CLEARED]: row(ACCOUNTS),
+  [Kind.SIGN_UP_LINK_SHARED]: row(ACCOUNTS, 'role'), [Kind.SIGN_UP_LINK_CANCELLED]: row(ACCOUNTS, 'role'),
   [Kind.USER_PASSWORD_SET]: row(WAYS_IN), [Kind.PASSWORD_CHANGED]: row(WAYS_IN), [Kind.MFA_ENROLLED]: row(WAYS_IN), [Kind.MFA_DISABLED]: row(WAYS_IN),
   [Kind.MFA_RESET_BY_ADMIN]: row(WAYS_IN, 'password', 'devices', 'signature', 'method'), [Kind.MFA_AUTHENTICATOR_REPLACED]: row(WAYS_IN), [Kind.MFA_RECOVERY_CODES_REGENERATED]: row(WAYS_IN),
   [Kind.GOOGLE_LINKED]: row(WAYS_IN), [Kind.GOOGLE_UNLINKED]: row(WAYS_IN, 'reason'),

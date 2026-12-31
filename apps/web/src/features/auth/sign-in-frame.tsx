@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { Layers, type LucideIcon } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { brand } from '@/lib/brand';
@@ -32,11 +32,11 @@ export function SignInShell({ children, wide = false }: { children: ReactNode; w
     </div>
   </div>;
 }
-/** Title block for a sign-in step, with an optional icon tile. */
-export function SignInHeading({ title, description, icon: Icon }: { title: string; description: ReactNode; icon?: LucideIcon }) {
+/** Title block for a sign-in step, with an optional icon tile. headingRef: for a page that moves focus to the title when its step changes. */
+export function SignInHeading({ title, description, icon: Icon, headingRef }: { title: string; description: ReactNode; icon?: LucideIcon; headingRef?: Ref<HTMLHeadingElement> }) {
   return <div>
     {Icon && <span aria-hidden="true" className="mb-4 inline-grid size-12 place-items-center rounded-md bg-brand-subtle text-brand-subtle-foreground"><Icon className="size-6" /></span>}
-    <h1 className="font-sans text-[22px] font-semibold leading-[30px] tracking-[-0.01em]">{title}</h1>
+    <h1 ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="outline-none font-sans text-[22px] font-semibold leading-[30px] tracking-[-0.01em]">{title}</h1>
     <p className="mt-1 text-sm leading-[22px] text-muted-foreground">{description}</p>
   </div>;
 }

@@ -19,6 +19,12 @@ export const LOAD_RECOVERY_ROLES = [Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER, Rol
 export const LOAD_RECOVERY_READERS = [Role.DISPATCHER_MANAGER, Role.TEAM_LEAD, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF];
 /** Of those, the only ones told why a driver can't go on, which can be about their health. */
 export const SAFETY_READERS = [Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF];
+/**
+ * Section 104: the roles a sign-up link can be for. The others are added by hand: an administrator, the GM and IT can open or change other people's
+ * accounts, a team lead needs a dispatcher record, and what View only sees has to be chosen first. A test fails until a new role is on one side.
+ */
+export const SIGN_UP_ROLES = [Role.DISPATCHER_MANAGER, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.INSURANCE_CLAIMS_MANAGER, Role.RECOVERY_MANAGER];
+export const BY_HAND_ROLES = [Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER, Role.IT_SPECIALIST, Role.TEAM_LEAD, Role.VIEWER];
 /** A staff account, as far as the two rules below need it. */
 type RecoveryPerson = Pick<User, 'role' | 'runsLoadRecoveries'>;
 /** Section 102: the roles "Can also run load recoveries" can be ticked for are those who only read them without it. */

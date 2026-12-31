@@ -132,6 +132,17 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     expect((await agents.it.get('/api/it/tasks?view=open').set(headers).expect(200)).body.items).toEqual([]);
   });
 
+  it('deletes a staff sign-up link and never keeps it, with its own words (section 104)', async () => {
+    const link = 'https://workspace.example.test/sign-up#' + 'a1'.repeat(32), REPLY = 'That was a sign-up link. Ask the administrator to cancel it and share a new one.';
+    say(dispatch, `/it this doesn't open ${link}`); await read();
+    expect(await db.query(`SELECT text, hidden FROM help_messages WHERE author = 'ASKER'`)).toEqual([{ text: null, hidden: 'PASSWORD' }]);
+    expect(sent.filter(item => item.method === 'deleteMessage')).toHaveLength(1); expect(sent.filter(item => item.text === REPLY)).toHaveLength(1);
+    // Where the bot can't delete, IT is told what it was.
+    cannotDelete.add(String(dispatch.id)); replyTo(dispatch, sent.find(item => item.text?.includes('H-0001'))!.message_id!, link); await read();
+    expect((await db.query(`SELECT text FROM help_messages WHERE author = 'BOT' ORDER BY "createdAt" DESC LIMIT 1`))[0].text).toMatch(/was a sign-up link and the bot couldn’t delete it/);
+    expect(JSON.stringify(await db.query('SELECT * FROM help_messages'))).not.toContain('a1a1a1');
+  });
+
   it('deletes a clear password, hides a possible code, and opens /it alone with a question to reply to', async () => {
     const bare = say(dispatch, '/it');
     await read();

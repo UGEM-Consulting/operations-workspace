@@ -1,6 +1,6 @@
 ## Section 104: A sign-up link for new staff
 
-**Status:** approved by the user Dec 31, 2026, with all five defaults. Nothing is built yet.
+**Status:** approved by the user Dec 31, 2026, with all five defaults. Slice 1a is built on its branch; not on dev yet.
 
 **Why:** the user asked on Dec 31, 2026: "can we make staff account creation with sharing link?", and then: "the point of adding this feature was not to ask for their info and just share link", with "one link per person". The first drawing (a personal link for an account the administrator fills in) is replaced by this one; it is in git at 71e1ef49.
 

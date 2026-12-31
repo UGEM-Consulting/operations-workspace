@@ -95,8 +95,11 @@ export class HelpBot {
       catch {
         // The bot can't delete there (not an admin): it never points at the message in the group. IT is told on the ticket, and
         // the sender privately when they connected Telegram.
-        if (action.ticketId) await this.db.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', 'A message here looked like a password and the bot couldn’t delete it from the chat. Ask them, or a group admin, to delete it, and have the password changed.')`, [action.ticketId]);
-        if (action.privateChatId) await this.telegram.sendMessage(action.privateChatId, 'A message you sent IT looked like a password, and the bot couldn’t delete it from the group. Please delete it there and change that password.').catch(() => undefined);
+        if (action.ticketId) await this.db.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', $2)`, [action.ticketId, action.link
+          ? 'A message here was a sign-up link and the bot couldn’t delete it from the chat. Ask them, or a group admin, to delete it, and the administrator to cancel the link and share a new one.'
+          : 'A message here looked like a password and the bot couldn’t delete it from the chat. Ask them, or a group admin, to delete it, and have the password changed.']);
+        if (action.privateChatId) await this.telegram.sendMessage(action.privateChatId, action.link ? 'A message you sent IT was a sign-up link, and the bot couldn’t delete it from the group. Please delete it there, and ask the administrator to cancel it and share a new one.'
+          : 'A message you sent IT looked like a password, and the bot couldn’t delete it from the group. Please delete it there and change that password.').catch(() => undefined);
       }
       return;
     }

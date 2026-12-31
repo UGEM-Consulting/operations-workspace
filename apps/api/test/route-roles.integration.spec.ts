@@ -46,6 +46,9 @@ const PUBLIC_ROUTES: Record<string, string> = {
   'GET /api/auth/google/available': 'login page asks before sign-in',
   'POST /api/auth/google/start': 'Google sign-in starts before a session',
   'POST /api/auth/google/callback': 'Google sign-in finishes before a session',
+  // A sign-up link for new staff (section 104): they have no account yet, so the link's secret in the body is what each route checks. BFF, Origin and CSRF still apply.
+  'POST /api/sign-up/open': 'says which role the link is for, or that it waits or was approved',
+  'POST /api/sign-up/send': 'saves one sign-up for an administrator to approve; gives no account and no session',
 };
 /**
  * Whole controllers public to the staff guard because their own restricted session is checked in every service method:
