@@ -51,7 +51,7 @@ function Fields({ options, row, mode, form, error, reload, pending }: { options:
   const { errors, problem, setProblem, warnings } = form, pair = 'grid gap-4 sm:grid-cols-2', isNew = mode !== 'edit', report = mode === 'report';
   return <FormColumns error={error} reload={reload} pending={pending} left={<>
     <FormGroup title="Driver and truck">
-      <Input name="driverName" label="Driver" width="full" hint="First and last name." defaultValue={row?.driverName ?? ''} error={errors.driverName} maxLength={120} autoComplete="off" required />
+      <Input name="driverName" label="Driver" width="full" hint="First and last name. If they have only one name, type that." defaultValue={row?.driverName ?? ''} error={errors.driverName} maxLength={120} autoComplete="off" required />
       <div className={pair}>
         <Input name="truckNumber" label="Truck number" width="full" defaultValue={row?.truckNumber ?? ''} error={errors.truckNumber} maxLength={20} autoComplete="off" required />
         <Select name="truckType" label="Truck type" width="full" defaultValue={row?.truckType ?? 'SEMI'} options={[{ value: 'SEMI', label: 'Semi truck' }, { value: 'PICKUP', label: 'Pickup' }]} />
