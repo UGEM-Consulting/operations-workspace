@@ -26,9 +26,9 @@ export async function viewRead<T>(path: string, what: string, schema?: Parameter
   return readResponse<T>(response, what, schema);
 }
 
-/** When a record is gone or access changed while the page was open. */
-export function NotAvailable({ back, label }: { back: string; label: string }) {
-  return <div className="space-y-4"><Alert tone="warning" title="This isn’t available"><p>It may have been removed, or your view-only access changed.</p></Alert>
+/** When a record is gone or access changed while the page was open. `why`: other words, for a page that isn’t view only. */
+export function NotAvailable({ back, label, why = 'It may have been removed, or your view-only access changed.' }: { back: string; label: string; why?: string }) {
+  return <div className="space-y-4"><Alert tone="warning" title="This isn’t available"><p>{why}</p></Alert>
     <Link href={back} className="text-sm font-medium text-primary hover:underline">Back to {label}</Link></div>;
 }
 

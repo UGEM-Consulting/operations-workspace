@@ -42,3 +42,5 @@ Range 2dac7b71..9b886e18. Reviewers: engineer, architect, database, security, pr
 - [ ] No load recovery alert reaches someone who only views.
 
 **Can't be tested on staging:** the rollback's refusal (a test covers it) and an older API or web during the deploy (read in the code).
+
+**Tested on staging by Claude, Dec 31, 2026 (`d775a823`):** steps 1 to 9 passed, and so did opening /load-recovery by its address and setting up two-step after getting the tick. An IT specialist becoming a Team lead was looked at in the window only, not saved. Not tested there: three or four departments at once, an empty Open tab, and whether an alert reaches Telegram.

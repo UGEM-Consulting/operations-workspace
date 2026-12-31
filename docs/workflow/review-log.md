@@ -2585,6 +2585,7 @@ Additions from section 103's design (Dec 31):
 | Dec 31 | S102 slice 2 | tests | test-gap | Later | S102-B-8: load-recovery-search.ts had no unit test | fixed |
 | Dec 31 | S102 slice 2 | architect | duplicated-rule | Later | S102-B-9: andList repeats listed (now one) and several older private copies | open (Later): the older copies |
 | Dec 31 | S102 slice 2 | architect | scope-value | Later | S102-B-10: viewDepartments on every GET /users row is only for the deploy overlap; remove it once no older API can answer | open (Later) |
+| Dec 31 | S102 staging test | Claude | unhandled-state | Should fix | S102-T-1: after Reload, someone who lost the tick met a bare 404 on a load that isn't their team's; now the page says it isn't available, with a way back | fixed |
 
 ### Section 103 design, Rows open their record (Dec 31)
 
