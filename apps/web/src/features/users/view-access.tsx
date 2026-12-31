@@ -19,6 +19,8 @@ const FILES: Partial<Record<ViewDepartment, { label: string; description: string
   SAFETY: { label: 'Also document scans', description: 'License, medical card and work authorization scans, signed consent forms and unit papers. Each one opened is recorded. Never MVRs, PSP reports or test papers.' },
 };
 
+const HINT = 'text-[13px] leading-5 text-muted-foreground';
+
 /** `departments`: what the API takes. `runs`: Can also run load recoveries, as it is ticked now (a team lead then sees every team's). */
 export function ViewAccessFields({ role, departments, runs, choice, onChange, name, mfaEnabled }: { role: string; departments: ViewDepartment[]; runs: boolean; choice: ViewChoice; onChange: (choice: ViewChoice) => void; name?: string; mfaEnabled?: boolean }) {
   if (role === 'SYSTEM_ADMIN' || role === 'GENERAL_MANAGER') return null;
@@ -30,11 +32,11 @@ export function ViewAccessFields({ role, departments, runs, choice, onChange, na
   return <>
     <fieldset className="grid min-w-0 gap-3">
       <legend className="mb-1 text-sm font-medium">{viewer ? 'Departments they can view' : 'Also view, read only'}</legend>
-      <p className="-mt-2 text-[13px] leading-5 text-muted-foreground">{viewer ? 'Choose at least one. They change nothing anywhere.' : 'They can open these pages but change nothing there.'}</p>
+      <p className={`-mt-2 ${HINT}`}>{viewer ? 'Choose at least one. They change nothing anywhere.' : 'They can open these pages but change nothing there.'}</p>
       <div className={viewer ? 'grid gap-4 sm:grid-cols-2' : 'grid gap-3'}>
         {departments.map(department => ownsDepartment(role, department)
           ? <div key={department}><Checkbox label={departmentName(department)} checked disabled readOnly description="Included in their role." />
-            {department === 'LOAD_RECOVERY' && role === 'TEAM_LEAD' && <p className="mt-1 ml-7.5 text-[13px] leading-5 text-muted-foreground">{runs ? 'Every team’s, because they can also run load recoveries.' : 'For the loads of their own team only. To see every team’s, tick Can also run load recoveries.'}</p>}</div>
+            {department === 'LOAD_RECOVERY' && role === 'TEAM_LEAD' && <p className={`mt-1 ml-7.5 ${HINT}`}>{runs ? 'Every team’s, because they can also run load recoveries.' : 'For the loads of their own team only. To see every team’s, tick Can also run load recoveries.'}</p>}</div>
           : <div key={department}>
             <Checkbox label={departmentName(department)} checked={choice[department].on} onChange={event => set(department, { on: event.target.checked })}
               description={<>{viewer ? null : SEES[department].summary}<ul className="mt-1 list-disc space-y-0.5 pl-4">{SEES[department].lines.map(line => <li key={line}>{line}</li>)}</ul></>} />
@@ -51,7 +53,7 @@ export function ViewAccessFields({ role, departments, runs, choice, onChange, na
       <li>Drug and alcohol test results, which stay with the Safety Director and the driver’s Safety Manager.</li>
       {departments.includes('LOAD_RECOVERY') && <li>A load recovery’s price, pay and every other amount, phones, exact place, offers, broker’s answer and receipts, and why a driver can’t continue.</li>}
       <li>Reasons and notes staff wrote, applications, IT tasks, exports and every change.</li></ul></Alert>}
-    {any && <p className="text-[13px] leading-5 text-muted-foreground">Two-step verification is required for anyone who can view another department.
+    {any && <p className={HINT}>Two-step verification is required for anyone who can view another department.
       {mfaEnabled ? ` ${name ?? 'They'} already use${name ? 's' : ''} it.` : ' They set it up when they next sign in.'}</p>}
   </>;
 }

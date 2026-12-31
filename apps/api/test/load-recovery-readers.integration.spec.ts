@@ -19,7 +19,7 @@ import { clearTables } from './clear-tables';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { latestApplied, migrationNames, newestMigration, undoTo } from './migrations';
 type Agent = ReturnType<typeof request.agent>;
-type Key = 'riley' | 'gm' | 'admin' | 'emergency' | 'manager' | 'lead' | 'director' | 'safetyLead' | 'safety' | 'it';
+type Key = 'riley' | 'gm' | 'admin' | 'emergency' | 'manager' | 'lead' | 'director' | 'safetyLead' | 'safety' | 'it' | 'claims' | 'viewer';
 type Row = Record<string, unknown>;
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 
@@ -29,7 +29,7 @@ integration('Load recovery for those who report and read it (disposable PostgreS
   let northwind: string, red: string, blue: string, mine: string, other: string;
   const password = randomBytes(24).toString('base64url'), users = {} as Record<Key, User>, agents = {} as Record<Key, Agent>;
   const PEOPLE: Record<Key, [Role, string, string]> = { riley: [Role.RECOVERY_MANAGER, 'Riley', 'Stone'], gm: [Role.GENERAL_MANAGER, 'Gale', 'Marsh'], admin: [Role.SYSTEM_ADMIN, 'Alex', 'Reed'], emergency: [Role.SYSTEM_ADMIN, 'Emery', 'Spare'],
-    manager: [Role.DISPATCHER_MANAGER, 'Avery', 'Quinn'], lead: [Role.TEAM_LEAD, 'Lee', 'Ford'], director: [Role.SAFETY_MANAGER, 'Morgan', 'Hale'], safetyLead: [Role.SAFETY_LEAD, 'Sky', 'Lane'], safety: [Role.SAFETY_STAFF, 'Toni', 'West'], it: [Role.IT_SPECIALIST, 'Casey', 'Nguyen'] };
+    manager: [Role.DISPATCHER_MANAGER, 'Avery', 'Quinn'], lead: [Role.TEAM_LEAD, 'Lee', 'Ford'], director: [Role.SAFETY_MANAGER, 'Morgan', 'Hale'], safetyLead: [Role.SAFETY_LEAD, 'Sky', 'Lane'], safety: [Role.SAFETY_STAFF, 'Toni', 'West'], it: [Role.IT_SPECIALIST, 'Casey', 'Nguyen'], claims: [Role.INSURANCE_CLAIMS_MANAGER, 'Drew', 'Sutton'], viewer: [Role.VIEWER, 'Pat', 'Grant'] };
   const READERS = ['manager', 'lead', 'director', 'safetyLead', 'safety'] as Key[];
   const form = (over: Row = {}): Row => ({ driverName: 'Sam Rivera', truckNumber: '112', truckType: 'SEMI', trailerNumber: 'T-14', phone: '(202) 555-0119', mcId: northwind, dispatcherId: mine, problem: 'TRUCK', note: 'Trailer axle failed.',
     exactPlace: 'Truck stop, exit 401', loadNumber: '448812', broker: 'Fictional Brokerage', deliveryDue: '2026-12-29T08:00', stoppedAt: 'Lincoln, NE', origin: 'Denver, CO', deliversTo: 'Chicago, IL', ...over });
@@ -173,7 +173,8 @@ integration('Load recovery for those who report and read it (disposable PostgreS
   const look = async (path: string, status = 200, key: Key = 'it') => (await agents[key].get(`/api/view/load-recoveries${path}`).set(headers).expect(status)).body;
 
   it('gives the view-only tick to a role without load recovery only, in the menu and in Security history, without files', async () => {
-    for (const key of [...READERS, 'riley', 'gm', 'admin'] as Key[]) await views([RECOVERIES], 400, key);
+    for (const key of [...READERS, 'riley', 'gm', 'admin'] as Key[]) expect([key, (await views([RECOVERIES], 400, key)).body.message]).toEqual([key, key === 'admin' ? 'Administrators already see every department.' : 'Their role already includes that department.']);
+    expect(await db.query('SELECT 1 FROM staff_view_access')).toEqual([]); expect(await db.query(`SELECT 1 FROM staff_security_events WHERE type = 'USER_VIEW_ACCESS_CHANGED'`)).toEqual([]);
     await look('', 403); await views([{ ...RECOVERIES, withFiles: true }]);
     const me = (await agents.it.get('/api/auth/me').set(headers).expect(200)).body;
     expect(me.viewAccess).toEqual([RECOVERIES]); expect(me.navigation).toContainEqual({ key: 'viewloadrecovery', href: '/view/load-recovery', label: 'Load recovery', section: 'Load recovery · view only' });
@@ -185,10 +186,26 @@ integration('Load recovery for those who report and read it (disposable PostgreS
     for (const path of ['', '/options', `/${id}`]) await read(path, 'it', 403);
     await send('post', '/report', form(), 403, 'it'); await send('post', '/check', { loadNumber: '448812', mcId: northwind }, 403, 'it'); await send('post', `/${id}/notes`, { note: 'Hello' }, 403, 'it');
     // Nobody reads through it by role, and taking it away works at once.
-    for (const key of [...READERS, 'riley', 'gm', 'admin'] as Key[]) { await look('', 403, key); await look(`/${id}`, 403, key); }
+    for (const key of [...READERS, 'riley', 'gm', 'admin', 'emergency'] as Key[]) { await look('', 403, key); await look(`/${id}`, 403, key); }
     await look(`/${randomUUID()}`, 404); await views([]); await look('', 403); await look(`/${id}`, 403);
     const events: { metadata: Row }[] = await db.query(`SELECT metadata FROM staff_security_events WHERE "userId" = $1 AND type = 'USER_VIEW_ACCESS_CHANGED' ORDER BY "createdAt"`, [users.it.id]);
     expect(events.map(event => event.metadata)).toEqual([{ added: ['LOAD_RECOVERY'], removed: [], files: [], withFiles: [] }, { added: [], removed: ['LOAD_RECOVERY'], files: [], withFiles: [] }]);
+  });
+
+  it.each([['claims', '/insurance/claims'], ['viewer', '/view/load-recovery']] as [Key, string][])('takes the tick for %s, who lands on %s', async (key, lands) => {
+    await report(); await views([RECOVERIES], 200, key); expect((await look('', 200, key)).total).toBe(1);
+    expect((await agents[key].get('/api/auth/me').set(headers).expect(200)).body.landingPage).toBe(lands); await db.query('DELETE FROM staff_view_access');
+  });
+
+  it('counts a view-only tick left from an earlier role for nothing, so a team lead still reads only their team’s', async () => {
+    const { id } = await report({ dispatcherId: other });
+    for (const key of ['lead', 'manager'] as Key[]) {
+      await db.query(`INSERT INTO staff_view_access ("userId", department, "withFiles") VALUES ($1, 'LOAD_RECOVERY', false)`, [users[key].id]);
+      await look('', 403, key); await look(`/${id}`, 403, key);
+      const me = (await agents[key].get('/api/auth/me').set(headers).expect(200)).body; expect(me.viewAccess).toEqual([]); expect(me.navigation.map((item: Row) => item.key)).not.toContain('viewloadrecovery');
+    }
+    expect((await get('?status=ALL', 'lead')).total).toBe(0); await read(`/${id}`, 'lead', 404);
+    await db.query('DELETE FROM staff_view_access');
   });
 
   it('answers a viewer every team’s recoveries from a shorter list, with nothing anyone typed as a note or a reason', async () => {
@@ -196,6 +213,10 @@ integration('Load recovery for those who report and read it (disposable PostgreS
     const { id, driver } = await onTheWay({ problem: 'DRIVER', problemReason: 'HEALTH', dispatcherId: other, note: 'Private words' });
     await step(id, 'patch', '/broker', { answer: 'AGREED', asked: '800', agreed: '500', agreedBy: 'Lee Park', answeredAt: '2026-01-02T08:00:00.000Z', askedAt: '2026-01-02T07:00:00.000Z' });
     await send('post', `/${id}/notes`, { note: 'Private words' }, 200); await send('post', `/${id}/notes`, { note: 'Receiver opens at 6.', shared: true }, 200); await send('post', `/${id}/notes`, { note: 'Private words too' }, 200, 'manager');
+    // Edit details: only what they never see, then with the trailer too.
+    const details = form({ problem: 'DRIVER', problemReason: 'HOURS', dispatcherId: other, note: 'Private words', phone: '(202) 555-0120', exactPlace: 'Private place', stoppedAt: undefined, origin: undefined, deliversTo: undefined });
+    await step(id, 'patch', '', details); const steps = async () => (await look(`/${id}`)).events.map((event: Row) => event.kind); expect(await steps()).not.toContain('DETAILS_CHANGED'); expect((await get(`/${id}`, 'manager')).events[0].kind).toBe('DETAILS_CHANGED');
+    await step(id, 'patch', '', { ...details, trailerNumber: 'T-15' }); expect((await steps())[0]).toBe('DETAILS_CHANGED');
     const change = { pay: '3111', expectedAt: '2026-12-29T07:00', emptyMiles: '80', emptyRate: '5', phone: '(202) 555-0127', truckNumber: '207', truckType: 'SEMI' };
     await step(id, 'patch', `/drivers/${driver}/given`, { ...change, pay: '3112' }); await step(id, 'patch', `/drivers/${driver}/given`, { ...change, pay: '3112', phone: '(202) 555-0128' });
     await step(id, 'post', `/drivers/${driver}/stopped`, { problem: 'DRIVER', problemReason: 'HOURS', stoppedAt: 'Des Moines, IA', miles: '200', pay: '1200' });
@@ -208,7 +229,7 @@ integration('Load recovery for those who report and read it (disposable PostgreS
     expect(Object.keys(list).sort()).toEqual(['counts', 'items', 'page', 'pageCount', 'pageSize', 'reader', 'total']);
     expect(page.recovery).toMatchObject({ status: 'AMOUNTS', problem: 'DRIVER', givenTo: 'Granite Haul', dispatcher: 'Harper Santos', manager: 'Riley Stone', createdBy: 'Avery Quinn' });
     // The pay-only and phone-only changes aren't steps here, and neither are the notes.
-    expect(page.events.map((event: Row) => event.kind)).toEqual(['DELIVERED', 'CARRIER_GIVEN', 'PUT_BACK', 'NOT_DELIVERED', 'DRIVER_STOPPED', 'LOAD_GIVEN', 'STARTED', 'REPORTED']);
+    expect(page.events.map((event: Row) => event.kind)).toEqual(['DELIVERED', 'CARRIER_GIVEN', 'PUT_BACK', 'NOT_DELIVERED', 'DRIVER_STOPPED', 'DETAILS_CHANGED', 'LOAD_GIVEN', 'STARTED', 'REPORTED']);
     for (const event of page.events) expect(Object.keys(event).sort()).toEqual(['by', 'createdAt', 'driver', 'id', 'kind', 'metadata', 'own']);
     expect(page.events.find((event: Row) => event.kind === 'DRIVER_STOPPED').metadata).toEqual({ problem: 'DRIVER' });
     // A search never finds what isn't shown: a driver who was only asked.
@@ -260,6 +281,9 @@ integration('Load recovery for those who report and read it (disposable PostgreS
       const page = await get(`/${id}`, key); for (const word of ['Private words', '311100', 'agreedCents']) expect(JSON.stringify(page)).not.toContain(word);
       expect(page.events.map((event: Row) => event.kind).filter((kind: string) => /AMOUNTS|BROKER|APPROVED|REOPENED|TOLD|ASKED|ANSWER|PRICE/.test(kind))).toEqual([]);
     }
+    await views([RECOVERIES]); const viewed = await look(`/${id}`); await views([]);
+    for (const word of ['Private words', '311100', 'agreedCents', 'fields']) expect(JSON.stringify(viewed)).not.toContain(word);
+    expect(viewed.events.map((event: Row) => event.kind).filter((kind: string) => /NOTE$|NOTE_|DETAILS|AMOUNTS|BROKER|APPROVED|REOPENED|TOLD|ASKED|ANSWER|PRICE/.test(kind))).toEqual([]);
   });
 
   it('shows how many were asked but not who, and finds nobody by it', async () => {

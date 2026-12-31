@@ -3,7 +3,9 @@
  * API checks the role again (LOAD_RECOVERY_READERS in its user.entity.ts, which a test keeps the same as this list).
  */
 export const CAN_ALSO_RUN = ['DISPATCHER_MANAGER', 'TEAM_LEAD', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'];
-const INCLUDED = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'RECOVERY_MANAGER'], DISPATCH = ['DISPATCHER_MANAGER', 'TEAM_LEAD'];
+/** The roles that run load recoveries as they are. */
+export const INCLUDED = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'RECOVERY_MANAGER'];
+const DISPATCH = ['DISPATCHER_MANAGER', 'TEAM_LEAD'];
 /** Offered for the role and ticked: what the window sends. */
 export const alsoRuns = (role: string, on: boolean) => on && CAN_ALSO_RUN.includes(role);
 /** What a save sends: only a tick that was changed here, so a page opened earlier never gives back one that was taken away. */

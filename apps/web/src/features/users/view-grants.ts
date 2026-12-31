@@ -1,3 +1,5 @@
+import { CAN_ALSO_RUN, INCLUDED } from './run-recoveries.ts';
+
 /**
  * View-only departments (section 39) as the staff account dialog sends them. A role's own department is never sent: it
  * already has more than a viewer. The API checks every rule again.
@@ -12,7 +14,7 @@ export interface ViewGrant { department: ViewDepartment; withFiles: boolean }
 export type ViewChoice = Record<ViewDepartment, { on: boolean; files: boolean }>;
 const OWN: Record<ViewDepartment, string[]> = { DISPATCH: ['SYSTEM_ADMIN', 'DISPATCHER_MANAGER', 'GENERAL_MANAGER'], SAFETY: ['SYSTEM_ADMIN', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF', 'GENERAL_MANAGER'],
   COMPANY_DOCS: ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'INSURANCE_CLAIMS_MANAGER'],
-  LOAD_RECOVERY: ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'RECOVERY_MANAGER', 'DISPATCHER_MANAGER', 'TEAM_LEAD', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'] };
+  LOAD_RECOVERY: [...INCLUDED, ...CAN_ALSO_RUN] };
 export const ownsDepartment = (role: string, department: ViewDepartment) => OWN[department].includes(role);
 export const viewChoice = (grants: ViewGrant[] = []): ViewChoice => ({
   DISPATCH: { on: grants.some(grant => grant.department === 'DISPATCH'), files: grants.some(grant => grant.department === 'DISPATCH' && grant.withFiles) },

@@ -32,17 +32,22 @@ const SHOWN: Record<string, readonly string[]> = { REPORTED: [], STARTED: [], ST
  FIRST_CONTINUES: [], FIRST_STOPPED_AGAIN: ['problem'], CARRIER_GIVEN: [], CARRIER_CHANGED: [], DELIVERED: [], NOT_DELIVERED: [], PUT_BACK: ['to'], NOT_NEEDED: [], NOTE: [], NOTE_CLEARED: [] };
 /** A change of only the pay, the miles or a phone would say there was one. */
 const TOLD_CHANGES = ['truckNumber', 'truckType', 'expectedAt', 'carrier'];
+/** The fields of Edit details a viewer sees: a change of only the others (a phone, the exact place, the claim, the note, why the driver can't go on) isn't a step for them. */
+const VIEWED_DETAILS = ['driverName', 'truckNumber', 'truckType', 'trailerNumber', 'mcId', 'dispatcherId', 'problem', 'loadNumber', 'broker', 'deliveryDue'];
+/** Whose page it is: Dispatch and team leads, Safety (with why a driver can't go on), or someone with view-only access (section 102 slice 2), who gets the least. */
+export type Sees = 'DISPATCH' | 'SAFETY' | 'VIEWER';
 interface Event { id: string; kind: string; body: string | null; shared: boolean; metadata: Record<string, unknown>; driver: string | null; stopReason: string | null; by: string | null; own: boolean; createdAt: Date; clearedAt: Date | null; clearedBy: string | null }
 
 /** `reason`: whether the driver's row still holds this step's reason. */
-function eventFor(event: Event, safety: boolean, reason: boolean) {
+function eventFor(event: Event, sees: Sees, reason: boolean) {
  const keep = SHOWN[event.kind], { metadata } = event;
  if (!keep || event.kind === 'NOTE' && !event.shared || event.kind === 'NOTE_CLEARED' && metadata.what) return [];
+ if (sees === 'VIEWER' && (['NOTE', 'NOTE_CLEARED'].includes(event.kind) || event.kind === 'DETAILS_CHANGED' && !(Array.isArray(metadata.fields) && metadata.fields.some(field => VIEWED_DETAILS.includes(String(field)))))) return [];
  if (['DRIVER_CHANGED', 'CARRIER_CHANGED'].includes(event.kind) && !(Array.isArray(metadata.fields) && metadata.fields.some(field => TOLD_CHANGES.includes(String(field))))) return [];
  return [{ id: event.id, kind: event.kind, createdAt: event.createdAt, by: event.by, own: event.own, driver: event.driver, shared: event.shared, clearedAt: event.kind === 'NOTE' ? event.clearedAt : null, clearedBy: event.kind === 'NOTE' ? event.clearedBy : null,
   // Only a note's own words: every other typed text is a reason.
   body: event.kind === 'NOTE' ? event.body : null,
-  metadata: { ...Object.fromEntries(keep.filter(key => metadata[key] !== undefined).map(key => [key, metadata[key]])), ...(safety && reason && metadata.problem === 'DRIVER' && event.stopReason ? { reason: event.stopReason } : {}) } }];
+  metadata: { ...Object.fromEntries(keep.filter(key => metadata[key] !== undefined).map(key => [key, metadata[key]])), ...(sees === 'SAFETY' && reason && metadata.problem === 'DRIVER' && event.stopReason ? { reason: event.stopReason } : {}) } }];
 }
 
 /**
@@ -98,18 +103,18 @@ export class LoadRecoveryReadersService {
  }
 
  async detail(user: User, id: string) {
-  return this.detailFor(await this.teams(this.db, user), user, id, isSafety(user));
+  return this.detailFor(await this.teams(this.db, user), user, id, isSafety(user) ? 'SAFETY' : 'DISPATCH');
  }
- /** One recovery for these teams, or any: whoever calls it has checked that the person may read it. `safety`: with why a driver can't go on. */
- async detailFor(teams: string[] | null, user: User, id: string, safety: boolean) {
-  const [row]: { number: number }[] = await this.db.query(`SELECT ${COLUMNS}${safety ? REASONS : ''} FROM ${FROM} WHERE r.id = $2 AND ${LoadRecoveryReadersService.scope('r."dispatcherId"')}`, [teams, id]);
+ /** One recovery for these teams, or any: whoever calls it has checked that the person may read it. */
+ async detailFor(teams: string[] | null, user: User, id: string, sees: Sees) {
+  const [row]: { number: number }[] = await this.db.query(`SELECT ${COLUMNS}${sees === 'SAFETY' ? REASONS : ''} FROM ${FROM} WHERE r.id = $2 AND ${LoadRecoveryReadersService.scope('r."dispatcherId"')}`, [teams, id]);
   if (!row) throw new NotFoundException();
   const events: Event[] = await this.db.query(`SELECT e.id, e.kind, e.body, e.shared, e.metadata, dr.name AS driver, dr."stopReason", ${NAME('a')} AS "by", (e."actorId" = $2) IS TRUE AS own, e."createdAt", e."clearedAt", ${NAME('b')} AS "clearedBy"
    FROM load_recovery_events e LEFT JOIN users a ON a.id = e."actorId" LEFT JOIN users b ON b.id = e."clearedBy" LEFT JOIN load_recovery_drivers dr ON dr.id = (e.metadata->>'driverId')::uuid
    WHERE e."recoveryId" = $1 ORDER BY e.seq DESC`, [id, user.id]);
   // A first driver who stops again writes over their reason, so only the newest such step (they come newest first) may show it.
   const again = events.find(event => event.kind === 'FIRST_STOPPED_AGAIN');
-  return { reader: true, recovery: { ...row, numberLabel: loadRecoveryNumber(row.number) }, events: events.flatMap(event => eventFor(event, safety, event.kind !== 'FIRST_STOPPED_AGAIN' || event === again)) };
+  return { reader: true, recovery: { ...row, numberLabel: loadRecoveryNumber(row.number) }, events: events.flatMap(event => eventFor(event, sees, event.kind !== 'FIRST_STOPPED_AGAIN' || event === again)) };
  }
 
  /** A report nobody works on yet. The Load recovery group is told in the same step, and sent once it is saved. */

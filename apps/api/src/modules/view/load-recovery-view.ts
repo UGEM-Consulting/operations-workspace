@@ -10,7 +10,6 @@ import { pick, pickAll } from './pick';
 const FIELDS = ['id', 'number', 'numberLabel', 'status', 'problem', 'stoppedAt', 'origin', 'deliversTo', 'loadNumber', 'broker', 'deliveryDue', 'mc', 'dispatcher', 'dispatcherRemoved', 'manager', 'createdBy', 'createdAt', 'driverName', 'truckNumber',
  'truckType', 'trailerNumber', 'firstStoppedAt', 'firstStopProblem', 'deliveredAt', 'late', 'givenTo', 'givenKind', 'givenTruck', 'firstDrives', 'expectedAt'] as const;
 const STEP = ['id', 'kind', 'createdAt', 'by', 'own', 'driver', 'metadata'] as const;
-const NOTES = ['NOTE', 'NOTE_CLEARED'];
 
 /** Load recovery, view only (section 102 slice 2): every recovery, read through its readers' own queries and then narrowed. Reads only. */
 @Injectable()
@@ -25,7 +24,7 @@ export class LoadRecoveryViewService {
 
  async detail(user: User, id: string) {
   await requireView(this.db, user, 'LOAD_RECOVERY');
-  const { recovery, events } = await this.readers.detailFor(null, user, id, false);
-  return { reader: true, recovery: pick(recovery, FIELDS), events: pickAll(events.filter(event => !NOTES.includes(event.kind)), STEP) };
+  const { recovery, events } = await this.readers.detailFor(null, user, id, 'VIEWER');
+  return { reader: true, recovery: pick(recovery, FIELDS), events: pickAll(events, STEP) };
  }
 }
