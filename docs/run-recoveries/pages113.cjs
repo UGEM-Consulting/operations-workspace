@@ -1,4 +1,4 @@
-// Section 102 (slice 1 approved Dec 31, 2026; slice 2, View Load recovery, for approval; rules sheet docs/workflow/sheets/section-102-run-recoveries.md): a tick on a staff
+// Section 102 (slice 1 approved Dec 31, 2026; slice 2, View Load recovery, approved Dec 31, 2026; rules sheet docs/workflow/sheets/section-102-run-recoveries.md): a tick on a staff
 // account, so a team lead can also run load recoveries. Load recovery's own pages are the built ones. Fictional people and numbers only.
 const LR = require('./pages109.cjs'), AT = name => LR.find(p => p.name === name), GM = require('./pages60.cjs').find(p => p.name === 'GmRoleScreen');
 const G = 'Can also run load recoveries', LEAD = 'Taylor Brooks';
@@ -87,7 +87,7 @@ module.exports = [
   page('RunRecoveriesApproveScreen', 1366, 2630, 'Taylor approves the amounts, as every recovery manager does', MINE('LoadRecoveryAmountsScreen')),
   page('RunRecoveriesTickPhoneScreen', 390, 1900, 'The tick on a phone', ACCOUNTS(PEOPLE, 'Every role', EDIT(true, SET)), GM),
   page('RunRecoveriesListPhoneScreen', 390, 1100, 'Load recovery on the team lead’s phone', MINE('LoadRecoveryListPhoneScreen')),
-  page('RunRecoveriesViewTickScreen', 1366, 1560, 'Slice 2, for approval: Load recovery is one more tick of Also view, read only', ACCOUNTS([...PEOPLE.slice(0, 5), ['Casey Nguyen', 'IT specialist', '']], 'Every role', CASEY), GM),
+  page('RunRecoveriesViewTickScreen', 1366, 1560, 'Slice 2: Load recovery is one more tick of Also view, read only', ACCOUNTS([...PEOPLE.slice(0, 5), ['Casey Nguyen', 'IT specialist', '']], 'Every role', CASEY), GM),
   page('RunRecoveriesViewStatesScreen', 1366, 1400, 'Slice 2: team leads, a View only account, every department ticked, nothing open, and a page outside it', VSTATES, GM),
   viewed('RunRecoveriesViewListScreen', 1366, 760, 'Slice 2: what someone with the view-only tick sees, every recovery without amounts and with nothing to press', VLIST),
   viewed('RunRecoveriesViewCaseScreen', 1366, 1000, 'Slice 2: a recovery, view only', VCASE('LoadRecoveryReaderCaseScreen')),

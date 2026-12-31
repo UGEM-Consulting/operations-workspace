@@ -1874,6 +1874,12 @@ From S98 slice 1a (Dec 28):
 - **test-gap:** the API test run fails when a suite leaves rows in users.
 - **duplicated-rule:** one table of good and bad form values run through both formProblems and the DTO; build it before slice 2a adds fields.
 
+From S102 slice 2 (Dec 31):
+
+- **deploy-overlap:** release:list also matches a bold "**Deploy:**" note, with a fixture test (S102-D-14, S102-V-4, S102-B-2).
+- **privacy-scope:** every field of Edit details is marked shown or hidden for viewers; a change of only hidden ones gives no step, and an unmarked new field fails (S102-V-1, S102-B-1).
+- **duplicated-rule:** a web test compares each OWN list in view-grants.ts with the API's view-access.ts (S102-7, S102-B-6).
+
 From S98 slice 1b (Dec 29):
 - **deploy-overlap:** a script that fails when an added docs line says “same deploy” or “must not reach production” and release:list wouldn't print it (also S94 design and S97 slice 1).
 - **missing-state:** one test over every outbox that a row given up while being claimed has the same follow-up as one that fails its fifth try.
@@ -2497,8 +2503,8 @@ From S99 slice 7 (Dec 30):
 | Dec 30 | S101 slice 2 | staging test | wording | Should fix | S101-2-6: two people with the same first name couldn't be told apart in "Whose is it?" (older than the slice) | fixed |
 | Dec 30 | S101 slice 2 | staging test | wording | Should fix | S101-2-7: a form for one person or driver said "This row is left out", a file's words (older than the slice) | fixed |
 | Dec 30 | S101 slice 2 | staging check | missing-state | Later | S101-2-8: once, a setup clicked on IT tasks (GM, 390px) did not open its window within 45 seconds; opened 6 of 6 times when tried again, cause not known, page not touched by this slice | open, watch the next staging check |
-| Dec 31 | S98 one name, Started | engineer, privacy | privacy-masking | Later | S98-N-1: a filler typed as a driver's name ("Unknown") goes on the list of names hidden from Claude, so that word is hidden everywhere | open |
-| Dec 31 | S98 one name, Started | ux, engineer | wording | Later | S98-N-2: the busy warning compares whole names, so two drivers with one same name match and "Sam" doesn't match "Sam Rivera" | open |
+| Dec 31 | S98 one name, Started | engineer, privacy | privacy-masking | Later | S98-N-1: a filler typed as a driver's name ("Unknown") goes on the list of names hidden from Claude, so that word is hidden everywhere | fixed Dec 31 |
+| Dec 31 | S98 one name, Started | ux, engineer | wording | Later | S98-N-2: the busy warning compares whole names, so two drivers with one same name match and "Sam" doesn't match "Sam Rivera" | fixed Dec 31 |
 
 ### Section 102 design, Can also run load recoveries (Dec 31)
 
@@ -2564,3 +2570,14 @@ From S99 slice 7 (Dec 30):
 | Dec 31 | S102 slice 2 design | accessibility | accessibility | Should fix | S102-V-10: four departments in one label run off a phone | fixed in the sheet and screens |
 | Dec 31 | S102 slice 2 design | privacy | privacy-scope | Later | S102-V-11: no files choice for this department was not stated | fixed in the sheet and screens |
 | Dec 31 | S102 slice 2 design | architect | demo-gap | Later | S102-V-12: the cost of the demo menu copy was not stated | fixed in the sheet and screens |
+| Dec 31 | S102 slice 2 | privacy, engineer | privacy-scope | Should fix | S102-B-1: an Edit details of only a phone, the exact place, a note, a reason or the claim still gave a viewer a "Details changed" step | fixed |
+| Dec 31 | S102 slice 2 | database | deploy-overlap | Should fix | S102-B-2: the deploy and rollback warnings were only in the sheet, so the release list didn't show them | fixed |
+| Dec 31 | S102 slice 2 | tests | test-gap | Should fix | S102-B-3: a tick left on a team lead or manager counting for nothing had no test | fixed |
+| Dec 31 | S102 slice 2 | tests | test-gap | Should fix | S102-B-4: a cleared note's step staying hidden from a viewer had no test | fixed |
+| Dec 31 | S102 slice 2 | tests | test-gap | Later | S102-B-5: refused ticks asserted only 400, not the reason or that nothing was saved or recorded | fixed |
+| Dec 31 | S102 slice 2 | architect | duplicated-rule | Later | S102-B-6: the web's roles that include load recovery were typed out twice | fixed |
+| Dec 31 | S102 slice 2 | tests | test-gap | Later | S102-B-7: View only's landing page, the claims manager and the emergency administrator weren't covered for this tick | fixed |
+| Dec 31 | S102 slice 2 | tests | test-gap | Later | S102-B-8: load-recovery-search.ts had no unit test | fixed |
+| Dec 31 | S102 slice 2 | architect | duplicated-rule | Later | S102-B-9: andList repeats listed (now one) and several older private copies | open (Later): the older copies |
+| Dec 31 | S102 slice 2 | architect | scope-value | Later | S102-B-10: viewDepartments on every GET /users row is only for the deploy overlap; remove it once no older API can answer | open (Later) |
+| Dec 31 | S102 staging test | Claude | unhandled-state | Should fix | S102-T-1: after Reload, someone who lost the tick met a bare 404 on a load that isn't their team's; now the page says it isn't available, with a way back | fixed |

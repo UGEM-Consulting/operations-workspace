@@ -19,16 +19,16 @@ export function LookNote({ children }: { children: React.ReactNode }) {
 }
 
 /** A view-only answer, or null when the grant was taken away (403) or the record is gone (404): the page says so. */
-export async function viewRead<T>(path: string, what: string): Promise<T | null> {
+export async function viewRead<T>(path: string, what: string, schema?: Parameters<typeof readResponse>[2]): Promise<T | null> {
   const response = await apiRequest(`view/${path}`);
   if (response.status === 403 || response.status === 404) return null;
   if (!response.ok) throw new Error(`Unable to load ${what}`);
-  return readResponse<T>(response, what);
+  return readResponse<T>(response, what, schema);
 }
 
-/** When a record is gone or access changed while the page was open. */
-export function NotAvailable({ back, label }: { back: string; label: string }) {
-  return <div className="space-y-4"><Alert tone="warning" title="This isn’t available"><p>It may have been removed, or your view-only access changed.</p></Alert>
+/** When a record is gone or access changed while the page was open. `why`: other words, for a page that isn’t view only. */
+export function NotAvailable({ back, label, why = 'It may have been removed, or your view-only access changed.' }: { back: string; label: string; why?: string }) {
+  return <div className="space-y-4"><Alert tone="warning" title="This isn’t available"><p>{why}</p></Alert>
     <Link href={back} className="text-sm font-medium text-primary hover:underline">Back to {label}</Link></div>;
 }
 

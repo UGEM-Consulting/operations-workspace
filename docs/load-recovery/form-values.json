@@ -44,7 +44,7 @@
       "fields": {
         "driverName": { "takes": ["Jo Kim", "Jo"], "refuses": ["", "Jo 5550100"] },
         "truckNumber": { "takes": ["#207"], "refuses": ["", "2 07"] },
-        "phone": { "takes": ["202-555-0127"], "refuses": ["", "555"] },
+        "phone": { "takes": ["", "202-555-0127"], "refuses": ["555"] },
         "place": { "takes": ["", "Omaha, NE"], "refuses": ["Omaha"] },
         "emptyMiles": { "takes": ["", "0", "80"], "refuses": ["80.5", "10000"] },
         "pay": { "takes": ["", "3000", "$2,850.50"], "refuses": ["0", "3k", "1000001"] }
@@ -63,7 +63,7 @@
     "change": {
       "good": { "phone": "(202) 555-0127", "truckNumber": "207", "pay": "$3,000.00", "expectedAt": "2026-12-29T07:00" },
       "fields": {
-        "phone": { "takes": ["202-555-0127"], "refuses": ["", "555"] },
+        "phone": { "takes": ["", "202-555-0127"], "refuses": ["555"] },
         "truckNumber": { "takes": ["Truck 207"], "refuses": ["", "2 07"] },
         "pay": { "takes": ["3100"], "refuses": ["", "0"] },
         "keeps": { "takes": ["", "35"], "refuses": ["0"] }

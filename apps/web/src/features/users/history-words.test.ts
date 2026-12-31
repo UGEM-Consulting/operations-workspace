@@ -56,6 +56,7 @@ test('a row says what changed (section 94)', () => {
   assert.deepEqual([true, false].map(on => words('USER_RECOVERIES_CHANGED', { on }).what), ['Can also run load recoveries: turned on', 'Can also run load recoveries: turned off']);
   assert.equal(words('USER_VIEW_ACCESS_CHANGED', { added: ['SAFETY'], removed: ['DISPATCH'], files: [], withFiles: ['SAFETY'] }).detail, 'Safety added with files, Dispatch removed');
   assert.equal(words('USER_VIEW_ACCESS_CHANGED', { added: ['DISPATCH', 'COMPANY_DOCS'], removed: [], files: [], withFiles: ['COMPANY_DOCS'] }).detail, 'Dispatch added, Company documents added');
+  assert.equal(words('USER_VIEW_ACCESS_CHANGED', { added: ['LOAD_RECOVERY'], removed: [], files: [], withFiles: ['LOAD_RECOVERY'] }).detail, 'Load recovery added');
   assert.equal(words('USER_VIEW_ACCESS_CHANGED', { added: [], removed: [], files: ['SAFETY', 'DISPATCH'], withFiles: ['SAFETY'] }).detail, 'Files allowed for Safety, files no longer allowed for Dispatch');
   assert.deepEqual(words('GOOGLE_SIGN_IN_REFUSED', { reason: 'NOT_LINKED' }), { what: 'Google sign-in refused', detail: 'Google isn’t linked to this account' });
   assert.deepEqual(words('GOOGLE_SIGN_IN_REFUSED', { reason: 'LINK_EMAIL_DIFFERS' }), { what: 'Linking Google refused', detail: 'They chose a Google account with a different email' });

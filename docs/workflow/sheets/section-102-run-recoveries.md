@@ -74,11 +74,11 @@ Any other pair of roles; a tick for claims, IT or Safety work; a limit to some t
 
 ### Slices
 1. Can also run load recoveries, API and web. Built Dec 31, 2026.
-2. View Load recovery, API and web: 1 day. Waiting for approval (below).
+2. View Load recovery, API and web: 1 day. Approved Dec 31, 2026, with the amounts hidden (below).
 
 ---
-## Slice 2: View Load recovery (for approval)
-Asked by the user Dec 31, 2026: "can we add view only option for others with tick". Not built.
+## Slice 2: View Load recovery (approved Dec 31, 2026)
+Asked by the user Dec 31, 2026: "can we add view only option for others with tick"; "Approve, build it".
 
 **What:** Load recovery is one more tick in Staff accounts › "Also view, read only", beside Dispatch, Safety and Company documents. It gives reading and nothing else.
 
@@ -90,7 +90,7 @@ Asked by the user Dec 31, 2026: "can we add view only option for others with tic
 | GM, administrators | not shown: they have everything |
 
 - **They see:** every recovery and its state; what went wrong, as one of the five kinds (it can be an accident or a police stop; for a driver only "Driver can't continue"); the load, MC, broker and dispatcher; the driver and truck; where it stopped; who has the load now and when it is due; the recovery manager; who reported it; and the history's steps.
-- **They never see:** the price, pay or any amount, phones, the exact place, receipts, offers or how many drivers were asked, the broker's answer, why a driver can't continue, or notes and reasons staff typed (the rule for all view-only access). **(default, confirm: amounts stay with those who run recoveries)**
+- **They never see:** the price, pay or any amount, phones, the exact place, receipts, offers or how many drivers were asked, the broker's answer, why a driver can't continue, or notes and reasons staff typed (the rule for all view-only access). The amounts stay with those who run recoveries (the user, Dec 31, 2026).
 - **They can't** report a load, add a note or change anything: there is no such route for them. Someone who should report needs one of the roles that read recoveries today.
 - **Two-step verification** is required, as for every view-only tick. No alert goes to them, and the menu shows no number.
 - **Menu:** Load recovery under "Load recovery · view only".

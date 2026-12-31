@@ -314,11 +314,19 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     expect((await check({ loadNumber: ' 448812 ', mcId: northwind })).reported).toEqual([first]);
     expect((await check({ loadNumber: '448812', mcId: lakeside })).reported).toEqual([]);
     expect((await check({ loadNumber: '448812' })).reported).toEqual([]);
-    expect((await check({ driverName: 'sam  RIVERA' })).busy).toEqual([expect.objectContaining({ ...first, name: 'Sam Rivera', sameName: true, samePhone: false, sameTruck: false })]);
+    expect((await check({ driverName: 'sam  RIVERA' })).busy).toEqual([expect.objectContaining({ ...first, name: 'Sam Rivera', sameName: true, maybeSame: false, samePhone: false, sameTruck: false })]);
     expect((await check({ phone: '+1 202 555 0119' })).busy).toEqual([expect.objectContaining({ samePhone: true, sameName: false })]);
     expect((await check({ truckNumber: '#112' })).busy).toEqual([expect.objectContaining({ sameTruck: true })]);
     // Half-typed values match nothing.
-    expect(await check({ driverName: 'Sam', phone: '555', truckNumber: '11' })).toEqual({ reported: [], busy: [] });
+    expect(await check({ driverName: 'Sam Riv', phone: '555', truckNumber: '11' })).toEqual({ reported: [], busy: [] });
+    // One word is a guess, whichever of the two is short; the phone or the truck makes it sure.
+    for (const driverName of ['sam', 'Rivera']) expect((await check({ driverName })).busy).toEqual([expect.objectContaining({ ...first, name: 'Sam Rivera', sameName: true, maybeSame: true })]);
+    expect((await check({ driverName: 'Sam', truckNumber: '112' })).busy).toEqual([expect.objectContaining({ maybeSame: false, sameTruck: true })]);
+    expect((await check({ driverName: 'Sam', phone: '(202) 555-0119' })).busy).toEqual([expect.objectContaining({ maybeSame: false, samePhone: true })]);
+    for (const driverName of ['Sa', 'Sam Stone', 'Samuel']) expect((await check({ driverName })).busy).toEqual([]);
+    const ali = await start({ driverName: 'Ali', truckNumber: '900', phone: null, loadNumber: '9001' });
+    for (const driverName of ['ALI', 'Ali Example']) expect((await check({ driverName })).busy).toEqual([expect.objectContaining({ ...ali, name: 'Ali', maybeSame: true })]);
+    await send('post', `/${ali.id}/not-needed`, { version: 1, reason: 'Only for the names' }, 200);
     // Two started at once both say so on their pages, and neither names itself.
     const second = await start(), page = await get(`/${second.id}`);
     expect(page.warnings).toMatchObject({ reported: [first], busy: [{ id: first.id }] });
@@ -353,10 +361,12 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   it('empties the dispatcher when Keeping records deletes them, and gives typed drivers’ names to the masking list', async () => {
     const { id } = await start({ driverName: 'nurbek Ashyrkulov.' });
     // Any typed driver but a carrier; a period or small letters hide nothing from the list.
-    for (const [kind, name] of [['ASKED', 'Azamat St.Toktobek'], ['ASKED', 'temirlan'], ['RECOVERY', 'бакыт сыдыков'], ['CARRIER', 'Granite Haulworks']]) await db.query(`INSERT INTO load_recovery_drivers ("recoveryId", kind, name, outcome) VALUES ($1, $2::text, $3, CASE WHEN $2::text <> 'ASKED' THEN 'DID_NOT_GO' END)`, [id, kind, name]);
+    for (const [kind, name] of [['ASKED', 'Azamat St.Toktobek'], ['ASKED', 'temirlan'], ['RECOVERY', 'бакыт сыдыков'], ['CARRIER', 'Granite Haulworks'], ['ASKED', 'Unknown'], ['ASKED', 'new driver'], ['ASKED', 'Kanat Driver']]) await db.query(`INSERT INTO load_recovery_drivers ("recoveryId", kind, name, outcome) VALUES ($1, $2::text, $3, CASE WHEN $2::text <> 'ASKED' THEN 'DID_NOT_GO' END)`, [id, kind, name]);
     const { people } = await knownNames(db);
     expect(people).toEqual(expect.arrayContaining(['Nurbek', 'Ashyrkulov', 'Azamat', 'Toktobek', 'Temirlan', 'Бакыт', 'Сыдыков']));
     expect(people).not.toEqual(expect.arrayContaining(['Haulworks'])); expect(people).not.toEqual(expect.arrayContaining(['Granite']));
+    // A filler is no name: hiding "driver" would hide it in every question.
+    expect(people).toContain('Kanat'); for (const word of ['Unknown', 'New', 'Driver']) expect(people).not.toContain(word);
     expect(KNOWN_REFERENCES.has('load_recoveries.dispatcherId')).toBe(true);
     await db.transaction(em => deleteMember(em, dispatcher));
     expect((await get(`/${id}`)).recovery).toMatchObject({ dispatcherId: null, dispatcher: null, dispatcherRemoved: true, version: 2 });
@@ -422,7 +432,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     }
   });
 
-  it.each([['no phone', { phone: '' }, '7 to 15 digits'], ['a street', { place: '12 Main St, Omaha, NE' }, 'Type a city and state'], ['no answer', { answer: '' }, 'Choose their answer'], ['a pay with words', { pay: '3000 cash' }, 'Type the pay in dollars'],
+  it.each([['a phone of 3 digits', { phone: '555' }, '7 to 15 digits'], ['a street', { place: '12 Main St, Omaha, NE' }, 'Type a city and state'], ['no answer', { answer: '' }, 'Choose their answer'], ['a pay with words', { pay: '3000 cash' }, 'Type the pay in dollars'],
     ['an unknown MC', { mcId: randomUUID() }, 'Choose an MC']] as [string, Row, string][])('refuses a driver asked with %s', async (_what, over, words) => {
     const { id } = await start();
     expect(JSON.stringify((await send('post', `/${id}/drivers`, { ...jo(over), version: 1 }, 400)).body.message)).toContain(words); expect(await version(id)).toBe(1);
@@ -437,7 +447,22 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     // Another load with the same driver: a warning on both pages, never a refusal.
     const other = await start({ driverName: 'Jo Kim', truckNumber: '9', phone: '', loadNumber: 'X-1' });
     expect((await get(`/${id}`)).warnings.busy).toEqual([expect.objectContaining({ id: other.id, sameName: true })]);
+    // Its first driver is a guess by one word there, and its recovery driver's truck a sure match: only the sure one is said.
+    await send('post', `/${other.id}/not-needed`, { version: 1, reason: 'Only for the names' }, 200); const sam = await start({ driverName: 'Sam', truckNumber: '207', phone: '', loadNumber: 'X-2' });
+    expect((await get(`/${id}`)).warnings.busy).toEqual([expect.objectContaining({ id: sam.id, name: 'Sam', maybeSame: false, sameTruck: true })]);
     for (const [path, body] of [['/drivers', jo()], [`/drivers/${driver}/give`, giving()], ['/not-needed', { reason: 'Fixed' }]] as [string, Row][]) await refused(id, 'post', path, { ...body, version: 4 });
+  });
+
+  it('needs no phone for a driver asked, nor once they have the load, and keeps one that is typed', async () => {
+    const { id } = await start(), phone = async () => { const page = await get(`/${id}`); return (page.given ?? page.asked[0]).phone; };
+    const driver = (await send('post', `/${id}/drivers`, { ...jo({ phone: '' }), version: 1 }, 200)).body.driverId; expect(await phone()).toBeNull();
+    await send('patch', `/${id}/drivers/${driver}`, { ...jo({ phone: '(202) 555-0127' }), version: 2 }, 200); expect(await phone()).toBe('(202) 555-0127');
+    await send('patch', `/${id}/drivers/${driver}`, { ...jo({ phone: null }), version: 3 }, 200); expect(await phone()).toBeNull();
+    await send('patch', `/${id}/price-miles`, { ...trip(), version: 4 }, 200); await send('post', `/${id}/drivers/${driver}/give`, { ...giving(), version: 5 }, 200); expect(await phone()).toBeNull();
+    const change = (over: Row) => ({ ...giving(), take: undefined, truckNumber: '207', truckType: 'SEMI', ...over });
+    await send('patch', `/${id}/drivers/${driver}/given`, { ...change({ phone: '', pay: '3100' }), version: 6 }, 200); expect(await phone()).toBeNull();
+    await send('patch', `/${id}/drivers/${driver}/given`, { ...change({ phone: '555' }), version: 7 }, 400);
+    await send('patch', `/${id}/drivers/${driver}/given`, { ...change({ phone: '(202) 555-0128', pay: '3100' }), version: 7 }, 200); expect(await phone()).toBe('(202) 555-0128');
   });
 
   it('gives nobody the load without the price and miles, a yes and every tick that applies', async () => {

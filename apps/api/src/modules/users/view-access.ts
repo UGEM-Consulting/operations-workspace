@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
-import { Role, User, UserStatus } from './user.entity';
+import { LOAD_RECOVERY_READERS, LOAD_RECOVERY_ROLES, Role, User, UserStatus } from './user.entity';
 
 /**
  * View-only access (Design System section 39, approved 2026-11-20). An administrator lets someone read another department
@@ -9,8 +9,9 @@ import { Role, User, UserStatus } from './user.entity';
  * works at once. A role's own department is never granted: it already has more than a viewer.
  */
 // COMPANY_DOCS (section 50): the company documents, read only, for the broker setup employee; files are the point, so withFiles is ignored.
-export type ViewDepartment = 'DISPATCH' | 'SAFETY' | 'COMPANY_DOCS';
-export const VIEW_DEPARTMENTS: readonly ViewDepartment[] = ['DISPATCH', 'SAFETY', 'COMPANY_DOCS'];
+// LOAD_RECOVERY (section 102 slice 2): every load recovery without its amounts, phones, notes or reasons; it has no files, so withFiles is saved as off.
+export type ViewDepartment = 'DISPATCH' | 'SAFETY' | 'COMPANY_DOCS' | 'LOAD_RECOVERY';
+export const VIEW_DEPARTMENTS: readonly ViewDepartment[] = ['DISPATCH', 'SAFETY', 'COMPANY_DOCS', 'LOAD_RECOVERY'];
 export interface ViewGrant { department: ViewDepartment; withFiles: boolean }
 type Q = Pick<EntityManager, 'query'>;
 
@@ -19,6 +20,8 @@ const OWN: Record<ViewDepartment, Role[]> = {
   DISPATCH: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER],
   SAFETY: [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.GENERAL_MANAGER],
   COMPANY_DOCS: [Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER, Role.INSURANCE_CLAIMS_MANAGER],
+  // A team lead reads their own team's loads as part of the role; every team's comes with Can also run load recoveries.
+  LOAD_RECOVERY: [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS],
 };
 export const ownsDepartment = (role: Role, department: ViewDepartment) => OWN[department]?.includes(role) ?? false;
 /**
@@ -53,7 +56,7 @@ export function checkedGrants(role: Role, requested: ViewGrant[]): ViewGrant[] {
   if (role === Role.SYSTEM_ADMIN && grants.length) throw new BadRequestException('Administrators already see every department.');
   if (grants.some(row => ownsDepartment(role, row.department))) throw new BadRequestException('Their role already includes that department.');
   if (role === Role.VIEWER && !grants.length) throw new BadRequestException('Choose at least one department they can view.');
-  return grants;
+  return grants.map(row => row.department === 'LOAD_RECOVERY' ? { ...row, withFiles: false } : row);
 }
 
 /** Replaces someone's grants; returns what changed, as field names for the security event (never more). */

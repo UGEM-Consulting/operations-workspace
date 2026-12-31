@@ -63,7 +63,7 @@ export function eventWords(type: string, details: Details | undefined, roleLabel
   if (type === 'MFA_POLICY_CHANGED') { const from = POLICY[String(kept.from)], to = POLICY[String(kept.to)]; return { what, detail: from && to ? `From ${from} to ${to}` : null }; }
   if (type === 'USER_VIEW_ACCESS_CHANGED') {
     // Company documents has no files choice. A department added with its files isn't in files, which holds only later changes.
-    const withFiles = departments(Array.isArray(kept.withFiles) ? kept.withFiles.filter(item => item !== 'COMPANY_DOCS') : []);
+    const withFiles = departments(Array.isArray(kept.withFiles) ? kept.withFiles.filter(item => item !== 'COMPANY_DOCS' && item !== 'LOAD_RECOVERY') : []);
     return { what, detail: listed([...departments(kept.added).map(name => `${name} added${withFiles.includes(name) ? ' with files' : ''}`), ...departments(kept.removed).map(name => `${name} removed`), ...departments(kept.files).map(name => withFiles.includes(name) ? `files allowed for ${name}` : `files no longer allowed for ${name}`)]) }; }
   if (type === 'GOOGLE_SIGN_IN_REFUSED' && kept.reason === 'LINK_EMAIL_DIFFERS') return { what: 'Linking Google refused', detail: 'They chose a Google account with a different email' };
   if (type === 'GOOGLE_SIGN_IN_REFUSED') return { what, detail: REFUSED[String(kept.reason)] ?? null };
