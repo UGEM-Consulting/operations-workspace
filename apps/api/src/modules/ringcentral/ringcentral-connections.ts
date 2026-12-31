@@ -91,7 +91,7 @@ export class RingCentralConnectionsService {
       lastReadAt: row.lastReadAt, lastGoodReadAt: row.lastGoodReadAt, lastFailureCode: row.lastFailureCode, lastReadUsers: row.lastReadUsers, lastReadNumbers: row.lastReadNumbers,
       // When the stored copy is emptied if no read succeeds before then, and how many marks go with it.
       emptiesAt: row.lastGoodReadAt ? new Date(row.lastGoodReadAt.getTime() + COPY_DAYS * 86_400_000) : null,
-      marks: (await this.db.query(`SELECT count(*)::integer AS n FROM rc_known WHERE ${accountIs(row.id)}`))[0].n as number };
+      marks: (await this.db.query(`SELECT count(DISTINCT "valueKey")::integer AS n FROM rc_known WHERE ${accountIs(row.id)}`))[0].n as number };
   }
 
   /** Settings › RingCentral: every MC's connection that isn't removed, and the MCs that can get one. */
@@ -223,16 +223,17 @@ export class RingCentralConnectionsService {
 
   /**
    * The Read-only checks switch. On needs a passed test and credentials RingCentral takes; off never is refused, and empties the MC's
-   * copy and marks in the same transaction. Its version moves on, so a read under way keeps nothing.
+   * copy and marks in the same transaction, but for the leavers' users that were still on (section 99). Its version moves on, so a read under way keeps nothing.
    */
   async update(user: User, id: string, dto: RcChecksDto) {
     this.admin(user);
+    const kept = dto.checksOn ? [] : await this.reads.stillOn(id);
     return this.db.transaction(async em => {
       const row = this.refuseRemoved((await this.rows(`c.id = $1`, [id], em, true))[0]);
       if (row.version !== dto.version) throw new ConflictException(CHANGED);
       if (row.checksOn !== dto.checksOn) {
         if (dto.checksOn && (!row.testPassedAt || row.refusedAt || !this.accounts.open(row))) throw new BadRequestException('Run Test connection first.');
-        if (!dto.checksOn) await emptyCopy(em, id);
+        if (!dto.checksOn) await emptyCopy(em, id, kept);
         await em.query(`UPDATE rc_connections SET "checksOn" = $2, "readingUntil" = NULL, version = version + 1, "updatedAt" = now(), "updatedBy" = $3 WHERE id = $1`, [id, dto.checksOn, user.id]);
         await this.event(em, user, SecurityEventType.RC_CONNECTION_CHANGED, row, { fields: ['checksOn'], checksOn: dto.checksOn });
       }

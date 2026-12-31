@@ -12,7 +12,7 @@ import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { useToast } from '@/components/ui/toast';
 import { ViewDocumentButton } from '@/features/documents/document-modal';
-import { imageForUpload, PhotoError } from '@/features/onboarding/photo';
+import { pdfOrPhotos, PhotoError } from '@/features/onboarding/photo';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { fileToBase64, MAX_PDF_BYTES } from '@/lib/files';
 import { useToday } from './driver-documents';
@@ -20,21 +20,6 @@ import type { DriverProfile, ReportRow } from './types';
 
 const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="date" />;
 const pages = (count: number) => `${count} ${count === 1 ? 'page' : 'pages'}`;
-// The same limits as other photographed documents: four pages, each small enough that all fit one upload.
-const MAX_PAGES = 4, PAGE_BYTES = 760_000, PAGE_SIDE = 1800;
-
-/** One PDF, or photos of up to four pages in order, as the API's ScanUploadDto takes them. Throws a PhotoError to show by the field. */
-async function pdfOrPhotos(files: File[]): Promise<{ file: string } | { pages: string[] }> {
-  const pdfs = files.filter(file => file.type === 'application/pdf');
-  if (!files.length) throw new PhotoError('Choose a PDF, or photos of each page.');
-  if (pdfs.length && files.length > 1) throw new PhotoError('Choose one PDF, or photos only.');
-  if (pdfs.length) { if (pdfs[0].size > MAX_PDF_BYTES) throw new PhotoError('The PDF is larger than 3 MB.'); return { file: await fileToBase64(pdfs[0]) }; }
-  if (files.length > MAX_PAGES) throw new PhotoError(`Choose at most ${MAX_PAGES} photos, one per page, or upload a PDF.`);
-  const out: string[] = [];
-  // One photo at a time: decoding several full-size photos at once can exhaust a phone's memory.
-  for (const file of files) out.push(await imageForUpload(file, { maxSide: PAGE_SIDE, maxBytes: PAGE_BYTES }));
-  return { pages: out };
-}
 
 /**
  * The PSP report (section 39, PspUploadScreen, PspNoConsentScreen): FMCSA's crash and inspection report for CDL drivers and

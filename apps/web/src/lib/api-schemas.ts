@@ -51,7 +51,7 @@ export const mfaStatusSchema = z.looseObject({ enabled: z.boolean(), required: z
 export const staffTelegramSchema = z.looseObject({ available: z.boolean(), connected: z.boolean(), username: nullableText, alerts: z.array(z.string()).transform(list => list.filter((kind): kind is StaffAlert => (STAFF_ALERTS as readonly string[]).includes(kind))) });
 /** Staff alert kinds this page can describe; an unknown kind from a newer API is left out. */
 // IT_LEAVE, IT_ACCOUNT_WAITING, IT_SIGN_IN_WAITING, IT_REMOVAL_OVERDUE and IT_OVERDUE_TO_GM: IT people (an IT specialist, else an administrator) and the GM's escalation, 2026-12-09.
-export const STAFF_ALERTS = ['REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_HELP_POSSIBLE', 'IT_HELP_PASSWORD', 'IT_OVERDUE_TO_GM', 'EMERGENCY_SIGN_IN', 'ADMIN_CHANGED', 'LB_SEAT_ASKED', 'CLAIM_REPORT', 'INSURANCE_EXPIRING', 'CLAIM_DUE', 'ACCIDENT_REPORTED', 'INCIDENT_ASKED', 'SAFETY_REMINDER', 'SAFETY_WEEKLY'] as const;
+export const STAFF_ALERTS = ['REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_HELP_POSSIBLE', 'IT_HELP_PASSWORD', 'IT_OVERDUE_TO_GM', 'EMERGENCY_SIGN_IN', 'ADMIN_CHANGED', 'LB_SEAT_ASKED', 'CLAIM_REPORT', 'INSURANCE_EXPIRING', 'CLAIM_DUE', 'ACCIDENT_REPORTED', 'INCIDENT_ASKED', 'SAFETY_REMINDER', 'SAFETY_WEEKLY', 'LOAD_RECOVERY'] as const;
 export type StaffAlert = typeof STAFF_ALERTS[number];
 
 /** GET /onboarding/applications/:id/returning (section 42) */
@@ -385,6 +385,47 @@ export const dispatchDriverOptionsSchema = z.looseObject({ mcs: z.array(z.looseO
 export const existingDriverOptionsSchema = z.looseObject({ staff: z.array(z.looseObject({ id: text, name: text })), units: z.array(z.looseObject({ id: text, number: text, kind: text, ownerOperator: z.boolean(), owner: text })),
   mcs: z.array(z.looseObject({ id: text, name: text, dispatchers: z.array(z.looseObject({ id: text, name: text, team: nullableText })) })) });
 
+// Section 98: load recovery. Only the fields the pages rely on are checked.
+const loadRecoveryRow = z.looseObject({ id: text, numberLabel: text, status: text, problem: text, stoppedAt: text, mcId: text, mc: text, version: z.number(), createdAt: text, driverName: nullableText, truckNumber: nullableText,
+  loadNumber: nullableText, deliveryDue: nullableText, managerId: nullableText, manager: nullableText, priceCents: z.number().nullable(), wholeMiles: z.number().nullable(), milesDriven: z.number().nullable(), deliveredAt: nullableText, late: z.boolean(), asked: z.number() });
+const recoveryDriver = z.looseObject({ id: text, name: nullableText, phone: nullableText, truckNumber: nullableText, mcId: nullableText, emptyMiles: z.number().nullable(), answer: nullableText, wantsCents: z.number().nullable(), agreedCents: z.number().nullable(), expectedAt: nullableText, miles: z.number().nullable(), payCents: z.number().nullable() });
+// Slice 4: what Dispatch, team leads and Safety get, told apart by `reader`.
+const readerRow = z.looseObject({ id: text, numberLabel: text, status: text, problem: text, stoppedAt: text, mc: text, createdAt: text, driverName: nullableText, truckNumber: nullableText, loadNumber: nullableText, broker: nullableText, deliveryDue: nullableText, expectedAt: nullableText, manager: nullableText, createdBy: nullableText, deliveredAt: nullableText, givenTo: nullableText, firstDrives: z.boolean(), late: z.boolean(), asked: z.number() });
+/** GET /load-recoveries */
+export const loadRecoveryListSchema = z.looseObject({ items: z.array(loadRecoveryRow), counts: z.record(z.string(), z.number()), page: z.number(), pageCount: z.number(), pageSize: z.number(), total: z.number() });
+export const loadRecoveryReaderListSchema = loadRecoveryListSchema.extend({ reader: z.literal(true), items: z.array(readerRow) });
+export const loadRecoveryListsSchema = z.union([loadRecoveryReaderListSchema, loadRecoveryListSchema]);
+/** GET /load-recoveries/options */
+const choice = z.looseObject({ id: text, name: text });
+export const loadRecoveryOptionsSchema = z.looseObject({ mcs: z.array(choice), dispatchers: z.array(choice) });
+// Slice 3a: the amounts.
+const person = z.looseObject({ id: text, miles: z.number(), byMilesCents: z.number(), payCents: z.number(), keptCents: z.number(), emptyCents: z.number(), extraCents: z.number(), costsCents: z.number(), savedCents: z.number(), brokerCents: z.number(), nobodyDroveCents: z.number(), getsCents: z.number() });
+const amounts = z.looseObject({ people: z.array(person).min(1), carriers: z.array(z.looseObject({ id: text, miles: z.number(), byMilesCents: z.number(), priceCents: z.number(), extraCents: z.number() })), billsCents: z.number(), cutCents: z.number(), cuts: z.array(z.looseObject({ id: text, paidCents: z.number() })), companyPaysCents: z.number(), companyGetsCents: z.number(), companyKeepsCents: z.number(), ownerPaysCents: z.number(),
+  broker: z.looseObject({ addedCents: z.number(), coversCents: z.number(), leftCents: z.number() }), nobodyDrove: z.looseObject({ miles: z.number(), payCents: z.number(), offCents: z.number(), leftCents: z.number() }).nullable(), notYet: z.looseObject({ miles: z.number(), payCents: z.number() }).nullable(),
+  undecidedCents: z.number(), driversGetCents: z.number(), driversOweCents: z.number(), outCents: z.number(), inCents: z.number() });
+const recoveryMoney = z.looseObject({ amounts: amounts.nullable(), milesOff: z.number().nullable(), costs: z.array(z.looseObject({ id: text, kind: text, name: nullableText, amountCents: z.number(), who: text, reason: nullableText })), choices: z.array(z.looseObject({ about: text, driverId: nullableText, who: text, reason: nullableText })),
+  broker: z.looseObject({ answer: text, askedCents: z.number().nullable(), askedAt: nullableText, agreedCents: z.number().nullable(), agreedBy: nullableText, answeredAt: nullableText }) });
+// Slice 5a: the last stretch and the map's miles behind it.
+const mapEstimate = z.looseObject({ id: text, from: text, stop: nullableText, to: text, found: z.array(text), drivenMiles: z.number(), leftMiles: z.number() });
+/** GET /load-recoveries/:id */
+// Slice 5b: the route to draw. One that can't be read leaves the page without its map.
+const linePoints = z.array(z.tuple([z.number(), z.number()])).min(2);
+const recoveryRoute = z.looseObject({ legs: z.array(z.looseObject({ driverId: text, kind: text, name: nullableText, from: text, stop: text, inAll: z.boolean(), miles: z.number().nullable(), milesFrom: nullableText, line: linePoints })).min(1), left: z.looseObject({ to: text, miles: z.number().nullable(), line: linePoints }) });
+export const loadRecoveryDetailSchema = z.looseObject({ recovery: loadRecoveryRow, route: recoveryRoute.nullish().catch(null), stretch: z.looseObject({ driverId: text, from: nullableText, stop: nullableText, to: nullableText, estimate: mapEstimate.nullable() }).nullable(), mine: z.boolean(), asked: z.array(recoveryDriver), given: recoveryDriver.nullable(),
+  // Slice 2b.
+  driving: recoveryDriver.nullable(), earlier: z.array(recoveryDriver), firstPayCents: z.number().nullable(), money: recoveryMoney, stopped: z.looseObject({ id: text, name: nullableText, carrier: z.boolean(), truckNumber: nullableText, truckType: nullableText, mcId: nullableText, mc: nullableText }),
+  can: z.looseObject({ notNeeded: z.boolean(), putBack: z.looseObject({ to: text, blockedBy: z.looseObject({ id: text, numberLabel: text, name: text }).nullable() }).nullable(), editAmounts: z.boolean(), approve: z.boolean(), reopen: z.boolean() }),
+  // Slice 6: from an older API, or one that can’t be read, the page has no receipts.
+  receipts: z.looseObject({ most: z.number(), storage: z.boolean(), takes: z.boolean(), items: z.array(z.looseObject({ id: text, costId: text, cost: text, number: z.number(), pages: z.number().nullable(), by: nullableText, createdAt: text, clearedAt: nullableText, clearedBy: nullableText, someoneElse: z.boolean() })) }).nullish().catch(null),
+  // Slice 3b.
+  approvals: z.array(recoveryMoney.omit({ milesOff: true }).extend({ id: text, number: z.number(), by: nullableText, approvedAt: text, priceCents: z.number(), wholeMiles: z.number(), milesDriven: z.number(), amounts, drivers: z.array(z.looseObject({ id: text })), tell: z.array(z.looseObject({ id: text, driverId: text, told: z.looseObject({ toldAt: text, how: text, disputed: z.boolean(), said: nullableText, version: z.number(), by: nullableText }).nullable() })) })),
+  changes: z.looseObject({ since: z.number(), items: z.array(z.looseObject({ id: text, wasCents: z.number(), nowCents: z.number(), byCents: z.number() })) }).nullable(), missing: z.array(z.looseObject({ what: text })), clearNames: z.array(text), clearAgreedBy: z.boolean(),
+  offer: z.looseObject({ milesLeft: z.number(), payCents: z.number(), perMileCents: z.number() }).nullable(),
+  events: z.array(z.looseObject({ id: text, kind: text, body: nullableText, shared: z.boolean(), metadata: fields, by: nullableText, createdAt: text, clearedAt: nullableText, clearable: z.boolean() })),
+  warnings: z.looseObject({ reported: z.array(z.looseObject({ id: text, numberLabel: text })), busy: z.array(z.looseObject({ id: text, numberLabel: text, name: text })) }) });
+/** GET /load-recoveries/:id for those who only read it. */
+export const loadRecoveryReaderDetailSchema = z.looseObject({ reader: z.literal(true), recovery: readerRow, events: z.array(z.looseObject({ id: text, kind: text, createdAt: text, own: z.boolean(), metadata: z.record(z.string(), z.unknown()) })) });
+export const loadRecoveryDetailsSchema = z.union([loadRecoveryReaderDetailSchema, loadRecoveryDetailSchema]);
 // Section 50: insurance, claims and company documents. Only the fields the pages rely on are checked.
 const mcDocument = z.looseObject({ id: text, kind: text, createdAt: text, replacedAt: nullableText, pageCount: z.number() });
 const mcDocumentSlot = z.looseObject({ kind: text, state: text, current: mcDocument.nullable(), earlier: z.array(mcDocument).optional() });
@@ -575,20 +616,60 @@ export const accountsRegisterSchema = z.looseObject({
   accounts: z.array(z.looseObject({ kind: text, value: text, state: text,
     // Section 87: why it is flagged and the open removal to go to; an older API sends neither.
     reason: nullableText.optional().catch(undefined), removalId: nullableText.optional().catch(undefined), canRecordMailbox: z.boolean().optional().catch(undefined), mailbox: z.looseObject({ id: text, note: nullableText, without: nullableText.optional().catch(undefined) }).nullable(),
-    // Slice 2: what Record as closed asks IT to check (null: not offered) and who recorded it; an older API sends neither.
-    closing: z.looseObject({ seen: text, note: z.boolean(), values: z.array(z.looseObject({ kind: text, value: text, covered: z.boolean(), here: z.array(text), seats: z.array(text), closes: z.boolean() })), companies: z.array(z.looseObject({ name: text, company: text })) }).nullable().optional().catch(undefined),
+    // Slice 2: what Confirm it’s off asks IT to check (null: not offered) and who recorded it; an older API sends neither.
+    closing: z.looseObject({ seen: text, note: z.boolean(), values: z.array(z.looseObject({ kind: text, value: text, covered: z.boolean().optional(), here: z.array(text), seats: z.array(text), closes: z.boolean(), read: nullableText.optional(), state: nullableText.optional() })), companies: z.array(z.looseObject({ name: text, company: text })) }).nullable().optional().catch(undefined),
     closure: z.looseObject({ id: nullableText, version: z.number().nullable(), note: nullableText, by: nullableText, on: nullableText }).nullable().optional().catch(undefined),
     // Slice 3: two people here who both have it on their own records; counted: in Needs attention. An older API sends none.
     heldBy: z.looseObject({ count: z.number(), fix: text, counted: z.boolean(), people: z.array(z.looseObject({ memberId: text, name: text, company: nullableText, setupId: nullableText })) }).nullable().optional().catch(undefined),
     holders: z.array(z.looseObject({ memberId: text, name: text, status: text, sources: z.array(text), closed: z.boolean(), leftOn: nullableText.optional().catch(undefined) })),
     users: z.array(z.looseObject({ memberId: text, name: text })),
     // Section 88: who an email at another company is kept open for; an older API sends none.
-    keptFor: z.array(z.looseObject({ memberId: text, name: text })).optional().catch(undefined) })),
+    keptFor: z.array(z.looseObject({ memberId: text, name: text })).optional().catch(undefined),
+    // Section 99, slice 8: of someone here, and not theirs to use now: turned off by a finished removal before their last day, or replaced (main: their main one's key). An older API sends none.
+    aside: z.looseObject({ why: z.enum(['TURNED_OFF', 'REPLACED']), people: z.array(z.looseObject({ name: text, main: nullableText, lastDay: nullableText })) }).nullable().optional().catch(undefined) })),
   boards: z.array(z.looseObject({ id: text, provider: text, name: text, placeholder: z.boolean(), paidSeats: z.number().nullable(), billing: z.enum(['FIXED', 'PER_SEAT']).optional().catch(undefined), version: z.number(), company: nullableText, archived: z.boolean(), used: z.number() })),
   seats: z.array(z.looseObject({ id: text, accountId: text, signInEmail: text, status: text, memberId: text, name: text, memberStatus: text, removalId: nullableText.optional().catch(undefined) })),
   counts: z.looseObject({ leftOpen: z.number(), noOwner: z.number(), overPaid: z.number(), seatsLeft: z.number() }),
   canChange: z.boolean().optional().catch(undefined), canOpenMember: z.boolean().optional().catch(undefined) });
 export type AccountsRegister = z.infer<typeof accountsRegisterSchema>;
+/** GET accounts-register/says (section 99, slice 2): the same register, with what the last read of Google and RingCentral says of leavers' accounts. */
+const markSchema = z.looseObject({ note: text, by: nullableText, /** Since slice 9. */ at: text.optional().catch(undefined) }).nullable();
+const registerSaysOnly = z.looseObject({
+  lists: z.array(z.looseObject({ key: text, rows: z.array(z.looseObject({ type: text, id: text })) })),
+  lines: z.array(z.looseObject({ id: text, list: nullableText, state: nullableText,
+    read: z.looseObject({ service: text, state: text, main: nullableText, signedIn: nullableText, signedInAfter: z.boolean(), since: nullableText, at: text, ownUser: z.looseObject({ extension: nullableText }).nullable(), now: z.looseObject({ name: text, by: text }).nullable() }).nullable(),
+    unread: z.looseObject({ service: text, why: text, mcName: nullableText, since: nullableText }).nullable(), known: markSchema, /** Slice 9: what Keep it on sends back, only when it is offered. */ keep: nullableText.optional().catch(undefined), ownSeen: z.boolean().optional(), usedOff: z.boolean(), signsIn: z.array(z.looseObject({ name: text, board: text })), half: nullableText, other: z.looseObject({ kind: text, on: z.boolean(), ownUser: z.boolean() }).nullable().optional(), openAt: nullableText,
+    button: nullableText, menu: z.array(text), account: nullableText })),
+  extras: z.array(z.looseObject({ id: text, memberId: text.optional().catch(undefined), number: text, extension: nullableText, name: text, leftOn: nullableText, removalId: nullableText, state: text, since: nullableText, known: markSchema, account: nullableText, why: text, names: z.array(text), unread: z.looseObject({ service: text, why: text, mcName: nullableText, since: nullableText }).nullable().optional() })),
+  // Slice 8: seats of someone here that sign in with an email only people who left have. An older API sends none.
+  signIns: z.array(z.looseObject({ id: text, left: z.array(z.looseObject({ name: text, leftOn: nullableText })) })).optional().catch(undefined),
+  // leaving: how many of stillOn are of someone who hasn't left yet (slice 8).
+  counts: z.looseObject({ stillOn: z.number(), leaving: z.number().optional().catch(undefined), marked: z.number(), numbersOpen: z.number(), byHand: z.number(), fix: z.number() }),
+  reads: z.array(z.looseObject({ service: text, at: text, several: z.boolean() })),
+  exceptions: z.array(z.looseObject({ service: text, mcName: nullableText, why: text, since: nullableText })),
+  oldReads: z.array(z.looseObject({ service: text, mcName: nullableText, since: text })),
+  // Slice 5: the companies, whose each row is with its extension, and what Google or RingCentral has and the workspace doesn't. An older API sends none.
+  companies: z.array(z.looseObject({ key: text, name: text })).optional().catch(undefined),
+  places: z.array(z.looseObject({ id: text, extension: nullableText, companies: z.array(text) })).optional().catch(undefined),
+  outside: z.array(z.looseObject({ service: text, value: text, state: text, account: text, company: text, known: z.boolean(), former: nullableText, moved: nullableText })).optional().catch(undefined),
+  // Slice 6: everyone the register names, for the window with one person's accounts. An older API sends none.
+  // Slice 7: also everyone working here, with their company's key, the rows of their main email and number, and what their manager should record. An API from before it sends none of these.
+  people: z.array(z.looseObject({ memberId: text, name: text, position: text, company: nullableText, status: text, leftOn: nullableText, setupId: nullableText, removalId: nullableText,
+    companyKey: nullableText.optional().catch(undefined), email: nullableText.optional().catch(undefined), number: nullableText.optional().catch(undefined), missing: z.array(z.string()).optional().catch(undefined),
+    // Slice 8: missing, and IT is making it for their open move.
+    coming: z.array(z.string()).optional().catch(undefined) })).optional().catch(undefined) });
+export const registerSaysSchema = accountsRegisterSchema.extend({ says: registerSaysOnly });
+export type RegisterSays = z.infer<typeof registerSaysOnly>;
+export type AccountsRegisterSays = z.infer<typeof registerSaysSchema>;
+/** GET accounts-register/needs-you (section 99, slice 4): accounts of people who left, for Needs you on IT's home. */
+export const accountsNeedYouSchema = z.looseObject({ google: z.number(), ringcentral: z.number(), byHand: z.number(),
+  // Slice 8: how many of them are of someone who hasn't left yet.
+  leaving: z.looseObject({ google: z.number(), ringcentral: z.number() }).optional().catch(undefined) });
+export type AccountsNeedYou = z.infer<typeof accountsNeedYouSchema>;
+/** GET accounts-register/turning-off/:service/:connection/:how (section 99, slice 3): whose accounts the workspace stops seeing when checks go off or a connection is removed. */
+export const turningOffSchema = z.looseObject({ stillOn: z.array(z.looseObject({ kind: text, value: text, people: z.array(z.looseObject({ name: text, leftOn: nullableText })), users: z.array(text), signsIn: z.array(z.looseObject({ name: text, board: text })), ownUser: z.boolean(), known: z.boolean(), after: text, why: nullableText })),
+  counts: z.looseObject({ stillOn: z.number(), leaving: z.number().optional().catch(undefined), off: z.number(), someoneElse: z.number(), byHand: z.number(), untilRead: z.number().catch(0) }), since: nullableText });
+export type TurningOff = z.infer<typeof turningOffSchema>;
 
 /** GET settings/it-targets and settings/it-cover (section 67 part 2). */
 export const itTargetsSchema = z.looseObject({ setupDays: z.number(), accountDays: z.number(), signInDays: z.number(), seatDays: z.number(), version: z.number(), updatedAt: nullableText, updatedBy: nullableText });
@@ -659,14 +740,16 @@ export const googleCompareSchema = z.looseObject({ on: z.boolean(), domain: null
   rows: z.array(z.looseObject({ account: text.optional(), kind: text, email: text, here: z.looseObject({ name: text, status: text }).nullable(),
     google: z.looseObject({ state: googleState, orgUnitPath: nullableText, lastLoginDay: nullableText, member: z.boolean().nullable(),
       // Section 81 slice 4: 2-step and the last sign-in time from the same read; an older API sends neither.
-      twoStepOn: z.boolean().nullable().optional().catch(undefined), lastLoginAt: nullableText.optional().catch(undefined) }).nullable(),
+      twoStepOn: z.boolean().nullable().optional().catch(undefined), lastLoginAt: nullableText.optional().catch(undefined), main: nullableText.optional().catch(undefined) }).nullable(),
     known: z.looseObject({ note: text, by: nullableText, at: text }).nullable(),
     // Section 83 slice 2: the Dispatch group button a row offers; an older API sends none, and an unknown value offers none.
-    group: z.enum(['ADD', 'REMOVE']).optional().catch(undefined) })),
+    group: z.enum(['ADD', 'REMOVE']).optional().catch(undefined),
+    // Section 99, slice 8: on, and not its holder's to use now; they work here.
+    aside: z.enum(['TURNED_OFF', 'REPLACED']).optional().catch(undefined) })),
   counts: z.looseObject({ needsLook: z.number(), known: z.number(), matching: z.number(), otherDomain: z.number() }),
   // Section 75: one per Google account whose checks are on, and MC connections not read; an older API sends none.
   accounts: z.array(z.looseObject({ key: text, connectionId: nullableText, mcName: nullableText, domain: text, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText,
-    users: z.number().nullable(), readMs: z.number().nullable(), groupFailureCode: nullableText, hasGroup: z.boolean(), dispatchGroup: nullableText.optional().catch(undefined),
+    users: z.number().nullable(), readMs: z.number().nullable(), groupFailureCode: nullableText, hasGroup: z.boolean(), dispatchGroup: nullableText.optional().catch(undefined), paused: nullableText.optional().catch(undefined),
     counts: z.looseObject({ needsLook: z.number(), known: z.number(), matching: z.number(), otherDomain: z.number() }) })).optional().catch(undefined),
   notChecked: z.array(z.looseObject({ connectionId: text, mcName: text, domain: text, reason: text })).optional().catch(undefined) });
 /** GET google/settings (administrators). */
@@ -703,7 +786,7 @@ export const rcCompareSchema = z.looseObject({ on: z.boolean(),
   canChange: z.boolean(), canOpenMember: z.boolean(), rows: z.array(z.looseObject({ kind: text, key: text, number: text, extension: nullableText,
     here: z.looseObject({ memberId: text.optional(), userId: text.optional(), name: text, status: text, leftOn: nullableText, removalId: nullableText, setupId: nullableText }).nullable(),
     rc: z.looseObject({ state: text, extension: nullableText, name: nullableText, email: nullableText }).nullable(), extensionHas: nullableText, reason: nullableText, companyLine: z.boolean(), usedBy: z.array(text), seen: text,
-    known: z.looseObject({ note: text, by: nullableText, at: text }).nullable(), account: nullableText.optional(), mcName: text.optional().catch(undefined),
+    known: z.looseObject({ note: text, by: nullableText, at: text }).nullable(), account: nullableText.optional(), mcName: text.optional().catch(undefined), ownUser: z.boolean().optional().catch(undefined), aside: z.enum(['TURNED_OFF', 'REPLACED']).optional().catch(undefined),
     sides: z.array(z.looseObject({ account: text, rc: z.looseObject({ state: text, extension: nullableText, name: nullableText, email: nullableText }).nullable() })).optional().catch(undefined) })),
   // Section 89 slice 2b: each account compared.
   accounts: z.array(z.looseObject({ key: text, mcName: text.catch('Another account'), paused: nullableText, refusedCode: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText, users: z.number().nullable(), numbers: z.number().nullable(), onlyTestUsers: z.number() })).optional(),

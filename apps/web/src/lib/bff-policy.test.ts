@@ -291,6 +291,17 @@ describe('changing a name through the BFF (section 45)', () => {
   });
 });
 
+describe('announcements through the BFF', () => {
+  it('reads the teams for the New announcement window, sends and takes back, and nothing else (sections 37 and 100)', () => {
+    assert.equal(allowedEndpoint('GET', 'announcements/options'), true);
+    assert.equal(allowedEndpoint('POST', 'announcements/options'), false);
+    assert.equal(allowedEndpoint('POST', 'announcements'), true);
+    assert.equal(allowedEndpoint('GET', 'announcements'), false);
+    assert.equal(allowedEndpoint('GET', `announcements/${ID}`), false);
+    assert.equal(allowedEndpoint('POST', `announcements/${ID}/take-back`), true);
+  });
+});
+
 describe('the Dispatchers list through the BFF', () => {
   it('reads the list with its filters, so the filter sheet can say how many match, and nothing else under it', () => {
     assert.equal(allowedEndpoint('GET', 'dispatch/members'), true);
@@ -400,6 +411,16 @@ describe('IT guides and the Co-driver settings through the BFF (section 76 slice
     assert.equal(allowedEndpoint('PATCH', 'co-driver'), false);
     assert.deepEqual(forwardedQuery('co-driver'), ['ticketId', 'setupId', 'removalId', 'helpList']);
     assert.equal(bodyLimit('co-driver/ask'), 4_400_000);
+    // Section 98 slice 1a: load recovery; its reads are the server pages' own.
+    for (const path of ['', '/check', '/report', `/${ID}/start`, `/${ID}/manager`, `/${ID}/not-needed`, `/${ID}/notes`, `/${ID}/notes/clear`, `/${ID}/calculate`, `/${ID}/estimates`, `/${ID}/amounts/calculate`, `/${ID}/delivered`, `/${ID}/not-delivered`, `/${ID}/put-back`, `/${ID}/approve`, `/${ID}/reopen`, `/${ID}/told`, `/${ID}/broker/clear-name`, `/${ID}/costs/${ID}/clear-name`, `/${ID}/costs/${ID}/receipts`, `/${ID}/receipts/${ID}/clear`, `/${ID}/first-continues`, `/${ID}/first-stopped`, `/${ID}/carrier`, `/${ID}/drivers/${ID}/stopped`, `/${ID}/drivers/${ID}/did-not-go`, `/${ID}/drivers`, `/${ID}/drivers/${ID}/give`, `/${ID}/drivers/${ID}/remove`]) assert.equal(allowedEndpoint('POST', `load-recoveries${path}`), true, path);
+    for (const path of ['', '/price-miles', '/amounts', '/broker', '/first-continues', `/drivers/${ID}/carrier`, `/drivers/${ID}`, `/drivers/${ID}/given`]) assert.equal(allowedEndpoint('PATCH', `load-recoveries/${ID}${path}`), true, path);
+    assert.equal(bodyLimit(`load-recoveries/${ID}/amounts`), 64_000); assert.equal(bodyLimit(`load-recoveries/${ID}/amounts/calculate`), 64_000); assert.equal(bodyLimit(`load-recoveries/${ID}/broker`), 16384);
+    for (const path of ['/drivers', '/carrier', '/put-back', `/drivers/${ID}/stopped`, `/drivers/${ID}/give`, '/delivered']) assert.equal(allowedEndpoint('PATCH', `load-recoveries/${ID}${path}`), false, path);
+    for (const path of ['', '/options', `/${ID}`, `/${ID}/costs/${ID}/receipts`, `/${ID}/receipts/${ID}`, `/${ID}/receipts/x/file`]) assert.equal(allowedEndpoint('GET', `load-recoveries${path}`), false, path);
+    // Slice 6: receipts.
+    for (const how of ['file', 'download']) assert.equal(allowedEndpoint('GET', `load-recoveries/${ID}/receipts/${ID}/${how}`), true, how);
+    assert.equal(bodyLimit(`load-recoveries/${ID}/costs/${ID}/receipts`), 4_400_000); assert.equal(bodyLimit(`load-recoveries/${ID}/receipts/${ID}/clear`), 16384);
+    for (const path of [`/${ID}`, `/${ID}/other`, '/not-an-id/start', `/${ID}/price-miles`, `/${ID}/amounts`, `/${ID}/broker`, `/${ID}/drivers/${ID}`, `/${ID}/drivers/x/give`, `/${ID}/costs/${ID}`, `/${ID}/costs/x/clear-name`, `/${ID}/costs/x/receipts`, `/${ID}/receipts`, `/${ID}/receipts/${ID}`, `/${ID}/receipts/${ID}/file`]) assert.equal(allowedEndpoint('POST', `load-recoveries${path}`), false, path);
     assert.equal(allowedEndpoint('PATCH', 'claude-settings/it-admin'), true);
     assert.equal(allowedEndpoint('PATCH', 'claude-settings/co-driver'), true);
     assert.equal(allowedEndpoint('POST', 'claude-settings/co-driver'), false);
@@ -431,10 +452,13 @@ describe('IT guides and the Co-driver settings through the BFF (section 76 slice
   });
 });
 
-describe('Record as closed through the BFF (section 87, slice 2)', () => {
+describe('Confirm it’s off through the BFF (section 87, slice 2)', () => {
   it('allows recording and taking back by id, and nothing beside them', () => {
-    for (const path of ['accounts-register/closures', `accounts-register/closures/${ID}/remove`, `accounts-register/mailboxes/${ID}/remove`]) assert.equal(allowedEndpoint('POST', path), true, path);
-    for (const [method, path] of [['GET', 'accounts-register/closures'], ['DELETE', `accounts-register/closures/${ID}`], ['POST', 'accounts-register/closures/1/remove'], ['POST', `accounts-register/closures/${ID}`], ['POST', `accounts-register/other/${ID}/remove`]]) assert.equal(allowedEndpoint(method, path), false, path);
+    for (const path of ['google/main/checks', `google/${ID}/checks`, `google/${ID}/remove`, `ringcentral/${ID}/checks`, `ringcentral/${ID}/remove`]) assert.equal(allowedEndpoint('GET', `accounts-register/turning-off/${path}`), true, path);
+    for (const path of ['google/main/remove', 'ringcentral/main/checks', `google/${ID}/other`, `dat/${ID}/checks`]) assert.equal(allowedEndpoint('GET', `accounts-register/turning-off/${path}`), false, path);
+    assert.equal(allowedEndpoint('POST', 'accounts-register/turning-off/google/main/checks'), false);
+    for (const path of ['accounts-register/closures', 'accounts-register/kept-on', 'accounts-register/kept-on/remove', `accounts-register/closures/${ID}/remove`, `accounts-register/mailboxes/${ID}/remove`]) assert.equal(allowedEndpoint('POST', path), true, path);
+    for (const [method, path] of [['GET', 'accounts-register/closures'], ['GET', 'accounts-register/kept-on'], ['DELETE', 'accounts-register/kept-on'], ['POST', 'accounts-register/kept-on/1'], ['DELETE', `accounts-register/closures/${ID}`], ['POST', 'accounts-register/closures/1/remove'], ['POST', `accounts-register/closures/${ID}`], ['POST', `accounts-register/other/${ID}/remove`]]) assert.equal(allowedEndpoint(method, path), false, path);
   });
 });
 

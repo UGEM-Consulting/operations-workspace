@@ -43,10 +43,14 @@ export interface CompareRow {
   here: { memberId?: string; userId?: string; name: string; status: string; removalId?: string | null; setupId?: string | null } | null;
   google: { state: GoogleUserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null;
     /** Section 81 slice 4: an older API sends neither. */
-    twoStepOn?: boolean | null; lastLoginAt?: string | null } | null;
+    twoStepOn?: boolean | null; lastLoginAt?: string | null;
+    /** Section 99: the account's main address, when the row's email is only another one of it; an older API sends none. */
+    main?: string | null } | null;
   known: { note: string; by: string | null; at: string } | null;
   /** Section 83 slice 2: the Dispatch group button this row offers now; an older API sends none. */
   group?: 'ADD' | 'REMOVE';
+  /** Section 99, slice 8: on, and not its holder's to use now, who works here: a finished removal lists it, or they have another main one. An older API sends none. */
+  aside?: 'TURNED_OFF' | 'REPLACED';
 }
 export interface GoogleCompare {
   on: boolean; domain: string | null; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null; users: number | null; readMs: number | null; hasGroup: boolean; groupFailureCode?: string | null;
@@ -58,6 +62,8 @@ export interface GoogleCompare {
 export interface CompareAccount {
   key: string; connectionId: string | null; mcName: string | null; domain: string; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null;
   users: number | null; readMs: number | null; groupFailureCode: string | null; hasGroup: boolean; counts: { needsLook: number; known: number; matching: number; otherDomain: number };
+  /** Section 99: why its key can't be used now (NEEDS_KEY, NOT_TESTED, KEY_UNREADABLE), while its last good read shows; an older API sends none. */
+  paused?: string | null;
   /** Section 83 slice 2: this account's Dispatch group, for the Add and Remove dialogs; an older API sends none. */
   dispatchGroup?: string | null;
 }
@@ -106,6 +112,8 @@ export interface GoogleConnection {
   /** Slice 3: the change role's last passed test and the two Admin console ticks; an older API sends none. */
   /** Slice 4: how many staff linked their Google account at this MC; an older API sends none. */
   signIn?: { linked: number };
+  /** Section 99: differences marked as known, which go with the connection; an older API sends none. */
+  marks?: number;
   actions?: { changeRolePassedAt: string | null; licensesConfirmedAt: string | null; licensesConfirmedBy: string | null; forwardingOffConfirmedAt: string | null; forwardingOffConfirmedBy: string | null;
     /** Section 83 slice 2: the last test found the service account a Manager of this MC's Dispatch group; an older API sends none. */
     groupManagePassedAt?: string | null };

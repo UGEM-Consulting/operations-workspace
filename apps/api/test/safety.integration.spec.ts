@@ -136,7 +136,7 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
       const me = (await agents[key].get('/api/auth/me').set(headers).expect(200)).body;
       expect(me.landingPage).toBe('/safety');
       // Every Safety role reads the consent forms; only the Safety manager publishes them.
-      expect(me.navigation.map((item: { key: string }) => item.key)).toEqual(['safetyhome', 'reports', 'drivers', 'units', 'expiring', 'consents', 'security']);
+      expect(me.navigation.map((item: { key: string }) => item.key)).toEqual(['safetyhome', 'reports', 'drivers', 'units', 'expiring', 'consents', 'loadrecovery', 'security']);
     }
     expect((await agents.admin.get('/api/auth/me').set(headers).expect(200)).body.navigation.map((item: { key: string }) => item.key)).toContain('drivers');
     await agents.dispatch.get('/api/safety/drivers').set(headers).expect(403);

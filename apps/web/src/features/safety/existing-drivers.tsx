@@ -3,16 +3,16 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
-import { Alert, Notice } from '@/components/ui/alert';
+import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { Input, Select } from '@/components/ui/field';
-import { PendingHint } from '@/components/ui/pending-hint';
+import { FormColumns, FormGroup } from '@/components/ui/form-columns';
 import { useToast } from '@/components/ui/toast';
 import { PageCrumb } from '@/components/shell-context';
 import { PageHeader } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
+import { forOnePerson } from '@/lib/one-row';
 import { CsvImport, type Added, type ImportSetup } from './csv-import';
 import { useToday } from './driver-documents';
 import { driverTypes, licenseTypes, US_STATES, workAuthorizationTypes } from './types';
@@ -77,15 +77,16 @@ function AddOne({ options, onClose, onAdded }: { options: ExistingDriverOptions;
         workPermitExpiresOn: data.workPermitExpiresOn, lastReviewOn: data.lastReviewOn, unit: data.unit ? `@${data.unit}` : '', mc: at(mcId), dispatcher: mcId ? at(data.dispatcher) : '' };
       const result = await mutate<{ drivers: { row: number; id: string }[]; left: { problems: string[] }[] }>('safety/drivers/existing/add', 'POST', { rows: [row] });
       if (result.drivers[0]) onAdded(result.drivers[0].id);
-      else setError(result.left[0]?.problems.join(' ') || 'Check the details and try again.');
+      else setError(forOnePerson(result.left[0]?.problems) || 'Check the details and try again.');
     } catch (failure) { setError(errorMessage(failure, 'Unable to add them. Your entries have been kept.')); }
     finally { setBusy(false); }
   }
   // A company driver drives a truck owner's unit; an owner-operator's own truck is added on Units once they're added.
   const units = type === 'OWNER_OPERATOR' ? [] : options.units.filter(unit => !unit.ownerOperator);
-  return <Dialog open onClose={onClose} busy={busy} size="lg" title="Add one existing driver" description="They become Cleared straight away, with no application or new tests. Nobody is messaged."
+  return <Dialog open onClose={onClose} busy={busy} size="wide" title="Add one existing driver" description="They become Cleared straight away, with no application or new tests. Nobody is messaged."
     actions={<Button form="add-existing-driver" type="submit" disabled={busy}><Plus aria-hidden="true" className="size-4" />{busy ? 'Adding…' : 'Add driver'}</Button>}>
-    <form id="add-existing-driver" onSubmit={submit} className="space-y-5"><fieldset disabled={busy} className="min-w-0 space-y-5">
+    <form id="add-existing-driver" onSubmit={submit}><FormColumns error={error} pending={busy} left={<>
+      <FormGroup title="Driver">
       <div className="grid gap-4 sm:grid-cols-2"><Input name="firstName" label="First name" required maxLength={100} width="full" /><Input name="lastName" label="Last name" required maxLength={100} width="full" /></div>
       <div className="grid gap-4 sm:grid-cols-2"><Input name="phone" label="Phone" type="tel" required maxLength={40} width="full" /><Input name="email" label="Email" optional type="email" maxLength={254} width="full" hint="The catch-up link is checked against it." /></div>
       <div className="grid gap-4 sm:grid-cols-2"><Select label="Type" value={type} onChange={event => setType(event.target.value)} width="full" options={Object.entries(driverTypes).map(([value, label]) => ({ value, label }))} />
@@ -93,27 +94,25 @@ function AddOne({ options, onClose, onAdded }: { options: ExistingDriverOptions;
       <div className="grid gap-4 sm:grid-cols-2"><Select name="licenseClass" label="License class" required placeholder="Choose" width="full" options={Object.entries(licenseTypes).map(([value, label]) => ({ value, label }))} />
         <Select name="licenseState" label="License state" required placeholder="Choose" width="full" options={[...US_STATES]} /></div>
       <Select name="safetyManager" label="Safety Manager" required placeholder="Choose a Safety Manager" width="full" options={options.staff.map(item => ({ value: item.id, label: item.name }))} />
-      <Card><CardHeader title="From the paper file" description="Type the dates printed on their current documents. They count as checked until a scan replaces them." />
-        <CardBody className="space-y-4">
+      </FormGroup>
+      <p className="text-[13px] text-muted-foreground">Never SSNs, license numbers, birth dates, test results or medical details.</p></>} right={<>
+      <FormGroup title="From the paper file" description="Type the dates printed on their current documents. They count as checked until a scan replaces them.">
           <div className="grid gap-4 sm:grid-cols-2"><Input name="licenseExpiresOn" label="License expires" type="date" required width="full" />
             <Input name="medicalExpiresOn" label="Medical card expires" type="date" required width="full" value={medical} onChange={event => setMedical(event.target.value)}
               error={medical && today && medical < today ? 'This date has passed. They’ll be added on hold for Dispatch until a newer card is checked.' : undefined} /></div>
           <div className="grid gap-4 sm:grid-cols-2"><Select label="Work authorization" value={authorization} onChange={event => setAuthorization(event.target.value)} width="full" options={Object.entries(workAuthorizationTypes).map(([value, label]) => ({ value, label }))}
             hint={authorization === 'US_PASSPORT' || authorization === 'GREEN_CARD' ? 'A US passport or green card has no date to watch.' : undefined} />
             {authorization === 'WORK_PERMIT' || authorization === 'OTHER' ? <Input name="workPermitExpiresOn" label={authorization === 'WORK_PERMIT' ? 'Work permit expires' : 'Expires'} optional={authorization === 'OTHER'} required={authorization === 'WORK_PERMIT'} type="date" width="full" /> : <span className="max-sm:hidden" />}</div>
-          <Input name="lastReviewOn" label="Last yearly review" optional type="date" width="sm" max={today ?? undefined} hint="Leave it empty if you don’t know: the review shows as due now." />
-        </CardBody></Card>
-      <Card><CardHeader title="Working now" description="Leave these empty and Dispatch assigns them later." />
-        <CardBody className="space-y-4">
+          <Input name="lastReviewOn" label="Last yearly review" optional type="date" width="full" max={today ?? undefined} hint="Leave it empty if you don’t know: the review shows as due now." />
+      </FormGroup>
+      <FormGroup title="Working now" description="Leave these empty and Dispatch assigns them later.">
           <div className="grid gap-4 sm:grid-cols-2"><Select label="MC" value={mcId} onChange={event => setMcId(event.target.value)} placeholder="Not assigned yet" width="full" options={options.mcs.map(item => ({ value: item.id, label: item.name }))} />
             <Select key={mcId} name="dispatcher" label="Dispatcher" required={!!mcId} disabled={!mcId} placeholder={mcId ? 'Choose a dispatcher' : 'Choose an MC first'} width="full" options={(mc?.dispatchers ?? []).map(item => ({ value: item.id, label: item.team ? `${item.name} · ${item.team}` : item.name }))} /></div>
           {/* The unit is kept with the dispatch assignment, so it waits for the MC; an owner-operator's own truck is added on Units afterwards. */}
           <Select key={`${type}-${mcId}`} name="unit" label="Unit" placeholder="No unit yet" width="full" disabled={type === 'OWNER_OPERATOR' || !mcId}
             hint={type === 'OWNER_OPERATOR' ? 'Add their own truck on Units once they’re added.' : mcId ? undefined : 'Choose the MC and dispatcher first: the unit is kept with their assignment.'}
             options={units.map(unit => ({ value: unit.id, label: `${unit.number} · ${unit.kind === 'SEMI' ? 'Semi truck' : 'Pickup'} · ${unit.owner}` }))} />
-        </CardBody></Card>
-      <p className="text-[13px] text-muted-foreground">Never SSNs, license numbers, birth dates, test results or medical details.</p>
-      <Notice message={error} error /><PendingHint pending={busy} />
-    </fieldset></form>
+      </FormGroup></>} />
+    </form>
   </Dialog>;
 }

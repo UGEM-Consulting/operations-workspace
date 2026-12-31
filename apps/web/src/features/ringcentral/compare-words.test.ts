@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accountName, compareAccounts, fromRingCentral, inAccount, readAllWords, readOneWords, RC_KIND, RC_TILES, rcFix, rcHere, rcMatches, rcNumber, rcSays } from './compare-words.ts';
+import { accountName, compareAccounts, fromRingCentral, inAccount, rcBadge, readAllWords, readOneWords, RC_KIND, RC_TILES, rcFix, rcHere, rcMatches, rcNumber, rcSays } from './compare-words.ts';
 import type { RcCompare, RcCompareRow } from './types.ts';
 
 const row = (over: Partial<RcCompareRow> = {}): RcCompareRow => ({ kind: 'LEFT_ENABLED', key: '2025550177', number: '2025550177', extension: '231', extensionHas: null, reason: null, companyLine: false, usedBy: [], seen: '', known: null,
@@ -18,6 +18,12 @@ test('each row says who holds the number here and what RingCentral says', () => 
   assert.match(rcSays(row({ kind: 'NOT_CHECKED', rc: null, reason: 'NO_EMAIL' })), /no company email/);
   assert.match(rcHere(row({ usedBy: ['Blake Ray'] })), /used by Blake Ray$/);
   assert.match(rcHere(row({ usedBy: ['Casey Hart', 'Blake Ray'] })), /also used by Blake Ray$/);
+  // Section 99: a leaver's own user, still on without the number recorded for them; its extension isn't the number's.
+  const own = row({ ownUser: true, key: '62000000241', extension: null, rc: { state: 'ENABLED', extension: '241', name: 'Casey Hart', email: 'casey.hart@example.test' } });
+  assert.equal(rcSays(own), 'Their own user: enabled, ext. 241. This number isn’t on it'); assert.equal(rcNumber(own), '(202) 555-0177');
+  assert.equal(rcMatches(own, '555-0177'), true); assert.equal(rcMatches(own, '620000'), false);
+  assert.equal(rcFix(own, 'Bluebird Logistics').text, 'Disable their own user (ext. 241) in Bluebird Logistics’ Admin Portal, not the one with this number');
+  assert.equal(rcFix({ ...own, rc: { ...own.rc!, extension: null } }).text, 'Disable their own user in the Admin Portal, not the one with this number');
   // Only IT can put RingCentral right; the record is the manager's.
   assert.deepEqual((['LEFT_ENABLED', 'DISABLED_WORKING', 'ON_OTHER_USER', 'EXT_DIFFERS', 'NOT_IN_RC'] as const).map(kind => rcFix(row({ kind })).portal), [true, true, false, false, false]);
   assert.match(rcFix(row({ kind: 'NOBODY_HERE' })).text, /Admin Portal/);
@@ -61,6 +67,11 @@ test('search finds a number however typed, an extension, and a person here or in
 test('every difference is counted on exactly one tile, and has a label', () => {
   const kinds = RC_TILES.flatMap(tile => tile.kinds);
   assert.equal(new Set(kinds).size, kinds.length);
+  // The register's See N in RingCentral opens this tile with its own count.
+  assert.deepEqual(RC_TILES.find(tile => tile.what === 'nobody')?.kinds, ['NOBODY_HERE']);
+  assert.deepEqual([rcBadge(row({ kind: 'NOBODY_HERE', here: null }))[0], rcBadge(row({ kind: 'NOBODY_HERE' }))[0], rcBadge(row({ kind: 'NEWER' as never }))[0]], ['Not in the workspace', 'Closed here, still enabled', 'Difference']);
+  // Section 99, slice 8: of someone working here, and not theirs to use now.
+  assert.deepEqual([rcBadge(row({ aside: 'TURNED_OFF' })), rcBadge(row({ kind: 'MATCHING', aside: 'REPLACED' }))], [['Removal done, still enabled', 'danger'], ['Replaced, still on', 'warning']]);
   assert.deepEqual([...kinds, 'MATCHING', 'NOT_CHECKED'].sort(), Object.keys(RC_KIND).sort());
 });
 test('Use these covers each of that user’s numbers however typed, and nothing typed instead', () => {

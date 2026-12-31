@@ -134,7 +134,9 @@ export class GoogleConnectionsService {
         // Section 83 slice 2: the Dispatch group buttons show while the last test found the workspace a Manager of the group.
         groupManagePassedAt: row.groupManagePassedAt },
       // Slice 4: how many staff linked their Google account at this MC (removed with the connection).
-      signIn: { linked: Number((await this.db.query(`SELECT count(*)::int AS n FROM staff_google_links WHERE "connectionId" = $1`, [row.id]))[0]?.n ?? 0) } };
+      signIn: { linked: Number((await this.db.query(`SELECT count(*)::int AS n FROM staff_google_links WHERE "connectionId" = $1`, [row.id]))[0]?.n ?? 0) },
+      // Section 99: how many emails marked as known or kept on go with the connection.
+      marks: Number((await this.db.query(`SELECT count(DISTINCT "valueKey")::int AS n FROM google_known WHERE "connectionId" = $1`, [row.id]))[0]?.n ?? 0) };
   }
 
   /** Settings › Google Workspace: the main connection (from Render's settings) and every MC connection that isn't removed. */

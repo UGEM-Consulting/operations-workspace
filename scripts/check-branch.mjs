@@ -1,5 +1,5 @@
-// npm run check:branch — what GitHub's CI runs, on this computer. GitHub runs CI only on dev and main (the user's decision,
-// Dec 29, 2026: to stay within the free Actions minutes), so a session runs this on a branch before asking the user to merge it.
+// npm run check:branch — what GitHub's CI runs, on this computer. GitHub checks every branch itself (the user's decision, Dec 29,
+// 2026), so this is for when GitHub can't: runs that don't start, an outage, or the repository made private again.
 //
 // Like CI, it skips only what the branch can't break, judged on everything it changes against dev (scripts/ci-scope.mjs);
 // --all runs everything. The API suites run in 4 parts, each on a free local test database with its schema reset

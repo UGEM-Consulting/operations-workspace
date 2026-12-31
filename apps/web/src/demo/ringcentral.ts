@@ -66,15 +66,15 @@ export function rcCompare(role: string): RcCompare {
   const digits = (value: string) => value.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
   const row = (kind: RcCompareRow['kind'], number: string, over: Partial<RcCompareRow> = {}): RcCompareRow => ({ kind, key: number, number, extension: null, here: null, rc: null, extensionHas: null, reason: null, companyLine: false, usedBy: [], seen: '0'.repeat(64), known: null, account: NORTHWIND_RC, ...over });
   const here = (person: { id: string; name: string }, over: Partial<NonNullable<RcCompareRow['here']>> = {}) => ({ memberId: person.id, name: person.name, status: 'ACTIVE', leftOn: null, removalId: null, setupId: null, ...over });
-  // People with a page in the demo, so administrators' links open: someone who left, and those whose number isn't in the register.
+  // People with a page in the demo, so administrators' links open: someone who left, and the ones the register's own examples don't use.
   const register = accountsRegister().accounts.filter(account => account.kind === 'NUMBER'), named = (person: Person) => ({ id: person.id, name: fullName(person) });
-  const gone = named(PEOPLE.find(person => person.status === 'LEFT')!), others = PEOPLE.filter(person => person.status === 'ACTIVE' && person.id !== leaver.id && !register.some(account => account.holders.some(holder => holder.memberId === person.id))).map(named);
+  const goneOn = midday(-40).slice(0, 10), gone = named(PEOPLE.find(person => person.status === 'LEFT')!), others = PEOPLE.filter(person => person.status === 'ACTIVE' && ![1, 2, 3, 4, 5, 7].some(n => person.id === uid(5, n))).map(named);
   const rc = (extension: string, name: string, state: 'ENABLED' | 'DISABLED' = 'ENABLED') => ({ state, extension, name, email: `${name.toLowerCase().replace(' ', '.')}@northwind.example.test` });
   // Bluebird's own account: one of each kind, in its own user names, and a number still in Northwind's too.
   const blue = uid(89, 1), at2 = (index: number) => here(others[index % others.length]), rcAt = (extension: string, name: string, state: 'ENABLED' | 'DISABLED' = 'ENABLED') => ({ ...rc(extension, name, state), email: `${name.toLowerCase().replace(' ', '.')}@bluebird.example.test` });
   const mine = (kind: RcCompareRow['kind'], number: string, over: Partial<RcCompareRow>) => row(kind, number, { account: blue, ...over }), moving = at2(14);
   const ofBluebird: RcCompareRow[] = [
-    mine('LEFT_ENABLED', '2025550171', { extension: '119', here: here(gone, { status: 'LEFT', leftOn: midday(-20).slice(0, 10) }), rc: rcAt('119', gone.name) }),
+    mine('LEFT_ENABLED', '2025550171', { extension: '119', here: here(gone, { status: 'LEFT', leftOn: goneOn }), rc: rcAt('119', gone.name) }),
     mine('NOT_IN_RC', '2025550153', { extension: '121', here: at2(7) }), mine('EXT_DIFFERS', '2025550154', { extension: '122', here: at2(8), rc: rcAt('172', at2(8).name) }),
     mine('ON_OTHER_USER', '2025550155', { extension: '123', here: at2(9), rc: rcAt('124', 'Avery Pike') }), mine('DISABLED_WORKING', '2025550156', { extension: '125', here: at2(10), rc: rcAt('125', at2(10).name, 'DISABLED') }),
     mine('NOT_RECORDED', '2025550157', { here: at2(11), rc: rcAt('126', at2(11).name) }), mine('NOBODY_HERE', '2025550158', { rc: { state: 'ENABLED', extension: '100', name: 'Bluebird front desk', email: null } }),
@@ -85,8 +85,10 @@ export function rcCompare(role: string): RcCompare {
   const leaverKey = digits(leaver.ringCentral ?? '2025550177');
   const rows: RcCompareRow[] = [
     row('LEFT_ENABLED', leaverKey, { extension: '231', here: here(named(leaver), { status: 'LEFT', leftOn: midday(-3).slice(0, 10), removalId: removal.request.id }), rc: rc('231', fullName(leaver)) }),
+    // Section 99: the number recorded for them is gone, and their own user is still on.
+    row('LEFT_ENABLED', '2025550173', { key: '62000000241', ownUser: true, here: here(gone, { status: 'LEFT', leftOn: goneOn }), rc: rc('241', gone.name) }),
     // Finished removal, still enabled: IT disables the user in the Admin Portal.
-    row('LEFT_ENABLED', '2025550170', { extension: '236', here: here(gone, { status: 'LEFT', leftOn: midday(-20).slice(0, 10) }), rc: rc('236', gone.name) }),
+    row('LEFT_ENABLED', '2025550170', { extension: '236', here: here(gone, { status: 'LEFT', leftOn: goneOn }), rc: rc('236', gone.name) }),
     row('NOT_IN_RC', '2025550163', { extension: '218', here: here(others[0]), extensionHas: '2025550136' }),
     row('EXT_DIFFERS', '2025550128', { extension: '207', here: here(others[1]), rc: rc('270', others[1].name) }),
     row('ON_OTHER_USER', '2025550159', { extension: '222', here: here(others[2]), rc: rc('224', 'Morgan Ash') }),
@@ -97,7 +99,8 @@ export function rcCompare(role: string): RcCompare {
     row('NOT_CHECKED', '2025550150', { here: here(others[5]), reason: 'OTHER_COMPANY', mcName: 'Lakeside Carriers', account: null }),
     row('NOT_CHECKED', '2025550151', { here: here(others[6 % others.length]), reason: 'NO_EMAIL', account: null }),
     ...ofBluebird,
-    ...register.filter(account => account.state === 'IN_USE').map((account, index) => row('MATCHING', digits(account.value), { extension: String(240 + index),
+    ...register.filter(account => account.aside).map((account, index) => row('MATCHING', digits(account.value), { extension: String(204 + index), here: here({ id: account.holders[0].memberId, name: account.holders[0].name }), rc: rc(String(204 + index), account.holders[0].name), aside: 'REPLACED', known: index ? { note: 'Two brokers still call it.', by: 'Taylor Brooks', at: at(-4) } : null })),
+    ...register.filter(account => account.state === 'IN_USE' && !account.aside).map((account, index) => row('MATCHING', digits(account.value), { extension: String(240 + index),
       here: here({ id: account.holders[0].memberId, name: account.holders[0].name }), rc: rc(String(240 + index), account.holders[0].name) }))];
-  return { on: true, canChange: true, canOpenMember: role === 'SYSTEM_ADMIN', rows, accounts: compared(), checksOff: [] };
+  return { on: true, canChange: true, canOpenMember: role === 'SYSTEM_ADMIN', rows: rows.sort((a, b) => Number(!!b.aside) - Number(!!a.aside)), accounts: compared(), checksOff: [] };
 }

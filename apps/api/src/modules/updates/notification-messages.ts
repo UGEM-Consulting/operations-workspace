@@ -51,6 +51,10 @@ const STAFF_ALERTS = {
   INCIDENT_ASKED: 'Insurance asks Safety to record an accident for a driver in UGEM Workspace.',
   // Built when sent from the claim's number and date (claimDueMessage); never sent as it is.
   CLAIM_DUE: 'A claim date is close in UGEM Workspace.',
+  // Section 98: built when sent, with the recovery's number and city (recoveryPersonMessage); never sent as they are.
+  LR_NEW: 'There is a new load recovery in UGEM Workspace.',
+  LR_DELIVERED: 'A recovered load was delivered in UGEM Workspace.',
+  LR_NOT_DELIVERED: 'A load in recovery was not delivered in UGEM Workspace.',
   // Counted when sent (overdueMessage); these are never sent as they are.
   IT_REMOVAL_OVERDUE: 'Removals are past their day in UGEM Workspace.',
   IT_OVERDUE_TO_GM: 'Removals are a full day overdue in UGEM Workspace.',

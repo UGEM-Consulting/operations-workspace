@@ -156,8 +156,7 @@ export const requiredDocuments = (fields: { licenseClass?: string; dotPositive?:
   ['LICENSE', 'MEDICAL_CARD', 'WORK_AUTHORIZATION', ...(fields.licenseClass && fields.licenseClass !== 'DL' && (fields.dotPositive === 'YES' || fields.dotFollowUp === 'YES') ? ['RETURN_TO_DUTY' as const] : [])];
 export const fieldLabels: Record<string, string> = { firstName: 'first name', lastName: 'last name', phone: 'phone', email: 'email', driverType: 'driver type', licenseType: 'license',
   licenseState: 'license state', experienceYears: 'experience', source: 'source', notes: 'notes' };
-export const US_STATES = ['AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'DC', 'FL', 'GA', 'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD', 'MA', 'MI', 'MN', 'MS',
-  'MO', 'MT', 'NE', 'NV', 'NH', 'NJ', 'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC', 'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY'];
+export { US_STATES } from '@/lib/us-states';
 export const license = (driver: { licenseType: LicenseType | null; licenseState: string | null }) =>
   driver.licenseType ? `${licenseTypes[driver.licenseType]}${driver.licenseState ? ` · ${driver.licenseState}` : ''}` : driver.licenseState ?? null;
 /** The screening checklist, in the order the Safety lead works through it. */

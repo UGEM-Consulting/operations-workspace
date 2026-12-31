@@ -2,16 +2,19 @@
 // the API, as the chosen role. Reads answer from fictional records; writes answer success and save nothing. A path it
 // doesn't know answers 404, so its page shows the usual empty or older-API state. Only bundled with DEMO_MODE=1 on a
 // development server: every other build replaces this file with disabled.ts (next.config.ts).
-import { demoRole, identityFor } from './access.ts';
-import { bringBack, dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
+import { demoRole, identityFor, LOAD_RECOVERY_ROLES } from './access.ts';
+import { LOAD_RECOVERY_READERS, readerLoadRecoveries, readerLoadRecovery, readerLoadRecoveryCheck, readerLoadRecoveryOptions, reportedLoad } from './load-recovery-readers.ts';
+import { loadRecoveries, loadRecovery, loadRecoveryAmounts, loadRecoveryCalculation, loadRecoveryEstimate, loadRecoveryCheck, loadRecoveryOptions, startedLoadRecovery } from './load-recovery.ts';
+import { bringBack, dispatchDrivers, dispatchSummary, driverOptions, existingAdd, existingCheck, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, returning, reviewDetail, reviewQueue, reviewSummary, unsentInvitation } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
 import { accountRequest, coDriverAnswer, coDriverLines, coDriverReply, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson, staffCoDriverAnswer, staffCoDriverPanel, staffCoDriverSend, withEmailsLeft } from './it.ts';
 import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users, waysIn } from './admin.ts';
 import { securityHistory } from './security.ts';
-import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
+import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportHandled, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
+import { accountsNeedYou, accountsRegisterSays, turningOff } from './register-says.ts';
 import { googleCheck, googleCompare, googleConnection, googleConnections, googleSettings, googleStatus } from './google.ts';
 import { rcCheck, rcCompare, rcConnection, rcConnections, rcRead, rcReadAll } from './ringcentral.ts';
 import { dispatchReport, insuranceReport, itReport, overviewReport, safetyReport } from './reports.ts';
@@ -39,7 +42,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   // The last step of setting up an account (/login/link-google), as someone who just set theirs up.
   ['auth/google/setup', null, ({ role }) => ({ state: 'OFFER', email: STAFF[demoRole(role).staff].email, twoStep: true, viaEmail: false, landingPage: '/dashboard' })],
   ['auth/google', null, ({ role }) => googleStatus(role)],
-  ['staff/telegram', null, ({ role }) => ({ available: true, connected: true, username: 'demo_' + demoRole(role).staff.toLowerCase(), alerts: ['REVIEW_WAITING', 'IT_SETUP_WAITING'] })],
+  ['staff/telegram', null, ({ role }) => ({ available: true, connected: true, username: 'demo_' + demoRole(role).staff.toLowerCase(), alerts: role === 'RECOVERY_MANAGER' ? ['LOAD_RECOVERY'] : ['REVIEW_WAITING', 'IT_SETUP_WAITING'] })],
   ['onboarding/summary', MANAGERS, ({ role, userId }) => reviewSummary(role, userId)],
   ['onboarding/review-queue', MANAGERS, ({ query, role, userId }) => reviewQueue(query, role, userId)],
   ['onboarding/invitations', MANAGERS, ({ role, userId }) => invitations(role, userId)],
@@ -106,6 +109,13 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['it/leave/:id', IT, ({ params, role }) => withMemberLinks(leaveDetail(params[0]), role)],
   ['it/accounts/:id', IT, ({ params }) => accountRequest(params[0])],
   ['load-board-requests/:id', [...IT, 'DISPATCHER_MANAGER'], ({ params, role }) => seatRequest(params[0], role)],
+  // Section 98: load recovery.
+  ['load-recoveries', [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS], ({ query, role }) => LOAD_RECOVERY_READERS.includes(role) ? readerLoadRecoveries(query, role) : loadRecoveries(query)],
+  ['load-recoveries/options', [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS], ({ role }) => LOAD_RECOVERY_READERS.includes(role) ? readerLoadRecoveryOptions(role) : loadRecoveryOptions()],
+  // A drawn page for each receipt, never a real one.
+  ['load-recoveries/:id/receipts/:id/file', LOAD_RECOVERY_ROLES, () => placeholderPdf('Receipt')],
+  ['load-recoveries/:id/receipts/:id/download', LOAD_RECOVERY_ROLES, () => placeholderPdf('Receipt')],
+  ['load-recoveries/:id', [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS], ({ params, role }) => LOAD_RECOVERY_READERS.includes(role) ? readerLoadRecovery(params[0], role) : loadRecovery(params[0], role)],
   // Insurance (phase 4): the claims manager, the GM and administrators.
   // Reports (section 62): each role's tabs, fictional counts that follow the period asked for.
   ['reports/overview', ['SYSTEM_ADMIN', 'GENERAL_MANAGER'], ({ query }) => overviewReport(query)],
@@ -127,7 +137,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['claim-reports', CLAIMS, ({ query }) => reports(query.get('tab') ?? 'WAITING')],
   ['claim-reports/groups', CLAIMS, () => claimGroups()],
   ['claim-reports/keyword-results', CLAIMS, () => keywordResults()],
-  ['claim-reports/:id/start', CLAIMS, ({ params }) => reportStart(params[0])],
+  ['claim-reports/:id/start', CLAIMS, ({ params }) => reportHandled(params[0]) ? json({ message: 'This report was already handled.' }, 409) : reportStart(params[0])],
   ['claim-reports/:id/photos/:id', CLAIMS, () => placeholderPhoto('Photo from Telegram')],
   // Admin (phase 3).
   ['telegram/groups', ['SYSTEM_ADMIN', 'GENERAL_MANAGER'], () => telegramGroups()],
@@ -149,6 +159,9 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['system-health', ['SYSTEM_ADMIN'], () => systemHealth()],
   ['system-health/needs-you', ['SYSTEM_ADMIN'], () => ({ jobs: systemHealth().jobs.filter(job => job.needsLook), waiting: [{ outbox: 'SAFETY', waiting: 4, inJobs: true }] })],
   ['accounts-register', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => withMemberLinks(accountsRegister(), role)],
+  ['accounts-register/needs-you', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => accountsNeedYou(role)],
+  ['accounts-register/says', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => withMemberLinks(accountsRegisterSays(role), role)],
+  ['accounts-register/turning-off/:id/:id/:id', ['SYSTEM_ADMIN'], ({ params }) => turningOff(params[0], params[1], params[2])],
   // Section 71 part 2: Google Workspace read-only checks.
   ['google/settings', ['SYSTEM_ADMIN'], () => googleSettings()],
   ['google/staff', ['SYSTEM_ADMIN'], () => ({ on: true, suspended: [] })],
@@ -184,6 +197,16 @@ function portrait(id: string) {
 function placeholderPhoto(label: string) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#d9dde3"/><rect x="120" y="95" width="160" height="110" rx="10" fill="#b5bcc6"/><circle cx="200" cy="150" r="32" fill="#d9dde3"/><text x="200" y="245" text-anchor="middle" font-family="sans-serif" font-size="20" fill="#4b5563">${label} (demo)</text></svg>`;
   return new Response(svg, { headers: { 'content-type': 'image/svg+xml' } });
+}
+
+/** One page that only says what it stands for. */
+function placeholderPdf(label: string) {
+  const text = `BT /F1 24 Tf 60 420 Td (${label} \\(demo\\)) Tj ET`;
+  const parts = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 480] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>', `<< /Length ${text.length} >>\nstream\n${text}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  let body = '%PDF-1.4\n';
+  const at = parts.map((part, index) => { const start = body.length; body += `${index + 1} 0 obj\n${part}\nendobj\n`; return start; });
+  const rows = at.map(start => `${String(start).padStart(10, '0')} 00000 n \n`).join('');
+  return new Response(`${body}xref\n0 6\n0000000000 65535 f \n${rows}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${body.length}\n%%EOF\n`, { headers: { 'content-type': 'application/pdf' } });
 }
 
 function match(pattern: string, path: string): string[] | null {
@@ -307,7 +330,22 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (path === 'co-driver/reply') return json(coDriverReply(body));
   if (path === 'co-driver/note') return json(typeof body.ticketId === 'string' ? { version: (typeof body.version === 'number' ? body.version : 1) + 1 } : { saved: true });
   if (match('co-driver/uses/:id/useful', path)) return json({ useful: body.useful === true, reason: body.useful === true ? null : typeof body.reason === 'string' ? body.reason : null, note: body.useful === true ? null : typeof body.note === 'string' ? body.note : null });
+  // Section 100: Add existing dispatchers checks and adds the rows sent; nothing is kept.
+  if (path === 'dispatch/existing/check') return json(existingCheck(body));
+  if (path === 'dispatch/existing/add') return json(existingAdd(body), 201);
+  // Section 98: the form's warnings, and a new one opens a recovery that is there.
+  if (path === 'load-recoveries/check') return json(LOAD_RECOVERY_READERS.includes(role) ? readerLoadRecoveryCheck(body, role) : loadRecoveryCheck(body));
+  if (path === 'load-recoveries/report') return json(reportedLoad(), 201);
+  if (path === 'load-recoveries') return json(startedLoadRecovery(), 201);
+  const typedAmounts = match('load-recoveries/:id/amounts/calculate', path);
+  if (typedAmounts) { const found = loadRecoveryAmounts(typedAmounts[0], body); return found ? json(found) : notFound(); }
+  const measured = match('load-recoveries/:id/estimates', path);
+  if (measured) { const found = loadRecoveryEstimate(measured[0], body); return found ? json(found) : notFound(); }
+  const worked = match('load-recoveries/:id/calculate', path);
+  if (worked) { const found = loadRecoveryCalculation(worked[0], body); return found ? json(found) : notFound(); }
   // Section 80: a claims question answers fixed fictional words; a report already handled is refused as the API does.
+  // Section 100: Start claim opens a claim that is there; nothing is kept.
+  if (path === 'claims') { const [first] = claims(new URLSearchParams()).items; return json({ id: first.id, number: `C-${String(first.number).padStart(4, '0')}` }, 201); }
   if (path === 'claims-co-driver/ask') {
     const answer = claimsCoDriverAnswer(body, role);
     if ('refused' in answer) return 'reason' in answer ? json({ message: 'This claim is in suit or on hold: Co-driver doesn’t read it. Nothing was sent.', reason: 'ON_HOLD' }, 409)

@@ -2,6 +2,7 @@ import { BadRequestException, BeforeApplicationShutdown, ConflictException, Inje
 import { JOB_RULES, noteJobFailure, trackJob, unfinishedJobRun } from '../health/job-runs';
 import { DataSource } from 'typeorm';
 import { addDays, usDay } from '../safety/screening-rules';
+import { removeUnsavedEstimates } from '../load-recovery/estimates';
 import { StorageService } from '../storage/storage.service';
 import type { User } from '../users/user.entity';
 import { deleteApplication, deleteDriver, deleteInvitation, deleteMember, DELETED_FROM, KNOWN_REFERENCES } from './delete';
@@ -120,6 +121,8 @@ export class RetentionService implements OnApplicationBootstrap, BeforeApplicati
 
   /** Hourly: on a Monday, while deleting is on, one instance runs the day's deletion once. */
   async tick() {
+    // Not anyone's record: miles the map gave for a load recovery that nobody saved go after a day, whether deleting is on or not (section 98).
+    await removeUnsavedEstimates(this.db).catch(noteJobFailure);
     const today = usDay('latest');
     if (new Date(`${today}T12:00:00Z`).getUTCDay() !== 1) return null;
     return this.run(today);

@@ -187,6 +187,8 @@ export function reports(tab: string): ReportList {
   return { counts: { waiting: waiting.length, possible: possible.length, done: done.length }, telegramEnabled: true,
     items: tab === 'POSSIBLE' ? possible : tab === 'DONE' ? done : waiting };
 }
+/** A report someone took, or marked Not a claim here, starts nothing: the API's 409. One marked Not a claim in its group still can. */
+export const reportHandled = (id: string) => REPORTS.some(item => item.id === id && (item.status === 'CLAIMED' || (item.status === 'NOT_A_CLAIM' && !!item.decidedBy)));
 export const reportStart = (id: string) => { const found = REPORTS.find(item => item.id === id); return found ? { reportId: found.id, driverName: found.driverName, truckNumber: found.truckNumber, mcId: NORTHWIND.id, description: found.messages[0]?.text?.replace(/^\/claim\s*/, '') ?? '', kind: found.kind ?? null } : null; };
 export const claimGroups = (): ClaimGroups => ({ telegramEnabled: true, botUsername: 'ugem_demo_bot', mcs: MCS.map(mc => ({ id: mc.id, name: mc.name })),
   claude: { on: true, connected: true, askOnlyClaims: true, translateOn: true },

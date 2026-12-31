@@ -89,7 +89,7 @@ export function createLeaveGuard(navigation: NavigationLike | null, options: { l
     const href = event.destination.url;
     // Asked after this event, so a window.confirm never runs inside the browser's navigation step.
     // retry: a dialog's Discard changes carries out the Back it stopped (the guards still there are asked again).
-    const retry = () => { try { void navigation?.traverseTo(key)?.finished?.catch(() => {}); } catch { /* the entry is gone: stay */ } };
+    const retry = () => { try { const result = navigation?.traverseTo(key); result?.committed?.catch(() => {}); result?.finished?.catch(() => {}); } catch { /* the entry is gone: stay */ } };
     later(() => {
       if (!mayLeave(href, retry)) return;
       letThrough = { key, until: now() + LET_THROUGH_MS };

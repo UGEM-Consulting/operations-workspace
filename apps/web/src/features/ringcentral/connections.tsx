@@ -16,6 +16,7 @@ import { Badge, type StatusTone } from '@/components/ui/status-badge';
 import { Switch } from '@/components/ui/switch';
 import { DangerRow, DangerZone } from '@/features/settings/danger-zone';
 import { UnsavedMark, useSettingsPart } from '@/features/settings/save-bar';
+import { RemovingWords, turningOffIds, useTurningOff, useTurningOffQuestion } from '@/features/settings/turning-off';
 import { SettingsTitle } from '@/features/settings/settings-title';
 import { unanswered } from '@/features/users/refusal';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
@@ -99,7 +100,7 @@ function useConnectionActions(connection: RcConnection, back: () => HTMLElement 
 const wasRemoved = (failure: unknown) => failure instanceof ApiError && failure.reason?.code === 'REMOVED';
 function RemoveDialog({ connection, onClose }: { connection: RcConnection; onClose: () => void }) {
   const router = useRouter();
-  const [typed, setTyped] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [typed, setTyped] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), asked = useTurningOff(`ringcentral/${connection.id}/remove`);
   const mc = possessive(connection.mc.name), read = !!connection.lastGoodReadAt, marks = connection.marks ?? 0, matches = typed.trim().toLowerCase() === connection.mc.name.trim().toLowerCase();
   async function remove() {
     setBusy(true); setError('');
@@ -108,11 +109,12 @@ function RemoveDialog({ connection, onClose }: { connection: RcConnection; onClo
       if (wasRemoved(failure)) { onClose(); router.push(`${HOME}?removed=${connection.id}`); return; }
       setError(errorMessage(failure, 'Couldn’t remove the connection. Try again.')); if (failure instanceof ApiError && failure.kind === 'conflict') router.refresh(); setBusy(false); }
   }
-  return <Dialog open size="sm" tone="danger" focusTitle onClose={onClose} busy={busy} title={`Remove ${mc} connection?`} description={connection.checksOn && connection.state === 'CONNECTED' ? 'Its numbers go back to checked by hand on checklists, and not checked in Compared with RingCentral.' : 'Its numbers stay checked by hand.'}
-    actions={<Button variant="destructive" disabled={busy || !matches} onClick={() => void remove()}><Trash2 aria-hidden="true" className="size-4"/>{busy ? 'Removing…' : 'Remove connection'}</Button>}>
+  return <Dialog open size="sm" tone="danger" focusTitle describedBy={turningOffIds('rc-mc-remove-says')} onClose={onClose} busy={busy} title={`Remove ${mc} connection?`} description={connection.checksOn && connection.state === 'CONNECTED' ? 'Its numbers go back to checked by hand on checklists, and not checked in Compared with RingCentral.' : 'Its numbers stay checked by hand on checklists.'}
+    actions={<Button variant="destructive" disabled={busy || !matches || asked.waiting} onClick={() => void remove()}><Trash2 aria-hidden="true" className="size-4"/>{busy ? 'Removing…' : 'Remove connection'}</Button>}>
     <div className="space-y-4">
+      <RemovingWords id="rc-mc-remove-says" service="RINGCENTRAL" asked={asked}/>
       <ul className="list-disc space-y-2 pl-5 text-sm">
-        <li>Deleted now: the client secret, the JWT and the last test’s result{read && `, and the stored copy of its ${n(connection.lastReadUsers, 'user')} and ${n(connection.lastReadNumbers, 'number')}`}{marks ? `, and ${marks === 1 ? '1 difference' : `${marks} differences`} marked as known` : ''}.</li>
+        <li>Deleted now: the client secret, the JWT and the last test’s result{read && `, and the stored copy of its ${n(connection.lastReadUsers, 'user')} and ${n(connection.lastReadNumbers, 'number')}`}{marks ? `, and ${marks === 1 ? '1 number' : `${marks} numbers`} marked as known or kept on` : ''}.</li>
         <li>Kept: the MC, the Client ID, who added and removed this connection, and when.</li>
         <li>Nothing changes in RingCentral: delete the app and the JWT in {mc} developer console too.</li>
       </ul>
@@ -294,12 +296,13 @@ function ReplaceDialog({ connection, onClose, onReplaced }: { connection: RcConn
 function ChecksSwitch({ connection }: { connection: RcConnection }) {
   const mc = possessive(connection.mc.name), connected = connection.state === 'CONNECTED', marks = connection.marks ?? 0;
   const [checksOn, setChecksOn] = useState(connection.checksOn);
-  const marked = `${marks} ${marks === 1 ? 'difference' : 'differences'} IT marked as known`;
+  // Whose accounts the workspace stops seeing, asked at Save changes (RegisterSaysChecksOffScreen).
+  const { waiting, confirm, describedBy, readAgain } = useTurningOffQuestion({ path: connection.checksOn && !checksOn ? `ringcentral/${connection.id}/checks` : null, service: 'RINGCENTRAL',
+    also: marks ? `This also clears ${marks} ${marks === 1 ? 'number' : 'numbers'} marked as known or kept on. Turning the checks on again doesn’t bring ${marks === 1 ? 'it' : 'them'} back.` : null });
   useSettingsPart({ label: `${mc} checks`, order: 10, changes: +(checksOn !== connection.checksOn), discard: () => setChecksOn(connection.checksOn),
-    confirm: !checksOn && connection.checksOn && marks ? `Turning ${mc} checks off also clears ${marked}. Turning them on again doesn’t bring ${marks === 1 ? 'it' : 'them'} back.` : null,
-    confirmWords: { title: `Turn off ${mc} checks?`, action: 'Turn off and clear' },
+    waiting, readAgain, confirm, confirmWords: { title: `Turn off ${mc} checks?`, action: marks ? 'Turn off and clear' : 'Turn off', description: 'RingCentral', describedBy },
     save: () => mutate(`ringcentral/connections/${connection.id}/checks`, 'PATCH', { version: connection.version, checksOn }).then(() => undefined) });
-  const words = connected ? `Shows what ${mc} RingCentral says on IT’s checklists and in Compared with RingCentral. Turning it off empties the stored copy of its users${marks ? ', and the marks made on it' : ''}.`
+  const words = connected ? `Shows what ${mc} RingCentral says on IT’s checklists and in Compared with RingCentral. Turning it off empties the stored copy of its users${marks ? ', and the marks made on it' : ''}. If someone who left, or whose removal IT finished before their last day, could still use their account, its number, email and status stay until the next good read or IT’s answer. The Accounts register lists it under Check by hand. One whose number isn’t recorded here stays until the next good read.`
     : !connection.checksOn ? 'You can turn it on after Test connection passes.' : `Paused ${connection.state === 'NOT_TESTED' ? 'until Test connection passes' : connection.refusedCode === 'KEY_UNREADABLE' ? 'while the stored credentials can’t be opened' : `while RingCentral refuses ${refusedWhat(connection.refusedCode)}`}. It resumes by itself after a passed test.`;
   return <Switch id="rc-mc-checks" label={<>Read-only checks<UnsavedMark show={checksOn !== connection.checksOn}/></>} description={words} checked={checksOn} disabled={!connection.checksOn && !connected} onCheckedChange={setChecksOn}/>;
 }
@@ -365,7 +368,7 @@ export function RcConnectionView({ connection, tested, openReplace = false }: { 
     {tested === 'NOT_RUN' && !connection.lastTestAt && <NotRunLine saved={`${connection.mc.name} was added`}/>}
     {notRun && <NotRunLine saved="The new credentials were saved"/>}
     {last && lastWords && <Alert tone={last.failed ? 'danger' : 'warning'} title={last.failed ? `The last test failed: ${lastWords.title}` : lastWords.title} actions={wrongAccount(last.step.code) && replaceButton}>{lastWords.line}{lastWords.step && ` See ${lastWords.step} of the guide.`}</Alert>}
-    {connection.state === 'REFUSED' && <Alert tone="danger" title={refusedTitle(connection)} actions={replaceButton}>{connection.checksOn && `${mc} checks are paused, and its numbers show Checked by hand on checklists until new credentials pass the test. `}{refusedFix(connection)}{connection.emptiesAt && <> The stored copy of its users is emptied on <LocalTime iso={connection.emptiesAt} format="date"/> if no read works before then.</>}</Alert>}
+    {connection.state === 'REFUSED' && <Alert tone="danger" title={refusedTitle(connection)} actions={replaceButton}>{connection.checksOn && `${mc} checks are paused, and its numbers show Checked by hand on checklists until new credentials pass the test. `}{refusedFix(connection)}{connection.emptiesAt && <> The stored copy of its users is emptied on <LocalTime iso={connection.emptiesAt} format="date"/> if no read works before then. If someone who left, or whose removal IT finished before their last day, could still use their account, its number, email and status stay. The Accounts register lists it under Check by hand.</>}</Alert>}
     {ending && <Alert tone={ending === 'OVER' ? 'danger' : 'warning'} title={<>{mc} JWT {ending === 'OVER' ? 'expired' : 'expires'} <LocalTime iso={connection.jwtExpiresAt!} format="date"/></>} actions={replaceButton}>Make a new one, signed in as UGEM Workspace in {mc} developer console (step 5 of the guide), and replace the credentials{ending === 'OVER' ? '' : ' before then'}.</Alert>}
     {/* An older API can't switch them yet. */}
     {connection.lastReadAt !== undefined && <ChecksCard connection={connection}/>}

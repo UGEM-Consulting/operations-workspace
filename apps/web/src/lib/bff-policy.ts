@@ -12,7 +12,9 @@ const FILE_ROUTES = [`applicant/photos/${PHOTO}`, `applicant/documents/${ID}/(fi
   // Section 50: company documents (each open or download recorded), the carrier packet, policy declarations and claim files.
   `company-documents/${ID}/(file|download)`, `company-documents/mcs/${ID}/packet`, `insurance/policies/${ID}/file`, `claims/${ID}/files/${ID}`, `claim-reports/${ID}/photos/${ID}`, `it/help/${ID}/files/${ID}`, `claim-reports/${ID}/photos/${ID}/preview`,
   // Section 54: a report's video, served by the API only with local storage (development); hosted, a video plays from a storage link.
-  `claim-reports/${ID}/videos/${ID}/file`];
+  `claim-reports/${ID}/videos/${ID}/file`,
+  // Section 98 slice 6: a load recovery’s receipts, each open or download recorded.
+  `load-recoveries/${ID}/receipts/${ID}/(file|download)`];
 /** Files that may be videos (section 54): only these pass through with a video type. */
 const VIDEO_ROUTES = [`claims/${ID}/files/${ID}`, `claim-reports/${ID}/videos/${ID}/file`];
 export function isVideoEndpoint(path: string): boolean { return VIDEO_ROUTES.some(pattern => match(pattern, path)); }
@@ -61,7 +63,9 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'GET' && match(`users/${ID}/ways-in`, path)) || (method === 'POST' && match(`users/${ID}/(secure|sign-out)`, path)) ||
     // Section 67: the Security page's Unlock.
     (method === 'POST' && match(`users/${ID}/mfa/unlock`, path)) ||
-    (method === 'POST' && ['system-health/retry', 'accounts-register/mailboxes', 'accounts-register/closures', 'accounts-register/paid-seats'].includes(path)) ||
+    (method === 'POST' && ['system-health/retry', 'accounts-register/mailboxes', 'accounts-register/closures', 'accounts-register/kept-on', 'accounts-register/kept-on/remove', 'accounts-register/paid-seats'].includes(path)) ||
+    // Section 99: whose accounts the workspace stops seeing, asked before checks go off or a connection is removed.
+    (method === 'GET' && (path === 'accounts-register/turning-off/google/main/checks' || match(`accounts-register/turning-off/(google|ringcentral)/${ID}/(checks|remove)`, path))) ||
     // IT help requests from Telegram (section 69).
     (method === 'GET' && match(`it/help/${ID}`, path)) || (method === 'POST' && (match(`it/help/${ID}/(reply|close|kind|urgent|link|move|person)`, path) || match(`it/help`, path) || match(`settings/help/groups/${ID}`, path))) ||
     // Section 74: possible requests from group messages, and Try a message.
@@ -91,7 +95,8 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'GET' && path === 'staff/telegram') ||
     // Admin › Keeping records (section 34): the hold dialog searches by name; holds and the switch are changes.
     (method === 'GET' && path === 'retention/people') || (method === 'POST' && (path === 'retention/settings' || path === 'retention/holds' || match(`retention/holds/${ID}/(extend|end)`, path))) ||
-    // Announcements to team groups (section 37): send one, or take it back.
+    // Announcements to team groups (section 37): send one, or take it back. New announcement reads its teams as its window opens (section 100).
+    (method === 'GET' && path === 'announcements/options') ||
     (method === 'POST' && (path === 'announcements' || match(`announcements/${ID}/take-back`, path))) ||
     // Admin › Telegram (section 34): groups, their one-time codes and where each alert goes.
     (method === 'POST' && (path === 'telegram/groups/codes' || match(`telegram/groups/codes/${ID}/check`, path) || match(`telegram/groups/${ID}/(unlink|test)`, path))) ||
@@ -170,6 +175,8 @@ export function allowedEndpoint(method: string, path: string): boolean {
     // Section 57: Safety's drivers for a driver's group (names, statuses and trucks only).
     (method === 'GET' && path === 'claim-reports/drivers') ||
     // Section 56: Safety’s accidents near a claim’s day, and possible duplicates while a new claim is typed.
+    // Load recovery (section 98 slices 1a, 2a and 2b): start one, its warnings, what changes on its page, its price and miles, and its drivers.
+    (method === 'POST' && (['load-recoveries', 'load-recoveries/check', 'load-recoveries/report'].includes(path) || match(`load-recoveries/${ID}/(start|manager|not-needed|notes|notes/clear|calculate|estimates|amounts/calculate|delivered|not-delivered|put-back|approve|reopen|told|broker/clear-name|costs/${ID}/(clear-name|receipts)|receipts/${ID}/clear|first-continues|first-stopped|carrier|drivers|drivers/${ID}/(give|remove|stopped|did-not-go))`, path))) || (method === 'PATCH' && match(`load-recoveries/${ID}(/price-miles|/first-continues|/amounts|/broker|/drivers/${ID}(/given|/carrier)?)?`, path)) ||
     (method === 'GET' && (match(`claims/${ID}/incidents`, path) || path === 'claims/duplicates')) ||
     // Sections 60 and 61: Try a message (nothing kept), and an administrator's Claude settings.
     (method === 'POST' && path === 'claim-reports/keywords/try') || ((method === 'GET' || method === 'PATCH') && path === 'claude-settings') || (method === 'PATCH' && ['claude-settings/translate', 'claude-settings/it-admin', 'claude-settings/co-driver', 'claude-settings/claims-co-driver'].includes(path)) ||
@@ -212,7 +219,7 @@ export function bodyLimit(path: string): number {
   // A list of existing dispatchers, units or drivers, up to 500 rows of text.
   if (['dispatch/existing/check', 'dispatch/existing/add', 'safety/units/check', 'safety/units/add', 'safety/drivers/existing/check', 'safety/drivers/existing/add', 'claims/import/check', 'claims/import/add', 'claims/import/charges/check', 'claims/import/charges/add'].includes(path)) return 1_000_000;
   // Section 50: a company document, a policy's declarations or a claim's photo or PDF.
-  if (match(`company-documents/mcs/${ID}`, path) || match(`insurance/policies/${ID}/file`, path) || match(`claims/${ID}/files`, path) || match(`claims/${ID}/correspondence`, path) || match(`claims/${ID}/videos/uploads/${ID}/piece`, path)) return 4_400_000;
+  if (match(`company-documents/mcs/${ID}`, path) || match(`insurance/policies/${ID}/file`, path) || match(`claims/${ID}/files`, path) || match(`load-recoveries/${ID}/costs/${ID}/receipts`, path) || match(`claims/${ID}/correspondence`, path) || match(`claims/${ID}/videos/uploads/${ID}/piece`, path)) return 4_400_000;
   // Signature images (applicant signing, NDA countersignature during approval, a saved staff signature).
   if (match(`applicant/documents/${ID}/sign`, path) || match(`driver/consents/${ID}/sign`, path) || path === 'driver/contract/sign' || match(`onboarding/applications/${ID}/reviews`, path) || path === 'staff/signature') return 400_000;
   // Try a message (section 60): up to 4,000 characters and 100 keywords, Cyrillic taking two bytes a letter.
@@ -225,6 +232,8 @@ export function bodyLimit(path: string): number {
   // Section 81 slice 6: a staff question with up to 10 earlier questions and answers, and Send to IT with the answer as shown (up to 6,000 characters).
   if (path === 'co-driver/staff/ask') return 400_000;
   if (path === 'co-driver/staff/send') return 64_000;
+  // Section 98: Edit amounts whole, with up to 20 costs and their reasons, Cyrillic taking two bytes a letter.
+  if (match(`load-recoveries/${ID}/amounts`, path) || match(`load-recoveries/${ID}/amounts/calculate`, path)) return 64_000;
   return 16384;
 }
 export function validMutation(headers: Headers, origins: string[]): boolean {

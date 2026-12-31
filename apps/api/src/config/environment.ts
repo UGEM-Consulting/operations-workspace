@@ -23,6 +23,8 @@ export interface Environment {
   RINGCENTRAL_API_BASE: string;
   /** Section 89: encrypts other MCs' RingCentral secrets and JWTs in the database; without it, adding an MC's account is refused. */
   RINGCENTRAL_KEYS_ENCRYPTION_KEY?: string;
+  /** Section 98 slice 5a: openrouteservice's key, for Estimate miles on a load recovery. Without it nothing is asked and miles are typed. */
+  OPENROUTESERVICE_API_KEY?: string; OPENROUTESERVICE_API_BASE: string;
 }
 /** Decodes the base64 service-account key; null when it is not a usable service-account JSON. Never logs it. */
 export function serviceAccountCredentials(encoded: string): ServiceAccountKey | null {
@@ -53,6 +55,8 @@ export const ANTHROPIC_API = 'https://api.anthropic.com';
 export const GOOGLE_API = 'https://admin.googleapis.com';
 /** RingCentral's production API (section 85); outside production only a localhost fake. */
 export const RINGCENTRAL_API = 'https://platform.ringcentral.com';
+/** openrouteservice's host (HeiGIT); outside production only a localhost fake. */
+export const OPENROUTESERVICE_API = 'https://api.heigit.org';
 /** Google's OpenID Connect issuer; outside production a localhost fake stands in (its own issuer, token and keys). */
 export const GOOGLE_OIDC = 'https://accounts.google.com';
 // Settings of the retired fictional demo deployment. Their presence means a service still configured for it.
@@ -123,6 +127,8 @@ const schema = Joi.object({
   RINGCENTRAL_API_BASE: Joi.string().uri({ scheme: ['http', 'https'] }).default(RINGCENTRAL_API),
   // 32 random bytes, base64. Encrypts MC connections' RingCentral secrets and JWTs (section 89); without it, adding one is refused.
   RINGCENTRAL_KEYS_ENCRYPTION_KEY: Joi.string().base64().empty(''),
+  OPENROUTESERVICE_API_KEY: Joi.string().pattern(/^[A-Za-z0-9+/=._-]{20,1000}$/).empty(''),
+  OPENROUTESERVICE_API_BASE: Joi.string().uri({ scheme: ['http', 'https'] }).default(OPENROUTESERVICE_API),
   DEPLOYMENT_PURPOSE: Joi.string().valid('local', 'staging', 'production'),
   SESSION_SECRET: Joi.string().min(32).required(),
   BFF_SHARED_SECRET: Joi.string().min(32).required(),
@@ -227,6 +233,13 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
     const host = new URL(env.RINGCENTRAL_API_BASE).hostname.replace(/^\[|\]$/g, '');
     if (env.NODE_ENV === 'production' ? env.RINGCENTRAL_API_BASE !== RINGCENTRAL_API : !LOCAL_HOSTS.includes(host)) {
       throw new EnvironmentError(env.NODE_ENV === 'production' ? 'Production RINGCENTRAL_API_BASE must be the RingCentral API' : 'Outside production, RINGCENTRAL_API_BASE may only target a local test server on localhost');
+    }
+  }
+  // The same for the map: production asks only openrouteservice; development and tests only a local fake API.
+  if (env.OPENROUTESERVICE_API_KEY) {
+    const host = new URL(env.OPENROUTESERVICE_API_BASE).hostname.replace(/^\[|\]$/g, '');
+    if (env.NODE_ENV === 'production' ? env.OPENROUTESERVICE_API_BASE !== OPENROUTESERVICE_API : !LOCAL_HOSTS.includes(host)) {
+      throw new EnvironmentError(env.NODE_ENV === 'production' ? 'Production OPENROUTESERVICE_API_BASE must be the openrouteservice API' : 'Outside production, OPENROUTESERVICE_API_BASE may only target a local test server on localhost');
     }
   }
   return env;

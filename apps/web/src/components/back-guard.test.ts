@@ -250,6 +250,18 @@ describe('after a question', () => {
     assert.deepEqual(traversed, ['list']);
     assert.equal(back({ key: 'list' }), false, 'nothing left to ask, so the Back runs');
   });
+  it('a retry that is cut short or refused throws nothing', async () => {
+    for (const outcome of ['aborted', 'nothing', 'throws'] as const) {
+      const { guard, back, flush, traversed } = setup(outcome), lost: unknown[] = [], onLost = (error: unknown) => { lost.push(error); };
+      let retry: (() => void) | undefined;
+      const remove = guard.add((_href, again) => { retry = again; return false; }, true);
+      back({ key: 'list' }); flush(); remove();
+      process.on('unhandledRejection', onLost);
+      retry!(); await new Promise(resolve => setImmediate(resolve));
+      process.off('unhandledRejection', onLost);
+      assert.deepEqual([outcome, traversed, lost], [outcome, ['list'], []]);
+    }
+  });
   it('a link has no retry: the dialog carries it out itself', () => {
     const { guard, click } = setup();
     let retry: unknown = 'unset';

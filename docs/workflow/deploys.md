@@ -11,9 +11,9 @@ pieces make that safer. Nothing here deploys, signs in or sends alerts; a proble
 
 ## 1. Production deploys only after CI passes
 
-CI runs only on pushes to `dev` and `main` (since Dec 29, 2026, to stay within GitHub's free minutes). When the minutes are used
-up, GitHub starts no checks or ends them as failed within seconds, and production then waits: don't merge to `main` until
-`dev`'s newest run has started and passed.
+CI runs on every push to every branch (since Dec 29, 2026: the repository is public, where the minutes are free). If GitHub ever
+starts no checks or ends them as failed within seconds, as it did on Dec 28 and 29 when billing blocked it, production waits: don't
+merge to `main` until `dev`'s newest run has started and passed.
 
 **Do this only once the change that brought this page is on `main`.** Before it, CI's dependency audit ended as a failed
 check on every commit (it was report-only at the job level), and Render's option below never deploys a commit with a

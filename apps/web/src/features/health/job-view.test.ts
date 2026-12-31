@@ -143,10 +143,10 @@ describe('System health’s jobs (section 90)', () => {
     assert.equal(keys(rowsToPlan(placeJobsRow(rows, jobs, true, 2))), 'overdue,blocked,out-STAFF,mfa');
     assert.deepEqual(rowsToPlan([jobs]), []);
     // Rows Claude never gets give nothing to plan by themselves.
-    assert.equal(canPlan([jobs, { key: 'mfa' }, { key: 'rc-left' }, { key: 'passwords-lee' }]), false);
+    assert.equal(canPlan([jobs, { key: 'mfa' }, { key: 'google-left' }, { key: 'rc-left' }, { key: 'by-hand' }, { key: 'passwords-lee' }]), false);
     assert.equal(canPlan([{ key: 'passwords-lee' }, { key: 'lock-casey' }]), true);
-    assert.match(needsYouText([jobs, ...rows]), /^Background jobs first, then overdue, due today,/);
-    assert.match(needsYouText([...rows, jobs]), /^Overdue first, then due today,/);
+    assert.match(needsYouText([jobs, ...rows]), /^Background jobs first, then overdue, accounts still on for people who left, due today,/);
+    assert.match(needsYouText([...rows, jobs]), /^Overdue first, then accounts still on for people who left, due today, blocked, accounts to check by hand,/);
     assert.equal(needsYouText([]), 'Nothing overdue, due today or blocked.');
     assert.equal(needsYouText([jobs]), 'Nothing overdue, due today or blocked, but a background job needs a look.');
     assert.equal(needsYouText([jobs], 2), 'Nothing overdue, due today or blocked, but background jobs need a look.');
@@ -198,6 +198,10 @@ describe('System health’s jobs (section 90)', () => {
       ...[...source4('updates/groups.ts').matchAll(/kinds: \[([^\]]*)\]/g)].flatMap(match => quoted(match[1])), 'CHANGES_REQUESTED', 'APPROVED', 'REJECTED', 'SAFETY_DAILY', 'DRIVER_REMINDER', 'INSURANCE_EXPIRING_COI'].filter(kind => !joining.includes(kind));
     assert.ok(kinds.length > 40, `${kinds.length} kinds`);
     assert.deepEqual([...new Set(kinds)].filter(kind => !Object.hasOwn(KIND, kind) || !Object.hasOwn(PAGE_OF, kind)), []);
+    // Every kind of Telegram group has its name too.
+    const purposes = quoted(/GROUP_PURPOSES = \[([^\]]*)\]/.exec(source4('updates/groups.ts'))![1]);
+    assert.ok(purposes.length > 5, `${purposes.length} purposes`);
+    assert.deepEqual(purposes.filter(purpose => lostFor({ to: [`GROUP_${purpose}`], count: 1 }) === 'Recorded recipients'), []);
     // The list opened has the record: its page's usual list leaves out what is decided, scheduled or gone.
     const page = (kind: string) => lookAt({ kind })?.href;
     assert.deepEqual(['REVIEW_WAITING', 'APPROVED', 'ONB_APPROVED', 'SETUP_COMPLETE', 'REJECTED', 'CHANGES_REQUESTED'].map(page), ['', '?status=APPROVED', '?status=APPROVED', '?status=APPROVED', '?status=REJECTED', '?status=CHANGES_REQUESTED'].map(query => `/onboarding/applications${query}`));

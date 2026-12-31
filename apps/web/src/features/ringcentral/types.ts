@@ -56,6 +56,10 @@ export interface RcCompareRow {
   extensionHas: string | null; reason: 'OTHER_COMPANY' | 'NO_EMAIL' | 'NO_ACCOUNT' | null; companyLine: boolean; usedBy: string[]; seen: string; known: { note: string; by: string | null; at: string } | null;
   /** Section 89 slice 2b: the account the row is of (an MC's connection; null: checked in none), what each of two says, and the MC expected to have it. An older API sends none. */
   account?: string | null; sides?: { account: string; rc: RcCompareRow['rc'] }[]; mcName?: string;
+  /** Section 99: a leaver's own user that is still on, while the number recorded for them (number) isn't on it; key is the user's id then. */
+  ownUser?: boolean;
+  /** Slice 8: on, and not its holder's to use now, who works here: a finished removal lists it, or they have another main one. */
+  aside?: 'TURNED_OFF' | 'REPLACED';
 }
 /** One account compared: its checks are on. paused: why it isn't read now, showing its last good read. */
 export interface RcCompareAccount {

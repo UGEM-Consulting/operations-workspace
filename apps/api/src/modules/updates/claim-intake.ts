@@ -6,6 +6,7 @@ import { addMark, appLanguage, groupLanguage, textLanguage, writeIn, type Lang, 
 import { MAX_TELEGRAM_PDF_BYTES, MAX_TELEGRAM_VIDEO_BYTES, type CallbackQuery, type TelegramMessage, type TelegramVideo } from './telegram.client';
 import { CLAIMS_ALERT_RECIPIENTS_SQL } from '../users/user.entity';
 import { alertAccident } from './accident-alert';
+import { isRecoveryChat } from './groups';
 
 /**
  * Claims from Telegram (Design System section 50 part 5, approved 2026-12-03). The bot reads every message in the groups it
@@ -116,7 +117,8 @@ export async function rememberChat(q: Q, chat: TelegramMessage['chat'], left = f
   WHERE "chatId" = $1 RETURNING id, enabled, purpose, "driverName", "truckNumber", "mcId", "lastQuestionAt", "pinMessageId", "pinFailedAt"`, [chatId, title, left]).then(result => result[0]);
  if (known) return known;
  const settings = await readSettings(q);
- const driver = settings.autoDriverGroups && !left ? readDriverGroup(title, settings.driverPattern) : null;
+ // Never the Load recovery group, whatever its name (section 98).
+ const driver = settings.autoDriverGroups && !left && !await isRecoveryChat(q, chatId) ? readDriverGroup(title, settings.driverPattern) : null;
  // The MC named in brackets, when it is exactly one MC on the list (ignoring capitals, spaces and punctuation); otherwise none.
  const mcs: { id: string }[] = driver?.mcName ? await q.query(`SELECT id FROM mcs WHERE "archivedAt" IS NULL
   AND regexp_replace(lower(name), '[^a-z0-9]', '', 'g') = regexp_replace(lower($1::varchar), '[^a-z0-9]', '', 'g') LIMIT 2`, [driver.mcName]) : [];

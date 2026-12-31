@@ -19,6 +19,8 @@ import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { ConnectGuide, ConnectGuideLink, GUIDE_INTRO, guideStepFor } from './connect-guide';
 import { failureWords, possessive, type GoogleConnection, type GoogleConnections, type GoogleConnectionTest } from './types';
 import { UnsavedMark, useSettingsPart } from '@/features/settings/save-bar';
+import { RemovingWords, turningOffIds, useTurningOff, useTurningOffQuestion } from '@/features/settings/turning-off';
+import { partsWords } from '@/features/settings/turning-off-words';
 import { DangerRow, DangerZone } from '@/features/settings/danger-zone';
 
 /**
@@ -273,18 +275,20 @@ function ReplaceKeyDialog({ connection, onClose, onSaved }: { connection: Google
 
 function RemoveDialog({ connection, onClose, onRemoved }: { connection: GoogleConnection; onClose: () => void; onRemoved: () => void }) {
   const [typed, setTyped] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const matches = typed.trim().toLowerCase() === connection.domain;
+  const matches = typed.trim().toLowerCase() === connection.domain, asked = useTurningOff(`google/${connection.id}/remove`), parts = partsWords(connection.parts, null, true), marks = connection.marks ?? 0;
   async function remove() {
     setBusy(true); setError('');
     try { await mutate(`google/connections/${connection.id}/remove`, 'POST', { version: connection.version, domain: typed.trim() }); onRemoved(); }
     catch (failure) { setError(errorMessage(failure, 'Couldn’t remove the connection. Try again.')); }
     finally { setBusy(false); }
   }
-  return <Dialog open size="sm" tone="danger" onClose={onClose} busy={busy} title={`Remove ${possessive(connection.mc.name)} connection?`} description={`${connection.domain} goes back to checked by hand.`}
-    actions={<Button variant="destructive" disabled={busy || !matches} onClick={() => void remove()}><Trash2 aria-hidden="true" className="size-4"/>{busy ? 'Removing…' : 'Remove connection'}</Button>}>
+  return <Dialog open size="sm" tone="danger" focusTitle describedBy={turningOffIds('mc-google-remove-says')} onClose={onClose} busy={busy} title={`Remove ${possessive(connection.mc.name)} connection?`} description={`${connection.domain} goes back to checked by hand.`}
+    actions={<Button variant="destructive" disabled={busy || !matches || asked.waiting} onClick={() => void remove()}><Trash2 aria-hidden="true" className="size-4"/>{busy ? 'Removing…' : 'Remove connection'}</Button>}>
     <div className="space-y-4">
+      <RemovingWords id="mc-google-remove-says" service="GOOGLE" asked={asked}/>
       <ul className="list-disc space-y-2 pl-5 text-sm">
-        <li>Deleted now: the key, the sign-in secret, and what the workspace read from this Google account.</li>
+        {parts && <li>{parts}</li>}
+        <li>Deleted now: the key, the sign-in secret, {marks ? '' : 'and '}what the workspace read from this Google account{marks ? `, and ${marks === 1 ? '1 email' : `${marks} emails`} marked as known or kept on` : ''}.</li>
         <li>Kept: who added and removed this connection, in the security history.</li>
         <li>Nothing changes in the MC’s Google account. Remove the service account’s roles there, and delete its key.</li>
       </ul>
@@ -366,7 +370,10 @@ function ChecksCard({ connection }: { connection: GoogleConnection }) {
   const ready = connection.state === 'CONNECTED';
   const checksChanges = +(form.checksOn !== connection.parts.checks) + +((form.group.trim().toLowerCase() || null) !== checks.dispatchGroup);
   const confirmChanges = confirmations ? +(form.licenses !== !!confirmations.licensesConfirmedAt) + +(form.forwardingOff !== !!confirmations.forwardingOffConfirmedAt) : 0;
+  // Turning the checks off: whose accounts the workspace stops seeing, asked at Save changes (RegisterSaysChecksOffScreen).
+  const { waiting, confirm, describedBy, readAgain } = useTurningOffQuestion({ path: connection.parts.checks && !form.checksOn ? `google/${connection.id}/checks` : null, service: 'GOOGLE', also: partsWords(connection.parts, connection.mc.name) });
   useSettingsPart({ label: `${possessive(connection.mc.name)} Google settings`, order: 10, changes: checksChanges + confirmChanges, discard: () => setForm(initial()),
+    waiting, readAgain, confirm, confirmWords: { title: `Turn off ${possessive(connection.mc.name)} checks?`, action: 'Turn off', description: 'Google', describedBy },
     save: () => mutate(`google/connections/${connection.id}/settings`, 'POST', { version: connection.version, checksOn: form.checksOn, dispatchGroup: form.group.trim() || null,
       ...(confirmations ? { licensesConfirmed: form.licenses, forwardingOffConfirmed: form.forwardingOff } : {}) }).then(() => undefined) });
   const by = (at: string | null, who: string | null, otherwise: string) => at ? <>Ticked{who ? ` by ${who}` : ''}, <LocalTime iso={at}/></> : otherwise;

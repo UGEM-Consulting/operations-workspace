@@ -21,6 +21,8 @@ export const KNOWN_PEOPLE = [
   'Eli Tashbolotov', 'Will Brenzaro', 'Max Abylkasov', 'Sam Kubatbekov', 'Don Abdyrov', 'Ray Toktogulov', 'Art Usenaliev', 'Guy Mamatkulov', 'Van Sydykov', 'May Sultanbekova', 'Lina Zhumabekova', 'ozubek_az',
   // A driver (AIC-1): first and last names come as separate values.
   'Ruslan', 'Kadyrov',
+  // A driver typed on a load recovery (section 98), a word at a time.
+  'Baktygul', 'Omurzakova',
 ];
 /** Telegram group titles and team names. */
 export const KNOWN_GROUPS = ['Dispatch Bishkek 3', 'Ordovan'];
@@ -45,6 +47,7 @@ export const SECRET_CASES: SecretCase[] = [
   { id: 'group-title-one-word', pattern: 'group-title-one-word', text: 'They wrote it in Ordovan yesterday', secrets: ['Ordovan'] },
   { id: 'name-latin', pattern: 'name-latin', text: 'Azamat Ozubekov said the laptop is broken', secrets: ['Azamat', 'Ozubekov'] },
   { id: 'name-driver', pattern: 'name-latin', text: 'driver Ruslan Kadyrov needs a new SIM', secrets: ['Ruslan', 'Kadyrov'] },
+  { id: 'name-typed-driver', pattern: 'name-latin', text: 'Baktygul Omurzakova took the load in truck stop 401', secrets: ['Baktygul', 'Omurzakova'] },
   { id: 'name-driver-cyrillic', pattern: 'name-russian-case', text: 'Водителю Руслану Кадырову нужна сим-карта, позвони Руслану', secrets: ['Руслану', 'Кадырову'] },
   { id: 'name-latin-lower', pattern: 'name-latin-lower', text: 'azamat and gulnara both lost access', secrets: ['azamat', 'gulnara'] },
   { id: 'name-latin-kyrgyz-case', pattern: 'name-kyrgyz-case', text: 'Send it to Azamatka and azamatdan', secrets: ['Azamatka', 'azamatdan'] },

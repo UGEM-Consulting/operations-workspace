@@ -1,13 +1,13 @@
-# Checks every push to dev and main, and nothing else (the user's decision, Dec 29, 2026: a run for every push to every branch
-# used too many of the free minutes, and GitHub stopped starting runs). On its own branch a session runs the same checks on its computer before it
-# asks for a merge: npm run check:branch (scripts/check-branch.mjs). A run for a branch can still be started by hand on the
-# Actions page (Run workflow).
+# Checks every push to every branch (the user's decision, Dec 29, 2026: the repository stays public, where GitHub's minutes are
+# free). If it is ever made private again, put back "branches: [dev, main]" below: runs for every branch use up the free minutes,
+# and then GitHub starts none, dev's and main's included. Sessions then run npm run check:branch (scripts/check-branch.mjs).
 # The API integration suites run on the newest commit (a newer push cancels an older run), split into 4 parallel shards, each
 # with its own throwaway PostgreSQL: about 5 minutes instead of 18 in one job. Every shard must pass.
 # It deploys nothing and needs no secrets (fictional data only, generated keys inside the tests).
 #
 # dev, main and a run started by hand run everything: dev and main deploy, and Render waits for every check on the commit.
-# The "scope" job (scripts/ci-scope.mjs) says so; what a branch may skip is used by npm run check:branch.
+# Another branch skips only what it can't break, judged on everything it changes against dev: the "scope" job
+# (scripts/ci-scope.mjs) decides.
 # The visual check (npm run check:visual) isn't here since Dec 25, 2026 (the user's decision): GitHub's machines for a
 # private repository were too small and slow for the live demo, and it used about a third of the CI minutes. Sessions run
 # it on their own computer before a merge, and on staging after every merge to dev.
@@ -15,7 +15,7 @@ name: CI
 
 on:
   push:
-    branches: [dev, main]
+    branches: ['**']
   workflow_dispatch:
 
 permissions:

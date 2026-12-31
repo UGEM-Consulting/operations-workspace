@@ -1,8 +1,8 @@
 'use client';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { useEffect, useSyncExternalStore } from 'react';
-import { Activity, CalendarClock, KeyRound, ChartColumn, ChevronsUpDown, Container, FileSignature, Files, Headset, Layers, LayoutDashboard, ListChecks, LogOut, Mail, Megaphone, Monitor, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, TrendingUp, Truck, UserPlus, Users, UsersRound } from 'lucide-react';
+import { Activity, CalendarClock, KeyRound, ChartColumn, ChevronsUpDown, Container, FileSignature, Files, Headset, Layers, LayoutDashboard, ListChecks, LogOut, Mail, Megaphone, Monitor, PanelLeftClose, PanelLeftOpen, Route, Settings, ShieldCheck, TrendingUp, Truck, UserPlus, Users, UsersRound } from 'lucide-react';
 import type { Identity } from '@/lib/auth';
 import { brand } from '@/lib/brand';
 import { cn } from '@/lib/utils';
@@ -15,7 +15,7 @@ import { useToast } from './ui/toast';
 import { Tooltip } from './ui/tooltip';
 import { useGuardedLink, useShell } from './shell-context';
 
-const icons: Record<string, typeof LayoutDashboard> = { dashboard: LayoutDashboard, safetyhome: LayoutDashboard, reports: ChartColumn, onboarding: UserPlus, invitations: Mail, applications: Files, documents: FileSignature, teams: UsersRound, myteam: UsersRound, dispatchers: Headset, promotions: TrendingUp, drivers: Truck, teamdrivers: Truck, announcements: Megaphone, teamannouncements: Megaphone, dispatchdrivers: Truck, consents: FileSignature, expiring: CalendarClock, trucks: Container, units: Container, it: Monitor, lists: ListChecks, users: Users, staffsecurity: ShieldCheck, systemhealth: Activity, accountsregister: KeyRound, settings: Settings, security: ShieldCheck,
+const icons: Record<string, typeof LayoutDashboard> = { dashboard: LayoutDashboard, safetyhome: LayoutDashboard, reports: ChartColumn, onboarding: UserPlus, invitations: Mail, applications: Files, documents: FileSignature, teams: UsersRound, myteam: UsersRound, dispatchers: Headset, promotions: TrendingUp, drivers: Truck, teamdrivers: Truck, announcements: Megaphone, teamannouncements: Megaphone, dispatchdrivers: Truck, loadrecovery: Route, consents: FileSignature, expiring: CalendarClock, trucks: Container, units: Container, it: Monitor, lists: ListChecks, users: Users, staffsecurity: ShieldCheck, systemhealth: Activity, accountsregister: KeyRound, settings: Settings, security: ShieldCheck,
   // View-only access (section 39): the same icons as each department's own pages.
   viewteams: UsersRound, viewdispatchers: Headset, viewdispatchdrivers: Truck, viewdrivers: Truck, viewunits: Container, viewexpiring: CalendarClock };
 const wide = '(min-width: 1280px)';
@@ -32,16 +32,16 @@ function useWide() {
 export function Sidebar({ identity, counts, drawer = false, collapsed = false, onToggle, onNavigate }: {
   identity: Identity; counts: Record<string, number>; drawer?: boolean; collapsed?: boolean; onToggle?: () => void; onNavigate?: () => void;
 }) {
-  const pathname = usePathname();
   const router = useRouter();
   const toast = useToast();
-  const { mayLeave } = useShell();
+  // The page behind an open window, as in the breadcrumbs: its address can belong to another item.
+  const { mayLeave, page } = useShell();
   const guarded = useGuardedLink();
   const { signOut, pending, error } = useSignOut();
   const isWide = useWide();
   const railNow = !drawer && (collapsed || !isWide);
   useEffect(() => { if (error) toast({ tone: 'danger', title: error }); }, [error, toast]);
-  const activeHref = activeNavigationItem(identity.navigation, pathname)?.href;
+  const activeHref = activeNavigationItem(identity.navigation, page)?.href;
   const security = identity.navigation.find(item => item.key === 'security');
   const name = `${identity.user.firstName} ${identity.user.lastName}`;
   // Classes for the rail: hidden visually (not from screen readers) on the desktop when narrow or collapsed.

@@ -6,9 +6,11 @@ import { readFileSync } from 'node:fs';
 import type { z } from 'zod';
 import { announcementDetailSchema, announcementListSchema, announcementOptionsSchema, dispatchDriverListSchema, dispatchDriverOptionsSchema, identitySchema, invitationListSchema, loadBoardAccountsSchema,
   existingOptionsSchema, managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, returningStatusSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
-  itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, securityHistorySchema, waysInSchema, needsYouJobsSchema, systemHealthSchema, accountsRegisterSchema, itTargetsSchema, itCoverSchema,
+  itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, securityHistorySchema, waysInSchema, needsYouJobsSchema, systemHealthSchema, accountsNeedYouSchema, accountsRegisterSchema, registerSaysSchema, turningOffSchema, itTargetsSchema, itCoverSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
+import type { Calculation, Estimate, RecoveryDetail } from '@/features/load-recovery/types';
+import { loadRecoveryDetailSchema, loadRecoveryListSchema, loadRecoveryListsSchema, loadRecoveryDetailsSchema, loadRecoveryOptionsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
 import type { SecurityHistory, StaffSecurity } from '../lib/api-schemas.ts';
 import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema, rcCheckSchema, rcCompareSchema, rcConnectionSchema, rcConnectionsSchema, rcStatusSchema } from '../lib/api-schemas.ts';
@@ -17,9 +19,10 @@ import { taskHref } from '../features/it/task-href.ts';
 import { demoResponse } from './router.ts';
 import { DEMO_HISTORY_TABS } from './security.ts';
 import { lockOf } from '../features/users/lock-words.ts';
+import { peopleEntries, peopleFound } from '../features/it/people-words.ts';
 import { peopleFilters, peopleShown } from '../features/users/people-list.ts';
 import { HELP_ID } from './it.ts';
-import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
+import { CEDAR, DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
 
 async function read(path: string, role = 'SYSTEM_ADMIN') {
   const response = await demoResponse('GET', path, role);
@@ -104,6 +107,13 @@ describe('live demo records', () => {
     for (const person of PEOPLE) valid(memberProfileSchema, await read(`dispatch/members/${person.id}`), `profile of ${person.firstName}`);
     valid(paperworkSchema, await read('dispatch/paperwork'), 'paperwork');
     valid(existingOptionsSchema, await read('dispatch/existing/options'), 'add one person options');
+    // Section 100: a file with an MC the lists don't have asks what it means; once chosen, the row is added and the wrong date is left out.
+    const upload = async (path: string, mc: string) => (await demoResponse('POST', path, 'DISPATCHER_MANAGER', JSON.stringify({ rows: [{ row: 2, firstName: 'Casey', lastName: 'Example', mc }, { row: 3, firstName: 'Riley', lastName: 'Example', startedOn: 'soon' }] }))).json();
+    const checked = await upload('dispatch/existing/check', 'Northwind Frieght');
+    assert.deepEqual(checked.counts, { ready: 0, choice: 1, problem: 1, already: 0 });
+    assert.deepEqual(checked.choices, [{ field: 'mc', text: 'Northwind Frieght', rows: [2] }]);
+    const added = await upload('dispatch/existing/add', 'Northwind Freight');
+    assert.equal(added.added, 1); assert.deepEqual(added.left.map((row: { row: number }) => row.row), [3]);
     valid(promotionListSchema, await read('dispatch/promotions'), 'promotions');
     valid(dispatchDriverListSchema, await read('dispatch/drivers'), 'drivers');
     valid(dispatchDriverOptionsSchema, await read('dispatch/drivers/options'), 'driver options');
@@ -263,7 +273,7 @@ describe('live demo records', () => {
     const register = async (role: string) => accountsRegisterSchema.parse(await read('accounts-register', role)), { accounts: listed, seats, canOpenMember } = await register('IT_SPECIALIST');
     for (const reason of ['ON_REMOVAL', 'NOT_ON_REMOVAL', 'MISSED_BY_REMOVAL', 'NO_REMOVAL', 'USED_HERE', 'NO_OWNER', 'CLOSED_BY_REMOVAL', 'CHECKED', 'CLOSED_ELSEWHERE', 'KEPT_FOR', 'KEPT_OPEN']) assert.ok(listed.some(account => account.reason === reason), reason);
     for (const { removalId } of [...listed, ...seats]) if (removalId) valid(itRemovalSchema, await read(`it/removals/${removalId}`), 'the open removal');
-    // Record as closed is offered on a leaver's open account that no open removal lists and nobody here uses, as the API does.
+    // Confirm it’s off is offered on a leaver's open account that no open removal lists and nobody here uses, as the API does.
     for (const account of listed) assert.equal(!!account.closing, account.state === 'LEFT_OPEN' && !account.users.length && account.reason !== 'ON_REMOVAL', account.value);
     // Slice 3: a number two people hold for each place it is corrected, and the setup opens and is that person's.
     for (const fix of ['SETUP', 'RECORD', 'OTHER_COMPANY', 'IT']) assert.ok(listed.some(account => account.heldBy?.fix === fix && account.heldBy.people.length), fix);
@@ -274,6 +284,52 @@ describe('live demo records', () => {
     valid(googleStatusSchema, await read('auth/google'), 'Sign in with Google status');
     valid(googleSetupSchema, await read('auth/google/setup'), 'Linking Google while setting up');
     valid(googleCompareSchema, await read('google/compare'), 'Compared with Google');
+    // Section 99, read as the page reads it: an account whose key was refused, with its last good read, and an account under another main address.
+    const inGoogle = googleCompareSchema.parse(await read('google/compare'));
+    assert.deepEqual(inGoogle.accounts?.filter(account => account.paused).map(account => [account.paused, !!account.lastGoodReadAt]), [['NEEDS_KEY', true]]);
+    assert.ok(inGoogle.rows.some(row => row.google?.main));
+    // Slice 2: the register with what both say: a row of every kind, each red one also red on its compare page, and the demo's own names for everything it links to.
+    for (const role of ['IT_SPECIALIST', 'SYSTEM_ADMIN']) {
+      const { says, ...list } = registerSaysSchema.parse(await read('accounts-register/says', role)), by = new Map(says.lines.map(line => [line.id, line]));
+      assert.deepEqual(says.lists.map(entry => entry.key), ['STILL_ON', 'BY_HAND', 'FIX']);
+      for (const state of ['ON', 'OFF', 'SUSPENDED', 'DISABLED', 'SOMEONE_ELSE']) assert.ok(says.lines.some(line => line.state === state), state);
+      assert.ok(says.lines.some(line => line.known) && says.lines.some(line => line.openAt) && says.lines.some(line => line.read?.ownUser) && says.lines.some(line => line.read?.signedInAfter) && says.lines.some(line => line.read?.since));
+      // Close the record: its window says how the read found it.
+      const closes = says.lines.find(line => line.button === 'CLOSE_RECORD')!, own = list.accounts.find(account => `${account.kind}:${account.value}` === closes.id)!;
+      assert.deepEqual(own.closing!.values.filter(value => value.value === own.value).map(value => [value.read, value.state]), [['OFF', 'SUSPENDED']]);
+      const inRc = rcCompareSchema.parse(await read('ringcentral/compare', role)), red = inGoogle.rows.filter(row => row.kind === 'LEFT_ACTIVE').length + inRc.rows.filter(row => row.kind === 'LEFT_ENABLED').length;
+      assert.equal(says.lists[0].rows.length, red); assert.equal(says.counts.stillOn + says.counts.marked, red);
+      // Slice 8: one of someone who hasn't left yet, two replaced and on (Matching there; one listed in Records to correct, one IT keeps on), one replaced and off, and a sign-in with a leaver's email.
+      assert.equal(says.counts.leaving, 1); assert.deepEqual(list.accounts.filter(account => account.aside).map(account => { const line = by.get(`${account.kind}:${account.kind === 'EMAIL' ? account.value : account.value.replace(/\D/g, '')}`)!; return [account.aside!.why, line.state, line.list]; }).sort(), [['REPLACED', 'ON', null], ['REPLACED', 'ON', 'FIX'], ['REPLACED', 'SUSPENDED', null], ['TURNED_OFF', 'ON', 'STILL_ON']]);
+      assert.deepEqual(inRc.rows.filter(row => row.aside).map(row => [row.kind, row.aside, !!row.known]), [['MATCHING', 'REPLACED', false], ['MATCHING', 'REPLACED', true]]);
+      // Slice 9: Keep it on is offered with what it sends back, and taken back only on the kept one, which says why.
+      assert.deepEqual(says.lines.filter(line => line.menu.some(key => key.endsWith('KEEP_ON') || key === 'NOT_KEPT_ON')).map(line => [line.menu[0], !!line.keep, !!line.known?.at, line.list]), [['KEEP_ON', true, false, 'FIX'], ['NOT_KEPT_ON', false, true, null]]);
+      assert.ok(says.signIns!.length === 1 && says.lists[2].rows.some(row => row.id === says.signIns![0].id));
+      const ids = new Set([...list.accounts.map(account => `${account.kind}:${account.kind === 'EMAIL' ? account.value : account.value.replace(/\D/g, '').slice(-10)}`), ...says.extras.map(extra => extra.id), ...list.seats.map(seat => seat.id), ...list.boards.map(board => board.id)]);
+      for (const row of says.lists.flatMap(entry => entry.rows)) assert.ok(ids.has(row.id), row.id);
+      for (const id of says.lists[1].rows.filter(row => row.type === 'ACCOUNT').map(row => row.id)) assert.ok(by.get(id)?.unread, id);
+      assert.equal(list.canOpenMember, role === 'SYSTEM_ADMIN');
+      // Slice 5: these three are optional for an older API, so the schema alone would let a broken one pass.
+      // Slice 6: every name on the register opens a window, someone who left, a support and an open setup among them.
+      const people = new Map(says.people!.map(one => [one.memberId, one])), named = [...list.accounts.flatMap(account => [...account.holders, ...account.users, ...(account.keptFor ?? [])]), ...list.seats, ...says.extras];
+      for (const one of named) assert.ok(people.has(one.memberId!), one.name);
+      // Slice 7: everyone working here, two of them with an email or number to record.
+      const tab = peopleFound(peopleEntries(list, says), says, '', 'all'); assert.equal(tab.missing.length, 2); assert.ok(tab.all.length > tab.missing.length && tab.all.every(entry => entry.email || entry.person.missing!.includes('EMAIL') || entry.person.setupId));
+      // What the API says is missing is exactly what the row can't show.
+      for (const { person: one, ...row } of tab.all) if (one.status !== 'LEFT' && !one.setupId) assert.deepEqual([!row.email, !row.number && one.position === 'DISPATCHER'], [one.missing!.includes('EMAIL'), one.missing!.includes('NUMBER')], one.name);
+      assert.ok(says.people!.some(one => one.leftOn && one.removalId) && says.people!.some(one => one.position === 'SUPPORT' && one.company) && says.people!.some(one => one.setupId));
+      const { companies, places, outside } = says; assert.ok(companies && places && outside);
+      const keys = new Set(companies.map(company => company.key));
+      for (const key of [...places.flatMap(place => place.companies), ...outside.map(one => one.company), ...says.people!.flatMap(one => one.companyKey ?? [])]) assert.ok(keys.has(key), key);
+      assert.ok(places.some(place => place.extension) && places.some(place => !place.companies.length) && outside.some(one => one.former));
+      for (const place of places) assert.ok(ids.has(place.id), place.id);
+      const notHere = (rows: { kind: string; known: unknown }[]) => rows.filter(row => row.kind === 'NOBODY_HERE' && !row.known).length, open = (service: string) => outside.filter(one => one.service === service && !one.known).length;
+      assert.deepEqual([open('GOOGLE'), open('RINGCENTRAL')], [notHere(inGoogle.rows), notHere(inRc.rows)]);
+    }
+    // Slice 3: what the window before checks go off says, for each connection: names, and no count the register doesn't have.
+    const asked = async (path: string) => turningOffSchema.parse(await read(`accounts-register/turning-off/${path}`, 'SYSTEM_ADMIN'));
+    const bluebird = inGoogle.accounts!.find(one => one.mcName?.startsWith('Bluebird'))!.key, northwind = rcCompareSchema.parse(await read('ringcentral/compare', 'SYSTEM_ADMIN')).accounts!.find(one => one.mcName.startsWith('Northwind'))!.key;
+    for (const path of ['google/main/checks', `google/${bluebird}/checks`, `google/${bluebird}/remove`, `ringcentral/${northwind}/checks`, `ringcentral/${northwind}/remove`]) { const told = await asked(path); assert.ok(told.counts.stillOn > 0 && told.stillOn.every(row => row.people[0]?.name), path); assert.ok(told.counts.byHand <= told.counts.stillOn + told.counts.off + told.counts.someoneElse, path); }
     const queue = await read('it/tasks?view=all&signIns=1&leave=1&accounts=1&seats=1') as { items: { kind: string; id: string }[] };
     for (const item of queue.items) {
       const kind = item.kind === 'SETUP' ? 'setup' : item.kind === 'REMOVAL' ? 'removal' : item.kind === 'SUSPEND' || item.kind === 'RESTORE' ? 'leave' : null;
@@ -305,6 +361,9 @@ describe('live demo records', () => {
     // Slice 3: a row of every kind, and the count IT's home shows.
     const compared = await read('ringcentral/compare') as { rows: { kind: string }[] };
     valid(rcCompareSchema, compared, 'Compared with RingCentral'); valid(rcStatusSchema, await read('ringcentral/status'), 'RingCentral status');
+    // Section 99 slice 4: both new rows on IT's home, and RingCentral's as its page counts it.
+    const home = accountsNeedYouSchema.parse(await read('accounts-register/needs-you')); assert.ok(home.google > 0 && home.byHand > 0); assert.equal(home.ringcentral, rcStatusSchema.parse(await read('ringcentral/status')).leftEnabled);
+    assert.equal(rcCompareSchema.parse(compared).rows.filter(row => row.ownUser).length, 1);
     assert.deepEqual([...new Set(compared.rows.map(row => row.kind))].sort(), ['DISABLED_WORKING', 'EXT_DIFFERS', 'LEFT_ENABLED', 'MATCHING', 'NOBODY_HERE', 'NOT_CHECKED', 'NOT_IN_RC', 'NOT_RECORDED', 'ON_OTHER_USER', 'TWO_ACCOUNTS']);
     assert.equal((await demoResponse('GET', 'ringcentral/compare', 'GENERAL_MANAGER')).status, 403);
     // Section 75: other MCs' own Google accounts, each with its page.
@@ -317,6 +376,68 @@ describe('live demo records', () => {
     valid(helpSettingsSchema, await read('settings/help'), 'help settings');
     for (const path of ['telegram/groups', 'users', 'settings/security', 'retention', 'retention/due', 'retention/runs']) assert.equal((await demoResponse('GET', path, 'SYSTEM_ADMIN')).status, 200, path);
     assert.equal((await demoResponse('GET', 'it/tasks', 'DISPATCHER_MANAGER')).status, 403);
+  });
+  it('reads every Load recovery answer with its page’s schema, for its own roles only', async () => {
+    for (const role of ['RECOVERY_MANAGER', 'SYSTEM_ADMIN', 'GENERAL_MANAGER']) {
+      valid(loadRecoveryOptionsSchema, await read('load-recoveries/options', role), 'options');
+      const list = loadRecoveryListSchema.parse(await read('load-recoveries?status=ALL', role));
+      assert.deepEqual([...new Set(list.items.map(item => item.status))].sort(), ['AMOUNTS', 'FINDING', 'FINISHED', 'NEW', 'NOT_NEEDED', 'ON_THE_WAY']);
+      for (const item of list.items) valid(loadRecoveryDetailSchema, await read(`load-recoveries/${item.id}`, role), item.numberLabel);
+      // An older API has no receipts, and ones that can't be read leave the page without them.
+      const one = await read(`load-recoveries/${list.items[0].id}`, role) as Record<string, unknown>, { receipts, ...older } = one;
+      assert.ok(receipts); assert.equal(loadRecoveryDetailSchema.parse(older).receipts, undefined); assert.equal(loadRecoveryDetailSchema.parse({ ...older, receipts: { items: 'x' } }).receipts, null);
+      // Every receipt is on one of its costs, opens, and is for these roles only.
+      const kept = (await Promise.all(list.items.map(async item => ((await read(`load-recoveries/${item.id}`, role)) as RecoveryDetail).receipts!.items.filter(one => !one.clearedAt).map(one => `load-recoveries/${item.id}/receipts/${one.id}/file`)))).flat();
+      assert.ok(kept.length > 3); for (const path of kept) { const file = await demoResponse('GET', path, role); assert.deepEqual([file.status, file.headers.get('content-type')], [200, 'application/pdf']); assert.equal((await demoResponse('GET', path, 'DISPATCHER_MANAGER')).status, 403); }
+      for (const item of list.items) assert.equal((await demoResponse('POST', `load-recoveries/${item.id}/amounts/calculate`, role, '{}')).status, 200, item.numberLabel);
+      assert.equal((await demoResponse('GET', 'access/loadrecovery', role)).status, 200, role);
+    }
+    for (const role of ['IT_SPECIALIST', 'INSURANCE_CLAIMS_MANAGER']) for (const path of ['load-recoveries', 'access/loadrecovery']) assert.equal((await demoResponse('GET', path, role)).status, 403, `${path} as ${role}`);
+    const check = async (body: object) => await (await demoResponse('POST', 'load-recoveries/check', 'RECOVERY_MANAGER', JSON.stringify(body))).json() as { busy: { numberLabel: string }[] };
+    assert.deepEqual((await check({ truckNumber: '#112' })).busy.map(item => item.numberLabel), ['LR-0014']);
+    // The driver who has a load is busy too, and a dialog's amounts are the example's own.
+    assert.deepEqual((await check({ driverName: 'Drew Patel' })).busy.map(item => item.numberLabel), ['LR-0013']);
+    const finding = loadRecoveryListSchema.parse(await read('load-recoveries', 'RECOVERY_MANAGER')).items.find(item => item.numberLabel === 'LR-0014');
+    // Estimate miles: every split is of the miles that load has left, or of its whole trip, and fills in the pay for them.
+    const post = async (path: string, body: object) => await (await demoResponse('POST', `load-recoveries/${path}`, 'RECOVERY_MANAGER', JSON.stringify(body))).json();
+    for (const item of loadRecoveryListSchema.parse(await read('load-recoveries', 'RECOVERY_MANAGER')).items) {
+      const page = loadRecoveryDetailSchema.parse(await read(`load-recoveries/${item.id}`, 'RECOVERY_MANAGER')) as unknown as RecoveryDetail, { given, offer, recovery } = page;
+      // A route that can't be read is only left out, so the demo's own are named: each line begins where the one before it ends.
+      assert.deepEqual(page.route?.legs.map(leg => leg.stop), { 14: ['Lincoln, NE'], 16: ['Lincoln, NE', 'Des Moines, IA'], 18: ['Lincoln, NE'] }[recovery.number], item.numberLabel);
+      if (page.route) { // A line that can't be drawn, or an older API, leaves the page without its map.
+        const raw = await read(`load-recoveries/${item.id}`, 'RECOVERY_MANAGER') as Record<string, unknown> & { route: { left: object } };
+        for (const route of [{ ...raw.route, left: { ...raw.route.left, line: [[1, 2]] } }, undefined]) { const left = loadRecoveryDetailSchema.parse({ ...raw, route }); assert.ok(!left.route && left.recovery); }
+      }
+      if (page.route) assert.deepEqual([...page.route.legs.slice(1), page.route.left].map(next => next.line[0]), page.route.legs.map(leg => leg.line.at(-1)), item.numberLabel);
+      if (recovery.status === 'FINDING') {
+        const made = await post(`${item.id}/estimates`, { about: 'EMPTY', place: 'Omaha, NE' }) as Estimate; assert.deepEqual([made.from, made.stop, made.to], ['Omaha, NE', null, recovery.stoppedAt]);
+      }
+      if (recovery.status !== 'ON_THE_WAY') continue;
+      const made = await post(`${item.id}/estimates`, { about: 'STOP', stoppedAt: 'Joplin, MO' }) as Estimate; assert.deepEqual([made.from, made.stop, made.to], [recovery.stoppedAt, 'Joplin, MO', recovery.deliversTo], item.numberLabel);
+      const { split } = await post(`${item.id}/calculate`, { estimateId: made.id, about: 'STOP' }) as Calculation; assert.ok(split && offer, item.numberLabel);
+      assert.deepEqual([split.total, split.driven + split.left, split.mapMiles], [offer.milesLeft, offer.milesLeft, made.drivenMiles + made.leftMiles], item.numberLabel);
+      if (given) assert.equal((await post(`${item.id}/calculate`, { pay: String(given.agreedCents! / 100), miles: String(split.miles) }) as Calculation).partCents, Math.round(given.agreedCents! * split.driven / offer.milesLeft), item.numberLabel);
+    }
+    assert.deepEqual(await (await demoResponse('POST', `load-recoveries/${finding?.id}/calculate`, 'RECOVERY_MANAGER', JSON.stringify({ pay: '$3,000.00', emptyMiles: '80', emptyRate: '$5.00' }))).json(), { split: null, offer: { milesLeft: 500, payCents: 250_000, perMileCents: 500 }, milesLeft: 500, extraCents: 50_000, emptyCents: 40_000, partCents: null, keepsCents: null, driverCents: null });
+  });
+  it('answers Load recovery’s readers without amounts, phones or who was asked, and a team lead only their team’s', async () => {
+    const counts: Record<string, number> = {};
+    for (const role of ['DISPATCHER_MANAGER', 'TEAM_LEAD', 'SAFETY_MANAGER', 'SAFETY_STAFF']) {
+      valid(loadRecoveryOptionsSchema, await read('load-recoveries/options', role), 'options');
+      const list = loadRecoveryListsSchema.parse(await read('load-recoveries?status=ALL', role)); assert.ok('reader' in list); counts[role] = list.total;
+      if (!role.startsWith('SAFETY_')) assert.doesNotMatch(JSON.stringify(list), /problemReason|firstStopReason|HOURS/, role);
+      for (const item of list.items) {
+        const page = loadRecoveryDetailsSchema.parse(await read(`load-recoveries/${item.id}`, role)); assert.ok('reader' in page);
+        assert.doesNotMatch(JSON.stringify(page), /Cents|555-01|exactPlace|"phone|wholeMiles|Hotel|Medical|cancelled/, item.numberLabel);
+        if (!role.startsWith('SAFETY_')) assert.doesNotMatch(JSON.stringify(page), /problemReason|firstStopReason|HOURS|safetyOk/, item.numberLabel);
+        assert.ok(page.events.every(event => !/AMOUNTS|BROKER|APPROVED|REOPENED|TOLD|ASKED|ANSWER|PRICE/.test(event.kind)));
+      }
+      assert.equal((await demoResponse('GET', 'access/loadrecovery', role)).status, 200, role);
+    }
+    assert.ok(counts.TEAM_LEAD > 0 && counts.TEAM_LEAD < counts.DISPATCHER_MANAGER); assert.equal(counts.SAFETY_MANAGER, counts.DISPATCHER_MANAGER);
+    const check = async (role: string, over: object = {}) => (await demoResponse('POST', 'load-recoveries/check', role, JSON.stringify({ driverName: 'Kai Lund', truckNumber: '61', loadNumber: '90455', mcId: CEDAR.id, ...over }))).json();
+    assert.deepEqual(await check('DISPATCHER_MANAGER'), { reported: [{ id: uid(40, 12), numberLabel: 'LR-0012' }], busy: [], elsewhere: false });
+    assert.deepEqual(await check('TEAM_LEAD', { dispatcherId: uid(5, 1) }), { reported: [], busy: [], elsewhere: true });
   });
   it('reads every Insurance answer with its page’s schema, for the claims roles only', async () => {
     for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'INSURANCE_CLAIMS_MANAGER']) {

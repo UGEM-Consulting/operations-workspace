@@ -6,8 +6,8 @@ import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
 import { keptAccounts } from './other-emails';
 
 /**
- * Section 87, slice 2: Record as closed on the Accounts register. IT checked an account of someone who left in Google or RingCentral
- * and says it is closed; nothing changes there. A manager's record, an IT setup or a hand-over is answered by account_closures; an
+ * Section 87, slice 2: Confirm it's off on the Accounts register (section 99; Record as closed before). IT checked an account of someone
+ * who left in Google or RingCentral and says it is off; nothing changes there. A manager's record, an IT setup or a hand-over is answered by account_closures; an
  * account at another company has its own Closed on the person's page, and the register closes that same record.
  */
 type Query = Pick<EntityManager, 'query'>;
@@ -50,8 +50,8 @@ export async function readCoverage(em: Query, mainDomain: string | null): Promis
 }
 const covers = (coverage: Coverage, kind: AccountKind, key: string) => kind === 'EMAIL' ? coverage.domains.has(key.slice(key.lastIndexOf('@') + 1)) : coverage.numbers.has(key);
 
-/** The people who left whose account nobody closed: what recording it as closed answers for. */
-const leavers = (account: Pick<Account, 'holders'>) => account.holders.filter(holder => holder.status === 'LEFT' && !holder.closed);
+/** The people who left whose account nobody closed: what recording it as closed answers for. Of an account closed already, everyone who left: IT answers again when a read that has ended saw it on since (section 99). */
+const leavers = (account: Pick<Account, 'holders' | 'state'>) => account.holders.filter(holder => holder.status === 'LEFT' && (!holder.closed || account.state === 'CLOSED'));
 /** Their open accounts at other companies that hold this email or number. */
 export const recordsOf = (account: Account, records: CompanyRecord[]) => {
   const people = new Set(leavers(account).map(holder => holder.memberId)), value = keyOf(account.kind, account.value);
@@ -59,7 +59,7 @@ export const recordsOf = (account: Account, records: CompanyRecord[]) => {
 };
 /** What the dialog named, as one hash: who left holding it, and what each of their accounts at other companies holds. */
 export function seenOf(account: Account, records: CompanyRecord[]): string {
-  return createHash('sha256').update(JSON.stringify([leavers(account).map(holder => holder.memberId).sort(), recordsOf(account, records).map(record => [record.id, record.email, record.number]).sort()])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([leavers(account).map(holder => holder.closed ? `${holder.memberId}:closed` : holder.memberId).sort(), recordsOf(account, records).map(record => [record.id, record.email, record.number]).sort()])).digest('hex');
 }
 /**
  * Closing their accounts at other companies answers for everyone who left holding it, so there is no answer of the register's own to
@@ -74,22 +74,23 @@ export function onlyElsewhere(account: Account, records: CompanyRecord[]) {
 }
 
 const list = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
-/** Why it can't be recorded as closed now, in the words of the 409; null when it can. The one rule for the button and the save. */
-export function closeRefusal(account: Account | undefined, records: CompanyRecord[]): string | null {
+/** Why it can't be confirmed as off now, in the words of the 409; null when it can. The one rule for the button and the save. recordOnly: Close the record (section 99), in its own words. */
+export function closeRefusal(account: Account | undefined, records: CompanyRecord[], recordOnly = false): string | null {
   if (!account) return CHANGED;
+  const so = recordOnly ? 'so its record can’t be closed.' : 'so it can’t be confirmed as off.';
   const here = account.holders.filter(holder => holder.status !== 'LEFT').map(holder => holder.name);
-  if (here.length) return `${list(here)} ${here.length > 1 ? 'hold' : 'holds'} this now, so it can’t be recorded as closed.`;
+  if (here.length) return `${list(here)} ${here.length > 1 ? 'hold' : 'holds'} this now, ${so}`;
   const listed = account.holders.find(holder => holder.open && holder.removalId);
   if (listed) return `This is on ${listed.name}’s open removal. Finish it there.`;
   const users = account.users.map(user => user.name);
-  if (users.length) return `${list(users)} ${users.length > 1 ? 'use' : 'uses'} this now, so it can’t be recorded as closed.`;
+  if (users.length) return `${list(users)} ${users.length > 1 ? 'use' : 'uses'} this now, ${so}`;
   // Closing the row closes the whole account at another company, so also not from its number's row.
   const kept = recordsOf(account, records).find(record => record.keptFor.length);
-  if (kept) return `IT kept ${kept.email} open for ${list(kept.keptFor)}, so this can’t be recorded as closed.`;
+  if (kept) return `IT kept ${kept.email} open for ${list(kept.keptFor)}, ${so}`;
   return leavers(account).length ? null : CHANGED;
 }
-export function checkCloseable(account: Account | undefined, records: CompanyRecord[], seen: string): Account {
-  const refusal = closeRefusal(account, records);
+export function checkCloseable(account: Account | undefined, records: CompanyRecord[], seen: string, recordOnly = false): Account {
+  const refusal = closeRefusal(account, records, recordOnly) ?? (recordOnly && account && !recordsOf(account, records).length ? CHANGED : null);
   if (refusal || !account) throw new ConflictException(refusal ?? CHANGED);
   if (seenOf(account, records) !== seen) throw new ConflictException(CHANGED);
   return account;
@@ -100,9 +101,9 @@ export function checkCloseable(account: Account | undefined, records: CompanyRec
  */
 export interface ClosingValue { kind: AccountKind; value: string; covered: boolean; here: string[]; seats: string[]; closes: boolean }
 export interface Closing { seen: string; note: boolean; values: ClosingValue[]; companies: { name: string; company: string }[] }
-/** What the row's Record as closed dialog needs; null when the row doesn't offer it. */
-export function closingOf(account: Account, accounts: Map<string, Account>, records: CompanyRecord[], coverage: Coverage, seats: Map<string, string[]>): Closing | null {
-  if (account.state !== 'LEFT_OPEN' || closeRefusal(account, records)) return null;
+/** What the row's Confirm it's off and Close the record windows need; null when the row doesn't offer it. again: also of a row closed already. */
+export function closingOf(account: Account, accounts: Map<string, Account>, records: CompanyRecord[], coverage: Coverage, seats: Map<string, string[]>, again = false): Closing | null {
+  if (!(account.state === 'LEFT_OPEN' || (again && account.state === 'CLOSED')) || closeRefusal(account, records)) return null;
   // The row itself is known by its key: the register passes a copy of the account, not the one in the map.
   const values = new Map<string, ClosingValue>(), mine = recordsOf(account, records), own = `${account.kind}:${keyOf(account.kind, account.value)}`;
   const add = (kind: AccountKind, value: string | null) => {
@@ -137,7 +138,7 @@ export async function saveClosure(em: Query, actorId: string, kind: AccountKind,
     DO UPDATE SET note = EXCLUDED.note, "checkedBy" = EXCLUDED."checkedBy", "checkedAt" = now(), version = account_closures.version + 1 RETURNING id, version`, [kind, key, note, actorId]) as { id: string; version: number }[];
   await closureEvent(em, row.id, actorId, row.version > 1 ? 'UPDATED' : 'CREATED', kind);
 }
-/** Takes an answer back: by id and version (Not closed), or by value (a company mailbox replaces it). False when it isn't that one any more. */
+/** Takes an answer back: by id and version (It isn't off), or by value (a company mailbox replaces it). False when it isn't that one any more. */
 export async function removeClosure(em: Query, actorId: string, which: { id: string; version: number } | { kind: AccountKind; key: string }): Promise<boolean> {
   const [rows] = await ('id' in which ? em.query(`DELETE FROM account_closures WHERE id = $1 AND version = $2 RETURNING id, kind`, [which.id, which.version])
     : em.query(`DELETE FROM account_closures WHERE kind = $1 AND "valueKey" = $2 RETURNING id, kind`, [which.kind, which.key])) as [{ id: string; kind: AccountKind }[], number];
