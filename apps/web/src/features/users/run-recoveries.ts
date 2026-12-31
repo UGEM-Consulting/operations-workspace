@@ -13,16 +13,17 @@ export const recoveryGives = (role: string) => [...(role === 'TEAM_LEAD' ? ['See
 export interface RecoveryTick { /** The account as it is saved; null for a new one. */ saved: { firstName: string; role: string; status: string; runs: boolean; twoStep: boolean; openRecoveries: number } | null; role: string; status: string; on: boolean; /** Also view says the same about two-step verification. */ views: boolean }
 /** The line under the tick, or in its place for a role that can't have it. Empty when there is nothing to say. */
 export function recoveryWords({ saved, role, status, on, views }: RecoveryTick, roleLabel: (role: string) => string): string {
-  const name = saved?.firstName ?? '', had = !!saved?.runs, open = saved?.openRecoveries ?? 0;
-  const named = open ? ` ${name} is still named on ${open === 1 ? '1 open recovery' : `${open} open recoveries`}. Ask another recovery manager to press Become its recovery manager on ${open === 1 ? 'it' : 'each'}.` : '';
+  const name = saved?.firstName ?? '', had = !!saved?.runs || saved?.role === 'RECOVERY_MANAGER', open = saved?.openRecoveries ?? 0;
+  const named = open ? ` ${name} is still named on ${open === 1 ? '1 open recovery' : `${open} open recoveries`}. Another recovery manager, the GM or an administrator can press Become its recovery manager on ${open === 1 ? 'it' : 'each'}.` : '';
+  if (had && status === 'INACTIVE' && saved?.status === 'ACTIVE' && (INCLUDED.includes(role) || CAN_ALSO_RUN.includes(role))) return `When you save, ${name} can’t sign in.${named}`;
   if (INCLUDED.includes(role)) return saved?.role === role || !saved && role !== 'RECOVERY_MANAGER' ? '' : 'Load recovery is included in this role.';
   if (!CAN_ALSO_RUN.includes(role)) return had ? `${name} will no longer run load recoveries.${named}` : '';
-  if (had && status === 'INACTIVE' && saved?.status === 'ACTIVE') return `When you save, ${name} can’t sign in.${named}`;
   // "a team lead", "a Safety Manager": the department's name keeps its capital.
   const label = roleLabel(role), called = DISPATCH.includes(role) ? label[0].toLowerCase() + label.slice(1) : label;
   if (had && !on) return `When you save, Load recovery shows ${name} only what a ${called} sees.${named}`;
   if (!on || views) return '';
   return `Two-step verification is required for this. ${!saved ? 'They set it up when they first sign in.' : saved.twoStep ? `${name} already uses it.`
+    : status === 'INACTIVE' ? `${name} sets it up at the next sign-in, once the account is active.`
     : had ? `${name} sets it up at the next sign-in.` : `After you save, ${name} is asked to sign in again and set it up.`}`;
 }
 /** The role filter: Recovery manager finds whoever does that work, by role or by the tick. */

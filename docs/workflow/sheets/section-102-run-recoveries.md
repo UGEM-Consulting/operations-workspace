@@ -41,7 +41,7 @@ Off (as now) → on → off.
 | just ticked, no two-step yet | "Two-step verification is required for this. After you save, Taylor is asked to sign in again and set it up." |
 | ticked, two-step on | "Two-step verification is required for this. Taylor already uses it." |
 | Add staff member | "Two-step verification is required for this. They set it up when they first sign in." |
-| a saved tick taken off, or Inactive chosen | "When you save, Load recovery shows Taylor only what a team lead sees." (Inactive: "When you save, Taylor can't sign in.") With open recoveries: "Taylor is still named on 2 open recoveries. Ask another recovery manager to press Become its recovery manager on each." |
+| a saved tick taken off, or Inactive chosen | "When you save, Load recovery shows Taylor only what a team lead sees." (Inactive: "When you save, Taylor can't sign in.") With open recoveries: "Taylor is still named on 2 open recoveries. Another recovery manager, the GM or an administrator can press Become its recovery manager on each." |
 | a role that can't have it | in the tick's place: "Taylor will no longer run load recoveries.", and the same line about open ones |
 | Recovery manager, GM or administrator chosen | "Load recovery is included in this role." |
 
@@ -86,24 +86,29 @@ Asked by the user Dec 31, 2026: "can we add view only option for others with tic
 |---|---|
 | IT specialist, Insurance and claims manager, View only | offered |
 | Dispatch manager, the Safety roles, Recovery manager | "Included in their role." |
-| Team lead | "Included in their role, for the loads of their team." To see every team's, they need "Can also run load recoveries" |
+| Team lead | "Included in their role." Under it, in normal text: "For the loads of their own team only. To see every team's, tick Can also run load recoveries." With that tick: "Every team's, because they can also run load recoveries." |
 | GM, administrators | not shown: they have everything |
 
-- **They see:** every recovery and its state; the load, MC, broker and dispatcher; the driver and truck; where it stopped; who has the load now and when it is due; the recovery manager; and the history's steps.
-- **They never see:** the price, pay or any amount, phones, the exact place, receipts, offers, the broker's answer, why a driver can't continue, or notes and reasons staff typed (the rule for all view-only access). **(default, confirm: amounts stay with those who run recoveries)**
+- **They see:** every recovery and its state; what went wrong, as one of the five kinds (it can be an accident or a police stop; for a driver only "Driver can't continue"); the load, MC, broker and dispatcher; the driver and truck; where it stopped; who has the load now and when it is due; the recovery manager; who reported it; and the history's steps.
+- **They never see:** the price, pay or any amount, phones, the exact place, receipts, offers or how many drivers were asked, the broker's answer, why a driver can't continue, or notes and reasons staff typed (the rule for all view-only access). **(default, confirm: amounts stay with those who run recoveries)**
 - **They can't** report a load, add a note or change anything: there is no such route for them. Someone who should report needs one of the roles that read recoveries today.
 - **Two-step verification** is required, as for every view-only tick. No alert goes to them, and the menu shows no number.
 - **Menu:** Load recovery under "Load recovery · view only".
+- **The window:** the box "Never part of view-only access" gets one line for load recovery. There is no files choice, and the API stores it as off.
+- **Staff accounts:** Also views shows one small label per department, on as many lines as it needs. It and Security history say "Load recovery".
+- **A recovery's page** ends with "You can look, not change" and Back to Load recovery. **An empty list** says "No open load recoveries. Loads show here when a driver can't deliver them.", never the report button's words.
 
-**How:** `ViewDepartment` gets LOAD_RECOVERY, checked by `requireView` on every request; two reading routes under view/, each answering an allowlist of its own; the readers' list and page shown without buttons. The tick is recorded as the others are, and taking it away works at once.
+**How:** `ViewDepartment` gets LOAD_RECOVERY, checked by `requireView` on every request; two reading routes under view/. The readers' service does the reading: its query is split from its role check, and the view service calls `requireView(LOAD_RECOVERY)` first, then keeps only the fields and steps named above, so a viewer never gets more than a reader and there is no second query. It leaves out `note`, `problemReason`, every stop's reason, the number of drivers asked, and the NOTE and NOTE_CLEARED steps; a change of only the pay or a phone doesn't show. `LOAD_RECOVERY_READERS` and the load-recoveries routes don't change. On the web the same two components take a view-only setting: links stay under view/, no buttons, no Note row, no options asked for. The tick is recorded as the others are, and taking it away works at once. A tick left from an earlier role counts for nothing in a role that includes it, Team lead too.
 
-**Refused:** the tick for a role that includes it, or for an administrator: 400, as for the other departments. Without the tick: 403, the usual page saying view-only access doesn't cover it.
+**Tests:** a marker text in every typed field, a shared and a private note, a phone and an amount: neither answer has any of them. With only this tick, load-recoveries, its report and its notes all answer 403.
+
+**Refused:** the tick for a role that includes it, or for an administrator: 400, as for the other departments. Without the tick: 403, the usual page, which says "You can read load recoveries, without amounts." and lists three or more departments properly.
 
 **Migration:** `staff_view_access` accepts one more department. Additive; the rollback refuses while anyone has it.
 
-**During the deploy:** an older API can't build the menu of someone who has the new tick, so they couldn't open the workspace: give it to nobody until /api/health answers with the new commit and the older API has stopped.
+**During the deploy:** the API goes first, then the web, which shows the tick only when the API says it knows it. Give it to nobody until both are live and administrators have reloaded Staff accounts: an older page takes the tick off when it saves that person. An API with slice 1 ignores a department it doesn't know. One from before slice 1 can't open the workspace for that person, or Staff accounts for any administrator: so if slice 1 and slice 2 reach production together, take the tick off everyone before putting an older release back.
 
-**Live demo:** the tick on the IT specialist, with the list and a recovery.
+**Live demo:** the tick on the IT specialist, with the list and a recovery (the menu item is a copy in demo/access.ts, and gives the visual check its first view-only pages).
 
 **Not included:** a second tick for the amounts; the route map; an export; reporting for these roles.
 

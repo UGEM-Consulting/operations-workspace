@@ -23,7 +23,7 @@ const OWN: Record<ViewDepartment, Role[]> = {
 export const ownsDepartment = (role: Role, department: ViewDepartment) => OWN[department]?.includes(role) ?? false;
 /**
  * Whether a stored grant gives this role anything here. One for a department this release doesn't know (a newer release gave it, and this one is
- * still answering or was put back) is left alone and gives nothing, instead of stopping the person's menu and every administrator's Staff accounts.
+ * still answering or was put back) is left alone, saving the account included, and gives nothing, instead of stopping the person's menu and every administrator's Staff accounts.
  */
 export const grantCounts = (role: Role, department: ViewDepartment) => VIEW_DEPARTMENTS.includes(department) && !ownsDepartment(role, department);
 /** The departments a role already works in, whose grants count for nothing (viewGrants and the two-step rule leave them out). */
@@ -58,12 +58,12 @@ export function checkedGrants(role: Role, requested: ViewGrant[]): ViewGrant[] {
 
 /** Replaces someone's grants; returns what changed, as field names for the security event (never more). */
 export async function saveGrants(q: Q, userId: string, actorId: string, grants: ViewGrant[]) {
-  const before: ViewGrant[] = await q.query(`SELECT department, "withFiles" FROM staff_view_access WHERE "userId" = $1 FOR UPDATE`, [userId]);
+  const before: ViewGrant[] = await q.query(`SELECT department, "withFiles" FROM staff_view_access WHERE "userId" = $1 AND department = ANY($2::varchar[]) FOR UPDATE`, [userId, VIEW_DEPARTMENTS]);
   const added = grants.filter(row => !before.some(old => old.department === row.department)).map(row => row.department);
   const removed = before.filter(old => !grants.some(row => row.department === old.department)).map(row => row.department);
   const files = grants.filter(row => before.some(old => old.department === row.department && old.withFiles !== row.withFiles)).map(row => row.department);
   if (!added.length && !removed.length && !files.length) return null;
-  await q.query(`DELETE FROM staff_view_access WHERE "userId" = $1 AND NOT (department = ANY($2::varchar[]))`, [userId, grants.map(row => row.department)]);
+  await q.query(`DELETE FROM staff_view_access WHERE "userId" = $1 AND department = ANY($2::varchar[])`, [userId, removed]);
   for (const row of grants) {
     await q.query(`INSERT INTO staff_view_access ("userId", department, "withFiles", "grantedBy") VALUES ($1, $2, $3, $4)
      ON CONFLICT ("userId", department) DO UPDATE SET "withFiles" = EXCLUDED."withFiles", "grantedBy" = CASE WHEN staff_view_access."withFiles" = EXCLUDED."withFiles" THEN staff_view_access."grantedBy" ELSE EXCLUDED."grantedBy" END,

@@ -129,7 +129,8 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
     if (emailFromRecord && !leadEmail) { setError('Record their company email on their dispatcher record first. A team lead signs in with it.'); return; }
     // Name-only edits keep sessions; email, role and status changes end them.
     // View-only departments go only to an API that knows them, so an older one still takes other edits.
-    const body: Record<string, unknown> = { ...(viewsKnown || grants.length ? { ...data, viewAccess: grants } : data), ...emergencyChoice, ...(runsKnown ? { runsLoadRecoveries: alsoRuns(role, runs) } : {}) };
+    // The tick goes only when it was changed here, so a page opened earlier never gives back one that was taken away.
+    const body: Record<string, unknown> = { ...(viewsKnown || grants.length ? { ...data, viewAccess: grants } : data), ...emergencyChoice, ...(runsKnown && (!editing || alsoRuns(role, runs) !== !!editing.runsLoadRecoveries) ? { runsLoadRecoveries: alsoRuns(role, runs) } : {}) };
     setError('');
     const change = told === undefined ? null : administratorChange(editing && { ...editing, record: linked(editing)?.name }, { firstName: named(body, 'firstName'), lastName: named(body, 'lastName'), email: named(body, 'email'), role, status, ...emergencyChoice,
       handOver: takerOptions.find(taker => taker.value === body.handOverTo)?.label,

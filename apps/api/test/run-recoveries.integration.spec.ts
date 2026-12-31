@@ -115,7 +115,9 @@ integration('Can also run load recoveries (disposable PostgreSQL)', () => {
   });
 
   it('turns a team lead’s pages into a recovery manager’s at once, for every team, and back again', async () => {
-    const id = await start();
+    const id = await start(), menu = async () => (await agents.lead.get('/api/workspace/counts').set(headers).expect(200)).body.navigation.loadrecovery;
+    await db.query(`UPDATE load_recoveries SET status = 'NEW' WHERE id = $1`, [id]); expect(await menu()).toBeUndefined(); await tick('lead'); expect(await menu()).toBe(1); await tick('lead', false); expect(await menu()).toBeUndefined();
+    await db.query(`UPDATE load_recoveries SET status = 'FINDING' WHERE id = $1`, [id]);
     // Another team's recovery: not theirs to read, and never a manager's action.
     expect((await lr('lead', 'get').expect(200)).body).toMatchObject({ reader: true, total: 0 }); await lr('lead', 'get', `/${id}`).expect(404);
     const refused = await lr('lead', 'post', `/${id}/manager`, { version: 1 }).expect(403); expect(refused.body.reason).toBe('NO_LONGER_RUNS_RECOVERIES');
@@ -153,6 +155,10 @@ integration('Can also run load recoveries (disposable PostgreSQL)', () => {
     await tick('lead'); await change('lead', { role: 'SAFETY_STAFF' }); expect(await saved('lead')).toBe(true);
     await change('lead', { role: 'IT_SPECIALIST' }); expect(await saved('lead')).toBe(false); expect((await changes('lead')).at(-1)).toEqual({ on: false, reason: 'role-changed' });
     await change('lead', { role: 'SAFETY_STAFF' }); expect(await saved('lead')).toBe(false);
+    // A role that can't have it, sent with the tick: nothing of the request is kept.
+    await tick('lead'); const before = await changes('lead');
+    expect((await change('lead', { role: 'IT_SPECIALIST', runsLoadRecoveries: true }, 400)).body.message).toContain('can’t also run load recoveries');
+    expect(await listed('lead')).toMatchObject({ role: 'SAFETY_STAFF', runsLoadRecoveries: true }); expect(await changes('lead')).toEqual(before);
   });
 
   it('goes when they stop leading, and IT turning them back on doesn’t give it back', async () => {
@@ -172,9 +178,25 @@ integration('Can also run load recoveries (disposable PostgreSQL)', () => {
     await complete('TURN_ON'); expect(await saved('lead')).toBe(false);
   });
 
+  it('goes when they stopped leading before or during a leave, whatever IT does later', async () => {
+    const away = { firstDay: day(), backOn: day(14), reason: 'Personal leave.', callsWhileAway: 'VOICEMAIL' };
+    // During it: the account is off already, so only IT turning it on can see it.
+    await tick('lead'); await member('on-leave', away); await leads(red, null); await member('on-leave/return', {}); await leads(red, leader);
+    await complete('TURN_ON'); expect(await saved('lead')).toBe(false); expect((await changes('lead')).at(-1)).toEqual({ on: false, reason: 'team-lead-again' });
+    // Before it, with IT's request to turn the account off still waiting.
+    await tick('lead'); await leads(red, null); await member('on-leave', away); expect(await saved('lead')).toBe(false); expect((await changes('lead')).at(-1)).toEqual({ on: false, reason: 'no-longer-team-lead' });
+    await member('on-leave/return', {}); await leads(red, leader); await complete('TURN_ON'); expect(await saved('lead')).toBe(false);
+  });
+
+  it.each([['with their account on', false], ['with their account turned off before', true]])('goes when they leave, %s', async (_, off) => {
+    await tick('lead'); if (off) await change('lead', { status: 'INACTIVE' });
+    await leads(red, null); await member('leave', { leftAt: day(), reason: 'Resigned for another job.' });
+    expect(await saved('lead')).toBe(false); expect((await changes('lead')).at(-1)).toEqual({ on: false, reason: 'member-left' });
+  });
+
   it('refuses to roll back while anyone has it, then rolls back and forward again', async () => {
     const names = migrationNames(db), mine = 'RunLoadRecoveries1794090000000', previous = names[names.indexOf(mine) - 1];
-    await tick('lead'); await undoTo(db, mine); await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back'); expect(await saved('lead')).toBe(true);
+    await tick('lead'); await change('lead', { status: 'INACTIVE' }); await undoTo(db, mine); await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back'); expect(await saved('lead')).toBe(true);
     await db.query('UPDATE users SET "runsLoadRecoveries" = false'); await undoTo(db, previous); expect(await latestApplied(db)).toBe(previous);
     await db.runMigrations(); expect(await latestApplied(db)).toBe(newestMigration(db)); expect(await saved('lead')).toBe(false);
   });

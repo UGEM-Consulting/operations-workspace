@@ -210,9 +210,9 @@ describe('live demo records', () => {
       for (const view of ['open', 'setup', 'signin', 'removal', 'scheduled', 'leave', 'accounts', 'seats', 'finished', 'all']) valid(itTasksSchema, await read(`it/tasks?view=${view}&signIns=1&leave=1&accounts=1&seats=1`, role), `IT tasks ${view} as ${role}`);
       const all = await read('it/tasks?view=all', role) as { items: { kind: string; id: string; completedAt: string | null }[] };
       assert.ok(all.items.length >= 6);
-      // Team lead sign-ins have no page of their own (task-href.ts): one waits and one is done, so the board shows both.
+      // Team lead sign-ins have no page of their own (task-href.ts): two wait (one to turn off, section 102) and one is done, so the board shows both.
       const signIns = all.items.filter(item => item.kind === 'SIGN_IN');
-      assert.deepEqual(signIns.map(item => !!item.completedAt).sort(), [false, true]);
+      assert.deepEqual(signIns.map(item => !!item.completedAt).sort(), [false, false, true]);
       for (const item of signIns) { const list = await read(`it/tasks${taskHref(item).slice('/it/tasks'.length)}`, role) as { items: { id: string }[] }; assert.ok(list.items.some(entry => entry.id === item.id), `the list ${taskHref(item)} shows sign-in ${item.id}`); }
       for (const item of all.items.filter(item => item.kind !== 'SIGN_IN')) { const [path, schema] = detail[item.kind]; valid(schema, await read(`${path}/${item.id}`, role), `${item.kind} ${item.id} as ${role}`); }
       valid(loadBoardAccountsSchema, await read('lists/load-board-accounts', role), 'load board accounts');

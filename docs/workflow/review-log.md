@@ -2522,3 +2522,43 @@ From S99 slice 7 (Dec 30):
 | Dec 31 | S102 design | wording | wording | Later | S102-D-16: history and reason hint don't use the tick's words | fixed in the sheet and screens |
 | Dec 31 | S102 design | accessibility | accessibility | Later | S102-D-17: the shared Checkbox's name includes its description | open (Later) |
 | Dec 31 | S102 design | ux | scope-value | Later | S102-D-18: My team filter and a line on My team | open (Later) |
+
+### Section 102 slice 1, Can also run load recoveries (Dec 31)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| Dec 31 | S102 slice 1 | security, database, engineer | stale-version | Should fix | S102-1: the window sent the tick on every save, so an older page gave back one that was taken away | fixed |
+| Dec 31 | S102 slice 1 | security | role-scope | Should fix | S102-2: someone who stopped leading before their leave kept the tick, and IT turning them on brought it back | fixed |
+| Dec 31 | S102 slice 1 | accessibility | accessibility | Should fix | S102-3: IT's Turn off window didn't read out the warning about load recoveries | fixed |
+| Dec 31 | S102 slice 1 | wording | wording | Should fix | S102-4: the line about open recoveries named only another recovery manager, not the GM or an administrator | fixed |
+| Dec 31 | S102 slice 1 | ux | missing-state | Should fix | S102-5: nothing was said when a recovery manager by role loses load recovery with open ones | fixed |
+| Dec 31 | S102 slice 1 | ux | demo-gap | Should fix | S102-6: IT's Turn off window with the warning couldn't be opened in the demo | fixed |
+| Dec 31 | S102 slice 1 | architect | duplicated-rule | Should fix | S102-7: Staff accounts counted open recoveries with its own copy of the rule | fixed |
+| Dec 31 | S102 slice 1 | tests | test-gap | Should fix | S102-8: leaving with the tick, on and already off, had no test | fixed |
+| Dec 31 | S102 slice 1 | tests | test-gap | Should fix | S102-9: approving their own team's load, and not clearing what their approval names, had no test | fixed |
+| Dec 31 | S102 slice 1 | tests | test-gap | Should fix | S102-10: stopping during a leave had no test | fixed |
+| Dec 31 | S102 slice 1 | engineer, architect | db-integrity | Later | S102-11: saving an account deleted a view-only department this release doesn't know | fixed |
+| Dec 31 | S102 slice 1 | wording, ux | wording | Later | S102-12: a new tick on an inactive account said they are asked to sign in again | fixed |
+| Dec 31 | S102 slice 1 | tests | test-gap | Later | S102-13: a refused role change with the tick, the menu's number, the reason's text and the rollback with an inactive account had no test | fixed |
+| Dec 31 | S102 slice 1 | architect | docs | Later | S102-14: dispatch.md didn't say that these sign-ins also take the tick away | fixed |
+| Dec 31 | S102 slice 1 | wording | wording | Later | S102-15: Settings › Sign-in says everyone but administrators chooses two-step for themselves (older than the slice) | open (Later) |
+| Dec 31 | S102 slice 1 | ux | missing-state | Later | S102-16: IT's window doesn't say how many open recoveries still name the person | open (Later) |
+| Dec 31 | S102 slice 1 | ux | missing-state | Later | S102-17: the line counts the open recoveries but does not say which ones | open (Later) |
+| Dec 31 | S102 slice 1 | architect | scope-value | Later | S102-18: whether the tick survives a leave is read from the history | open (Later) |
+
+### Section 102 slice 2 design, View Load recovery (Dec 31)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| Dec 31 | S102 slice 2 design | privacy, security, architect | privacy-scope | Should fix | S102-V-1: the fields and history steps a viewer gets were not named: notes, reasons, the count of drivers asked | fixed in the sheet and screens |
+| Dec 31 | S102 slice 2 design | privacy | privacy-scope | Should fix | S102-V-2: the tick didn't say that viewers see what went wrong, which can be an accident or a police stop | fixed in the sheet and screens |
+| Dec 31 | S102 slice 2 design | architect, security | duplicated-rule | Should fix | S102-V-3: the sheet allowed a second copy of the reading query, or widening who may report | fixed in the sheet and screens |
+| Dec 31 | S102 slice 2 design | database, architect | deploy-overlap | Should fix | S102-V-4: an older page takes the tick off, the web had no order, and an older release put back was not covered | fixed in the sheet and screens |
+| Dec 31 | S102 slice 2 design | wording, ux, accessibility | missing-state | Should fix | S102-V-5: a team lead with and without the slice 1 tick read two opposite things; the state was not drawn | fixed in the sheet and screens |
+| Dec 31 | S102 slice 2 design | ux, wording | design-mismatch | Should fix | S102-V-6: the Never part of view-only access box was missing | fixed in the sheet and screens |
+| Dec 31 | S102 slice 2 design | ux, accessibility, architect | missing-state | Should fix | S102-V-7: the empty list told viewers to use a button they don't have | fixed in the sheet and screens |
+| Dec 31 | S102 slice 2 design | ux, wording | wording | Should fix | S102-V-8: the no-access page would have called load recovery Safety | fixed in the sheet and screens |
+| Dec 31 | S102 slice 2 design | ux | design-mismatch | Should fix | S102-V-9: a recovery's page lacked You can look, not change and the way back | fixed in the sheet and screens |
+| Dec 31 | S102 slice 2 design | accessibility | accessibility | Should fix | S102-V-10: four departments in one label run off a phone | fixed in the sheet and screens |
+| Dec 31 | S102 slice 2 design | privacy | privacy-scope | Later | S102-V-11: no files choice for this department was not stated | fixed in the sheet and screens |
+| Dec 31 | S102 slice 2 design | architect | demo-gap | Later | S102-V-12: the cost of the demo menu copy was not stated | fixed in the sheet and screens |

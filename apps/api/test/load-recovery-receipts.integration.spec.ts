@@ -184,6 +184,20 @@ integration('Receipts of a load recovery (disposable PostgreSQL)', () => {
     expect((await get(id)).approvals[0].amounts).toEqual(before); expect((await get(id)).recovery.status).toBe('FINISHED');
   });
 
+  it('lets someone who can also run load recoveries approve their own team’s load, but not clear what their approval names', async () => {
+    const { id, tow } = await made(); await add(id, tow); const [{ id: receipt }] = await items(id);
+    const [{ id: member }] = await db.query(`INSERT INTO dispatch_members ("firstName", "lastName", status, "joinedAt", "accountUserId") VALUES ('Lee', 'Ford', 'ACTIVE', now(), $1) RETURNING id`, [users.lead.id]);
+    const [{ id: team }] = await db.query(`INSERT INTO teams (name, "nameKey", "mcId", "leadMemberId") VALUES ('Red team', 'red team', $1, $2) RETURNING id`, [mcId, member]);
+    await db.query(`INSERT INTO member_assignments ("memberId", "mcId", "teamId", "startedAt") VALUES ($1, $2, $3, now())`, [member, mcId, team]);
+    await db.query('UPDATE load_recoveries SET "dispatcherId" = $1 WHERE id = $2', [member, id]); await settled(id);
+    await send(`/${id}/approve`, { version: await version(id) }, 403, 'lead');
+    await db.query('UPDATE users SET "runsLoadRecoveries" = true WHERE id = $1', [users.lead.id]);
+    await approve(id, 'lead'); expect((await get(id)).recovery.status).toBe('FINISHED');
+    expect((await send(`/${id}/receipts/${receipt}/clear`, { reason: 'Names a relative' }, 409, 'lead')).message).toContain('ask another recovery manager'); expect(stored(id)).toBe(1);
+    await send(`/${id}/receipts/${receipt}/clear`, { reason: 'Names a relative' }); expect(stored(id)).toBe(0);
+    await db.query('UPDATE users SET "runsLoadRecoveries" = false WHERE id = $1', [users.lead.id]); await db.query('UPDATE teams SET "leadMemberId" = NULL WHERE id = $1', [team]);
+  });
+
   it('stores nothing and says why without file storage, while the rest works, and takes the file back when saving fails', async () => {
     const { id, tow } = await made(); await add(id, tow);
     const off = jest.spyOn(StorageService.prototype, 'enabled', 'get').mockReturnValue(false);

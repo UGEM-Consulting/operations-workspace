@@ -49,10 +49,10 @@ export function SignInTaskButton({ task }: { task: SignInTask }) {
   const who = [{ label: 'Dispatcher', value: task.name }, { label: 'Team', value: team }, { label: 'Role', value: 'Team lead' }];
   return <>
     <Button size="sm" variant="outline" onClick={() => { setOpen(true); setError(''); }}>{LABELS[task.signIn]}<span className="sr-only"> for {task.name}</span></Button>
-    {open && task.signIn === 'TURN_OFF' && <Dialog open onClose={() => setOpen(false)} busy={pending} size="sm" tone="danger" title={`Turn off ${task.name}’s sign-in?`}
+    {open && task.signIn === 'TURN_OFF' && <Dialog open onClose={() => setOpen(false)} busy={pending} size="sm" tone="danger" describedBy={task.runs ? 'sign-in-off-runs' : undefined} title={`Turn off ${task.name}’s sign-in?`}
       description={`${first} no longer leads a team. They’ll be signed out everywhere and won’t be able to sign in. Their dispatcher record doesn’t change.`}
       actions={<Button variant="destructive" onClick={() => void confirm()}>{pending ? 'Turning off…' : 'Turn off sign-in'}</Button>}>
-      {task.runs && <Alert tone="info" title="Also runs load recoveries"><p>{first} can’t run them after this. If {first} should go on, ask an administrator to change their role to Recovery manager first.</p></Alert>}
+      {task.runs && <div id="sign-in-off-runs"><Alert tone="info" title="Also runs load recoveries"><p>{first} can’t run them after this. If {first} should go on, ask an administrator to change their role to Recovery manager first.</p></Alert></div>}
       <Notice message={error} error />
     </Dialog>}
     {open && task.signIn !== 'TURN_OFF' && <Dialog open onClose={() => setOpen(false)} busy={pending}

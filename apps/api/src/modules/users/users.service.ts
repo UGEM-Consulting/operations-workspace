@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import { canAlsoRunRecoveries, Role, User, UserStatus, publicUser } from './user.entity';
 import { setRunsLoadRecoveries } from './run-recoveries';
+import { OPEN } from '../load-recovery/rows';
 import { CreateUserDto, UpdateUserDto } from './users.dto';
 import { generatePassword, hashPassword } from '../auth/password';
 import { AdministratorChanges } from '../auth/administrator-changes';
@@ -42,7 +43,7 @@ export class UsersService {
     const google = new Map((await this.db.query(`SELECT "userId", email, "lastSignInAt" FROM staff_google_links`) as { userId: string; email: string; lastSignInAt: Date | null }[]).map(row => [row.userId, row]));
     const viewAccess = (user: User) => grants.filter(row => row.userId === user.id && grantCounts(user.role, row.department)).map(({ department, withFiles }) => ({ department, withFiles }));
     // Section 102: the open load recoveries they are named on, for the window that takes the tick away.
-    const named: { userId: string; open: number }[] = await this.db.query(`SELECT "managerId" AS "userId", count(*)::int AS open FROM load_recoveries WHERE status NOT IN ('FINISHED','NOT_NEEDED') AND "managerId" IS NOT NULL GROUP BY 1`);
+    const named: { userId: string; open: number }[] = await this.db.query(`SELECT "managerId" AS "userId", count(*)::int AS open FROM load_recoveries WHERE status IN ${OPEN} AND "managerId" IS NOT NULL GROUP BY 1`);
     const openRecoveries = new Map(named.map(row => [row.userId, row.open]));
     return users.map(user => ({ ...publicUser(user), mfaEnabled: methods.has(user.id), mfaMethod: methods.get(user.id) ?? null, mustChangePassword: user.mustChangePassword, administratorsTold, memberId: members.get(user.id) ?? null,
       viewAccess: user.role === Role.SYSTEM_ADMIN ? [] : viewAccess(user), openRecoveries: openRecoveries.get(user.id) ?? 0,
