@@ -6,6 +6,9 @@ export const PUBLIC = 'auth:public';
 export const ROLES = 'auth:roles';
 export const Public = () => SetMetadata(PUBLIC, true);
 export const Roles = (...roles: Role[]) => SetMetadata(ROLES, roles);
+export const RUNS_RECOVERIES = 'auth:runs-recoveries';
+/** Section 102: these routes also take someone whose account can also run load recoveries. The roles stay as they are; the service checks again. */
+export const OrRunsLoadRecoveries = () => SetMetadata(RUNS_RECOVERIES, true);
 export const MFA_STAGES = 'auth:mfa-stages';
 /** Also admits a half-signed-in session at these stages. Routes still need @Roles; services re-read the pending state. */
 export const AllowPendingMfa = (...stages: MfaStage[]) => SetMetadata(MFA_STAGES, stages);

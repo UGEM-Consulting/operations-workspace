@@ -50,9 +50,9 @@ const SETUP_AND_REMOVAL_ROWS=`SELECT 'SETUP' AS kind, r.id, r.profile->>'propose
   (SELECT count(*) FROM it_removal_tasks t WHERE t."requestId" = m.id AND t.status IN ('COMPLETED','NOT_NEEDED'))::integer,
   (SELECT count(*) FROM it_removal_tasks t WHERE t."requestId" = m.id)::integer, m."dueOn"::text, m."removeNowAt", m."createdAt", m."updatedAt", m."completedAt", NULL, NULL, NULL, NULL, NULL, NULL
  FROM it_removal_requests m WHERE m."cancelledAt" IS NULL OR m."reversedAt" IS NOT NULL`;
-// A team lead's sign-in: one step, so done is 0 or 1 of 1. The email is the one they sign in with: their account's, else the company email on record.
+// A team lead's sign-in: one step, so done is 0 or 1 of 1. purpose says when the account to turn off also runs load recoveries (section 102). The email is the one they sign in with: their account's, else the company email on record.
 const SIGN_IN_ROWS=`SELECT 'SIGN_IN', s.id, d."firstName" || ' ' || d."lastName", coalesce(u.email, ${companyEmailSql()}),
-  mc.name, CASE WHEN s."doneAt" IS NULL THEN 'PENDING' ELSE 'COMPLETED' END, CASE WHEN s."doneAt" IS NULL THEN 0 ELSE 1 END, 1, NULL, NULL, s."createdAt", coalesce(s."doneAt", s."createdAt"), s."doneAt", s.kind, d.id, t.name, NULL, NULL, NULL
+  mc.name, CASE WHEN s."doneAt" IS NULL THEN 'PENDING' ELSE 'COMPLETED' END, CASE WHEN s."doneAt" IS NULL THEN 0 ELSE 1 END, 1, NULL, NULL, s."createdAt", coalesce(s."doneAt", s."createdAt"), s."doneAt", s.kind, d.id, t.name, NULL, CASE WHEN s.kind = 'TURN_OFF' AND s."doneAt" IS NULL AND u."runsLoadRecoveries" THEN 'RUNS_RECOVERIES' END, NULL
  FROM team_lead_sign_ins s JOIN dispatch_members d ON d.id = s."memberId" LEFT JOIN users u ON u.id = d."accountUserId" LEFT JOIN existing_member_records e ON e."memberId" = d.id
  LEFT JOIN member_assignments a ON a."memberId" = d.id AND a."endedAt" IS NULL LEFT JOIN teams t ON t.id = a."teamId" LEFT JOIN mcs mc ON mc.id = a."mcId" WHERE s."cancelledAt" IS NULL`;
 // Leave (section 35): suspending someone's accounts while they're away, and restoring them. Their own kinds, SUSPEND and RESTORE.

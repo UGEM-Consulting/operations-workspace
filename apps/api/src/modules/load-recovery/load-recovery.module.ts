@@ -1,5 +1,5 @@
 import { applyDecorators, Body, Controller, Get, Header, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, StreamableFile } from '@nestjs/common';
-import { Roles } from '../auth/policy';
+import { OrRunsLoadRecoveries, Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import type { FileResult } from '../documents/documents.service';
 import { StorageModule } from '../storage/storage.module';
@@ -20,11 +20,13 @@ const FileResponse = () => applyDecorators(Header('Cache-Control', 'no-store, pr
 const send = (file: FileResult, download = false) => new StreamableFile(file.body, { type: file.type, length: file.body.length, disposition: (download ? 'attachment' : 'inline') + '; filename="' + file.filename + '"' });
 const EVERYONE = [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS];
 /**
- * Load recovery (section 98): recovery managers, the GM and everyday administrators; the service refuses the emergency administrator.
+ * Load recovery (section 98): recovery managers, the GM and everyday administrators, and whoever can also run load recoveries (section 102: the
+ * marker, not a wider list of roles); the service refuses the emergency administrator.
  * Dispatch, team leads and Safety reach only the routes marked for everyone, and those answer them from readers.service.ts.
  */
 @Controller('load-recoveries')
 @Roles(...LOAD_RECOVERY_ROLES)
+@OrRunsLoadRecoveries()
 class LoadRecoveryController {
  constructor(private readonly recoveries: LoadRecoveryService, private readonly drivers: LoadRecoveryDriversService, private readonly stops: LoadRecoveryStopsService, private readonly amounts: LoadRecoveryAmountsService, private readonly approvals: LoadRecoveryApprovalsService, private readonly estimates: LoadRecoveryEstimatesService, private readonly receipts: LoadRecoveryReceiptsService, private readonly readers: LoadRecoveryReadersService) {}
  private for(req: AuthRequest) { return isReader(req.currentUser) ? this.readers : this.recoveries; }

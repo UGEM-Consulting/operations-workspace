@@ -65,12 +65,12 @@ export function telegramGroups(): TelegramData {
       { alert: 'IT_OVERDUE_GM', label: 'Removals a full day overdue (each business morning)', people: 'Every GM', group: 'IT', choices: ['PEOPLE'], sendTo: 'PEOPLE', groupLinked: true },
       { alert: 'SAFETY_WEEKLY', label: 'Safety’s weekly summary', people: 'The Safety Director and the GM', group: 'Safety', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'PEOPLE', groupLinked: true },
       { alert: 'ONBOARDING_UPDATES', label: 'Onboarding and offboarding updates', people: null, group: 'Onboarding and offboarding', choices: ['GROUP'], sendTo: 'GROUP', groupLinked: true },
-      { alert: 'LOAD_RECOVERY', label: 'New load recovery, or its load is delivered or not', people: 'Every recovery manager', group: 'Load recovery', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'GROUP', groupLinked: true },
+      { alert: 'LOAD_RECOVERY', label: 'New load recovery, or its load is delivered or not', people: 'Every recovery manager, and everyone who can also run load recoveries', group: 'Load recovery', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'GROUP', groupLinked: true },
     ] };
 }
 
 /** GET users: every staff account, with a team lead's dispatcher record and view-only grants. */
-export function users(): (StaffUser & { memberId: string | null; mustChangePassword: boolean; viewAccess: { department: string; withFiles: boolean }[] })[] {
+export function users(): (StaffUser & { memberId: string | null; mustChangePassword: boolean; openRecoveries: number; viewAccess: { department: string; withFiles: boolean }[] })[] {
   const extra = [
     { id: uid(3, 9), firstName: 'Devon', lastName: 'Park', email: 'devon.park@example.test', role: 'SAFETY_STAFF' },
     { id: uid(3, 10), firstName: 'Jesse', lastName: 'Ward', email: 'jesse.ward@example.test', role: 'SAFETY_LEAD' },
@@ -79,7 +79,7 @@ export function users(): (StaffUser & { memberId: string | null; mustChangePassw
     { id: uid(3, 13), firstName: 'Sam', lastName: 'Reed', email: 'sam.reed@example.test', role: 'SYSTEM_ADMIN' },
   ];
   return [...Object.values(STAFF), ...extra].map(user => ({ ...user, status: user.id === uid(3, 11) ? 'INACTIVE' : 'ACTIVE', mfaEnabled: true, mfaMethod: user.role === 'SYSTEM_ADMIN' ? 'TOTP' as const : 'EMAIL' as const,
-    memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, emergency: user.id === uid(3, 13), administratorsTold: true, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [],
+    memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, runsLoadRecoveries: user.role === 'TEAM_LEAD', openRecoveries: user.role === 'TEAM_LEAD' ? 2 : 0, emergency: user.id === uid(3, 13), administratorsTold: true, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [],
     // Section 71 part 1: three people linked Google (one's email changed in Google since).
     google: ['SYSTEM_ADMIN', 'IT_SPECIALIST', 'SAFETY_LEAD'].includes(user.role) ? { emailDiffers: user.role === 'SAFETY_LEAD', lastSignInAt: at(0, -2) } : null }));
 }

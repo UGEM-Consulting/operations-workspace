@@ -53,6 +53,7 @@ test('a row says what changed (section 94)', () => {
   assert.equal(words('USER_EMERGENCY_CHANGED', { emergency: false }).what, 'No longer the emergency account');
   assert.equal(words('USER_EMERGENCY_CHANGED', {}).what, 'Emergency account changed');
   assert.equal(words('MFA_POLICY_CHANGED', { from: 'ADMINS', to: 'ALL_STAFF' }).detail, 'From administrators to all staff');
+  assert.deepEqual([true, false].map(on => words('USER_RECOVERIES_CHANGED', { on }).what), ['Can also run load recoveries: turned on', 'Can also run load recoveries: turned off']);
   assert.equal(words('USER_VIEW_ACCESS_CHANGED', { added: ['SAFETY'], removed: ['DISPATCH'], files: [], withFiles: ['SAFETY'] }).detail, 'Safety added with files, Dispatch removed');
   assert.equal(words('USER_VIEW_ACCESS_CHANGED', { added: ['DISPATCH', 'COMPANY_DOCS'], removed: [], files: [], withFiles: ['COMPANY_DOCS'] }).detail, 'Dispatch added, Company documents added');
   assert.equal(words('USER_VIEW_ACCESS_CHANGED', { added: [], removed: [], files: ['SAFETY', 'DISPATCH'], withFiles: ['SAFETY'] }).detail, 'Files allowed for Safety, files no longer allowed for Dispatch');

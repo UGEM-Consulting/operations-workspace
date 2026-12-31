@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
-import { Role, User, UserStatus, publicUser } from './user.entity';
+import { canAlsoRunRecoveries, Role, User, UserStatus, publicUser } from './user.entity';
+import { setRunsLoadRecoveries } from './run-recoveries';
+import { OPEN } from '../load-recovery/rows';
 import { CreateUserDto, UpdateUserDto } from './users.dto';
 import { generatePassword, hashPassword } from '../auth/password';
 import { AdministratorChanges } from '../auth/administrator-changes';
@@ -12,7 +14,8 @@ import { clearSavedSignature } from '../documents/saved-signature';
 import { removeEmailEnrolment } from '../auth/mfa.service';
 import { handOver, openRecords, RESPONSIBLE_ROLES } from '../onboarding/hand-over';
 import { companyEmailOf, syncSignIns } from '../dispatch/lead-sign-in';
-import { checkedGrants, ownsDepartment, saveGrants, viewGrants, type ViewGrant } from './view-access';
+import { checkedGrants, grantCounts, saveGrants, viewGrants, type ViewGrant } from './view-access';
+const NOT_WITH_THIS_ROLE = 'This role can’t also run load recoveries. Reload the page and try again, or choose another role.';
 type Editable = 'firstName' | 'lastName' | 'email' | 'role' | 'status';
 const EDITABLE: Editable[] = ['firstName', 'lastName', 'email', 'role', 'status'];
 // Audit event per kind of change. Names change nothing about access; the others end the user's sessions.
@@ -38,9 +41,12 @@ export class UsersService {
     const grants: (ViewGrant & { userId: string })[] = await this.db.query(`SELECT "userId", department, "withFiles" FROM staff_view_access ORDER BY department`);
     // Section 71 part 1: who linked Google, the email it has now and their last sign-in through it.
     const google = new Map((await this.db.query(`SELECT "userId", email, "lastSignInAt" FROM staff_google_links`) as { userId: string; email: string; lastSignInAt: Date | null }[]).map(row => [row.userId, row]));
-    const viewAccess = (user: User) => grants.filter(row => row.userId === user.id && !ownsDepartment(user.role, row.department)).map(({ department, withFiles }) => ({ department, withFiles }));
+    const viewAccess = (user: User) => grants.filter(row => row.userId === user.id && grantCounts(user.role, row.department)).map(({ department, withFiles }) => ({ department, withFiles }));
+    // Section 102: the open load recoveries they are named on, for the window that takes the tick away.
+    const named: { userId: string; open: number }[] = await this.db.query(`SELECT "managerId" AS "userId", count(*)::int AS open FROM load_recoveries WHERE status IN ${OPEN} AND "managerId" IS NOT NULL GROUP BY 1`);
+    const openRecoveries = new Map(named.map(row => [row.userId, row.open]));
     return users.map(user => ({ ...publicUser(user), mfaEnabled: methods.has(user.id), mfaMethod: methods.get(user.id) ?? null, mustChangePassword: user.mustChangePassword, administratorsTold, memberId: members.get(user.id) ?? null,
-      viewAccess: user.role === Role.SYSTEM_ADMIN ? [] : viewAccess(user),
+      viewAccess: user.role === Role.SYSTEM_ADMIN ? [] : viewAccess(user), openRecoveries: openRecoveries.get(user.id) ?? 0,
       google: google.has(user.id) ? { emailDiffers: google.get(user.id)!.email !== user.email.toLowerCase(), lastSignInAt: google.get(user.id)!.lastSignInAt } : null }));
   }
   /**
@@ -48,7 +54,8 @@ export class UsersService {
    * Either way someone else knows it, so the user must replace it at the first sign-in.
    */
   async create(dto: CreateUserDto, actor: User) {
-    const { password, memberId, viewAccess, code, ...fields } = dto;
+    const { password, memberId, viewAccess, code, runsLoadRecoveries, ...fields } = dto;
+    if (runsLoadRecoveries && !canAlsoRunRecoveries(dto.role)) throw new BadRequestException(NOT_WITH_THIS_ROLE);
     const grants = checkedGrants(dto.role, viewAccess ?? []);
     const generatedPassword = password === undefined ? generatePassword() : undefined;
     const passwordHash = await hashPassword(password ?? generatedPassword!);
@@ -64,6 +71,7 @@ export class UsersService {
         const provided = [...Object.entries(fields).filter(([, value]) => value !== undefined).map(([key]) => key), ...(link.changed ? ['memberId'] : []), ...(viewed ? ['viewAccess'] : [])];
         await this.audit(manager, user.id, actor.id, SecurityEventType.USER_CREATED, { fields: [...provided, 'password'], role: user.role });
         if (viewed) await this.audit(manager, user.id, actor.id, SecurityEventType.USER_VIEW_ACCESS_CHANGED, viewed);
+        if (runsLoadRecoveries) await setRunsLoadRecoveries(manager, user, true, actor.id);
         return { result: { ...publicUser(user), viewAccess: grants, ...(generatedPassword ? { generatedPassword } : {}) }, administrator: user.role === Role.SYSTEM_ADMIN ? user.id : null };
       });
     } catch (error) { return this.handleError(error); }
@@ -144,6 +152,10 @@ export class UsersService {
         const grants = checkedGrants(user.role, dto.viewAccess ?? (user.role === Role.SYSTEM_ADMIN ? [] : await viewGrants(manager, user)));
         const viewed = dto.viewAccess !== undefined || changed.includes('role') ? await saveGrants(manager, id, actor.id, grants) : null;
         if (viewed) await this.audit(manager, id, actor.id, SecurityEventType.USER_VIEW_ACCESS_CHANGED, viewed);
+        // Section 102: as asked, or theirs kept, unless the role changed to one that can't have it. Taking it away works at once, like a grant.
+        if (dto.runsLoadRecoveries && !canAlsoRunRecoveries(user.role)) throw new BadRequestException(NOT_WITH_THIS_ROLE);
+        const runs = (dto.runsLoadRecoveries ?? user.runsLoadRecoveries) && canAlsoRunRecoveries(user.role);
+        await setRunsLoadRecoveries(manager, user, runs, actor.id, dto.runsLoadRecoveries === undefined || changed.includes('role') && !canAlsoRunRecoveries(user.role) ? 'role-changed' : undefined);
         // Section 67: the emergency administrator. Another administrator marks it; it must stay an active administrator with no
         // open records, since it is never responsible for anything. Recorded with the field name only.
         if (dto.emergency !== undefined && dto.emergency !== user.emergency) {

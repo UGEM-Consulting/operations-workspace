@@ -2,7 +2,8 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { memberSeats } from '../load-boards/seats';
 import { DataSource, EntityManager, IsNull, QueryFailedError } from 'typeorm';
 import type { User } from '../users/user.entity';
-import { UserStatus } from '../users/user.entity';
+import { Role, UserStatus } from '../users/user.entity';
+import { setRunsLoadRecoveries } from '../users/run-recoveries';
 import { addDays, usDay } from '../safety/screening-rules';
 import { NotificationsService } from '../updates/notifications.service';
 import { lockSetupRequests, memberSetups, sameSetups, setupAccounts } from '../it/removal';
@@ -214,6 +215,8 @@ export class LeaveService {
   // A team lead can't sign in while away; IT is asked to turn it back on when they return.
   if (member.accountUserId) {
    const account = await lockAccount(em, member.accountUserId);
+   // Someone who stopped leading before the leave, with IT's request still waiting, doesn't keep what lets them run load recoveries (section 102).
+   if (account?.status === UserStatus.ACTIVE && account.role === Role.TEAM_LEAD && !await em.getRepository(Team).existsBy({ leadMemberId: member.id, archivedAt: IsNull() })) await setRunsLoadRecoveries(em, account, false, actorId, 'no-longer-team-lead');
    if (account && account.status === UserStatus.ACTIVE) await turnOffAccount(em, account, actorId, 'member-on-leave');
   }
   await syncSignIns(em, [member.id], actorId);

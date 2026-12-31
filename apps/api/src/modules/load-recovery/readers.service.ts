@@ -3,14 +3,17 @@ import { DataSource } from 'typeorm';
 import { attemptKey, countAttempt } from '../auth/attempts';
 import { ledTeams } from '../dispatch/create-member';
 import { NotificationsService } from '../updates/notifications.service';
-import { LOAD_RECOVERY_READERS, Role, SAFETY_READERS, type User, UserStatus } from '../users/user.entity';
+import { NO_LONGER_RUNS } from '../users/run-recoveries';
+import { isRecoveryManager, LOAD_RECOVERY_READERS, Role, SAFETY_READERS, type User, UserStatus } from '../users/user.entity';
 import type { LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRecoveryNoteDto, ReportLoadDto } from './load-recovery.dto';
 import { loadRecoveryNumber } from './number';
 import { addRecovery, checkedDetails, dispatchersSql, FROM, likeOf, MCS, NUMBER_SQL, orderOf, PAGE_SIZE, sameLoadSql, tabCounts, TAB_SQL } from './rows';
 import { addEvent, NAME, type Q, same } from './store';
 
-export const isReader = (user: User) => LOAD_RECOVERY_READERS.includes(user.role);
-function requireReader(user: User) { if (user.status !== UserStatus.ACTIVE || !isReader(user)) throw new ForbiddenException(); }
+/** Who gets the pages without amounts: these roles, unless they can also run load recoveries (section 102). */
+export const isReader = (user: User) => LOAD_RECOVERY_READERS.includes(user.role) && !isRecoveryManager(user);
+/** By role alone, so a report is still taken from someone given the tick while its window was open. */
+function requireReader(user: User) { if (user.status !== UserStatus.ACTIVE || !LOAD_RECOVERY_READERS.includes(user.role)) throw new ForbiddenException(); }
 const isSafety = (user: User) => SAFETY_READERS.includes(user.role);
 /** One person's reports in an hour: past it, something is wrong and they should call. */
 const REPORTS_AN_HOUR = 20;
@@ -120,6 +123,8 @@ export class LoadRecoveryReadersService {
 
  /** Seen by everyone who sees the recovery, in every state. */
  async note(user: User, id: string, dto: LoadRecoveryNoteDto) {
+  // Only a recovery manager's page says who sees a note. From here it would be shared, whatever they chose (section 102).
+  if (dto.shared !== undefined) throw new ForbiddenException(NO_LONGER_RUNS);
   const teams = await this.teams(this.db, user);
   if (!(await this.db.query(`SELECT 1 FROM load_recoveries r WHERE r.id = $2 AND ${LoadRecoveryReadersService.scope('r."dispatcherId"')}`, [teams, id])).length) throw new NotFoundException();
   await addEvent(this.db, user, id, 'NOTE', dto.note, {}, true);

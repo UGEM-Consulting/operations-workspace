@@ -289,7 +289,8 @@ export const itTasksSchema = z.looseObject({ items: z.array(z.looseObject({ kind
   // A help request (section 69) uses it for what it's about (EMAIL, RINGCENTRAL…).
   signIn: z.enum(['CREATE', 'TURN_ON', 'TURN_OFF', 'ADD', 'MOVE', 'END', 'EMAIL', 'RINGCENTRAL', 'LOAD_BOARD', 'DEVICE', 'SIGN_IN', 'OTHER']).nullable().optional().catch(null), memberId: nullableText.optional(), team: nullableText.optional(), assists: nullableText.optional().catch(undefined),
   // A setup for someone coming back (section 41): RESTORE after an undone leaving, REHIRE for a rehire.
-  purpose: z.enum(['DISPATCHER', 'SUPPORT', 'REHIRE', 'RESTORE', 'DEPARTMENT', 'TEAM', 'PRIVATE', 'NONE']).nullable().optional().catch(undefined), name: nullableText, email: nullableText, mc: nullableText, status: text, done: z.number(), total: z.number(),
+  // RUNS_RECOVERIES: a sign-in to turn off whose owner can also run load recoveries (section 102).
+  purpose: z.enum(['DISPATCHER', 'SUPPORT', 'REHIRE', 'RESTORE', 'DEPARTMENT', 'TEAM', 'PRIVATE', 'NONE', 'RUNS_RECOVERIES']).nullable().optional().catch(undefined), name: nullableText, email: nullableText, mc: nullableText, status: text, done: z.number(), total: z.number(),
   // The board's column (section 73); only the board view sends it.
   column: z.enum(['TODO', 'IN_PROGRESS', 'WAITING', 'DONE']).optional().catch(undefined),
   // A help request's card (section 73): where it came from, how they asked, how it closed, and one line of what it's about.
