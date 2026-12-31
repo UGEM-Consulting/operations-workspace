@@ -33,7 +33,7 @@ export interface ScanToCheck { id: string; kind: RenewalKind; version: number; p
   // The document's open renewal link, so Not readable warns that a new link stops it; absent from an older API.
   link?: RenewalLink | null }
 export interface UnitDue { unitId: string; number: string; kind: string; document: string; dueOn: string; expired: boolean; responsibleId: string | null; responsible: string | null; owner: string | null; driverNow: string | null;
-  // The unit's version, for Record new date (section 59); absent from an older API, which then offers Open unit only.
+  // The unit's version, for Record new date (section 59); absent from an older API, whose rows then only open the unit.
   version?: number }
 export interface ExpiringList { today: string; warningDays: number; items: ExpiringItem[]; scans?: ScanToCheck[]; units?: { items: UnitDue[]; yearEnd: { on: string; due: number; units: number } } }
 

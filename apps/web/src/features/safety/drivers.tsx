@@ -18,7 +18,8 @@ import { errorMessage, mutate } from '@/lib/client-api';
 import { DRIVER_DEFAULTS } from '@/lib/navigation';
 import { FilterChips, inDayRange, listHref, rangeLabel, readRange } from '@/features/reports/list-filter';
 import { DriverForm, driverBody } from './driver-form';
-import { CLOSED, DECIDING, driverBadge, driverTypes, existingMissing, license, type DriverRow, type SafetyPeople } from './types';
+import { existingMissing } from './existing-missing';
+import { CLOSED, DECIDING, driverBadge, driverTypes, license, type DriverRow, type SafetyPeople } from './types';
 import { phoneLabel } from '@/lib/phone';
 
 const name = (driver: { firstName: string; lastName: string }) => `${driver.firstName} ${driver.lastName}`.trim();

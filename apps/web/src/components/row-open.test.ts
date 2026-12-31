@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createRowOpener, rowLink } from './row-open.ts';
+import { createRowOpener, focusBack, rowLink } from './row-open.ts';
 
 // A small stand-in for the page: elements with a tag, attributes and children, enough for the selectors row-open.ts uses.
 class El {
@@ -107,5 +107,21 @@ describe('pressing a row (section 103)', () => {
     const p = page();
     for (const more of [{ shiftKey: true }, { altKey: true }, { button: 2 }, { defaultPrevented: true }]) p.full(p.plain, more);
     assert.equal(p.name.clicked, 0); assert.deepEqual(p.tabs, []);
+  });
+});
+
+describe('a window closed over the list (section 103)', () => {
+  const thing = (row: boolean) => { let blur = () => {}; const it = { focused: 0, tabIndex: 0, dataset: {} as DOMStringMap, matches: () => row, addEventListener: (_: string, run: () => void) => { blur = run; }, focus() { it.focused++; } };
+    return { it: it as unknown as HTMLElement & { focused: number }, blur: () => blur() }; };
+  it('a row’s name has the focus and the ring, until it loses the focus', () => {
+    const link = thing(true), heading = thing(false);
+    focusBack(link.it, heading.it);
+    assert.deepEqual([link.it.focused, link.it.dataset.focusRing, heading.it.focused], [1, '', 0]);
+    link.blur(); assert.equal('focusRing' in link.it.dataset, false);
+  });
+  it('another link has the focus and no ring of ours; with no link left the title has the focus', () => {
+    const card = thing(false), heading = thing(false);
+    focusBack(card.it, heading.it); assert.deepEqual([card.it.focused, 'focusRing' in card.it.dataset], [1, false]);
+    focusBack(null, heading.it); assert.deepEqual([heading.it.focused, heading.it.tabIndex], [1, -1]);
   });
 });

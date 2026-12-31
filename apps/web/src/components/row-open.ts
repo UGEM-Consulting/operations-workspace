@@ -60,6 +60,17 @@ export function createRowOpener({ selected, newTab }: { selected: () => boolean;
   };
 }
 
+type Focusable = Pick<HTMLElement, 'matches' | 'dataset' | 'addEventListener' | 'focus' | 'tabIndex'>;
+/**
+ * A window over a list closed: the focus goes to what it was opened from, or to the page's title when that has left the list.
+ * A row's name shows the ring however the window was closed, until it loses the focus: a browser draws none after a mouse press.
+ */
+export function focusBack(link: Focusable | null | undefined, heading: Focusable | null) {
+  if (link?.matches('[data-row-link]')) { link.dataset.focusRing = ''; link.addEventListener('blur', () => { delete link.dataset.focusRing; }, { once: true }); }
+  if (!link && heading) heading.tabIndex = -1;
+  (link ?? heading)?.focus({ preventScroll: true });
+}
+
 /** Starts it for the page; returns what stops it. */
 export function listenForRows() {
   const opener = createRowOpener({
