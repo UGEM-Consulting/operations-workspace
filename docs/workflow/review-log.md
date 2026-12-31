@@ -2622,7 +2622,7 @@ Additions from section 103's design (Dec 31):
 | Dec 31 | S103 slice 1 | accessibility | accessibility | Later | S103-24: the Team lead link in view-only Teams is a small target on phones | fixed |
 | Dec 31 | S103 slice 1 | ux | demo-gap | Later | S103-25: no unsubmitted application in the live demo | fixed |
 | Dec 31 | S103 slice 1 | tests | test-gap | Later | S103-26: inputs, labels, forms and role=dialog in a row have no test | fixed |
-| Dec 31 | S103 slice 1 | tests | test-gap | Later | S103-27: nothing checks that a list marks its buttons quiet or leaves tick-box rows unmarked | open (Later), before slice 2 |
+| Dec 31 | S103 slice 1 | tests | test-gap | Later | S103-27: nothing checks that a list marks its buttons quiet or leaves tick-box rows unmarked | fixed in slice 2: components/row-lists.test.ts |
 | Dec 31 | S103 slice 1 | architect | scope-value | Later | S103-28: AGENTS.md doesn't say a list item must be a flex row for the phone arrow | fixed |
 | Dec 31 | S103 slice 1, pass 2 | tests | test-gap | Should fix | S103-29: the fix dropped the check that the right button opens no tab | fixed |
 | Dec 31 | S103 slice 1, pass 2 | tests, engineer | demo-gap | Should fix | S103-30: the new unsubmitted applicant lost Give more time and Reset code limit in the live demo | fixed, with a test |

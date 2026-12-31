@@ -327,6 +327,8 @@ body:has([data-form-window]) [data-chat-button] { bottom: 6rem; }
   :is(tr, li):has([data-row-link])::after { content: ''; flex: none; width: 0.5rem; height: 0.5rem; margin-right: 0.25rem; border: solid var(--muted-foreground); border-width: 1.75px 1.75px 0 0; transform: rotate(45deg); }
   tr:has([data-row-link]) { grid-template-columns: minmax(0, 1fr) auto; }
   tr:has([data-row-link])::after { grid-area: 1 / 2; margin-top: 0.75rem; }
+  /* In a list item that is a grid: beside the name (a flex one ignores the place). */
+  li:has([data-row-link])::after { grid-area: 1 / 2; align-self: center; justify-self: end; }
   tr:has([data-row-link]) td[data-row-action] { grid-area: auto / 1 / auto / -1; justify-content: flex-start; padding-top: 0.25rem; }
   tr:has([data-row-link]) td[data-row-quiet] :is(a, button) { min-height: 2.5rem; }
 }

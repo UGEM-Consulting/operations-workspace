@@ -99,8 +99,8 @@ export function Drivers({ items, filters: given, people, canAdd, canAddExisting,
       : filters.status === 'MISSING' ? <Table caption="Existing drivers with missing details" className="border-t border-border" rows={visible} rowKey={row => row.id} columns={[
         { key: 'name', label: 'Driver', primary: true, cell: row => <Link href={`/safety/drivers/${row.id}`} data-row-link="" className="block rounded-sm focus-visible:outline-2"><Person name={name(row)} secondary={driverTypes[row.driverType]} /></Link> },
         { key: 'missing', label: 'Missing', cell: row => existingMissing(row.existing!)?.text },
-        { key: 'link', label: 'Catch-up link', hideBelow: 'lg', cell: row => row.existing!.catchUpSentAt ? <Badge label="Done" tone="success" /> : row.existing!.linkSentAt ? <Badge label="Sent" tone="info" /> : <span className="text-muted-foreground">Not sent</span> },
         { key: 'next', label: 'Next step', cell: row => existingMissing(row.existing!)?.next },
+        { key: 'link', label: 'Catch-up link', hideBelow: 'lg', cell: row => row.existing!.catchUpSentAt ? <Badge label="Done" tone="success" /> : row.existing!.linkSentAt ? <Badge label="Sent" tone="info" /> : <span className="text-muted-foreground">Not sent</span> },
         { key: 'owner', label: 'Safety Manager', hideBelow: 'lg', cell: row => row.owner?.name ?? '—' },
         arrowColumn<DriverRow>(),
       ]} empty={<EmptyState compact title="Nothing missing" description="Every driver added from a paper file has what their record needs." />} />
