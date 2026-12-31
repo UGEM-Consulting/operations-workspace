@@ -59,7 +59,7 @@ export function search(q: string, role: string, userId: string) {
       status: row.status === 'LEFT' ? { label: 'Left', tone: 'neutral' } : row.lastDay ? { label: 'Leaving', tone: 'warning' } : row.status === 'ONBOARDING' ? { label: 'Onboarding', tone: 'info' } : { label: 'Active', tone: 'success' }, href: `/dispatch/dispatchers/${row.id}` })) });
     const teams = TEAMS.filter(team => team.name.toLowerCase().includes(wanted));
     if (teams.length) groups.push({ key: 'teams', label: 'Teams', items: teams.map(team => ({ id: team.id, name: team.name, meta: team.mc.name, status: null, href: `/dispatch/teams/${team.id}` })) });
-    const applications = reviewQueue(new URLSearchParams({ status: 'ALL', search: wanted, pageSize: '5' }), role, userId).items.filter(item => item.status !== 'APPROVED');
+    const applications = reviewQueue(new URLSearchParams({ status: 'ALL', search: wanted, pageSize: '5' }), role, userId).items.filter(item => item.submittedAt && item.status !== 'APPROVED');
     if (applications.length) groups.push({ key: 'applications', label: 'Applications', items: applications.map(item => ({ id: item.id, name: `${item.fields.preferredAmericanFirstName} ${item.fields.preferredAmericanLastName}`, meta: item.mcName || 'Application', status: { label: item.status === 'CHANGES_REQUESTED' ? 'Changes requested' : item.status === 'REJECTED' ? 'Rejected' : 'Awaiting review', tone: 'info' }, href: `/onboarding/applications/${item.id}` })) });
   }
   if (dispatch || safety) {

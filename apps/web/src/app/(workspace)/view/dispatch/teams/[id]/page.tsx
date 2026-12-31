@@ -19,7 +19,7 @@ export default async function ViewTeamPage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   const team = /^[0-9a-f-]{36}$/i.test(id) ? await viewRead<ViewTeam>(`dispatch/teams/${id}`, 'team') : null;
   if (!team) return <NotAvailable back="/view/dispatch/teams" label="Teams" />;
-  const name = (person: Person) => <Link href={`/view/dispatch/dispatchers/${person.id}`} className="font-medium text-foreground hover:underline">{person.firstName} {person.lastName}</Link>;
+  const name = (person: Person) => <Link href={`/view/dispatch/dispatchers/${person.id}`} data-row-link="" className="font-medium text-foreground">{person.firstName} {person.lastName}</Link>;
   const state = (person: Person) => { const { label, tone } = memberState({ status: person.status, lastDay: person.lastDay, leave: person.onLeaveUntil ? { started: true } : null }); return <Badge label={label} tone={tone} />; };
   const dispatchers = [...team.dispatchers].sort((a, b) => Number(b.id === team.leadId) - Number(a.id === team.leadId));
   const helps = (helper: ViewTeam['helpers'][number]) => helper.teamId ? 'The whole team' : (() => { const of = team.dispatchers.find(person => person.id === helper.dispatcherId); return of ? `${of.firstName} ${of.lastName}` : '—'; })();

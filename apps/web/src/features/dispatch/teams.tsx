@@ -1,13 +1,13 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
-import { ChevronRight, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Person } from '@/components/ui/avatar';
 import { EmptyState } from '@/components/ui/feedback';
 import { FilterBar } from '@/components/ui/filter-bar';
-import { Table } from '@/components/ui/table';
+import { arrowColumn, Table } from '@/components/ui/table';
 import { Badge } from '@/components/ui/status-badge';
 import { PageHeader } from '@/components/workspace-ui';
 import { TEAM_DEFAULTS } from '@/lib/navigation';
@@ -32,14 +32,13 @@ export function Teams({ data, mcs, filters }: { data: TeamList; mcs: Choice[]; f
         { key: 'ACTIVE', label: 'Active', count: searched.filter(row => !row.archived).length },
         { key: 'ARCHIVED', label: 'Archived', count: searched.filter(row => row.archived).length },
         { key: 'ALL', label: 'All', count: searched.length }]} />
-      <Table caption="Teams" className="border-t border-border" rows={visible} rowKey={row => row.id} rowClassName={() => 'relative cursor-pointer'} columns={[
-        // The link covers the whole row, so it's one thing to click.
-        { key: 'team', label: 'Team', primary: true, cell: row => <Link href={`/dispatch/teams/${row.id}`} className="block rounded-sm after:absolute after:inset-0 hover:underline focus-visible:outline-2"><Person name={row.name} secondary={row.lead ? `Team lead ${row.lead.name}` : 'No team lead yet'} /></Link> },
+      <Table caption="Teams" className="border-t border-border" rows={visible} rowKey={row => row.id} columns={[
+        { key: 'team', label: 'Team', primary: true, cell: row => <Link href={`/dispatch/teams/${row.id}`} data-row-link="" className="block rounded-sm focus-visible:outline-2"><Person name={row.name} secondary={row.lead ? `Team lead ${row.lead.name}` : 'No team lead yet'} /></Link> },
         { key: 'mc', label: 'MC', cell: row => row.mc.name },
         { key: 'members', label: 'Dispatchers', align: 'right', cell: row => <span className="tabular-nums">{row.members}{row.onboarding ? <span className="block text-[13px] text-muted-foreground">and {row.onboarding} onboarding</span> : null}</span> },
         { key: 'helpers', label: 'Supports and updaters', align: 'right', hideBelow: 'lg', cell: row => <span className="tabular-nums">{row.helpers ?? row.wholeTeam ?? 0}</span> },
         { key: 'status', label: 'Status', hideBelow: 'md', cell: row => <Badge label={row.archived ? 'Archived' : 'Active'} tone={row.archived ? 'neutral' : 'success'} /> },
-        { key: 'open', label: 'Open', srOnly: true, align: 'right', cell: () => <ChevronRight aria-hidden="true" className="ml-auto size-4 text-muted-foreground" /> },
+        arrowColumn(),
       ]} empty={filtered ? <EmptyState compact title="Nothing matches these filters" description="Try another status or search." />
         : <EmptyState compact title="No teams yet" description={mcs.some(mc => !mc.archived) ? 'Add a team for each MC and team lead.' : 'Add an MC in Admin › Lists first; every team works for one MC.'} />} />
     </Card>

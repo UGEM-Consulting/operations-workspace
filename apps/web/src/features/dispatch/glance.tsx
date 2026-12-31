@@ -38,7 +38,7 @@ export function NameCell({ row, children, base = '/dispatch/dispatchers', phoneT
   return <span className="flex min-w-0 items-start gap-2.5">
     <Avatar name={name} size="sm" />
     <span className="grid min-w-0 gap-0.5">
-      <Link href={`${base}/${row.id}`} className="truncate text-sm font-medium text-foreground hover:underline focus-visible:outline-2">{name}</Link>
+      <Link href={`${base}/${row.id}`} data-row-link="" className="truncate text-sm font-medium text-foreground focus-visible:outline-2">{name}</Link>
       <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1"><PositionChip row={row} />{row.position === 'SUPPORT' && <span className={cn('text-[13px] leading-[18px] text-muted-foreground', phoneTags !== undefined && 'max-sm:hidden')}>for {assists(row)}</span>}
         {phoneTags && <span className="contents sm:hidden">{phoneTags}</span>}</span>
       {row.otherName && <span className="text-[13px] leading-[18px] text-muted-foreground">Was {row.otherName}</span>}
@@ -59,6 +59,11 @@ export function workContacts(row: MemberRow) {
 const line = 'flex min-w-0 items-center gap-1.5 whitespace-nowrap';
 const lineIcon = 'size-3.5 shrink-0 text-muted-foreground';
 
+/** Whether ContactCell holds something to press; a list whose rows open marks those cells quiet (section 103). */
+export function hasContactControls(row: MemberRow) {
+  const c = workContacts(row);
+  return row.status !== 'LEFT' && !!(c.number || c.email || c.telegram);
+}
 /** RingCentral number with extension (calls), company email and Telegram, each copyable; muted for someone who left. */
 export function ContactCell({ row }: { row: MemberRow }) {
   const c = workContacts(row), left = row.status === 'LEFT';
@@ -139,7 +144,7 @@ export function PhoneDetails({ row, where, facts: withFacts = true }: { row: Mem
     {(facts.length > 0 || owners.length > 0) && <span className="flex flex-wrap gap-x-3.5 gap-y-1 text-[13px] leading-[18px] text-muted-foreground">
       {facts.map(([label, value]) => <span key={label}>{label} <b className="font-medium text-foreground">{value}</b></span>)}
       {owners.length > 0 && <span>{c.email && c.emailOwner && c.number && c.numberOwner ? 'Email and number are' : c.emailOwner ? 'Email is' : 'Number is'} {owners.join(' and ')}’s, shared</span>}</span>}
-    {!left && <span className="grid grid-cols-3 gap-2">
+    {!left && <span data-row-quiet="" className="grid grid-cols-3 gap-2">
       {c.number ? <a href={telHref(c.number)} className={action}><Phone aria-hidden="true" className="size-[18px] text-primary" />Call{c.extension ? ` · ext ${c.extension}` : ''}</a> : <span className={cn(action, off)}><Phone aria-hidden="true" className="size-[18px]" />No number</span>}
       {c.email ? <a href={`mailto:${c.email}`} className={action}><Mail aria-hidden="true" className="size-[18px] text-primary" />Email</a> : <span className={cn(action, off)}><Mail aria-hidden="true" className="size-[18px]" />No email</span>}
       {c.telegram ? <a href={`https://t.me/${encodeURIComponent(c.telegram.slice(1))}`} target="_blank" rel="noreferrer" className={action}><Send aria-hidden="true" className="size-[18px] text-primary" />Telegram</a> : <span className={cn(action, off)}><Send aria-hidden="true" className="size-[18px]" />No Telegram</span>}

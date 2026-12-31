@@ -58,9 +58,9 @@ export function CompanyDocsListView({ data, base }: { data: CompanyDocsList; bas
     {!data.canChange && <Alert tone="info" title="View only"><p>You can open, download and send these documents. The insurance and claims manager keeps them up to date.</p></Alert>}
     <Card>
       <Table caption="Company documents by MC" rows={data.items} rowKey={mc => mc.id} columns={[
-        { key: 'mc', label: 'MC', primary: true, cell: mc => <Link href={`${base}/${mc.id}`} className="font-medium text-primary underline-offset-4 hover:underline">{mc.name}{mc.mcNumber ? <span className="block text-[13px] font-normal text-muted-foreground">MC {mc.mcNumber}</span> : null}</Link> },
+        { key: 'mc', label: 'MC', primary: true, cell: mc => <Link href={`${base}/${mc.id}`} data-row-link="" className="font-medium text-primary"><span data-row-name="">{mc.name}</span>{mc.mcNumber ? <span className="block text-[13px] font-normal text-muted-foreground">MC {mc.mcNumber}</span> : null}</Link> },
         ...kinds.map(kind => ({ key: kind, label: documentNames[kind], cell: (mc: CompanyDocsList['items'][number]) => <StateBadge slot={mc.documents.find(slot => slot.kind === kind)!} /> })),
-        { key: 'packet', label: 'Carrier packet', srOnly: true, align: 'right' as const, cell: mc => { const warning = packetWarning(mc.documents);
+        { key: 'packet', label: 'Carrier packet', srOnly: true, quiet: mc => mc.documents.some(slot => slot.current), align: 'right' as const, cell: mc => { const warning = packetWarning(mc.documents);
           return mc.documents.some(slot => slot.current) ? <>
             <DownloadButton path={packetPath(mc.id)} name={`${mc.name} carrier packet.pdf`} size="sm" variant="outline"><FileDown aria-hidden="true" className="size-4" />Packet</DownloadButton>
             {/* What the packet would leave out or send expired, as the MC's page says it. */}

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export interface Column<T> {
@@ -9,6 +9,9 @@ export interface Column<T> {
   primary?: boolean;
   /** The one visible row action; top right of each stacked row on phones. */
   action?: boolean;
+  /** A column of buttons or contact controls: a press that misses one doesn't open the row (section 103). A function of the
+   *  row when only some rows have them, so the others open from there too. Not for a status. */
+  quiet?: boolean | ((row: T) => boolean);
   align?: 'right'; nowrap?: boolean; mono?: boolean; muted?: boolean; srOnly?: boolean;
   /** Lower-priority columns leave the table below this width (they still show in stacked rows). 2xl (1536px) keeps a laptop's
    *  table inside its card (UX review of staging, slice E). */
@@ -24,7 +27,14 @@ const stack = 'max-sm:col-span-full max-sm:flex max-sm:flex-wrap max-sm:items-ba
 const stackTitle = 'max-sm:col-span-1 max-sm:row-start-1 max-sm:pb-1 max-sm:before:hidden';
 const stackAction = 'max-sm:col-span-1 max-sm:col-start-2 max-sm:row-start-1 max-sm:justify-end max-sm:before:hidden';
 
-/** Rows of records. Sorting, search and pagination happen on the server; put it in a Card and pass Pagination as the footer. */
+/**
+ * The arrow at the end of a row that opens, on a computer (phones draw their own): for a list where nothing else shows it.
+ * It is part of the row, not a button. opens: false for a row that opens nothing.
+ */
+export const arrowColumn = <T,>(opens: (row: T) => boolean = () => true): Column<T> => ({ key: 'open', label: 'Opens the record', srOnly: true, align: 'right', stacked: false,
+  cell: row => opens(row) ? <ChevronRight aria-hidden="true" className="ml-auto size-4 text-muted-foreground" /> : null });
+
+/** Rows of records. A row opens what its name links to when that link has data-row-link (section 103, components/row-open.ts). Sorting, search and pagination happen on the server; put it in a Card and pass Pagination as the footer. */
 export function Table<T>({ caption, columns, rows, rowKey, rowClassName, dense = false, empty, footer, className }: {
   caption: string; columns: Column<T>[]; rows: T[]; rowKey: (row: T) => string; rowClassName?: (row: T) => string | undefined;
   dense?: boolean; empty?: ReactNode; footer?: ReactNode; className?: string;
@@ -43,10 +53,10 @@ export function Table<T>({ caption, columns, rows, rowKey, rowClassName, dense =
               : column.label}
           </th>;
         })}</tr></thead>
-        {rows.length > 0 && <tbody className="max-sm:block">{rows.map(row => <tr key={rowKey(row)} className={cn('border-b border-border transition-colors last:border-0 hover:bg-accent max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-x-3 max-sm:gap-y-1 max-sm:px-4 max-sm:py-3', rowClassName?.(row))}>
+        {rows.length > 0 && <tbody className="max-sm:block">{rows.map(row => <tr key={rowKey(row)} className={cn('border-b border-border transition-colors last:border-0 max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-x-3 max-sm:gap-y-1 max-sm:px-4 max-sm:py-3', rowClassName?.(row))}>
           {columns.map(column => {
             const labelled = !column.primary && !column.action && !column.srOnly;
-            return <td key={column.key} data-column={column.key} data-label={labelled ? column.label : undefined}
+            return <td key={column.key} data-column={column.key} data-label={labelled ? column.label : undefined} data-row-quiet={(typeof column.quiet === 'function' ? column.quiet(row) : column.quiet) ? '' : undefined} data-row-action={column.action ? '' : undefined}
               className={cn('px-4 align-middle', dense ? 'py-2' : 'py-3', column.align === 'right' && 'text-right', column.nowrap && 'whitespace-nowrap', column.mono && 'font-mono text-[13px]', column.muted && 'text-muted-foreground',
                 column.hideBelow && hidden[column.hideBelow], stack, !labelled && 'max-sm:before:hidden', column.primary && stackTitle, column.action && stackAction, column.stacked === false && 'max-sm:!hidden')}><div className="min-w-0 max-sm:flex-1">{column.cell(row)}</div></td>;
           })}

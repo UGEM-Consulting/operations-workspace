@@ -19,7 +19,7 @@ import { MemberFilters, PageSizeSelect } from '@/features/dispatch/member-list';
 import { FILTER_KEYS, membersHref } from '@/features/dispatch/member-filters';
 import { CATEGORY_LABELS, DECISION_LABELS } from '@/features/dispatch/leaving-words';
 import { describeView, JOINED_HOW, matchedRange, RANGE, STARTING } from '@/features/dispatch/member-view';
-import { ContactCell, HelpersCell, LoadBoardsCell, NameCell, PhoneDetails, statusFlags } from '@/features/dispatch/glance';
+import { ContactCell, hasContactControls, HelpersCell, LoadBoardsCell, NameCell, PhoneDetails, statusFlags } from '@/features/dispatch/glance';
 import { ColumnsView } from '@/features/dispatch/glance-columns';
 import { assists, fullName, underMc, memberBadge, supportName, toReassign, type MemberList, type MemberRow, type PaperworkList } from '@/features/dispatch/types';
 export const metadata = { title: 'Dispatchers' };
@@ -127,7 +127,7 @@ export default async function DispatchersPage({ searchParams }: { searchParams: 
     ] : [
       { key: 'team', label: 'Team', hideBelow: 'md' as const, stacked: false as const, sort: sortBy('team'), cell: team },
       { key: 'drivers', label: 'Drivers', hideBelow: 'lg' as const, stacked: false as const, align: 'right' as const, sort: sortBy('drivers'), cell: (member: Row) => member.position === 'SUPPORT' || member.drivers === undefined ? <span className="text-muted-foreground">—</span> : member.drivers },
-      { key: 'contact', label: 'Contact', stacked: false as const, cell: (member: Row) => <ContactCell row={member} /> },
+      { key: 'contact', label: 'Contact', stacked: false as const, quiet: hasContactControls, cell: (member: Row) => <ContactCell row={member} /> },
       { key: 'helpers', label: 'Helped by', hideBelow: '2xl' as const, stacked: false as const, cell: (member: Row) => <HelpersCell row={member} /> },
       { key: 'loadBoards', label: 'Load boards', hideBelow: '2xl' as const, stacked: false as const, cell: (member: Row) => <LoadBoardsCell row={member} /> },
       { key: 'title', label: 'Job title', hideBelow: 'xl' as const, stacked: false as const, muted: true, cell: (member: Row) => member.position === 'SUPPORT' ? supportName(member) : member.jobTitle ?? 'Not set' },

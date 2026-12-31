@@ -64,11 +64,11 @@ export function Promotions({ items, filters, mcs, teams, jobTitles }: { items: P
         { key: 'DECLINED', label: 'Declined', count: searched.filter(row => row.status === 'DECLINED').length },
         { key: 'ALL', label: 'All', count: searched.length }]} />
       <Table caption="Promotion requests" className="border-t border-border" rows={visible} rowKey={row => row.id} columns={[
-        { key: 'support', label: 'Person', primary: true, cell: row => <Link href={`/dispatch/dispatchers/${row.supportId}`} className="block rounded-sm hover:underline"><Person name={row.support} secondary={row.dispatcher || row.wholeTeam ? `${supportName(row)} for ${assists(row)}` : supportName(row)} /></Link> },
+        { key: 'support', label: 'Person', primary: true, cell: row => <Link href={`/dispatch/dispatchers/${row.supportId}`} data-row-link="" className="block rounded-sm"><Person name={row.support} secondary={row.dispatcher || row.wholeTeam ? `${supportName(row)} for ${assists(row)}` : supportName(row)} /></Link> },
         { key: 'team', label: 'Team', hideBelow: 'md', cell: row => row.team ? <>{row.team}<span className="block text-[13px] text-muted-foreground">{row.mc}</span></> : <span className="text-muted-foreground">{underMc(row.mc) ? <>Independent<span className="block text-[13px]">{row.mc}</span></> : 'No MC yet'}</span> },
         { key: 'reason', label: 'Why', hideBelow: 'lg', cell: row => <><p className="line-clamp-2 text-sm">{row.reason}</p><p className="text-[13px] text-muted-foreground">by {row.requestedBy ?? 'a team lead'} · <LocalTime iso={row.createdAt} format="date" /></p></> },
         { key: 'status', label: 'Status', cell: row => <StatusBadge status={row.status} /> },
-        { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: row => row.status === 'PENDING' ? <span className="flex justify-end gap-1">
+        { key: 'action', label: 'Actions', srOnly: true, action: true, quiet: row => row.status === 'PENDING', align: 'right', cell: row => row.status === 'PENDING' ? <span className="flex justify-end gap-1 max-sm:*:flex-1">
           <Button size="sm" onClick={() => open(row, 'APPROVE')}>Approve<span className="sr-only"> {row.support}</span></Button>
           <Button size="sm" variant="ghost" className="text-danger" onClick={() => open(row, 'DECLINE')}>Decline<span className="sr-only"> {row.support}</span></Button></span>
           : row.itRequestId ? <span className="text-[13px] text-muted-foreground">IT setup started</span> : null },

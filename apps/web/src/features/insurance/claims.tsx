@@ -32,7 +32,7 @@ function Section({ value }: { value: 'claims' | 'charges' }) {
 }
 export function StatusChip({ claim }: { claim: Pick<ClaimRow, 'status' | 'stale'> }) {
   const [label, tone] = claimStatuses[claim.status];
-  return <span className="inline-flex flex-wrap items-center gap-1.5 max-sm:flex-col max-sm:items-end"><Badge label={label} tone={tone} />{claim.stale && <Badge label="No change in 30 days" tone="warning" />}</span>;
+  return <span className="inline-flex flex-wrap items-center gap-1.5"><Badge label={label} tone={tone} />{claim.stale && <Badge label="No change in 30 days" tone="warning" />}</span>;
 }
 export const driverAndTruck = (claim: Pick<ClaimRow, 'driverName' | 'truckNumber'>) => [claim.driverName, claim.truckNumber ? `Truck ${claim.truckNumber}` : null].filter(Boolean).join(' · ') || 'Not recorded';
 
@@ -65,8 +65,8 @@ export function ClaimsListView({ data, filters }: { data: ClaimList; filters: Re
         ...(filters.kind ? [{ label: 'Kind', value: claimKinds[filters.kind as ClaimKind] ?? filters.kind, removeHref: without('kind') }] : [])]} />
       <Table caption="Claims" className="border-t border-border" rows={data.items} rowKey={claim => claim.id} columns={[
         // The Claim column is capped (its description is cut short) so the other columns keep to one line. On a phone the
-        // card is this cell with the status beside it: the driver, truck and MC, then when it happened and the charge.
-        { key: 'claim', label: 'Claim', primary: true, cell: claim => <Link href={`/insurance/claims/${claim.id}`} className="block max-w-xs hover:underline"><span className="font-medium">{claimLabel(claim.number)}</span> · {claimKinds[claim.kind]}
+        // card is this cell with the status under it: the driver, truck and MC, then when it happened and the charge.
+        { key: 'claim', label: 'Claim', primary: true, cell: claim => <Link href={`/insurance/claims/${claim.id}`} data-row-link="" className="block max-w-xs"><span data-row-name=""><span className="font-medium">{claimLabel(claim.number)}</span> · {claimKinds[claim.kind]}</span>
           <span className="block truncate text-[13px] text-muted-foreground max-sm:hidden">{claim.description}</span>
           <span className="block text-[13px] font-normal text-muted-foreground sm:hidden">{[driverAndTruck(claim), claim.mc].filter(Boolean).join(' · ')}</span>
           {filters.status === 'DUE' && claim.dueOn
@@ -80,7 +80,7 @@ export function ClaimsListView({ data, filters }: { data: ClaimList; filters: Re
         // Due in 14 days leaves out Claimed and Driver so the date and what is due fit (CwDueListScreen).
         ...(filters.status === 'DUE' ? [] : [{ key: 'amount', label: 'Claimed', nowrap: true, hideBelow: 'lg' as const, stacked: false as const, cell: (claim: ClaimRow) => dollars(claim.amountClaimed) },
         { key: 'charge', label: 'Driver', nowrap: true, hideBelow: 'lg' as const, stacked: false as const, cell: (claim: ClaimRow) => claim.chargeDecision === 'CHARGE' ? `Charged ${dollars(claim.chargeAmount)}` : chargeDecisions[claim.chargeDecision] }]),
-        // action: on a phone the status sits top right, beside the claim number.
+        // action: on a phone the status has its own line under the claim, no label (section 103).
         { key: 'status', label: 'Status', nowrap: true, action: true, cell: claim => <><StatusChip claim={claim} />
           {/* The When column is hidden from 640 to 768px, so the date shows here (on a phone it is in the card). */}
           {claim.occurredOn && <span className="hidden text-[13px] text-muted-foreground sm:block md:hidden">{day(claim.occurredOn)}</span>}</> },
@@ -121,7 +121,7 @@ export function ChargesView({ data, undecidedOnly = false, show = '' }: { data: 
     <Card>
       <Table caption={undecidedOnly ? 'Driver charges not decided' : 'Driver charges'} rows={rows} rowKey={row => row.id} columns={[
         { key: 'driver', label: 'Driver', primary: true, cell: row => <>{row.linkedDriver ?? row.driverName ?? 'Not recorded'}{row.truckNumber ? <span className="block text-[13px] text-muted-foreground">Truck {row.truckNumber}</span> : null}</> },
-        { key: 'claim', label: 'Claim', cell: row => <Link href={`/insurance/claims/${row.id}`} className="hover:underline">{claimLabel(row.number)} · {claimKinds[row.kind]}{row.occurredOn ? <span className="block text-[13px] text-muted-foreground">{day(row.occurredOn)}</span> : null}</Link> },
+        { key: 'claim', label: 'Claim', cell: row => <Link href={`/insurance/claims/${row.id}`} data-row-link=""><span data-row-name="">{claimLabel(row.number)} · {claimKinds[row.kind]}</span>{row.occurredOn ? <span className="block text-[13px] text-muted-foreground">{day(row.occurredOn)}</span> : null}</Link> },
         // Section 56: why, when the driver was told, and a dispute (an older API sends none).
         ...(data.notTold !== undefined ? [{ key: 'why', label: 'Why', hideBelow: 'lg' as const, cell: (row: ChargeList['items'][number]) => row.chargeDecision === 'CHARGE' ? <span className="text-[13px]">{row.chargeBasis ? chargeBases[row.chargeBasis] : 'Not recorded'}{row.chargeBasisDetail ? <span className="block text-muted-foreground">{row.chargeBasisDetail}</span> : null}</span> : null },
           { key: 'told', label: 'Told', nowrap: true, hideBelow: 'md' as const, cell: (row: ChargeList['items'][number]) => row.chargeDecision !== 'CHARGE' ? null : row.driverToldOn ? day(row.driverToldOn) : <Badge label="Not told yet" tone="warning" /> },

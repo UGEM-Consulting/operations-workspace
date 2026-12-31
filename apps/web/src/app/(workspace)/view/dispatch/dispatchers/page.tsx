@@ -6,7 +6,7 @@ import { Pagination } from '@/components/ui/pagination';
 import { Table, type Column } from '@/components/ui/table';
 import { Badge } from '@/components/ui/status-badge';
 import { PageHeader } from '@/components/workspace-ui';
-import { ContactCell, HelpersCell, NameCell, PhoneDetails } from '@/features/dispatch/glance';
+import { ContactCell, hasContactControls, HelpersCell, NameCell, PhoneDetails } from '@/features/dispatch/glance';
 import { underMc, type MemberRow } from '@/features/dispatch/types';
 import { memberState, NotAvailable, viewRead, ViewOnlyMark } from '@/features/view/ui';
 import { dayLabel } from '@/lib/navigation';
@@ -42,7 +42,7 @@ export default async function ViewDispatchersPage({ searchParams }: { searchPara
     { key: 'mc', label: 'MC', hideBelow: 'md', stacked: false, cell: row => row.mc ?? <span className="text-muted-foreground">No MC yet</span> },
     { key: 'team', label: 'Team', hideBelow: 'md', stacked: false, cell: row => row.team ?? <span className="text-muted-foreground">{underMc(row.mc) ? 'Independent' : '—'}</span> },
     { key: 'drivers', label: 'Drivers', hideBelow: 'lg', stacked: false, align: 'right', cell: row => row.position === 'SUPPORT' || row.drivers === undefined ? <span className="text-muted-foreground">—</span> : row.drivers },
-    { key: 'contact', label: 'Work contact', stacked: false, cell: row => <ContactCell row={row} /> },
+    { key: 'contact', label: 'Work contact', stacked: false, quiet: hasContactControls, cell: row => <ContactCell row={row} /> },
     { key: 'helpers', label: 'Helped by', hideBelow: 'lg', stacked: false, cell: row => <HelpersCell row={row} base={BASE} /> },
     { key: 'status', label: 'Status', stacked: false, cell: state },
   ];

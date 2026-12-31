@@ -32,7 +32,7 @@ export default async function ViewSafetyDriversPage({ searchParams }: { searchPa
         { key: 'OPEN', label: 'Open', count: matching.filter(driver => !closed(driver)).length }, { key: 'CLEARED', label: 'Cleared', count: matching.filter(driver => driver.status === 'CLEARED').length },
         { key: 'CLOSED', label: 'Closed', count: matching.filter(closed).length }, { key: 'ALL', label: 'All', count: matching.length }]} />
       <Table caption="Drivers" className="border-t border-border" rows={rows} rowKey={driver => driver.id} columns={[
-        { key: 'name', label: 'Driver', primary: true, cell: driver => <Link href={`/view/safety/drivers/${driver.id}`} className="font-medium text-foreground hover:underline">{driver.firstName} {driver.lastName}</Link> },
+        { key: 'name', label: 'Driver', primary: true, cell: driver => <Link href={`/view/safety/drivers/${driver.id}`} data-row-link="" className="font-medium text-foreground">{driver.firstName} {driver.lastName}</Link> },
         { key: 'type', label: 'Type', hideBelow: 'md', cell: driver => driverTypes[driver.driverType] ?? driver.driverType },
         { key: 'license', label: 'License', hideBelow: 'md', cell: driver => [driver.licenseType ? licenseTypes[driver.licenseType] : null, driver.licenseState].filter(Boolean).join(' · ') || '—' },
         { key: 'owner', label: 'Safety Manager', hideBelow: 'lg', cell: driver => owner(driver) ?? <span className="text-muted-foreground">—</span> },
