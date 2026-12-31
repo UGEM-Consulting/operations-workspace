@@ -308,3 +308,23 @@ body:has([data-form-window]) [data-chat-button] { bottom: 6rem; }
 @media (min-width: 1280px) { body:has([data-chat-open]) [data-form-window] { padding-right: 30.5rem; } }
 /* On its own page a task's side cards stay in sight below the top bar. The window has one scroll, so they move with the steps. */
 [data-task-window] [data-task-rail] { position: static; max-height: none; overflow: visible; }
+
+/* A row that opens what its name links to (section 103, components/row-open.ts): a table's row or a list's item with a
+   data-row-link link. Highlighted under the mouse and while its name has the focus; other rows never are. */
+:is(tr, li):has([data-row-link]) { cursor: pointer; }
+:is(tr, li):has([data-row-link]:focus) { background: var(--accent); }
+@media (hover: hover) {
+  :is(tr, li):has([data-row-link]):hover { background: var(--accent); }
+  /* The name only, not the line under it. */
+  :is(tr, li):hover [data-row-link]:not(:has([data-row-name])), :is(tr, li):hover [data-row-link] [data-row-name] { text-decoration-line: underline; text-underline-offset: 4px; }
+}
+[data-row-quiet] { cursor: auto; }
+/* Phones: an arrow at the right of the name says the row opens; buttons, and a status, get a line of their own under it. */
+@media (width < 40rem) {
+  :is(tr, li):has([data-row-link]) { min-height: 3.5rem; }
+  :is(tr, li):has([data-row-link])::after { content: ''; flex: none; width: 0.5rem; height: 0.5rem; margin-right: 0.25rem; border: solid var(--muted-foreground); border-width: 1.75px 1.75px 0 0; transform: rotate(45deg); }
+  tr:has([data-row-link]) { grid-template-columns: minmax(0, 1fr) auto; }
+  tr:has([data-row-link])::after { grid-area: 1 / 2; margin-top: 0.75rem; }
+  tr:has([data-row-link]) td[data-row-action] { grid-area: auto / 1 / auto / -1; justify-content: flex-start; padding-top: 0.25rem; }
+  tr:has([data-row-link]) td[data-row-quiet] :is(a, button) { min-height: 2.5rem; }
+}

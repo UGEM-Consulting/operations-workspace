@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { breadcrumbTrail, SIDEBAR_COOKIE, type WorkspaceCounts } from '@/lib/navigation';
 import { SessionEndedAlert } from './session-ended-alert';
 import { AppearanceSelect } from './appearance-select';
+import { listenForRows } from './row-open';
 import { NotificationBell } from './notification-bell';
 import { SearchSuggest } from './search-suggest';
 import { Sidebar } from './sidebar';
@@ -57,6 +58,8 @@ function Shell({ identity, counts, initiallyCollapsed, children }: { identity: I
   // crumb is a blank placeholder (see Breadcrumbs) instead of announcing the generic "Details" first.
   const hydrated = useSyncExternalStore(subscribeNothing, () => true, () => false);
   const crumbs = breadcrumbTrail(identity.navigation, page, pageLabel ?? (hydrated ? null : ' '), pageParent);
+  // Pressing anywhere on a row opens what its name links to (section 103).
+  useEffect(listenForRows, []);
   useEffect(() => {
     const media = window.matchMedia('(min-width: 1024px)');
     const close = () => { if (media.matches) drawer.current?.close(); };

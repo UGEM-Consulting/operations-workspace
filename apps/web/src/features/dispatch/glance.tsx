@@ -38,7 +38,7 @@ export function NameCell({ row, children, base = '/dispatch/dispatchers', phoneT
   return <span className="flex min-w-0 items-start gap-2.5">
     <Avatar name={name} size="sm" />
     <span className="grid min-w-0 gap-0.5">
-      <Link href={`${base}/${row.id}`} className="truncate text-sm font-medium text-foreground hover:underline focus-visible:outline-2">{name}</Link>
+      <Link href={`${base}/${row.id}`} data-row-link="" className="truncate text-sm font-medium text-foreground focus-visible:outline-2">{name}</Link>
       <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1"><PositionChip row={row} />{row.position === 'SUPPORT' && <span className={cn('text-[13px] leading-[18px] text-muted-foreground', phoneTags !== undefined && 'max-sm:hidden')}>for {assists(row)}</span>}
         {phoneTags && <span className="contents sm:hidden">{phoneTags}</span>}</span>
       {row.otherName && <span className="text-[13px] leading-[18px] text-muted-foreground">Was {row.otherName}</span>}
@@ -66,7 +66,7 @@ export function ContactCell({ row }: { row: MemberRow }) {
   // At laptop widths the table squeezes its columns; the contact keeps room for a whole email (the staging test, 2026-11-25).
   // Nothing of their own or shared (usual for supports and updaters): one quiet dash, not two lines (section 58).
   const nothing = !c.number && !c.email;
-  return <div className={cn('grid gap-0.5 text-[13px] leading-5 lg:min-w-[14.5rem]', left && 'text-muted-foreground')}>
+  return <div data-row-quiet={left || nothing ? undefined : ''} className={cn('grid gap-0.5 text-[13px] leading-5 lg:min-w-[14.5rem]', left && 'text-muted-foreground')}>
     {nothing ? <span className="text-muted-foreground" title="No number or email recorded"><span aria-hidden="true">—</span><span className="sr-only">No number or email recorded</span></span> : <>
     {c.number ? <span className={line}><Phone aria-hidden="true" className={lineIcon} />
       {left ? <span className="font-mono">{phoneLabel(c.number)}</span> : <a href={telHref(c.number)} className="font-mono text-foreground hover:underline">{phoneLabel(c.number)}</a>}
@@ -139,7 +139,7 @@ export function PhoneDetails({ row, where, facts: withFacts = true }: { row: Mem
     {(facts.length > 0 || owners.length > 0) && <span className="flex flex-wrap gap-x-3.5 gap-y-1 text-[13px] leading-[18px] text-muted-foreground">
       {facts.map(([label, value]) => <span key={label}>{label} <b className="font-medium text-foreground">{value}</b></span>)}
       {owners.length > 0 && <span>{c.email && c.emailOwner && c.number && c.numberOwner ? 'Email and number are' : c.emailOwner ? 'Email is' : 'Number is'} {owners.join(' and ')}’s, shared</span>}</span>}
-    {!left && <span className="grid grid-cols-3 gap-2">
+    {!left && <span data-row-quiet="" className="grid grid-cols-3 gap-2">
       {c.number ? <a href={telHref(c.number)} className={action}><Phone aria-hidden="true" className="size-[18px] text-primary" />Call{c.extension ? ` · ext ${c.extension}` : ''}</a> : <span className={cn(action, off)}><Phone aria-hidden="true" className="size-[18px]" />No number</span>}
       {c.email ? <a href={`mailto:${c.email}`} className={action}><Mail aria-hidden="true" className="size-[18px] text-primary" />Email</a> : <span className={cn(action, off)}><Mail aria-hidden="true" className="size-[18px]" />No email</span>}
       {c.telegram ? <a href={`https://t.me/${encodeURIComponent(c.telegram.slice(1))}`} target="_blank" rel="noreferrer" className={action}><Send aria-hidden="true" className="size-[18px] text-primary" />Telegram</a> : <span className={cn(action, off)}><Send aria-hidden="true" className="size-[18px]" />No Telegram</span>}
