@@ -105,6 +105,11 @@ describe('lists whose rows open (section 103)', () => {
     const marked = files.map((file, index) => ({ file: relative(src, join(src, file)).split(sep).join('/'), lists: results[index].lists, text: readFileSync(join(src, file), 'utf8') })).filter(({ text }) => OPENS.test(text));
     assert.deepEqual(marked.filter(({ file, lists }) => !lists && !NO_LIST.includes(file)).map(({ file }) => file), []);
   });
+  it('the phone’s Call, Email and Telegram, drawn for other lists, are in a quiet group', () => {
+    const strip = readFileSync(join(src, NO_LIST[0]), 'utf8'), quiet = strip.indexOf('data-row-quiet=""'), end = strip.indexOf('</span>}', strip.indexOf('t.me', quiet));
+    assert.ok(quiet > 0 && end > quiet);
+    assert.match(strip.slice(quiet, end), /tel|telHref/); assert.match(strip.slice(quiet, end), /mailto:/); assert.match(strip.slice(quiet, end), /t\.me/);
+  });
   it('sees a button, a menu, a contact link and a tick box left unmarked', () => {
     const table = (cell: string, more = '') => check(`const a = <Table columns={[{ key: 'n', cell: r => <Link data-row-link="" href="/a">A</Link> }, ...(x ? [{ key: 'b', ${more} cell: r => ${cell} }] : [])]} />`).problems.length;
     for (const cell of ['<Button>Edit</Button>', '<DropdownMenu />', '<a href={`tel:${r.phone}`}>Call</a>', '<ViewDocumentButton />', '<Checkbox />']) assert.equal(table(cell), 1, cell);

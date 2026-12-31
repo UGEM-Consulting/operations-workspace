@@ -2627,7 +2627,20 @@ Additions from section 103's design (Dec 31):
 | Dec 31 | S103 slice 1, pass 2 | tests | test-gap | Should fix | S103-29: the fix dropped the check that the right button opens no tab | fixed |
 | Dec 31 | S103 slice 1, pass 2 | tests, engineer | demo-gap | Should fix | S103-30: the new unsubmitted applicant lost Give more time and Reset code limit in the live demo | fixed, with a test |
 | Dec 31 | S103 slice 1, pass 2 | tests, engineer | demo-gap | Later | S103-31: the demo's search showed that applicant without a name | fixed |
+| Dec 31 | S103 slices 2 and 3 | engineer | design-mismatch | Should fix | S103-32: Accounts register › Load boards was on the sheet's list of rows that open but not marked | fixed |
+| Dec 31 | S103 slices 2 and 3 | tests | test-gap | Should fix | S103-33: row-lists.test.ts skipped three lists in silence, and didn't see a lowercase button, same-file helpers or quiet: false | fixed |
+| Dec 31 | S103 slices 2 and 3 | tests, wording, architect | wording | Later | S103-34: the staging list said names open on Staff accounts, Accounts register › People and IT guides; their button does | fixed |
+| Dec 31 | S103 slices 2 and 3 | tests | test-gap | Later | S103-35: the focus and ring after the IT window closes, and the title when the task left the list, had no test | fixed: focusBack has unit tests; finding the link again is staging step 13 |
+| Dec 31 | S103 slices 2 and 3 | tests | test-gap | Later | S103-36: existingMissing's five answers had no test | fixed |
+| Dec 31 | S103 slices 2 and 3 | wording, architect | wording | Later | S103-37: safety.md and a comment still described the removed Open unit button | fixed |
+| Dec 31 | S103 slices 2 and 3 | architect | wording | Later | S103-38: AGENTS.md said only a flex row gets the phone arrow, but three lists are grids | fixed |
+| Dec 31 | S103 slices 2 and 3 | architect | scope-value | Later | S103-39: the phone grid template is written by hand in three lists; move it to globals.css with a fourth | open |
+| Dec 31 | S103 slices 2 and 3 | ux | design-mismatch | Later | S103-40: Safety home's Getting ready opened the top of the driver page, not Ready for the road | fixed |
+| Dec 31 | S103 slices 2 and 3 | ux | design-mismatch | Later | S103-41: older: on a phone, IT tasks' sign-in rows show the same button twice | open |
+| Dec 31 | S103 slices 2 and 3 | accessibility | accessibility | Later | S103-42: older: after a Not tested Google connection passes its test, the focus has no button to return to | open |
+| Dec 31 | S103 slices 2 and 3, pass 2 | judge | test-gap | Later | S103-43: row-lists.test.ts doesn't follow cells imported from another file, so the phone contact strip's quiet mark was unguarded | fixed: the test names that strip |
 
 Additions from section 103's slice 1 (Dec 31):
-- missing-state, test-gap: before slice 2, a web test that reads the lists with data-row-link and fails when a column or group with a button, Copy, tel: or mailto: has no quiet mark, or when the table has a tick box (new; S103-1, S103-20, S103-21, S103-27).
+- missing-state, test-gap: a web test that reads the lists with data-row-link and fails on something to press with no quiet mark, or a tick box (S103-1, S103-20, S103-21, S103-27, S103-33, S103-43). Built: apps/web/src/components/row-lists.test.ts.
+- design-mismatch: row-lists.test.ts names the lists that must open, from the sheet: today removing a file's only mark passes (S103-14, S103-32).
 - demo-gap: a demo test that the applications list has a submitted and an unsubmitted row (S102-6, S103-25). Built: apps/web/src/demo/demo-records.test.ts.
