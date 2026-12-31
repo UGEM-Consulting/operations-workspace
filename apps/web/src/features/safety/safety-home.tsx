@@ -58,7 +58,7 @@ export function SafetyHome({ role, meId, drivers, expiring, due, updates }: { ro
   // Manager sees the rest only for their own drivers.
   const groups: Row[] = drivers.filter(row => (row.groupChanges ?? 0) > 0 && (row.status === 'LEFT' ? !own || row.lastOwnerId === meId : mine(row))).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}`, label: name(row),
     detail: row.status === 'LEFT' ? 'Left: remove them from the group' : row.readySummary?.unit ? `Unit ${row.readySummary.unit}` : 'Their truck' }));
-  const ready: Row[] = cleared.filter(row => row.readySummary!.done < row.readySummary!.total).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}`, label: name(row),
+  const ready: Row[] = cleared.filter(row => row.readySummary!.done < row.readySummary!.total).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}#road-ready`, label: name(row),
     detail: `${row.readySummary!.done} of ${row.readySummary!.total} · next: ${NEXT[row.readySummary!.next ?? ''] ?? '—'}` }));
   // Section 56: accidents the claims team asked Safety to record; a Safety Manager sees their own drivers’ (or their last, for one who left).
   const accidents: Row[] = (due.accidentsToRecord ?? []).filter(item => !own || item.ownerId === meId).map(item => ({ key: `a-${item.driverId}-${item.askedAt}`, href: `/safety/drivers/${item.driverId}`, label: name(item),
