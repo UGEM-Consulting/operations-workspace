@@ -1,4 +1,4 @@
-// Section 102 (drawn Dec 31, 2026, for approval; rules sheet docs/workflow/sheets/section-102-run-recoveries.md): a tick on a staff
+// Section 102 (slice 1 approved Dec 31, 2026; slice 2, View Load recovery, for approval; rules sheet docs/workflow/sheets/section-102-run-recoveries.md): a tick on a staff
 // account, so a team lead can also run load recoveries. Load recovery's own pages are the built ones. Fictional people and numbers only.
 const LR = require('./pages109.cjs'), AT = name => LR.find(p => p.name === name), GM = require('./pages60.cjs').find(p => p.name === 'GmRoleScreen');
 const G = 'Can also run load recoveries', LEAD = 'Taylor Brooks';
@@ -31,12 +31,6 @@ const ACCOUNTS = (people, role, dialog) => `h(Shell, { active: 'users', sections
 
 // 2. What the team lead sees: the recovery manager's own pages, in their menu ---------------------------------------------------
 const MINE = (name) => AT(name).body.split('LR_NAV').join('TLR_NAV').replace('user: LR,', 'user: TLR,').split('Riley Stone').join(LEAD);
-const APPROVE = "h(U.Button, { key: 'a' }, 'Approve amounts'), ";
-const NOT_MINE = name => {
-  const body = MINE(name);
-  if (!body.includes(APPROVE) || !/h\(U\.Stepper, [^)]*\)/.test(body)) throw new Error('The amounts screen changed: its button or steps were not found.');
-  return body.replace(APPROVE, '').replace(/h\(U\.Stepper, [^)]*\)/, step => `${step}, h('div', { className: 'own' }, h(U.Alert, { tone: 'info', title: 'Someone else approves these amounts' }, 'This load is from your team. Another recovery manager, the GM or an administrator approves the amounts. You can still edit them until then.'))`);
-};
 
 // 3. The tick's other states ---------------------------------------------------------------------------------------------------
 const ST = (title, role, body) => `h(U.Card, { title: ${T(title)} }, h('div', { className: 'stack' }, ${SEL('Role', role)}, ${body}))`, GONE = (...lines) => `h('div', { role: 'status' }, h(U.Alert, { tone: 'info' }, ${T(lines.join(' '))}))`;
@@ -50,15 +44,37 @@ const STATES = `h('div', { className: 'sts' }, ${[
   ST('Changed to a role that includes it', 'Recovery manager', GONE('Load recovery is included in this role.')),
 ].join(', ')})`;
 
+// 4. Slice 2: Load recovery as one more tick of Also view, read only -------------------------------------------------------------
+const LR_LINES = ['Each load whose driver stopped: where, the driver and truck, who has it now, when it is due and its status.', 'Who is the recovery manager, and the history.', 'Never the price or pay, phones, the exact place, receipts, why a driver can’t continue, or notes.'];
+const OTHERS = `h(U.Checkbox, { label: 'Dispatch', description: 'Teams, dispatchers and the drivers they work with.' }), h(U.Checkbox, { label: 'Safety', description: 'Drivers, units and expiring documents.' }), h(U.Checkbox, { label: 'Company documents', description: 'Each MC’s MC certificate, W-9, COI and NOA, for carrier setup with brokers.' })`;
+const VIEW_LR = `h(U.Checkbox, { label: 'Load recovery', checked: true, description: h('span', null, 'Loads whose driver can’t deliver them.', h('ul', { className: 'bl' }, ${LR_LINES.map(line => `h('li', null, ${T(line)})`).join(', ')})) })`;
+const CASEY = `h(U.Dialog, { title: 'Edit Casey Nguyen', actions: h(U.Button, null, 'Save changes') }, h('div', { className: 'stack' },
+  ${TWO(IN('First name', 'Casey'), IN('Last name', 'Nguyen'))}, ${IN('Email', 'casey.nguyen@example.test')}, ${TWO(SEL('Role', 'IT specialist'), SEL('Status', 'Active'))},
+  h('fieldset', { className: 'uo-fieldset' }, h('legend', { className: 'uo-label' }, 'Also view, read only'), h('p', { className: 'uo-hint' }, 'They can open these pages but change nothing there.'), h('div', { className: 'stack' }, ${OTHERS}, ${VIEW_LR})),
+  ${P('Two-step verification is required for anyone who can view another department. Casey already uses it.')}, ${PASSWORD},
+  h(U.Alert, { tone: 'warning' }, 'Changing the email, role or status ends this user’s existing sessions; name changes do not.')))`;
+const VPRE = PRE + `
+var LR_VIEWER = { name: 'Casey Nguyen', role: 'IT specialist' };
+var LR_VIEWER_NAV = [{ items: [{ key: 'it', label: 'IT tasks', icon: 'monitor', count: 3 }] }, { label: 'Load recovery · view only', items: [{ key: 'lr', label: 'Load recovery', icon: 'route' }] }];`;
+const VO = "h(U.Badge, { tone: 'neutral', icon: 'eye' }, 'View only')";
+const must = (text, from, to) => { if (text.split(from).length !== 2) throw new Error(`The readers’ screen changed: ${String(from).slice(0, 60)}`); return text.replace(from, () => to); };
+const VIEWED = name => AT(name).body.split('DM_NAV').join('LR_VIEWER_NAV').replace('user: DM,', 'user: LR_VIEWER,').replace("{ label: 'Dispatch' }, ", '');
+const VLIST = must(must(VIEWED('LoadRecoveryReadersScreen'), 'Loads whose driver can’t deliver them: another driver, and who pays for what.', 'Loads whose driver can’t deliver them, and who has them now.'), ", actions: h(U.Button, { icon: 'plus' }, 'Report a stopped load')", `, badge: ${VO}`);
+const VCASE = name => must(must(must(VIEWED(name), ", actions: [h(U.Button, { key: 'n', icon: 'plus' }, 'Add note')]", ''), "badge: h(U.Badge, { tone: 'info', dot: true }, 'On the way')", `badge: h('div', { className: 'row' }, h(U.Badge, { tone: 'info', dot: true }, 'On the way'), ${VO})`), "{ label: 'Note', value: 'Trailer axle failed. The load is fine.' }, ", '').replace("'You · Dec 28, 2:31 PM'", "'Avery Quinn · Dec 28, 2:31 PM'");
+const viewed = (...args) => ({ ...page(...args), pre: VPRE });
+
 module.exports = [
   page('RunRecoveriesTickScreen', 1366, 1500, 'Staff accounts: Taylor stays a Team lead and is given the tick', ACCOUNTS(PEOPLE, 'Every role', EDIT(true, SET)), GM),
   page('RunRecoveriesOffScreen', 1366, 1500, 'The tick is taken away: what happens to the recoveries they run', ACCOUNTS(PEOPLE, 'Every role', EDIT(false, `When you save, Load recovery shows Taylor only what a team lead sees. ${NAMED}`)), GM),
   page('RunRecoveriesStatesScreen', 1366, 1100, 'What the window says in every other case: never ticked, two-step already on, other roles, a new account, a changed role', STATES, GM),
   page('RunRecoveriesAccountsScreen', 1366, 560, 'The list says who also runs load recoveries, and the Recovery manager filter finds them', ACCOUNTS([PEOPLE[2], PEOPLE[4]], 'Recovery manager'), GM),
   page('RunRecoveriesListScreen', 1366, 760, 'What Taylor sees then: My team stays, and Load recovery has every recovery, the amounts, its number and New load recovery', MINE('LoadRecoveryListScreen')),
-  page('RunRecoveriesApproveScreen', 1366, 2630, 'Choice A, recommended: Taylor approves the amounts, as every recovery manager does', MINE('LoadRecoveryAmountsScreen')),
-  page('RunRecoveriesOwnTeamScreen', 1366, 2760, 'Choice B: for a load of their own team, someone else approves', NOT_MINE('LoadRecoveryAmountsScreen')),
+  page('RunRecoveriesApproveScreen', 1366, 2630, 'Taylor approves the amounts, as every recovery manager does', MINE('LoadRecoveryAmountsScreen')),
   page('RunRecoveriesTickPhoneScreen', 390, 1900, 'The tick on a phone', ACCOUNTS(PEOPLE, 'Every role', EDIT(true, SET)), GM),
   page('RunRecoveriesListPhoneScreen', 390, 1100, 'Load recovery on the team lead’s phone', MINE('LoadRecoveryListPhoneScreen')),
-  page('RunRecoveriesOwnTeamPhoneScreen', 390, 4560, 'Choice B on a phone', NOT_MINE('LoadRecoveryAmountsPhoneScreen')),
+  page('RunRecoveriesViewTickScreen', 1366, 1560, 'Slice 2, for approval: Load recovery is one more tick of Also view, read only', ACCOUNTS([...PEOPLE.slice(0, 5), ['Casey Nguyen', 'IT specialist', '']], 'Every role', CASEY), GM),
+  viewed('RunRecoveriesViewListScreen', 1366, 760, 'Slice 2: what someone with the view-only tick sees, every recovery without amounts and with nothing to press', VLIST),
+  viewed('RunRecoveriesViewCaseScreen', 1366, 1000, 'Slice 2: a recovery, view only', VCASE('LoadRecoveryReaderCaseScreen')),
+  page('RunRecoveriesViewTickPhoneScreen', 390, 1960, 'Slice 2: the view-only tick on a phone', ACCOUNTS([...PEOPLE.slice(0, 5), ['Casey Nguyen', 'IT specialist', '']], 'Every role', CASEY), GM),
+  viewed('RunRecoveriesViewCasePhoneScreen', 390, 1540, 'Slice 2: a recovery on a phone, view only', VCASE('LoadRecoveryReaderCasePhoneScreen')),
 ];

@@ -73,4 +73,38 @@ The tick on one team lead in Staff accounts, with the window's states. No new ch
 Any other pair of roles; a tick for claims, IT or Safety work; a limit to some teams' recoveries; giving it for a few days only; a message to the person; a My team filter in Load recovery's list, and a line on My team when a load is New (both in the review log's Later list).
 
 ### Slices
-1. All of it, API and web.
+1. Can also run load recoveries, API and web. Built Dec 31, 2026.
+2. View Load recovery, API and web: 1 day. Waiting for approval (below).
+
+---
+## Slice 2: View Load recovery (for approval)
+Asked by the user Dec 31, 2026: "can we add view only option for others with tick". Not built.
+
+**What:** Load recovery is one more tick in Staff accounts › "Also view, read only", beside Dispatch, Safety and Company documents. It gives reading and nothing else.
+
+| Role | The tick |
+|---|---|
+| IT specialist, Insurance and claims manager, View only | offered |
+| Dispatch manager, the Safety roles, Recovery manager | "Included in their role." |
+| Team lead | "Included in their role, for the loads of their team." To see every team's, they need "Can also run load recoveries" |
+| GM, administrators | not shown: they have everything |
+
+- **They see:** every recovery and its state; the load, MC, broker and dispatcher; the driver and truck; where it stopped; who has the load now and when it is due; the recovery manager; and the history's steps.
+- **They never see:** the price, pay or any amount, phones, the exact place, receipts, offers, the broker's answer, why a driver can't continue, or notes and reasons staff typed (the rule for all view-only access). **(default, confirm: amounts stay with those who run recoveries)**
+- **They can't** report a load, add a note or change anything: there is no such route for them. Someone who should report needs one of the roles that read recoveries today.
+- **Two-step verification** is required, as for every view-only tick. No alert goes to them, and the menu shows no number.
+- **Menu:** Load recovery under "Load recovery · view only".
+
+**How:** `ViewDepartment` gets LOAD_RECOVERY, checked by `requireView` on every request; two reading routes under view/, each answering an allowlist of its own; the readers' list and page shown without buttons. The tick is recorded as the others are, and taking it away works at once.
+
+**Refused:** the tick for a role that includes it, or for an administrator: 400, as for the other departments. Without the tick: 403, the usual page saying view-only access doesn't cover it.
+
+**Migration:** `staff_view_access` accepts one more department. Additive; the rollback refuses while anyone has it.
+
+**During the deploy:** an older API can't build the menu of someone who has the new tick, so they couldn't open the workspace: give it to nobody until /api/health answers with the new commit and the older API has stopped.
+
+**Live demo:** the tick on the IT specialist, with the list and a recovery.
+
+**Not included:** a second tick for the amounts; the route map; an export; reporting for these roles.
+
+**Size:** 1 day, API and web.
