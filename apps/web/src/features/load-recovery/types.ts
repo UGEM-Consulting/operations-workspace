@@ -249,7 +249,7 @@ export function priceMilesProblems(value: Record<string, string>, needed: boolea
 }
 /** One truck however it is typed: "#a7", "Truck A7" and "A7". The API compares the same way. */
 export const sameTruck = (one: string | null, other: string | null) => bare(one ?? '', 'truck').toLowerCase() === bare(other ?? '', 'truck').toLowerCase();
-export const phoneTruckProblems = (value: Record<string, string>) => only({ phone: !isPhone(value.phone) && 'Enter a phone number with 7 to 15 digits.', truckNumber: !UNIT.test(bare(value.truckNumber, 'truck')) && 'Type the truck number: up to 10 letters, digits and hyphens.' });
+export const phoneTruckProblems = (value: Record<string, string>) => only({ phone: !!value.phone && !isPhone(value.phone) && 'Enter a phone number with 7 to 15 digits.', truckNumber: !UNIT.test(bare(value.truckNumber, 'truck')) && 'Type the truck number: up to 10 letters, digits and hyphens.' });
 export const askedProblems = (value: Record<string, string>): Record<string, string> => ({ ...only({ driverName: !NAME.test(value.driverName) && DRIVER_NAME, mcId: !value.mcId && 'Choose the MC.', place: !!value.place && !isPlace(value.place) && PLACE,
   emptyMiles: !!value.emptyMiles && !isMiles(value.emptyMiles) && 'Type the empty miles in whole miles, like 80.', pay: !!value.pay && !isAmount(value.pay, 0) && 'Type the pay in dollars, like 3000 or 2,850.50.' }), ...phoneTruckProblems(value) });
 export const agreedProblems = (value: Record<string, string>): Record<string, string> => only({ pay: !isAmount(value.pay, 0) && 'Type the pay in dollars, like 3000 or 2,850.50.', expectedAt: !value.expectedAt && 'Type the day and time the driver is expected at the receiver.',

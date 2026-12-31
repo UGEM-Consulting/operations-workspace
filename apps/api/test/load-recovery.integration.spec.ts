@@ -432,7 +432,7 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     }
   });
 
-  it.each([['no phone', { phone: '' }, '7 to 15 digits'], ['a street', { place: '12 Main St, Omaha, NE' }, 'Type a city and state'], ['no answer', { answer: '' }, 'Choose their answer'], ['a pay with words', { pay: '3000 cash' }, 'Type the pay in dollars'],
+  it.each([['a phone of 3 digits', { phone: '555' }, '7 to 15 digits'], ['a street', { place: '12 Main St, Omaha, NE' }, 'Type a city and state'], ['no answer', { answer: '' }, 'Choose their answer'], ['a pay with words', { pay: '3000 cash' }, 'Type the pay in dollars'],
     ['an unknown MC', { mcId: randomUUID() }, 'Choose an MC']] as [string, Row, string][])('refuses a driver asked with %s', async (_what, over, words) => {
     const { id } = await start();
     expect(JSON.stringify((await send('post', `/${id}/drivers`, { ...jo(over), version: 1 }, 400)).body.message)).toContain(words); expect(await version(id)).toBe(1);
@@ -451,6 +451,18 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     await send('post', `/${other.id}/not-needed`, { version: 1, reason: 'Only for the names' }, 200); const sam = await start({ driverName: 'Sam', truckNumber: '207', phone: '', loadNumber: 'X-2' });
     expect((await get(`/${id}`)).warnings.busy).toEqual([expect.objectContaining({ id: sam.id, name: 'Sam', maybeSame: false, sameTruck: true })]);
     for (const [path, body] of [['/drivers', jo()], [`/drivers/${driver}/give`, giving()], ['/not-needed', { reason: 'Fixed' }]] as [string, Row][]) await refused(id, 'post', path, { ...body, version: 4 });
+  });
+
+  it('needs no phone for a driver asked, nor once they have the load, and keeps one that is typed', async () => {
+    const { id } = await start(), phone = async () => { const page = await get(`/${id}`); return (page.given ?? page.asked[0]).phone; };
+    const driver = (await send('post', `/${id}/drivers`, { ...jo({ phone: '' }), version: 1 }, 200)).body.driverId; expect(await phone()).toBeNull();
+    await send('patch', `/${id}/drivers/${driver}`, { ...jo({ phone: '(202) 555-0127' }), version: 2 }, 200); expect(await phone()).toBe('(202) 555-0127');
+    await send('patch', `/${id}/drivers/${driver}`, { ...jo({ phone: null }), version: 3 }, 200); expect(await phone()).toBeNull();
+    await send('patch', `/${id}/price-miles`, { ...trip(), version: 4 }, 200); await send('post', `/${id}/drivers/${driver}/give`, { ...giving(), version: 5 }, 200); expect(await phone()).toBeNull();
+    const change = (over: Row) => ({ ...giving(), take: undefined, truckNumber: '207', truckType: 'SEMI', ...over });
+    await send('patch', `/${id}/drivers/${driver}/given`, { ...change({ phone: '', pay: '3100' }), version: 6 }, 200); expect(await phone()).toBeNull();
+    await send('patch', `/${id}/drivers/${driver}/given`, { ...change({ phone: '555' }), version: 7 }, 400);
+    await send('patch', `/${id}/drivers/${driver}/given`, { ...change({ phone: '(202) 555-0128', pay: '3100' }), version: 7 }, 200); expect(await phone()).toBe('(202) 555-0128');
   });
 
   it('gives nobody the load without the price and miles, a yes and every tick that applies', async () => {

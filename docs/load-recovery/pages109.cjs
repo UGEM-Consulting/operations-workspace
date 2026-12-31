@@ -114,7 +114,7 @@ const FHIST = TIMELINE([ASKEDB, ['Jo Kim wants $3,000.00', RILEY('3:05 PM'), '80
 const LR14 = ['Load recovery', 'LR-0014'];
 const FINDP = SHELL(LR14, `${HEAD(FIND, ADDB, FMENU, 1)}, ${CASE([ASKED, HAPPENED(), FHIST], [OFFER, ROUTE, BASK])}`);
 const FINDPH = SHELL(LR14, `${HEAD(FIND, ADDB, FMENU, 1).replace("current: 1 }", 'current: 1, compact: true }')}, ${ONE(ASKEDPH, OFFER, ROUTE, BASK, HAPPENED(), FHIST)}`);
-const STARTP = SHELL(LR14, `${HEAD(FIND, ADDB, FMENU, 1)}, ${CASE([`h(U.Card, { title: 'Drivers asked' }, h(U.EmptyState, { icon: 'user-plus', title: 'Nobody asked yet', description: 'Call drivers, then add each one with their answer. The closest comes first.' }))`, HAPPENED(), TIMELINE([STARTED, REPORTED])],
+const STARTP = SHELL(LR14, `${HEAD(FIND, ADDB, FMENU, 1)}, ${CASE([`h(U.Card, { title: 'Drivers asked' }, h(U.EmptyState, { icon: 'user-plus', title: 'Nobody asked yet', description: 'Ask drivers, then add each one with their answer. The closest comes first.' }))`, HAPPENED(), TIMELINE([STARTED, REPORTED])],
   [`h(U.Card, { title: 'What to offer' }, h('div', { className: 'next' }, ${P('Add the price and the whole trip’s miles from the rate confirmation. The map estimates how far Sam drove.')}, h('div', null, ${SM('Add price and miles')})))`, `h(U.Card, { title: 'More money from the broker' }, h('div', { className: 'next' }, ${P('Not asked yet.')}, h('div', null, ${SM('Record what you asked')})))`])}`);
 
 // 4. Giving the load --------------------------------------------------------------------------------------------------------
@@ -159,7 +159,7 @@ const READCASEPH = SHELL(RCRUMBS, `${RHEAD.replace('current: 2 }', 'current: 2, 
 const ANSWER = `h(U.RadioGroup, { label: 'Answer', value: 'y', options: [{ value: 'w', label: 'No answer yet' }, { value: 'y', label: 'Wants to go' }, { value: 'n', label: 'Said no' }] })`;
 const ADD = DLG('Add a driver you asked', 'Add driver', [
   TYPED('Jo Kim', '207', 'Lakeside Carriers', '555-0127', NOTIN, false),
-  G2(IN('Where are they now?', 'Omaha, NE', 'optional: true'), IN('Empty miles to the load', '80', 'optional: true')), `h('div', { className: 'next' }, ${ROW(SM('Estimate empty miles', '', 'route'))}, h('p', { className: 'small', role: 'status' }, 'The map estimates 80 miles from Omaha, Nebraska. You can change it.'), ${CREDIT})`, ANSWER, IN('Pay they want', '$3,000.00', 'optional: true')], { description: 'LR-0014 · 500 miles left. Pay by miles is $2,500.00.' });
+  G2(IN('Where is this driver now?', 'Omaha, NE', 'optional: true'), IN('Empty miles to the load', '80', 'optional: true')), `h('div', { className: 'next' }, ${ROW(SM('Estimate empty miles', '', 'route'))}, h('p', { className: 'small', role: 'status' }, 'The map estimates 80 miles from Omaha, Nebraska. You can change it.'), ${CREDIT})`, ANSWER, IN('Pay they want', '$3,000.00', 'optional: true')], { description: 'LR-0014 · 500 miles left. Pay by miles is $2,500.00.' });
 
 // 5. The amounts ------------------------------------------------------------------------------------------------------------
 const LED = (rows, narrow) => `h('ul', { className: 'led${narrow ? ' nar' : ''}' }, ${rows.map(([a, note, who, amount, tot]) => `h('li', { className: ${tot ? "'tot'" : 'undefined'} }, h('span', null, ${tot ? `h('b', null, ${T(a)})` : T(a)}, ${note ? `h('small', null, ${note.startsWith('h(') ? note : T(note)})` : 'null'}), h('span', null, ${T(who)}), h('span', null, ${T(amount)}))`).join(', ')})`;

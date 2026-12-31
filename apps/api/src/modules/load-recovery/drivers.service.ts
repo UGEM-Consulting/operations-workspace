@@ -111,7 +111,7 @@ export class LoadRecoveryDriversService {
   return this.db.transaction(async em => {
    const recovery = await this.finding(em, id, dto.version);
    const row = await driverRow(em, id, driverId, 'ASKED'), estimate = await this.emptyEstimate(em, user, recovery, dto);
-   const next = { driverName: dto.driverName, phone: dto.phone, truckNumber: dto.truckNumber, truckType: dto.truckType, mcId: dto.mcId, place: dto.place || null, emptyMiles: dto.emptyMiles ?? null, answer: dto.answer, wantsCents: dto.pay ?? null };
+   const next = { driverName: dto.driverName, phone: dto.phone || null, truckNumber: dto.truckNumber, truckType: dto.truckType, mcId: dto.mcId, place: dto.place || null, emptyMiles: dto.emptyMiles ?? null, answer: dto.answer, wantsCents: dto.pay ?? null };
    const was = { ...row, driverName: row.name }, fields = (Object.keys(next) as (keyof typeof next)[]).filter(field => next[field] !== was[field]);
    if (!fields.length && estimate === row.emptyEstimateId) return { id, version: dto.version };
    if (fields.includes('mcId')) await this.checkMc(em, dto.mcId);
@@ -157,7 +157,7 @@ export class LoadRecoveryDriversService {
    const recovery = await lockRecovery(em, id, dto.version);
    if (recovery.status !== 'ON_THE_WAY') throw new ConflictException('The recovery driver can be changed only while the load is on the way.');
    const row = await driverRow(em, id, driverId, 'RECOVERY');
-   const next = { phone: dto.phone, truckNumber: dto.truckNumber, truckType: dto.truckType, agreedCents: dto.pay, expectedAt: dto.expectedAt, emptyMiles: dto.emptyMiles || null, emptyRateCents: dto.emptyMiles ? dto.emptyRate! : null, keepsPercent: dto.keeps ?? null };
+   const next = { phone: dto.phone || null, truckNumber: dto.truckNumber, truckType: dto.truckType, agreedCents: dto.pay, expectedAt: dto.expectedAt, emptyMiles: dto.emptyMiles || null, emptyRateCents: dto.emptyMiles ? dto.emptyRate! : null, keepsPercent: dto.keeps ?? null };
    const fields = (Object.keys(next) as (keyof typeof next)[]).filter(field => next[field] !== row[field]), newTruck = same(next.truckNumber) !== same(row.truckNumber) || fields.includes('truckType');
    if (!fields.length) return { id, version: recovery.version };
    if (newTruck) checkTicks(dto, row, dto.truckNumber, await lastStopped(em, recovery));
@@ -239,7 +239,7 @@ export class LoadRecoveryDriversService {
  private async checkMc(em: Q, mcId: string) {
   if (!(await em.query(`SELECT 1 FROM mcs WHERE id = $1 AND "archivedAt" IS NULL AND NOT "accountsOnly"`, [mcId])).length) throw new BadRequestException('Choose an MC from the list.');
  }
- private askedValues(dto: AskedDriverDto) { return [dto.driverName, dto.phone, dto.truckNumber, dto.truckType, dto.mcId, dto.place || null, dto.emptyMiles ?? null, dto.answer, dto.pay ?? null]; }
+ private askedValues(dto: AskedDriverDto) { return [dto.driverName, dto.phone || null, dto.truckNumber, dto.truckType, dto.mcId, dto.place || null, dto.emptyMiles ?? null, dto.answer, dto.pay ?? null]; }
  /** What the history keeps of an answer: numbers and the driver's row, never a name or a place. */
  private askedFacts(driverId: string, dto: AskedDriverDto) { return { driverId, answer: dto.answer, ...(dto.pay != null ? { wantsCents: dto.pay } : {}), ...(dto.emptyMiles != null ? { emptyMiles: dto.emptyMiles } : {}) }; }
 }
