@@ -20,6 +20,8 @@ Dec 31, 2026. Design only: nothing is built. Sheet: docs/workflow/sheets/section
 The judge would drop the Claims group and only tell the GM while no claims manager can be reached. The sheet does both by default, because the user asked that urgent alerts never depend on one person: a claims manager who is connected but doesn't look would still be the only one who knows. It stays the user's choice 1.
 
 ## Choices for the user
+Approved Dec 31, 2026, with the default for all four.
+
 See Decisions in the sheet: 1 the Claims group, 2 administrator alerts in IT's group, 3 staff who already have an account, 4 the leads' step.
 
 ## Second pass, the fixes only

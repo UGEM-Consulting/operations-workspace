@@ -1,6 +1,6 @@
 ## Section 105: Connect Telegram
 
-**Status:** drawn and reviewed Dec 31, 2026, waiting for the user's approval. Nothing is built.
+**Status:** approved by the user on Dec 31, 2026 as drawn, with the default for all four choices. Nothing is built yet.
 
 **Why:** most staff alerts go by Telegram only. The user agreed on Dec 31, 2026 that connecting is strongly prompted and never a condition for working: phones get lost, Telegram has outages, the accounts are personal, and anyone can block a bot.
 
@@ -177,6 +177,8 @@ Section 104 changes the first sign-in and Staff accounts too. Build slices 1b an
 About 10 to 13 days in all.
 
 ### Decisions
+The user approved the default for each on Dec 31, 2026.
+
 1. Urgent claims alerts: **a Claims group (default),** or no new group. Slice 3b tells the GM either way while no claims manager can be reached. Without the group, slice 4 falls away, but a claims manager who is connected and simply doesn't look is still the only one who knows.
 2. The emergency account's sign-in and administrator changes: **IT's group too (default),** or administrators only, as decided in sections 67 and 92. Everyone in that Telegram group reads them, and the workspace doesn't control who is in it, so check its members first.
 3. Staff who already have an account: **only the reminder (default),** or the step once at their next sign-in as well.

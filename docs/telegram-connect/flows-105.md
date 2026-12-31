@@ -1,5 +1,5 @@
 ## 105. Connect Telegram
-**Waiting for the user's approval (drawn and reviewed Dec 31, 2026).** Rules sheet: docs/workflow/sheets/section-105-connect-telegram.md.
+**Approved Dec 31, 2026 as drawn, with the default for all four choices; not built yet.** Rules sheet: docs/workflow/sheets/section-105-connect-telegram.md.
 
 1. **First sign-in.** After the password, two-step verification and Google, the last step offers Telegram (TgConnectStepScreen, phone TgConnectStepPhoneScreen). Once connected they check that the account is theirs (TgConnectDoneScreen, phone TgConnectDonePhoneScreen). Every other case is TgConnectStatesScreen (phone TgConnectStatesPhoneScreen).
 2. **Skip for now.** A reminder stays above their home page (TgConnectHomeScreen, phone TgConnectHomePhoneScreen; where IT lands TgConnectHomeListScreen, phone TgConnectHomeListPhoneScreen) in their role's words (TgConnectRolesScreen).
