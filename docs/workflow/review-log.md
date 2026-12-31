@@ -2762,6 +2762,7 @@ Additions from section 103's slice 1 (Dec 31):
 | Dec 31 | S104 slice 1a | wording | wording | Later | S104-14: a forwarded link's reply doesn't mention the original | fixed |
 | Dec 31 | S104 slice 1a | architect | duplicated-rule | Later | S104-15: more copies of oneLine and of reading a link's secret | open |
 | Dec 31 | S104 slice 1a | database | deploy-overlap | Later | S104-16: an administrator turned off through the older API keeps unused links | fixed in the sheet |
+| Dec 31 | S104 slice 1a, pass 2 | wording | wording | Later | S104-17: Account security described IT's alert as about a password only | fixed |
 
 Additions from section 104's slice 1a (Dec 31):
 - accessibility: build the already proposed "Focus after a self-removing button", with Try again on public pages (S76 slice 5, S81 slice 5, S82, S93 design, S104-5).

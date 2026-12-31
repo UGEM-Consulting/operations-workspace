@@ -18,3 +18,6 @@ Left open: the shared Copy button says nothing when a browser refuses the clipbo
 
 ## Dropped by the judge
 "A new person" in the history (taste; it became "No account yet" anyway); three ways of naming the person who shared the link (as the approved screens); another link opened in the same tab (too rare); common words left out of the names hidden from Claude (as the sheet says); Cyrillic names (already tested; a case was added anyway); the staging list (in the final report); "looks like a password" in Co-driver and guides; a bare 64-letter secret (on purpose).
+
+## Second pass (78711a43)
+Engineer, privacy, tests, ux, accessibility and wording checked only the fixes: every finding above is fixed and nothing new broke. One Later, fixed: S104-17, Account security still described IT's alert as about a password only. With no other finding there was nothing for the judge to weigh.
