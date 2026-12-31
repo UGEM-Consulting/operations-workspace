@@ -1,3 +1,4 @@
+import { andList } from '../../lib/and-list.ts';
 import { costLabel, firstName, hadLoad, lower, milesWords, money, upper, type About, type Amounts, type Approval, type Cost, type Missing, type RecoveryDetail, type Who } from './types.ts';
 
 // The words of an approval (section 98, slice 3b). Every amount in them is the API's; nothing here is added up.
@@ -9,7 +10,7 @@ export function nameOf(data: Named, who: Who): string {
   if (who === 'OWNER') return 'Truck owner';
   return hadLoad(data).find(driver => driver.id === who)?.name ?? 'A former driver';
 }
-export const listed = (words: string[]) => words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0] ?? '';
+export const listed = andList;
 const payer = (data: Named, who: Who) => who === 'COMPANY' ? 'the company' : who === 'OWNER' ? 'the truck owner' : nameOf(data, who);
 
 /** The page's data as one approval had it, so its lines are shown the way the newest ones are. */

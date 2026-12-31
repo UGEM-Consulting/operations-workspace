@@ -34,6 +34,13 @@ export function readerLoadRecovery(id: string, role: string): ReaderDetail | nul
   const item = ROWS.find(row => row.id === id);
   return item && sees(item, role) ? { reader: true, recovery: rowFor(item, role), events: eventsFor(item, role) } : null;
 }
+/** GET view/load-recoveries (section 102 slice 2): what a reader gets, without the note, the reasons, the count of drivers asked or any note in the history. */
+const viewed = (row: ReaderRow): ReaderRow => { const kept = { ...row }; delete kept.note; delete kept.asked; return kept; };
+export function viewLoadRecoveries(query: URLSearchParams): ReaderList { const list = readerLoadRecoveries(query, 'VIEWER'); return { ...list, items: list.items.map(viewed) }; }
+export function viewLoadRecovery(id: string): ReaderDetail | null {
+  const page = readerLoadRecovery(id, 'VIEWER');
+  return page && { ...page, recovery: viewed(page.recovery), events: page.events.filter(event => event.kind !== 'NOTE') };
+}
 export function readerLoadRecoveryOptions(role: string): RecoveryOptions {
   const { mcs, dispatchers } = loadRecoveryOptions();
   return { reader: true, needsDispatcher: isLead(role), mcs, dispatchers: isLead(role) ? dispatchers.filter(person => THEIRS.has(person.id)) : dispatchers };

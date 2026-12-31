@@ -8,11 +8,11 @@ import { Pagination } from '@/components/ui/pagination';
 import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { PageHeader } from '@/components/workspace-ui';
+import { ViewOnlyMark } from '@/features/view/ui';
 import { LOAD_RECOVERY_DEFAULTS, queueHref } from '@/lib/navigation';
 import { StartRecovery } from './form';
 import { deliveredWords, dueWords, statusOf, type ReaderList, type ReaderRow, type RecoveryList, type RecoveryOptions, type RecoveryRow } from './types';
 
-const PATH = '/load-recovery';
 function Two({ first, second }: { first: React.ReactNode; second?: React.ReactNode }) {
   return <><span className="block">{first}</span>{second && <span className="block text-xs text-muted-foreground">{second}</span>}</>;
 }
@@ -20,15 +20,16 @@ const who = (row: ReaderRow | RecoveryRow, reader: boolean) => row.status === 'N
   : row.status === 'FINDING' && row.asked ? `${row.asked} ${row.asked === 1 ? 'driver' : 'drivers'} asked` : row.status === 'ON_THE_WAY' && !row.givenTo ? 'First driver is driving again' : row.status === 'ON_THE_WAY' && row.givenTo ? [row.givenTo, row.givenTruck && `Truck ${row.givenTruck}`].filter(Boolean).join(' · ')
   : row.status === 'FINISHED' ? [deliveredWords(row), 'approvals' in row && (row.approvals ?? 0) > 1 && 'Approved again'].filter(Boolean).join(' · ') : reader && row.status === 'AMOUNTS' ? row.deliveredAt ? 'Delivered' : 'Not delivered' : row.manager && `Recovery manager: ${row.manager}`;
 
-/** Load recovery's list (LrListScreen, LrReadersScreen): open ones in the order they need someone. Those who only read it report a stopped load instead of starting one. */
-export function LoadRecoveryList({ data, options, filters }: { data: RecoveryList | ReaderList; options: RecoveryOptions; filters: Record<string, string> }) {
-  const reader = 'reader' in data, rows: (ReaderRow | RecoveryRow)[] = data.items, begin = reader ? 'When a driver can’t deliver a load, tell the recovery managers with Report a stopped load.' : 'When a driver can’t deliver a load, start one with New load recovery.';
+/** Load recovery's list (LrListScreen, LrReadersScreen): open ones in the order they need someone. Those who only read it report a stopped load instead of starting one. Without options it is the view-only list (section 102 slice 2): nothing to press, and its own address. */
+export function LoadRecoveryList({ data, options, filters }: { data: RecoveryList | ReaderList; options?: RecoveryOptions; filters: Record<string, string> }) {
+  const PATH = options ? '/load-recovery' : '/view/load-recovery';
+  const reader = 'reader' in data, rows: (ReaderRow | RecoveryRow)[] = data.items, begin = !options ? 'Loads show here when a driver can’t deliver them.' : reader ? 'When a driver can’t deliver a load, tell the recovery managers with Report a stopped load.' : 'When a driver can’t deliver a load, start one with New load recovery.';
   const filtered = !!filters.search, count = (key: string) => data.counts[key] ?? 0;
   if (reader && data.noTeam) return <div className="space-y-6"><PageHeader title="Load recovery" />
     <Card><CardBody><EmptyState title="You don’t lead a team right now" description="Loads show here while your dispatcher record leads a team. If a driver can’t deliver a load now, call a recovery manager or ask a dispatch manager to report it." /></CardBody></Card></div>;
   return <div className="space-y-6">
-    <PageHeader title="Load recovery" description={reader ? 'Loads whose driver can’t deliver them, and who takes them now.' : 'Loads whose driver can’t deliver them: another driver, and who pays for what.'}
-      action={<StartRecovery options={options} />} />
+    <PageHeader title="Load recovery" description={reader ? 'Loads whose driver can’t deliver them, and who has them now.' : 'Loads whose driver can’t deliver them: another driver, and who pays for what.'}
+      badge={options ? undefined : <ViewOnlyMark />} action={options && <StartRecovery options={options} />} />
     <Card>
       <FilterBar path={PATH} filters={filters} defaults={LOAD_RECOVERY_DEFAULTS} searchLabel="Search driver, load or broker" phoneSelect
         statuses={[{ key: 'OPEN', label: 'Open', count: count('OPEN') }, { key: 'FINISHED', label: 'Finished', count: count('FINISHED') }, { key: 'NOT_NEEDED', label: 'Not needed', count: count('NOT_NEEDED') }, { key: 'ALL', label: 'All', count: count('ALL') }]} />

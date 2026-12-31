@@ -14,7 +14,7 @@ import { clearSavedSignature } from '../documents/saved-signature';
 import { removeEmailEnrolment } from '../auth/mfa.service';
 import { handOver, openRecords, RESPONSIBLE_ROLES } from '../onboarding/hand-over';
 import { companyEmailOf, syncSignIns } from '../dispatch/lead-sign-in';
-import { checkedGrants, grantCounts, saveGrants, viewGrants, type ViewGrant } from './view-access';
+import { checkedGrants, grantCounts, saveGrants, viewGrants, type ViewGrant, VIEW_DEPARTMENTS } from './view-access';
 const NOT_WITH_THIS_ROLE = 'This role can’t also run load recoveries. Reload the page and try again, or choose another role.';
 type Editable = 'firstName' | 'lastName' | 'email' | 'role' | 'status';
 const EDITABLE: Editable[] = ['firstName', 'lastName', 'email', 'role', 'status'];
@@ -46,7 +46,7 @@ export class UsersService {
     const named: { userId: string; open: number }[] = await this.db.query(`SELECT "managerId" AS "userId", count(*)::int AS open FROM load_recoveries WHERE status IN ${OPEN} AND "managerId" IS NOT NULL GROUP BY 1`);
     const openRecoveries = new Map(named.map(row => [row.userId, row.open]));
     return users.map(user => ({ ...publicUser(user), mfaEnabled: methods.has(user.id), mfaMethod: methods.get(user.id) ?? null, mustChangePassword: user.mustChangePassword, administratorsTold, memberId: members.get(user.id) ?? null,
-      viewAccess: user.role === Role.SYSTEM_ADMIN ? [] : viewAccess(user), openRecoveries: openRecoveries.get(user.id) ?? 0,
+      viewAccess: user.role === Role.SYSTEM_ADMIN ? [] : viewAccess(user), /** What this API takes, so a newer web offers no department it would refuse. */ viewDepartments: VIEW_DEPARTMENTS, openRecoveries: openRecoveries.get(user.id) ?? 0,
       google: google.has(user.id) ? { emailDiffers: google.get(user.id)!.email !== user.email.toLowerCase(), lastSignInAt: google.get(user.id)!.lastSignInAt } : null }));
   }
   /**
