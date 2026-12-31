@@ -7,7 +7,7 @@ import { toString as qrSvg } from 'qrcode';
 import { DataSource, EntityManager } from 'typeorm';
 import { EnvironmentError } from '../../config/environment';
 
-import { Role, User, UserStatus, publicUser } from '../users/user.entity';
+import { isRecoveryManager, Role, User, UserStatus, publicUser } from '../users/user.entity';
 import { lockAdministration, refuseIfOff } from './administration';
 import { endPasswordLimits, wrongPasswords } from './login-limits';
 import { attemptKey, clearAttempts, countAttempt, countSliding, lockKey, readAttempts } from './attempts';
@@ -48,7 +48,7 @@ const PENDING_PAGES: Record<MfaStage, string> = { password: '/login/password', v
 export const codeKeys = (userId: string) => ({ failures: attemptKey('mfa', userId), lock: attemptKey('mfa-lock', userId), lockouts: attemptKey('mfa-lockouts', userId),
   sends: attemptKey('mfa-email-send', userId) });
 export const enrolKey = (userId: string) => attemptKey('mfa-enrol', userId);
-export const mfaRequired = (role: Role, policy: MfaPolicy) => role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER || role === Role.INSURANCE_CLAIMS_MANAGER || role === Role.RECOVERY_MANAGER || policy === MfaPolicy.ALL_STAFF;
+export const mfaRequired = (user: Pick<User, 'role' | 'runsLoadRecoveries'>, policy: MfaPolicy) => user.role === Role.SYSTEM_ADMIN || user.role === Role.GENERAL_MANAGER || user.role === Role.INSURANCE_CLAIMS_MANAGER || isRecoveryManager(user) || policy === MfaPolicy.ALL_STAFF;
 /** Administrators keep an authenticator app: their account can change everyone else's. */
 export const emailCodesAllowed = (role: Role) => role !== Role.SYSTEM_ADMIN;
 type CodeKind = 'totp' | 'email' | 'recovery';
@@ -80,14 +80,14 @@ export class MfaService {
     this.box = key ? new SecretBox(key) : null;
   }
 
-  async state(user: Pick<User, 'id' | 'role'>, manager: DataSource | EntityManager = this.db) {
+  async state(user: Pick<User, 'id' | 'role' | 'runsLoadRecoveries'>, manager: DataSource | EntityManager = this.db) {
     const [row]: { method: MfaMethod | null; policy: MfaPolicy | null; views: boolean }[] = await manager.query(`SELECT
       (SELECT method FROM staff_mfa WHERE "userId" = $1 AND "confirmedAt" IS NOT NULL) AS method,
       (SELECT "mfaRequiredFor" FROM staff_security_settings WHERE id = 1) AS policy,
       EXISTS (SELECT 1 FROM staff_view_access WHERE "userId" = $1 AND NOT (department = ANY($2::varchar[]))) AS views`, [user.id, ownDepartments(user.role)]);
     const policy = row.policy ?? MfaPolicy.ADMINS;
     // Anyone who can read another department (section 39) reads work data across the company, so they need a second step too.
-    const required = mfaRequired(user.role, policy) || user.role === Role.VIEWER || row.views;
+    const required = mfaRequired(user, policy) || user.role === Role.VIEWER || row.views;
     return { enrolled: row.method !== null, method: row.method, required, policy };
   }
 
@@ -336,11 +336,11 @@ export class MfaService {
 
   /** Optional roles only. Requires a current code; other sessions end and this one continues without MFA. */
   async disable(user: User, code: string, req: AuthRequest) {
-    if ((await this.state(user)).required) throw new BadRequestException('Your role requires two-step verification');
+    if ((await this.state(user)).required) throw new BadRequestException('Your account requires two-step verification');
     await this.checkCode(user, code, true, 'manage');
     const updated = await this.db.transaction(async manager => {
       const current = await this.lockSignedIn(manager, user);
-      if ((await this.state(current, manager)).required) throw new BadRequestException('Your role requires two-step verification');
+      if ((await this.state(current, manager)).required) throw new BadRequestException('Your account requires two-step verification');
       await this.removeEnrolment(manager, current);
       await this.audit(manager, user.id, user.id, SecurityEventType.MFA_DISABLED, {});
       return current;
@@ -368,7 +368,7 @@ export class MfaService {
    */
   async securityOverview() {
     const { mfaRequiredFor } = await this.policy();
-    const people: { id: string; firstName: string; lastName: string; email: string; role: Role; status: UserStatus; emergency: boolean; lastLoginAt: Date | null; method: MfaMethod | null; devices: number; departments: string[]; googleLinked: boolean; googleSameEmail: boolean }[] = await this.db.query(`SELECT u.id, u."firstName", u."lastName", u.email, u.role, u.status, u.emergency, u."lastLoginAt",
+    const people: { id: string; firstName: string; lastName: string; email: string; role: Role; status: UserStatus; emergency: boolean; runsLoadRecoveries: boolean; lastLoginAt: Date | null; method: MfaMethod | null; devices: number; departments: string[]; googleLinked: boolean; googleSameEmail: boolean }[] = await this.db.query(`SELECT u.id, u."firstName", u."lastName", u.email, u.role, u.status, u.emergency, u."runsLoadRecoveries", u."lastLoginAt",
       m.method, (SELECT count(*)::integer FROM staff_trusted_devices d WHERE d."userId" = u.id AND d."authVersion" = u."authVersion" AND d."expiresAt" > now()) AS devices,
       ARRAY(SELECT department FROM staff_view_access v WHERE v."userId" = u.id) AS departments,
       g."userId" IS NOT NULL AS "googleLinked", COALESCE(g.email = lower(u.email), false) AS "googleSameEmail"
@@ -380,15 +380,15 @@ export class MfaService {
     const googleDomains = new Set((await this.moduleRef.get(GoogleOidc, { strict: false }).enabled()).map(client => client.domain));
     // For a web from before section 94, which shows these 100; the page reads GET security/history now. To go in its own change, once that web is in production.
     const events = await historyRows(this.db, 'true', [], 100);
-    // Required as the sign-in check decides (state()): the role and policy, View only, or a grant to another department.
-    const required = (person: typeof people[number]) => mfaRequired(person.role, mfaRequiredFor) || person.role === Role.VIEWER
+    // Required as the sign-in check decides (state()): the role and policy, Can also run load recoveries, View only, or a grant to another department.
+    const required = (person: typeof people[number]) => mfaRequired(person, mfaRequiredFor) || person.role === Role.VIEWER
       || person.departments.some(department => !(ownDepartments(person.role) as string[]).includes(department));
     // administratorsTold: whether anyone would get the message about a changed administrator; sending it at all says this API takes a
     // code for one (section 92 slice 4).
     const administratorsTold = await this.moduleRef.get(NotificationsService, { strict: false }).administratorsTold();
     return { policy: mfaRequiredFor, administratorsTold, events, people: people.map(person => {
-      const { departments, googleSameEmail, ...shown } = person;
-      return { ...shown, required: person.status === UserStatus.ACTIVE && required({ ...person, departments }),
+      const { departments, googleSameEmail, runsLoadRecoveries, ...shown } = person;
+      return { ...shown, required: person.status === UserStatus.ACTIVE && required(person),
         // Nobody can sign in to an account that is off, so its lock needs nothing (section 92).
         lockedUntil: person.status === UserStatus.ACTIVE ? lockedUntil.get(codeKeys(person.id).lock) ?? null : null,
         // 10 or more wrong passwords in 15 minutes (section 92 slice 3).

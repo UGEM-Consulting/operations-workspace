@@ -13,12 +13,23 @@ export enum Role { SYSTEM_ADMIN = 'SYSTEM_ADMIN', DISPATCHER_MANAGER = 'DISPATCH
 // accounts, Settings or the deleting switch. everyRecord: roles whose scope is every record, not only their own.
 /** Who works claims, policies and company documents (section 50): the manager, the GM and administrators. */
 export const CLAIMS_ROLES = [Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER, Role.INSURANCE_CLAIMS_MANAGER];
-/** Who works on load recoveries (section 98); never the emergency administrator, whom the service refuses. */
+/** The roles that work on load recoveries (section 98); never the emergency administrator, whom the service refuses. Someone else can too: runsLoadRecovery below. */
 export const LOAD_RECOVERY_ROLES = [Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER, Role.RECOVERY_MANAGER];
 /** Who reports a stopped load, reads its recovery without amounts and adds notes; a team lead only their dispatchers' (readers.service.ts). */
 export const LOAD_RECOVERY_READERS = [Role.DISPATCHER_MANAGER, Role.TEAM_LEAD, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF];
 /** Of those, the only ones told why a driver can't go on, which can be about their health. */
 export const SAFETY_READERS = [Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF];
+/** A staff account, as far as the two rules below need it. */
+type RecoveryPerson = Pick<User, 'role' | 'runsLoadRecoveries'>;
+/** Section 102: the roles "Can also run load recoveries" can be ticked for are those who only read them without it. */
+export const canAlsoRunRecoveries = (role: Role) => LOAD_RECOVERY_READERS.includes(role);
+/**
+ * A recovery manager, by role or by the tick (section 102): who gets Load recovery's alerts, needs two-step verification and can't clear text in
+ * an approval of their own. Never the GM or an administrator. In SQL: RECOVERY_ALERT_RECIPIENTS_SQL, which a test keeps the same.
+ */
+export const isRecoveryManager = (user: RecoveryPerson) => user.role === Role.RECOVERY_MANAGER || (user.runsLoadRecoveries && canAlsoRunRecoveries(user.role));
+/** Who works on load recoveries: a recovery manager, the GM or an everyday administrator. It decides access, the menu's number and which page they get. */
+export const runsLoadRecovery = (user: RecoveryPerson & Pick<User, 'status' | 'emergency'>) => user.status === UserStatus.ACTIVE && !user.emergency && (LOAD_RECOVERY_ROLES.includes(user.role) || isRecoveryManager(user));
 /** Section 81 slice 6: who gets Co-driver for staff ("Ask IT how"): staff with a sign-in, never IT or administrators (IT's own Co-driver), the GM, View only or the claims manager. */
 export const STAFF_CO_DRIVER_ROLES = [Role.DISPATCHER_MANAGER, Role.TEAM_LEAD, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF];
 export const everyRecord = (role: Role) => role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER;
@@ -46,8 +57,8 @@ export const IT_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND (u.role::text = 
 export const EMERGENCY_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND u.role::text = 'SYSTEM_ADMIN' AND NOT u.emergency`;
 /** Overdue IT removals are escalated to every active GM (the user's agreement 2026-12-09, as cover while IT is away). */
 export const GM_ESCALATION_SQL = `u.status = 'ACTIVE' AND u.role::text = 'GENERAL_MANAGER'`;
-/** Section 98: who gets Load recovery's messages while their Telegram group can't: every active recovery manager. */
-export const RECOVERY_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND u.role::text = 'RECOVERY_MANAGER'`;
+/** Section 98: who gets Load recovery's messages while their Telegram group can't: every active recovery manager, by role or by the tick (isRecoveryManager). */
+export const RECOVERY_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND (u.role::text = 'RECOVERY_MANAGER' OR (u."runsLoadRecoveries" AND u.role::text IN (${LOAD_RECOVERY_READERS.map(role => `'${role}'`).join(',')})))`;
 export enum UserStatus { ACTIVE = 'ACTIVE', INACTIVE = 'INACTIVE' }
 @Entity('users')
 @Index('users_email_lower_unique', { synchronize: false })
@@ -67,7 +78,10 @@ export class User {
   @Column({ type: 'timestamptz', nullable: true }) lastLoginAt!: Date | null;
   /** The emergency administrator (section 67): never used day to day, skipped by pickers and alerts, its sign-ins alert the others. */
   @Column({ type: 'boolean', default: false }) emergency!: boolean;
+  /** Can also run load recoveries (section 102): counts only for the roles it is offered to, so read it through isRecoveryManager. */
+  @Column({ type: 'boolean', default: false }) runsLoadRecoveries!: boolean;
 }
 export function publicUser(user: User) {
-  return { id: user.id, firstName: user.firstName, lastName: user.lastName, email: user.email, role: user.role, status: user.status, createdAt: user.createdAt, updatedAt: user.updatedAt, lastLoginAt: user.lastLoginAt, emergency: user.emergency };
+  return { id: user.id, firstName: user.firstName, lastName: user.lastName, email: user.email, role: user.role, status: user.status, createdAt: user.createdAt, updatedAt: user.updatedAt, lastLoginAt: user.lastLoginAt, emergency: user.emergency,
+    runsLoadRecoveries: user.runsLoadRecoveries && canAlsoRunRecoveries(user.role) };
 }

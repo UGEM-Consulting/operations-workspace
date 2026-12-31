@@ -131,7 +131,8 @@ function useRecoveryForm(form: React.RefObject<HTMLFormElement | null>, mode: Mo
   return { problem, setProblem, errors, warnings, typed, check };
 }
 /** Someone else changed it first: only a reload helps, so the button that would fail again goes. */
-export const isStale = (failure: unknown) => failure instanceof ApiError && failure.kind === 'conflict';
+/** The page is out of date, so only Reload helps: someone else saved, or they can no longer run load recoveries (section 102). */
+export const isStale = (failure: unknown) => failure instanceof ApiError && (failure.kind === 'conflict' || failure.reason?.code === 'NO_LONGER_RUNS_RECOVERIES');
 
 const WORDS = {
   new: { title: 'New load recovery', description: 'You become its recovery manager. The Load recovery group in Telegram gets a message.', path: 'load-recoveries', done: 'started', failed: 'It couldn’t be started.', submit: 'Start load recovery', sending: 'Starting…' },
@@ -149,10 +150,10 @@ export function StartRecovery({ options }: { options: RecoveryOptions }) {
 function StartDialog({ options, mode, onClose }: { options: RecoveryOptions; mode: 'new' | 'report'; onClose: () => void }) {
   const words = WORDS[mode];
   const router = useRouter(), toast = useToast(), form = useRef<HTMLFormElement>(null), state = useRecoveryForm(form, mode, undefined, options.needsDispatcher);
-  const [pending, setPending] = useState(false), [error, setError] = useState('');
+  const [pending, setPending] = useState(false), [error, setError] = useState(''), [stale, setStale] = useState(false);
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || stale) return;
     setError('');
     const values = state.check();
     if (!values) return;
@@ -160,12 +161,12 @@ function StartDialog({ options, mode, onClose }: { options: RecoveryOptions; mod
     try {
       const { id, numberLabel } = await mutate<{ id: string; numberLabel: string }>(words.path, 'POST', bodyOf(values));
       toast({ title: `${numberLabel} ${words.done}` }); onClose(); router.push(`/load-recovery/${id}`);
-    } catch (failure) { setError(errorMessage(failure, `${words.failed} Your entries are kept. Try again.`)); }
+    } catch (failure) { setStale(isStale(failure)); setError(errorMessage(failure, `${words.failed} Your entries are kept. Try again.`)); }
     finally { setPending(false); }
   }
-  return <Dialog open size="wide" onClose={onClose} busy={pending} title={words.title} description={words.description} actions={<Button type="submit" form="start-recovery" disabled={pending}>{pending ? words.sending : words.submit}</Button>}>
+  return <Dialog open size="wide" onClose={onClose} busy={pending} title={words.title} description={words.description} actions={stale ? <Button type="button" onClick={() => { onClose(); router.refresh(); }}>Reload</Button> : <Button type="submit" form="start-recovery" disabled={pending}>{pending ? words.sending : words.submit}</Button>}>
     <form id="start-recovery" ref={form} noValidate onSubmit={submit} onChange={state.typed}>
-      <Fields options={options} mode={mode} form={state} error={error} pending={pending} />
+      <Fields options={options} mode={mode} form={state} error={error} reload={stale} pending={pending} />
     </form>
   </Dialog>;
 }

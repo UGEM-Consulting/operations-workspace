@@ -8,7 +8,7 @@ import { EmailService } from '../email/email.service';
 import { type MessageReason, NEVER_RETRY } from '../../common/delivery-reasons';
 import { DispatcherApplication, Invitation } from '../onboarding/entities';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { CLAIMS_ALERT_RECIPIENTS_SQL, EMERGENCY_ALERT_RECIPIENTS_SQL, GM_ESCALATION_SQL, IT_ALERT_RECIPIENTS_SQL, RECOVERY_ALERT_RECIPIENTS_SQL, Role, SAFETY_LEADERS, User, UserStatus } from '../users/user.entity';
+import { CLAIMS_ALERT_RECIPIENTS_SQL, EMERGENCY_ALERT_RECIPIENTS_SQL, GM_ESCALATION_SQL, isRecoveryManager, IT_ALERT_RECIPIENTS_SQL, RECOVERY_ALERT_RECIPIENTS_SQL, Role, SAFETY_LEADERS, User, UserStatus } from '../users/user.entity';
 import { claimDueMessage, overdueMessage, setupCompleteMessage, staffAlertMessage, type StaffAlertKind } from './notification-messages';
 import { accidentDriver, stillSafetyRecipient } from './accident-alert';
 import { FOOTAGE_NEEDED_SQL, OPEN_STATUSES_SQL } from '../insurance/insurance.dto';
@@ -146,7 +146,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     // administrator only while there is no active IT specialist.
     const [{ claims, it }]: { claims: boolean; it: boolean }[] = await this.db.query(`SELECT EXISTS(SELECT 1 FROM users u WHERE u.id = $1 AND ${CLAIMS_ALERT_RECIPIENTS_SQL}) AS claims,
       EXISTS(SELECT 1 FROM users u WHERE u.id = $1 AND ${IT_ALERT_RECIPIENTS_SQL}) AS it`, [user.id]);
-    return { available: this.telegram.enabled, connected: !!link, username: link?.username ?? null, alerts: alertsFor(user.role, claims, it, user.emergency) };
+    return { available: this.telegram.enabled, connected: !!link, username: link?.username ?? null, alerts: alertsFor(user.role, claims, it, user.emergency, isRecoveryManager(user)) };
   }
   async telegramConnectLink(user: User) {
     if (!this.telegram.enabled) throw new BadRequestException('Telegram alerts are not available yet.');
@@ -299,14 +299,14 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
 /** IT's people alerts: every active IT specialist, and every active administrator while none is on Telegram (IT_ALERT_RECIPIENTS_SQL). */
 const IT_KINDS = new Set<string>(['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_REMOVAL_SCHEDULED', 'IT_REMOVAL_DUE', 'IT_REMOVAL_NOW', 'IT_LEAVE_SUSPEND', 'IT_LEAVE_RESTORE', 'LB_SEAT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_ACCOUNT_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_HELP_POSSIBLE', 'IT_HELP_PASSWORD']);
 /** Which alerts a role receives, for the Account security description. itRecipient: IT people now (an administrator only while no IT specialist is on Telegram). */
-export function alertsFor(role: Role, claimsRecipient: boolean, itRecipient = role === Role.IT_SPECIALIST, emergency = false): string[] {
+export function alertsFor(role: Role, claimsRecipient: boolean, itRecipient = role === Role.IT_SPECIALIST, emergency = false, recoveryManager = role === Role.RECOVERY_MANAGER): string[] {
   // The emergency administrator is never responsible for anything (section 67), so it gets neither review nor seat-ask alerts.
   const responsible = !emergency && (role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER);
   return [...(responsible ? ['REVIEW_WAITING'] : []),
     ...(itRecipient ? ['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_HELP_POSSIBLE', 'IT_HELP_PASSWORD'] : []),
     ...(role === Role.GENERAL_MANAGER ? ['IT_OVERDUE_TO_GM'] : []), ...(role === Role.SYSTEM_ADMIN && !emergency ? ['EMERGENCY_SIGN_IN', 'ADMIN_CHANGED'] : []), ...(responsible ? ['LB_SEAT_ASKED'] : []),
     // Section 98: a new load recovery, or its load ends, while the Load recovery group can't get it.
-    ...(role === Role.RECOVERY_MANAGER ? ['LOAD_RECOVERY'] : []),
+    ...(recoveryManager ? ['LOAD_RECOVERY'] : []),
     // Claims alerts: the claims manager's, and the GM's while there is no claims manager (CLAIMS_ALERT_RECIPIENTS_SQL, read by the caller).
     ...(claimsRecipient ? ['CLAIM_REPORT', 'INSURANCE_EXPIRING', 'CLAIM_DUE'] : []),
     // Section 56: Safety's accident alerts (the driver's Safety Manager, else the Safety Director and the GM).

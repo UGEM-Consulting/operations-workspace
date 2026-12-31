@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { DataSource, EntityManager } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
-import { LOAD_RECOVERY_ROLES, type User, UserStatus } from '../users/user.entity';
+import { runsLoadRecovery, type User } from '../users/user.entity';
 
 // What every change of a load recovery shares: who may, the lock with the version the page showed, and the history.
 export type Q = Pick<EntityManager, 'query'>;
@@ -16,9 +16,9 @@ export const sameSql = (column: string) => `regexp_replace(lower(btrim(${column}
 /** A person's name in SQL, for the alias of users or dispatch_members. */
 export const NAME = (alias: string) => `nullif(concat_ws(' ', ${alias}."firstName", ${alias}."lastName"), '')`;
 
-/** Recovery managers, the GM and everyday administrators. The guard lets the emergency administrator read, so this refuses them. */
+/** Recovery managers (by role or by the tick, section 102), the GM and everyday administrators. The guard lets the emergency administrator read, so this refuses them. */
 export function requireLoadRecovery(user: User) {
- if (user.status !== UserStatus.ACTIVE || user.emergency || !LOAD_RECOVERY_ROLES.includes(user.role)) throw new ForbiddenException();
+ if (!runsLoadRecovery(user)) throw new ForbiddenException();
 }
 export const CHANGED = 'This changed since you opened it. Reload the page and try again.';
 /** While its costs, and so their receipts, can change. */

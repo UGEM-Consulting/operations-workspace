@@ -71,7 +71,7 @@ export const ALERT_ROUTES: readonly Route[] = [
   { alert: 'ACCIDENT', label: 'An accident was reported (from a truck group or a claim)', kinds: ['ACCIDENT_REPORTED'], group: 'SAFETY', people: 'The driver’s Safety Manager, else the Safety Director and the GM', default: 'GROUP', choices: SEND_TO },
   { alert: 'ONBOARDING', label: 'Onboarding and offboarding updates', kinds: [...ONBOARDING_KINDS], group: 'ONBOARDING', people: null, default: 'GROUP', choices: ['GROUP'] },
   // Section 98 (approved 2026-12-28): the group, and recovery managers while it isn't linked or was lost.
-  { alert: 'LOAD_RECOVERY', label: 'New load recovery, or its load is delivered or not', kinds: ['LR_NEW', 'LR_DELIVERED', 'LR_NOT_DELIVERED'], group: 'LOAD_RECOVERY', people: 'Every recovery manager', default: 'GROUP', choices: SEND_TO },
+  { alert: 'LOAD_RECOVERY', label: 'New load recovery, or its load is delivered or not', kinds: ['LR_NEW', 'LR_DELIVERED', 'LR_NOT_DELIVERED'], group: 'LOAD_RECOVERY', people: 'Every recovery manager, and everyone who can also run load recoveries', default: 'GROUP', choices: SEND_TO },
 ];
 export const routeOf = (kind: GroupAlertKind) => ALERT_ROUTES.find(route => route.kinds.includes(kind))!;
 

@@ -25,6 +25,8 @@ import { administratorChange, type AdministratorChange } from './administrator-w
 import { codeNeeded, Refusal, unanswered } from './refusal';
 import { Box, JustMade, justMade } from './secure-dialogs';
 import { PasswordReadyDialog, type ReadyPassword } from './password-ready-dialog';
+import { alsoRuns, hasRole } from './run-recoveries';
+import { RunRecoveriesField } from './run-recoveries-field';
 import { ViewAccessFields } from './view-access';
 import { chosenGrants, viewChoice, viewLabel, type ViewChoice, type ViewGrant } from './view-grants';
 const roles = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'DISPATCHER_MANAGER', 'IT_SPECIALIST', 'TEAM_LEAD', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF', 'INSURANCE_CLAIMS_MANAGER', 'RECOVERY_MANAGER', 'VIEWER'];
@@ -33,7 +35,7 @@ const RESPONSIBLE = ['DISPATCHER_MANAGER', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'];
 interface OpenRecords { invitations: number; applications: number; changes: number; itSetup: number; removals?: number; leave?: number; forwarding?: number; total: number }
 // viewAccess: the departments they may also read (section 39); an older API sends none.
 // emergency: the emergency administrator (section 67), never used day to day; an older API sends none.
-type ManagedUser = StaffUser & { mustChangePassword?: boolean; memberId?: string | null; viewAccess?: ViewGrant[]; emergency?: boolean; lastLoginAt?: string | null; /** Whether any administrator gets the Telegram message about a changed administrator (section 92 slice 4); an older API sends none and asks no code. */ administratorsTold?: boolean };
+type ManagedUser = StaffUser & { mustChangePassword?: boolean; memberId?: string | null; /** Open load recoveries they are named on (section 102). */ openRecoveries?: number; viewAccess?: ViewGrant[]; emergency?: boolean; lastLoginAt?: string | null; /** Whether any administrator gets the Telegram message about a changed administrator (section 92 slice 4); an older API sends none and asks no code. */ administratorsTold?: boolean };
 interface Saved { sessionsRevoked?: boolean; generatedPassword?: string; handedOver?: number }
 /** A dispatcher record a team lead account can link to; what the account sees follows the team it leads. */
 export interface LeadChoice { id: string; name: string; team: string | null; companyEmail?: string | null }
@@ -58,18 +60,20 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
   const [ready, setReady] = useState<ReadyPassword | null>(null);
   const searched = users.filter(user => `${user.firstName} ${user.lastName} ${user.email}`.toLowerCase().includes(filters.search.toLowerCase()));
   // Section 67: a role filter beside the search.
-  const byRole = (filters.role ?? 'ALL') === 'ALL' ? searched : searched.filter(user => user.role === filters.role);
+  const byRole = (filters.role ?? 'ALL') === 'ALL' ? searched : searched.filter(user => hasRole(user, filters.role));
   const visible = byRole.filter(user => filters.status === 'ALL' || user.status === filters.status);
   const filtered = filters.search !== '' || filters.status !== 'ALL' || (filters.role ?? 'ALL') !== 'ALL';
-  const roleOptions = [...new Set(users.map(user => user.role))];
+  const roleOptions = [...new Set([...users.map(user => user.role), ...(users.some(user => user.runsLoadRecoveries) ? ['RECOVERY_MANAGER'] : [])])];
   const [role, setRole] = useState('DISPATCHER_MANAGER');
   const [leadId, setLeadId] = useState('');
   const [status, setStatus] = useState('ACTIVE');
   const [views, setViews] = useState<ViewChoice>(viewChoice());
   const viewsKnown = users.some(user => user.viewAccess !== undefined);
+  // Section 102: the tick shows once the API knows it.
+  const [runs, setRuns] = useState(false), runsKnown = users.some(user => user.runsLoadRecoveries !== undefined);
   // A manager's open records, loaded when the change would take their access away (designed as HandOverOnDeactivateScreen).
   const [records, setRecords] = useState<OpenRecords | 'loading' | 'failed' | null>(null);
-  function edit(user: ManagedUser | null) { setEditing(user); setError(''); setStale(null); setOpen(true); setRole(user?.role ?? 'DISPATCHER_MANAGER'); setLeadId(user?.memberId ?? ''); setStatus(user?.status ?? 'ACTIVE'); setViews(viewChoice(user?.viewAccess)); setRecords(null); }
+  function edit(user: ManagedUser | null) { setEditing(user); setError(''); setStale(null); setOpen(true); setRole(user?.role ?? 'DISPATCHER_MANAGER'); setLeadId(user?.memberId ?? ''); setStatus(user?.status ?? 'ACTIVE'); setViews(viewChoice(user?.viewAccess)); setRuns(!!user?.runsLoadRecoveries); setRecords(null); }
   const responsible = !!editing && editing.status === 'ACTIVE' && RESPONSIBLE.includes(editing.role);
   const losesAccess = responsible && (status === 'INACTIVE' || !RESPONSIBLE.includes(role));
   async function change(next: { role?: string; status?: string }) {
@@ -125,11 +129,11 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
     if (emailFromRecord && !leadEmail) { setError('Record their company email on their dispatcher record first. A team lead signs in with it.'); return; }
     // Name-only edits keep sessions; email, role and status changes end them.
     // View-only departments go only to an API that knows them, so an older one still takes other edits.
-    const body: Record<string, unknown> = { ...(viewsKnown || grants.length ? { ...data, viewAccess: grants } : data), ...emergencyChoice };
+    const body: Record<string, unknown> = { ...(viewsKnown || grants.length ? { ...data, viewAccess: grants } : data), ...emergencyChoice, ...(runsKnown ? { runsLoadRecoveries: alsoRuns(role, runs) } : {}) };
     setError('');
     const change = told === undefined ? null : administratorChange(editing && { ...editing, record: linked(editing)?.name }, { firstName: named(body, 'firstName'), lastName: named(body, 'lastName'), email: named(body, 'email'), role, status, ...emergencyChoice,
       handOver: takerOptions.find(taker => taker.value === body.handOverTo)?.label,
-      record: role === 'TEAM_LEAD' ? leads.find(lead => lead.id === leadId)?.name : undefined, views: viewLabel(grants) }, editing?.id === currentUserId, roleLabel);
+      record: role === 'TEAM_LEAD' ? leads.find(lead => lead.id === leadId)?.name : undefined, views: viewLabel(grants), runs: runsKnown && alsoRuns(role, runs) }, editing?.id === currentUserId, roleLabel);
     if (change) { setConfirming({ change, body }); return; }
     setPending(true);
     try { saved(body, await send(body)); } catch (error) { refused(error); } finally { setPending(false); }
@@ -153,7 +157,7 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
       <Table caption="Internal staff accounts" rows={visible} rowKey={user => user.id} className="border-t border-border"
         rowClassName={user => highlight === user.email.toLowerCase() ? 'bg-success-background/50' : undefined} columns={[
           { key: 'person', label: 'Name', primary: true, cell: user => <Person name={`${user.firstName} ${user.lastName}`} secondary={user.email} /> },
-          { key: 'role', label: 'Role', cell: user => user.role === 'TEAM_LEAD' && linked(user) ? <>{roleLabel(user.role)}<span className="block text-[13px] text-muted-foreground">{linked(user)!.team ?? 'No team led'}</span></> : user.emergency ? <>{roleLabel(user.role)}<span className="block text-[13px] text-muted-foreground">Emergency account</span></> : roleLabel(user.role) },
+          { key: 'role', label: 'Role', cell: user => <>{roleLabel(user.role)}{[user.role === 'TEAM_LEAD' && linked(user) && (linked(user)!.team ?? 'No team led'), user.emergency && 'Emergency account', user.runsLoadRecoveries && 'Also runs load recoveries'].filter(Boolean).map(line => <span key={String(line)} className="block text-[13px] text-muted-foreground">{line}</span>)}</> },
           ...(viewsKnown ? [{ key: 'views', label: 'Also views', cell: (user: ManagedUser) => user.viewAccess?.length
             ? <span className="inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-md border border-dashed border-border px-2 text-xs font-medium text-muted-foreground"><Eye aria-hidden="true" className="size-3.5" />{viewLabel(user.viewAccess)}</span>
             : <span className="text-muted-foreground">—</span> }] : []),
@@ -187,6 +191,8 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
         {role === 'TEAM_LEAD' && <Select label="Team lead’s dispatcher record" name="memberId" value={leadId} onChange={event => setLeadId(event.target.value)} required placeholder="Choose a dispatcher" width="full"
           options={leads.map(lead => ({ value: lead.id, label: lead.team ? `${lead.name} · leads ${lead.team}` : `${lead.name} · leads no team yet` }))}
           hint="They see and act only for the team this dispatcher leads. Changing it ends their sessions." />}
+        {runsKnown && <RunRecoveriesField role={role} status={status} on={runs} onChange={setRuns} views={viewsKnown && chosenGrants(role, views).length > 0}
+          saved={editing && { firstName: editing.firstName, role: editing.role, status: editing.status, runs: !!editing.runsLoadRecoveries, twoStep: !!editing.mfaEnabled, openRecoveries: editing.openRecoveries ?? 0 }} />}
         {/* Section 51: GmRoleScreen. */}
         {role === 'GENERAL_MANAGER' && <Alert tone="info" title="What a GM can do"><ul className="list-disc space-y-1 pl-5">
           <li>Everything in Onboarding, Dispatch and Safety, for every record: what a dispatch manager and the Safety Director do.</li>

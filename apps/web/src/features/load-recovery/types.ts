@@ -97,7 +97,7 @@ export const PROBLEMS = [{ value: 'TRUCK', label: 'Truck or trailer problem' }, 
   { value: 'DRIVER', label: 'Driver can’t continue', description: 'You choose the reason from a short list. No medical details.' }, { value: 'POLICE', label: 'Stopped by police or inspection' }, { value: 'OTHER', label: 'Something else' }];
 export const REASONS = [{ value: 'HEALTH', label: 'Health or family' }, { value: 'HOURS', label: 'Out of driving hours' }, { value: 'UNSAFE', label: 'Says it isn’t safe to drive' }, { value: 'DOCUMENT', label: 'A document problem' },
   { value: 'QUIT', label: 'Quit' }, { value: 'OTHER', label: 'Other' }];
-export const REASON_HINT = 'Safety and recovery managers see the reason. Dispatch and team leads see only “Driver can’t continue”. No medical details.';
+export const REASON_HINT = 'Safety and recovery managers see the reason. Dispatch and team leads who don’t run recoveries see only “Driver can’t continue”. No medical details.';
 export const TRUCK_TYPES = [{ value: 'SEMI', label: 'Semi truck' }, { value: 'PICKUP', label: 'Pickup' }];
 const labelOf = (list: { value: string; label: string }[], value: string) => list.find(item => item.value === value)?.label;
 export const problemWords = (row: { problem: string; problemReason?: string | null }) => {

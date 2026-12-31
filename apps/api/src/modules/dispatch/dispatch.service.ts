@@ -26,6 +26,7 @@ import { NotificationsService } from '../updates/notifications.service';
 import { checkEmailChoice, createRemoval, lockSetupRequests, removalTaskKeys, sameSetups, setupAccounts } from '../it/removal';
 import { createSupportItRequest } from '../it/support-setup';
 import { SupportItItem } from '../it/it.entity';
+import { setRunsLoadRecoveries } from '../users/run-recoveries';
 import { User as UserEntity, UserStatus } from '../users/user.entity';
 import { companyEmailSql, lockAccount, syncSignIns, turnOffAccount } from './lead-sign-in';
 import { applicationDetails, currentDetails, lockForRename, MemberDetailsService, renameMember } from './corrections';
@@ -832,6 +833,8 @@ export class DispatchService {
  private async endTeamLeadAccount(em: EntityManager, user: Pick<User, 'id'>, member: DispatchMember) {
   if (!member.accountUserId) return false;
   const account = await lockAccount(em, member.accountUserId);
+  // Turned off already, for leave or by an administrator: they still can't run load recoveries any more (section 102).
+  if (account && account.status !== UserStatus.ACTIVE) await setRunsLoadRecoveries(em, account, false, user.id, 'member-left');
   if (!account || account.status !== UserStatus.ACTIVE) return false;
   await turnOffAccount(em, account, user.id, 'member-left');
   return true;

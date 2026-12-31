@@ -22,8 +22,8 @@ describe('the dialog before an administrator changes', () => {
       action: 'Save changes', busy: 'Saving…', leaves: true, joins: false, refused: 'Nothing was changed for Sam Reed.' });
   });
   it('lists what else the same button saves', () => {
-    assert.deepEqual(change({ role: 'TEAM_LEAD', firstName: 'Samuel', record: 'Riley Stone', views: 'Safety, Company documents' })!.lines,
-      ['Role: from System administrator to TEAM_LEAD', 'Name: from Sam Reed to Samuel Reed', 'Dispatcher record: Riley Stone', 'Can also view: Safety, Company documents']);
+    assert.deepEqual(change({ role: 'TEAM_LEAD', firstName: 'Samuel', record: 'Riley Stone', views: 'Safety, Company documents', runs: true })!.lines,
+      ['Role: from System administrator to TEAM_LEAD', 'Name: from Sam Reed to Samuel Reed', 'Dispatcher record: Riley Stone', 'Can also view: Safety, Company documents', 'Can also run load recoveries']);
   });
   it('knows who stops getting the administrators’ message', () => {
     const leaves = (next: Partial<AccountNext>, now = sam) => change(next, now)!.leaves;

@@ -3,7 +3,7 @@ import { loadRecoveryNumber } from './number';
 import { DataSource } from 'typeorm';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
 import { NotificationsService } from '../updates/notifications.service';
-import { LOAD_RECOVERY_ROLES, type User } from '../users/user.entity';
+import { LOAD_RECOVERY_READERS, runsLoadRecovery, type User } from '../users/user.entity';
 import { firstPayOf, offerOf, priceMilesOf } from './amounts';
 import { LoadRecoveryAmountsService } from './amounts.service';
 import { CLEARS_SOMEONE_ELSE, LoadRecoveryApprovalsService } from './approvals.service';
@@ -61,7 +61,7 @@ export class LoadRecoveryService {
 
  /** The number beside the menu item: reports nobody works on yet, and amounts to approve. */
  async waitingCount(user: User): Promise<number | null> {
-  if (user.emergency || !LOAD_RECOVERY_ROLES.includes(user.role)) return null;
+  if (!runsLoadRecovery(user)) return null;
   return (await this.db.query(`SELECT count(*)::int AS waiting FROM load_recoveries WHERE status IN ('NEW','AMOUNTS')`))[0].waiting;
  }
 
@@ -200,7 +200,9 @@ export class LoadRecoveryService {
  async note(user: User, id: string, dto: LoadRecoveryNoteDto) {
   requireLoadRecovery(user);
   if (!(await this.db.query(`SELECT 1 FROM load_recoveries WHERE id = $1`, [id])).length) throw new NotFoundException();
-  await addEvent(this.db, user, id, 'NOTE', dto.note, {}, !!dto.shared);
+  await addEvent(this.db, user, id, 'NOTE', dto.note, {},
+   // Someone given the tick with the readers' page still open (section 102): its note is always shared, and that page doesn't say so.
+   dto.shared ?? LOAD_RECOVERY_READERS.includes(user.role));
   return { id };
  }
 

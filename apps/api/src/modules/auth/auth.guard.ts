@@ -1,9 +1,10 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { DataSource } from 'typeorm';
-import { Role, User, UserStatus } from '../users/user.entity';
+import { canAlsoRunRecoveries, isRecoveryManager, Role, User, UserStatus } from '../users/user.entity';
+import { NO_LONGER_RUNS } from '../users/run-recoveries';
 import { MfaService } from './mfa.service';
-import { MFA_STAGES, PUBLIC, ROLES } from './policy';
+import { MFA_STAGES, PUBLIC, ROLES, RUNS_RECOVERIES } from './policy';
 import { AuthRequest, MfaStage } from './session';
 /** What the emergency administrator may change (section 67); every other change is refused. */
 export const EMERGENCY_WRITES = ['auth/', 'users', 'security', 'settings/', 'claude-settings', 'telegram/', 'retention/', 'staff/', 'notifications/', 'system-health/'];
@@ -27,12 +28,13 @@ export class AuthGuard implements CanActivate {
     if (this.reflector.getAllAndOverride<boolean>(PUBLIC, targets)) return true;
     const req = context.switchToHttp().getRequest<AuthRequest>();
     const roles = this.reflector.getAllAndOverride<Role[]>(ROLES, targets);
+    const orRuns = this.reflector.getAllAndOverride<boolean>(RUNS_RECOVERIES, targets) === true;
     const pending = req.session?.mfaPending;
     // A half-signed-in session only reaches routes that explicitly admit its stage.
     if (!req.session?.userId && pending) {
       const stages = this.reflector.getAllAndOverride<MfaStage[]>(MFA_STAGES, targets);
       if (!stages?.includes(pending.stage) || pending.expiresAt <= Date.now()) throw new UnauthorizedException();
-      return this.authorize(req, await this.load(pending.userId), pending.authVersion, roles);
+      return this.authorize(req, await this.load(pending.userId), pending.authVersion, roles, orRuns);
     }
     if (!req.session?.userId || !req.session.expiresAt || req.session.expiresAt <= Date.now()) throw new UnauthorizedException();
     const user = await this.load(req.session.userId);
@@ -44,15 +46,16 @@ export class AuthGuard implements CanActivate {
       const state = await this.mfa.state(user);
       if (state.enrolled || state.required) throw new UnauthorizedException();
     }
-    return this.authorize(req, user, req.session.authVersion, roles);
+    return this.authorize(req, user, req.session.authVersion, roles, orRuns);
   }
   private load(id: string) {
     return this.db.getRepository(User).createQueryBuilder('user').addSelect('user.authVersion').where('user.id = :id', { id }).getOne();
   }
-  private authorize(req: AuthRequest, user: User | null, authVersion: number | undefined, roles: Role[] | undefined): boolean {
+  private authorize(req: AuthRequest, user: User | null, authVersion: number | undefined, roles: Role[] | undefined, orRuns: boolean): boolean {
     if (!user || user.status !== UserStatus.ACTIVE || user.authVersion !== authVersion) throw new UnauthorizedException();
     req.currentUser = user;
-    if (!roles || !roles.includes(user.role)) throw new ForbiddenException();
+    if (!roles) throw new ForbiddenException();
+    if (!roles.includes(user.role) && !(orRuns && isRecoveryManager(user))) throw orRuns && canAlsoRunRecoveries(user.role) ? new ForbiddenException(NO_LONGER_RUNS) : new ForbiddenException();
     // Section 67: the emergency administrator is never used day to day, so it never becomes responsible for work (an
     // invitation, a catch-up link, a leaving, leave, IT setup or an account request). It reads anything, and changes only
     // what it exists for: staff accounts, security, settings, Telegram, keeping records and its own sign-in.

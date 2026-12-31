@@ -214,7 +214,7 @@ integration('Load recovery for those who report and read it (disposable PostgreS
   });
 
   it('adds a reader’s note, which everyone sees, and hides one that was cleared with its reason', async () => {
-    const { id } = await report(); await send('post', `/${id}/notes`, { note: 'Driver is at the hotel', shared: false }, 200, 'safety'); expect(await version(id)).toBe(1);
+    const { id } = await report(); await send('post', `/${id}/notes`, { note: 'Driver is at the hotel' }, 200, 'safety'); expect(await version(id)).toBe(1);
     for (const key of ['manager', 'lead', 'director'] as Key[]) expect((await get(`/${id}`, key)).events[0]).toMatchObject({ kind: 'NOTE', body: 'Driver is at the hotel', by: 'Toni West' });
     await send('post', `/${id}/notes`, { note: 'SSN 123-45-6789' }, 400, 'safety');
     const [note] = (await get(`/${id}`)).events; await send('post', `/${id}/notes/clear`, { eventId: note.id, reason: 'Private words' }, 200);

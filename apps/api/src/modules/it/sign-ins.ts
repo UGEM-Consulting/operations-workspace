@@ -8,10 +8,11 @@ import { giveNewPassword } from '../auth/admin-password';
 import { generatePassword, hashPassword } from '../auth/password';
 import { revokeUserSessions } from '../auth/revoke';
 import { SecurityEventType, StaffSecurityEvent } from '../auth/mfa.entity';
-import { companyEmailOf, companyEmailSql, lockAccount, syncSignIns, TeamLeadSignIn, turnOffAccount, wantedSignIn } from '../dispatch/lead-sign-in';
+import { companyEmailOf, companyEmailSql, keptThroughLeave, lockAccount, syncSignIns, TeamLeadSignIn, turnOffAccount, wantedSignIn } from '../dispatch/lead-sign-in';
 import { DispatchEvent, DispatchMember } from '../dispatch/dispatch.entity';
 import { checkPreviousOwners } from '../dispatch/shared-accounts';
 import { onboardingLimit } from '../onboarding/rate-limit';
+import { setRunsLoadRecoveries } from '../users/run-recoveries';
 import { Role, User, UserStatus } from '../users/user.entity';
 
 export class SignInDto {
@@ -81,6 +82,8 @@ export class SignInsService {
       // The account comes back only under the company email they sign in with now.
       const { email } = await companyEmailOf(em, member.id);
       if (email !== account.email.toLowerCase()) throw new ConflictException(email ? `Their company email is now ${email}. An administrator changes their sign-in email in Staff accounts first.` : 'Their company email isn’t recorded any more. Record it on their dispatcher record first.');
+      // Section 102: IT never gives back what lets someone run load recoveries.
+      if (!await keptThroughLeave(em, account, member.id)) await setRunsLoadRecoveries(em, account, false, user.id, 'team-lead-again');
       // An old password may be known to someone else by now, so they get a new first one.
       await em.getRepository(User).update(account.id, { status: UserStatus.ACTIVE });
       await giveNewPassword(em, account, user.id, passwordHash!, true);

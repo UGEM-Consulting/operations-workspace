@@ -39,6 +39,8 @@ describe('IT alerts reach IT people', () => {
     // Section 98: load recoveries are told to recovery managers only, never the GM.
     expect(alertsFor(Role.RECOVERY_MANAGER, false)).toEqual(['LOAD_RECOVERY']);
     expect(alertsFor(Role.GENERAL_MANAGER, false)).not.toContain('LOAD_RECOVERY');
+    // Section 102: and to whoever can also run them.
+    expect([alertsFor(Role.TEAM_LEAD, false, false, false, true), alertsFor(Role.TEAM_LEAD, false)].map(all => all.includes('LOAD_RECOVERY'))).toEqual([true, false]);
   });
 
   it('words the new alerts without names, with a link to the work', () => {
