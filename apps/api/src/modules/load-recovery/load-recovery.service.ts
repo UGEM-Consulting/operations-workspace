@@ -103,7 +103,9 @@ export class LoadRecoveryService {
    // Waiting for its amounts keeps nobody busy, so only the same load is still worth saying.
    over ? { reported: [], busy: [] } : this.matches(row.status === 'AMOUNTS' ? { loadNumber: row.loadNumber, mcId: row.mcId } : row, id),
    row.status === 'ON_THE_WAY' && given?.kind === 'RECOVERY' ? this.matches({ driverName: given.name, phone: given.phone, truckNumber: given.truckNumber }, id) : { busy: [] }]);
-  const warnings = { reported: own.reported, busy: [...own.busy, ...theirs.busy.filter(item => !own.busy.some(other => other.id === item.id && other.name === item.name))] };
+  // The same driver on the same recovery is said once, and a sure match before a guess.
+  const busy = [...own.busy, ...theirs.busy], warnings = { reported: own.reported, busy: busy.filter((item, at) => !busy.some((other, i) => i !== at && other.id === item.id && other.name === item.name
+   && (other.maybeSame === item.maybeSame ? i < at : item.maybeSame))) };
   return { recovery: { ...row, numberLabel: loadRecoveryNumber(row.number) }, ...approving, events: (events as (Typed & { clearable: boolean })[]).map(event => event.clearable && someoneElse(event) ? { ...event, clearable: false, someoneElse: true } : event), warnings, mine: row.managerId === user.id, receipts, asked: row.status === 'FINDING' ? asked : [], given, driving, earlier, stretch, route, offer: miles && offerOf(miles), firstPayCents: (row.deliveredAt && money.amounts?.people[0].byMilesCents) || firstPayOf(row), money,
    // Whose truck stopped last: another driver can take the load by driving it, and the broker is asked about any other truck or MC.
    stopped: { ...stopped, mc: stopped.mcId === row.mcId ? row.mc : earlier.find(one => one.id === stopped.id)?.mc ?? null },

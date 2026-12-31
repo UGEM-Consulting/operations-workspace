@@ -447,6 +447,9 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     // Another load with the same driver: a warning on both pages, never a refusal.
     const other = await start({ driverName: 'Jo Kim', truckNumber: '9', phone: '', loadNumber: 'X-1' });
     expect((await get(`/${id}`)).warnings.busy).toEqual([expect.objectContaining({ id: other.id, sameName: true })]);
+    // Its first driver is a guess by one word there, and its recovery driver's truck a sure match: only the sure one is said.
+    await send('post', `/${other.id}/not-needed`, { version: 1, reason: 'Only for the names' }, 200); const sam = await start({ driverName: 'Sam', truckNumber: '207', phone: '', loadNumber: 'X-2' });
+    expect((await get(`/${id}`)).warnings.busy).toEqual([expect.objectContaining({ id: sam.id, name: 'Sam', maybeSame: false, sameTruck: true })]);
     for (const [path, body] of [['/drivers', jo()], [`/drivers/${driver}/give`, giving()], ['/not-needed', { reason: 'Fixed' }]] as [string, Row][]) await refused(id, 'post', path, { ...body, version: 4 });
   });
 

@@ -295,7 +295,7 @@ const NOT_NAMES = /^(no|none|not|never|nothing|n\/?a|applicable|have|had|has|yes
  * Typed as a load recovery's driver when nobody knows the name (S98-N-1): hiding these words would hide them in every question. Only there,
  * where the box is one a manager must fill in: a person's own record can hold any of them as a real name.
  */
-const FILLERS = /^(unknown|unnamed|unidentified|someone|somebody|nobody|anyone|another|new|second|third|tb[da]|na|test|drivers?|owner|operator|truck|dispatcher|company|неизвест(но|ный|ен)|водитель|новый|второй)$/i;
+const FILLERS = /^(unknown|unnamed|unidentified|someone|somebody|nobody|anyone|another|new|second|third|tb[da]|test|drivers?|owner|operator|truck|dispatcher|company|неизвест(но|ный|ен)|водитель|новый|второй)$/i;
 /**
  * The names in what a driver typed as a middle or other name: each part between commas, only when it is 1 to 3 capitalised words and none
  * is an answer like None. Anything else (a sentence) is left out whole, since hiding its ordinary words would hide them everywhere.
