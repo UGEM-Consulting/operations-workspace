@@ -15,7 +15,7 @@ import type { ClearNoteDto, LoadRecoveryCheckDto, LoadRecoveryListQuery, LoadRec
 import { LoadRecoveryReceiptsService } from './receipts.service';
 import { addRecovery, checkedDetails, dispatchersSql, FROM, likeOf, MCS, NUMBER_SQL, orderOf, PAGE_SIZE, RECOVERY_FIELDS, sameLoadSql, tabCounts, TAB_SQL } from './rows';
 import { LoadRecoveryStopsService } from './stops.service';
-import { addEvent, BUSY, costsOpen, freeDrivers, type LoadRecoveryRow, lockRecovery, movedVersion, NAME, type Q, requireLoadRecovery, same, sameSql } from './store';
+import { addEvent, BUSY, costsOpen, freeDrivers, type LoadRecoveryRow, lockRecovery, movedVersion, NAME, oneNameSql, type Q, requireLoadRecovery, same, sameSql } from './store';
 
 const COLUMNS = `r.id, r.number, r.status, r.problem, r."problemReason", r.note, r."stoppedAt", r."exactPlace", r.origin, r."deliversTo", r."loadNumber", r.broker,
  to_char(r."deliveryDue", 'YYYY-MM-DD"T"HH24:MI') AS "deliveryDue", r."claimNumber", r."mcId", m.name AS mc, r."dispatcherId", r."dispatcherRemoved", ${NAME('x')} AS dispatcher,
@@ -73,16 +73,19 @@ export class LoadRecoveryService {
  /**
   * Warnings, never refusals: the same load number and MC on an open recovery (two brokers can use one number), and a driver, phone or
   * truck a recovery still keeps busy (two people can share a name). Read each time, so two started in the same second both show it.
+  * A driver can have one name (S98-N-2): "Sam" is also found as "Sam Rivera", and either way `maybeSame` says it is only a guess, unless the phone or truck agrees.
   */
  private async matches(typed: { [K in 'driverName' | 'phone' | 'truckNumber' | 'loadNumber' | 'mcId']?: string | null }, excludeId: string | null) {
   const load = same(typed.loadNumber), name = same(typed.driverName), truck = same(typed.truckNumber), digits = phoneKey(typed.phone), phone = digits && digits.length >= 7 ? digits : null;
-  const [reported, busy]: [{ id: string; number: number }[], { id: string; number: number; name: string; truckNumber: string | null; sameName: boolean; samePhone: boolean; sameTruck: boolean }[]] = await Promise.all([
+  const [reported, busy]: [{ id: string; number: number }[], { id: string; number: number; name: string; truckNumber: string | null; sameName: boolean; maybeSame: boolean; samePhone: boolean; sameTruck: boolean }[]] = await Promise.all([
    load && typed.mcId ? this.db.query(`SELECT r.id, r.number FROM load_recoveries r WHERE ${sameLoadSql('$1', '$2')} AND r.id IS DISTINCT FROM $3::uuid ORDER BY r.number LIMIT 5`,
     [typed.mcId, load, excludeId]) : [],
    name || truck || phone ? // One line for each recovery: its first driver and its recovery driver can both be busy on one truck.
-    this.db.query(`SELECT * FROM (SELECT DISTINCT ON (id) * FROM (SELECT r.id, r.number, d.name, d."truckNumber", coalesce(${sameSql('d.name')} = $1::text, false) AS "sameName", coalesce(${phoneSqlOf('d.phone')} = $2::text, false) AS "samePhone",
+    this.db.query(`SELECT * FROM (SELECT DISTINCT ON (id) id, number, name, "truckNumber", "sameName" OR "oneName" AS "sameName", "oneName" AND NOT "samePhone" AND NOT "sameTruck" AS "maybeSame", "samePhone", "sameTruck"
+     FROM (SELECT r.id, r.number, d.name, d."truckNumber", coalesce(${sameSql('d.name')} = $1::text, false) AS "sameName", coalesce(${oneNameSql(sameSql('d.name'), '$1::text')}, false) AS "oneName", coalesce(${phoneSqlOf('d.phone')} = $2::text, false) AS "samePhone",
      coalesce(${sameSql('d."truckNumber"')} = $3::text, false) AS "sameTruck" FROM load_recovery_drivers d JOIN load_recoveries r ON r.id = d."recoveryId"
-     WHERE ${BUSY('d')} AND r.id IS DISTINCT FROM $4::uuid) b WHERE "sameName" OR "samePhone" OR "sameTruck" ORDER BY id, "sameName" DESC, "samePhone" DESC) one ORDER BY number LIMIT 5`, [name, phone, truck, excludeId]) : []]);
+     WHERE ${BUSY('d')} AND r.id IS DISTINCT FROM $4::uuid) b WHERE "sameName" OR "oneName" OR "samePhone" OR "sameTruck"
+     ORDER BY id, ("oneName" AND NOT "samePhone" AND NOT "sameTruck"), ("sameName" OR "oneName") DESC, "samePhone" DESC) one ORDER BY "maybeSame", number LIMIT 5`, [name, phone, truck, excludeId]) : []]);
   return { reported: reported.map(row => ({ id: row.id, numberLabel: loadRecoveryNumber(row.number) })), busy: busy.map(({ number, ...row }) => ({ ...row, numberLabel: loadRecoveryNumber(number) })) };
  }
 
@@ -100,7 +103,9 @@ export class LoadRecoveryService {
    // Waiting for its amounts keeps nobody busy, so only the same load is still worth saying.
    over ? { reported: [], busy: [] } : this.matches(row.status === 'AMOUNTS' ? { loadNumber: row.loadNumber, mcId: row.mcId } : row, id),
    row.status === 'ON_THE_WAY' && given?.kind === 'RECOVERY' ? this.matches({ driverName: given.name, phone: given.phone, truckNumber: given.truckNumber }, id) : { busy: [] }]);
-  const warnings = { reported: own.reported, busy: [...own.busy, ...theirs.busy.filter(item => !own.busy.some(other => other.id === item.id && other.name === item.name))] };
+  // The same driver on the same recovery is said once, and a sure match before a guess.
+  const busy = [...own.busy, ...theirs.busy], warnings = { reported: own.reported, busy: busy.filter((item, at) => !busy.some((other, i) => i !== at && other.id === item.id && other.name === item.name
+   && (other.maybeSame === item.maybeSame ? i < at : item.maybeSame))) };
   return { recovery: { ...row, numberLabel: loadRecoveryNumber(row.number) }, ...approving, events: (events as (Typed & { clearable: boolean })[]).map(event => event.clearable && someoneElse(event) ? { ...event, clearable: false, someoneElse: true } : event), warnings, mine: row.managerId === user.id, receipts, asked: row.status === 'FINDING' ? asked : [], given, driving, earlier, stretch, route, offer: miles && offerOf(miles), firstPayCents: (row.deliveredAt && money.amounts?.people[0].byMilesCents) || firstPayOf(row), money,
    // Whose truck stopped last: another driver can take the load by driving it, and the broker is asked about any other truck or MC.
    stopped: { ...stopped, mc: stopped.mcId === row.mcId ? row.mc : earlier.find(one => one.id === stopped.id)?.mc ?? null },
