@@ -10,6 +10,6 @@ export function Avatar({ name, size = 'md', className }: { name: string; size?: 
 export function Person({ name, secondary, size = 'md', avatar = true }: { name: string; secondary?: string; size?: keyof typeof sizes; avatar?: boolean }) {
   return <span className="flex min-w-0 items-center gap-3">
     {avatar && <Avatar name={name} size={size} />}
-    <span className="min-w-0"><span className="block truncate text-sm font-medium text-foreground">{name}</span>{secondary && <span className="block truncate text-[13px] font-normal leading-[18px] text-muted-foreground">{secondary}</span>}</span>
+    <span className="min-w-0"><span data-row-name="" className="block truncate text-sm font-medium text-foreground">{name}</span>{secondary && <span className="block truncate text-[13px] font-normal leading-[18px] text-muted-foreground">{secondary}</span>}</span>
   </span>;
 }

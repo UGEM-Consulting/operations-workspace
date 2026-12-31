@@ -8,6 +8,7 @@ import { DiscardQuestion } from './ui/discard-question';
 import { PageHeader } from './workspace-ui';
 import { SessionEndedAlert } from './session-ended-alert';
 import { guardedBack, guardLeaving, mayReload, type BackGuard } from './back-guard';
+import { focusBack } from './row-open';
 import { TaskWindowContext, useShell } from './shell-context';
 
 const TITLE = 'task-window-title';
@@ -79,8 +80,7 @@ export function TaskWindow({ children, over }: { children: ReactNode; over?: str
     const links = [...document.querySelectorAll<HTMLElement>('main a[href]')].filter(item => item.checkVisibility());
     const link = links.find(item => item.getAttribute('href') === `${task}?${asked}`) ?? links.find(item => item.getAttribute('href') === task);
     const heading = document.querySelector<HTMLElement>('main h1');
-    if (!link && heading) heading.tabIndex = -1;
-    (link ?? heading)?.focus({ preventScroll: true });
+    focusBack(link, heading);
     router.refresh();
   }); }, [router]);
   const value = useMemo(() => ({ title, tools, says, phone, saving, setSaves, foot, close, asking: asking !== null, ask }), [title, tools, says, phone, saving, foot, close, asking, ask]);

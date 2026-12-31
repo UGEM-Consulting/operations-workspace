@@ -332,8 +332,8 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
         {!support && !!member.supports?.length && <Card>
           <CardHeader title="Supports and updaters" description="Who assists this dispatcher." />
           <ul className="mt-3 divide-y divide-border border-t border-border">{member.supports.map(row => <li key={row.id} className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
-            <span className="min-w-0"><Link href={`/dispatch/dispatchers/${row.id}`} className="block text-sm font-medium text-primary underline-offset-4 hover:underline">{row.name}</Link><span className="text-[13px] text-muted-foreground">{supportName(row)}{row.onLeaveUntil ? <> · On leave until <Day day={row.onLeaveUntil} /></> : null}</span></span>
-            {row.sinceKnown !== false && <span className="shrink-0 text-[13px] text-muted-foreground">since <LocalTime iso={row.since} format="date" /></span>}</li>)}</ul>
+            <span className="min-w-0"><Link href={`/dispatch/dispatchers/${row.id}`} data-row-link="" className="block text-sm font-medium text-primary">{row.name}</Link><span className="text-[13px] text-muted-foreground">{supportName(row)}{row.onLeaveUntil ? <> · On leave until <Day day={row.onLeaveUntil} /></> : null}</span></span>
+            {row.sinceKnown !== false && <span className="shrink-0 text-[13px] text-muted-foreground max-sm:ml-auto">since <LocalTime iso={row.since} format="date" /></span>}</li>)}</ul>
         </Card>}
         {removal?.scheduled && <Card>
           <CardHeader title="IT access" actions={<Badge label="Scheduled" tone="info" />} />

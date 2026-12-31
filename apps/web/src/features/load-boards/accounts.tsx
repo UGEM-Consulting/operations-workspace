@@ -41,12 +41,12 @@ export function LoadBoardAccountList({ data, filters, canChange }: { data: Accou
   }
   return <>
     <Table caption="Load board accounts" className="border-t border-border" rows={visible} rowKey={item => item.id} columns={[
-      { key: 'name', label: 'Account', primary: true, cell: item => <Link href={`/lists/load-board-accounts/${item.id}`} className="font-medium text-primary underline-offset-4 hover:underline">{item.name}</Link> },
+      { key: 'name', label: 'Account', primary: true, cell: item => <Link href={`/lists/load-board-accounts/${item.id}`} data-row-link="" className="font-medium text-primary">{item.name}</Link> },
       { key: 'provider', label: 'Provider', cell: item => PROVIDER[item.provider] },
       { key: 'company', label: 'Company', hideBelow: 'md', cell: item => company(item) },
       { key: 'people', label: 'People', align: 'right', cell: item => item.people },
       { key: 'status', label: 'Status', cell: item => <Badge label={item.archived ? 'Archived' : 'Active'} tone={item.archived ? 'neutral' : 'success'} /> },
-      ...(canChange ? [{ key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right' as const, cell: (item: AccountRow) => item.placeholder ? null : <span className="flex justify-end gap-1">
+      ...(canChange ? [{ key: 'action', label: 'Actions', srOnly: true, action: true, quiet: (item: AccountRow) => !item.placeholder, align: 'right' as const, cell: (item: AccountRow) => item.placeholder ? null : <span className="flex justify-end gap-1">
         <Button variant="outline" size="sm" disabled={!!pending} onClick={() => setEditing(item)}>Edit<span className="sr-only"> {item.name}</span></Button>
         <Button variant="ghost" size="sm" disabled={!!pending} onClick={() => void archive(item)}>{pending === item.id ? 'Saving…' : item.archived ? 'Restore' : 'Archive'}<span className="sr-only"> {item.name}</span></Button></span> }] : [])]}
       empty={<EmptyState compact title="Nothing matches these filters" description="Try another status or search." />}
@@ -101,15 +101,14 @@ function SeatCountCard({ seatCount, archived }: { seatCount: NonNullable<Account
 export function LoadBoardAccountView({ data, accounts, people, canChange, linkPeople }: { data: AccountPage; accounts: LoadBoardAccount[]; people: SeatPerson[]; canChange: boolean; linkPeople: boolean }) {
   const { account } = data;
   const [adding, setAdding] = useState(false), [changing, setChanging] = useState<{ seat: AccountSeat; action: SeatAction } | null>(null);
-  const person = (seat: AccountSeat) => <span className="block min-w-0">{linkPeople ? <Link href={`/dispatch/dispatchers/${seat.memberId}`} className="font-medium text-primary underline-offset-4 hover:underline">{seat.name}</Link> : <span className="font-medium">{seat.name}</span>}
-    <span className="block text-[13px] text-muted-foreground">{seat.memberStatus === 'LEFT' ? 'Left' : seat.position === 'DISPATCHER' ? 'Dispatcher' : seat.supportType === 'UPDATER' ? 'Updater' : 'Support'}</span></span>;
   const columns = (open: boolean) => [
-    { key: 'person', label: 'Person', primary: true, cell: (seat: AccountSeat) => person(seat) },
+    { key: 'person', label: 'Person', primary: true, cell: (seat: AccountSeat) => <span className="block min-w-0">{linkPeople ? <Link href={`/dispatch/dispatchers/${seat.memberId}`} data-row-link="" className="font-medium text-primary">{seat.name}</Link> : <span className="font-medium">{seat.name}</span>}
+      <span className="block text-[13px] text-muted-foreground">{seat.memberStatus === 'LEFT' ? 'Left' : seat.position === 'DISPATCHER' ? 'Dispatcher' : seat.supportType === 'UPDATER' ? 'Updater' : 'Support'}</span></span> },
     ...(open ? [{ key: 'place', label: 'MC and team', hideBelow: 'md' as const, cell: (seat: AccountSeat) => seat.mcName ? `${seat.mcName}${seat.teamName ? ` · ${seat.teamName}` : ''}` : '—' }] : []),
     ...(data.using.concat(data.history).some(seat => seat.signInEmail) ? [{ key: 'email', label: 'Sign-in email', cell: (seat: AccountSeat) => <span className="break-all">{seat.signInEmail}</span> }] : []),
     { key: 'since', label: open ? 'Since' : 'Dates', nowrap: true, muted: true, hideBelow: 'lg' as const, cell: (seat: AccountSeat) => <SeatDates seat={seat} /> },
     { key: 'status', label: 'Status', cell: (seat: AccountSeat) => <span className="grid gap-0.5"><SeatBadge status={seat.status} /><span className="text-[13px] text-muted-foreground">{seatNote({ ...seat, placeholder: account.placeholder }, seat.memberStatus === 'LEFT')}</span></span> },
-    ...(canChange && open ? [{ key: 'actions', label: 'Actions', srOnly: true, action: true, align: 'right' as const, cell: (seat: AccountSeat) => <DropdownMenu label={`Seat actions for ${seat.name}`} triggerIcon={Ellipsis} triggerVariant="ghost" align="end" items={seatMenu(seat, action => setChanging({ seat, action }), seat.memberStatus === 'LEFT')} /> }] : [])];
+    ...(canChange && open ? [{ key: 'actions', label: 'Actions', srOnly: true, action: true, quiet: true, align: 'right' as const, cell: (seat: AccountSeat) => <DropdownMenu label={`Seat actions for ${seat.name}`} triggerIcon={Ellipsis} triggerVariant="ghost" align="end" items={seatMenu(seat, action => setChanging({ seat, action }), seat.memberStatus === 'LEFT')} /> }] : [])];
   return <div className="space-y-6">
     <PageCrumb label={account.name} />
     <PageHeader title={account.name} description={[PROVIDER[account.provider], account.mc ? `Under ${account.mc}` : account.companyName ? `Under ${account.companyName}` : null, `${data.using.length} ${data.using.length === 1 ? 'person' : 'people'}`].filter(Boolean).join(' · ')}

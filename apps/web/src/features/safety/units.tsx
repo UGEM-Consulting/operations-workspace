@@ -97,7 +97,7 @@ export function Units({ tab, data, owners, filters, currentUserId }: { tab: Unit
           kinds={{ all: current.filter(mineOf).length, SEMI: current.filter(row => row.kind === 'SEMI' && mineOf(row)).length, PICKUP: current.filter(row => row.kind === 'PICKUP' && mineOf(row)).length }}
           mineCount={current.filter(row => row.responsibleId === currentUserId && kindOf(row)).length} archivedCount={searched.filter(row => row.archivedAt).length} />
         <Table caption={tab === 'trailers' ? 'Trailers' : 'Trucks'} className="border-t border-border" rows={visible} rowKey={row => row.id} columns={[
-          { key: 'unit', label: 'Unit', primary: true, cell: row => <Link href={`/safety/units/${row.id}`} className="block rounded-sm hover:underline focus-visible:outline-2">
+          { key: 'unit', label: 'Unit', primary: true, cell: row => <Link href={`/safety/units/${row.id}`} data-row-link="" className="block rounded-sm focus-visible:outline-2">
             <Person name={row.number} secondary={`${row.kind === 'TRAILER' ? row.trailerType ?? 'Trailer' : unitKinds[row.kind]} · ${row.ownerKind === 'COMPANY' ? 'company trailer' : row.ownerKind === 'DRIVER' ? 'owner-operator' : row.owner ?? ''}`} /></Link> },
           { key: 'driver', label: tab === 'trailers' ? 'With' : 'Driver now', cell: row => row.driverNow ?? <span className="text-muted-foreground">{tab === 'trailers' ? 'Free' : 'No driver'}</span> },
           { key: 'registration', label: 'Registration', hideBelow: 'lg', cell: row => <DateCell value={row.registrationExpiresOn} today={data.today} /> },
@@ -145,8 +145,8 @@ function UnitsBar({ tab, filters, archived, kinds, mineCount, archivedCount }: {
 function OwnersTable({ owners }: { owners: OwnerRow[] }) {
   return <Card>
     <Table caption="Truck owners" rows={owners} rowKey={row => `${row.kind}-${row.id}`} columns={[
-      { key: 'owner', label: 'Owner', primary: true, cell: row => row.kind === 'DRIVER' ? <Link href={`/safety/drivers/${row.id}`} className="block rounded-sm hover:underline"><Person name={row.name} secondary="Owner-operator" /></Link>
-        : <Link href={`/safety/owners/${row.id}`} className="block rounded-sm hover:underline"><Person name={row.name} secondary={[row.signerName, 'truck owner'].filter(Boolean).join(' · ')} /></Link> },
+      { key: 'owner', label: 'Owner', primary: true, cell: row => row.kind === 'DRIVER' ? <Link href={`/safety/drivers/${row.id}`} data-row-link="" className="block rounded-sm"><Person name={row.name} secondary="Owner-operator" /></Link>
+        : <Link href={`/safety/owners/${row.id}`} data-row-link="" className="block rounded-sm"><Person name={row.name} secondary={[row.signerName, 'truck owner'].filter(Boolean).join(' · ')} /></Link> },
       { key: 'trucks', label: 'Trucks', nowrap: true, cell: row => row.trucks },
       { key: 'drivers', label: 'Drivers', nowrap: true, cell: row => row.drivers },
       { key: 'status', label: 'Status', cell: row => row.archivedAt ? <Badge label="Archived" /> : <Badge label="Active" tone="success" /> },

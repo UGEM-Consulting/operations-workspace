@@ -10,7 +10,7 @@ import { Person } from '@/components/ui/avatar';
 import { EmptyState } from '@/components/ui/feedback';
 import { FilterBar } from '@/components/ui/filter-bar';
 import { LocalTime } from '@/components/ui/local-time';
-import { Table } from '@/components/ui/table';
+import { arrowColumn, Table } from '@/components/ui/table';
 import { Badge } from '@/components/ui/status-badge';
 import { useToast } from '@/components/ui/toast';
 import { PageHeader } from '@/components/workspace-ui';
@@ -18,7 +18,8 @@ import { errorMessage, mutate } from '@/lib/client-api';
 import { DRIVER_DEFAULTS } from '@/lib/navigation';
 import { FilterChips, inDayRange, listHref, rangeLabel, readRange } from '@/features/reports/list-filter';
 import { DriverForm, driverBody } from './driver-form';
-import { CLOSED, DECIDING, driverBadge, driverTypes, existingMissing, license, type DriverRow, type SafetyPeople } from './types';
+import { existingMissing } from './existing-missing';
+import { CLOSED, DECIDING, driverBadge, driverTypes, license, type DriverRow, type SafetyPeople } from './types';
 import { phoneLabel } from '@/lib/phone';
 
 const name = (driver: { firstName: string; lastName: string }) => `${driver.firstName} ${driver.lastName}`.trim();
@@ -88,23 +89,24 @@ export function Drivers({ items, filters: given, people, canAdd, canAddExisting,
         { key: 'ALL', label: 'All', count: searched.length }]} />
       <FilterChips chips={[...(over ? [{ label: 'At this step', value: 'over 14 days', removeHref: without('over') }] : []), ...(cleared ? [{ label: 'Cleared', value: rangeLabel(cleared), removeHref: without('cleared') }] : [])]} />
       {filters.status === 'READY' ? <Table caption="Drivers getting ready for the road" className="border-t border-border" rows={visible} rowKey={row => row.id} columns={[
-        { key: 'name', label: 'Driver', primary: true, cell: row => <Link href={`/safety/drivers/${row.id}`} className="block rounded-sm hover:underline focus-visible:outline-2"><Person name={name(row)} secondary={driverTypes[row.driverType]} /></Link> },
+        // The name goes to Ready for the road, where the next step is (section 103).
+        { key: 'name', label: 'Driver', primary: true, cell: row => <Link href={`/safety/drivers/${row.id}#road-ready`} data-row-link="" className="block rounded-sm focus-visible:outline-2"><Person name={name(row)} secondary={driverTypes[row.driverType]} /></Link> },
         { key: 'unit', label: 'Unit', hideBelow: 'md', cell: row => row.readySummary!.unit ?? <span className="text-muted-foreground">None yet</span> },
         { key: 'done', label: 'Done', nowrap: true, cell: row => `${row.readySummary!.done} of ${row.readySummary!.total}` },
         { key: 'next', label: 'Next step', cell: row => readyWords[row.readySummary!.next ?? ''] ?? '—' },
         { key: 'owner', label: 'Safety Manager', hideBelow: 'lg', cell: row => row.owner?.name ?? '—' },
-        { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: row => <Button size="sm" variant="outline" asChild><Link href={`/safety/drivers/${row.id}#road-ready`}>Open<span className="sr-only"> {name(row)}</span></Link></Button> },
+        arrowColumn<DriverRow>(),
       ]} empty={<EmptyState compact title="Nobody getting ready" description="Drivers show here once cleared, until every Ready for the road step is done." />} />
       : filters.status === 'MISSING' ? <Table caption="Existing drivers with missing details" className="border-t border-border" rows={visible} rowKey={row => row.id} columns={[
-        { key: 'name', label: 'Driver', primary: true, cell: row => <Link href={`/safety/drivers/${row.id}`} className="block rounded-sm hover:underline focus-visible:outline-2"><Person name={name(row)} secondary={driverTypes[row.driverType]} /></Link> },
+        { key: 'name', label: 'Driver', primary: true, cell: row => <Link href={`/safety/drivers/${row.id}`} data-row-link="" className="block rounded-sm focus-visible:outline-2"><Person name={name(row)} secondary={driverTypes[row.driverType]} /></Link> },
         { key: 'missing', label: 'Missing', cell: row => existingMissing(row.existing!)?.text },
+        { key: 'next', label: 'Next step', cell: row => existingMissing(row.existing!)?.next },
         { key: 'link', label: 'Catch-up link', hideBelow: 'lg', cell: row => row.existing!.catchUpSentAt ? <Badge label="Done" tone="success" /> : row.existing!.linkSentAt ? <Badge label="Sent" tone="info" /> : <span className="text-muted-foreground">Not sent</span> },
         { key: 'owner', label: 'Safety Manager', hideBelow: 'lg', cell: row => row.owner?.name ?? '—' },
-        { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: row => { const next = existingMissing(row.existing!)?.next ?? 'Open';
-          return <Button size="sm" variant={next === 'Open' || next === 'Record review' ? 'outline' : 'default'} asChild><Link href={`/safety/drivers/${row.id}`}>{next}<span className="sr-only"> for {name(row)}</span></Link></Button>; } },
+        arrowColumn<DriverRow>(),
       ]} empty={<EmptyState compact title="Nothing missing" description="Every driver added from a paper file has what their record needs." />} />
       : <Table caption="Drivers" className="border-t border-border" rows={visible} rowKey={row => row.id} columns={[
-        { key: 'name', label: 'Driver', primary: true, cell: row => <Link href={`/safety/drivers/${row.id}`} className="block rounded-sm hover:underline focus-visible:outline-2"><Person name={name(row)} secondary={phoneLabel(row.phone)} /></Link> },
+        { key: 'name', label: 'Driver', primary: true, cell: row => <Link href={`/safety/drivers/${row.id}`} data-row-link="" className="block rounded-sm focus-visible:outline-2"><Person name={name(row)} secondary={phoneLabel(row.phone)} /></Link> },
         { key: 'type', label: 'Type', hideBelow: 'md', cell: row => <>{driverTypes[row.driverType]}{license(row) && <span className="block text-[13px] text-muted-foreground">{license(row)}</span>}</> },
         { key: 'lead', label: 'Safety lead', hideBelow: 'lg', cell: row => row.safetyLead ? <>{row.safetyLead.name}{row.safetyLead.id === currentUserId && <span className="text-muted-foreground"> (you)</span>}</> : <span className="text-muted-foreground">Not set</span> },
         { key: 'owner', label: 'Safety Manager', hideBelow: 'xl', cell: row => row.owner?.name ?? <span className="text-muted-foreground">None yet</span> },

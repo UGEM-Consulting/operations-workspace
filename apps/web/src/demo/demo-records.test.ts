@@ -124,15 +124,19 @@ describe('live demo records', () => {
   });
   it('reads every Onboarding and Announcements answer with its page’s schema', async () => {
     valid(invitationListSchema, await read('onboarding/invitations'), 'invitations');
-    const queue = await read('onboarding/review-queue?status=ALL&pageSize=100') as { items: { id: string }[] };
+    const queue = await read('onboarding/review-queue?status=ALL&pageSize=100') as { items: { id: string; submittedAt: string | null }[] };
+    const submitted = queue.items.filter(item => item.submittedAt);
+    assert.ok(submitted.length && submitted.length < queue.items.length, 'Applications shows a submitted and an unsubmitted row');
     assert.ok(queue.items.length >= 5);
-    for (const item of queue.items) valid(reviewDetailSchema, await read(`onboarding/applications/${item.id}`), `application ${item.id}`);
+    for (const item of submitted) valid(reviewDetailSchema, await read(`onboarding/applications/${item.id}`), `application ${item.id}`);
     // Someone filling in the form: the review page is refused (409) and shows whether they can return instead.
     const open = (await read('onboarding/invitations') as { applicationReference?: string | null; status: string }[]).filter(item => item.applicationReference && item.status !== 'COMPLETED');
     assert.ok(open.length);
     for (const { applicationReference } of open) {
       assert.equal((await demoResponse('GET', `onboarding/applications/${applicationReference}`, 'SYSTEM_ADMIN')).status, 409);
-      valid(returningStatusSchema, await read(`onboarding/applications/${applicationReference}/returning`), `returning ${applicationReference}`);
+      const returning = await read(`onboarding/applications/${applicationReference}/returning`) as { canGiveTime: boolean; canReset: boolean };
+      valid(returningStatusSchema, returning, `returning ${applicationReference}`);
+      assert.ok(returning.canGiveTime && returning.canReset, 'an administrator can give more time and reset the code limit');
     }
     const announcements = await read('announcements') as { items: { id: string }[] };
     valid(announcementListSchema, announcements, 'announcements');
