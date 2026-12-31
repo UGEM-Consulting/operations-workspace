@@ -13,6 +13,8 @@ export interface LoadRecoveryRow { id: string; number: number; status: LoadRecov
 export const same = (value: string | null | undefined) => value?.trim().replace(/\s+/g, ' ').toLowerCase() || null;
 /** The same, in SQL. */
 export const sameSql = (column: string) => `regexp_replace(lower(btrim(${column})), '\\s+', ' ', 'g')`;
+/** One of two names (as sameSql writes them) is a single word, and the other has it: "sam" and "sam rivera", or "ali" and "ali". */
+export const oneNameSql = (one: string, other: string) => `((position(' ' in ${one}) = 0 OR position(' ' in ${other}) = 0) AND string_to_array(${one}, ' ') && string_to_array(${other}, ' '))`;
 /** A person's name in SQL, for the alias of users or dispatch_members. */
 export const NAME = (alias: string) => `nullif(concat_ws(' ', ${alias}."firstName", ${alias}."lastName"), '')`;
 
