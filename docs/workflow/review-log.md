@@ -2545,6 +2545,8 @@ From S99 slice 7 (Dec 30):
 | Dec 31 | S102 slice 1 | ux | missing-state | Later | S102-16: IT's window doesn't say how many open recoveries still name the person | open (Later) |
 | Dec 31 | S102 slice 1 | ux | missing-state | Later | S102-17: the line counts the open recoveries but does not say which ones | open (Later) |
 | Dec 31 | S102 slice 1 | architect | scope-value | Later | S102-18: whether the tick survives a leave is read from the history | open (Later) |
+| Dec 31 | S102 slice 1 | judge | test-gap | Later | S102-19: sending the tick only when it was changed had no test | fixed |
+| Dec 31 | S102 slice 1 | judge | test-gap | Later | S102-20: saving an account keeps a department this release doesn't know, with no test | fixed |
 
 ### Section 102 slice 2 design, View Load recovery (Dec 31)
 

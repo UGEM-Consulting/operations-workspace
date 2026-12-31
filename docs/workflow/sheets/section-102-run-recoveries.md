@@ -94,7 +94,7 @@ Asked by the user Dec 31, 2026: "can we add view only option for others with tic
 - **They can't** report a load, add a note or change anything: there is no such route for them. Someone who should report needs one of the roles that read recoveries today.
 - **Two-step verification** is required, as for every view-only tick. No alert goes to them, and the menu shows no number.
 - **Menu:** Load recovery under "Load recovery · view only".
-- **The window:** the box "Never part of view-only access" gets one line for load recovery. There is no files choice, and the API stores it as off.
+- **The window:** the box "Never part of view-only access" gets one line for load recovery. The tick itself says that what went wrong "can be an accident or a police stop". There is no files choice, and the API stores it as off.
 - **Staff accounts:** Also views shows one small label per department, on as many lines as it needs. It and Security history say "Load recovery".
 - **A recovery's page** ends with "You can look, not change" and Back to Load recovery. **An empty list** says "No open load recoveries. Loads show here when a driver can't deliver them.", never the report button's words.
 

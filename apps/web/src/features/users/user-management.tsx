@@ -25,7 +25,7 @@ import { administratorChange, type AdministratorChange } from './administrator-w
 import { codeNeeded, Refusal, unanswered } from './refusal';
 import { Box, JustMade, justMade } from './secure-dialogs';
 import { PasswordReadyDialog, type ReadyPassword } from './password-ready-dialog';
-import { alsoRuns, hasRole } from './run-recoveries';
+import { alsoRuns, hasRole, sentTick } from './run-recoveries';
 import { RunRecoveriesField } from './run-recoveries-field';
 import { ViewAccessFields } from './view-access';
 import { chosenGrants, viewChoice, viewLabel, type ViewChoice, type ViewGrant } from './view-grants';
@@ -129,8 +129,7 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
     if (emailFromRecord && !leadEmail) { setError('Record their company email on their dispatcher record first. A team lead signs in with it.'); return; }
     // Name-only edits keep sessions; email, role and status changes end them.
     // View-only departments go only to an API that knows them, so an older one still takes other edits.
-    // The tick goes only when it was changed here, so a page opened earlier never gives back one that was taken away.
-    const body: Record<string, unknown> = { ...(viewsKnown || grants.length ? { ...data, viewAccess: grants } : data), ...emergencyChoice, ...(runsKnown && (!editing || alsoRuns(role, runs) !== !!editing.runsLoadRecoveries) ? { runsLoadRecoveries: alsoRuns(role, runs) } : {}) };
+    const body: Record<string, unknown> = { ...(viewsKnown || grants.length ? { ...data, viewAccess: grants } : data), ...emergencyChoice, ...(runsKnown ? sentTick(editing, role, runs) : {}) };
     setError('');
     const change = told === undefined ? null : administratorChange(editing && { ...editing, record: linked(editing)?.name }, { firstName: named(body, 'firstName'), lastName: named(body, 'lastName'), email: named(body, 'email'), role, status, ...emergencyChoice,
       handOver: takerOptions.find(taker => taker.value === body.handOverTo)?.label,

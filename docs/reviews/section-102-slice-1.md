@@ -22,5 +22,29 @@ Range 2a5200b6..2512807e. Reviewers: engineer, architect, database, security, pr
 | S102-16 | ux | missing-state | Later | IT's window doesn't say how many open recoveries still name the person | open (Later) |
 | S102-17 | ux | missing-state | Later | the line counts the open recoveries but does not say which ones | open (Later) |
 | S102-18 | architect | scope-value | Later | whether the tick survives a leave is read from the history | open (Later) |
+| S102-19 | judge | test-gap | Later | sending the tick only when it was changed had no test | fixed |
+| S102-20 | judge | test-gap | Later | saving an account keeps a department this release doesn't know, with no test | fixed |
+
+The judge checked every finding and fix: ready to merge, no Blockers and no Should fix left.
 
 **Known, as the sheet says:** someone who stops leading keeps the tick until IT turns the account off. Someone who stops during a leave keeps it on the turned-off account; IT can't bring it back, and an administrator who turns the account on sees it ticked.
+
+## Testing section 102 slice 1 on staging
+
+**Before you start:** the API and the web are both on the new commit, and the older API has stopped. Use the staging test accounts and made-up loads only. Have one open recovery whose dispatcher is on another team.
+
+| # | Sign in as | Do | You should see | Where |
+|---|---|---|---|---|
+| 1 | Administrator | Staff accounts, Edit the Team lead, tick Can also run load recoveries | What it adds, and a line about two-step verification; after Save, "Also runs load recoveries" under their role | Computer |
+| 2 | Administrator | Filter by Recovery manager | The team lead is in the list | Computer |
+| 3 | Team lead | Open Load recovery | My team is still there; every team's recoveries, with amounts and New load recovery | Phone |
+| 4 | Team lead | Approve the amounts of a delivered load of their own team | It is Finished, with their name on the approval | Computer |
+| 5 | Team lead | Leave a recovery open while the administrator takes the tick off, then save a change | "You can no longer run load recoveries", with Reload | Computer |
+| 6 | Team lead | Reload | Only their own team's loads, without amounts | Phone |
+| 7 | Administrator | Tick it again, then choose IT specialist as the role (don't save) | "will no longer run load recoveries", and how many open ones still name them | Computer |
+| 8 | Administrator | Admin, Security, that person's history | The tick turned on and off, by whom | Computer |
+
+**Edge cases**
+- [ ] IT specialist, claims manager and View only accounts: no tick in the window.
+- [ ] Dispatch manager tries to open Staff accounts: refused.
+- [ ] With the tick off, no load recovery alert reaches the team lead.

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { alsoRuns, CAN_ALSO_RUN, hasRole, recoveryGives, recoveryWords, type RecoveryTick } from './run-recoveries.ts';
+import { alsoRuns, CAN_ALSO_RUN, hasRole, recoveryGives, recoveryWords, sentTick, type RecoveryTick } from './run-recoveries.ts';
 
 const LABELS: Record<string, string> = { TEAM_LEAD: 'Team lead', DISPATCHER_MANAGER: 'Dispatch manager', SAFETY_STAFF: 'Safety Manager' }, label = (role: string) => LABELS[role] ?? role;
 const taylor = { firstName: 'Taylor', role: 'TEAM_LEAD', status: 'ACTIVE', runs: false, twoStep: false, openRecoveries: 0 }, runs = { ...taylor, runs: true, twoStep: true, openRecoveries: 2 };
@@ -14,6 +14,12 @@ describe('Can also run load recoveries, in the staff account window', () => {
     const api = readFileSync(join(import.meta.dirname, '..', '..', '..', '..', 'api', 'src', 'modules', 'users', 'user.entity.ts'), 'utf8');
     assert.deepEqual([...CAN_ALSO_RUN].sort(), [.../LOAD_RECOVERY_READERS = \[(.*)\];/.exec(api)![1].matchAll(/Role\.([A-Z_]+)/g)].map(match => match[1]).sort());
     assert.deepEqual([alsoRuns('TEAM_LEAD', true), alsoRuns('TEAM_LEAD', false), alsoRuns('IT_SPECIALIST', true), alsoRuns('RECOVERY_MANAGER', true)], [true, false, false, false]);
+  });
+  it('sends the tick only when it was changed here', () => {
+    const on = { runsLoadRecoveries: true }, off = { runsLoadRecoveries: false };
+    assert.deepEqual([sentTick(on, 'TEAM_LEAD', true), sentTick(off, 'TEAM_LEAD', false), sentTick(off, 'IT_SPECIALIST', true)], [{}, {}, {}]);
+    assert.deepEqual([sentTick(off, 'TEAM_LEAD', true), sentTick(on, 'TEAM_LEAD', false), sentTick(on, 'IT_SPECIALIST', true)], [on, off, off]);
+    assert.deepEqual([sentTick(null, 'TEAM_LEAD', true), sentTick(null, 'TEAM_LEAD', false)], [on, off]);
   });
   it('lists only what the role doesn’t have already', () => {
     assert.deepEqual([recoveryGives('TEAM_LEAD').length, recoveryGives('DISPATCHER_MANAGER').length, recoveryGives('SAFETY_STAFF').length], [4, 3, 2]);

@@ -6,6 +6,8 @@ export const CAN_ALSO_RUN = ['DISPATCHER_MANAGER', 'TEAM_LEAD', 'SAFETY_MANAGER'
 const INCLUDED = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'RECOVERY_MANAGER'], DISPATCH = ['DISPATCHER_MANAGER', 'TEAM_LEAD'];
 /** Offered for the role and ticked: what the window sends. */
 export const alsoRuns = (role: string, on: boolean) => on && CAN_ALSO_RUN.includes(role);
+/** What a save sends: only a tick that was changed here, so a page opened earlier never gives back one that was taken away. */
+export const sentTick = (saved: { runsLoadRecoveries?: boolean } | null, role: string, on: boolean) => !saved || alsoRuns(role, on) !== !!saved.runsLoadRecoveries ? { runsLoadRecoveries: alsoRuns(role, on) } : {};
 /** What the tick adds to what the role sees already. */
 export const recoveryGives = (role: string) => [...(role === 'TEAM_LEAD' ? ['See every team’s recoveries, not only their own team’s.'] : []), 'See the price, what each driver is paid, phones, the exact place and receipts.',
   ...(DISPATCH.includes(role) ? ['See why a driver can’t continue, which can be about their health.'] : []), 'Run recoveries and approve the amounts, as a recovery manager does.'];
