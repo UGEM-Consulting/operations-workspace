@@ -2,8 +2,8 @@
 // the API, as the chosen role. Reads answer from fictional records; writes answer success and save nothing. A path it
 // doesn't know answers 404, so its page shows the usual empty or older-API state. Only bundled with DEMO_MODE=1 on a
 // development server: every other build replaces this file with disabled.ts (next.config.ts).
-import { demoRole, identityFor, LOAD_RECOVERY_ROLES } from './access.ts';
-import { LOAD_RECOVERY_READERS, readerLoadRecoveries, readerLoadRecovery, readerLoadRecoveryCheck, readerLoadRecoveryOptions, reportedLoad } from './load-recovery-readers.ts';
+import { demoRole, identityFor, LOAD_RECOVERY_ROLES, VIEWS_RECOVERIES } from './access.ts';
+import { LOAD_RECOVERY_READERS, readerLoadRecoveries, readerLoadRecovery, readerLoadRecoveryCheck, readerLoadRecoveryOptions, reportedLoad, viewLoadRecoveries, viewLoadRecovery } from './load-recovery-readers.ts';
 import { loadRecoveries, loadRecovery, loadRecoveryAmounts, loadRecoveryCalculation, loadRecoveryEstimate, loadRecoveryCheck, loadRecoveryOptions, startedLoadRecovery } from './load-recovery.ts';
 import { bringBack, dispatchDrivers, dispatchSummary, driverOptions, existingAdd, existingCheck, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, returning, reviewDetail, reviewQueue, reviewSummary, unsentInvitation } from './onboarding.ts';
@@ -111,6 +111,8 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['load-board-requests/:id', [...IT, 'DISPATCHER_MANAGER'], ({ params, role }) => seatRequest(params[0], role)],
   // Section 98: load recovery.
   ['load-recoveries', [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS], ({ query, role }) => LOAD_RECOVERY_READERS.includes(role) ? readerLoadRecoveries(query, role) : loadRecoveries(query)],
+  ['view/load-recoveries', VIEWS_RECOVERIES, ({ query }) => viewLoadRecoveries(query)],
+  ['view/load-recoveries/:id', VIEWS_RECOVERIES, ({ params }) => viewLoadRecovery(params[0])],
   ['load-recoveries/options', [...LOAD_RECOVERY_ROLES, ...LOAD_RECOVERY_READERS], ({ role }) => LOAD_RECOVERY_READERS.includes(role) ? readerLoadRecoveryOptions(role) : loadRecoveryOptions()],
   // A drawn page for each receipt, never a real one.
   ['load-recoveries/:id/receipts/:id/file', LOAD_RECOVERY_ROLES, () => placeholderPdf('Receipt')],

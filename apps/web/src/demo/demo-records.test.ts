@@ -10,7 +10,7 @@ import { announcementDetailSchema, announcementListSchema, announcementOptionsSc
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import type { Calculation, Estimate, RecoveryDetail } from '@/features/load-recovery/types';
-import { loadRecoveryDetailSchema, loadRecoveryListSchema, loadRecoveryListsSchema, loadRecoveryDetailsSchema, loadRecoveryOptionsSchema } from '../lib/api-schemas.ts';
+import { loadRecoveryDetailSchema, loadRecoveryListSchema, loadRecoveryListsSchema, loadRecoveryReaderDetailSchema, loadRecoveryReaderListSchema, loadRecoveryDetailsSchema, loadRecoveryOptionsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
 import type { SecurityHistory, StaffSecurity } from '../lib/api-schemas.ts';
 import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema, rcCheckSchema, rcCompareSchema, rcConnectionSchema, rcConnectionsSchema, rcStatusSchema } from '../lib/api-schemas.ts';
@@ -438,6 +438,16 @@ describe('live demo records', () => {
     const check = async (role: string, over: object = {}) => (await demoResponse('POST', 'load-recoveries/check', role, JSON.stringify({ driverName: 'Kai Lund', truckNumber: '61', loadNumber: '90455', mcId: CEDAR.id, ...over }))).json();
     assert.deepEqual(await check('DISPATCHER_MANAGER'), { reported: [{ id: uid(40, 12), numberLabel: 'LR-0012' }], busy: [], elsewhere: false });
     assert.deepEqual(await check('TEAM_LEAD', { dispatcherId: uid(5, 1) }), { reported: [], busy: [], elsewhere: true });
+  });
+  it('answers the view-only Load recovery for the IT specialist, with no note, reason or count of drivers asked', async () => {
+    const list = loadRecoveryReaderListSchema.parse(await read('view/load-recoveries?status=ALL', 'IT_SPECIALIST')); assert.ok(list.total > 3);
+    for (const item of list.items) {
+      const page = loadRecoveryReaderDetailSchema.parse(await read(`view/load-recoveries/${item.id}`, 'IT_SPECIALIST'));
+      assert.doesNotMatch(JSON.stringify([page, item]), /Cents|555-01|exactPlace|"phone|wholeMiles|"note"|"asked"|"kind":"NOTE|eason|HOURS/, item.numberLabel);
+    }
+    assert.equal((await demoResponse('GET', 'access/viewloadrecovery', 'IT_SPECIALIST')).status, 200);
+    for (const role of ['INSURANCE_CLAIMS_MANAGER', 'TEAM_LEAD', 'SYSTEM_ADMIN']) assert.equal((await demoResponse('GET', 'view/load-recoveries', role)).status, 403, role);
+    assert.equal((await demoResponse('GET', 'load-recoveries', 'IT_SPECIALIST')).status, 403);
   });
   it('reads every Insurance answer with its page’s schema, for the claims roles only', async () => {
     for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'INSURANCE_CLAIMS_MANAGER']) {

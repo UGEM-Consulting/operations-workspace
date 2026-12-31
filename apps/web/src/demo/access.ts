@@ -44,6 +44,8 @@ const NAVIGATION: { key: string; href: string; label: string; section: string | 
   { key: 'security', href: '/account/security', label: 'Account security', section: 'Account', roles: STAFF_ROLES },
 ];
 
+/** Section 102 slice 2: the demo's IT specialist also views Load recovery, read only. */
+export const VIEWS_RECOVERIES = [IT];
 export const LOAD_RECOVERY_ROLES = [ADMIN, GM, RECOVERY];
 
 /** The fictional staff account each switcher role signs in as. */
@@ -55,10 +57,11 @@ export const demoRole = (role: string | undefined) => { const choice = demoChoic
 export function identityFor(role: string | undefined) {
   const chosen = demoRole(role), user = STAFF[chosen.staff];
   const own = NAVIGATION.filter(item => item.roles.includes(chosen.role)).map(({ key, href, label, section }) => ({ key, href, label, section }));
-  const navigation = [...own.filter(item => item.section !== 'Account'), ...own.filter(item => item.section === 'Account')];
+  const views = VIEWS_RECOVERIES.includes(chosen.role) ? [{ key: 'viewloadrecovery', href: '/view/load-recovery', label: 'Load recovery', section: 'Load recovery · view only' }] : [];
+  const navigation = [...own.filter(item => item.section !== 'Account'), ...views, ...own.filter(item => item.section === 'Account')];
   const landingPage = chosen.role === IT ? '/it/tasks' : chosen.role === CLAIMS ? '/insurance/claims' : chosen.role === RECOVERY ? '/load-recovery' : chosen.role === TL ? '/team' : [SD, SL, SM].includes(chosen.role) ? '/safety' : '/dashboard';
   // Section 76: the Co-driver button, on in the demo for IT and everyday administrators.
-  return { user: { ...user, status: 'ACTIVE', mfaEnabled: true, mfaMethod: 'TOTP' as const }, navigation, viewAccess: [], landingPage, coDriver: chosen.role === IT || chosen.role === ADMIN,
+  return { user: { ...user, status: 'ACTIVE', mfaEnabled: true, mfaMethod: 'TOTP' as const }, navigation, viewAccess: views.length ? [{ department: 'LOAD_RECOVERY', withFiles: false }] : [], landingPage, coDriver: chosen.role === IT || chosen.role === ADMIN,
     // Section 80: the claims Co-driver for the Claims manager and the administrator (never the GM for now).
     claimsCoDriver: chosen.role === ADMIN || chosen.role === CLAIMS,
     // Section 81 slice 6: Co-driver for staff ("Ask IT how"), shown in the demo for the Dispatch manager.

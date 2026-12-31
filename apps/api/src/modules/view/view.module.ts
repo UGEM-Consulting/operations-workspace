@@ -5,7 +5,10 @@ import { DispatchModule } from '../dispatch/dispatch.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { SafetyModule } from '../safety/safety.module';
 import type { FileResult } from '../documents/documents.service';
+import { LoadRecoveryListQuery } from '../load-recovery/load-recovery.dto';
+import { LoadRecoveryModule } from '../load-recovery/load-recovery.module';
 import { DispatchViewService } from './dispatch-view';
+import { LoadRecoveryViewService } from './load-recovery-view';
 import { SafetyViewService } from './safety-view';
 import { ViewMembersQueryDto } from './view.dto';
 
@@ -20,7 +23,7 @@ const send = (file: FileResult) => new StreamableFile(file.body, { type: file.ty
 @Controller('view')
 @Roles(...STAFF)
 class ViewController {
- constructor(private readonly dispatch: DispatchViewService, private readonly safety: SafetyViewService) {}
+ constructor(private readonly dispatch: DispatchViewService, private readonly safety: SafetyViewService, private readonly recoveries: LoadRecoveryViewService) {}
  @Get('dispatch/teams') teams(@Req() req: AuthRequest) { return this.dispatch.teams(req.currentUser); }
  @Get('dispatch/teams/:id') team(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.dispatch.team(req.currentUser, id); }
  @Get('dispatch/members') members(@Req() req: AuthRequest, @Query() query: ViewMembersQueryDto) { return this.dispatch.members(req.currentUser, query); }
@@ -44,8 +47,10 @@ class ViewController {
  @Get('safety/units/:id/files/:fileId/file') @FileResponse() async unitFile(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('fileId', ParseUUIDPipe) fileId: string) {
   return send(await this.safety.unitFile(req.currentUser, id, fileId));
  }
+ @Get('load-recoveries') loadRecoveries(@Req() req: AuthRequest, @Query() query: LoadRecoveryListQuery) { return this.recoveries.list(req.currentUser, query); }
+ @Get('load-recoveries/:id') loadRecovery(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.recoveries.detail(req.currentUser, id); }
  @Get('safety/expiring') expiring(@Req() req: AuthRequest) { return this.safety.expiring(req.currentUser); }
 }
 
-@Module({ imports: [DispatchModule, DocumentsModule, SafetyModule], controllers: [ViewController], providers: [DispatchViewService, SafetyViewService] })
+@Module({ imports: [DispatchModule, DocumentsModule, SafetyModule, LoadRecoveryModule], controllers: [ViewController], providers: [DispatchViewService, SafetyViewService, LoadRecoveryViewService] })
 export class ViewModule {}

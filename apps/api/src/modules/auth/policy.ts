@@ -77,10 +77,11 @@ const viewNavigation: Record<ViewDepartment, { key: string; href: string; label:
   DISPATCH: [{ key: 'viewteams', href: '/view/dispatch/teams', label: 'Teams' }, { key: 'viewdispatchers', href: '/view/dispatch/dispatchers', label: 'Dispatchers' },
     { key: 'viewdispatchdrivers', href: '/view/dispatch/drivers', label: 'Drivers' }],
   COMPANY_DOCS: [{ key: 'viewcompanydocs', href: '/view/company-documents', label: 'Company documents' }],
+  LOAD_RECOVERY: [{ key: 'viewloadrecovery', href: '/view/load-recovery', label: 'Load recovery' }],
   SAFETY: [{ key: 'viewdrivers', href: '/view/safety/drivers', label: 'Drivers' }, { key: 'viewunits', href: '/view/safety/units', label: 'Units' },
     { key: 'viewexpiring', href: '/view/safety/expiring', label: 'Expiring documents' }],
 };
-const VIEW_SECTION: Record<ViewDepartment, string> = { DISPATCH: 'Dispatch · view only', SAFETY: 'Safety · view only', COMPANY_DOCS: 'Company documents · view only' };
+const VIEW_SECTION: Record<ViewDepartment, string> = { DISPATCH: 'Dispatch · view only', SAFETY: 'Safety · view only', COMPANY_DOCS: 'Company documents · view only', LOAD_RECOVERY: 'Load recovery · view only' };
 /** The menu and landing page; grants are the person's view-only departments (viewGrants), read by the caller. */
 export function accessFor(user: User, grants: ViewGrant[] = []) {
   const views = grants.flatMap(grant => viewNavigation[grant.department].map(item => ({ ...item, section: VIEW_SECTION[grant.department] })));

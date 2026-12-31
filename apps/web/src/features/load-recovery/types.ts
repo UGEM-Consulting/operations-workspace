@@ -74,7 +74,8 @@ export interface Worked { split?: Split | null; amounts: Amounts | null; milesOf
 export interface Money extends Worked { costs: Cost[]; choices: AmountChoice[]; broker: Broker }
 export interface RecoveryList { items: RecoveryRow[]; counts: Record<string, number>; page: number; pageCount: number; pageSize: number; total: number }
 /** What Dispatch, a team lead or Safety gets of a recovery: the API sends nothing else (slice 4). problemReason and firstStopReason only for Safety. */
-export type ReaderRow = Pick<RecoveryRow, 'id' | 'number' | 'numberLabel' | 'status' | 'problem' | 'note' | 'stoppedAt' | 'origin' | 'deliversTo' | 'loadNumber' | 'broker' | 'deliveryDue' | 'mc' | 'dispatcher' | 'dispatcherRemoved' | 'manager' | 'createdBy' | 'createdAt' | 'driverName' | 'truckNumber' | 'truckType' | 'trailerNumber' | 'deliveredAt' | 'late' | 'givenTo' | 'givenKind' | 'givenTruck' | 'asked' | 'firstStoppedAt' | 'firstStopProblem' | 'firstStopReason'>
+/** The view-only page gets no note, no reason and no count of drivers asked (section 102 slice 2). */
+export type ReaderRow = Partial<Pick<RecoveryRow, 'note' | 'asked'>> & Pick<RecoveryRow, 'id' | 'number' | 'numberLabel' | 'status' | 'problem' | 'stoppedAt' | 'origin' | 'deliversTo' | 'loadNumber' | 'broker' | 'deliveryDue' | 'mc' | 'dispatcher' | 'dispatcherRemoved' | 'manager' | 'createdBy' | 'createdAt' | 'driverName' | 'truckNumber' | 'truckType' | 'trailerNumber' | 'deliveredAt' | 'late' | 'givenTo' | 'givenKind' | 'givenTruck' | 'firstStoppedAt' | 'firstStopProblem' | 'firstStopReason'>
   & { problemReason?: string | null; /** When whoever has the load is expected, the receiver's time as typed. */ expectedAt: string | null; /** The first driver drives on themselves. */ firstDrives: boolean };
 export interface ReaderDetail { reader: true; recovery: ReaderRow; events: ReaderEvent[] }
 /** What a step's words are made of. */

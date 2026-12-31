@@ -14,10 +14,12 @@ import { installSessions } from '../src/modules/auth/session';
 import { LoadRecoveryModule } from '../src/modules/load-recovery/load-recovery.module';
 import { Role, User, UserStatus } from '../src/modules/users/user.entity';
 import { WorkspaceModule } from '../src/modules/workspace/workspace.module';
+import { ViewModule } from '../src/modules/view/view.module';
 import { clearTables } from './clear-tables';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { latestApplied, migrationNames, newestMigration, undoTo } from './migrations';
 type Agent = ReturnType<typeof request.agent>;
-type Key = 'riley' | 'gm' | 'admin' | 'emergency' | 'manager' | 'lead' | 'director' | 'safetyLead' | 'safety';
+type Key = 'riley' | 'gm' | 'admin' | 'emergency' | 'manager' | 'lead' | 'director' | 'safetyLead' | 'safety' | 'it';
 type Row = Record<string, unknown>;
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 
@@ -27,7 +29,7 @@ integration('Load recovery for those who report and read it (disposable PostgreS
   let northwind: string, red: string, blue: string, mine: string, other: string;
   const password = randomBytes(24).toString('base64url'), users = {} as Record<Key, User>, agents = {} as Record<Key, Agent>;
   const PEOPLE: Record<Key, [Role, string, string]> = { riley: [Role.RECOVERY_MANAGER, 'Riley', 'Stone'], gm: [Role.GENERAL_MANAGER, 'Gale', 'Marsh'], admin: [Role.SYSTEM_ADMIN, 'Alex', 'Reed'], emergency: [Role.SYSTEM_ADMIN, 'Emery', 'Spare'],
-    manager: [Role.DISPATCHER_MANAGER, 'Avery', 'Quinn'], lead: [Role.TEAM_LEAD, 'Lee', 'Ford'], director: [Role.SAFETY_MANAGER, 'Morgan', 'Hale'], safetyLead: [Role.SAFETY_LEAD, 'Sky', 'Lane'], safety: [Role.SAFETY_STAFF, 'Toni', 'West'] };
+    manager: [Role.DISPATCHER_MANAGER, 'Avery', 'Quinn'], lead: [Role.TEAM_LEAD, 'Lee', 'Ford'], director: [Role.SAFETY_MANAGER, 'Morgan', 'Hale'], safetyLead: [Role.SAFETY_LEAD, 'Sky', 'Lane'], safety: [Role.SAFETY_STAFF, 'Toni', 'West'], it: [Role.IT_SPECIALIST, 'Casey', 'Nguyen'] };
   const READERS = ['manager', 'lead', 'director', 'safetyLead', 'safety'] as Key[];
   const form = (over: Row = {}): Row => ({ driverName: 'Sam Rivera', truckNumber: '112', truckType: 'SEMI', trailerNumber: 'T-14', phone: '(202) 555-0119', mcId: northwind, dispatcherId: mine, problem: 'TRUCK', note: 'Trailer axle failed.',
     exactPlace: 'Truck stop, exit 401', loadNumber: '448812', broker: 'Fictional Brokerage', deliveryDue: '2026-12-29T08:00', stoppedAt: 'Lincoln, NE', origin: 'Denver, CO', deliversTo: 'Chicago, IL', ...over });
@@ -55,7 +57,7 @@ integration('Load recovery for those who report and read it (disposable PostgreS
     headers = { 'x-workspace-key': env.BFF_SHARED_SECRET, origin: env.WEB_ORIGIN, 'x-csrf-protection': '1' };
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
-    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), AuthModule, LoadRecoveryModule, WorkspaceModule] }).compile();
+    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), AuthModule, LoadRecoveryModule, ViewModule, WorkspaceModule] }).compile();
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
     await clearTables(db, 'TRUNCATE users, staff_sessions, login_attempts, staff_mfa, mcs, dispatch_members, load_recoveries CASCADE');
     const passwordHash = await hashPassword(password);
@@ -163,6 +165,63 @@ integration('Load recovery for those who report and read it (disposable PostgreS
     for (const key of ['manager', 'lead', 'safety'] as Key[]) expect(find(await get(`/${id}`, key), 'LOAD_GIVEN').metadata).toEqual({});
     expect(find(await get(`/${id}`, 'riley'), 'LOAD_GIVEN')).toMatchObject({ driver: 'Jo Kim', metadata: { truckNumber: '207' } });
     expect(find(safety, 'DRIVER_STOPPED').metadata).toEqual({ problem: 'DRIVER', reason: 'HOURS' }); expect(find(dispatch, 'DRIVER_STOPPED').metadata).toEqual({ problem: 'DRIVER' });
+  });
+
+  // Section 102 slice 2 (approved Dec 31, 2026): the view-only tick.
+  const views = (viewAccess: Row[], status = 200, key: Key = 'it') => agents.admin.patch(`/api/users/${users[key].id}`).set(headers).send({ viewAccess }).expect(status);
+  const RECOVERIES = { department: 'LOAD_RECOVERY', withFiles: false };
+  const look = async (path: string, status = 200, key: Key = 'it') => (await agents[key].get(`/api/view/load-recoveries${path}`).set(headers).expect(status)).body;
+
+  it('gives the view-only tick to a role without load recovery only, in the menu and in Security history, without files', async () => {
+    for (const key of [...READERS, 'riley', 'gm', 'admin'] as Key[]) await views([RECOVERIES], 400, key);
+    await look('', 403); await views([{ ...RECOVERIES, withFiles: true }]);
+    const me = (await agents.it.get('/api/auth/me').set(headers).expect(200)).body;
+    expect(me.viewAccess).toEqual([RECOVERIES]); expect(me.navigation).toContainEqual({ key: 'viewloadrecovery', href: '/view/load-recovery', label: 'Load recovery', section: 'Load recovery · view only' });
+    expect(me.navigation.map((item: Row) => item.key)).not.toContain('loadrecovery'); expect(me.landingPage).toBe('/it/tasks');
+    const list = (await agents.admin.get('/api/users').set(headers).expect(200)).body as Row[];
+    expect(list.find(user => user.id === users.it.id)).toMatchObject({ viewAccess: [RECOVERIES], viewDepartments: ['DISPATCH', 'SAFETY', 'COMPANY_DOCS', 'LOAD_RECOVERY'] });
+    // It opens the two view-only pages and nothing else: no list, page, report, check, note or choices of those who report and read them.
+    const { id } = await report(); expect((await look('')).total).toBe(1);
+    for (const path of ['', '/options', `/${id}`]) await read(path, 'it', 403);
+    await send('post', '/report', form(), 403, 'it'); await send('post', '/check', { loadNumber: '448812', mcId: northwind }, 403, 'it'); await send('post', `/${id}/notes`, { note: 'Hello' }, 403, 'it');
+    // Nobody reads through it by role, and taking it away works at once.
+    for (const key of [...READERS, 'riley', 'gm', 'admin'] as Key[]) { await look('', 403, key); await look(`/${id}`, 403, key); }
+    await look(`/${randomUUID()}`, 404); await views([]); await look('', 403); await look(`/${id}`, 403);
+    const events: { metadata: Row }[] = await db.query(`SELECT metadata FROM staff_security_events WHERE "userId" = $1 AND type = 'USER_VIEW_ACCESS_CHANGED' ORDER BY "createdAt"`, [users.it.id]);
+    expect(events.map(event => event.metadata)).toEqual([{ added: ['LOAD_RECOVERY'], removed: [], files: [], withFiles: [] }, { added: [], removed: ['LOAD_RECOVERY'], files: [], withFiles: [] }]);
+  });
+
+  it('answers a viewer every team’s recoveries from a shorter list, with nothing anyone typed as a note or a reason', async () => {
+    await views([RECOVERIES]);
+    const { id, driver } = await onTheWay({ problem: 'DRIVER', problemReason: 'HEALTH', dispatcherId: other, note: 'Private words' });
+    await step(id, 'patch', '/broker', { answer: 'AGREED', asked: '800', agreed: '500', agreedBy: 'Lee Park', answeredAt: '2026-01-02T08:00:00.000Z', askedAt: '2026-01-02T07:00:00.000Z' });
+    await send('post', `/${id}/notes`, { note: 'Private words' }, 200); await send('post', `/${id}/notes`, { note: 'Receiver opens at 6.', shared: true }, 200); await send('post', `/${id}/notes`, { note: 'Private words too' }, 200, 'manager');
+    const change = { pay: '3111', expectedAt: '2026-12-29T07:00', emptyMiles: '80', emptyRate: '5', phone: '(202) 555-0127', truckNumber: '207', truckType: 'SEMI' };
+    await step(id, 'patch', `/drivers/${driver}/given`, { ...change, pay: '3112' }); await step(id, 'patch', `/drivers/${driver}/given`, { ...change, pay: '3112', phone: '(202) 555-0128' });
+    await step(id, 'post', `/drivers/${driver}/stopped`, { problem: 'DRIVER', problemReason: 'HOURS', stoppedAt: 'Des Moines, IA', miles: '200', pay: '1200' });
+    await step(id, 'post', '/not-delivered', { reason: 'Private words' }); await step(id, 'post', '/put-back', { reason: 'Private words' });
+    await step(id, 'post', '/carrier', { carrier: 'Granite Haul', price: '1600', phone: '(202) 555-0151', expectedAt: '2026-12-29T09:00', notOurs: true }); await step(id, 'post', '/delivered', { deliveredAt: '2026-01-02T08:00' });
+    const page = await look(`/${id}`), list = await look('?status=ALL');
+    for (const answer of [page, list]) { const text = JSON.stringify(answer).replace(/"[0-9a-f-]{36}"|"\d{4}-\d\d-\d\dT[^"]*"/g, ''); for (const word of [...PRIVATE, 'Receiver opens', 'HEALTH', 'HOURS', 'eason', 'NOTE', '"note"', '"body"', 'asked']) expect(text).not.toContain(word); }
+    const FIELDS = ['broker', 'createdAt', 'createdBy', 'deliveredAt', 'deliversTo', 'deliveryDue', 'dispatcher', 'dispatcherRemoved', 'driverName', 'expectedAt', 'firstDrives', 'firstStopProblem', 'firstStoppedAt', 'givenKind', 'givenTo', 'givenTruck', 'id', 'late', 'loadNumber', 'manager', 'mc', 'number', 'numberLabel', 'origin', 'problem', 'status', 'stoppedAt', 'trailerNumber', 'truckNumber', 'truckType'];
+    expect(Object.keys(page).sort()).toEqual(['events', 'reader', 'recovery']); expect(Object.keys(page.recovery).sort()).toEqual(FIELDS); expect(Object.keys(list.items[0]).sort()).toEqual(FIELDS);
+    expect(Object.keys(list).sort()).toEqual(['counts', 'items', 'page', 'pageCount', 'pageSize', 'reader', 'total']);
+    expect(page.recovery).toMatchObject({ status: 'AMOUNTS', problem: 'DRIVER', givenTo: 'Granite Haul', dispatcher: 'Harper Santos', manager: 'Riley Stone', createdBy: 'Avery Quinn' });
+    // The pay-only and phone-only changes aren't steps here, and neither are the notes.
+    expect(page.events.map((event: Row) => event.kind)).toEqual(['DELIVERED', 'CARRIER_GIVEN', 'PUT_BACK', 'NOT_DELIVERED', 'DRIVER_STOPPED', 'LOAD_GIVEN', 'STARTED', 'REPORTED']);
+    for (const event of page.events) expect(Object.keys(event).sort()).toEqual(['by', 'createdAt', 'driver', 'id', 'kind', 'metadata', 'own']);
+    expect(page.events.find((event: Row) => event.kind === 'DRIVER_STOPPED').metadata).toEqual({ problem: 'DRIVER' });
+    // A search never finds what isn't shown: a driver who was only asked.
+    expect((await look('?status=ALL&search=Robin')).total).toBe(0); expect((await look('?status=ALL&search=448812')).total).toBe(1);
+    await views([]);
+  });
+
+  it('refuses to roll the view-only tick back while anyone has it, then rolls back and forward again', async () => {
+    const names = migrationNames(db), mine = 'ViewLoadRecovery1794100000000', previous = names[names.indexOf(mine) - 1];
+    await views([RECOVERIES]); await undoTo(db, mine); await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+    await views([]); await undoTo(db, previous); expect(await latestApplied(db)).toBe(previous);
+    await expect(db.query(`INSERT INTO staff_view_access ("userId", department, "withFiles") VALUES ($1, 'LOAD_RECOVERY', false)`, [users.it.id])).rejects.toThrow('staff_view_access_department_check');
+    await db.runMigrations(); expect(await latestApplied(db)).toBe(newestMigration(db)); await views([RECOVERIES]); await views([]);
   });
 
   it('keeps a claim number a recovery manager linked from every reader', async () => {

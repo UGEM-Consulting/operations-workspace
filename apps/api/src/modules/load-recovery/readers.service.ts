@@ -66,13 +66,18 @@ export class LoadRecoveryReadersService {
 
  async list(user: User, query: LoadRecoveryListQuery) {
   // noTeam: a team lead who leads no team now can neither see nor report any.
-  const teams = await this.teams(this.db, user), tab = query.status ?? 'OPEN', search = query.search?.trim(), scope = LoadRecoveryReadersService.scope('r."dispatcherId"'), params: unknown[] = [teams, ...(search ? [likeOf(search)] : [])];
+  const teams = await this.teams(this.db, user);
+  return { noTeam: teams?.length === 0, ...await this.listFor(teams, query) };
+ }
+ /** The list for these teams, or every one: whoever calls it has checked that the person may read them (view/load-recovery-view.ts does too). */
+ async listFor(teams: string[] | null, query: LoadRecoveryListQuery) {
+  const tab = query.status ?? 'OPEN', search = query.search?.trim(), scope = LoadRecoveryReadersService.scope('r."dispatcherId"'), params: unknown[] = [teams, ...(search ? [likeOf(search)] : [])];
   // Only what the list shows them is searched, so a search never tells who was asked or who had the load before.
   const found = search ? `(concat_ws(' ', ${NUMBER_SQL}, r."loadNumber", r.broker) ILIKE $2 OR concat_ws(' ', d.name, d."truckNumber") ILIKE $2 OR concat_ws(' ', g.name, g."truckNumber") ILIKE $2)` : 'true';
   const [counts]: Record<keyof typeof TAB_SQL, number>[] = await this.db.query(`SELECT ${tabCounts} FROM ${FROM} WHERE ${scope} AND ${found}`, params);
   const total = counts[tab], pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE)), page = Math.min(query.page ?? 1, pageCount);
   const rows: { number: number }[] = await this.db.query(`SELECT ${COLUMNS} FROM ${FROM} WHERE ${scope} AND ${TAB_SQL[tab]} AND ${found} ORDER BY ${orderOf(tab)} LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`, params);
-  return { reader: true, noTeam: teams?.length === 0, items: rows.map(row => ({ ...row, numberLabel: loadRecoveryNumber(row.number) })), counts, page, pageCount, pageSize: PAGE_SIZE, total };
+  return { reader: true, items: rows.map(row => ({ ...row, numberLabel: loadRecoveryNumber(row.number) })), counts, page, pageCount, pageSize: PAGE_SIZE, total };
  }
 
  async options(user: User) {
@@ -93,7 +98,10 @@ export class LoadRecoveryReadersService {
  }
 
  async detail(user: User, id: string) {
-  const teams = await this.teams(this.db, user), safety = isSafety(user);
+  return this.detailFor(await this.teams(this.db, user), user, id, isSafety(user));
+ }
+ /** One recovery for these teams, or any: whoever calls it has checked that the person may read it. `safety`: with why a driver can't go on. */
+ async detailFor(teams: string[] | null, user: User, id: string, safety: boolean) {
   const [row]: { number: number }[] = await this.db.query(`SELECT ${COLUMNS}${safety ? REASONS : ''} FROM ${FROM} WHERE r.id = $2 AND ${LoadRecoveryReadersService.scope('r."dispatcherId"')}`, [teams, id]);
   if (!row) throw new NotFoundException();
   const events: Event[] = await this.db.query(`SELECT e.id, e.kind, e.body, e.shared, e.metadata, dr.name AS driver, dr."stopReason", ${NAME('a')} AS "by", (e."actorId" = $2) IS TRUE AS own, e."createdAt", e."clearedAt", ${NAME('b')} AS "clearedBy"
