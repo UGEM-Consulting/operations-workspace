@@ -20,7 +20,12 @@ const OWN: Record<ViewDepartment, Role[]> = {
   SAFETY: [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.GENERAL_MANAGER],
   COMPANY_DOCS: [Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER, Role.INSURANCE_CLAIMS_MANAGER],
 };
-export const ownsDepartment = (role: Role, department: ViewDepartment) => OWN[department].includes(role);
+export const ownsDepartment = (role: Role, department: ViewDepartment) => OWN[department]?.includes(role) ?? false;
+/**
+ * Whether a stored grant gives this role anything here. One for a department this release doesn't know (a newer release gave it, and this one is
+ * still answering or was put back) is left alone and gives nothing, instead of stopping the person's menu and every administrator's Staff accounts.
+ */
+export const grantCounts = (role: Role, department: ViewDepartment) => VIEW_DEPARTMENTS.includes(department) && !ownsDepartment(role, department);
 /** The departments a role already works in, whose grants count for nothing (viewGrants and the two-step rule leave them out). */
 export const ownDepartments = (role: Role) => VIEW_DEPARTMENTS.filter(department => ownsDepartment(role, department));
 
@@ -28,7 +33,7 @@ export const ownDepartments = (role: Role) => VIEW_DEPARTMENTS.filter(department
 export async function viewGrants(q: Q, user: Pick<User, 'id' | 'role'>): Promise<ViewGrant[]> {
   if (user.role === Role.SYSTEM_ADMIN) return [];
   const rows: ViewGrant[] = await q.query(`SELECT department, "withFiles" FROM staff_view_access WHERE "userId" = $1 ORDER BY department`, [user.id]);
-  return rows.filter(row => !ownsDepartment(user.role, row.department));
+  return rows.filter(row => grantCounts(user.role, row.department));
 }
 
 /** The grant a view route needs, or 403. Checked from the database on every request. */

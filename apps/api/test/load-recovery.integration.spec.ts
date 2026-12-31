@@ -1144,8 +1144,8 @@ integration('Load recovery (disposable PostgreSQL)', () => {
 
   it('refuses to roll slice 3b back while anything of its own exists, then rolls back and forward again', async () => {
     const names = migrationNames(db), mine = 'LoadRecoveryApprovals1794050000000', previous = names[names.indexOf(mine) - 1], refuses = () => expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
-    await undoTo(db, mine);
-    const { id } = await start(); const [{ id: row }] = await db.query(`SELECT id FROM load_recovery_drivers WHERE "recoveryId" = $1`, [id]);
+    const { id } = await start(); await undoTo(db, mine);
+    const [{ id: row }] = await db.query(`SELECT id FROM load_recovery_drivers WHERE "recoveryId" = $1`, [id]);
     const [{ id: approval }] = await db.query(`INSERT INTO load_recovery_approvals ("recoveryId", number, content) VALUES ($1, 1, '{}') RETURNING id`, [id]); await refuses();
     await db.query(`INSERT INTO load_recovery_told ("approvalId", "driverId", "toldAt", how) VALUES ($1, $2, now(), 'PHONE')`, [approval, row]); await refuses(); await db.query('DELETE FROM load_recovery_told'); await db.query('DELETE FROM load_recovery_approvals');
     await db.query(`UPDATE load_recoveries SET status = 'FINISHED' WHERE id = $1`, [id]); await refuses(); await db.query(`UPDATE load_recoveries SET status = 'FINDING' WHERE id = $1`, [id]);
@@ -1156,8 +1156,8 @@ integration('Load recovery (disposable PostgreSQL)', () => {
 
   it('refuses to roll slice 3a back while anything of its own exists, then rolls back and forward again', async () => {
     const names = migrationNames(db), mine = 'LoadRecoveryAmounts1794040000000', previous = names[names.indexOf(mine) - 1], refuses = () => expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
-    await undoTo(db, mine);
-    const { id } = await start(); const [{ id: row }] = await db.query(`SELECT id FROM load_recovery_drivers WHERE "recoveryId" = $1`, [id]);
+    const { id } = await start(); await undoTo(db, mine);
+    const [{ id: row }] = await db.query(`SELECT id FROM load_recovery_drivers WHERE "recoveryId" = $1`, [id]);
     await db.query(`INSERT INTO load_recovery_costs ("recoveryId", kind, "amountCents", who) VALUES ($1, 'TOW', 1, 'FIRST')`, [id]); await refuses(); await db.query('DELETE FROM load_recovery_costs');
     await db.query(`INSERT INTO load_recovery_choices ("recoveryId", about, who) VALUES ($1, 'BROKER', 'COMPANY')`, [id]); await refuses(); await db.query('DELETE FROM load_recovery_choices');
     await db.query(`UPDATE load_recovery_drivers SET "keepsPercent" = 35 WHERE id = $1`, [row]); await refuses(); await db.query('UPDATE load_recovery_drivers SET "keepsPercent" = NULL');
@@ -1174,8 +1174,8 @@ integration('Load recovery (disposable PostgreSQL)', () => {
 
   it('refuses to roll slice 2b back while anything of its own exists, then rolls back and forward again', async () => {
     const names = migrationNames(db), mine = 'LoadRecoveryStops1794030000000', previous = names[names.indexOf(mine) - 1], refuses = () => expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
-    await undoTo(db, mine);
-    const { id } = await start(); const [{ id: row }] = await db.query(`SELECT id FROM load_recovery_drivers WHERE "recoveryId" = $1`, [id]);
+    const { id } = await start(); await undoTo(db, mine);
+    const [{ id: row }] = await db.query(`SELECT id FROM load_recovery_drivers WHERE "recoveryId" = $1`, [id]);
     await db.query(`UPDATE load_recoveries SET "stoppedDriverId" = $2 WHERE id = $1`, [id, row]); await refuses(); await db.query(`UPDATE load_recoveries SET "stoppedDriverId" = NULL WHERE id = $1`, [id]);
     for (const [column, value] of [['outcome', 'STOPPED'], ['stoppedAt', 'Lincoln, NE'], ['stopProblem', 'TRUCK'], ['stopReason', 'HOURS'], ['expectedAt', '2026-01-02 08:00']]) {
       await db.query(`UPDATE load_recovery_drivers SET "${column}" = $2 WHERE id = $1`, [row, value]); await refuses(); await db.query(`UPDATE load_recovery_drivers SET "${column}" = NULL WHERE id = $1`, [row]);
@@ -1190,8 +1190,8 @@ integration('Load recovery (disposable PostgreSQL)', () => {
 
   it('refuses to roll slice 2a back while anything of its own exists, then rolls back and forward again', async () => {
     const names = migrationNames(db), mine = 'LoadRecoveryDrivers1794020000000', previous = names[names.indexOf(mine) - 1], refuses = () => expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
-    await undoTo(db, mine);
-    const { id } = await start(); const [{ id: row }] = await db.query(`SELECT id FROM load_recovery_drivers WHERE "recoveryId" = $1`, [id]);
+    const { id } = await start(); await undoTo(db, mine);
+    const [{ id: row }] = await db.query(`SELECT id FROM load_recovery_drivers WHERE "recoveryId" = $1`, [id]);
     for (const [column, value] of [['priceCents', 1], ['wholeMiles', 1], ['deliveredAt', '2026-01-02 08:00']] as [string, unknown][]) {
       await db.query(`UPDATE load_recoveries SET "${column}" = $2 WHERE id = $1`, [id, value]); await refuses(); await db.query(`UPDATE load_recoveries SET "${column}" = NULL WHERE id = $1`, [id]);
     }

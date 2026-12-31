@@ -13,7 +13,7 @@ import { clearSavedSignature } from '../documents/saved-signature';
 import { removeEmailEnrolment } from '../auth/mfa.service';
 import { handOver, openRecords, RESPONSIBLE_ROLES } from '../onboarding/hand-over';
 import { companyEmailOf, syncSignIns } from '../dispatch/lead-sign-in';
-import { checkedGrants, ownsDepartment, saveGrants, viewGrants, type ViewGrant } from './view-access';
+import { checkedGrants, grantCounts, saveGrants, viewGrants, type ViewGrant } from './view-access';
 const NOT_WITH_THIS_ROLE = 'This role can’t also run load recoveries. Reload the page and try again, or choose another role.';
 type Editable = 'firstName' | 'lastName' | 'email' | 'role' | 'status';
 const EDITABLE: Editable[] = ['firstName', 'lastName', 'email', 'role', 'status'];
@@ -40,7 +40,7 @@ export class UsersService {
     const grants: (ViewGrant & { userId: string })[] = await this.db.query(`SELECT "userId", department, "withFiles" FROM staff_view_access ORDER BY department`);
     // Section 71 part 1: who linked Google, the email it has now and their last sign-in through it.
     const google = new Map((await this.db.query(`SELECT "userId", email, "lastSignInAt" FROM staff_google_links`) as { userId: string; email: string; lastSignInAt: Date | null }[]).map(row => [row.userId, row]));
-    const viewAccess = (user: User) => grants.filter(row => row.userId === user.id && !ownsDepartment(user.role, row.department)).map(({ department, withFiles }) => ({ department, withFiles }));
+    const viewAccess = (user: User) => grants.filter(row => row.userId === user.id && grantCounts(user.role, row.department)).map(({ department, withFiles }) => ({ department, withFiles }));
     // Section 102: the open load recoveries they are named on, for the window that takes the tick away.
     const named: { userId: string; open: number }[] = await this.db.query(`SELECT "managerId" AS "userId", count(*)::int AS open FROM load_recoveries WHERE status NOT IN ('FINISHED','NOT_NEEDED') AND "managerId" IS NOT NULL GROUP BY 1`);
     const openRecoveries = new Map(named.map(row => [row.userId, row.open]));
