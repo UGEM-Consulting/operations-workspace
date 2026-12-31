@@ -2584,7 +2584,7 @@ From S99 slice 7 (Dec 30):
 
 ### Section 104 design, Setup links (Dec 31)
 
-Nothing is built: each row is a gap in the drawing or the rules sheet. Report: docs/reviews/section-104-setup-links-design.md.
+Nothing is built: each row is a gap in the drawing or the rules sheet. Report: docs/reviews/section-104-sign-up-links-design.md.
 
 | Date | Change | Source | Type | Severity | Finding | Now |
 |---|---|---|---|---|---|---|
@@ -2625,3 +2625,45 @@ Nothing is built: each row is a gap in the drawing or the rules sheet. Report: d
 | Dec 31 | S104 design (fixes) | accessibility, ux | wording | Should fix | S104-D-35: unsaved changes always said saving ends the link; a name change doesn’t | fixed in the design |
 | Dec 31 | S104 design (fixes) | wording | wording | Should fix | S104-D-36: the Reset window didn’t say Google sign-in stops too, and a new reset link had no title | fixed in the design |
 | Dec 31 | S104 design (fixes) | ux | design-mismatch | Should fix | S104-D-37: the message after a save had a second main button beside Add staff member | fixed in the design |
+
+### Section 104 design again, Sign-up links (Dec 31)
+
+The user chose one link per person that the person fills in, so the design was drawn again. The rows above belong to the first drawing.
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| Dec 31 | S104 design (sign-up links) | security | security-boundary | Should fix | S104-D-38: approval couldn't tell a stranger's sign-up from the real person's | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | accessibility, ux, wording | design-mismatch | Should fix | S104-D-39: Review had the safety check last, no load recovery tick, and didn't say Approve gives access | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | security, architect | role-scope | Should fix | S104-D-40: the roles a link can be for were a list of exceptions with no single owner | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | security | role-scope | Should fix | S104-D-41: an IT specialist could start from a link | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | ux, accessibility, wording | missing-state | Should fix | S104-D-42: a failure on Send wasn't said to keep the form | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | wording, ux | missing-state | Should fix | S104-D-43: a corrected email left the person signing in with the wrong one | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | ux, database, architect | missing-state | Should fix | S104-D-44: what a used link answers after 7 days or approval wasn't settled | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | wording, ux | wording | Should fix | S104-D-45: pages said the link still works without checking it | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | ux | missing-state | Should fix | S104-D-46: no way forward for someone without a work email | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | accessibility | accessibility | Should fix | S104-D-47: focus and announcements not stated for page changes and rows that go | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | database, architect | duplicated-rule | Should fix | S104-D-48: Approve can't use UsersService.create as it is | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | privacy, database, architect | privacy-scope | Should fix | S104-D-49: the daily clean-up named doesn't exist | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | privacy, database | privacy-scope | Should fix | S104-D-50: the note outlived a cancelled or expired link | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | privacy | privacy-scope | Should fix | S104-D-51: a link forwarded to the help bot would be kept on a ticket | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | privacy | privacy-masking | Should fix | S104-D-52: names of waiting sign-ups not in knownNames | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | security | security-boundary | Should fix | S104-D-53: the public page shared staff's sign-in limit | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | security | security-boundary | Should fix | S104-D-54: the promised Google offer only follows a forced password change | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | database | deploy-overlap | Should fix | S104-D-55: sign-ups had no route of their own; GET /users is a bare array | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | database | migration-rollback | Should fix | S104-D-56: the rollback could lose unused links and finished rows | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | ux, wording | missing-state | Should fix | S104-D-57: an inactive account with the same email was a dead end | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | ux | missing-state | Should fix | S104-D-58: the 14-day deletion wasn't shown | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | database, wording, architect | missing-state | Should fix | S104-D-59: the Telegram message could reach nobody, and "your link" was untrue for others | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | wording | wording | Should fix | S104-D-60: Safety role names weren't the workspace's | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | wording | wording | Should fix | S104-D-61: "Who is it for?" asked for a name | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | ux | design-mismatch | Should fix | S104-D-62: the menu count wasn't drawn | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | accessibility | accessibility | Should fix | S104-D-63: Cancel link's accessible name lacked its visible words and repeated | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | architect | scope-value | Later | S104-D-64: slice 1 looks bigger than 3 days | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | security | security-boundary | Later | S104-D-65: shared, cancelled and declined links leave no Security history | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | architect | scope-value | Later | S104-D-66: the personal-email warning needs a provider list | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | ux | missing-state | Later | S104-D-67: the approval message shows once, and the approver may not be the sharer | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | ux | missing-state | Later | S104-D-68: many unused links push the staff list down | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | database | db-integrity | Later | S104-D-69: hashing outside the transaction not stated | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | wording | wording | Later | S104-D-70: Add by hand renamed without saying so; "You're approved" differs from the screen | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | accessibility | accessibility | Later | S104-D-71: autofill values not mentioned | fixed in the design |
+| Dec 31 | S104 design (sign-up links) | privacy | privacy-scope | Later | S104-D-72: backup copies not mentioned | fixed in the design |

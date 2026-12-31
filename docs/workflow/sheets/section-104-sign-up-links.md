@@ -24,7 +24,7 @@ The button Add staff member becomes **Add by hand**, and its window is titled Ad
 
 **Roles a link can be for:** Dispatch manager, Safety Director, Safety lead, Safety Manager, Insurance and claims manager, Recovery manager.
 
-**Added by hand, as today:** System administrator, General manager and IT specialist (they can open or change other people's accounts), Team lead (needs a dispatcher record) and View only (what they see has to be chosen first).
+**Added by hand, as today:** System administrator, General manager and IT specialist (they can open or change other people's accounts), Team lead (needs a dispatcher record; IT usually makes it) and View only (what they see has to be chosen first).
 
 - **One list in the API,** beside CLAIMS_ROLES. It is checked when a link is made and again on the final role at approval (400 otherwise), and sent to the web, which shows what it is sent. A test fails until a new role is put on one side or the other.
 - Role names come from roleLabel, on /sign-up and in the messages too.
@@ -41,6 +41,7 @@ The button Add staff member becomes **Add by hand**, and its window is titled Ad
 - **How long:** a link can be used for 7 days, as an applicant's invitation can **(default, confirm)**. Once used, it keeps saying Waiting or Approved after those 7 days.
 - **One link, one sign-up.** A sent sign-up can't be changed by the person; the administrator corrects a typing mistake in Review.
 - **The Sign-ups card** is above the list, only while there is something in it: waiting ones first, oldest first, all shown. Links not used yet come after, 3 shown and the rest behind Show more.
+- **An administrator who is turned off, changes role or is secured** (section 92): their unused links end. Sign-ups already sent still wait for another administrator.
 - **A note is optional,** seen by administrators only.
 - **Opening the page uses nothing up.** The secret is after the # in the address, which browsers and Telegram's link preview never send.
 - **Go back** in Decline returns to Review with what was typed. Closing Review with changes asks first, as every window does.
@@ -65,12 +66,13 @@ The link proves only that someone had it. Someone who got it by mistake could ty
 | When | What the person sees |
 |---|---|
 | Their sign-up waits | "Waiting for approval." Send your code; if it wasn't you or you lost the code, tell them now |
+| They press Send, but the link was used meanwhile | "Someone already signed up with this link. What you just typed wasn't sent." Tell the person who gave you the link |
 | It was approved | "This sign-up is approved." Sign in with the email in your administrator's message |
 | Expired, cancelled, declined, unknown | "This link doesn't work any more." One answer for all, and never a name. Ask for a new one |
 | Part of the link is missing, or the page was refreshed | "Open the whole link again", from the message |
 | A password too short, two that don't match, a missing name or email | said on the field; nothing is used up |
 | Too many tries, or the workspace is being updated or can't be reached | on opening, a page with Try again. **On sending, a line above the button, and everything typed stays** |
-| The answer was lost while sending | "We don't know if it was sent." Check if it was sent asks again: if it was, the code is shown; if not, the form is still there to send |
+| The answer was lost while sending | "We don't know if it was sent." Check if it was sent sends the same details and code again: if they were already saved, the API sees the same code and answers "sent"; if not, it saves them now; if someone else used the link, it says so |
 
 | When | What the administrator sees |
 |---|---|

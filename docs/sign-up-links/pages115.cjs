@@ -28,7 +28,7 @@ const ACCOUNTS = (dialog, rows = [...WAITS, ...LINKS], people = PEOPLE) => `h(Sh
 // 2. Share a link -----------------------------------------------------------------------------------------------------------------
 const SHARE = DLG('Share a sign-up link', 'They type their own name, email and password. You approve them before they can sign in.', BTN('Make link', "icon: 'link'"), STACK(SEL('Role', 'Dispatch manager'),
   `h(U.Input, { label: 'Note', optional: true, value: 'New hire for the night team', width: 'full', hint: 'It helps you tell links apart. Only administrators see it.' })`,
-  P('Administrators, a GM, IT specialists, team leads and view-only people are added by hand.')));
+  P('Administrators, a GM, IT specialists and view-only people are added by hand. IT makes a team lead’s sign-in.')));
 const MSG = text => `h('div', null, ${P('Message to send', 'strong')}, h('p', { className: 'msg' }, ${T(text)}))`;
 const READY = DLG('Sign-up link for a dispatch manager', `It works for one person, until ${UNTIL}.`, BTN('Copy message', "icon: 'copy'"), STACK(
   MSG(`Hi, please sign up for UGEM Workspace here:\n${URL}\nThe link is only for you and works once, until ${UNTIL} US Eastern time. Please don’t forward it. When you’ve signed up, the page shows a code. Send it to me, and I’ll approve you.`),
@@ -76,6 +76,7 @@ const PG = (label, title, text, ...rest) => `h(U.Card, { title: ${T(label)} }, h
 const WIDE = (text, variant = 'primary') => `h(U.Button, { block: true, variant: '${variant}' }, ${T(text)})`;
 const PAGES = `h('div', { className: 'sts' }, ${[
   PG('Opened again while it waits', 'Waiting for approval', 'Someone signed up with this link. If it was you, send your code to the person who gave you the link. If it wasn’t you, or you lost the code, tell them now: they can share a new link.'),
+  PG('Pressed Send, but someone else already used the link', 'Someone already signed up with this link', 'What you just typed wasn’t sent. Tell the person who gave you the link now: they can share a new one.'),
   PG('Opened again after approval', 'This sign-up is approved', 'If you signed up, sign in with the email in your administrator’s message and the password you chose. If you didn’t, tell your administrator now.', WIDE('Go to sign in')),
   PG('Expired, cancelled, declined or unknown', 'This link doesn’t work any more', 'Ask the person who sent it for a new one.'),
   PG('Incomplete, or the page was refreshed', 'Open the whole link again', 'Go back to the message and open the link from there. If you already signed up, it says if you’re approved.'),
