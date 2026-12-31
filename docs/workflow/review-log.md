@@ -2667,3 +2667,14 @@ The user chose one link per person that the person fills in, so the design was d
 | Dec 31 | S104 design (sign-up links) | wording | wording | Later | S104-D-70: Add by hand renamed without saying so; "You're approved" differs from the screen | fixed in the design |
 | Dec 31 | S104 design (sign-up links) | accessibility | accessibility | Later | S104-D-71: autofill values not mentioned | fixed in the design |
 | Dec 31 | S104 design (sign-up links) | privacy | privacy-scope | Later | S104-D-72: backup copies not mentioned | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | security, architect, database | limit-accounting | Should fix | S104-D-73: a wrong code counted inside the refused approval would be undone, so 5 tries never ended | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | accessibility | accessibility | Should fix | S104-D-74: a failed send and the end of the tries were not read out | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | accessibility | missing-state | Should fix | S104-D-75: how a code may be typed (capitals, spaces, too short) was not stated | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | privacy | privacy-masking | Should fix | S104-D-76: a name typed in small letters would not join the hidden names | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | wording | wording | Should fix | S104-D-77: Check if it was sent also sends; now Send again | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | wording | wording | Should fix | S104-D-78: the wrong code warning missed the person who has no code | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | ux, security | late-response | Should fix | S104-D-79: after a lost answer the fields could still be changed | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | ux | design-mismatch | Should fix | S104-D-80: the load recovery tick was drawn without what it gives | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | database | db-integrity | Later | S104-D-81: the locked check did not compare the code when the first send was still saving | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | security | limit-accounting | Later | S104-D-82: made-up links could use up the limit for all sends | fixed in the design |
+| Dec 31 | S104 design (sign-up links), pass 2 | privacy | privacy-scope | Later | S104-D-83: "never stored" left out that the code is kept as a hash | fixed in the design |
