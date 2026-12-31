@@ -140,7 +140,19 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     // Where the bot can't delete, IT is told what it was.
     cannotDelete.add(String(dispatch.id)); replyTo(dispatch, sent.find(item => item.text?.includes('H-0001'))!.message_id!, link); await read();
     expect((await db.query(`SELECT text FROM help_messages WHERE author = 'BOT' ORDER BY "createdAt" DESC LIMIT 1`))[0].text).toMatch(/was a sign-up link and the bot couldn’t delete it/);
-    expect(JSON.stringify(await db.query('SELECT * FROM help_messages'))).not.toContain('a1a1a1');
+    // The link is still there and works, so the group isn't told what it is.
+    expect(sent.filter(item => item.text === REPLY)).toHaveLength(1);
+    // Written to the bot privately, or forwarded: deleted there too, and never called a password.
+    const chat = { id: 900, type: 'private' }, it = from(900);
+    say(chat, link, it); forward(chat, link, it); await read();
+    expect(sent.filter(item => item.method === 'deleteMessage' && item.chat_id === '900')).toHaveLength(2);
+    const answers = sent.filter(item => item.chat_id === '900' && item.text?.includes('sign-up link')).map(item => item.text);
+    expect(answers).toEqual([REPLY, expect.stringMatching(/^That was a sign-up link, .*still in your chat with them: delete it there/)]);
+    // Someone who connected Telegram is told privately when it couldn't be deleted from a group.
+    say(dispatch, `/it ${link}`, it); await read();
+    expect(sent.filter(item => item.chat_id === '900' && item.text?.startsWith('A message you sent IT was a sign-up link, and the bot couldn’t delete it'))).toHaveLength(1);
+    expect(sent.filter(item => item.chat_id === String(dispatch.id) && item.text === REPLY)).toHaveLength(1);
+    for (const table of ['help_messages', 'help_tickets', 'help_pending_comments']) expect(JSON.stringify(await db.query(`SELECT * FROM ${table}`))).not.toContain('a1a1a1');
   });
 
   it('deletes a clear password, hides a possible code, and opens /it alone with a question to reply to', async () => {

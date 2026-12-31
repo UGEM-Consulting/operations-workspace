@@ -39,7 +39,7 @@ test('a setting is never shown as something that happened to the administrator',
   for (const type of ['RC_CONNECTION_ADDED', 'RC_CONNECTION_CHANGED', 'RC_CONNECTION_REMOVED', 'RC_CREDENTIALS_REPLACED']) assert.equal(accountWords(type, { mcId: 'x' }, by), 'One MC');
   assert.equal(accountWords('GOOGLE_GROUP_CHANGED', { someoneElse: true, domain: 'mc.example.test' }, by), 'Nobody here');
   assert.equal(accountWords('GOOGLE_GROUP_CHANGED', { someoneElse: false }, 'Lee Park'), 'Lee Park');
-  assert.equal(accountWords('SIGN_UP_LINK_SHARED', { role: 'A' }, by), 'A new person');
+  assert.equal(accountWords('SIGN_UP_LINK_SHARED', { role: 'A' }, by), 'No account yet');
   assert.deepEqual(words('SIGN_UP_LINK_CANCELLED', { role: 'A' }), { what: 'Sign-up link cancelled', detail: '<A>' });
   assert.equal(accountWords('GOOGLE_LINKED', {}, 'Lee Park'), 'Lee Park');
   assert.equal(accountWords('MFA_LOCKED_OUT', undefined, null), '—');

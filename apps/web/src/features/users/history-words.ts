@@ -35,7 +35,7 @@ export function accountWords(type: string, details: Details | undefined, account
   if (MAIN.includes(type)) return 'Main company';
   if (ONE_MC.test(type)) return typeof details?.domain === 'string' ? details.domain : typeof details?.mc === 'string' ? details.mc : 'One MC';
   // A sign-up link has no account yet (section 104).
-  if (type.startsWith('SIGN_UP_LINK_')) return 'A new person';
+  if (type.startsWith('SIGN_UP_LINK_')) return 'No account yet';
   // Add or Remove in a Dispatch group for an email nobody here has.
   if (type === 'GOOGLE_GROUP_CHANGED' && details?.someoneElse === true) return 'Nobody here';
   return account ?? '—';

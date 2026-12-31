@@ -2741,3 +2741,28 @@ Additions from section 103's slice 1 (Dec 31):
 - missing-state, test-gap: a web test that reads the lists with data-row-link and fails on something to press with no quiet mark, or a tick box (S103-1, S103-20, S103-21, S103-27, S103-33, S103-43). Built: apps/web/src/components/row-lists.test.ts.
 - design-mismatch: row-lists.test.ts names the lists that must open, from the sheet: today removing a file's only mark passes (S103-14, S103-32).
 - demo-gap: a demo test that the applications list has a submitted and an unsubmitted row (S102-6, S103-25). Built: apps/web/src/demo/demo-records.test.ts.
+
+### Section 104 slice 1a, the sign-up link and its page (Dec 31)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| Dec 31 | S104 slice 1a | engineer, privacy, wording | privacy-scope | Should fix | S104-1: the bot announced a sign-up link in the group when it couldn't delete it | fixed |
+| Dec 31 | S104 slice 1a | engineer, security, privacy, wording, architect | wording | Should fix | S104-2: IT's alert and the ticket spoke only of a password for a sign-up link | fixed |
+| Dec 31 | S104 slice 1a | engineer, ux | missing-state | Should fix | S104-3: after a lost answer, a refused email said "can't be reached" with no way back to the form | fixed |
+| Dec 31 | S104 slice 1a | tests | test-gap | Should fix | S104-4: what the page does with each failure had no test | fixed |
+| Dec 31 | S104 slice 1a | accessibility | accessibility | Should fix | S104-5: Try again and "Open the whole link again" didn't take the focus | fixed |
+| Dec 31 | S104 slice 1a | tests | test-gap | Should fix | S104-6: forwarded and private links, and the private message after a failed delete, untested | fixed |
+| Dec 31 | S104 slice 1a | tests | test-gap | Later | S104-7: a sign-up with an existing account's email untested | fixed |
+| Dec 31 | S104 slice 1a | architect | duplicated-rule | Later | S104-8: the password rule's words and check in two web files | fixed |
+| Dec 31 | S104 slice 1a | ux | design-mismatch | Later | S104-9: the sheet says the form stays when the workspace can't be reached; the build shows the lost state | fixed in the sheet |
+| Dec 31 | S104 slice 1a | accessibility | accessibility | Later | S104-10: a refused copy says nothing; the hidden code text may be selected too | selection fixed; the shared Copy button open |
+| Dec 31 | S104 slice 1a | accessibility | accessibility | Later | S104-11: an error on the already focused field may not be read | open |
+| Dec 31 | S104 slice 1a | tests | test-gap | Later | S104-12: cancel against send, and nothing written after refusals, untested | fixed |
+| Dec 31 | S104 slice 1a | wording | wording | Later | S104-13: the lost state's leave question is untrue | fixed |
+| Dec 31 | S104 slice 1a | wording | wording | Later | S104-14: a forwarded link's reply doesn't mention the original | fixed |
+| Dec 31 | S104 slice 1a | architect | duplicated-rule | Later | S104-15: more copies of oneLine and of reading a link's secret | open |
+| Dec 31 | S104 slice 1a | database | deploy-overlap | Later | S104-16: an administrator turned off through the older API keeps unused links | fixed in the sheet |
+
+Additions from section 104's slice 1a (Dec 31):
+- accessibility: build the already proposed "Focus after a self-removing button", with Try again on public pages (S76 slice 5, S81 slice 5, S82, S93 design, S104-5).
+- test-gap: a refused write also asserts that no row and no event was written (S102-B-5, S104-12).

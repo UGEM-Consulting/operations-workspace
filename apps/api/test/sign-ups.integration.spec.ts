@@ -71,12 +71,13 @@ integration('Sign-up links for staff (disposable PostgreSQL)', () => {
   it('puts every role on one side: a link can be for it, or it is added by hand', async () => {
     expect([...SIGN_UP_ROLES, ...BY_HAND_ROLES].sort()).toEqual(Object.values(Role).sort());
     for (const role of BY_HAND_ROLES) await agents.admin.post('/api/users/sign-ups').set(headers).send({ role }).expect(400);
+    expect(await events()).toEqual([]); expect(await db.query('SELECT id FROM staff_sign_ups')).toEqual([]);
     for (const role of SIGN_UP_ROLES) await share({ role });
   });
   it('is shared and cancelled by administrators only, the emergency one too', async () => {
     const { id } = await share();
     await agents.manager.post('/api/users/sign-ups').set(headers).send({ role: Role.DISPATCHER_MANAGER }).expect(403);
-    await cancel(id, 'manager').expect(403);
+    await cancel(id, 'manager').expect(403); expect((await row(id)).ended).toBeNull();
     await request(app.getHttpServer()).post('/api/users/sign-ups').set(headers).send({ role: Role.DISPATCHER_MANAGER }).expect(401);
     await db.query('UPDATE users SET emergency = true WHERE id = $1', [users.sam.id]);
     await cancel((await share({}, 'sam')).id, 'sam').expect(200);
@@ -118,6 +119,11 @@ integration('Sign-up links for staff (disposable PostgreSQL)', () => {
     expect((await visit('open', { token }).expect(200)).body).toEqual({ state: 'WAITING' });
     // Still so after the link's own 7 days.
     await past(id, 8); expect((await visit('open', { token }).expect(200)).body).toEqual({ state: 'WAITING' });
+  });
+  it('says nothing about an email that already has an account, and leaves that account alone', async () => {
+    const { url } = await share(), before = await db.query('SELECT * FROM users WHERE id = $1', [users.manager.id]);
+    expect((await visit('send', casey(secretOf(url), { email: users.manager.email })).expect(200)).body).toEqual({ state: 'WAITING' });
+    expect(await db.query('SELECT * FROM users WHERE id = $1', [users.manager.id])).toEqual(before);
   });
   it('answers the same details sent again as sent, and anyone else that the link was used', async () => {
     const { id, url } = await share(), token = secretOf(url);
@@ -175,6 +181,13 @@ integration('Sign-up links for staff (disposable PostgreSQL)', () => {
     expect((await cancel(used.id).expect(409)).body).toMatchObject({ reason: 'JUST_USED', title: 'Someone has just signed up with it' });
     expect(await row(used.id)).toMatchObject({ ended: null, firstName: 'Casey' });
   });
+  it('lets either the cancel or the send through when both come together', async () => {
+    for (let i = 0; i < 3; i++) {
+      const { id, url } = await share(), [ended, sent] = await Promise.all([cancel(id), visit('send', casey(secretOf(url)))]), kept = await row(id);
+      expect([[200, 410], [409, 200]]).toContainEqual([ended.status, sent.status]);
+      expect(kept).toMatchObject(sent.status === 200 ? { ended: null, firstName: 'Casey' } : { ended: 'CANCELLED', firstName: null });
+    }
+  });
   it.each([['turned off', { status: 'INACTIVE' }], ['given another role', { role: Role.IT_SPECIALIST }], ['secured', null]] as const)('ends the unused links of an administrator who is %s, never the sign-ups already sent', async (_name, change) => {
     const unused = await share({ note: 'Starts Monday' }, 'sam'), used = await share({}, 'sam'), mine = await share();
     await visit('send', casey(secretOf(used.url))).expect(200);
@@ -206,7 +219,9 @@ integration('Sign-up links for staff (disposable PostgreSQL)', () => {
   });
   it('hides the names of people waiting from Claude, one typed in small letters too, until it is decided', async () => {
     const { id, url } = await share(); await visit('send', casey(secretOf(url), { firstName: 'quillon', lastName: 'van Aldertree' })).expect(200);
-    expect((await knownNames(db)).people).toEqual(expect.arrayContaining(['Quillon', 'Aldertree']));
+    await visit('send', casey(secretOf((await share()).url), { firstName: 'марат', lastName: 'Осмонов' })).expect(200);
+    expect((await knownNames(db)).people.map(name => name.toLowerCase())).toEqual(expect.arrayContaining(['quillon', 'aldertree', 'марат', 'осмонов']));
+    expect((await knownNames(db)).people).toContain('Quillon');
     await db.query(`UPDATE staff_sign_ups SET ended = 'DECLINED', "endedAt" = now(), "firstName" = NULL, "lastName" = NULL, email = NULL, "passwordHash" = NULL, "codeHash" = NULL WHERE id = $1`, [id]);
     expect((await knownNames(db)).people).not.toContain('Quillon');
   });

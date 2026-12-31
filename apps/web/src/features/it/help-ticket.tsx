@@ -157,14 +157,14 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
     </Alert>
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <Card>
-        <CardHeader title="Conversation" description={ticket.source === 'KEYWORD' ? 'Their group message that looked like a problem for IT, and what IT adds. A message that looked like a password is never stored.' : 'Only messages to the bot are kept. A message that looked like a password is never stored.'} />
+        <CardHeader title="Conversation" description={ticket.source === 'KEYWORD' ? 'Their group message that looked like a problem for IT, and what IT adds. A message that looked like a password or a sign-up link is never stored.' : 'Only messages to the bot are kept. A message that looked like a password or a sign-up link is never stored.'} />
         <CardBody className="space-y-4">
           <ol className="space-y-3">
             {data.messages.map(message => <li key={message.id} className={`rounded-md border p-3 text-sm ${message.author === 'NOTE' ? 'border-dashed bg-muted/40' : message.author === 'IT' ? 'border-info/40' : 'border-border'}`}>
               <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span className="font-medium text-foreground">{author(message)}</span><LocalTime iso={message.createdAt} format="datetime" />
                 {message.delivery === 'WAITING' && <Badge label="Waiting for them to open a private chat" tone="warning" />}{message.delivery === 'FAILED' && <Badge label="Not sent" tone="danger" />}</p>
               {message.hidden ? <p className="mt-1 flex items-center gap-1 text-muted-foreground"><ShieldAlert aria-hidden="true" className="size-4" />
-                {message.hidden === 'PASSWORD' ? 'Hidden: it looked like a password, so it was never stored. Have that password changed.' : 'Hidden: it may hold a code.'}</p>
+                {message.hidden === 'PASSWORD' ? 'Hidden: it looked like a password or a sign-up link, so it was never stored. Have the password changed, or ask an administrator to cancel the link.' : 'Hidden: it may hold a code.'}</p>
                 : message.text && <p className="mt-1 whitespace-pre-line">{message.text}</p>}
               {message.files.length > 0 && <div className="mt-2 flex flex-wrap gap-2">{message.files.map(file => file.contentType === 'image/jpeg'
                 ? <PhotoButton key={file.id} photos={photos} src={`/api/backend/it/help/${ticket.id}/files/${file.id}`} label="Open screenshot" className="size-20 overflow-hidden border border-border">

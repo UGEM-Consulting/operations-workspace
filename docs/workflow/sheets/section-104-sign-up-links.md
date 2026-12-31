@@ -72,7 +72,7 @@ The link proves only that someone had it. Someone who got it by mistake could ty
 | Expired, cancelled, declined, unknown | "This link doesn't work any more." One answer for all, and never a name. Ask for a new one |
 | Part of the link is missing, or the page was refreshed | "Open the whole link again", from the message |
 | A password too short, two that don't match, a missing name or email | said on the field; nothing is used up |
-| Too many tries, or the workspace is being updated or can't be reached | on opening, a page with Try again. **On sending, a line above the button, and everything typed stays** |
+| Too many tries, or the workspace is being updated or can't be reached | on opening, a page with Try again. **On sending, a line above the button, and everything typed stays.** When the answer is lost or the workspace stops answering, nobody can tell whether it arrived, so the page says "We don't know if it was sent" with Send again; details the workspace refuses bring the form back, filled in (slice 1a's review) |
 | The answer was lost while sending | "We don't know if it was sent." The form gives way to what they typed, which can't be changed now. Send again sends exactly the same details and code: if they were saved, the API sees the same code and answers "sent"; if not, it saves them now; if someone else used the link, it says so |
 
 | When | What the administrator sees |
@@ -112,6 +112,7 @@ The link proves only that someone had it. Someone who got it by mistake could ty
 One additive table, staff_sign_ups, with a unique index on the link's hash. The rollback locks the table and refuses while it holds any row. Security history needs no migration: its kinds have no list in the database.
 
 ### During the deploy
+- If slices 1a and 1b reach production in one release: an administrator turned off, given another role or secured through the older API in those minutes keeps their unused links for up to 7 days. Check the Sign-ups card after such a change, and cancel them there.
 - **The API goes first.** GET /users keeps its shape, because three pages read it; sign-ups have their own route. When that route is missing (an older API) the web hides the button, the card, the Needs you row and the count. Any other failure is shown as an error, never as an empty list.
 - A link opened while the API is older says "Not ready yet"; that comes only from the missing route, because the newer API gives each refusal its own reason.
 - An older web shows no sign-ups. They wait until it is updated. An older API shows the new history rows as Recorded.

@@ -222,8 +222,8 @@ export async function passwordNoticeText(q: Q, deliveryId: string, recipientId: 
     [groupId, recipientId, deliveryId]);
   if (!count) return null;
   const where = await groupName(q, groupId);
-  const many = count === 1 ? `A message in ${where} looked like a password. The bot didn’t keep it.` : `${count} messages in ${where} looked like passwords. The bot didn’t keep them.`;
-  return `⚠️ ${many} Ask a group admin to delete ${count === 1 ? 'it' : 'them'} and have the ${count === 1 ? 'password' : 'passwords'} changed.\n\n${url}`;
+  const many = count === 1 ? `A message in ${where} looked like a password or a sign-up link. The bot didn’t keep it.` : `${count} messages in ${where} looked like passwords or sign-up links. The bot didn’t keep them.`;
+  return `⚠️ ${many} Ask a group admin to delete ${count === 1 ? 'it' : 'them'}. Have the ${count === 1 ? 'password' : 'passwords'} changed, or ask an administrator to cancel the ${count === 1 ? 'link' : 'links'}.\n\n${url}`;
 }
 export const possibleAlertText = (count: number, url: string) =>
   `🔎 ${count === 1 ? 'A possible request for IT is waiting' : `${count} possible requests for IT are waiting`} (from group messages). Open ${count === 1 ? 'it' : 'them'} to create a request or mark ${count === 1 ? 'it' : 'them'} not IT’s.\n\n${url}`;

@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { DataSource } from 'typeorm';
 import { decideMention, type HelpAction } from './help-intake';
+import { SIGN_UP_LINK_REPLY } from './help-words';
 import { ALERT_GAP_MS, decidePossible } from './help-keywords';
 import { ClaudeClient } from './claude';
 import { TelegramClient, TelegramError } from './telegram.client';
@@ -100,7 +101,10 @@ export class HelpBot {
           : 'A message here looked like a password and the bot couldn’t delete it from the chat. Ask them, or a group admin, to delete it, and have the password changed.']);
         if (action.privateChatId) await this.telegram.sendMessage(action.privateChatId, action.link ? 'A message you sent IT was a sign-up link, and the bot couldn’t delete it from the group. Please delete it there, and ask the administrator to cancel it and share a new one.'
           : 'A message you sent IT looked like a password, and the bot couldn’t delete it from the group. Please delete it there and change that password.').catch(() => undefined);
+        return;
       }
+      // Only once it is gone: a link that still works is never pointed at.
+      if (action.link) await this.telegram.send(action.chatId, { text: SIGN_UP_LINK_REPLY, threadId: action.link.threadId }).catch(() => undefined);
       return;
     }
     let sent: { message_id?: number };
