@@ -1,6 +1,6 @@
 ## Section 103: Rows open their record
 
-**Status:** drawn Dec 31, 2026, for approval; design review done (docs/reviews/section-103-rows-open-design.md). Nothing is built.
+**Status:** approved by the user Dec 31, 2026, with the three defaults; design review done (docs/reviews/section-103-rows-open-design.md). Slice 1 is being built.
 
 **Why:** the user (Dec 31): "I think it would better to make table rows clickable", and then "can we make it reusable?" Today only Teams opens from the whole row. Every other row lights up under the mouse but opens only from its name, which doesn't look like a link. Many approved screens already draw the whole row as clickable (Applications, Dispatchers, Load recovery, Load board accounts); the build left it out.
 
