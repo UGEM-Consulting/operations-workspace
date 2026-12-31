@@ -1924,6 +1924,11 @@ From S100 design (Dec 30):
 - **missing-state:** extend the proposed "expect its answer in view" check: at 390px and 1366x768 a refused press in each form window shows its reason on screen (S95 slices 3 and 4, S98 slice 5b).
 - **accessibility:** extend the proposed window check: open each form from a link with a query and from a menu, close it, and expect the focus on the opener (S95 slice 3, S98 slices 1a and 2a).
 
+Additions from section 102's design (Dec 31):
+- role-scope, security-boundary: extend the built route and role inventory so route-roles.json lists any access marker besides `@Roles`, and each marked route is tried with and without it (seen in: S75 slice 1, S75 slice 3, S102-D-3).
+- duplicated-rule: one table test over every role, tick on and off, that `state()` and `securityOverview` agree on two-step, and that the recovery-manager rule agrees with its SQL (seen in: due-day parity, S86 design seat-count parity, S102-D-1 and D-4).
+- accessibility: the live-region lint rule already proposed would also cover D-8 once built (seen in: S82 design, S84 design, S84 slice, S102-D-8).
+
 ## Built checks
 
 - **1. Masking corpus (built 2026-12-18, the user's word).** `apps/api/test/masking-corpus.ts` holds fictional text with every pattern the rules promise to mask (25 kinds, 34 cases: emails, phones, long numbers, codes, VINs, extensions after "ext", @usernames, group titles, Latin and Cyrillic names with Russian and Kyrgyz case endings, -ия/-ья stems, vowel endings, brackets, short and everyday-word names, the person's own names, numbers and emails, plates, a claim's parties and numbers) and 9 cases of everyday words that must reach Claude as written. `masking-corpus.spec.ts` runs it through `maskText`, `maskForCoDriver`, `maskStepText` (Co-driver step questions, taken out of co-driver.ts for this), `maskNumbered`, `maskPlates` and claims' `Marks.mask`; each function is held only to the patterns its use promises, the rest listed as not promised. Known gaps are in its KNOWN_GAPS list, a ratchet: a gap that gets fixed fails the test until its line is removed. `anthropic-boundary.spec.ts` fails when anything but updates/claude.ts imports the Anthropic SDK, when Anthropic's address or key is named outside the listed files, or when a module not on its list uses ClaudeClient. Both run in CI's API tests. First run: two gaps fixed (the spoken dative Нурие of an -ия name; a Kyrgyz plate 01KG 123ABC, found in review), four left open (rows above: May as a name (Max-style short names were fixed after), Line/Linen over-masked, a plate in four spaced groups, a Kyrgyz plate after bare номер). A new pattern found in review is added to the corpus, not to a rule.
@@ -2492,3 +2497,26 @@ From S99 slice 7 (Dec 30):
 | Dec 30 | S101 slice 2 | staging test | wording | Should fix | S101-2-6: two people with the same first name couldn't be told apart in "Whose is it?" (older than the slice) | fixed |
 | Dec 30 | S101 slice 2 | staging test | wording | Should fix | S101-2-7: a form for one person or driver said "This row is left out", a file's words (older than the slice) | fixed |
 | Dec 30 | S101 slice 2 | staging check | missing-state | Later | S101-2-8: once, a setup clicked on IT tasks (GM, 390px) did not open its window within 45 seconds; opened 6 of 6 times when tried again, cause not known, page not touched by this slice | open, watch the next staging check |
+
+### Section 102 design, Can also run load recoveries (Dec 31)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| Dec 31 | S102 design | architect | role-scope | Should fix | S102-D-1: one rule for access and for "is a recovery manager" would alert the GM and administrators and limit their clearing | fixed in the sheet and screens |
+| Dec 31 | S102 design | security, database, architect | role-scope | Should fix | S102-D-2: IT turning a sign-in on gives the tick back; stepping down stops the recovery work | fixed in the sheet and screens |
+| Dec 31 | S102 design | security, architect | security-boundary | Should fix | S102-D-3: how the tick passes the guard isn't stated | fixed in the sheet and screens |
+| Dec 31 | S102 design | architect | duplicated-rule | Should fix | S102-D-4: two-step, alerts and account fields decide by role alone | fixed in the sheet and screens |
+| Dec 31 | S102 design | privacy | privacy-scope | Should fix | S102-D-5: the map's authorization doesn't cover people with the tick | fixed in the sheet and screens |
+| Dec 31 | S102 design | privacy | privacy-scope | Should fix | S102-D-6: the health-reason change isn't marked to confirm | fixed in the sheet and screens |
+| Dec 31 | S102 design | accessibility, ux, wording | missing-state | Should fix | S102-D-7: a role or status change removes access silently; the 400 names a hidden tick | fixed in the sheet and screens |
+| Dec 31 | S102 design | ux, wording, accessibility | missing-state | Should fix | S102-D-8: never ticked, two-step already on and Add aren't drawn; the changing line isn't announced | fixed in the sheet and screens |
+| Dec 31 | S102 design | wording, privacy | wording | Should fix | S102-D-9: the tick's lines are true only for a team lead and leave out phones, place and receipts | fixed in the sheet and screens |
+| Dec 31 | S102 design | security, ux, wording, architect | security-boundary | Should fix | S102-D-10: only with B, changing the dispatcher gets around the limit; hand-over and words unclear | fixed in the sheet and screens |
+| Dec 31 | S102 design | ux, wording, architect | missing-state | Should fix | S102-D-11: the Recovery manager filter is missing when only the tick is held | fixed in the sheet and screens |
+| Dec 31 | S102 design | accessibility | missing-state | Later | S102-D-12: a 403 leaves the dialog with no Reload | fixed in the sheet and screens |
+| Dec 31 | S102 design | wording, ux | missing-state | Later | S102-D-13: no count of open recoveries or call to take over | fixed in the sheet and screens |
+| Dec 31 | S102 design | database | deploy-overlap | Later | S102-D-14: putting the previous release back isn't covered | fixed in the sheet and screens |
+| Dec 31 | S102 design | architect | demo-gap | Later | S102-D-15: a second Team lead in the demo costs more than stated | fixed in the sheet and screens |
+| Dec 31 | S102 design | wording | wording | Later | S102-D-16: history and reason hint don't use the tick's words | fixed in the sheet and screens |
+| Dec 31 | S102 design | accessibility | accessibility | Later | S102-D-17: the shared Checkbox's name includes its description | open (Later) |
+| Dec 31 | S102 design | ux | scope-value | Later | S102-D-18: My team filter and a line on My team | open (Later) |
