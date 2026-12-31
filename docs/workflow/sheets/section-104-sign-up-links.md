@@ -1,6 +1,6 @@
 ## Section 104: A sign-up link for new staff
 
-**Status:** drawn again Dec 31, 2026, for approval. Nothing is built.
+**Status:** approved by the user Dec 31, 2026, with all five defaults. Nothing is built yet.
 
 **Why:** the user asked on Dec 31, 2026: "can we make staff account creation with sharing link?", and then: "the point of adding this feature was not to ask for their info and just share link", with "one link per person". The first drawing (a personal link for an account the administrator fills in) is replaced by this one; it is in git at 71e1ef49.
 
@@ -38,7 +38,7 @@ The button Add staff member becomes **Add by hand**, and its window is titled Ad
 | Approved | an ordinary account | final |
 | Declined, cancelled, expired | gone from the list | final. Share a new link |
 
-- **How long:** a link can be used for 7 days, as an applicant's invitation can **(default, confirm)**. Once used, it keeps saying Waiting or Approved after those 7 days.
+- **How long:** a link can be used for 7 days, as an applicant's invitation can. Once used, it keeps saying Waiting or Approved after those 7 days.
 - **One link, one sign-up.** A sent sign-up can't be changed by the person; the administrator corrects a typing mistake in Review.
 - **The Sign-ups card** is above the list, only while there is something in it: waiting ones first, oldest first, all shown. Links not used yet come after, 3 shown and the rest behind Show more.
 - **An administrator who is turned off, changes role or is secured** (section 92): their unused links end. Sign-ups already sent still wait for another administrator.

@@ -1,4 +1,4 @@
-// Section 104 (drawn again Dec 31, 2026, for approval; rules sheet docs/workflow/sheets/section-104-sign-up-links.md): one sign-up link per
+// Section 104 (approved Dec 31, 2026; rules sheet docs/workflow/sheets/section-104-sign-up-links.md): one sign-up link per
 // person. They type their own details and password; an administrator approves. Fictional people and links only.
 const GM = require('./pages60.cjs').find(p => p.name === 'GmRoleScreen'), SIGN = require('./pages83.cjs').find(p => p.name === 'GoogleSetupOfferScreen');
 const G = 'Sign-up links for staff';
