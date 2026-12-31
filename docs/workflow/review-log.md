@@ -2556,7 +2556,7 @@ From S99 slice 7 (Dec 30):
 
 Additions from section 103's design (Dec 31):
 - accessibility: extend the proposed window check: after any window opened from a row closes, the focus is on that row's link or button, never the page body (seen in: S87 slice 1, S92 slice 1, S89 slice 1b).
-- missing-state: with S103 slice 1, a web test of the shared row: presses on a button, a marked group, a window inside the row and selected text don't open it; a plain cell and a Status badge do (new; S103-1, S103-6).
+- missing-state: with S103 slice 1, a web test of the shared row: presses on a button, a marked group, a window inside the row and selected text don't open it; a plain cell and a Status badge do (S103-1, S103-6). Built in slice 1: apps/web/src/components/row-open.test.ts.
 - design-mismatch: a script that compares a screen's tab and badge words with the web's label maps (seen in: S99-3-9, S102-V-6, a loose match).
 
 ### Section 102 slice 2 design, View Load recovery (Dec 31)
@@ -2601,11 +2601,29 @@ Additions from section 103's design (Dec 31):
 | Dec 31 | S103 design | accessibility, architect | accessibility | Should fix | S103-9: no focus ring drawn on return from a task | fixed in the sheet and screens |
 | Dec 31 | S103 design | wording | wording | Should fix | S103-10: "Buttons that go", "stays as it is", the register's tabs and Replace key were unclear or wrong | fixed in the sheet and screens |
 | Dec 31 | S103 design | wording, ux | design-mismatch | Should fix | S103-11: screens drew badges, tabs and columns the pages don't have | fixed in the screens |
-| Dec 31 | S103 design | architect | missing-state | Later | S103-12: middle button and double-click need a browser test | open (Later), first thing in slice 1 |
+| Dec 31 | S103 design | architect | missing-state | Later | S103-12: middle button and double-click need a browser test | tried in Chrome and Edge Dec 31; Firefox and Safari are steps of the staging list |
 | Dec 31 | S103 design | wording, ux | wording | Later | S103-13: some lists are hard to find from their names; view-only Units not named | fixed in the sheet and screens |
 | Dec 31 | S103 design | ux | design-mismatch | Later | S103-14: Supports and updaters is in neither list | fixed in the sheet |
 | Dec 31 | S103 design | accessibility | design-mismatch | Later | S103-15: phone screens draw tabs where the page has a select | fixed in the screens |
-| Dec 31 | S103 design | architect | scope-value | Later | S103-16: one listener for the workspace instead of one per table | open (Later) |
+| Dec 31 | S103 design | architect | scope-value | Later | S103-16: one listener for the workspace instead of one per table | fixed: the shell starts one |
 | Dec 31 | S103 design, pass 2 | ux | missing-state | Should fix | S103-17: a working connection lost Open and showed only its More menu | fixed in the sheet: the arrow |
 | Dec 31 | S103 design, pass 2 | wording | wording | Should fix | S103-18: "Waiting for scans" is untrue when the catch-up link has run out | fixed in the sheet and screens |
 | Dec 31 | S103 design, pass 2 | wording | design-mismatch | Should fix | S103-19: the Claims phone screen drew a shorter status than the real one | fixed in the screens |
+
+### Section 103 slice 1, Rows open their record (Dec 31)
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| Dec 31 | S103 slice 1 | engineer, ux | missing-state | Should fix | S103-20: a near miss in the Contact cell opened the person: padding not quiet, and no quiet area with only a Telegram handle | fixed |
+| Dec 31 | S103 slice 1 | engineer, architect, accessibility, ux | missing-state | Should fix | S103-21: the Actions cell of decided promotions was dead in a lit row | fixed |
+| Dec 31 | S103 slice 1 | tests | test-gap | Should fix | S103-22: the middle button's refusals had tests that couldn't fail | fixed |
+| Dec 31 | S103 slice 1 | tests | test-gap | Should fix | S103-23: no double-click step or Safari in the staging list; Firefox and Safari not tried (S103-12) | fixed in the staging list |
+| Dec 31 | S103 slice 1 | accessibility | accessibility | Later | S103-24: the Team lead link in view-only Teams is a small target on phones | fixed |
+| Dec 31 | S103 slice 1 | ux | demo-gap | Later | S103-25: no unsubmitted application in the live demo | fixed |
+| Dec 31 | S103 slice 1 | tests | test-gap | Later | S103-26: inputs, labels, forms and role=dialog in a row have no test | fixed |
+| Dec 31 | S103 slice 1 | tests | test-gap | Later | S103-27: nothing checks that a list marks its buttons quiet or leaves tick-box rows unmarked | open (Later), before slice 2 |
+| Dec 31 | S103 slice 1 | architect | scope-value | Later | S103-28: AGENTS.md doesn't say a list item must be a flex row for the phone arrow | fixed |
+
+Additions from section 103's slice 1 (Dec 31):
+- missing-state, test-gap: before slice 2, a web test that reads the lists with data-row-link and fails when a column or group with a button, Copy, tel: or mailto: has no quiet mark, or when the table has a tick box (new; S103-1, S103-20, S103-21, S103-27).
+- demo-gap: a demo test that the applications list has a submitted and an unsubmitted row (S102-6, S103-25). Built: apps/web/src/demo/demo-records.test.ts.

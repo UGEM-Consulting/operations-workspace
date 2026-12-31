@@ -26,13 +26,15 @@ const link = () => new El('a', { href: '/teams/1', 'data-row-link': '' }, [new E
 const press = (target: unknown, more: object = {}) => ({ target, button: 0, detail: 1, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false, stopped: false, preventDefault() { this.stopped = true; }, ...more });
 function page() {
   const name = link(), plain = new El('td'), badge = new El('span'), button = new El('button'), beside = new El('td', { 'data-row-quiet': '' }, [button]);
+  const fields = ['input', 'select', 'textarea', 'label', 'summary', 'form'].map(tag => new El(tag)), dialogText = new El('p'), roleButton = new El('span', { role: 'button' }), editable = new El('div', { contenteditable: '' });
   const windowText = new El('p'), menuItem = new El('span'), other = new El('a', { href: 'tel:1' });
-  const row = new El('tr', {}, [new El('td', {}, [name]), plain, new El('td', {}, [badge]), new El('td', {}, [other]), beside, new El('td', {}, [new El('dialog', {}, [windowText]), new El('div', { role: 'menu' }, [menuItem])])]);
+  const row = new El('tr', {}, [new El('td', {}, [name]), plain, new El('td', {}, [badge]), new El('td', {}, [other]), beside, new El('td', {}, [new El('dialog', {}, [windowText]), new El('div', { role: 'menu' }, [menuItem])]),
+    new El('td', {}, [...fields, new El('div', { role: 'dialog' }, [dialogText]), roleButton, editable])]);
   const table = new El('table', {}, [row, new El('tr', {}, [new El('td')])]);
   const tabs: string[] = [], state = { selected: false };
   const opener = createRowOpener({ selected: () => state.selected, newTab: href => tabs.push(href) });
   const full = (target: El, more: object = {}, from: El = target) => { opener.down(press(from, more)); opener.click(press(target, more)); };
-  return { name, plain, badge, button, beside, windowText, menuItem, other, row, table, tabs, state, opener, full };
+  return { controls: [...fields, dialogText, roleButton, editable], name, plain, badge, button, beside, windowText, menuItem, other, row, table, tabs, state, opener, full };
 }
 
 describe('pressing a row (section 103)', () => {
@@ -42,10 +44,11 @@ describe('pressing a row (section 103)', () => {
     p.full(p.badge); assert.equal(p.name.clicked, 2);
     assert.deepEqual(p.tabs, []);
   });
-  it('the link itself, buttons, other links, a quiet group, a window and a menu in the row are left alone', () => {
+  it('the link itself, buttons, other links, fields, a quiet group, a window and a menu in the row are left alone', () => {
     const p = page();
-    for (const target of [p.name, p.name.children[0], p.button, p.beside, p.other, p.windowText, p.menuItem]) p.full(target);
-    assert.equal(p.name.clicked, 0);
+    for (const target of [p.name, p.name.children[0], p.button, p.beside, p.other, p.windowText, p.menuItem, ...p.controls]) {
+      p.full(target); assert.equal(p.name.clicked, 0, `${target.tag} ${JSON.stringify(target.attributes)}`);
+    }
   });
   it('a row with no marked link opens nothing', () => {
     const p = page();
@@ -90,9 +93,17 @@ describe('pressing a row (section 103)', () => {
     const beside = press(p.beside, { button: 1 }); p.opener.down(beside); p.opener.middle(press(p.beside, { button: 1 }));
     assert.equal(p.tabs.length, 3); assert.equal(beside.stopped, false);
   });
+  it('the middle button opens no tab for a press something else handled, or one begun elsewhere', () => {
+    const p = page(), middle = { button: 1 };
+    p.opener.down(press(p.plain, middle)); p.opener.middle(press(p.plain, { ...middle, defaultPrevented: true }));
+    for (const from of [p.button, p.beside, p.name, p.table.children[1].children[0]]) { p.opener.down(press(from, middle)); p.opener.middle(press(p.plain, middle)); }
+    assert.deepEqual(p.tabs, []);
+    p.opener.down(press(p.plain, middle)); p.opener.middle(press(p.plain, middle));
+    assert.deepEqual(p.tabs, ['/teams/1']);
+  });
   it('Shift, Alt, the right button and a press something else handled are left alone', () => {
     const p = page();
-    for (const more of [{ shiftKey: true }, { altKey: true }, { button: 2 }, { defaultPrevented: true }]) { p.full(p.plain, more); p.opener.middle(press(p.plain, more)); }
+    for (const more of [{ shiftKey: true }, { altKey: true }, { button: 2 }, { defaultPrevented: true }]) p.full(p.plain, more);
     assert.equal(p.name.clicked, 0); assert.deepEqual(p.tabs, []);
   });
 });

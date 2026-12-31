@@ -18,6 +18,8 @@ const APPLICANTS: Applicant[] = [
     fields: fieldsFor('Victor', 'Huang', ['Victor', 'Huang'], '+12025550154', 'Northwind Freight', 'Priya Shah', 'Dispatcher', 'victorh') },
   { id: uid(7, 105), invitationId: uid(11, 105), status: 'SUBMITTED', submitted: -2, manager: 'manager2', email: 'lena.f@example.test', position: 'SUPPORT', supportsMemberId: uid(5, 4),
     fields: { firstName: 'Lena', lastName: 'Fischer', preferredAmericanFirstName: 'Lena', preferredAmericanLastName: 'Fischer', personalPhoneNumber: '+12025550155', telegram: 'lenaf' } },
+  // Opened, not submitted (its invitation is below): its row on Applications opens nothing, and its page answers 409.
+  { id: uid(7, 106), invitationId: uid(11, 203), status: 'DRAFT', submitted: null, manager: 'manager', email: 'ruth.a@example.test', fields: {} },
   ...PEOPLE.filter(item => item.applicationId).map(item => {
     const { mc, team } = placeOf(item), lead = team?.leadId ? byId(team.leadId) : undefined;
     return { id: item.applicationId!, invitationId: uid(11, Number(item.applicationId!.slice(-3))), status: 'APPROVED' as const, submitted: item.joined - 2, manager: item.managerKey ?? 'manager', email: item.personalEmail, position: item.position, memberId: item.id,
@@ -63,7 +65,7 @@ const documents = (applicant: Applicant): StaffDocuments => {
 /** GET onboarding/applications/:id */
 export function reviewDetail(id: string, role: string, userId: string): ReviewDetail | null {
   const applicant = APPLICANTS.find(item => item.id === id);
-  if (!applicant || !managed(applicant, role, userId)) return null;
+  if (!applicant || applicant.submitted === null || !managed(applicant, role, userId)) return null;
   const decidable = awaiting(applicant.status), manager = STAFF[applicant.manager], submittedAt = at(applicant.submitted ?? -1, -2);
   const support = applicant.position === 'SUPPORT', dispatcher = byId(applicant.supportsMemberId ?? '');
   const previous = applicant.status === 'RESUBMITTED' ? { ...applicant.fields, preferredAmericanLastName: 'Silveira' } : null;

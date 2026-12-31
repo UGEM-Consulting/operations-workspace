@@ -9,8 +9,9 @@ export interface Column<T> {
   primary?: boolean;
   /** The one visible row action; top right of each stacked row on phones. */
   action?: boolean;
-  /** A column of buttons or contact controls: a press that misses one doesn't open the row (section 103). Not for a status. */
-  quiet?: boolean;
+  /** A column of buttons or contact controls: a press that misses one doesn't open the row (section 103). A function of the
+   *  row when only some rows have them, so the others open from there too. Not for a status. */
+  quiet?: boolean | ((row: T) => boolean);
   align?: 'right'; nowrap?: boolean; mono?: boolean; muted?: boolean; srOnly?: boolean;
   /** Lower-priority columns leave the table below this width (they still show in stacked rows). 2xl (1536px) keeps a laptop's
    *  table inside its card (UX review of staging, slice E). */
@@ -55,7 +56,7 @@ export function Table<T>({ caption, columns, rows, rowKey, rowClassName, dense =
         {rows.length > 0 && <tbody className="max-sm:block">{rows.map(row => <tr key={rowKey(row)} className={cn('border-b border-border transition-colors last:border-0 max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-x-3 max-sm:gap-y-1 max-sm:px-4 max-sm:py-3', rowClassName?.(row))}>
           {columns.map(column => {
             const labelled = !column.primary && !column.action && !column.srOnly;
-            return <td key={column.key} data-column={column.key} data-label={labelled ? column.label : undefined} data-row-quiet={column.quiet ? '' : undefined} data-row-action={column.action ? '' : undefined}
+            return <td key={column.key} data-column={column.key} data-label={labelled ? column.label : undefined} data-row-quiet={(typeof column.quiet === 'function' ? column.quiet(row) : column.quiet) ? '' : undefined} data-row-action={column.action ? '' : undefined}
               className={cn('px-4 align-middle', dense ? 'py-2' : 'py-3', column.align === 'right' && 'text-right', column.nowrap && 'whitespace-nowrap', column.mono && 'font-mono text-[13px]', column.muted && 'text-muted-foreground',
                 column.hideBelow && hidden[column.hideBelow], stack, !labelled && 'max-sm:before:hidden', column.primary && stackTitle, column.action && stackAction, column.stacked === false && 'max-sm:!hidden')}><div className="min-w-0 max-sm:flex-1">{column.cell(row)}</div></td>;
           })}

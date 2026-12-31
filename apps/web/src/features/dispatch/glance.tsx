@@ -59,6 +59,11 @@ export function workContacts(row: MemberRow) {
 const line = 'flex min-w-0 items-center gap-1.5 whitespace-nowrap';
 const lineIcon = 'size-3.5 shrink-0 text-muted-foreground';
 
+/** Whether ContactCell holds something to press; a list whose rows open marks those cells quiet (section 103). */
+export function hasContactControls(row: MemberRow) {
+  const c = workContacts(row);
+  return row.status !== 'LEFT' && !!(c.number || c.email || c.telegram);
+}
 /** RingCentral number with extension (calls), company email and Telegram, each copyable; muted for someone who left. */
 export function ContactCell({ row }: { row: MemberRow }) {
   const c = workContacts(row), left = row.status === 'LEFT';
@@ -66,7 +71,7 @@ export function ContactCell({ row }: { row: MemberRow }) {
   // At laptop widths the table squeezes its columns; the contact keeps room for a whole email (the staging test, 2026-11-25).
   // Nothing of their own or shared (usual for supports and updaters): one quiet dash, not two lines (section 58).
   const nothing = !c.number && !c.email;
-  return <div data-row-quiet={left || nothing ? undefined : ''} className={cn('grid gap-0.5 text-[13px] leading-5 lg:min-w-[14.5rem]', left && 'text-muted-foreground')}>
+  return <div className={cn('grid gap-0.5 text-[13px] leading-5 lg:min-w-[14.5rem]', left && 'text-muted-foreground')}>
     {nothing ? <span className="text-muted-foreground" title="No number or email recorded"><span aria-hidden="true">—</span><span className="sr-only">No number or email recorded</span></span> : <>
     {c.number ? <span className={line}><Phone aria-hidden="true" className={lineIcon} />
       {left ? <span className="font-mono">{phoneLabel(c.number)}</span> : <a href={telHref(c.number)} className="font-mono text-foreground hover:underline">{phoneLabel(c.number)}</a>}
