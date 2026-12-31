@@ -2683,6 +2683,7 @@ The user chose one link per person that the person fills in, so the design was d
 | Dec 31 | S104 design (sign-up links), pass 2 | database | db-integrity | Later | S104-D-81: the locked check did not compare the code when the first send was still saving | fixed in the design |
 | Dec 31 | S104 design (sign-up links), pass 2 | security | limit-accounting | Later | S104-D-82: made-up links could use up the limit for all sends | fixed in the design |
 | Dec 31 | S104 design (sign-up links), pass 2 | privacy | privacy-scope | Later | S104-D-83: "never stored" left out that the code is kept as a hash | fixed in the design |
+
 ### Section 103 design, Rows open their record (Dec 31)
 
 | Date | Change | Source | Type | Severity | Finding | Now |
