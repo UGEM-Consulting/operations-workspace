@@ -4,7 +4,7 @@
     "new": {
       "good": { "driverName": "Sam Rivera", "truckNumber": "112", "truckType": "SEMI", "mcId": "11111111-1111-4111-8111-111111111111", "problem": "TRUCK", "loadNumber": "448812", "stoppedAt": "Lincoln, NE" },
       "fields": {
-        "driverName": { "takes": ["Sam Rivera", "Anne-Marie O’Neil", "J. R. Cole"], "refuses": ["", "Sam", "Sam 5550100"] },
+        "driverName": { "takes": ["Sam Rivera", "Anne-Marie O’Neil", "J. R. Cole", "Sam"], "refuses": ["", "Sam 5550100", "5550100"] },
         "truckNumber": { "takes": ["112", "#112", "Truck 112", "A-7"], "refuses": ["", "12345678901", "1 12", "-"] },
         "trailerNumber": { "takes": ["", "T-14", "trailer 14"], "refuses": ["T 14 B", "12345678901"] },
         "phone": { "takes": ["", "(202) 555-0119", "+1 202 555 0119", "555-0119"], "refuses": ["555", "call Sam", "+1 202 555 0119 ext 5", "1234567890123456"] },
@@ -19,7 +19,7 @@
     "report": {
       "good": { "driverName": "Kai Lund", "truckNumber": "61", "truckType": "SEMI", "mcId": "11111111-1111-4111-8111-111111111111", "problem": "TRUCK", "stoppedAt": "Amarillo, TX" },
       "fields": {
-        "driverName": { "takes": ["Kai Lund"], "refuses": ["", "Kai"] },
+        "driverName": { "takes": ["Kai Lund", "Kai"], "refuses": ["", "Kai 5550100"] },
         "truckNumber": { "takes": ["61", "Truck #61"], "refuses": [""] },
         "phone": { "takes": ["", "(202) 555-0148"], "refuses": ["call Kai"] },
         "loadNumber": { "takes": ["", "551907"], "refuses": [] },
@@ -42,7 +42,7 @@
     "asked": {
       "good": { "driverName": "Jo Kim", "truckNumber": "207", "truckType": "SEMI", "mcId": "11111111-1111-4111-8111-111111111111", "phone": "(202) 555-0127", "answer": "YES" },
       "fields": {
-        "driverName": { "takes": ["Jo Kim"], "refuses": ["", "Jo"] },
+        "driverName": { "takes": ["Jo Kim", "Jo"], "refuses": ["", "Jo 5550100"] },
         "truckNumber": { "takes": ["#207"], "refuses": ["", "2 07"] },
         "phone": { "takes": ["202-555-0127"], "refuses": ["", "555"] },
         "place": { "takes": ["", "Omaha, NE"], "refuses": ["Omaha"] },

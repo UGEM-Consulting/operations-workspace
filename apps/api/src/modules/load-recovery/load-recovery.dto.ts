@@ -34,8 +34,8 @@ const Place = () => applyDecorators(Transform(({ value }: { value: unknown }) =>
 /** "#112" and "Truck 112" are 112: the number is compared to find a driver who is busy on another recovery. */
 const bareNumber = (word: string) => Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim().replace(new RegExp(`^(?:${word}\\b)?\\s*#?\\s*`, 'i'), '') : value);
 const UNIT_NUMBER = /^(?=.*[A-Za-z0-9])[A-Za-z0-9-]{1,10}$/;
-/** First and last name: two to five words of letters, so a phone or a sentence can't stand where a name is compared and masked. */
-const NAME = /^\p{L}[\p{L}'’.-]*(?: \p{L}[\p{L}'’.-]*){1,4}$/u;
+/** One to five words of letters, so a phone or a sentence can't stand where a name is compared and masked. Some drivers have only one name. */
+const NAME = /^\p{L}[\p{L}'’.-]*(?: \p{L}[\p{L}'’.-]*){0,4}$/u;
 const isLocalTime = (value: unknown) => {
  if (typeof value !== 'string' || !/^20\d{2}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(value)) return false;
  const time = new Date(`${value}:00Z`);
@@ -50,7 +50,7 @@ const Money = (message: string, min = 1) => applyDecorators(typedNumber(cents), 
 const Miles = (message: string, min = 0) => applyDecorators(typedNumber(value => MILES.test(value) ? Number(value.replace(/,/g, '')) : NaN), IsInt({ message }), Min(min, { message }), Max(9999, { message: 'Type up to 9,999 miles.' }));
 const Maybe = () => applyDecorators(IsOptional(), ValidateIf(filled));
 const PRICE = 'Type the price in dollars, like 5000 or 4,870.50.', WHOLE = 'Type the whole trip in whole miles, like 1000.';
-const DriverName = () => applyDecorators(oneLine(), IsString(), MaxLength(120), Matches(NAME, { message: 'Type the driver’s first and last name.' }));
+const DriverName = () => applyDecorators(oneLine(), IsString(), MaxLength(120), Matches(NAME, { message: 'Type the driver’s name in letters. Leave out phone numbers.' }));
 const TruckNumber = () => applyDecorators(bareNumber('truck'), IsString(), Matches(UNIT_NUMBER, { message: 'Type the truck number: up to 10 letters, digits and hyphens.' }));
 const Phone = () => applyDecorators(text(), IsString(), MaxLength(40), Matches(INTERNATIONAL_PHONE_PATTERN, { message: 'Enter a phone number with 7 to 15 digits.' }));
 const LocalTime = (message: string) => ValidateBy({ name: 'localTime', validator: { validate: isLocalTime, defaultMessage: () => message } });
