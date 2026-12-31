@@ -137,13 +137,13 @@ export class CalculateDto {
  /** The estimate is of a stop that isn't saved yet, not of the last one. */ @IsOptional() @IsIn(['STOP']) about?: 'STOP';
 }
 export const ANSWERS = ['WAITING', 'YES', 'NO'] as const;
-/** A driver the manager called, added after the call, so the phone is asked. */
+/** A driver the manager asked. The phone is optional (the user, Dec 31, 2026): they may have been asked in Telegram. */
 export class AskedDriverDto extends LoadRecoveryVersionDto {
  @DriverName() driverName!: string;
  @TruckNumber() truckNumber!: string;
  @IsIn(TRUCK_TYPES, { message: 'Choose the truck type.' }) truckType!: (typeof TRUCK_TYPES)[number];
  @IsUUID(undefined, { message: 'Choose the MC.' }) mcId!: string;
- @Phone() phone!: string;
+ @Maybe() @Phone() phone?: string | null;
  @Maybe() @Place() place?: string | null;
  @Maybe() @Miles(EMPTY_MILES) emptyMiles?: number | null;
  @IsIn(ANSWERS, { message: 'Choose their answer.' }) answer!: (typeof ANSWERS)[number];
@@ -168,7 +168,7 @@ class AgreedDto extends TakesLoadDto {
 }
 export class GiveLoadDto extends AgreedDto { @IsIn(['OWN', 'STOPPED'], { message: 'Choose how the driver takes the load.' }) take!: 'OWN' | 'STOPPED'; }
 export class ChangeDriverDto extends AgreedDto {
- @Phone() phone!: string;
+ @Maybe() @Phone() phone?: string | null;
  @TruckNumber() truckNumber!: string;
  @IsIn(TRUCK_TYPES, { message: 'Choose the truck type.' }) truckType!: (typeof TRUCK_TYPES)[number];
 }

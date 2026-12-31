@@ -76,7 +76,7 @@ export function RecoveryDriverCard({ driver, busy, onEdit }: { driver: RecoveryD
   const name = driver.name ?? 'A former driver', expected = dueWords(driver.expectedAt);
   return <Card><CardHeader title="Recovery driver" actions={onEdit && <Button size="sm" variant="outline" className={small} disabled={busy} aria-label="Edit recovery driver" onClick={onEdit}>Edit</Button>} />
     <CardBody><DescriptionList layout="rows" items={[
-      { label: 'Driver', value: `${name}${driver.truckNumber ? ` · Truck ${driver.truckNumber}` : ''}` }, { label: 'Phone', value: driver.phone && <Tel phone={driver.phone} name={name} />, emptyLabel: 'No phone' }, { label: 'MC', value: driver.mc },
+      { label: 'Driver', value: `${name}${driver.truckNumber ? ` · Truck ${driver.truckNumber}` : ''}` }, { label: 'Phone', value: driver.phone && <Tel phone={driver.phone} name={name} />, emptyLabel: 'No phone given' }, { label: 'MC', value: driver.mc },
       ...(driver.miles === null ? [{ label: 'Expected', value: expected && `${expected}, receiver’s time` }] : [{ label: 'Drove with the load', value: <>{milesWords(driver.miles)}<MilesFrom of={driver} /></> }]),
       { label: 'Agreed', value: `${money(driver.agreedCents)}${driver.emptyMiles ? `, and ${driver.emptyMiles.toLocaleString('en-US')} empty miles at ${money(driver.emptyRateCents)}` : ''}` },
       ...(driver.payCents !== null && driver.payCents !== driver.agreedCents ? [{ label: 'Pay for those miles', value: money(driver.payCents) }] : [])]} /></CardBody></Card>;
