@@ -314,11 +314,19 @@ integration('Load recovery (disposable PostgreSQL)', () => {
     expect((await check({ loadNumber: ' 448812 ', mcId: northwind })).reported).toEqual([first]);
     expect((await check({ loadNumber: '448812', mcId: lakeside })).reported).toEqual([]);
     expect((await check({ loadNumber: '448812' })).reported).toEqual([]);
-    expect((await check({ driverName: 'sam  RIVERA' })).busy).toEqual([expect.objectContaining({ ...first, name: 'Sam Rivera', sameName: true, samePhone: false, sameTruck: false })]);
+    expect((await check({ driverName: 'sam  RIVERA' })).busy).toEqual([expect.objectContaining({ ...first, name: 'Sam Rivera', sameName: true, maybeSame: false, samePhone: false, sameTruck: false })]);
     expect((await check({ phone: '+1 202 555 0119' })).busy).toEqual([expect.objectContaining({ samePhone: true, sameName: false })]);
     expect((await check({ truckNumber: '#112' })).busy).toEqual([expect.objectContaining({ sameTruck: true })]);
     // Half-typed values match nothing.
-    expect(await check({ driverName: 'Sam', phone: '555', truckNumber: '11' })).toEqual({ reported: [], busy: [] });
+    expect(await check({ driverName: 'Sam Riv', phone: '555', truckNumber: '11' })).toEqual({ reported: [], busy: [] });
+    // One word is a guess, whichever of the two is short; the phone or the truck makes it sure.
+    for (const driverName of ['sam', 'Rivera']) expect((await check({ driverName })).busy).toEqual([expect.objectContaining({ ...first, name: 'Sam Rivera', sameName: true, maybeSame: true })]);
+    expect((await check({ driverName: 'Sam', truckNumber: '112' })).busy).toEqual([expect.objectContaining({ maybeSame: false, sameTruck: true })]);
+    expect((await check({ driverName: 'Sam', phone: '(202) 555-0119' })).busy).toEqual([expect.objectContaining({ maybeSame: false, samePhone: true })]);
+    for (const driverName of ['Sa', 'Sam Stone', 'Samuel']) expect((await check({ driverName })).busy).toEqual([]);
+    const ali = await start({ driverName: 'Ali', truckNumber: '900', phone: null, loadNumber: '9001' });
+    for (const driverName of ['ALI', 'Ali Example']) expect((await check({ driverName })).busy).toEqual([expect.objectContaining({ ...ali, name: 'Ali', maybeSame: true })]);
+    await send('post', `/${ali.id}/not-needed`, { version: 1, reason: 'Only for the names' }, 200);
     // Two started at once both say so on their pages, and neither names itself.
     const second = await start(), page = await get(`/${second.id}`);
     expect(page.warnings).toMatchObject({ reported: [first], busy: [{ id: first.id }] });
@@ -353,10 +361,12 @@ integration('Load recovery (disposable PostgreSQL)', () => {
   it('empties the dispatcher when Keeping records deletes them, and gives typed drivers’ names to the masking list', async () => {
     const { id } = await start({ driverName: 'nurbek Ashyrkulov.' });
     // Any typed driver but a carrier; a period or small letters hide nothing from the list.
-    for (const [kind, name] of [['ASKED', 'Azamat St.Toktobek'], ['ASKED', 'temirlan'], ['RECOVERY', 'бакыт сыдыков'], ['CARRIER', 'Granite Haulworks']]) await db.query(`INSERT INTO load_recovery_drivers ("recoveryId", kind, name, outcome) VALUES ($1, $2::text, $3, CASE WHEN $2::text <> 'ASKED' THEN 'DID_NOT_GO' END)`, [id, kind, name]);
+    for (const [kind, name] of [['ASKED', 'Azamat St.Toktobek'], ['ASKED', 'temirlan'], ['RECOVERY', 'бакыт сыдыков'], ['CARRIER', 'Granite Haulworks'], ['ASKED', 'Unknown'], ['ASKED', 'new driver'], ['ASKED', 'Kanat Driver']]) await db.query(`INSERT INTO load_recovery_drivers ("recoveryId", kind, name, outcome) VALUES ($1, $2::text, $3, CASE WHEN $2::text <> 'ASKED' THEN 'DID_NOT_GO' END)`, [id, kind, name]);
     const { people } = await knownNames(db);
     expect(people).toEqual(expect.arrayContaining(['Nurbek', 'Ashyrkulov', 'Azamat', 'Toktobek', 'Temirlan', 'Бакыт', 'Сыдыков']));
     expect(people).not.toEqual(expect.arrayContaining(['Haulworks'])); expect(people).not.toEqual(expect.arrayContaining(['Granite']));
+    // A filler is no name: hiding "driver" would hide it in every question.
+    expect(people).toContain('Kanat'); for (const word of ['Unknown', 'New', 'Driver']) expect(people).not.toContain(word);
     expect(KNOWN_REFERENCES.has('load_recoveries.dispatcherId')).toBe(true);
     await db.transaction(em => deleteMember(em, dispatcher));
     expect((await get(`/${id}`)).recovery).toMatchObject({ dispatcherId: null, dispatcher: null, dispatcherRemoved: true, version: 2 });

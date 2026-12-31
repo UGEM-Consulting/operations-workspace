@@ -107,7 +107,9 @@ function useRecoveryForm(form: React.RefObject<HTMLFormElement | null>, mode: Mo
     const { driverName, truckNumber, phone, loadNumber, mcId, dispatcherId } = readForm(form.current, mode), ask = ++asked.current;
     try {
       const found = await mutate<RecoveryWarnings>('load-recoveries/check', 'POST', { driverName, truckNumber, phone, loadNumber, mcId, ...(mode === 'report' ? { dispatcherId } : {}), ...(row ? { excludeId: row.id } : {}) });
-      if (ask === asked.current) setWarnings(found);
+      // "Sam" may be half of a name still being typed, so a guess from one word waits until another field is typed.
+      const typing = (document.activeElement as HTMLInputElement | null)?.name === 'driverName';
+      if (ask === asked.current) setWarnings(typing ? { ...found, busy: found.busy.filter(item => !item.maybeSame) } : found);
     } catch { /* Only a warning: the form goes on without it, and the page checks again. */ }
   }
   /** A field just changed: it no longer says what was wrong, and the warnings are asked again. */

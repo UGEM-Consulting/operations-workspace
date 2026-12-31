@@ -174,9 +174,10 @@ export function loadRecoveryAmounts(id: string, body: Record<string, unknown> = 
 export function loadRecoveryCheck(body: Record<string, unknown>): RecoveryWarnings {
   const same = (value: unknown) => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '', digits = (value: unknown) => same(value).replace(/\D/g, '');
   const others = ROWS.filter(item => OPEN.includes(item.status) && item.id !== body.excludeId), name = same(body.driverName), truck = same(body.truckNumber).replace(/^(truck\b)?\s*#?\s*/, ''), phone = digits(body.phone);
+  const oneName = (one: string) => !!one && !!name && (!one.includes(' ') || !name.includes(' ')) && one.split(' ').some(word => name.split(' ').includes(word));
   return { reported: others.filter(item => same(body.loadNumber) && item.mcId === body.mcId && same(item.loadNumber) === same(body.loadNumber)).map(({ id, numberLabel }) => ({ id, numberLabel })),
     busy: others.filter(item => item.status !== 'AMOUNTS').flatMap(item => [{ item, name: item.driverName, phone: item.phone, truckNumber: item.truckNumber }, ...(GIVEN[item.number]?.kind === 'RECOVERY' ? [{ item, ...GIVEN[item.number] }] : [])]).map(({ item, ...one }) => ({ id: item.id, numberLabel: item.numberLabel,
-      name: one.name ?? '', truckNumber: one.truckNumber, sameName: !!name && same(one.name) === name, samePhone: phone.length >= 7 && digits(one.phone) === phone, sameTruck: !!truck && same(one.truckNumber) === truck })).filter(item => item.sameName || item.samePhone || item.sameTruck) };
+      name: one.name ?? '', truckNumber: one.truckNumber, sameName: !!name && same(one.name) === name, samePhone: phone.length >= 7 && digits(one.phone) === phone, sameTruck: !!truck && same(one.truckNumber) === truck })).map(item => ({ ...item, sameName: item.sameName || oneName(same(item.name)), maybeSame: oneName(same(item.name)) && !item.samePhone && !item.sameTruck })).filter(item => item.sameName || item.samePhone || item.sameTruck) };
 }
 /** POST load-recoveries: nothing is kept, so it opens the one already being worked on. */
 export const startedLoadRecovery = () => { const { id, numberLabel } = ROWS.find(item => item.number === 14)!; return { id, numberLabel }; };

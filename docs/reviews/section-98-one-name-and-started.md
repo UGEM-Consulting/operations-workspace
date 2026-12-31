@@ -6,7 +6,7 @@ Range 92344590..1067e0ec. Two reviewers covered seven angles: engineer (with arc
 
 | # | Severity | Finding | Outcome |
 |---|---|---|---|
-| S98-N-1 | Later | A filler typed as a driver's name ("Unknown") saves, and that word is then hidden in every question sent to Claude. "Unknown Driver" already did this; one word makes it likelier. Fix: filler words in `NOT_NAMES` | open |
-| S98-N-2 | Later | The busy warning compares the whole name: two drivers typed "Ali" match, and "Sam" doesn't match "Sam Rivera". A warning only; the phone and truck are compared too | open |
+| S98-N-1 | Later | A filler typed as a driver's name ("Unknown") saves, and that word is then hidden in every question sent to Claude. "Unknown Driver" already did this; one word makes it likelier. Fix: filler words in `NOT_NAMES` | fixed Dec 31: `FILLERS`, for load recoveries' drivers only |
+| S98-N-2 | Later | The busy warning compares the whole name: two drivers typed "Ali" match, and "Sam" doesn't match "Sam Rivera". A warning only; the phone and truck are compared too | fixed Dec 31: a one-word match says "may already be on" |
 
 Screenshots of New load recovery, Report a stopped load and Add a driver you asked at 1920, 1366 and 390px: no sideways overflow.

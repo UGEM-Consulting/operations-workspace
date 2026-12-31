@@ -292,6 +292,11 @@ export function maskStepText(text: string, own: string[], person: string[], staf
 /** Answers that aren't names, in boxes where a driver types freely. */
 const NOT_NAMES = /^(no|none|not|never|nothing|n\/?a|applicable|have|had|has|yes|same|only|first|middle|last|maiden|married|previous(ly)?|former(ly)?|before|other|names?|нет|не|никогда|да|нету|фамилия|имя|отчество|девичья|жок)$/i;
 /**
+ * Typed as a load recovery's driver when nobody knows the name (S98-N-1): hiding these words would hide them in every question. Only there,
+ * where the box is one a manager must fill in: a person's own record can hold any of them as a real name.
+ */
+const FILLERS = /^(unknown|unnamed|unidentified|someone|somebody|nobody|anyone|another|new|second|third|tb[da]|na|test|drivers?|owner|operator|truck|dispatcher|company|неизвест(но|ный|ен)|водитель|новый|второй)$/i;
+/**
  * The names in what a driver typed as a middle or other name: each part between commas, only when it is 1 to 3 capitalised words and none
  * is an answer like None. Anything else (a sentence) is left out whole, since hiding its ordinary words would hide them everywhere.
  */
@@ -307,7 +312,7 @@ export const typedNames = (typed: string): string[] => typed.split(/[,;/\n()]+/)
  * it is often a company's, whose words (Line, Trucking) would hide ordinary ones.
  */
 export async function knownNames(db: DataSource): Promise<{ people: string[]; groups: string[] }> {
-  const [known]: { people: string[]; typed: string[]; usernames: string[]; groups: string[] }[] = await db.query(`SELECT
+  const [known]: { people: string[]; typed: string[]; recovery: string[]; usernames: string[]; groups: string[] }[] = await db.query(`SELECT
     coalesce((SELECT array_agg(n) FROM (SELECT "firstName"::text AS n FROM users UNION SELECT "lastName" FROM users UNION SELECT "firstName" FROM dispatch_members
       UNION SELECT "lastName" FROM dispatch_members UNION SELECT name FROM member_other_names UNION SELECT "nameUsed" FROM member_company_accounts WHERE "nameUsed" IS NOT NULL
       UNION SELECT "askerName" FROM help_tickets WHERE "askerName" IS NOT NULL UNION SELECT "askerUsername" FROM help_tickets WHERE "askerUsername" IS NOT NULL
@@ -317,14 +322,14 @@ export async function knownNames(db: DataSource): Promise<{ people: string[]; gr
       UNION SELECT fields->>key FROM driver_applications, unnest(ARRAY['legalFirstName', 'legalLastName']) AS key
       UNION SELECT fields->>key FROM dispatcher_applications, unnest(ARRAY['firstName', 'lastName', 'preferredAmericanFirstName', 'preferredAmericanLastName']) AS key) x WHERE n IS NOT NULL), '{}') AS people,
     coalesce((SELECT array_agg(n) FROM (SELECT fields->>key AS n FROM driver_applications, unnest(ARRAY['legalMiddleName', 'otherNames']) AS key
-      UNION SELECT "driverName" FROM claim_chats WHERE "confirmedAt" IS NULL
-      -- Section 98: drivers typed on load recoveries, a word at a time (a period ends one too) and capitalised, so a long name or one typed in small letters is masked too.
-      UNION SELECT regexp_split_to_table(initcap(name), '[\\s.]+') FROM load_recovery_drivers WHERE kind <> 'CARRIER') y WHERE n <> ''), '{}') AS typed,
+      UNION SELECT "driverName" FROM claim_chats WHERE "confirmedAt" IS NULL) y WHERE n <> ''), '{}') AS typed,
+    -- Section 98: drivers typed on load recoveries, a word at a time (a period ends one too) and capitalised, so a long name or one typed in small letters is masked too.
+    coalesce((SELECT array_agg(DISTINCT n) FROM (SELECT regexp_split_to_table(initcap(name), '[\\s.]+') AS n FROM load_recovery_drivers WHERE kind <> 'CARRIER') z WHERE n <> ''), '{}') AS recovery,
     coalesce((SELECT array_agg(t) FROM (SELECT telegram::text AS t FROM existing_member_records UNION SELECT "correctedDetails"->>'telegram' FROM dispatch_members
       UNION SELECT fields->>'telegram' FROM dispatcher_applications) u WHERE t <> ''), '{}') AS usernames,
     -- Group titles and team names (the bot's own lines name the team a message came from: "a message in Stage Red").
     coalesce((SELECT array_agg(g) FROM (SELECT title::text AS g FROM telegram_groups WHERE title IS NOT NULL UNION SELECT name FROM teams) t), '{}') AS groups`);
-  return { people: [...(known?.people ?? []), ...(known?.typed ?? []).flatMap(typedNames),
+  return { people: [...(known?.people ?? []), ...(known?.typed ?? []).flatMap(typedNames), ...(known?.recovery ?? []).flatMap(typedNames).filter(word => !FILLERS.test(word)),
     // A username only as Telegram allows it (never a phone or a sentence typed there), from @name, name or a t.me link.
     ...(known?.usernames ?? []).flatMap(value => { const name = telegramUsername(value); return name && !/^\d+$/.test(name) && !NOT_NAMES.test(name) ? [name] : []; })], groups: known?.groups ?? [] };
 }
