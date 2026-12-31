@@ -86,7 +86,7 @@ export function AskedDriverDialog({ row, options, offer, driver, onSaved, ...way
       const answer = <div key="answer" className="space-y-4"><RadioGroup name="answer" label="Answer" options={ANSWERS} defaultValue={driver?.answer ?? 'WAITING'} />
         <Input name="pay" label="Pay they want" optional width="full" hint="For the miles left, without empty miles." inputMode="decimal" defaultValue={money(driver?.wantsCents) ?? ''} error={errors.pay} maxLength={20} autoComplete="off" /></div>;
       const details = <div key="details" className="space-y-4">
-        <Input name="driverName" label="Driver" width="full" hint="First and last name." defaultValue={driver?.name ?? ''} error={errors.driverName} maxLength={120} autoComplete="off" required />
+        <Input name="driverName" label="Driver" width="full" hint="First and last name. If they have only one name, type that." defaultValue={driver?.name ?? ''} error={errors.driverName} maxLength={120} autoComplete="off" required />
         <div className={PAIR}>
           <Input name="truckNumber" label="Truck number" width="full" defaultValue={driver?.truckNumber ?? ''} error={errors.truckNumber} maxLength={20} autoComplete="off" required />
           <Select name="truckType" label="Truck type" width="full" defaultValue={driver?.truckType ?? 'SEMI'} options={TRUCK_TYPES} />
