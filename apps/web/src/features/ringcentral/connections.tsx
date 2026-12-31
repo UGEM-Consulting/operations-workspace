@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, ChevronLeft, CircleCheck, Ellipsis, KeyRound, Lock, Plus, RefreshCw, Trash2, TriangleAlert, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, CircleCheck, Ellipsis, KeyRound, Lock, Plus, RefreshCw, Trash2, TriangleAlert, X } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
@@ -125,20 +125,21 @@ function RemoveDialog({ connection, onClose }: { connection: RcConnection; onClo
 }
 
 function Row({ name, line, state, sub, actions, error, dialogs, id, busy = false }: { id?: string; busy?: boolean; name: ReactNode; line: string; state: ReactNode; sub: ReactNode; actions: ReactNode; error?: string; dialogs?: ReactNode }) {
-  return <li id={id} className="grid gap-3 border-t border-border px-4 py-4 first:border-t-0 sm:px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_13rem] md:items-center">
+  return <li id={id} className="grid gap-3 border-t border-border px-4 py-4 first:border-t-0 sm:px-5 max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:[&>:not(:first-child)]:col-span-full md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_15rem] md:items-center">
     <div className="min-w-0">{name}<span className="block break-words text-sm text-muted-foreground">{line}</span></div>
     <div className="min-w-0 space-y-1">{state}{!busy && <span className="block text-sm text-muted-foreground">{sub}</span>}<span role="status" className="block text-sm text-muted-foreground">{busy ? 'Testing…' : ''}</span></div>
-    <div className="flex flex-wrap items-center gap-2 max-sm:[&_[data-slot=button]]:min-h-10 md:justify-end">{actions}</div>
+    <div className="flex items-center gap-2 md:justify-end"><div data-row-quiet="" className="flex flex-wrap items-center gap-2 max-sm:[&_[data-slot=button]]:min-h-10">{actions}</div>
+      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground max-sm:hidden max-md:ml-auto"/></div>
     {error && <div className="md:col-span-3"><Notice message={error} error/></div>}{dialogs}
   </li>;
 }
 function ConnectionRow({ connection }: { connection: RcConnection }) {
   const router = useRouter(), rowId = `rc-row-${connection.id}`, actions = useConnectionActions(connection, () => document.getElementById(rowId)?.querySelector<HTMLElement>('[aria-haspopup="menu"]'), { inRow: true }), href = `${HOME}/${connection.id}`;
-  return <Row id={rowId} busy={actions.busy} name={<Link href={href} className="font-medium hover:underline">{connection.mc.name}</Link>} line={mcNumber(connection.mc)} state={<StateBadge connection={connection}/>} sub={<StateLine connection={connection}/>} error={actions.error} dialogs={actions.dialogs}
+  return <Row id={rowId} busy={actions.busy} name={<Link href={href} data-row-link="" className="font-medium">{connection.mc.name}</Link>} line={mcNumber(connection.mc)} state={<StateBadge connection={connection}/>} sub={<StateLine connection={connection}/>} error={actions.error} dialogs={actions.dialogs}
     actions={<>{connection.state === 'NOT_TESTED' ? <Button size="sm" variant="outline" disabled={actions.busy} aria-label={`Test connection for ${connection.mc.name}`} onClick={() => void actions.test()}><RefreshCw aria-hidden="true" className="size-4"/>{actions.busy ? 'Testing…' : 'Test connection'}</Button>
       : connection.state === 'REFUSED' ? <Button size="sm" variant="outline" asChild><Link href={`${href}?replace=1`} aria-label={`Replace credentials for ${connection.mc.name}`}>Replace credentials</Link></Button>
-      : <Button size="sm" variant="outline" asChild><Link href={href} aria-label={`Open ${possessive(connection.mc.name)} connection`}>Open</Link></Button>}
-      <DropdownMenu label={`More for ${connection.mc.name}`} triggerIcon={Ellipsis} align="end" items={[{ label: 'Open', icon: ArrowRight, onSelect: () => router.push(href) }, { label: 'Test connection', icon: RefreshCw, onSelect: () => void actions.test(), disabled: actions.busy },
+      : null}
+      <DropdownMenu label={`More for ${connection.mc.name}`} triggerIcon={Ellipsis} align="end" items={[{ label: 'Test connection', icon: RefreshCw, onSelect: () => void actions.test(), disabled: actions.busy },
         { label: 'Replace credentials', icon: KeyRound, onSelect: () => router.push(`${href}?replace=1`) }, { separator: true }, { label: 'Remove connection', icon: Trash2, onSelect: actions.remove, danger: true }]}/></>}/>;
 }
 

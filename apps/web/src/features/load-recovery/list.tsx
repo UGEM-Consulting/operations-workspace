@@ -34,7 +34,7 @@ export function LoadRecoveryList({ data, options, filters }: { data: RecoveryLis
       <FilterBar path={PATH} filters={filters} defaults={LOAD_RECOVERY_DEFAULTS} searchLabel="Search driver, load or broker" phoneSelect
         statuses={[{ key: 'OPEN', label: 'Open', count: count('OPEN') }, { key: 'FINISHED', label: 'Finished', count: count('FINISHED') }, { key: 'NOT_NEEDED', label: 'Not needed', count: count('NOT_NEEDED') }, { key: 'ALL', label: 'All', count: count('ALL') }]} />
       <Table caption="Load recoveries" className="border-t border-border" rows={rows} rowKey={row => row.id} columns={[
-        { key: 'number', label: 'Number and load', nowrap: true, primary: true, cell: row => <Link href={`${PATH}/${row.id}`} className="block hover:underline"><span className="font-medium">{row.numberLabel}</span>
+        { key: 'number', label: 'Number and load', nowrap: true, primary: true, cell: row => <Link href={`${PATH}/${row.id}`} data-row-link="" className="block"><span data-row-name="" className="font-medium">{row.numberLabel}</span>
           <span className="block text-xs font-normal text-muted-foreground">{row.loadNumber ? `Load ${row.loadNumber}` : 'No load number'}</span><span className="block text-xs font-normal text-muted-foreground sm:hidden">{who(row, reader)}</span></Link> },
         { key: 'mc', label: 'MC and broker', hideBelow: 'xl', cell: row => <Two first={row.mc} second={row.broker} /> },
         { key: 'driver', label: 'Driver and truck', cell: row => <Two first={row.driverName ?? 'No driver'} second={row.truckNumber && `Truck ${row.truckNumber}`} /> },

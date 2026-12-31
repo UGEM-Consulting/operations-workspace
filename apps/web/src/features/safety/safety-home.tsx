@@ -18,8 +18,8 @@ type Row = { key: string; href: string; label: string; detail: React.ReactNode }
 function ListCard({ id, title, rows, href, link, empty }: { id?: string; title: string; rows: Row[]; href?: string; link?: string; empty: string }) {
   return <Card id={id} className={id ? 'scroll-mt-20' : undefined}>
     <CardHeader title={title} actions={href ? <Link href={href} className="text-sm text-primary underline-offset-4 hover:underline">{link}</Link> : undefined} />
-    {rows.length ? <ul className="mt-3 divide-y divide-border border-t border-border">{rows.slice(0, id ? rows.length : 5).map(row => <li key={row.key} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-4 py-2.5 text-sm sm:px-5">
-      <Link href={row.href} className="font-medium underline-offset-4 hover:underline">{row.label}</Link><span className="text-[13px] text-muted-foreground">{row.detail}</span></li>)}
+    {rows.length ? <ul className="mt-3 divide-y divide-border border-t border-border">{rows.slice(0, id ? rows.length : 5).map(row => <li key={row.key} className="gap-x-3 gap-y-0.5 px-4 py-2.5 text-sm max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:content-center sm:flex sm:flex-wrap sm:items-baseline sm:justify-between sm:px-5">
+      <Link href={row.href} data-row-link="" className="font-medium">{row.label}</Link><span className="text-[13px] text-muted-foreground">{row.detail}</span></li>)}
       {!id && rows.length > 5 && <li className="px-4 py-2.5 text-[13px] text-muted-foreground sm:px-5">and {rows.length - 5} more</li>}</ul>
       : <p className="px-4 pb-4 pt-1 text-sm text-muted-foreground sm:px-5">{empty}</p>}
   </Card>;
@@ -58,7 +58,7 @@ export function SafetyHome({ role, meId, drivers, expiring, due, updates }: { ro
   // Manager sees the rest only for their own drivers.
   const groups: Row[] = drivers.filter(row => (row.groupChanges ?? 0) > 0 && (row.status === 'LEFT' ? !own || row.lastOwnerId === meId : mine(row))).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}`, label: name(row),
     detail: row.status === 'LEFT' ? 'Left: remove them from the group' : row.readySummary?.unit ? `Unit ${row.readySummary.unit}` : 'Their truck' }));
-  const ready: Row[] = cleared.filter(row => row.readySummary!.done < row.readySummary!.total).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}`, label: name(row),
+  const ready: Row[] = cleared.filter(row => row.readySummary!.done < row.readySummary!.total).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}#road-ready`, label: name(row),
     detail: `${row.readySummary!.done} of ${row.readySummary!.total} · next: ${NEXT[row.readySummary!.next ?? ''] ?? '—'}` }));
   // Section 56: accidents the claims team asked Safety to record; a Safety Manager sees their own drivers’ (or their last, for one who left).
   const accidents: Row[] = (due.accidentsToRecord ?? []).filter(item => !own || item.ownerId === meId).map(item => ({ key: `a-${item.driverId}-${item.askedAt}`, href: `/safety/drivers/${item.driverId}`, label: name(item),

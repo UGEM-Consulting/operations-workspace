@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { FilterBar } from '@/components/ui/filter-bar';
 import { FilterChips, rangeLabel } from '@/features/reports/list-filter';
 import { queueHref } from '@/lib/navigation';
-import { Table } from '@/components/ui/table';
+import { arrowColumn, Table } from '@/components/ui/table';
 import { Pagination } from '@/components/ui/pagination';
 import { EmptyState } from '@/components/ui/feedback';
 import { LocalTime } from '@/components/ui/local-time';
@@ -39,13 +39,14 @@ export function Applications({data,summary,filters}:{data:ApplicationList;summar
     {key:'APPROVED',label:'Approved',count:count(summary?.approved)},{key:'REJECTED',label:'Rejected',count:count(summary?.rejected)},{key:'ALL',label:'All'}]}/>
    <FilterChips chips={filters.decision||filters.decided?[{label:filters.decision?`${DECISIONS[filters.decision]??'Decided'}`:'Decided',value:filters.decided?rangeLabel(filters.decided):'Any day',removeHref:without({decision:'',decided:''})}]:[]}/>
    <Table caption="Dispatcher applications in your authorized scope" className="border-t border-border" rows={data.items} rowKey={row=>row.id} columns={[
-    {key:'applicant',label:'Applicant',primary:true,sort:sortBy('name','ASC'),cell:row=>row.submittedAt?<Person name={name(row)} secondary={row.email}/>:<Person name={row.email||'Unclaimed invitation'} secondary="Awaiting submission" avatar={false}/>},
+    {key:'applicant',label:'Applicant',primary:true,sort:sortBy('name','ASC'),cell:row=>row.submittedAt?<Link href={`/onboarding/applications/${row.id}`} data-row-link="" className="block rounded-sm focus-visible:outline-2"><Person name={name(row)} secondary={row.email}/></Link>:<Person name={row.email||'Unclaimed invitation'} secondary="Awaiting submission" avatar={false}/>},
     {key:'employment',label:'Employment',hideBelow:'lg',cell:row=><><p>{row.mcName||'Not provided'}</p><p className="text-[13px] text-muted-foreground">Team lead: {row.teamLead||'Not provided'}</p></>},
     {key:'reference',label:'Reference',mono:true,nowrap:true,hideBelow:'xl',cell:row=><span title={row.id}>{row.id.slice(0,8)}</span>},
-    {key:'submitted',label:'Submitted',nowrap:true,muted:true,hideBelow:'md',sort:sortBy('submittedAt','ASC'),cell:row=><LocalTime iso={row.submittedAt} format="date" fallback="Not yet"/>},
+    {key:'submitted',label:'Submitted',nowrap:true,muted:true,hideBelow:'md',sort:sortBy('submittedAt','ASC'),cell:row=><LocalTime iso={row.submittedAt} format="date" fallback="Not submitted"/>},
     {key:'status',label:'Status',cell:row=><StatusBadge status={row.status}/>},
     {key:'updated',label:'Last updated',nowrap:true,muted:true,hideBelow:'xl',sort:sortBy('updatedAt','DESC'),cell:row=><LocalTime iso={row.updatedAt} format="date"/>},
-    {key:'action',label:'Action',srOnly:true,action:true,align:'right',cell:row=>row.submittedAt?<Button asChild variant="outline" size="sm"><Link href={`/onboarding/applications/${row.id}`}>Review<span className="sr-only"> {name(row)}</span></Link></Button>:<span className="whitespace-nowrap text-[13px] text-muted-foreground">Not submitted</span>},
+    // Section 103: the row opens the application, so there is no Review button; the arrow shows it.
+    arrowColumn<ApplicationRow>(row=>!!row.submittedAt),
    ]} empty={filtered
     ?<EmptyState compact title="Nothing matches these filters" description="Try another status or search." action={<Button asChild variant="outline"><Link href={PATH}>Clear filters</Link></Button>}/>
     :<EmptyState compact title="Nothing is waiting for review" description="New submissions and resubmissions appear here. See All for every application."/>}

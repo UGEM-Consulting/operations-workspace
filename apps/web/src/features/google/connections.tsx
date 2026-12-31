@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useSyncExternalStore } from 'react';
-import { ArrowRight, CircleCheck, CircleDashed, Ellipsis, KeyRound, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { ArrowRight, ChevronRight, CircleCheck, CircleDashed, Ellipsis, KeyRound, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
@@ -121,23 +121,22 @@ function useConnectionActions(connection: GoogleConnection, onRemoved?: () => vo
 }
 
 function ConnectionRow({ connection, redirectUris }: { connection: GoogleConnection; redirectUris?: string[] }) {
-  const router = useRouter();
   const actions = useConnectionActions(connection, undefined, false, redirectUris);
   const paused = connection.state === 'NEEDS_KEY';
   const keyLine = paused ? <>Google refused the key <LocalTime iso={connection.keyRefusedAt ?? connection.lastTestAt ?? connection.keyAddedAt}/> ({failureWords(connection.keyRefusedCode) ?? 'refused'})</>
     : <>Key stored encrypted · added <LocalTime iso={connection.keyAddedAt}/>{connection.keyAddedBy ? ` by ${connection.keyAddedBy}` : ''}{connection.replaceBy && connection.state === 'CONNECTED' ? <> · replace by <LocalTime iso={connection.replaceBy}/></> : null}</>;
   const href = `/settings/google/${connection.id}`;
-  return <li className="grid gap-3 border-t border-border px-5 py-4 first:border-t-0 lg:grid-cols-[minmax(0,1.3fr)_auto_minmax(0,1.4fr)_auto] lg:items-center">
-    <div className="min-w-0"><Link href={href} className="font-medium hover:underline">{connection.mc.name}</Link><span className="block break-words text-sm text-muted-foreground">{mcLine(connection)}</span></div>
+  return <li className="grid gap-3 border-t border-border px-5 py-4 first:border-t-0 max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:[&>:not(:first-child)]:col-span-full lg:grid-cols-[minmax(0,1.3fr)_auto_minmax(0,1.4fr)_auto] lg:items-center">
+    <div className="min-w-0"><Link href={href} data-row-link="" className="font-medium">{connection.mc.name}</Link><span className="block break-words text-sm text-muted-foreground">{mcLine(connection)}</span></div>
     <div><ConnectionStateBadge state={connection.state}/></div>
     <div className="min-w-0 space-y-1"><Parts parts={connection.parts} paused={paused}/><span className="block text-sm text-muted-foreground">{keyLine}</span></div>
-    <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-      {/* The one main button follows what the connection needs; replacing a key needs the key file, so it's on a computer only. */}
-      {connection.state === 'NEEDS_KEY' ? <><Button size="sm" className="hidden sm:inline-flex" onClick={actions.openKey}><KeyRound aria-hidden="true" className="size-4"/>Replace key</Button>
-          <Button size="sm" variant="outline" className="sm:hidden" asChild><Link href={href}>Open</Link></Button></>
+    <div className="flex items-center gap-2 lg:justify-end"><div data-row-quiet="" className="flex flex-wrap items-center gap-2 max-sm:[&_[data-slot=button]]:min-h-10">
+      {/* The row opens the connection (section 103). The one main button follows what the connection needs; replacing a key needs the key file, so it's on a computer only. */}
+      {connection.state === 'NEEDS_KEY' ? <Button size="sm" className="hidden sm:inline-flex" onClick={actions.openKey}><KeyRound aria-hidden="true" className="size-4"/>Replace key</Button>
         : connection.state === 'NOT_TESTED' ? <Button size="sm" disabled={actions.busy} onClick={() => void actions.test()}><RefreshCw aria-hidden="true" className="size-4"/>{actions.busy ? 'Testing…' : 'Test connection'}</Button>
-          : <Button size="sm" variant="outline" asChild><Link href={href}>Open</Link></Button>}
-      <DropdownMenu label={`More for ${connection.mc.name}`} triggerIcon={Ellipsis} align="end" items={actions.withRemove([{ label: 'Open', icon: ArrowRight, onSelect: () => router.push(href) }, actions.testItem, ...actions.keyItems])}/>
+          : null}
+      <DropdownMenu label={`More for ${connection.mc.name}`} triggerIcon={Ellipsis} align="end" items={actions.withRemove([actions.testItem, ...actions.keyItems])}/></div>
+      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground max-sm:hidden max-lg:ml-auto"/>
     </div>
     {actions.error && <div className="lg:col-span-4"><Notice message={actions.error} error/></div>}
     {actions.dialogs}

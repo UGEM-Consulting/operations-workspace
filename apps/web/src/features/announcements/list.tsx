@@ -22,7 +22,7 @@ export function AnnouncementList({ items, base, lead }: { items: AnnouncementRow
       <Table caption="Announcements" rows={items} rowKey={row => row.id} columns={[
         // The message takes the rest of the row, two lines of it (the whole text is on its page); the other columns never wrap.
         // Below 1024px, phones included, By moves under the message (AnnounceListFitScreen, section 58).
-        { key: 'message', label: 'Message', primary: true, cell: row => <span className="grid gap-0.5"><Link href={`${base}/${row.id}`} title={linkName(row.text)} aria-label={linkName(row.text)} className="line-clamp-2 min-w-48 font-medium text-primary hover:underline">{row.text}</Link>
+        { key: 'message', label: 'Message', primary: true, cell: row => <span className="grid gap-0.5"><Link href={`${base}/${row.id}`} title={linkName(row.text)} aria-label={linkName(row.text)} data-row-link="" className="line-clamp-2 min-w-48 font-medium text-primary">{row.text}</Link>
           <span className="text-[13px] text-muted-foreground lg:hidden">By {by(row)}</span></span> },
         { key: 'to', label: 'Teams', nowrap: true, cell: row => row.teams.length <= 2 ? row.teams.join(', ') : <span title={row.teams.join(', ')}>{row.teams.length} teams</span> },
         { key: 'by', label: 'By', hideBelow: 'lg', stacked: false, nowrap: true, cell: by },
