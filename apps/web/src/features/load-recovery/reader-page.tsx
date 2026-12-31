@@ -29,8 +29,8 @@ function DriverCard({ row }: { row: ReaderRow }) {
   return <Card className="xl:order-last"><CardHeader title={carrier ? 'Carrier' : row.firstDrives ? ended ? 'First driver drove again' : 'First driver is driving again' : 'Recovery driver'} /><CardBody><DescriptionList layout="rows" items={items} /></CardBody></Card>;
 }
 
-/** One load recovery as Dispatch, a team lead or Safety reads it (LrReaderCaseScreen). The API sends only what they may see; they can add a note. */
-export function LoadRecoveryReaderPage({ data }: { data: ReaderDetail }) {
+/** One load recovery as Dispatch, a team lead or Safety reads it (LrReaderCaseScreen). The API sends only what they may see; they can add a note. With `viewOnly` (the View only mark, section 102 slice 2) there is no note to read or add. */
+export function LoadRecoveryReaderPage({ data, viewOnly }: { data: ReaderDetail; viewOnly?: React.ReactNode }) {
   const router = useRouter(), toast = useToast(), title = useRef<HTMLHeadingElement>(null), { recovery } = data, [label, tone] = statusOf(recovery.status);
   const [adding, setAdding] = useState(false), [added, setAdded] = useState(0), [, startRefresh] = useTransition();
   useEffect(() => { if (added) title.current?.focus(); }, [added]);
@@ -40,7 +40,7 @@ export function LoadRecoveryReaderPage({ data }: { data: ReaderDetail }) {
     { label: 'Load number', value: recovery.loadNumber, emptyLabel: 'Not given' },
     { label: again ? 'Problem now' : 'Problem', value: again ?? problemWords(recovery) },
     ...(again ? [{ label: 'On the first stop', value: problemWords(recovery) }] : []),
-    { label: again ? 'Note on the first stop' : 'Note', value: recovery.note && <span className="whitespace-pre-wrap">{recovery.note}</span>, emptyLabel: 'No note' },
+    ...(viewOnly ? [] : [{ label: again ? 'Note on the first stop' : 'Note', value: recovery.note && <span className="whitespace-pre-wrap">{recovery.note}</span>, emptyLabel: 'No note' }]),
     { label: 'Stopped at', value: recovery.firstStoppedAt && recovery.firstStoppedAt !== recovery.stoppedAt ? <>{recovery.stoppedAt}<span className="block text-xs font-normal text-muted-foreground">First stopped at {recovery.firstStoppedAt}</span></> : recovery.stoppedAt },
     { label: 'Truck and trailer', value: truckWords(recovery) },
     { label: 'MC', value: recovery.mc },
@@ -49,7 +49,7 @@ export function LoadRecoveryReaderPage({ data }: { data: ReaderDetail }) {
   const side = !['NEW', 'NOT_NEEDED'].includes(recovery.status);
   return <div className="space-y-6">
     <PageCrumb label={recovery.numberLabel} />
-    <PageHeader headingRef={title} title={headingOf(recovery)} badge={<Badge label={label} tone={tone} />} meta={metaOf(recovery)} action={<Button onClick={() => setAdding(true)}><Plus aria-hidden="true" className="size-4" />Add note</Button>} />
+    <PageHeader headingRef={title} title={headingOf(recovery)} badge={viewOnly ? <span className="flex flex-wrap items-center gap-2"><Badge label={label} tone={tone} />{viewOnly}</span> : <Badge label={label} tone={tone} />} meta={metaOf(recovery)} action={!viewOnly && <Button onClick={() => setAdding(true)}><Plus aria-hidden="true" className="size-4" />Add note</Button>} />
     {recovery.status === 'NOT_NEEDED'
       ? <p className="text-sm text-muted-foreground">Marked as not needed{notNeeded && <> by {notNeeded.own ? 'you' : notNeeded.by ?? 'someone'}, <LocalTime iso={notNeeded.createdAt} format="dayTime" /></>}</p>
       : <Stepper steps={STEPS} current={stepOf(recovery.status)} done={recovery.status === 'FINISHED'} label="Where this load recovery is" />}

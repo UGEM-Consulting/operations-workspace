@@ -28,14 +28,14 @@ import { PasswordReadyDialog, type ReadyPassword } from './password-ready-dialog
 import { alsoRuns, hasRole, sentTick } from './run-recoveries';
 import { RunRecoveriesField } from './run-recoveries-field';
 import { ViewAccessFields } from './view-access';
-import { chosenGrants, viewChoice, viewLabel, type ViewChoice, type ViewGrant } from './view-grants';
+import { chosenGrants, viewChoice, takenDepartments, departmentName, viewLabel, type ViewChoice, type ViewGrant } from './view-grants';
 const roles = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'DISPATCHER_MANAGER', 'IT_SPECIALIST', 'TEAM_LEAD', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF', 'INSURANCE_CLAIMS_MANAGER', 'RECOVERY_MANAGER', 'VIEWER'];
 // Roles that can be responsible for invitations and applications; losing them (or the account) hands those records over.
 const RESPONSIBLE = ['DISPATCHER_MANAGER', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'];
 interface OpenRecords { invitations: number; applications: number; changes: number; itSetup: number; removals?: number; leave?: number; forwarding?: number; total: number }
 // viewAccess: the departments they may also read (section 39); an older API sends none.
 // emergency: the emergency administrator (section 67), never used day to day; an older API sends none.
-type ManagedUser = StaffUser & { mustChangePassword?: boolean; memberId?: string | null; /** Open load recoveries they are named on (section 102). */ openRecoveries?: number; viewAccess?: ViewGrant[]; emergency?: boolean; lastLoginAt?: string | null; /** Whether any administrator gets the Telegram message about a changed administrator (section 92 slice 4); an older API sends none and asks no code. */ administratorsTold?: boolean };
+type ManagedUser = StaffUser & { mustChangePassword?: boolean; memberId?: string | null; /** Open load recoveries they are named on (section 102). */ openRecoveries?: number; viewAccess?: ViewGrant[]; /** What the API takes (section 102 slice 2). */ viewDepartments?: string[]; emergency?: boolean; lastLoginAt?: string | null; /** Whether any administrator gets the Telegram message about a changed administrator (section 92 slice 4); an older API sends none and asks no code. */ administratorsTold?: boolean };
 interface Saved { sessionsRevoked?: boolean; generatedPassword?: string; handedOver?: number }
 /** A dispatcher record a team lead account can link to; what the account sees follows the team it leads. */
 export interface LeadChoice { id: string; name: string; team: string | null; companyEmail?: string | null }
@@ -159,7 +159,7 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
           { key: 'person', label: 'Name', primary: true, cell: user => <Person name={`${user.firstName} ${user.lastName}`} secondary={user.email} /> },
           { key: 'role', label: 'Role', cell: user => <>{roleLabel(user.role)}{[user.role === 'TEAM_LEAD' && linked(user) && (linked(user)!.team ?? 'No team led'), user.emergency && 'Emergency account', user.runsLoadRecoveries && 'Also runs load recoveries'].filter(Boolean).map(line => <span key={String(line)} className="block text-[13px] text-muted-foreground">{line}</span>)}</> },
           ...(viewsKnown ? [{ key: 'views', label: 'Also views', cell: (user: ManagedUser) => user.viewAccess?.length
-            ? <span className="inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-md border border-dashed border-border px-2 text-xs font-medium text-muted-foreground"><Eye aria-hidden="true" className="size-3.5" />{viewLabel(user.viewAccess)}</span>
+            ? <span className="flex flex-wrap gap-1">{user.viewAccess.map(({ department }) => <span key={department} className="inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-md border border-dashed border-border px-2 text-xs font-medium text-muted-foreground"><Eye aria-hidden="true" className="size-3.5" />{departmentName(department)}</span>)}</span>
             : <span className="text-muted-foreground">—</span> }] : []),
           { key: 'last', label: 'Last sign-in', hideBelow: 'md', nowrap: true, muted: true, cell: user => user.lastLoginAt ? <LocalTime iso={user.lastLoginAt} format="date" /> : 'Never' },
           { key: 'status', label: 'Status', cell: user => <span className="flex flex-wrap gap-1.5"><StatusBadge status={user.status} />{user.mustChangePassword && <Badge label="Password change pending" tone="warning" />}</span> },
@@ -200,7 +200,7 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
           <li>Read IT tasks; Lists and Telegram groups.</li>
           <li>Not staff accounts, Settings or the deleting switch in Keeping records.</li></ul></Alert>}
         {role === 'GENERAL_MANAGER' && editing?.role === 'SYSTEM_ADMIN' && <Alert tone="warning" title={`${editing.firstName} stops being an administrator`}><p>Their sessions end and they sign in again. Two-step verification stays required; as a GM they may also use emailed codes and trust a device.</p></Alert>}
-        {(viewsKnown || role === 'VIEWER') && <ViewAccessFields role={role} choice={views} onChange={setViews} name={editing?.firstName} mfaEnabled={editing?.mfaEnabled} />}
+        {(viewsKnown || role === 'VIEWER') && <ViewAccessFields role={role} departments={takenDepartments(users)} runs={runsKnown && alsoRuns(role, runs)} choice={views} onChange={setViews} name={editing?.firstName} mfaEnabled={editing?.mfaEnabled} />}
         {!editing && <p className="text-[13px] leading-5 text-muted-foreground">We’ll create a first password for you to send them. They replace it with their own when they first sign in.</p>}
         {editing && (editing.id === currentUserId
           ? <p className="text-[13px] leading-5 text-muted-foreground">Change your own password in <Link href="/account/security" className="font-medium underline">Account security</Link>.</p>
