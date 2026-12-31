@@ -24,7 +24,7 @@ const CSS = `
 .uo-table--stack tbody tr.is-clickable{grid-template-columns:minmax(0,1fr) auto 20px;position:relative;min-height:56px}
 .uo-table--stack tbody tr.is-clickable::after{content:'';grid-column:3;grid-row:1;align-self:start;margin-top:12px;justify-self:end;width:8px;height:8px;border:solid var(--muted-foreground);border-width:1.75px 1.75px 0 0;transform:rotate(45deg);margin-right:4px}
 .uo-table--stack td.is-action{grid-column:1/-1;grid-row:auto;justify-content:flex-start;padding-top:var(--space-2)}.uo-table--stack td.is-action .bts{justify-content:flex-start;width:100%}.uo-table--stack td.is-action .uo-btn{min-height:40px;flex:1}
-.uo-table--stack td.is-empty,.uo-table--stack td.is-chev{display:none}.uo-table--stack td.is-top{grid-column:2;grid-row:1;padding:0}.uo-table--stack td.is-top::before{display:none}
+.uo-table--stack td.is-empty,.uo-table--stack td.is-chev{display:none}.uo-table--stack td.is-top{grid-column:1/-1;padding-top:var(--space-1)}.uo-table--stack td.is-top::before{display:none}
 .pc2{position:relative}.pc2__top{padding-right:28px}.pc2::before{content:'';position:absolute;right:20px;top:26px;width:8px;height:8px;border:solid var(--muted-foreground);border-width:1.75px 1.75px 0 0;transform:rotate(45deg)}.pc2.is-hov{background:var(--accent)}.phbar{display:grid;gap:var(--space-3);padding:var(--space-4)}}`;
 const page = (name, width, height, subtitle, body, base = GM, more = '') => ({ name, group: G, width, height, subtitle, body, style: base.style + CSS + more, pre: base.pre });
 const shell = (active, user, crumbs, body, nav = 'WS_NAV') => `h(Shell, { active: '${active}', sections: ${nav}, user: ${user}, crumbs: [${crumbs.map(c => `{ label: ${T(c)} }`).join(', ')}] },
@@ -64,7 +64,7 @@ const PARTS = shell('lists', 'ADMIN', ['Rows open their record', 'What each pres
   ${PART('Selecting text to copy', 'Dragging over text selects it and never opens the record.', mini('', [N, `h('span', null, 'Northwind ', h('span', { className: 'sel' }, 'Freight'))`, EA]))},
   ${PART('On a button', 'Edit opens Edit. A press just beside the buttons does nothing, so a near miss never opens the record.', mini('', [N, CO, BTNS(`h('span', { className: 'hand' }, ${BTN('Edit', 'Northwind DAT')})`, BTN('Archive', 'Northwind DAT', 'ghost'))]))},
   ${PART('Phone, email and Copy', 'They keep their own job. The space around them, shown dashed here, does nothing either.', CARD(TABLE('Example', [{ label: 'Name' }, { label: 'Contact' }, { label: 'Status' }], [{ state: '', cells: [A('Casey Hart'), `h('span', { className: 'quiet' }, h('a', { href: '#' }, '(202) 555-0142'), h('span', { role: 'img', 'aria-label': 'Copy the number' }, h(U.Icon, { name: 'copy', size: 'sm' })))`, BADGE('success', 'Active')] }])))},
-  ${PART('A Status badge', 'It is part of the row, so a press on it opens the record.', CARD(TABLE('Example', [{ label: 'Claim' }, { label: 'Driver' }, { label: 'Status' }], [{ state: 'hov', cells: [A('C-0042 · Cargo'), TXT('Kai Lund'), `h('span', { className: 'hand' }, ${BADGE('info', 'Filed')})`] }])))},
+  ${PART('A Status badge', 'It is part of the row, so a press on it opens the record.', CARD(TABLE('Example', [{ label: 'Claim' }, { label: 'Driver' }, { label: 'Status' }], [{ state: 'hov', cells: [A('C-0042 · Cargo'), TXT('Kai Lund'), `h('span', { className: 'hand' }, ${BADGE('warning', 'Filed with insurer')})`] }])))},
   ${PART('A row that doesn’t open', 'No link, no highlight, no hand and no arrow. Today every row is highlighted, even these.', CARD(TABLE('Example', [{ label: 'Applicant' }, { label: 'Submitted' }, { label: 'Status' }], [{ state: 'off', cells: [PLAIN('lee.park@example.test', 'Awaiting submission'), TXT('Not submitted', 'muted'), BADGE('neutral', 'Draft')] }])))})`);
 
 // 3. Applications: the row replaces Review. ----------------------------------------------------------------------------------------
@@ -82,15 +82,15 @@ const MISSING = shell('sdrivers', 'SMGR', ['Safety', 'Drivers'], `${HEAD('Driver
     ['Ali Moss', 'Owner-operator', 'Last yearly review not recorded', 'Record review', BADGE('success', 'Done')],
     ['Sam Rivera', 'Company driver', 'Scans sent, waiting for a check', 'Check scans', BADGE('info', 'Sent')],
     ['Noor Hale', 'Company driver', 'Paper file 7 of 9', 'Finish the paper file', BADGE('success', 'Done')],
-    ['Remy Voss', 'Owner-operator', 'No scans', 'Waiting for scans', BADGE('info', 'Sent')]].map(([name, type, text, next, link], i) => ({ state: i === 1 ? 'hov' : '', cells: [LINK(name, type), TXT(text), i === 1 ? `h('span', { className: 'hand' }, ${T(next)})` : TXT(next), link, TXT('Drew Patel'), ARROW] })))}`)}`, SAFETY);
+    ['Remy Voss', 'Owner-operator', 'No scans', 'Check the catch-up link', BADGE('info', 'Sent')]].map(([name, type, text, next, link], i) => ({ state: i === 1 ? 'hov' : '', cells: [LINK(name, type), TXT(text), i === 1 ? `h('span', { className: 'hand' }, ${T(next)})` : TXT(next), link, TXT('Drew Patel'), ARROW] })))}`)}`, SAFETY);
 
-// 4b. A status at the top right on a phone: Claims.
+// 4b. A status on its own line on a phone: Claims.
 const CLAIM = (no, kind, who, when) => `h('a', { href: '#', className: 'rn' }, h('span', { className: 'pair' }, h('span', null, ${T(`${no} · ${kind}`)}), h('span', { className: 'small muted' }, ${T(who)}), h('span', { className: 'small muted' }, ${T(when)})))`;
 const CLAIMS = shell('claims', 'ADMIN', ['Insurance', 'Claims'], `${HEAD('Claims', 'Cargo, auto liability and our own trucks and trailers: what happened, what it needs, who paid and whether the driver is charged.', 'New claim')}, ${CARD(`${BAR([['Open and filed', 3]], 0, 'Search claims', true)},
   ${TABLE('Claims', [{ label: 'Claim' }, { label: 'Status', top: true }], [
-    { state: 'hov', cells: [CLAIM('C-0042', 'Cargo', 'Kai Lund, truck 118 · Northwind Freight', 'Happened Dec 18, 2026 · Not decided'), BADGE('info', 'Filed')] },
-    { state: '', cells: [CLAIM('C-0041', 'Auto liability', 'Ali Moss, truck 204 · Lakeside Carriers', 'Happened Dec 9, 2026 · Not charged'), BADGE('warning', 'Open')] },
-    { state: '', cells: [CLAIM('C-0039', 'Our truck or trailer', 'Sam Rivera, truck 131 · Northwind Freight', 'Date not recorded · Not decided'), BADGE('warning', 'Open')] }])}`)}`);
+    { state: 'hov', cells: [CLAIM('C-0042', 'Cargo', 'Kai Lund, truck 118 · Northwind Freight', 'Happened Dec 18, 2026 · Not decided'), BADGE('warning', 'Filed with insurer')] },
+    { state: '', cells: [CLAIM('C-0041', 'Auto liability', 'Ali Moss, truck 204 · Lakeside Carriers', 'Happened Dec 9, 2026 · Not charged'), `h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } }, ${BADGE('info', 'Open')}, ${BADGE('warning', 'No change in 30 days')})`] },
+    { state: '', cells: [CLAIM('C-0039', 'Our truck or trailer', 'Sam Rivera, truck 131 · Northwind Freight', 'Date not recorded · Not decided'), BADGE('info', 'Open')] }])}`)}`);
 
 // 5. Rows with buttons: promotions. ----------------------------------------------------------------------------------------------------
 const PROMOS = phone => shell('promotions', 'MGR', ['Dispatch', 'Promotions'], `${HEAD('Promotions', 'Supports and updaters becoming dispatchers: team leads’ requests, and promotions managers make from a person’s page (More actions › Promote). Approving starts their IT setup.')}, ${CARD(`${BAR([['Waiting', 2], ['Approved', 5], ['Declined', 1], ['All', 8]], 3, 'Search name, dispatcher or team', phone)},
@@ -138,5 +138,5 @@ module.exports = [
   page('RowsOpenPhoneScreen', 390, 1080, 'Dispatchers on a phone: an arrow says the card opens. Call, Email and Telegram keep their own buttons', phoneBody, PHONE),
   page('RowsOpenApplicationsPhoneScreen', 390, 1460, 'Applications on a phone: the whole row is the target, and one with nothing to open has no arrow', APPLICATIONS(true)),
   page('RowsOpenButtonsPhoneScreen', 390, 1200, 'Rows with buttons on a phone: the buttons stand on their own line, 40px high, away from the arrow', PROMOS(true)),
-  page('RowsOpenClaimsPhoneScreen', 390, 800, 'Claims on a phone: the Status stays top right beside the arrow, and a press on it opens the claim', CLAIMS),
+  page('RowsOpenClaimsPhoneScreen', 390, 800, 'Claims on a phone: the Status moves under the text, so the arrow doesn’t squeeze it, and a press on it opens the claim', CLAIMS),
 ];

@@ -2590,3 +2590,6 @@ Additions from section 103's design (Dec 31):
 | Dec 31 | S103 design | ux | design-mismatch | Later | S103-14: Supports and updaters is in neither list | fixed in the sheet |
 | Dec 31 | S103 design | accessibility | design-mismatch | Later | S103-15: phone screens draw tabs where the page has a select | fixed in the screens |
 | Dec 31 | S103 design | architect | scope-value | Later | S103-16: one listener for the workspace instead of one per table | open (Later) |
+| Dec 31 | S103 design, pass 2 | ux | missing-state | Should fix | S103-17: a working connection lost Open and showed only its More menu | fixed in the sheet: the arrow |
+| Dec 31 | S103 design, pass 2 | wording | wording | Should fix | S103-18: "Waiting for scans" is untrue when the catch-up link has run out | fixed in the sheet and screens |
+| Dec 31 | S103 design, pass 2 | wording | design-mismatch | Should fix | S103-19: the Claims phone screen drew a shorter status than the real one | fixed in the screens |

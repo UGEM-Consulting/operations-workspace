@@ -52,17 +52,17 @@ In a row that doesn't open, links and buttons work as today. It no longer lights
 - **Ctrl (Cmd on a Mac) or the middle button anywhere on the row** opens a new tab. The browser's own right-click menu for links is on the name only.
 - **Buttons, menus, copy buttons, phone, email and other links** do only their own job. No button is put inside a link.
 - **Beside a button:** a press that misses a button does nothing. This covers any cell or group that holds buttons or contact controls: the buttons' column, the space around Copy, and on a phone the whole Call, Email and Telegram strip with its gaps and dashed "No Telegram" boxes. A button that is off or saving is the same.
-- **A Status badge is part of the row**, also where it stands at the top right on a phone (Claims, Load recovery).
+- **A Status badge is part of the row**: a press on it opens the record.
 - **A window, menu or form opened from a row** is not part of the row: a press inside it never opens the record.
 - **Selecting text** by dragging never opens the record, and neither does the press that clears the selection. A double-click opens it once.
-- **IT tasks** open in their window as from the name. However the window is closed, the focus returns to the name, with the row highlighted and the ring shown. Unsaved-changes questions are asked as today.
+- **IT tasks** open in their window as from the name. However the window is closed, the focus returns to the name, with the row highlighted and the ring shown, or to the page title if the task has left the list. Unsaved-changes questions are asked as today.
 - **Nothing new is allowed:** a row opens only what the person can already open today from its name or button.
 
 ### How it looks
 - **Highlight, underlined name and hand** when the mouse is on a row that opens. The row is highlighted too whenever its name has the focus, with the focus ring on the name.
 - **Rows that don't open lose the highlight** they have today, so the highlight always means "press here".
-- **An arrow at the end of the row on a computer** only where a button is removed and nothing else in the row can be pressed: Applications, Getting ready and Missing details. Teams keeps its arrow. The arrow is part of the row, not a button.
-- **Phone:** an arrow at the right of the name's line on every row that opens; the whole row is the target, at least 56px high. In these rows, buttons stand on their own line at the end, at least 40px high. Rows that don't open keep today's layout.
+- **An arrow at the end of the row on a computer** only where a button is removed: Applications, Getting ready, Missing details and the Google and RingCentral connections (after their More menu). Teams keeps its arrow. The arrow is part of the row, not a button.
+- **Phone:** an arrow at the right of the name's line on every row that opens; the whole row is the target, at least 56px high. In these rows, buttons stand on their own line at the end, at least 40px high. On Claims and Load recovery the Status moves from the top right to its own line under the text: beside the arrow, "Filed with insurer" would squeeze the claim's name. Rows that don't open keep today's layout.
 - **Titles, descriptions, tabs and columns stay as they are**, except the Next step column on Missing details, "Not submitted" in place of "Not yet" in the Submitted column on Applications, and the arrows.
 
 ### Buttons we remove
@@ -76,7 +76,7 @@ A button that only opens what its row opens is removed.
 | Open unit on Expiring documents | the row; the button that changes the date stays |
 | Open on a Google or RingCentral connection, also in its More menu | the row; Test connection, Replace key and Replace credentials stay |
 
-**Next step** has no "Open": it says "Finish the paper file" while paper items are left, otherwise "Waiting for scans" (the link was sent, nothing came back yet).
+**Next step** has no "Open": it says "Finish the paper file" while paper items are left, otherwise "Check the catch-up link" (it was sent and nothing came back yet, or it ran out). The words change in the one function that has them today (existingMissing).
 
 Buttons that do something (Approve, Edit, Archive, Renew) stay.
 
@@ -100,7 +100,7 @@ No new records.
 
 ### Slices
 1. The shared piece, with Dispatch, Announcements, Applications and their view-only lists (2 days). First the middle button and the double-click are tried in Chrome, Edge, Firefox and Safari. Tests: a press on a button, a marked group, a window inside the row or selected text doesn't open it; a plain cell and a Status badge do.
-2. IT tasks, load board accounts and connections (1 day). Test: after the window closes, the focus is on the row's name.
+2. IT tasks, load board accounts and connections (1 day). Test: after the window closes, with X or Esc, the focus and the ring are on the row's name.
 3. Safety, Insurance and Load recovery (1–2 days), with the view-only Load recovery list if section 102's slice 2 is on dev by then. Load recovery and the Accounts register only after asking the sessions working on them.
 
 ### Decisions
